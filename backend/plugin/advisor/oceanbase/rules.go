@@ -4,7 +4,6 @@ package oceanbase
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/bytebase/omni/oceanbase/ast"
 	oceanbasev1review "github.com/bytebase/omni/oceanbase/v1review"
@@ -19,9 +18,9 @@ import (
 func init() {
 	e := advisor.RegisterMySQLFamily(storepb.Engine_OCEANBASE, advisor.MySQLFamilyOptions[ast.Node]{
 		Extract:         advisor.NodeExtractor(oceanbaseparser.GetNode),
-		DefinesColumn:   definesColumn,
-		ReadsColumnType: readsColumnType,
-		DropsColumn:     dropsColumn,
+		DefinesColumn:   oceanbasev1review.DefinesColumn,
+		ReadsColumnType: oceanbasev1review.ReadsColumnType,
+		DropsColumn:     oceanbasev1review.DropsColumn,
 	}, advisor.MySQLFamilyRuleSet[ast.Node]{
 		DMLDryRunProbes:                     oceanbasev1review.StatementDMLDryRunProbes,
 		DMLDryRun:                           oceanbasev1review.StatementDMLDryRun,
@@ -136,48 +135,6 @@ func oceanbaseRowLimitAdvisor(
 }
 
 func nodePosition(e *advisor.V1Engine[ast.Node], stmt advisor.V1Stmt[ast.Node], node ast.Node) *storepb.Position {
-	var loc ast.Loc
-	switch n := node.(type) {
-	case *ast.InsertStmt:
-		loc = n.Loc
-	case *ast.UpdateStmt:
-		loc = n.Loc
-	case *ast.DeleteStmt:
-		loc = n.Loc
-	default:
-	}
-	if loc.Start < 0 {
-		loc.Start = 0
-	}
-	return e.PosFindingOrFirstLine(stmt, v1review.Finding{Start: loc.Start, End: loc.Start})
-}
-
-func hasAlterCmd(node ast.Node, match func(*ast.AlterTableCmd) bool) bool {
-	alter, ok := node.(*ast.AlterTableStmt)
-	if !ok || alter.Table == nil {
-		return false
-	}
-	return slices.ContainsFunc(alter.Commands, func(cmd *ast.AlterTableCmd) bool {
-		return cmd != nil && match(cmd)
-	})
-}
-
-func definesColumn(node ast.Node) bool {
-	if n, ok := node.(*ast.CreateTableStmt); ok {
-		return n.Table != nil && slices.ContainsFunc(n.Columns, func(col *ast.ColumnDef) bool { return col != nil })
-	}
-	return hasAlterCmd(node, func(cmd *ast.AlterTableCmd) bool {
-		return (cmd.Type == ast.ATAddColumn && (cmd.Column != nil || len(cmd.Columns) > 0)) ||
-			(cmd.Type == ast.ATChangeColumn && cmd.Column != nil)
-	})
-}
-
-func readsColumnType(node ast.Node) bool {
-	return hasAlterCmd(node, func(cmd *ast.AlterTableCmd) bool {
-		return cmd.Column != nil && cmd.Column.TypeName != nil && (cmd.Type == ast.ATChangeColumn || cmd.Type == ast.ATModifyColumn)
-	})
-}
-
-func dropsColumn(node ast.Node) bool {
-	return hasAlterCmd(node, func(cmd *ast.AlterTableCmd) bool { return cmd.Type == ast.ATDropColumn })
+	start := oceanbasev1review.DMLStart(node)
+	return e.PosFindingOrFirstLine(stmt, v1review.Finding{Start: start, End: start})
 }

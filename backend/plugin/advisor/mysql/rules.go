@@ -2,8 +2,6 @@
 package mysql
 
 import (
-	"slices"
-
 	"github.com/bytebase/omni/mysql/ast"
 	mysqlv1review "github.com/bytebase/omni/mysql/v1review"
 
@@ -15,10 +13,10 @@ import (
 func init() {
 	e := advisor.RegisterMySQLFamily(storepb.Engine_MYSQL, advisor.MySQLFamilyOptions[ast.Node]{
 		Extract:         advisor.NodeExtractor(mysqlparser.GetNode),
-		DefinesColumn:   definesColumn,
-		ReadsColumnType: readsColumnType,
-		DropsColumn:     dropsColumn,
-		IsCreateTable:   isCreateTable,
+		DefinesColumn:   mysqlv1review.DefinesColumn,
+		ReadsColumnType: mysqlv1review.ReadsColumnType,
+		DropsColumn:     mysqlv1review.DropsColumn,
+		IsCreateTable:   mysqlv1review.IsCreateTable,
 	}, advisor.MySQLFamilyRuleSet[ast.Node]{
 		OnlineMigration:                           mysqlv1review.OnlineMigration,
 		MaxStatementsInTransaction:                true,
@@ -109,39 +107,4 @@ func init() {
 			return mysqlv1review.PriorBackupStatement{Node: node, Text: text}
 		}, mysqlv1review.PriorBackupCheck),
 	})
-}
-
-func hasAlterCmd(node ast.Node, match func(*ast.AlterTableCmd) bool) bool {
-	alter, ok := node.(*ast.AlterTableStmt)
-	if !ok || alter.Table == nil {
-		return false
-	}
-	return slices.ContainsFunc(alter.Commands, func(cmd *ast.AlterTableCmd) bool {
-		return cmd != nil && match(cmd)
-	})
-}
-
-func definesColumn(node ast.Node) bool {
-	if n, ok := node.(*ast.CreateTableStmt); ok {
-		return n.Table != nil && slices.ContainsFunc(n.Columns, func(col *ast.ColumnDef) bool { return col != nil })
-	}
-	return hasAlterCmd(node, func(cmd *ast.AlterTableCmd) bool {
-		return (cmd.Type == ast.ATAddColumn && (cmd.Column != nil || len(cmd.Columns) > 0)) ||
-			(cmd.Type == ast.ATChangeColumn && cmd.Column != nil)
-	})
-}
-
-func readsColumnType(node ast.Node) bool {
-	return hasAlterCmd(node, func(cmd *ast.AlterTableCmd) bool {
-		return cmd.Column != nil && cmd.Column.TypeName != nil && (cmd.Type == ast.ATChangeColumn || cmd.Type == ast.ATModifyColumn)
-	})
-}
-
-func dropsColumn(node ast.Node) bool {
-	return hasAlterCmd(node, func(cmd *ast.AlterTableCmd) bool { return cmd.Type == ast.ATDropColumn })
-}
-
-func isCreateTable(node ast.Node) bool {
-	_, ok := node.(*ast.CreateTableStmt)
-	return ok
 }
