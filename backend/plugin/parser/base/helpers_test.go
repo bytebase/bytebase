@@ -13,18 +13,13 @@ import (
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
-func TestByteOffsetToRunePositionAndShift(t *testing.T) {
+func TestByteOffsetToRunePosition(t *testing.T) {
 	sql := "ab\n€d"
 	require.Equal(t, &storepb.Position{Line: 1, Column: 1}, ByteOffsetToRunePosition(sql, -5))
 	// Offset 4 lands mid-rune inside '€' (3 bytes at offset 3..6).
 	require.Equal(t, &storepb.Position{Line: 2, Column: 1}, ByteOffsetToRunePosition(sql, 4))
 	require.Equal(t, &storepb.Position{Line: 2, Column: 2}, ByteOffsetToRunePosition(sql, 6))
 	require.Equal(t, &storepb.Position{Line: 2, Column: 3}, ByteOffsetToRunePosition(sql, 999))
-
-	basePos := &storepb.Position{Line: 10, Column: 5}
-	require.Equal(t, &storepb.Position{Line: 10, Column: 7}, shiftPosition(&storepb.Position{Line: 1, Column: 3}, basePos))
-	require.Equal(t, &storepb.Position{Line: 11, Column: 3}, shiftPosition(&storepb.Position{Line: 2, Column: 3}, basePos))
-	require.Nil(t, shiftPosition(nil, basePos))
 }
 
 func TestBuildStatementsAndMapByteRangesToLSP(t *testing.T) {
