@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/mysql/catalog"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -56,7 +57,7 @@ func TestDiffMetadataMigrationAcrossDatabaseNames(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.NotContains(t, sql, "staging")
-	require.NotContains(t, sql, sdlDatabaseContext)
+	require.NotContains(t, sql, catalog.DefaultSDLDatabase)
 	require.Contains(t, sql, "VIEW `v` AS select `t`.`id` AS `id` from `t`")
 }
 

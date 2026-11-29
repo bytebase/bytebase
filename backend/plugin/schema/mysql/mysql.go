@@ -23,8 +23,8 @@ func init() {
 			Procedure:         catalog.ProcedureDefinition,
 		}.SchemaDefinitions(),
 		DatabaseMetadata:      schema.OmniDatabaseMetadata(mysqlanalysis.Engine),
-		DiffSDLMigration:      mysqlDiffSDLMigrationWithContext,
-		SDLDropAdvices:        mysqlSDLDropAdvices,
+		DiffSDLMigration:      schema.OmniSDLMigration(mysqlanalysis.Engine),
+		SDLDropAdvices:        schema.OmniSDLDropAdvices(storepb.Engine_MYSQL, mysqlanalysis.Engine),
 		DiffMetadataMigration: schema.OmniMetadataMigration(mysqlanalysis.Engine),
 		WalkThrough:           schema.OmniWalkThrough(storepb.Engine_MYSQL, mysqlanalysis.Engine),
 	}, storepb.Engine_MYSQL)

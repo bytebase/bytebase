@@ -7,9 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func TestDefinitionAdaptersAndRegistrations(t *testing.T) {
@@ -54,62 +52,4 @@ func TestDefinitionAdaptersAndRegistrations(t *testing.T) {
 
 	_, err = schema.GetSequenceDefinition(testDefEngine, "", &metadatapb.SequenceMetadata{Name: "s"})
 	require.ErrorContains(t, err, "is not supported")
-}
-
-type fakePlan struct{ sql string }
-
-func TestSDLAdviceHelpers(t *testing.T) {
-	drop := SDLDropAdvice("drop t")
-	require.Equal(t, storepb.Advice_WARNING, drop.Status)
-	require.Equal(t, code.SDLDropOperation.Int32(), drop.Code)
-	require.Equal(t, "DROP operation detected", drop.Title)
-	require.Equal(t, "drop t", drop.Content)
-
-	replace := SDLReplaceAdvice("replace f")
-	require.Equal(t, storepb.Advice_WARNING, replace.Status)
-	require.Equal(t, code.SDLReplaceOperation.Int32(), replace.Code)
-	require.Equal(t, "CREATE OR REPLACE operation detected", replace.Title)
-	require.Equal(t, "replace f", replace.Content)
-
-	const testSDLEngine = storepb.Engine(99903)
-	schema.Register(schema.Engine{
-		Definitions: schema.Definitions{
-			Database: func(ctx schema.GetDefinitionContext, meta *metadatapb.DatabaseSchemaMetadata) (string, error) {
-				require.True(t, ctx.SkipBackupSchema)
-				require.True(t, ctx.SDLFormat)
-				return "source:" + meta.GetName(), nil
-			},
-		},
-	}, testSDLEngine)
-	meta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "app"}, nil, nil, testSDLEngine, true)
-
-	collectCalled := false
-	advices, err := PlanSDLDropAdvices(
-		testSDLEngine,
-		"target",
-		meta,
-		func(src, dst string) (*fakePlan, error) {
-			require.Equal(t, "source:app", src)
-			require.Equal(t, "target", dst)
-			return nil, nil
-		},
-		func(*fakePlan) []*storepb.Advice {
-			collectCalled = true
-			return nil
-		},
-	)
-	require.NoError(t, err)
-	require.Nil(t, advices)
-	require.False(t, collectCalled)
-
-	advices, err = PlanSDLDropAdvices(
-		testSDLEngine,
-		"target",
-		meta,
-		func(_, _ string) (*fakePlan, error) { return &fakePlan{sql: "DROP TABLE t"}, nil },
-		func(p *fakePlan) []*storepb.Advice { return []*storepb.Advice{SDLDropAdvice(p.sql)} },
-	)
-	require.NoError(t, err)
-	require.Len(t, advices, 1)
-	require.Equal(t, "DROP TABLE t", advices[0].Content)
 }
