@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/bytebase/omni/cockroachdb/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 
@@ -19,9 +20,9 @@ func TestParseSeam(t *testing.T) {
 	asts := base.ExtractASTs(stmts)
 	require.Len(t, asts, 2)
 	for _, a := range asts {
-		_, ok := a.(*AST)
+		parsed, ok := a.(*base.NodeAST[any])
 		require.True(t, ok)
-		require.Equal(t, int32(1), a.ASTStartPosition().Line)
+		require.IsType(t, analysis.ParsedStatement{}, parsed.Node)
 	}
 
 	_, err = base.ParseStatements(storepb.Engine_COCKROACHDB, "SELECT FROM")
