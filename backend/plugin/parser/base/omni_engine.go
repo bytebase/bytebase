@@ -3,6 +3,7 @@ package base
 import (
 	"context"
 	"errors"
+	"strings"
 
 	lsp "github.com/bytebase/lsp-protocol"
 	omnianalysis "github.com/bytebase/omni/analysis"
@@ -20,6 +21,11 @@ func OmniEngine(engines ...any) Engine {
 		if splitter, ok := engine.(omnianalysis.Splitter); ok {
 			e.Split = func(script string) ([]Statement, error) {
 				return omniSplit(script, splitter), nil
+			}
+		}
+		if splitter, ok := engine.(omnianalysis.StrictSplitter); ok {
+			e.Split = func(script string) ([]Statement, error) {
+				return omniStrictSplit(script, splitter)
 			}
 		}
 		if parser, ok := engine.(omnianalysis.Parser); ok {
@@ -159,6 +165,24 @@ func omniSplit(script string, splitter omnianalysis.Splitter) []Statement {
 	return BuildStatements(script, splitter.Split(script), func(s omnianalysis.Statement) (int, int, bool) {
 		return s.Start, s.End, s.Empty
 	}, false)
+}
+
+// omniStrictSplit returns a script that is not blank but holds no statement, such
+// as one of only comments, as one statement with no position, so it still runs.
+func omniStrictSplit(script string, splitter omnianalysis.StrictSplitter) ([]Statement, error) {
+	statements, err := splitter.SplitStrict(script)
+	if err != nil {
+		return nil, OmniError(err)
+	}
+	if len(statements) == 0 {
+		if strings.TrimSpace(script) == "" {
+			return nil, nil
+		}
+		return []Statement{{Text: script}}, nil
+	}
+	return BuildStatements(script, statements, func(s omnianalysis.Statement) (int, int, bool) {
+		return s.Start, s.End, s.Empty
+	}, false), nil
 }
 
 func omniParse(script string, parser omnianalysis.Parser) ([]ParsedStatement, error) {

@@ -27,6 +27,11 @@ func TestSplitSQLSeam(t *testing.T) {
 		require.Greater(t, s.Range.End, s.Range.Start)
 	}
 
+	// A script of only comments runs whole.
+	stmts, err = base.SplitMultiSQL(storepb.Engine_MONGODB, "// note\n")
+	require.NoError(t, err)
+	require.Equal(t, []base.Statement{{Text: "// note\n"}}, stmts)
+
 	// Strict splitting fails the whole batch on any unparseable statement (BYT-9950).
 	_, err = base.SplitMultiSQL(storepb.Engine_MONGODB, "db.users.find();\nthis is not mongosh")
 	require.Error(t, err)

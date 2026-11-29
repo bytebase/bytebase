@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/bytebase/omni/mongo/ast"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -11,7 +12,7 @@ import (
 )
 
 func TestParseAndDiagnoseSeam(t *testing.T) {
-	// Registry dispatch for ParseStatements + GetNode.
+	// Registry dispatch for ParseStatements.
 	stmts, err := base.ParseStatements(storepb.Engine_MONGODB, "db.users.find({});\ndb.products.insertOne({name: \"test\"})")
 	require.NoError(t, err)
 	require.Len(t, stmts, 2)
@@ -19,12 +20,10 @@ func TestParseAndDiagnoseSeam(t *testing.T) {
 		require.NotNil(t, ps.Start)
 		require.NotNil(t, ps.End)
 		require.NotNil(t, ps.Range)
-		node, ok := GetNode(ps.AST)
+		node, ok := base.ExtractNode[ast.Node](ps.AST)
 		require.True(t, ok)
 		require.NotNil(t, node)
 	}
-	_, ok := GetNode(nil)
-	require.False(t, ok)
 
 	// Empty input and strict syntax error.
 	empty, err := base.ParseStatements(storepb.Engine_MONGODB, "   \n\t  ")
@@ -32,7 +31,9 @@ func TestParseAndDiagnoseSeam(t *testing.T) {
 	require.Empty(t, empty)
 
 	_, err = base.ParseStatements(storepb.Engine_MONGODB, `db.collection.find({`)
-	require.Error(t, err)
+	var syntaxErr *base.SyntaxError
+	require.ErrorAs(t, err, &syntaxErr)
+	require.Equal(t, int32(1), syntaxErr.Position.Line)
 
 	// Registry dispatch for Diagnose.
 	diags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_MONGODB, `db.users.find()`)
