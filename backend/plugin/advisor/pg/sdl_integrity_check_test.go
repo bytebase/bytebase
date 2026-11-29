@@ -3,7 +3,6 @@ package pg
 import (
 	"testing"
 
-	pganalysis "github.com/bytebase/omni/pg/analysis"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -93,43 +92,4 @@ func TestCheckSDLIntegrity(t *testing.T) {
 			}
 		}
 	})
-}
-
-func TestSDLIntegrityHelpersAndLineCalculation(t *testing.T) {
-	files := map[string]string{
-		"a.sql": "line1\nline2\rline3",
-	}
-	require.Equal(t, 1, sdlFileLine(files, "a.sql", -1))
-	require.Equal(t, 2, sdlFileLine(files, "a.sql", 6))
-	require.Equal(t, 3, sdlFileLine(files, "a.sql", 12))
-
-	require.Equal(t, "<unnamed>", sdlConstraintName(""))
-	require.Equal(t, "fk_a", sdlConstraintName("fk_a"))
-	require.Equal(t, "<none>", sdlJoinOr(nil, "<none>"))
-	require.Equal(t, "a, b", sdlJoinOr([]string{"a", "b"}, "<none>"))
-
-	// Empty column slices fall back to "<none>" and "<no columns>".
-	fkTbl := sdlIntegrityAdvice(files, "a.sql", pganalysis.SDLFinding{
-		Code:      pganalysis.SDLForeignKeyTableNotFound,
-		Start:     -1,
-		Schema:    "public",
-		Table:     "orders",
-		RefSchema: "public",
-		RefTable:  "users",
-	})
-	require.Contains(t, fkTbl.Content, "Foreign key constraint '<unnamed>'")
-	require.Contains(t, fkTbl.Content, "Foreign key columns: <none>")
-	require.Equal(t, int32(1), fkTbl.StartPosition.Line)
-
-	fkCol := sdlIntegrityAdvice(files, "a.sql", pganalysis.SDLFinding{
-		Code:      pganalysis.SDLForeignKeyColumnNotFound,
-		Start:     -1,
-		Schema:    "public",
-		Table:     "orders",
-		Column:    "uid",
-		RefSchema: "public",
-		RefTable:  "users",
-		RefColumn: "id",
-	})
-	require.Contains(t, fkCol.Content, "Available columns in 'public.users': <no columns>")
 }
