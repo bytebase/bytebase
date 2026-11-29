@@ -14,7 +14,6 @@ import (
 func init() {
 	engine := base.OmniEngine(analysis.Engine, redshiftcompletion.Engine)
 	engine.Parse = parseRedshiftStatements
-	engine.StatementTypes = GetStatementTypes
 	base.Register(engine, storepb.Engine_REDSHIFT)
 }
 
@@ -48,23 +47,6 @@ func parseRedshiftStatements(statement string) ([]base.ParsedStatement, error) {
 		}
 		return asts, nil
 	})
-}
-
-func getStatementTypesWithPosition(asts []base.AST) ([]base.StatementTypeWithPosition, error) {
-	return base.CollectSingleStatementTypesWithPosition(asts, "expected Redshift omni AST", false, func(a *AST) (storepb.StatementType, string, bool) {
-		if a == nil || a.Node == nil {
-			return 0, "", false
-		}
-		return base.OmniStatementType(analysis.StatementTypeOf(a.Node)), a.Text, true
-	})
-}
-
-func GetStatementTypes(asts []base.AST) ([]storepb.StatementType, error) {
-	results, err := getStatementTypesWithPosition(asts)
-	if err != nil {
-		return nil, err
-	}
-	return base.ExtractTypesFromPositions(results), nil
 }
 
 func splitSQL(statement string) ([]base.Statement, error) {

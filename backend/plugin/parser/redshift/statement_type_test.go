@@ -27,15 +27,6 @@ func TestGetStatementTypesSeam(t *testing.T) {
 		storepb.StatementType_EXECUTE,
 	}, got)
 
-	withPos, err := getStatementTypesWithPosition(base.ExtractASTs(stmts))
-	require.NoError(t, err)
-	require.Len(t, withPos, 4)
-	require.Equal(t, 1, withPos[0].Line)
-	require.Equal(t, "CREATE TABLE t1 (id INT);", withPos[0].Text)
-	require.Equal(t, 2, withPos[1].Line)
-	require.Equal(t, 3, withPos[2].Line)
-	require.Equal(t, 4, withPos[3].Line)
-
-	_, err = GetStatementTypes([]base.AST{&foreignAST{}})
-	require.ErrorContains(t, err, "expected Redshift omni AST")
+	_, err = base.GetStatementTypes(storepb.Engine_REDSHIFT, []base.AST{&foreignAST{}})
+	require.ErrorContains(t, err, "expected an AST from an omni engine")
 }

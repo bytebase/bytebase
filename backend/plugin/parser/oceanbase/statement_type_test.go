@@ -19,12 +19,12 @@ func TestGetStatementTypesSeam(t *testing.T) {
 
 	got, err := base.GetStatementTypes(storepb.Engine_OCEANBASE, base.ExtractASTs(stmts))
 	require.NoError(t, err)
-	require.ElementsMatch(t, []storepb.StatementType{
+	require.Equal(t, []storepb.StatementType{
 		storepb.StatementType_CREATE_TABLE,
 		storepb.StatementType_CREATE_VIEW,
 		storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED,
 	}, got)
 
-	_, err = GetStatementTypes([]base.AST{foreignAST{}})
-	require.ErrorContains(t, err, "expected AST for OceanBase")
+	_, err = base.GetStatementTypes(storepb.Engine_OCEANBASE, []base.AST{foreignAST{}})
+	require.ErrorContains(t, err, "expected an AST from an omni engine")
 }

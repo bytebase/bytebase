@@ -15,12 +15,12 @@ func TestGetStatementTypesSeam(t *testing.T) {
 
 	got, err := base.GetStatementTypes(storepb.Engine_TIDB, base.ExtractASTs(stmts))
 	require.NoError(t, err)
-	require.ElementsMatch(t, []storepb.StatementType{
+	require.Equal(t, []storepb.StatementType{
 		storepb.StatementType_CREATE_TABLE,
 		storepb.StatementType_INSERT,
 		storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED,
 	}, got)
 
-	_, err = GetStatementTypes([]base.AST{stubAST{}})
-	require.ErrorContains(t, err, "expected TiDB AST")
+	_, err = base.GetStatementTypes(storepb.Engine_TIDB, []base.AST{stubAST{}})
+	require.ErrorContains(t, err, "expected an AST from an omni engine")
 }

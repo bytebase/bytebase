@@ -13,7 +13,6 @@ import (
 func init() {
 	engine := base.OmniEngine(analysis.Engine, omnicompletion.Engine)
 	engine.Parse = parseTiDBStatements
-	engine.StatementTypes = GetStatementTypes
 	base.Register(engine, storepb.Engine_TIDB)
 }
 
@@ -52,10 +51,6 @@ func parseTiDBStatements(statement string) ([]base.ParsedStatement, error) {
 		}
 		return asts, nil
 	})
-}
-
-func GetStatementTypes(asts []base.AST) ([]storepb.StatementType, error) {
-	return base.CollectOmniStatementTypes(asts, GetNode, "expected TiDB AST", analysis.StatementTypeOf)
 }
 
 func convertParseError(err error, stmt base.Statement) error {

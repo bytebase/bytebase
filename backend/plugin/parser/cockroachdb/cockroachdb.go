@@ -3,7 +3,6 @@ package cockroachdb
 import (
 	"github.com/bytebase/omni/cockroachdb/analysis"
 	crdbcompletion "github.com/bytebase/omni/cockroachdb/completion"
-	"github.com/pkg/errors"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
@@ -12,7 +11,6 @@ import (
 func init() {
 	engine := base.OmniEngine(analysis.Engine, crdbcompletion.Engine)
 	engine.Parse = parseCockroachDBStatements
-	engine.StatementTypes = GetStatementTypes
 	base.Register(engine, storepb.Engine_COCKROACHDB)
 }
 
@@ -65,26 +63,4 @@ func parseCockroachDBStatements(statement string) ([]base.ParsedStatement, error
 	}
 
 	return result, nil
-}
-
-// GetStatementTypes returns the types of the statements that have one, in order, each followed by
-// the types of the mutations in its CTEs and statement sources, each type once per statement.
-func GetStatementTypes(asts []base.AST) ([]storepb.StatementType, error) {
-	stmts, err := statementsFromASTs(asts)
-	if err != nil {
-		return nil, err
-	}
-	return base.OmniStatementTypes(analysis.StatementTypesFromParsed(stmts)), nil
-}
-
-func statementsFromASTs(asts []base.AST) ([]analysis.ParsedStatement, error) {
-	stmts := make([]analysis.ParsedStatement, 0, len(asts))
-	for _, ast := range asts {
-		crdbAST, ok := ast.(*AST)
-		if !ok {
-			return nil, errors.New("expected CockroachDB AST")
-		}
-		stmts = append(stmts, crdbAST.Stmt)
-	}
-	return stmts, nil
 }

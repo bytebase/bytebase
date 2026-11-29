@@ -15,14 +15,13 @@ type foreignAST struct{}
 func (*foreignAST) ASTStartPosition() *storepb.Position { return nil }
 
 func TestStatementTypeSeam(t *testing.T) {
-	// Multi-statement ParseStatements + GetStatementTypes conversion.
 	stmts, err := base.ParseStatements(storepb.Engine_BIGQUERY, "ALTER TABLE users ADD COLUMN status STRING;\nINSERT INTO users (id) VALUES (1);\nCALL ds.proc();")
 	require.NoError(t, err)
 	require.Len(t, stmts, 3)
 	require.Equal(t, int32(1), stmts[0].AST.ASTStartPosition().GetLine())
 	require.Equal(t, int32(1), stmts[1].AST.ASTStartPosition().GetLine())
 
-	got, err := GetStatementTypes(base.ExtractASTs(stmts))
+	got, err := base.GetStatementTypes(storepb.Engine_BIGQUERY, base.ExtractASTs(stmts))
 	require.NoError(t, err)
 	require.Equal(t, []storepb.StatementType{
 		storepb.StatementType_ALTER_TABLE,
@@ -34,7 +33,7 @@ func TestStatementTypeSeam(t *testing.T) {
 	// so base.ExtractASTs does not drop it.
 	stmts, err = base.ParseStatements(storepb.Engine_BIGQUERY, "THIS IS NOT SQL;\nINSERT INTO users (id) VALUES (1);")
 	require.NoError(t, err)
-	got, err = GetStatementTypes(base.ExtractASTs(stmts))
+	got, err = base.GetStatementTypes(storepb.Engine_BIGQUERY, base.ExtractASTs(stmts))
 	require.NoError(t, err)
 	require.Equal(t, []storepb.StatementType{
 		storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED,
@@ -44,17 +43,16 @@ func TestStatementTypeSeam(t *testing.T) {
 	// A lone ';' and a trailing comment hold no statement.
 	stmts, err = base.ParseStatements(storepb.Engine_BIGQUERY, "INSERT INTO users (id) VALUES (1);;\n-- done")
 	require.NoError(t, err)
-	got, err = GetStatementTypes(base.ExtractASTs(stmts))
+	got, err = base.GetStatementTypes(storepb.Engine_BIGQUERY, base.ExtractASTs(stmts))
 	require.NoError(t, err)
 	require.Equal(t, []storepb.StatementType{storepb.StatementType_INSERT}, got)
 
-	// Foreign and nil ASTs map safely to UNSPECIFIED.
-	got, err = GetStatementTypes([]base.AST{&foreignAST{}, &base.NodeAST[any]{}})
+	got, err = base.GetStatementTypes(storepb.Engine_BIGQUERY, []base.AST{&base.NodeAST[any]{}})
 	require.NoError(t, err)
-	require.Equal(t, []storepb.StatementType{
-		storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED,
-		storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED,
-	}, got)
+	require.Equal(t, []storepb.StatementType{storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED}, got)
+
+	_, err = base.GetStatementTypes(storepb.Engine_BIGQUERY, []base.AST{&foreignAST{}})
+	require.ErrorContains(t, err, "expected an AST from an omni engine")
 }
 
 func TestDiagnoseSeam(t *testing.T) {
