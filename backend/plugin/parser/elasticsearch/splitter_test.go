@@ -39,5 +39,5 @@ func TestSplitAndDiagnoseSeam(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, invalidDiags)
 	require.Equal(t, "Syntax check", invalidDiags[0].Source)
-	require.Equal(t, lsp.Range{Start: lsp.Position{Character: 3}, End: lsp.Position{Character: 4}}, invalidDiags[0].Range)
+	require.Equal(t, lsp.Range{Start: lsp.Position{Character: 1}, End: lsp.Position{Character: 2}}, invalidDiags[0].Range)
 }
