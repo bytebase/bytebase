@@ -2,7 +2,7 @@
 // omni's pg catalog. The catalog owns the database, multi-file and per-object
 // definitions, the SDL and metadata diffs, their drop warnings and the DDL
 // walk-through. Bytebase keeps the registry wiring, the backup-schema filter
-// and the legacy index-expression repair in legacy_normalize.go.
+// and the decision to repair legacy index expressions on read.
 package pg
 
 import (
@@ -75,10 +75,10 @@ func prepareDefinitionMetadata(ctx schema.GetDefinitionContext, metadata *metada
 	// race on in-place normalization writes below.
 	metadata = proto.CloneOf(metadata)
 
-	// Repair historical non-canonical metadata shapes (e.g. index key
-	// expressions stored without outer parens) so emission produces valid SQL.
-	// See legacy_normalize.go for removal criteria.
-	normalizeLegacyMetadata(metadata)
+	// An older sync stored expression index keys without their outer parens
+	// (BYT-9261). Remove this once a migrator has rewritten db_schema.metadata
+	// and that release has shipped for 30+ days.
+	catalog.CanonicalizeIndexExpressions(metadata)
 	return metadata
 }
 
