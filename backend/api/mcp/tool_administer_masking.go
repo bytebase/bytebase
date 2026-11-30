@@ -88,12 +88,10 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if !canShowConfirmation(req) {
-		return formatToolError(&toolError{
-			Code:       "CONFIRMATION_UNAVAILABLE",
-			Message:    "this MCP client cannot show the confirmation form administer_workspace needs, so the masking rules were not changed",
-			Suggestion: "change them signed in to the Bytebase console: " + link,
-		}), nil, nil
+	if refused := s.refuseBeforeAsking(ctx, req, change, "administer_workspace",
+		"the masking rules were not changed",
+		"change them signed in to the Bytebase console: "+link); refused != nil {
+		return refused, nil, nil
 	}
 
 	// Read on both rounds: the form describes the rules and types as stored now,

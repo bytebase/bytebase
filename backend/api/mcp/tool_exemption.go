@@ -297,16 +297,13 @@ func (s *Server) handleGrantMaskingExemption(ctx context.Context, req *mcp.CallT
 			}), nil, nil
 		}
 	}
-	if !canShowConfirmation(req) {
-		return formatToolError(&toolError{
-			Code: "CONFIRMATION_UNAVAILABLE",
-			Message: fmt.Sprintf("this MCP client cannot show the confirmation form grant_masking_exemption needs, so %s was not exempted and nothing changed",
-				grant.member),
-			Suggestion: "grant it signed in to the Bytebase console: " + link,
-		}), nil, nil
+	write := &exemptionWrite{policy: maskingExemptionPolicyName(grant.project)}
+	if refused := s.refuseBeforeAsking(ctx, req, write, "grant_masking_exemption",
+		fmt.Sprintf("%s was not exempted and nothing changed", grant.member),
+		"grant it signed in to the Bytebase console: "+link); refused != nil {
+		return refused, nil, nil
 	}
 
-	write := &exemptionWrite{policy: maskingExemptionPolicyName(grant.project)}
 	exemptions, err := s.readMaskingExemptions(ctx, write.policy)
 	if err != nil {
 		return formatToolError(err), nil, nil
@@ -356,13 +353,10 @@ func (s *Server) handleRevokeMaskingExemption(ctx context.Context, req *mcp.Call
 			Suggestion: suggestion,
 		}), nil, nil
 	}
-	if !canShowConfirmation(req) {
-		return formatToolError(&toolError{
-			Code: "CONFIRMATION_UNAVAILABLE",
-			Message: fmt.Sprintf("this MCP client cannot show the confirmation form revoke_masking_exemption needs, so %s's exemption was not removed and nothing changed",
-				input.Member),
-			Suggestion: "remove it signed in to the Bytebase console: " + link,
-		}), nil, nil
+	if refused := s.refuseBeforeAsking(ctx, req, write, "revoke_masking_exemption",
+		fmt.Sprintf("%s's exemption was not removed and nothing changed", input.Member),
+		"remove it signed in to the Bytebase console: "+link); refused != nil {
+		return refused, nil, nil
 	}
 	body := exemptionUpdateBody(write.policy, remaining)
 	output := &MaskingExemptionOutput{Project: input.Project, Member: input.Member, Condition: input.Condition, Link: link}

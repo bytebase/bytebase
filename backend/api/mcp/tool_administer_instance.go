@@ -87,12 +87,10 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 	if err := change.check(link); err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if !canShowConfirmation(req) {
-		return formatToolError(&toolError{
-			Code:       "CONFIRMATION_UNAVAILABLE",
-			Message:    "this MCP client cannot show the confirmation form administer_workspace needs, so no instance was added",
-			Suggestion: "add it signed in to the Bytebase console: " + link,
-		}), nil, nil
+	if refused := s.refuseBeforeAsking(ctx, req, change, "administer_workspace",
+		"no instance was added",
+		"add it signed in to the Bytebase console: "+link); refused != nil {
+		return refused, nil, nil
 	}
 
 	// Read on both rounds: an answer is acted on only while the environment the

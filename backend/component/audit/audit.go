@@ -54,8 +54,6 @@ type LogWriter interface {
 // mirror does NOT depend on the insert — a metadata-database failure is when
 // losing the row from both surfaces would matter most.
 func RecordOutOfBandAudit(ctx context.Context, writer LogWriter, mirrorToStdout bool, workspace string, row *storepb.AuditLog) {
-	row.Severity = storepb.AuditLog_WARNING
-
 	// WithoutCancel so the row survives a client hanging up on its own refusal,
 	// bounded because WithoutCancel drops the request deadline too. Every
 	// caller writes on the synchronous path of a refusal already decided, so an
@@ -65,12 +63,20 @@ func RecordOutOfBandAudit(ctx context.Context, writer LogWriter, mirrorToStdout 
 
 	// Before the insert, not after: the stream is the surface that still works
 	// when the metadata database does not, so it must not queue behind it.
-	if mirrorToStdout {
-		LogAuditToStdout(ctx, row)
-	}
+	StreamRefusal(ctx, mirrorToStdout, row)
 	if err := writer.CreateAuditLog(ctx, workspace, row); err != nil {
 		slog.Warn("failed to record a policy denial",
 			slog.String("workspace", workspace), slog.String("method", row.GetMethod()), log.BBError(err))
+	}
+}
+
+// StreamRefusal streams a refusal no interceptor sees, when stdout audit is on,
+// and stores nothing. It stamps the severity for the reason
+// RecordOutOfBandAudit gives.
+func StreamRefusal(ctx context.Context, stdoutOn bool, row *storepb.AuditLog) {
+	row.Severity = storepb.AuditLog_WARNING
+	if stdoutOn {
+		LogAuditToStdout(ctx, row)
 	}
 }
 

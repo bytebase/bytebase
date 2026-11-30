@@ -107,13 +107,10 @@ func (s *Server) handleSetJustInTimeAccess(ctx context.Context, req *mcp.CallToo
 				"Just-in-time access is already %s in %s, so nothing changed.\nProject settings: %s", change.state(), change.project, link)}}},
 			&SetJustInTimeAccessOutput{Project: change.project, Enabled: change.enabled, Link: link}, nil
 	}
-	if !canShowConfirmation(req) {
-		return formatToolError(&toolError{
-			Code: "CONFIRMATION_UNAVAILABLE",
-			Message: fmt.Sprintf("this MCP client cannot show the confirmation form set_just_in_time_access needs, so just-in-time access in %s was not turned %s and nothing changed",
-				change.project, change.state()),
-			Suggestion: "change it signed in to the Bytebase console: " + link,
-		}), nil, nil
+	if refused := s.refuseBeforeAsking(ctx, req, change, "set_just_in_time_access",
+		fmt.Sprintf("just-in-time access in %s was not turned %s and nothing changed", change.project, change.state()),
+		"change it signed in to the Bytebase console: "+link); refused != nil {
+		return refused, nil, nil
 	}
 	body, err := json.Marshal(change.body())
 	if err != nil {

@@ -7,11 +7,21 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pkg/errors"
+	spb "google.golang.org/genproto/googleapis/rpc/status"
+	"google.golang.org/grpc/codes"
+
+	"github.com/bytebase/bytebase/backend/api/auth"
+	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/log"
+	"github.com/bytebase/bytebase/backend/component/audit"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
 // confirmDecisionRequestID is the ID a confirmation is filed under, and
@@ -41,6 +51,92 @@ const confirmationLifetime = 10 * time.Minute
 type confirmableWrite interface {
 	confirmedProcedure() string
 	confirmedResource() string
+}
+
+// refuseBeforeAsking returns the result for a call the user is not asked about,
+// because the workspace's ceiling does not serve the write or the client cannot
+// show the form, or nil. The ceiling comes first: while it refuses the write,
+// another client would not help. The read only spares the user a form, and the
+// gate decides the write. notDone says what stays unchanged, and inConsole how
+// to make the change there.
+//
+// A call that answers a form this server signed shows no form, so its ceiling is
+// left to the gate and a decline is reported as a decline.
+func (s *Server) refuseBeforeAsking(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite, tool, notDone, inConsole string) *mcp.CallToolResult {
+	canShow := canShowConfirmation(req)
+	if canShow {
+		if _, answered := s.signedReply(ctx, req, w, nil); answered {
+			return nil
+		}
+	}
+	if err := s.checkWriteCeiling(ctx, w, notDone, inConsole); err != nil {
+		return formatToolError(err)
+	}
+	if !canShow {
+		return formatToolError(&toolError{
+			Code:       "CONFIRMATION_UNAVAILABLE",
+			Message:    fmt.Sprintf("this MCP client cannot show the confirmation form %s needs, so %s", tool, notDone),
+			Suggestion: inConsole,
+		})
+	}
+	return nil
+}
+
+// checkWriteCeiling holds w against the workspace's live ceiling, in the gate's
+// words. A policy refusal is streamed as the gate's is: no interceptor sees a
+// call refused here.
+func (s *Server) checkWriteCeiling(ctx context.Context, w confirmableWrite, notDone, inConsole string) error {
+	procedure, workspace := w.confirmedProcedure(), getWorkspaceID(ctx)
+	class, err := auth.MCPMethodClassOfProcedure(procedure)
+	if err != nil {
+		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling, so %s", procedure, notDone)
+	}
+	if workspace == "" {
+		return errors.Errorf("cannot check %s against the MCP capability ceiling, so %s: no workspace on the session", procedure, notDone)
+	}
+	settings, readErr := s.store.GetMCPSettingsUncached(ctx, workspace)
+	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, procedure, class)
+	if refusal == nil {
+		return nil
+	}
+	if readErr != nil {
+		slog.Warn("failed to read the MCP capability ceiling before asking the user to confirm",
+			slog.String("method", procedure), slog.String("workspace", workspace), log.BBError(readErr))
+	}
+	message := fmt.Sprintf("%s: %s", notDone, refusal.Reason)
+	if !refusal.IsPolicy() {
+		return &toolError{Code: "CEILING_UNAVAILABLE", Message: message}
+	}
+	s.streamRefusedWrite(ctx, w, refusal.Reason)
+	return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: inConsole}
+}
+
+// streamRefusedWrite streams what the gate would for w: one line under the
+// workspace, since the gate refuses before any resource is resolved.
+func (s *Server) streamRefusedWrite(ctx context.Context, w confirmableWrite, reason string) {
+	row := s.refusedWriteRow(ctx, w, reason)
+	row.Parent = common.FormatWorkspace(getWorkspaceID(ctx))
+	row.RequestMetadata.CallerSuppliedUserAgent = internalAPIUserAgent
+	audit.StreamRefusal(ctx, s.profile.RuntimeEnableAuditLogStdout.Load(), row)
+}
+
+// refusedWriteRow is the audit row, without its parent, for a write a tool
+// refuses itself.
+func (*Server) refusedWriteRow(ctx context.Context, w confirmableWrite, reason string) *storepb.AuditLog {
+	delegated, _ := getDelegatedIdentity(ctx)
+	return &storepb.AuditLog{
+		Method:          w.confirmedProcedure(),
+		Resource:        w.confirmedResource(),
+		User:            common.FormatUserEmail(getUserEmail(ctx)),
+		Status:          &spb.Status{Code: int32(codes.PermissionDenied), Message: reason},
+		RequestMetadata: &storepb.RequestMetadata{CallerIp: getCallerIP(ctx)},
+		McpDelegation: &storepb.MCPDelegation{
+			Scope:         delegated.Scope,
+			Resource:      delegated.Resource,
+			ClientId:      delegated.ClientID,
+			CorrelationId: delegated.CorrelationID,
+		},
+	}
 }
 
 // canShowConfirmation reports whether the client declared the form a

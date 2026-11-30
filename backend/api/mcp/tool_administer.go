@@ -201,12 +201,10 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if !canShowConfirmation(req) {
-		return formatToolError(&toolError{
-			Code:       "CONFIRMATION_UNAVAILABLE",
-			Message:    "this MCP client cannot show the confirmation form administer_workspace needs, so the approval rules were not changed",
-			Suggestion: "change them signed in to the Bytebase console: " + link,
-		}), nil, nil
+	if refused := s.refuseBeforeAsking(ctx, req, change, "administer_workspace",
+		"the approval rules were not changed",
+		"change them signed in to the Bytebase console: "+link); refused != nil {
+		return refused, nil, nil
 	}
 
 	// Read on both rounds: the form describes the rules as stored now, and an

@@ -112,12 +112,10 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 		return formatToolError(err), nil, nil
 	}
 	change.fill()
-	if !canShowConfirmation(req) {
-		return formatToolError(&toolError{
-			Code:       "CONFIRMATION_UNAVAILABLE",
-			Message:    "this MCP client cannot show the confirmation form administer_workspace needs, so no workload identity was created",
-			Suggestion: "create it signed in to the Bytebase console: " + link,
-		}), nil, nil
+	if refused := s.refuseBeforeAsking(ctx, req, change, "administer_workspace",
+		"no workload identity was created",
+		"create it signed in to the Bytebase console: "+link); refused != nil {
+		return refused, nil, nil
 	}
 	// Read on both rounds: an answer is acted on only while the grant the form
 	// promises can be made.
