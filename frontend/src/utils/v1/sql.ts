@@ -31,11 +31,7 @@ export const extractSQLRowValuePlain = (value: RowValue | undefined) => {
 
   // First check if there's a formatted stringValue which should take precedence
   if (value.kind?.case === "stringValue") {
-    let stringValue = value.kind.value;
-    if (stringValue.startsWith('"') && stringValue.endsWith('"')) {
-      stringValue = stringValue.replace(/^"|"$/g, "");
-    }
-    return stringValue;
+    return value.kind.value;
   }
 
   // Handle binary data with auto-format detection

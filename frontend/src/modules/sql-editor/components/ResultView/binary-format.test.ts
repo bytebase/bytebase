@@ -35,4 +35,22 @@ describe("detectBinaryFormat", () => {
       detectBinaryFormat({ bytesValue: new Uint8Array([byte]), columnType })
     ).toBe(want);
   });
+
+  test("shows a BIT value whose bytes are printable as binary digits", () => {
+    expect(
+      detectBinaryFormat({
+        bytesValue: new Uint8Array([0x41]),
+        columnType: "BIT",
+      })
+    ).toBe("BINARY");
+  });
+
+  test("shows a printable BINARY value as text", () => {
+    expect(
+      detectBinaryFormat({
+        bytesValue: new Uint8Array([0x41, 0x42]),
+        columnType: "VARBINARY",
+      })
+    ).toBe("TEXT");
+  });
 });

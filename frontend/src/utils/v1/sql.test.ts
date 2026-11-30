@@ -95,6 +95,15 @@ describe("rowValueToSQLLiteral", () => {
     ).toBe("'O''Brien'");
   });
 
+  it("keeps double quotes that are part of a string", () => {
+    expect(
+      rowValueToSQLLiteral(
+        rv({ case: "stringValue", value: '"quoted"' }),
+        Engine.MYSQL
+      )
+    ).toBe(`'"quoted"'`);
+  });
+
   it("escapes backslashes only for MySQL-family engines", () => {
     const value = rv({ case: "stringValue", value: "a\\b" });
     // MySQL treats backslash as an escape character → must double it.
@@ -192,5 +201,19 @@ describe("generateInsertStatementFromRows", () => {
       rows,
     });
     expect(sql).toBe("INSERT INTO `<table_name>` (`id`) VALUES\n  (1);");
+  });
+});
+
+describe("extractSQLRowValuePlain", () => {
+  it.each([
+    '"quoted"',
+    '"',
+    '""',
+    // A JSON column holding a string scalar.
+    '"just a string"',
+  ])("shows the string %s as stored", (value) => {
+    expect(extractSQLRowValuePlain(rv({ case: "stringValue", value }))).toBe(
+      value
+    );
   });
 });

@@ -55,6 +55,11 @@ export const detectBinaryFormat = (params: {
     return "BOOLEAN";
   }
 
+  // A BIT value is a number, even when its bytes happen to be printable.
+  if (columnFormat === "BINARY") {
+    return columnFormat;
+  }
+
   // Readable ASCII text → display as text.
   const isReadableText = byteArray.every((byte) => byte >= 32 && byte <= 126);
   if (isReadableText) {
