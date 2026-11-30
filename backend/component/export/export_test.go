@@ -58,6 +58,24 @@ func TestGetSQLStatementPrefix(t *testing.T) {
 			columnNames:  []string{"a"},
 			want:         "INSERT INTO \"schema1\".\"table1\" (\"a\") VALUES (",
 		},
+		{
+			engine:       storepb.Engine_POSTGRES,
+			resourceList: []base.SchemaResource{{Database: "db1", Schema: "s\"x", Table: "t\"y"}},
+			columnNames:  []string{"c\"z"},
+			want:         "INSERT INTO \"s\"\"x\".\"t\"\"y\" (\"c\"\"z\") VALUES (",
+		},
+		{
+			engine:       storepb.Engine_MYSQL,
+			resourceList: []base.SchemaResource{{Database: "db1", Table: "t`y"}},
+			columnNames:  []string{"c`z"},
+			want:         "INSERT INTO `t``y` (`c``z`) VALUES (",
+		},
+		{
+			engine:       storepb.Engine_CLICKHOUSE,
+			resourceList: []base.SchemaResource{{Database: "db1"}},
+			columnNames:  []string{"a"},
+			want:         "INSERT INTO `<table_name>` (`a`) VALUES (",
+		},
 	}
 	a := assert.New(t)
 
@@ -156,7 +174,7 @@ func TestExportSQL(t *testing.T) {
 					},
 				},
 			},
-			want: "INSERT INTO `<table_name>` (`a`) VALUES ('a\\b');",
+			want: "INSERT INTO `<table_name>` (`a`) VALUES ('a\b');",
 		},
 		{
 			engine:          storepb.Engine_POSTGRES,
@@ -188,7 +206,7 @@ func TestExportSQL(t *testing.T) {
 					},
 				},
 			},
-			want: "INSERT INTO `<table_name>` (`b`) VALUES ( E'a\\\\bc');",
+			want: "INSERT INTO `<table_name>` (`b`) VALUES (E'a\\\\bc');",
 		},
 		{
 			engine:          storepb.Engine_MYSQL,
@@ -204,7 +222,7 @@ func TestExportSQL(t *testing.T) {
 					},
 				},
 			},
-			want: "INSERT INTO `<table_name>` (`a`) VALUES (0x05);",
+			want: "INSERT INTO `<table_name>` (`a`) VALUES (X'05');",
 		},
 	}
 	a := assert.New(t)
@@ -214,6 +232,12 @@ func TestExportSQL(t *testing.T) {
 		a.NoError(err)
 		a.Equal(test.want, string(got))
 	}
+}
+
+func TestExportSQLStringTheEngineCannotHold(t *testing.T) {
+	result := &v1pb.QueryResult{Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: "a\x00b"}}}}}}
+	_, err := SQL(storepb.Engine_POSTGRES, "INSERT INTO \"t\" (\"a\") VALUES (", result)
+	assert.Error(t, err)
 }
 
 func TestGetExcelColumnName(t *testing.T) {
