@@ -1,26 +1,23 @@
 // Package pg implements Bytebase's schema contracts for PostgreSQL on top of
 // omni's pg catalog. The catalog owns the database, multi-file and per-object
-// definitions, the SDL diff and the metadata diff. Bytebase keeps the registry
-// wiring, the backup-schema filter, the legacy index-expression repair in
-// legacy_normalize.go, and the DDL walk-through. CockroachDB has its own
-// catalog in omni and its own package here.
+// definitions, the SDL and metadata diffs, their drop warnings and the DDL
+// walk-through. Bytebase keeps the registry wiring, the backup-schema filter
+// and the legacy index-expression repair in legacy_normalize.go.
 package pg
 
 import (
-	"context"
-	"fmt"
-
 	"google.golang.org/protobuf/proto"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	pganalysis "github.com/bytebase/omni/pg/analysis"
 	"github.com/bytebase/omni/pg/catalog"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
-	"github.com/bytebase/bytebase/backend/plugin/schema/internal/omnicatalog"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
+
+var backupSchema = common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)
 
 func init() {
 	schema.Register(schema.Engine{
@@ -34,12 +31,12 @@ func init() {
 			Sequence:          catalog.SequenceDefinition,
 			MultiFileDatabase: GetMultiFileDatabaseDefinition,
 		},
-		DiffSDLMigration:      pgDiffSDLMigration,
-		DiffMetadataMigration: diffMetadataMigration,
-		SDLDropAdvices:        pgSDLDropAdvices,
+		DiffSDLMigration:      schema.OmniSDLMigration(pganalysis.Engine, backupSchema),
+		DiffMetadataMigration: schema.OmniMetadataMigration(pganalysis.Engine, backupSchema),
+		SDLDropAdvices:        schema.OmniSDLDropAdvices(storepb.Engine_POSTGRES, pganalysis.Engine, backupSchema),
 	}, storepb.Engine_POSTGRES)
 	schema.Register(schema.Engine{
-		WalkThrough: WalkThroughWithContext,
+		WalkThrough: schema.OmniWalkThrough(storepb.Engine_POSTGRES, pganalysis.Engine),
 	}, storepb.Engine_POSTGRES)
 }
 
@@ -95,81 +92,10 @@ func filterBackupSchemaIfNecessary(ctx schema.GetDefinitionContext, metadata *me
 		EventTriggers: metadata.EventTriggers,
 	}
 	for _, schema := range metadata.Schemas {
-		if schema.Name == common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES) {
+		if schema.Name == backupSchema {
 			continue
 		}
 		filtered.Schemas = append(filtered.Schemas, schema)
 	}
 	return filtered
-}
-
-// diffMetadataMigration generates the migration between two synced snapshots
-// with omni's catalog.
-func diffMetadataMigration(oldSchema, newSchema *model.DatabaseMetadata) (string, error) {
-	return catalog.MetadataMigration(context.Background(), omnicatalog.DatabaseProto(oldSchema), omnicatalog.DatabaseProto(newSchema), catalog.MetadataMigrationOptions{
-		SourceSearchPath: getMigrationSearchPath(oldSchema),
-		TargetSearchPath: getMigrationSearchPath(newSchema),
-		SkipSchemas:      []string{common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)},
-	})
-}
-
-// getMigrationSearchPath is getConfiguredSearchPath but keeps an explicitly listed
-// pg_catalog, whose position lets an earlier user schema shadow a built-in.
-func getMigrationSearchPath(d *model.DatabaseMetadata) []string {
-	if d == nil {
-		return nil
-	}
-	return formatSearchPath(model.ParsePGConfiguredSearchPathIncludingSystem(d.GetProto().GetSearchPath()))
-}
-
-func buildMigrationPlan(sourceText, targetText string) (*catalog.MigrationPlan, error) {
-	return catalog.BuildSDLMigrationPlan(sourceText, targetText, catalog.SDLMigrationOptions{
-		SkipSchemas: []string{common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)},
-	})
-}
-
-func pgDiffSDLMigration(sourceSDL, targetSDL, _ string, _ *schema.SDLSessionContextMap) (string, error) {
-	plan, err := buildMigrationPlan(sourceSDL, targetSDL)
-	if err != nil || plan == nil {
-		return "", err
-	}
-	return plan.SQL(), nil
-}
-
-func pgSDLDropAdvices(userSDLText string, currentSchema *model.DatabaseMetadata, _ string) ([]*storepb.Advice, error) {
-	return omnicatalog.PlanSDLDropAdvices(
-		storepb.Engine_POSTGRES,
-		userSDLText,
-		currentSchema,
-		buildMigrationPlan,
-		func(plan *catalog.MigrationPlan) []*storepb.Advice {
-			var advices []*storepb.Advice
-			for _, op := range plan.Ops {
-				switch op.Type {
-				case catalog.OpDropSchema:
-					advices = append(advices, omnicatalog.SDLDropAdvice(fmt.Sprintf("Dropping schema '%s' will result in data loss.", op.ObjectName)))
-				case catalog.OpDropTable:
-					advices = append(advices, omnicatalog.SDLDropAdvice(fmt.Sprintf("Dropping table '%s.%s' will result in data loss.", op.SchemaName, op.ObjectName)))
-				case catalog.OpDropColumn:
-					advices = append(advices, omnicatalog.SDLDropAdvice(fmt.Sprintf("Dropping column from table '%s.%s' will result in data loss.", op.SchemaName, op.ParentObject)))
-				case catalog.OpDropView:
-					advices = append(advices, omnicatalog.SDLDropAdvice(fmt.Sprintf("Dropping view '%s.%s' will affect dependent objects.", op.SchemaName, op.ObjectName)))
-				case catalog.OpDropFunction:
-					advices = append(advices, omnicatalog.SDLDropAdvice(fmt.Sprintf("Dropping function '%s.%s' will affect dependent objects.", op.SchemaName, op.ObjectName)))
-				case catalog.OpDropSequence:
-					advices = append(advices, omnicatalog.SDLDropAdvice(fmt.Sprintf("Dropping sequence '%s.%s' may affect auto-increment columns.", op.SchemaName, op.ObjectName)))
-				case catalog.OpDropType:
-					advices = append(advices, omnicatalog.SDLDropAdvice(fmt.Sprintf("Dropping type '%s.%s' will affect columns using this type.", op.SchemaName, op.ObjectName)))
-				case catalog.OpDropTrigger:
-					advices = append(advices, omnicatalog.SDLDropAdvice(fmt.Sprintf("Dropping trigger '%s' on '%s.%s'.", op.ObjectName, op.SchemaName, op.ParentObject)))
-				case catalog.OpDropConstraint:
-					advices = append(advices, omnicatalog.SDLDropAdvice(fmt.Sprintf("Dropping constraint from table '%s.%s'.", op.SchemaName, op.ParentObject)))
-				case catalog.OpAlterFunction:
-					advices = append(advices, omnicatalog.SDLReplaceAdvice(fmt.Sprintf("Function '%s.%s' definition will be replaced.", op.SchemaName, op.ObjectName)))
-				default:
-				}
-			}
-			return advices
-		},
-	)
 }

@@ -1043,8 +1043,8 @@ func (s *DatabaseService) diffSchemaViaSDL(ctx context.Context, req *v1pb.DiffSc
 func (s *DatabaseService) resolveDiffSchemaTargetSDL(ctx context.Context, req *v1pb.DiffSchemaRequest, engine storepb.Engine) (string, error) {
 	switch target := req.GetTarget().(type) {
 	case *v1pb.DiffSchemaRequest_Schema:
-		// Schema text from GetDatabaseSchema (raw dump) — passed directly.
-		// pgDiffSDLMigration handles LoadSDL/LoadSQL fallback internally.
+		// Schema text from GetDatabaseSchema (raw dump) — passed directly;
+		// PostgreSQL's SDL diff also loads a raw dump.
 		return target.Schema, nil
 	case *v1pb.DiffSchemaRequest_Changelog:
 		targetMetadata, err := s.getSourceDBMetadata(ctx, &v1pb.DiffSchemaRequest{Name: target.Changelog})

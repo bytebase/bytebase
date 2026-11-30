@@ -1,10 +1,10 @@
 package mysql
 
 import (
-	"strings"
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/mysql/catalog"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -20,92 +20,6 @@ func metadataFromSDL(t *testing.T, sdl string) *model.DatabaseMetadata {
 	proto, err := schema.GetDatabaseMetadata(storepb.Engine_MYSQL, sdl)
 	require.NoError(t, err)
 	return model.NewDatabaseMetadata(proto, nil, nil, storepb.Engine_MYSQL, true)
-}
-
-func TestMySQLSDLDropAdvices(t *testing.T) {
-	current := `
-CREATE TABLE author (
-	id INT PRIMARY KEY AUTO_INCREMENT,
-	name VARCHAR(100) NOT NULL,
-	bio TEXT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-CREATE TABLE book (
-	id INT PRIMARY KEY AUTO_INCREMENT,
-	title VARCHAR(200) NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-`
-	meta := metadataFromSDL(t, current)
-
-	t.Run("no_op_no_advices", func(t *testing.T) {
-		advices, err := mysqlSDLDropAdvices(strings.TrimSpace(current), meta, "8.0")
-		require.NoError(t, err)
-		require.Empty(t, advices, "no-op target must yield no advices, got: %+v", advices)
-	})
-
-	t.Run("drop_table_and_column_warn", func(t *testing.T) {
-		target := `
-CREATE TABLE author (
-	id INT PRIMARY KEY AUTO_INCREMENT,
-	name VARCHAR(100) NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-`
-		advices, err := mysqlSDLDropAdvices(strings.TrimSpace(target), meta, "8.0")
-		require.NoError(t, err)
-		require.NotEmpty(t, advices, "destructive target must yield advices")
-
-		for _, a := range advices {
-			require.Equal(t, storepb.Advice_WARNING, a.Status, "drop advice must be WARNING: %+v", a)
-			require.Equal(t, code.SDLDropOperation.Int32(), a.Code, "expected SDLDropOperation code: %+v", a)
-			require.NotContains(t, a.Content, sdlDatabaseContext)
-		}
-
-		joined := ""
-		for _, a := range advices {
-			joined += a.Content + "\n"
-		}
-		require.Contains(t, joined, "book", "expected dropped table named:\n%s", joined)
-		require.Contains(t, joined, "bio", "expected dropped column named:\n%s", joined)
-	})
-
-	t.Run("replace_vs_drop_view_and_function", func(t *testing.T) {
-		currentObj := `
-CREATE TABLE author (id INT PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-CREATE VIEW v_keep AS SELECT id FROM author;
-CREATE VIEW v_drop AS SELECT id FROM author;
-CREATE FUNCTION f_rep(a INT) RETURNS INT DETERMINISTIC RETURN a + 1;
-CREATE FUNCTION f_drop(a INT) RETURNS INT DETERMINISTIC RETURN a;
-`
-		targetObj := `
-CREATE TABLE author (id INT PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-CREATE VIEW v_keep AS SELECT id + 1 AS id FROM author;
-CREATE VIEW v_new AS SELECT id FROM author;
-CREATE FUNCTION f_rep(a INT) RETURNS INT DETERMINISTIC RETURN a + 2;
-CREATE FUNCTION f_new(a INT) RETURNS INT DETERMINISTIC RETURN a;
-`
-		advices, err := mysqlSDLDropAdvices(strings.TrimSpace(targetObj), metadataFromSDL(t, currentObj), "8.0")
-		require.NoError(t, err)
-
-		var drops, replaces []string
-		for _, a := range advices {
-			require.Equal(t, storepb.Advice_WARNING, a.Status)
-			switch a.Code {
-			case code.SDLDropOperation.Int32():
-				drops = append(drops, a.Content)
-			case code.SDLReplaceOperation.Int32():
-				replaces = append(replaces, a.Content)
-			default:
-				t.Fatalf("unexpected advice code %d: %+v", a.Code, a)
-			}
-		}
-		require.ElementsMatch(t, []string{
-			"Dropping view 'v_drop' will affect dependent objects.",
-			"Dropping function 'f_drop' will affect dependent objects.",
-		}, drops)
-		require.ElementsMatch(t, []string{
-			"View 'v_keep' definition will be replaced.",
-			"Function 'f_rep' definition will be replaced.",
-		}, replaces)
-	})
 }
 
 // TestSDLRegistrationsAreMySQLOnly pins that OceanBase is not registered for
@@ -175,14 +89,14 @@ func TestSDLMigrationForwardsSessionContextAndStripsDatabaseContext(t *testing.T
 	sql, err := schema.SDLMigration(storepb.Engine_MYSQL, target, current, "8.0.32")
 	require.NoError(t, err)
 	require.Contains(t, sql, "SET sql_mode = 'PIPES_AS_CONCAT'")
-	require.NotContains(t, sql, sdlDatabaseContext)
+	require.NotContains(t, sql, catalog.DefaultSDLDatabase)
 
 	sourceSDL, err := schema.MetadataToSDL(storepb.Engine_MYSQL, current)
 	require.NoError(t, err)
 	bareSQL, err := schema.DiffSDLMigration(storepb.Engine_MYSQL, sourceSDL, target, "8.0.32")
 	require.NoError(t, err)
 	require.NotContains(t, bareSQL, "SET sql_mode")
-	require.NotContains(t, bareSQL, sdlDatabaseContext)
+	require.NotContains(t, bareSQL, catalog.DefaultSDLDatabase)
 }
 
 func TestSDLRejectsServersBelow80(t *testing.T) {

@@ -3,7 +3,6 @@ package schema
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 
 	metadatapb "github.com/bytebase/omni/metadata"
@@ -70,11 +69,9 @@ type Engine struct {
 	DatabaseMetadata func(string) (*metadatapb.DatabaseSchemaMetadata, error)
 	SDLDropAdvices   func(userSDLText string, currentSchema *model.DatabaseMetadata, engineVersion string) ([]*storepb.Advice, error)
 	// DiffSDLMigration computes migration SQL between two SDL texts.
-	// engineVersion is the target server's version string (e.g. "8.0.32");
-	// engines that do not inspect it accept "". sessionCtx carries per-object
-	// session context from the source schema for MySQL bare-SDL recreates;
-	// nil means bare recreates.
-	DiffSDLMigration      func(sourceSDL, targetSDL, engineVersion string, sessionCtx *SDLSessionContextMap) (string, error)
+	// engineVersion is the target server's version string (e.g. "8.0.32"), or
+	// "". current is the synced schema sourceSDL was rendered from, or nil.
+	DiffSDLMigration      func(sourceSDL, targetSDL, engineVersion string, current *model.DatabaseMetadata) (string, error)
 	DiffMetadataMigration func(oldSchema, newSchema *model.DatabaseMetadata) (string, error)
 	WalkThrough           func(context.Context, WalkThroughContext, *model.DatabaseMetadata, []base.AST) *storepb.Advice
 }
@@ -234,85 +231,6 @@ func GetDatabaseMetadata(engine storepb.Engine, schemaText string) (*metadatapb.
 	return f(schemaText)
 }
 
-// SDLSessionContext is the session state a routine/trigger/event was created under, as
-// stored in the synced metadata: sql_mode, character_set_client, collation_connection,
-// and — events only — the session time_zone. It is the engine-neutral mirror of omni's
-// catalog.SessionContext (the MySQL SDL implementation converts to it); other engines
-// never populate it. Empty strings are legal and preserved verbatim.
-type SDLSessionContext struct {
-	SQLMode             string
-	CharacterSetClient  string
-	CollationConnection string
-	TimeZone            string // events only
-}
-
-// SDLSessionContextMap carries per-object session context for a whole schema, keyed by
-// lower-cased object name within each object kind. It is the out-of-band structured input
-// bytebase hands to the MySQL SDL diff so a declarative recreate re-emits an object under
-// its ORIGINAL session context (the bare SDL text carries none). A nil map or a missing
-// entry simply leaves that object without context (a bare recreate). This lives in the
-// engine-neutral schema layer so SDLMigration can build it from synced metadata without
-// importing any engine's omni catalog; only the MySQL implementation consumes it.
-type SDLSessionContextMap struct {
-	Functions  map[string]SDLSessionContext
-	Procedures map[string]SDLSessionContext
-	Triggers   map[string]SDLSessionContext
-	Events     map[string]SDLSessionContext
-}
-
-// buildSDLSessionContextMap extracts per-object session context from the synced current
-// schema. Keys are lower-cased object names (matching omni's identity folding).
-func buildSDLSessionContextMap(currentSchema *model.DatabaseMetadata) *SDLSessionContextMap {
-	if currentSchema == nil {
-		return nil
-	}
-	proto := currentSchema.GetProto()
-	if proto == nil {
-		return nil
-	}
-	m := &SDLSessionContextMap{
-		Functions:  map[string]SDLSessionContext{},
-		Procedures: map[string]SDLSessionContext{},
-		Triggers:   map[string]SDLSessionContext{},
-		Events:     map[string]SDLSessionContext{},
-	}
-	for _, sm := range proto.GetSchemas() {
-		for _, fn := range sm.GetFunctions() {
-			m.Functions[strings.ToLower(fn.GetName())] = SDLSessionContext{
-				SQLMode:             fn.GetSqlMode(),
-				CharacterSetClient:  fn.GetCharacterSetClient(),
-				CollationConnection: fn.GetCollationConnection(),
-			}
-		}
-		for _, proc := range sm.GetProcedures() {
-			m.Procedures[strings.ToLower(proc.GetName())] = SDLSessionContext{
-				SQLMode:             proc.GetSqlMode(),
-				CharacterSetClient:  proc.GetCharacterSetClient(),
-				CollationConnection: proc.GetCollationConnection(),
-			}
-		}
-		for _, event := range sm.GetEvents() {
-			m.Events[strings.ToLower(event.GetName())] = SDLSessionContext{
-				SQLMode:             event.GetSqlMode(),
-				CharacterSetClient:  event.GetCharacterSetClient(),
-				CollationConnection: event.GetCollationConnection(),
-				TimeZone:            event.GetTimeZone(),
-			}
-		}
-		for _, table := range sm.GetTables() {
-			for _, trigger := range table.GetTriggers() {
-				// Keyed by lower-cased name to match omni's trigger identity folding.
-				m.Triggers[strings.ToLower(trigger.GetName())] = SDLSessionContext{
-					SQLMode:             trigger.GetSqlMode(),
-					CharacterSetClient:  trigger.GetCharacterSetClient(),
-					CollationConnection: trigger.GetCollationConnection(),
-				}
-			}
-		}
-	}
-	return m
-}
-
 // SDLMigration computes the migration SQL from a user-provided SDL text and the
 // current database schema. It converts the current metadata to SDL, then diffs
 // against the user SDL. engineVersion is the target server's version string (e.g.
@@ -323,7 +241,7 @@ func SDLMigration(engine storepb.Engine, userSDLText string, currentSchema *mode
 	if err != nil {
 		return "", errors.Wrap(err, "failed to convert current schema to SDL")
 	}
-	return diffSDLMigrationWithContext(engine, sourceSDL, userSDLText, engineVersion, buildSDLSessionContextMap(currentSchema))
+	return runSDLMigration(engine, sourceSDL, userSDLText, engineVersion, currentSchema)
 }
 
 // SDLDropAdvices analyzes the SDL migration for destructive operations and returns warnings.
@@ -379,15 +297,15 @@ func MetadataToSDL(engine storepb.Engine, meta *model.DatabaseMetadata) (string,
 // target server's version string: MySQL returns an error for a server older than 8.0,
 // and other engines ignore it. Pass "" when no version is known.
 func DiffSDLMigration(engine storepb.Engine, sourceSDL, targetSDL, engineVersion string) (string, error) {
-	return diffSDLMigrationWithContext(engine, sourceSDL, targetSDL, engineVersion, nil)
+	return runSDLMigration(engine, sourceSDL, targetSDL, engineVersion, nil)
 }
 
-func diffSDLMigrationWithContext(engine storepb.Engine, sourceSDL, targetSDL, engineVersion string, sessionCtx *SDLSessionContextMap) (string, error) {
+func runSDLMigration(engine storepb.Engine, sourceSDL, targetSDL, engineVersion string, current *model.DatabaseMetadata) (string, error) {
 	f := engines[engine].DiffSDLMigration
 	if f == nil {
 		return "", notSupportedError(engine, "SDL diff migration")
 	}
-	return f(sourceSDL, targetSDL, engineVersion, sessionCtx)
+	return f(sourceSDL, targetSDL, engineVersion, current)
 }
 
 func GetMultiFileDatabaseDefinition(engine storepb.Engine, ctx GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (*MultiFileSchemaResult, error) {
