@@ -57,6 +57,11 @@ type Server struct {
 	// newServerWithStore does not take, so NewServer binds it and tests replace it.
 	maskingSkipsUnactivated func(ctx context.Context, workspace string) bool
 
+	// checkFeature is LicenseService.IsFeatureEnabled, the check the handlers
+	// make, so a tool refuses an unlicensed write with the handler's sentence.
+	// NewServer binds it and tests replace it.
+	checkFeature func(ctx context.Context, workspace string, feature v1pb.PlanFeature) error
+
 	// planCheckPollBudgetOverride lets tests shorten the plan-check poll budget.
 	// Zero means use the default (planCheckPollBudget).
 	planCheckPollBudgetOverride time.Duration
@@ -102,6 +107,7 @@ func NewServer(stores *store.Store, profile *config.Profile, secret string, inte
 		return review.FindUnapprovableStep(ctx, stores, workspace, issueName)
 	}
 	s.maskingSkipsUnactivated = maskingSkipsUnactivatedUnder(licenses)
+	s.checkFeature = licenses.IsFeatureEnabled
 	return s, nil
 }
 
@@ -153,7 +159,9 @@ func newServerWithTimeouts(stores serverStore, profile *config.Profile, secret s
 		// Until NewServer binds the license, the form warns whenever an
 		// instance is not activated.
 		maskingSkipsUnactivated: func(context.Context, string) bool { return true },
-		timeouts:                timeouts,
+		// Until then the handlers alone check the license.
+		checkFeature: func(context.Context, string, v1pb.PlanFeature) error { return nil },
+		timeouts:     timeouts,
 	}
 	s.registerTools()
 

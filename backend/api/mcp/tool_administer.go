@@ -127,6 +127,10 @@ func (*approvalRulesChange) confirmedProcedure() string {
 }
 func (*approvalRulesChange) confirmedResource() string { return approvalSettingName }
 
+func (*approvalRulesChange) requiredFeature() v1pb.PlanFeature {
+	return v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW
+}
+
 func (s *Server) handleAdministerWorkspace(ctx context.Context, req *mcp.CallToolRequest, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
 	if endpoint, ok := s.openAPIIndex.GetEndpoint(input.OperationID); ok {
 		switch endpoint.Path {

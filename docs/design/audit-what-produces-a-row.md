@@ -144,6 +144,10 @@ option on its response field.
   gate's: one `WARNING` line under the workspace, streamed and not stored, with
   the same caller, method and resource. The line carries no request, which the
   tool has not sent. An unreadable ceiling is an outage and leaves no line.
+- The same tool refuses on the license before it reads the ceiling. A license
+  gate is not a permission check, so that refusal leaves no line, and an
+  attempt on a read-only workspace without the license leaves no ceiling line
+  either.
 - The validate-only rule stays: a validate-only call is skipped only when it
   succeeded.
 - A failed login is a stored row today; a refused call is a new line in the

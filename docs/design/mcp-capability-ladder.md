@@ -251,25 +251,46 @@ and runs it at once in one that cannot, where `decide_issue` and the other confi
 The confirmation covers queries only. A statement filed as an issue runs as a rollout task, under
 the project's approval policy, as the propose and roll out row says.
 
-A confirmed tool answers three questions in a fixed order: does the ceiling serve the write, can the
-client show the form, does the user agree. The earlier answer decides what the later one means: while
-the ceiling refuses the write, another client would not help and a user's yes would change nothing.
-So the tool reads the ceiling live and refuses as the gate would, in the gate's words, before it
-sends a form and before it says that a client cannot show one; `auth.RefuseMCPMethodByCeiling` is the
-one rule and the one sentence both use. Six things follow (BYT-10623):
+A confirmed tool answers four questions in a fixed order: does the license include the write, does
+the ceiling serve it, can the client show the form, does the user agree. The earlier answer decides
+what the later one means: while the license or the ceiling refuses the write, another client would
+not help and a user's yes would change nothing. The license goes first because it limits the console
+too, while the ceiling limits MCP only: on a workspace without the license, raising the ceiling or
+going to the console, which the ceiling's refusal advises, would not help. So the tool checks both
+before it sends a form and before it says that a client cannot show one. It refuses as the handler
+and the gate would, in their words: `LicenseService.IsFeatureEnabled` and
+`auth.RefuseMCPMethodByCeiling` are the one rule and the one sentence for each. These follow
+(BYT-10623):
 
-- The gate still decides every write. The early read only improves the answer, and the ceiling can
-  be lowered while the form is open.
-- For a client that can show the form, the read is the last step before the form. A request the tool
-  refuses, a change already in place and a role request keep their own answers, and the ceiling
-  cannot change unseen while the tool prepares the form.
-- For a client that cannot, the read stands where the form check does. What a tool checks before that
-  keeps its own answer.
-- A call that carries an answer to a form this server signed shows no form, so nothing is read early:
-  a decline is reported as a decline, and a write it sends meets the gate.
+- The handler and the gate still decide every write. The early checks only improve the answer, and
+  the license can lapse or the ceiling be lowered while the form is open.
+- For a client that can show the form, the checks are the last step before the form. A request the
+  tool refuses, a change already in place and a role request keep their own answers, and a change
+  to the license or the ceiling while the tool prepares the form is not missed.
+- For a client that cannot, the checks stand where the form check does. What a tool checks before
+  that keeps its own answer.
+- A call that carries an answer to a form this server signed shows no form, so nothing is checked
+  early: a decline is reported as a decline, and a write it sends meets the gate and the handler.
 - A ceiling that cannot be read refuses the call as a retryable outage, never as a policy refusal.
-- The early refusal is streamed as the gate's is, and not stored
-  ([audit-what-produces-a-row.md](audit-what-produces-a-row.md)). An outage is not streamed.
+- A license that cannot be read counts as Free (`LoadEffectiveSubscription`), so the call gets the
+  license refusal and not an outage. The handler reads the license the same way, through the same
+  cache, so it would refuse that write too. A license refusal leaves the ceiling unread.
+- The early ceiling refusal is streamed as the gate's is, and not stored
+  ([audit-what-produces-a-row.md](audit-what-produces-a-row.md)). An outage is not streamed, and
+  neither is a license refusal.
+
+A write declares the plan feature its handler requires. Approval rules need
+`FEATURE_APPROVAL_WORKFLOW`; masking rules, and granting or revoking an exemption, need
+`FEATURE_DATA_MASKING`. A test drives these four writes into the real handlers on Free and holds the
+two refusals to one sentence. An issue decision, the just-in-time access toggle, an added instance
+and a workload identity declare none, because no handler refuses them for a feature; when a
+confirmed write's handler gains a feature check, the write must declare that feature too.
+
+Adding an instance meets the plan's limits instead: how many instances the workspace may hold and
+how many may be activated. They are not checked early. The answer rests on a count that another
+write can change, and the store decides it under a lock at the insert. The plan alone does not
+settle it either, since the user can make room in the console, or add the instance without
+activating it.
 
 `query_database` needs no early read: its form opens only on `Query`'s answer that a statement may
 write, and `Query` applies the read-only clamp before it gives that answer.
