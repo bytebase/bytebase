@@ -410,11 +410,12 @@ func omniChanges(extractor omnianalysis.ChangeExtractor, database, schema string
 		summary.ChangedResources.AddTable(resource.Database, resource.Schema, &storepb.ChangedResourceTable{Name: resource.Table}, resource.AffectsData)
 	}
 	for _, dml := range changes.DMLStatements {
-		text := dml.Text
+		text, shape := dml.Text, dml.Shape
 		if dml.SearchPath != nil {
-			text = WithSearchPath(text, dml.SearchPath)
+			text, shape = WithSearchPath(text, dml.SearchPath), WithSearchPath(shape, dml.SearchPath)
 		}
 		summary.DMLStatements = append(summary.DMLStatements, text)
+		summary.DMLShapes = append(summary.DMLShapes, shape)
 	}
 	return summary, nil
 }

@@ -431,6 +431,9 @@ type ChangeSummary struct {
 	// A statement that runs after the sheet changes the search path starts with WithSearchPath's
 	// prefix, which the driver splits off and runs before the EXPLAIN.
 	DMLStatements []string
+	// DMLShapes holds the shape of each DMLStatements entry: statements of one
+	// shape differ only in literals, spacing, and comments.
+	DMLShapes []string
 	// DMLCount counts the DML statements, including those DMLStatements omits.
 	DMLCount int
 	// InsertCount counts the rows of INSERT ... VALUES statements.
