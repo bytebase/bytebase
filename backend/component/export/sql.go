@@ -70,8 +70,10 @@ func SQLToWriter(w io.Writer, engine storepb.Engine, statementPrefix string, res
 }
 
 // SQLStatementPrefix generates the INSERT INTO statement prefix. A query whose
-// table is not resolved to exactly one table writes a placeholder table name.
-func SQLStatementPrefix(engine storepb.Engine, resourceList []base.SchemaResource, columnNames []string) (string, error) {
+// table is not resolved to exactly one table writes a placeholder table name. A
+// table with no schema is qualified with its database when that is not
+// database, the one the query ran in.
+func SQLStatementPrefix(engine storepb.Engine, database string, resourceList []base.SchemaResource, columnNames []string) (string, error) {
 	writer, err := literalWriter(engine)
 	if err != nil {
 		return "", err
@@ -80,8 +82,12 @@ func SQLStatementPrefix(engine storepb.Engine, resourceList []base.SchemaResourc
 	if len(resourceList) == 1 && resourceList[0].Table != "" {
 		resource := resourceList[0]
 		table = writer.QuoteIdentifier(resource.Table)
-		if resource.Schema != "" {
+		switch {
+		case resource.Schema != "":
 			table = writer.QuoteIdentifier(resource.Schema) + "." + table
+		case resource.Database != "" && resource.Database != database:
+			table = writer.QuoteIdentifier(resource.Database) + "." + table
+		default:
 		}
 	}
 	var columnTokens []string

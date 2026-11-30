@@ -1407,7 +1407,7 @@ func exportSQLWithContext(
 	if err != nil {
 		return errors.Wrapf(err, "failed to extract resource list")
 	}
-	statementPrefix, err := export.SQLStatementPrefix(instance.Metadata.GetEngine(), resourceList, result.ColumnNames)
+	statementPrefix, err := export.SQLStatementPrefix(instance.Metadata.GetEngine(), database.DatabaseName, resourceList, result.ColumnNames)
 	if err != nil {
 		return err
 	}

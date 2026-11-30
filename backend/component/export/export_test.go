@@ -76,11 +76,23 @@ func TestGetSQLStatementPrefix(t *testing.T) {
 			columnNames:  []string{"a"},
 			want:         "INSERT INTO `<table_name>` (`a`) VALUES (",
 		},
+		{
+			engine:       storepb.Engine_MYSQL,
+			resourceList: []base.SchemaResource{{Database: "db2", Table: "t"}},
+			columnNames:  []string{"a"},
+			want:         "INSERT INTO `db2`.`t` (`a`) VALUES (",
+		},
+		{
+			engine:       storepb.Engine_MARIADB,
+			resourceList: []base.SchemaResource{{Database: "d`b", Table: "t"}},
+			columnNames:  []string{"a"},
+			want:         "INSERT INTO `d``b`.`t` (`a`) VALUES (",
+		},
 	}
 	a := assert.New(t)
 
 	for _, test := range tests {
-		got, err := SQLStatementPrefix(test.engine, test.resourceList, test.columnNames)
+		got, err := SQLStatementPrefix(test.engine, "db1", test.resourceList, test.columnNames)
 		a.NoError(err)
 		a.Equal(test.want, got)
 	}
