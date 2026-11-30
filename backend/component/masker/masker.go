@@ -567,7 +567,7 @@ func (m *MD5Masker) Mask(data *MaskData) *v1pb.RowValue {
 		s := t.In(z).Format(time.RFC3339Nano)
 		return &v1pb.RowValue{
 			Kind: &v1pb.RowValue_StringValue{
-				StringValue: string(middle([]byte(s))),
+				StringValue: f(s),
 			},
 		}
 	default:
