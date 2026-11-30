@@ -309,13 +309,12 @@
       "open": "Open rule draft",
       "opened": "Opened rule draft",
       "queue": {
-        "created": "Created",
         "editing": "Editing",
         "needs-recheck": "Masking rules or semantic types changed. Recheck drafts before continuing.",
         "pending": "Pending",
         "recheck": "Recheck drafts",
         "review": "Review",
-        "title": "Rule drafts"
+        "title": "Drafts to review ({{count}})"
       },
       "review-many": "Review {{count}} rule drafts",
       "scope": "Database scope",

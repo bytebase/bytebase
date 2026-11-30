@@ -309,13 +309,12 @@
       "open": "打开规则草稿",
       "opened": "已打开规则草稿",
       "queue": {
-        "created": "已创建",
         "editing": "编辑中",
         "needs-recheck": "脱敏规则或语义类型已更改。请重新检查草稿后再继续。",
         "pending": "待处理",
         "recheck": "重新检查草稿",
         "review": "审核",
-        "title": "规则草稿"
+        "title": "待审核草稿 ({{count}})"
       },
       "review-many": "审核 {{count}} 条规则草稿",
       "scope": "数据库范围",

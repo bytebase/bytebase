@@ -309,13 +309,12 @@
       "open": "Mở bản nháp quy tắc",
       "opened": "Đã mở bản nháp quy tắc",
       "queue": {
-        "created": "Đã tạo",
         "editing": "Đang chỉnh sửa",
         "needs-recheck": "Quy tắc che dữ liệu hoặc loại ngữ nghĩa đã thay đổi. Hãy kiểm tra lại bản nháp trước khi tiếp tục.",
         "pending": "Đang chờ",
         "recheck": "Kiểm tra lại bản nháp",
         "review": "Xem lại",
-        "title": "Bản nháp quy tắc"
+        "title": "Bản nháp cần xem lại ({{count}})"
       },
       "review-many": "Xem lại {{count}} bản nháp quy tắc",
       "scope": "Phạm vi cơ sở dữ liệu",

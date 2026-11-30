@@ -309,13 +309,12 @@
       "open": "Abrir borrador de regla",
       "opened": "Borrador de regla abierto",
       "queue": {
-        "created": "Creado",
         "editing": "En edición",
         "needs-recheck": "Las reglas de enmascaramiento o los tipos semánticos han cambiado. Revalida los borradores antes de continuar.",
         "pending": "Pendiente",
         "recheck": "Revalidar borradores",
         "review": "Revisar",
-        "title": "Borradores de reglas"
+        "title": "Borradores por revisar ({{count}})"
       },
       "review-many": "Revisar {{count}} borradores de reglas",
       "scope": "Alcance de bases de datos",

@@ -97,6 +97,10 @@ const {
   guard: vi.fn(),
   state: {
     environmentList: [],
+    databasesByName: {} as Record<string, { name: string; instanceResource: { title: string } }>,
+    projectsByName: {} as Record<string, { name: string; title: string }>,
+    getProjectByName: vi.fn<(name: string) => { name: string; title: string }>(),
+    getOrFetchProjectByName: vi.fn(async () => undefined),
     getOrFetchPolicyByParentAndType: vi.fn(),
     fetchPolicyByParentAndType: vi.fn(),
     getOrFetchSettingByName: vi.fn(async () => undefined),
@@ -289,26 +293,39 @@ vi.mock("@/stores/app", () => ({
   ),
 }));
 vi.mock("@/stores", () => ({ pushNotification: vi.fn() }));
-vi.mock("@/types/proto-es/google/type/expr_pb", () => ({ ExprSchema: {} }));
-vi.mock("@/types/proto-es/v1/org_policy_service_pb", () => ({
+vi.mock("@/types/proto-es/google/type/expr_pb", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/types/proto-es/google/type/expr_pb")>(),
+  ExprSchema: {},
+}));
+vi.mock("@/types/proto-es/v1/org_policy_service_pb", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/types/proto-es/v1/org_policy_service_pb")>(),
   MaskingRulePolicy_MaskingRuleSchema: {},
   MaskingRulePolicySchema: {},
   PolicyResourceType: { WORKSPACE: 1 },
   PolicyType: { MASKING_RULE: 1 },
 }));
-vi.mock("@/types/proto-es/v1/setting_service_pb", () => ({
+vi.mock("@/types/proto-es/v1/setting_service_pb", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/types/proto-es/v1/setting_service_pb")>(),
   GetSettingRequestSchema: {},
   SettingSchema: {},
   Setting_SettingName: { DATA_CLASSIFICATION: 2, SEMANTIC_TYPES: 1 },
 }));
-vi.mock("@/types/proto-es/v1/subscription_service_pb", () => ({
+vi.mock("@/types/proto-es/v1/subscription_service_pb", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/types/proto-es/v1/subscription_service_pb")>(),
   PlanFeature: { FEATURE_DATA_MASKING: 1 },
 }));
-vi.mock("@bufbuild/protobuf", () => ({
+vi.mock("@bufbuild/protobuf", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@bufbuild/protobuf")>(),
   create: (_schema: unknown, init?: Record<string, unknown>) => ({ ...init }),
 }));
 vi.mock("uuid", () => ({ v4: vi.fn(() => "new-rule") }));
 vi.mock("@/utils", () => ({
+  isNullOrUndefined: (value: unknown) => value === null || value === undefined,
+  extractDatabaseResourceName: () => ({
+    databaseName: "app_db",
+    instanceName: "example-postgres",
+  }),
+  extractProjectResourceName: (name: string) => name.slice("projects/".length),
   arraySwap: (items: unknown[], a: number, b: number) => {
     [items[a], items[b]] = [items[b], items[a]];
   },
@@ -395,6 +412,10 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue([{ exprKind: { case: "callExpr" } }]);
   state.hasPermission = true;
+  state.databasesByName = {};
+  state.projectsByName = {};
+  state.getProjectByName.mockImplementation((name) => state.projectsByName[name] ?? { name: "projects/unknown", title: "Unknown project" });
+  state.getOrFetchProjectByName.mockReset().mockResolvedValue(undefined);
   state.availableSemanticTypeIds = ["DEFAULT", "PARTIAL", "CUSTOM"];
   validateCondition.mockReturnValue(true);
   state.hasInstanceFeature.mockReturnValue(true);
@@ -849,12 +870,12 @@ describe("GlobalMaskingPage", () => {
       { ...agentDraft, title: "Unchanged second draft", condition: conditionA, scope: scopeA },
     ], agentContext));
     const queue = screen.getByRole("region", { name: "agent.masking-rule-draft.queue.title" });
-    expect(within(queue).getAllByText(scopeA.project)).toHaveLength(2);
+    expect(within(queue).getAllByText("scope-a")).toHaveLength(2);
     const snapshot = await getMaskingRuleEditorSnapshot(agentContext);
     convertCondition.mockResolvedValue([conditionB]);
     await act(async () => applyMaskingRuleDraftInEditor({ ...agentDraft, title: "Replacement draft", condition: conditionB, scope: scopeB }, snapshot!, agentContext));
-    expect(within(queue).getAllByText(scopeA.project)).toHaveLength(1);
-    expect(within(queue).getByText(scopeB.project)).toBeInTheDocument();
+    expect(within(queue).getAllByText("scope-a")).toHaveLength(1);
+    expect(within(queue).getByText("scope-b")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "agent.masking-rule-draft.queue.review" }));
     await screen.findByDisplayValue("Unchanged second draft");
     fireEvent.click(screen.getByRole("button", { name: "agent.masking-rule-draft.queue.review" }));
@@ -877,12 +898,78 @@ describe("GlobalMaskingPage", () => {
     fireEvent.click(create());
     await waitFor(() => expect(state.upsertPolicy).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(create()).toBeEnabled());
+    const queue = screen.getByRole("region", { name: "agent.masking-rule-draft.queue.title" });
+    expect(within(queue).getByText(agentDraft.title)).toBeInTheDocument();
+    expect(within(queue).getByText("Second draft")).toBeInTheDocument();
     fireEvent.click(create());
     await waitFor(() => expect(state.upsertPolicy).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole("textbox", { name: prefix + "name" })).not.toBeInTheDocument());
     expect(savedRules()).toHaveLength(fixtures.length + 1);
-    expect(screen.getByText("agent.masking-rule-draft.queue.created")).toBeInTheDocument();
+    expect(within(queue).queryByText(agentDraft.title)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: agentDraft.title })).toBeInTheDocument();
+    expect(screen.queryByText("agent.masking-rule-draft.queue.created")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "agent.masking-rule-draft.queue.review" })).toBeInTheDocument();
+  });
+
+  it("removes the completed queue and restores native actions after the last save", async () => {
+    await renderPage();
+    state.upsertPolicy.mockImplementation(async (request) => {
+      const { policy } = request as { policy: { policy: unknown } };
+      state.getOrFetchPolicyByParentAndType.mockResolvedValue(policy);
+    });
+    await act(async () => openMaskingRuleDraftsInEditor([agentDraft, { ...agentDraft, title: "Second draft" }], agentContext));
+    fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: prefix + "name" })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "agent.masking-rule-draft.queue.review" }));
+    await screen.findByDisplayValue("Second draft");
+    fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: prefix + "name" })).not.toBeInTheDocument());
+
+    expect(screen.queryByRole("region", { name: "agent.masking-rule-draft.queue.title" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: agentDraft.title })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Second draft" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: prefix + "create-rule" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: prefix + "re-order" })).toBeEnabled();
+    expect(screen.getAllByRole("button", { name: prefix + "edit-rule" }).every((button) => !button.hasAttribute("disabled"))).toBe(true);
+    expect(guard).toHaveBeenLastCalledWith(false);
+    expect(savedRules()).toHaveLength(fixtures.length + 2);
+  });
+
+  it("keeps a canceled draft available in the unfinished queue", async () => {
+    await renderPage();
+    await act(async () => openMaskingRuleDraftsInEditor([agentDraft, { ...agentDraft, title: "Second draft" }], agentContext));
+    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    const queue = screen.getByRole("region", { name: "agent.masking-rule-draft.queue.title" });
+    expect(within(queue).getByText(agentDraft.title)).toBeInTheDocument();
+    expect(within(queue).getByText("Second draft")).toBeInTheDocument();
+    const canceledRow = within(queue).getByText(agentDraft.title).closest("li")!;
+    fireEvent.click(within(canceledRow).getByRole("button", { name: "agent.masking-rule-draft.queue.review" }));
+    await screen.findByDisplayValue(agentDraft.title);
+    expect(state.upsertPolicy).not.toHaveBeenCalled();
+    expect(guard).toHaveBeenLastCalledWith(true);
+  });
+
+  it.each([true, false])("shows readable database and instance names with cached metadata %s", async (cached) => {
+    const database = "projects/example-project/instances/example-postgres/databases/app_db";
+    if (cached) state.databasesByName[database] = { name: database, instanceResource: { title: "Example PostgreSQL" } };
+    await renderPage();
+    const draft = { ...agentDraft, scope: { kind: "database" as const, project: "projects/example-project", database } };
+    await act(async () => openMaskingRuleDraftsInEditor([draft, { ...draft, title: "Second draft" }], agentContext));
+    const queue = screen.getByRole("region", { name: "agent.masking-rule-draft.queue.title" });
+    expect(within(queue).getAllByText("app_db")).toHaveLength(2);
+    expect(within(queue).getAllByText(cached ? "Example PostgreSQL" : "example-postgres")).toHaveLength(2);
+    expect(queue).not.toHaveTextContent(database);
+    expect(within(queue).getAllByText("Default")).toHaveLength(2);
+  });
+
+  it("shows project titles instead of resource paths in the unfinished queue", async () => {
+    state.projectsByName["projects/example-project"] = { name: "projects/example-project", title: "Example Project" };
+    await renderPage();
+    const draft = { ...agentDraft, scope: { kind: "project" as const, project: "projects/example-project" } };
+    await act(async () => openMaskingRuleDraftsInEditor([draft, { ...draft, title: "Second draft" }], agentContext));
+    const queue = screen.getByRole("region", { name: "agent.masking-rule-draft.queue.title" });
+    expect(within(queue).getAllByText("Example Project")).toHaveLength(2);
+    expect(queue).not.toHaveTextContent("projects/example-project");
   });
 
   it.each(["policy", "semantic"])("requires explicit recheck after external %s drift and preserves edits", async (kind) => {
@@ -1022,6 +1109,7 @@ describe("GlobalMaskingPage", () => {
     );
     expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveFocus();
     expect(screen.getByRole("combobox")).toHaveValue("DEFAULT");
+    expect(screen.queryByRole("region", { name: "agent.masking-rule-draft.queue.title" })).not.toBeInTheDocument();
     expect(state.upsertPolicy).not.toHaveBeenCalled();
     expect(guard).toHaveBeenLastCalledWith(true);
     const editor = screen.getAllByRole("listitem").at(-1)!;
