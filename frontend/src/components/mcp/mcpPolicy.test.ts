@@ -15,7 +15,7 @@ import {
 
 describe("MCP_CAPABILITY_CHOICES", () => {
   // This list is the bundle's copy of the gate's serving table
-  // (mcpServingClasses, backend/api/v1/mcp_gate.go), and it decides two things:
+  // (mcpServingClasses, backend/api/auth/mcp_ceiling.go), and it decides two things:
   // which ceilings the settings radio offers, and which ones the consent page
   // will disclose. A capability a release adds to the enum and forgets here
   // ships a settings page that cannot select it and a consent page that

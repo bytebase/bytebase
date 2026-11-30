@@ -4,7 +4,7 @@ import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
 /**
  * The two tiers a capability row can belong to. They are the product's words
  * for the READ and WRITE method classes the gate serves (`mcpServingClasses`,
- * backend/api/v1/mcp_gate.go), and a mode serves whole tiers — never part of
+ * backend/api/auth/mcp_ceiling.go), and a mode serves whole tiers — never part of
  * one.
  */
 export type MCPCapabilityTier = "read" | "write";
@@ -85,7 +85,7 @@ export const MCP_CAPABILITY_ROWS: readonly MCPCapabilityRow[] = [
 
 /**
  * The bundle's copy of the ceiling the gate evaluates (`mcpServingClasses`,
- * backend/api/v1/mcp_gate.go).
+ * backend/api/auth/mcp_ceiling.go).
  *
  * A table rather than a switch, because a switch is exhaustive over the modes
  * and not over the tiers: a comparison against the tiers that exist today
