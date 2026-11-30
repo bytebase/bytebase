@@ -736,7 +736,7 @@ function AgentExpressionDraftActions({
           {t("cel.agent-help.invalid")}
         </p>
       )}
-      <AgentActionGroup>
+      <AgentActionGroup align="start">
         {canApplySelector && (
           <AgentPrimaryAction
             type="button"
@@ -842,7 +842,7 @@ function IssueCommentDraftButton({
           {action.comment}
         </p>
       </details>
-      <AgentActionGroup>
+      <AgentActionGroup align="start">
         <AgentPrimaryAction
           data-agent-action-draft-issue-comment
           disabled={loading}
@@ -1786,7 +1786,7 @@ export function AgentChat({
                           semanticTypeDraftAction ||
                           msg.metadata?.accessRequestDraft ||
                           actionReceipts?.length) && (
-                          <AgentActionGroup className="mt-2">
+                          <AgentActionGroup align="start" className="mt-2">
                             {actionReceipts?.length ? (
                               <div className="flex min-w-0 flex-col gap-2">
                                 {actionReceipts.map((receipt) => (

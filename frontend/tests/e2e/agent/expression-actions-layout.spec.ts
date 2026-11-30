@@ -35,7 +35,7 @@ async function expectContained(element: Locator, container: Locator) {
   }).toBe(true);
 }
 
-for (const width of [320, 390]) {
+for (const width of [320, 390, 1440]) {
   test(`a real CEL editor exposes two final unsaved expression actions at ${width}px`, async ({ page, provider }, testInfo) => {
     const env = loadTestEnv();
     await env.api.login(env.adminEmail, env.adminPassword);
@@ -78,13 +78,13 @@ for (const width of [320, 390]) {
       return {
         final: node.parentElement?.lastElementChild === node,
         top: bounds.top,
-        right: bounds.right,
+        left: bounds.left,
         wrap: getComputedStyle(node).flexWrap,
         buttons: Array.from(node.querySelectorAll("button"), (button) => {
           const rect = button.getBoundingClientRect();
           return {
             top: Math.round(rect.top),
-            right: rect.right,
+            left: rect.left,
             overflow: button.scrollWidth - button.clientWidth,
           };
         }),
@@ -97,10 +97,10 @@ for (const width of [320, 390]) {
     const rows = new Map<number, number>();
     for (const button of geometry.buttons) {
       expect(button.overflow).toBeLessThanOrEqual(1);
-      rows.set(button.top, Math.max(rows.get(button.top) ?? 0, button.right));
+      rows.set(button.top, Math.min(rows.get(button.top) ?? Infinity, button.left));
     }
-    for (const right of rows.values()) {
-      expect(Math.abs(right - geometry.right)).toBeLessThanOrEqual(1);
+    for (const left of rows.values()) {
+      expect(Math.abs(left - geometry.left)).toBeLessThanOrEqual(1);
     }
     for (const element of [pre, hint, selector, raw]) {
       await expectContained(element, agent);

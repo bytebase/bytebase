@@ -165,7 +165,7 @@ export function SemanticTypeDraftButton({
           {t("agent.semantic-type-draft.unavailable")}
         </Alert>
       )}
-      <AgentActionGroup>
+      <AgentActionGroup align="start">
         <AgentPrimaryAction
           data-agent-action-draft-semantic-type
           loading={loading}

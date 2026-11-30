@@ -182,7 +182,7 @@ export function MaskingExemptionDraftButton({
           {t("agent.masking-exemption-draft.unavailable")}
         </Alert>
       )}
-      <AgentActionGroup>
+      <AgentActionGroup align="start">
         <AgentPrimaryAction
           data-agent-action-draft-masking-exemption
           actionKind={source ? "apply" : "open"}

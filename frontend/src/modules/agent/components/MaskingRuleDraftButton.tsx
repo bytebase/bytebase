@@ -183,7 +183,7 @@ export function MaskingRuleDraftButton({
           {t("agent.masking-rule-draft.unavailable")}
         </Alert>
       )}
-      <AgentActionGroup>
+      <AgentActionGroup align="start">
         <AgentPrimaryAction
           data-agent-action-draft-masking-rule
           actionKind={source ? "apply" : "open"}
