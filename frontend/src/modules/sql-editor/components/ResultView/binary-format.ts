@@ -140,6 +140,8 @@ export const getBinaryFormatByColumnType = (
     columnType === "varbinary(max)" ||
     columnType === "raw" ||
     columnType === "long raw" ||
+    // Oracle's driver names LONG RAW and BLOB columns LONGRAW.
+    columnType === "longraw" ||
     columnType === "geometry" ||
     columnType === "geography" ||
     columnType === "point" ||
