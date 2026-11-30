@@ -11,6 +11,7 @@ import (
 	"github.com/zeebo/xxh3"
 
 	lsp "github.com/bytebase/lsp-protocol"
+	omnianalysis "github.com/bytebase/omni/analysis"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store/model"
@@ -88,6 +89,7 @@ type Engine struct {
 	ExtractChanged       ExtractChangedResourcesFunc
 	TransformDMLToSelect TransformDMLToSelectFunc
 	GenerateRestoreSQL   GenerateRestoreSQLFunc
+	DatabaseCreator      omnianalysis.DatabaseCreator
 }
 
 // Register registers every non-nil capability in spec for each target engine.
@@ -164,6 +166,10 @@ func mergeEngine(cur *Engine, spec Engine, engine storepb.Engine) {
 		checkDup(cur.GenerateRestoreSQL != nil, "GenerateRestoreSQL")
 		cur.GenerateRestoreSQL = spec.GenerateRestoreSQL
 	}
+	if spec.DatabaseCreator != nil {
+		checkDup(cur.DatabaseCreator != nil, "DatabaseCreator")
+		cur.DatabaseCreator = spec.DatabaseCreator
+	}
 }
 
 // ValidateSQLForEditor validates the SQL statement for editor.
@@ -194,6 +200,29 @@ func ValidateSQLForEditor(engine storepb.Engine, statement string) (bool, bool, 
 // package init functions before any request runs.
 func HasQueryValidator(engine storepb.Engine) bool {
 	return engines[engine].ValidateQuery != nil
+}
+
+// CreateDatabaseRequest is a database to create and the options it is created with.
+type CreateDatabaseRequest = omnianalysis.CreateDatabaseRequest
+
+// CheckCreateDatabase checks the character set, collation and owner a database
+// of engine is created with. An engine with no creator requires a character set
+// and a collation.
+func CheckCreateDatabase(engine storepb.Engine, request CreateDatabaseRequest) error {
+	creator := engines[engine].DatabaseCreator
+	if creator == nil {
+		return omnianalysis.RequireCharacterSetAndCollation(engine.String(), request)
+	}
+	return creator.CheckCreateDatabase(request)
+}
+
+// CreateDatabaseStatement returns the script that creates a database of engine.
+func CreateDatabaseStatement(engine storepb.Engine, request CreateDatabaseRequest) (string, error) {
+	creator := engines[engine].DatabaseCreator
+	if creator == nil {
+		return "", errors.Errorf("unsupported database type %s", engine)
+	}
+	return creator.CreateDatabase(request), nil
 }
 
 // ExtractChangedResources extracts the changed resources from the SQL.

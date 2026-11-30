@@ -83,6 +83,9 @@ func OmniEngine(engines ...any) Engine {
 				return omniRestoreSQL(ctx, generator, rCtx, statement, backupItem)
 			}
 		}
+		if creator, ok := engine.(omnianalysis.DatabaseCreator); ok {
+			e.DatabaseCreator = creator
+		}
 		if completer, ok := engine.(omnianalysis.Completer); ok {
 			e.Complete = func(ctx context.Context, cCtx CompletionContext, statement string, caretLine int, caretOffset int) ([]Candidate, error) {
 				return omniComplete(ctx, completer, cCtx, statement, caretLine, caretOffset), nil
