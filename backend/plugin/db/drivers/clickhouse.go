@@ -42,11 +42,8 @@ var clickhouseSpec = spec{
 			ExplainFormat:  queryContext.Option.GetExplainFormat().String(),
 			MaxResultBytes: queryContext.MaximumSQLResultSize,
 		}, util.SessionQueryOptions{
-			// A statement's error does not say whether the connection survived
-			// it: a server exception leaves it in sync, while a decode or
-			// protocol error leaves it unusable.
 			ShouldDiscardResults: func(ctx context.Context, session odriver.Session, results []*odriver.Result) bool {
-				return firstError(results) != nil && !sessionAnswers(ctx, session)
+				return !omnich.SessionSurvived(ctx, session, results)
 			},
 		}, util.QueryResultOptions{
 			ClearExplainPlan: queryContext.Explain,
@@ -77,23 +74,4 @@ func clickhouseConfig(dataSource *storepb.DataSource, password, database string)
 		Params: dataSource.GetExtraConnectionParameters(),
 		TLS:    tlsFn,
 	}, nil
-}
-
-func firstError(results []*odriver.Result) error {
-	for _, result := range results {
-		if result.Err != nil {
-			return result.Err
-		}
-	}
-	return nil
-}
-
-// sessionAnswers reports whether the session can still run a trivial
-// statement. It is called only after a statement failed.
-func sessionAnswers(ctx context.Context, session odriver.Session) bool {
-	results, err := session.Query(ctx, "SELECT 1", odriver.QueryOptions{})
-	if err != nil || len(results) != 1 {
-		return false
-	}
-	return results[0].Err == nil
 }

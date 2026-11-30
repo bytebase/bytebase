@@ -71,9 +71,8 @@ type spec struct {
 	// explainFormats are the plan formats the engine's omni driver states.
 	explainFormats []string
 
-	ping         func(ctx context.Context, d *Driver) error
-	syncInstance func(ctx context.Context, d *Driver) (*db.InstanceMetadata, error)
-	dump         func(ctx context.Context, d *Driver, out io.Writer, metadata *metadatapb.DatabaseSchemaMetadata) error
+	ping func(ctx context.Context, d *Driver) error
+	dump func(ctx context.Context, d *Driver, out io.Writer, metadata *metadatapb.DatabaseSchemaMetadata) error
 }
 
 // Driver is Bytebase's driver for every engine, over the engine's omni driver.
@@ -136,14 +135,6 @@ func (d *Driver) Execute(ctx context.Context, statement string, opts db.ExecuteO
 // QueryConn runs a script for the SQL editor.
 func (d *Driver) QueryConn(ctx context.Context, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
 	return d.spec.query(ctx, d, statement, queryContext)
-}
-
-// SyncInstance reads the server version, its databases and its roles.
-func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error) {
-	if d.spec.syncInstance != nil {
-		return d.spec.syncInstance(ctx, d)
-	}
-	return d.OmniAdapter.SyncInstance(ctx)
 }
 
 // Dump writes the database's schema DDL.
