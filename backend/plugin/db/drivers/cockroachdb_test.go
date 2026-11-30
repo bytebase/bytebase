@@ -140,6 +140,30 @@ func TestCockroachDBExplainFormat(t *testing.T) {
 	require.Equal(t, "TEXT", util.OmniExplainFormat(v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED, "TEXT", v1pb.QueryOption_JSON))
 }
 
+func TestCockroachDBQueryFormatsOutOfRangeTimestamps(t *testing.T) {
+	sess := &stubPGSession{
+		queryFn: func(_ context.Context, script string, _ odriver.QueryOptions) ([]*odriver.Result, error) {
+			return []*odriver.Result{{
+				Statement: script,
+				Columns:   []odriver.Column{{Name: "bc", TypeName: "TIMESTAMPTZ"}, {Name: "far", TypeName: "TIMESTAMP"}, {Name: "ok", TypeName: "TIMESTAMP"}},
+				Rows: [][]odriver.Value{{
+					{Kind: odriver.TimestampTZ, Time: time.Date(-43, 3, 15, 12, 0, 0, 0, time.UTC)},
+					{Kind: odriver.Timestamp, Time: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)},
+					{Kind: odriver.Timestamp, Time: time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)},
+				}},
+			}}, nil
+		},
+	}
+	d := &Driver{spec: cockroachdbSpec, OmniAdapter: util.OmniAdapter{Driver: &stubPGDriver{session: sess}}}
+
+	results, err := d.QueryConn(context.Background(), "SELECT bc, far, ok", db.QueryContext{MaximumSQLResultSize: 1 << 20})
+	require.NoError(t, err)
+	values := results[0].GetRows()[0].GetValues()
+	require.Equal(t, "0044-03-15 12:00:00+00 BC", values[0].GetStringValue())
+	require.Equal(t, "10000-01-01 00:00:00", values[1].GetStringValue())
+	require.NotNil(t, values[2].GetTimestampValue())
+}
+
 func TestCockroachDBExecuteOptions(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

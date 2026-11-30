@@ -5,6 +5,7 @@ import (
 
 	omnicockroach "github.com/bytebase/omni/cockroachdb/driver"
 	odriver "github.com/bytebase/omni/driver"
+	pgdriver "github.com/bytebase/omni/pg/driver"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -40,6 +41,8 @@ var cockroachdbSpec = spec{
 			util.QueryResultOptions{
 				ClearExplainPlan:     queryContext.Explain,
 				FillZeroAffectedRows: true,
+				// CockroachDB prints timestamps as PostgreSQL does.
+				FormatOutOfRangeTimestamp: pgdriver.FormatTimestamp,
 			},
 		)
 	},
