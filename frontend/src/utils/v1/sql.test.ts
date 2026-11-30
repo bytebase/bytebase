@@ -15,9 +15,14 @@ vi.mock("@/types", () => ({
 import type { RowValue } from "@/types/proto-es/v1/sql_service_pb";
 import {
   RowValue_TimestampSchema,
+  RowValue_TimestampTZSchema,
   RowValueSchema,
 } from "@/types/proto-es/v1/sql_service_pb";
-import { generateInsertStatementFromRows, rowValueToSQLLiteral } from "./sql";
+import {
+  extractSQLRowValuePlain,
+  generateInsertStatementFromRows,
+  rowValueToSQLLiteral,
+} from "./sql";
 
 const rv = (kind: RowValue["kind"]): RowValue =>
   create(RowValueSchema, { kind });
@@ -120,6 +125,30 @@ describe("rowValueToSQLLiteral", () => {
     expect(rowValueToSQLLiteral(value, Engine.POSTGRES)).toBe(
       "'2026-04-20 13:56:00'"
     );
+  });
+});
+
+describe("extractSQLRowValuePlain", () => {
+  it.each([
+    [0, "2024-01-02 03:04:05.123000+00"],
+    [19800, "2024-01-02 08:34:05.123000+05:30"],
+    [-12600, "2024-01-01 23:34:05.123000-03:30"],
+    [-18000, "2024-01-01 22:04:05.123000-05"],
+    [-17762, "2024-01-01 22:08:03.123000-04:56:02"],
+  ])("prints a timestamptz at offset %d as %s", (offset, want) => {
+    const seconds = BigInt(Date.UTC(2024, 0, 2, 3, 4, 5) / 1000);
+    const value = rv({
+      case: "timestampTzValue",
+      value: create(RowValue_TimestampTZSchema, {
+        googleTimestamp: create(TimestampSchema, {
+          seconds,
+          nanos: 123_000_000,
+        }),
+        offset,
+        accuracy: 6,
+      }),
+    });
+    expect(extractSQLRowValuePlain(value)).toBe(want);
   });
 });
 

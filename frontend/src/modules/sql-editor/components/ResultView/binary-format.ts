@@ -43,9 +43,15 @@ export const detectBinaryFormat = (params: {
   }
 
   const byteArray = Array.from(bytesValue);
+  const columnFormat = getBinaryFormatByColumnType(columnType);
 
-  // For single-bit values (could be boolean).
-  if (byteArray.length === 1 && (byteArray[0] === 0 || byteArray[0] === 1)) {
+  // A single 0 or 1 byte may be a BIT(1) flag, but in a byte-string column
+  // such as BYTEA it is data.
+  if (
+    columnFormat !== "HEX" &&
+    byteArray.length === 1 &&
+    (byteArray[0] === 0 || byteArray[0] === 1)
+  ) {
     return "BOOLEAN";
   }
 
@@ -55,7 +61,7 @@ export const detectBinaryFormat = (params: {
     return "TEXT";
   }
 
-  return getBinaryFormatByColumnType(columnType) ?? "DEFAULT";
+  return columnFormat ?? "DEFAULT";
 };
 
 export const formatBinaryValue = ({

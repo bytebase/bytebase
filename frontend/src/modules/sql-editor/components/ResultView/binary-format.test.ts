@@ -25,4 +25,14 @@ describe("detectBinaryFormat", () => {
       })
     ).toBe("HEX");
   });
+
+  test.each([
+    ["BYTEA", 0x00, "HEX"],
+    ["BYTEA", 0x01, "HEX"],
+    ["BIT", 0x01, "BOOLEAN"],
+  ])("a single byte in a %s column of %d → %s", (columnType, byte, want) => {
+    expect(
+      detectBinaryFormat({ bytesValue: new Uint8Array([byte]), columnType })
+    ).toBe(want);
+  });
 });
