@@ -4127,10 +4127,12 @@
         "copy-prompt": "Copiar el prompt",
         "copy-setup": "Copiar la configuración de {{tool}}",
         "desktop": {
-          "add": "Añada esto al archivo y guárdelo.",
+          "add": "Pegue esto justo después del primer <code>{{brace}}</code> y guarde el archivo.",
           "example": "Ver un ejemplo",
           "open-file": "En esa carpeta, abra <code>{{file}}</code> en un editor de texto.",
-          "open-folder": "En Claude Desktop, haga clic en su nombre en la esquina inferior izquierda y luego en <ui>{{path}}</ui>. Se abre una carpeta.",
+          "open-folder": "En Claude Desktop, haga clic en su nombre en la esquina inferior izquierda y luego en <ui>{{path}}</ui>. En <ui>{{section}}</ui>, haga clic en <ui>{{button}}</ui>. Se abre una carpeta.",
+          "other-file": "Si está vacío, solo contiene <code>{{empty}}</code> o ya contiene <code>{{key}}</code>, siga el ejemplo en lugar del paso 4.",
+          "quit": "Salga por completo de Claude Desktop. Si solo cierra la ventana, sigue ejecutándose.",
           "requirement": "Requiere Node.js 20 o posterior."
         },
         "other": {
@@ -4142,7 +4144,7 @@
         "setup-guide": "Guía de configuración",
         "sign-in": {
           "claude-code": "En Claude Code, ejecute /mcp, seleccione bytebase y elija Authenticate. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}.",
-          "claude-desktop": "Cierre Claude Desktop y vuelva a abrirlo. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}.",
+          "claude-desktop": "Vuelva a abrir Claude Desktop. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}.",
           "codex": "El comando abre una ventana del navegador. Inicie sesión en Bytebase y haga clic en {{allow}}. Si no se abrió ninguna ventana, ejecute codex mcp login bytebase.",
           "copilot-cli": "Inicie Copilot CLI. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}. Si no se abre ninguna ventana, ejecute /mcp auth bytebase en Copilot CLI.",
           "default": "La primera vez que su herramienta de IA usa Bytebase, se abre una ventana del navegador. Inicie sesión en Bytebase y haga clic en {{allow}}.",
