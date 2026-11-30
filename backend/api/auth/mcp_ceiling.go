@@ -13,8 +13,8 @@ import (
 // MCPCeilingVerdict is what a read of a workspace's MCP capability ceiling
 // means to a caller deciding whether to proceed. Every reader of the setting
 // decides from it — the consent, the token endpoint, the /mcp connection gate,
-// the per-request gate, and the MCP info read — so no two can disagree about a
-// workspace. Every door but the info read says so with Refusal; that one
+// the per-request gate, the tools that ask the user to confirm a write, and the
+// MCP info read — so no two can disagree about a workspace. Every door but the info read says so with Refusal; that one
 // answers the policy verdicts in its response body and keeps Refusal for the
 // outage (BOT-106).
 type MCPCeilingVerdict int
@@ -114,9 +114,8 @@ func (v MCPCeilingVerdict) Heading() string {
 
 // mcpServingClasses is the ceiling: which method classes each stored capability
 // serves. RefuseMCPMethodByCeiling evaluates it, and the lint in
-// backend/api/v1/mcp_gate_test.go holds the annotations against this same
-// variable rather than a copy — two copies would let the lint stay green while
-// the runtime rules drifted away from it.
+// backend/api/v1/mcp_gate_test.go holds the annotations against it: a second
+// table would let the lint stay green while the runtime rules drifted away.
 //
 // It is keyed on the STORE enum because that is what a workspace's setting row
 // holds and what the gate reads back; TestMCPCapabilityEnumsAgree pins the v1

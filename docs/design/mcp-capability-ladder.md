@@ -252,24 +252,25 @@ the project's approval policy, as the propose and roll out row says.
 A confirmed tool answers three questions in a fixed order: does the ceiling serve the write, can the
 client show the form, does the user agree. The earlier answer decides what the later one means: while
 the ceiling refuses the write, another client would not help and a user's yes would change nothing.
-So before it asks, the tool reads the ceiling live and refuses as the gate would, in the gate's
-words; `auth.RefuseMCPMethodByCeiling` is the one rule and the one sentence both use. Four things
-follow (BYT-10623):
+So the tool reads the ceiling live and refuses as the gate would, in the gate's words, before it
+sends a form and before it says that a client cannot show one; `auth.RefuseMCPMethodByCeiling` is the
+one rule and the one sentence both use. Five things follow (BYT-10623):
 
 - The gate still decides every write. The early read only improves the answer, and the ceiling can
   be lowered while the form is open.
-- A call that carries an answer to a form this server signed skips the early read. It shows no form,
-  so there is nothing to spare the user: a decline is reported as a decline, and an accepted write
-  meets the gate.
+- For a client that can show the form, the read is the last step before the form. A request the tool
+  refuses, a change already in place and a role request keep their own answers, and the ceiling
+  cannot change unseen while the tool prepares the form.
+- For a client that cannot, the read stands where the form check does. What a tool checks before that
+  keeps its own answer.
+- A call that carries an answer to a form this server signed shows no form, so nothing is read early:
+  a decline is reported as a decline, and a write it sends meets the gate.
 - A ceiling that cannot be read refuses the call as a retryable outage, never as a policy refusal.
 - The early refusal is streamed as the gate's is, and not stored
   ([audit-what-produces-a-row.md](audit-what-produces-a-row.md)). An outage is not streamed.
 
-Checks of the request itself stay ahead of the ceiling, and so do the reads by which
-`set_just_in_time_access` finds nothing to change and the masking exemption tools find a project,
-a database or an exemption that does not match. `query_database` needs no early read: its form opens only on `Query`'s
-answer that a statement may write, and `Query` applies the read-only clamp before it gives that
-answer.
+`query_database` needs no early read: its form opens only on `Query`'s answer that a statement may
+write, and `Query` applies the read-only clamp before it gives that answer.
 
 The members row shows who holds which role, the groups and their members, each role's permissions
 and every policy type, so an agent can tell which people an approval step waits on. Two choices in

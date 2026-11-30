@@ -42,13 +42,6 @@ type LogWriter interface {
 // RecordOutOfBandAudit writes a row for a refusal no interceptor sees, and
 // mirrors it to stdout when that is enabled.
 //
-// It stamps the severity itself. Every caller records a policy refusal, which
-// the audit interceptor stamps WARNING when it makes the same call inside a
-// connect chain, and a compliance reader filters on that field alone. Setting
-// it here rather than at each door keeps a new door from answering INFO for a
-// refusal the gate calls WARNING. A caller that needs to record something other
-// than a refusal needs its own writer, not an argument here.
-//
 // Best effort by design: an audit row that cannot be written must never turn a
 // refusal into an admission, so the caller gets no error to act on. The stdout
 // mirror does NOT depend on the insert — a metadata-database failure is when
@@ -71,8 +64,14 @@ func RecordOutOfBandAudit(ctx context.Context, writer LogWriter, mirrorToStdout 
 }
 
 // StreamRefusal streams a refusal no interceptor sees, when stdout audit is on,
-// and stores nothing. It stamps the severity for the reason
-// RecordOutOfBandAudit gives.
+// and stores nothing.
+//
+// It stamps the severity itself. Every caller records a policy refusal, which
+// the audit interceptor stamps WARNING when it makes the same call inside a
+// connect chain, and a compliance reader filters on that field alone. Setting
+// it here rather than at each door keeps a new door from answering INFO for a
+// refusal the gate calls WARNING. A caller that needs to record something other
+// than a refusal needs its own writer, not an argument here.
 func StreamRefusal(ctx context.Context, stdoutOn bool, row *storepb.AuditLog) {
 	row.Severity = storepb.AuditLog_WARNING
 	if stdoutOn {
@@ -96,8 +95,9 @@ const maxAuditPayloadChars = 102400
 //
 // Every writer in the server process calls this when stdout audit is enabled,
 // so the stream carries every stored row. It also carries the v1 calls a
-// permission check refused. The recovery CLI (component/recovery) is the
-// exception — it writes without a profile to read the flag from.
+// permission check refused and the writes an MCP tool refused on the ceiling.
+// The recovery CLI (component/recovery) is the exception — it writes without a
+// profile to read the flag from.
 func LogAuditToStdout(ctx context.Context, p *storepb.AuditLog) {
 	attrs := []slog.Attr{
 		slog.String("log_type", "audit"),

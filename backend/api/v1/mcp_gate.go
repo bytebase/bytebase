@@ -195,10 +195,6 @@ func (in *internalMCPGateInterceptor) refuseByCeiling(ctx context.Context, proce
 	}
 	settings, err := in.store.GetMCPSettingsUncached(ctx, workspaceID)
 
-	// auth.RefuseMCPMethodByCeiling decides, so this gate, the other doors that
-	// classify a ceiling, and the tools that read it before asking the user
-	// cannot disagree about a workspace.
-	//
 	// The agent gets no storage detail either way: the shared sentence names
 	// the state and the remedy, never the error. What it does get is the right
 	// KIND of answer, because the two failures are opposites for a client. A

@@ -88,9 +88,12 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if refused := s.refuseBeforeAsking(ctx, req, change, "administer_workspace",
-		"the masking rules were not changed",
-		"change them signed in to the Bytebase console: "+link); refused != nil {
+	unasked := unaskedWrite{
+		tool:      "administer_workspace",
+		notDone:   "the masking rules were not changed",
+		inConsole: "change them signed in to the Bytebase console: " + link,
+	}
+	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
 		return refused, nil, nil
 	}
 
@@ -125,7 +128,7 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 		return formatToolError(err), nil, nil
 	}
 	digest := maskingFormDigest(form, change.request, stored, storedTypes)
-	if result := s.confirmAdminChange(ctx, req, change, digest, form, maskingRules, "the masking rules, the semantic types or this request"); result != nil {
+	if result := s.confirmAdminChange(ctx, req, change, digest, form, maskingRules, unasked, "the masking rules, the semantic types or this request"); result != nil {
 		return result, nil, nil
 	}
 

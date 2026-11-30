@@ -201,9 +201,12 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if refused := s.refuseBeforeAsking(ctx, req, change, "administer_workspace",
-		"the approval rules were not changed",
-		"change them signed in to the Bytebase console: "+link); refused != nil {
+	unasked := unaskedWrite{
+		tool:      "administer_workspace",
+		notDone:   "the approval rules were not changed",
+		inConsole: "change them signed in to the Bytebase console: " + link,
+	}
+	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
 		return refused, nil, nil
 	}
 
@@ -231,7 +234,7 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	}
 	digest := approvalRulesDigest(form.message, stored, change.request)
 
-	if result := s.confirmAdminChange(ctx, req, change, digest, form, approvalRules, "the approval rules, the user's issues awaiting approval or this request"); result != nil {
+	if result := s.confirmAdminChange(ctx, req, change, digest, form, approvalRules, unasked, "the approval rules, the user's issues awaiting approval or this request"); result != nil {
 		return result, nil, nil
 	}
 
@@ -1330,10 +1333,10 @@ func changeTooLong(needed, room int, tooLong string, rules adminRules, link stri
 // confirmAdminChange asks the user to confirm w, or reads their answer. It
 // returns the result that ends the call, or nil when the user chose the action and
 // what the form showed still reads as it did when they were asked.
-func (s *Server) confirmAdminChange(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite, digest []byte, form *adminForm, subject adminSubject, shown string) *mcp.CallToolResult {
+func (s *Server) confirmAdminChange(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite, digest []byte, form *adminForm, subject adminSubject, unasked unaskedWrite, shown string) *mcp.CallToolResult {
 	reply, answered := s.signedReply(ctx, req, w, digest)
 	if !answered {
-		return s.askToConfirm(ctx, w, digest, form.message, confirmChoice{action: subject.action(), description: form.description})
+		return s.askToConfirm(ctx, w, digest, form.message, confirmChoice{action: subject.action(), description: form.description}, unasked)
 	}
 	switch choice, why := confirmationOutcome(reply.response); choice {
 	case confirmChoiceApply:

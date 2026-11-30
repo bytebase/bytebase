@@ -53,46 +53,50 @@ type confirmableWrite interface {
 	confirmedResource() string
 }
 
-// refuseBeforeAsking returns the result for a call the user is not asked about,
-// because the workspace's ceiling does not serve the write or the client cannot
-// show the form, or nil. The ceiling comes first: while it refuses the write,
-// another client would not help. The read only spares the user a form, and the
-// gate decides the write. notDone says what stays unchanged, and inConsole how
-// to make the change there.
-//
-// A call that answers a form this server signed shows no form, so its ceiling is
-// left to the gate and a decline is reported as a decline.
-func (s *Server) refuseBeforeAsking(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite, tool, notDone, inConsole string) *mcp.CallToolResult {
-	canShow := canShowConfirmation(req)
-	if canShow {
-		if _, answered := s.signedReply(ctx, req, w, nil); answered {
-			return nil
-		}
+// auditedWrite is a write whose audit row names another resource than its
+// confirmation does.
+type auditedWrite interface {
+	auditedResource() string
+}
+
+// unaskedWrite is what a tool says when it does not ask the user about its
+// write: the tool, what stays unchanged, and how to make the change in the
+// console.
+type unaskedWrite struct {
+	tool      string
+	notDone   string
+	inConsole string
+}
+
+// refuseWithoutForm returns the refusal for a client that cannot show the
+// confirmation form, or nil for one that can. While the ceiling refuses the
+// write, another client would not help, so the ceiling is the answer then.
+func (s *Server) refuseWithoutForm(ctx context.Context, req *mcp.CallToolRequest, w confirmableWrite, unasked unaskedWrite) *mcp.CallToolResult {
+	if canShowConfirmation(req) {
+		return nil
 	}
-	if err := s.checkWriteCeiling(ctx, w, notDone, inConsole); err != nil {
+	if err := s.checkWriteCeiling(ctx, w, unasked); err != nil {
 		return formatToolError(err)
 	}
-	if !canShow {
-		return formatToolError(&toolError{
-			Code:       "CONFIRMATION_UNAVAILABLE",
-			Message:    fmt.Sprintf("this MCP client cannot show the confirmation form %s needs, so %s", tool, notDone),
-			Suggestion: inConsole,
-		})
-	}
-	return nil
+	return formatToolError(&toolError{
+		Code:       "CONFIRMATION_UNAVAILABLE",
+		Message:    fmt.Sprintf("this MCP client cannot show the confirmation form %s needs, so %s", unasked.tool, unasked.notDone),
+		Suggestion: unasked.inConsole,
+	})
 }
 
 // checkWriteCeiling holds w against the workspace's live ceiling, in the gate's
-// words. A policy refusal is streamed as the gate's is: no interceptor sees a
-// call refused here.
-func (s *Server) checkWriteCeiling(ctx context.Context, w confirmableWrite, notDone, inConsole string) error {
+// words. It only spares the user a question, since the gate decides the write.
+// No interceptor sees a call refused here, so a policy refusal is streamed as
+// the gate's is.
+func (s *Server) checkWriteCeiling(ctx context.Context, w confirmableWrite, unasked unaskedWrite) error {
 	procedure, workspace := w.confirmedProcedure(), getWorkspaceID(ctx)
 	class, err := auth.MCPMethodClassOfProcedure(procedure)
 	if err != nil {
-		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling, so %s", procedure, notDone)
+		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling, so %s", procedure, unasked.notDone)
 	}
 	if workspace == "" {
-		return errors.Errorf("cannot check %s against the MCP capability ceiling, so %s: no workspace on the session", procedure, notDone)
+		return errors.Errorf("cannot check %s against the MCP capability ceiling, so %s: no workspace on the session", procedure, unasked.notDone)
 	}
 	settings, readErr := s.store.GetMCPSettingsUncached(ctx, workspace)
 	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, procedure, class)
@@ -103,12 +107,12 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w confirmableWrite, notD
 		slog.Warn("failed to read the MCP capability ceiling before asking the user to confirm",
 			slog.String("method", procedure), slog.String("workspace", workspace), log.BBError(readErr))
 	}
-	message := fmt.Sprintf("%s: %s", notDone, refusal.Reason)
+	message := fmt.Sprintf("%s: %s", unasked.notDone, refusal.Reason)
 	if !refusal.IsPolicy() {
 		return &toolError{Code: "CEILING_UNAVAILABLE", Message: message}
 	}
 	s.streamRefusedWrite(ctx, w, refusal.Reason)
-	return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: inConsole}
+	return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: unasked.inConsole}
 }
 
 // streamRefusedWrite streams what the gate would for w: one line under the
@@ -117,6 +121,9 @@ func (s *Server) streamRefusedWrite(ctx context.Context, w confirmableWrite, rea
 	row := s.refusedWriteRow(ctx, w, reason)
 	row.Parent = common.FormatWorkspace(getWorkspaceID(ctx))
 	row.RequestMetadata.CallerSuppliedUserAgent = internalAPIUserAgent
+	if audited, ok := w.(auditedWrite); ok {
+		row.Resource = audited.auditedResource()
+	}
 	audit.StreamRefusal(ctx, s.profile.RuntimeEnableAuditLogStdout.Load(), row)
 }
 
@@ -127,7 +134,7 @@ func (*Server) refusedWriteRow(ctx context.Context, w confirmableWrite, reason s
 	return &storepb.AuditLog{
 		Method:          w.confirmedProcedure(),
 		Resource:        w.confirmedResource(),
-		User:            common.FormatUserEmail(getUserEmail(ctx)),
+		User:            principalMember(getUserEmail(ctx)),
 		Status:          &spb.Status{Code: int32(codes.PermissionDenied), Message: reason},
 		RequestMetadata: &storepb.RequestMetadata{CallerIp: getCallerIP(ctx)},
 		McpDelegation: &storepb.MCPDelegation{
@@ -136,6 +143,19 @@ func (*Server) refusedWriteRow(ctx context.Context, w confirmableWrite, reason s
 			ClientId:      delegated.ClientID,
 			CorrelationId: delegated.CorrelationID,
 		},
+	}
+}
+
+// principalMember names a caller as the audit interceptor does. The session
+// holds the caller's email alone, whose suffix tells its type.
+func principalMember(email string) string {
+	switch {
+	case common.IsServiceAccountEmail(email):
+		return common.FormatServiceAccountEmail(email)
+	case common.IsWorkloadIdentityEmail(email):
+		return common.FormatWorkloadIdentityEmail(email)
+	default:
+		return common.FormatUserEmail(email)
 	}
 }
 
@@ -185,7 +205,13 @@ func (c confirmChoice) schema() map[string]any {
 // and the request state, the same multi round-trip shape as
 // elicitDatabaseChoice. A client on the 2026-07-28 protocol answers and echoes
 // the state itself.
-func (s *Server) askToConfirm(ctx context.Context, w confirmableWrite, digest []byte, message string, choice confirmChoice) *mcp.CallToolResult {
+//
+// It reads the ceiling last, so a call that needs no write, or whose request is
+// refused, keeps its own answer.
+func (s *Server) askToConfirm(ctx context.Context, w confirmableWrite, digest []byte, message string, choice confirmChoice, unasked unaskedWrite) *mcp.CallToolResult {
+	if err := s.checkWriteCeiling(ctx, w, unasked); err != nil {
+		return formatToolError(err)
+	}
 	return s.askWithForm(ctx, w, digest, message, choice.schema())
 }
 

@@ -298,9 +298,12 @@ func (s *Server) handleGrantMaskingExemption(ctx context.Context, req *mcp.CallT
 		}
 	}
 	write := &exemptionWrite{policy: maskingExemptionPolicyName(grant.project)}
-	if refused := s.refuseBeforeAsking(ctx, req, write, "grant_masking_exemption",
-		fmt.Sprintf("%s was not exempted and nothing changed", grant.member),
-		"grant it signed in to the Bytebase console: "+link); refused != nil {
+	unasked := unaskedWrite{
+		tool:      "grant_masking_exemption",
+		notDone:   fmt.Sprintf("%s was not exempted and nothing changed", grant.member),
+		inConsole: "grant it signed in to the Bytebase console: " + link,
+	}
+	if refused := s.refuseWithoutForm(ctx, req, write, unasked); refused != nil {
 		return refused, nil, nil
 	}
 
@@ -324,7 +327,7 @@ func (s *Server) handleGrantMaskingExemption(ctx context.Context, req *mcp.CallT
 		return formatToolError(&toolError{Code: "CHANGE_TOO_LONG", Message: tooLong, Suggestion: next}), nil, nil
 	}
 	choice := confirmChoice{action: "Exempt", description: strings.Join(slices.Concat(form.columns, form.reason), "\n")}
-	return s.confirmExemptionWrite(ctx, req, write, exemptions, body, form.message, choice, output,
+	return s.confirmExemptionWrite(ctx, req, write, exemptions, body, form.message, choice, unasked, output,
 		fmt.Sprintf("the exemption for %s was not granted", grant.member),
 		fmt.Sprintf("Exempted %s from masking in %s.", grant.member, grant.project),
 		"such as the member, the scope, the expiry or the reason, then call grant_masking_exemption again",
@@ -353,9 +356,12 @@ func (s *Server) handleRevokeMaskingExemption(ctx context.Context, req *mcp.Call
 			Suggestion: suggestion,
 		}), nil, nil
 	}
-	if refused := s.refuseBeforeAsking(ctx, req, write, "revoke_masking_exemption",
-		fmt.Sprintf("%s's exemption was not removed and nothing changed", input.Member),
-		"remove it signed in to the Bytebase console: "+link); refused != nil {
+	unasked := unaskedWrite{
+		tool:      "revoke_masking_exemption",
+		notDone:   fmt.Sprintf("%s's exemption was not removed and nothing changed", input.Member),
+		inConsole: "remove it signed in to the Bytebase console: " + link,
+	}
+	if refused := s.refuseWithoutForm(ctx, req, write, unasked); refused != nil {
 		return refused, nil, nil
 	}
 	body := exemptionUpdateBody(write.policy, remaining)
@@ -372,7 +378,7 @@ func (s *Server) handleRevokeMaskingExemption(ctx context.Context, req *mcp.Call
 		notes = append(notes, form.expiry)
 	}
 	choice := confirmChoice{action: "Revoke", description: strings.Join(notes, "\n")}
-	return s.confirmExemptionWrite(ctx, req, write, exemptions, body, form.message, choice, output,
+	return s.confirmExemptionWrite(ctx, req, write, exemptions, body, form.message, choice, unasked, output,
 		fmt.Sprintf("the exemption for %s was not removed", input.Member),
 		fmt.Sprintf("Removed %s's masking exemption in %s.", input.Member, input.Project),
 		"such as the member or the exemption's condition, then call revoke_masking_exemption again",
@@ -435,7 +441,7 @@ func stringList(v any) []string {
 // The digest covers the list as read and the exact request built from it, so an
 // answer is acted on only while the arguments and every entry, including one a
 // revoke would drop, read as they did when the user was asked.
-func (s *Server) confirmExemptionWrite(ctx context.Context, req *mcp.CallToolRequest, write *exemptionWrite, read []map[string]any, body map[string]any, message string, choice confirmChoice, output *MaskingExemptionOutput, notDone, done, toChange string) (*mcp.CallToolResult, any, error) {
+func (s *Server) confirmExemptionWrite(ctx context.Context, req *mcp.CallToolRequest, write *exemptionWrite, read []map[string]any, body map[string]any, message string, choice confirmChoice, unasked unaskedWrite, output *MaskingExemptionOutput, notDone, done, toChange string) (*mcp.CallToolResult, any, error) {
 	encoded, err := json.Marshal(map[string]any{"read": read, "write": body})
 	if err != nil {
 		return formatToolError(errors.Wrap(err, "failed to build the update")), nil, nil
@@ -443,7 +449,7 @@ func (s *Server) confirmExemptionWrite(ctx context.Context, req *mcp.CallToolReq
 	digest := sha256.Sum256(encoded)
 	reply, answered := s.signedReply(ctx, req, write, digest[:])
 	if !answered {
-		return s.askToConfirm(ctx, write, digest[:], message, choice), nil, nil
+		return s.askToConfirm(ctx, write, digest[:], message, choice, unasked), nil, nil
 	}
 	switch choice, why := confirmationOutcome(reply.response); choice {
 	case confirmChoiceApply:

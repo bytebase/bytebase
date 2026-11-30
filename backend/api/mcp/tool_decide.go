@@ -103,9 +103,12 @@ func (s *Server) handleDecideIssue(ctx context.Context, req *mcp.CallToolRequest
 	}
 	link := s.issueLink(ctx, decision.issue)
 
-	if refused := s.refuseBeforeAsking(ctx, req, decision, "decide_issue",
-		fmt.Sprintf("%s was not %s and nothing changed", decision.issue, decision.pastTense()),
-		"decide the issue signed in to the Bytebase console: "+link); refused != nil {
+	unasked := unaskedWrite{
+		tool:      "decide_issue",
+		notDone:   fmt.Sprintf("%s was not %s and nothing changed", decision.issue, decision.pastTense()),
+		inConsole: "decide the issue signed in to the Bytebase console: " + link,
+	}
+	if refused := s.refuseWithoutForm(ctx, req, decision, unasked); refused != nil {
 		return refused, nil, nil
 	}
 
@@ -143,7 +146,7 @@ func (s *Server) handleDecideIssue(ctx context.Context, req *mcp.CallToolRequest
 	if view.Comment != "" {
 		choice.description = fmt.Sprintf("Comment: %q", view.Comment)
 	}
-	return s.askToConfirm(ctx, decision, digest, message, choice), nil, nil
+	return s.askToConfirm(ctx, decision, digest, message, choice, unasked), nil, nil
 }
 
 func parseIssueDecision(input DecideIssueInput) (*issueDecision, error) {

@@ -87,9 +87,12 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 	if err := change.check(link); err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if refused := s.refuseBeforeAsking(ctx, req, change, "administer_workspace",
-		"no instance was added",
-		"add it signed in to the Bytebase console: "+link); refused != nil {
+	unasked := unaskedWrite{
+		tool:      "administer_workspace",
+		notDone:   "no instance was added",
+		inConsole: "add it signed in to the Bytebase console: " + link,
+	}
+	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
 		return refused, nil, nil
 	}
 
@@ -104,7 +107,7 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 		return formatToolError(err), nil, nil
 	}
 	digest := adminFormDigest(form, change.request)
-	if result := s.confirmAdminChange(ctx, req, change, digest, form, creationSubject{nothing: "no instance was added", verb: "Add instance"}, "this request and its form"); result != nil {
+	if result := s.confirmAdminChange(ctx, req, change, digest, form, creationSubject{nothing: "no instance was added", verb: "Add instance"}, unasked, "this request and its form"); result != nil {
 		return result, nil, nil
 	}
 

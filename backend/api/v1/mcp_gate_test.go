@@ -194,8 +194,7 @@ func TestForbiddenClassMembership(t *testing.T) {
 // fail.
 
 // The serving table this lint holds the classification against is
-// auth.MCPServingClasses, the one the gate evaluates — not a copy, which would
-// let this lint stay green while the runtime rules drifted away from it.
+// auth.MCPServingClasses, the one the gate evaluates.
 
 // checkEveryMethodIsClassified is the clause that ends the whack-a-mole. A new
 // RPC arrives unannotated, which is UNSPECIFIED, which fails the build — so it

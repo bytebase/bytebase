@@ -64,6 +64,9 @@ type gatedAPI struct {
 	// through.
 	attempted atomic.Int32
 	served    atomic.Int32
+	// reads counts the reads served, and afterRead, when set, runs after each.
+	reads     atomic.Int32
+	afterRead func()
 }
 
 // gateRequest is a request under the procedure the gate reads off it.
@@ -99,6 +102,12 @@ func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			g.served.Add(1)
 		}
 		g.next.ServeHTTP(w, r)
+		if !isWrite {
+			g.reads.Add(1)
+			if g.afterRead != nil {
+				g.afterRead()
+			}
+		}
 		return nil, nil
 	})(ctx, &gateRequest{AnyRequest: connect.NewRequest(&v1pb.GetUserRequest{}), procedure: procedure, message: message})
 	if err != nil {
@@ -138,7 +147,8 @@ type confirmedTool struct {
 	console string
 }
 
-// confirmedTools lists every confirmed write, each on a fresh API.
+// confirmedTools lists a call of each tool that refuses a client without the
+// form, each on a fresh API.
 func confirmedTools(t *testing.T) []confirmedTool {
 	t.Helper()
 	administer := func(params *mcp.CallToolParams) *mcp.CallToolParams {
@@ -206,7 +216,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 		{
 			name: "administer_workspace workload identity", api: newIdentityMock(),
 			call:      administer(identityParams(identityBody(t, nil))),
-			procedure: v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure, resource: "workloadIdentities/" + journeyFourEmail,
+			procedure: v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure, resource: "projects/hr",
 			notDone: "no workload identity was created",
 			console: "https://bb.example.com/projects/hr/workload-identities",
 		},
@@ -328,6 +338,12 @@ func TestConfirmedToolsRefuseUnderAReadOnlyCeilingBeforeAsking(t *testing.T) {
 				require.Equal(t, float64(connect.CodePermissionDenied), got[0]["status_code"])
 				require.Equal(t, readOnlyRefusal(tool.procedure), got[0]["status_message"])
 				require.Equal(t, internalAPIUserAgent, got[0]["user_agent"])
+				require.Equal(t, true, got[0]["mcp"])
+				require.Equal(t, "client-A", got[0]["mcp_client_id"])
+				require.Equal(t, "mcp:read-write", got[0]["mcp_scope"])
+				require.NotEmpty(t, got[0]["mcp_correlation_id"])
+				require.NotEmpty(t, got[0]["client_ip"])
+				require.NotContains(t, got[0], "request")
 				require.Empty(t, stores.auditRows, "and not stored")
 			})
 		}
@@ -365,8 +381,6 @@ func TestConfirmedToolsUnderAReadWriteCeiling(t *testing.T) {
 	}
 }
 
-// The ceiling can change after the tool read it, so the gate alone refuses a
-// write whose form was already open.
 func TestGateRefusesAWriteWhoseCeilingWasLoweredWhileAsking(t *testing.T) {
 	for _, tool := range confirmedTools(t) {
 		t.Run(tool.name, func(t *testing.T) {
@@ -405,8 +419,6 @@ func TestConfirmedToolsReportADeclineAfterTheCeilingWasLowered(t *testing.T) {
 	}
 }
 
-// Only an answer this server signed for passes the early read: any other one
-// would be asked again, so the ceiling is read first.
 func TestConfirmedToolsRefuseAnUnaskedAnswerUnderAReadOnlyCeiling(t *testing.T) {
 	for _, tool := range confirmedTools(t) {
 		t.Run(tool.name, func(t *testing.T) {
@@ -424,8 +436,6 @@ func TestConfirmedToolsRefuseAnUnaskedAnswerUnderAReadOnlyCeiling(t *testing.T) 
 	}
 }
 
-// A ceiling that cannot be read is an outage: it must not read as a policy, nor
-// as a client that lacks the form.
 func TestConfirmedToolReportsAnUnreadableCeilingAsAnOutage(t *testing.T) {
 	lines := auditLines(t)
 	stores := newTestServerStore()
@@ -447,10 +457,138 @@ func TestConfirmedToolReportsAnUnreadableCeilingAsAnOutage(t *testing.T) {
 	require.Empty(t, mock.calls())
 }
 
-func TestInvalidArgumentsAreReportedUnderAReadOnlyCeiling(t *testing.T) {
-	_, _, session := connectToGatedServer(t, changeIssueMock(), newCeilingStore(storepb.MCPSetting_READ_ONLY), nil)
-	res := callConfirmedTool(t, session, &mcp.CallToolParams{Name: "decide_issue", Arguments: map[string]any{
-		"issue": decideIssueName, "decision": "maybe",
-	}})
-	require.Equal(t, "INVALID_ARGUMENT", resultToolError(t, res).Code)
+func TestConfirmedToolsAskNothingWhenTheCeilingIsLoweredWhilePreparingTheForm(t *testing.T) {
+	for _, tool := range confirmedTools(t) {
+		if tool.procedure == v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure {
+			// Its form is built without reading the API.
+			continue
+		}
+		t.Run(tool.name, func(t *testing.T) {
+			stores := newCeilingStore(storepb.MCPSetting_READ_WRITE)
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			_, gated, session := connectToGatedServer(t, tool.api, stores, user)
+			gated.afterRead = func() { stores.set(storepb.MCPSetting_READ_ONLY) }
+
+			res := callConfirmedTool(t, session, tool.call)
+			require.Positive(t, gated.reads.Load())
+			require.True(t, res.IsError)
+			require.Equal(t, "PERMISSION_DENIED", resultToolError(t, res).Code)
+			require.Zero(t, user.asked.Load())
+			require.Zero(t, gated.attempted.Load())
+		})
+	}
+}
+
+// ceilingIndependentCall is a call that ends before its form whatever the
+// ceiling serves.
+type ceilingIndependentCall struct {
+	api    http.Handler
+	call   *mcp.CallToolParams
+	want   string
+	isDone bool
+	// noFormToo is whether a client without the form gets the same answer.
+	noFormToo bool
+	stored    int
+}
+
+func ceilingIndependentCalls(t *testing.T) map[string]ceilingIndependentCall {
+	t.Helper()
+	administer := func(params *mcp.CallToolParams) *mcp.CallToolParams {
+		params.Name = "administer_workspace"
+		return params
+	}
+	decide := func(decision string) *mcp.CallToolParams {
+		return &mcp.CallToolParams{Name: "decide_issue", Arguments: map[string]any{"issue": decideIssueName, "decision": decision}}
+	}
+	roleRequest := changeIssueMock()
+	roleRequest.issue["type"] = "ROLE_GRANT"
+	approvals := &approvalMock{}
+	approvals.setStored(fallbackRule())
+	rule := maskingRule("r1", "", `resource.environment_id == "prod"`, "bb.default")
+	maskings, twice := &maskingMock{}, &maskingMock{}
+	maskings.setStored(rule)
+	otherProject := salaryGrant()
+	return map[string]ceilingIndependentCall{
+		"decide_issue, an unknown decision": {api: changeIssueMock(), call: decide("maybe"), want: "INVALID_ARGUMENT", noFormToo: true},
+		"decide_issue, a role request":      {api: roleRequest, call: decide("approve"), want: "ROLE_GRANT_NOT_SUPPORTED", stored: 1},
+		"set_just_in_time_access, already on": {
+			api:  &projectMock{enabled: true},
+			call: &mcp.CallToolParams{Name: "set_just_in_time_access", Arguments: map[string]any{"project": "projects/hr", "enabled": true}},
+			want: "already on", isDone: true, noFormToo: true,
+		},
+		"grant_masking_exemption, another project's database": {
+			api:  &policyMock{databaseProject: "projects/finance"},
+			call: &mcp.CallToolParams{Name: "grant_masking_exemption", Arguments: otherProject}, want: "INVALID_ARGUMENT", noFormToo: true,
+		},
+		"revoke_masking_exemption, no match": {
+			api: &policyMock{}, call: &mcp.CallToolParams{Name: "revoke_masking_exemption", Arguments: map[string]any{
+				"project": "projects/hr", "member": "user:bob@example.com", "condition": "",
+			}}, want: "NOT_FOUND", noFormToo: true,
+		},
+		"approval rules, unchanged": {
+			api: approvals, call: administer(administerParams(approvalBody(t, fallbackRule()))), want: "Nothing to change", isDone: true,
+		},
+		"masking rules, unchanged": {
+			api: maskings, call: administer(maskingParams(maskingBody(t, maskingRequest(false, rule)))), want: "Nothing to change", isDone: true,
+		},
+		"masking rules, the same condition twice": {
+			api: twice, call: administer(maskingParams(maskingBody(t, maskingRequest(true, rule,
+				maskingRule("r2", "", `resource.environment_id == "prod"`, "bb.default"))))), want: "DUPLICATE_CONDITION",
+		},
+		"an instance, an unserved engine": {
+			api: newInstanceMock(), call: administer(instanceParams(instanceBody(t, func(_, instance, _ map[string]any) { instance["engine"] = "MYSQL" }))),
+			want: "UNSUPPORTED_CHANGE", noFormToo: true,
+		},
+		"an identity, a pattern for no repository": {
+			api: newIdentityMock(), call: administer(identityParams(identityBody(t, func(_, config map[string]any) { config["subjectPattern"] = "*" }))),
+			want: "UNSUPPORTED", noFormToo: true,
+		},
+	}
+}
+
+func TestConfirmedToolsKeepTheirOwnAnswersUnderAReadOnlyCeiling(t *testing.T) {
+	for _, canShow := range []bool{true, false} {
+		for name, tc := range ceilingIndependentCalls(t) {
+			if !canShow && !tc.noFormToo {
+				continue
+			}
+			if canShow {
+				name += "/with the form"
+			} else {
+				name += "/without the form"
+			}
+			t.Run(name, func(t *testing.T) {
+				lines := auditLines(t)
+				stores := newCeilingStore(storepb.MCPSetting_READ_ONLY)
+				var client *asker
+				if canShow {
+					client = &asker{answer: confirmAnswer(confirmChoiceApply)}
+				}
+				_, gated, session := connectToGatedServer(t, tc.api, stores, client)
+
+				res := callConfirmedTool(t, session, tc.call)
+				require.Equal(t, !tc.isDone, res.IsError)
+				require.Contains(t, resultText(t, res), tc.want)
+				require.NotContains(t, resultText(t, res), "READ_ONLY")
+				require.Zero(t, gated.attempted.Load())
+				require.Empty(t, lines())
+				require.Len(t, stores.auditRows, tc.stored)
+			})
+		}
+	}
+}
+
+func TestRefusedWriteNamesItsCallerAsTheAuditInterceptorDoes(t *testing.T) {
+	for email, want := range map[string]string{
+		"alice@example.com":                  "users/alice@example.com",
+		"ci@service.bytebase.com":            "serviceAccounts/ci@service.bytebase.com",
+		"ci@hr.service.bytebase.com":         "serviceAccounts/ci@hr.service.bytebase.com",
+		journeyFourEmail:                     "workloadIdentities/" + journeyFourEmail,
+		"deploy@workload.bytebase.com":       "workloadIdentities/deploy@workload.bytebase.com",
+		"service.bytebase.com@example.com":   "users/service.bytebase.com@example.com",
+		"mallory@notservice.bytebase.com.co": "users/mallory@notservice.bytebase.com.co",
+	} {
+		row := newPolicyServer(t, &policyMock{}).refusedWriteRow(withUserEmail(context.Background(), email), &exemptionWrite{policy: exemptionPolicyName}, "")
+		require.Equal(t, want, row.User)
+	}
 }
