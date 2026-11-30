@@ -1,6 +1,6 @@
 # MCP settings page: connect your AI tool
 
-Status: implemented in this PR · 2026-11-25 · [BYT-10594](https://linear.app/bytebase/issue/BYT-10594)
+Status: implemented; D4 revised 2026-11-30 · [BYT-10594](https://linear.app/bytebase/issue/BYT-10594)
 
 The workspace MCP settings page tells a user how to connect one AI tool to this Bytebase instance.
 **The section becomes three numbered steps: add Bytebase to your AI tool, sign in, try a prompt.
@@ -45,6 +45,34 @@ entry in the config file that starts the npm package
 [`@bytebase/bytebase-mcp`](https://www.npmjs.com/package/@bytebase/bytebase-mcp). The package runs
 on the user's computer and forwards to this instance's `/mcp`.
 
+## Claude Desktop and its config file
+
+Read in the app's code and seen in its logs, version 6.28899.6 on macOS.
+
+| What is in the file, or what the user does | What Claude Desktop does |
+|---|---|
+| `mcpServers` at the top level | Starts the servers at the next launch. Its own saves keep an entry added while it was running. |
+| `mcpServers` inside another setting, such as `preferences` | Ignores it, reports nothing, and drops it at its next save |
+| A second top-level `mcpServers` | Reads only the last one, as JSON parsers do |
+| A mistake in the JSON, saved while the app runs | Overwrites the file from memory at its next save, so the edit is lost with no message |
+| A mistake in the JSON at launch | Shows a dialog that the settings could not be loaded, and does not save over the file |
+| The window is closed | Keeps running |
+| The user quits while a session is working | Asks: Quit anyway, Wait for Claude, or Cancel. Only the first quits at once. |
+| `npx` from a version manager such as nvm | Found. The app searches the version managers' folders. |
+
+### What the file holds
+
+| Before the paste | After pasting right after the first `{` | What the page does |
+|---|---|---|
+| Other settings, no `mcpServers` (usual) | Works | The four steps |
+| Nothing at all | No `{` to paste after | Sends the user to the example |
+| Only `{}`, which Edit config can create when there is no file | Invalid: nothing follows the comma | Sends the user to the example |
+| `mcpServers` with servers | Two `mcpServers` keys, and the pasted one is not read | Sends the user to the example |
+| `mcpServers` holding only `{}`, which deleting the last server in Claude Desktop leaves | As above | Sends the user to the example |
+
+The example has to give a valid file from each state it is sent. For both `mcpServers` states it is one
+rule: put `bytebase` right after the `{` of `mcpServers`, with a comma only if a server follows.
+
 ## Decisions
 
 **D1 · Three numbered steps.** Add Bytebase to your AI tool, sign in, try a prompt. The tool picked
@@ -64,9 +92,29 @@ config file edited by hand, a tool's settings screen) go in the setup guide. Rej
 shows how to run the npm package on its own. Bytebase is already running, so every tab here is about
 connecting a tool, and the package is only the means for a tool that cannot take a URL.
 
-**D4 · Claude Desktop: an entry in its config file.** The tab gives three steps: open the config
-file from the app's settings, open `claude_desktop_config.json` in a text editor, add the entry and
-save. The entry starts `npx -y @bytebase/bytebase-mcp` with `BYTEBASE_URL` set to the External URL.
+**D4 · Claude Desktop: an entry in its config file.** The tab gives four steps: open the config
+folder from the app's settings, quit the app, open `claude_desktop_config.json` in a text editor,
+paste the entry right after the first `{` and save. The entry starts `npx -y @bytebase/bytebase-mcp`
+with `BYTEBASE_URL` set to the External URL. Step 2 of the section then opens the app again.
+
+Each part of that follows from what Claude Desktop does with the file ("Claude Desktop and its
+config file"):
+
+- *The page says where to paste.* Only a top-level `mcpServers` counts, and the app reports nothing
+  when the entry is anywhere else. Right after the first `{` is always the top level. The copied text
+  ends with a comma, which makes it valid there whenever other settings follow, the usual case. No one
+  text fits every file, so the tab names the others and links to the guide's example ("What the
+  file holds"). It does so in the step that opens the file, before the paste: an exception comes
+  before the step it overrides, or the reader has already pasted.
+- *Quit comes before the edit.* While the app runs, a save with a mistake in it is overwritten at the
+  app's next save, with no message. Quitting first also means one quit and one start in all.
+- *The page says closing the window is not quitting.* The app stays running and does not read the
+  file again.
+- *The package has no version in the entry.* `npx` asks the registry for the newest version of a
+  package given by name alone, so a fix reaches users at the next start. This holds for the npm
+  versions that come with Node.js 20 and later. `@latest` would do the same with more to read, and a
+  fixed version would keep a user on it until they edit the file again.
+
 Rejected, each for now:
 
 - *A connector.* It cannot reach a private instance, which is the bug this change fixes. It stays a
@@ -75,8 +123,8 @@ Rejected, each for now:
 - *The bundle.* It is the easiest way, one double-click and one field, but it is not released.
   When it is, it replaces the entry on this tab.
 
-The tab does not say where in the file the entry goes. The setup guide's before-and-after example
-does. See "Known limits".
+*Leaving the place to the guide* was the first version of this decision. A user following the page
+pasted the entry inside `preferences`, twice. The file stayed valid, so nothing reported it.
 
 **D5 · VS Code: an install link, with its setup guide beside it.** The tab shows an "Install in VS
 Code" button and a "VS Code setup guide" link. Rejected: the `code --add-mcp` command alone, because
@@ -119,17 +167,20 @@ sits in the strip, so it never covers the text, and a long command wraps instead
 | Step 2 | Sign in |
 | Step 2, default | The first time your AI tool uses Bytebase, a browser window opens. Sign in to Bytebase and click Allow access. |
 | Step 2, Claude Code | In Claude Code, run /mcp, select bytebase, and choose Authenticate. In the browser window that opens, sign in to Bytebase and click Allow access. |
-| Step 2, Claude Desktop | Quit and reopen Claude Desktop. In the browser window that opens, sign in to Bytebase and click Allow access. |
+| Step 2, Claude Desktop | Open Claude Desktop again. In the browser window that opens, sign in to Bytebase and click Allow access. |
 | Step 2, Codex | The command opens a browser window. Sign in to Bytebase and click Allow access. If no window opened, run codex mcp login bytebase. |
 | Step 2, Copilot CLI | Start Copilot CLI. In the browser window that opens, sign in to Bytebase and click Allow access. If no window opens, run /mcp auth bytebase in Copilot CLI. |
 | Step 2, Gemini CLI | In Gemini CLI, run /mcp auth bytebase. In the browser window that opens, sign in to Bytebase and click Allow access. |
 | Step 3 | Try a prompt |
-| Claude Desktop, 1 | In Claude Desktop, click your name in the lower-left corner, then **Settings > Desktop app > Extensions > Edit config**. A folder opens. |
-| Claude Desktop, 2 | From that folder, open `claude_desktop_config.json` in a text editor. |
-| Claude Desktop, 3 | Add this to the file and save it. |
+| Claude Desktop, 1 | In Claude Desktop, click your name in the lower-left corner, then **Settings > Desktop app > Extensions**. Under **Local MCP servers**, click **Edit config**. A folder opens. |
+| Claude Desktop, 2 | Quit Claude Desktop completely. Closing its window leaves it running. |
+| Claude Desktop, 3 | From that folder, open `claude_desktop_config.json` in a text editor. |
+| Claude Desktop, inside 3 | If it is empty, holds only `{}`, or already has `mcpServers`, follow the example instead of step 4. (See an example) |
+| Claude Desktop, 4 | Paste this right after the first `{` and save the file. |
 | Claude Desktop, below | Requires Node.js 20 or later. |
 
-Claude Desktop's menu path and file name are the app's own words. They are constants in the
+Claude Desktop's menu path, section title, button and file name are the app's own words. The section
+is named because Edit config is a button inside it and not one more menu item. They are constants in the
 component and are not translated.
 
 ## States
@@ -149,15 +200,11 @@ now" link, stays the way to fix it.
 
 ## Known limits
 
-- **A pasted entry can break or displace what is in the file.** `claude_desktop_config.json`
-  usually holds other settings. A missing comma or brace makes it invalid, and a second
-  `mcpServers` key displaces the servers already there. The tab leaves this to the setup guide's
-  example (D4). The bundle removes the problem.
-- **The npm package needs a release before this ships.** Version 0.1.0 does not give Bytebase tools
-  to Code and Cowork sessions in Claude Desktop
-  ([BYT-10611](https://linear.app/bytebase/issue/BYT-10611)). Chat works.
-- **Starting the package through `npx` from Claude Desktop is not tested.** Claude Desktop may not
-  find `npx` when Node.js was installed with a version manager.
+- **The paste place does not fit every file.** "What the file holds" lists the cases. The tab names
+  each one that fails and links to the example. The bundle removes the problem.
+- **This needs `@bytebase/bytebase-mcp` 0.1.1.** Version 0.1.0 does not give Bytebase tools to Code and
+  Cowork sessions ([BYT-10611](https://linear.app/bytebase/issue/BYT-10611)).
+- **Windows is not tested.** Quitting there goes through the system tray icon.
 - **The links into the setup guide lead nowhere until the guide is published.** The page and its two
   parts were checked on the docs preview. See "Scope".
 
