@@ -50,7 +50,8 @@ describe("AgentStorageStatus", () => {
     expect(region.querySelectorAll("svg.lucide-triangle-alert")).toHaveLength(0);
     expect(region.querySelector(":scope > svg")).toBeNull();
     const actions = region.querySelector("[data-agent-error-actions]");
-    expect(actions).toHaveClass("flex", "min-w-0", "flex-wrap", "justify-end");
+    expect(actions).toHaveClass("flex", "min-w-0", "flex-wrap", "justify-start");
+    expect(actions).not.toHaveClass("justify-end");
     expect(actions).toContainElement(retry);
     expect(actions).not.toContainElement(details);
     const footer = region.querySelector("[data-agent-error-footer]");
@@ -145,7 +146,8 @@ describe("AgentStorageStatus", () => {
     expect(screen.getByText("agent.storage.full")).toBeVisible();
     expect(screen.queryByRole("button", { name: "agent.storage.retry" })).toBeNull();
     const recovery = screen.getByRole("button", { name: "agent.storage.free-and-retry" });
-    expect(recovery.parentElement).toHaveClass("justify-end", "flex-wrap");
+    expect(recovery.parentElement).toHaveClass("justify-start", "flex-wrap");
+    expect(recovery.parentElement).not.toHaveClass("justify-end");
     expect(recovery.querySelector("svg")).toHaveAttribute("width", "16");
     expect(recovery.querySelector("svg")).toHaveAttribute("height", "16");
     await act(async () => fireEvent.click(recovery));
@@ -153,6 +155,7 @@ describe("AgentStorageStatus", () => {
     expect(dialog.closest("[data-bb-layer-family]")).toHaveAttribute("data-bb-layer-family", "agent");
     expect(dialog).toHaveClass("w-64", "p-3");
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" }).parentElement).toHaveClass("justify-end");
     expect(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" })).toHaveClass("h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere");
     expect(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" }).querySelector("svg")).toBeNull();
     expect(onFreeSpaceAndRetry).not.toHaveBeenCalled();

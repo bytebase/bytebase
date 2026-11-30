@@ -147,7 +147,8 @@ describe("AgentTokenBudgetStatus", () => {
     const actions = button.parentElement!;
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Error details" })));
 
-    expect(actions).toHaveClass("flex", "w-full", "flex-wrap", "justify-end", "gap-2");
+    expect(actions).toHaveClass("flex", "w-full", "flex-wrap", "justify-start", "gap-2");
+    expect(actions).not.toHaveClass("justify-end");
     expect(actions.parentElement?.lastElementChild).toBe(actions);
     expect(actions.lastElementChild).toBe(button);
     for (const content of [

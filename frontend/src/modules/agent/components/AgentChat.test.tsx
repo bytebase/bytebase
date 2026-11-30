@@ -956,6 +956,8 @@ describe("AgentChat", () => {
       expect(retry).toHaveClass("max-w-full", "whitespace-normal", "wrap-anywhere");
       const footer = container.querySelector("[data-agent-error-actions]");
       expect(footer).toContainElement(retry);
+      expect(footer).toHaveClass("justify-start");
+      expect(footer).not.toHaveClass("justify-end");
       expect(footer).not.toContainElement(container.querySelector("[data-agent-error-details]"));
       expect(footer).not.toContainElement(container.querySelector("[data-agent-error-summary]"));
       act(() => retry?.click());
@@ -3824,6 +3826,14 @@ describe("AgentChat", () => {
             (button) => button.textContent === "agent.retry-last-chat-turn"
           );
           expect(retry).toBeDefined();
+          if (status === "idle") {
+            const title = [...(result?.querySelectorAll("span") ?? [])].find(
+              (element) => element.textContent === "agent.request-stopped-by-user"
+            );
+            expect(title).toHaveClass("text-main");
+            expect(title).not.toHaveClass("text-warning");
+          }
+          expect(retry?.parentElement).toHaveClass("justify-start");
           act(() => retry?.click());
           expect(onRetry).toHaveBeenCalledOnce();
           expect(store.getChat(chatId)?.runId).toBe("run-1");
@@ -3915,7 +3925,8 @@ describe("AgentChat", () => {
       );
       expect(retry).toBeDefined();
       expect(retry?.parentElement).toHaveAttribute("data-agent-interruption-actions");
-      expect(retry?.parentElement).toHaveClass("flex-wrap", "justify-end", "w-full");
+      expect(retry?.parentElement).toHaveClass("flex-wrap", "justify-start", "w-full");
+      expect(retry?.parentElement).not.toHaveClass("justify-end");
       expect(retry).toHaveClass("max-w-full", "whitespace-normal", "wrap-anywhere");
       act(() => retry?.click());
       expect(onRetry).toHaveBeenCalledOnce();

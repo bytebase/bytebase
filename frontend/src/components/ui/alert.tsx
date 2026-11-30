@@ -6,7 +6,12 @@ import {
   type LucideIcon,
   X,
 } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  useContext,
+} from "react";
 import { cn } from "@/lib/utils";
 
 const alertVariants = cva(
@@ -54,6 +59,15 @@ const iconMap: Record<string, LucideIcon> = {
   warning: AlertTriangle,
   error: AlertCircle,
 };
+
+const AlertActionsContext = createContext(false);
+const alertActionVariants = cva(
+  "border border-control-border bg-background text-control hover:bg-control-bg-hover hover:text-control-hover"
+);
+
+function useAlertActionClassName() {
+  return useContext(AlertActionsContext) ? alertActionVariants() : undefined;
+}
 
 type AlertProps = Omit<ComponentProps<"div">, "title"> &
   VariantProps<typeof alertVariants> & {
@@ -123,4 +137,20 @@ function Alert({
 }
 
 export type { AlertProps };
-export { Alert, alertVariants };
+
+function AlertActions({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <AlertActionsContext.Provider value={true}>
+      <div
+        {...props}
+        data-slot="alert-actions"
+        className={cn(
+          "mt-3 flex w-full min-w-0 max-w-full flex-wrap items-center justify-start gap-2 empty:hidden",
+          className
+        )}
+      />
+    </AlertActionsContext.Provider>
+  );
+}
+
+export { Alert, AlertActions, alertVariants, useAlertActionClassName };

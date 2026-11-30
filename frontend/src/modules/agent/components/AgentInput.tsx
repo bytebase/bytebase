@@ -5079,7 +5079,7 @@ export function AgentInput({
         {/* Pending ask banner */}
         {currentPendingAsk && (
           <div
-            className="mb-3 min-h-0 overflow-y-auto rounded-xs bg-warning/10 px-3 py-2 text-xs text-warning"
+            className="mb-3 min-h-0 overflow-y-auto rounded-xs bg-warning/10 px-3 py-2 text-xs text-main"
             data-agent-pending-preview
           >
             {apiPermission ? (

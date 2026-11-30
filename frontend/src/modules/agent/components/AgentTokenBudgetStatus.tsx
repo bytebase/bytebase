@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   FormControlGroup,
@@ -151,7 +151,7 @@ function TokenBudgetStatus({
         {failed && !open && (
           <FormError>{t("agent.token-budget.action-failed")}</FormError>
         )}
-        <AgentActionGroup data-agent-token-budget-actions>
+        <AlertActions className="mt-0" data-agent-token-budget-actions>
           {paused && (
             <Button
               size="sm"
@@ -279,7 +279,7 @@ function TokenBudgetStatus({
               {t("agent.retry-last-chat-turn")}
             </Button>
           )}
-        </AgentActionGroup>
+        </AlertActions>
       </div>
     </Alert>
   );

@@ -66,6 +66,22 @@ describe("Agent diagnostic snapshot", () => {
     expect(prompt).not.toContain("sql replacement");
   });
 
+  test("session blocking help explains timestamped evidence without offering automatic recovery or SQL replacement", () => {
+    const prompt = buildAgentDiagnosticPrompt({
+      ...context(),
+      kind: "session-blocking",
+      sql: undefined,
+    });
+    expect(prompt).toContain("blocking relationships");
+    expect(prompt).toContain("captured time");
+    expect(prompt).toContain("other projects");
+    expect(prompt).toContain("unknown");
+    expect(prompt).toContain("Verify session attribution");
+    expect(prompt).toContain("do not terminate sessions");
+    expect(prompt).not.toContain("sql replacement");
+    expect(prompt).not.toContain("COMPLETE replacement");
+  });
+
   test.each([
     "user-resolve",
     "user-reject",

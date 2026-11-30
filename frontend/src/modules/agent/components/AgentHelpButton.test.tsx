@@ -1,11 +1,28 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { AgentHelpButton } from "./AgentHelpButton";
 
 afterEach(cleanup);
 
 describe("AgentHelpButton", () => {
+  test.each([false, true])("uses a neutral secondary surface inside alert actions with iconOnly=%s", (iconOnly) => {
+    render(<AlertActions><AgentHelpButton size="sm" iconOnly={iconOnly}>Ask Agent</AgentHelpButton></AlertActions>);
+    const help = screen.getByRole("button", { name: "Ask Agent" });
+    expect(help).toHaveClass("border", "border-control-border", "bg-background", "text-control", "hover:bg-control-bg-hover", "hover:text-control-hover", "h-7");
+    expect(help).not.toHaveClass("bg-transparent", "bg-accent/10", "text-accent", "hover:bg-accent/20", "-ml-2", "-ms-2");
+    expect(help).toHaveClass(iconOnly ? "px-0" : "px-2");
+    expect(help.className).toContain("focus-visible:ring-2");
+  });
+
+  test("preserves explicit outline appearance inside alert actions", () => {
+    render(<AlertActions><AgentHelpButton appearance="outline" size="sm">Ask Agent</AgentHelpButton></AlertActions>);
+    const help = screen.getByRole("button", { name: "Ask Agent" });
+    expect(help).toHaveClass("border", "bg-transparent", "text-control");
+    expect(help).not.toHaveClass("bg-accent/10", "hover:bg-accent/20");
+  });
+
   test.each([false, true])(
     "supports neutral outline styling with iconOnly=%s",
     (iconOnly) => {

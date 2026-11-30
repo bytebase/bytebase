@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { type PlanCheckRun_Result, PlanCheckRun_ResultSchema, PlanCheckRun_Status, PlanCheckRunSchema } from "@/types/proto-es/v1/plan_service_pb";
 import { Advice_Level } from "@/types/proto-es/v1/sql_service_pb";
-import { PlanCheckResultsDrawer, PlanCheckSection } from "./PlanCheckSection";
+import { PlanCheckResultCard, PlanCheckResultsDrawer, PlanCheckSection } from "./PlanCheckSection";
 
 vi.mock("react-i18next", async (importOriginal) => ({ ...await importOriginal<typeof import("react-i18next")>(), useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@/components/HumanizeTs", () => ({ HumanizeTs: () => null }));
@@ -11,6 +11,25 @@ vi.mock("@/types", () => ({ getTimeForPbTimestampProtoEs: () => 0, ruleTemplateM
 
 const result = (status: Advice_Level) => create(PlanCheckRun_ResultSchema, { status, title: Advice_Level[status], content: "Evidence" });
 const run = (status = PlanCheckRun_Status.DONE) => create(PlanCheckRunSchema, { name: "projects/example/plans/42/planCheckRun", status, results: [result(Advice_Level.ERROR), result(Advice_Level.WARNING), result(Advice_Level.SUCCESS)] });
+
+test("wraps long qualified identifiers in finding evidence", () => {
+  const content = 'Column "diagnostic_detail" in "example_schema_with_a_long_identifier.records" cannot have NULL value';
+  render(<PlanCheckResultCard result={create(PlanCheckRun_ResultSchema, {
+    status: Advice_Level.ERROR, title: "Constraint violation", content,
+  })} />);
+  expect(screen.getByText(content)).toHaveClass("wrap-anywhere");
+});
+
+test("places diagnostic help below all evidence in a left-aligned footer", () => {
+  render(<PlanCheckResultCard result={create(PlanCheckRun_ResultSchema, {
+    status: Advice_Level.ERROR, title: "Syntax error", content: "Expected identifier",
+    report: { case: "sqlReviewReport", value: { startPosition: { line: 3, column: 7 } } },
+  })} action={<button type="button">Ask Agent</button>} />);
+  const help = screen.getByRole("button", { name: "Ask Agent" });
+  const position = screen.getByText("common.line 3, common.column 7");
+  expect(position.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(help.parentElement).toHaveClass("justify-start", "flex-wrap");
+});
 
 test.each([undefined, "Unsaved SQL checks"])("keeps the check heading scoped to the displayed SQL: %s", (title) => {
   render(<PlanCheckSection title={title} planCheckRuns={[]} canRun={false} isRunning={false} onRun={() => {}} />);

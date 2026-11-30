@@ -26,6 +26,7 @@ import {
 } from "@/app/router/handles";
 import { HumanizeTs } from "@/components/HumanizeTs";
 import { RouterLink } from "@/components/RouterLink";
+import { AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -1950,7 +1951,7 @@ export function AgentChat({
                     className={cn(
                       "min-w-0 break-words font-medium",
                       interruption.reason === "user"
-                        ? "text-warning"
+                        ? "text-main"
                         : "text-error"
                     )}
                   >
@@ -1965,7 +1966,7 @@ export function AgentChat({
                     : t("agent.interrupted-retry-hint")}
                 </div>
                 {canRetry && (
-                  <AgentActionGroup
+                  <AlertActions
                     className="mt-2"
                     data-agent-interruption-actions
                   >
@@ -1977,7 +1978,7 @@ export function AgentChat({
                     >
                       {t("agent.retry-last-chat-turn")}
                     </Button>
-                  </AgentActionGroup>
+                  </AlertActions>
                 )}
               </div>
             )}

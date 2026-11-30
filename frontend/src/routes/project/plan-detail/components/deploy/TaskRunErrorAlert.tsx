@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import type { TaskRun } from "@/types/proto-es/v1/rollout_service_pb";
 import { TaskRun_Status } from "@/types/proto-es/v1/rollout_service_pb";
 
@@ -36,9 +36,7 @@ export function TaskRunErrorAlert({
         ) : undefined
       }
     >
-      {action && (
-        <div className="mt-3 flex flex-wrap justify-end gap-2">{action}</div>
-      )}
+      {action && <AlertActions>{action}</AlertActions>}
     </Alert>
   );
 }
