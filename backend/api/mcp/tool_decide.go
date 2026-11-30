@@ -66,7 +66,7 @@ const (
 )
 
 func (s *Server) registerDecideIssueTool() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "decide_issue",
 		Description: decideIssueDescription,
 	}, s.handleDecideIssue)

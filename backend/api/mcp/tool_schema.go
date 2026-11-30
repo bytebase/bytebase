@@ -225,7 +225,7 @@ const getSchemaDescription = `Inspect a Bytebase database's schema.
 - Requires bb.databases.getSchema permission.`
 
 func (s *Server) registerSchemaTool() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "get_schema",
 		Description: getSchemaDescription,
 	}, s.handleGetSchema)

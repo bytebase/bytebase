@@ -125,7 +125,7 @@ func connectToPolicyServer(t *testing.T, mock *policyMock, opts *mcp.ClientOptio
 	return connectLegacy(t, ts.URL+mcpResourcePath, token, opts)
 }
 
-func callExemptionTool(t *testing.T, session *mcp.ClientSession, name string, arguments map[string]any) *mcp.CallToolResult {
+func callNamedTool(t *testing.T, session *mcp.ClientSession, name string, arguments map[string]any) *mcp.CallToolResult {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -166,7 +166,7 @@ func TestGrantMaskingExemptionCoreFlows(t *testing.T) {
 	t.Run("creates first exemption with console condition format", func(t *testing.T) {
 		mock.reset("projects/hr", nil)
 		resetAsker(user, confirmAnswer(confirmChoiceApply), nil)
-		res := callExemptionTool(t, session, "grant_masking_exemption", salaryGrant())
+		res := callNamedTool(t, session, "grant_masking_exemption", salaryGrant())
 		require.False(t, res.IsError, resultText(t, res))
 		require.Equal(t, int32(1), user.asked.Load())
 		require.Equal(t, strings.Join([]string{
@@ -206,7 +206,7 @@ func TestGrantMaskingExemptionCoreFlows(t *testing.T) {
 		}
 		mock.reset("projects/hr", []map[string]any{existing})
 		resetAsker(user, confirmAnswer(confirmChoiceApply), nil)
-		res := callExemptionTool(t, session, "grant_masking_exemption", map[string]any{
+		res := callNamedTool(t, session, "grant_masking_exemption", map[string]any{
 			"project": "projects/hr", "member": "user:bob@example.com", "database": "instances/prod/databases/hr",
 		})
 		require.False(t, res.IsError, resultText(t, res))
@@ -219,13 +219,13 @@ func TestGrantMaskingExemptionCoreFlows(t *testing.T) {
 	t.Run("project-owned instance and cross-project refusal", func(t *testing.T) {
 		mock.reset("projects/hr", nil)
 		resetAsker(user, confirmAnswer(confirmChoiceApply), nil)
-		res := callExemptionTool(t, session, "grant_masking_exemption", map[string]any{
+		res := callNamedTool(t, session, "grant_masking_exemption", map[string]any{
 			"project": "projects/hr", "member": "user:bob@example.com", "database": "projects/hr/instances/team/databases/payroll",
 		})
 		require.False(t, res.IsError, resultText(t, res))
 		require.Contains(t, user.lastParams(t).Message, "\n"+`Database "payroll" on instance "team", all tables`+"\n")
 
-		res = callExemptionTool(t, session, "grant_masking_exemption", map[string]any{
+		res = callNamedTool(t, session, "grant_masking_exemption", map[string]any{
 			"project": "projects/hr", "member": "user:bob@example.com", "database": "projects/finance/instances/team/databases/payroll",
 		})
 		require.True(t, res.IsError)
@@ -234,7 +234,7 @@ func TestGrantMaskingExemptionCoreFlows(t *testing.T) {
 
 		mock.reset("projects/finance", nil)
 		resetAsker(user, confirmAnswer(confirmChoiceApply), nil)
-		res = callExemptionTool(t, session, "grant_masking_exemption", salaryGrant())
+		res = callNamedTool(t, session, "grant_masking_exemption", salaryGrant())
 		require.True(t, res.IsError)
 		require.Contains(t, resultText(t, res), "instances/prod/databases/hr belongs to projects/finance, not projects/hr")
 		require.Zero(t, user.asked.Load())
@@ -259,13 +259,13 @@ func TestGrantMaskingExemptionCoreFlows(t *testing.T) {
 			if args["database"] == "" {
 				delete(args, "database")
 			}
-			res := callExemptionTool(t, session, "grant_masking_exemption", args)
+			res := callNamedTool(t, session, "grant_masking_exemption", args)
 			require.False(t, res.IsError, "%s: %s", name, resultText(t, res))
 			require.Contains(t, unwrapMessage(user.lastParams(t).Message), tc.wantPhrase, name)
 			require.Equal(t, tc.wantExpr, writtenExemptions(t, mock.calls()[0])[0].(map[string]any)["condition"].(map[string]any)["expression"], name)
 		}
 
-		res := callExemptionTool(t, session, "grant_masking_exemption", map[string]any{"project": "projects/ghost", "member": "user:bob@example.com", "allDatabases": true})
+		res := callNamedTool(t, session, "grant_masking_exemption", map[string]any{"project": "projects/ghost", "member": "user:bob@example.com", "allDatabases": true})
 		require.True(t, res.IsError)
 	})
 }
@@ -296,7 +296,7 @@ func TestGrantMaskingExemptionRefusesBadArguments(t *testing.T) {
 		"invalid project":       {map[string]any{"project": "hr", "member": "user:bob@example.com", "allDatabases": true}, "invalid project"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			res := callExemptionTool(t, session, "grant_masking_exemption", tc.arguments)
+			res := callNamedTool(t, session, "grant_masking_exemption", tc.arguments)
 			require.True(t, res.IsError)
 			require.Contains(t, resultText(t, res), tc.want)
 		})
@@ -312,7 +312,7 @@ func TestMaskingExemptionStaleConfirmationAndArgumentBinding(t *testing.T) {
 		mock.mu.Unlock()
 	}}
 	session := connectToPolicyServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
-	res := callExemptionTool(t, session, "grant_masking_exemption", salaryGrant())
+	res := callNamedTool(t, session, "grant_masking_exemption", salaryGrant())
 	require.True(t, res.IsError)
 	require.Contains(t, resultText(t, res), "STALE_CONFIRMATION")
 	require.Empty(t, mock.calls())
@@ -360,7 +360,7 @@ func TestMaskingExemptionFormsAndConfirmationOutcomes(t *testing.T) {
 	session := connectToPolicyServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
 
 	// Journey 3 grant and revoke schema verification.
-	callExemptionTool(t, session, "grant_masking_exemption", map[string]any{
+	callNamedTool(t, session, "grant_masking_exemption", map[string]any{
 		"project": "projects/hr", "member": "group:hr-team@example.com", "database": "instances/prod-pg/databases/hr_prod",
 		"reason": "HR team needs to see employee personal details (birth dates, salaries) in production",
 	})
@@ -370,7 +370,7 @@ func TestMaskingExemptionFormsAndConfirmationOutcomes(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"type":"object","required":["choice"],"properties":{"choice":{"type":"string","title":"Action","description":"Reason: \"HR team needs to see employee personal details (birth dates, salaries) in production\"","oneOf":[{"const":"apply","title":"Exempt"},{"const":"change","title":"Change it in chat"}],"default":"apply"}}}`, string(schema))
 
-	callExemptionTool(t, session, "revoke_masking_exemption", map[string]any{
+	callNamedTool(t, session, "revoke_masking_exemption", map[string]any{
 		"project": "projects/hr", "member": "group:hr-team@example.com", "condition": condition,
 	})
 	asked = user.lastParams(t)
@@ -396,7 +396,7 @@ func TestMaskingExemptionFormsAndConfirmationOutcomes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			mock.reset("projects/hr", []map[string]any{{"members": []any{"user:bob@example.com"}, "condition": map[string]any{"expression": ""}}})
 			resetAsker(user, tc.answer, nil)
-			res := callExemptionTool(t, session, tc.tool, tc.args)
+			res := callNamedTool(t, session, tc.tool, tc.args)
 			require.False(t, res.IsError, resultText(t, res))
 			require.Contains(t, resultText(t, res), "The exemption for user:bob@example.com "+tc.want)
 			require.Empty(t, mock.calls())
@@ -412,7 +412,7 @@ func TestMaskingExemptionFormsAndConfirmationOutcomes(t *testing.T) {
 			name string
 			args map[string]any
 		}{{"grant_masking_exemption", salaryGrant()}, {"revoke_masking_exemption", revokeArgs}} {
-			res := callExemptionTool(t, session, c.name, c.args)
+			res := callNamedTool(t, session, c.name, c.args)
 			require.True(t, res.IsError)
 			require.Contains(t, resultText(t, res), "HTTP 500")
 		}
@@ -425,7 +425,7 @@ func TestMaskingExemptionFormsAndConfirmationOutcomes(t *testing.T) {
 			args map[string]any
 			done string
 		}{{"grant_masking_exemption", salaryGrant(), "Exempted"}, {"revoke_masking_exemption", revokeArgs, "Removed"}} {
-			res := callExemptionTool(t, session, c.name, c.args)
+			res := callNamedTool(t, session, c.name, c.args)
 			require.True(t, res.IsError)
 			require.Contains(t, resultText(t, res), "HTTP 403: permission denied: bb.policies.updateMaskingExemptionPolicy")
 			require.NotContains(t, resultText(t, res), c.done)
@@ -437,11 +437,11 @@ func TestMaskingExemptionFormsAndConfirmationOutcomes(t *testing.T) {
 	t.Run("client cannot confirm", func(t *testing.T) {
 		noFormMock := &policyMock{databaseProject: "projects/hr", exemptions: []map[string]any{{"members": []any{"user:bob@example.com"}, "condition": map[string]any{"expression": ""}}}}
 		noForm := connectToPolicyServer(t, noFormMock, nil)
-		res := callExemptionTool(t, noForm, "grant_masking_exemption", salaryGrant())
+		res := callNamedTool(t, noForm, "grant_masking_exemption", salaryGrant())
 		require.True(t, res.IsError)
 		require.Contains(t, resultText(t, res), "CONFIRMATION_UNAVAILABLE")
 		require.Contains(t, resultText(t, res), "grant it signed in to the Bytebase console: https://bb.example.com/projects/hr/masking-exemption")
-		res = callExemptionTool(t, noForm, "revoke_masking_exemption", revokeArgs)
+		res = callNamedTool(t, noForm, "revoke_masking_exemption", revokeArgs)
 		require.True(t, res.IsError)
 		require.Contains(t, resultText(t, res), "CONFIRMATION_UNAVAILABLE")
 		require.Empty(t, noFormMock.calls())
@@ -492,7 +492,7 @@ func TestMaskingExemptionToolsRefuseAFormTooLongBeforeAsking(t *testing.T) {
 				{"members": []any{"user:bob@example.com"}, "condition": map[string]any{"expression": strings.Repeat("c", 200)}},
 			})
 			resetAsker(user, confirmAnswer(confirmChoiceApply), nil)
-			res := callExemptionTool(t, session, tc.tool, tc.arguments)
+			res := callNamedTool(t, session, tc.tool, tc.arguments)
 			require.True(t, res.IsError, resultText(t, res))
 			var refusal toolError
 			require.NoError(t, json.Unmarshal([]byte(resultText(t, res)), &refusal))
@@ -520,7 +520,7 @@ func TestRevokeMaskingExemptionBehavior(t *testing.T) {
 			{"members": []any{"user:bob@example.com"}, "condition": map[string]any{"expression": ""}},
 		})
 		resetAsker(user, confirmAnswer(confirmChoiceApply), nil)
-		res := callExemptionTool(t, session, "revoke_masking_exemption", map[string]any{"project": "projects/hr", "member": "user:bob@example.com", "condition": condition})
+		res := callNamedTool(t, session, "revoke_masking_exemption", map[string]any{"project": "projects/hr", "member": "user:bob@example.com", "condition": condition})
 		require.False(t, res.IsError, resultText(t, res))
 		require.Equal(t, "Removes the member from all 2 exemptions with this condition.", choiceDescription(t, user.lastParams(t)))
 		require.Equal(t, []any{
@@ -543,7 +543,7 @@ func TestRevokeMaskingExemptionBehavior(t *testing.T) {
 		} {
 			mock.reset("projects/hr", tc.exemptions)
 			resetAsker(user, confirmAnswer(confirmChoiceApply), nil)
-			res := callExemptionTool(t, session, "revoke_masking_exemption", map[string]any{"project": "projects/hr", "member": "user:bob@example.com", "condition": `resource.database_name == "hr"`})
+			res := callNamedTool(t, session, "revoke_masking_exemption", map[string]any{"project": "projects/hr", "member": "user:bob@example.com", "condition": `resource.database_name == "hr"`})
 			require.True(t, res.IsError, name)
 			var refusal toolError
 			require.NoError(t, json.Unmarshal([]byte(resultText(t, res)), &refusal))
@@ -560,7 +560,7 @@ func TestRevokeMaskingExemptionBehavior(t *testing.T) {
 		} {
 			mock.reset("projects/hr", []map[string]any{{"members": []any{"user:bob@example.com"}, "condition": map[string]any{"expression": tc.condition}}})
 			resetAsker(user, &mcp.ElicitResult{Action: "decline"}, nil)
-			res := callExemptionTool(t, session, "revoke_masking_exemption", map[string]any{"project": "projects/hr", "member": "user:bob@example.com", "condition": tc.condition})
+			res := callNamedTool(t, session, "revoke_masking_exemption", map[string]any{"project": "projects/hr", "member": "user:bob@example.com", "condition": tc.condition})
 			require.False(t, res.IsError, resultText(t, res))
 			asked := user.lastParams(t)
 			require.Contains(t, unwrapMessage(asked.Message), tc.inMsg)

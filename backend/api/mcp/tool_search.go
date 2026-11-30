@@ -41,7 +41,7 @@ const searchAPIDescription = `Discover Bytebase API endpoints. **Always call bef
 The results also name what no MCP session can do, whatever the workspace's MCP mode and the user's permissions, and why: those are done in the Bytebase console.`
 
 func (s *Server) registerSearchTool() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "search_api",
 		Description: searchAPIDescription,
 	}, s.handleSearchAPI)

@@ -158,7 +158,7 @@ propose_database_change(database="app", sql="UPDATE orders SET status='shipped' 
 `
 
 func (s *Server) registerChangeTool() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "propose_database_change",
 		Description: proposeChangeDescription,
 	}, s.handleChange)

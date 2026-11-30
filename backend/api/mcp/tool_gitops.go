@@ -90,7 +90,7 @@ The jobs sign in with their own ID token, so the repository needs no secret. The
 You may fit the files to the repository, for example the runner, the stages, or how they join an existing pipeline. Keep BYTEBASE_URL, BYTEBASE_WORKLOAD_IDENTITY, the job permissions, the ID token settings, the action image, --project, --targets and the order of the deploy jobs. The identity admits every job in the repository, so the triggers alone decide which branch deploys: tell the owner before a change that lets another branch deploy.`
 
 func (s *Server) registerGitOpsWorkflowTool() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "get_gitops_workflow",
 		Description: gitopsWorkflowDescription,
 	}, s.handleGetGitOpsWorkflow)

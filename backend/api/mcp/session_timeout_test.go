@@ -188,7 +188,7 @@ type holdTool struct {
 func addHoldTool(t *testing.T, s *Server) *holdTool {
 	t.Helper()
 	h := &holdTool{started: make(chan struct{}, 1), released: make(chan struct{})}
-	mcp.AddTool(s.mcpServer, &mcp.Tool{Name: holdToolName, Description: "Runs until the test releases it."},
+	registerTool(s, &mcp.Tool{Name: holdToolName, Description: "Runs until the test releases it."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			h.started <- struct{}{}
 			select {
@@ -226,7 +226,7 @@ func (formTestWrite) confirmedRequest() proto.Message {
 // do. The tests never answer it.
 func addFormTool(t *testing.T, s *Server) {
 	t.Helper()
-	mcp.AddTool(s.mcpServer, &mcp.Tool{Name: formToolName, Description: "Asks to confirm a write."},
+	registerTool(s, &mcp.Tool{Name: formToolName, Description: "Asks to confirm a write."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			return s.askToConfirm(ctx, formTestWrite{}, []byte("digest"), "Make the test write?",
 				confirmChoice{action: "Make it"}, unaskedWrite{}), nil, nil

@@ -45,7 +45,7 @@ The tool shows the user the change and asks them to confirm in a form. It change
 Changing it needs bb.projects.update, as in the console. This is the only way to change it over MCP; call_api refuses ProjectService/UpdateProject.`
 
 func (s *Server) registerSetJustInTimeAccessTool() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "set_just_in_time_access",
 		Description: setJustInTimeAccessDescription,
 	}, s.handleSetJustInTimeAccess)

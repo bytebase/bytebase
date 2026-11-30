@@ -79,6 +79,8 @@ type Server struct {
 	// timeouts are what the /mcp handler and its form middleware were built
 	// with, kept so a test can check the production values.
 	timeouts sessionTimeouts
+
+	confirmations *keptConfirmations
 }
 
 type serverStore interface {
@@ -175,7 +177,8 @@ func newServerWithTimeouts(stores serverStore, profile *config.Profile, secret s
 		checkProjectLimit: func(context.Context, string, *storepb.MCPSetting, string, proto.Message) error {
 			return nil
 		},
-		timeouts: timeouts,
+		timeouts:      timeouts,
+		confirmations: &keptConfirmations{byID: map[string]*keptConfirmation{}, lifetime: timeouts.formAnswer},
 	}
 	s.registerTools()
 
@@ -238,8 +241,11 @@ func newServerWithTimeouts(stores serverStore, profile *config.Profile, secret s
 	mcpServer.AddReceivingMiddleware(negotiateLegacyProtocol)
 	mcpServer.AddReceivingMiddleware(liveRequestMetadata)
 	mcpServer.AddReceivingMiddleware(nameSignedInAccount)
-	mcpServer.AddReceivingMiddleware(askInChatWithoutForm)
+	mcpServer.AddReceivingMiddleware(s.askInChatWithoutForm)
 	mcpServer.AddSendingMiddleware(expireUnansweredForms(timeouts.formAnswer))
+	if profile.MCPConfirmationCard {
+		mcpServer.AddReceivingMiddleware(s.confirmationCard)
+	}
 
 	// Pin each session to the identity it was opened with. The SDK captures
 	// TokenInfo.UserID when a session is created and rejects later requests
@@ -431,14 +437,15 @@ func nameSignedInAccount(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
-// askInChatWithoutForm ends the instructions of a session whose client declared
-// no form with askInChatInstructions: query_database then runs a write without
-// asking the user (canShowConfirmation).
-func askInChatWithoutForm(next mcp.MethodHandler) mcp.MethodHandler {
+// askInChatWithoutForm ends the instructions of a session whose client can
+// show no confirmation, as a form or as the card, with askInChatInstructions:
+// query_database then runs a write without asking the user
+// (canShowConfirmation).
+func (s *Server) askInChatWithoutForm(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		result, err := next(ctx, method, req)
 		params, isInitialize := req.GetParams().(*mcp.InitializeParams)
-		if initialized, ok := result.(*mcp.InitializeResult); ok && initialized != nil && isInitialize && !declaresFormElicitation(params) {
+		if initialized, ok := result.(*mcp.InitializeResult); ok && initialized != nil && isInitialize && !s.showsConfirmation(params) {
 			initialized.Instructions += "\n\n" + askInChatInstructions
 		}
 		return result, err
@@ -509,6 +516,9 @@ func (s *Server) registerTools() {
 	s.registerMaskingExemptionTools()
 	s.registerRequestAccessGrantTool()
 	s.registerReauthorizeTool()
+	if s.profile.MCPConfirmationCard {
+		s.registerConfirmationCard()
+	}
 }
 
 // requiresUserInteraction marks a tool whose every call Claude Code shows its

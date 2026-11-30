@@ -79,10 +79,10 @@ const revokeMaskingExemptionDescription = `Remove one member's masking exemption
 Removes the member from every exemption matching condition exactly (dropping entries left empty) while leaving other members and exemptions intact.`
 
 func (s *Server) registerMaskingExemptionTools() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name: "grant_masking_exemption", Description: grantMaskingExemptionDescription, Meta: requiresUserInteraction(),
 	}, s.handleGrantMaskingExemption)
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name: "revoke_masking_exemption", Description: revokeMaskingExemptionDescription,
 	}, s.handleRevokeMaskingExemption)
 }

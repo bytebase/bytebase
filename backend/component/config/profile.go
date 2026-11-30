@@ -16,6 +16,9 @@ type Profile struct {
 	// runs (V2). Bytebase Cloud and dev builds turn it on; a self-hosted
 	// release build keeps V1.
 	SQLReviewV2 bool
+	// MCPConfirmationCard shows an MCP confirmation as a card to a client that
+	// draws MCP Apps views and shows no form.
+	MCPConfirmationCard bool
 	// ExternalURL is the URL user visits Bytebase.
 	ExternalURL string
 	// DatastorePort is the binding port for database instance for storing Bytebase metadata.

@@ -96,7 +96,7 @@ query_database(database="employee_db", statement="UPDATE employee SET active = f
 `
 
 func (s *Server) registerQueryTool() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "query_database",
 		Description: queryDatabaseDescription,
 	}, s.handleQueryDatabase)
@@ -122,7 +122,7 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 	// An answer that acts on nothing is reported before the database is
 	// resolved again, which may have changed while the user was asked.
 	choice, answerState := "", ""
-	if canShowConfirmation(req) {
+	if s.canShowConfirmation(req) {
 		if response, state, answered := confirmationAnswer(req); answered {
 			var result *mcp.CallToolResult
 			if choice, result = answeredChoice(response); result != nil {
@@ -155,7 +155,7 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 	}
 	asked := askedDigest(digest, issueTitle)
 	var confirmed []byte
-	if !canShowConfirmation(req) {
+	if !s.canShowConfirmation(req) {
 		confirmed = digest
 	} else if reply, answered := s.signedReply(ctx, req, confirmation, asked); answered {
 		if why := reply.staleReason("the request changed after the user was asked"); why != "" {
