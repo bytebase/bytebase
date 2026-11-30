@@ -60,9 +60,6 @@ func OmniEngine(engines ...any) Engine {
 				return ExplainStatementResult(explain, err, OmniError)
 			}
 		}
-		if limiter, ok := engine.(omnianalysis.ResultLimiter); ok {
-			e.ResultLimit = limiter.ResultLimit
-		}
 		if resolver, ok := engine.(omnianalysis.QuerySpanResolver); ok {
 			e.QuerySpans = func(ctx context.Context, gCtx GetQuerySpanContext, statements []Statement, database, schema string, ignoreCaseSensitive bool) ([]*QuerySpan, error) {
 				return omniQuerySpans(ctx, resolver, gCtx, statements, database, schema, ignoreCaseSensitive)

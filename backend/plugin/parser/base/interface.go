@@ -85,7 +85,6 @@ type Engine struct {
 	// precedence over QuerySpan.
 	QuerySpans           GetQuerySpansFunc
 	Explain              ExplainStatementFunc
-	ResultLimit          ResultLimitFunc
 	ExtractChanged       ExtractChangedResourcesFunc
 	TransformDMLToSelect TransformDMLToSelectFunc
 	GenerateRestoreSQL   GenerateRestoreSQLFunc
@@ -149,10 +148,6 @@ func mergeEngine(cur *Engine, spec Engine, engine storepb.Engine) {
 	if spec.Explain != nil {
 		checkDup(cur.Explain != nil, "Explain")
 		cur.Explain = spec.Explain
-	}
-	if spec.ResultLimit != nil {
-		checkDup(cur.ResultLimit != nil, "ResultLimit")
-		cur.ResultLimit = spec.ResultLimit
 	}
 	if spec.ExtractChanged != nil {
 		checkDup(cur.ExtractChanged != nil, "ExtractChanged")

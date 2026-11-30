@@ -365,13 +365,6 @@ func TestExplainAndDiagnoseHelpers(t *testing.T) {
 	_, err = ExplainStatementResult("", other, nil)
 	require.ErrorIs(t, err, other)
 
-	require.Equal(t, "SELECT 1 LIMIT 5", RewriteResultLimit("SELECT 1", 5, func(string, int) (string, error) {
-		return "SELECT 1 LIMIT 5", nil
-	}, "FALLBACK %s %d"))
-	require.Equal(t, "SELECT * FROM (SELECT 1) LIMIT 5", RewriteResultLimit("  SELECT 1; ", 5, func(string, int) (string, error) {
-		return "", errors.New("cannot rewrite")
-	}, "SELECT * FROM (%s) LIMIT %d"))
-
 	require.Empty(t, DiagnoseSyntaxError("SELECT 1", nil))
 	diags := ConvertOffsetDiagnostics("SELECT\n  *", []int{9}, func(off int) (int, string) {
 		return off, "bad token"
