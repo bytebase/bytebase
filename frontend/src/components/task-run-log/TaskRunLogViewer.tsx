@@ -52,8 +52,8 @@ export interface TaskRunLogViewerProps {
   // When false, pause the live log poll — the card is mounted but its stage is
   // hidden. Defaults to live.
   active?: boolean;
-  // The run's error (TaskRun.detail): a versioned release's spine places it on
-  // the section it belongs to.
+  // The run's error (TaskRun.detail): a release's spine places it on the
+  // section it belongs to.
   runError?: string;
   // The task's stored release state. The plan page passes it; the revision
   // page renders the run's log alone.
@@ -188,9 +188,11 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
     taskRunStatus,
   });
 
+  const declarative = release?.type === Release_Type.DECLARATIVE;
   const spineFiles = useMemo(
     () =>
-      release?.type === Release_Type.VERSIONED
+      release?.type === Release_Type.VERSIONED ||
+      release?.type === Release_Type.DECLARATIVE
         ? release.files.map((file) => ({
             version: file.version,
             path: file.path,
@@ -278,7 +280,7 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
       node
     );
 
-  // A versioned release's run reads as one spine of file sections. Several
+  // A release's run reads as one spine of file sections. Several
   // replicas, or a run whose status is unknown, keep the plain log. The log
   // decides the spine, so it waits for a first load (an empty log reads as
   // every file applied); a failed refresh keeps its entries.
@@ -302,6 +304,7 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
         onOpenFile={onOpenFile}
         revisionsLink={revisionsLink}
         diagnosticHelp={renderHelp(narrow)}
+        declarative={declarative}
       />
     );
   }

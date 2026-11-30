@@ -191,6 +191,14 @@ describe("folded card description", () => {
     const done = create(TaskSchema, { ...pending, status: Task_Status.DONE });
     const text = describeFolded({ task: done, latestTaskRun: runOf(TaskRun_Status.DONE), timingDisplay: "0.3s", release: declarative })?.textContent;
     expect(text).toBe("Done · 0.3s");
+    const failed = create(TaskSchema, { ...pending, status: Task_Status.FAILED });
+    expect(
+      describeFolded({
+        task: failed,
+        latestTaskRun: runOf(TaskRun_Status.FAILED, 'failed to execute declarative release: ERROR: could not create unique index "k"\nDETAIL: more'),
+        release: declarative,
+      })?.textContent
+    ).toBe('ERROR: could not create unique index "k"');
   });
 
   test("skipped and canceled tasks", () => {

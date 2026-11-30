@@ -18,9 +18,11 @@ import {
   collectLeafSections,
   completedOneTimeError,
   countSpine,
+  generatedSqlOf,
   groupEntriesByReleaseFile,
   hasReleaseFileMarkers,
   isSpineItemOpenByDefault,
+  parseDeclarativeReleaseError,
   parseReleaseFileError,
   pendingVersionsOf,
   type TaskRunLogDetailText,
@@ -1729,5 +1731,150 @@ describe("completedOneTimeError", () => {
     ]) {
       expect(completedOneTimeError(entry)).toBeUndefined();
     }
+  });
+});
+
+// A declarative release's one file. Its marker carries the version only.
+const SCHEMA = [{ version: "20261127.175506", path: "schema/*.sql" }];
+const schemaMarker = (seconds: number) =>
+  create(TaskRunLogEntrySchema, {
+    type: TaskRunLogEntry_Type.RELEASE_FILE_EXECUTE,
+    logTime: ts(seconds),
+    releaseFileExecute: { version: SCHEMA[0].version },
+  });
+const computeDiff = (seconds: number, error = "") =>
+  create(TaskRunLogEntrySchema, {
+    type: TaskRunLogEntry_Type.COMPUTE_DIFF,
+    logTime: ts(seconds),
+    computeDiff: { startTime: ts(seconds), endTime: ts(seconds + 1), error },
+  });
+const UNIQUE_ERROR =
+  'ERROR: could not create unique index "department_name_key" (SQLSTATE 23505)';
+
+describe("declarative release spine", () => {
+  const declarativeSpine = (
+    entries: TaskRunLogEntry[],
+    status: TaskRun_Status,
+    error = ""
+  ) =>
+    buildReleaseSpine({
+      files: SCHEMA,
+      entries,
+      run: { status, error },
+      declarative: true,
+    });
+
+  test("a done run that ran statements is one applied file section with the release's path, then Database Sync", () => {
+    const spine = declarativeSpine(
+      [
+        schemaMarker(1),
+        computeDiff(2),
+        command(4, { statement: "ALTER TABLE t ADD COLUMN c int;", error: "" }),
+        databaseSync(6, 7),
+      ],
+      TaskRun_Status.DONE
+    );
+    expect(shape(spine)).toEqual([
+      ["file", SCHEMA[0].version, "applied"],
+      ["step", SYNC],
+    ]);
+    expect(spine.items[0]).toMatchObject({ path: "schema/*.sql" });
+    expect(spine.items[0]).not.toHaveProperty("upToDate");
+  });
+
+  test("a done run with no statement is up to date", () => {
+    const spine = declarativeSpine(
+      [schemaMarker(1), computeDiff(2), databaseSync(6, 7)],
+      TaskRun_Status.DONE
+    );
+    expect(spine.items[0]).toMatchObject({
+      kind: "file",
+      status: "applied",
+      upToDate: true,
+    });
+  });
+
+  test("a failed statement fails the file, which holds the error without the executor's prefix", () => {
+    const spine = declarativeSpine(
+      [
+        schemaMarker(1),
+        computeDiff(2),
+        command(4, { statement: "ALTER TABLE t ADD COLUMN c int;", error: "" }),
+        command(6, {
+          statement: "ALTER TABLE t ADD UNIQUE (c)",
+          error: UNIQUE_ERROR,
+        }),
+        databaseSync(8, 9),
+      ],
+      TaskRun_Status.FAILED,
+      `failed to execute declarative release: ${UNIQUE_ERROR}`
+    );
+    expect(shape(spine)).toEqual([
+      ["file", SCHEMA[0].version, "failed"],
+      ["step", SYNC],
+    ]);
+    expect(spine.items[0]).toMatchObject({
+      error: UNIQUE_ERROR,
+      noStatement: false,
+    });
+  });
+
+  test("a failed diff fails the file at its Compute Diff row", () => {
+    const diffError = "failed to compute SDL migration: syntax error";
+    const spine = declarativeSpine(
+      [schemaMarker(1), computeDiff(2, diffError)],
+      TaskRun_Status.FAILED,
+      `failed to diff database schema: ${diffError}`
+    );
+    expect(shape(spine)).toEqual([["file", SCHEMA[0].version, "failed"]]);
+    expect(spine.items[0]).toMatchObject({ error: diffError });
+  });
+
+  test("an error before the file ends the spine with Run failed and nothing applied earlier", () => {
+    const error = "sheet not found: abc";
+    const spine = declarativeSpine([], TaskRun_Status.FAILED, error);
+    expect(spine.items).toEqual([{ kind: "run-failed", error }]);
+  });
+});
+
+describe("declarative release error", () => {
+  test("drops the executor's prefix, and leaves other errors alone", () => {
+    expect(
+      parseDeclarativeReleaseError(
+        `failed to execute declarative release: ${UNIQUE_ERROR}`
+      )
+    ).toBe(UNIQUE_ERROR);
+    expect(
+      parseDeclarativeReleaseError("failed to diff database schema: x")
+    ).toBeUndefined();
+  });
+});
+
+describe("generatedSqlOf", () => {
+  test("joins the statements in order, each trimmed and ended", () => {
+    expect(
+      generatedSqlOf([
+        command(6, { statement: "\nALTER TABLE t ADD UNIQUE (c)", error: "" }),
+        command(4, { statement: "ALTER TABLE t ADD COLUMN c int;", error: "" }),
+        computeDiff(2),
+      ])
+    ).toBe("ALTER TABLE t ADD COLUMN c int;\nALTER TABLE t ADD UNIQUE (c);");
+  });
+
+  test("after a retry, only the last attempt's statements", () => {
+    expect(
+      generatedSqlOf([
+        command(2, {
+          statement: "CREATE TABLE a (id int);",
+          error: "lock timeout",
+        }),
+        retryMarker(3),
+        command(4, { statement: "CREATE TABLE a (id int);", error: "" }),
+      ])
+    ).toBe("CREATE TABLE a (id int);");
+  });
+
+  test("a run with no statement has no SQL", () => {
+    expect(generatedSqlOf([computeDiff(2), databaseSync(6, 7)])).toBe("");
   });
 });

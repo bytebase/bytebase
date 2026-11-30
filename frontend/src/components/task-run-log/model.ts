@@ -926,6 +926,33 @@ export const parseReleaseFileError = (
   return { path: match[1], version: match[2], message: match[3] };
 };
 
+const DECLARATIVE_RELEASE_ERROR_PREFIX =
+  "failed to execute declarative release: ";
+
+// The error of a declarative release's statement, without the executor's
+// prefix; undefined for any other run error.
+export const parseDeclarativeReleaseError = (
+  error: string
+): string | undefined =>
+  error.startsWith(DECLARATIVE_RELEASE_ERROR_PREFIX)
+    ? error.slice(DECLARATIVE_RELEASE_ERROR_PREFIX.length)
+    : undefined;
+
+// The SQL a declarative run executed, one statement per line in the order they
+// ran: the command rows after the last retry marker, since a retry runs every
+// statement again. The driver's pieces keep the script's spacing and drop a
+// final semicolon, so each is trimmed and ended.
+export const generatedSqlOf = (entries: TaskRunLogEntry[]): string => {
+  const sorted = sortEntriesByTime(entries);
+  return sorted
+    .slice(sorted.findLastIndex(isRetryMarker) + 1)
+    .filter((entry) => entry.type === TaskRunLogEntry_Type.COMMAND_EXECUTE)
+    .map((entry) => entry.commandExecute?.statement.trim() ?? "")
+    .filter((statement) => statement !== "")
+    .map((statement) => (statement.endsWith(";") ? statement : `${statement};`))
+    .join("\n");
+};
+
 export const firstLineOf = (text: string): string =>
   text
     .split("\n")
@@ -961,12 +988,26 @@ export interface ReleaseSpineInput {
   // The run follows an earlier run of the task, which may have applied files
   // the stored state lists as pending.
   rerun?: boolean;
+  // A declarative release: one schema file, diffed and run whole on each
+  // database, with no stored state and nothing applied earlier.
+  declarative?: boolean;
 }
 
 const isEnded = (status: TaskRun_Status) =>
   status !== TaskRun_Status.RUNNING &&
   status !== TaskRun_Status.PENDING &&
   status !== TaskRun_Status.AVAILABLE;
+
+// A declarative run's error names no file: the release's one file owns it.
+const declarativeFileError = (
+  error: string,
+  file: ReleaseSpineFile | undefined
+): { path: string; version: string; message: string } | undefined => {
+  const message = parseDeclarativeReleaseError(error);
+  return message === undefined || !file
+    ? undefined
+    : { path: file.path, version: file.version, message };
+};
 
 // Before the first run the stored state is the only source. Once a run has
 // started, its log decides every version up to the newest file marker, since
@@ -979,6 +1020,7 @@ export const buildReleaseSpine = ({
   run,
   state,
   rerun = false,
+  declarative = false,
 }: ReleaseSpineInput): ReleaseSpine => {
   const pending = pendingVersionsOf(state, files);
   const deleted = new Map(
@@ -1007,7 +1049,9 @@ export const buildReleaseSpine = ({
     revisionDeleted: deletedNote(file.version),
   });
   const foldOf = (applied: ReleaseSpineFile[]): SpineItem[] =>
-    applied.length > 0 ? [{ kind: "applied-earlier", files: applied }] : [];
+    applied.length > 0 && !declarative
+      ? [{ kind: "applied-earlier", files: applied }]
+      : [];
 
   if (!run) {
     if (!state) return { items: [] };
@@ -1033,7 +1077,17 @@ export const buildReleaseSpine = ({
   const listed = rerun && marked.length === 0 ? undefined : state;
   const ended = isEnded(run.status);
   const failed = run.status === TaskRun_Status.FAILED;
-  const fileError = failed ? parseReleaseFileError(run.error) : undefined;
+  const fileError = !failed
+    ? undefined
+    : declarative
+      ? declarativeFileError(run.error, files[0])
+      : parseReleaseFileError(run.error);
+
+  // The text of an entry's error when the run's error contains it.
+  const ownedError = (sectionEntries: TaskRunLogEntry[]): string =>
+    sectionEntries
+      .map(errorTextOf)
+      .find((text) => text !== "" && run.error.includes(text)) ?? "";
 
   const applied: ReleaseSpineFile[] = [];
   const willApply: SpineFileSection[] = [];
@@ -1064,15 +1118,7 @@ export const buildReleaseSpine = ({
       };
       // A step owns the run's error only when the error is its own; a
       // non-fatal step error, such as the schema sync's, is not (D3).
-      const runError = run.error;
-      if (
-        failed &&
-        !fileError &&
-        group.entries.some((entry) => {
-          const text = errorTextOf(entry);
-          return text !== "" && runError.includes(text);
-        })
-      ) {
+      if (failed && !fileError && ownedError(group.entries)) {
         errorOwned = true;
       }
       runItems.push(step);
@@ -1098,9 +1144,25 @@ export const buildReleaseSpine = ({
         // file's own command failed.
         status = "failed";
         errorOwned = true;
+      } else if (failed && declarative && ownedError(group.entries)) {
+        // The diff failed: the Compute Diff row holds the run's error.
+        status = "failed";
+        errorOwned = true;
       }
     }
     const section = fileSection(file, status, group.entries);
+    if (declarative && status === "failed" && !fileError) {
+      section.error = ownedError(group.entries);
+    }
+    if (
+      declarative &&
+      status === "applied" &&
+      !group.entries.some(
+        (entry) => entry.type === TaskRunLogEntry_Type.COMMAND_EXECUTE
+      )
+    ) {
+      section.upToDate = true;
+    }
     if (status === "failed" && fileError) {
       section.error = fileError.message;
       section.noStatement = !group.entries.some(commandFailed);
