@@ -58,6 +58,7 @@ func TestExplainResultFormat(t *testing.T) {
 		{name: "databricks default", engine: storepb.Engine_DATABRICKS, want: v1pb.QueryOption_TEXT, isPlan: true},
 		{name: "elasticsearch default", engine: storepb.Engine_ELASTICSEARCH, want: v1pb.QueryOption_JSON, isPlan: true},
 		{name: "elasticsearch json", engine: storepb.Engine_ELASTICSEARCH, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
+		{name: "cosmosdb default", engine: storepb.Engine_COSMOSDB, want: v1pb.QueryOption_JSON, isPlan: true},
 		{name: "snowflake json", engine: storepb.Engine_SNOWFLAKE, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
 		{name: "snowflake default", engine: storepb.Engine_SNOWFLAKE, want: v1pb.QueryOption_TEXT, isPlan: true},
 		{name: "hive json", engine: storepb.Engine_HIVE, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
@@ -81,7 +82,6 @@ func TestSupportedExplainFormats(t *testing.T) {
 		storepb.Engine_REDIS,
 		storepb.Engine_DYNAMODB,
 		storepb.Engine_CASSANDRA,
-		storepb.Engine_COSMOSDB,
 	} {
 		require.Emptyf(t, SupportedExplainFormats(engine), "%v", engine)
 	}
