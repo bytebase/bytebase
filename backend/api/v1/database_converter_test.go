@@ -105,13 +105,13 @@ func TestDiffMetadataPreservesSRIDInvisible(t *testing.T) {
 	}
 
 	// The v1->store conversion the handler performs must retain SRID + INVISIBLE.
-	storeSource := convertV1DatabaseMetadata(mkV1("old"))
+	storeSource := convertV1DatabaseMetadata(nil, mkV1("old"))
 	cols := storeSource.Schemas[0].Tables[0].Columns
 	require.NotNil(t, cols[1].Srid)
 	require.Equal(t, uint32(4326), *cols[1].Srid)
 	require.True(t, cols[2].IsInvisible)
 
-	storeTarget := convertV1DatabaseMetadata(mkV1("new"))
+	storeTarget := convertV1DatabaseMetadata(nil, mkV1("new"))
 
 	source := model.NewDatabaseMetadata(storeSource, nil, nil, storepb.Engine_MYSQL, true)
 	target := model.NewDatabaseMetadata(storeTarget, nil, nil, storepb.Engine_MYSQL, true)
@@ -125,22 +125,28 @@ func TestDiffMetadataPreservesSRIDInvisible(t *testing.T) {
 
 	// Sanity: an identical source/target yields no diff at all — the SRID/INVISIBLE columns
 	// are stable under the v1<->store conversion (no phantom churn).
-	same := model.NewDatabaseMetadata(convertV1DatabaseMetadata(mkV1("same")), nil, nil, storepb.Engine_MYSQL, true)
+	same := model.NewDatabaseMetadata(convertV1DatabaseMetadata(nil, mkV1("same")), nil, nil, storepb.Engine_MYSQL, true)
 	sameDiff, err := schema.DiffMigration(storepb.Engine_MYSQL, same,
-		model.NewDatabaseMetadata(convertV1DatabaseMetadata(mkV1("same")), nil, nil, storepb.Engine_MYSQL, true))
+		model.NewDatabaseMetadata(convertV1DatabaseMetadata(nil, mkV1("same")), nil, nil, storepb.Engine_MYSQL, true))
 	require.NoError(t, err)
 	require.Empty(t, strings.TrimSpace(sameDiff), "identical metadata must self-diff empty")
 }
 
-// TestConvertTableMetadataRoundTrip fails when the store metadata gains a
-// table, partition, rule or EXCLUDE constraint field that the v1 API does not
-// carry. Other nested messages, such as columns and indexes, are left empty.
-func TestConvertTableMetadataRoundTrip(t *testing.T) {
+// TestConvertDatabaseMetadataRoundTrip fails when the store metadata gains a
+// field anywhere under DatabaseSchemaMetadata that the v1 API does not carry,
+// or an enum value the converters do not map. The stored metadata supplies the
+// name and public synonyms, as it does in DiffMetadata.
+func TestConvertDatabaseMetadataRoundTrip(t *testing.T) {
 	t.Parallel()
-	in := &metadatapb.TableMetadata{}
-	fillAllFields(in.ProtoReflect())
-	out := convertV1TableMetadata(convertStoreTableMetadata(in))
-	require.Empty(t, cmp.Diff(in, out, protocmp.Transform()))
+	for enumIndex := 0; ; enumIndex++ {
+		in := &metadatapb.DatabaseSchemaMetadata{}
+		moreEnumValues := fillAllFields(in.ProtoReflect(), enumIndex, map[protoreflect.FullName]bool{})
+		out := convertV1DatabaseMetadata(in, convertStoreDatabaseMetadata(in, nil, 0))
+		require.Empty(t, cmp.Diff(in, out, protocmp.Transform()), "enum value index %d", enumIndex)
+		if !moreEnumValues {
+			break
+		}
+	}
 }
 
 func TestConvertSubpartitionTemplateRoundTrip(t *testing.T) {
@@ -161,22 +167,25 @@ func TestConvertSubpartitionTemplateRoundTrip(t *testing.T) {
 	require.Empty(t, cmp.Diff(in, convertV1TablePartitionMetadata(v1Partition), protocmp.Transform()))
 }
 
-var roundTripFilledMessages = map[protoreflect.FullName]bool{
-	"omni.metadata.TableMetadata":             true,
-	"omni.metadata.TablePartitionMetadata":    true,
-	"omni.metadata.RuleMetadata":              true,
-	"omni.metadata.ExcludeConstraintMetadata": true,
-}
-
-// fillAllFields sets every field of m to a non-zero value. A message field
-// gets one element filled the same way when its type is in
-// roundTripFilledMessages and one empty element otherwise. A field of the
-// message's own type, such as a partition's subpartitions, gets an empty
-// element so the recursion ends.
-func fillAllFields(m protoreflect.Message) {
+// fillAllFields sets every field of m to a non-zero value, except that an enum
+// takes its value at enumIndex, or its last value past the end. A message field
+// gets one element filled the same way, but one empty element when its type is
+// already being filled further up, such as a partition's subpartitions, so the
+// recursion ends. It reports whether some enum has a value past enumIndex.
+func fillAllFields(m protoreflect.Message, enumIndex int, ancestors map[protoreflect.FullName]bool) bool {
+	ancestors[m.Descriptor().FullName()] = true
+	defer delete(ancestors, m.Descriptor().FullName())
+	moreEnumValues := false
 	fields := m.Descriptor().Fields()
 	for i := range fields.Len() {
 		fd := fields.Get(i)
+		if fd.IsMap() {
+			if fd.MapKey().Kind() != protoreflect.StringKind || fd.MapValue().Kind() != protoreflect.StringKind {
+				panic("fillAllFields: unhandled map " + string(fd.FullName()))
+			}
+			m.Mutable(fd).Map().Set(protoreflect.ValueOfString("key").MapKey(), protoreflect.ValueOfString(string(fd.Name())))
+			continue
+		}
 		var v protoreflect.Value
 		switch fd.Kind() {
 		case protoreflect.StringKind:
@@ -187,9 +196,14 @@ func fillAllFields(m protoreflect.Message) {
 			v = protoreflect.ValueOfInt32(int32(fd.Number()))
 		case protoreflect.Int64Kind:
 			v = protoreflect.ValueOfInt64(int64(fd.Number()))
+		case protoreflect.Uint32Kind:
+			v = protoreflect.ValueOfUint32(uint32(fd.Number()))
+		case protoreflect.DoubleKind:
+			v = protoreflect.ValueOfFloat64(float64(fd.Number()))
 		case protoreflect.EnumKind:
 			values := fd.Enum().Values()
-			v = protoreflect.ValueOfEnum(values.Get(values.Len() - 1).Number())
+			v = protoreflect.ValueOfEnum(values.Get(min(enumIndex, values.Len()-1)).Number())
+			moreEnumValues = moreEnumValues || enumIndex < values.Len()-1
 		case protoreflect.MessageKind:
 			var sub protoreflect.Message
 			if fd.IsList() {
@@ -197,8 +211,8 @@ func fillAllFields(m protoreflect.Message) {
 			} else {
 				sub = m.NewField(fd).Message()
 			}
-			if roundTripFilledMessages[fd.Message().FullName()] && fd.Message() != m.Descriptor() {
-				fillAllFields(sub)
+			if !ancestors[fd.Message().FullName()] {
+				moreEnumValues = fillAllFields(sub, enumIndex, ancestors) || moreEnumValues
 			}
 			v = protoreflect.ValueOfMessage(sub)
 		default:
@@ -210,4 +224,5 @@ func fillAllFields(m protoreflect.Message) {
 			m.Set(fd, v)
 		}
 	}
+	return moreEnumValues
 }

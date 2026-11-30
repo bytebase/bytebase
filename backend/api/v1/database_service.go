@@ -919,7 +919,7 @@ func (s *DatabaseService) DiffMetadata(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("schema not found for database %q; sync the database first", request.Name))
 	}
 
-	storeTargetMetadata := convertV1DatabaseMetadata(request.TargetMetadata)
+	storeTargetMetadata := convertV1DatabaseMetadata(sourceDBSchema.GetProto(), request.TargetMetadata)
 	targetDBSchema := model.NewDatabaseMetadata(storeTargetMetadata, nil, nil, engine, store.IsObjectCaseSensitive(instance))
 
 	migrationSQL, err := schema.DiffMigration(engine, sourceDBSchema, targetDBSchema)
@@ -1412,7 +1412,11 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 		if req.Msg.Metadata == nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("metadata is required"))
 		}
-		storeSchema := convertV1DatabaseMetadata(req.Msg.Metadata)
+		var stored *metadatapb.DatabaseSchemaMetadata
+		if dbMetadata != nil {
+			stored = dbMetadata.GetProto()
+		}
+		storeSchema := convertV1DatabaseMetadata(stored, req.Msg.Metadata)
 		s, err := schema.GetDatabaseDefinition(database.Engine, schema.GetDefinitionContext{
 			SkipBackupSchema: false,
 			PrintHeader:      false,

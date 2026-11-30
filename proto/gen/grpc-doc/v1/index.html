@@ -2220,6 +2220,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.CollationMetadata"><span class="badge">M</span>CollationMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.ColumnMetadata"><span class="badge">M</span>ColumnMetadata</a>
                 </li>
               
@@ -2292,6 +2296,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.EventTriggerMetadata"><span class="badge">M</span>EventTriggerMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.ExcludeConstraintMetadata"><span class="badge">M</span>ExcludeConstraintMetadata</a>
                 </li>
               
@@ -2304,7 +2312,15 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.ForeignDataWrapperMetadata"><span class="badge">M</span>ForeignDataWrapperMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.ForeignKeyMetadata"><span class="badge">M</span>ForeignKeyMetadata</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.ForeignServerMetadata"><span class="badge">M</span>ForeignServerMetadata</a>
                 </li>
               
                 <li>
@@ -2344,7 +2360,19 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.IndexConstraintMetadata"><span class="badge">M</span>IndexConstraintMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.IndexMetadata"><span class="badge">M</span>IndexMetadata</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.IndexMetadata.ParserPropertiesEntry"><span class="badge">M</span>IndexMetadata.ParserPropertiesEntry</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.LinkedDatabaseMetadata"><span class="badge">M</span>LinkedDatabaseMetadata</a>
                 </li>
               
                 <li>
@@ -2368,7 +2396,15 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.RangeTypeMetadata"><span class="badge">M</span>RangeTypeMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.RuleMetadata"><span class="badge">M</span>RuleMetadata</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.SchemaIndexMetadata"><span class="badge">M</span>SchemaIndexMetadata</a>
                 </li>
               
                 <li>
@@ -2392,6 +2428,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.SpatialIndexConfig.EngineSpecificEntry"><span class="badge">M</span>SpatialIndexConfig.EngineSpecificEntry</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.StorageConfig"><span class="badge">M</span>StorageConfig</a>
                 </li>
               
@@ -2405,6 +2445,10 @@
               
                 <li>
                   <a href="#bytebase.v1.SyncDatabaseResponse"><span class="badge">M</span>SyncDatabaseResponse</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.SynonymMetadata"><span class="badge">M</span>SynonymMetadata</a>
                 </li>
               
                 <li>
@@ -25055,6 +25099,103 @@ A maximum of 1000 databases can be modified in a batch. </p></td>
                   <td><p>The expression is the expression of a check constraint. </p></td>
                 </tr>
               
+                <tr>
+                  <td>comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment is the comment of a check constraint. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_enforced</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the check constraint is NOT ENFORCED. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.CollationMetadata">CollationMetadata</h3>
+        <p>CollationMetadata is the metadata for a PostgreSQL collation.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of a collation. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>provider</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The provider is the locale provider of a collation as PostgreSQL&#39;s
+collprovider states it: &#34;c&#34; libc, &#34;i&#34; ICU, &#34;b&#34; builtin, or &#34;d&#34; the
+database default. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>locale</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The locale is the locale an ICU or builtin provider resolves. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>lc_collate</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The lc_collate is the LC_COLLATE a libc provider sorts with. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>lc_ctype</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The lc_ctype is the LC_CTYPE a libc provider classifies with. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>deterministic</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td>optional</td>
+                  <td><p>Whether the collation tells two different strings apart. Unset when the
+engine does not state it. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment is the comment of a collation. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>skip_dump</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether to skip this collation during schema dump operations. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>rules</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The rules is the ICU rules a collation tailors its locale with. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -25230,6 +25371,63 @@ int32). </p></td>
                   <td><p>Whether the column is invisible (hidden from SELECT *), MySQL 8.0.23&#43; only. </p></td>
                 </tr>
               
+                <tr>
+                  <td>options</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The options is the list of a foreign table column&#39;s options, each
+&#34;key=value&#34; with the value unquoted. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>collation_schema</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The collation_schema is the schema of the user-defined collation a column
+names, empty for a collation in pg_catalog. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>default_dropped</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether an explicit ALTER COLUMN DROP DEFAULT removed the default on a
+nullable column. MySQL, OceanBase and TiDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>generated_invisible_primary_key</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the column is a generated invisible primary key (my_row_id).
+MySQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_secondary</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the column is NOT SECONDARY. MySQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>character_set_inherited</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td>optional</td>
+                  <td><p>Whether the column&#39;s character set is inherited from its table rather
+than declared. Unset when the sync did not record it. MySQL and OceanBase
+specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>collation_inherited</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td>optional</td>
+                  <td><p>Whether the column&#39;s collation is inherited from its table rather than
+declared. Unset when the sync did not record it. MySQL and OceanBase
+specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -25313,6 +25511,13 @@ pg_catalog), empty otherwise. e.g. `&#34;C&#34;` or `locale.en_us`. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The comment describing the composite type. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>skip_dump</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether to skip this composite type during schema dump operations. </p></td>
                 </tr>
               
             </tbody>
@@ -25521,6 +25726,85 @@ Format: instances/{instance}/databases/{database}/metadata or projects/{project}
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The search_path is the search path of a PostgreSQL database. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>event_triggers</td>
+                  <td><a href="#bytebase.v1.EventTriggerMetadata">EventTriggerMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The event_triggers is the list of event triggers in a database.
+PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>datashare</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the database belongs to a datashare. Redshift specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>service_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The service_name is the service name of a database. Oracle specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>linked_databases</td>
+                  <td><a href="#bytebase.v1.LinkedDatabaseMetadata">LinkedDatabaseMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The linked_databases is the list of database links of a database. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>default_schema</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The default_schema is the default schema of the user that syncs the
+database, where an unqualified name is created and looked up first. SQL
+Server specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>foreign_servers</td>
+                  <td><a href="#bytebase.v1.ForeignServerMetadata">ForeignServerMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The foreign_servers is the list of foreign servers of a database.
+PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>foreign_data_wrappers</td>
+                  <td><a href="#bytebase.v1.ForeignDataWrapperMetadata">ForeignDataWrapperMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The foreign_data_wrappers is the list of foreign data wrappers a database
+declares itself, excluding those an extension provides. PostgreSQL
+specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>placement_policy</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The placement_policy is the name of the database&#39;s PLACEMENT POLICY. TiDB
+specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>tiflash_replica_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The tiflash_replica_count is the database&#39;s TIFLASH REPLICA count. TiDB
+specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>tiflash_location_labels</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The tiflash_location_labels is the LOCATION LABELS of the database&#39;s
+TiFlash replicas. TiDB specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -25870,6 +26154,27 @@ instances/{instance}/databases/{database}/changelogs/{changelog} or projects/{pr
                   <td><p>Coordinate system constraints </p></td>
                 </tr>
               
+                <tr>
+                  <td>operator_class</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>PostgreSQL operator class, e.g. gist_geometry_ops_nd. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>layer_gtype</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Oracle geometry type constraint, e.g. POINT or POLYGON. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>parallel_build</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the index is built in parallel. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -25979,6 +26284,87 @@ instances/{instance}/databases/{database}/changelogs/{changelog} or projects/{pr
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The comment is the comment of an event. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.EventTriggerMetadata">EventTriggerMetadata</h3>
+        <p>EventTriggerMetadata is the metadata for a PostgreSQL event trigger.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of an event trigger. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>event</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The event is the event an event trigger fires on, e.g. &#34;ddl_command_end&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>tags</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The tags is the list of command tags an event trigger filters on, e.g.
+&#34;CREATE TABLE&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>function_schema</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The function_schema is the schema of the function an event trigger runs. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>function_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The function_name is the name of the function an event trigger runs. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>enabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the event trigger is enabled. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>definition</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The definition is the full CREATE EVENT TRIGGER statement. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment is the comment of an event trigger. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>skip_dump</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether to skip this event trigger during schema dump operations. </p></td>
                 </tr>
               
             </tbody>
@@ -26104,6 +26490,117 @@ is not limited to the schema. </p></td>
                   <td><p>The columns is the ordered list of columns in a foreign table. </p></td>
                 </tr>
               
+                <tr>
+                  <td>options</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The options is the list of foreign table options, each &#34;key=value&#34; with
+the value unquoted. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>location</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The location is the LOCATION of an external table. OceanBase specific
+field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>format</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The format is the FORMAT clause of an external table without the FORMAT
+keyword and its parentheses, e.g. &#34;TYPE = &#39;CSV&#39;&#34;. OceanBase specific
+field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>skip_dump</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether to skip this external table during schema dump operations. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>check_constraints</td>
+                  <td><a href="#bytebase.v1.CheckConstraintMetadata">CheckConstraintMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The check_constraints is the list of check constraints on a foreign
+table. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>pattern</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The pattern is the PATTERN file filter of an external table. OceanBase
+specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>triggers</td>
+                  <td><a href="#bytebase.v1.TriggerMetadata">TriggerMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The triggers is the list of triggers on a foreign table. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>auto_refresh</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The auto_refresh is the AUTO_REFRESH policy of an external table, e.g.
+&#34;IMMEDIATE&#34;. OceanBase specific field. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.ForeignDataWrapperMetadata">ForeignDataWrapperMetadata</h3>
+        <p>ForeignDataWrapperMetadata is the metadata for a PostgreSQL foreign data</p><p>wrapper.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of a foreign data wrapper. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>handler</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The handler is the handler function of a foreign data wrapper, empty when
+it declares none. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>validator</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The validator is the validator function of a foreign data wrapper, empty
+when it declares none. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>options</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The options is the list of wrapper options, each &#34;key=value&#34; with the
+value unquoted. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -26178,6 +26675,67 @@ It is an empty string for databases without such concept such as MySQL. </p></td
                   <td><p>The match_type is the match type of a foreign key.
 The match_type is the PostgreSQL specific field.
 It&#39;s empty string for other databases. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment is the comment of a foreign key. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.ForeignServerMetadata">ForeignServerMetadata</h3>
+        <p>ForeignServerMetadata is the metadata for a PostgreSQL foreign server.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of a foreign server. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>fdw</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The fdw is the foreign data wrapper a server uses, e.g. &#34;postgres_fdw&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>options</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The options is the list of server options, each &#34;key=value&#34; with the value
+unquoted. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>type</td>
+                  <td><a href="#string">string</a></td>
+                  <td>optional</td>
+                  <td><p>The type is the server&#39;s TYPE clause. Unset when the server declares none. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>version</td>
+                  <td><a href="#string">string</a></td>
+                  <td>optional</td>
+                  <td><p>The version is the server&#39;s VERSION clause. Unset when the server declares
+none. </p></td>
                 </tr>
               
             </tbody>
@@ -26553,6 +27111,44 @@ Also the schema and object are empty. </p></td>
 
         
       
+        <h3 id="bytebase.v1.IndexConstraintMetadata">IndexConstraintMetadata</h3>
+        <p>IndexConstraintMetadata is the metadata for a constraint an index enforces.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of a constraint. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>columns</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The columns is the ordered key columns or expressions of a constraint. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>primary</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the constraint is the primary key. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="bytebase.v1.IndexMetadata">IndexMetadata</h3>
         <p>IndexMetadata is the metadata for indexes.</p>
 
@@ -26684,6 +27280,146 @@ Name of the operator class for each column. (PostgreSQL specific). </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td>repeated</td>
                   <td><p>True if the operator class is the default. (PostgreSQL specific). </p></td>
+                </tr>
+              
+                <tr>
+                  <td>constraints</td>
+                  <td><a href="#bytebase.v1.IndexConstraintMetadata">IndexConstraintMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The constraints is the list of constraints an index enforces. PostgreSQL
+and Oracle keep a constraint and its index as differently named objects,
+and Oracle may share one index between several constraints. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>vector</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the index is a VECTOR INDEX. TiDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>global</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the index is a GLOBAL index of a partitioned table. TiDB specific
+field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>scope</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The scope is the index scope: GLOBAL, LOCAL, or empty. OceanBase specific
+field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>storing_columns</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The storing_columns is the list of STORING columns an index carries.
+OceanBase specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>vector_params</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The vector_params is the list of VECTOR INDEX WITH (...) parameters, each
+&#34;KEY=VALUE&#34;. OceanBase specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>parser</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The parser is the WITH PARSER name of a full-text index. OceanBase
+specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>parser_properties</td>
+                  <td><a href="#bytebase.v1.IndexMetadata.ParserPropertiesEntry">IndexMetadata.ParserPropertiesEntry</a></td>
+                  <td>repeated</td>
+                  <td><p>The parser_properties is the PARSER_PROPERTIES of a full-text index.
+OceanBase specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>key_block_size</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The key_block_size is the index&#39;s KEY_BLOCK_SIZE, 0 when unset. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.IndexMetadata.ParserPropertiesEntry">IndexMetadata.ParserPropertiesEntry</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>key</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>value</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.LinkedDatabaseMetadata">LinkedDatabaseMetadata</h3>
+        <p>LinkedDatabaseMetadata is the metadata for a database link.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of a database link. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>username</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The username is the user a database link connects as. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>host</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The host is the host a database link connects to. </p></td>
                 </tr>
               
             </tbody>
@@ -26890,6 +27626,29 @@ view. </p></td>
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>columns</td>
+                  <td><a href="#bytebase.v1.ColumnMetadata">ColumnMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The columns is the ordered list of columns in a materialized view. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>tablespace</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The tablespace is the tablespace of a materialized view&#39;s container.
+Oracle specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>partitions</td>
+                  <td><a href="#bytebase.v1.TablePartitionMetadata">TablePartitionMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The partitions is the list of partitions of a materialized view&#39;s
+container. Oracle specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -27009,6 +27768,90 @@ procedure takes. </p></td>
 
         
       
+        <h3 id="bytebase.v1.RangeTypeMetadata">RangeTypeMetadata</h3>
+        <p>RangeTypeMetadata is the metadata for a PostgreSQL range type.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of a range type. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>subtype</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The subtype is the type a range covers, schema-qualified when it is not a
+pg_catalog type. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>subtype_opclass</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The subtype_opclass is the operator class of the subtype, when it is not
+the subtype&#39;s default. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>collation</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The collation is the collation the subtype is compared with, when it is
+not the subtype&#39;s own. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>canonical</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The canonical is the function that turns a range into its canonical form. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>subtype_diff</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The subtype_diff is the function that subtracts two subtype values. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>multirange_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The multirange_name is the name of the multirange type the server made
+beside the range type. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment is the comment of a range type. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>skip_dump</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether to skip this range type during schema dump operations. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="bytebase.v1.RuleMetadata">RuleMetadata</h3>
         <p>RuleMetadata is the metadata for a PostgreSQL rule.</p>
 
@@ -27066,6 +27909,44 @@ procedure takes. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The definition is the full CREATE RULE statement. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.SchemaIndexMetadata">SchemaIndexMetadata</h3>
+        <p>SchemaIndexMetadata is the metadata for an index a schema owns on an object</p><p>outside its tables and materialized views.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>schema</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The schema is the schema of the table or cluster the index is on. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>table</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The table is the table or cluster the index is on. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>index</td>
+                  <td><a href="#bytebase.v1.IndexMetadata">IndexMetadata</a></td>
+                  <td></td>
+                  <td><p>The index is the index itself. </p></td>
                 </tr>
               
             </tbody>
@@ -27207,6 +28088,39 @@ Snowflake. </p></td>
                   <td><p>The composite_types is the list of user-defined composite types in a
 schema (PostgreSQL family, CREATE TYPE ... AS). Excludes table/view row
 types and derived types. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>synonyms</td>
+                  <td><a href="#bytebase.v1.SynonymMetadata">SynonymMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The synonyms is the list of synonyms in a schema: Oracle&#39;s private
+synonyms and SQL Server&#39;s synonyms. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>collations</td>
+                  <td><a href="#bytebase.v1.CollationMetadata">CollationMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The collations is the list of user-defined collations in a schema.
+PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>range_types</td>
+                  <td><a href="#bytebase.v1.RangeTypeMetadata">RangeTypeMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The range_types is the list of user-defined range types in a schema.
+PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>other_indexes</td>
+                  <td><a href="#bytebase.v1.SchemaIndexMetadata">SchemaIndexMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The other_indexes is the list of indexes the schema owns that are on none
+of its tables or materialized views, such as an index on another schema&#39;s
+table or a cluster index. Oracle specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -27399,6 +28313,52 @@ If this field is omitted, there are no subsequent pages. </p></td>
                   <td><p>Whether to skip this sequence during schema dump operations. </p></td>
                 </tr>
               
+                <tr>
+                  <td>order</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the sequence orders its values (ORDER). Oracle specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>keep</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the sequence keeps its values across a restart (KEEP). Oracle
+specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>scale</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the sequence scales its values by session and shard (SCALE).
+Oracle specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>extend</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether a scaled sequence extends its values past MAXVALUE (SCALE EXTEND).
+Oracle specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>session</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the sequence belongs to a session rather than to the schema
+(SESSION). Oracle specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sharded</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the sequence is sharded (SHARD). Oracle specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -27442,6 +28402,44 @@ If this field is omitted, there are no subsequent pages. </p></td>
                   <td><a href="#bytebase.v1.DimensionalConfig">DimensionalConfig</a></td>
                   <td></td>
                   <td><p>Dimensional configuration </p></td>
+                </tr>
+              
+                <tr>
+                  <td>engine_specific</td>
+                  <td><a href="#bytebase.v1.SpatialIndexConfig.EngineSpecificEntry">SpatialIndexConfig.EngineSpecificEntry</a></td>
+                  <td>repeated</td>
+                  <td><p>Database-specific parameters as key-value pairs. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.SpatialIndexConfig.EngineSpecificEntry">SpatialIndexConfig.EngineSpecificEntry</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>key</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>value</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
                 </tr>
               
             </tbody>
@@ -27668,6 +28666,68 @@ Format: instances/{instance}/databases/{database} or projects/{project}/instance
         <p></p>
 
         
+
+        
+      
+        <h3 id="bytebase.v1.SynonymMetadata">SynonymMetadata</h3>
+        <p>SynonymMetadata is the metadata for a synonym.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of a synonym. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>target_schema</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The target_schema is the schema of the object a synonym stands for. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>target_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The target_name is the name of the object a synonym stands for. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>target_db_link</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The target_db_link is the database link through which the object is
+reached. Oracle specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>target_database</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The target_database is the database the object is in. SQL Server specific
+field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>target_server</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The target_server is the linked server the object is on. SQL Server
+specific field. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
 
         
       
@@ -28423,6 +29483,42 @@ Format: instances/{instance}/databases/{database} or projects/{project}/instance
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>rules</td>
+                  <td><a href="#bytebase.v1.RuleMetadata">RuleMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The rules is the list of rules on a view. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>algorithm</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The algorithm is the view&#39;s ALGORITHM: UNDEFINED, MERGE, or TEMPTABLE. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sql_security</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The sql_security is the view&#39;s SQL SECURITY: DEFINER or INVOKER. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>check_option</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The check_option is the view&#39;s WITH CHECK OPTION: LOCAL, CASCADED, or
+empty. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>indexes</td>
+                  <td><a href="#bytebase.v1.IndexMetadata">IndexMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The indexes is the list of indexes on a view. SQL Server specific field. </p></td>
                 </tr>
               
             </tbody>
