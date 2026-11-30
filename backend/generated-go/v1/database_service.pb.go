@@ -4709,8 +4709,9 @@ type ColumnMetadata struct {
 	// The name is the name of a column.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The position is the position in columns.
-	Position   int32 `protobuf:"varint,2,opt,name=position,proto3" json:"position,omitempty"`
-	HasDefault bool  `protobuf:"varint,3,opt,name=has_default,json=hasDefault,proto3" json:"has_default,omitempty"`
+	Position int32 `protobuf:"varint,2,opt,name=position,proto3" json:"position,omitempty"`
+	// Whether default is non-empty. Ignored on input, where default alone decides.
+	HasDefault bool `protobuf:"varint,3,opt,name=has_default,json=hasDefault,proto3" json:"has_default,omitempty"`
 	// The default value of column.
 	Default string `protobuf:"bytes,4,opt,name=default,proto3" json:"default,omitempty"`
 	// Oracle specific metadata.
@@ -6424,9 +6425,15 @@ type DimensionalConfig struct {
 	Dimensions int32 `protobuf:"varint,1,opt,name=dimensions,proto3" json:"dimensions,omitempty"`
 	// Spatial data type (GEOMETRY, GEOGRAPHY, POINT, POLYGON, etc.)
 	DataType string `protobuf:"bytes,2,opt,name=data_type,json=dataType,proto3" json:"data_type,omitempty"`
-	// Spatial reference system identifier (SRID)
+	// Not stored: no engine's sync reports it and no DDL uses it, so it is never
+	// returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+	//
+	// Deprecated: Marked as deprecated in v1/database_service.proto.
 	Srid int32 `protobuf:"varint,3,opt,name=srid,proto3" json:"srid,omitempty"`
-	// Coordinate system constraints
+	// Not stored: no engine's sync reports it and no DDL uses it, so it is never
+	// returned and is ignored on input.
+	//
+	// Deprecated: Marked as deprecated in v1/database_service.proto.
 	Constraints []*DimensionConstraint `protobuf:"bytes,4,rep,name=constraints,proto3" json:"constraints,omitempty"`
 	// PostgreSQL operator class, e.g. gist_geometry_ops_nd.
 	OperatorClass string `protobuf:"bytes,5,opt,name=operator_class,json=operatorClass,proto3" json:"operator_class,omitempty"`
@@ -6482,6 +6489,7 @@ func (x *DimensionalConfig) GetDataType() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in v1/database_service.proto.
 func (x *DimensionalConfig) GetSrid() int32 {
 	if x != nil {
 		return x.Srid
@@ -6489,6 +6497,7 @@ func (x *DimensionalConfig) GetSrid() int32 {
 	return 0
 }
 
+// Deprecated: Marked as deprecated in v1/database_service.proto.
 func (x *DimensionalConfig) GetConstraints() []*DimensionConstraint {
 	if x != nil {
 		return x.Constraints
@@ -6518,6 +6527,8 @@ func (x *DimensionalConfig) GetParallelBuild() bool {
 }
 
 // DimensionConstraint defines constraints for a spatial dimension.
+//
+// Deprecated: Marked as deprecated in v1/database_service.proto.
 type DimensionConstraint struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Dimension name/type (X, Y, Z, M, etc.)
@@ -7765,11 +7776,11 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x03KEY\x10\a\x12\x0e\n" +
 	"\n" +
 	"LINEAR_KEY\x10\bB\r\n" +
-	"\v_tablespace\"\xb9\t\n" +
+	"\v_tablespace\"\xbf\t\n" +
 	"\x0eColumnMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
-	"\bposition\x18\x02 \x01(\x05R\bposition\x12\x1f\n" +
-	"\vhas_default\x18\x03 \x01(\bR\n" +
+	"\bposition\x18\x02 \x01(\x05R\bposition\x12%\n" +
+	"\vhas_default\x18\x03 \x01(\bB\x04\xe2A\x01\x03R\n" +
 	"hasDefault\x12\x18\n" +
 	"\adefault\x18\x04 \x01(\tR\adefault\x12&\n" +
 	"\x0fdefault_on_null\x18\x05 \x01(\bR\rdefaultOnNull\x12\x1b\n" +
@@ -7969,23 +7980,23 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x0fallow_row_locks\x18\v \x01(\bR\rallowRowLocks\x12(\n" +
 	"\x10allow_page_locks\x18\f \x01(\bR\x0eallowPageLocks\x12\x16\n" +
 	"\x06maxdop\x18\r \x01(\x05R\x06maxdop\x12)\n" +
-	"\x10data_compression\x18\x0e \x01(\tR\x0fdataCompression\"\x97\x02\n" +
+	"\x10data_compression\x18\x0e \x01(\tR\x0fdataCompression\"\x9f\x02\n" +
 	"\x11DimensionalConfig\x12\x1e\n" +
 	"\n" +
 	"dimensions\x18\x01 \x01(\x05R\n" +
 	"dimensions\x12\x1b\n" +
-	"\tdata_type\x18\x02 \x01(\tR\bdataType\x12\x12\n" +
-	"\x04srid\x18\x03 \x01(\x05R\x04srid\x12B\n" +
-	"\vconstraints\x18\x04 \x03(\v2 .bytebase.v1.DimensionConstraintR\vconstraints\x12%\n" +
+	"\tdata_type\x18\x02 \x01(\tR\bdataType\x12\x16\n" +
+	"\x04srid\x18\x03 \x01(\x05B\x02\x18\x01R\x04srid\x12F\n" +
+	"\vconstraints\x18\x04 \x03(\v2 .bytebase.v1.DimensionConstraintB\x02\x18\x01R\vconstraints\x12%\n" +
 	"\x0eoperator_class\x18\x05 \x01(\tR\roperatorClass\x12\x1f\n" +
 	"\vlayer_gtype\x18\x06 \x01(\tR\n" +
 	"layerGtype\x12%\n" +
-	"\x0eparallel_build\x18\a \x01(\bR\rparallelBuild\"\x8b\x01\n" +
+	"\x0eparallel_build\x18\a \x01(\bR\rparallelBuild\"\x8f\x01\n" +
 	"\x13DimensionConstraint\x12\x1c\n" +
 	"\tdimension\x18\x01 \x01(\tR\tdimension\x12\x1b\n" +
 	"\tmin_value\x18\x02 \x01(\x01R\bminValue\x12\x1b\n" +
 	"\tmax_value\x18\x03 \x01(\x01R\bmaxValue\x12\x1c\n" +
-	"\ttolerance\x18\x04 \x01(\x01R\ttolerance\"\x97\b\n" +
+	"\ttolerance\x18\x04 \x01(\x01R\ttolerance:\x02\x18\x01\"\x97\b\n" +
 	"\rIndexMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vexpressions\x18\x02 \x03(\tR\vexpressions\x12\x1d\n" +

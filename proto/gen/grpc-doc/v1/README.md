@@ -8914,7 +8914,7 @@ ColumnMetadata is the metadata for columns.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name is the name of a column. |
 | position | [int32](#int32) |  | The position is the position in columns. |
-| has_default | [bool](#bool) |  |  |
+| has_default | [bool](#bool) |  | Whether default is non-empty. Ignored on input, where default alone decides. |
 | default | [string](#string) |  | The default value of column. |
 | default_on_null | [bool](#bool) |  | Oracle specific metadata. The default_on_null is the default on null of a column. |
 | on_update | [string](#string) |  | The on_update is the on update action of a column. For MySQL like databases, it&#39;s only supported for TIMESTAMP columns with CURRENT_TIMESTAMP as on update value. |
@@ -9218,8 +9218,8 @@ DimensionalConfig defines dimensional and constraint parameters for spatial inde
 | ----- | ---- | ----- | ----------- |
 | dimensions | [int32](#int32) |  | Number of dimensions (2-4, default 2) |
 | data_type | [string](#string) |  | Spatial data type (GEOMETRY, GEOGRAPHY, POINT, POLYGON, etc.) |
-| srid | [int32](#int32) |  | Spatial reference system identifier (SRID) |
-| constraints | [DimensionConstraint](#bytebase-v1-DimensionConstraint) | repeated | Coordinate system constraints |
+| srid | [int32](#int32) |  | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. A column&#39;s SRID is ColumnMetadata.srid. |
+| constraints | [DimensionConstraint](#bytebase-v1-DimensionConstraint) | repeated | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. |
 | operator_class | [string](#string) |  | PostgreSQL operator class, e.g. gist_geometry_ops_nd. |
 | layer_gtype | [string](#string) |  | Oracle geometry type constraint, e.g. POINT or POLYGON. |
 | parallel_build | [bool](#bool) |  | Whether the index is built in parallel. |
