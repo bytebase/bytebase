@@ -216,4 +216,24 @@ describe("extractSQLRowValuePlain", () => {
       value
     );
   });
+
+  it("writes a zoned timestamp with its offset's hours and minutes", () => {
+    const at = (offset: number) =>
+      extractSQLRowValuePlain(
+        rv({
+          case: "timestampTzValue",
+          value: create(RowValue_TimestampTZSchema, {
+            googleTimestamp: create(TimestampSchema, {
+              seconds: BigInt(Date.UTC(2026, 2, 4, 0, 0, 0) / 1000),
+              nanos: 0,
+            }),
+            offset,
+          }),
+        })
+      );
+    expect(at(19800)).toBe("2026-03-04 05:30:00+05:30");
+    expect(at(-12600)).toBe("2026-03-03 20:30:00-03:30");
+    expect(at(28800)).toBe("2026-03-04 08:00:00+08");
+    expect(at(0)).toBe("2026-03-04 00:00:00+00");
+  });
 });
