@@ -89,6 +89,7 @@ type Engine struct {
 	TransformDMLToSelect TransformDMLToSelectFunc
 	GenerateRestoreSQL   GenerateRestoreSQLFunc
 	DatabaseCreator      omnianalysis.DatabaseCreator
+	BackupCommenter      omnianalysis.BackupCommenter
 }
 
 // Register registers every non-nil capability in spec for each target engine.
@@ -165,6 +166,10 @@ func mergeEngine(cur *Engine, spec Engine, engine storepb.Engine) {
 		checkDup(cur.DatabaseCreator != nil, "DatabaseCreator")
 		cur.DatabaseCreator = spec.DatabaseCreator
 	}
+	if spec.BackupCommenter != nil {
+		checkDup(cur.BackupCommenter != nil, "BackupCommenter")
+		cur.BackupCommenter = spec.BackupCommenter
+	}
 }
 
 // ValidateSQLForEditor validates the SQL statement for editor.
@@ -219,6 +224,19 @@ func CreateDatabaseStatement(engine storepb.Engine, request CreateDatabaseReques
 		return "", "", errors.Errorf("unsupported database type %s", engine)
 	}
 	return omnianalysis.CreatedDatabaseName(creator, request), creator.CreateDatabase(request), nil
+}
+
+// BackupCommentRequest is a backup table and the source its comment records.
+type BackupCommentRequest = omnianalysis.BackupCommentRequest
+
+// BackupCommentStatement returns the statement that records a backup table's
+// source in its comment, or "" for an engine that records none.
+func BackupCommentStatement(engine storepb.Engine, request BackupCommentRequest) (string, error) {
+	commenter := engines[engine].BackupCommenter
+	if commenter == nil {
+		return "", nil
+	}
+	return commenter.BackupComment(request)
 }
 
 // ExtractChangedResources extracts the changed resources from the SQL.
