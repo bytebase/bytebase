@@ -71,6 +71,8 @@ export function PlanDetailTaskRunSession({
   const sessionFetchSeq = useRef(0);
   const fetchSession = useCallback(async () => {
     const seq = ++sessionFetchSeq.current;
+    // Request start bounds observation age when the response is delayed.
+    const capturedAt = Date.now();
     try {
       const response = await rolloutServiceClientConnect.getTaskRunSession(
         create(GetTaskRunSessionRequestSchema, { parent: taskRun.name }),
@@ -81,8 +83,7 @@ export function PlanDetailTaskRunSession({
         response.session.case === "postgres"
           ? response.session.value
           : undefined;
-      const capturedAt = Date.now();
-      setNow(capturedAt);
+      setNow(Date.now());
       setFailed(false);
       setSnapshot((prev) =>
         next

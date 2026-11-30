@@ -76,7 +76,7 @@ describe("session blocking diagnostic snapshot", () => {
     ]);
   });
 
-  test.each(["prod", "create", "test-env", "123"])(
+  test.each(["prod", "create", "test-env", "123", "-"])(
     "accepts stage %s",
     (stage) => {
       const candidate = input();
@@ -89,10 +89,15 @@ describe("session blocking diagnostic snapshot", () => {
   test.each([
     name.replace("/plans/42/", "/plans/0/"),
     name.replace("/plans/42/", "/plans/-/"),
+    name.replace("/example/", "/-/"),
     name.replace("/rollout/", "/rollouts/"),
     name.replace("/stages/prod/", "/stages/*/"),
+    name.replace("/stages/prod/", "/stages//"),
+    name.replace("/stages/prod/", "/stages/--/"),
     name.replace("/tasks/5/", "/tasks/0/"),
+    name.replace("/tasks/5/", "/tasks/-/"),
     name.replace("/taskRuns/8", "/taskRuns/0"),
+    name.replace("/taskRuns/8", "/taskRuns/-"),
     name.replace("/example/", "/invalid_project/"),
     `${name}/extra`,
     `${name}\n`,
@@ -164,6 +169,64 @@ describe("session blocking diagnostic snapshot", () => {
     expect(getSessionBlockingDiagnostic(candidate)).toBeDefined();
   });
 
+  test("retains prepared-transaction blockers without a related session row", () => {
+    const candidate = input();
+    candidate.snapshot.session.session = session("101", ["0"]);
+    candidate.snapshot.session.blockingSessions = [];
+    candidate.snapshot.session.blockedSessions = [];
+    const context = getSessionBlockingDiagnostic(candidate);
+    expect(context).toBeDefined();
+    expect(JSON.parse(context!.detail!)).toMatchObject({
+      current: { pid: "101", blockedByPids: ["0"] },
+      blocking: [],
+      blocked: [],
+      counts: { blocking: 0, blocked: 0 },
+    });
+  });
+
+  test("retains prepared-transaction blockers in related session evidence", () => {
+    const candidate = input();
+    candidate.snapshot.session.blockingSessions = [session("102", ["0"])];
+    candidate.snapshot.session.blockedSessions = [session("103", ["101", "0"])];
+    const graph = JSON.parse(getSessionBlockingDiagnostic(candidate)!.detail!);
+    expect(graph.blocking).toEqual([
+      expect.objectContaining({ pid: "102", blockedByPids: ["0"] }),
+    ]);
+    expect(graph.blocked).toEqual([
+      expect.objectContaining({ pid: "103", blockedByPids: ["0", "101"] }),
+    ]);
+  });
+
+  test("bounds and deduplicates prepared-transaction markers with blocker pids", () => {
+    const candidate = input();
+    candidate.snapshot.session.session!.blockedByPids = [
+      "104",
+      "0",
+      "103",
+      "102",
+      "101",
+      "0",
+    ];
+    const graph = JSON.parse(getSessionBlockingDiagnostic(candidate)!.detail!);
+    expect(graph.current.blockedByPids).toEqual(["0", "101", "102", "103"]);
+    expect(graph.current.omittedBlockedByPids).toBe(1);
+  });
+
+  test("does not treat prepared-transaction markers as actual session pids", () => {
+    const candidate = input();
+    candidate.snapshot.session.session!.pid = "0";
+    expect(getSessionBlockingDiagnostic(candidate)).toBeUndefined();
+    candidate.snapshot.session.session = session("101");
+    candidate.snapshot.session.blockingSessions = [session("0")];
+    candidate.snapshot.session.blockedSessions = [session("0", ["101"])];
+    expect(getSessionBlockingDiagnostic(candidate)).toBeUndefined();
+    candidate.snapshot.session.session!.blockedByPids = ["102"];
+    const graph = JSON.parse(getSessionBlockingDiagnostic(candidate)!.detail!);
+    expect(graph.blocking).toEqual([]);
+    expect(graph.blocked).toEqual([]);
+    expect(graph.counts).toEqual({ blocking: 0, blocked: 0 });
+  });
+
   test("omits queries and database, login, application and client identities", () => {
     const candidate = input();
     for (const row of [
@@ -205,7 +268,9 @@ describe("session blocking diagnostic snapshot", () => {
     expect(getSessionBlockingDiagnostic(candidate)).toBeUndefined();
     candidate.snapshot.session.session!.pid = "101";
     candidate.snapshot.session.session!.blockedByPids = [
-      "0",
+      "00",
+      "01",
+      "0\n",
       "-1",
       "102\n",
       "2147483648",

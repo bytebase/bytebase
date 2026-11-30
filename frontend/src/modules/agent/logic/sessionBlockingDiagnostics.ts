@@ -11,7 +11,7 @@ import type { AgentDiagnosticContext } from "./diagnosticHelp";
 export const SESSION_SNAPSHOT_MAX_AGE_MS = 15_000;
 
 const RUN_NAME =
-  /^(?<plan>(?<project>projects\/[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?)\/plans\/[1-9]\d*)\/rollout\/stages\/(?:[a-z](?:[a-z0-9-]*[a-z0-9])?|[1-9]\d*)\/tasks\/[1-9]\d*\/taskRuns\/[1-9]\d*$/;
+  /^(?<plan>(?<project>projects\/[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?)\/plans\/[1-9]\d*)\/rollout\/stages\/(?:[a-z](?:[a-z0-9-]*[a-z0-9])?|[1-9]\d*|-)\/tasks\/[1-9]\d*\/taskRuns\/[1-9]\d*$/;
 const SESSION_STATES = new Set([
   "active",
   "idle",
@@ -61,10 +61,11 @@ function validPid(pid: string): boolean {
   return /^[1-9]\d{0,9}$/.test(pid) && Number(pid) <= 2_147_483_647;
 }
 
-function pids(values: readonly string[]): string[] {
-  return [...new Set(values.filter(validPid))].sort(
-    (left, right) => Number(left) - Number(right)
-  );
+function blockerPids(values: readonly string[]): string[] {
+  // PostgreSQL represents prepared-transaction blockers as 0, without a session.
+  return [
+    ...new Set(values.filter((pid) => pid === "0" || validPid(pid))),
+  ].sort((left, right) => Number(left) - Number(right));
 }
 
 function ageSeconds(timestamp: Timestamp | undefined, capturedAt: number) {
@@ -78,7 +79,7 @@ function sessionEvidence(
   row: TaskRunSession_Postgres_Session,
   capturedAt: number
 ) {
-  const blockedBy = pids(row.blockedByPids);
+  const blockedBy = blockerPids(row.blockedByPids);
   return {
     pid: row.pid,
     blockedByPids: blockedBy.slice(0, MAX_BLOCKED_BY_PIDS),
@@ -147,7 +148,7 @@ export function getSessionBlockingDiagnostic({
   const blocking = related(snapshot.session.blockingSessions);
   const blocked = related(snapshot.session.blockedSessions);
   if (
-    pids(current.blockedByPids).length === 0 &&
+    blockerPids(current.blockedByPids).length === 0 &&
     blocking.length === 0 &&
     blocked.length === 0
   )

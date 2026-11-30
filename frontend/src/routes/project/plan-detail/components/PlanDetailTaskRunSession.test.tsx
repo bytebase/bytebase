@@ -307,6 +307,56 @@ describe("blocking diagnostic help", () => {
     expect(container.textContent).toContain("111");
   });
 
+  test("a delayed response cannot renew expired blocking evidence", async () => {
+    let resolveRefresh!: (value: ReturnType<typeof blockedResponse>) => void;
+    mocks.getTaskRunSession
+      .mockResolvedValueOnce(blockedResponse())
+      .mockReturnValueOnce(new Promise((resolve) => { resolveRefresh = resolve; }))
+      .mockReturnValue(new Promise(() => {}));
+    await render();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await act(() => vi.advanceTimersByTimeAsync(15001));
+    expect(askButton()).toBeUndefined();
+
+    await act(async () => resolveRefresh(blockedResponse()));
+
+    expect(container.textContent).toContain("111");
+    expect(container.textContent).toContain("task-run.session-stale");
+    expect(askButton()).toBeUndefined();
+  });
+
+  test("response latency counts toward the snapshot lifetime", async () => {
+    let resolveRefresh!: (value: ReturnType<typeof blockedResponse>) => void;
+    mocks.getTaskRunSession
+      .mockResolvedValueOnce(blockedResponse())
+      .mockReturnValueOnce(new Promise((resolve) => { resolveRefresh = resolve; }))
+      .mockReturnValue(new Promise(() => {}));
+    await render();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    const requestedAt = Date.now();
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    await act(async () => resolveRefresh(blockedResponse()));
+
+    const button = askButton();
+    expect(button).toBeDefined();
+    await act(async () => button?.click());
+    expect(mocks.openDiagnostic).toHaveBeenCalledWith(
+      expect.objectContaining({
+        facts: expect.arrayContaining([
+          { label: "Captured at", value: new Date(requestedAt).toISOString() },
+        ]),
+      })
+    );
+
+    mocks.openDiagnostic.mockClear();
+    vi.setSystemTime(requestedAt + 15001);
+    await act(async () => button?.click());
+    expect(mocks.openDiagnostic).not.toHaveBeenCalled();
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(container.textContent).toContain("task-run.session-stale");
+    expect(askButton()).toBeUndefined();
+  });
+
   test("a refreshed unblocked session removes the action", async () => {
     mocks.getTaskRunSession
       .mockResolvedValueOnce(blockedResponse())
