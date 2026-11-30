@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	omnicockroach "github.com/bytebase/omni/cockroachdb/driver"
 	odriver "github.com/bytebase/omni/driver"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -93,67 +94,43 @@ func TestCockroachDBConfigRefusesHalfAClientCertificate(t *testing.T) {
 	}
 }
 
-func TestCockroachDBTaskRunSessionFromResult(t *testing.T) {
+func TestCockroachDBTaskRunSessionConversion(t *testing.T) {
 	t.Parallel()
 	sessionStart := time.Date(2026, 11, 20, 2, 0, 0, 0, time.UTC)
 	queryStart := sessionStart.Add(5 * time.Minute)
 	sessionID := "18e9a1f97a49d2ca0000000000000001"
+	state, database, user, clientAddr := "executing", "smoke", "root", "[::1]:44768"
 
-	postgres := cockroachdbSessions(&odriver.Result{
-		Rows: [][]odriver.Value{
-			{
-				{Kind: odriver.String, String: sessionID},
-				{Kind: odriver.String, String: "SELECT pg_sleep(20)"},
-				{Kind: odriver.String, String: "executing"},
-				{Kind: odriver.String, String: "smoke"},
-				{Kind: odriver.String, String: "root"},
-				{Kind: odriver.String, String: "bytebase-taskrun-7"},
-				{Kind: odriver.String, String: "[::1]:44768"},
-				{Kind: odriver.TimestampTZ, Time: sessionStart},
-				{Kind: odriver.TimestampTZ, Time: queryStart},
-			},
-		},
-	}, "bytebase-taskrun-7")
+	session := cockroachdbSession(&omnicockroach.BackendSession{
+		PID:             sessionID,
+		Query:           "SELECT pg_sleep(20)",
+		State:           &state,
+		Database:        &database,
+		User:            &user,
+		ApplicationName: "bytebase-taskrun-7",
+		ClientAddr:      &clientAddr,
+		BackendStart:    &sessionStart,
+		QueryStart:      &queryStart,
+	})
+	require.Equal(t, sessionID, session.Pid)
+	require.Equal(t, "bytebase-taskrun-7", session.ApplicationName)
+	require.Equal(t, "SELECT pg_sleep(20)", session.Query)
+	require.Equal(t, "executing", session.GetState())
+	require.Equal(t, "smoke", session.GetDatname())
+	require.Equal(t, "root", session.GetUsename())
+	require.Equal(t, "[::1]:44768", session.GetClientAddr())
+	require.Nil(t, session.WaitEventType)
+	require.Nil(t, session.WaitEvent)
+	require.Nil(t, session.ClientPort)
+	require.Empty(t, session.BlockedByPids)
+	require.Equal(t, timestamppb.New(sessionStart), session.BackendStart)
+	require.Nil(t, session.XactStart)
+	require.Equal(t, timestamppb.New(queryStart), session.QueryStart)
 
-	require.NotNil(t, postgres)
-	require.NotNil(t, postgres.Session)
-	require.Equal(t, sessionID, postgres.Session.Pid)
-	require.Equal(t, "bytebase-taskrun-7", postgres.Session.ApplicationName)
-	require.Equal(t, "SELECT pg_sleep(20)", postgres.Session.Query)
-	require.Equal(t, "executing", postgres.Session.GetState())
-	require.Equal(t, "smoke", postgres.Session.GetDatname())
-	require.Equal(t, "root", postgres.Session.GetUsename())
-	require.Equal(t, "[::1]:44768", postgres.Session.GetClientAddr())
-	require.Nil(t, postgres.Session.WaitEventType)
-	require.Nil(t, postgres.Session.WaitEvent)
-	require.Nil(t, postgres.Session.ClientPort)
-	require.Empty(t, postgres.Session.BlockedByPids)
-	require.Equal(t, timestamppb.New(sessionStart), postgres.Session.BackendStart)
-	require.Nil(t, postgres.Session.XactStart)
-	require.Equal(t, timestamppb.New(queryStart), postgres.Session.QueryStart)
-
-	missingSessionStartID := "18e9a1f97a49d2ca0000000000000002"
-	withoutSessionStart := cockroachdbSessions(&odriver.Result{
-		Rows: [][]odriver.Value{
-			{
-				{Kind: odriver.String, String: missingSessionStartID},
-				{Kind: odriver.String, String: "SELECT pg_sleep(20)"},
-				{Kind: odriver.String, String: "executing"},
-				{Kind: odriver.String, String: "smoke"},
-				{Kind: odriver.String, String: "root"},
-				{Kind: odriver.String, String: "bytebase-taskrun-8"},
-				{Kind: odriver.Null},
-				{Kind: odriver.Null},
-				{Kind: odriver.TimestampTZ, Time: queryStart},
-			},
-		},
-	}, "bytebase-taskrun-8")
-
-	require.NotNil(t, withoutSessionStart.Session)
-	require.Equal(t, missingSessionStartID, withoutSessionStart.Session.Pid)
-	require.Nil(t, withoutSessionStart.Session.ClientAddr)
-	require.Nil(t, withoutSessionStart.Session.BackendStart)
-	require.Equal(t, timestamppb.New(queryStart), withoutSessionStart.Session.QueryStart)
+	withoutSessionStart := cockroachdbSession(&omnicockroach.BackendSession{PID: sessionID})
+	require.Nil(t, withoutSessionStart.ClientAddr)
+	require.Nil(t, withoutSessionStart.BackendStart)
+	require.Nil(t, withoutSessionStart.QueryStart)
 }
 
 func TestCockroachDBExplainFormat(t *testing.T) {

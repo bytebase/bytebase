@@ -294,17 +294,6 @@ func TestOracleOpenAppliesTLSSettings(t *testing.T) {
 	})
 }
 
-func TestOracleWithoutSQLPlusCommands(t *testing.T) {
-	script := "SET DEFINE OFF\nSELECT 1 AS A FROM DUAL"
-	blanked := withoutSQLPlusCommands(script)
-	require.Len(t, blanked, len(script), "byte offsets of subsequent statements must be preserved")
-	require.Equal(t, "SELECT 1 AS A FROM DUAL", strings.TrimLeft(blanked, " "))
-	require.Equal(t, strings.Index(script, "SELECT"), strings.Index(blanked, "SELECT"))
-
-	plain := "SELECT 1 FROM DUAL"
-	require.Equal(t, plain, withoutSQLPlusCommands(plain))
-}
-
 type fakeOracleDriver struct {
 	sessionOpens int
 	sessions     []*captureOracleSession

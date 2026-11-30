@@ -2,8 +2,6 @@ package drivers
 
 import (
 	"context"
-	"fmt"
-	"strings"
 
 	omnicockroach "github.com/bytebase/omni/cockroachdb/driver"
 	odriver "github.com/bytebase/omni/driver"
@@ -68,93 +66,43 @@ func cockroachdbConfig(config db.ConnectionConfig) (odriver.Config, error) {
 	}, nil
 }
 
-// cockroachdbTaskRunSession reads the running session by application name from
-// CockroachDB's own catalog. Its pg_stat_activity view answers no rows and it
-// has no pg_blocking_pids, so PostgreSQL's query does not apply.
+// cockroachdbTaskRunSession reads the query running under applicationName.
 func cockroachdbTaskRunSession(ctx context.Context, d *Driver, applicationName string) (*v1pb.TaskRunSession, error) {
 	if d.Driver == nil {
 		return nil, errors.New("cockroachdb: driver is closed")
 	}
-	session, err := d.OpenSession(ctx)
-	if err != nil {
-		return nil, err
+	impl, ok := d.Driver.(*omnicockroach.Driver)
+	if !ok {
+		return nil, errors.Errorf("session monitoring needs the CockroachDB driver, not %T", d.Driver)
 	}
-	defer session.Close()
-	query := fmt.Sprintf(`
-		SELECT
-			q.session_id,
-			q.query,
-			q.phase,
-			q.database,
-			q.user_name,
-			q.application_name,
-			q.client_address,
-			s.session_start,
-			q.start
-		FROM crdb_internal.cluster_queries AS q
-		LEFT JOIN crdb_internal.cluster_sessions AS s
-			ON s.session_id = q.session_id
-		WHERE q.application_name = '%s'
-		ORDER BY q.session_id
-	`, strings.ReplaceAll(applicationName, "'", "''"))
-	results, err := session.Query(ctx, query, odriver.QueryOptions{})
+	activity, err := impl.Activity(ctx, applicationName)
 	if err != nil {
 		return nil, err
 	}
 	postgres := &v1pb.TaskRunSession_Postgres{}
-	if len(results) > 0 {
-		if results[0].Err != nil {
-			return nil, results[0].Err
-		}
-		postgres = cockroachdbSessions(results[0], applicationName)
+	if activity.Session != nil {
+		postgres.Session = cockroachdbSession(activity.Session)
 	}
 	return &v1pb.TaskRunSession{
 		Session: &v1pb.TaskRunSession_Postgres_{Postgres: postgres},
 	}, nil
 }
 
-func cockroachdbSessions(result *odriver.Result, applicationName string) *v1pb.TaskRunSession_Postgres {
-	ss := &v1pb.TaskRunSession_Postgres{}
-	for _, row := range result.Rows {
-		if len(row) < 9 {
-			continue
-		}
-		s := v1pb.TaskRunSession_Postgres_Session{
-			Pid:             valueString(row[0]),
-			Query:           valueString(row[1]),
-			State:           optionalValueString(row[2]),
-			Datname:         optionalValueString(row[3]),
-			Usename:         optionalValueString(row[4]),
-			ApplicationName: valueString(row[5]),
-			ClientAddr:      optionalValueString(row[6]),
-			BackendStart:    optionalValueTimestamp(row[7]),
-			QueryStart:      optionalValueTimestamp(row[8]),
-		}
-		if s.ApplicationName == applicationName {
-			ss.Session = &s
-		}
+func cockroachdbSession(session *omnicockroach.BackendSession) *v1pb.TaskRunSession_Postgres_Session {
+	converted := &v1pb.TaskRunSession_Postgres_Session{
+		Pid:             session.PID,
+		Query:           session.Query,
+		State:           session.State,
+		Datname:         session.Database,
+		Usename:         session.User,
+		ApplicationName: session.ApplicationName,
+		ClientAddr:      session.ClientAddr,
 	}
-	return ss
-}
-
-func valueString(v odriver.Value) string {
-	if v.Kind == odriver.Null {
-		return ""
+	if session.BackendStart != nil {
+		converted.BackendStart = timestamppb.New(*session.BackendStart)
 	}
-	return v.String
-}
-
-func optionalValueString(v odriver.Value) *string {
-	if v.Kind == odriver.Null {
-		return nil
+	if session.QueryStart != nil {
+		converted.QueryStart = timestamppb.New(*session.QueryStart)
 	}
-	s := v.String
-	return &s
-}
-
-func optionalValueTimestamp(v odriver.Value) *timestamppb.Timestamp {
-	if v.Kind != odriver.Timestamp && v.Kind != odriver.TimestampTZ {
-		return nil
-	}
-	return timestamppb.New(v.Time)
+	return converted
 }
