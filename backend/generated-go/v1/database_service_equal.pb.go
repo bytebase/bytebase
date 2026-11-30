@@ -916,10 +916,120 @@ func (x *TableMetadata) Equal(y *TableMetadata) bool {
 	if x.PrimaryKeyType != y.PrimaryKeyType {
 		return false
 	}
+	if len(x.Rules) != len(y.Rules) {
+		return false
+	}
+	for i := 0; i < len(x.Rules); i++ {
+		if !x.Rules[i].Equal(y.Rules[i]) {
+			return false
+		}
+	}
+	if len(x.ExcludeConstraints) != len(y.ExcludeConstraints) {
+		return false
+	}
+	for i := 0; i < len(x.ExcludeConstraints); i++ {
+		if !x.ExcludeConstraints[i].Equal(y.ExcludeConstraints[i]) {
+			return false
+		}
+	}
+	if x.ColumnGroups != y.ColumnGroups {
+		return false
+	}
+	if x.GlobalTemporary != y.GlobalTemporary {
+		return false
+	}
+	if x.OnCommit != y.OnCommit {
+		return false
+	}
+	if x.PlacementPolicy != y.PlacementPolicy {
+		return false
+	}
+	if x.TtlColumn != y.TtlColumn {
+		return false
+	}
+	if x.TtlInterval != y.TtlInterval {
+		return false
+	}
+	if x.TtlEnabled != y.TtlEnabled {
+		return false
+	}
+	if x.TtlJobInterval != y.TtlJobInterval {
+		return false
+	}
+	if x.AutoIdCache != y.AutoIdCache {
+		return false
+	}
+	if x.PreSplitRegions != y.PreSplitRegions {
+		return false
+	}
+	if x.TiflashReplicaCount != y.TiflashReplicaCount {
+		return false
+	}
+	if len(x.TiflashLocationLabels) != len(y.TiflashLocationLabels) {
+		return false
+	}
+	for i := 0; i < len(x.TiflashLocationLabels); i++ {
+		if x.TiflashLocationLabels[i] != y.TiflashLocationLabels[i] {
+			return false
+		}
+	}
+	if x.Tablespace != y.Tablespace {
+		return false
+	}
+	if p, q := x.HasMaterializedViewLog, y.HasMaterializedViewLog; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
+		return false
+	}
 	return true
 }
 
 func (x *CheckConstraintMetadata) Equal(y *CheckConstraintMetadata) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Name != y.Name {
+		return false
+	}
+	if x.Expression != y.Expression {
+		return false
+	}
+	return true
+}
+
+func (x *RuleMetadata) Equal(y *RuleMetadata) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Name != y.Name {
+		return false
+	}
+	if x.Event != y.Event {
+		return false
+	}
+	if x.Condition != y.Condition {
+		return false
+	}
+	if x.Action != y.Action {
+		return false
+	}
+	if x.Instead != y.Instead {
+		return false
+	}
+	if x.Enabled != y.Enabled {
+		return false
+	}
+	if x.Definition != y.Definition {
+		return false
+	}
+	return true
+}
+
+func (x *ExcludeConstraintMetadata) Equal(y *ExcludeConstraintMetadata) bool {
 	if x == y {
 		return true
 	}
@@ -980,6 +1090,43 @@ func (x *TablePartitionMetadata) Equal(y *TablePartitionMetadata) bool {
 		if !x.CheckConstraints[i].Equal(y.CheckConstraints[i]) {
 			return false
 		}
+	}
+	if len(x.ExcludeConstraints) != len(y.ExcludeConstraints) {
+		return false
+	}
+	for i := 0; i < len(x.ExcludeConstraints); i++ {
+		if !x.ExcludeConstraints[i].Equal(y.ExcludeConstraints[i]) {
+			return false
+		}
+	}
+	if x.Schema != y.Schema {
+		return false
+	}
+	if x.Comment != y.Comment {
+		return false
+	}
+	if x.SplitSize != y.SplitSize {
+		return false
+	}
+	if x.AutoSize != y.AutoSize {
+		return false
+	}
+	if x.Algorithm != y.Algorithm {
+		return false
+	}
+	if x.IntervalClause != y.IntervalClause {
+		return false
+	}
+	if len(x.TemplateSubpartitions) != len(y.TemplateSubpartitions) {
+		return false
+	}
+	for i := 0; i < len(x.TemplateSubpartitions); i++ {
+		if !x.TemplateSubpartitions[i].Equal(y.TemplateSubpartitions[i]) {
+			return false
+		}
+	}
+	if p, q := x.Tablespace, y.Tablespace; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
+		return false
 	}
 	return true
 }

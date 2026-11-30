@@ -1502,6 +1502,126 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
    * @generated from field: string primary_key_type = 21;
    */
   primaryKeyType: string;
+
+  /**
+   * The rules is the list of rules on a table. PostgreSQL specific field.
+   *
+   * @generated from field: repeated bytebase.v1.RuleMetadata rules = 22;
+   */
+  rules: RuleMetadata[];
+
+  /**
+   * The exclude_constraints is the list of EXCLUDE constraints in a table.
+   * PostgreSQL specific field.
+   *
+   * @generated from field: repeated bytebase.v1.ExcludeConstraintMetadata exclude_constraints = 23;
+   */
+  excludeConstraints: ExcludeConstraintMetadata[];
+
+  /**
+   * The column_groups is the WITH COLUMN GROUP (...) specification, e.g.
+   * "all columns, each column". OceanBase specific field.
+   *
+   * @generated from field: string column_groups = 24;
+   */
+  columnGroups: string;
+
+  /**
+   * Whether the table is a GLOBAL TEMPORARY table. TiDB specific field.
+   *
+   * @generated from field: bool global_temporary = 25;
+   */
+  globalTemporary: boolean;
+
+  /**
+   * The on_commit is the ON COMMIT clause of a global temporary table, e.g.
+   * "DELETE ROWS". TiDB specific field.
+   *
+   * @generated from field: string on_commit = 26;
+   */
+  onCommit: string;
+
+  /**
+   * The placement_policy is the name of the table's PLACEMENT POLICY. TiDB
+   * specific field.
+   *
+   * @generated from field: string placement_policy = 27;
+   */
+  placementPolicy: string;
+
+  /**
+   * The ttl_column is the column of the table's TTL clause. TiDB specific field.
+   *
+   * @generated from field: string ttl_column = 28;
+   */
+  ttlColumn: string;
+
+  /**
+   * The ttl_interval is the interval of the table's TTL clause. TiDB specific
+   * field.
+   *
+   * @generated from field: string ttl_interval = 29;
+   */
+  ttlInterval: string;
+
+  /**
+   * Whether TTL jobs run on the table (TTL_ENABLE). TiDB specific field.
+   *
+   * @generated from field: bool ttl_enabled = 30;
+   */
+  ttlEnabled: boolean;
+
+  /**
+   * The ttl_job_interval is the table's TTL_JOB_INTERVAL. TiDB specific field.
+   *
+   * @generated from field: string ttl_job_interval = 31;
+   */
+  ttlJobInterval: string;
+
+  /**
+   * The auto_id_cache is the table's AUTO_ID_CACHE. TiDB specific field.
+   *
+   * @generated from field: int64 auto_id_cache = 32;
+   */
+  autoIdCache: bigint;
+
+  /**
+   * The pre_split_regions is the table's PRE_SPLIT_REGIONS. TiDB specific field.
+   *
+   * @generated from field: int32 pre_split_regions = 33;
+   */
+  preSplitRegions: number;
+
+  /**
+   * The tiflash_replica_count is the number of TiFlash replicas of the table.
+   * TiDB specific field.
+   *
+   * @generated from field: int32 tiflash_replica_count = 34;
+   */
+  tiflashReplicaCount: number;
+
+  /**
+   * The tiflash_location_labels is the LOCATION LABELS of the table's TiFlash
+   * replicas. TiDB specific field.
+   *
+   * @generated from field: repeated string tiflash_location_labels = 35;
+   */
+  tiflashLocationLabels: string[];
+
+  /**
+   * The tablespace is the tablespace of a table.
+   *
+   * @generated from field: string tablespace = 36;
+   */
+  tablespace: string;
+
+  /**
+   * Whether the table has a materialized view log. Unset when the engine does
+   * not report it. OceanBase specific field.
+   *
+   * @generated from field: optional bool has_materialized_view_log = 37;
+   */
+  hasMaterializedViewLog?: boolean | undefined;
 };
 
 /**
@@ -1536,6 +1656,97 @@ export declare type CheckConstraintMetadata = Message<"bytebase.v1.CheckConstrai
  * Use `create(CheckConstraintMetadataSchema)` to create a new message.
  */
 export declare const CheckConstraintMetadataSchema: GenMessage<CheckConstraintMetadata>;
+
+/**
+ * RuleMetadata is the metadata for a PostgreSQL rule.
+ *
+ * @generated from message bytebase.v1.RuleMetadata
+ */
+export declare type RuleMetadata = Message<"bytebase.v1.RuleMetadata"> & {
+  /**
+   * The name is the name of a rule.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The event is the event of a rule: SELECT, INSERT, UPDATE, or DELETE.
+   *
+   * @generated from field: string event = 2;
+   */
+  event: string;
+
+  /**
+   * The condition is the WHERE condition of a rule, empty when it has none.
+   *
+   * @generated from field: string condition = 3;
+   */
+  condition: string;
+
+  /**
+   * The action is the command or commands a rule runs.
+   *
+   * @generated from field: string action = 4;
+   */
+  action: string;
+
+  /**
+   * Whether the rule is a DO INSTEAD rule.
+   *
+   * @generated from field: bool instead = 5;
+   */
+  instead: boolean;
+
+  /**
+   * Whether the rule is enabled.
+   *
+   * @generated from field: bool enabled = 6;
+   */
+  enabled: boolean;
+
+  /**
+   * The definition is the full CREATE RULE statement.
+   *
+   * @generated from field: string definition = 7;
+   */
+  definition: string;
+};
+
+/**
+ * Describes the message bytebase.v1.RuleMetadata.
+ * Use `create(RuleMetadataSchema)` to create a new message.
+ */
+export declare const RuleMetadataSchema: GenMessage<RuleMetadata>;
+
+/**
+ * ExcludeConstraintMetadata is the metadata for a PostgreSQL EXCLUDE
+ * constraint.
+ *
+ * @generated from message bytebase.v1.ExcludeConstraintMetadata
+ */
+export declare type ExcludeConstraintMetadata = Message<"bytebase.v1.ExcludeConstraintMetadata"> & {
+  /**
+   * The name is the name of an EXCLUDE constraint.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The expression is the full constraint definition including the EXCLUDE
+   * keyword, e.g. "EXCLUDE USING gist (room_id WITH =, during WITH &&)".
+   *
+   * @generated from field: string expression = 2;
+   */
+  expression: string;
+};
+
+/**
+ * Describes the message bytebase.v1.ExcludeConstraintMetadata.
+ * Use `create(ExcludeConstraintMetadataSchema)` to create a new message.
+ */
+export declare const ExcludeConstraintMetadataSchema: GenMessage<ExcludeConstraintMetadata>;
 
 /**
  * TablePartitionMetadata is the metadata for table partitions.
@@ -1613,6 +1824,73 @@ export declare type TablePartitionMetadata = Message<"bytebase.v1.TablePartition
    * @generated from field: repeated bytebase.v1.CheckConstraintMetadata check_constraints = 8;
    */
   checkConstraints: CheckConstraintMetadata[];
+
+  /**
+   * @generated from field: repeated bytebase.v1.ExcludeConstraintMetadata exclude_constraints = 9;
+   */
+  excludeConstraints: ExcludeConstraintMetadata[];
+
+  /**
+   * The schema is the schema a partition lives in, empty when the engine keeps
+   * every partition in its table's schema.
+   *
+   * @generated from field: string schema = 10;
+   */
+  schema: string;
+
+  /**
+   * The comment is the comment of a partition.
+   *
+   * @generated from field: string comment = 11;
+   */
+  comment: string;
+
+  /**
+   * The split_size is the SIZE ('...') of an OceanBase RANGE partition, e.g.
+   * "2048MB".
+   *
+   * @generated from field: string split_size = 12;
+   */
+  splitSize: string;
+
+  /**
+   * The auto_size is the size of OceanBase PARTITION SIZE <size> PARTITIONS
+   * AUTO.
+   *
+   * @generated from field: string auto_size = 13;
+   */
+  autoSize: string;
+
+  /**
+   * The algorithm is the KEY or LINEAR KEY partitioning algorithm, 1 or 2; 0
+   * when unspecified.
+   *
+   * @generated from field: int32 algorithm = 14;
+   */
+  algorithm: number;
+
+  /**
+   * The interval_clause is the unexpanded TiDB RANGE INTERVAL (...) FIRST ...
+   * LAST ... clause.
+   *
+   * @generated from field: string interval_clause = 15;
+   */
+  intervalClause: string;
+
+  /**
+   * The template_subpartitions is the OceanBase SUBPARTITION TEMPLATE. It is
+   * set on the first partition of a table that keeps an explicit template.
+   *
+   * @generated from field: repeated bytebase.v1.TablePartitionMetadata template_subpartitions = 16;
+   */
+  templateSubpartitions: TablePartitionMetadata[];
+
+  /**
+   * The tablespace is the tablespace a partition is explicitly assigned to.
+   *
+   * @generated from field: optional string tablespace = 17;
+   */
+  tablespace?: string | undefined;
 };
 
 /**

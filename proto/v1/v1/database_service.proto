@@ -915,6 +915,62 @@ message TableMetadata {
   // https://docs.pingcap.com/tidb/stable/clustered-indexes/#clustered-indexes
   // CLUSTERED or NONCLUSTERED.
   string primary_key_type = 21;
+
+  // The rules is the list of rules on a table. PostgreSQL specific field.
+  repeated RuleMetadata rules = 22;
+
+  // The exclude_constraints is the list of EXCLUDE constraints in a table.
+  // PostgreSQL specific field.
+  repeated ExcludeConstraintMetadata exclude_constraints = 23;
+
+  // The column_groups is the WITH COLUMN GROUP (...) specification, e.g.
+  // "all columns, each column". OceanBase specific field.
+  string column_groups = 24;
+
+  // Whether the table is a GLOBAL TEMPORARY table. TiDB specific field.
+  bool global_temporary = 25;
+
+  // The on_commit is the ON COMMIT clause of a global temporary table, e.g.
+  // "DELETE ROWS". TiDB specific field.
+  string on_commit = 26;
+
+  // The placement_policy is the name of the table's PLACEMENT POLICY. TiDB
+  // specific field.
+  string placement_policy = 27;
+
+  // The ttl_column is the column of the table's TTL clause. TiDB specific field.
+  string ttl_column = 28;
+
+  // The ttl_interval is the interval of the table's TTL clause. TiDB specific
+  // field.
+  string ttl_interval = 29;
+
+  // Whether TTL jobs run on the table (TTL_ENABLE). TiDB specific field.
+  bool ttl_enabled = 30;
+
+  // The ttl_job_interval is the table's TTL_JOB_INTERVAL. TiDB specific field.
+  string ttl_job_interval = 31;
+
+  // The auto_id_cache is the table's AUTO_ID_CACHE. TiDB specific field.
+  int64 auto_id_cache = 32;
+
+  // The pre_split_regions is the table's PRE_SPLIT_REGIONS. TiDB specific field.
+  int32 pre_split_regions = 33;
+
+  // The tiflash_replica_count is the number of TiFlash replicas of the table.
+  // TiDB specific field.
+  int32 tiflash_replica_count = 34;
+
+  // The tiflash_location_labels is the LOCATION LABELS of the table's TiFlash
+  // replicas. TiDB specific field.
+  repeated string tiflash_location_labels = 35;
+
+  // The tablespace is the tablespace of a table.
+  string tablespace = 36;
+
+  // Whether the table has a materialized view log. Unset when the engine does
+  // not report it. OceanBase specific field.
+  optional bool has_materialized_view_log = 37;
 }
 
 // CheckConstraintMetadata is the metadata for check constraints.
@@ -923,6 +979,41 @@ message CheckConstraintMetadata {
   string name = 1;
 
   // The expression is the expression of a check constraint.
+  string expression = 2;
+}
+
+// RuleMetadata is the metadata for a PostgreSQL rule.
+message RuleMetadata {
+  // The name is the name of a rule.
+  string name = 1;
+
+  // The event is the event of a rule: SELECT, INSERT, UPDATE, or DELETE.
+  string event = 2;
+
+  // The condition is the WHERE condition of a rule, empty when it has none.
+  string condition = 3;
+
+  // The action is the command or commands a rule runs.
+  string action = 4;
+
+  // Whether the rule is a DO INSTEAD rule.
+  bool instead = 5;
+
+  // Whether the rule is enabled.
+  bool enabled = 6;
+
+  // The definition is the full CREATE RULE statement.
+  string definition = 7;
+}
+
+// ExcludeConstraintMetadata is the metadata for a PostgreSQL EXCLUDE
+// constraint.
+message ExcludeConstraintMetadata {
+  // The name is the name of an EXCLUDE constraint.
+  string name = 1;
+
+  // The expression is the full constraint definition including the EXCLUDE
+  // keyword, e.g. "EXCLUDE USING gist (room_id WITH =, during WITH &&)".
   string expression = 2;
 }
 
@@ -987,6 +1078,38 @@ message TablePartitionMetadata {
   repeated IndexMetadata indexes = 7;
 
   repeated CheckConstraintMetadata check_constraints = 8;
+
+  repeated ExcludeConstraintMetadata exclude_constraints = 9;
+
+  // The schema is the schema a partition lives in, empty when the engine keeps
+  // every partition in its table's schema.
+  string schema = 10;
+
+  // The comment is the comment of a partition.
+  string comment = 11;
+
+  // The split_size is the SIZE ('...') of an OceanBase RANGE partition, e.g.
+  // "2048MB".
+  string split_size = 12;
+
+  // The auto_size is the size of OceanBase PARTITION SIZE <size> PARTITIONS
+  // AUTO.
+  string auto_size = 13;
+
+  // The algorithm is the KEY or LINEAR KEY partitioning algorithm, 1 or 2; 0
+  // when unspecified.
+  int32 algorithm = 14;
+
+  // The interval_clause is the unexpanded TiDB RANGE INTERVAL (...) FIRST ...
+  // LAST ... clause.
+  string interval_clause = 15;
+
+  // The template_subpartitions is the OceanBase SUBPARTITION TEMPLATE. It is
+  // set on the first partition of a table that keeps an explicit template.
+  repeated TablePartitionMetadata template_subpartitions = 16;
+
+  // The tablespace is the tablespace a partition is explicitly assigned to.
+  optional string tablespace = 17;
 }
 
 // ColumnMetadata is the metadata for columns.

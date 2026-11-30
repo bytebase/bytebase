@@ -551,6 +551,7 @@
     - [DimensionalConfig](#bytebase-v1-DimensionalConfig)
     - [EnumTypeMetadata](#bytebase-v1-EnumTypeMetadata)
     - [EventMetadata](#bytebase-v1-EventMetadata)
+    - [ExcludeConstraintMetadata](#bytebase-v1-ExcludeConstraintMetadata)
     - [ExtensionMetadata](#bytebase-v1-ExtensionMetadata)
     - [ExternalTableMetadata](#bytebase-v1-ExternalTableMetadata)
     - [ForeignKeyMetadata](#bytebase-v1-ForeignKeyMetadata)
@@ -569,6 +570,7 @@
     - [MaterializedViewMetadata](#bytebase-v1-MaterializedViewMetadata)
     - [PackageMetadata](#bytebase-v1-PackageMetadata)
     - [ProcedureMetadata](#bytebase-v1-ProcedureMetadata)
+    - [RuleMetadata](#bytebase-v1-RuleMetadata)
     - [SchemaMetadata](#bytebase-v1-SchemaMetadata)
     - [SearchDatabasesRequest](#bytebase-v1-SearchDatabasesRequest)
     - [SearchDatabasesResponse](#bytebase-v1-SearchDatabasesResponse)
@@ -9209,6 +9211,23 @@ DimensionalConfig defines dimensional and constraint parameters for spatial inde
 
 
 
+<a name="bytebase-v1-ExcludeConstraintMetadata"></a>
+
+### ExcludeConstraintMetadata
+ExcludeConstraintMetadata is the metadata for a PostgreSQL EXCLUDE
+constraint.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | The name is the name of an EXCLUDE constraint. |
+| expression | [string](#string) |  | The expression is the full constraint definition including the EXCLUDE keyword, e.g. &#34;EXCLUDE USING gist (room_id WITH =, during WITH &amp;&amp;)&#34;. |
+
+
+
+
+
+
 <a name="bytebase-v1-ExtensionMetadata"></a>
 
 ### ExtensionMetadata
@@ -9559,6 +9578,27 @@ ProcedureMetadata is the metadata for procedures.
 
 
 
+<a name="bytebase-v1-RuleMetadata"></a>
+
+### RuleMetadata
+RuleMetadata is the metadata for a PostgreSQL rule.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | The name is the name of a rule. |
+| event | [string](#string) |  | The event is the event of a rule: SELECT, INSERT, UPDATE, or DELETE. |
+| condition | [string](#string) |  | The condition is the WHERE condition of a rule, empty when it has none. |
+| action | [string](#string) |  | The action is the command or commands a rule runs. |
+| instead | [bool](#bool) |  | Whether the rule is a DO INSTEAD rule. |
+| enabled | [bool](#bool) |  | Whether the rule is enabled. |
+| definition | [string](#string) |  | The definition is the full CREATE RULE statement. |
+
+
+
+
+
+
 <a name="bytebase-v1-SchemaMetadata"></a>
 
 ### SchemaMetadata
@@ -9777,6 +9817,22 @@ TableMetadata is the metadata for tables.
 | skip_dump | [bool](#bool) |  | Whether to skip this table during schema dump operations. |
 | sharding_info | [string](#string) |  | https://docs.pingcap.com/tidb/stable/information-schema-tables/ |
 | primary_key_type | [string](#string) |  | https://docs.pingcap.com/tidb/stable/clustered-indexes/#clustered-indexes CLUSTERED or NONCLUSTERED. |
+| rules | [RuleMetadata](#bytebase-v1-RuleMetadata) | repeated | The rules is the list of rules on a table. PostgreSQL specific field. |
+| exclude_constraints | [ExcludeConstraintMetadata](#bytebase-v1-ExcludeConstraintMetadata) | repeated | The exclude_constraints is the list of EXCLUDE constraints in a table. PostgreSQL specific field. |
+| column_groups | [string](#string) |  | The column_groups is the WITH COLUMN GROUP (...) specification, e.g. &#34;all columns, each column&#34;. OceanBase specific field. |
+| global_temporary | [bool](#bool) |  | Whether the table is a GLOBAL TEMPORARY table. TiDB specific field. |
+| on_commit | [string](#string) |  | The on_commit is the ON COMMIT clause of a global temporary table, e.g. &#34;DELETE ROWS&#34;. TiDB specific field. |
+| placement_policy | [string](#string) |  | The placement_policy is the name of the table&#39;s PLACEMENT POLICY. TiDB specific field. |
+| ttl_column | [string](#string) |  | The ttl_column is the column of the table&#39;s TTL clause. TiDB specific field. |
+| ttl_interval | [string](#string) |  | The ttl_interval is the interval of the table&#39;s TTL clause. TiDB specific field. |
+| ttl_enabled | [bool](#bool) |  | Whether TTL jobs run on the table (TTL_ENABLE). TiDB specific field. |
+| ttl_job_interval | [string](#string) |  | The ttl_job_interval is the table&#39;s TTL_JOB_INTERVAL. TiDB specific field. |
+| auto_id_cache | [int64](#int64) |  | The auto_id_cache is the table&#39;s AUTO_ID_CACHE. TiDB specific field. |
+| pre_split_regions | [int32](#int32) |  | The pre_split_regions is the table&#39;s PRE_SPLIT_REGIONS. TiDB specific field. |
+| tiflash_replica_count | [int32](#int32) |  | The tiflash_replica_count is the number of TiFlash replicas of the table. TiDB specific field. |
+| tiflash_location_labels | [string](#string) | repeated | The tiflash_location_labels is the LOCATION LABELS of the table&#39;s TiFlash replicas. TiDB specific field. |
+| tablespace | [string](#string) |  | The tablespace is the tablespace of a table. |
+| has_materialized_view_log | [bool](#bool) | optional | Whether the table has a materialized view log. Unset when the engine does not report it. OceanBase specific field. |
 
 
 
@@ -9799,6 +9855,15 @@ TablePartitionMetadata is the metadata for table partitions.
 | subpartitions | [TablePartitionMetadata](#bytebase-v1-TablePartitionMetadata) | repeated | The subpartitions is the list of subpartitions in a table partition. |
 | indexes | [IndexMetadata](#bytebase-v1-IndexMetadata) | repeated |  |
 | check_constraints | [CheckConstraintMetadata](#bytebase-v1-CheckConstraintMetadata) | repeated |  |
+| exclude_constraints | [ExcludeConstraintMetadata](#bytebase-v1-ExcludeConstraintMetadata) | repeated |  |
+| schema | [string](#string) |  | The schema is the schema a partition lives in, empty when the engine keeps every partition in its table&#39;s schema. |
+| comment | [string](#string) |  | The comment is the comment of a partition. |
+| split_size | [string](#string) |  | The split_size is the SIZE (&#39;...&#39;) of an OceanBase RANGE partition, e.g. &#34;2048MB&#34;. |
+| auto_size | [string](#string) |  | The auto_size is the size of OceanBase PARTITION SIZE &lt;size&gt; PARTITIONS AUTO. |
+| algorithm | [int32](#int32) |  | The algorithm is the KEY or LINEAR KEY partitioning algorithm, 1 or 2; 0 when unspecified. |
+| interval_clause | [string](#string) |  | The interval_clause is the unexpanded TiDB RANGE INTERVAL (...) FIRST ... LAST ... clause. |
+| template_subpartitions | [TablePartitionMetadata](#bytebase-v1-TablePartitionMetadata) | repeated | The template_subpartitions is the OceanBase SUBPARTITION TEMPLATE. It is set on the first partition of a table that keeps an explicit template. |
+| tablespace | [string](#string) | optional | The tablespace is the tablespace a partition is explicitly assigned to. |
 
 
 

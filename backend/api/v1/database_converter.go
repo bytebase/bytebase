@@ -352,12 +352,44 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 		Owner:         table.Owner,
 		SortingKeys:   table.SortingKeys,
 		SkipDump:      table.SkipDump,
+
+		ShardingInfo:           table.ShardingInfo,
+		PrimaryKeyType:         table.PrimaryKeyType,
+		ColumnGroups:           table.ColumnGroups,
+		GlobalTemporary:        table.IsGlobalTemporary,
+		OnCommit:               table.OnCommit,
+		PlacementPolicy:        table.PlacementPolicy,
+		TtlColumn:              table.TtlColumn,
+		TtlInterval:            table.TtlInterval,
+		TtlEnabled:             table.TtlEnable,
+		TtlJobInterval:         table.TtlJobInterval,
+		AutoIdCache:            table.AutoIdCache,
+		PreSplitRegions:        table.PreSplitRegions,
+		TiflashReplicaCount:    table.TiflashReplica,
+		TiflashLocationLabels:  table.TiflashLocationLabels,
+		Tablespace:             table.Tablespace,
+		HasMaterializedViewLog: table.HasMaterializedViewLog,
+		ExcludeConstraints:     convertStoreExcludeConstraints(table.ExcludeConstraints),
 	}
 	for _, partition := range table.Partitions {
 		if partition == nil {
 			continue
 		}
 		t.Partitions = append(t.Partitions, convertStoreTablePartitionMetadata(partition))
+	}
+	for _, rule := range table.Rules {
+		if rule == nil {
+			continue
+		}
+		t.Rules = append(t.Rules, &v1pb.RuleMetadata{
+			Name:       rule.Name,
+			Event:      rule.Event,
+			Condition:  rule.Condition,
+			Action:     rule.Action,
+			Instead:    rule.IsInstead,
+			Enabled:    rule.IsEnabled,
+			Definition: rule.Definition,
+		})
 	}
 
 	for _, column := range table.Columns {
@@ -387,15 +419,7 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 			MatchType:         foreignKey.MatchType,
 		})
 	}
-	for _, check := range table.CheckConstraints {
-		if check == nil {
-			continue
-		}
-		t.CheckConstraints = append(t.CheckConstraints, &v1pb.CheckConstraintMetadata{
-			Name:       check.Name,
-			Expression: check.Expression,
-		})
-	}
+	t.CheckConstraints = convertStoreCheckConstraints(table.CheckConstraints)
 	for _, trigger := range table.Triggers {
 		if trigger == nil {
 			continue
@@ -437,10 +461,19 @@ func convertStoreExternalTableMetadata(externalTable *metadatapb.ExternalTableMe
 
 func convertStoreTablePartitionMetadata(partition *metadatapb.TablePartitionMetadata) *v1pb.TablePartitionMetadata {
 	metadata := &v1pb.TablePartitionMetadata{
-		Name:       partition.Name,
-		Expression: partition.Expression,
-		Value:      partition.Value,
-		UseDefault: partition.UseDefault,
+		Name:               partition.Name,
+		Expression:         partition.Expression,
+		Value:              partition.Value,
+		UseDefault:         partition.UseDefault,
+		CheckConstraints:   convertStoreCheckConstraints(partition.CheckConstraints),
+		ExcludeConstraints: convertStoreExcludeConstraints(partition.ExcludeConstraints),
+		Schema:             partition.Schema,
+		Comment:            partition.Comment,
+		SplitSize:          partition.SplitSize,
+		AutoSize:           partition.AutoSize,
+		Algorithm:          partition.Algorithm,
+		IntervalClause:     partition.IntervalClause,
+		Tablespace:         partition.Tablespace,
 	}
 	switch partition.Type {
 	case metadatapb.TablePartitionMetadata_RANGE:
@@ -474,7 +507,41 @@ func convertStoreTablePartitionMetadata(partition *metadatapb.TablePartitionMeta
 		}
 		metadata.Subpartitions = append(metadata.Subpartitions, convertStoreTablePartitionMetadata(subpartition))
 	}
+	for _, subpartition := range partition.SubpartitionTemplate {
+		if subpartition == nil {
+			continue
+		}
+		metadata.TemplateSubpartitions = append(metadata.TemplateSubpartitions, convertStoreTablePartitionMetadata(subpartition))
+	}
 	return metadata
+}
+
+func convertStoreCheckConstraints(checks []*metadatapb.CheckConstraintMetadata) []*v1pb.CheckConstraintMetadata {
+	var result []*v1pb.CheckConstraintMetadata
+	for _, check := range checks {
+		if check == nil {
+			continue
+		}
+		result = append(result, &v1pb.CheckConstraintMetadata{
+			Name:       check.Name,
+			Expression: check.Expression,
+		})
+	}
+	return result
+}
+
+func convertStoreExcludeConstraints(excludes []*metadatapb.ExcludeConstraintMetadata) []*v1pb.ExcludeConstraintMetadata {
+	var result []*v1pb.ExcludeConstraintMetadata
+	for _, exclude := range excludes {
+		if exclude == nil {
+			continue
+		}
+		result = append(result, &v1pb.ExcludeConstraintMetadata{
+			Name:       exclude.Name,
+			Expression: exclude.Expression,
+		})
+	}
+	return result
 }
 
 func convertStoreColumnMetadata(column *metadatapb.ColumnMetadata) *v1pb.ColumnMetadata {
@@ -983,12 +1050,44 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 		Owner:         table.Owner,
 		SortingKeys:   table.SortingKeys,
 		SkipDump:      table.SkipDump,
+
+		ShardingInfo:           table.ShardingInfo,
+		PrimaryKeyType:         table.PrimaryKeyType,
+		ColumnGroups:           table.ColumnGroups,
+		IsGlobalTemporary:      table.GlobalTemporary,
+		OnCommit:               table.OnCommit,
+		PlacementPolicy:        table.PlacementPolicy,
+		TtlColumn:              table.TtlColumn,
+		TtlInterval:            table.TtlInterval,
+		TtlEnable:              table.TtlEnabled,
+		TtlJobInterval:         table.TtlJobInterval,
+		AutoIdCache:            table.AutoIdCache,
+		PreSplitRegions:        table.PreSplitRegions,
+		TiflashReplica:         table.TiflashReplicaCount,
+		TiflashLocationLabels:  table.TiflashLocationLabels,
+		Tablespace:             table.Tablespace,
+		HasMaterializedViewLog: table.HasMaterializedViewLog,
+		ExcludeConstraints:     convertV1ExcludeConstraints(table.ExcludeConstraints),
 	}
 	for _, column := range table.Columns {
 		if column == nil {
 			continue
 		}
 		t.Columns = append(t.Columns, convertV1ColumnMetadata(column))
+	}
+	for _, rule := range table.Rules {
+		if rule == nil {
+			continue
+		}
+		t.Rules = append(t.Rules, &metadatapb.RuleMetadata{
+			Name:       rule.Name,
+			Event:      rule.Event,
+			Condition:  rule.Condition,
+			Action:     rule.Action,
+			IsInstead:  rule.Instead,
+			IsEnabled:  rule.Enabled,
+			Definition: rule.Definition,
+		})
 	}
 	for _, index := range table.Indexes {
 		if index == nil {
@@ -1017,15 +1116,7 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 		}
 		t.Partitions = append(t.Partitions, convertV1TablePartitionMetadata(partition))
 	}
-	for _, check := range table.CheckConstraints {
-		if check == nil {
-			continue
-		}
-		t.CheckConstraints = append(t.CheckConstraints, &metadatapb.CheckConstraintMetadata{
-			Name:       check.Name,
-			Expression: check.Expression,
-		})
-	}
+	t.CheckConstraints = convertV1CheckConstraints(table.CheckConstraints)
 	for _, trigger := range table.Triggers {
 		if trigger == nil {
 			continue
@@ -1051,10 +1142,19 @@ func convertV1TriggerMetadata(trigger *v1pb.TriggerMetadata) *metadatapb.Trigger
 
 func convertV1TablePartitionMetadata(tablePartition *v1pb.TablePartitionMetadata) *metadatapb.TablePartitionMetadata {
 	metadata := &metadatapb.TablePartitionMetadata{
-		Name:       tablePartition.Name,
-		Expression: tablePartition.Expression,
-		Value:      tablePartition.Value,
-		UseDefault: tablePartition.UseDefault,
+		Name:               tablePartition.Name,
+		Expression:         tablePartition.Expression,
+		Value:              tablePartition.Value,
+		UseDefault:         tablePartition.UseDefault,
+		CheckConstraints:   convertV1CheckConstraints(tablePartition.CheckConstraints),
+		ExcludeConstraints: convertV1ExcludeConstraints(tablePartition.ExcludeConstraints),
+		Schema:             tablePartition.Schema,
+		Comment:            tablePartition.Comment,
+		SplitSize:          tablePartition.SplitSize,
+		AutoSize:           tablePartition.AutoSize,
+		Algorithm:          tablePartition.Algorithm,
+		IntervalClause:     tablePartition.IntervalClause,
+		Tablespace:         tablePartition.Tablespace,
 	}
 	switch tablePartition.Type {
 	case v1pb.TablePartitionMetadata_RANGE:
@@ -1088,7 +1188,41 @@ func convertV1TablePartitionMetadata(tablePartition *v1pb.TablePartitionMetadata
 		}
 		metadata.Subpartitions = append(metadata.Subpartitions, convertV1TablePartitionMetadata(subpartition))
 	}
+	for _, subpartition := range tablePartition.TemplateSubpartitions {
+		if subpartition == nil {
+			continue
+		}
+		metadata.SubpartitionTemplate = append(metadata.SubpartitionTemplate, convertV1TablePartitionMetadata(subpartition))
+	}
 	return metadata
+}
+
+func convertV1CheckConstraints(checks []*v1pb.CheckConstraintMetadata) []*metadatapb.CheckConstraintMetadata {
+	var result []*metadatapb.CheckConstraintMetadata
+	for _, check := range checks {
+		if check == nil {
+			continue
+		}
+		result = append(result, &metadatapb.CheckConstraintMetadata{
+			Name:       check.Name,
+			Expression: check.Expression,
+		})
+	}
+	return result
+}
+
+func convertV1ExcludeConstraints(excludes []*v1pb.ExcludeConstraintMetadata) []*metadatapb.ExcludeConstraintMetadata {
+	var result []*metadatapb.ExcludeConstraintMetadata
+	for _, exclude := range excludes {
+		if exclude == nil {
+			continue
+		}
+		result = append(result, &metadatapb.ExcludeConstraintMetadata{
+			Name:       exclude.Name,
+			Expression: exclude.Expression,
+		})
+	}
+	return result
 }
 
 func convertV1ColumnMetadata(column *v1pb.ColumnMetadata) *metadatapb.ColumnMetadata {

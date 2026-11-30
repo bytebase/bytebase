@@ -5,7 +5,10 @@ import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/testing/protocmp"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -127,4 +130,84 @@ func TestDiffMetadataPreservesSRIDInvisible(t *testing.T) {
 		model.NewDatabaseMetadata(convertV1DatabaseMetadata(mkV1("same")), nil, nil, storepb.Engine_MYSQL, true))
 	require.NoError(t, err)
 	require.Empty(t, strings.TrimSpace(sameDiff), "identical metadata must self-diff empty")
+}
+
+// TestConvertTableMetadataRoundTrip fails when the store metadata gains a
+// table, partition, rule or EXCLUDE constraint field that the v1 API does not
+// carry. Other nested messages, such as columns and indexes, are left empty.
+func TestConvertTableMetadataRoundTrip(t *testing.T) {
+	t.Parallel()
+	in := &metadatapb.TableMetadata{}
+	fillAllFields(in.ProtoReflect())
+	out := convertV1TableMetadata(convertStoreTableMetadata(in))
+	require.Empty(t, cmp.Diff(in, out, protocmp.Transform()))
+}
+
+func TestConvertSubpartitionTemplateRoundTrip(t *testing.T) {
+	t.Parallel()
+	in := &metadatapb.TablePartitionMetadata{
+		Name:       "p0",
+		Type:       metadatapb.TablePartitionMetadata_RANGE,
+		Expression: "id",
+		Value:      "100",
+		SubpartitionTemplate: []*metadatapb.TablePartitionMetadata{
+			{Name: "sp0", Type: metadatapb.TablePartitionMetadata_HASH, Expression: "id"},
+			{Name: "sp1", Type: metadatapb.TablePartitionMetadata_HASH, Expression: "id"},
+		},
+	}
+	v1Partition := convertStoreTablePartitionMetadata(in)
+	require.Len(t, v1Partition.TemplateSubpartitions, 2)
+	require.Equal(t, "sp1", v1Partition.TemplateSubpartitions[1].Name)
+	require.Empty(t, cmp.Diff(in, convertV1TablePartitionMetadata(v1Partition), protocmp.Transform()))
+}
+
+var roundTripFilledMessages = map[protoreflect.FullName]bool{
+	"omni.metadata.TableMetadata":             true,
+	"omni.metadata.TablePartitionMetadata":    true,
+	"omni.metadata.RuleMetadata":              true,
+	"omni.metadata.ExcludeConstraintMetadata": true,
+}
+
+// fillAllFields sets every field of m to a non-zero value. A message field
+// gets one element filled the same way when its type is in
+// roundTripFilledMessages and one empty element otherwise. A field of the
+// message's own type, such as a partition's subpartitions, gets an empty
+// element so the recursion ends.
+func fillAllFields(m protoreflect.Message) {
+	fields := m.Descriptor().Fields()
+	for i := range fields.Len() {
+		fd := fields.Get(i)
+		var v protoreflect.Value
+		switch fd.Kind() {
+		case protoreflect.StringKind:
+			v = protoreflect.ValueOfString(string(fd.Name()))
+		case protoreflect.BoolKind:
+			v = protoreflect.ValueOfBool(true)
+		case protoreflect.Int32Kind:
+			v = protoreflect.ValueOfInt32(int32(fd.Number()))
+		case protoreflect.Int64Kind:
+			v = protoreflect.ValueOfInt64(int64(fd.Number()))
+		case protoreflect.EnumKind:
+			values := fd.Enum().Values()
+			v = protoreflect.ValueOfEnum(values.Get(values.Len() - 1).Number())
+		case protoreflect.MessageKind:
+			var sub protoreflect.Message
+			if fd.IsList() {
+				sub = m.NewField(fd).List().NewElement().Message()
+			} else {
+				sub = m.NewField(fd).Message()
+			}
+			if roundTripFilledMessages[fd.Message().FullName()] && fd.Message() != m.Descriptor() {
+				fillAllFields(sub)
+			}
+			v = protoreflect.ValueOfMessage(sub)
+		default:
+			panic("fillAllFields: unhandled kind " + fd.Kind().String() + " of " + string(fd.FullName()))
+		}
+		if fd.IsList() {
+			m.Mutable(fd).List().Append(v)
+		} else {
+			m.Set(fd, v)
+		}
+	}
 }

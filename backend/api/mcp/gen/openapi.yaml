@@ -13612,6 +13612,24 @@ components:
           description: Bytebase access token.
       title: ExchangeTokenResponse
       additionalProperties: false
+    bytebase.v1.ExcludeConstraintMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of an EXCLUDE constraint.
+        expression:
+          type: string
+          title: expression
+          description: |-
+            The expression is the full constraint definition including the EXCLUDE
+             keyword, e.g. "EXCLUDE USING gist (room_id WITH =, during WITH &&)".
+      title: ExcludeConstraintMetadata
+      additionalProperties: false
+      description: |-
+        ExcludeConstraintMetadata is the metadata for a PostgreSQL EXCLUDE
+         constraint.
     bytebase.v1.ExportAuditLogsRequest:
       type: object
       properties:
@@ -20716,6 +20734,40 @@ components:
           format: int32
       title: TimestampTZ
       additionalProperties: false
+    bytebase.v1.RuleMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a rule.
+        event:
+          type: string
+          title: event
+          description: 'The event is the event of a rule: SELECT, INSERT, UPDATE, or DELETE.'
+        condition:
+          type: string
+          title: condition
+          description: The condition is the WHERE condition of a rule, empty when it has none.
+        action:
+          type: string
+          title: action
+          description: The action is the command or commands a rule runs.
+        instead:
+          type: boolean
+          title: instead
+          description: Whether the rule is a DO INSTEAD rule.
+        enabled:
+          type: boolean
+          title: enabled
+          description: Whether the rule is enabled.
+        definition:
+          type: string
+          title: definition
+          description: The definition is the full CREATE RULE statement.
+      title: RuleMetadata
+      additionalProperties: false
+      description: RuleMetadata is the metadata for a PostgreSQL rule.
     bytebase.v1.RunPlanChecksRequest:
       type: object
       properties:
@@ -22922,6 +22974,97 @@ components:
           description: |-
             https://docs.pingcap.com/tidb/stable/clustered-indexes/#clustered-indexes
              CLUSTERED or NONCLUSTERED.
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.RuleMetadata'
+          title: rules
+          description: The rules is the list of rules on a table. PostgreSQL specific field.
+        excludeConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ExcludeConstraintMetadata'
+          title: exclude_constraints
+          description: |-
+            The exclude_constraints is the list of EXCLUDE constraints in a table.
+             PostgreSQL specific field.
+        columnGroups:
+          type: string
+          title: column_groups
+          description: |-
+            The column_groups is the WITH COLUMN GROUP (...) specification, e.g.
+             "all columns, each column". OceanBase specific field.
+        globalTemporary:
+          type: boolean
+          title: global_temporary
+          description: Whether the table is a GLOBAL TEMPORARY table. TiDB specific field.
+        onCommit:
+          type: string
+          title: on_commit
+          description: |-
+            The on_commit is the ON COMMIT clause of a global temporary table, e.g.
+             "DELETE ROWS". TiDB specific field.
+        placementPolicy:
+          type: string
+          title: placement_policy
+          description: |-
+            The placement_policy is the name of the table's PLACEMENT POLICY. TiDB
+             specific field.
+        ttlColumn:
+          type: string
+          title: ttl_column
+          description: The ttl_column is the column of the table's TTL clause. TiDB specific field.
+        ttlInterval:
+          type: string
+          title: ttl_interval
+          description: |-
+            The ttl_interval is the interval of the table's TTL clause. TiDB specific
+             field.
+        ttlEnabled:
+          type: boolean
+          title: ttl_enabled
+          description: Whether TTL jobs run on the table (TTL_ENABLE). TiDB specific field.
+        ttlJobInterval:
+          type: string
+          title: ttl_job_interval
+          description: The ttl_job_interval is the table's TTL_JOB_INTERVAL. TiDB specific field.
+        autoIdCache:
+          type: string
+          title: auto_id_cache
+          format: int64
+          description: The auto_id_cache is the table's AUTO_ID_CACHE. TiDB specific field.
+        preSplitRegions:
+          type: integer
+          title: pre_split_regions
+          format: int32
+          description: The pre_split_regions is the table's PRE_SPLIT_REGIONS. TiDB specific field.
+        tiflashReplicaCount:
+          type: integer
+          title: tiflash_replica_count
+          format: int32
+          description: |-
+            The tiflash_replica_count is the number of TiFlash replicas of the table.
+             TiDB specific field.
+        tiflashLocationLabels:
+          type: array
+          items:
+            type: string
+          title: tiflash_location_labels
+          description: |-
+            The tiflash_location_labels is the LOCATION LABELS of the table's TiFlash
+             replicas. TiDB specific field.
+        tablespace:
+          type: string
+          title: tablespace
+          description: The tablespace is the tablespace of a table.
+        hasMaterializedViewLog:
+          type:
+            - boolean
+            - "null"
+          title: has_materialized_view_log
+          description: |-
+            Whether the table has a materialized view log. Unset when the engine does
+             not report it. OceanBase specific field.
       title: TableMetadata
       additionalProperties: false
       description: TableMetadata is the metadata for tables.
@@ -22987,6 +23130,60 @@ components:
           items:
             $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
           title: check_constraints
+        excludeConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ExcludeConstraintMetadata'
+          title: exclude_constraints
+        schema:
+          type: string
+          title: schema
+          description: |-
+            The schema is the schema a partition lives in, empty when the engine keeps
+             every partition in its table's schema.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a partition.
+        splitSize:
+          type: string
+          title: split_size
+          description: |-
+            The split_size is the SIZE ('...') of an OceanBase RANGE partition, e.g.
+             "2048MB".
+        autoSize:
+          type: string
+          title: auto_size
+          description: |-
+            The auto_size is the size of OceanBase PARTITION SIZE <size> PARTITIONS
+             AUTO.
+        algorithm:
+          type: integer
+          title: algorithm
+          format: int32
+          description: |-
+            The algorithm is the KEY or LINEAR KEY partitioning algorithm, 1 or 2; 0
+             when unspecified.
+        intervalClause:
+          type: string
+          title: interval_clause
+          description: |-
+            The interval_clause is the unexpanded TiDB RANGE INTERVAL (...) FIRST ...
+             LAST ... clause.
+        templateSubpartitions:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.TablePartitionMetadata'
+          title: template_subpartitions
+          description: |-
+            The template_subpartitions is the OceanBase SUBPARTITION TEMPLATE. It is
+             set on the first partition of a table that keeps an explicit template.
+        tablespace:
+          type:
+            - string
+            - "null"
+          title: tablespace
+          description: The tablespace is the tablespace a partition is explicitly assigned to.
       title: TablePartitionMetadata
       additionalProperties: false
       description: TablePartitionMetadata is the metadata for table partitions.
@@ -26087,15 +26284,10 @@ components:
       enum:
         - NULL_VALUE
       description: |-
-        Represents a JSON `null`.
+        `NullValue` is a singleton enumeration to represent the null value for the
+         `Value` type union.
 
-         `NullValue` is a sentinel, using an enum with only one value to represent
-         the null value for the `Value` type union.
-
-         A field of type `NullValue` with any value other than `0` is considered
-         invalid. Most ProtoJSON serializers will emit a `Value` with a `null_value`
-         set as a JSON `null` regardless of the integer value, and so will round trip
-         to a `0` value.
+         The JSON representation for `NullValue` is JSON `null`.
     google.protobuf.Struct:
       type: object
       additionalProperties:

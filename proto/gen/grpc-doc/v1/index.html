@@ -2292,6 +2292,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.ExcludeConstraintMetadata"><span class="badge">M</span>ExcludeConstraintMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.ExtensionMetadata"><span class="badge">M</span>ExtensionMetadata</a>
                 </li>
               
@@ -2361,6 +2365,10 @@
               
                 <li>
                   <a href="#bytebase.v1.ProcedureMetadata"><span class="badge">M</span>ProcedureMetadata</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.RuleMetadata"><span class="badge">M</span>RuleMetadata</a>
                 </li>
               
                 <li>
@@ -25980,6 +25988,38 @@ instances/{instance}/databases/{database}/changelogs/{changelog} or projects/{pr
 
         
       
+        <h3 id="bytebase.v1.ExcludeConstraintMetadata">ExcludeConstraintMetadata</h3>
+        <p>ExcludeConstraintMetadata is the metadata for a PostgreSQL EXCLUDE</p><p>constraint.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of an EXCLUDE constraint. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expression</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The expression is the full constraint definition including the EXCLUDE
+keyword, e.g. &#34;EXCLUDE USING gist (room_id WITH =, during WITH &amp;&amp;)&#34;. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="bytebase.v1.ExtensionMetadata">ExtensionMetadata</h3>
         <p>ExtensionMetadata is the metadata for extensions.</p>
 
@@ -26969,6 +27009,72 @@ procedure takes. </p></td>
 
         
       
+        <h3 id="bytebase.v1.RuleMetadata">RuleMetadata</h3>
+        <p>RuleMetadata is the metadata for a PostgreSQL rule.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of a rule. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>event</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The event is the event of a rule: SELECT, INSERT, UPDATE, or DELETE. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>condition</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The condition is the WHERE condition of a rule, empty when it has none. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>action</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The action is the command or commands a rule runs. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>instead</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the rule is a DO INSTEAD rule. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>enabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the rule is enabled. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>definition</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The definition is the full CREATE RULE statement. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="bytebase.v1.SchemaMetadata">SchemaMetadata</h3>
         <p>SchemaMetadata is the metadata for schemas.</p><p>This is the concept of schema in Postgres, but it's a no-op for MySQL.</p>
 
@@ -27724,6 +27830,126 @@ Reference: https://clickhouse.com/docs/en/engines/table-engines/mergetree-family
 CLUSTERED or NONCLUSTERED. </p></td>
                 </tr>
               
+                <tr>
+                  <td>rules</td>
+                  <td><a href="#bytebase.v1.RuleMetadata">RuleMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The rules is the list of rules on a table. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>exclude_constraints</td>
+                  <td><a href="#bytebase.v1.ExcludeConstraintMetadata">ExcludeConstraintMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The exclude_constraints is the list of EXCLUDE constraints in a table.
+PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>column_groups</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The column_groups is the WITH COLUMN GROUP (...) specification, e.g.
+&#34;all columns, each column&#34;. OceanBase specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>global_temporary</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the table is a GLOBAL TEMPORARY table. TiDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>on_commit</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The on_commit is the ON COMMIT clause of a global temporary table, e.g.
+&#34;DELETE ROWS&#34;. TiDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>placement_policy</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The placement_policy is the name of the table&#39;s PLACEMENT POLICY. TiDB
+specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>ttl_column</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The ttl_column is the column of the table&#39;s TTL clause. TiDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>ttl_interval</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The ttl_interval is the interval of the table&#39;s TTL clause. TiDB specific
+field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>ttl_enabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether TTL jobs run on the table (TTL_ENABLE). TiDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>ttl_job_interval</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The ttl_job_interval is the table&#39;s TTL_JOB_INTERVAL. TiDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>auto_id_cache</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The auto_id_cache is the table&#39;s AUTO_ID_CACHE. TiDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>pre_split_regions</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The pre_split_regions is the table&#39;s PRE_SPLIT_REGIONS. TiDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>tiflash_replica_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The tiflash_replica_count is the number of TiFlash replicas of the table.
+TiDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>tiflash_location_labels</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The tiflash_location_labels is the LOCATION LABELS of the table&#39;s TiFlash
+replicas. TiDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>tablespace</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The tablespace is the tablespace of a table. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>has_materialized_view_log</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td>optional</td>
+                  <td><p>Whether the table has a materialized view log. Unset when the engine does
+not report it. OceanBase specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -27814,6 +28040,75 @@ in syntax [SUB]PARTITION {number}. </p></td>
                   <td><a href="#bytebase.v1.CheckConstraintMetadata">CheckConstraintMetadata</a></td>
                   <td>repeated</td>
                   <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>exclude_constraints</td>
+                  <td><a href="#bytebase.v1.ExcludeConstraintMetadata">ExcludeConstraintMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>schema</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The schema is the schema a partition lives in, empty when the engine keeps
+every partition in its table&#39;s schema. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment is the comment of a partition. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>split_size</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The split_size is the SIZE (&#39;...&#39;) of an OceanBase RANGE partition, e.g.
+&#34;2048MB&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>auto_size</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The auto_size is the size of OceanBase PARTITION SIZE &lt;size&gt; PARTITIONS
+AUTO. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>algorithm</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The algorithm is the KEY or LINEAR KEY partitioning algorithm, 1 or 2; 0
+when unspecified. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>interval_clause</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The interval_clause is the unexpanded TiDB RANGE INTERVAL (...) FIRST ...
+LAST ... clause. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>template_subpartitions</td>
+                  <td><a href="#bytebase.v1.TablePartitionMetadata">TablePartitionMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The template_subpartitions is the OceanBase SUBPARTITION TEMPLATE. It is
+set on the first partition of a table that keeps an explicit template. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>tablespace</td>
+                  <td><a href="#string">string</a></td>
+                  <td>optional</td>
+                  <td><p>The tablespace is the tablespace a partition is explicitly assigned to. </p></td>
                 </tr>
               
             </tbody>
