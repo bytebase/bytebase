@@ -564,15 +564,16 @@ func TestConfirmedToolsKeepTheirOwnAnswersUnderAReadOnlyCeiling(t *testing.T) {
 				if canShow {
 					client = &asker{answer: confirmAnswer(confirmChoiceApply)}
 				}
-				_, gated, session := connectToGatedServer(t, tc.api, stores, client)
+				s, gated, session := connectToGatedServer(t, tc.api, stores, client)
+				s.profile.RuntimeEnableAuditLogStdout.Store(true)
 
 				res := callConfirmedTool(t, session, tc.call)
 				require.Equal(t, !tc.isDone, res.IsError)
 				require.Contains(t, resultText(t, res), tc.want)
 				require.NotContains(t, resultText(t, res), "READ_ONLY")
 				require.Zero(t, gated.attempted.Load())
-				require.Empty(t, lines())
 				require.Len(t, stores.auditRows, tc.stored)
+				require.Len(t, lines(), tc.stored, "the ceiling adds no line of its own")
 			})
 		}
 	}
