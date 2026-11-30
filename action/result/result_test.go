@@ -674,6 +674,8 @@ func TestExecutedSourceMatchesTheDrivers(t *testing.T) {
 		"-- txn-mode = off",
 		"/* block */\n-- txn-mode = off\nSELECT 1;",
 		"-- gh-ost = {}\n-- txn-mode = on\nALTER TABLE t ADD COLUMN b int;",
+		"\uFEFF-- txn-mode = off\r\nSELECT 1;\r\n",
+		"\uFEFFSELECT 1;",
 	}
 	for _, script := range scripts {
 		_, want := base.ParseTransactionConfig(script)

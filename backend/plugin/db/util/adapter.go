@@ -4,6 +4,7 @@ package util
 import (
 	"context"
 	"io"
+	"strings"
 	"sync"
 
 	"connectrpc.com/connect"
@@ -396,8 +397,9 @@ func (a *OmniAdapter) QueryEphemeralConn(
 	return OmniResultsToQueryResultsWith(results, queryOpts.MaxResultBytes, resultOpts), nil
 }
 
-// BuildExecuteOptions strips configured transaction directives from statement
-// and constructs the matching omni/driver.ExecuteOptions according to cfg.
+// BuildExecuteOptions strips a leading byte order mark and configured
+// transaction directives from statement and constructs the matching
+// omni/driver.ExecuteOptions according to cfg.
 func BuildExecuteOptions(statement string, opts db.ExecuteOptions, cfg ExecuteConfig) (string, omnidriver.ExecuteOptions) {
 	cleaned := statement
 	var txMode omnidriver.TransactionMode
@@ -409,11 +411,12 @@ func BuildExecuteOptions(statement string, opts db.ExecuteOptions, cfg ExecuteCo
 	case cfg.ParseTransactionDirective && (!cfg.SkipDirectiveOnCreateDatabase || !opts.CreateDatabase):
 		txMode, isolation, cleaned = parseTransactionMode(statement)
 	default:
+		cleaned = strings.TrimPrefix(statement, base.ByteOrderMark)
 		txMode = cfg.DefaultTransaction
 	}
 
 	// A logged range is read against the caller's script (the sheet), not the
-	// script the driver ran without its directive lines.
+	// script the driver ran without its byte order mark and directive lines.
 	shift := DirectiveShift(statement, cleaned)
 	if cfg.Preprocess != nil {
 		cleaned = cfg.Preprocess(cleaned)

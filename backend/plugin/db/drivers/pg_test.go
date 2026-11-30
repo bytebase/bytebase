@@ -710,7 +710,7 @@ func TestPGExecuteLogsCommandRangesInTheSheet(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = driver.Close(ctx) })
 
-	sheet := "-- 迁移说明\r\n-- txn-mode = on\r\n-- txn-isolation = READ COMMITTED\r\n" +
+	sheet := "\uFEFF-- 迁移说明\r\n-- txn-mode = on\r\n-- txn-isolation = READ COMMITTED\r\n" +
 		"CREATE TABLE t (id INT, name TEXT);\r\n" +
 		"INSERT INTO t VALUES (1, '你好🙂');\r\n" +
 		"  UPDATE t SET name = 'ü' WHERE id = 1;\r\n"

@@ -242,11 +242,19 @@ func errorString(err error) string {
 }
 
 // DirectiveShift maps the byte range a driver reports on cleaned back to the
-// caller's script, dropping directive lines removed by ParseTransactionConfig.
+// caller's script, dropping the byte order mark and directive lines removed by
+// ParseTransactionConfig.
 func DirectiveShift(script, cleaned string) func(int, int) (int, int) {
 	identity := func(start, end int) (int, int) { return start, end }
 	if cleaned == script {
 		return identity
+	}
+	if body, ok := strings.CutPrefix(script, base.ByteOrderMark); ok && !strings.HasPrefix(cleaned, base.ByteOrderMark) {
+		shift := DirectiveShift(body, cleaned)
+		return func(start, end int) (int, int) {
+			start, end = shift(start, end)
+			return start + len(base.ByteOrderMark), end + len(base.ByteOrderMark)
+		}
 	}
 	scriptLines := strings.Split(script, "\n")
 	scriptStarts := make([]int, len(scriptLines))

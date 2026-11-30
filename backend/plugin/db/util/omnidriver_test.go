@@ -250,6 +250,9 @@ func TestDirectiveShift(t *testing.T) {
 		{"-- txn-mode=off\nSELECT 1;\n  SELECT 2  ", "SELECT 1;\n  SELECT 2"},
 		{"-- txn-mode=off\n  SELECT 1", "SELECT 1"},
 		{"-- txn-mode=off\n\u00a0SELECT 1", "SELECT 1"},
+		{"\uFEFF-- txn-mode=off\nSELECT 1", "SELECT 1"},
+		{"\uFEFF-- keep\r\n-- txn-mode=off\r\n  SELECT 1;\r\n", "  SELECT 1;"},
+		{"\uFEFFSELECT 1", "SELECT 1"},
 	} {
 		t.Run(tc.script, func(t *testing.T) {
 			_, cleaned := base.ParseTransactionConfig(tc.script)

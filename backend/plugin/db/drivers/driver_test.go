@@ -12,6 +12,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
+	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
 type estimatingTestDriver struct{}
@@ -48,12 +49,14 @@ func TestDriverCapabilities(t *testing.T) {
 // occurs in the script it is handed, as the contract's Command does.
 type locatingExecutor struct {
 	statements []string
+	script     string
 }
 
-func (locatingExecutor) Ping(context.Context) error { return nil }
-func (locatingExecutor) Close() error               { return nil }
+func (*locatingExecutor) Ping(context.Context) error { return nil }
+func (*locatingExecutor) Close() error               { return nil }
 
-func (e locatingExecutor) Execute(_ context.Context, script string, opts odriver.ExecuteOptions) (int64, error) {
+func (e *locatingExecutor) Execute(_ context.Context, script string, opts odriver.ExecuteOptions) (int64, error) {
+	e.script = script
 	cursor := 0
 	for _, statement := range e.statements {
 		start := cursor + strings.Index(script[cursor:], statement)
@@ -71,16 +74,19 @@ func TestExecuteLogsCommandRangesInTheSheet(t *testing.T) {
 		"UPDATE t SET name = 'ü' WHERE id = 1",
 	}
 	sheets := map[string]string{
-		"no directive":   "CREATE TABLE t (id INT, name VARCHAR(20));\nINSERT INTO t VALUES (1, '你好🙂');\nUPDATE t SET name = 'ü' WHERE id = 1;",
-		"txn-mode":       "-- txn-mode = off\nCREATE TABLE t (id INT, name VARCHAR(20));\nINSERT INTO t VALUES (1, '你好🙂');\nUPDATE t SET name = 'ü' WHERE id = 1;",
-		"both, CRLF":     "-- txn-mode = on\r\n-- txn-isolation = READ COMMITTED\r\nCREATE TABLE t (id INT, name VARCHAR(20));\r\nINSERT INTO t VALUES (1, '你好🙂');\r\nUPDATE t SET name = 'ü' WHERE id = 1;\r\n",
-		"kept comments":  "-- 变更说明\n-- txn-mode = off\n\n-- 第二行\n-- txn-isolation = SERIALIZABLE\n\n  CREATE TABLE t (id INT, name VARCHAR(20));\n\tINSERT INTO t VALUES (1, '你好🙂');\n UPDATE t SET name = 'ü' WHERE id = 1;  \n\n",
-		"leading blanks": "\n\n  -- txn-mode = off  \n\nCREATE TABLE t (id INT, name VARCHAR(20)); INSERT INTO t VALUES (1, '你好🙂'); UPDATE t SET name = 'ü' WHERE id = 1;",
+		"no directive":                  "CREATE TABLE t (id INT, name VARCHAR(20));\nINSERT INTO t VALUES (1, '你好🙂');\nUPDATE t SET name = 'ü' WHERE id = 1;",
+		"txn-mode":                      "-- txn-mode = off\nCREATE TABLE t (id INT, name VARCHAR(20));\nINSERT INTO t VALUES (1, '你好🙂');\nUPDATE t SET name = 'ü' WHERE id = 1;",
+		"both, CRLF":                    "-- txn-mode = on\r\n-- txn-isolation = READ COMMITTED\r\nCREATE TABLE t (id INT, name VARCHAR(20));\r\nINSERT INTO t VALUES (1, '你好🙂');\r\nUPDATE t SET name = 'ü' WHERE id = 1;\r\n",
+		"kept comments":                 "-- 变更说明\n-- txn-mode = off\n\n-- 第二行\n-- txn-isolation = SERIALIZABLE\n\n  CREATE TABLE t (id INT, name VARCHAR(20));\n\tINSERT INTO t VALUES (1, '你好🙂');\n UPDATE t SET name = 'ü' WHERE id = 1;  \n\n",
+		"byte order mark":               "\uFEFF-- txn-mode = off\r\n-- 说明\r\nCREATE TABLE t (id INT, name VARCHAR(20));\r\nINSERT INTO t VALUES (1, '你好🙂');\r\nUPDATE t SET name = 'ü' WHERE id = 1;",
+		"byte order mark, no directive": "\uFEFFCREATE TABLE t (id INT, name VARCHAR(20));\nINSERT INTO t VALUES (1, '你好🙂');\nUPDATE t SET name = 'ü' WHERE id = 1;",
+		"leading blanks":                "\n\n  -- txn-mode = off  \n\nCREATE TABLE t (id INT, name VARCHAR(20)); INSERT INTO t VALUES (1, '你好🙂'); UPDATE t SET name = 'ü' WHERE id = 1;",
 	}
 	for engine, s := range specs {
 		for name, sheet := range sheets {
 			t.Run(engine.String()+"/"+name, func(t *testing.T) {
-				d := &Driver{spec: s, OmniAdapter: util.OmniAdapter{Driver: locatingExecutor{statements: statements}}}
+				executor := &locatingExecutor{statements: statements}
+				d := &Driver{spec: s, OmniAdapter: util.OmniAdapter{Driver: executor}}
 				var got []string
 				_, err := d.Execute(context.Background(), sheet, db.ExecuteOptions{
 					CreateTaskRunLog: func(_ time.Time, entry *storepb.TaskRunLog) error {
@@ -91,6 +97,7 @@ func TestExecuteLogsCommandRangesInTheSheet(t *testing.T) {
 					},
 				})
 				require.NoError(t, err)
+				require.False(t, strings.HasPrefix(executor.script, base.ByteOrderMark), "the server must not receive the byte order mark")
 				if engine == storepb.Engine_SPANNER {
 					// Spanner logs no commands.
 					require.Empty(t, got)
