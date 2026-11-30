@@ -14,6 +14,7 @@ import (
 )
 
 var clickhouseSpec = spec{
+	explainFormats: omnich.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		dataSource := config.DataSource
 		cfg, err := clickhouseConfig(dataSource, config.Password, config.ConnectionContext.DatabaseName)

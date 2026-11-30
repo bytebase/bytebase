@@ -15,6 +15,7 @@ import (
 )
 
 var cockroachdbSpec = spec{
+	explainFormats: omnicockroach.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		cfg, err := cockroachdbConfig(config)
 		if err != nil {

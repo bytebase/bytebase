@@ -16,6 +16,7 @@ import (
 )
 
 var redshiftSpec = spec{
+	explainFormats: redshiftdriver.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		cfg, err := redshiftConfig(config)
 		if err != nil {

@@ -27,31 +27,27 @@ func ExplainFormat(format v1pb.QueryOption_ExplainFormat) base.ExplainFormat {
 	}
 }
 
-// SupportedExplainFormats lists the formats an engine's explain path accepts.
+// SupportedExplainFormats lists the formats an engine's explain path accepts, as
+// its omni driver states them. An engine with none is refused an explain
+// request outright, since its driver would run the statement as written.
 func SupportedExplainFormats(engine storepb.Engine) []v1pb.QueryOption_ExplainFormat {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		return []v1pb.QueryOption_ExplainFormat{v1pb.QueryOption_TEXT, v1pb.QueryOption_JSON, v1pb.QueryOption_XML, v1pb.QueryOption_YAML}
-	case storepb.Engine_MSSQL:
-		return []v1pb.QueryOption_ExplainFormat{v1pb.QueryOption_TEXT, v1pb.QueryOption_XML}
-	// Elasticsearch joins these in stating one plan format: its profile,
-	// which it answers with only for a search that ran.
-	case storepb.Engine_SPANNER, storepb.Engine_MONGODB, storepb.Engine_ELASTICSEARCH,
-		storepb.Engine_COSMOSDB:
-		return []v1pb.QueryOption_ExplainFormat{v1pb.QueryOption_JSON}
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_TIDB,
-		storepb.Engine_ORACLE, storepb.Engine_CLICKHOUSE, storepb.Engine_TRINO,
-		storepb.Engine_OCEANBASE, storepb.Engine_COCKROACHDB, storepb.Engine_SNOWFLAKE,
-		storepb.Engine_HIVE:
-		return []v1pb.QueryOption_ExplainFormat{v1pb.QueryOption_TEXT, v1pb.QueryOption_JSON}
-	// These engines have no plan to ask for: CQL and the key-value APIs state
-	// none, and an engine listed here is refused an explain request outright,
-	// since its driver would otherwise run the statement as written.
-	case storepb.Engine_REDIS, storepb.Engine_DYNAMODB, storepb.Engine_CASSANDRA:
+	driversMu.RLock()
+	f, ok := drivers[engine]
+	driversMu.RUnlock()
+	if !ok {
 		return nil
-	default:
-		return []v1pb.QueryOption_ExplainFormat{v1pb.QueryOption_TEXT}
 	}
+	lister, ok := f().(interface{ ExplainFormats() []string })
+	if !ok {
+		return nil
+	}
+	var formats []v1pb.QueryOption_ExplainFormat
+	for _, name := range lister.ExplainFormats() {
+		if format, ok := v1pb.QueryOption_ExplainFormat_value[name]; ok {
+			formats = append(formats, v1pb.QueryOption_ExplainFormat(format))
+		}
+	}
+	return formats
 }
 
 // ExplainResultFormat returns the format of a query plan result. The boolean is
@@ -69,9 +65,9 @@ func ExplainResultFormat(engine storepb.Engine, format v1pb.QueryOption_ExplainF
 	if format != v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED {
 		return format, true
 	}
-	if engine == storepb.Engine_SPANNER || engine == storepb.Engine_MONGODB ||
-		engine == storepb.Engine_ELASTICSEARCH || engine == storepb.Engine_COSMOSDB {
-		return v1pb.QueryOption_JSON, true
+	// An engine with one plan format answers in it when none is asked for.
+	if supported := SupportedExplainFormats(engine); len(supported) == 1 {
+		return supported[0], true
 	}
 	return v1pb.QueryOption_TEXT, true
 }

@@ -68,6 +68,8 @@ type spec struct {
 	probe func(d *Driver) util.OmniProbeOptions
 	// taskRunSession makes the driver a db.TaskRunSessionReader.
 	taskRunSession func(ctx context.Context, d *Driver, applicationName string) (*v1pb.TaskRunSession, error)
+	// explainFormats are the plan formats the engine's omni driver states.
+	explainFormats []string
 
 	ping         func(ctx context.Context, d *Driver) error
 	syncInstance func(ctx context.Context, d *Driver) (*db.InstanceMetadata, error)
@@ -110,6 +112,12 @@ func (d *Driver) Unwrap() []any {
 		capabilities = append(capabilities, taskRunSessionReader{d})
 	}
 	return append(capabilities, d.Driver)
+}
+
+// ExplainFormats lists the plan formats an explain request may ask for; none
+// means the engine is refused one.
+func (d *Driver) ExplainFormats() []string {
+	return d.spec.explainFormats
 }
 
 // Ping reaches the server.

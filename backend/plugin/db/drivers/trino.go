@@ -13,6 +13,7 @@ import (
 )
 
 var trinoSpec = spec{
+	explainFormats: omnitrino.ExplainFormats(),
 	// The catalog is Config.Database: the connection's database, else the data
 	// source's, else Trino's default.
 	open: func(ctx context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Driver, error) {

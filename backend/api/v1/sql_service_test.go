@@ -351,9 +351,10 @@ func TestResolveDataSourceIDKeepsReadOnlyForDocumentEngineAutomaticReadQueryWhen
 	}
 }
 
-// TestValidateExplainFormat pins the engine-to-format support table. A format an
-// engine cannot produce has to be refused here, because the drivers below map
-// anything that reaches them onto their own default rather than failing.
+// TestValidateExplainFormat pins each engine's explain formats, as its omni
+// driver states them. A format an engine cannot produce has to be refused here,
+// because the drivers below map anything that reaches them onto their own
+// default rather than failing.
 func TestValidateExplainFormat(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

@@ -24,6 +24,7 @@ import (
 // pgSpec opens a driver that reaches the server only in tenant mode, where
 // every pooled connection runs SET ROLE to the database owner.
 var pgSpec = spec{
+	explainFormats: pgdriver.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		cfg, err := pgConfig(config)
 		if err != nil {

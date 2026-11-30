@@ -1,4 +1,4 @@
-package db
+package db_test
 
 import (
 	"testing"
@@ -7,7 +7,11 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+
+	// Registers the drivers whose omni packages state each engine's formats.
+	_ "github.com/bytebase/bytebase/backend/plugin/db/drivers"
 )
 
 func TestExplainFormat(t *testing.T) {
@@ -22,10 +26,10 @@ func TestExplainFormat(t *testing.T) {
 		{v1pb.QueryOption_YAML, base.ExplainFormatYAML},
 	}
 	for _, tc := range tests {
-		require.Equalf(t, tc.want, ExplainFormat(tc.format), "%v", tc.format)
+		require.Equalf(t, tc.want, db.ExplainFormat(tc.format), "%v", tc.format)
 	}
 	// A request with no option at all asks for no particular format.
-	require.Equal(t, base.ExplainFormatDefault, ExplainFormat((*v1pb.QueryOption)(nil).GetExplainFormat()))
+	require.Equal(t, base.ExplainFormatDefault, db.ExplainFormat((*v1pb.QueryOption)(nil).GetExplainFormat()))
 }
 
 func TestExplainResultFormat(t *testing.T) {
@@ -65,7 +69,7 @@ func TestExplainResultFormat(t *testing.T) {
 		{name: "bigquery dry run", engine: storepb.Engine_BIGQUERY},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, isPlan := ExplainResultFormat(tc.engine, tc.format)
+			got, isPlan := db.ExplainResultFormat(tc.engine, tc.format)
 			require.Equal(t, tc.want, got)
 			require.Equal(t, tc.isPlan, isPlan)
 		})
@@ -83,19 +87,19 @@ func TestSupportedExplainFormats(t *testing.T) {
 		storepb.Engine_DYNAMODB,
 		storepb.Engine_CASSANDRA,
 	} {
-		require.Emptyf(t, SupportedExplainFormats(engine), "%v", engine)
+		require.Emptyf(t, db.SupportedExplainFormats(engine), "%v", engine)
 	}
 	// Elasticsearch has one plan and it is its profile, which it states only
 	// for a search it ran: explaining there runs the search, and the driver
 	// refuses to profile anything that is not one.
 	require.Equal(t,
 		[]v1pb.QueryOption_ExplainFormat{v1pb.QueryOption_JSON},
-		SupportedExplainFormats(storepb.Engine_ELASTICSEARCH))
+		db.SupportedExplainFormats(storepb.Engine_ELASTICSEARCH))
 	// Databricks plans a statement through its own SQL, so it takes the text
 	// plan every engine without a reader of its own reports.
 	require.Equal(t,
 		[]v1pb.QueryOption_ExplainFormat{v1pb.QueryOption_TEXT},
-		SupportedExplainFormats(storepb.Engine_DATABRICKS))
+		db.SupportedExplainFormats(storepb.Engine_DATABRICKS))
 }
 
 // TestTypedExplainPlan pins how an engine parser's answer about the caller's own
@@ -118,7 +122,7 @@ func TestTypedExplainPlan(t *testing.T) {
 		{name: "a format the enum does not have", format: "tree", isExplain: true, want: &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, TypedExplainPlan(tc.format, tc.executed, tc.isExplain))
+			require.Equal(t, tc.want, db.TypedExplainPlan(tc.format, tc.executed, tc.isExplain))
 		})
 	}
 }

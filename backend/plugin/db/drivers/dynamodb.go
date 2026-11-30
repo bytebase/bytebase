@@ -19,6 +19,7 @@ import (
 // the data source assumes a role, because util.LoadAWSConfig resolves the
 // role's keys.
 var dynamodbSpec = spec{
+	explainFormats: omnidynamodb.ExplainFormats(),
 	open: func(ctx context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		cfg, err := dynamodbConfig(ctx, config)
 		if err != nil {
