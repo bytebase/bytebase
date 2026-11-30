@@ -17,7 +17,6 @@ var versionRe = regexp.MustCompile(`(\d+)\.(\d+)`)
 
 func init() {
 	engine := base.OmniEngine(analysis.Engine, oraclecompletion.Engine)
-	engine.StatementTypes = GetStatementTypes
 	base.Register(engine, storepb.Engine_ORACLE)
 }
 
@@ -43,10 +42,4 @@ func ParseVersion(banner string) (*Version, error) {
 		return &Version{First: firstVersion, Second: secondVersion}, nil
 	}
 	return nil, errors.Errorf("failed to parse version from banner: %s", banner)
-}
-
-// GetStatementTypes returns the distinct types of the statements, including
-// STATEMENT_TYPE_UNSPECIFIED for one omni does not classify.
-func GetStatementTypes(asts []base.AST) ([]storepb.StatementType, error) {
-	return base.CollectOmniStatementTypes(asts, GetNode, "expected Oracle omni AST", analysis.StatementTypeOf)
 }

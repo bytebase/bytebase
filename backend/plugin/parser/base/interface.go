@@ -322,7 +322,8 @@ func ParseStatements(engine storepb.Engine, statement string) ([]ParsedStatement
 	return f(statement)
 }
 
-// GetStatementTypes returns the types of statements in the ASTs.
+// GetStatementTypes returns each type of the statements in the ASTs once, in
+// the order it first appears.
 func GetStatementTypes(engine storepb.Engine, asts []AST) ([]storepb.StatementType, error) {
 	f := engines[engine].StatementTypes
 	if f == nil {

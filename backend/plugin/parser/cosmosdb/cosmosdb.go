@@ -3,12 +3,8 @@ package cosmosdb
 import (
 	"context"
 	"log/slog"
-	"strings"
 
-	omnicosmosdb "github.com/bytebase/omni/cosmosdb"
 	"github.com/bytebase/omni/cosmosdb/analysis"
-	"github.com/bytebase/omni/cosmosdb/ast"
-	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -17,49 +13,8 @@ import (
 
 func init() {
 	engine := base.OmniEngine(analysis.Engine)
-	engine.Split = SplitSQL
 	engine.QuerySpan = GetQuerySpan
 	base.Register(engine, storepb.Engine_COSMOSDB)
-}
-
-// AST wraps an omni CosmosDB AST node and implements the base.AST interface.
-type AST = base.NodeAST[ast.Node]
-
-func parseCosmosDB(statement string) ([]*AST, error) {
-	stmts, err := omnicosmosdb.Parse(statement)
-	if err != nil {
-		return nil, err
-	}
-
-	var result []*AST
-	positionMapper := base.NewByteOffsetPositionMapper(statement)
-	for _, stmt := range stmts {
-		if stmt.Empty() {
-			continue
-		}
-		result = append(result, &AST{
-			Node:          stmt.AST,
-			Text:          stmt.Text,
-			StartPosition: positionMapper.Position(stmt.ByteStart),
-		})
-	}
-	return result, nil
-}
-
-// SplitSQL splits the given SQL statement into individual statements.
-// CosmosDB only supports single SELECT statements.
-func SplitSQL(statement string) ([]base.Statement, error) {
-	if strings.TrimSpace(statement) == "" {
-		return nil, nil
-	}
-
-	stmts, err := omnicosmosdb.Parse(statement)
-	if err != nil {
-		return nil, err
-	}
-	return base.BuildStatements(statement, stmts, func(s omnicosmosdb.Statement) (int, int, bool) {
-		return s.ByteStart, s.ByteEnd, s.Empty()
-	}, false), nil
 }
 
 func GetQuerySpan(_ context.Context, _ base.GetQuerySpanContext, stmt base.Statement, _, _ string, _ bool) (*base.QuerySpan, error) {
@@ -67,28 +22,16 @@ func GetQuerySpan(_ context.Context, _ base.GetQuerySpanContext, stmt base.State
 }
 
 func getQuerySpanImpl(statement string) (*base.QuerySpan, error) {
-	parseResults, err := parseCosmosDB(statement)
+	qa, err := analysis.AnalyzeQuery(statement)
 	if err != nil {
 		return nil, err
 	}
-
-	if len(parseResults) == 0 {
+	if qa == nil {
 		return &base.QuerySpan{
 			Results:        []base.QuerySpanResult{},
 			PredicatePaths: nil,
 		}, nil
 	}
-
-	if len(parseResults) != 1 {
-		return nil, errors.Errorf("expecting only one statement to get query span, but got %d", len(parseResults))
-	}
-
-	selectStmt, ok := parseResults[0].Node.(*ast.SelectStmt)
-	if !ok {
-		return nil, errors.Errorf("expected SelectStmt, got %T", parseResults[0].Node)
-	}
-
-	qa := analysis.Analyze(selectStmt)
 
 	sourceFieldPaths := make(map[string][]*base.PathAST)
 	if !qa.SelectStar {

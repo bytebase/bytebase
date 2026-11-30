@@ -3,6 +3,7 @@ package mongodb
 import (
 	"slices"
 
+	"github.com/bytebase/omni/mongo"
 	"github.com/bytebase/omni/mongo/analysis"
 
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
@@ -11,7 +12,7 @@ import (
 // analyzeMaskingStatement analyzes a MongoDB shell statement for masking checks.
 // It returns nil, nil for statements that are not relevant to masking flow.
 func analyzeMaskingStatement(statement string) (*base.MongoDBAnalysis, error) {
-	stmts, err := parseMongoShell(statement)
+	stmts, err := mongo.Parse(statement)
 	if err != nil {
 		return nil, err
 	}
@@ -19,12 +20,7 @@ func analyzeMaskingStatement(statement string) (*base.MongoDBAnalysis, error) {
 		return nil, nil
 	}
 
-	node, ok := GetNode(stmts[0].AST)
-	if !ok || node == nil {
-		return nil, nil
-	}
-
-	a := analysis.Analyze(node)
+	a := analysis.Analyze(stmts[0].AST)
 	if a == nil {
 		return nil, nil
 	}

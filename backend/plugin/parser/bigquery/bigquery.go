@@ -10,7 +10,6 @@ package bigquery
 
 import (
 	"github.com/bytebase/omni/bigquery/analysis"
-	"github.com/bytebase/omni/bigquery/ast"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
@@ -18,23 +17,5 @@ import (
 
 func init() {
 	engine := base.OmniEngine(analysis.Engine)
-	engine.StatementTypes = GetStatementTypes
 	base.Register(engine, storepb.Engine_BIGQUERY)
-}
-
-// GetStatementTypes maps each parsed statement onto the storepb
-// statement type that approval rules and risk levels are written against. A
-// statement omni cannot parse or classify is UNSPECIFIED rather than dropped, so
-// base.IsAllDML does not read it as DML.
-func GetStatementTypes(asts []base.AST) ([]storepb.StatementType, error) {
-	types := make([]storepb.StatementType, 0, len(asts))
-	for _, a := range asts {
-		node, ok := base.ExtractNode[ast.Node](a)
-		if !ok || node == nil {
-			types = append(types, storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED)
-			continue
-		}
-		types = append(types, base.OmniStatementType(analysis.StatementTypeOf(node)))
-	}
-	return types, nil
 }

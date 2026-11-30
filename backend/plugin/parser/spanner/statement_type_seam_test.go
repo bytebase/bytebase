@@ -13,7 +13,7 @@ import (
 func TestStatementTypeSeam(t *testing.T) {
 	stmts, err := base.ParseStatements(storepb.Engine_SPANNER, "CALL cancel_query('12345');")
 	require.NoError(t, err)
-	got, err := GetStatementTypes(base.ExtractASTs(stmts))
+	got, err := base.GetStatementTypes(storepb.Engine_SPANNER, base.ExtractASTs(stmts))
 	require.NoError(t, err)
 	require.Equal(t, []storepb.StatementType{storepb.StatementType_EXECUTE}, got)
 }

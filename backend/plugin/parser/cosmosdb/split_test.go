@@ -25,4 +25,7 @@ func TestSplitSQLSeam(t *testing.T) {
 	require.Equal(t, int32(11), stmts[0].End.Column)
 	require.Equal(t, &storepb.Range{Start: 6, End: 14}, stmts[0].Range)
 	require.False(t, stmts[0].Empty)
+
+	_, err = base.SplitMultiSQL(storepb.Engine_COSMOSDB, "SELCT * FRM c")
+	require.Error(t, err)
 }

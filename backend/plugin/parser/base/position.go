@@ -99,24 +99,6 @@ func ByteOffsetToRunePosition(sql string, byteOffset int) *storepb.Position {
 	}
 }
 
-// shiftPosition translates pos relative to basePos (1-based line and column).
-func shiftPosition(pos, basePos *storepb.Position) *storepb.Position {
-	if pos == nil {
-		return nil
-	}
-	out := &storepb.Position{
-		Line:   pos.Line,
-		Column: pos.Column,
-	}
-	if basePos != nil {
-		if pos.Line == 1 {
-			out.Column += basePos.Column - 1
-		}
-		out.Line += basePos.Line - 1
-	}
-	return out
-}
-
 // MapByteRangesToLSP converts 0-based byte-offset ranges into LSP ranges (0-based line, UTF-16 code-unit column)
 // using O(1) auxiliary memory via a streaming position cursor.
 func MapByteRangesToLSP(sql string, byteRanges []omnianalysis.ByteRange) []Range {

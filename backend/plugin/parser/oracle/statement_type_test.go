@@ -23,13 +23,13 @@ func TestGetStatementTypesSeam(t *testing.T) {
 
 	types, err := base.GetStatementTypes(storepb.Engine_ORACLE, asts)
 	require.NoError(t, err)
-	require.ElementsMatch(t, []storepb.StatementType{
+	require.Equal(t, []storepb.StatementType{
 		storepb.StatementType_CREATE_TABLE,
 		storepb.StatementType_INSERT,
 	}, types)
 
 	_, err = base.GetStatementTypes(storepb.Engine_ORACLE, []base.AST{&fakeAST{}})
-	require.Error(t, err)
+	require.ErrorContains(t, err, "expected an AST from an omni engine")
 
 	require.Equal(t, storepb.StatementType_CREATE_DATABASE, base.OmniStatementType(analysis.CreateDatabase))
 	require.Equal(t, storepb.StatementType_DROP_INDEX, base.OmniStatementType(analysis.DropIndex))

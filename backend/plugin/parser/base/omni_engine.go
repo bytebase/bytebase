@@ -3,6 +3,7 @@ package base
 import (
 	"context"
 	"errors"
+	"strings"
 
 	lsp "github.com/bytebase/lsp-protocol"
 	omnianalysis "github.com/bytebase/omni/analysis"
@@ -22,6 +23,11 @@ func OmniEngine(engines ...any) Engine {
 				return omniSplit(script, splitter), nil
 			}
 		}
+		if splitter, ok := engine.(omnianalysis.StrictSplitter); ok {
+			e.Split = func(script string) ([]Statement, error) {
+				return omniStrictSplit(script, splitter)
+			}
+		}
 		if parser, ok := engine.(omnianalysis.Parser); ok {
 			e.Parse = func(script string) ([]ParsedStatement, error) {
 				return omniParse(script, parser)
@@ -33,7 +39,7 @@ func OmniEngine(engines ...any) Engine {
 				if err != nil {
 					return nil, err
 				}
-				return ExtractTypesFromPositions(typed), nil
+				return uniqueStatementTypes(typed), nil
 			}
 		}
 		if ranger, ok := engine.(omnianalysis.StatementRanger); ok {
@@ -118,28 +124,65 @@ func (e *wrappedError) Error() string { return e.message }
 func (e *wrappedError) Unwrap() error { return e.err }
 
 // OmniStatementTypesWithPosition classifies each parsed statement, keeping the
-// line it starts on and its text.
+// line it ends on and its text. A STATEMENT_TYPE_UNSPECIFIED entry is kept so
+// that a statement the engine does not name fails closed.
 func OmniStatementTypesWithPosition(classifier omnianalysis.StatementClassifier, asts []AST) ([]StatementTypeWithPosition, error) {
 	return CollectStatementTypesWithPosition(asts, func(a AST) ([]storepb.StatementType, string, bool, error) {
-		parsed, ok := a.(*NodeAST[any])
+		parsed, ok := a.(interface{ ASTNode() any })
 		if !ok {
 			return nil, "", false, errors.New("expected an AST from an omni engine")
 		}
+		text := ASTSource(a)
 		types := classifier.StatementTypes(omnianalysis.ParsedStatement{
-			Statement: omnianalysis.Statement{Text: parsed.Text},
-			Node:      parsed.Node,
+			Statement: omnianalysis.Statement{Text: text},
+			Node:      parsed.ASTNode(),
 		})
 		if len(types) == 0 {
 			return nil, "", false, nil
 		}
-		return OmniStatementTypes(types), parsed.Text, true, nil
+		converted := make([]storepb.StatementType, 0, len(types))
+		for _, t := range types {
+			converted = append(converted, OmniStatementType(t))
+		}
+		return converted, text, true, nil
 	})
+}
+
+// uniqueStatementTypes returns each type once, in the order it first appears.
+func uniqueStatementTypes(items []StatementTypeWithPosition) []storepb.StatementType {
+	seen := make(map[storepb.StatementType]bool, len(items))
+	var types []storepb.StatementType
+	for _, item := range items {
+		if !seen[item.Type] {
+			seen[item.Type] = true
+			types = append(types, item.Type)
+		}
+	}
+	return types
 }
 
 func omniSplit(script string, splitter omnianalysis.Splitter) []Statement {
 	return BuildStatements(script, splitter.Split(script), func(s omnianalysis.Statement) (int, int, bool) {
 		return s.Start, s.End, s.Empty
 	}, false)
+}
+
+// omniStrictSplit returns a script that is not blank but holds no statement, such
+// as one of only comments, as one statement with no position, so it still runs.
+func omniStrictSplit(script string, splitter omnianalysis.StrictSplitter) ([]Statement, error) {
+	statements, err := splitter.SplitStrict(script)
+	if err != nil {
+		return nil, OmniError(err)
+	}
+	if len(statements) == 0 {
+		if strings.TrimSpace(script) == "" {
+			return nil, nil
+		}
+		return []Statement{{Text: script}}, nil
+	}
+	return BuildStatements(script, statements, func(s omnianalysis.Statement) (int, int, bool) {
+		return s.Start, s.End, s.Empty
+	}, false), nil
 }
 
 func omniParse(script string, parser omnianalysis.Parser) ([]ParsedStatement, error) {

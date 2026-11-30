@@ -11,7 +11,6 @@ import (
 
 func init() {
 	engine := base.OmniEngine(analysis.Engine, omnicompletion.Engine)
-	engine.StatementTypes = GetStatementTypes
 	base.Register(engine, storepb.Engine_MARIADB)
 }
 
@@ -23,8 +22,4 @@ func GetNode(a base.AST) (ast.Node, bool) {
 // SplitSQL splits a script through the registered MariaDB engine.
 func SplitSQL(statement string) ([]base.Statement, error) {
 	return base.SplitMultiSQL(storepb.Engine_MARIADB, statement)
-}
-
-func GetStatementTypes(asts []base.AST) ([]storepb.StatementType, error) {
-	return base.CollectOmniStatementTypes(asts, GetNode, "expected AST for MariaDB", analysis.StatementTypeOf)
 }
