@@ -7,6 +7,9 @@ import (
 	"strings"
 	"time"
 
+	oracleanalysis "github.com/bytebase/omni/oracle/analysis"
+	omnipg "github.com/bytebase/omni/pg"
+	pganalysis "github.com/bytebase/omni/pg/analysis"
 	ghostbase "github.com/github/gh-ost/go/base"
 	"github.com/github/gh-ost/go/logic"
 	gomysql "github.com/go-sql-driver/mysql"
@@ -21,8 +24,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
-	oracleparser "github.com/bytebase/bytebase/backend/plugin/parser/oracle"
-	"github.com/bytebase/bytebase/backend/plugin/parser/pg"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
@@ -842,7 +843,7 @@ func (exec *DatabaseMigrateExecutor) backupData(
 	if database.Engine == storepb.Engine_ORACLE {
 		// The transform takes the version from the instance metadata, which is what
 		// the driver was opened with; the driver has no version method of its own.
-		if version, err := oracleparser.ParseVersion(instance.Metadata.GetVersion()); err == nil {
+		if version, err := oracleanalysis.ParseVersion(instance.Metadata.GetVersion()); err == nil {
 			tc.Version = version
 		}
 	}
@@ -985,11 +986,21 @@ func buildListDatabaseNamesFunc(storeInstance *store.Store) parserbase.ListDatab
 	}
 }
 
+// getPrependStatements returns the script's first SET role or SET search_path,
+// ending in a semicolon, or "" if it has none or is not PostgreSQL.
 func getPrependStatements(engine storepb.Engine, statement string) (string, error) {
 	if engine != storepb.Engine_POSTGRES {
 		return "", nil
 	}
-	return pg.ExtractPrependStatement(statement)
+	stmts, err := omnipg.Parse(statement)
+	if err != nil {
+		return "", errors.Wrap(err, "failed to parse statement")
+	}
+	prepend := pganalysis.PrependStatements(stmts)
+	if prepend == "" {
+		return "", nil
+	}
+	return prepend + ";", nil
 }
 
 func diff(ctx context.Context, s *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, sheetContent string) (string, error) {

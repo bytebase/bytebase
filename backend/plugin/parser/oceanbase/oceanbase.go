@@ -20,14 +20,3 @@ func init() {
 func GetNode(a base.AST) (ast.Node, bool) {
 	return base.ExtractNode[ast.Node](a)
 }
-
-// SplitSQL splits a script through the registered OceanBase engine.
-func SplitSQL(statement string) ([]base.Statement, error) {
-	return base.SplitMultiSQL(storepb.Engine_OCEANBASE, statement)
-}
-
-// EstimateAffectedRowsFromExplainJSON returns the EST.ROWS estimate from OceanBase
-// `EXPLAIN FORMAT=JSON` output.
-func EstimateAffectedRowsFromExplainJSON(plan string) (int64, error) {
-	return analysis.EstimateAffectedRowsFromExplainJSON(plan)
-}

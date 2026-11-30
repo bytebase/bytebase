@@ -65,9 +65,9 @@ type GenerateRestoreSQLFunc func(ctx context.Context, rCtx RestoreContext, state
 // ParseStatementsFunc is the interface for parsing SQL statements and returning []ParsedStatement.
 type ParseStatementsFunc func(statement string) ([]ParsedStatement, error)
 
-// GetStatementTypesFunc returns the types of statements in the ASTs.
-// Statement types include: INSERT, UPDATE, DELETE (DML), CREATE_TABLE, ALTER_TABLE, DROP_TABLE, etc. (DDL).
-type GetStatementTypesFunc func([]AST) ([]storepb.StatementType, error)
+// GetStatementTypesFunc returns the type of each statement in the ASTs, in
+// order, with the line it ends on and its text.
+type GetStatementTypesFunc func([]AST) ([]StatementTypeWithPosition, error)
 
 // Engine defines the parser capabilities an engine plugin registers.
 // Any nil field is omitted.
@@ -325,6 +325,17 @@ func ParseStatements(engine storepb.Engine, statement string) ([]ParsedStatement
 // GetStatementTypes returns each type of the statements in the ASTs once, in
 // the order it first appears.
 func GetStatementTypes(engine storepb.Engine, asts []AST) ([]storepb.StatementType, error) {
+	typed, err := GetStatementTypesWithPosition(engine, asts)
+	if err != nil {
+		return nil, err
+	}
+	return uniqueStatementTypes(typed), nil
+}
+
+// GetStatementTypesWithPosition returns the type of each statement in the
+// ASTs, in order, with its one-based end line and its text. A statement the
+// engine does not name is STATEMENT_TYPE_UNSPECIFIED.
+func GetStatementTypesWithPosition(engine storepb.Engine, asts []AST) ([]StatementTypeWithPosition, error) {
 	f := engines[engine].StatementTypes
 	if f == nil {
 		return nil, errors.Errorf("engine %s is not supported", engine)

@@ -80,7 +80,7 @@ func TestGenerateRestoreSQLNilBackupItemGuards(t *testing.T) {
 func TestGenerateRestoreSQLEndPositionExclusive(t *testing.T) {
 	const input = "UPDATE test SET a = 1 WHERE c = 1;\nUPDATE test SET b = 2 WHERE c = 2;"
 
-	stmts, err := SplitSQL(input)
+	stmts, err := base.SplitMultiSQL(store.Engine_TIDB, input)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(stmts), 2)
 

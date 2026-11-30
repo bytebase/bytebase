@@ -4,13 +4,13 @@ import (
 	"context"
 	"testing"
 
+	oceanbaseanalysis "github.com/bytebase/omni/oceanbase/analysis"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	oceanbaseparser "github.com/bytebase/bytebase/backend/plugin/parser/oceanbase"
 )
 
 // checkTestRowLimitRule runs one OceanBase row limit rule with a limit of 5
@@ -48,7 +48,7 @@ func TestEstimatedRowsFromPlan(t *testing.T) {
 			advisor.Context{DBType: storepb.Engine_OCEANBASE, Prober: &advisor.ProbeRecorder{Result: res}},
 			nil,
 			"EXPLAIN format=json UPDATE t SET a = 1",
-			oceanbaseparser.EstimateAffectedRowsFromExplainJSON,
+			oceanbaseanalysis.EstimateAffectedRowsFromExplainJSON,
 		)
 		require.NoError(t, err)
 		return probe.Rows, probe.CountError

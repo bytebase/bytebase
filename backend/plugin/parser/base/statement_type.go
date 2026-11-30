@@ -97,3 +97,16 @@ func CollectStatementTypesWithPosition(asts []AST, classify func(AST) ([]storepb
 	}
 	return results, nil
 }
+
+// uniqueStatementTypes returns each type once, in the order it first appears.
+func uniqueStatementTypes(items []StatementTypeWithPosition) []storepb.StatementType {
+	seen := make(map[storepb.StatementType]bool, len(items))
+	var types []storepb.StatementType
+	for _, item := range items {
+		if !seen[item.Type] {
+			seen[item.Type] = true
+			types = append(types, item.Type)
+		}
+	}
+	return types
+}

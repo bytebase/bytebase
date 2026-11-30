@@ -28,7 +28,7 @@ func TestSplitSQLSeam(t *testing.T) {
 	require.Equal(t, filtered[1].Text, sql[filtered[1].Range.Start:filtered[1].Range.End])
 
 	delimSQL := "DELIMITER //\nCREATE PROCEDURE p()\nBEGIN\n  SELECT 1;\nEND//\nDELIMITER ;\nCALL p();"
-	delimList, err := SplitSQL(delimSQL)
+	delimList, err := base.SplitMultiSQL(storepb.Engine_OCEANBASE, delimSQL)
 	require.NoError(t, err)
 	delimList = base.FilterEmptyStatements(delimList)
 	require.Len(t, delimList, 2)

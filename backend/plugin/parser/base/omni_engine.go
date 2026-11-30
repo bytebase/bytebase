@@ -34,12 +34,8 @@ func OmniEngine(engines ...any) Engine {
 			}
 		}
 		if classifier, ok := engine.(omnianalysis.StatementClassifier); ok {
-			e.StatementTypes = func(asts []AST) ([]storepb.StatementType, error) {
-				typed, err := OmniStatementTypesWithPosition(classifier, asts)
-				if err != nil {
-					return nil, err
-				}
-				return uniqueStatementTypes(typed), nil
+			e.StatementTypes = func(asts []AST) ([]StatementTypeWithPosition, error) {
+				return OmniStatementTypesWithPosition(classifier, asts)
 			}
 		}
 		if ranger, ok := engine.(omnianalysis.StatementRanger); ok {
@@ -146,19 +142,6 @@ func OmniStatementTypesWithPosition(classifier omnianalysis.StatementClassifier,
 		}
 		return converted, text, true, nil
 	})
-}
-
-// uniqueStatementTypes returns each type once, in the order it first appears.
-func uniqueStatementTypes(items []StatementTypeWithPosition) []storepb.StatementType {
-	seen := make(map[storepb.StatementType]bool, len(items))
-	var types []storepb.StatementType
-	for _, item := range items {
-		if !seen[item.Type] {
-			seen[item.Type] = true
-			types = append(types, item.Type)
-		}
-	}
-	return types
 }
 
 func omniSplit(script string, splitter omnianalysis.Splitter) []Statement {

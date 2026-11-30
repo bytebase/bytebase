@@ -26,11 +26,11 @@ func TestGetStatementTypesSeam(t *testing.T) {
 		storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED,
 	}, got)
 
-	// GetStatementTypesWithPositions preserves order, computes 1-based end line,
+	// GetStatementTypesWithPosition preserves order, computes 1-based end line,
 	// and keeps STATEMENT_TYPE_UNSPECIFIED so SDL gating fails closed.
 	multiStmts, err := base.ParseStatements(storepb.Engine_MYSQL, "CREATE TABLE t (\n  a INT\n);\nSET @x = 1;")
 	require.NoError(t, err)
-	withPos, err := GetStatementTypesWithPositions(base.ExtractASTs(multiStmts))
+	withPos, err := base.GetStatementTypesWithPosition(storepb.Engine_MYSQL, base.ExtractASTs(multiStmts))
 	require.NoError(t, err)
 	require.Len(t, withPos, 2)
 	require.Equal(t, storepb.StatementType_CREATE_TABLE, withPos[0].Type)
@@ -41,6 +41,4 @@ func TestGetStatementTypesSeam(t *testing.T) {
 	// Foreign AST rejection.
 	_, err = base.GetStatementTypes(storepb.Engine_MYSQL, []base.AST{foreignAST{}})
 	require.ErrorContains(t, err, "expected an AST from an omni engine")
-	_, err = GetStatementTypesWithPositions([]base.AST{foreignAST{}})
-	require.ErrorContains(t, err, "expected AST for MySQL")
 }
