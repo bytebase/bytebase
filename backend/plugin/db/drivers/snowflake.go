@@ -20,7 +20,6 @@ var snowflakeSpec = spec{
 		ParseTransactionDirective: true,
 		PassCreateDatabase:        true,
 		PassMaxRetries:            true,
-		ShiftCommandRanges:        true,
 	},
 	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
 		queryOpts := util.OmniQueryOptions(

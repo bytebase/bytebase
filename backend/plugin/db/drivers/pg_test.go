@@ -697,6 +697,41 @@ func TestPGQueryConnStopsServerQueryWhenContextEnds(t *testing.T) {
 	}
 }
 
+func TestPGExecuteLogsCommandRangesInTheSheet(t *testing.T) {
+	t.Parallel()
+	pgContainer := testcontainer.SharedPgContainer(t)
+	dbName, _ := testcontainer.NewPgDatabase(t)
+	ctx := context.Background()
+	driver, err := newDriver(pgSpec).Open(ctx, storepb.Engine_POSTGRES, db.ConnectionConfig{
+		DataSource:        &storepb.DataSource{Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres"},
+		Password:          "root-password",
+		ConnectionContext: db.ConnectionContext{DatabaseName: dbName},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = driver.Close(ctx) })
+
+	sheet := "-- 迁移说明\r\n-- txn-mode = on\r\n-- txn-isolation = READ COMMITTED\r\n" +
+		"CREATE TABLE t (id INT, name TEXT);\r\n" +
+		"INSERT INTO t VALUES (1, '你好🙂');\r\n" +
+		"  UPDATE t SET name = 'ü' WHERE id = 1;\r\n"
+	var got []string
+	_, err = driver.Execute(ctx, sheet, db.ExecuteOptions{
+		CreateTaskRunLog: func(_ time.Time, entry *storepb.TaskRunLog) error {
+			if r := entry.GetCommandExecute().GetRange(); r != nil {
+				// A command's range starts after the previous one's end.
+				got = append(got, strings.TrimSpace(sheet[r.GetStart():r.GetEnd()]))
+			}
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{
+		"CREATE TABLE t (id INT, name TEXT);",
+		"INSERT INTO t VALUES (1, '你好🙂');",
+		"UPDATE t SET name = 'ü' WHERE id = 1;",
+	}, got)
+}
+
 // countPGSessions counts the sessions in the database, other than the one asking, that match the pg_stat_activity condition.
 func countPGSessions(t *testing.T, rawDB *sql.DB, dbName, condition string) int {
 	t.Helper()

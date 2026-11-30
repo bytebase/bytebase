@@ -1608,8 +1608,8 @@ func TestActionRolloutCommand_ReportsAffectedRows(t *testing.T) {
 		[]byte("CREATE TABLE account (id INT PRIMARY KEY, tier TEXT);"), 0644))
 	a.NoError(os.WriteFile(filepath.Join(testDataDir, "00002_seed_account.sql"),
 		[]byte("INSERT INTO account VALUES (1, NULL), (2, NULL), (3, 'pro');\nUPDATE account SET tier = 'basic' WHERE tier IS NULL;"), 0644))
-	// Without the engine in the API, ranges that fit both stored and stripped
-	// text cannot safely identify a statement in a file with directives.
+	// The server logs ranges in the stored file, past where the text without
+	// its directive line ends, so the action can tell which text they cut.
 	a.NoError(os.WriteFile(filepath.Join(testDataDir, "00003_promote_account.sql"),
 		[]byte("-- txn-mode = off\nUPDATE account SET tier = 'pro' WHERE id = 1;\n"), 0644))
 	outputFile := filepath.Join(t.TempDir(), "rollout-output.json")
@@ -1653,7 +1653,7 @@ func TestActionRolloutCommand_ReportsAffectedRows(t *testing.T) {
 	a.Equal(int64(2), *seed.Commands[1].AffectedRows)
 	promote := task.Files[2]
 	a.Len(promote.Commands, 1)
-	a.Empty(promote.Commands[0].Statement)
+	a.Equal("UPDATE account SET tier = 'pro' WHERE id = 1;", promote.Commands[0].Statement)
 	a.Equal(1, promote.Commands[0].Index)
 	a.Equal(int64(1), *promote.Commands[0].AffectedRows)
 
