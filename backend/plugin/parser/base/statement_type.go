@@ -66,8 +66,8 @@ type StatementTypeWithPosition struct {
 	Text string
 }
 
-// CollectStatementTypesWithPosition returns statement types paired with 1-based end lines and SQL text.
-func CollectStatementTypesWithPosition(asts []AST, classify func(AST) ([]storepb.StatementType, string, bool, error)) ([]StatementTypeWithPosition, error) {
+// collectStatementTypesWithPosition returns statement types paired with 1-based end lines and SQL text.
+func collectStatementTypesWithPosition(asts []AST, classify func(AST) ([]storepb.StatementType, string, bool, error)) ([]StatementTypeWithPosition, error) {
 	if len(asts) == 0 {
 		return []StatementTypeWithPosition{}, nil
 	}

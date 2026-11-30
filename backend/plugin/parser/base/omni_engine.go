@@ -35,7 +35,7 @@ func OmniEngine(engines ...any) Engine {
 		}
 		if classifier, ok := engine.(omnianalysis.StatementClassifier); ok {
 			e.StatementTypes = func(asts []AST) ([]StatementTypeWithPosition, error) {
-				return OmniStatementTypesWithPosition(classifier, asts)
+				return omniStatementTypesWithPosition(classifier, asts)
 			}
 		}
 		if ranger, ok := engine.(omnianalysis.StatementRanger); ok {
@@ -122,11 +122,11 @@ type wrappedError struct {
 func (e *wrappedError) Error() string { return e.message }
 func (e *wrappedError) Unwrap() error { return e.err }
 
-// OmniStatementTypesWithPosition classifies each parsed statement, keeping the
+// omniStatementTypesWithPosition classifies each parsed statement, keeping the
 // line it ends on and its text. A STATEMENT_TYPE_UNSPECIFIED entry is kept so
 // that a statement the engine does not name fails closed.
-func OmniStatementTypesWithPosition(classifier omnianalysis.StatementClassifier, asts []AST) ([]StatementTypeWithPosition, error) {
-	return CollectStatementTypesWithPosition(asts, func(a AST) ([]storepb.StatementType, string, bool, error) {
+func omniStatementTypesWithPosition(classifier omnianalysis.StatementClassifier, asts []AST) ([]StatementTypeWithPosition, error) {
+	return collectStatementTypesWithPosition(asts, func(a AST) ([]storepb.StatementType, string, bool, error) {
 		parsed, ok := a.(interface{ ASTNode() any })
 		if !ok {
 			return nil, "", false, errors.New("expected an AST from an omni engine")
