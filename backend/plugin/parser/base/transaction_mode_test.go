@@ -92,6 +92,16 @@ CREATE TABLE users (
 ALTER TABLE users ADD COLUMN age INT;`,
 			expected: "ALTER TABLE users ADD COLUMN age INT;",
 		},
+		{
+			name:     "directives after byte order mark",
+			input:    "\uFEFF-- txn-mode = on\n-- gh-ost = {}\nALTER TABLE users ADD COLUMN age INT;",
+			expected: "ALTER TABLE users ADD COLUMN age INT;",
+		},
+		{
+			name:     "byte order mark without directives",
+			input:    "\uFEFFALTER TABLE users ADD COLUMN age INT;",
+			expected: "ALTER TABLE users ADD COLUMN age INT;",
+		},
 	}
 
 	for _, tt := range tests {

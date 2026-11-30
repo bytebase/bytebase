@@ -73,6 +73,11 @@ func TestParseGhostDirective(t *testing.T) {
 			content: "-- gh-ost = {\"max-lag-millis\":\"1500\"} /* merges with default config */\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
 			want:    map[string]string{"max-lag-millis": "1500"},
 		},
+		{
+			name:    "after byte order mark",
+			content: "\uFEFF-- gh-ost = {\"max-lag-millis\":\"1500\"}\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
+			want:    map[string]string{"max-lag-millis": "1500"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -112,6 +117,11 @@ func TestIsGhostEnabled(t *testing.T) {
 		{
 			name:    "with comment",
 			content: "-- gh-ost = {} /*default config*/\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
+			want:    true,
+		},
+		{
+			name:    "after byte order mark",
+			content: "\uFEFF-- gh-ost = {}\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
 			want:    true,
 		},
 	}
