@@ -88,7 +88,7 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if !canShowConfirmation(req) {
+	if !s.canShowConfirmation(req) {
 		return formatToolError(&toolError{
 			Code:       "CONFIRMATION_UNAVAILABLE",
 			Message:    "this MCP client cannot show the confirmation form administer_workspace needs, so the masking rules were not changed",

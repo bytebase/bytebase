@@ -31,6 +31,8 @@ linters:
           msg: Please use os\.ReadDir instead
         - pattern: protojson\.Unmarshal?
           msg: Please use ProtojsonUnmarshaler instead
+        - pattern: \.AddTool\b
+          msg: Please use registerTool, so a confirmation card session's form reaches the card
         # Prohibit old sort functions in favor of new slices package (Go 1.21+)
         - pattern: sort\.Slice
           msg: Please use slices\.SortFunc instead

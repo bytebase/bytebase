@@ -112,7 +112,7 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 		return formatToolError(err), nil, nil
 	}
 	change.fill()
-	if !canShowConfirmation(req) {
+	if !s.canShowConfirmation(req) {
 		return formatToolError(&toolError{
 			Code:       "CONFIRMATION_UNAVAILABLE",
 			Message:    "this MCP client cannot show the confirmation form administer_workspace needs, so no workload identity was created",

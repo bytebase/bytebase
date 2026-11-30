@@ -16,7 +16,7 @@ const reauthorizeDescription = `Log out the current MCP OAuth connection so the 
 Use this when you need to change the connected Bytebase account or SaaS workspace. After this tool succeeds, retry the MCP request or reconnect; the server will return the normal OAuth challenge.`
 
 func (s *Server) registerReauthorizeTool() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "reauthorize",
 		Description: reauthorizeDescription,
 	}, s.handleReauthorize)

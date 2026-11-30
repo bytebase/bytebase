@@ -67,7 +67,7 @@ const (
 )
 
 func (s *Server) registerDecideIssueTool() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "decide_issue",
 		Description: decideIssueDescription,
 	}, s.handleDecideIssue)
@@ -106,7 +106,7 @@ func (s *Server) handleDecideIssue(ctx context.Context, req *mcp.CallToolRequest
 	}
 	link := s.issueLink(ctx, decision.issue)
 
-	if !canShowConfirmation(req) {
+	if !s.canShowConfirmation(req) {
 		return formatToolError(&toolError{
 			Code: "CONFIRMATION_UNAVAILABLE",
 			Message: fmt.Sprintf("this MCP client cannot show the confirmation form decide_issue needs, so %s was not %s and nothing changed",

@@ -54,7 +54,7 @@ The project must allow just-in-time access. Check allowJustInTimeAccess with cal
 Clients such as Claude Code ask the user to approve each call of this tool, so do not ask in chat first. Once the request is approved, rerun the statement unchanged with query_database, with the same schema and container; appliedAccessGrant in its result names the grant that applied. To use an export grant, pass the statement the same way to call_api(operationId="SQLService/Export"); query_database returns at most 1000 rows.`
 
 func (s *Server) registerRequestAccessGrantTool() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "request_access_grant",
 		Description: requestAccessGrantDescription,
 		Meta:        requiresUserInteraction(),

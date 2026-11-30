@@ -65,7 +65,7 @@ The tool shows the user what changes and asks them to confirm in a form. It make
 Reading and changing the approval rules needs bb.settings.get and bb.settings.set, as in the console. Reading and changing the masking rules needs bb.policies.getMaskingRulePolicy and bb.policies.updateMaskingRulePolicy, bb.policies.createMaskingRulePolicy for the first save, and bb.settings.get for the semantic types. Adding an instance needs bb.instances.create, and a workload identity bb.workloadIdentities.create, bb.projects.getIamPolicy and bb.projects.setIamPolicy. call_api refuses each of these writes.`
 
 func (s *Server) registerAdministerWorkspaceTool() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "administer_workspace",
 		Description: administerWorkspaceDescription,
 	}, s.handleAdministerWorkspace)
@@ -201,7 +201,7 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if !canShowConfirmation(req) {
+	if !s.canShowConfirmation(req) {
 		return formatToolError(&toolError{
 			Code:       "CONFIRMATION_UNAVAILABLE",
 			Message:    "this MCP client cannot show the confirmation form administer_workspace needs, so the approval rules were not changed",

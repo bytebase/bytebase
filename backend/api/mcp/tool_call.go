@@ -47,7 +47,7 @@ projects/my-project/instances/prod/databases/main for a project instance.
 call_api(operationId="SQLService/Query", body={"name": "projects/my-project/instances/i/databases/db", "statement": "SELECT 1"})`
 
 func (s *Server) registerCallTool() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "call_api",
 		Description: callAPIDescription,
 	}, s.handleCallAPI)

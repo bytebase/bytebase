@@ -43,12 +43,19 @@ type confirmableWrite interface {
 	confirmedResource() string
 }
 
-// canShowConfirmation reports whether the client declared the form a
-// confirmation needs. A tool checks it before reading any answer: a client that
-// declared no form cannot have shown one, so an answer it sends is not a
-// confirmation.
-func canShowConfirmation(req *mcp.CallToolRequest) bool {
-	return req != nil && req.Session != nil && clientSupportsElicitation(req.Session)
+// canShowConfirmation reports whether the client can show the form a
+// confirmation needs: as the form it declared, or as the confirmation card. A
+// tool checks it before reading any answer: a client that can show neither
+// cannot have shown one, so an answer it sends is not a confirmation.
+func (s *Server) canShowConfirmation(req *mcp.CallToolRequest) bool {
+	return req != nil && req.Session != nil && s.showsConfirmation(req.Session.InitializeParams())
+}
+
+// showsConfirmation is canShowConfirmation's rule on what a client declared at
+// initialize. askInChatWithoutForm applies its negation, so the instructions
+// and the tools cannot disagree about a session.
+func (s *Server) showsConfirmation(params *mcp.InitializeParams) bool {
+	return declaresFormElicitation(params) || s.servesCard(params)
 }
 
 // confirmChoice is a confirmation form's one field, titled "Action": the
@@ -235,10 +242,23 @@ func (s *Server) verifyConfirmationState(ctx context.Context, w confirmableWrite
 }
 
 func (s *Server) confirmationMAC(ctx context.Context, w confirmableWrite, digest []byte, askedAtUnix string) []byte {
-	key := hmac.New(sha256.New, []byte(s.secret))
-	_, _ = key.Write([]byte(confirmationStatePurpose))
-	signed := strings.Join([]string{getWorkspaceID(ctx), getUserEmail(ctx), getOAuth2ClientID(ctx), w.confirmedProcedure(), w.confirmedResource(), askedAtUnix, ""}, "\x00")
-	mac := hmac.New(sha256.New, key.Sum(nil))
+	signed := strings.Join([]string{confirmationCaller(ctx), w.confirmedProcedure(), w.confirmedResource(), askedAtUnix, ""}, "\x00")
+	mac := hmac.New(sha256.New, s.purposeKey(confirmationStatePurpose))
 	_, _ = mac.Write(append([]byte(signed), digest...))
 	return mac.Sum(nil)
+}
+
+// confirmationCaller is who a confirmation belongs to: the workspace, the
+// account and the OAuth client. A session is not part of it, since a client
+// may answer on another session than it asked on.
+func confirmationCaller(ctx context.Context) string {
+	return strings.Join([]string{getWorkspaceID(ctx), getUserEmail(ctx), getOAuth2ClientID(ctx)}, "\x00")
+}
+
+// purposeKey derives the key for one use of the server secret, so a key that
+// signs for one purpose signs nothing else.
+func (s *Server) purposeKey(purpose string) []byte {
+	key := hmac.New(sha256.New, []byte(s.secret))
+	_, _ = key.Write([]byte(purpose))
+	return key.Sum(nil)
 }

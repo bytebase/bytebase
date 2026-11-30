@@ -86,12 +86,12 @@ The member is removed from every exemption whose condition matches exactly; an e
 The same permissions apply as in the console.`
 
 func (s *Server) registerMaskingExemptionTools() {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "grant_masking_exemption",
 		Description: grantMaskingExemptionDescription,
 		Meta:        requiresUserInteraction(),
 	}, s.handleGrantMaskingExemption)
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	registerTool(s, &mcp.Tool{
 		Name:        "revoke_masking_exemption",
 		Description: revokeMaskingExemptionDescription,
 	}, s.handleRevokeMaskingExemption)
@@ -297,7 +297,7 @@ func (s *Server) handleGrantMaskingExemption(ctx context.Context, req *mcp.CallT
 			}), nil, nil
 		}
 	}
-	if !canShowConfirmation(req) {
+	if !s.canShowConfirmation(req) {
 		return formatToolError(&toolError{
 			Code: "CONFIRMATION_UNAVAILABLE",
 			Message: fmt.Sprintf("this MCP client cannot show the confirmation form grant_masking_exemption needs, so %s was not exempted and nothing changed",
@@ -356,7 +356,7 @@ func (s *Server) handleRevokeMaskingExemption(ctx context.Context, req *mcp.Call
 			Suggestion: suggestion,
 		}), nil, nil
 	}
-	if !canShowConfirmation(req) {
+	if !s.canShowConfirmation(req) {
 		return formatToolError(&toolError{
 			Code: "CONFIRMATION_UNAVAILABLE",
 			Message: fmt.Sprintf("this MCP client cannot show the confirmation form revoke_masking_exemption needs, so %s's exemption was not removed and nothing changed",

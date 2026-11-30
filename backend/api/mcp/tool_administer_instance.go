@@ -87,7 +87,7 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 	if err := change.check(link); err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if !canShowConfirmation(req) {
+	if !s.canShowConfirmation(req) {
 		return formatToolError(&toolError{
 			Code:       "CONFIRMATION_UNAVAILABLE",
 			Message:    "this MCP client cannot show the confirmation form administer_workspace needs, so no instance was added",
