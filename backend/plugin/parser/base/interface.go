@@ -205,9 +205,9 @@ func HasQueryValidator(engine storepb.Engine) bool {
 // CreateDatabaseRequest is a database to create and the options it is created with.
 type CreateDatabaseRequest = omnianalysis.CreateDatabaseRequest
 
-// CheckCreateDatabase checks the character set, collation and owner a database
-// of engine is created with. An engine with no creator requires a character set
-// and a collation.
+// CheckCreateDatabase returns an error for a database engine refuses to create
+// for request. An engine with no creator requires a character set and a
+// collation.
 func CheckCreateDatabase(engine storepb.Engine, request CreateDatabaseRequest) error {
 	creator := engines[engine].DatabaseCreator
 	if creator == nil {
@@ -216,13 +216,14 @@ func CheckCreateDatabase(engine storepb.Engine, request CreateDatabaseRequest) e
 	return creator.CheckCreateDatabase(request)
 }
 
-// CreateDatabaseStatement returns the script that creates a database of engine.
-func CreateDatabaseStatement(engine storepb.Engine, request CreateDatabaseRequest) (string, error) {
+// CreateDatabaseStatement returns the name of the database engine creates for
+// request and the script that creates it.
+func CreateDatabaseStatement(engine storepb.Engine, request CreateDatabaseRequest) (string, string, error) {
 	creator := engines[engine].DatabaseCreator
 	if creator == nil {
-		return "", errors.Errorf("unsupported database type %s", engine)
+		return "", "", errors.Errorf("unsupported database type %s", engine)
 	}
-	return creator.CreateDatabase(request), nil
+	return omnianalysis.CreatedDatabaseName(creator, request), creator.CreateDatabase(request), nil
 }
 
 // ExtractChangedResources extracts the changed resources from the SQL.
