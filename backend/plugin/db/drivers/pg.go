@@ -196,12 +196,11 @@ func pgProbeOptions(d *Driver) util.OmniProbeOptions {
 	var prepareTx func(context.Context, odriver.Session) ([]string, error)
 	if d.config.ConnectionContext.TenantMode {
 		prepareTx = func(ctx context.Context, session odriver.Session) ([]string, error) {
-			owner, err := pgDatabaseOwner(ctx, session)
+			owner, err := pgdriver.DatabaseOwner(ctx, session)
 			if err != nil {
 				return nil, err
 			}
-			// SET SESSION ROLE, as the executor's tenant-mode prelude does.
-			return []string{fmt.Sprintf("SET SESSION ROLE '%s';", owner)}, nil
+			return []string{setSessionRole(owner)}, nil
 		}
 	}
 	return util.OmniProbeOptions{
@@ -214,29 +213,10 @@ func pgProbeOptions(d *Driver) util.OmniProbeOptions {
 	}
 }
 
-func pgDatabaseOwner(ctx context.Context, session odriver.Session) (string, error) {
-	const query = `
-		SELECT
-			u.rolname
-		FROM
-			pg_roles AS u JOIN pg_database AS d ON (d.datdba = u.oid)
-		WHERE
-			d.datname = current_database();
-		`
-	results, err := session.Query(ctx, query, odriver.QueryOptions{})
-	if err != nil {
-		return "", err
-	}
-	if len(results) != 1 {
-		return "", errors.New("failed to get database owner: no result")
-	}
-	if results[0].Err != nil {
-		return "", results[0].Err
-	}
-	if len(results[0].Rows) != 1 || len(results[0].Rows[0]) != 1 || results[0].Rows[0][0].Kind != odriver.String {
-		return "", errors.New("failed to get database owner: unexpected result shape")
-	}
-	return results[0].Rows[0][0].String, nil
+// setSessionRole switches to owner as the executor's tenant-mode prelude does,
+// quoting the name as an identifier.
+func setSessionRole(owner string) string {
+	return fmt.Sprintf(`SET SESSION ROLE "%s";`, strings.ReplaceAll(owner, `"`, `""`))
 }
 
 // pgProbeCell converts one cell for a rule. A binary or temporal cell is text,

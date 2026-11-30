@@ -20,33 +20,35 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
 
+var specs = map[storepb.Engine]spec{
+	storepb.Engine_BIGQUERY:      bigquerySpec,
+	storepb.Engine_CASSANDRA:     cassandraSpec,
+	storepb.Engine_CLICKHOUSE:    clickhouseSpec,
+	storepb.Engine_COCKROACHDB:   cockroachdbSpec,
+	storepb.Engine_COSMOSDB:      cosmosdbSpec,
+	storepb.Engine_DATABRICKS:    databricksSpec,
+	storepb.Engine_DORIS:         dorisSpec,
+	storepb.Engine_DYNAMODB:      dynamodbSpec,
+	storepb.Engine_ELASTICSEARCH: elasticsearchSpec,
+	storepb.Engine_HIVE:          hiveSpec,
+	storepb.Engine_MARIADB:       mariadbSpec,
+	storepb.Engine_MONGODB:       mongodbSpec,
+	storepb.Engine_MSSQL:         mssqlSpec,
+	storepb.Engine_MYSQL:         mysqlSpec,
+	storepb.Engine_OCEANBASE:     oceanbaseSpec,
+	storepb.Engine_ORACLE:        oracleSpec,
+	storepb.Engine_POSTGRES:      pgSpec,
+	storepb.Engine_REDIS:         redisSpec,
+	storepb.Engine_REDSHIFT:      redshiftSpec,
+	storepb.Engine_SNOWFLAKE:     snowflakeSpec,
+	storepb.Engine_SPANNER:       spannerSpec,
+	storepb.Engine_STARROCKS:     starrocksSpec,
+	storepb.Engine_TIDB:          tidbSpec,
+	storepb.Engine_TRINO:         trinoSpec,
+}
+
 func init() {
-	for engine, s := range map[storepb.Engine]spec{
-		storepb.Engine_BIGQUERY:      bigquerySpec,
-		storepb.Engine_CASSANDRA:     cassandraSpec,
-		storepb.Engine_CLICKHOUSE:    clickhouseSpec,
-		storepb.Engine_COCKROACHDB:   cockroachdbSpec,
-		storepb.Engine_COSMOSDB:      cosmosdbSpec,
-		storepb.Engine_DATABRICKS:    databricksSpec,
-		storepb.Engine_DORIS:         dorisSpec,
-		storepb.Engine_DYNAMODB:      dynamodbSpec,
-		storepb.Engine_ELASTICSEARCH: elasticsearchSpec,
-		storepb.Engine_HIVE:          hiveSpec,
-		storepb.Engine_MARIADB:       mariadbSpec,
-		storepb.Engine_MONGODB:       mongodbSpec,
-		storepb.Engine_MSSQL:         mssqlSpec,
-		storepb.Engine_MYSQL:         mysqlSpec,
-		storepb.Engine_OCEANBASE:     oceanbaseSpec,
-		storepb.Engine_ORACLE:        oracleSpec,
-		storepb.Engine_POSTGRES:      pgSpec,
-		storepb.Engine_REDIS:         redisSpec,
-		storepb.Engine_REDSHIFT:      redshiftSpec,
-		storepb.Engine_SNOWFLAKE:     snowflakeSpec,
-		storepb.Engine_SPANNER:       spannerSpec,
-		storepb.Engine_STARROCKS:     starrocksSpec,
-		storepb.Engine_TIDB:          tidbSpec,
-		storepb.Engine_TRINO:         trinoSpec,
-	} {
+	for engine, s := range specs {
 		db.Register(engine, func() db.Driver { return newDriver(s) })
 	}
 }

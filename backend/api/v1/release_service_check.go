@@ -24,8 +24,6 @@ import (
 	advisorpg "github.com/bytebase/bytebase/backend/plugin/advisor/pg"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
-	parsermysql "github.com/bytebase/bytebase/backend/plugin/parser/mysql"
-	"github.com/bytebase/bytebase/backend/plugin/parser/pg"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
@@ -951,51 +949,13 @@ func isAllowedInSDL(engine storepb.Engine, stmtType storepb.StatementType) bool 
 	return commonAllowedSDLStatementTypes[stmtType] || extraAllowedSDLStatementTypesByEngine[engine][stmtType]
 }
 
-// statementTypeWithPosition contains statement type and its position information.
-type statementTypeWithPosition struct {
-	Type storepb.StatementType
-	// Line is the one-based line number where the statement ends.
-	Line int
-	Text string
-}
-
-// getStatementTypesWithPositionsForEngine returns statement types with position info for the given engine and ASTs.
-// The line numbers are one-based. PostgreSQL and MySQL are supported.
-func getStatementTypesWithPositionsForEngine(engine storepb.Engine, asts []base.AST) ([]statementTypeWithPosition, error) {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		pgStmts, err := pg.GetStatementTypes(asts)
-		if err != nil {
-			return nil, err
-		}
-		// Convert pg.StatementTypeWithPosition to local statementTypeWithPosition
-		result := make([]statementTypeWithPosition, len(pgStmts))
-		for i, stmt := range pgStmts {
-			result[i] = statementTypeWithPosition{
-				Type: stmt.Type,
-				Line: stmt.Line,
-				Text: stmt.Text,
-			}
-		}
-		return result, nil
-	case storepb.Engine_MYSQL:
-		mysqlStmts, err := parsermysql.GetStatementTypesWithPositions(asts)
-		if err != nil {
-			return nil, err
-		}
-		result := make([]statementTypeWithPosition, len(mysqlStmts))
-		for i, stmt := range mysqlStmts {
-			result[i] = statementTypeWithPosition{
-				Type: stmt.Type,
-				Line: stmt.Line,
-				Text: stmt.Text,
-			}
-		}
-		return result, nil
-	default:
-		// For unsupported engines, return empty list (skip check)
-		return []statementTypeWithPosition{}, nil
+// getStatementTypesWithPositionsForEngine returns the type of each statement
+// with its one-based end line, or none for an engine without declarative release.
+func getStatementTypesWithPositionsForEngine(engine storepb.Engine, asts []base.AST) ([]base.StatementTypeWithPosition, error) {
+	if !engineSupportsDeclarativeRelease(engine) {
+		return []base.StatementTypeWithPosition{}, nil
 	}
+	return base.GetStatementTypesWithPosition(engine, asts)
 }
 
 // engineSupportsDeclarativeRelease reports whether the engine participates in the

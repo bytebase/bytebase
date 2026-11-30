@@ -66,8 +66,8 @@ type StatementTypeWithPosition struct {
 	Text string
 }
 
-// CollectStatementTypesWithPosition returns statement types paired with 1-based end lines and SQL text.
-func CollectStatementTypesWithPosition(asts []AST, classify func(AST) ([]storepb.StatementType, string, bool, error)) ([]StatementTypeWithPosition, error) {
+// collectStatementTypesWithPosition returns statement types paired with 1-based end lines and SQL text.
+func collectStatementTypesWithPosition(asts []AST, classify func(AST) ([]storepb.StatementType, string, bool, error)) ([]StatementTypeWithPosition, error) {
 	if len(asts) == 0 {
 		return []StatementTypeWithPosition{}, nil
 	}
@@ -96,4 +96,17 @@ func CollectStatementTypesWithPosition(asts []AST, classify func(AST) ([]storepb
 		}
 	}
 	return results, nil
+}
+
+// uniqueStatementTypes returns each type once, in the order it first appears.
+func uniqueStatementTypes(items []StatementTypeWithPosition) []storepb.StatementType {
+	seen := make(map[storepb.StatementType]bool, len(items))
+	var types []storepb.StatementType
+	for _, item := range items {
+		if !seen[item.Type] {
+			seen[item.Type] = true
+			types = append(types, item.Type)
+		}
+	}
+	return types
 }

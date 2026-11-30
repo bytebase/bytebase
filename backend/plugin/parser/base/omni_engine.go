@@ -34,12 +34,8 @@ func OmniEngine(engines ...any) Engine {
 			}
 		}
 		if classifier, ok := engine.(omnianalysis.StatementClassifier); ok {
-			e.StatementTypes = func(asts []AST) ([]storepb.StatementType, error) {
-				typed, err := OmniStatementTypesWithPosition(classifier, asts)
-				if err != nil {
-					return nil, err
-				}
-				return uniqueStatementTypes(typed), nil
+			e.StatementTypes = func(asts []AST) ([]StatementTypeWithPosition, error) {
+				return omniStatementTypesWithPosition(classifier, asts)
 			}
 		}
 		if ranger, ok := engine.(omnianalysis.StatementRanger); ok {
@@ -87,6 +83,9 @@ func OmniEngine(engines ...any) Engine {
 				return omniRestoreSQL(ctx, generator, rCtx, statement, backupItem)
 			}
 		}
+		if creator, ok := engine.(omnianalysis.DatabaseCreator); ok {
+			e.DatabaseCreator = creator
+		}
 		if completer, ok := engine.(omnianalysis.Completer); ok {
 			e.Complete = func(ctx context.Context, cCtx CompletionContext, statement string, caretLine int, caretOffset int) ([]Candidate, error) {
 				return omniComplete(ctx, completer, cCtx, statement, caretLine, caretOffset), nil
@@ -123,11 +122,11 @@ type wrappedError struct {
 func (e *wrappedError) Error() string { return e.message }
 func (e *wrappedError) Unwrap() error { return e.err }
 
-// OmniStatementTypesWithPosition classifies each parsed statement, keeping the
+// omniStatementTypesWithPosition classifies each parsed statement, keeping the
 // line it ends on and its text. A STATEMENT_TYPE_UNSPECIFIED entry is kept so
 // that a statement the engine does not name fails closed.
-func OmniStatementTypesWithPosition(classifier omnianalysis.StatementClassifier, asts []AST) ([]StatementTypeWithPosition, error) {
-	return CollectStatementTypesWithPosition(asts, func(a AST) ([]storepb.StatementType, string, bool, error) {
+func omniStatementTypesWithPosition(classifier omnianalysis.StatementClassifier, asts []AST) ([]StatementTypeWithPosition, error) {
+	return collectStatementTypesWithPosition(asts, func(a AST) ([]storepb.StatementType, string, bool, error) {
 		parsed, ok := a.(interface{ ASTNode() any })
 		if !ok {
 			return nil, "", false, errors.New("expected an AST from an omni engine")
@@ -146,19 +145,6 @@ func OmniStatementTypesWithPosition(classifier omnianalysis.StatementClassifier,
 		}
 		return converted, text, true, nil
 	})
-}
-
-// uniqueStatementTypes returns each type once, in the order it first appears.
-func uniqueStatementTypes(items []StatementTypeWithPosition) []storepb.StatementType {
-	seen := make(map[storepb.StatementType]bool, len(items))
-	var types []storepb.StatementType
-	for _, item := range items {
-		if !seen[item.Type] {
-			seen[item.Type] = true
-			types = append(types, item.Type)
-		}
-	}
-	return types
 }
 
 func omniSplit(script string, splitter omnianalysis.Splitter) []Statement {

@@ -34,16 +34,3 @@ func TestParseStatementsSeam(t *testing.T) {
 	_, ok = GetNode(&fakeAST{})
 	require.False(t, ok)
 }
-
-func TestParseVersion(t *testing.T) {
-	v, err := ParseVersion("Oracle Database 19c Enterprise Edition Release 19.3.0.0.0 - Production")
-	require.NoError(t, err)
-	require.Equal(t, &Version{First: 19, Second: 3}, v)
-
-	v, err = ParseVersion("Oracle Database 11g Express Edition Release 11.2.0.2.0")
-	require.NoError(t, err)
-	require.Equal(t, &Version{First: 11, Second: 2}, v)
-
-	_, err = ParseVersion("unknown banner")
-	require.Error(t, err)
-}

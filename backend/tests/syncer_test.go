@@ -39,6 +39,7 @@ func TestSyncerForPostgreSQL(t *testing.T) {
 		Owner:        "bytebase",
 		CharacterSet: "UTF8",
 		Collation:    "en_US.UTF-8",
+		SearchPath:   `"$user", public`,
 		Schemas: []*v1pb.SchemaMetadata{
 			{
 				Name:    "public",

@@ -7,6 +7,9 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/db/transaction"
 )
 
+// ByteOrderMark is the UTF-8 byte order mark a stored sheet may start with.
+const ByteOrderMark = "\uFEFF"
+
 // Directive regex patterns
 var (
 	// txnModeDirectiveRegex matches the transaction mode directive.
@@ -29,13 +32,16 @@ var (
 // Directives can appear in any order within the top comment lines.
 // Scanning stops at the first non-comment, non-empty line.
 // Returns the transaction configuration and the SQL script without the directives.
+// A leading byte order mark is encoding, not SQL: it does not hide the
+// directives, and the returned script never starts with it.
 func ParseTransactionConfig(script string) (transaction.Config, string) {
 	config := transaction.Config{
 		Mode:      transaction.ModeUnspecified,
 		Isolation: transaction.IsolationLevelDefault,
 	}
 
-	lines := strings.Split(script, "\n")
+	body := strings.TrimPrefix(script, ByteOrderMark)
+	lines := strings.Split(body, "\n")
 	if len(lines) == 0 {
 		return config, script
 	}
@@ -89,7 +95,7 @@ func ParseTransactionConfig(script string) (transaction.Config, string) {
 		return config, strings.TrimSpace(strings.Join(remainingLines, "\n"))
 	}
 
-	return config, script
+	return config, body
 }
 
 // CleanDirectives removes all Bytebase directive comments from a SQL statement.

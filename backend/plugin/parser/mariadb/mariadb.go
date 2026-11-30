@@ -18,8 +18,3 @@ func init() {
 func GetNode(a base.AST) (ast.Node, bool) {
 	return base.ExtractNode[ast.Node](a)
 }
-
-// SplitSQL splits a script through the registered MariaDB engine.
-func SplitSQL(statement string) ([]base.Statement, error) {
-	return base.SplitMultiSQL(storepb.Engine_MARIADB, statement)
-}

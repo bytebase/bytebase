@@ -814,6 +814,85 @@ export declare type DatabaseMetadata = Message<"bytebase.v1.DatabaseMetadata"> &
    * @generated from field: string search_path = 7;
    */
   searchPath: string;
+
+  /**
+   * The event_triggers is the list of event triggers in a database.
+   * PostgreSQL specific field.
+   *
+   * @generated from field: repeated bytebase.v1.EventTriggerMetadata event_triggers = 8;
+   */
+  eventTriggers: EventTriggerMetadata[];
+
+  /**
+   * Whether the database belongs to a datashare. Redshift specific field.
+   *
+   * @generated from field: bool datashare = 9;
+   */
+  datashare: boolean;
+
+  /**
+   * The service_name is the service name of a database. Oracle specific field.
+   *
+   * @generated from field: string service_name = 10;
+   */
+  serviceName: string;
+
+  /**
+   * The linked_databases is the list of database links of a database.
+   *
+   * @generated from field: repeated bytebase.v1.LinkedDatabaseMetadata linked_databases = 11;
+   */
+  linkedDatabases: LinkedDatabaseMetadata[];
+
+  /**
+   * The default_schema is the default schema of the user that syncs the
+   * database, where an unqualified name is created and looked up first. SQL
+   * Server specific field.
+   *
+   * @generated from field: string default_schema = 12;
+   */
+  defaultSchema: string;
+
+  /**
+   * The foreign_servers is the list of foreign servers of a database.
+   * PostgreSQL specific field.
+   *
+   * @generated from field: repeated bytebase.v1.ForeignServerMetadata foreign_servers = 13;
+   */
+  foreignServers: ForeignServerMetadata[];
+
+  /**
+   * The foreign_data_wrappers is the list of foreign data wrappers a database
+   * declares itself, excluding those an extension provides. PostgreSQL
+   * specific field.
+   *
+   * @generated from field: repeated bytebase.v1.ForeignDataWrapperMetadata foreign_data_wrappers = 14;
+   */
+  foreignDataWrappers: ForeignDataWrapperMetadata[];
+
+  /**
+   * The placement_policy is the name of the database's PLACEMENT POLICY. TiDB
+   * specific field.
+   *
+   * @generated from field: string placement_policy = 15;
+   */
+  placementPolicy: string;
+
+  /**
+   * The tiflash_replica_count is the database's TIFLASH REPLICA count. TiDB
+   * specific field.
+   *
+   * @generated from field: int32 tiflash_replica_count = 16;
+   */
+  tiflashReplicaCount: number;
+
+  /**
+   * The tiflash_location_labels is the LOCATION LABELS of the database's
+   * TiFlash replicas. TiDB specific field.
+   *
+   * @generated from field: repeated string tiflash_location_labels = 17;
+   */
+  tiflashLocationLabels: string[];
 };
 
 /**
@@ -821,6 +900,212 @@ export declare type DatabaseMetadata = Message<"bytebase.v1.DatabaseMetadata"> &
  * Use `create(DatabaseMetadataSchema)` to create a new message.
  */
 export declare const DatabaseMetadataSchema: GenMessage<DatabaseMetadata>;
+
+/**
+ * EventTriggerMetadata is the metadata for a PostgreSQL event trigger.
+ *
+ * @generated from message bytebase.v1.EventTriggerMetadata
+ */
+export declare type EventTriggerMetadata = Message<"bytebase.v1.EventTriggerMetadata"> & {
+  /**
+   * The name is the name of an event trigger.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The event is the event an event trigger fires on, e.g. "ddl_command_end".
+   *
+   * @generated from field: string event = 2;
+   */
+  event: string;
+
+  /**
+   * The tags is the list of command tags an event trigger filters on, e.g.
+   * "CREATE TABLE".
+   *
+   * @generated from field: repeated string tags = 3;
+   */
+  tags: string[];
+
+  /**
+   * The function_schema is the schema of the function an event trigger runs.
+   *
+   * @generated from field: string function_schema = 4;
+   */
+  functionSchema: string;
+
+  /**
+   * The function_name is the name of the function an event trigger runs.
+   *
+   * @generated from field: string function_name = 5;
+   */
+  functionName: string;
+
+  /**
+   * Whether the event trigger is enabled.
+   *
+   * @generated from field: bool enabled = 6;
+   */
+  enabled: boolean;
+
+  /**
+   * The definition is the full CREATE EVENT TRIGGER statement.
+   *
+   * @generated from field: string definition = 7;
+   */
+  definition: string;
+
+  /**
+   * The comment is the comment of an event trigger.
+   *
+   * @generated from field: string comment = 8;
+   */
+  comment: string;
+
+  /**
+   * Whether to skip this event trigger during schema dump operations.
+   *
+   * @generated from field: bool skip_dump = 9;
+   */
+  skipDump: boolean;
+};
+
+/**
+ * Describes the message bytebase.v1.EventTriggerMetadata.
+ * Use `create(EventTriggerMetadataSchema)` to create a new message.
+ */
+export declare const EventTriggerMetadataSchema: GenMessage<EventTriggerMetadata>;
+
+/**
+ * LinkedDatabaseMetadata is the metadata for a database link.
+ *
+ * @generated from message bytebase.v1.LinkedDatabaseMetadata
+ */
+export declare type LinkedDatabaseMetadata = Message<"bytebase.v1.LinkedDatabaseMetadata"> & {
+  /**
+   * The name is the name of a database link.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The username is the user a database link connects as.
+   *
+   * @generated from field: string username = 2;
+   */
+  username: string;
+
+  /**
+   * The host is the host a database link connects to.
+   *
+   * @generated from field: string host = 3;
+   */
+  host: string;
+};
+
+/**
+ * Describes the message bytebase.v1.LinkedDatabaseMetadata.
+ * Use `create(LinkedDatabaseMetadataSchema)` to create a new message.
+ */
+export declare const LinkedDatabaseMetadataSchema: GenMessage<LinkedDatabaseMetadata>;
+
+/**
+ * ForeignServerMetadata is the metadata for a PostgreSQL foreign server.
+ *
+ * @generated from message bytebase.v1.ForeignServerMetadata
+ */
+export declare type ForeignServerMetadata = Message<"bytebase.v1.ForeignServerMetadata"> & {
+  /**
+   * The name is the name of a foreign server.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The fdw is the foreign data wrapper a server uses, e.g. "postgres_fdw".
+   *
+   * @generated from field: string fdw = 2;
+   */
+  fdw: string;
+
+  /**
+   * The options is the list of server options, each "key=value" with the value
+   * unquoted.
+   *
+   * @generated from field: repeated string options = 3;
+   */
+  options: string[];
+
+  /**
+   * The type is the server's TYPE clause. Unset when the server declares none.
+   *
+   * @generated from field: optional string type = 4;
+   */
+  type?: string | undefined;
+
+  /**
+   * The version is the server's VERSION clause. Unset when the server declares
+   * none.
+   *
+   * @generated from field: optional string version = 5;
+   */
+  version?: string | undefined;
+};
+
+/**
+ * Describes the message bytebase.v1.ForeignServerMetadata.
+ * Use `create(ForeignServerMetadataSchema)` to create a new message.
+ */
+export declare const ForeignServerMetadataSchema: GenMessage<ForeignServerMetadata>;
+
+/**
+ * ForeignDataWrapperMetadata is the metadata for a PostgreSQL foreign data
+ * wrapper.
+ *
+ * @generated from message bytebase.v1.ForeignDataWrapperMetadata
+ */
+export declare type ForeignDataWrapperMetadata = Message<"bytebase.v1.ForeignDataWrapperMetadata"> & {
+  /**
+   * The name is the name of a foreign data wrapper.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The handler is the handler function of a foreign data wrapper, empty when
+   * it declares none.
+   *
+   * @generated from field: string handler = 2;
+   */
+  handler: string;
+
+  /**
+   * The validator is the validator function of a foreign data wrapper, empty
+   * when it declares none.
+   *
+   * @generated from field: string validator = 3;
+   */
+  validator: string;
+
+  /**
+   * The options is the list of wrapper options, each "key=value" with the
+   * value unquoted.
+   *
+   * @generated from field: repeated string options = 4;
+   */
+  options: string[];
+};
+
+/**
+ * Describes the message bytebase.v1.ForeignDataWrapperMetadata.
+ * Use `create(ForeignDataWrapperMetadataSchema)` to create a new message.
+ */
+export declare const ForeignDataWrapperMetadataSchema: GenMessage<ForeignDataWrapperMetadata>;
 
 /**
  * SchemaMetadata is the metadata for schemas.
@@ -952,6 +1237,39 @@ export declare type SchemaMetadata = Message<"bytebase.v1.SchemaMetadata"> & {
    * @generated from field: repeated bytebase.v1.CompositeTypeMetadata composite_types = 17;
    */
   compositeTypes: CompositeTypeMetadata[];
+
+  /**
+   * The synonyms is the list of synonyms in a schema: Oracle's private
+   * synonyms and SQL Server's synonyms.
+   *
+   * @generated from field: repeated bytebase.v1.SynonymMetadata synonyms = 18;
+   */
+  synonyms: SynonymMetadata[];
+
+  /**
+   * The collations is the list of user-defined collations in a schema.
+   * PostgreSQL specific field.
+   *
+   * @generated from field: repeated bytebase.v1.CollationMetadata collations = 19;
+   */
+  collations: CollationMetadata[];
+
+  /**
+   * The range_types is the list of user-defined range types in a schema.
+   * PostgreSQL specific field.
+   *
+   * @generated from field: repeated bytebase.v1.RangeTypeMetadata range_types = 20;
+   */
+  rangeTypes: RangeTypeMetadata[];
+
+  /**
+   * The other_indexes is the list of indexes the schema owns that are on none
+   * of its tables or materialized views, such as an index on another schema's
+   * table or a cluster index. Oracle specific field.
+   *
+   * @generated from field: repeated bytebase.v1.SchemaIndexMetadata other_indexes = 21;
+   */
+  otherIndexes: SchemaIndexMetadata[];
 };
 
 /**
@@ -959,6 +1277,258 @@ export declare type SchemaMetadata = Message<"bytebase.v1.SchemaMetadata"> & {
  * Use `create(SchemaMetadataSchema)` to create a new message.
  */
 export declare const SchemaMetadataSchema: GenMessage<SchemaMetadata>;
+
+/**
+ * SynonymMetadata is the metadata for a synonym.
+ *
+ * @generated from message bytebase.v1.SynonymMetadata
+ */
+export declare type SynonymMetadata = Message<"bytebase.v1.SynonymMetadata"> & {
+  /**
+   * The name is the name of a synonym.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The target_schema is the schema of the object a synonym stands for.
+   *
+   * @generated from field: string target_schema = 2;
+   */
+  targetSchema: string;
+
+  /**
+   * The target_name is the name of the object a synonym stands for.
+   *
+   * @generated from field: string target_name = 3;
+   */
+  targetName: string;
+
+  /**
+   * The target_db_link is the database link through which the object is
+   * reached. Oracle specific field.
+   *
+   * @generated from field: string target_db_link = 4;
+   */
+  targetDbLink: string;
+
+  /**
+   * The target_database is the database the object is in. SQL Server specific
+   * field.
+   *
+   * @generated from field: string target_database = 5;
+   */
+  targetDatabase: string;
+
+  /**
+   * The target_server is the linked server the object is on. SQL Server
+   * specific field.
+   *
+   * @generated from field: string target_server = 6;
+   */
+  targetServer: string;
+};
+
+/**
+ * Describes the message bytebase.v1.SynonymMetadata.
+ * Use `create(SynonymMetadataSchema)` to create a new message.
+ */
+export declare const SynonymMetadataSchema: GenMessage<SynonymMetadata>;
+
+/**
+ * CollationMetadata is the metadata for a PostgreSQL collation.
+ *
+ * @generated from message bytebase.v1.CollationMetadata
+ */
+export declare type CollationMetadata = Message<"bytebase.v1.CollationMetadata"> & {
+  /**
+   * The name is the name of a collation.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The provider is the locale provider of a collation as PostgreSQL's
+   * collprovider states it: "c" libc, "i" ICU, "b" builtin, or "d" the
+   * database default.
+   *
+   * @generated from field: string provider = 2;
+   */
+  provider: string;
+
+  /**
+   * The locale is the locale an ICU or builtin provider resolves.
+   *
+   * @generated from field: string locale = 3;
+   */
+  locale: string;
+
+  /**
+   * The lc_collate is the LC_COLLATE a libc provider sorts with.
+   *
+   * @generated from field: string lc_collate = 4;
+   */
+  lcCollate: string;
+
+  /**
+   * The lc_ctype is the LC_CTYPE a libc provider classifies with.
+   *
+   * @generated from field: string lc_ctype = 5;
+   */
+  lcCtype: string;
+
+  /**
+   * Whether the collation tells two different strings apart. Unset when the
+   * engine does not state it.
+   *
+   * @generated from field: optional bool deterministic = 6;
+   */
+  deterministic?: boolean | undefined;
+
+  /**
+   * The comment is the comment of a collation.
+   *
+   * @generated from field: string comment = 7;
+   */
+  comment: string;
+
+  /**
+   * Whether to skip this collation during schema dump operations.
+   *
+   * @generated from field: bool skip_dump = 8;
+   */
+  skipDump: boolean;
+
+  /**
+   * The rules is the ICU rules a collation tailors its locale with.
+   *
+   * @generated from field: string rules = 9;
+   */
+  rules: string;
+};
+
+/**
+ * Describes the message bytebase.v1.CollationMetadata.
+ * Use `create(CollationMetadataSchema)` to create a new message.
+ */
+export declare const CollationMetadataSchema: GenMessage<CollationMetadata>;
+
+/**
+ * RangeTypeMetadata is the metadata for a PostgreSQL range type.
+ *
+ * @generated from message bytebase.v1.RangeTypeMetadata
+ */
+export declare type RangeTypeMetadata = Message<"bytebase.v1.RangeTypeMetadata"> & {
+  /**
+   * The name is the name of a range type.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The subtype is the type a range covers, schema-qualified when it is not a
+   * pg_catalog type.
+   *
+   * @generated from field: string subtype = 2;
+   */
+  subtype: string;
+
+  /**
+   * The subtype_opclass is the operator class of the subtype, when it is not
+   * the subtype's default.
+   *
+   * @generated from field: string subtype_opclass = 3;
+   */
+  subtypeOpclass: string;
+
+  /**
+   * The collation is the collation the subtype is compared with, when it is
+   * not the subtype's own.
+   *
+   * @generated from field: string collation = 4;
+   */
+  collation: string;
+
+  /**
+   * The canonical is the function that turns a range into its canonical form.
+   *
+   * @generated from field: string canonical = 5;
+   */
+  canonical: string;
+
+  /**
+   * The subtype_diff is the function that subtracts two subtype values.
+   *
+   * @generated from field: string subtype_diff = 6;
+   */
+  subtypeDiff: string;
+
+  /**
+   * The multirange_name is the name of the multirange type the server made
+   * beside the range type.
+   *
+   * @generated from field: string multirange_name = 7;
+   */
+  multirangeName: string;
+
+  /**
+   * The comment is the comment of a range type.
+   *
+   * @generated from field: string comment = 8;
+   */
+  comment: string;
+
+  /**
+   * Whether to skip this range type during schema dump operations.
+   *
+   * @generated from field: bool skip_dump = 9;
+   */
+  skipDump: boolean;
+};
+
+/**
+ * Describes the message bytebase.v1.RangeTypeMetadata.
+ * Use `create(RangeTypeMetadataSchema)` to create a new message.
+ */
+export declare const RangeTypeMetadataSchema: GenMessage<RangeTypeMetadata>;
+
+/**
+ * SchemaIndexMetadata is the metadata for an index a schema owns on an object
+ * outside its tables and materialized views.
+ *
+ * @generated from message bytebase.v1.SchemaIndexMetadata
+ */
+export declare type SchemaIndexMetadata = Message<"bytebase.v1.SchemaIndexMetadata"> & {
+  /**
+   * The schema is the schema of the table or cluster the index is on.
+   *
+   * @generated from field: string schema = 1;
+   */
+  schema: string;
+
+  /**
+   * The table is the table or cluster the index is on.
+   *
+   * @generated from field: string table = 2;
+   */
+  table: string;
+
+  /**
+   * The index is the index itself.
+   *
+   * @generated from field: bytebase.v1.IndexMetadata index = 3;
+   */
+  index?: IndexMetadata | undefined;
+};
+
+/**
+ * Describes the message bytebase.v1.SchemaIndexMetadata.
+ * Use `create(SchemaIndexMetadataSchema)` to create a new message.
+ */
+export declare const SchemaIndexMetadataSchema: GenMessage<SchemaIndexMetadata>;
 
 /**
  * @generated from message bytebase.v1.EnumTypeMetadata
@@ -1023,6 +1593,13 @@ export declare type CompositeTypeMetadata = Message<"bytebase.v1.CompositeTypeMe
    * @generated from field: string comment = 3;
    */
   comment: string;
+
+  /**
+   * Whether to skip this composite type during schema dump operations.
+   *
+   * @generated from field: bool skip_dump = 4;
+   */
+  skipDump: boolean;
 };
 
 /**
@@ -1226,6 +1803,52 @@ export declare type SequenceMetadata = Message<"bytebase.v1.SequenceMetadata"> &
    * @generated from field: bool skip_dump = 13;
    */
   skipDump: boolean;
+
+  /**
+   * Whether the sequence orders its values (ORDER). Oracle specific field.
+   *
+   * @generated from field: bool order = 14;
+   */
+  order: boolean;
+
+  /**
+   * Whether the sequence keeps its values across a restart (KEEP). Oracle
+   * specific field.
+   *
+   * @generated from field: bool keep = 15;
+   */
+  keep: boolean;
+
+  /**
+   * Whether the sequence scales its values by session and shard (SCALE).
+   * Oracle specific field.
+   *
+   * @generated from field: bool scale = 16;
+   */
+  scale: boolean;
+
+  /**
+   * Whether a scaled sequence extends its values past MAXVALUE (SCALE EXTEND).
+   * Oracle specific field.
+   *
+   * @generated from field: bool extend = 17;
+   */
+  extend: boolean;
+
+  /**
+   * Whether the sequence belongs to a session rather than to the schema
+   * (SESSION). Oracle specific field.
+   *
+   * @generated from field: bool session = 18;
+   */
+  session: boolean;
+
+  /**
+   * Whether the sequence is sharded (SHARD). Oracle specific field.
+   *
+   * @generated from field: bool sharded = 19;
+   */
+  sharded: boolean;
 };
 
 /**
@@ -1340,6 +1963,69 @@ export declare type ExternalTableMetadata = Message<"bytebase.v1.ExternalTableMe
    * @generated from field: repeated bytebase.v1.ColumnMetadata columns = 4;
    */
   columns: ColumnMetadata[];
+
+  /**
+   * The options is the list of foreign table options, each "key=value" with
+   * the value unquoted. PostgreSQL specific field.
+   *
+   * @generated from field: repeated string options = 5;
+   */
+  options: string[];
+
+  /**
+   * The location is the LOCATION of an external table. OceanBase specific
+   * field.
+   *
+   * @generated from field: string location = 6;
+   */
+  location: string;
+
+  /**
+   * The format is the FORMAT clause of an external table without the FORMAT
+   * keyword and its parentheses, e.g. "TYPE = 'CSV'". OceanBase specific
+   * field.
+   *
+   * @generated from field: string format = 7;
+   */
+  format: string;
+
+  /**
+   * Whether to skip this external table during schema dump operations.
+   *
+   * @generated from field: bool skip_dump = 8;
+   */
+  skipDump: boolean;
+
+  /**
+   * The check_constraints is the list of check constraints on a foreign
+   * table.
+   *
+   * @generated from field: repeated bytebase.v1.CheckConstraintMetadata check_constraints = 9;
+   */
+  checkConstraints: CheckConstraintMetadata[];
+
+  /**
+   * The pattern is the PATTERN file filter of an external table. OceanBase
+   * specific field.
+   *
+   * @generated from field: string pattern = 10;
+   */
+  pattern: string;
+
+  /**
+   * The triggers is the list of triggers on a foreign table.
+   *
+   * @generated from field: repeated bytebase.v1.TriggerMetadata triggers = 11;
+   */
+  triggers: TriggerMetadata[];
+
+  /**
+   * The auto_refresh is the AUTO_REFRESH policy of an external table, e.g.
+   * "IMMEDIATE". OceanBase specific field.
+   *
+   * @generated from field: string auto_refresh = 12;
+   */
+  autoRefresh: string;
 };
 
 /**
@@ -1502,6 +2188,126 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
    * @generated from field: string primary_key_type = 21;
    */
   primaryKeyType: string;
+
+  /**
+   * The rules is the list of rules on a table. PostgreSQL specific field.
+   *
+   * @generated from field: repeated bytebase.v1.RuleMetadata rules = 22;
+   */
+  rules: RuleMetadata[];
+
+  /**
+   * The exclude_constraints is the list of EXCLUDE constraints in a table.
+   * PostgreSQL specific field.
+   *
+   * @generated from field: repeated bytebase.v1.ExcludeConstraintMetadata exclude_constraints = 23;
+   */
+  excludeConstraints: ExcludeConstraintMetadata[];
+
+  /**
+   * The column_groups is the WITH COLUMN GROUP (...) specification, e.g.
+   * "all columns, each column". OceanBase specific field.
+   *
+   * @generated from field: string column_groups = 24;
+   */
+  columnGroups: string;
+
+  /**
+   * Whether the table is a GLOBAL TEMPORARY table. TiDB specific field.
+   *
+   * @generated from field: bool global_temporary = 25;
+   */
+  globalTemporary: boolean;
+
+  /**
+   * The on_commit is the ON COMMIT clause of a global temporary table, e.g.
+   * "DELETE ROWS". TiDB specific field.
+   *
+   * @generated from field: string on_commit = 26;
+   */
+  onCommit: string;
+
+  /**
+   * The placement_policy is the name of the table's PLACEMENT POLICY. TiDB
+   * specific field.
+   *
+   * @generated from field: string placement_policy = 27;
+   */
+  placementPolicy: string;
+
+  /**
+   * The ttl_column is the column of the table's TTL clause. TiDB specific field.
+   *
+   * @generated from field: string ttl_column = 28;
+   */
+  ttlColumn: string;
+
+  /**
+   * The ttl_interval is the interval of the table's TTL clause. TiDB specific
+   * field.
+   *
+   * @generated from field: string ttl_interval = 29;
+   */
+  ttlInterval: string;
+
+  /**
+   * Whether TTL jobs run on the table (TTL_ENABLE). TiDB specific field.
+   *
+   * @generated from field: bool ttl_enabled = 30;
+   */
+  ttlEnabled: boolean;
+
+  /**
+   * The ttl_job_interval is the table's TTL_JOB_INTERVAL. TiDB specific field.
+   *
+   * @generated from field: string ttl_job_interval = 31;
+   */
+  ttlJobInterval: string;
+
+  /**
+   * The auto_id_cache is the table's AUTO_ID_CACHE. TiDB specific field.
+   *
+   * @generated from field: int64 auto_id_cache = 32;
+   */
+  autoIdCache: bigint;
+
+  /**
+   * The pre_split_regions is the table's PRE_SPLIT_REGIONS. TiDB specific field.
+   *
+   * @generated from field: int32 pre_split_regions = 33;
+   */
+  preSplitRegions: number;
+
+  /**
+   * The tiflash_replica_count is the number of TiFlash replicas of the table.
+   * TiDB specific field.
+   *
+   * @generated from field: int32 tiflash_replica_count = 34;
+   */
+  tiflashReplicaCount: number;
+
+  /**
+   * The tiflash_location_labels is the LOCATION LABELS of the table's TiFlash
+   * replicas. TiDB specific field.
+   *
+   * @generated from field: repeated string tiflash_location_labels = 35;
+   */
+  tiflashLocationLabels: string[];
+
+  /**
+   * The tablespace is the tablespace of a table.
+   *
+   * @generated from field: string tablespace = 36;
+   */
+  tablespace: string;
+
+  /**
+   * Whether the table has a materialized view log. Unset when the engine does
+   * not report it. OceanBase specific field.
+   *
+   * @generated from field: optional bool has_materialized_view_log = 37;
+   */
+  hasMaterializedViewLog?: boolean | undefined;
 };
 
 /**
@@ -1529,6 +2335,20 @@ export declare type CheckConstraintMetadata = Message<"bytebase.v1.CheckConstrai
    * @generated from field: string expression = 2;
    */
   expression: string;
+
+  /**
+   * The comment is the comment of a check constraint.
+   *
+   * @generated from field: string comment = 3;
+   */
+  comment: string;
+
+  /**
+   * Whether the check constraint is NOT ENFORCED.
+   *
+   * @generated from field: bool not_enforced = 4;
+   */
+  notEnforced: boolean;
 };
 
 /**
@@ -1536,6 +2356,97 @@ export declare type CheckConstraintMetadata = Message<"bytebase.v1.CheckConstrai
  * Use `create(CheckConstraintMetadataSchema)` to create a new message.
  */
 export declare const CheckConstraintMetadataSchema: GenMessage<CheckConstraintMetadata>;
+
+/**
+ * RuleMetadata is the metadata for a PostgreSQL rule.
+ *
+ * @generated from message bytebase.v1.RuleMetadata
+ */
+export declare type RuleMetadata = Message<"bytebase.v1.RuleMetadata"> & {
+  /**
+   * The name is the name of a rule.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The event is the event of a rule: SELECT, INSERT, UPDATE, or DELETE.
+   *
+   * @generated from field: string event = 2;
+   */
+  event: string;
+
+  /**
+   * The condition is the WHERE condition of a rule, empty when it has none.
+   *
+   * @generated from field: string condition = 3;
+   */
+  condition: string;
+
+  /**
+   * The action is the command or commands a rule runs.
+   *
+   * @generated from field: string action = 4;
+   */
+  action: string;
+
+  /**
+   * Whether the rule is a DO INSTEAD rule.
+   *
+   * @generated from field: bool instead = 5;
+   */
+  instead: boolean;
+
+  /**
+   * Whether the rule is enabled.
+   *
+   * @generated from field: bool enabled = 6;
+   */
+  enabled: boolean;
+
+  /**
+   * The definition is the full CREATE RULE statement.
+   *
+   * @generated from field: string definition = 7;
+   */
+  definition: string;
+};
+
+/**
+ * Describes the message bytebase.v1.RuleMetadata.
+ * Use `create(RuleMetadataSchema)` to create a new message.
+ */
+export declare const RuleMetadataSchema: GenMessage<RuleMetadata>;
+
+/**
+ * ExcludeConstraintMetadata is the metadata for a PostgreSQL EXCLUDE
+ * constraint.
+ *
+ * @generated from message bytebase.v1.ExcludeConstraintMetadata
+ */
+export declare type ExcludeConstraintMetadata = Message<"bytebase.v1.ExcludeConstraintMetadata"> & {
+  /**
+   * The name is the name of an EXCLUDE constraint.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The expression is the full constraint definition including the EXCLUDE
+   * keyword, e.g. "EXCLUDE USING gist (room_id WITH =, during WITH &&)".
+   *
+   * @generated from field: string expression = 2;
+   */
+  expression: string;
+};
+
+/**
+ * Describes the message bytebase.v1.ExcludeConstraintMetadata.
+ * Use `create(ExcludeConstraintMetadataSchema)` to create a new message.
+ */
+export declare const ExcludeConstraintMetadataSchema: GenMessage<ExcludeConstraintMetadata>;
 
 /**
  * TablePartitionMetadata is the metadata for table partitions.
@@ -1613,6 +2524,73 @@ export declare type TablePartitionMetadata = Message<"bytebase.v1.TablePartition
    * @generated from field: repeated bytebase.v1.CheckConstraintMetadata check_constraints = 8;
    */
   checkConstraints: CheckConstraintMetadata[];
+
+  /**
+   * @generated from field: repeated bytebase.v1.ExcludeConstraintMetadata exclude_constraints = 9;
+   */
+  excludeConstraints: ExcludeConstraintMetadata[];
+
+  /**
+   * The schema is the schema a partition lives in, empty when the engine keeps
+   * every partition in its table's schema.
+   *
+   * @generated from field: string schema = 10;
+   */
+  schema: string;
+
+  /**
+   * The comment is the comment of a partition.
+   *
+   * @generated from field: string comment = 11;
+   */
+  comment: string;
+
+  /**
+   * The split_size is the SIZE ('...') of an OceanBase RANGE partition, e.g.
+   * "2048MB".
+   *
+   * @generated from field: string split_size = 12;
+   */
+  splitSize: string;
+
+  /**
+   * The auto_size is the size of OceanBase PARTITION SIZE <size> PARTITIONS
+   * AUTO.
+   *
+   * @generated from field: string auto_size = 13;
+   */
+  autoSize: string;
+
+  /**
+   * The algorithm is the KEY or LINEAR KEY partitioning algorithm, 1 or 2; 0
+   * when unspecified.
+   *
+   * @generated from field: int32 algorithm = 14;
+   */
+  algorithm: number;
+
+  /**
+   * The interval_clause is the unexpanded TiDB RANGE INTERVAL (...) FIRST ...
+   * LAST ... clause.
+   *
+   * @generated from field: string interval_clause = 15;
+   */
+  intervalClause: string;
+
+  /**
+   * The template_subpartitions is the OceanBase SUBPARTITION TEMPLATE. It is
+   * set on the first partition of a table that keeps an explicit template.
+   *
+   * @generated from field: repeated bytebase.v1.TablePartitionMetadata template_subpartitions = 16;
+   */
+  templateSubpartitions: TablePartitionMetadata[];
+
+  /**
+   * The tablespace is the tablespace a partition is explicitly assigned to.
+   *
+   * @generated from field: optional string tablespace = 17;
+   */
+  tablespace?: string | undefined;
 };
 
 /**
@@ -1843,6 +2821,63 @@ export declare type ColumnMetadata = Message<"bytebase.v1.ColumnMetadata"> & {
    * @generated from field: bool is_invisible = 19;
    */
   isInvisible: boolean;
+
+  /**
+   * The options is the list of a foreign table column's options, each
+   * "key=value" with the value unquoted. PostgreSQL specific field.
+   *
+   * @generated from field: repeated string options = 20;
+   */
+  options: string[];
+
+  /**
+   * The collation_schema is the schema of the user-defined collation a column
+   * names, empty for a collation in pg_catalog. PostgreSQL specific field.
+   *
+   * @generated from field: string collation_schema = 21;
+   */
+  collationSchema: string;
+
+  /**
+   * Whether an explicit ALTER COLUMN DROP DEFAULT removed the default on a
+   * nullable column. MySQL, OceanBase and TiDB specific field.
+   *
+   * @generated from field: bool default_dropped = 22;
+   */
+  defaultDropped: boolean;
+
+  /**
+   * Whether the column is a generated invisible primary key (my_row_id).
+   * MySQL specific field.
+   *
+   * @generated from field: bool generated_invisible_primary_key = 23;
+   */
+  generatedInvisiblePrimaryKey: boolean;
+
+  /**
+   * Whether the column is NOT SECONDARY. MySQL specific field.
+   *
+   * @generated from field: bool not_secondary = 24;
+   */
+  notSecondary: boolean;
+
+  /**
+   * Whether the column's character set is inherited from its table rather
+   * than declared. Unset when the sync did not record it. MySQL and OceanBase
+   * specific field.
+   *
+   * @generated from field: optional bool character_set_inherited = 25;
+   */
+  characterSetInherited?: boolean | undefined;
+
+  /**
+   * Whether the column's collation is inherited from its table rather than
+   * declared. Unset when the sync did not record it. MySQL and OceanBase
+   * specific field.
+   *
+   * @generated from field: optional bool collation_inherited = 26;
+   */
+  collationInherited?: boolean | undefined;
 };
 
 /**
@@ -1974,6 +3009,42 @@ export declare type ViewMetadata = Message<"bytebase.v1.ViewMetadata"> & {
    * @generated from field: bool skip_dump = 7;
    */
   skipDump: boolean;
+
+  /**
+   * The rules is the list of rules on a view. PostgreSQL specific field.
+   *
+   * @generated from field: repeated bytebase.v1.RuleMetadata rules = 8;
+   */
+  rules: RuleMetadata[];
+
+  /**
+   * The algorithm is the view's ALGORITHM: UNDEFINED, MERGE, or TEMPTABLE.
+   *
+   * @generated from field: string algorithm = 9;
+   */
+  algorithm: string;
+
+  /**
+   * The sql_security is the view's SQL SECURITY: DEFINER or INVOKER.
+   *
+   * @generated from field: string sql_security = 10;
+   */
+  sqlSecurity: string;
+
+  /**
+   * The check_option is the view's WITH CHECK OPTION: LOCAL, CASCADED, or
+   * empty.
+   *
+   * @generated from field: string check_option = 11;
+   */
+  checkOption: string;
+
+  /**
+   * The indexes is the list of indexes on a view. SQL Server specific field.
+   *
+   * @generated from field: repeated bytebase.v1.IndexMetadata indexes = 12;
+   */
+  indexes: IndexMetadata[];
 };
 
 /**
@@ -2069,6 +3140,29 @@ export declare type MaterializedViewMetadata = Message<"bytebase.v1.Materialized
    * @generated from field: bool skip_dump = 7;
    */
   skipDump: boolean;
+
+  /**
+   * The columns is the ordered list of columns in a materialized view.
+   *
+   * @generated from field: repeated bytebase.v1.ColumnMetadata columns = 8;
+   */
+  columns: ColumnMetadata[];
+
+  /**
+   * The tablespace is the tablespace of a materialized view's container.
+   * Oracle specific field.
+   *
+   * @generated from field: string tablespace = 9;
+   */
+  tablespace: string;
+
+  /**
+   * The partitions is the list of partitions of a materialized view's
+   * container. Oracle specific field.
+   *
+   * @generated from field: repeated bytebase.v1.TablePartitionMetadata partitions = 10;
+   */
+  partitions: TablePartitionMetadata[];
 };
 
 /**
@@ -2530,6 +3624,13 @@ export declare type SpatialIndexConfig = Message<"bytebase.v1.SpatialIndexConfig
    * @generated from field: bytebase.v1.DimensionalConfig dimensional = 4;
    */
   dimensional?: DimensionalConfig | undefined;
+
+  /**
+   * Database-specific parameters as key-value pairs.
+   *
+   * @generated from field: map<string, string> engine_specific = 5;
+   */
+  engineSpecific: { [key: string]: string };
 };
 
 /**
@@ -2775,6 +3876,27 @@ export declare type DimensionalConfig = Message<"bytebase.v1.DimensionalConfig">
    * @generated from field: repeated bytebase.v1.DimensionConstraint constraints = 4;
    */
   constraints: DimensionConstraint[];
+
+  /**
+   * PostgreSQL operator class, e.g. gist_geometry_ops_nd.
+   *
+   * @generated from field: string operator_class = 5;
+   */
+  operatorClass: string;
+
+  /**
+   * Oracle geometry type constraint, e.g. POINT or POLYGON.
+   *
+   * @generated from field: string layer_gtype = 6;
+   */
+  layerGtype: string;
+
+  /**
+   * Whether the index is built in parallel.
+   *
+   * @generated from field: bool parallel_build = 7;
+   */
+  parallelBuild: boolean;
 };
 
 /**
@@ -2952,6 +4074,77 @@ export declare type IndexMetadata = Message<"bytebase.v1.IndexMetadata"> & {
    * @generated from field: repeated bool opclass_defaults = 17;
    */
   opclassDefaults: boolean[];
+
+  /**
+   * The constraints is the list of constraints an index enforces. PostgreSQL
+   * and Oracle keep a constraint and its index as differently named objects,
+   * and Oracle may share one index between several constraints.
+   *
+   * @generated from field: repeated bytebase.v1.IndexConstraintMetadata constraints = 18;
+   */
+  constraints: IndexConstraintMetadata[];
+
+  /**
+   * Whether the index is a VECTOR INDEX. TiDB specific field.
+   *
+   * @generated from field: bool vector = 19;
+   */
+  vector: boolean;
+
+  /**
+   * Whether the index is a GLOBAL index of a partitioned table. TiDB specific
+   * field.
+   *
+   * @generated from field: bool global = 20;
+   */
+  global: boolean;
+
+  /**
+   * The scope is the index scope: GLOBAL, LOCAL, or empty. OceanBase specific
+   * field.
+   *
+   * @generated from field: string scope = 21;
+   */
+  scope: string;
+
+  /**
+   * The storing_columns is the list of STORING columns an index carries.
+   * OceanBase specific field.
+   *
+   * @generated from field: repeated string storing_columns = 22;
+   */
+  storingColumns: string[];
+
+  /**
+   * The vector_params is the list of VECTOR INDEX WITH (...) parameters, each
+   * "KEY=VALUE". OceanBase specific field.
+   *
+   * @generated from field: repeated string vector_params = 23;
+   */
+  vectorParams: string[];
+
+  /**
+   * The parser is the WITH PARSER name of a full-text index. OceanBase
+   * specific field.
+   *
+   * @generated from field: string parser = 24;
+   */
+  parser: string;
+
+  /**
+   * The parser_properties is the PARSER_PROPERTIES of a full-text index.
+   * OceanBase specific field.
+   *
+   * @generated from field: map<string, string> parser_properties = 25;
+   */
+  parserProperties: { [key: string]: string };
+
+  /**
+   * The key_block_size is the index's KEY_BLOCK_SIZE, 0 when unset.
+   *
+   * @generated from field: int64 key_block_size = 26;
+   */
+  keyBlockSize: bigint;
 };
 
 /**
@@ -2959,6 +4152,40 @@ export declare type IndexMetadata = Message<"bytebase.v1.IndexMetadata"> & {
  * Use `create(IndexMetadataSchema)` to create a new message.
  */
 export declare const IndexMetadataSchema: GenMessage<IndexMetadata>;
+
+/**
+ * IndexConstraintMetadata is the metadata for a constraint an index enforces.
+ *
+ * @generated from message bytebase.v1.IndexConstraintMetadata
+ */
+export declare type IndexConstraintMetadata = Message<"bytebase.v1.IndexConstraintMetadata"> & {
+  /**
+   * The name is the name of a constraint.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The columns is the ordered key columns or expressions of a constraint.
+   *
+   * @generated from field: repeated string columns = 2;
+   */
+  columns: string[];
+
+  /**
+   * Whether the constraint is the primary key.
+   *
+   * @generated from field: bool primary = 3;
+   */
+  primary: boolean;
+};
+
+/**
+ * Describes the message bytebase.v1.IndexConstraintMetadata.
+ * Use `create(IndexConstraintMetadataSchema)` to create a new message.
+ */
+export declare const IndexConstraintMetadataSchema: GenMessage<IndexConstraintMetadata>;
 
 /**
  * ExtensionMetadata is the metadata for extensions.
@@ -3066,6 +4293,13 @@ export declare type ForeignKeyMetadata = Message<"bytebase.v1.ForeignKeyMetadata
    * @generated from field: string match_type = 8;
    */
   matchType: string;
+
+  /**
+   * The comment is the comment of a foreign key.
+   *
+   * @generated from field: string comment = 9;
+   */
+  comment: string;
 };
 
 /**

@@ -11,6 +11,7 @@ import (
 	"github.com/zeebo/xxh3"
 
 	lsp "github.com/bytebase/lsp-protocol"
+	omnianalysis "github.com/bytebase/omni/analysis"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store/model"
@@ -65,9 +66,9 @@ type GenerateRestoreSQLFunc func(ctx context.Context, rCtx RestoreContext, state
 // ParseStatementsFunc is the interface for parsing SQL statements and returning []ParsedStatement.
 type ParseStatementsFunc func(statement string) ([]ParsedStatement, error)
 
-// GetStatementTypesFunc returns the types of statements in the ASTs.
-// Statement types include: INSERT, UPDATE, DELETE (DML), CREATE_TABLE, ALTER_TABLE, DROP_TABLE, etc. (DDL).
-type GetStatementTypesFunc func([]AST) ([]storepb.StatementType, error)
+// GetStatementTypesFunc returns the type of each statement in the ASTs, in
+// order, with the line it ends on and its text.
+type GetStatementTypesFunc func([]AST) ([]StatementTypeWithPosition, error)
 
 // Engine defines the parser capabilities an engine plugin registers.
 // Any nil field is omitted.
@@ -88,6 +89,7 @@ type Engine struct {
 	ExtractChanged       ExtractChangedResourcesFunc
 	TransformDMLToSelect TransformDMLToSelectFunc
 	GenerateRestoreSQL   GenerateRestoreSQLFunc
+	DatabaseCreator      omnianalysis.DatabaseCreator
 }
 
 // Register registers every non-nil capability in spec for each target engine.
@@ -164,6 +166,10 @@ func mergeEngine(cur *Engine, spec Engine, engine storepb.Engine) {
 		checkDup(cur.GenerateRestoreSQL != nil, "GenerateRestoreSQL")
 		cur.GenerateRestoreSQL = spec.GenerateRestoreSQL
 	}
+	if spec.DatabaseCreator != nil {
+		checkDup(cur.DatabaseCreator != nil, "DatabaseCreator")
+		cur.DatabaseCreator = spec.DatabaseCreator
+	}
 }
 
 // ValidateSQLForEditor validates the SQL statement for editor.
@@ -194,6 +200,29 @@ func ValidateSQLForEditor(engine storepb.Engine, statement string) (bool, bool, 
 // package init functions before any request runs.
 func HasQueryValidator(engine storepb.Engine) bool {
 	return engines[engine].ValidateQuery != nil
+}
+
+// CreateDatabaseRequest is a database to create and the options it is created with.
+type CreateDatabaseRequest = omnianalysis.CreateDatabaseRequest
+
+// CheckCreateDatabase checks the character set, collation and owner a database
+// of engine is created with. An engine with no creator requires a character set
+// and a collation.
+func CheckCreateDatabase(engine storepb.Engine, request CreateDatabaseRequest) error {
+	creator := engines[engine].DatabaseCreator
+	if creator == nil {
+		return omnianalysis.RequireCharacterSetAndCollation(engine.String(), request)
+	}
+	return creator.CheckCreateDatabase(request)
+}
+
+// CreateDatabaseStatement returns the script that creates a database of engine.
+func CreateDatabaseStatement(engine storepb.Engine, request CreateDatabaseRequest) (string, error) {
+	creator := engines[engine].DatabaseCreator
+	if creator == nil {
+		return "", errors.Errorf("unsupported database type %s", engine)
+	}
+	return creator.CreateDatabase(request), nil
 }
 
 // ExtractChangedResources extracts the changed resources from the SQL.
@@ -325,6 +354,17 @@ func ParseStatements(engine storepb.Engine, statement string) ([]ParsedStatement
 // GetStatementTypes returns each type of the statements in the ASTs once, in
 // the order it first appears.
 func GetStatementTypes(engine storepb.Engine, asts []AST) ([]storepb.StatementType, error) {
+	typed, err := GetStatementTypesWithPosition(engine, asts)
+	if err != nil {
+		return nil, err
+	}
+	return uniqueStatementTypes(typed), nil
+}
+
+// GetStatementTypesWithPosition returns the type of each statement in the
+// ASTs, in order, with its one-based end line and its text. A statement the
+// engine does not name is STATEMENT_TYPE_UNSPECIFIED.
+func GetStatementTypesWithPosition(engine storepb.Engine, asts []AST) ([]StatementTypeWithPosition, error) {
 	f := engines[engine].StatementTypes
 	if f == nil {
 		return nil, errors.Errorf("engine %s is not supported", engine)

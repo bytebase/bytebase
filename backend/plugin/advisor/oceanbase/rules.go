@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 
+	oceanbaseanalysis "github.com/bytebase/omni/oceanbase/analysis"
 	"github.com/bytebase/omni/oceanbase/ast"
 	oceanbasev1review "github.com/bytebase/omni/oceanbase/v1review"
 	"github.com/bytebase/omni/v1review"
@@ -125,7 +126,7 @@ func oceanbaseRowLimitAdvisor(
 			return stmt.Text
 		},
 		Estimate: func(ctx context.Context, checkCtx advisor.Context, stmt advisor.V1Stmt[ast.Node], _ ast.Node, _ []string) (v1review.Probe, error) {
-			return advisor.ExplainPlanRows(ctx, checkCtx, nil, fmt.Sprintf("EXPLAIN format=json %s", stmt.Text), oceanbaseparser.EstimateAffectedRowsFromExplainJSON)
+			return advisor.ExplainPlanRows(ctx, checkCtx, nil, fmt.Sprintf("EXPLAIN format=json %s", stmt.Text), oceanbaseanalysis.EstimateAffectedRowsFromExplainJSON)
 		},
 		BudgetPos: func(stmt advisor.V1Stmt[ast.Node], node ast.Node) *storepb.Position {
 			return nodePosition(e, stmt, node)

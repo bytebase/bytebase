@@ -22,7 +22,6 @@ var databricksSpec = spec{
 		StripDirectivesOnly: true,
 		PassCreateDatabase:  true,
 		PassMaxRetries:      true,
-		ShiftCommandRanges:  true,
 	},
 	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
 		return d.QueryHeldConn(

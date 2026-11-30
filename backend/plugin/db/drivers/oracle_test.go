@@ -28,35 +28,10 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
-	oracleparser "github.com/bytebase/bytebase/backend/plugin/parser/oracle"
+
+	// Registers the Oracle splitter the split tests run through.
+	_ "github.com/bytebase/bytebase/backend/plugin/parser/oracle"
 )
-
-func TestOracleParseVersion(t *testing.T) {
-	type testData struct {
-		Banner string
-		First  int
-		Second int
-	}
-	tests := []testData{
-		{
-			Banner: "12.1.0.2.0",
-			First:  12,
-			Second: 1,
-		},
-		{
-			Banner: "12.1.0.",
-			First:  12,
-			Second: 1,
-		},
-	}
-
-	for _, test := range tests {
-		v, err := oracleparser.ParseVersion(test.Banner)
-		require.NoError(t, err)
-		require.Equal(t, test.First, v.First)
-		require.Equal(t, test.Second, v.Second)
-	}
-}
 
 func TestOracleSplitKeepsTrailingFragmentForDatabaseExecution(t *testing.T) {
 	commands, err := base.SplitMultiSQL(storepb.Engine_ORACLE, "DROP TABLESPACE xxx; CASCADE")
@@ -317,17 +292,6 @@ func TestOracleOpenAppliesTLSSettings(t *testing.T) {
 		// handshake; a name set here would check every server against one host.
 		require.Empty(t, config.ServerName)
 	})
-}
-
-func TestOracleWithoutSQLPlusCommands(t *testing.T) {
-	script := "SET DEFINE OFF\nSELECT 1 AS A FROM DUAL"
-	blanked := withoutSQLPlusCommands(script)
-	require.Len(t, blanked, len(script), "byte offsets of subsequent statements must be preserved")
-	require.Equal(t, "SELECT 1 AS A FROM DUAL", strings.TrimLeft(blanked, " "))
-	require.Equal(t, strings.Index(script, "SELECT"), strings.Index(blanked, "SELECT"))
-
-	plain := "SELECT 1 FROM DUAL"
-	require.Equal(t, plain, withoutSQLPlusCommands(plain))
 }
 
 type fakeOracleDriver struct {

@@ -154,6 +154,7 @@ ALTER TABLE "public"."book" OWNER TO "postgres";
 				Owner:        "postgres",
 				CharacterSet: "UTF8",
 				Collation:    "en_US.UTF-8",
+				SearchPath:   `"$user", public`,
 				Schemas: []*v1pb.SchemaMetadata{
 					{
 						Name:    "public",
