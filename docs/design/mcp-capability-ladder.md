@@ -254,7 +254,7 @@ client show the form, does the user agree. The earlier answer decides what the l
 the ceiling refuses the write, another client would not help and a user's yes would change nothing.
 So the tool reads the ceiling live and refuses as the gate would, in the gate's words, before it
 sends a form and before it says that a client cannot show one; `auth.RefuseMCPMethodByCeiling` is the
-one rule and the one sentence both use. Five things follow (BYT-10623):
+one rule and the one sentence both use. Six things follow (BYT-10623):
 
 - The gate still decides every write. The early read only improves the answer, and the ceiling can
   be lowered while the form is open.
