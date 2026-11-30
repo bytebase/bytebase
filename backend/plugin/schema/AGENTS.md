@@ -69,8 +69,8 @@ migrations on their omni catalogs, so their golden YAML corpora live in
 `omni/{oracle,pg,mysql,oceanbase,tidb}/catalog/testdata/` under omni's own
 gates. Bytebase keeps focused seam tests in `backend/plugin/schema/<engine>/`
 for registry wiring, backup/scratch filtering, `stripUnrenderedFacts` /
-`SkipDump`, `legacy_normalize.go`, `omnicatalog` prechecks, and error-to-advice
-mapping.
+`SkipDump`, the legacy index-expression repair, `omnicatalog` prechecks, and
+error-to-advice mapping.
 
 `mariadb/testdata/cutover_parity.yaml` records what the deleted Bytebase
 generator wrote for MariaDB and OceanBase and why each group of cases moved.

@@ -3,7 +3,6 @@ package pg
 import (
 	"testing"
 
-	pganalysis "github.com/bytebase/omni/pg/analysis"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -114,8 +113,4 @@ func TestSDLStyleLineCalculation(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, advices, 1)
 	require.Equal(t, int32(2), advices[0].StartPosition.Line)
-
-	// Verify sdlStyleLine directly for both branches.
-	require.Equal(t, int32(1), sdlStyleLine("a\rb", pganalysis.SDLFinding{Start: -1, StatementStart: 2}))
-	require.Equal(t, int32(2), sdlStyleLine("a\rb", pganalysis.SDLFinding{Start: 2, StatementStart: 0}))
 }

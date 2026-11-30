@@ -3,7 +3,6 @@ package tidb
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/bytebase/omni/tidb/ast"
@@ -20,11 +19,11 @@ func init() {
 	e := advisor.RegisterMySQLFamily(storepb.Engine_TIDB, advisor.MySQLFamilyOptions[ast.Node]{
 		Extract:             advisor.NodeExtractor(tidbparser.GetNode),
 		TiDBQuirks:          true,
-		DefinesColumn:       definesColumn,
-		ReadsColumnType:     readsColumnType,
-		DropsColumn:         dropsColumn,
-		IsAlterTable:        isAlterTable,
-		CreateTableLocStart: createTableLocStart,
+		DefinesColumn:       tidbv1review.DefinesColumn,
+		ReadsColumnType:     tidbv1review.ReadsColumnType,
+		DropsColumn:         tidbv1review.DropsColumn,
+		IsAlterTable:        tidbv1review.IsAlterTable,
+		CreateTableLocStart: tidbv1review.CreateTableLocStart,
 	}, advisor.MySQLFamilyRuleSet[ast.Node]{
 		ColumnAutoIncrementInitialValue:     tidbv1review.ColumnAutoIncrementInitialValue,
 		ColumnAutoIncrementMustInteger:      tidbv1review.ColumnAutoIncrementMustInteger,
@@ -107,84 +106,12 @@ func probeTiDBDML(ctx context.Context, prober db.Prober, e *advisor.V1Engine[ast
 	if !ok {
 		return explain(e.TrimmedText(stmt.Text))
 	}
-	if loc, ok := dmlDryRunInnerLoc(node.DML); ok && loc.Start > 0 && loc.Start <= len(stmt.Text) {
-		dryRunSQL := stmt.Text[:loc.Start] + "DRY RUN " + stmt.Text[loc.Start:]
-		if node.DryRun != ast.BatchDryRunNone {
-			dryRunSQL = stmt.Text
-		}
-		if p := advisor.ExplainProbe(ctx, prober, db.ProbeContext{Autocommit: true}, dryRunSQL); p.Error != "" {
-			return p
-		}
-		end := loc.End
-		if end <= loc.Start || end > len(stmt.Text) {
-			end = len(stmt.Text)
-		}
-		return explain(e.TrimmedText(stmt.Text[loc.Start:end]))
+	dryRunSQL, inner, ok := tidbv1review.BatchDMLDryRunSQL(node, stmt.Text)
+	if !ok {
+		return v1review.Probe{Error: "failed to extract inner DML"}
 	}
-	return v1review.Probe{Error: "failed to extract inner DML"}
-}
-
-func dmlDryRunInnerLoc(n ast.StmtNode) (ast.Loc, bool) {
-	switch s := n.(type) {
-	case *ast.DeleteStmt:
-		return s.Loc, true
-	case *ast.UpdateStmt:
-		return s.Loc, true
-	case *ast.InsertStmt:
-		return s.Loc, true
-	default:
-		return ast.Loc{}, false
+	if p := advisor.ExplainProbe(ctx, prober, db.ProbeContext{Autocommit: true}, dryRunSQL); p.Error != "" {
+		return p
 	}
-}
-
-func hasAlterCmd(node ast.Node, match func(*ast.AlterTableCmd) bool) bool {
-	alter, ok := node.(*ast.AlterTableStmt)
-	if !ok || alter.Table == nil {
-		return false
-	}
-	return slices.ContainsFunc(alter.Commands, func(cmd *ast.AlterTableCmd) bool {
-		return cmd != nil && match(cmd)
-	})
-}
-
-func definesColumn(node ast.Node) bool {
-	if n, ok := node.(*ast.CreateTableStmt); ok {
-		return n.Table != nil && slices.ContainsFunc(n.Columns, func(col *ast.ColumnDef) bool { return col != nil })
-	}
-	return hasAlterCmd(node, func(cmd *ast.AlterTableCmd) bool {
-		return (cmd.Type == ast.ATAddColumn && (cmd.Column != nil || slices.ContainsFunc(cmd.Columns, func(col *ast.ColumnDef) bool { return col != nil }))) ||
-			(cmd.Type == ast.ATChangeColumn && cmd.Column != nil)
-	})
-}
-
-func readsColumnType(node ast.Node) bool {
-	return hasAlterCmd(node, func(cmd *ast.AlterTableCmd) bool {
-		if cmd.Column == nil || cmd.Column.TypeName == nil {
-			return false
-		}
-		switch cmd.Type {
-		case ast.ATChangeColumn:
-			return cmd.Name != ""
-		case ast.ATModifyColumn:
-			return cmd.Column.Name != ""
-		default:
-			return false
-		}
-	})
-}
-
-func dropsColumn(node ast.Node) bool {
-	return hasAlterCmd(node, func(cmd *ast.AlterTableCmd) bool { return cmd.Type == ast.ATDropColumn })
-}
-
-func isAlterTable(node ast.Node) bool {
-	_, ok := node.(*ast.AlterTableStmt)
-	return ok
-}
-
-func createTableLocStart(node ast.Node) (int, bool) {
-	if n, ok := node.(*ast.CreateTableStmt); ok {
-		return n.Loc.Start, true
-	}
-	return 0, false
+	return explain(e.TrimmedText(inner))
 }

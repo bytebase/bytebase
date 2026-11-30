@@ -2,8 +2,6 @@
 package mariadb
 
 import (
-	"slices"
-
 	"github.com/bytebase/omni/mariadb/ast"
 	mariadbv1review "github.com/bytebase/omni/mariadb/v1review"
 
@@ -15,9 +13,9 @@ import (
 func init() {
 	e := advisor.RegisterMySQLFamily(storepb.Engine_MARIADB, advisor.MySQLFamilyOptions[ast.Node]{
 		Extract:         advisor.NodeExtractor(mariadbparser.GetNode),
-		DefinesColumn:   definesColumn,
-		ReadsColumnType: readsColumnType,
-		DropsColumn:     dropsColumn,
+		DefinesColumn:   mariadbv1review.DefinesColumn,
+		ReadsColumnType: mariadbv1review.ReadsColumnType,
+		DropsColumn:     mariadbv1review.DropsColumn,
 	}, advisor.MySQLFamilyRuleSet[ast.Node]{
 		OnlineMigration:                     mariadbv1review.OnlineMigration,
 		InsertRowLimitProbes:                mariadbv1review.StatementInsertRowLimitProbes,
@@ -85,34 +83,4 @@ func init() {
 			return mariadbv1review.PriorBackupStatement{Node: node, Text: text}
 		}, mariadbv1review.PriorBackupCheck),
 	})
-}
-
-func hasAlterCmd(node ast.Node, match func(*ast.AlterTableCmd) bool) bool {
-	alter, ok := node.(*ast.AlterTableStmt)
-	if !ok || alter.Table == nil {
-		return false
-	}
-	return slices.ContainsFunc(alter.Commands, func(cmd *ast.AlterTableCmd) bool {
-		return cmd != nil && match(cmd)
-	})
-}
-
-func definesColumn(node ast.Node) bool {
-	if n, ok := node.(*ast.CreateTableStmt); ok {
-		return n.Table != nil && slices.ContainsFunc(n.Columns, func(col *ast.ColumnDef) bool { return col != nil })
-	}
-	return hasAlterCmd(node, func(cmd *ast.AlterTableCmd) bool {
-		return (cmd.Type == ast.ATAddColumn && (cmd.Column != nil || len(cmd.Columns) > 0)) ||
-			(cmd.Type == ast.ATChangeColumn && cmd.Column != nil)
-	})
-}
-
-func readsColumnType(node ast.Node) bool {
-	return hasAlterCmd(node, func(cmd *ast.AlterTableCmd) bool {
-		return cmd.Column != nil && cmd.Column.TypeName != nil && (cmd.Type == ast.ATChangeColumn || cmd.Type == ast.ATModifyColumn)
-	})
-}
-
-func dropsColumn(node ast.Node) bool {
-	return hasAlterCmd(node, func(cmd *ast.AlterTableCmd) bool { return cmd.Type == ast.ATDropColumn })
 }
