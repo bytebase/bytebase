@@ -770,7 +770,7 @@ func TestPGProbeTenantMode(t *testing.T) {
 	require.Equal(t, []string{
 		"SELECT u.rolname FROM pg_roles AS u JOIN pg_database AS d ON (d.datdba = u.oid) WHERE d.datname = current_database();",
 		"BEGIN;",
-		"SET SESSION ROLE 'app_owner';",
+		`SET SESSION ROLE "app_owner";`,
 		"SET search_path = app",
 		"EXPLAIN (FORMAT JSON) UPDATE t SET c = 1",
 		"ROLLBACK;",
@@ -1009,4 +1009,9 @@ func TestPGCountAffectedRows(t *testing.T) {
 		"EXPLAIN (FORMAT JSON) DELETE FROM only_in_app;",
 		"rollback",
 	}, recorded)
+}
+
+func TestSetSessionRole(t *testing.T) {
+	require.Equal(t, `SET SESSION ROLE "app_owner";`, setSessionRole("app_owner"))
+	require.Equal(t, `SET SESSION ROLE "o'w""ner";`, setSessionRole(`o'w"ner`))
 }

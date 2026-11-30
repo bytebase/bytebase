@@ -200,8 +200,7 @@ func pgProbeOptions(d *Driver) util.OmniProbeOptions {
 			if err != nil {
 				return nil, err
 			}
-			// SET SESSION ROLE, as the executor's tenant-mode prelude does.
-			return []string{fmt.Sprintf("SET SESSION ROLE '%s';", owner)}, nil
+			return []string{setSessionRole(owner)}, nil
 		}
 	}
 	return util.OmniProbeOptions{
@@ -212,6 +211,12 @@ func pgProbeOptions(d *Driver) util.OmniProbeOptions {
 		RequireResult:            true,
 		FormatCell:               pgProbeCell,
 	}
+}
+
+// setSessionRole switches to owner as the executor's tenant-mode prelude does,
+// quoting the name as an identifier.
+func setSessionRole(owner string) string {
+	return fmt.Sprintf(`SET SESSION ROLE "%s";`, strings.ReplaceAll(owner, `"`, `""`))
 }
 
 // pgProbeCell converts one cell for a rule. A binary or temporal cell is text,
