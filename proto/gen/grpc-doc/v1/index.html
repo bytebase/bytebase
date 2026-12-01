@@ -2396,6 +2396,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.PolicyMetadata"><span class="badge">M</span>PolicyMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.ProcedureMetadata"><span class="badge">M</span>ProcedureMetadata</a>
                 </li>
               
@@ -2453,6 +2457,10 @@
               
                 <li>
                   <a href="#bytebase.v1.SynonymMetadata"><span class="badge">M</span>SynonymMetadata</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.SystemTimeMetadata"><span class="badge">M</span>SystemTimeMetadata</a>
                 </li>
               
                 <li>
@@ -25235,7 +25243,7 @@ engine does not state it. </p></td>
                   <td>has_default</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Whether default is non-empty. Ignored on input, where default alone decides. </p></td>
                 </tr>
               
                 <tr>
@@ -25438,6 +25446,13 @@ specific field. </p></td>
                   <td></td>
                   <td><p>Whether the column of a system-versioned table is declared WITHOUT SYSTEM
 VERSIONING. MariaDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sparse</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the column is SPARSE. SQL Server specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -26156,14 +26171,16 @@ instances/{instance}/databases/{database}/changelogs/{changelog} or projects/{pr
                   <td>srid</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p>Spatial reference system identifier (SRID) </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. A column&#39;s SRID is ColumnMetadata.srid. </p></td>
                 </tr>
               
                 <tr>
                   <td>constraints</td>
                   <td><a href="#bytebase.v1.DimensionConstraint">DimensionConstraint</a></td>
                   <td>repeated</td>
-                  <td><p>Coordinate system constraints </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. </p></td>
                 </tr>
               
                 <tr>
@@ -26190,6 +26207,32 @@ instances/{instance}/databases/{database}/changelogs/{changelog} or projects/{pr
             </tbody>
           </table>
 
+          
+            
+            
+            <h4>Fields with deprecated option</h4>
+            <table>
+              <thead>
+                <tr>
+                  <td>Name</td>
+                  <td>Option</td>
+                </tr>
+              </thead>
+              <tbody>
+              
+                <tr>
+                  <td>srid</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+                <tr>
+                  <td>constraints</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+              </tbody>
+            </table>
+            
           
 
         
@@ -27374,6 +27417,15 @@ WITHOUT OVERLAPS; the last two expressions are then the period&#39;s end and
 start columns. MariaDB specific field. </p></td>
                 </tr>
               
+                <tr>
+                  <td>data_compression</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+Server specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -27737,6 +27789,72 @@ container. Oracle specific field. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The column holding the period&#39;s end. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.PolicyMetadata">PolicyMetadata</h3>
+        <p>PolicyMetadata is the metadata for a PostgreSQL row-level security policy.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of the policy. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>restrictive</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the policy is AS RESTRICTIVE rather than PERMISSIVE. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>command</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>roles</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The roles the policy applies to; &#34;public&#34; is PUBLIC. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>using_expression</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The USING expression, or empty. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>check_expression</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The WITH CHECK expression, or empty. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment is the comment of the policy. </p></td>
                 </tr>
               
             </tbody>
@@ -28418,6 +28536,13 @@ Oracle specific field. </p></td>
                   <td><p>Whether the sequence is sharded (SHARD). Oracle specific field. </p></td>
                 </tr>
               
+                <tr>
+                  <td>unlogged</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the sequence is UNLOGGED. PostgreSQL specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -28790,6 +28915,67 @@ specific field. </p></td>
 
         
       
+        <h3 id="bytebase.v1.SystemTimeMetadata">SystemTimeMetadata</h3>
+        <p>SystemTimeMetadata is a SQL Server table's PERIOD FOR SYSTEM_TIME and its</p><p>SYSTEM_VERSIONING. The history table is a table of its own.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>start_column</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The period&#39;s start column, which the server generates AS ROW START. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>end_column</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The period&#39;s end column, which the server generates AS ROW END. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>system_versioning</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether SYSTEM_VERSIONING is ON. The history fields are empty when it is
+OFF. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>history_schema</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The schema of the history table. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>history_table</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name of the history table. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>history_retention_period</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The HISTORY_RETENTION_PERIOD as &#34;&lt;number&gt; &lt;unit&gt;&#34; with the unit DAY, WEEK,
+MONTH or YEAR. Empty for INFINITE. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="bytebase.v1.TableMetadata">TableMetadata</h3>
         <p>TableMetadata is the metadata for tables.</p>
 
@@ -29070,11 +29256,56 @@ not report it. OceanBase specific field. </p></td>
                 </tr>
               
                 <tr>
+                  <td>unlogged</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the table is UNLOGGED. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>row_level_security</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>force_row_level_security</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>policies</td>
+                  <td><a href="#bytebase.v1.PolicyMetadata">PolicyMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The row-level security policies on the table. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
                   <td>application_period</td>
                   <td><a href="#bytebase.v1.PeriodMetadata">PeriodMetadata</a></td>
                   <td></td>
                   <td><p>The application-time period of the table, PERIOD FOR name (start, end).
 MariaDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>system_time</td>
+                  <td><a href="#bytebase.v1.SystemTimeMetadata">SystemTimeMetadata</a></td>
+                  <td></td>
+                  <td><p>The table&#39;s PERIOD FOR SYSTEM_TIME and system versioning. Unset for a
+table without the period. SQL Server specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>data_compression</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a
+table with a clustered index, which states its own. SQL Server specific
+field. </p></td>
                 </tr>
               
             </tbody>

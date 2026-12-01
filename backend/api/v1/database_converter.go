@@ -478,6 +478,7 @@ func convertStoreIndexMetadata(index *metadatapb.IndexMetadata) *v1pb.IndexMetad
 		ParserProperties:  index.ParserProperties,
 		KeyBlockSize:      index.KeyBlockSize,
 		WithoutOverlaps:   index.WithoutOverlaps,
+		DataCompression:   index.DataCompression,
 	}
 }
 
@@ -570,6 +571,8 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 		RowLevelSecurity:       table.RowLevelSecurity,
 		ForceRowLevelSecurity:  table.ForceRowLevelSecurity,
 		Policies:               convertStorePolicies(table.Policies),
+		SystemTime:             convertStoreSystemTimeMetadata(table.SystemTime),
+		DataCompression:        table.DataCompression,
 	}
 	if p := table.ApplicationPeriod; p != nil {
 		t.ApplicationPeriod = &v1pb.PeriodMetadata{Name: p.Name, StartColumn: p.StartColumn, EndColumn: p.EndColumn}
@@ -656,6 +659,34 @@ func convertV1Policies(policies []*v1pb.PolicyMetadata) []*metadatapb.PolicyMeta
 		})
 	}
 	return result
+}
+
+func convertStoreSystemTimeMetadata(systemTime *metadatapb.SystemTimeMetadata) *v1pb.SystemTimeMetadata {
+	if systemTime == nil {
+		return nil
+	}
+	return &v1pb.SystemTimeMetadata{
+		StartColumn:            systemTime.StartColumn,
+		EndColumn:              systemTime.EndColumn,
+		SystemVersioning:       systemTime.SystemVersioning,
+		HistorySchema:          systemTime.HistorySchema,
+		HistoryTable:           systemTime.HistoryTable,
+		HistoryRetentionPeriod: systemTime.HistoryRetentionPeriod,
+	}
+}
+
+func convertV1SystemTimeMetadata(systemTime *v1pb.SystemTimeMetadata) *metadatapb.SystemTimeMetadata {
+	if systemTime == nil {
+		return nil
+	}
+	return &metadatapb.SystemTimeMetadata{
+		StartColumn:            systemTime.StartColumn,
+		EndColumn:              systemTime.EndColumn,
+		SystemVersioning:       systemTime.SystemVersioning,
+		HistorySchema:          systemTime.HistorySchema,
+		HistoryTable:           systemTime.HistoryTable,
+		HistoryRetentionPeriod: systemTime.HistoryRetentionPeriod,
+	}
 }
 
 func convertStoreTriggerMetadata(trigger *metadatapb.TriggerMetadata) *v1pb.TriggerMetadata {
@@ -848,6 +879,7 @@ func convertStoreColumnMetadata(column *metadatapb.ColumnMetadata) *v1pb.ColumnM
 		CharacterSetInherited:        column.CharsetInherited,
 		CollationInherited:           column.CollationInherited,
 		WithoutSystemVersioning:      column.WithoutSystemVersioning,
+		Sparse:                       column.IsSparse,
 	}
 	switch column.IdentityGeneration {
 	case metadatapb.ColumnMetadata_ALWAYS:
@@ -1318,6 +1350,7 @@ func convertV1IndexMetadata(index *v1pb.IndexMetadata) *metadatapb.IndexMetadata
 		ParserProperties:  index.ParserProperties,
 		KeyBlockSize:      index.KeyBlockSize,
 		WithoutOverlaps:   index.WithoutOverlaps,
+		DataCompression:   index.DataCompression,
 	}
 }
 
@@ -1568,6 +1601,8 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 		ForceRowLevelSecurity:  table.ForceRowLevelSecurity,
 		Policies:               convertV1Policies(table.Policies),
 		ExcludeConstraints:     convertV1ExcludeConstraints(table.ExcludeConstraints),
+		SystemTime:             convertV1SystemTimeMetadata(table.SystemTime),
+		DataCompression:        table.DataCompression,
 	}
 	if p := table.ApplicationPeriod; p != nil {
 		t.ApplicationPeriod = &metadatapb.PeriodMetadata{Name: p.Name, StartColumn: p.StartColumn, EndColumn: p.EndColumn}
@@ -1749,6 +1784,7 @@ func convertV1ColumnMetadata(column *v1pb.ColumnMetadata) *metadatapb.ColumnMeta
 		CharsetInherited:               column.CharacterSetInherited,
 		CollationInherited:             column.CollationInherited,
 		WithoutSystemVersioning:        column.WithoutSystemVersioning,
+		IsSparse:                       column.Sparse,
 	}
 
 	switch column.IdentityGeneration {

@@ -2204,10 +2204,11 @@ paths:
             format: int32
         - name: metadata.schemas.tables.columns.hasDefault
           in: query
-          description: The metadata.schemas.tables.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.tables.columns.default
           in: query
           description: The default value of column.
@@ -2409,6 +2410,12 @@ paths:
           schema:
             type: boolean
             title: without_system_versioning
+        - name: metadata.schemas.tables.columns.sparse
+          in: query
+          description: Whether the column is SPARSE. SQL Server specific field.
+          schema:
+            type: boolean
+            title: sparse
         - name: metadata.schemas.tables.indexes.name
           in: query
           description: The name is the name of an index.
@@ -2670,11 +2677,15 @@ paths:
             title: data_type
         - name: metadata.schemas.tables.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.tables.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -2848,6 +2859,15 @@ paths:
           schema:
             type: boolean
             title: without_overlaps
+        - name: metadata.schemas.tables.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.schemas.tables.engine
           in: query
           description: The engine is the engine of a table.
@@ -3283,11 +3303,15 @@ paths:
             title: data_type
         - name: metadata.schemas.tables.partitions.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.tables.partitions.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -3461,6 +3485,15 @@ paths:
           schema:
             type: boolean
             title: without_overlaps
+        - name: metadata.schemas.tables.partitions.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.schemas.tables.partitions.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -3827,6 +3860,68 @@ paths:
           schema:
             type: boolean
             title: has_materialized_view_log
+        - name: metadata.schemas.tables.unlogged
+          in: query
+          description: Whether the table is UNLOGGED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: unlogged
+        - name: metadata.schemas.tables.rowLevelSecurity
+          in: query
+          description: Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: row_level_security
+        - name: metadata.schemas.tables.forceRowLevelSecurity
+          in: query
+          description: Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: force_row_level_security
+        - name: metadata.schemas.tables.policies.name
+          in: query
+          description: The name is the name of the policy.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.tables.policies.restrictive
+          in: query
+          description: Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+          schema:
+            type: boolean
+            title: restrictive
+        - name: metadata.schemas.tables.policies.command
+          in: query
+          description: 'The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE.'
+          schema:
+            type: string
+            title: command
+        - name: metadata.schemas.tables.policies.roles
+          in: query
+          description: The roles the policy applies to; "public" is PUBLIC.
+          schema:
+            type: array
+            items:
+              type: string
+            title: roles
+        - name: metadata.schemas.tables.policies.usingExpression
+          in: query
+          description: The USING expression, or empty.
+          schema:
+            type: string
+            title: using_expression
+        - name: metadata.schemas.tables.policies.checkExpression
+          in: query
+          description: The WITH CHECK expression, or empty.
+          schema:
+            type: string
+            title: check_expression
+        - name: metadata.schemas.tables.policies.comment
+          in: query
+          description: The comment is the comment of the policy.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.tables.applicationPeriod.name
           in: query
           description: The name of the period.
@@ -3845,6 +3940,55 @@ paths:
           schema:
             type: string
             title: end_column
+        - name: metadata.schemas.tables.systemTime.startColumn
+          in: query
+          description: The period's start column, which the server generates AS ROW START.
+          schema:
+            type: string
+            title: start_column
+        - name: metadata.schemas.tables.systemTime.endColumn
+          in: query
+          description: The period's end column, which the server generates AS ROW END.
+          schema:
+            type: string
+            title: end_column
+        - name: metadata.schemas.tables.systemTime.systemVersioning
+          in: query
+          description: |-
+            Whether SYSTEM_VERSIONING is ON. The history fields are empty when it is
+             OFF.
+          schema:
+            type: boolean
+            title: system_versioning
+        - name: metadata.schemas.tables.systemTime.historySchema
+          in: query
+          description: The schema of the history table.
+          schema:
+            type: string
+            title: history_schema
+        - name: metadata.schemas.tables.systemTime.historyTable
+          in: query
+          description: The name of the history table.
+          schema:
+            type: string
+            title: history_table
+        - name: metadata.schemas.tables.systemTime.historyRetentionPeriod
+          in: query
+          description: |-
+            The HISTORY_RETENTION_PERIOD as "<number> <unit>" with the unit DAY, WEEK,
+             MONTH or YEAR. Empty for INFINITE.
+          schema:
+            type: string
+            title: history_retention_period
+        - name: metadata.schemas.tables.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a
+             table with a clustered index, which states its own. SQL Server specific
+             field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.schemas.externalTables.name
           in: query
           description: The name is the name of a external table.
@@ -3878,10 +4022,11 @@ paths:
             format: int32
         - name: metadata.schemas.externalTables.columns.hasDefault
           in: query
-          description: The metadata.schemas.externalTables.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.externalTables.columns.default
           in: query
           description: The default value of column.
@@ -4083,6 +4228,12 @@ paths:
           schema:
             type: boolean
             title: without_system_versioning
+        - name: metadata.schemas.externalTables.columns.sparse
+          in: query
+          description: Whether the column is SPARSE. SQL Server specific field.
+          schema:
+            type: boolean
+            title: sparse
         - name: metadata.schemas.externalTables.options
           in: query
           description: |-
@@ -4263,10 +4414,11 @@ paths:
             format: int32
         - name: metadata.schemas.views.columns.hasDefault
           in: query
-          description: The metadata.schemas.views.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.views.columns.default
           in: query
           description: The default value of column.
@@ -4468,6 +4620,12 @@ paths:
           schema:
             type: boolean
             title: without_system_versioning
+        - name: metadata.schemas.views.columns.sparse
+          in: query
+          description: Whether the column is SPARSE. SQL Server specific field.
+          schema:
+            type: boolean
+            title: sparse
         - name: metadata.schemas.views.triggers.name
           in: query
           description: The name is the name of the trigger.
@@ -4853,11 +5011,15 @@ paths:
             title: data_type
         - name: metadata.schemas.views.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.views.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -5031,6 +5193,15 @@ paths:
           schema:
             type: boolean
             title: without_overlaps
+        - name: metadata.schemas.views.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.schemas.functions.name
           in: query
           description: The name is the name of a function.
@@ -5623,11 +5794,15 @@ paths:
             title: data_type
         - name: metadata.schemas.materializedViews.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.materializedViews.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -5801,6 +5976,15 @@ paths:
           schema:
             type: boolean
             title: without_overlaps
+        - name: metadata.schemas.materializedViews.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.schemas.materializedViews.skipDump
           in: query
           description: The metadata.schemas.materializedViews.skipDump query parameter.
@@ -5822,10 +6006,11 @@ paths:
             format: int32
         - name: metadata.schemas.materializedViews.columns.hasDefault
           in: query
-          description: The metadata.schemas.materializedViews.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.materializedViews.columns.default
           in: query
           description: The default value of column.
@@ -6027,6 +6212,12 @@ paths:
           schema:
             type: boolean
             title: without_system_versioning
+        - name: metadata.schemas.materializedViews.columns.sparse
+          in: query
+          description: Whether the column is SPARSE. SQL Server specific field.
+          schema:
+            type: boolean
+            title: sparse
         - name: metadata.schemas.materializedViews.tablespace
           in: query
           description: |-
@@ -6349,11 +6540,15 @@ paths:
             title: data_type
         - name: metadata.schemas.materializedViews.partitions.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.materializedViews.partitions.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -6527,6 +6722,15 @@ paths:
           schema:
             type: boolean
             title: without_overlaps
+        - name: metadata.schemas.materializedViews.partitions.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.schemas.materializedViews.partitions.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -6758,6 +6962,12 @@ paths:
           schema:
             type: boolean
             title: sharded
+        - name: metadata.schemas.sequences.unlogged
+          in: query
+          description: Whether the sequence is UNLOGGED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: unlogged
         - name: metadata.schemas.events.name
           in: query
           description: The name of the event.
@@ -7319,11 +7529,15 @@ paths:
             title: data_type
         - name: metadata.schemas.otherIndexes.index.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.otherIndexes.index.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -7497,6 +7711,15 @@ paths:
           schema:
             type: boolean
             title: without_overlaps
+        - name: metadata.schemas.otherIndexes.index.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.characterSet
           in: query
           description: The character_set is the character set of a database.
@@ -10711,10 +10934,11 @@ paths:
             format: int32
         - name: metadata.schemas.tables.columns.hasDefault
           in: query
-          description: The metadata.schemas.tables.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.tables.columns.default
           in: query
           description: The default value of column.
@@ -10916,6 +11140,12 @@ paths:
           schema:
             type: boolean
             title: without_system_versioning
+        - name: metadata.schemas.tables.columns.sparse
+          in: query
+          description: Whether the column is SPARSE. SQL Server specific field.
+          schema:
+            type: boolean
+            title: sparse
         - name: metadata.schemas.tables.indexes.name
           in: query
           description: The name is the name of an index.
@@ -11177,11 +11407,15 @@ paths:
             title: data_type
         - name: metadata.schemas.tables.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.tables.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -11355,6 +11589,15 @@ paths:
           schema:
             type: boolean
             title: without_overlaps
+        - name: metadata.schemas.tables.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.schemas.tables.engine
           in: query
           description: The engine is the engine of a table.
@@ -11790,11 +12033,15 @@ paths:
             title: data_type
         - name: metadata.schemas.tables.partitions.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.tables.partitions.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -11968,6 +12215,15 @@ paths:
           schema:
             type: boolean
             title: without_overlaps
+        - name: metadata.schemas.tables.partitions.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.schemas.tables.partitions.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -12334,6 +12590,68 @@ paths:
           schema:
             type: boolean
             title: has_materialized_view_log
+        - name: metadata.schemas.tables.unlogged
+          in: query
+          description: Whether the table is UNLOGGED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: unlogged
+        - name: metadata.schemas.tables.rowLevelSecurity
+          in: query
+          description: Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: row_level_security
+        - name: metadata.schemas.tables.forceRowLevelSecurity
+          in: query
+          description: Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: force_row_level_security
+        - name: metadata.schemas.tables.policies.name
+          in: query
+          description: The name is the name of the policy.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.tables.policies.restrictive
+          in: query
+          description: Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+          schema:
+            type: boolean
+            title: restrictive
+        - name: metadata.schemas.tables.policies.command
+          in: query
+          description: 'The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE.'
+          schema:
+            type: string
+            title: command
+        - name: metadata.schemas.tables.policies.roles
+          in: query
+          description: The roles the policy applies to; "public" is PUBLIC.
+          schema:
+            type: array
+            items:
+              type: string
+            title: roles
+        - name: metadata.schemas.tables.policies.usingExpression
+          in: query
+          description: The USING expression, or empty.
+          schema:
+            type: string
+            title: using_expression
+        - name: metadata.schemas.tables.policies.checkExpression
+          in: query
+          description: The WITH CHECK expression, or empty.
+          schema:
+            type: string
+            title: check_expression
+        - name: metadata.schemas.tables.policies.comment
+          in: query
+          description: The comment is the comment of the policy.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.tables.applicationPeriod.name
           in: query
           description: The name of the period.
@@ -12352,6 +12670,55 @@ paths:
           schema:
             type: string
             title: end_column
+        - name: metadata.schemas.tables.systemTime.startColumn
+          in: query
+          description: The period's start column, which the server generates AS ROW START.
+          schema:
+            type: string
+            title: start_column
+        - name: metadata.schemas.tables.systemTime.endColumn
+          in: query
+          description: The period's end column, which the server generates AS ROW END.
+          schema:
+            type: string
+            title: end_column
+        - name: metadata.schemas.tables.systemTime.systemVersioning
+          in: query
+          description: |-
+            Whether SYSTEM_VERSIONING is ON. The history fields are empty when it is
+             OFF.
+          schema:
+            type: boolean
+            title: system_versioning
+        - name: metadata.schemas.tables.systemTime.historySchema
+          in: query
+          description: The schema of the history table.
+          schema:
+            type: string
+            title: history_schema
+        - name: metadata.schemas.tables.systemTime.historyTable
+          in: query
+          description: The name of the history table.
+          schema:
+            type: string
+            title: history_table
+        - name: metadata.schemas.tables.systemTime.historyRetentionPeriod
+          in: query
+          description: |-
+            The HISTORY_RETENTION_PERIOD as "<number> <unit>" with the unit DAY, WEEK,
+             MONTH or YEAR. Empty for INFINITE.
+          schema:
+            type: string
+            title: history_retention_period
+        - name: metadata.schemas.tables.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a
+             table with a clustered index, which states its own. SQL Server specific
+             field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.schemas.externalTables.name
           in: query
           description: The name is the name of a external table.
@@ -12385,10 +12752,11 @@ paths:
             format: int32
         - name: metadata.schemas.externalTables.columns.hasDefault
           in: query
-          description: The metadata.schemas.externalTables.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.externalTables.columns.default
           in: query
           description: The default value of column.
@@ -12590,6 +12958,12 @@ paths:
           schema:
             type: boolean
             title: without_system_versioning
+        - name: metadata.schemas.externalTables.columns.sparse
+          in: query
+          description: Whether the column is SPARSE. SQL Server specific field.
+          schema:
+            type: boolean
+            title: sparse
         - name: metadata.schemas.externalTables.options
           in: query
           description: |-
@@ -12770,10 +13144,11 @@ paths:
             format: int32
         - name: metadata.schemas.views.columns.hasDefault
           in: query
-          description: The metadata.schemas.views.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.views.columns.default
           in: query
           description: The default value of column.
@@ -12975,6 +13350,12 @@ paths:
           schema:
             type: boolean
             title: without_system_versioning
+        - name: metadata.schemas.views.columns.sparse
+          in: query
+          description: Whether the column is SPARSE. SQL Server specific field.
+          schema:
+            type: boolean
+            title: sparse
         - name: metadata.schemas.views.triggers.name
           in: query
           description: The name is the name of the trigger.
@@ -13360,11 +13741,15 @@ paths:
             title: data_type
         - name: metadata.schemas.views.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.views.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -13538,6 +13923,15 @@ paths:
           schema:
             type: boolean
             title: without_overlaps
+        - name: metadata.schemas.views.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.schemas.functions.name
           in: query
           description: The name is the name of a function.
@@ -14130,11 +14524,15 @@ paths:
             title: data_type
         - name: metadata.schemas.materializedViews.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.materializedViews.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -14308,6 +14706,15 @@ paths:
           schema:
             type: boolean
             title: without_overlaps
+        - name: metadata.schemas.materializedViews.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.schemas.materializedViews.skipDump
           in: query
           description: The metadata.schemas.materializedViews.skipDump query parameter.
@@ -14329,10 +14736,11 @@ paths:
             format: int32
         - name: metadata.schemas.materializedViews.columns.hasDefault
           in: query
-          description: The metadata.schemas.materializedViews.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.materializedViews.columns.default
           in: query
           description: The default value of column.
@@ -14534,6 +14942,12 @@ paths:
           schema:
             type: boolean
             title: without_system_versioning
+        - name: metadata.schemas.materializedViews.columns.sparse
+          in: query
+          description: Whether the column is SPARSE. SQL Server specific field.
+          schema:
+            type: boolean
+            title: sparse
         - name: metadata.schemas.materializedViews.tablespace
           in: query
           description: |-
@@ -14856,11 +15270,15 @@ paths:
             title: data_type
         - name: metadata.schemas.materializedViews.partitions.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.materializedViews.partitions.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -15034,6 +15452,15 @@ paths:
           schema:
             type: boolean
             title: without_overlaps
+        - name: metadata.schemas.materializedViews.partitions.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.schemas.materializedViews.partitions.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -15265,6 +15692,12 @@ paths:
           schema:
             type: boolean
             title: sharded
+        - name: metadata.schemas.sequences.unlogged
+          in: query
+          description: Whether the sequence is UNLOGGED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: unlogged
         - name: metadata.schemas.events.name
           in: query
           description: The name of the event.
@@ -15826,11 +16259,15 @@ paths:
             title: data_type
         - name: metadata.schemas.otherIndexes.index.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.otherIndexes.index.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -16004,6 +16441,15 @@ paths:
           schema:
             type: boolean
             title: without_overlaps
+        - name: metadata.schemas.otherIndexes.index.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
         - name: metadata.characterSet
           in: query
           description: The character_set is the character set of a database.
@@ -25242,6 +25688,8 @@ components:
         hasDefault:
           type: boolean
           title: has_default
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
+          readOnly: true
         default:
           type: string
           title: default
@@ -25394,6 +25842,10 @@ components:
           description: |-
             Whether the column of a system-versioned table is declared WITHOUT SYSTEM
              VERSIONING. MariaDB specific field.
+        sparse:
+          type: boolean
+          title: sparse
+          description: Whether the column is SPARSE. SQL Server specific field.
       title: ColumnMetadata
       additionalProperties: false
       description: ColumnMetadata is the metadata for columns.
@@ -27305,13 +27757,19 @@ components:
           type: integer
           title: srid
           format: int32
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
         constraints:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.DimensionConstraint'
           title: constraints
-          description: Coordinate system constraints
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
         operatorClass:
           type: string
           title: operator_class
@@ -29300,6 +29758,13 @@ components:
             Whether the key ends in the table's application-time period, declared
              WITHOUT OVERLAPS; the last two expressions are then the period's end and
              start columns. MariaDB specific field.
+        dataCompression:
+          type: string
+          title: data_compression
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
       title: IndexMetadata
       additionalProperties: false
       description: IndexMetadata is the metadata for indexes.
@@ -33269,6 +33734,42 @@ components:
       title: PolicyDelta
       additionalProperties: false
       description: Describes changes between two IAM policies.
+    bytebase.v1.PolicyMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the policy.
+        restrictive:
+          type: boolean
+          title: restrictive
+          description: Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+        command:
+          type: string
+          title: command
+          description: 'The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE.'
+        roles:
+          type: array
+          items:
+            type: string
+          title: roles
+          description: The roles the policy applies to; "public" is PUBLIC.
+        usingExpression:
+          type: string
+          title: using_expression
+          description: The USING expression, or empty.
+        checkExpression:
+          type: string
+          title: check_expression
+          description: The WITH CHECK expression, or empty.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of the policy.
+      title: PolicyMetadata
+      additionalProperties: false
+      description: PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
     bytebase.v1.PolicyResourceType:
       type: string
       title: PolicyResourceType
@@ -36523,6 +37024,10 @@ components:
           type: boolean
           title: sharded
           description: Whether the sequence is sharded (SHARD). Oracle specific field.
+        unlogged:
+          type: boolean
+          title: unlogged
+          description: Whether the sequence is UNLOGGED. PostgreSQL specific field.
       title: SequenceMetadata
       additionalProperties: false
     bytebase.v1.ServiceAccount:
@@ -37352,6 +37857,42 @@ components:
       title: SynonymMetadata
       additionalProperties: false
       description: SynonymMetadata is the metadata for a synonym.
+    bytebase.v1.SystemTimeMetadata:
+      type: object
+      properties:
+        startColumn:
+          type: string
+          title: start_column
+          description: The period's start column, which the server generates AS ROW START.
+        endColumn:
+          type: string
+          title: end_column
+          description: The period's end column, which the server generates AS ROW END.
+        systemVersioning:
+          type: boolean
+          title: system_versioning
+          description: |-
+            Whether SYSTEM_VERSIONING is ON. The history fields are empty when it is
+             OFF.
+        historySchema:
+          type: string
+          title: history_schema
+          description: The schema of the history table.
+        historyTable:
+          type: string
+          title: history_table
+          description: The name of the history table.
+        historyRetentionPeriod:
+          type: string
+          title: history_retention_period
+          description: |-
+            The HISTORY_RETENTION_PERIOD as "<number> <unit>" with the unit DAY, WEEK,
+             MONTH or YEAR. Empty for INFINITE.
+      title: SystemTimeMetadata
+      additionalProperties: false
+      description: |-
+        SystemTimeMetadata is a SQL Server table's PERIOD FOR SYSTEM_TIME and its
+         SYSTEM_VERSIONING. The history table is a table of its own.
     bytebase.v1.TableCatalog:
       type: object
       anyOf:
@@ -37608,6 +38149,24 @@ components:
           description: |-
             Whether the table has a materialized view log. Unset when the engine does
              not report it. OceanBase specific field.
+        unlogged:
+          type: boolean
+          title: unlogged
+          description: Whether the table is UNLOGGED. PostgreSQL specific field.
+        rowLevelSecurity:
+          type: boolean
+          title: row_level_security
+          description: Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+        forceRowLevelSecurity:
+          type: boolean
+          title: force_row_level_security
+          description: Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+        policies:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PolicyMetadata'
+          title: policies
+          description: The row-level security policies on the table. PostgreSQL specific field.
         applicationPeriod:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.PeriodMetadata'
@@ -37615,6 +38174,20 @@ components:
           description: |-
             The application-time period of the table, PERIOD FOR name (start, end).
              MariaDB specific field.
+        systemTime:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.SystemTimeMetadata'
+          title: system_time
+          description: |-
+            The table's PERIOD FOR SYSTEM_TIME and system versioning. Unset for a
+             table without the period. SQL Server specific field.
+        dataCompression:
+          type: string
+          title: data_compression
+          description: |-
+            The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a
+             table with a clustered index, which states its own. SQL Server specific
+             field.
       title: TableMetadata
       additionalProperties: false
       description: TableMetadata is the metadata for tables.

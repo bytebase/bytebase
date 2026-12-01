@@ -1849,6 +1849,13 @@ export declare type SequenceMetadata = Message<"bytebase.v1.SequenceMetadata"> &
    * @generated from field: bool sharded = 19;
    */
   sharded: boolean;
+
+  /**
+   * Whether the sequence is UNLOGGED. PostgreSQL specific field.
+   *
+   * @generated from field: bool unlogged = 20;
+   */
+  unlogged: boolean;
 };
 
 /**
@@ -2310,12 +2317,57 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
   hasMaterializedViewLog?: boolean | undefined;
 
   /**
+   * Whether the table is UNLOGGED. PostgreSQL specific field.
+   *
+   * @generated from field: bool unlogged = 38;
+   */
+  unlogged: boolean;
+
+  /**
+   * Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+   *
+   * @generated from field: bool row_level_security = 39;
+   */
+  rowLevelSecurity: boolean;
+
+  /**
+   * Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+   *
+   * @generated from field: bool force_row_level_security = 40;
+   */
+  forceRowLevelSecurity: boolean;
+
+  /**
+   * The row-level security policies on the table. PostgreSQL specific field.
+   *
+   * @generated from field: repeated bytebase.v1.PolicyMetadata policies = 41;
+   */
+  policies: PolicyMetadata[];
+
+  /**
    * The application-time period of the table, PERIOD FOR name (start, end).
    * MariaDB specific field.
    *
-   * @generated from field: bytebase.v1.PeriodMetadata application_period = 38;
+   * @generated from field: bytebase.v1.PeriodMetadata application_period = 42;
    */
   applicationPeriod?: PeriodMetadata | undefined;
+
+  /**
+   * The table's PERIOD FOR SYSTEM_TIME and system versioning. Unset for a
+   * table without the period. SQL Server specific field.
+   *
+   * @generated from field: bytebase.v1.SystemTimeMetadata system_time = 43;
+   */
+  systemTime?: SystemTimeMetadata | undefined;
+
+  /**
+   * The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a
+   * table with a clustered index, which states its own. SQL Server specific
+   * field.
+   *
+   * @generated from field: string data_compression = 44;
+   */
+  dataCompression: string;
 };
 
 /**
@@ -2323,6 +2375,68 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
  * Use `create(TableMetadataSchema)` to create a new message.
  */
 export declare const TableMetadataSchema: GenMessage<TableMetadata>;
+
+/**
+ * PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
+ *
+ * @generated from message bytebase.v1.PolicyMetadata
+ */
+export declare type PolicyMetadata = Message<"bytebase.v1.PolicyMetadata"> & {
+  /**
+   * The name is the name of the policy.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+   *
+   * @generated from field: bool restrictive = 2;
+   */
+  restrictive: boolean;
+
+  /**
+   * The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE.
+   *
+   * @generated from field: string command = 3;
+   */
+  command: string;
+
+  /**
+   * The roles the policy applies to; "public" is PUBLIC.
+   *
+   * @generated from field: repeated string roles = 4;
+   */
+  roles: string[];
+
+  /**
+   * The USING expression, or empty.
+   *
+   * @generated from field: string using_expression = 5;
+   */
+  usingExpression: string;
+
+  /**
+   * The WITH CHECK expression, or empty.
+   *
+   * @generated from field: string check_expression = 6;
+   */
+  checkExpression: string;
+
+  /**
+   * The comment is the comment of the policy.
+   *
+   * @generated from field: string comment = 7;
+   */
+  comment: string;
+};
+
+/**
+ * Describes the message bytebase.v1.PolicyMetadata.
+ * Use `create(PolicyMetadataSchema)` to create a new message.
+ */
+export declare const PolicyMetadataSchema: GenMessage<PolicyMetadata>;
 
 /**
  * PeriodMetadata is a period a table declares over two of its columns.
@@ -2357,6 +2471,64 @@ export declare type PeriodMetadata = Message<"bytebase.v1.PeriodMetadata"> & {
  * Use `create(PeriodMetadataSchema)` to create a new message.
  */
 export declare const PeriodMetadataSchema: GenMessage<PeriodMetadata>;
+
+/**
+ * SystemTimeMetadata is a SQL Server table's PERIOD FOR SYSTEM_TIME and its
+ * SYSTEM_VERSIONING. The history table is a table of its own.
+ *
+ * @generated from message bytebase.v1.SystemTimeMetadata
+ */
+export declare type SystemTimeMetadata = Message<"bytebase.v1.SystemTimeMetadata"> & {
+  /**
+   * The period's start column, which the server generates AS ROW START.
+   *
+   * @generated from field: string start_column = 1;
+   */
+  startColumn: string;
+
+  /**
+   * The period's end column, which the server generates AS ROW END.
+   *
+   * @generated from field: string end_column = 2;
+   */
+  endColumn: string;
+
+  /**
+   * Whether SYSTEM_VERSIONING is ON. The history fields are empty when it is
+   * OFF.
+   *
+   * @generated from field: bool system_versioning = 3;
+   */
+  systemVersioning: boolean;
+
+  /**
+   * The schema of the history table.
+   *
+   * @generated from field: string history_schema = 4;
+   */
+  historySchema: string;
+
+  /**
+   * The name of the history table.
+   *
+   * @generated from field: string history_table = 5;
+   */
+  historyTable: string;
+
+  /**
+   * The HISTORY_RETENTION_PERIOD as "<number> <unit>" with the unit DAY, WEEK,
+   * MONTH or YEAR. Empty for INFINITE.
+   *
+   * @generated from field: string history_retention_period = 6;
+   */
+  historyRetentionPeriod: string;
+};
+
+/**
+ * Describes the message bytebase.v1.SystemTimeMetadata.
+ * Use `create(SystemTimeMetadataSchema)` to create a new message.
+ */
+export declare const SystemTimeMetadataSchema: GenMessage<SystemTimeMetadata>;
 
 /**
  * CheckConstraintMetadata is the metadata for check constraints.
@@ -2732,6 +2904,8 @@ export declare type ColumnMetadata = Message<"bytebase.v1.ColumnMetadata"> & {
   position: number;
 
   /**
+   * Whether default is non-empty. Ignored on input, where default alone decides.
+   *
    * @generated from field: bool has_default = 3;
    */
   hasDefault: boolean;
@@ -2935,6 +3109,13 @@ export declare type ColumnMetadata = Message<"bytebase.v1.ColumnMetadata"> & {
    * @generated from field: bool without_system_versioning = 27;
    */
   withoutSystemVersioning: boolean;
+
+  /**
+   * Whether the column is SPARSE. SQL Server specific field.
+   *
+   * @generated from field: bool sparse = 28;
+   */
+  sparse: boolean;
 };
 
 /**
@@ -3921,16 +4102,20 @@ export declare type DimensionalConfig = Message<"bytebase.v1.DimensionalConfig">
   dataType: string;
 
   /**
-   * Spatial reference system identifier (SRID)
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
    *
-   * @generated from field: int32 srid = 3;
+   * @generated from field: int32 srid = 3 [deprecated = true];
+   * @deprecated
    */
   srid: number;
 
   /**
-   * Coordinate system constraints
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input.
    *
-   * @generated from field: repeated bytebase.v1.DimensionConstraint constraints = 4;
+   * @generated from field: repeated bytebase.v1.DimensionConstraint constraints = 4 [deprecated = true];
+   * @deprecated
    */
   constraints: DimensionConstraint[];
 
@@ -3966,6 +4151,7 @@ export declare const DimensionalConfigSchema: GenMessage<DimensionalConfig>;
  * DimensionConstraint defines constraints for a spatial dimension.
  *
  * @generated from message bytebase.v1.DimensionConstraint
+ * @deprecated
  */
 export declare type DimensionConstraint = Message<"bytebase.v1.DimensionConstraint"> & {
   /**
@@ -4000,6 +4186,7 @@ export declare type DimensionConstraint = Message<"bytebase.v1.DimensionConstrai
 /**
  * Describes the message bytebase.v1.DimensionConstraint.
  * Use `create(DimensionConstraintSchema)` to create a new message.
+ * @deprecated
  */
 export declare const DimensionConstraintSchema: GenMessage<DimensionConstraint>;
 
@@ -4211,6 +4398,15 @@ export declare type IndexMetadata = Message<"bytebase.v1.IndexMetadata"> & {
    * @generated from field: bool without_overlaps = 27;
    */
   withoutOverlaps: boolean;
+
+  /**
+   * The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+   * COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+   * Server specific field.
+   *
+   * @generated from field: string data_compression = 28;
+   */
+  dataCompression: string;
 };
 
 /**

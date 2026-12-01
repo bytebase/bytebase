@@ -1288,6 +1288,15 @@ message TableMetadata {
   // The application-time period of the table, PERIOD FOR name (start, end).
   // MariaDB specific field.
   PeriodMetadata application_period = 42;
+
+  // The table's PERIOD FOR SYSTEM_TIME and system versioning. Unset for a
+  // table without the period. SQL Server specific field.
+  SystemTimeMetadata system_time = 43;
+
+  // The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a
+  // table with a clustered index, which states its own. SQL Server specific
+  // field.
+  string data_compression = 44;
 }
 
 // PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
@@ -1324,6 +1333,30 @@ message PeriodMetadata {
 
   // The column holding the period's end.
   string end_column = 3;
+}
+
+// SystemTimeMetadata is a SQL Server table's PERIOD FOR SYSTEM_TIME and its
+// SYSTEM_VERSIONING. The history table is a table of its own.
+message SystemTimeMetadata {
+  // The period's start column, which the server generates AS ROW START.
+  string start_column = 1;
+
+  // The period's end column, which the server generates AS ROW END.
+  string end_column = 2;
+
+  // Whether SYSTEM_VERSIONING is ON. The history fields are empty when it is
+  // OFF.
+  bool system_versioning = 3;
+
+  // The schema of the history table.
+  string history_schema = 4;
+
+  // The name of the history table.
+  string history_table = 5;
+
+  // The HISTORY_RETENTION_PERIOD as "<number> <unit>" with the unit DAY, WEEK,
+  // MONTH or YEAR. Empty for INFINITE.
+  string history_retention_period = 6;
 }
 
 // CheckConstraintMetadata is the metadata for check constraints.
@@ -1594,6 +1627,9 @@ message ColumnMetadata {
   // Whether the column of a system-versioned table is declared WITHOUT SYSTEM
   // VERSIONING. MariaDB specific field.
   bool without_system_versioning = 27;
+
+  // Whether the column is SPARSE. SQL Server specific field.
+  bool sparse = 28;
 }
 
 message GenerationMetadata {
@@ -2061,6 +2097,11 @@ message IndexMetadata {
   // WITHOUT OVERLAPS; the last two expressions are then the period's end and
   // start columns. MariaDB specific field.
   bool without_overlaps = 27;
+
+  // The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+  // COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+  // Server specific field.
+  string data_compression = 28;
 }
 
 // IndexConstraintMetadata is the metadata for a constraint an index enforces.
