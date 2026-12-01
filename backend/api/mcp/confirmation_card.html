@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bytebase confirmation</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: var(--color-background-primary, light-dark(#ffffff, #1f1e1d));
+  --panel: var(--color-background-secondary, light-dark(#f5f4ef, #2a2927));
+  --ink: var(--color-text-primary, light-dark(#141413, #f0eee6));
+  --mute: var(--color-text-secondary, light-dark(#5e5d59, #b0aea5));
+  --line: var(--color-border-primary, light-dark(#d9d7ce, #45443f));
+  --bad: var(--color-text-danger, light-dark(#b3261e, #ff8a80));
+  --radius: var(--border-radius-md, 8px);
+  --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; padding: 14px 16px; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--font-sans, system-ui, -apple-system, sans-serif); }
+[hidden] { display: none !important; }
+h1 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--mute); }
+.message { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 12px; }
+fieldset { border: 0; margin: 0 0 12px; padding: 0; }
+legend { padding: 0; font-weight: 600; margin-bottom: 6px; }
+label.option { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; cursor: pointer; }
+label.option input { margin-top: 3px; }
+.description { color: var(--mute); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
+.description.code, .outcome pre { font-family: var(--mono); font-size: 13px; color: var(--ink); background: var(--panel); border-radius: var(--radius); padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+button { font: inherit; font-weight: 500; border-radius: var(--radius); padding: 7px 14px; min-height: 36px; cursor: pointer; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+button:disabled { opacity: .55; cursor: default; }
+.outcome pre { max-height: 17em; overflow: auto; }
+.outcome p { margin: 0; }
+.outcome.bad p:first-child { color: var(--bad); }
+.note { color: var(--mute); font-size: 13px; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<h1>Bytebase confirmation</h1>
+<div id="waiting" class="note">Loading the confirmation…</div>
+<form id="form" hidden>
+  <p id="message" class="message"></p>
+  <div id="fields"></div>
+  <div class="actions">
+    <button id="accept" class="primary" type="submit">Accept</button>
+    <button id="decline" type="button">Decline</button>
+  </div>
+</form>
+<div id="outcome" class="outcome" hidden>
+  <p id="outcome-line"></p>
+  <pre id="outcome-text" hidden></pre>
+  <p id="outcome-note" class="note" hidden></p>
+</div>
+<script>
+"use strict";
+// The confirmation card: an MCP Apps view (SEP-1865). It shows one form a
+// Bytebase tool asked, and sends the user's answer to answer_confirmation_card.
+// Message shapes follow the extension's SDK schema, which hosts validate
+// against; its specification's prose shows ui/message with one content block
+// where the schema takes a list.
+const CARD_KEY = "__BYTEBASE_CARD_KEY__";
+const ANSWER_TOOL = "answer_confirmation_card";
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+
+// JSON-RPC over postMessage with the host, which is this frame's parent.
+const pending = new Map();
+let nextID = 1;
+const post = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+const notify = (method, params) => post({ method, params });
+const request = (method, params) =>
+  new Promise((resolve, reject) => {
+    const id = nextID++;
+    pending.set(id, { resolve, reject });
+    post({ id, method, params });
+  });
+
+let host = {};
+let current;
+
+function applyContext(context) {
+  if (!context) return;
+  if (context.theme === "light" || context.theme === "dark") document.documentElement.style.colorScheme = context.theme;
+  for (const [name, value] of Object.entries(context.styles?.variables ?? {})) {
+    if (typeof value === "string") document.documentElement.style.setProperty(name, value);
+  }
+}
+
+window.addEventListener("message", (event) => {
+  const message = event.data;
+  if (event.source !== window.parent || !message || message.jsonrpc !== "2.0") return;
+  if (message.method === undefined) {
+    const waiting = pending.get(message.id);
+    if (!waiting) return;
+    pending.delete(message.id);
+    if (message.error) waiting.reject(new Error(message.error.message ?? "the request failed"));
+    else waiting.resolve(message.result ?? {});
+    return;
+  }
+  if (message.method === "ui/notifications/tool-result") showResult(message.params ?? {});
+  else if (message.method === "ui/notifications/host-context-changed") applyContext(message.params);
+  else if (message.id !== undefined) {
+    // A request from the host. It waits for an answer before it removes the view.
+    if (message.method === "ui/resource-teardown" || message.method === "ping") post({ id: message.id, result: {} });
+    else post({ id: message.id, error: { code: -32601, message: "Method not found" } });
+  }
+});
+
+// A confirmation form has one field: a required choice (confirmChoice.schema
+// and askToRun on the server). Anything else is not a question to answer.
+const formIn = (result) => {
+  const form = result.structuredContent?.bytebaseForm;
+  const schema = form?.requestedSchema;
+  const names = Object.keys(schema?.properties ?? {});
+  if (typeof form?.id !== "string" || form.id === "" || names.length !== 1 || !schema.required?.includes(names[0])) return undefined;
+  const choice = schema.properties[names[0]];
+  if (!Array.isArray(choice?.oneOf) || choice.oneOf.length === 0) return undefined;
+  return { id: form.id, message: form.message ?? "", name: names[0], choice };
+};
+const textOf = (result) =>
+  (result.content ?? [])
+    .map((block) => (block.type === "text" ? block.text : ""))
+    .filter((text) => text.length > 0)
+    .join("\n");
+
+const pickedOption = () => {
+  const value = $("fields").querySelector("input:checked")?.value;
+  return current?.choice.oneOf.find((option) => String(option.const) === value);
+};
+
+// The button says what accepting does.
+function refreshAccept() {
+  const option = pickedOption();
+  $("accept").disabled = !option;
+  $("accept").textContent = option ? (option.title ?? String(option.const)) : "Accept";
+}
+
+function showForm(form) {
+  current = form;
+  $("waiting").hidden = true;
+  $("outcome").hidden = true;
+  $("message").textContent = form.message;
+  const node = el("fieldset");
+  node.append(el("legend", undefined, form.choice.title ?? form.name));
+  for (const option of form.choice.oneOf) {
+    const label = el("label", "option");
+    const input = el("input");
+    input.type = "radio";
+    input.name = "choice";
+    input.value = String(option.const);
+    // Only the form's own default is chosen for the user.
+    input.checked = form.choice.default !== undefined && String(form.choice.default) === input.value;
+    label.append(input, el("span", undefined, option.title ?? input.value));
+    node.append(label);
+  }
+  // A description of several lines is a statement or a list, so it keeps its line breaks.
+  const description = form.choice.description;
+  if (description) node.append(el("p", description.includes("\n") ? "description code" : "description", description));
+  $("fields").replaceChildren(node);
+  refreshAccept();
+  $("decline").disabled = false;
+  $("form").hidden = false;
+}
+
+function showOutcome(line, text, bad) {
+  $("waiting").hidden = true;
+  $("form").hidden = true;
+  $("outcome").className = bad ? "outcome bad" : "outcome";
+  $("outcome-line").textContent = line;
+  $("outcome-text").textContent = text;
+  $("outcome-text").hidden = text.length === 0;
+  $("outcome-note").hidden = true;
+  $("outcome").hidden = false;
+}
+
+function showResult(result) {
+  const form = formIn(result);
+  if (form) showForm(form);
+  else showOutcome("There is nothing to confirm here.", textOf(result), true);
+}
+
+// Gives the agent Bytebase's result as context, and reports whether it has it.
+// The result is a tool's output, so it never goes in a message, which the agent
+// reads as the user's own words.
+async function giveResult(outcome) {
+  if (outcome.length === 0) return true;
+  if (!host.hostCapabilities?.updateModelContext) return false;
+  try {
+    await request("ui/update-model-context", { content: [{ type: "text", text: `Bytebase's result for the confirmation the user answered in the card:\n${outcome}` }] });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Starts the agent's turn with a message in the user's name, and tells the
+// user when the agent did not get it.
+async function say(line) {
+  let told = false;
+  if (host.hostCapabilities?.message) {
+    try {
+      told = !(await request("ui/message", { role: "user", content: [{ type: "text", text: line }] })).isError;
+    } catch {
+      told = false;
+    }
+  }
+  if (told) return;
+  $("outcome-note").textContent = "The assistant was not told. Tell it what you chose.";
+  $("outcome-note").hidden = false;
+}
+
+async function answer(action) {
+  const form = current;
+  const option = pickedOption();
+  if (!form || (action === "accept" && !option)) return;
+  const label = action === "accept" ? (option.title ?? String(option.const)) : "Decline";
+  const chose = action === "accept" ? `I answered Bytebase's confirmation card: ${label}.` : "I declined Bytebase's confirmation card.";
+  $("accept").disabled = true;
+  $("decline").disabled = true;
+  let result;
+  try {
+    result = await request("tools/call", { name: ANSWER_TOOL, arguments: { id: form.id, key: CARD_KEY, action, ...(action === "accept" ? { content: { [form.name]: option.const } } : {}) } });
+  } catch (err) {
+    // The host failed the call. Bytebase may have acted before it did.
+    showOutcome("The card got no answer from Bytebase, so it cannot tell whether anything changed. Check before you ask again.", String(err.message ?? err), true);
+    await say(`${chose} The card got no answer from Bytebase, so I cannot tell whether anything changed. Check before you ask me again.`);
+    return;
+  }
+  current = undefined;
+  const text = textOf(result);
+  // A card drawn again after its confirmation was acted on: the click did
+  // nothing, so the agent is not told that the user answered.
+  if (result.structuredContent?.bytebaseCardNotAnswered) {
+    showOutcome(text, "", true);
+    return;
+  }
+  showOutcome(action === "accept" ? `You chose: ${label}` : "You declined.", text, Boolean(result.isError));
+  await say((await giveResult(text)) ? chose : `${chose} The card shows me Bytebase's result, and you do not have it. Ask me what it says.`);
+}
+
+$("form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  answer("accept");
+});
+$("decline").addEventListener("click", () => answer("decline"));
+$("fields").addEventListener("input", refreshAccept);
+
+// The host sizes the frame to what the view reports.
+let reported = "";
+let measuring = false;
+function reportSize() {
+  if (measuring) return;
+  measuring = true;
+  requestAnimationFrame(() => {
+    measuring = false;
+    const root = document.documentElement;
+    const height = root.style.height;
+    root.style.height = "max-content";
+    const size = { width: Math.ceil(window.innerWidth), height: Math.ceil(root.getBoundingClientRect().height) };
+    root.style.height = height;
+    if (`${size.width}x${size.height}` === reported) return;
+    reported = `${size.width}x${size.height}`;
+    notify("ui/notifications/size-changed", size);
+  });
+}
+
+// A host keeps the frame hidden, and sends nothing, until the view says it is
+// initialized. So the view says so once, whether or not the host's answer to
+// ui/initialize arrives.
+let initialized = false;
+function sayInitialized() {
+  if (initialized) return;
+  initialized = true;
+  notify("ui/notifications/initialized", {});
+  const observer = new ResizeObserver(reportSize);
+  observer.observe(document.documentElement);
+  observer.observe(document.body);
+  reportSize();
+}
+setTimeout(sayInitialized, 2000);
+request("ui/initialize", { appInfo: { name: "bytebase-confirmation-card", version: "1" }, appCapabilities: {}, protocolVersion: "2026-01-26" })
+  .then((result) => {
+    host = result;
+    applyContext(result.hostContext);
+  })
+  .catch(() => undefined)
+  .finally(sayInitialized);
+</script>
+</body>
+</html>
