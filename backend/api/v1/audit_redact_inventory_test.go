@@ -1194,6 +1194,8 @@ var auditRecordedFields = []string{
 	"bytebase.v1.User.name",
 	"bytebase.v1.User.title",
 	"bytebase.v1.User.workspace",
+	"bytebase.v1.UserDefinedTypeMetadata.base_type",
+	"bytebase.v1.UserDefinedTypeMetadata.name",
 	"bytebase.v1.VCSUser.display_name",
 	"bytebase.v1.VCSUser.user_id",
 	"bytebase.v1.VCSUser.user_name",

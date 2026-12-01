@@ -447,6 +447,28 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 				SkipDump:         domain.SkipDump,
 			})
 		}
+		for _, userType := range schema.UserDefinedTypes {
+			if userType == nil {
+				continue
+			}
+			v1UserType := &v1pb.UserDefinedTypeMetadata{
+				Name:             userType.Name,
+				BaseType:         userType.BaseType,
+				Nullable:         userType.Nullable,
+				CheckConstraints: convertStoreCheckConstraints(userType.CheckConstraints),
+			}
+			for _, column := range userType.Columns {
+				if column != nil {
+					v1UserType.Columns = append(v1UserType.Columns, convertStoreColumnMetadata(column))
+				}
+			}
+			for _, index := range userType.Indexes {
+				if index != nil {
+					v1UserType.Indexes = append(v1UserType.Indexes, convertStoreIndexMetadata(index))
+				}
+			}
+			s.UserDefinedTypes = append(s.UserDefinedTypes, v1UserType)
+		}
 		for _, index := range schema.OtherIndexes {
 			if index == nil {
 				continue
@@ -1373,6 +1395,28 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 				Comment:          domain.Comment,
 				SkipDump:         domain.SkipDump,
 			})
+		}
+		for _, userType := range schema.UserDefinedTypes {
+			if userType == nil {
+				continue
+			}
+			storeUserType := &metadatapb.UserDefinedTypeMetadata{
+				Name:             userType.Name,
+				BaseType:         userType.BaseType,
+				Nullable:         userType.Nullable,
+				CheckConstraints: convertV1CheckConstraints(userType.CheckConstraints),
+			}
+			for _, column := range userType.Columns {
+				if column != nil {
+					storeUserType.Columns = append(storeUserType.Columns, convertV1ColumnMetadata(column))
+				}
+			}
+			for _, index := range userType.Indexes {
+				if index != nil {
+					storeUserType.Indexes = append(storeUserType.Indexes, convertV1IndexMetadata(index))
+				}
+			}
+			s.UserDefinedTypes = append(s.UserDefinedTypes, storeUserType)
 		}
 		for _, index := range schema.OtherIndexes {
 			if index == nil {
