@@ -5,10 +5,12 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +32,29 @@ const (
 )
 
 const confirmationCardKeyPurpose = "bb.mcp.confirmation_card.key"
+
+// confirmationCardPage is the card: one page that loads nothing from outside,
+// which a view's default content security policy requires.
+//
+//go:embed confirmation_card.html
+var confirmationCardPage string
+
+const confirmationCardKeyPlaceholder = "__BYTEBASE_CARD_KEY__"
+
+// confirmationCardURIPrefix starts the page's address in every build. A client
+// asks for the address in the tool list it holds, which an earlier build may
+// have sent, so the template serves any address under it.
+const (
+	confirmationCardURIPrefix   = "ui://bytebase/confirmation-card-"
+	confirmationCardURITemplate = confirmationCardURIPrefix + "{build}.html"
+)
+
+// confirmationCardURI is the page's address. A client caches a view by its
+// address, so the address changes with the page.
+var confirmationCardURI = func() string {
+	sum := sha256.Sum256([]byte(confirmationCardPage))
+	return confirmationCardURIPrefix + hex.EncodeToString(sum[:6]) + ".html"
+}()
 
 // servesCard reports whether a session's confirmations go to the card: the
 // client declared MCP Apps views and no form. One that declares both keeps its form.
@@ -176,11 +201,24 @@ func notAnswered(why string) *mcp.CallToolResult {
 	}
 }
 
+// confirmationCardMeta names the page a client draws for a result of
+// show_confirmation_card. The flat key is the extension's earlier spelling,
+// which some clients still read.
+func confirmationCardMeta() mcp.Meta {
+	return mcp.Meta{"ui": map[string]any{"resourceUri": confirmationCardURI}, "ui/resourceUri": confirmationCardURI}
+}
+
 func (s *Server) registerConfirmationCard() {
+	s.mcpServer.AddResourceTemplate(&mcp.ResourceTemplate{
+		URITemplate: confirmationCardURITemplate,
+		Name:        "bytebase-confirmation-card",
+		MIMEType:    viewMIMEType,
+	}, s.readConfirmationCard)
 	registerTool(s, &mcp.Tool{
 		Name:        showConfirmationCardTool,
 		Description: showConfirmationCardDescription,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Meta:        confirmationCardMeta(),
 	}, s.handleShowConfirmationCard)
 	registerTool(s, &mcp.Tool{
 		Name:        answerConfirmationCardTool,
@@ -203,10 +241,23 @@ func (s *Server) handleShowConfirmationCard(ctx context.Context, _ *mcp.CallTool
 		"End your turn and wait: the user's next message says what they chose. " +
 		"If they say no card appeared, this client could not draw it, and they can make the change in the Bytebase console."
 	shown := textResult(message)
+	shown.Meta = confirmationCardMeta()
 	return shown, &ShowConfirmationCardOutput{
 		Form:    confirmationCardForm{ID: input.ID, Message: kept.form.Message, RequestedSchema: kept.form.RequestedSchema},
 		Message: message,
 	}, nil
+}
+
+func (s *Server) readConfirmationCard(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+	return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{
+		URI:      req.Params.URI,
+		MIMEType: viewMIMEType,
+		Text:     strings.Replace(confirmationCardPage, confirmationCardKeyPlaceholder, s.confirmationCardKey(ctx), 1),
+		Meta: mcp.Meta{"ui": map[string]any{
+			"csp":           map[string]any{"connectDomains": []string{}, "resourceDomains": []string{}},
+			"prefersBorder": true,
+		}},
+	}}}, nil
 }
 
 type confirmationCardAnswer struct {
@@ -232,13 +283,24 @@ func (s *Server) confirmationCardKey(ctx context.Context) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
+// declaredBy returns what the request's client declared at initialize. The
+// initialize request carries it; the session records it only afterwards.
+func declaredBy(req mcp.Request) *mcp.InitializeParams {
+	if params, ok := req.GetParams().(*mcp.InitializeParams); ok {
+		return params
+	}
+	if session, ok := req.GetSession().(*mcp.ServerSession); ok {
+		return session.InitializeParams()
+	}
+	return nil
+}
+
 // confirmationCard serves the card to card sessions alone. A session that
 // gets no card is answered as by a build without it, so another client sees
 // no tool or page it cannot use.
 func (s *Server) confirmationCard(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		session, ok := req.GetSession().(*mcp.ServerSession)
-		card := ok && s.servesCard(session.InitializeParams())
+		card := s.servesCard(declaredBy(req))
 		if !card {
 			if err := notServedWithoutCard(req); err != nil {
 				return nil, err
@@ -248,10 +310,30 @@ func (s *Server) confirmationCard(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		result, err := next(ctx, method, req)
 		switch result := result.(type) {
+		case *mcp.InitializeResult:
+			if result == nil {
+				break
+			}
+			if card {
+				// Claude draws a view only for a server that declares the
+				// extension back (reported on modelcontextprotocol/ext-apps#671).
+				// The specification asks it of clients alone.
+				result.Capabilities.AddExtension(viewsExtension, nil)
+			} else {
+				// The page is this server's only resource.
+				result.Capabilities.Resources = nil
+			}
 		case *mcp.ListToolsResult:
 			if result != nil && !card {
 				result.Tools = slices.DeleteFunc(result.Tools, func(tool *mcp.Tool) bool {
 					return tool.Name == showConfirmationCardTool || tool.Name == answerConfirmationCardTool
+				})
+			}
+		case *mcp.ListResourceTemplatesResult:
+			// A listed page is one a user can attach to a chat, key and all.
+			if result != nil {
+				result.ResourceTemplates = slices.DeleteFunc(result.ResourceTemplates, func(template *mcp.ResourceTemplate) bool {
+					return template.URITemplate == confirmationCardURITemplate
 				})
 			}
 		default:
@@ -270,6 +352,10 @@ func notServedWithoutCard(req mcp.Request) error {
 	case *mcp.CallToolRequest:
 		if name := req.Params.Name; name == showConfirmationCardTool || name == answerConfirmationCardTool {
 			return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", name)}
+		}
+	case *mcp.ReadResourceRequest:
+		if strings.HasPrefix(req.Params.URI, confirmationCardURIPrefix) {
+			return mcp.ResourceNotFoundError(req.Params.URI)
 		}
 	default:
 	}

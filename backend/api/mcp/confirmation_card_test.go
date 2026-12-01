@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -449,4 +451,91 @@ func TestABuildWithoutTheCardServesNone(t *testing.T) {
 	require.True(t, res.IsError)
 	require.Contains(t, resultText(t, res), "CONFIRMATION_UNAVAILABLE", "a client with no form is refused, as before")
 	require.Empty(t, mock.calls())
+}
+
+var servedCardKey = regexp.MustCompile(`const CARD_KEY = "([0-9a-f]+)";`)
+
+func TestTheCardsPageCarriesItsCallersKey(t *testing.T) {
+	mock := &projectMock{}
+	s := newCardServer(t, mock)
+	session := connectAs(t, serveMCP(t, s), alice, cardClient())
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	sum := sha256.Sum256([]byte(confirmationCardPage))
+	current := "ui://bytebase/confirmation-card-" + hex.EncodeToString(sum[:6]) + ".html"
+	address, err := json.Marshal(toolNames(t, session)[showConfirmationCardTool].Meta)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"ui":{"resourceUri":"`+current+`"},"ui/resourceUri":"`+current+`"}`, string(address), "a client caches a view by its address, so the address must change with the page")
+
+	// A client asks for the address in the tool list it holds, which may be an earlier build's.
+	for _, uri := range []string{current, "ui://bytebase/confirmation-card-000000000000.html"} {
+		read, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: uri})
+		require.NoError(t, err, uri)
+		require.Len(t, read.Contents, 1)
+		page := read.Contents[0]
+		require.Equal(t, uri, page.URI)
+		require.Equal(t, viewMIMEType, page.MIMEType)
+		require.NotContains(t, page.Text, confirmationCardKeyPlaceholder)
+		require.Contains(t, page.Text, `const ANSWER_TOOL = "`+answerConfirmationCardTool+`";`, "the page must call the tool the server registered")
+		require.Contains(t, page.Text, "structuredContent?."+cardNotAnsweredKey, "the page must read the mark of a click that did nothing")
+		policy, err := json.Marshal(page.Meta["ui"])
+		require.NoError(t, err)
+		require.JSONEq(t, `{"csp":{"connectDomains":[],"resourceDomains":[]},"prefersBorder":true}`, string(policy))
+
+		key := servedCardKey.FindStringSubmatch(page.Text)
+		require.NotNil(t, key, "the page must carry a key")
+		id := keptID(t, callSetJustInTimeAccess(t, session, true))
+		done := answerCard(t, session, id, key[1], confirmAnswer(confirmChoiceApply))
+		require.Contains(t, resultText(t, done), "Turned on just-in-time access", "the key the page carries must answer its caller's card")
+	}
+
+	templates, err := session.ListResourceTemplates(ctx, nil)
+	require.NoError(t, err)
+	require.Empty(t, templates.ResourceTemplates, "a listed page is one a user can attach to a chat, key and all")
+	resources, err := session.ListResources(ctx, nil)
+	require.NoError(t, err)
+	require.Empty(t, resources.Resources)
+}
+
+func TestOnlyACardSessionIsServedThePage(t *testing.T) {
+	for name, cardFirst := range map[string]bool{"a card session first": true, "a plain session first": false} {
+		endpoint := serveMCP(t, newCardServer(t, &projectMock{}))
+		for _, card := range []bool{cardFirst, !cardFirst, cardFirst} {
+			var opts *mcp.ClientOptions
+			if card {
+				opts = cardClient()
+			}
+			session := connectAs(t, endpoint, alice, opts)
+			declared := session.InitializeResult().Capabilities
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			_, readErr := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: confirmationCardURI})
+			_, missing := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: "ui://bytebase/no-such-page.html"})
+			cancel()
+			if card {
+				require.NotNil(t, declared.Resources, name)
+				require.Contains(t, declared.Extensions, viewsExtension, name)
+				require.NoError(t, readErr, name)
+				continue
+			}
+			require.Nil(t, declared.Resources, "%s: the page must not turn on resources for a client that gets no card", name)
+			require.NotContains(t, declared.Extensions, viewsExtension, name)
+			var want, got *jsonrpc.Error
+			require.True(t, errors.As(missing, &want), "%s: %v", name, missing)
+			require.True(t, errors.As(readErr, &got), "%s: %v", name, readErr)
+			require.Equal(t, want.Code, got.Code, name)
+			require.Equal(t, want.Message, got.Message, name)
+		}
+	}
+}
+
+func TestTheShownCardNamesItsPage(t *testing.T) {
+	s := newCardServer(t, &projectMock{})
+	session := connectAs(t, serveMCP(t, s), alice, cardClient())
+	id := keptID(t, callSetJustInTimeAccess(t, session, true))
+
+	shown := callNamedTool(t, session, showConfirmationCardTool, map[string]any{"id": id})
+	address, err := json.Marshal(shown.Meta)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"ui":{"resourceUri":"`+confirmationCardURI+`"},"ui/resourceUri":"`+confirmationCardURI+`"}`, string(address))
 }
