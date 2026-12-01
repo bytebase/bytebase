@@ -2384,6 +2384,12 @@ paths:
           schema:
             type: boolean
             title: not_secondary
+        - name: metadata.schemas.tables.columns.isRowguidcol
+          in: query
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+          schema:
+            type: boolean
+            title: is_rowguidcol
         - name: metadata.schemas.tables.columns.characterSetInherited
           in: query
           description: |-
@@ -2989,6 +2995,26 @@ paths:
           schema:
             type: string
             title: comment
+        - name: metadata.schemas.tables.foreignKeys.notEnforced
+          in: query
+          description: Whether the foreign key is disabled by SQL Server's NOCHECK CONSTRAINT.
+          schema:
+            type: boolean
+            title: not_enforced
+        - name: metadata.schemas.tables.foreignKeys.notValidated
+          in: query
+          description: |-
+            Whether the foreign key is enforced but the rows that existed when it was
+             added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.tables.foreignKeys.notForReplication
+          in: query
+          description: Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
+          schema:
+            type: boolean
+            title: not_for_replication
         - name: metadata.schemas.tables.partitions.name
           in: query
           description: The name is the name of a table partition.
@@ -3514,10 +3540,28 @@ paths:
             title: comment
         - name: metadata.schemas.tables.partitions.checkConstraints.notEnforced
           in: query
-          description: Whether the check constraint is NOT ENFORCED.
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
           schema:
             type: boolean
             title: not_enforced
+        - name: metadata.schemas.tables.partitions.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.tables.partitions.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
         - name: metadata.schemas.tables.partitions.excludeConstraints.name
           in: query
           description: The name is the name of an EXCLUDE constraint.
@@ -3605,10 +3649,28 @@ paths:
             title: comment
         - name: metadata.schemas.tables.checkConstraints.notEnforced
           in: query
-          description: Whether the check constraint is NOT ENFORCED.
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
           schema:
             type: boolean
             title: not_enforced
+        - name: metadata.schemas.tables.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.tables.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
         - name: metadata.schemas.tables.owner
           in: query
           description: The owner of the table.
@@ -4202,6 +4264,12 @@ paths:
           schema:
             type: boolean
             title: not_secondary
+        - name: metadata.schemas.externalTables.columns.isRowguidcol
+          in: query
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+          schema:
+            type: boolean
+            title: is_rowguidcol
         - name: metadata.schemas.externalTables.columns.characterSetInherited
           in: query
           description: |-
@@ -4287,10 +4355,28 @@ paths:
             title: comment
         - name: metadata.schemas.externalTables.checkConstraints.notEnforced
           in: query
-          description: Whether the check constraint is NOT ENFORCED.
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
           schema:
             type: boolean
             title: not_enforced
+        - name: metadata.schemas.externalTables.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.externalTables.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
         - name: metadata.schemas.externalTables.pattern
           in: query
           description: |-
@@ -4594,6 +4680,12 @@ paths:
           schema:
             type: boolean
             title: not_secondary
+        - name: metadata.schemas.views.columns.isRowguidcol
+          in: query
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+          schema:
+            type: boolean
+            title: is_rowguidcol
         - name: metadata.schemas.views.columns.characterSetInherited
           in: query
           description: |-
@@ -6186,6 +6278,12 @@ paths:
           schema:
             type: boolean
             title: not_secondary
+        - name: metadata.schemas.materializedViews.columns.isRowguidcol
+          in: query
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+          schema:
+            type: boolean
+            title: is_rowguidcol
         - name: metadata.schemas.materializedViews.columns.characterSetInherited
           in: query
           description: |-
@@ -6751,10 +6849,28 @@ paths:
             title: comment
         - name: metadata.schemas.materializedViews.partitions.checkConstraints.notEnforced
           in: query
-          description: Whether the check constraint is NOT ENFORCED.
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
           schema:
             type: boolean
             title: not_enforced
+        - name: metadata.schemas.materializedViews.partitions.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.materializedViews.partitions.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
         - name: metadata.schemas.materializedViews.partitions.excludeConstraints.name
           in: query
           description: The name is the name of an EXCLUDE constraint.
@@ -11114,6 +11230,12 @@ paths:
           schema:
             type: boolean
             title: not_secondary
+        - name: metadata.schemas.tables.columns.isRowguidcol
+          in: query
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+          schema:
+            type: boolean
+            title: is_rowguidcol
         - name: metadata.schemas.tables.columns.characterSetInherited
           in: query
           description: |-
@@ -11719,6 +11841,26 @@ paths:
           schema:
             type: string
             title: comment
+        - name: metadata.schemas.tables.foreignKeys.notEnforced
+          in: query
+          description: Whether the foreign key is disabled by SQL Server's NOCHECK CONSTRAINT.
+          schema:
+            type: boolean
+            title: not_enforced
+        - name: metadata.schemas.tables.foreignKeys.notValidated
+          in: query
+          description: |-
+            Whether the foreign key is enforced but the rows that existed when it was
+             added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.tables.foreignKeys.notForReplication
+          in: query
+          description: Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
+          schema:
+            type: boolean
+            title: not_for_replication
         - name: metadata.schemas.tables.partitions.name
           in: query
           description: The name is the name of a table partition.
@@ -12244,10 +12386,28 @@ paths:
             title: comment
         - name: metadata.schemas.tables.partitions.checkConstraints.notEnforced
           in: query
-          description: Whether the check constraint is NOT ENFORCED.
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
           schema:
             type: boolean
             title: not_enforced
+        - name: metadata.schemas.tables.partitions.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.tables.partitions.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
         - name: metadata.schemas.tables.partitions.excludeConstraints.name
           in: query
           description: The name is the name of an EXCLUDE constraint.
@@ -12335,10 +12495,28 @@ paths:
             title: comment
         - name: metadata.schemas.tables.checkConstraints.notEnforced
           in: query
-          description: Whether the check constraint is NOT ENFORCED.
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
           schema:
             type: boolean
             title: not_enforced
+        - name: metadata.schemas.tables.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.tables.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
         - name: metadata.schemas.tables.owner
           in: query
           description: The owner of the table.
@@ -12932,6 +13110,12 @@ paths:
           schema:
             type: boolean
             title: not_secondary
+        - name: metadata.schemas.externalTables.columns.isRowguidcol
+          in: query
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+          schema:
+            type: boolean
+            title: is_rowguidcol
         - name: metadata.schemas.externalTables.columns.characterSetInherited
           in: query
           description: |-
@@ -13017,10 +13201,28 @@ paths:
             title: comment
         - name: metadata.schemas.externalTables.checkConstraints.notEnforced
           in: query
-          description: Whether the check constraint is NOT ENFORCED.
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
           schema:
             type: boolean
             title: not_enforced
+        - name: metadata.schemas.externalTables.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.externalTables.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
         - name: metadata.schemas.externalTables.pattern
           in: query
           description: |-
@@ -13324,6 +13526,12 @@ paths:
           schema:
             type: boolean
             title: not_secondary
+        - name: metadata.schemas.views.columns.isRowguidcol
+          in: query
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+          schema:
+            type: boolean
+            title: is_rowguidcol
         - name: metadata.schemas.views.columns.characterSetInherited
           in: query
           description: |-
@@ -14916,6 +15124,12 @@ paths:
           schema:
             type: boolean
             title: not_secondary
+        - name: metadata.schemas.materializedViews.columns.isRowguidcol
+          in: query
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+          schema:
+            type: boolean
+            title: is_rowguidcol
         - name: metadata.schemas.materializedViews.columns.characterSetInherited
           in: query
           description: |-
@@ -15481,10 +15695,28 @@ paths:
             title: comment
         - name: metadata.schemas.materializedViews.partitions.checkConstraints.notEnforced
           in: query
-          description: Whether the check constraint is NOT ENFORCED.
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
           schema:
             type: boolean
             title: not_enforced
+        - name: metadata.schemas.materializedViews.partitions.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.materializedViews.partitions.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
         - name: metadata.schemas.materializedViews.partitions.excludeConstraints.name
           in: query
           description: The name is the name of an EXCLUDE constraint.
@@ -25491,7 +25723,21 @@ components:
         notEnforced:
           type: boolean
           title: not_enforced
-          description: Whether the check constraint is NOT ENFORCED.
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+        notForReplication:
+          type: boolean
+          title: not_for_replication
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
       title: CheckConstraintMetadata
       additionalProperties: false
       description: CheckConstraintMetadata is the metadata for check constraints.
@@ -25818,6 +26064,10 @@ components:
           type: boolean
           title: not_secondary
           description: Whether the column is NOT SECONDARY. MySQL specific field.
+        isRowguidcol:
+          type: boolean
+          title: is_rowguidcol
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
         characterSetInherited:
           type:
             - boolean
@@ -28604,6 +28854,20 @@ components:
           type: string
           title: comment
           description: The comment is the comment of a foreign key.
+        notEnforced:
+          type: boolean
+          title: not_enforced
+          description: Whether the foreign key is disabled by SQL Server's NOCHECK CONSTRAINT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the foreign key is enforced but the rows that existed when it was
+             added or enabled were not validated (SQL Server's WITH NOCHECK).
+        notForReplication:
+          type: boolean
+          title: not_for_replication
+          description: Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
       title: ForeignKeyMetadata
       additionalProperties: false
       description: ForeignKeyMetadata is the metadata for foreign keys.

@@ -611,6 +611,9 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 			OnUpdate:          foreignKey.OnUpdate,
 			MatchType:         foreignKey.MatchType,
 			Comment:           foreignKey.Comment,
+			NotEnforced:       foreignKey.NotEnforced,
+			NotValidated:      foreignKey.NotValidated,
+			NotForReplication: foreignKey.NotForReplication,
 		})
 	}
 	t.CheckConstraints = convertStoreCheckConstraints(table.CheckConstraints)
@@ -826,10 +829,12 @@ func convertStoreCheckConstraints(checks []*metadatapb.CheckConstraintMetadata) 
 			continue
 		}
 		result = append(result, &v1pb.CheckConstraintMetadata{
-			Name:        check.Name,
-			Expression:  check.Expression,
-			Comment:     check.Comment,
-			NotEnforced: check.NotEnforced,
+			Name:              check.Name,
+			Expression:        check.Expression,
+			Comment:           check.Comment,
+			NotEnforced:       check.NotEnforced,
+			NotValidated:      check.NotValidated,
+			NotForReplication: check.NotForReplication,
 		})
 	}
 	return result
@@ -870,6 +875,7 @@ func convertStoreColumnMetadata(column *metadatapb.ColumnMetadata) *v1pb.ColumnM
 		Default:               column.Default,
 		Srid:                  column.Srid,
 		IsInvisible:           column.IsInvisible,
+		IsRowguidcol:          column.IsRowguidcol,
 
 		Options:                      column.Options,
 		CollationSchema:              column.CollationSchema,
@@ -1634,6 +1640,9 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 			OnUpdate:          foreignKey.OnUpdate,
 			MatchType:         foreignKey.MatchType,
 			Comment:           foreignKey.Comment,
+			NotEnforced:       foreignKey.NotEnforced,
+			NotValidated:      foreignKey.NotValidated,
+			NotForReplication: foreignKey.NotForReplication,
 		})
 	}
 	for _, partition := range table.Partitions {
@@ -1732,10 +1741,12 @@ func convertV1CheckConstraints(checks []*v1pb.CheckConstraintMetadata) []*metada
 			continue
 		}
 		result = append(result, &metadatapb.CheckConstraintMetadata{
-			Name:        check.Name,
-			Expression:  check.Expression,
-			Comment:     check.Comment,
-			NotEnforced: check.NotEnforced,
+			Name:              check.Name,
+			Expression:        check.Expression,
+			Comment:           check.Comment,
+			NotEnforced:       check.NotEnforced,
+			NotValidated:      check.NotValidated,
+			NotForReplication: check.NotForReplication,
 		})
 	}
 	return result
@@ -1775,6 +1786,7 @@ func convertV1ColumnMetadata(column *v1pb.ColumnMetadata) *metadatapb.ColumnMeta
 		Default:               column.Default,
 		Srid:                  column.Srid,
 		IsInvisible:           column.IsInvisible,
+		IsRowguidcol:          column.IsRowguidcol,
 
 		Options:                        column.Options,
 		CollationSchema:                column.CollationSchema,

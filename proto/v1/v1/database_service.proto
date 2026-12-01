@@ -1370,8 +1370,17 @@ message CheckConstraintMetadata {
   // The comment is the comment of a check constraint.
   string comment = 3;
 
-  // Whether the check constraint is NOT ENFORCED.
+  // Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+  // NOCHECK CONSTRAINT.
   bool not_enforced = 4;
+
+  // Whether the check constraint is enforced but the rows that existed when it
+  // was added or enabled were not validated (SQL Server's WITH NOCHECK).
+  bool not_validated = 5;
+
+  // Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+  // field.
+  bool not_for_replication = 6;
 }
 
 // RuleMetadata is the metadata for a PostgreSQL rule.
@@ -1613,6 +1622,9 @@ message ColumnMetadata {
 
   // Whether the column is NOT SECONDARY. MySQL specific field.
   bool not_secondary = 24;
+
+  // Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+  bool is_rowguidcol = 29;
 
   // Whether the column's character set is inherited from its table rather
   // than declared. Unset when the sync did not record it. MySQL and OceanBase
@@ -2163,6 +2175,16 @@ message ForeignKeyMetadata {
 
   // The comment is the comment of a foreign key.
   string comment = 9;
+
+  // Whether the foreign key is disabled by SQL Server's NOCHECK CONSTRAINT.
+  bool not_enforced = 10;
+
+  // Whether the foreign key is enforced but the rows that existed when it was
+  // added or enabled were not validated (SQL Server's WITH NOCHECK).
+  bool not_validated = 11;
+
+  // Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
+  bool not_for_replication = 12;
 }
 
 // DatabaseSchema is the metadata for databases.

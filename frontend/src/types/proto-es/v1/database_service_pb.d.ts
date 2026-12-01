@@ -2558,11 +2558,28 @@ export declare type CheckConstraintMetadata = Message<"bytebase.v1.CheckConstrai
   comment: string;
 
   /**
-   * Whether the check constraint is NOT ENFORCED.
+   * Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+   * NOCHECK CONSTRAINT.
    *
    * @generated from field: bool not_enforced = 4;
    */
   notEnforced: boolean;
+
+  /**
+   * Whether the check constraint is enforced but the rows that existed when it
+   * was added or enabled were not validated (SQL Server's WITH NOCHECK).
+   *
+   * @generated from field: bool not_validated = 5;
+   */
+  notValidated: boolean;
+
+  /**
+   * Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+   * field.
+   *
+   * @generated from field: bool not_for_replication = 6;
+   */
+  notForReplication: boolean;
 };
 
 /**
@@ -3083,6 +3100,13 @@ export declare type ColumnMetadata = Message<"bytebase.v1.ColumnMetadata"> & {
    * @generated from field: bool not_secondary = 24;
    */
   notSecondary: boolean;
+
+  /**
+   * Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+   *
+   * @generated from field: bool is_rowguidcol = 27;
+   */
+  isRowguidcol: boolean;
 
   /**
    * Whether the column's character set is inherited from its table rather
@@ -4562,6 +4586,28 @@ export declare type ForeignKeyMetadata = Message<"bytebase.v1.ForeignKeyMetadata
    * @generated from field: string comment = 9;
    */
   comment: string;
+
+  /**
+   * Whether the foreign key is disabled by SQL Server's NOCHECK CONSTRAINT.
+   *
+   * @generated from field: bool not_enforced = 10;
+   */
+  notEnforced: boolean;
+
+  /**
+   * Whether the foreign key is enforced but the rows that existed when it was
+   * added or enabled were not validated (SQL Server's WITH NOCHECK).
+   *
+   * @generated from field: bool not_validated = 11;
+   */
+  notValidated: boolean;
+
+  /**
+   * Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
+   *
+   * @generated from field: bool not_for_replication = 12;
+   */
+  notForReplication: boolean;
 };
 
 /**

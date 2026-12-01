@@ -1499,6 +1499,12 @@ func (x *CheckConstraintMetadata) Equal(y *CheckConstraintMetadata) bool {
 	if x.NotEnforced != y.NotEnforced {
 		return false
 	}
+	if x.NotValidated != y.NotValidated {
+		return false
+	}
+	if x.NotForReplication != y.NotForReplication {
+		return false
+	}
 	return true
 }
 
@@ -1717,6 +1723,9 @@ func (x *ColumnMetadata) Equal(y *ColumnMetadata) bool {
 		return false
 	}
 	if x.NotSecondary != y.NotSecondary {
+		return false
+	}
+	if x.IsRowguidcol != y.IsRowguidcol {
 		return false
 	}
 	if p, q := x.CharacterSetInherited, y.CharacterSetInherited; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
@@ -2538,6 +2547,15 @@ func (x *ForeignKeyMetadata) Equal(y *ForeignKeyMetadata) bool {
 		return false
 	}
 	if x.Comment != y.Comment {
+		return false
+	}
+	if x.NotEnforced != y.NotEnforced {
+		return false
+	}
+	if x.NotValidated != y.NotValidated {
+		return false
+	}
+	if x.NotForReplication != y.NotForReplication {
 		return false
 	}
 	return true

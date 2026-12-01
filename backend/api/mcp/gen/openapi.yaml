@@ -11188,7 +11188,21 @@ components:
         notEnforced:
           type: boolean
           title: not_enforced
-          description: Whether the check constraint is NOT ENFORCED.
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+        notForReplication:
+          type: boolean
+          title: not_for_replication
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
       title: CheckConstraintMetadata
       additionalProperties: false
       description: CheckConstraintMetadata is the metadata for check constraints.
@@ -11515,6 +11529,10 @@ components:
           type: boolean
           title: not_secondary
           description: Whether the column is NOT SECONDARY. MySQL specific field.
+        isRowguidcol:
+          type: boolean
+          title: is_rowguidcol
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
         characterSetInherited:
           type:
             - boolean
@@ -14301,6 +14319,20 @@ components:
           type: string
           title: comment
           description: The comment is the comment of a foreign key.
+        notEnforced:
+          type: boolean
+          title: not_enforced
+          description: Whether the foreign key is disabled by SQL Server's NOCHECK CONSTRAINT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the foreign key is enforced but the rows that existed when it was
+             added or enabled were not validated (SQL Server's WITH NOCHECK).
+        notForReplication:
+          type: boolean
+          title: not_for_replication
+          description: Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
       title: ForeignKeyMetadata
       additionalProperties: false
       description: ForeignKeyMetadata is the metadata for foreign keys.

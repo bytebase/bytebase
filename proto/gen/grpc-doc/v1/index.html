@@ -25122,7 +25122,24 @@ A maximum of 1000 databases can be modified in a batch. </p></td>
                   <td>not_enforced</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p>Whether the check constraint is NOT ENFORCED. </p></td>
+                  <td><p>Whether the check constraint is NOT ENFORCED, or disabled by SQL Server&#39;s
+NOCHECK CONSTRAINT. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_validated</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the check constraint is enforced but the rows that existed when it
+was added or enabled were not validated (SQL Server&#39;s WITH NOCHECK). </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_for_replication</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+field. </p></td>
                 </tr>
               
             </tbody>
@@ -25420,6 +25437,13 @@ MySQL specific field. </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>Whether the column is NOT SECONDARY. MySQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>is_rowguidcol</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the column is its table&#39;s ROWGUIDCOL. SQL Server specific field. </p></td>
                 </tr>
               
                 <tr>
@@ -26737,6 +26761,28 @@ It&#39;s empty string for other databases. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The comment is the comment of a foreign key. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_enforced</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the foreign key is disabled by SQL Server&#39;s NOCHECK CONSTRAINT. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_validated</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the foreign key is enforced but the rows that existed when it was
+added or enabled were not validated (SQL Server&#39;s WITH NOCHECK). </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_for_replication</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field. </p></td>
                 </tr>
               
             </tbody>

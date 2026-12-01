@@ -8877,7 +8877,9 @@ CheckConstraintMetadata is the metadata for check constraints.
 | name | [string](#string) |  | The name is the name of a check constraint. |
 | expression | [string](#string) |  | The expression is the expression of a check constraint. |
 | comment | [string](#string) |  | The comment is the comment of a check constraint. |
-| not_enforced | [bool](#bool) |  | Whether the check constraint is NOT ENFORCED. |
+| not_enforced | [bool](#bool) |  | Whether the check constraint is NOT ENFORCED, or disabled by SQL Server&#39;s NOCHECK CONSTRAINT. |
+| not_validated | [bool](#bool) |  | Whether the check constraint is enforced but the rows that existed when it was added or enabled were not validated (SQL Server&#39;s WITH NOCHECK). |
+| not_for_replication | [bool](#bool) |  | Whether the check constraint is NOT FOR REPLICATION. SQL Server specific field. |
 
 
 
@@ -8947,6 +8949,7 @@ This field is populated when syncing from the database. When empty (e.g., when p
 | default_dropped | [bool](#bool) |  | Whether an explicit ALTER COLUMN DROP DEFAULT removed the default on a nullable column. MySQL, OceanBase and TiDB specific field. |
 | generated_invisible_primary_key | [bool](#bool) |  | Whether the column is a generated invisible primary key (my_row_id). MySQL specific field. |
 | not_secondary | [bool](#bool) |  | Whether the column is NOT SECONDARY. MySQL specific field. |
+| is_rowguidcol | [bool](#bool) |  | Whether the column is its table&#39;s ROWGUIDCOL. SQL Server specific field. |
 | character_set_inherited | [bool](#bool) | optional | Whether the column&#39;s character set is inherited from its table rather than declared. Unset when the sync did not record it. MySQL and OceanBase specific field. |
 | collation_inherited | [bool](#bool) | optional | Whether the column&#39;s collation is inherited from its table rather than declared. Unset when the sync did not record it. MySQL and OceanBase specific field. |
 | without_system_versioning | [bool](#bool) |  | Whether the column of a system-versioned table is declared WITHOUT SYSTEM VERSIONING. MariaDB specific field. |
@@ -9393,6 +9396,9 @@ ForeignKeyMetadata is the metadata for foreign keys.
 | on_update | [string](#string) |  | The on_update is the on update action of a foreign key. |
 | match_type | [string](#string) |  | The match_type is the match type of a foreign key. The match_type is the PostgreSQL specific field. It&#39;s empty string for other databases. |
 | comment | [string](#string) |  | The comment is the comment of a foreign key. |
+| not_enforced | [bool](#bool) |  | Whether the foreign key is disabled by SQL Server&#39;s NOCHECK CONSTRAINT. |
+| not_validated | [bool](#bool) |  | Whether the foreign key is enforced but the rows that existed when it was added or enabled were not validated (SQL Server&#39;s WITH NOCHECK). |
+| not_for_replication | [bool](#bool) |  | Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field. |
 
 
 
