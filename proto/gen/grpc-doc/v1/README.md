@@ -576,6 +576,8 @@
     - [ListDatabasesResponse](#bytebase-v1-ListDatabasesResponse)
     - [MaterializedViewMetadata](#bytebase-v1-MaterializedViewMetadata)
     - [PackageMetadata](#bytebase-v1-PackageMetadata)
+    - [PeriodMetadata](#bytebase-v1-PeriodMetadata)
+    - [PolicyMetadata](#bytebase-v1-PolicyMetadata)
     - [ProcedureMetadata](#bytebase-v1-ProcedureMetadata)
     - [RangeTypeMetadata](#bytebase-v1-RangeTypeMetadata)
     - [RuleMetadata](#bytebase-v1-RuleMetadata)
@@ -591,6 +593,7 @@
     - [SyncDatabaseRequest](#bytebase-v1-SyncDatabaseRequest)
     - [SyncDatabaseResponse](#bytebase-v1-SyncDatabaseResponse)
     - [SynonymMetadata](#bytebase-v1-SynonymMetadata)
+    - [SystemTimeMetadata](#bytebase-v1-SystemTimeMetadata)
     - [TableMetadata](#bytebase-v1-TableMetadata)
     - [TablePartitionMetadata](#bytebase-v1-TablePartitionMetadata)
     - [TaskMetadata](#bytebase-v1-TaskMetadata)
@@ -8946,6 +8949,8 @@ This field is populated when syncing from the database. When empty (e.g., when p
 | not_secondary | [bool](#bool) |  | Whether the column is NOT SECONDARY. MySQL specific field. |
 | character_set_inherited | [bool](#bool) | optional | Whether the column&#39;s character set is inherited from its table rather than declared. Unset when the sync did not record it. MySQL and OceanBase specific field. |
 | collation_inherited | [bool](#bool) | optional | Whether the column&#39;s collation is inherited from its table rather than declared. Unset when the sync did not record it. MySQL and OceanBase specific field. |
+| without_system_versioning | [bool](#bool) |  | Whether the column of a system-versioned table is declared WITHOUT SYSTEM VERSIONING. MariaDB specific field. |
+| sparse | [bool](#bool) |  | Whether the column is SPARSE. SQL Server specific field. |
 
 
 
@@ -9621,6 +9626,8 @@ IndexMetadata is the metadata for indexes.
 | parser | [string](#string) |  | The parser is the WITH PARSER name of a full-text index. OceanBase specific field. |
 | parser_properties | [IndexMetadata.ParserPropertiesEntry](#bytebase-v1-IndexMetadata-ParserPropertiesEntry) | repeated | The parser_properties is the PARSER_PROPERTIES of a full-text index. OceanBase specific field. |
 | key_block_size | [int64](#int64) |  | The key_block_size is the index&#39;s KEY_BLOCK_SIZE, 0 when unset. |
+| without_overlaps | [bool](#bool) |  | Whether the key ends in the table&#39;s application-time period, declared WITHOUT OVERLAPS; the last two expressions are then the period&#39;s end and start columns. MariaDB specific field. |
+| data_compression | [string](#string) |  | The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index, COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL Server specific field. |
 
 
 
@@ -9738,6 +9745,44 @@ PackageMetadata is the metadata for packages.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name is the name of a package. |
 | definition | [string](#string) |  | The definition is the definition of a package. |
+
+
+
+
+
+
+<a name="bytebase-v1-PeriodMetadata"></a>
+
+### PeriodMetadata
+PeriodMetadata is a period a table declares over two of its columns.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | The name of the period. |
+| start_column | [string](#string) |  | The column holding the period&#39;s start. |
+| end_column | [string](#string) |  | The column holding the period&#39;s end. |
+
+
+
+
+
+
+<a name="bytebase-v1-PolicyMetadata"></a>
+
+### PolicyMetadata
+PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | The name is the name of the policy. |
+| restrictive | [bool](#bool) |  | Whether the policy is AS RESTRICTIVE rather than PERMISSIVE. |
+| command | [string](#string) |  | The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE. |
+| roles | [string](#string) | repeated | The roles the policy applies to; &#34;public&#34; is PUBLIC. |
+| using_expression | [string](#string) |  | The USING expression, or empty. |
+| check_expression | [string](#string) |  | The WITH CHECK expression, or empty. |
+| comment | [string](#string) |  | The comment is the comment of the policy. |
 
 
 
@@ -9929,6 +9974,7 @@ For example: project == &#34;projects/{project resource id}&#34; name.contains(&
 | extend | [bool](#bool) |  | Whether a scaled sequence extends its values past MAXVALUE (SCALE EXTEND). Oracle specific field. |
 | session | [bool](#bool) |  | Whether the sequence belongs to a session rather than to the schema (SESSION). Oracle specific field. |
 | sharded | [bool](#bool) |  | Whether the sequence is sharded (SHARD). Oracle specific field. |
+| unlogged | [bool](#bool) |  | Whether the sequence is UNLOGGED. PostgreSQL specific field. |
 
 
 
@@ -10065,6 +10111,27 @@ SynonymMetadata is the metadata for a synonym.
 
 
 
+<a name="bytebase-v1-SystemTimeMetadata"></a>
+
+### SystemTimeMetadata
+SystemTimeMetadata is a SQL Server table&#39;s PERIOD FOR SYSTEM_TIME and its
+SYSTEM_VERSIONING. The history table is a table of its own.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| start_column | [string](#string) |  | The period&#39;s start column, which the server generates AS ROW START. |
+| end_column | [string](#string) |  | The period&#39;s end column, which the server generates AS ROW END. |
+| system_versioning | [bool](#bool) |  | Whether SYSTEM_VERSIONING is ON. The history fields are empty when it is OFF. |
+| history_schema | [string](#string) |  | The schema of the history table. |
+| history_table | [string](#string) |  | The name of the history table. |
+| history_retention_period | [string](#string) |  | The HISTORY_RETENTION_PERIOD as &#34;&lt;number&gt; &lt;unit&gt;&#34; with the unit DAY, WEEK, MONTH or YEAR. Empty for INFINITE. |
+
+
+
+
+
+
 <a name="bytebase-v1-TableMetadata"></a>
 
 ### TableMetadata
@@ -10110,6 +10177,13 @@ TableMetadata is the metadata for tables.
 | tiflash_location_labels | [string](#string) | repeated | The tiflash_location_labels is the LOCATION LABELS of the table&#39;s TiFlash replicas. TiDB specific field. |
 | tablespace | [string](#string) |  | The tablespace is the tablespace of a table. |
 | has_materialized_view_log | [bool](#bool) | optional | Whether the table has a materialized view log. Unset when the engine does not report it. OceanBase specific field. |
+| unlogged | [bool](#bool) |  | Whether the table is UNLOGGED. PostgreSQL specific field. |
+| row_level_security | [bool](#bool) |  | Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field. |
+| force_row_level_security | [bool](#bool) |  | Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field. |
+| policies | [PolicyMetadata](#bytebase-v1-PolicyMetadata) | repeated | The row-level security policies on the table. PostgreSQL specific field. |
+| application_period | [PeriodMetadata](#bytebase-v1-PeriodMetadata) |  | The application-time period of the table, PERIOD FOR name (start, end). MariaDB specific field. |
+| system_time | [SystemTimeMetadata](#bytebase-v1-SystemTimeMetadata) |  | The table&#39;s PERIOD FOR SYSTEM_TIME and system versioning. Unset for a table without the period. SQL Server specific field. |
+| data_compression | [string](#string) |  | The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a table with a clustered index, which states its own. SQL Server specific field. |
 
 
 
@@ -10377,6 +10451,7 @@ LIST, HASH (https://www.postgresql.org/docs/current/ddl-partitioning.html)
 | LINEAR_HASH | 6 |  |
 | KEY | 7 |  |
 | LINEAR_KEY | 8 |  |
+| SYSTEM_TIME | 9 | PARTITION BY SYSTEM_TIME. MariaDB specific value. |
 
 
 
