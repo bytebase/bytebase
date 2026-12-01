@@ -10,7 +10,7 @@ import {
   horizontalListSortingStrategy,
   SortableContext,
 } from "@dnd-kit/sortable";
-import { Plus } from "lucide-react";
+import { House, Plus } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -28,6 +28,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { tabListEvents } from "@/modules/sql-editor/model/TabList/events";
 import {
@@ -51,12 +52,18 @@ type PendingClose = {
   resolve: (confirmed: boolean) => void;
 };
 
+type Props = {
+  homeActive?: boolean;
+  onGoHome?: () => void;
+  onSelectTab?: (tab: SQLEditorTab) => void;
+};
+
 /**
  * Horizontal tab bar at the top of the SQL editor. Drag-reorder via
  * @dnd-kit, overflow-x scroll, "+" button to add a new saved query, and
  * right-click context menu delegated to TabContextMenu.
  */
-export function TabList() {
+export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
   const { t } = useTranslation();
 
   // Zustand's selector subscribes to in-place tab mutations because
@@ -64,6 +71,7 @@ export function TabList() {
   // bumping the slice identity.
   const tabs = useOpenTabList();
   const currentTabId = useSQLEditorTabState((s) => s.currentTabId);
+  const isHomeActive = homeActive ?? !currentTabId;
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const contextMenuRef = useRef<TabContextMenuHandle>(null);
@@ -158,7 +166,8 @@ export function TabList() {
     setLoading(true);
     try {
       // A blank tab stays local until auto-save sees SQL content.
-      getSQLEditorTabsState().addTab();
+      const addedTab = getSQLEditorTabsState().addTab();
+      onSelectTab?.(addedTab);
       requestAnimationFrame(() => {
         const el = scrollRef.current;
         if (el) el.scrollTo(el.scrollWidth, 0);
@@ -171,6 +180,7 @@ export function TabList() {
 
   const handleSelect = (tab: SQLEditorTab) => {
     getSQLEditorTabsState().setCurrentTabId(tab.id);
+    onSelectTab?.(tab);
   };
 
   const handleClose = (tab: SQLEditorTab) => {
@@ -252,11 +262,34 @@ export function TabList() {
   return (
     <div
       className={cn(
-        "bb-sql-editor-tab-list flex justify-between items-center",
+        "bb-sql-editor-tab-list flex justify-between items-end pt-0.5",
         // pl-2 keeps the first tab off the vertical resize bar to its left.
         "box-border text-control-light text-sm border-b pl-2 pr-2 gap-1"
       )}
     >
+      <Tooltip
+        content={t("common.home")}
+        render={<span className="inline-flex shrink-0" />}
+      >
+        <Button
+          appearance="secondary"
+          size="md"
+          type="button"
+          className={cn(
+            "shrink-0 border-t border-x rounded-t-sm rounded-b-none hover:border-accent",
+            isHomeActive
+              ? "border-accent text-accent bg-accent/10 hover:bg-accent/10"
+              : "bg-control-bg/20 hover:bg-accent/10"
+          )}
+          aria-label={t("common.home")}
+          aria-pressed={isHomeActive}
+          onClick={
+            onGoHome ?? (() => getSQLEditorTabsState().setCurrentTabId(""))
+          }
+        >
+          <House size={16} />
+        </Button>
+      </Tooltip>
       <div
         ref={scrollRef}
         onScroll={recalculateScrollState}
@@ -275,12 +308,13 @@ export function TabList() {
             items={tabs.map((tab) => tab.id)}
             strategy={horizontalListSortingStrategy}
           >
-            <div className="relative flex flex-nowrap pt-0.5">
+            <div className="relative flex flex-nowrap">
               {tabs.map((tab, index) => (
                 <TabItem
                   key={tab.id}
                   tab={tab}
                   index={index}
+                  active={isHomeActive ? false : undefined}
                   onSelect={handleSelect}
                   onClose={handleClose}
                   onContextMenu={handleContextMenu}
@@ -293,7 +327,7 @@ export function TabList() {
                   type="button"
                   className={cn(
                     "bg-control-bg/20 hover:bg-accent/10",
-                    "border-t border-x rounded-t-sm hover:border-accent disabled:opacity-50"
+                    "border-t border-x rounded-t-sm rounded-b-none hover:border-accent disabled:opacity-50"
                   )}
                   disabled={loading}
                   onClick={handleAddTab}

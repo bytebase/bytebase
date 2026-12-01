@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { create } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { silentContextKey } from "@/api/context-key";
@@ -237,6 +238,63 @@ beforeEach(() => {
 });
 
 describe("ProjectHomePage", () => {
+  test.each(["proposed", "rolled-out"])("keeps project commands available after a change is %s", async (status) => {
+    mocks.listRollouts.mockResolvedValue({
+      rollouts: status === "rolled-out" ? [{ name: "projects/orders/rollouts/one" }] : [],
+    });
+    mocks.state.listIssues.mockImplementation(({ find }) => Promise.resolve({
+      issues: status === "proposed" && find.typeList
+        ? [create(IssueSchema, { name: "projects/orders/issues/change", type: Issue_Type.DATABASE_CHANGE })]
+        : [],
+    }));
+    render(<ProjectHomePage projectId="orders" />);
+    await waitFor(() => expect(mocks.listRollouts).toHaveBeenCalledOnce());
+    const header = screen.getByRole("heading", { name: "Order service" }).closest("header")!;
+    expect(within(header).getByRole("link", { name: "project.home.query-database" }).getAttribute("data-to"))
+      .toBe(JSON.stringify({ name: "sql-editor.project", params: { project: "orders" } }));
+    expect(within(header).getByRole("link", { name: "project.home.change-database" }).getAttribute("href"))
+      .toBe("workspace.project.plan.detail");
+    expect(screen.getAllByRole("link", { name: "project.home.query-database" })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "project.home.change-database" })).toHaveLength(1);
+  });
+
+  test.each([
+    ["bb.plans.create", true, false],
+    ["bb.plans.get", true, false],
+    ["bb.planCheckRuns.get", true, false],
+    ["bb.taskRuns.list", true, false],
+    ["bb.issues.create", true, false],
+    ["bb.sheets.create", true, false],
+    ["bb.databases.list", false, true],
+    ["bb.projects.getIamPolicy", false, true],
+  ] as const)("gates project commands independently for missing %s", async (permission, query, change) => {
+    mocks.missedPermissions = [permission];
+    render(<ProjectHomePage projectId="orders" />);
+    await screen.findByText("project.home.no-active-issues");
+    const header = screen.getByRole("heading", { name: "Order service" }).closest("header")!;
+    expect(Boolean(within(header).queryByRole("link", { name: "project.home.query-database" }))).toBe(query);
+    expect(Boolean(within(header).queryByRole("link", { name: "project.home.change-database" }))).toBe(change);
+  });
+
+  test("places active work and databases before optional project setup", async () => {
+    render(<ProjectHomePage projectId="orders" />);
+    const setup = await screen.findByRole("region", { name: "project.home.next-step" });
+    for (const name of ["project.home.active-issues", "project.home.databases"]) {
+      const work = screen.getByRole("region", { name });
+      expect(work.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(within(setup).queryByRole("link", { name: "project.home.query-database" })).toBeNull();
+    expect(within(setup).queryByRole("link", { name: "project.home.change-database" })).toBeNull();
+  });
+
+  test("allows explicit querying but not change creation in the default project", async () => {
+    mocks.state.serverInfo.defaultProject = "projects/orders";
+    render(<ProjectHomePage projectId="orders" />);
+    await screen.findByText("project.home.no-active-issues");
+    expect(screen.getByRole("link", { name: "project.home.query-database" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "project.home.change-database" })).toBeNull();
+  });
+
   test("hides the Agent chatbox in self-hosted release builds", async () => {
     mocks.dev = false;
     render(<ProjectHomePage projectId="orders" />);
@@ -385,9 +443,10 @@ describe("ProjectHomePage", () => {
     mocks.missedPermissions = ["bb.plans.list"];
     render(<ProjectHomePage projectId="orders" />);
 
-    const next = await screen.findByRole("region", { name: "project.home.next-step" });
-    expect(await within(next).findByRole("link", { name: "project.home.change-database" })).toBeTruthy();
-    const query = within(next).getByRole("link", { name: "project.home.query-database" });
+    await screen.findByRole("region", { name: "project.home.next-step" });
+    const header = screen.getByRole("heading", { name: "Order service" }).closest("header")!;
+    expect(within(header).getByRole("link", { name: "project.home.change-database" })).toBeTruthy();
+    const query = within(header).getByRole("link", { name: "project.home.query-database" });
     expect(JSON.parse(query.getAttribute("data-to") ?? "")).toEqual({
       name: "sql-editor.project",
       params: { project: "orders" },
@@ -610,8 +669,9 @@ describe("ProjectHomePage", () => {
     });
   });
 
-  test("blocks a second Project reference until the first mention is removed", () => {
+  test("blocks a second Project reference until the first mention is removed", async () => {
     render(<ProjectHomePage projectId="orders" />);
+    await screen.findByText("project.home.no-active-issues");
     const prompt = screen.getByRole("textbox", {
       name: "project.home.ai-placeholder",
     });
@@ -622,8 +682,9 @@ describe("ProjectHomePage", () => {
     fireEvent.change(prompt, {
       target: { value: secondTrigger, selectionStart: secondTrigger.length },
     });
-    expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
+    const composer = prompt.closest("form") as HTMLFormElement;
+    expect(within(composer).queryByRole("status")).toBeNull();
+    expect(within(composer).queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Select third project" })).toBeNull();
     expect(screen.getByRole("button", { name: "Select app database" })).toHaveAttribute(
       "data-selected-project-name",
@@ -636,8 +697,8 @@ describe("ProjectHomePage", () => {
     expect(screen.getByRole("button", { name: "agent.send" })).toBeDisabled();
 
     fireEvent.keyDown(prompt, { key: "Escape" });
-    expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(composer).queryByRole("status")).toBeNull();
+    expect(within(composer).queryByRole("alert")).toBeNull();
     expect(prompt).toHaveValue("Compare @Second project and ");
     expect(screen.getByRole("button", { name: "agent.send" })).toBeEnabled();
 
@@ -1189,8 +1250,8 @@ describe("ProjectHomePage", () => {
     const header = title.closest("header");
     const resourceName = screen.getByText("projects/orders");
     const composer = screen.getByRole("textbox", { name: "project.home.ai-placeholder" });
-    expect(title.parentElement).toBe(header);
-    expect(resourceName.parentElement).toBe(header);
+    expect(header?.contains(title)).toBe(true);
+    expect(header?.contains(resourceName)).toBe(true);
     expect(composer.closest("form")?.previousElementSibling).toBe(header);
     expect(header?.classList.contains("min-w-0")).toBe(true);
     expect(resourceName.classList.contains("break-all")).toBe(true);
@@ -1211,7 +1272,7 @@ describe("ProjectHomePage", () => {
     );
   });
 
-  test("shows member-related issues and accessible databases below setup", async () => {
+  test("shows member-related issues and accessible database context", async () => {
     const review = create(IssueSchema, {
       name: "projects/orders/issues/review",
       title: "Review migration",
@@ -1322,6 +1383,86 @@ describe("ProjectHomePage", () => {
     ).toBeNull();
   });
 
+  test("distinguishes failed active issue discovery from permission denial", async () => {
+    mocks.state.listIssues.mockRejectedValue(new Error("network unavailable"));
+    const view = render(<ProjectHomePage projectId="orders" />);
+    const issues = screen.getByRole("region", { name: "project.home.active-issues" });
+
+    expect(await within(issues).findByText("project.home.active-issues-load-error")).toBeTruthy();
+    expect(within(issues).getByRole("button", { name: "common.retry" })).toBeTruthy();
+    expect(within(issues).queryByText("project.home.active-issues-unavailable")).toBeNull();
+    expect(within(issues).queryByText("project.home.no-active-issues")).toBeNull();
+    view.unmount();
+
+    mocks.state.listIssues.mockRejectedValue(new ConnectError("denied", Code.PermissionDenied));
+    render(<ProjectHomePage projectId="orders" />);
+    const denied = screen.getByRole("region", { name: "project.home.active-issues" });
+    expect(await within(denied).findByText("project.home.active-issues-unavailable")).toBeTruthy();
+    expect(within(denied).queryByRole("button", { name: "common.retry" })).toBeNull();
+  });
+
+  test("retains successful active issues while retrying only the failed request", async () => {
+    const review = create(IssueSchema, {
+      name: "projects/orders/issues/review",
+      title: "Available review",
+      status: IssueStatus.OPEN,
+    });
+    let resolveRetry: ((response: { issues: ReturnType<typeof create<typeof IssueSchema>>[] }) => void) | undefined;
+    let creatorAttempts = 0;
+    mocks.state.listIssues.mockImplementation(({ find }) => {
+      if (find.currentApprover) return Promise.resolve({ issues: [review] });
+      if (!find.creator) return Promise.resolve({ issues: [] });
+      creatorAttempts += 1;
+      if (creatorAttempts === 1) return Promise.reject(new Error("network unavailable"));
+      return new Promise((resolve) => { resolveRetry = resolve; });
+    });
+    render(<ProjectHomePage projectId="orders" />);
+    const issues = screen.getByRole("region", { name: "project.home.active-issues" });
+    expect(await within(issues).findByText("Available review")).toBeTruthy();
+    expect(within(issues).getByText("project.home.active-issues-partial")).toBeTruthy();
+    const retry = within(issues).getByRole("button", { name: "common.retry" });
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(within(issues).getByText("Available review")).toBeTruthy();
+    expect(retry).toBeDisabled();
+    await waitFor(() => expect(creatorAttempts).toBe(2));
+    expect(mocks.state.listIssues.mock.calls.filter(([request]) => request.find.currentApprover)).toHaveLength(1);
+    resolveRetry?.({ issues: [] });
+    await waitFor(() => expect(within(issues).queryByText("project.home.active-issues-partial")).toBeNull());
+    expect(within(issues).getByText("Available review")).toBeTruthy();
+  });
+
+  test("does not report an empty active issue list after a partial failure", async () => {
+    mocks.state.listIssues.mockImplementation(({ find }) =>
+      find.currentApprover
+        ? Promise.reject(new Error("network unavailable"))
+        : Promise.resolve({ issues: [] })
+    );
+    render(<ProjectHomePage projectId="orders" />);
+    const issues = screen.getByRole("region", { name: "project.home.active-issues" });
+    expect(await within(issues).findByText("project.home.active-issues-partial")).toBeTruthy();
+    expect(within(issues).queryByText("project.home.no-active-issues")).toBeNull();
+  });
+
+  test("ignores active issue retries after switching projects", async () => {
+    let resolveRetry: ((response: { issues: ReturnType<typeof create<typeof IssueSchema>>[] }) => void) | undefined;
+    let attempts = 0;
+    mocks.state.listIssues.mockImplementation(({ find }) => {
+      if (find.project !== "projects/orders" || !find.currentApprover) return Promise.resolve({ issues: [] });
+      attempts += 1;
+      if (attempts === 1) return Promise.reject(new Error("network unavailable"));
+      return new Promise((resolve) => { resolveRetry = resolve; });
+    });
+    const view = render(<ProjectHomePage projectId="orders" />);
+    const issues = screen.getByRole("region", { name: "project.home.active-issues" });
+    fireEvent.click(await within(issues).findByRole("button", { name: "common.retry" }));
+    await waitFor(() => expect(resolveRetry).toBeDefined());
+    view.rerender(<ProjectHomePage projectId="second" />);
+    resolveRetry?.({ issues: [create(IssueSchema, { name: "projects/orders/issues/stale", title: "Stale issue", status: IssueStatus.OPEN })] });
+    await waitFor(() => expect(within(issues).getByText("project.home.no-active-issues")).toBeTruthy());
+    expect(screen.queryByText("Stale issue")).toBeNull();
+  });
+
   test("shows an honest database empty state and connects only when eligible", async () => {
     mocks.state.fetchDatabases.mockResolvedValue({ databases: [] });
     render(<ProjectHomePage projectId="orders" />);
@@ -1396,18 +1537,20 @@ describe("ProjectHomePage", () => {
     ).toBeNull();
   });
 
-  test("leads with querying when this browser's setup goal was to query data", async () => {
+  test("keeps commands outside optional setup for a query-focused onboarding goal", async () => {
     localStorage.setItem(
       storageKeyWorkspaceSetupGuideScenario("workspaces/demo", "alice@example.com"),
       JSON.stringify("query-data")
     );
     render(<ProjectHomePage projectId="orders" />);
     const next = await screen.findByRole("region", { name: "project.home.next-step" });
-    await within(next).findByRole("link", { name: "project.home.query-database" });
     expect(within(next).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "project.home.members",
+    ]);
+    const header = screen.getByRole("heading", { name: "Order service" }).closest("header")!;
+    expect(within(header).getAllByRole("link").map((link) => link.textContent)).toEqual([
       "project.home.query-database",
       "project.home.change-database",
-      "project.home.members",
     ]);
   });
 
@@ -1421,8 +1564,8 @@ describe("ProjectHomePage", () => {
       Promise.resolve({ issues: find.typeList ? [] : [accessIssue] })
     );
     const view = render(<ProjectHomePage projectId="orders" />);
-    const next = await screen.findByRole("region", { name: "project.home.next-step" });
-    expect((await within(next).findByRole("link", { name: "project.home.change-database" })).getAttribute("href"))
+    await screen.findByRole("region", { name: "project.home.next-step" });
+    expect(screen.getByRole("link", { name: "project.home.change-database" }).getAttribute("href"))
       .toBe("workspace.project.plan.detail");
     expect(mocks.listRollouts).toHaveBeenCalledOnce();
     expect(screen.getByRole("region", { name: "project.home.next-step" })).toBeTruthy();
@@ -1433,6 +1576,8 @@ describe("ProjectHomePage", () => {
     });
     render(<ProjectHomePage projectId="orders" />);
     await waitFor(() => expect(screen.queryByRole("region", { name: "project.home.next-step" })).toBeNull());
+    expect(screen.getByRole("link", { name: "project.home.change-database" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "project.home.query-database" })).toBeTruthy();
   });
 
   test("hides first-change guidance when a database change Issue is open", async () => {
@@ -1465,14 +1610,15 @@ describe("ProjectHomePage", () => {
     mocks.listRollouts.mockRejectedValue(new Error("Unavailable"));
     render(<ProjectHomePage projectId="orders" />);
     const next = await screen.findByRole("region", { name: "project.home.next-step" });
-    expect(await within(next).findByRole("link", { name: "project.home.change-database" })).toBeTruthy();
+    expect(within(next).getByRole("link", { name: "project.home.members" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "project.home.change-database" })).toBeTruthy();
   });
 
   test("keeps creation available without rollout-list permission", async () => {
     mocks.missedPermissions = ["bb.rollouts.list"];
     render(<ProjectHomePage projectId="orders" />);
-    const next = await screen.findByRole("region", { name: "project.home.next-step" });
-    expect(await within(next).findByRole("link", { name: "project.home.change-database" })).toBeTruthy();
+    await screen.findByRole("region", { name: "project.home.next-step" });
+    expect(screen.getByRole("link", { name: "project.home.change-database" })).toBeTruthy();
     expect(mocks.listRollouts).not.toHaveBeenCalled();
   });
 });

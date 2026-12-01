@@ -462,6 +462,16 @@
       "stale": "The original editor or chat is no longer ready for this action.",
       "unavailable": "The original SQL editor is unavailable."
     },
+    "sql-editor-landing-starters": {
+      "databases": "Show databases in this project",
+      "projects": "Show projects I can access",
+      "prompts": {
+        "databases": "Show databases in the selected project {{project}}. Use DatabaseService.SearchDatabases with the exact filter project == \"{{project}}\", pageSize 20, and no pageToken. Read only the first page; do not enumerate databases in other projects. Summarize the returned databases and note if more results exist. If none are returned or the read is unavailable, state that and stop without broadening scope or asking for SQL. Do not run SQL or change any data or configuration.",
+        "projects": "Show projects I can access in this workspace. Use ProjectService.SearchProjects with pageSize 20 and no pageToken. Read only the first page and summarize the returned projects, noting if more results exist. Do not select a project, enumerate databases, run SQL, or change any data or configuration. If none are returned or the read is unavailable, state that and stop without broadening scope or asking for SQL.",
+        "recent-queries": "Show my recent queries in the selected project {{project}}. Use the caller-only QueryHistoryService.SearchQueryHistories with parent \"{{project}}\", filter type == \"QUERY\", pageSize 20, and no pageToken. Read only the first page; never use ListQueryHistories, read another user's history, or search other projects. Summarize the returned history and note if more results exist. If none are returned or the read is unavailable, state that and stop without broadening scope or asking for SQL. Never rerun SQL or change any data or configuration."
+      },
+      "recent-queries": "Show my recent queries in this project"
+    },
     "sql-fix": {
       "applied": "SQL applied to draft",
       "apply": "Apply to draft",
@@ -789,7 +799,6 @@
     "clear": "Clear",
     "clear-filters": "Clear filters",
     "close": "Close",
-    "close-mobile-sidebar": "Close mobile sidebar",
     "closed": "Closed",
     "collapse": "Collapse",
     "column": "Column",
@@ -912,6 +921,7 @@
     "n-more": "+{{n}} more",
     "n-selected": "{{n}} selected",
     "name": "Name",
+    "navigation": "Navigation",
     "next": "Next",
     "no": "No",
     "no-data": "No data",
@@ -956,6 +966,7 @@
     "resources": "Resources",
     "restore": "Restore",
     "restored": "Restored",
+    "retry": "Retry",
     "revert": "Revert",
     "revoke": "Revoke",
     "revoked": "Revoked",
@@ -2793,6 +2804,8 @@
     },
     "quick-link": {
       "manage": "Manage quick link",
+      "move-down": "Move {{name}} down",
+      "move-up": "Move {{name}} up",
       "visit-issues": "Visit Issues",
       "visit-prjects": "Visit Projects",
       "yours": "Your quick links"
@@ -3348,11 +3361,12 @@
     "filter-projects": "Filter projects",
     "home": {
       "active-issues": "Your active issues",
+      "active-issues-load-error": "Couldn't load your active issues. Try again.",
+      "active-issues-partial": "Some active issues couldn't be loaded. This list may be incomplete.",
       "active-issues-unavailable": "Issues are not available to you in this project.",
       "ai-placeholder": "Ask about this project or type @ to select a resource",
       "archived-description": "This project is archived and read-only.",
       "change-database": "Change a database",
-      "change-database-description": "Plan a governed database change in this project.",
       "connect": "Connect an instance",
       "connect-description": "Connect a database server to this project.",
       "create-database": "Create a database",
@@ -3374,7 +3388,6 @@
       "no-databases-transfer-connect-description": "Transfer an unassigned database into this project, or connect an instance.",
       "no-databases-transfer-description": "Transfer an unassigned database into this project, or create a new one.",
       "query-database": "Query a database",
-      "query-database-description": "Explore this project's databases in SQL Editor.",
       "transfer-databases": "Transfer databases",
       "transfer-databases-description": "Move an unassigned database into this project.",
       "view-all": "View all",
@@ -3444,6 +3457,13 @@
         }
       },
       "revoke-role-from-member": "Revoke '{{role}}' from '{{member}}'?"
+    },
+    "picker": {
+      "load-error": "Couldn't load projects.",
+      "no-matches": "No projects match your search.",
+      "no-projects": "No accessible projects yet.",
+      "no-recent-projects": "No recent projects.",
+      "recent-error": "Couldn't load recent projects."
     },
     "select": "Select project",
     "settings": {
@@ -4709,6 +4729,8 @@
     "data-explorer-filter-placeholder": "Enter a query predicate, e.g. WHERE c.id = \"1\"",
     "data-explorer-mongodb-filter-placeholder": "Enter a filter document, e.g. { \"status\": \"active\" }",
     "data-explorer-sql-filter-placeholder": "Enter a query predicate, e.g. WHERE id = 1",
+    "database-discovery-empty": "No databases are available in this project.",
+    "database-discovery-unavailable": "Couldn't load this project's databases. Try again.",
     "ddl-dml-requires-data-change-plan": "To execute DDL/DML statements in <environment></environment>, please submit a Data Change Plan for approval.",
     "download-as-file": "Download as {{file}}",
     "dry-run": "Dry run",
@@ -4745,6 +4767,27 @@
     },
     "invalid-database": "Invalid database {{database}}",
     "json-view": "JSON view",
+    "landing": {
+      "access-grants-error": "Couldn't load your access grants.",
+      "discard-and-open-project": "Discard and open project",
+      "find-database": "Find database",
+      "history-error": "Couldn't load recent queries.",
+      "my-access-grants": "My access grants",
+      "no-recent-queries": "No query history in this project yet.",
+      "open-project-error": "Couldn't open the project. Try selecting it again.",
+      "open-query": "Open query",
+      "open-query-error": "Couldn't open this query. The grant or database may have changed.",
+      "open-saved-query": "Open saved query",
+      "query-database": "Query database",
+      "recent-queries": "Recent queries",
+      "unavailable": "This list is not available to you.",
+      "unsaved-projectless-description": "Queries created without a project can't be restored after switching projects. Discard them and open this project?",
+      "unsaved-projectless-title": "Unsaved queries",
+      "view-all": "View all",
+      "view-history": "View history",
+      "view-request": "View request",
+      "workspace": "Workspace"
+    },
     "last-synced": "Last synced: <time></time>",
     "loading-data": "Loading Data...",
     "loading-databases": "Loading Databases...",

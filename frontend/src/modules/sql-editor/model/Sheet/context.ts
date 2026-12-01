@@ -1679,10 +1679,26 @@ export const openSavedQueryByName = async ({
   forceNewTab: boolean;
   mode?: SQLEditorTabMode;
 }) => {
+  const project = getSQLEditorEditorState().project;
+  const user = useAppStore.getState().currentUser;
+  const userName = user?.name;
+  const userEmail = user?.email;
+  const workspace = user?.workspace;
+  const isCurrentContext = () => {
+    const currentUser = useAppStore.getState().currentUser;
+    return (
+      getSQLEditorEditorState().project === project &&
+      currentUser?.name === userName &&
+      currentUser?.email === userEmail &&
+      currentUser?.workspace === workspace
+    );
+  };
   const sheet = await useAppStore
     .getState()
     .getOrFetchSavedQueryByName(savedQuery);
-  if (!sheet) return undefined;
+  if (!sheet || sheet.project !== project || !isCurrentContext()) {
+    return undefined;
+  }
 
   if (!isSavedQueryReadableV1(sheet)) {
     useAppStore.getState().notify({
@@ -1712,6 +1728,7 @@ export const openSavedQueryByName = async ({
 
   const statement = getSheetStatement(sheet);
   const connection = await extractSavedQueryConnection(sheet);
+  if (!isCurrentContext()) return undefined;
   const newTab: Partial<SQLEditorTab> = {
     connection,
     savedQuery: sheet.name,

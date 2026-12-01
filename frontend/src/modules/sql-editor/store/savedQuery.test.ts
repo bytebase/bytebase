@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { create, type StoreApi } from "zustand";
-import { getSQLEditorEditorState } from "./editor";
+import {
+  getSQLEditorEditorState,
+  subscribeSQLEditorEditorState,
+} from "./editor";
 import { createSavedQuerySaveSlice } from "./savedQuery";
 import { getSQLEditorTabsState } from "./tab";
 import type {
@@ -262,6 +265,72 @@ describe("saved query save slice — createSavedQuery", () => {
 });
 
 describe("saved query save slice — maybeSwitchProject", () => {
+  test("keeps a guarded destination pending atomically until its owner hydrates tabs", async () => {
+    mocks.savedQueryStore.fetchProject.mockResolvedValue({
+      name: "projects/aaa",
+    });
+    mocks.savedQueryStore.loadProjectIamPolicy.mockResolvedValue(undefined);
+    const destinationSnapshots: boolean[] = [];
+    const unsubscribe = subscribeSQLEditorEditorState((state) => {
+      if (state.project === "projects/aaa")
+        destinationSnapshots.push(state.projectContextReady);
+    });
+    const switching = makeStore()
+      .getState()
+      .maybeSwitchProject("projects/aaa", () => true);
+    expect(getSQLEditorEditorState().projectContextReady).toBe(true);
+    expect(await switching).toBe("projects/aaa");
+    unsubscribe();
+    expect(destinationSnapshots).toEqual([false]);
+    expect(getSQLEditorEditorState().projectContextReady).toBe(false);
+  });
+
+  test("does not commit a project after its caller's scope changes", async () => {
+    let resolveProject: (project: { name: string }) => void = () => {};
+    mocks.savedQueryStore.fetchProject.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveProject = resolve;
+        })
+    );
+    let current = true;
+    const store = makeStore();
+    const switching = store
+      .getState()
+      .maybeSwitchProject("projects/aaa", () => current);
+    expect(getSQLEditorEditorState().projectContextReady).toBe(true);
+    current = false;
+    resolveProject({ name: "projects/aaa" });
+    expect(await switching).toBeUndefined();
+    expect(getSQLEditorEditorState().project).toBe("");
+    expect(getSQLEditorEditorState().projectContextReady).toBe(true);
+    expect(mocks.savedQueryStore.loadProjectIamPolicy).not.toHaveBeenCalled();
+  });
+
+  test("does not commit a project after its caller changes while loading IAM", async () => {
+    let resolvePolicy: () => void = () => {};
+    mocks.savedQueryStore.fetchProject.mockResolvedValue({
+      name: "projects/aaa",
+    });
+    mocks.savedQueryStore.loadProjectIamPolicy.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvePolicy = resolve;
+        })
+    );
+    let current = true;
+    const switching = makeStore()
+      .getState()
+      .maybeSwitchProject("projects/aaa", () => current);
+    await vi.waitFor(() =>
+      expect(mocks.savedQueryStore.loadProjectIamPolicy).toHaveBeenCalled()
+    );
+    current = false;
+    resolvePolicy();
+    expect(await switching).toBeUndefined();
+    expect(getSQLEditorEditorState().project).toBe("");
+  });
+
   test("with an invalid project name returns undefined without setting project", async () => {
     const store = makeStore();
     const result = await store.getState().maybeSwitchProject("not-a-project");
@@ -282,5 +351,6 @@ describe("saved query save slice — maybeSwitchProject", () => {
 
     expect(result).toBe("projects/aaa");
     expect(getSQLEditorEditorState().project).toBe("projects/aaa");
+    expect(getSQLEditorEditorState().projectContextReady).toBe(true);
   });
 });

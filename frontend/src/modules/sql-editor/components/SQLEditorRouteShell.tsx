@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type ReactRoute,
+  type RouteTarget,
   router,
   useCurrentRoute,
   useNavigate,
@@ -34,6 +35,11 @@ import {
   markDeniedQueryRequestDraftDelivered,
 } from "@/modules/sql-editor/model/accessGrantDraft";
 import { sqlEditorEvents } from "@/modules/sql-editor/model/events";
+import {
+  isSqlEditorWorkspaceLandingRoute,
+  SQL_EDITOR_LANDING_QUERY_KEY,
+  SQL_EDITOR_TAB_QUERY_KEY,
+} from "@/modules/sql-editor/model/landing";
 import { getDefaultQueryRole } from "@/modules/sql-editor/model/requestQueryRole";
 import type { AsidePanelTab } from "@/modules/sql-editor/store";
 import { useSQLEditorStore } from "@/modules/sql-editor/store";
@@ -107,21 +113,40 @@ const ASIDE_PANEL_TABS: readonly AsidePanelTab[] = [
 
 const GUIDED_QUERY_ROW_LIMIT = 50;
 
-const connectionRouteKey = (route: ReactRoute) =>
+const connectionRouteKey = (
+  route: Pick<ReactRoute, "name" | "params" | "query">
+) =>
   JSON.stringify([
     route.name,
     route.params.project,
     route.params.instance,
     route.params.database,
+    route.params.savedQuery,
+    route.params.queryHistory,
+    route.query.project,
+    route.query[SQL_EDITOR_LANDING_QUERY_KEY],
+    route.query[SQL_EDITOR_TAB_QUERY_KEY],
+    route.query[PRODUCT_INTRO_QUERY_KEY],
+    route.query[ACCESS_GRANT_DRAFT_QUERY_KEY],
     route.query.parent,
     route.query.schema,
     route.query.table,
   ]);
 
+const routeOwnerKey = () => {
+  const state = useAppStore.getState();
+  return JSON.stringify([
+    state.currentUser?.name,
+    state.currentUser?.email,
+    state.currentUser?.workspace,
+    state.serverInfo?.workspace,
+  ]);
+};
+
 /**
  * Owns the SQL Editor route bootstrap chain:
- *  - on mount, resolves the active project from URL params/query or the
- *    persisted last-viewed project, then sets up the per-project tab list.
+ *  - resolves explicit project and connection intent, retaining live tabs
+ *    when returning from workspace Home to the same project.
  *  - hydrates the active tab from the URL: opens the saved query for
  *    `/projects/:project/savedQueries/:savedQuery`, or opens an instance/database
  *    connection for the `instances/:instance/databases/:database` form.
@@ -137,15 +162,12 @@ export function SQLEditorRouteShell() {
   const navigate = useNavigate();
   const route = useCurrentRoute();
   const connectionKey = connectionRouteKey(route);
+  const workspaceLanding = isSqlEditorWorkspaceLandingRoute(route);
   const currentConnectionKeyRef = useRef(connectionKey);
   currentConnectionKeyRef.current = connectionKey;
-  const handledConnectionKeyRef = useRef(connectionKey);
+  const handledConnectionKeyRef = useRef<string | undefined>(undefined);
+  const ownedConnectionKeyRef = useRef<string | undefined>(undefined);
   const requestDrawerHost = useRequestDrawerHost();
-  const guidedQueryRequested =
-    route.name === SQL_EDITOR_DATABASE_MODULE &&
-    route.query[PRODUCT_INTRO_QUERY_KEY] === RUN_QUERY_PRODUCT_INTRO;
-  const previousGuidedQueryRequestedRef = useRef(guidedQueryRequested);
-  const handledAccessGrantDraftKeyRef = useRef<string | null>(null);
   const setAsidePanelTab = useSQLEditorStore((s) => s.setAsidePanelTab);
   const maybeSwitchProject = useSQLEditorStore((s) => s.maybeSwitchProject);
 
@@ -153,73 +175,187 @@ export function SQLEditorRouteShell() {
     (s) => s.projectContextReady
   );
   const projectNameState = useSQLEditorEditorState((s) => s.project);
-  const resolvedProject = useAppProject(projectNameState);
+  const projectInQuery = route.query.project;
+  const projectInParams = route.params.project;
+  const explicitProject =
+    typeof projectInQuery === "string" && projectInQuery.trim()
+      ? `projects/${projectInQuery}`
+      : typeof projectInParams === "string" && projectInParams
+        ? `projects/${projectInParams}`
+        : undefined;
+  const localTabIntent =
+    route.name === SQL_EDITOR_HOME_MODULE &&
+    !explicitProject &&
+    typeof route.query[SQL_EDITOR_TAB_QUERY_KEY] === "string" &&
+    !!(route.query[SQL_EDITOR_TAB_QUERY_KEY] as string).trim();
+  const invalidLocalTab =
+    localTabIntent &&
+    (!!projectNameState ||
+      !getSQLEditorTabsState().tabsById.has(
+        route.query[SQL_EDITOR_TAB_QUERY_KEY] as string
+      ));
+  const projectContextMatchesRoute =
+    !explicitProject || explicitProject === projectNameState;
+  const resolvedProject = useAppProject(
+    workspaceLanding || invalidLocalTab
+      ? ""
+      : (explicitProject ?? projectNameState)
+  );
   const project = isValidProjectName(resolvedProject.name)
     ? resolvedProject
     : undefined;
 
   // Keep the persisted result-row limit within the project's
   // query-data policy maximum (re-clamps if the policy lowers the cap).
-  useClampResultRowsLimitToPolicy(projectNameState);
+  useClampResultRowsLimitToPolicy(
+    workspaceLanding || invalidLocalTab ? "" : projectNameState
+  );
 
-  // ---- one-shot bootstrap on mount -------------------------------------
+  // ---- route admission and connection intent ---------------------------
 
-  const bootstrappedRef = useRef(false);
+  const cleanupRef = useRef<Promise<void> | undefined>(undefined);
   // Gate the URL ⇄ connection sync until the bootstrap chain completes.
   // Otherwise it fires on first render with empty store values (no tab
   // loaded yet), navigates the route to `SQL_EDITOR_HOME_MODULE`, and
   // clobbers the user's `/projects/.../databases/...` URL.
   const [bootstrapDone, setBootstrapDone] = useState(false);
   useEffect(() => {
-    if (bootstrappedRef.current) return;
-    bootstrappedRef.current = true;
-    void (async () => {
-      getSQLEditorEditorState().setProjectContextReady(false);
-      const project = await initializeProject();
-      await cleanupLegacyPouchDatabases();
-      await getSQLEditorTabsState().initProject(project);
-      await initializeConnectionFromQuery();
+    let active = true;
+    const ownerKey = routeOwnerKey();
+    const revision = getSQLEditorTabsState().localRevision;
+    const routeIsCurrent = () =>
+      active &&
+      currentConnectionKeyRef.current === connectionKey &&
+      routeOwnerKey() === ownerKey;
+    const isCurrent = () =>
+      routeIsCurrent() && getSQLEditorTabsState().localRevision === revision;
+    const ownedRoute = ownedConnectionKeyRef.current === connectionKey;
+    ownedConnectionKeyRef.current = undefined;
+    if (workspaceLanding) {
+      getSQLEditorTabsState().cancelProjectInitialization();
+      handledConnectionKeyRef.current = connectionKey;
       setBootstrapDone(true);
-    })();
-  }, []);
-
-  const initializeProject = async () => {
-    const projectInQuery = route.query.project as string | undefined;
-    const projectInParams = route.params.project as string | undefined;
-    let project = "";
-
-    if (typeof projectInQuery === "string" && projectInQuery) {
-      project = `projects/${projectInQuery}`;
-    } else if (typeof projectInParams === "string" && projectInParams) {
-      project = `projects/${projectInParams}`;
-    } else {
-      // `project` is the persisted last-viewed project.
-      project = getSQLEditorEditorState().project;
+      cleanupRef.current ??= cleanupLegacyPouchDatabases();
+      return () => {
+        active = false;
+      };
     }
+    if (ownedRoute) {
+      // State-to-URL sync must not readmit and overwrite the live session.
+      handledConnectionKeyRef.current = connectionKey;
+      setBootstrapDone(true);
+      return () => {
+        active = false;
+      };
+    }
+    setBootstrapDone(false);
+    void (async () => {
+      const editor = getSQLEditorEditorState();
+      if (
+        explicitProject &&
+        explicitProject !== editor.project &&
+        Array.from(getSQLEditorTabsState().tabsById.values()).some(
+          (tab) =>
+            tab.status !== "CLEAN" ||
+            (!tab.savedQuery && !!tab.statement.trim())
+        )
+      ) {
+        const accepted = window.confirm(
+          `${t("sql-editor.tab.unsaved-changes")} ${t("common.leave-without-saving")}`
+        );
+        if (!isCurrent()) return;
+        if (!accepted) {
+          await navigate.replace({ name: SQL_EDITOR_HOME_MODULE });
+          return;
+        }
+      }
+      const localTabId = route.query[SQL_EDITOR_TAB_QUERY_KEY];
+      if (
+        route.name === SQL_EDITOR_HOME_MODULE &&
+        !explicitProject &&
+        typeof localTabId === "string"
+      ) {
+        if (
+          !editor.project &&
+          getSQLEditorTabsState().tabsById.has(localTabId)
+        ) {
+          getSQLEditorTabsState().setCurrentTabId(localTabId);
+        } else {
+          await navigate.replace({ name: SQL_EDITOR_HOME_MODULE });
+          return;
+        }
+        if (routeIsCurrent()) {
+          handledConnectionKeyRef.current = connectionKey;
+          setBootstrapDone(true);
+        }
+        return;
+      }
+      const retainedSession =
+        editor.projectContextReady && editor.project === explicitProject;
+      let project = editor.project;
+      if (!retainedSession) {
+        getSQLEditorEditorState().setProjectContextReady(false);
+        project = await initializeProject(isCurrent);
+        if (!isCurrent()) return;
+        cleanupRef.current ??= cleanupLegacyPouchDatabases();
+        await cleanupRef.current;
+        if (!isCurrent()) return;
+        await getSQLEditorTabsState().initProject(project, isCurrent);
+        if (!isCurrent()) return;
+      }
+      if (
+        route.name === SQL_EDITOR_PROJECT_MODULE &&
+        route.query[SQL_EDITOR_LANDING_QUERY_KEY] === "1"
+      ) {
+        getSQLEditorTabsState().setCurrentTabId("");
+      } else {
+        await initializeConnectionFromQuery(
+          isCurrent,
+          retainedSession,
+          routeIsCurrent
+        );
+      }
+      if (routeIsCurrent()) {
+        handledConnectionKeyRef.current = connectionKey;
+        if (!retainedSession)
+          getSQLEditorEditorState().setProjectContextReady(true);
+        setBootstrapDone(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [connectionKey]);
+
+  const initializeProject = async (isCurrent: () => boolean) => {
+    let project = explicitProject ?? getSQLEditorEditorState().project;
 
     if (
-      !projectInQuery &&
-      !projectInParams &&
+      !explicitProject &&
       project === useAppStore.getState().serverInfo?.defaultProject
     ) {
       project = "";
     }
 
-    const initializeSuccess = !!(await maybeSwitchProject(project));
-    if (!initializeSuccess) {
+    const initializeSuccess = !!(await maybeSwitchProject(project, isCurrent));
+    if (!initializeSuccess && isCurrent()) {
       getSQLEditorEditorState().setProject("");
     }
     return getSQLEditorEditorState().project;
   };
 
-  const switchSavedQuery = async (sheetName: string) => {
+  const switchSavedQuery = async (
+    sheetName: string,
+    isCurrent: () => boolean
+  ) => {
     const tabsState = getSQLEditorTabsState();
     const openedSheetTab = Array.from(tabsState.tabsById.values()).find(
       (t) => t.savedQuery === sheetName
     );
     const sheet = await useAppStore
       .getState()
-      .getOrFetchSavedQueryByName(sheetName);
+      .getOrFetchSavedQueryByName(sheetName, false, isCurrent);
+    if (!isCurrent()) return false;
     if (!sheet) {
       if (openedSheetTab) {
         tabsState.updateTab(openedSheetTab.id, {
@@ -237,18 +373,29 @@ export function SQLEditorRouteShell() {
       });
       return false;
     }
-    const connection = await extractSavedQueryConnection(sheet);
+    const connection = openedSheetTab
+      ? { ...openedSheetTab.connection }
+      : await extractSavedQueryConnection(sheet);
+    if (!isCurrent()) return false;
     const schema = route.query.schema;
     const table = route.query.table;
-    if (typeof schema === "string" && schema) {
-      connection.schema = schema;
+    const explicitScope =
+      typeof schema === "string" || typeof table === "string";
+    if (explicitScope) {
+      delete connection.schema;
+      delete connection.table;
+      if (typeof schema === "string") connection.schema = schema;
+      if (typeof table === "string" && table) {
+        connection.table = table;
+        connection.schema ??= "";
+      }
     }
-    if (typeof table === "string" && table) {
-      connection.table = table;
-      connection.schema ??= "";
+    if (openedSheetTab) {
+      if (explicitScope) tabsState.updateTab(openedSheetTab.id, { connection });
+      tabsState.setCurrentTabId(openedSheetTab.id);
+      return true;
     }
     tabsState.addTab({
-      id: openedSheetTab?.id,
       connection,
       savedQuery: sheet.name,
       title: sheet.title,
@@ -258,14 +405,20 @@ export function SQLEditorRouteShell() {
     return true;
   };
 
-  const prepareSheet = async () => {
+  const prepareSheet = async (isCurrent: () => boolean) => {
+    if (route.name !== SQL_EDITOR_SAVED_QUERY_MODULE || !isCurrent())
+      return false;
     const projectId = route.params.project;
     const sheetId = route.params.savedQuery;
     if (typeof projectId !== "string" || !projectId) return false;
     if (typeof sheetId !== "string" || !sheetId) return false;
-    await maybeSwitchProject(`projects/${projectId}`);
+    if (getSQLEditorEditorState().project !== `projects/${projectId}`) {
+      await maybeSwitchProject(`projects/${projectId}`, isCurrent);
+      if (!isCurrent()) return false;
+    }
     return await switchSavedQuery(
-      `projects/${projectId}/savedQueries/${sheetId}`
+      `projects/${projectId}/savedQueries/${sheetId}`,
+      isCurrent
     );
   };
 
@@ -297,7 +450,10 @@ export function SQLEditorRouteShell() {
       getSQLEditorEditorState().project !== `projects/${projectId}`
     )
       return false;
-    if (sameProjectUpdate) {
+    if (
+      sameProjectUpdate &&
+      route.query[PRODUCT_INTRO_QUERY_KEY] !== RUN_QUERY_PRODUCT_INTRO
+    ) {
       const tabsState = getSQLEditorTabsState();
       const connection = tabsState.tabsById.get(
         tabsState.currentTabId
@@ -384,7 +540,7 @@ export function SQLEditorRouteShell() {
       return false;
     if (
       getSQLEditorEditorState().project !== database.project &&
-      !(await maybeSwitchProject(database.project)) &&
+      !(await maybeSwitchProject(database.project, isCurrent)) &&
       isCurrent()
     ) {
       getSQLEditorEditorState().setProject(database.project);
@@ -461,21 +617,26 @@ export function SQLEditorRouteShell() {
   // queryHistory URL is a one-shot entry point — once the draft tab is seeded,
   // the reactive `syncURL` effect rewrites the URL to the resulting
   // database/project route.
-  const prepareQueryHistory = async () => {
-    if (route.name !== SQL_EDITOR_QUERY_HISTORY_MODULE) return false;
+  const prepareQueryHistory = async (isCurrent: () => boolean) => {
+    if (route.name !== SQL_EDITOR_QUERY_HISTORY_MODULE || !isCurrent())
+      return false;
     const projectId = route.params.project;
     const queryHistoryId = route.params.queryHistory;
     if (typeof projectId !== "string" || !projectId) return false;
     if (typeof queryHistoryId !== "string" || !queryHistoryId) return false;
 
     const projectName = `projects/${projectId}`;
-    await maybeSwitchProject(projectName);
+    if (getSQLEditorEditorState().project !== projectName) {
+      await maybeSwitchProject(projectName, isCurrent);
+      if (!isCurrent()) return false;
+    }
 
     const historyName = `${projectName}/queryHistories/${queryHistoryId}`;
     const history = await useSQLEditorStore
       .getState()
       .fetchQueryHistory(historyName)
       .catch(() => undefined);
+    if (!isCurrent()) return false;
     if (!history) {
       useAppStore.getState().notify({
         module: "bytebase",
@@ -493,6 +654,7 @@ export function SQLEditorRouteShell() {
       const database = await useAppStore
         .getState()
         .getOrFetchDatabaseByName(history.database);
+      if (!isCurrent()) return false;
       if (
         isValidDatabaseName(database.name) &&
         database.project === projectName
@@ -533,15 +695,24 @@ export function SQLEditorRouteShell() {
     return true;
   };
 
-  const initializeConnectionFromQuery = async () => {
-    if (await prepareQueryHistory()) return;
-    if (await prepareSheet()) return;
-    const connectionReady = await prepareConnectionParams();
+  const initializeConnectionFromQuery = async (
+    isCurrent: () => boolean,
+    sameProjectUpdate: boolean,
+    routeIsCurrent: () => boolean
+  ) => {
+    if (await prepareQueryHistory(isCurrent)) return;
+    if (!isCurrent()) return;
+    if (await prepareSheet(isCurrent)) return;
+    if (!isCurrent()) return;
+    const connectionReady = await prepareConnectionParams({
+      sameProjectUpdate,
+      canContinue: isCurrent,
+    });
+    if (!routeIsCurrent()) return;
     const key = route.query[ACCESS_GRANT_DRAFT_QUERY_KEY];
     if (route.name === SQL_EDITOR_DATABASE_MODULE && typeof key === "string") {
-      handledAccessGrantDraftKeyRef.current = key;
-      await openAccessGrantDraft(key, connectionReady);
-      clearAccessGrantDraftKey(key);
+      await openAccessGrantDraft(key, connectionReady, routeIsCurrent);
+      if (routeIsCurrent()) clearAccessGrantDraftKey(key);
     }
   };
 
@@ -557,8 +728,10 @@ export function SQLEditorRouteShell() {
 
   const openAccessGrantDraft = async (
     key: string,
-    connectionReady: boolean
+    connectionReady: boolean,
+    isCurrent: () => boolean
   ) => {
+    if (!isCurrent()) return;
     let draft;
     try {
       draft = consumeAccessGrantDraft(key);
@@ -590,6 +763,7 @@ export function SQLEditorRouteShell() {
         .catch(() => undefined);
       const resources = draft.resources.map(parseStringToResource);
       if (
+        isCurrent() &&
         project?.name === draft.project &&
         project.allowRequestRole &&
         !project.allowJustInTimeAccess &&
@@ -631,60 +805,6 @@ export function SQLEditorRouteShell() {
     }
   };
 
-  useEffect(() => {
-    if (!bootstrapDone || route.name !== SQL_EDITOR_DATABASE_MODULE) return;
-    const key = route.query[ACCESS_GRANT_DRAFT_QUERY_KEY];
-    if (
-      typeof key !== "string" ||
-      key === handledAccessGrantDraftKeyRef.current
-    ) {
-      return;
-    }
-    handledAccessGrantDraftKeyRef.current = key;
-    void (async () => {
-      const connectionReady = await prepareConnectionParams();
-      if (
-        router.currentRoute.value.query[ACCESS_GRANT_DRAFT_QUERY_KEY] === key
-      ) {
-        await openAccessGrantDraft(key, connectionReady);
-        clearAccessGrantDraftKey(key);
-      }
-    })();
-  }, [bootstrapDone, route.name, route.query[ACCESS_GRANT_DRAFT_QUERY_KEY]]);
-
-  useEffect(() => {
-    if (!bootstrapDone) return;
-    const previouslyRequested = previousGuidedQueryRequestedRef.current;
-    previousGuidedQueryRequestedRef.current = guidedQueryRequested;
-    if (!guidedQueryRequested || previouslyRequested) return;
-    void prepareConnectionParams();
-  }, [bootstrapDone, guidedQueryRequested]);
-
-  useEffect(() => {
-    if (!bootstrapDone) return;
-    const previousKey = handledConnectionKeyRef.current;
-    handledConnectionKeyRef.current = connectionKey;
-    if (
-      previousKey === connectionKey ||
-      guidedQueryRequested ||
-      typeof route.query[ACCESS_GRANT_DRAFT_QUERY_KEY] === "string"
-    )
-      return;
-    let active = true;
-    void prepareConnectionParams({
-      sameProjectUpdate: true,
-      canContinue: () => active,
-    });
-    return () => {
-      active = false;
-    };
-  }, [
-    bootstrapDone,
-    connectionKey,
-    guidedQueryRequested,
-    route.query[ACCESS_GRANT_DRAFT_QUERY_KEY],
-  ]);
-
   // ---- URL ⇄ connection sync (reactive) --------------------------------
 
   // Subscribe to each Zustand field; the effect below fires whenever any
@@ -705,19 +825,27 @@ export function SQLEditorRouteShell() {
   const table = useSQLEditorTabState(
     (s) => s.tabsById.get(s.currentTabId)?.connection.table
   );
+  const activeTabId = useSQLEditorTabState((s) => s.currentTabId);
 
   useEffect(() => {
     // Skip until bootstrap is done — see the `bootstrapDone` declaration.
-    if (!bootstrapDone) return;
+    if (
+      !bootstrapDone ||
+      workspaceLanding ||
+      handledConnectionKeyRef.current !== connectionKey
+    )
+      return;
     let active = true;
+    const tabs = getSQLEditorTabsState();
+    const tab = tabs.tabsById.get(tabs.currentTabId);
     void syncURL(
       {
-        projName: projName ?? "",
-        sheetName: sheetName ?? undefined,
-        instanceName: instanceName ?? undefined,
-        dbName: dbName ?? undefined,
-        schema: schema ?? undefined,
-        table: table ?? undefined,
+        projName: getSQLEditorEditorState().project,
+        sheetName: tab?.savedQuery,
+        instanceName: tab?.connection.instance,
+        dbName: tab?.connection.database,
+        schema: tab?.connection.schema,
+        table: tab?.connection.table,
       },
       () => active
     );
@@ -726,7 +854,26 @@ export function SQLEditorRouteShell() {
     };
     // The route navigation reads stores again at fire time, so capturing
     // these as deps is sufficient — we don't need full closures over them.
-  }, [bootstrapDone, projName, sheetName, instanceName, dbName, schema, table]);
+  }, [
+    bootstrapDone,
+    connectionKey,
+    projName,
+    sheetName,
+    instanceName,
+    dbName,
+    schema,
+    table,
+    activeTabId,
+  ]);
+
+  const replaceSyncedURL = (target: Exclude<RouteTarget, string>) => {
+    ownedConnectionKeyRef.current = connectionRouteKey({
+      name: target.name,
+      params: target.params ?? {},
+      query: target.query ?? {},
+    });
+    return navigate.replace(target);
+  };
 
   const syncURL = async (
     vals: {
@@ -740,6 +887,14 @@ export function SQLEditorRouteShell() {
     canContinue: () => boolean
   ) => {
     const currentRoute = router.currentRoute.value;
+    if (workspaceLanding || isSqlEditorWorkspaceLandingRoute(currentRoute))
+      return;
+    const ownerKey = routeOwnerKey();
+    const isCurrent = () =>
+      canContinue() &&
+      currentConnectionKeyRef.current === connectionKey &&
+      routeOwnerKey() === ownerKey;
+    if (!isCurrent()) return;
     const query = omit(
       currentRoute.query,
       "filter",
@@ -749,6 +904,8 @@ export function SQLEditorRouteShell() {
       "database",
       "table",
       "panel",
+      SQL_EDITOR_LANDING_QUERY_KEY,
+      SQL_EDITOR_TAB_QUERY_KEY,
       ACCESS_GRANT_DRAFT_QUERY_KEY
     ) as Record<string, string>;
 
@@ -772,7 +929,7 @@ export function SQLEditorRouteShell() {
           query.table = vals.table;
           query.schema = vals.schema ?? "";
         }
-        await navigate.replace({
+        await replaceSyncedURL({
           name: SQL_EDITOR_SAVED_QUERY_MODULE,
           params: {
             project: extractProjectResourceName(sheet.project),
@@ -792,8 +949,7 @@ export function SQLEditorRouteShell() {
       const database = await useAppStore
         .getState()
         .getOrFetchDatabaseByName(vals.dbName);
-      if (!canContinue() || currentConnectionKeyRef.current !== connectionKey)
-        return;
+      if (!isCurrent()) return;
       // The app-store getter returns the `unknownDatabase` fallback (rather
       // than throwing) when the database can't be resolved — deleted or
       // permission revoked. Skip navigation in that case so we don't rewrite
@@ -806,7 +962,7 @@ export function SQLEditorRouteShell() {
           query.schema = vals.schema ?? "";
         }
         const route = autoSQLEditorDatabaseRoute(database);
-        await navigate.replace({
+        await replaceSyncedURL({
           ...route,
           query,
         });
@@ -818,7 +974,7 @@ export function SQLEditorRouteShell() {
         query.table = vals.table;
         query.schema = vals.schema ?? "";
       }
-      await navigate.replace({
+      await replaceSyncedURL({
         name: SQL_EDITOR_INSTANCE_MODULE,
         params: {
           project: extractProjectResourceName(
@@ -831,7 +987,7 @@ export function SQLEditorRouteShell() {
       return;
     }
     if (vals.projName && isValidProjectName(vals.projName)) {
-      await navigate.replace({
+      await replaceSyncedURL({
         name: SQL_EDITOR_PROJECT_MODULE,
         params: {
           project: extractProjectResourceName(vals.projName),
@@ -840,7 +996,12 @@ export function SQLEditorRouteShell() {
       });
       return;
     }
-    await navigate.replace({ name: SQL_EDITOR_HOME_MODULE });
+    await replaceSyncedURL({
+      name: SQL_EDITOR_HOME_MODULE,
+      ...(currentTab
+        ? { query: { [SQL_EDITOR_TAB_QUERY_KEY]: currentTab.id } }
+        : {}),
+    });
   };
 
   // ---- dismiss "Opened from link" when its draft tab diverges -----------
@@ -971,7 +1132,12 @@ export function SQLEditorRouteShell() {
       const tabsState = getSQLEditorTabsState();
       for (const persisted of tabsState.openTmpTabList) {
         const tab = tabsState.tabsById.get(persisted.id);
-        if (tab && tab.status !== "CLEAN") return tab;
+        if (
+          tab &&
+          (tab.status !== "CLEAN" ||
+            (!tab.savedQuery && !!tab.statement.trim()))
+        )
+          return tab;
       }
       return undefined;
     };
@@ -1037,7 +1203,13 @@ export function SQLEditorRouteShell() {
   // The SQL Editor home route is where a project-scoped user chooses the
   // project whose IAM policy grants access. Do not require workspace-level
   // editor permissions before showing that selector.
-  if (!project && route.name === SQL_EDITOR_HOME_MODULE && bootstrapDone) {
+  if (
+    workspaceLanding ||
+    (!project &&
+      route.name === SQL_EDITOR_HOME_MODULE &&
+      bootstrapDone &&
+      !invalidLocalTab)
+  ) {
     return (
       <div className="h-full min-h-0 flex flex-col">
         <SQLEditorHomePage />
@@ -1047,12 +1219,16 @@ export function SQLEditorRouteShell() {
 
   if (
     (!project && route.name === SQL_EDITOR_HOME_MODULE && !bootstrapDone) ||
+    invalidLocalTab ||
+    !projectContextMatchesRoute ||
     !projectContextReady ||
     !permissionReady
   ) {
     return (
       <div className="flex items-center justify-center h-screen">
-        <span className="text-control-light">…</span>
+        <span role="status" className="text-control-light">
+          {t("common.loading")}
+        </span>
       </div>
     );
   }

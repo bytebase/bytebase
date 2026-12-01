@@ -669,7 +669,8 @@ export type SavedQuerySlice = {
   ) => SavedQuery | undefined;
   getOrFetchSavedQueryByName: (
     name: string,
-    silent?: boolean
+    silent?: boolean,
+    isCurrent?: () => boolean
   ) => Promise<SavedQuery | undefined>;
   fetchSavedQueryList: (
     parent: string,

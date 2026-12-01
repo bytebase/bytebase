@@ -2,10 +2,12 @@ import { Building2, Check, ChevronDown, FolderKanban } from "lucide-react";
 import {
   type MouseEvent as ReactMouseEvent,
   useCallback,
+  useContext,
   useEffect,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { SidebarVisibilityContext } from "@/app/dashboard-shell";
 import {
   useCurrentRoute,
   useNavigate,
@@ -102,8 +104,13 @@ export function WorkspaceSegment({
   const hasMultiple = workspaceList.length > 1;
   const switchWorkspace = useSwitchWorkspace();
   const [open, setOpen] = useState(false);
+  const sidebarVisible = useContext(SidebarVisibilityContext);
   const { record } = useRecentVisit();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!sidebarVisible) setOpen(false);
+  }, [sidebarVisible]);
 
   const onSwitch = useCallback(
     (workspaceName: string, event: ReactMouseEvent<HTMLElement>) => {
@@ -245,6 +252,7 @@ export function ProjectSegment({
   const route = useCurrentRoute();
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const sidebarVisible = useContext(SidebarVisibilityContext);
   const projectId =
     projectIdOverride ?? (route.params.projectId as string | undefined);
   const currentProjectName =
@@ -259,9 +267,13 @@ export function ProjectSegment({
     setOpen(false);
   }, [route.fullPath]);
 
+  useEffect(() => {
+    if (!sidebarVisible) setOpen(false);
+  }, [sidebarVisible]);
+
   return (
     <>
-      <div className="inline-flex items-center">
+      <div className="inline-flex min-w-0 max-w-full items-center">
         {hasProject && projectId ? (
           onSelectProject ? (
             <Button
@@ -269,10 +281,12 @@ export function ProjectSegment({
               appearance="secondary"
               size="sm"
               onClick={(event) => onSelectProject(currentProject, event)}
-              className="text-sm gap-x-1.5"
+              className="min-w-0 text-sm gap-x-1.5"
             >
               <FolderKanban className="size-4 text-control-light shrink-0" />
-              <span className="truncate max-w-48">{currentProject.title}</span>
+              <span className="truncate max-w-48" title={currentProject.title}>
+                {currentProject.title}
+              </span>
             </Button>
           ) : (
             <RouterLink
@@ -287,10 +301,12 @@ export function ProjectSegment({
                 });
                 record(resolvedRoute.fullPath);
               }}
-              className="inline-flex items-center gap-x-1.5 rounded-xs px-2 py-1 text-sm font-medium text-control hover:bg-control-bg cursor-pointer no-underline"
+              className="inline-flex min-w-0 items-center gap-x-1.5 rounded-xs px-2 py-1 text-sm font-medium text-control hover:bg-control-bg cursor-pointer no-underline"
             >
               <FolderKanban className="size-4 text-control-light shrink-0" />
-              <span className="truncate max-w-48">{currentProject.title}</span>
+              <span className="truncate max-w-48" title={currentProject.title}>
+                {currentProject.title}
+              </span>
             </RouterLink>
           )
         ) : null}
@@ -303,14 +319,14 @@ export function ProjectSegment({
                   appearance="secondary"
                   aria-label={t("project.select")}
                   size="xs"
-                  className="text-control-placeholder"
+                  className="shrink-0 text-control-placeholder"
                 />
               ) : (
                 <Button
                   type="button"
                   appearance="secondary"
                   size="sm"
-                  className="text-sm gap-x-1.5 text-control-placeholder"
+                  className="min-w-0 text-sm gap-x-1.5 text-control-placeholder"
                 />
               )
             }
@@ -364,7 +380,7 @@ export function HeaderBreadcrumb({
   onSelectProject,
 }: HeaderBreadcrumbProps = {}) {
   return (
-    <div className="flex items-center gap-x-1">
+    <div className="flex min-w-0 items-center gap-x-1">
       <div className="hidden md:flex items-center gap-x-1">
         <WorkspaceSegment
           onBeforeSwitchWorkspace={onBeforeSwitchWorkspace}

@@ -108,8 +108,23 @@ describe("Alert", () => {
     unmount();
   });
 
-  test("only exports the alert primitive", () => {
+  test("does not export unsupported title and description components", () => {
     expect("AlertTitle" in alertModule).toBe(false);
     expect("AlertDescription" in alertModule).toBe(false);
+  });
+
+  test("provides an opt-in wrapping left-aligned action row", () => {
+    expect(alertModule.AlertActions).toBeTypeOf("function");
+    const { container, unmount } = renderIntoContainer(
+      createElement(alertModule.AlertActions, {},
+        createElement("button", { type: "button" }, "Retry"))
+    );
+    try {
+      const row = container.querySelector('[data-slot="alert-actions"]');
+      expect(row).toHaveClass("justify-start", "flex-wrap", "empty:hidden");
+      expect(row?.querySelector("button")).toHaveTextContent("Retry");
+    } finally {
+      unmount();
+    }
   });
 });

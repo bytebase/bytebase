@@ -464,6 +464,9 @@ describe("PagedTableFooter", () => {
     expect(container.querySelector("button")?.className).toContain(
       "cursor-pointer"
     );
+    expect(
+      container.querySelector('[role="combobox"]')?.getAttribute("aria-label")
+    ).toBe("common.rows-per-page");
 
     await act(async () => {
       root.unmount();

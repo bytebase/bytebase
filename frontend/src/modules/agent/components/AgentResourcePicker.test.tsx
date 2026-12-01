@@ -180,11 +180,13 @@ function PickerHarness({
   workspaceName = "workspaces/default",
   projectName,
   selectedProjectName,
+  requireProjectForDatabases = false,
   hasSelectedReference = false,
 }: {
   workspaceName?: string;
   projectName?: string;
   selectedProjectName?: string;
+  requireProjectForDatabases?: boolean;
   hasSelectedReference?: boolean;
 } = {}) {
   const anchorRef = useRef<HTMLTextAreaElement>(null);
@@ -202,6 +204,7 @@ function PickerHarness({
         workspaceName={workspaceName}
         projectName={projectName}
         selectedProjectName={selectedProjectName}
+        requireProjectForDatabases={requireProjectForDatabases}
         hasSelectedReference={hasSelectedReference}
         onSelectProject={mocks.onSelectProject}
         onSelectDatabase={mocks.onSelectDatabase}
@@ -269,6 +272,29 @@ afterEach(() => {
 });
 
 describe("AgentResourcePicker", () => {
+  test("requires a project before offering database discovery when requested", async () => {
+    mocks.searchAgentDatabases.mockResolvedValue({
+      items: [database],
+      nextPageToken: "",
+    });
+    const { rerender } = render(<PickerHarness requireProjectForDatabases />);
+    expect(screen.queryByRole("button", { name: "Databases" })).toBeNull();
+    expect(mocks.searchAgentDatabases).not.toHaveBeenCalled();
+
+    rerender(<PickerHarness requireProjectForDatabases projectName="projects/-" />);
+    expect(screen.queryByRole("button", { name: "Databases" })).toBeNull();
+
+    rerender(<PickerHarness requireProjectForDatabases selectedProjectName={project.name} />);
+    fireEvent.click(screen.getByRole("button", { name: "Databases" }));
+    await screen.findByRole("button", { name: /orders/ });
+    expect(mocks.searchAgentDatabases).toHaveBeenCalledExactlyOnceWith(
+      project.name,
+      "",
+      "",
+      expect.any(AbortSignal)
+    );
+  });
+
   test("offers Plans only after a concrete project is in context or mentioned", () => {
     const { rerender } = render(<PickerHarness />);
     expect(screen.queryByRole("button", { name: "Plans" })).toBeNull();

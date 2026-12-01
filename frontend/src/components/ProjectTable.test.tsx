@@ -1,3 +1,4 @@
+import { within } from "@testing-library/react";
 import type { MouseEventHandler, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -135,6 +136,62 @@ describe("ProjectTable", () => {
     expect(onRowClick.mock.calls[0][0]).toBe(project);
   });
 
+  test("provides a focusable native title button that selects a project once", () => {
+    const onRowClick = vi.fn();
+
+    act(() => {
+      root.render(
+        <ProjectTable projectList={[project]} onRowClick={onRowClick} />
+      );
+    });
+
+    const button = within(container).getByRole("button", {
+      name: "Sample Project",
+    });
+    expect(button.tagName).toBe("BUTTON");
+    expect(button).toHaveAttribute("type", "button");
+    expect(button.tabIndex).toBe(0);
+    button.focus();
+    expect(document.activeElement).toBe(button);
+
+    act(() => button.click());
+
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick.mock.calls[0][0]).toBe(project);
+    expect(onRowClick.mock.calls[0][1].target).toBe(button);
+    expect(container.querySelector("tbody tr")).not.toHaveAttribute("tabindex");
+    expect(container.querySelectorAll("a")).toHaveLength(0);
+  });
+
+  test.each(["ctrlKey", "metaKey"] as const)(
+    "preserves %s when the project title button selects a project",
+    (modifier) => {
+      const onRowClick = vi.fn();
+
+      act(() => {
+        root.render(
+          <ProjectTable projectList={[project]} onRowClick={onRowClick} />
+        );
+      });
+
+      const button = within(container).getByRole("button", {
+        name: "Sample Project",
+      });
+      const notPrevented = button.dispatchEvent(
+        new MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          [modifier]: true,
+        })
+      );
+
+      expect(notPrevented).toBe(true);
+      expect(onRowClick).toHaveBeenCalledTimes(1);
+      expect(onRowClick.mock.calls[0][0]).toBe(project);
+      expect(onRowClick.mock.calls[0][1][modifier]).toBe(true);
+    }
+  );
+
   test("passes modified row clicks through the row click handler", () => {
     const onRowClick = vi.fn();
 
@@ -190,5 +247,23 @@ describe("ProjectTable", () => {
     expect(headers).toContain("common.state");
     expect(container.textContent).toContain("common.active");
     expect(container.textContent).toContain("common.archived");
+  });
+
+  test("adds a secondary ID in picker layout without changing the title button's accessible name", () => {
+    const onRowClick = vi.fn();
+    act(() => {
+      root.render(
+        <ProjectTable projectList={[project]} pickerLayout showLabels={false} onRowClick={onRowClick} />
+      );
+    });
+
+    expect(within(container).getAllByText("sample")).toHaveLength(2);
+    const button = within(container).getByRole("button", { name: "Sample Project" });
+    expect(button).not.toHaveTextContent("sample");
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, metaKey: true }));
+    expect(onRowClick).toHaveBeenCalledWith(project, expect.objectContaining({ metaKey: true }));
+
+    act(() => root.render(<ProjectTable projectList={[project]} />));
+    expect(within(container).getAllByText("sample")).toHaveLength(1);
   });
 });

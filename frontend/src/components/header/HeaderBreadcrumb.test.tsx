@@ -1,9 +1,12 @@
 import type { MouseEvent, ReactElement, ReactNode } from "react";
 import { cloneElement, createContext, useContext } from "react";
 import { act } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { PROJECT_V1_ROUTE_DETAIL } from "@/app/router/handles";
+import { getLayerRoot } from "@/components/ui/layer";
+import { SidebarVisibilityContext } from "@/app/dashboard-shell";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -31,6 +34,7 @@ const mocks = vi.hoisted(() => ({
     | undefined,
   onSelectWorkspace: vi.fn(),
   switchWorkspace: vi.fn(),
+  portalPopovers: false,
   workspaceList: [
     {
       name: "workspaces/default",
@@ -122,7 +126,9 @@ vi.mock("@/components/ui/popover", () => ({
   ),
   PopoverContent: ({ children }: { children: ReactNode }) => {
     const context = useContext(PopoverContext);
-    return context?.open ? <div>{children}</div> : null;
+    if (!context?.open) return null;
+    const popup = <div data-testid="breadcrumb-popover">{children}</div>;
+    return mocks.portalPopovers ? createPortal(popup, getLayerRoot("overlay")) : popup;
   },
   PopoverTrigger: ({
     render,
@@ -140,14 +146,14 @@ vi.mock("@/components/ui/popover", () => ({
 }));
 
 vi.mock("@/components/header/ProjectSwitchPanel", () => ({
-  ProjectSwitchPanel: (props: { excludeDefaultProject?: boolean }) => {
+  ProjectSwitchPanel: (props: { excludeDefaultProject?: boolean; onRequestCreate?: () => void }) => {
     mocks.projectSwitchPanelProps = props;
-    return <div data-testid="project-switch-panel" />;
+    return <div data-testid="project-switch-panel"><button type="button" onClick={props.onRequestCreate}>Create project</button></div>;
   },
 }));
 
 vi.mock("@/components/header/ProjectCreateDialog", () => ({
-  ProjectCreateDialog: () => null,
+  ProjectCreateDialog: ({ open }: { open: boolean }) => open ? createPortal(<div data-testid="project-create-dialog" />, getLayerRoot("overlay")) : null,
 }));
 
 let HeaderBreadcrumb: typeof import("./HeaderBreadcrumb").HeaderBreadcrumb;
@@ -158,9 +164,9 @@ const renderIntoContainer = (element: ReactElement) => {
   const root = createRoot(container);
   return {
     container,
-    render: () => {
+    render: (nextElement = element) => {
       act(() => {
-        root.render(element);
+        root.render(nextElement);
       });
     },
     unmount: () =>
@@ -178,6 +184,7 @@ beforeEach(async () => {
     title: "Recent Project",
   };
   mocks.projectSwitchPanelProps = undefined;
+  mocks.portalPopovers = false;
   mocks.workspaceList = [
     {
       name: "workspaces/default",
@@ -188,6 +195,63 @@ beforeEach(async () => {
 });
 
 describe("HeaderBreadcrumb", () => {
+  test.each(["workspace", "project"])("closes the portaled %s switcher when its sidebar becomes hidden", (kind) => {
+    mocks.portalPopovers = true;
+    mocks.workspaceList = [
+      { name: "workspaces/default", title: "Default Workspace" },
+      { name: "workspaces/other", title: "Other Workspace" },
+    ];
+    const tree = (visible: boolean) => <SidebarVisibilityContext.Provider value={visible}><div hidden={!visible}><HeaderBreadcrumb /></div></SidebarVisibilityContext.Provider>;
+    const view = renderIntoContainer(tree(true));
+    view.render();
+    const opener = kind === "project"
+      ? view.container.querySelector<HTMLButtonElement>('button[aria-label="Select project"]')!
+      : view.container.querySelector<HTMLButtonElement>("button")!;
+    act(() => opener.click());
+    expect(document.querySelector('[data-testid="breadcrumb-popover"]')).not.toBeNull();
+    view.render(tree(false));
+    expect(document.querySelector('[data-testid="breadcrumb-popover"]')).toBeNull();
+    view.render(tree(true));
+    expect(document.querySelector('[data-testid="breadcrumb-popover"]')).toBeNull();
+    expect(view.container.contains(opener)).toBe(true);
+    view.unmount();
+  });
+
+  test("keeps an active project creation dialog open when its sidebar becomes hidden", () => {
+    mocks.portalPopovers = true;
+    const tree = (visible: boolean) => <SidebarVisibilityContext.Provider value={visible}><div hidden={!visible}><HeaderBreadcrumb /></div></SidebarVisibilityContext.Provider>;
+    const view = renderIntoContainer(tree(true));
+    view.render();
+    act(() => view.container.querySelector<HTMLButtonElement>('button[aria-label="Select project"]')?.click());
+    act(() => document.querySelector<HTMLButtonElement>('[data-testid="project-switch-panel"] button')?.click());
+    const dialog = document.querySelector('[data-testid="project-create-dialog"]');
+    expect(dialog).not.toBeNull();
+    view.render(tree(false));
+    expect(document.querySelector('[data-testid="project-create-dialog"]')).toBe(dialog);
+    view.render(tree(true));
+    expect(document.querySelector('[data-testid="project-create-dialog"]')).toBe(dialog);
+    view.unmount();
+  });
+
+  test("keeps the complete project name available when its label is constrained", () => {
+    mocks.project = {
+      name: "projects/recent-project",
+      title: "A long project name that must remain inspectable on a narrow phone",
+    };
+    const { container, render, unmount } = renderIntoContainer(
+      <HeaderBreadcrumb />
+    );
+    try {
+      render();
+      const label = Array.from(container.querySelectorAll("span")).find(
+        (element) => element.textContent === mocks.project?.title
+      );
+      expect(label).toHaveAttribute("title", mocks.project.title);
+    } finally {
+      unmount();
+    }
+  });
+
   test("opens project switcher only from the chevron and links title to project home", () => {
     const { container, render, unmount } = renderIntoContainer(
       <HeaderBreadcrumb />

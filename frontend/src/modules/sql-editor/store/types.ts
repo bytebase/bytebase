@@ -114,7 +114,10 @@ export interface SavedQuerySaveSlice {
   autoSaveController: AbortController | null;
   setAutoSaveController: (controller: AbortController | null) => void;
   abortAutoSave: () => void;
-  maybeSwitchProject: (projectName: string) => Promise<string | undefined>;
+  maybeSwitchProject: (
+    projectName: string,
+    isCurrent?: () => boolean
+  ) => Promise<string | undefined>;
   maybeUpdateSavedQuery: (opts: {
     tabId: string;
     savedQuery?: string;

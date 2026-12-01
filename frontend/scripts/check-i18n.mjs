@@ -72,6 +72,17 @@ const DYNAMIC_PREFIXES = [
   // Landing starter IDs are ranked in a pure helper and translated by the
   // shared selector using the selected ID.
   "agent.landing-starters.",
+  // SQL Home labels and prompts are selected through owner-local helper maps.
+  "agent.sql-editor-landing-starters.",
+  // SQL starter labels are shared through SQL_EDITOR_TEMPLATE_STARTER_KEYS.
+  "agent.contextual-start.sql-explain-selection",
+  "agent.contextual-start.sql-explore-database",
+  "agent.contextual-start.sql-find-database",
+  "agent.contextual-start.sql-fix-error",
+  "agent.contextual-start.sql-improve-selection",
+  "agent.contextual-start.sql-review-selection",
+  "agent.contextual-start.sql-table-relationships",
+  "agent.contextual-start.sql-write-query",
   // Handoff labels are selected by the validated intent kind.
   "agent.handoff.",
   // Attention result labels use the Issue relation returned by a bounded
