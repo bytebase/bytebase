@@ -869,7 +869,7 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
 		ListDatabaseNamesFunc: parsercontext.BuildListDatabaseNamesFunc(s.store),
 		InstanceID:            instance.ResourceID,
-		IsObjectCaseSensitive: store.IsObjectCaseSensitive(instance),
+		IsObjectCaseSensitive: originMetadata.GetIsObjectCaseSensitive(),
 	}
 
 	reviewConfig, err := s.store.GetReviewConfigForDatabase(ctx, common.GetWorkspaceIDFromContext(ctx), database)
