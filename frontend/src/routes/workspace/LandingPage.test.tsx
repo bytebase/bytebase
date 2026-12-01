@@ -17,11 +17,17 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { silentContextKey } from "@/api/context-key";
 import { authInterceptor } from "@/api/middlewares/authInterceptorMiddleware";
-import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
+import {
+  INSTANCE_ROUTE_DASHBOARD,
+  PROJECT_V1_ROUTE_DASHBOARD,
+  SETTING_ROUTE_WORKSPACE_GENERAL,
+  WORKSPACE_ROUTE_SQL_REVIEW,
+} from "@/app/router/handles";
 import {
   AI_ASSISTANT_PRODUCT_INTRO,
   PRODUCT_INTRO_QUERY_KEY,
 } from "@/lib/productIntro";
+import { storageKeyQuickAccess } from "@/utils/storage-keys";
 import { LandingPage } from "./LandingPage";
 
 const mocks = vi.hoisted(() => ({
@@ -48,7 +54,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => undefined },
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { name?: string }) =>
+      options?.name ? `${key}: ${options.name}` : key,
+  }),
 }));
 
 vi.mock("@/app/router", () => ({
@@ -87,14 +96,6 @@ vi.mock("@/components/ui/quick-link", () => ({
   QuickLinkLink: ({ children }: { children: ReactNode }) => (
     <a>{children}</a>
   ),
-}));
-
-vi.mock("@/components/ui/sheet", () => ({
-  Sheet: () => null,
-  SheetBody: () => null,
-  SheetContent: () => null,
-  SheetHeader: () => null,
-  SheetTitle: () => null,
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
@@ -262,6 +263,143 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("LandingPage", () => {
+  describe("quick-link customization", () => {
+    const storageKey = storageKeyQuickAccess("creator@example.com");
+
+    const openCustomization = async (config: string[]) => {
+      localStorage.setItem(storageKey, JSON.stringify(config));
+      render(<LandingPage />);
+      fireEvent.click(screen.getByRole("button", { name: "project.home.customize" }));
+      return screen.findByRole("dialog", { name: "landing.quick-link.manage" });
+    };
+
+    test("names selected and available checkboxes and persists keyboard selection changes", async () => {
+      const sheet = await openCustomization([
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_SQL_REVIEW,
+      ]);
+      const projects = within(sheet).getByRole("checkbox", { name: "common.projects" });
+      const instances = within(sheet).getByRole("checkbox", { name: "common.instances" });
+      expect(projects).toHaveAttribute("aria-checked", "true");
+      expect(instances).toHaveAttribute("aria-checked", "false");
+      for (const checkbox of within(sheet).getAllByRole("checkbox")) {
+        expect(checkbox).toHaveAccessibleName();
+      }
+
+      instances.focus();
+      fireEvent.keyDown(instances, { key: " ", code: "Space" });
+      fireEvent.keyUp(instances, { key: " ", code: "Space" });
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        INSTANCE_ROUTE_DASHBOARD,
+      ]);
+
+      const selectedProjects = within(sheet).getByRole("checkbox", { name: "common.projects" });
+      selectedProjects.focus();
+      fireEvent.keyDown(selectedProjects, { key: " ", code: "Space" });
+      fireEvent.keyUp(selectedProjects, { key: " ", code: "Space" });
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        INSTANCE_ROUTE_DASHBOARD,
+      ]);
+    });
+
+    test("keeps the final quick link selected when its label is activated", async () => {
+      const sheet = await openCustomization([PROJECT_V1_ROUTE_DASHBOARD]);
+      const projects = within(sheet).getByRole("checkbox", { name: "common.projects" });
+      expect(projects).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(within(sheet).getByText("common.projects"));
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        PROJECT_V1_ROUTE_DASHBOARD,
+      ]);
+    });
+
+    test("toggles selection through the associated item labels without duplicating links", async () => {
+      const sheet = await openCustomization([
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_SQL_REVIEW,
+      ]);
+      fireEvent.click(within(sheet).getByText("common.instances"));
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        INSTANCE_ROUTE_DASHBOARD,
+      ]);
+      fireEvent.click(within(sheet).getByText("common.projects"));
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        INSTANCE_ROUTE_DASHBOARD,
+      ]);
+    });
+
+    test("moves selected links in either direction without changing selection and restores their order", async () => {
+      const config = [
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        SETTING_ROUTE_WORKSPACE_GENERAL,
+      ];
+      const sheet = await openCustomization(config);
+      const projectsUp = within(sheet).getByRole("button", {
+        name: "landing.quick-link.move-up: common.projects",
+      });
+      expect(projectsUp).toBeDisabled();
+      expect(within(sheet).getByRole("button", {
+        name: "landing.quick-link.move-down: settings.sidebar.general",
+      })).toBeDisabled();
+
+      fireEvent.click(within(sheet).getByRole("button", {
+        name: "landing.quick-link.move-down: common.projects",
+      }));
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        PROJECT_V1_ROUTE_DASHBOARD,
+        SETTING_ROUTE_WORKSPACE_GENERAL,
+      ]);
+      fireEvent.click(within(sheet).getByRole("button", {
+        name: "landing.quick-link.move-up: settings.sidebar.general",
+      }));
+      const reordered = [
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        SETTING_ROUTE_WORKSPACE_GENERAL,
+        PROJECT_V1_ROUTE_DASHBOARD,
+      ];
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual(reordered);
+      expect(within(sheet).getAllByRole("checkbox", { checked: true })
+        .map((checkbox) => checkbox.getAttribute("aria-label"))).toEqual([
+        "sql-review.title",
+        "settings.sidebar.general",
+        "common.projects",
+      ]);
+
+      cleanup();
+      render(<LandingPage />);
+      fireEvent.click(screen.getByRole("button", { name: "project.home.customize" }));
+      const reopened = await screen.findByRole("dialog", { name: "landing.quick-link.manage" });
+      expect(within(reopened).getAllByRole("checkbox", { checked: true })
+        .map((checkbox) => checkbox.getAttribute("aria-label"))).toEqual([
+        "sql-review.title",
+        "settings.sidebar.general",
+        "common.projects",
+      ]);
+    });
+
+    test("preserves drag reordering for selected links", async () => {
+      const sheet = await openCustomization([
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_SQL_REVIEW,
+      ]);
+      const rows = sheet.querySelectorAll("[draggable='true']");
+      fireEvent.dragStart(rows[0]);
+      fireEvent.dragEnter(rows[1]);
+      fireEvent.dragEnd(rows[0]);
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        PROJECT_V1_ROUTE_DASHBOARD,
+      ]);
+    });
+  });
+
   test("hides the Agent chatbox in self-hosted release builds", () => {
     mocks.dev = false;
     render(<LandingPage />);

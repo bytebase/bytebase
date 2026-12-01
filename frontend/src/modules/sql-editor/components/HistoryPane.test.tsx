@@ -2,6 +2,16 @@ import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { createStore, type StoreApi } from "zustand";
+
+interface HistoryTestEntry {
+  queryHistories: Array<{
+    name: string;
+    statement: string;
+    createTime: { seconds: bigint; nanos: number } | undefined;
+  }>;
+  nextPageToken: string | undefined;
+}
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -32,6 +42,9 @@ const mocks = vi.hoisted(() => ({
     | undefined,
   linkedQueryHistoryTabId: "tab1" as string | undefined,
   setLinkedQueryHistory: vi.fn(),
+  reactiveHistoryStore: undefined as
+    | StoreApi<{ historyEntry: HistoryTestEntry }>
+    | undefined,
 }));
 
 vi.mock("react-i18next", () => ({
@@ -97,25 +110,35 @@ vi.mock("@/modules/sql-editor/store/editor", () => ({
     selector({ project: mocks.project }),
 }));
 
-vi.mock("@/modules/sql-editor/store", () => ({
-  selectQueryHistoryEntry: () => () => mocks.historyEntry,
-  useSQLEditorStore: (
-    selector: (s: {
-      fetchQueryHistoryList: typeof mocks.fetchQueryHistoryList;
-      resetPageToken: typeof mocks.resetPageToken;
-      linkedQueryHistory: typeof mocks.linkedQueryHistory;
-      linkedQueryHistoryTabId: typeof mocks.linkedQueryHistoryTabId;
-      setLinkedQueryHistory: typeof mocks.setLinkedQueryHistory;
-    }) => unknown
-  ) =>
-    selector({
-      fetchQueryHistoryList: mocks.fetchQueryHistoryList,
-      resetPageToken: mocks.resetPageToken,
-      linkedQueryHistory: mocks.linkedQueryHistory,
-      linkedQueryHistoryTabId: mocks.linkedQueryHistoryTabId,
-      setLinkedQueryHistory: mocks.setLinkedQueryHistory,
-    }),
-}));
+vi.mock("@/modules/sql-editor/store", async () => {
+  const { useStore } = await vi.importActual<typeof import("zustand")>("zustand");
+  return {
+    selectQueryHistoryEntry: () => (state: { historyEntry: HistoryTestEntry }) =>
+      state.historyEntry,
+    useSQLEditorStore: (
+      selector: (s: {
+        historyEntry: HistoryTestEntry;
+        fetchQueryHistoryList: typeof mocks.fetchQueryHistoryList;
+        resetPageToken: typeof mocks.resetPageToken;
+        linkedQueryHistory: typeof mocks.linkedQueryHistory;
+        linkedQueryHistoryTabId: typeof mocks.linkedQueryHistoryTabId;
+        setLinkedQueryHistory: typeof mocks.setLinkedQueryHistory;
+      }) => unknown
+    ) => {
+      const historyEntry = mocks.reactiveHistoryStore
+        ? useStore(mocks.reactiveHistoryStore, (state) => state.historyEntry)
+        : mocks.historyEntry;
+      return selector({
+        historyEntry,
+        fetchQueryHistoryList: mocks.fetchQueryHistoryList,
+        resetPageToken: mocks.resetPageToken,
+        linkedQueryHistory: mocks.linkedQueryHistory,
+        linkedQueryHistoryTabId: mocks.linkedQueryHistoryTabId,
+        setLinkedQueryHistory: mocks.setLinkedQueryHistory,
+      });
+    },
+  };
+});
 
 vi.mock("@/modules/sql-editor/model/events", () => ({
   sqlEditorEvents: {
@@ -123,27 +146,6 @@ vi.mock("@/modules/sql-editor/model/events", () => ({
     on: vi.fn().mockReturnValue(() => {}),
     off: vi.fn(),
   },
-}));
-
-// HistorySearchInput is exercised in its own test; here it's stubbed to a
-// plain input wired to the string-based onChange.
-vi.mock("./HistorySearchInput", () => ({
-  HistorySearchInput: ({
-    value,
-    onChange,
-    placeholder,
-  }: {
-    value: string;
-    onChange: (value: string) => void;
-    placeholder?: string;
-  }) => (
-    <input
-      data-testid="search-input"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-    />
-  ),
 }));
 
 vi.mock("@/types", () => ({
@@ -185,9 +187,9 @@ const renderIntoContainer = (element: ReactElement) => {
   document.body.appendChild(container);
   return {
     container,
-    render: () => {
+    render: (nextElement = element) => {
       act(() => {
-        root.render(element);
+        root.render(nextElement);
       });
     },
     unmount: () => {
@@ -224,7 +226,9 @@ beforeEach(async () => {
   mocks.linkedQueryHistoryTabId = "tab1";
 
   mocks.historyEntry = { queryHistories: [], nextPageToken: "" };
-  mocks.fetchQueryHistoryList.mockResolvedValue({ queryHistories: [] });
+  mocks.reactiveHistoryStore = undefined;
+  mocks.resetPageToken.mockReset();
+  mocks.fetchQueryHistoryList.mockReset().mockResolvedValue({ queryHistories: [] });
 
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText: vi.fn().mockResolvedValue(undefined) },
@@ -241,9 +245,114 @@ afterEach(() => {
 });
 
 describe("HistoryPane", () => {
-  test("empty state — shows no-history-found when empty list and not loading", () => {
+  test("clearing an uncommitted draft preserves reactive cached pages and cursor", async () => {
+    vi.useFakeTimers();
+    const entry = {
+      queryHistories: [
+        makeHistory("histories/page1", "SELECT first_page"),
+        makeHistory("histories/page2", "SELECT second_page"),
+      ],
+      nextPageToken: "page3",
+    };
+    const store = createStore(() => ({ historyEntry: entry as HistoryTestEntry }));
+    mocks.reactiveHistoryStore = store;
+    mocks.resetPageToken.mockImplementation(() => {
+      store.setState({
+        historyEntry: { queryHistories: [], nextPageToken: undefined },
+      });
+    });
+    const { container, render, unmount } = renderIntoContainer(<HistoryPane />);
+    await act(async () => render());
+    const input = container.querySelector("input") as HTMLInputElement;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(input, "SELECT pending");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => vi.advanceTimersByTime(200));
+    await act(async () => {
+      (container.querySelector("[data-clear-search]") as HTMLButtonElement).click();
+    });
+    await act(async () => vi.advanceTimersByTime(600));
+
+    expect(container.textContent).toContain("SELECT first_page");
+    expect(container.textContent).toContain("SELECT second_page");
+    expect(store.getState().historyEntry).toBe(entry);
+    expect(store.getState().historyEntry.nextPageToken).toBe("page3");
+    expect(mocks.resetPageToken).not.toHaveBeenCalled();
+    expect(mocks.fetchQueryHistoryList).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test("an older response does not clear the current search's loading state", async () => {
+    vi.useFakeTimers();
+    const { container, render, unmount } = renderIntoContainer(<HistoryPane />);
+    await act(async () => render());
+    let resolveA!: (result: { queryHistories: never[] }) => void;
+    let resolveB!: (result: { queryHistories: never[] }) => void;
+    mocks.fetchQueryHistoryList
+      .mockImplementationOnce(
+        () => new Promise((resolve) => {
+          resolveA = resolve;
+        })
+      )
+      .mockImplementationOnce(
+        () => new Promise((resolve) => {
+          resolveB = resolve;
+        })
+      );
+    const input = container.querySelector("input") as HTMLInputElement;
+    for (const text of ["SELECT a", "SELECT b"]) {
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )?.set?.call(input, text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => vi.advanceTimersByTime(300));
+    }
+    await act(async () => resolveA({ queryHistories: [] }));
+
+    expect(container.textContent).not.toContain("sql-editor.no-history-found");
+    expect(container.querySelector(".animate-spin")).not.toBeNull();
+    await act(async () => resolveB({ queryHistories: [] }));
+    expect(container.textContent).toContain("sql-editor.no-history-found");
+    unmount();
+  });
+
+  test("switching to cached scope does not inherit the old request's loading state", async () => {
+    let resolveOld!: (result: { queryHistories: never[] }) => void;
+    mocks.fetchQueryHistoryList.mockImplementationOnce(
+      () => new Promise((resolve) => {
+        resolveOld = resolve;
+      })
+    );
     const { container, render, unmount } = renderIntoContainer(<HistoryPane />);
     render();
+    mocks.project = "projects/proj2";
+    mocks.historyEntry = {
+      queryHistories: [makeHistory("histories/cached", "SELECT cached_scope")],
+      nextPageToken: "cached-next",
+    };
+    render(<HistoryPane />);
+
+    const loadMore = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.includes("common.load-more")
+    ) as HTMLButtonElement;
+    expect(loadMore.disabled).toBe(false);
+    expect(container.querySelector(".animate-spin")).toBeNull();
+    await act(async () => resolveOld({ queryHistories: [] }));
+    expect(container.textContent).toContain("SELECT cached_scope");
+    expect(loadMore.disabled).toBe(false);
+    unmount();
+  });
+
+  test("empty state — shows no-history-found when empty list and not loading", async () => {
+    const { container, render, unmount } = renderIntoContainer(<HistoryPane />);
+    await act(async () => render());
 
     expect(container.textContent).toContain("sql-editor.no-history-found");
     unmount();
@@ -266,35 +375,103 @@ describe("HistoryPane", () => {
     unmount();
   });
 
-  test("debounced search — fetchQueryHistoryList called with statement after timer", async () => {
+  test("search fetches the latest statement after one 300 ms debounce", async () => {
     vi.useFakeTimers();
 
     const { container, render, unmount } = renderIntoContainer(<HistoryPane />);
     render();
+    await act(async () => vi.advanceTimersByTime(300));
+    mocks.fetchQueryHistoryList.mockClear();
+    mocks.resetPageToken.mockClear();
 
-    const searchInput = container.querySelector(
-      "[data-testid='search-input']"
-    ) as HTMLInputElement;
+    const searchInput = container.querySelector("input") as HTMLInputElement;
     expect(searchInput).not.toBeNull();
 
     act(() => {
-      Object.defineProperty(searchInput, "value", {
-        writable: true,
-        value: "SELECT",
-      });
-      const inputEvent = new Event("change", { bubbles: true });
-      Object.defineProperty(inputEvent, "target", {
-        writable: false,
-        value: searchInput,
-      });
-      searchInput.dispatchEvent(inputEvent);
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(searchInput, "SELECT");
+      searchInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    await act(async () => vi.advanceTimersByTime(299));
+    expect(mocks.fetchQueryHistoryList).not.toHaveBeenCalled();
+
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(mocks.fetchQueryHistoryList).toHaveBeenCalledExactlyOnceWith({
+      database: "db/test",
+      project: "projects/proj1",
+      statement: "SELECT",
+    });
+    expect(mocks.resetPageToken).toHaveBeenCalledExactlyOnceWith({
+      database: "db/test",
+      project: "projects/proj1",
+      statement: "SELECT",
+    });
+    await act(async () => vi.advanceTimersByTime(300));
+    expect(mocks.fetchQueryHistoryList).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  test("clearing a pending search does not fetch the discarded statement", async () => {
+    vi.useFakeTimers();
+    const { container, render, unmount } = renderIntoContainer(<HistoryPane />);
+    render();
+    await act(async () => vi.advanceTimersByTime(300));
+    mocks.fetchQueryHistoryList.mockClear();
+
+    const input = container.querySelector("input") as HTMLInputElement;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(input, "SELECT pending");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => vi.advanceTimersByTime(200));
+    act(() => {
+      (container.querySelector("[data-clear-search]") as HTMLButtonElement).click();
+    });
+
+    expect((container.querySelector("input") as HTMLInputElement).value).toBe("");
+    await act(async () => vi.advanceTimersByTime(600));
+    expect(mocks.fetchQueryHistoryList).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test("clearing an applied search resets pagination and restores the unfiltered query", async () => {
+    vi.useFakeTimers();
+    const { container, render, unmount } = renderIntoContainer(<HistoryPane />);
+    render();
+    await act(async () => vi.advanceTimersByTime(300));
+
+    const input = container.querySelector("input") as HTMLInputElement;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(input, "SELECT");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => vi.advanceTimersByTime(300));
+    mocks.fetchQueryHistoryList.mockClear();
+    mocks.resetPageToken.mockClear();
 
     await act(async () => {
-      vi.advanceTimersByTime(300);
+      (container.querySelector("[data-clear-search]") as HTMLButtonElement).click();
     });
 
-    expect(mocks.fetchQueryHistoryList).toHaveBeenCalled();
+    expect((container.querySelector("input") as HTMLInputElement).value).toBe("");
+    expect(mocks.fetchQueryHistoryList).toHaveBeenCalledExactlyOnceWith({
+      database: "db/test",
+      project: "projects/proj1",
+      statement: "",
+    });
+    expect(mocks.resetPageToken).toHaveBeenCalledExactlyOnceWith({
+      database: "db/test",
+      project: "projects/proj1",
+      statement: "",
+    });
     unmount();
   });
 

@@ -55,6 +55,25 @@ const render = (props: React.ComponentProps<typeof LandingStarterSelector>) => {
 };
 
 describe("LandingStarterSelector", () => {
+  test("uses supplied SQL labels without changing their IDs", () => {
+    const onSelect = vi.fn();
+    const labels = { "write-query": "Help me write a query", "fix-error": "Help me fix a SQL error" };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    act(() => root.render(<LandingStarterSelector
+      starterIds={["write-query", "fix-error"]}
+      getLabel={(id: keyof typeof labels) => labels[id]}
+      onSelect={onSelect}
+    />));
+    expect(container.querySelector('[data-testid="landing-starter-primary"]')?.textContent).toBe(labels["write-query"]);
+    const alternative = container.querySelector<HTMLButtonElement>('[data-starter-id="fix-error"]')!;
+    expect(alternative.textContent).toBe(labels["fix-error"]);
+    act(() => alternative.click());
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("fix-error");
+    act(() => root.unmount());
+  });
+
   test("sends the highest-ranked prompt directly", () => {
     const onSelect = vi.fn();
     const view = render({

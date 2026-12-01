@@ -109,7 +109,7 @@ export function EditorMain({ onChangeConnection }: EditorMainProps) {
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      <EditorAction onExecute={handleExecuteFromActionBar} />
+      {tabId && <EditorAction onExecute={handleExecuteFromActionBar} />}
       {tabId ? (
         <div className="flex-1 min-h-0">
           <SQLEditor

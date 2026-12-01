@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { extractSavedQueryConnection } from "@/lib/sqlEditorConnection";
+import { useAppStore } from "@/stores/app";
 import {
   storageKeySqlEditorCurrentTab,
   storageKeySqlEditorTabs,
@@ -13,6 +15,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   project: "projects/aaa",
+  workspace: "",
   loadCurrentUser: vi.fn(async () => undefined),
   getOrFetchSavedQueryByName: vi.fn(),
   getOrFetchDatabaseByName: vi.fn(),
@@ -36,7 +39,7 @@ vi.mock("@/stores/app", () => ({
     getState: () => ({
       currentUser: {
         email: "ed@bytebase.com",
-        workspace: "",
+        workspace: mocks.workspace,
       },
       isSaaSMode: () => false,
       loadCurrentUser: mocks.loadCurrentUser,
@@ -72,6 +75,8 @@ const localStorageMock = {
 };
 
 beforeEach(() => {
+  mocks.project = "projects/aaa";
+  mocks.workspace = "";
   storage.clear();
   Object.defineProperty(globalThis, "localStorage", {
     value: localStorageMock,
@@ -105,6 +110,214 @@ afterEach(() => {
 });
 
 describe("useSQLEditorTabsStore", () => {
+  test("does not start a database lookup after a canceled saved-query hydration resolves", async () => {
+    const draft = getSQLEditorTabsState().addTab({
+      statement: "SELECT 42;",
+      status: "DIRTY",
+    });
+    const key = storageKeySqlEditorTabs(
+      "",
+      "projects/aaa",
+      useAppStore.getState().currentUser!.email
+    );
+    storage.set(
+      key,
+      JSON.stringify([
+        {
+          id: "stored",
+          savedQuery: "projects/aaa/savedQueries/stored",
+          mode: "SAVED_QUERY",
+        },
+      ])
+    );
+    let finishQuery!: (value: unknown) => void;
+    mocks.getOrFetchSavedQueryByName.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishQuery = resolve;
+        })
+    );
+    vi.mocked(extractSavedQueryConnection).mockClear();
+    const hydration = getSQLEditorTabsState().initProject("projects/aaa");
+    await vi.waitFor(() => expect(finishQuery).toBeTypeOf("function"));
+    const isCurrent = mocks.getOrFetchSavedQueryByName.mock.calls[0]?.[2];
+    expect(isCurrent).toBeTypeOf("function");
+    expect(isCurrent()).toBe(true);
+    getSQLEditorTabsState().cancelProjectInitialization();
+    expect(isCurrent()).toBe(false);
+    finishQuery({
+      name: "projects/aaa/savedQueries/stored",
+      project: "projects/aaa",
+      database: "instances/shared/databases/example",
+      content: new TextEncoder().encode("SELECT 1;"),
+    });
+    await hydration;
+    expect(extractSavedQueryConnection).not.toHaveBeenCalled();
+    expect(getSQLEditorTabsState().currentTabId).toBe(draft.id);
+    expect(getSQLEditorTabsState().tabsById.get(draft.id)?.statement).toBe(
+      "SELECT 42;"
+    );
+  });
+
+  test.each(["cancel", "guard", "joined guard"])(
+    "keeps unsaved SQL when project hydration loses its view intent: %s",
+    async (mode) => {
+      const draft = getSQLEditorTabsState().addTab({
+        statement: "SELECT 42;",
+        status: "DIRTY",
+      });
+      const before = getSQLEditorTabsState();
+      let finishUser!: () => void;
+      mocks.loadCurrentUser.mockImplementationOnce(
+        () =>
+          new Promise<undefined>((resolve) => {
+            finishUser = () => resolve(undefined);
+          })
+      );
+      let current = true;
+      const hydration = getSQLEditorTabsState().initProject(
+        "projects/aaa",
+        mode === "guard" ? () => current : undefined
+      );
+      await vi.waitFor(() => expect(finishUser).toBeTypeOf("function"));
+      const joined =
+        mode === "joined guard"
+          ? getSQLEditorTabsState().initProject("projects/aaa", () => current)
+          : undefined;
+      if (mode === "cancel")
+        getSQLEditorTabsState().cancelProjectInitialization();
+      else current = false;
+      finishUser();
+      await hydration;
+      await joined;
+      expect(getSQLEditorTabsState().tabsById).toBe(before.tabsById);
+      expect(getSQLEditorTabsState().currentTabId).toBe(draft.id);
+      expect(getSQLEditorTabsState().localRevision).toBe(before.localRevision);
+      expect(getSQLEditorTabsState().tabsById.get(draft.id)?.statement).toBe(
+        "SELECT 42;"
+      );
+    }
+  );
+
+  test.each(["draft-edit", "selection-return"])(
+    "retains newer local tabs during same-project hydration: %s",
+    async (operation) => {
+      const first =
+        operation === "selection-return"
+          ? getSQLEditorTabsState().addTab({ statement: "SELECT 1;" })
+          : undefined;
+      const second = first
+        ? getSQLEditorTabsState().addTab({ statement: "SELECT 2;" })
+        : undefined;
+      if (first) getSQLEditorTabsState().setCurrentTabId(first.id);
+      storage.set(
+        storageKeySqlEditorTabs(
+          "",
+          "projects/aaa",
+          useAppStore.getState().currentUser!.email
+        ),
+        JSON.stringify([
+          {
+            id: "restored-tab",
+            savedQuery: "projects/aaa/savedQueries/restored",
+            mode: "SAVED_QUERY",
+          },
+        ])
+      );
+      let resolveSavedQuery: (value: unknown) => void = () => {};
+      mocks.getOrFetchSavedQueryByName.mockClear().mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveSavedQuery = resolve;
+          })
+      );
+      const localRevision = getSQLEditorTabsState().localRevision;
+      const hydration = getSQLEditorTabsState().initProject("projects/aaa");
+      await vi.waitFor(() =>
+        expect(mocks.getOrFetchSavedQueryByName).toHaveBeenCalled()
+      );
+      const retained = first ?? getSQLEditorTabsState().addTab();
+      if (second) {
+        getSQLEditorTabsState().setCurrentTabId(second.id);
+        getSQLEditorTabsState().setCurrentTabId(retained.id);
+      } else {
+        getSQLEditorTabsState().updateCurrentTab({ statement: "SELECT 42;" });
+      }
+      const liveTabs = getSQLEditorTabsState().tabsById;
+      const liveRevision = getSQLEditorTabsState().localRevision;
+      expect(liveRevision).toBeGreaterThan(localRevision);
+      resolveSavedQuery({
+        name: "projects/aaa/savedQueries/restored",
+        project: "projects/aaa",
+        content: new TextEncoder().encode("SELECT 0;"),
+      });
+      await hydration;
+      expect(getSQLEditorTabsState().tabsById).toBe(liveTabs);
+      expect(getSQLEditorTabsState().tabsById.get(retained.id)?.statement).toBe(
+        first ? "SELECT 1;" : "SELECT 42;"
+      );
+      expect(getSQLEditorTabsState().currentTabId).toBe(retained.id);
+      expect(getSQLEditorTabsState().tabsById.has("restored-tab")).toBe(false);
+      expect(getSQLEditorTabsState().localRevision).toBe(liveRevision);
+      expect(
+        storage.get(
+          storageKeySqlEditorCurrentTab(
+            "",
+            "projects/aaa",
+            useAppStore.getState().currentUser!.email
+          )
+        )
+      ).toBe(JSON.stringify(retained.id));
+    }
+  );
+
+  test.each(["project", "workspace"])(
+    "does not replace newer tabs after %s changes during hydration",
+    async (scope) => {
+      mocks.getOrFetchSavedQueryByName.mockClear();
+      storage.set(
+        storageKeySqlEditorTabs(
+          "",
+          "projects/aaa",
+          useAppStore.getState().currentUser!.email
+        ),
+        JSON.stringify([
+          {
+            id: "old-tab",
+            savedQuery: "projects/aaa/savedQueries/old",
+            mode: "SAVED_QUERY",
+          },
+        ])
+      );
+      let resolveSavedQuery: (value: unknown) => void = () => {};
+      mocks.getOrFetchSavedQueryByName.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveSavedQuery = resolve;
+          })
+      );
+      const hydration = getSQLEditorTabsState().initProject("projects/aaa");
+      await vi.waitFor(() =>
+        expect(mocks.getOrFetchSavedQueryByName).toHaveBeenCalled()
+      );
+      if (scope === "project") mocks.project = "projects/other";
+      else mocks.workspace = "workspaces/other";
+      const retained = getSQLEditorTabsState().addTab({
+        statement: "SELECT 42;",
+      });
+      resolveSavedQuery({
+        name: "projects/aaa/savedQueries/old",
+        project: "projects/aaa",
+        content: new TextEncoder().encode("SELECT 1;"),
+      });
+      await hydration;
+      expect(getSQLEditorTabsState().tabsById.get(retained.id)?.statement).toBe(
+        "SELECT 42;"
+      );
+      expect(getSQLEditorTabsState().tabsById.has("old-tab")).toBe(false);
+    }
+  );
+
   test("addTab seeds a new tab, sets it current, and tracks open order", () => {
     const tab = getSQLEditorTabsState().addTab({ title: "first" });
 
@@ -395,7 +608,8 @@ describe("useSQLEditorTabsStore", () => {
 
     expect(mocks.getOrFetchSavedQueryByName).toHaveBeenCalledWith(
       "projects/aaa/savedQueries/legacy-sheet",
-      true
+      true,
+      expect.any(Function)
     );
     const state = useSQLEditorTabsStore.getState();
     const tab = state.tabsById.get("legacy-tab");

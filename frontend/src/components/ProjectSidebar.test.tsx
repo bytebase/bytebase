@@ -147,6 +147,26 @@ beforeEach(async () => {
 });
 
 describe("ProjectSidebar", () => {
+  test("uses focusable buttons with expanded state for project navigation groups", () => {
+    const view = renderIntoContainer(<ProjectSidebar />);
+    view.render();
+    const group = Array.from(view.container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Data Access"
+    );
+    expect(group).toBeInstanceOf(HTMLButtonElement);
+    expect(group?.getAttribute("aria-expanded")).toBe("true");
+    act(() => {
+      group?.focus();
+      group?.click();
+    });
+    expect(document.activeElement).toBe(group);
+    expect(group?.getAttribute("aria-expanded")).toBe("false");
+    expect(view.container.textContent).not.toContain("Masking Exemptions");
+    act(() => group?.click());
+    expect(group?.getAttribute("aria-expanded")).toBe("true");
+    view.unmount();
+  });
+
   test("shows Home as the active root route, including for the default project", () => {
     mocks.defaultProject = "projects/sample";
     mocks.currentRoute.name = "workspace.project.detail";
@@ -159,6 +179,7 @@ describe("ProjectSidebar", () => {
       (link) => link.textContent?.trim() === "Home"
     );
     expect(home?.className).toContain("router-link-active");
+    expect(home?.getAttribute("aria-current")).toBe("page");
     expect(home?.getAttribute("href")).toContain("workspace.project.detail");
 
     unmount();

@@ -19,7 +19,7 @@ export interface SQLEditorEditorState {
   isShowExecutingHint: boolean;
   executingHintDatabase: Database | undefined;
 
-  setProject: (project: string) => void;
+  setProject: (project: string, options?: { ready?: boolean }) => void;
   setProjectContextReady: (ready: boolean) => void;
   setResultRowsLimit: (limit: number) => void;
   setRedisCommandOption: (option: QueryOption_RedisRunCommandsOn) => void;
@@ -108,10 +108,10 @@ export const useSQLEditorEditorStore: UseBoundStore<
     isShowExecutingHint: false,
     executingHintDatabase: undefined,
 
-    setProject(project) {
+    setProject(project, { ready = true } = {}) {
       set((s) => {
         s.project = project;
-        s.projectContextReady = true;
+        s.projectContextReady = ready;
       });
       safeWrite(lastProjectKey(), project);
     },

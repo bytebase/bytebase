@@ -1,450 +1,167 @@
-import type { ChangeEvent, InputHTMLAttributes, ReactElement } from "react";
-import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { PROJECT_V1_ROUTE_DETAIL } from "@/app/router";
+import { create } from "@bufbuild/protobuf";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { MouseEvent, ReactNode } from "react";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { ProjectSchema, type Project } from "@/types/proto-es/v1/project_service_pb";
 
-(
-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
-
-const recentProject = {
-  name: "projects/recent-project",
-  title: "Recent Project",
-  labels: {},
+type PickerProps = {
+  currentProjectName?: string;
+  excludeDefaultProject?: boolean;
+  onSelectProject: (project: Project, event: MouseEvent<HTMLElement>) => void;
+  toolbarActions?: ReactNode;
+  scrollAreaClassName?: string;
 };
 
-const allProject = {
-  name: "projects/all-project",
-  title: "All Project",
-  labels: {},
-};
-
-const otherRecentProject = {
-  name: "projects/other-recent",
-  title: "Other Project",
-  labels: {},
-};
+const project = create(ProjectSchema, {
+  name: "projects/selected",
+  title: "Selected project",
+});
 
 const mocks = vi.hoisted(() => ({
   record: vi.fn(),
   push: vi.fn(),
-  resolve: vi.fn(
-    ({ name, params }: { name: string; params?: { projectId: string } }) => ({
-      fullPath: params?.projectId
-        ? `/projects/${params.projectId}`
-        : `/${name}`,
-    })
-  ),
-  currentRoute: {
-    name: "workspace.project.detail",
-    fullPath: "/projects/recent-project",
-    params: {
-      projectId: "recent-project",
-    },
-    query: {},
-  },
+  resolve: vi.fn(({ params }: { params?: { projectId: string } }) => ({
+    fullPath: params?.projectId ? `/projects/${params.projectId}` : "/landing",
+  })),
+  route: { params: { projectId: "current" as string | undefined } },
   requestCreate: vi.fn(),
   close: vi.fn(),
-  recentProjects: [] as Array<typeof recentProject>,
-  allProjects: [] as Array<typeof allProject>,
-  recentOptions: undefined as { excludeDefault?: boolean } | undefined,
-  projectListOptions: undefined as { excludeDefault?: boolean } | undefined,
-  projectListQueries: [] as string[],
-  hasMore: false,
-  loadMore: vi.fn(),
-  onPageSizeChange: vi.fn(),
-  inputOnChange: undefined as
-    | ((event: ChangeEvent<HTMLInputElement>) => void)
-    | undefined,
+  canCreate: true,
+  pickerProps: undefined as PickerProps | undefined,
 }));
 
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
-  useTranslation: () => ({
-    t: (key: string) =>
-      ({
-        "common.recent": "Recent",
-        "common.all": "All",
-        "common.filter-by-name": "Filter by name",
-        "common.back-to-workspace": "Back to workspace",
-        "common.create": "Create",
-        "common.no-data": "No data",
-        "common.loading": "Loading",
-        "common.rows-per-page": "Rows per page",
-        "common.load-more": "Load more",
-        "quick-action.new-project": "New Project",
-      })[key] ?? key,
-  }),
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+
+vi.mock("@/components/ProjectPicker", () => ({
+  ProjectPicker: (props: PickerProps) => {
+    mocks.pickerProps = props;
+    return (
+      <div>
+        <div role="toolbar" aria-label="Project toolbar">
+          {props.toolbarActions}
+        </div>
+        <button onClick={(event) => props.onSelectProject(project, event)}>
+          Choose project
+        </button>
+      </div>
+    );
+  },
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
-  useRecentVisit: () => ({
-    record: mocks.record,
-  }),
-  useProject: () => recentProject,
-  useRecentProjects: (options?: { excludeDefault?: boolean }) => {
-    mocks.recentOptions = options;
-    return {
-      projects: mocks.recentProjects,
-    };
-  },
-  useProjectList: (
-    query: string,
-    options?: { excludeDefault?: boolean }
-  ) => {
-    mocks.projectListQueries.push(query);
-    mocks.projectListOptions = options;
-    return {
-      projects: mocks.allProjects,
-      isLoading: false,
-      isFetchingMore: false,
-      hasMore: mocks.hasMore,
-      loadMore: mocks.loadMore,
-      pageSize: 50,
-      pageSizeOptions: [50],
-      onPageSizeChange: mocks.onPageSizeChange,
-    };
-  },
-  useWorkspacePermission: () => true,
-  projectMatchesKeyword: (project: typeof recentProject, keyword: string) =>
-    project.title.toLowerCase().includes(keyword.toLowerCase()) ||
-    project.name.toLowerCase().includes(keyword.toLowerCase()),
+  useRecentVisit: () => ({ record: mocks.record }),
+  useProject: (name: string) => name ? { ...project, name } : undefined,
+  useWorkspacePermission: () => mocks.canCreate,
 }));
 
 vi.mock("@/app/router", () => ({
-  useCurrentRoute: () => mocks.currentRoute,
-  useNavigate: () => ({
-    resolve: mocks.resolve,
-    push: mocks.push,
-  }),
+  useCurrentRoute: () => mocks.route,
+  useNavigate: () => ({ resolve: mocks.resolve, push: mocks.push }),
   PROJECT_V1_ROUTE_DETAIL: "workspace.project.detail",
   WORKSPACE_ROUTE_LANDING: "workspace.landing",
 }));
 
-vi.mock("@/components/ui/input", () => ({
-  Input: (props: InputHTMLAttributes<HTMLInputElement>) => {
-    mocks.inputOnChange = props.onChange;
-    return <input {...props} />;
-  },
-}));
+import { ProjectSwitchPanel } from "./ProjectSwitchPanel";
 
-vi.mock("@/components/ui/tabs", () => ({
-  Tabs: ({ children }: { children: ReactElement[] }) => <div>{children}</div>,
-  TabsList: ({ children }: { children: ReactElement[] }) => (
-    <div>{children}</div>
-  ),
-  TabsTrigger: ({
-    children,
-    value,
-    onClick,
-  }: {
-    children: ReactElement | string;
-    value: string;
-    onClick?: () => void;
-  }) => (
-    <button data-testid={`tab-${value}`} onClick={onClick}>
-      {children}
-    </button>
-  ),
-  TabsPanel: ({ children }: { children: ReactElement | ReactElement[] }) => (
-    <div>{children}</div>
-  ),
-}));
-
-let ProjectSwitchPanel: typeof import("./ProjectSwitchPanel").ProjectSwitchPanel;
-
-const renderIntoContainer = (element: ReactElement) => {
-  const container = document.createElement("div");
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  return {
-    container,
-    render: () => {
-      act(() => {
-        root.render(element);
-      });
-    },
-    unmount: () =>
-      act(() => {
-        root.unmount();
-        container.remove();
-      }),
-  };
-};
-
-beforeEach(async () => {
+beforeEach(() => {
   vi.clearAllMocks();
-  mocks.recentProjects = [recentProject];
-  mocks.allProjects = [allProject];
-  mocks.recentOptions = undefined;
-  mocks.projectListOptions = undefined;
-  mocks.projectListQueries = [];
-  mocks.hasMore = false;
-  mocks.inputOnChange = undefined;
+  mocks.route.params.projectId = "current";
+  mocks.canCreate = true;
+  mocks.pickerProps = undefined;
   window.open = vi.fn();
-  ({ ProjectSwitchPanel } = await import("./ProjectSwitchPanel"));
 });
 
-afterEach(() => {
-  vi.useRealTimers();
-});
+const view = (props: Partial<Parameters<typeof ProjectSwitchPanel>[0]> = {}) => (
+  <ProjectSwitchPanel
+    onClose={mocks.close}
+    onRequestCreate={mocks.requestCreate}
+    {...props}
+  />
+);
 
 describe("ProjectSwitchPanel", () => {
-  test("debounces the backend project query at the input owner", () => {
-    vi.useFakeTimers();
-    const { render, unmount } = renderIntoContainer(
-      <ProjectSwitchPanel
-        onClose={mocks.close}
-        onRequestCreate={mocks.requestCreate}
-      />
-    );
-
-    render();
-    expect(mocks.projectListQueries.at(-1)).toBe("");
-
-    act(() => {
-      mocks.inputOnChange?.({
-        target: { value: "payroll" },
-      } as ChangeEvent<HTMLInputElement>);
-    });
-    act(() => {
-      vi.advanceTimersByTime(299);
-    });
-    expect(mocks.projectListQueries.at(-1)).toBe("");
-
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
-    expect(mocks.projectListQueries.at(-1)).toBe("payroll");
-
-    unmount();
+  test("passes its route context and overlay scrolling constraint to the shared picker", () => {
+    render(view());
+    expect(mocks.pickerProps).toEqual(expect.objectContaining({
+      currentProjectName: "projects/current",
+      excludeDefaultProject: true,
+      scrollAreaClassName: "max-h-[26rem] overflow-y-auto overflow-x-hidden",
+    }));
   });
 
-  test("records and navigates when selecting a project", () => {
-    const { container, render, unmount } = renderIntoContainer(
-      <ProjectSwitchPanel
-        onClose={mocks.close}
-        onRequestCreate={mocks.requestCreate}
-      />
-    );
+  test("preserves explicit current and default-project options", () => {
+    render(view({ currentProjectName: "projects/override", excludeDefaultProject: false }));
+    expect(mocks.pickerProps).toEqual(expect.objectContaining({
+      currentProjectName: "projects/override",
+      excludeDefaultProject: false,
+    }));
+  });
 
-    render();
-
-    const row = Array.from(container.querySelectorAll("tr")).find((tr) =>
-      tr.textContent?.includes("Recent Project")
-    );
-    expect(row).not.toBeUndefined();
-    act(() => {
-      row?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-
+  test("records the generic project route and closes after ordinary selection", () => {
+    render(view());
+    fireEvent.click(screen.getByRole("button", { name: "Choose project" }));
     expect(mocks.resolve).toHaveBeenCalledWith({
-      name: PROJECT_V1_ROUTE_DETAIL,
-      params: { projectId: "recent-project" },
+      name: "workspace.project.detail",
+      params: { projectId: "selected" },
     });
-    expect(mocks.record).toHaveBeenCalledWith("/projects/recent-project");
-    expect(mocks.push).toHaveBeenCalled();
-    expect(mocks.close).toHaveBeenCalled();
-    unmount();
+    expect(mocks.record).toHaveBeenCalledExactlyOnceWith("/projects/selected");
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith({ fullPath: "/projects/selected" });
+    expect(mocks.close).toHaveBeenCalledOnce();
   });
 
-  test("opens the create flow from the header action", () => {
-    const { container, render, unmount } = renderIntoContainer(
-      <ProjectSwitchPanel
-        onClose={mocks.close}
-        onRequestCreate={mocks.requestCreate}
-      />
-    );
-
-    render();
-
-    const createButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="New Project"]'
-    );
-    expect(createButton).not.toBeUndefined();
-    act(() => {
-      createButton?.click();
-    });
-    expect(mocks.requestCreate).toHaveBeenCalled();
-    unmount();
-  });
-
-  test("loads more projects from the all tab", () => {
-    mocks.hasMore = true;
-    const { container, render, unmount } = renderIntoContainer(
-      <ProjectSwitchPanel
-        onClose={mocks.close}
-        onRequestCreate={mocks.requestCreate}
-      />
-    );
-
-    render();
-
-    const loadMoreButton = Array.from(
-      container.querySelectorAll("button")
-    ).find((button) => button.textContent?.includes("Load more"));
-    expect(loadMoreButton).not.toBeUndefined();
-    act(() => {
-      loadMoreButton?.click();
-    });
-
-    expect(mocks.loadMore).toHaveBeenCalledTimes(1);
-    unmount();
-  });
-
-  test("filters recent projects by keyword", () => {
-    vi.useFakeTimers();
-    mocks.recentProjects = [recentProject, otherRecentProject];
-    mocks.allProjects = [];
-    const { container, render, unmount } = renderIntoContainer(
-      <ProjectSwitchPanel
-        onClose={mocks.close}
-        onRequestCreate={mocks.requestCreate}
-      />
-    );
-
-    render();
-
-    act(() => {
-      mocks.inputOnChange?.({
-        target: { value: "recent project" },
-      } as ChangeEvent<HTMLInputElement>);
-    });
-    act(() => {
-      vi.advanceTimersByTime(300);
-    });
-
-    expect(container.textContent).toContain("Recent Project");
-    expect(container.textContent).not.toContain("Other Project");
-    unmount();
-  });
-
-  test("closes after selecting the current project", () => {
-    const { container, render, unmount } = renderIntoContainer(
-      <ProjectSwitchPanel
-        onClose={mocks.close}
-        onRequestCreate={mocks.requestCreate}
-      />
-    );
-
-    render();
-
-    const currentProjectRow = Array.from(container.querySelectorAll("tr")).find(
-      (tr) => tr.textContent?.includes("Recent Project")
-    );
-    act(() => {
-      currentProjectRow?.dispatchEvent(
-        new MouseEvent("click", { bubbles: true })
-      );
-    });
-
-    expect(mocks.close).toHaveBeenCalledTimes(1);
-    unmount();
-  });
-
-  test("opens project selection in a new window for ctrl-click", () => {
-    const { container, render, unmount } = renderIntoContainer(
-      <ProjectSwitchPanel
-        onClose={mocks.close}
-        onRequestCreate={mocks.requestCreate}
-      />
-    );
-
-    render();
-
-    const row = Array.from(container.querySelectorAll("tr")).find((tr) =>
-      tr.textContent?.includes("Recent Project")
-    );
-    act(() => {
-      row?.dispatchEvent(
-        new MouseEvent("click", {
-          bubbles: true,
-          cancelable: true,
-          ctrlKey: true,
-        })
-      );
-    });
-
-    expect(window.open).toHaveBeenCalledWith(
-      "/projects/recent-project",
-      "_blank"
-    );
+  test.each(["ctrlKey", "metaKey"])("opens the generic project route for %s selection", (modifier) => {
+    render(view());
+    fireEvent.click(screen.getByRole("button", { name: "Choose project" }), { [modifier]: true });
+    expect(window.open).toHaveBeenCalledWith("/projects/selected", "_blank");
+    expect(mocks.record).toHaveBeenCalledWith("/projects/selected");
     expect(mocks.push).not.toHaveBeenCalled();
-    expect(mocks.close).toHaveBeenCalled();
-    unmount();
+    expect(mocks.close).toHaveBeenCalledOnce();
   });
 
-  test("delegates project selection to a custom handler", () => {
-    const selectProject = vi.fn();
-    const { container, render, unmount } = renderIntoContainer(
-      <ProjectSwitchPanel
-        onClose={mocks.close}
-        onRequestCreate={mocks.requestCreate}
-        onSelectProject={selectProject}
-      />
-    );
-
-    render();
-
-    const row = Array.from(container.querySelectorAll("tr")).find((tr) =>
-      tr.textContent?.includes("Recent Project")
-    );
-    act(() => {
-      row?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-
-    expect(selectProject).toHaveBeenCalledWith(
-      recentProject,
-      expect.objectContaining({ type: "click" })
-    );
+  test("delegates modified selection without generic navigation or recording", () => {
+    const select = vi.fn();
+    render(view({ onSelectProject: select }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose project" }), { metaKey: true });
+    expect(select).toHaveBeenCalledWith(project, expect.objectContaining({ metaKey: true }));
     expect(mocks.resolve).not.toHaveBeenCalled();
     expect(mocks.record).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();
-    expect(mocks.close).toHaveBeenCalled();
-    unmount();
+    expect(mocks.close).toHaveBeenCalledOnce();
   });
 
-  test("can keep the default project in both switcher lists", () => {
-    const { render, unmount } = renderIntoContainer(
-      <ProjectSwitchPanel
-        onClose={mocks.close}
-        onRequestCreate={mocks.requestCreate}
-        excludeDefaultProject={false}
-      />
-    );
-
-    render();
-
-    expect(mocks.recentOptions).toEqual({ excludeDefault: false });
-    expect(mocks.projectListOptions).toEqual({ excludeDefault: false });
-    unmount();
+  test("opens project creation from the shared toolbar", () => {
+    render(view());
+    const toolbar = screen.getByRole("toolbar", { name: "Project toolbar" });
+    fireEvent.click(within(toolbar).getByRole("button", { name: "quick-action.new-project" }));
+    expect(mocks.requestCreate).toHaveBeenCalledOnce();
+    expect(mocks.close).not.toHaveBeenCalled();
   });
 
-  test("keeps project lists constrained to vertical scrolling", () => {
-    const { container, render, unmount } = renderIntoContainer(
-      <ProjectSwitchPanel
-        onClose={mocks.close}
-        onRequestCreate={mocks.requestCreate}
-      />
-    );
+  test("does not expose project creation without permission", () => {
+    mocks.canCreate = false;
+    render(view());
+    expect(screen.queryByRole("button", { name: "quick-action.new-project" })).toBeNull();
+  });
 
-    render();
-
-    const scrollContainers = Array.from(
-      container.querySelectorAll("div")
-    ).filter((div) => div.className.includes("max-h-[26rem]"));
-    expect(scrollContainers).toHaveLength(2);
-    for (const scrollContainer of scrollContainers) {
-      expect(scrollContainer.className).toContain("overflow-y-auto");
-      expect(scrollContainer.className).toContain("overflow-x-hidden");
-      expect(scrollContainer.className).not.toContain("overflow-auto");
+  test.each([false, true])("returns to the workspace with modified-click semantics: modified=%s", (modified) => {
+    render(view());
+    fireEvent.click(screen.getByRole("button", { name: "common.back-to-workspace" }), { metaKey: modified });
+    expect(mocks.record).toHaveBeenCalledWith("/landing");
+    if (modified) {
+      expect(window.open).toHaveBeenCalledWith("/landing", "_blank");
+      expect(mocks.push).not.toHaveBeenCalled();
+    } else {
+      expect(mocks.push).toHaveBeenCalledWith({ name: "workspace.landing" });
     }
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
 
-    for (const table of container.querySelectorAll("table")) {
-      expect(table.className).toContain("table-fixed");
-    }
-
-    unmount();
+  test("omits Back to workspace without current project context", () => {
+    mocks.route.params.projectId = undefined;
+    render(view());
+    expect(screen.queryByRole("button", { name: "common.back-to-workspace" })).toBeNull();
   });
 });

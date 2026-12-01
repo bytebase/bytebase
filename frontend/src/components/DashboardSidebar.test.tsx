@@ -204,6 +204,27 @@ beforeEach(async () => {
 });
 
 describe("DashboardSidebar", () => {
+  test("uses named buttons to expand navigation groups", () => {
+    const view = renderIntoContainer(<DashboardSidebar />);
+    view.render();
+    const group = Array.from(view.container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "IAM & Admin"
+    );
+    expect(group).toBeInstanceOf(HTMLButtonElement);
+    expect(group?.getAttribute("aria-expanded")).toBe("false");
+    act(() => {
+      group?.focus();
+      group?.click();
+    });
+    expect(document.activeElement).toBe(group);
+    expect(group?.getAttribute("aria-expanded")).toBe("true");
+    expect(view.container.textContent).toContain("Service Accounts");
+    act(() => group?.click());
+    expect(group?.getAttribute("aria-expanded")).toBe("false");
+    expect(view.container.textContent).not.toContain("Service Accounts");
+    view.unmount();
+  });
+
   test("renders non-SaaS IAM routes and hides SaaS-only exclusions", () => {
     mocks.currentRoute.name = WORKSPACE_ROUTE_MEMBERS;
     const { container, render, unmount } = renderIntoContainer(
@@ -274,6 +295,7 @@ describe("DashboardSidebar", () => {
       (link) => link.textContent?.includes("Databases")
     );
     expect(databaseLink?.className).toContain("router-link-active");
+    expect(databaseLink?.getAttribute("aria-current")).toBe("page");
 
     unmount();
   });

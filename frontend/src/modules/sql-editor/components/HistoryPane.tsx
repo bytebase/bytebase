@@ -27,7 +27,7 @@ import {
   useSQLEditorTabState,
 } from "@/modules/sql-editor/store/tab";
 import { useAppStore } from "@/stores/app";
-import { DEBOUNCE_SEARCH_DELAY, getTimeForPbTimestampProtoEs } from "@/types";
+import { getTimeForPbTimestampProtoEs } from "@/types";
 import type { QueryHistory } from "@/types/proto-es/v1/query_history_service_pb";
 import { extractProjectResourceName, extractQueryHistoryUID } from "@/utils";
 import { queryHistoryTabTitle } from "@/utils/v1/queryHistory";
@@ -54,12 +54,12 @@ export function HistoryPane() {
   const currentTabId = useSQLEditorTabState((s) => s.currentTabId);
 
   const [searchText, setSearchText] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loadingQuery, setLoadingQuery] = useState<QueryHistoryFilter>();
+  const latestRequestRef = useRef(0);
   // Bumped when `query-executed` fires; forces React to re-read the
   // store cache (which `useExecuteSQL` / `webTerminal` have already
   // refreshed via `mergeLatest` by the time we get the event).
   const [, bumpRefresh] = useReducer((c: number) => c + 1, 0);
-  const searchTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const currentTabDatabase = useSQLEditorTabState(
     (s) => s.tabsById.get(s.currentTabId)?.connection.database
@@ -76,26 +76,31 @@ export function HistoryPane() {
   );
 
   const historyData = useSQLEditorStore(selectQueryHistoryEntry(historyQuery));
+  const loading = loadingQuery === historyQuery;
 
   const fetchHistory = useCallback(async () => {
-    setLoading(true);
+    const requestId = ++latestRequestRef.current;
+    setLoadingQuery(historyQuery);
     try {
       await fetchQueryHistoryList(historyQuery);
     } finally {
-      setLoading(false);
+      if (latestRequestRef.current === requestId) setLoadingQuery(undefined);
     }
   }, [fetchQueryHistoryList, historyQuery]);
 
-  // Debounced fetch on query change — only when list is empty (initial load / filter change)
+  useEffect(
+    () => () => {
+      latestRequestRef.current++;
+    },
+    []
+  );
+
+  // SearchInput already debounces statement updates; scope changes load immediately.
   useEffect(() => {
     if (historyData.queryHistories.length === 0) {
-      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-      searchTimerRef.current = setTimeout(fetchHistory, DEBOUNCE_SEARCH_DELAY);
+      void fetchHistory();
     }
-    return () => {
-      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-    };
-  }, [historyQuery]);
+  }, [fetchHistory, historyData.queryHistories.length]);
 
   // Force a re-render on every post-execute event. The store cache is
   // already up-to-date by the time the event fires (`useExecuteSQL` /
@@ -112,10 +117,11 @@ export function HistoryPane() {
 
   const onSearchUpdate = useCallback(
     (next: string) => {
+      if (next === searchText) return;
       resetPageToken({ ...historyQuery, statement: next });
       setSearchText(next);
     },
-    [resetPageToken, historyQuery]
+    [resetPageToken, historyQuery, searchText]
   );
 
   const handleHistoryClick = async (history: QueryHistory) => {

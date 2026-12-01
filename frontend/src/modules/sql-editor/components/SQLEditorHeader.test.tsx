@@ -1,11 +1,25 @@
 import type { ReactElement, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+type TestRoute = {
+  name: string;
+  query: Record<string, unknown>;
+  fullPath?: string;
+  params?: Record<string, string>;
+};
+type TestGuard = (
+  to: TestRoute,
+  from: TestRoute,
+  next: () => void,
+  options?: { historyAction: string }
+) => void;
 
 const overlay = vi.hoisted(() => vi.fn());
 vi.mock("@/modules/sql-editor/hooks/useSqlEditorAgentOverlay", () => ({
@@ -40,7 +54,14 @@ const mocks = vi.hoisted(() => ({
   allowAccessDefaultProject: true,
   defaultProjectName: "projects/default",
   openTmpTabList: [] as Array<{ id: string }>,
-  tabsById: new Map<string, { status: "CLEAN" | "DIRTY" | "SAVING" }>(),
+  tabsById: new Map<
+    string,
+    {
+      status: "CLEAN" | "DIRTY" | "SAVING";
+      statement?: string;
+      savedQuery?: string;
+    }
+  >(),
   themeDark: true,
   resolve: vi.fn(
     ({
@@ -55,6 +76,16 @@ const mocks = vi.hoisted(() => ({
     })
   ),
   project: "projects/recent-project",
+  projectContextReady: true,
+  localRevision: 0,
+  workspaceName: "workspaces/default",
+  userName: "users/actor",
+  routeGuards: new Set<TestGuard>(),
+  beforeEach: vi.fn(),
+  route: {
+    name: "sql-editor.project",
+    query: {},
+  } as TestRoute,
 }));
 
 vi.mock("react-i18next", () => ({
@@ -62,6 +93,7 @@ vi.mock("react-i18next", () => ({
     t: (key: string) =>
       ({
         "sql-editor.self": "SQL Editor",
+        "sql-editor.landing.workspace": "Workspace",
         "sql-editor.tab.unsaved-changes": "You have unsaved changes.",
       })[key] ?? key,
   }),
@@ -70,11 +102,17 @@ vi.mock("react-i18next", () => ({
 vi.mock("@/app/router", () => ({
   SQL_EDITOR_HOME_MODULE: "sql-editor.home",
   SQL_EDITOR_PROJECT_MODULE: "sql-editor.project",
+  SQL_EDITOR_DATABASE_MODULE: "sql-editor.database",
   WORKSPACE_ROUTE_LANDING: "workspace.landing",
   useNavigate: () => ({
     push: mocks.push,
     resolve: mocks.resolve,
   }),
+  useCurrentRoute: () => mocks.route,
+  router: {
+    currentRoute: { get value() { return mocks.route; } },
+    beforeEach: mocks.beforeEach,
+  },
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
@@ -88,7 +126,7 @@ vi.mock("@/hooks/useAppState", () => ({
 }));
 
 vi.mock("@/stores/app", () => ({
-  useAppStore: (
+  useAppStore: Object.assign((
     selector: (state: {
       serverInfo: { defaultProject: string };
       setRecentProject: typeof mocks.setRecentProject;
@@ -101,6 +139,15 @@ vi.mock("@/stores/app", () => ({
       setRecentProject: mocks.setRecentProject,
       loadWorkspacePermissionState: mocks.loadWorkspacePermissionState,
       hasProjectPermission: mocks.hasProjectPermission,
+    }), {
+      getState: () => ({
+        serverInfo: { workspace: mocks.workspaceName },
+        currentUser: {
+          name: mocks.userName,
+          email: "actor@example.com",
+          workspace: mocks.workspaceName,
+        },
+      }),
     }),
 }));
 
@@ -123,14 +170,24 @@ vi.mock("@/modules/sql-editor/store", () => ({
 }));
 
 vi.mock("@/modules/sql-editor/store/editor", () => ({
-  useSQLEditorEditorState: (selector: (state: { project: string }) => unknown) =>
-    selector({ project: mocks.project }),
+  getSQLEditorEditorState: () => ({
+    project: mocks.project,
+    projectContextReady: mocks.projectContextReady,
+  }),
+  useSQLEditorEditorState: (
+    selector: (state: { project: string; projectContextReady: boolean }) => unknown
+  ) =>
+    selector({
+      project: mocks.project,
+      projectContextReady: mocks.projectContextReady,
+    }),
 }));
 
 vi.mock("@/modules/sql-editor/store/tab", () => ({
   getSQLEditorTabsState: () => ({
     openTmpTabList: mocks.openTmpTabList,
     tabsById: mocks.tabsById,
+    localRevision: mocks.localRevision,
   }),
 }));
 
@@ -212,6 +269,33 @@ beforeEach(async () => {
   vi.clearAllMocks();
   mocks.breadcrumbProps = undefined;
   mocks.project = "projects/recent-project";
+  mocks.projectContextReady = true;
+  mocks.route = {
+    name: "sql-editor.project",
+    fullPath: "/sql-editor/projects/recent-project",
+    params: { project: "recent-project" },
+    query: {},
+  };
+  mocks.localRevision = 0;
+  mocks.workspaceName = "workspaces/default";
+  mocks.userName = "users/actor";
+  mocks.routeGuards.clear();
+  mocks.beforeEach.mockImplementation((guard: TestGuard) => {
+    mocks.routeGuards.add(guard);
+    return () => mocks.routeGuards.delete(guard);
+  });
+  mocks.push.mockImplementation((target: { fullPath: string }) => {
+    const nextRoute = {
+      name: target.fullPath === "/sql-editor" ? "sql-editor.home" : "sql-editor.project",
+      fullPath: target.fullPath,
+      query: {},
+      params: {},
+    };
+    for (const guard of mocks.routeGuards) {
+      guard(nextRoute, mocks.route, () => {}, { historyAction: "PUSH" });
+    }
+    mocks.route = nextRoute;
+  });
   mocks.allowAccessDefaultProject = true;
   mocks.defaultProjectName = "projects/default";
   mocks.openTmpTabList = [];
@@ -219,7 +303,9 @@ beforeEach(async () => {
   mocks.hasProjectPermission.mockImplementation(
     () => mocks.allowAccessDefaultProject
   );
-  mocks.maybeSwitchProject.mockImplementation(async (projectName: string) => {
+  mocks.maybeSwitchProject.mockImplementation(async (projectName: string, isCurrent?: () => boolean) => {
+    if (isCurrent && !isCurrent()) return;
+    mocks.project = projectName;
     return projectName;
   });
   mocks.loadWorkspacePermissionState.mockResolvedValue(undefined);
@@ -311,7 +397,8 @@ describe("SQLEditorHeader", () => {
       "projects/other-project"
     );
     expect(mocks.maybeSwitchProject).toHaveBeenCalledWith(
-      "projects/other-project"
+      "projects/other-project",
+      expect.any(Function)
     );
     expect(mocks.push).toHaveBeenCalledWith({
       fullPath: "/sql-editor/projects/other-project",
@@ -322,6 +409,8 @@ describe("SQLEditorHeader", () => {
   });
 
   test("navigates to the SQL Editor project route when clicking the current project", async () => {
+    mocks.openTmpTabList = [{ id: "tab-1" }];
+    mocks.tabsById = new Map([["tab-1", { status: "DIRTY" }]]);
     const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
     render();
 
@@ -335,9 +424,7 @@ describe("SQLEditorHeader", () => {
     expect(mocks.record).toHaveBeenCalledWith(
       "/sql-editor/projects/recent-project"
     );
-    expect(mocks.maybeSwitchProject).toHaveBeenCalledWith(
-      "projects/recent-project"
-    );
+    expect(mocks.maybeSwitchProject).not.toHaveBeenCalled();
     expect(mocks.push).toHaveBeenCalledWith({
       fullPath: "/sql-editor/projects/recent-project",
     });
@@ -346,7 +433,14 @@ describe("SQLEditorHeader", () => {
     unmount();
   });
 
-  test("does nothing when clicking the current workspace", () => {
+  test("opens workspace Home without changing the retained editor session", () => {
+    const draft = {
+      status: "DIRTY" as const,
+      statement: "SELECT 42;",
+      savedQuery: "",
+    };
+    mocks.openTmpTabList = [{ id: "tab-1" }];
+    mocks.tabsById = new Map([["tab-1", draft]]);
     const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
     render();
 
@@ -357,12 +451,326 @@ describe("SQLEditorHeader", () => {
       });
     });
 
-    expect(mocks.resolve).not.toHaveBeenCalled();
-    expect(mocks.record).not.toHaveBeenCalled();
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(mocks.resolve).toHaveBeenCalledWith({ name: "sql-editor.home" });
+    expect(mocks.record).toHaveBeenCalledWith("/sql-editor");
+    expect(mocks.push).toHaveBeenCalledWith({ fullPath: "/sql-editor" });
     expect(mocks.switchWorkspace).not.toHaveBeenCalled();
     expect(mocks.assignLocation).not.toHaveBeenCalled();
+    expect(mocks.maybeSwitchProject).not.toHaveBeenCalled();
+    expect(mocks.project).toBe("projects/recent-project");
+    expect(mocks.openTmpTabList).toEqual([{ id: "tab-1" }]);
+    expect(mocks.tabsById.get("tab-1")).toEqual(draft);
+    expect(window.alert).not.toHaveBeenCalled();
 
+    unmount();
+  });
+
+  test("keeps a compact accessible Workspace Home control available below the desktop breakpoint", () => {
+    const { container, render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+    render();
+    const button = within(container).getByRole("button", { name: "Workspace" });
+    expect(button.textContent).toBe("");
+    expect(button.querySelector("svg")).not.toBeNull();
+    expect(button.classList.contains("shrink-0")).toBe(true);
+    expect(button.parentElement?.classList.contains("md:hidden")).toBe(true);
+    expect(button.parentElement?.classList.contains("shrink-0")).toBe(true);
+    unmount();
+  });
+
+  test.each(["none", "ctrlKey", "metaKey"] as const)(
+    "opens Workspace Home from its mobile control with %s without changing retained SQL",
+    (modifier) => {
+      const draft = {
+        status: "DIRTY" as const,
+        statement: "SELECT 42;",
+        savedQuery: "",
+      };
+      mocks.openTmpTabList = [{ id: "tab-1" }];
+      mocks.tabsById = new Map([["tab-1", draft]]);
+      const { container, render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+      render();
+      const button = within(container).getByRole("button", { name: "Workspace" });
+      act(() => {
+        button.dispatchEvent(new MouseEvent("click", {
+          bubbles: true,
+          ...(modifier === "none" ? {} : { [modifier]: true }),
+        }));
+      });
+      expect(mocks.record).toHaveBeenCalledWith("/sql-editor");
+      if (modifier === "none") {
+        expect(mocks.push).toHaveBeenCalledWith({ fullPath: "/sql-editor" });
+        expect(window.open).not.toHaveBeenCalled();
+      } else {
+        expect(window.open).toHaveBeenCalledWith("/sql-editor", "_blank");
+        expect(mocks.push).not.toHaveBeenCalled();
+      }
+      expect(mocks.switchWorkspace).not.toHaveBeenCalled();
+      expect(mocks.assignLocation).not.toHaveBeenCalled();
+      expect(mocks.maybeSwitchProject).not.toHaveBeenCalled();
+      expect(mocks.project).toBe("projects/recent-project");
+      expect(mocks.openTmpTabList).toEqual([{ id: "tab-1" }]);
+      expect(mocks.tabsById.get("tab-1")).toEqual(draft);
+      expect(window.alert).not.toHaveBeenCalled();
+      unmount();
+    }
+  );
+
+  test.each(["ctrlKey", "metaKey"] as const)(
+    "opens workspace Home in a new tab with %s",
+    (modifier) => {
+      const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+      render();
+      act(() => {
+        mocks.breadcrumbProps?.onSelectWorkspace?.("workspaces/default", {
+          [modifier]: true,
+        });
+      });
+      expect(mocks.record).toHaveBeenCalledWith("/sql-editor");
+      expect(window.open).toHaveBeenCalledWith("/sql-editor", "_blank");
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(mocks.switchWorkspace).not.toHaveBeenCalled();
+      expect(mocks.assignLocation).not.toHaveBeenCalled();
+      unmount();
+    }
+  );
+
+  test("displays no selected project on workspace Home while retaining the editor project", () => {
+    mocks.route = { name: "sql-editor.home", query: {} };
+    const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+    render();
+    expect(mocks.breadcrumbProps?.projectId).toBeUndefined();
+    expect(mocks.breadcrumbProps?.currentProjectName).toBe("");
+    expect(mocks.project).toBe("projects/recent-project");
+    expect(mocks.maybeSwitchProject).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test("does not hide an explicitly selected project on the legacy Home route", () => {
+    mocks.route = {
+      name: "sql-editor.home",
+      query: { project: "recent-project" },
+    };
+    const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+    render();
+    expect(mocks.breadcrumbProps?.projectId).toBe("recent-project");
+    expect(mocks.breadcrumbProps?.currentProjectName).toBe(
+      "projects/recent-project"
+    );
+    unmount();
+  });
+
+  test("blocks a different project while preserving a dirty SQL session", async () => {
+    const draft = {
+      status: "DIRTY" as const,
+      statement: "SELECT 42;",
+      savedQuery: "",
+    };
+    mocks.openTmpTabList = [{ id: "tab-1" }];
+    mocks.tabsById = new Map([["tab-1", draft]]);
+    const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+    render();
+    await act(async () => {
+      mocks.breadcrumbProps?.onSelectProject?.(
+        { name: "projects/other-project" },
+        {}
+      );
+    });
+    expect(window.alert).toHaveBeenCalledWith("You have unsaved changes.");
+    expect(mocks.maybeSwitchProject).not.toHaveBeenCalled();
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.setRecentProject).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(mocks.project).toBe("projects/recent-project");
+    expect(mocks.openTmpTabList).toEqual([{ id: "tab-1" }]);
+    expect(mocks.tabsById.get("tab-1")).toEqual(draft);
+    unmount();
+  });
+
+  test("does not record a project choice that cannot be admitted", async () => {
+    mocks.maybeSwitchProject.mockResolvedValueOnce(undefined);
+    const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+    render();
+    await act(async () => {
+      mocks.breadcrumbProps?.onSelectProject?.(
+        { name: "projects/other-project" },
+        {}
+      );
+    });
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.setRecentProject).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test("does not reclaim workspace Home when project admission finishes after navigation", async () => {
+    let finishAdmission!: () => void;
+    const pending = new Promise<void>((resolve) => { finishAdmission = resolve; });
+    mocks.maybeSwitchProject.mockImplementationOnce(async (project: string, isCurrent?: () => boolean) => {
+      await pending;
+      if (isCurrent && !isCurrent()) return;
+      mocks.project = project;
+      return project;
+    });
+    const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+    render();
+    act(() => {
+      mocks.breadcrumbProps?.onSelectProject?.({ name: "projects/other-project" }, {});
+      mocks.breadcrumbProps?.onSelectWorkspace?.("workspaces/default", {});
+    });
+    await act(async () => { finishAdmission(); await pending; });
+    expect(mocks.project).toBe("projects/recent-project");
+    expect(mocks.record).toHaveBeenCalledTimes(1);
+    expect(mocks.record).toHaveBeenCalledWith("/sql-editor");
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+    expect(mocks.push).toHaveBeenCalledWith({ fullPath: "/sql-editor" });
+    expect(mocks.setRecentProject).not.toHaveBeenCalled();
+    expect(mocks.routeGuards.size).toBe(0);
+    unmount();
+  });
+
+  test("cancels project admission as soon as a different workspace is selected", async () => {
+    let finishAdmission!: () => void;
+    const pending = new Promise<void>((resolve) => { finishAdmission = resolve; });
+    mocks.maybeSwitchProject.mockImplementationOnce(async (project: string, isCurrent?: () => boolean) => {
+      await pending;
+      if (isCurrent && !isCurrent()) return;
+      mocks.project = project;
+      return project;
+    });
+    const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+    render();
+    act(() => {
+      mocks.breadcrumbProps?.onSelectProject?.({ name: "projects/other-project" }, {});
+      mocks.breadcrumbProps?.onSelectWorkspace?.("workspaces/other", {});
+    });
+    await act(async () => { finishAdmission(); await pending; });
+    expect(mocks.project).toBe("projects/recent-project");
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(mocks.assignLocation).toHaveBeenCalledWith("/sql-editor");
+    expect(mocks.routeGuards.size).toBe(0);
+    unmount();
+  });
+
+  test("allows only the admitted project's automatic route sync to retain navigation ownership", async () => {
+    mocks.maybeSwitchProject.mockImplementationOnce(async (project: string, isCurrent?: () => boolean) => {
+      if (isCurrent && !isCurrent()) return;
+      mocks.project = project;
+      const nextRoute = {
+        name: "sql-editor.project",
+        fullPath: "/sql-editor/projects/other-project",
+        params: { project: "other-project" },
+        query: {},
+      };
+      for (const guard of mocks.routeGuards) {
+        guard(nextRoute, mocks.route, () => {}, { historyAction: "REPLACE" });
+      }
+      mocks.route = nextRoute;
+      return project;
+    });
+    const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+    render();
+    await act(async () => {
+      mocks.breadcrumbProps?.onSelectProject?.({ name: "projects/other-project" }, {});
+    });
+    expect(mocks.record).toHaveBeenCalledWith("/sql-editor/projects/other-project");
+    expect(mocks.push).toHaveBeenCalledWith({ fullPath: "/sql-editor/projects/other-project" });
+    expect(mocks.routeGuards.size).toBe(0);
+    unmount();
+  });
+
+  test.each(["revision", "actor", "workspace", "project", "same-path navigation", "target replace before admission", "unmount"] as const)(
+    "does not admit or record a stale project choice after %s changes",
+    async (change) => {
+      let finishAdmission!: () => void;
+      const pending = new Promise<void>((resolve) => { finishAdmission = resolve; });
+      mocks.maybeSwitchProject.mockImplementationOnce(async (project: string, isCurrent?: () => boolean) => {
+        await pending;
+        if (isCurrent && !isCurrent()) return;
+        mocks.project = project;
+        return project;
+      });
+      const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+      render();
+      act(() => {
+        mocks.breadcrumbProps?.onSelectProject?.({ name: "projects/other-project" }, {});
+      });
+      if (change === "revision") mocks.localRevision += 1;
+      if (change === "actor") mocks.userName = "users/other-actor";
+      if (change === "workspace") mocks.workspaceName = "workspaces/other";
+      if (change === "project") mocks.project = "projects/new-session";
+      if (change === "same-path navigation") {
+        for (const guard of mocks.routeGuards) {
+          guard(mocks.route, mocks.route, () => {}, { historyAction: "PUSH" });
+        }
+      }
+      if (change === "target replace before admission") {
+        const nextRoute = {
+          name: "sql-editor.project",
+          fullPath: "/sql-editor/projects/other-project",
+          params: { project: "other-project" },
+          query: {},
+        };
+        for (const guard of mocks.routeGuards) {
+          guard(nextRoute, mocks.route, () => {}, { historyAction: "REPLACE" });
+        }
+        mocks.route = nextRoute;
+      }
+      if (change === "unmount") unmount();
+      await act(async () => { finishAdmission(); await pending; });
+      expect(mocks.project).not.toBe("projects/other-project");
+      expect(mocks.record).not.toHaveBeenCalled();
+      expect(mocks.setRecentProject).not.toHaveBeenCalled();
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(mocks.routeGuards.size).toBe(0);
+      if (change !== "unmount") unmount();
+    }
+  );
+
+  test("rechecks the draft revision after project admission before recording navigation", async () => {
+    let finishAdmission!: () => void;
+    const pending = new Promise<void>((resolve) => { finishAdmission = resolve; });
+    mocks.maybeSwitchProject.mockImplementationOnce(async (project: string, isCurrent?: () => boolean) => {
+      if (isCurrent && !isCurrent()) return;
+      mocks.project = project;
+      await pending;
+      return project;
+    });
+    const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+    render();
+    act(() => {
+      mocks.breadcrumbProps?.onSelectProject?.({ name: "projects/other-project" }, {});
+    });
+    expect(mocks.project).toBe("projects/other-project");
+    mocks.localRevision += 1;
+    await act(async () => { finishAdmission(); await pending; });
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.setRecentProject).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(mocks.routeGuards.size).toBe(0);
+    unmount();
+  });
+
+  test("blocks a different project when a local SQL statement has no persisted query", async () => {
+    const draft = {
+      status: "CLEAN" as const,
+      statement: "SELECT 42;",
+      savedQuery: "",
+    };
+    mocks.openTmpTabList = [{ id: "local-tab" }];
+    mocks.tabsById = new Map([["local-tab", draft]]);
+    const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+    render();
+    await act(async () => {
+      mocks.breadcrumbProps?.onSelectProject?.(
+        { name: "projects/other-project" },
+        {}
+      );
+    });
+    expect(window.alert).toHaveBeenCalledWith("You have unsaved changes.");
+    expect(mocks.maybeSwitchProject).not.toHaveBeenCalled();
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.tabsById.get("local-tab")).toEqual(draft);
     unmount();
   });
 
@@ -393,6 +801,8 @@ describe("SQLEditorHeader", () => {
   });
 
   test("records recent project when opening the SQL Editor project in a new tab", () => {
+    mocks.openTmpTabList = [{ id: "dirty-tab" }];
+    mocks.tabsById = new Map([["dirty-tab", { status: "DIRTY" }]]);
     const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
     render();
 
@@ -414,6 +824,7 @@ describe("SQLEditorHeader", () => {
       "_blank"
     );
     expect(mocks.maybeSwitchProject).not.toHaveBeenCalled();
+    expect(window.alert).not.toHaveBeenCalled();
 
     unmount();
   });

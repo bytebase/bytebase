@@ -123,4 +123,18 @@ function Alert({
 }
 
 export type { AlertProps };
-export { Alert, alertVariants };
+
+function AlertActions({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      {...props}
+      data-slot="alert-actions"
+      className={cn(
+        "mt-3 flex w-full min-w-0 max-w-full flex-wrap items-center justify-start gap-2 empty:hidden",
+        className
+      )}
+    />
+  );
+}
+
+export { Alert, AlertActions, alertVariants };

@@ -462,6 +462,16 @@
       "stale": "El editor o el chat original ya no está listo para esta acción.",
       "unavailable": "El editor SQL original no está disponible."
     },
+    "sql-editor-landing-starters": {
+      "databases": "Mostrar las bases de datos de este proyecto",
+      "projects": "Mostrar los proyectos a los que tengo acceso",
+      "prompts": {
+        "databases": "Muestra las bases de datos del proyecto seleccionado {{project}}. Usa DatabaseService.SearchDatabases con el filtro exacto project == \"{{project}}\", pageSize 20 y sin pageToken. Lee solo la primera página; no enumeres bases de datos de otros proyectos. Resume las bases de datos devueltas e indica si hay más resultados. Si no se devuelve ningún resultado o la lectura no está disponible, indícalo y detente sin ampliar el alcance ni pedir SQL. No ejecutes SQL ni modifiques datos o configuraciones.",
+        "projects": "Muestra los proyectos a los que tengo acceso en este espacio de trabajo. Usa ProjectService.SearchProjects con pageSize 20 y sin pageToken. Lee solo la primera página y resume los proyectos devueltos, indicando si hay más resultados. No selecciones un proyecto, enumeres bases de datos, ejecutes SQL ni modifiques datos o configuraciones. Si no se devuelve ningún resultado o la lectura no está disponible, indícalo y detente sin ampliar el alcance ni pedir SQL.",
+        "recent-queries": "Muestra mis consultas recientes en el proyecto seleccionado {{project}}. Usa QueryHistoryService.SearchQueryHistories, que solo devuelve el historial de quien realiza la llamada, con parent \"{{project}}\", el filtro type == \"QUERY\", pageSize 20 y sin pageToken. Lee solo la primera página; nunca uses ListQueryHistories, leas el historial de otro usuario ni busques en otros proyectos. Resume el historial devuelto e indica si hay más resultados. Si no se devuelve ningún resultado o la lectura no está disponible, indícalo y detente sin ampliar el alcance ni pedir SQL. Nunca vuelvas a ejecutar SQL ni modifiques datos o configuraciones."
+      },
+      "recent-queries": "Mostrar mis consultas recientes en este proyecto"
+    },
     "sql-fix": {
       "applied": "SQL aplicado al borrador",
       "apply": "Aplicar al borrador",
@@ -789,7 +799,6 @@
     "clear": "Limpiar",
     "clear-filters": "Limpiar filtros",
     "close": "Cerrar",
-    "close-mobile-sidebar": "Cerrar barra lateral móvil",
     "closed": "Cerrado",
     "collapse": "Contraer",
     "column": "Columna",
@@ -912,6 +921,7 @@
     "n-more": "+{{n}} más",
     "n-selected": "{{n}} seleccionados",
     "name": "Nombre",
+    "navigation": "Navegación",
     "next": "Siguiente",
     "no": "No",
     "no-data": "Sin datos",
@@ -956,6 +966,7 @@
     "resources": "Recursos",
     "restore": "Restaurar",
     "restored": "Restaurado",
+    "retry": "Reintentar",
     "revert": "Revertir",
     "revoke": "Revocar",
     "revoked": "Revocado",
@@ -2793,6 +2804,8 @@
     },
     "quick-link": {
       "manage": "Administrar enlace rápido",
+      "move-down": "Mover {{name}} hacia abajo",
+      "move-up": "Mover {{name}} hacia arriba",
       "visit-issues": "Problemas de visita",
       "visit-prjects": "Visitar Proyectos",
       "yours": "Tus enlaces rápidos"
@@ -3348,11 +3361,12 @@
     "filter-projects": "Filtrar proyectos",
     "home": {
       "active-issues": "Tus solicitudes activas",
+      "active-issues-load-error": "No se pudieron cargar tus solicitudes activas. Inténtalo de nuevo.",
+      "active-issues-partial": "Algunas solicitudes activas no se pudieron cargar. La lista puede estar incompleta.",
       "active-issues-unavailable": "No puedes ver las solicitudes de este proyecto.",
       "ai-placeholder": "Pregunta sobre este proyecto o escribe @ para seleccionar un recurso",
       "archived-description": "Este proyecto está archivado y es de solo lectura.",
       "change-database": "Cambiar una base de datos",
-      "change-database-description": "Planifica un cambio de base de datos controlado en este proyecto.",
       "connect": "Conectar una instancia",
       "connect-description": "Conecta un servidor de bases de datos a este proyecto.",
       "create-database": "Crear una base de datos",
@@ -3374,7 +3388,6 @@
       "no-databases-transfer-connect-description": "Transfiere una base de datos sin asignar a este proyecto o conecta una instancia.",
       "no-databases-transfer-description": "Transfiere una base de datos sin asignar a este proyecto o crea una nueva.",
       "query-database": "Consultar una base de datos",
-      "query-database-description": "Explora las bases de datos de este proyecto en el Editor SQL.",
       "transfer-databases": "Transferir bases de datos",
       "transfer-databases-description": "Mueve una base de datos sin asignar a este proyecto.",
       "view-all": "Ver todas",
@@ -3444,6 +3457,13 @@
         }
       },
       "revoke-role-from-member": "¿Revocar '{{role}}' de '{{member}}'?"
+    },
+    "picker": {
+      "load-error": "No se pudieron cargar los proyectos.",
+      "no-matches": "Ningún proyecto coincide con tu búsqueda.",
+      "no-projects": "Aún no hay proyectos accesibles.",
+      "no-recent-projects": "No hay proyectos recientes.",
+      "recent-error": "No se pudieron cargar los proyectos recientes."
     },
     "select": "Seleccionar proyecto",
     "settings": {
@@ -4701,6 +4721,8 @@
     "data-explorer-filter-placeholder": "Introduce un predicado de consulta, p. ej. WHERE c.id = \"1\"",
     "data-explorer-mongodb-filter-placeholder": "Introduce un documento de filtro, p. ej. { \"status\": \"active\" }",
     "data-explorer-sql-filter-placeholder": "Introduce un predicado de consulta, p. ej. WHERE id = 1",
+    "database-discovery-empty": "No hay bases de datos disponibles en este proyecto.",
+    "database-discovery-unavailable": "No se pudieron cargar las bases de datos de este proyecto. Inténtalo de nuevo.",
     "ddl-dml-requires-data-change-plan": "Para ejecutar sentencias DDL/DML en <environment></environment>, envíe un Plan de Cambio de Datos para su aprobación.",
     "download-as-file": "Descargar como {{file}}",
     "dry-run": "Simulación",
@@ -4737,6 +4759,26 @@
     },
     "invalid-database": "Base de datos no válida {{database}}",
     "json-view": "Vista JSON",
+    "landing": {
+      "access-grants-error": "No se pudieron cargar tus concesiones de acceso.",
+      "discard-and-open-project": "Descartar y abrir proyecto",
+      "find-database": "Buscar base de datos",
+      "history-error": "No se pudieron cargar las consultas recientes.",
+      "my-access-grants": "Mis concesiones de acceso",
+      "no-recent-queries": "Este proyecto aún no tiene historial de consultas.",
+      "open-project-error": "No se pudo abrir el proyecto. Intenta seleccionarlo de nuevo.",
+      "open-query": "Abrir consulta",
+      "open-query-error": "No se pudo abrir esta consulta. La concesión o la base de datos pueden haber cambiado.",
+      "query-database": "Consultar base de datos",
+      "recent-queries": "Consultas recientes",
+      "unavailable": "Esta lista no está disponible para ti.",
+      "unsaved-projectless-description": "Las consultas creadas sin un proyecto no se pueden restaurar al cambiar de proyecto. ¿Descartarlas y abrir este proyecto?",
+      "unsaved-projectless-title": "Consultas sin guardar",
+      "view-all": "Ver todas",
+      "view-history": "Ver historial",
+      "view-request": "Ver solicitud",
+      "workspace": "Espacio de trabajo"
+    },
     "last-synced": "Última sincronización: <time></time>",
     "loading-data": "Cargando datos...",
     "loading-databases": "Cargando bases de datos...",

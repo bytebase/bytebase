@@ -17,6 +17,7 @@ import { Suffix } from "./Suffix";
 type Props = {
   readonly tab: SQLEditorTab;
   readonly index: number;
+  readonly active?: boolean;
   readonly onSelect: (tab: SQLEditorTab, index: number) => void;
   readonly onClose: (tab: SQLEditorTab, index: number) => void;
   readonly onContextMenu: (
@@ -34,6 +35,7 @@ type Props = {
 export function TabItem({
   tab,
   index,
+  active,
   onSelect,
   onClose,
   onContextMenu,
@@ -50,7 +52,7 @@ export function TabItem({
     isDragging,
   } = useSortable({ id: tab.id });
 
-  const isCurrentTab = tab.id === currentTabId;
+  const isCurrentTab = active ?? tab.id === currentTabId;
 
   // Derive the environment tint (used as the top border on the current tab).
   // Subscribes via the app store so the tab re-renders when the database
