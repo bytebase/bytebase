@@ -13,6 +13,7 @@ import (
 )
 
 var spannerSpec = spec{
+	explainFormats: spannerdriver.ExplainFormats(),
 	open: func(ctx context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		cfg, err := spannerConfig(config)
 		if err != nil {

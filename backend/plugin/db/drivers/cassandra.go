@@ -24,6 +24,7 @@ import (
 )
 
 var cassandraSpec = spec{
+	explainFormats: omnicassandra.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		dataSource := config.DataSource
 		addrs := []string{cassandraAddress(dataSource.Host, dataSource.Port)}

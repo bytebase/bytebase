@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"testing"
 
-	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
@@ -141,7 +141,7 @@ func TestCalculateAffectedRows(t *testing.T) {
 			estimates := map[string]estimate{}
 			for _, e := range tc.statements {
 				changeSummary.DMLStatements = append(changeSummary.DMLStatements, e.statement)
-				changeSummary.DMLShapes = append(changeSummary.DMLShapes, omnianalysis.StatementShape(e.statement, false /* mysqlFamily */))
+				changeSummary.DMLShapes = append(changeSummary.DMLShapes, literalShape.ReplaceAllString(e.statement, "?"))
 				estimates[e.statement] = e
 			}
 			explains := 0
@@ -327,3 +327,7 @@ func TestBuildSQLSummaryReportOmitsReportWithSkippedStatements(t *testing.T) {
 	require.Equal(t, "Affected rows and changed resources are not reported because 1 of the statements could not be read.", warning)
 	require.Zero(t, explains)
 }
+
+// literalShape stands in for an engine's statement shape: statements share a
+// shape when they differ only in literals.
+var literalShape = regexp.MustCompile(`'[^']*'|\b\d+\b`)

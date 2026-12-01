@@ -12,6 +12,7 @@ import (
 )
 
 var databricksSpec = spec{
+	explainFormats: databricksdriver.ExplainFormats(),
 	open: func(ctx context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		return databricksdriver.Open(ctx, databricksConfig(config))
 	},

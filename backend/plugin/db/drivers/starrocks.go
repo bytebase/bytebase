@@ -9,4 +9,4 @@ import (
 
 var starrocksSpec = mysqlForkSpec(func(ctx context.Context, cfg odriver.Config) (odriver.Driver, error) {
 	return starrocksdriver.Open(ctx, cfg)
-})
+}, starrocksdriver.ExplainFormats())

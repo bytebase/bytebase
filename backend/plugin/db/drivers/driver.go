@@ -68,10 +68,11 @@ type spec struct {
 	probe func(d *Driver) util.OmniProbeOptions
 	// taskRunSession makes the driver a db.TaskRunSessionReader.
 	taskRunSession func(ctx context.Context, d *Driver, applicationName string) (*v1pb.TaskRunSession, error)
+	// explainFormats are the plan formats the engine's omni driver states.
+	explainFormats []string
 
-	ping         func(ctx context.Context, d *Driver) error
-	syncInstance func(ctx context.Context, d *Driver) (*db.InstanceMetadata, error)
-	dump         func(ctx context.Context, d *Driver, out io.Writer, metadata *metadatapb.DatabaseSchemaMetadata) error
+	ping func(ctx context.Context, d *Driver) error
+	dump func(ctx context.Context, d *Driver, out io.Writer, metadata *metadatapb.DatabaseSchemaMetadata) error
 }
 
 // Driver is Bytebase's driver for every engine, over the engine's omni driver.
@@ -112,6 +113,12 @@ func (d *Driver) Unwrap() []any {
 	return append(capabilities, d.Driver)
 }
 
+// ExplainFormats lists the plan formats an explain request may ask for; none
+// means the engine is refused one.
+func (d *Driver) ExplainFormats() []string {
+	return d.spec.explainFormats
+}
+
 // Ping reaches the server.
 func (d *Driver) Ping(ctx context.Context) error {
 	if d.spec.ping != nil {
@@ -128,14 +135,6 @@ func (d *Driver) Execute(ctx context.Context, statement string, opts db.ExecuteO
 // QueryConn runs a script for the SQL editor.
 func (d *Driver) QueryConn(ctx context.Context, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
 	return d.spec.query(ctx, d, statement, queryContext)
-}
-
-// SyncInstance reads the server version, its databases and its roles.
-func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error) {
-	if d.spec.syncInstance != nil {
-		return d.spec.syncInstance(ctx, d)
-	}
-	return d.OmniAdapter.SyncInstance(ctx)
 }
 
 // Dump writes the database's schema DDL.

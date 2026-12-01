@@ -15,6 +15,7 @@ import (
 )
 
 var mongodbSpec = spec{
+	explainFormats: omnimongo.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		cfg, options, err := mongodbConfig(config)
 		if err != nil {

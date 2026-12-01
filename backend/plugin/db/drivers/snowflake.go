@@ -12,6 +12,7 @@ import (
 )
 
 var snowflakeSpec = spec{
+	explainFormats: snowflakedriver.ExplainFormats(),
 	open: func(ctx context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		return snowflakedriver.Open(ctx, snowflakeConfig(config))
 	},

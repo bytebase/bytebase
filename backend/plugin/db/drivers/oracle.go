@@ -15,6 +15,7 @@ import (
 )
 
 var oracleSpec = spec{
+	explainFormats: oracledriver.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		dataSource := config.DataSource
 		cfg := odriver.Config{

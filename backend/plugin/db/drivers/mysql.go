@@ -16,12 +16,13 @@ import (
 
 var mysqlSpec = mysqlFamilySpec(func(ctx context.Context, cfg odriver.Config) (odriver.Driver, error) {
 	return mysqld.Open(ctx, cfg)
-})
+}, mysqld.ExplainFormats())
 
 // mysqlFamilySpec is the spec MySQL and MariaDB share: the same data source
 // paths (Cloud SQL IAM, RDS IAM, SSH and TLS) and the same probe.
-func mysqlFamilySpec(open func(context.Context, odriver.Config) (odriver.Driver, error)) spec {
+func mysqlFamilySpec(open func(context.Context, odriver.Config) (odriver.Driver, error), explainFormats []string) spec {
 	return spec{
+		explainFormats: explainFormats,
 		open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 			cfg, err := mysqlFamilyConfig(ctx, d, config)
 			if err != nil {

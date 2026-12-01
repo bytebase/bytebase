@@ -13,13 +13,14 @@ import (
 
 var dorisSpec = mysqlForkSpec(func(ctx context.Context, cfg odriver.Config) (odriver.Driver, error) {
 	return dorisdriver.Open(ctx, cfg)
-})
+}, dorisdriver.ExplainFormats())
 
 // mysqlForkSpec is the spec of the MySQL-protocol analytical engines, Doris
 // and StarRocks. They accept no DDL inside a transaction and commit each data
 // change on its own.
-func mysqlForkSpec(open func(context.Context, odriver.Config) (odriver.Driver, error)) spec {
+func mysqlForkSpec(open func(context.Context, odriver.Config) (odriver.Driver, error), explainFormats []string) spec {
 	return spec{
+		explainFormats: explainFormats,
 		open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 			cfg, err := util.MySQLFamilyDriverConfig(config, &d.OmniAdapter)
 			if err != nil {

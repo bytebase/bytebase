@@ -2,7 +2,6 @@ package drivers
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"strings"
 
@@ -24,6 +23,7 @@ import (
 // pgSpec opens a driver that reaches the server only in tenant mode, where
 // every pooled connection runs SET ROLE to the database owner.
 var pgSpec = spec{
+	explainFormats: pgdriver.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		cfg, err := pgConfig(config)
 		if err != nil {
@@ -49,7 +49,10 @@ var pgSpec = spec{
 		if err := util.SetupSSHDial(config.DataSource, &cfg, &d.OmniAdapter, true); err != nil {
 			return nil, err
 		}
-		return pgdriver.Open(ctx, cfg, pgdriver.Options{TenantMode: config.ConnectionContext.TenantMode})
+		return pgdriver.Open(ctx, cfg, pgdriver.Options{
+			TenantMode: config.ConnectionContext.TenantMode,
+			Neon:       config.ConnectionContext.Vendor == storepb.Vendor_NEON,
+		})
 	},
 	adapter: util.AdapterOptions{WithInstanceMetadata: true, NotFoundResource: "database"},
 	execute: util.ExecuteConfig{
@@ -61,7 +64,6 @@ var pgSpec = spec{
 	query:          pgQuery,
 	probe:          pgProbeOptions,
 	taskRunSession: pgTaskRunSession,
-	syncInstance:   pgSyncInstance,
 	// A dump restores the user's database, so it leaves out the backup schema
 	// the product keeps archived rows in.
 	dump: func(ctx context.Context, d *Driver, out io.Writer, metadata *metadatapb.DatabaseSchemaMetadata) error {
@@ -156,23 +158,6 @@ func postgresErrorDetail(err error) *v1pb.QueryResult_PostgresError_ {
 	}
 }
 
-func pgSyncInstance(ctx context.Context, d *Driver) (*db.InstanceMetadata, error) {
-	meta, err := d.OmniAdapter.SyncInstance(ctx)
-	if err != nil || d.config.ConnectionContext.Vendor != storepb.Vendor_NEON {
-		return meta, err
-	}
-	// Neon reserves "postgres" as a service-managed system database, whereas
-	// other PostgreSQL instances commonly use it for application schemas.
-	databases := make([]*metadatapb.DatabaseSchemaMetadata, 0, len(meta.Databases))
-	for _, database := range meta.Databases {
-		if database.Name != "postgres" {
-			databases = append(databases, database)
-		}
-	}
-	meta.Databases = databases
-	return meta, nil
-}
-
 // withoutSchema returns a copy of metadata without the named schema.
 func withoutSchema(metadata *metadatapb.DatabaseSchemaMetadata, name string) *metadatapb.DatabaseSchemaMetadata {
 	if metadata == nil {
@@ -196,11 +181,11 @@ func pgProbeOptions(d *Driver) util.OmniProbeOptions {
 	var prepareTx func(context.Context, odriver.Session) ([]string, error)
 	if d.config.ConnectionContext.TenantMode {
 		prepareTx = func(ctx context.Context, session odriver.Session) ([]string, error) {
-			owner, err := pgdriver.DatabaseOwner(ctx, session)
+			statement, err := pgdriver.OwnerRoleStatement(ctx, session)
 			if err != nil {
 				return nil, err
 			}
-			return []string{setSessionRole(owner)}, nil
+			return []string{statement}, nil
 		}
 	}
 	return util.OmniProbeOptions{
@@ -211,12 +196,6 @@ func pgProbeOptions(d *Driver) util.OmniProbeOptions {
 		RequireResult:            true,
 		FormatCell:               pgProbeCell,
 	}
-}
-
-// setSessionRole switches to owner as the executor's tenant-mode prelude does,
-// quoting the name as an identifier.
-func setSessionRole(owner string) string {
-	return fmt.Sprintf(`SET SESSION ROLE "%s";`, strings.ReplaceAll(owner, `"`, `""`))
 }
 
 // pgProbeCell converts one cell for a rule. A binary or temporal cell is text,

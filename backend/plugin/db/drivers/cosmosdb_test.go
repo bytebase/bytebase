@@ -12,6 +12,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
 
@@ -151,6 +152,25 @@ func TestCosmosDBQueryConnSeam(t *testing.T) {
 	_, err = d.QueryConn(ctx, "SELECT * FROM c", db.QueryContext{Container: "orders"})
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 	require.ErrorContains(t, err, "gateway error")
+}
+
+func TestCosmosDBQueryConnExplain(t *testing.T) {
+	session := &fakeCosmosDBSession{
+		results: []*omnidriver.Result{{
+			Statement: "SELECT * FROM c",
+			Columns:   []omnidriver.Column{{Name: "result", TypeName: "TEXT"}},
+			Rows:      [][]omnidriver.Value{{{Kind: omnidriver.String, String: `{"queryInfo":{}}`}}},
+			Plan:      &omnidriver.Plan{Format: "JSON"},
+		}},
+	}
+	d := &Driver{spec: cosmosdbSpec, OmniAdapter: util.OmniAdapter{Driver: &fakeCosmosDBDriver{session: session}}}
+
+	results, err := d.QueryConn(context.Background(), "SELECT * FROM c", db.QueryContext{Container: "orders", Explain: true})
+	require.NoError(t, err)
+	require.True(t, session.gotOpts.Explain)
+	require.Len(t, results, 1)
+	require.Equal(t, v1pb.QueryOption_JSON, results[0].GetQueryPlan().GetFormat())
+	require.Equal(t, `{"queryInfo":{}}`, results[0].Rows[0].Values[0].GetStringValue())
 }
 
 func TestCosmosDBQueryConnAdapterSeam(t *testing.T) {
