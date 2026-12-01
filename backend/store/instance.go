@@ -480,7 +480,7 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 		}
 		s.instanceCache.Remove(getInstanceCacheKey(*v))
 		if patch.EnvironmentID != nil {
-			s.removeInstanceDatabasesFromCache(workspace, *v)
+			s.removeInstanceDatabasesFromCache(instanceRef{workspace: workspace, resourceID: *v})
 		}
 		find := &FindInstanceMessage{Workspace: workspace, ResourceID: v}
 		if project.Valid {
@@ -505,24 +505,24 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 	}
 	for _, instance := range updated {
 		s.instanceCache.Remove(getInstanceCacheKey(instance.resourceID))
-		if patch.EnvironmentID != nil {
-			s.removeInstanceDatabasesFromCache(instance.workspace, instance.resourceID)
-		}
+	}
+	if patch.EnvironmentID != nil {
+		s.removeInstanceDatabasesFromCache(updated...)
 	}
 	return nil, nil
 }
 
-type updatedInstance struct{ workspace, resourceID string }
+type instanceRef struct{ workspace, resourceID string }
 
-func scanUpdatedInstances(ctx context.Context, tx *sql.Tx, query string, args []any) ([]updatedInstance, error) {
+func scanUpdatedInstances(ctx context.Context, tx *sql.Tx, query string, args []any) ([]instanceRef, error) {
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var updated []updatedInstance
+	var updated []instanceRef
 	for rows.Next() {
-		var instance updatedInstance
+		var instance instanceRef
 		if err := rows.Scan(&instance.workspace, &instance.resourceID); err != nil {
 			return nil, err
 		}
@@ -531,15 +531,20 @@ func scanUpdatedInstances(ctx context.Context, tx *sql.Tx, query string, args []
 	return updated, rows.Err()
 }
 
-// removeInstanceDatabasesFromCache drops the instance's cached databases. Each
-// caches its effective environment, which is the instance's when the database
-// has none of its own. Their keys carry the instance ID, so no database row is
-// read.
-func (s *Store) removeInstanceDatabasesFromCache(workspace, instanceID string) {
-	unscoped := getDatabaseCacheKey("", instanceID, "")
-	scoped := getDatabaseCacheKey(workspace, instanceID, "")
+// removeInstanceDatabasesFromCache drops the instances' cached databases, in
+// one pass over the cache. Each caches its effective environment, which is its
+// instance's when the database has none of its own. Their keys carry the
+// instance ID, so no database row is read.
+func (s *Store) removeInstanceDatabasesFromCache(instances ...instanceRef) {
+	if len(instances) == 0 {
+		return
+	}
+	prefixes := make([]string, 0, 2*len(instances))
+	for _, instance := range instances {
+		prefixes = append(prefixes, getDatabaseCacheKey("", instance.resourceID, ""), getDatabaseCacheKey(instance.workspace, instance.resourceID, ""))
+	}
 	for _, key := range s.databaseCache.Keys() {
-		if strings.HasPrefix(key, unscoped) || strings.HasPrefix(key, scoped) {
+		if slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(key, prefix) }) {
 			s.databaseCache.Remove(key)
 		}
 	}
@@ -1142,7 +1147,7 @@ func (s *Store) DeleteInstance(ctx context.Context, workspace string, resourceID
 
 	// Publish cache invalidation only after the purge commits.
 	s.instanceCache.Remove(getInstanceCacheKey(resourceID))
-	s.removeInstanceDatabasesFromCache(workspace, resourceID)
+	s.removeInstanceDatabasesFromCache(instanceRef{workspace: workspace, resourceID: resourceID})
 	dbSchemaCachePrefix := getDBSchemaCacheKey(resourceID, "")
 	for _, key := range s.dbSchemaCache.Keys() {
 		if strings.HasPrefix(key, dbSchemaCachePrefix) {
