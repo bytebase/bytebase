@@ -532,11 +532,12 @@ func hasMultipleStatements(statements []parserbase.Statement) bool {
 	return false
 }
 
-func extractSourceTable(comment string) (string, string, string, error) {
-	pattern := `\((\w+),\s*(\w+)(?:,\s*(\w+))?\)`
-	re := regexp.MustCompile(pattern)
+// sourceTablePattern reads the names omni's BackupCommentText writes, which
+// it does not escape, so a name holding ',', '(' or ')' cannot be read back.
+var sourceTablePattern = regexp.MustCompile(`\(([^,()]+),\s*([^,()]+)(?:,\s*([^,()]+))?\)`)
 
-	matches := re.FindStringSubmatch(comment)
+func extractSourceTable(comment string) (string, string, string, error) {
+	matches := sourceTablePattern.FindStringSubmatch(comment)
 
 	if len(matches) == 3 || (len(matches) == 4 && matches[3] == "") {
 		databaseName := matches[1]
@@ -1407,7 +1408,7 @@ func exportSQLWithContext(
 	if err != nil {
 		return errors.Wrapf(err, "failed to extract resource list")
 	}
-	statementPrefix, err := export.SQLStatementPrefix(instance.Metadata.GetEngine(), resourceList, result.ColumnNames)
+	statementPrefix, err := export.SQLStatementPrefix(instance.Metadata.GetEngine(), database.DatabaseName, resourceList, result.ColumnNames)
 	if err != nil {
 		return err
 	}

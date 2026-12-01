@@ -2204,10 +2204,11 @@ paths:
             format: int32
         - name: metadata.schemas.tables.columns.hasDefault
           in: query
-          description: The metadata.schemas.tables.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.tables.columns.default
           in: query
           description: The default value of column.
@@ -2662,11 +2663,15 @@ paths:
             title: data_type
         - name: metadata.schemas.tables.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.tables.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -3266,11 +3271,15 @@ paths:
             title: data_type
         - name: metadata.schemas.tables.partitions.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.tables.partitions.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -3834,10 +3843,11 @@ paths:
             format: int32
         - name: metadata.schemas.externalTables.columns.hasDefault
           in: query
-          description: The metadata.schemas.externalTables.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.externalTables.columns.default
           in: query
           description: The default value of column.
@@ -4211,10 +4221,11 @@ paths:
             format: int32
         - name: metadata.schemas.views.columns.hasDefault
           in: query
-          description: The metadata.schemas.views.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.views.columns.default
           in: query
           description: The default value of column.
@@ -4793,11 +4804,15 @@ paths:
             title: data_type
         - name: metadata.schemas.views.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.views.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -5554,11 +5569,15 @@ paths:
             title: data_type
         - name: metadata.schemas.materializedViews.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.materializedViews.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -5744,10 +5763,11 @@ paths:
             format: int32
         - name: metadata.schemas.materializedViews.columns.hasDefault
           in: query
-          description: The metadata.schemas.materializedViews.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.materializedViews.columns.default
           in: query
           description: The default value of column.
@@ -6263,11 +6283,15 @@ paths:
             title: data_type
         - name: metadata.schemas.materializedViews.partitions.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.materializedViews.partitions.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -7224,11 +7248,15 @@ paths:
             title: data_type
         - name: metadata.schemas.otherIndexes.index.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.otherIndexes.index.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -10607,10 +10635,11 @@ paths:
             format: int32
         - name: metadata.schemas.tables.columns.hasDefault
           in: query
-          description: The metadata.schemas.tables.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.tables.columns.default
           in: query
           description: The default value of column.
@@ -11065,11 +11094,15 @@ paths:
             title: data_type
         - name: metadata.schemas.tables.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.tables.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -11669,11 +11702,15 @@ paths:
             title: data_type
         - name: metadata.schemas.tables.partitions.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.tables.partitions.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -12237,10 +12274,11 @@ paths:
             format: int32
         - name: metadata.schemas.externalTables.columns.hasDefault
           in: query
-          description: The metadata.schemas.externalTables.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.externalTables.columns.default
           in: query
           description: The default value of column.
@@ -12614,10 +12652,11 @@ paths:
             format: int32
         - name: metadata.schemas.views.columns.hasDefault
           in: query
-          description: The metadata.schemas.views.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.views.columns.default
           in: query
           description: The default value of column.
@@ -13196,11 +13235,15 @@ paths:
             title: data_type
         - name: metadata.schemas.views.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.views.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -13957,11 +14000,15 @@ paths:
             title: data_type
         - name: metadata.schemas.materializedViews.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.materializedViews.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -14147,10 +14194,11 @@ paths:
             format: int32
         - name: metadata.schemas.materializedViews.columns.hasDefault
           in: query
-          description: The metadata.schemas.materializedViews.columns.hasDefault query parameter.
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
           schema:
             type: boolean
             title: has_default
+            readOnly: true
         - name: metadata.schemas.materializedViews.columns.default
           in: query
           description: The default value of column.
@@ -14666,11 +14714,15 @@ paths:
             title: data_type
         - name: metadata.schemas.materializedViews.partitions.indexes.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.materializedViews.partitions.indexes.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -15627,11 +15679,15 @@ paths:
             title: data_type
         - name: metadata.schemas.otherIndexes.index.spatialConfig.dimensional.srid
           in: query
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
           schema:
             type: integer
             title: srid
             format: int32
+            deprecated: true
         - name: metadata.schemas.otherIndexes.index.spatialConfig.dimensional.constraints.dimension
           in: query
           description: Dimension name/type (X, Y, Z, M, etc.)
@@ -25034,6 +25090,8 @@ components:
         hasDefault:
           type: boolean
           title: has_default
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
+          readOnly: true
         default:
           type: string
           title: default
@@ -27091,13 +27149,19 @@ components:
           type: integer
           title: srid
           format: int32
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
         constraints:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.DimensionConstraint'
           title: constraints
-          description: Coordinate system constraints
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
         operatorClass:
           type: string
           title: operator_class

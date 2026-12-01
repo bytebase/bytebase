@@ -84,8 +84,18 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 	if err != nil {
 		return nil, err
 	}
-	if instance.Metadata.GetEngine() == storepb.Engine_ORACLE {
-		return nil, errors.Errorf("creating Oracle database is not supported")
+	engine := instance.Metadata.GetEngine()
+	request := parserbase.CreateDatabaseRequest{
+		Name:                c.Database,
+		CharacterSet:        c.CharacterSet,
+		Collation:           c.Collation,
+		Owner:               c.Owner,
+		Cluster:             c.Cluster,
+		Collection:          c.Table,
+		LowerCaseTableNames: int(instance.Metadata.GetMysqlLowerCaseTableNames()),
+	}
+	if err := parserbase.CheckCreateDatabase(engine, request); err != nil {
+		return nil, err
 	}
 
 	dbEnvironmentID := ""
@@ -100,70 +110,26 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 		effectiveEnvironmentID = *instance.EnvironmentID
 	}
 
-	if instance.Metadata.GetEngine() == storepb.Engine_MONGODB && c.Table == "" {
-		return nil, errors.Errorf("collection name is required for MongoDB")
+	adminDataSource := utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_ADMIN)
+	if adminDataSource == nil {
+		return nil, common.Errorf(common.Internal, "admin data source not found for instance %q", instance.ResourceID)
 	}
+	request.ConnectedUser = adminDataSource.GetUsername()
 
-	taskCreates, err := func() ([]*store.TaskMessage, error) {
-		if err := parserbase.CheckCreateDatabase(instance.Metadata.GetEngine(), parserbase.CreateDatabaseRequest{
-			CharacterSet: c.CharacterSet,
-			Collation:    c.Collation,
-			Owner:        c.Owner,
-		}); err != nil {
-			return nil, err
-		}
-		if c.Database == "" {
-			return nil, errors.Errorf("database name is required")
-		}
-		if instance.Metadata.GetEngine() == storepb.Engine_SNOWFLAKE {
-			// Snowflake needs to use upper case of DatabaseName.
-			c.Database = strings.ToUpper(c.Database)
-		}
-		if instance.Metadata.GetEngine() == storepb.Engine_MONGODB && c.Table == "" {
-			return nil, common.Errorf(common.Invalid, "Failed to create issue, collection name missing for MongoDB")
-		}
+	databaseName, statement, err := parserbase.CreateDatabaseStatement(engine, request)
+	if err != nil {
+		return nil, err
+	}
+	sheets, err := s.CreateSheets(ctx, projectID, &store.SheetMessage{
+		Statement: statement,
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to create database creation sheet")
+	}
+	sheet := sheets[0]
 
-		// Get admin data source username.
-		adminDataSource := utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_ADMIN)
-		if adminDataSource == nil {
-			return nil, common.Errorf(common.Internal, "admin data source not found for instance %q", instance.ResourceID)
-		}
-		databaseName := c.Database
-		switch instance.Metadata.GetEngine() {
-		case storepb.Engine_SNOWFLAKE:
-			// Snowflake needs to use upper case of DatabaseName.
-			databaseName = strings.ToUpper(databaseName)
-		case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE:
-			// For MySQL, we need to use different case of DatabaseName depends on the variable `lower_case_table_names`.
-			// https://dev.mysql.com/doc/refman/8.0/en/identifier-case-sensitivity.html
-			if !store.IsObjectCaseSensitive(instance) {
-				databaseName = strings.ToLower(databaseName)
-			}
-		default:
-			// Other engines use the original database name
-		}
-
-		statement, err := parserbase.CreateDatabaseStatement(instance.Metadata.GetEngine(), parserbase.CreateDatabaseRequest{
-			Name:          databaseName,
-			CharacterSet:  c.CharacterSet,
-			Collation:     c.Collation,
-			Owner:         c.Owner,
-			Cluster:       c.Cluster,
-			Collection:    c.Table,
-			ConnectedUser: adminDataSource.GetUsername(),
-		})
-		if err != nil {
-			return nil, err
-		}
-		sheets, err := s.CreateSheets(ctx, projectID, &store.SheetMessage{
-			Statement: statement,
-		})
-		if err != nil {
-			return nil, errors.Wrap(err, "failed to create database creation sheet")
-		}
-		sheet := sheets[0]
-
-		v := &store.TaskMessage{
+	return []*store.TaskMessage{
+		{
 			InstanceID:   instance.ResourceID,
 			DatabaseName: &databaseName,
 			Environment:  effectiveEnvironmentID,
@@ -174,16 +140,8 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 					SheetSha256: sheet.Sha256,
 				},
 			},
-		}
-		return []*store.TaskMessage{
-			v,
-		}, nil
-	}()
-	if err != nil {
-		return nil, err
-	}
-
-	return taskCreates, nil
+		},
+	}, nil
 }
 
 func getTaskCreatesFromChangeDatabaseConfig(

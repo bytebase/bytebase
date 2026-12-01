@@ -85,11 +85,11 @@ type Engine struct {
 	// precedence over QuerySpan.
 	QuerySpans           GetQuerySpansFunc
 	Explain              ExplainStatementFunc
-	ResultLimit          ResultLimitFunc
 	ExtractChanged       ExtractChangedResourcesFunc
 	TransformDMLToSelect TransformDMLToSelectFunc
 	GenerateRestoreSQL   GenerateRestoreSQLFunc
 	DatabaseCreator      omnianalysis.DatabaseCreator
+	BackupCommenter      omnianalysis.BackupCommenter
 }
 
 // Register registers every non-nil capability in spec for each target engine.
@@ -150,10 +150,6 @@ func mergeEngine(cur *Engine, spec Engine, engine storepb.Engine) {
 		checkDup(cur.Explain != nil, "Explain")
 		cur.Explain = spec.Explain
 	}
-	if spec.ResultLimit != nil {
-		checkDup(cur.ResultLimit != nil, "ResultLimit")
-		cur.ResultLimit = spec.ResultLimit
-	}
 	if spec.ExtractChanged != nil {
 		checkDup(cur.ExtractChanged != nil, "ExtractChanged")
 		cur.ExtractChanged = spec.ExtractChanged
@@ -169,6 +165,10 @@ func mergeEngine(cur *Engine, spec Engine, engine storepb.Engine) {
 	if spec.DatabaseCreator != nil {
 		checkDup(cur.DatabaseCreator != nil, "DatabaseCreator")
 		cur.DatabaseCreator = spec.DatabaseCreator
+	}
+	if spec.BackupCommenter != nil {
+		checkDup(cur.BackupCommenter != nil, "BackupCommenter")
+		cur.BackupCommenter = spec.BackupCommenter
 	}
 }
 
@@ -205,9 +205,9 @@ func HasQueryValidator(engine storepb.Engine) bool {
 // CreateDatabaseRequest is a database to create and the options it is created with.
 type CreateDatabaseRequest = omnianalysis.CreateDatabaseRequest
 
-// CheckCreateDatabase checks the character set, collation and owner a database
-// of engine is created with. An engine with no creator requires a character set
-// and a collation.
+// CheckCreateDatabase returns an error for a database engine refuses to create
+// for request. An engine with no creator requires a character set and a
+// collation.
 func CheckCreateDatabase(engine storepb.Engine, request CreateDatabaseRequest) error {
 	creator := engines[engine].DatabaseCreator
 	if creator == nil {
@@ -216,13 +216,27 @@ func CheckCreateDatabase(engine storepb.Engine, request CreateDatabaseRequest) e
 	return creator.CheckCreateDatabase(request)
 }
 
-// CreateDatabaseStatement returns the script that creates a database of engine.
-func CreateDatabaseStatement(engine storepb.Engine, request CreateDatabaseRequest) (string, error) {
+// CreateDatabaseStatement returns the name of the database engine creates for
+// request and the script that creates it.
+func CreateDatabaseStatement(engine storepb.Engine, request CreateDatabaseRequest) (string, string, error) {
 	creator := engines[engine].DatabaseCreator
 	if creator == nil {
-		return "", errors.Errorf("unsupported database type %s", engine)
+		return "", "", errors.Errorf("unsupported database type %s", engine)
 	}
-	return creator.CreateDatabase(request), nil
+	return omnianalysis.CreatedDatabaseName(creator, request), creator.CreateDatabase(request), nil
+}
+
+// BackupCommentRequest is a backup table and the source its comment records.
+type BackupCommentRequest = omnianalysis.BackupCommentRequest
+
+// BackupCommentStatement returns the statement that records a backup table's
+// source in its comment, or "" for an engine that records none.
+func BackupCommentStatement(engine storepb.Engine, request BackupCommentRequest) (string, error) {
+	commenter := engines[engine].BackupCommenter
+	if commenter == nil {
+		return "", nil
+	}
+	return commenter.BackupComment(request)
 }
 
 // ExtractChangedResources extracts the changed resources from the SQL.
@@ -430,6 +444,9 @@ type ChangeSummary struct {
 	// A statement that runs after the sheet changes the search path starts with WithSearchPath's
 	// prefix, which the driver splits off and runs before the EXPLAIN.
 	DMLStatements []string
+	// DMLShapes holds the shape of each DMLStatements entry: statements of one
+	// shape differ only in literals, spacing, and comments.
+	DMLShapes []string
 	// DMLCount counts the DML statements, including those DMLStatements omits.
 	DMLCount int
 	// InsertCount counts the rows of INSERT ... VALUES statements.

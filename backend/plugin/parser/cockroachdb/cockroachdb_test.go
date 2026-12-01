@@ -114,17 +114,6 @@ func TestExplainStatementSeam(t *testing.T) {
 	require.ErrorIs(t, err, base.ErrExplainAnalyzeExecutes)
 }
 
-func TestStatementWithResultLimitSeam(t *testing.T) {
-	for statement, want := range map[string]string{
-		"SELECT * FROM t LIMIT 100": "SELECT * FROM t LIMIT 10",
-		// A CTE wrapper would move AS OF SYSTEM TIME off the top-level statement.
-		"SELECT * FROM t AS OF SYSTEM TIME '-10s'": "SELECT * FROM t AS OF SYSTEM TIME '-10s' LIMIT 10",
-		"SHOW RANGES FROM TABLE t":                 "SHOW RANGES FROM TABLE t",
-	} {
-		require.Equal(t, want, base.StatementWithResultLimit(storepb.Engine_COCKROACHDB, statement, 10, ""))
-	}
-}
-
 func databaseMetadata() *model.DatabaseMetadata {
 	return model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name: "db",

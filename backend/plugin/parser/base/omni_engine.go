@@ -60,9 +60,6 @@ func OmniEngine(engines ...any) Engine {
 				return ExplainStatementResult(explain, err, OmniError)
 			}
 		}
-		if limiter, ok := engine.(omnianalysis.ResultLimiter); ok {
-			e.ResultLimit = limiter.ResultLimit
-		}
 		if resolver, ok := engine.(omnianalysis.QuerySpanResolver); ok {
 			e.QuerySpans = func(ctx context.Context, gCtx GetQuerySpanContext, statements []Statement, database, schema string, ignoreCaseSensitive bool) ([]*QuerySpan, error) {
 				return omniQuerySpans(ctx, resolver, gCtx, statements, database, schema, ignoreCaseSensitive)
@@ -85,6 +82,9 @@ func OmniEngine(engines ...any) Engine {
 		}
 		if creator, ok := engine.(omnianalysis.DatabaseCreator); ok {
 			e.DatabaseCreator = creator
+		}
+		if commenter, ok := engine.(omnianalysis.BackupCommenter); ok {
+			e.BackupCommenter = commenter
 		}
 		if completer, ok := engine.(omnianalysis.Completer); ok {
 			e.Complete = func(ctx context.Context, cCtx CompletionContext, statement string, caretLine int, caretOffset int) ([]Candidate, error) {
@@ -410,11 +410,12 @@ func omniChanges(extractor omnianalysis.ChangeExtractor, database, schema string
 		summary.ChangedResources.AddTable(resource.Database, resource.Schema, &storepb.ChangedResourceTable{Name: resource.Table}, resource.AffectsData)
 	}
 	for _, dml := range changes.DMLStatements {
-		text := dml.Text
+		text, shape := dml.Text, dml.Shape
 		if dml.SearchPath != nil {
-			text = WithSearchPath(text, dml.SearchPath)
+			text, shape = WithSearchPath(text, dml.SearchPath), WithSearchPath(shape, dml.SearchPath)
 		}
 		summary.DMLStatements = append(summary.DMLStatements, text)
+		summary.DMLShapes = append(summary.DMLShapes, shape)
 	}
 	return summary, nil
 }

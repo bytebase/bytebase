@@ -65,8 +65,8 @@ func GetDatabaseDefinition(_ schema.GetDefinitionContext, metadata *metadatapb.D
 }
 
 // GetViewDefinition, GetFunctionDefinition and GetProcedureDefinition keep the
-// old renderer's exact text. The catalog's per-object renderers trim a stored
-// definition's trailing semicolon and rewrite an ALTER header to CREATE; both
+// old renderer's exact text. The catalog's per-object renderers trim the space
+// around a stored definition and rewrite an ALTER header to CREATE; both
 // change the string the API returns for one object, so they stay out of the
 // dump and the object view until the dump's own fix ships.
 func GetViewDefinition(_ string, view *metadatapb.ViewMetadata) (string, error) {
@@ -150,7 +150,8 @@ func stripTableFacts(table *metadatapb.TableMetadata) {
 // restoreLegacyModuleText rewrites the catalog's module sections back to the
 // stored text. The old renderer wrote each definition verbatim and appended a
 // terminator, so a body ending in ";" gained a second one and an ALTER header
-// stayed ALTER; the catalog trims the semicolon and rewrites ALTER to CREATE.
+// stayed ALTER; the catalog trims the space around it and rewrites ALTER to
+// CREATE.
 // The catalog's own per-object renderer yields exactly the section it emitted,
 // so replacing that section restores the old text without duplicating any of the
 // catalog's header logic.

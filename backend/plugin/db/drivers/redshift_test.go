@@ -170,8 +170,11 @@ func TestRedshiftAdapterSeam(t *testing.T) {
 	session := &fakeRedshiftSession{
 		results: []*odriver.Result{{
 			Statement: "SELECT 1",
-			Columns:   []odriver.Column{{Name: "n", TypeName: "int4"}},
-			Rows:      [][]odriver.Value{{{Kind: odriver.Int64, Int64: 1}}},
+			Columns:   []odriver.Column{{Name: "n", TypeName: "int4"}, {Name: "ts", TypeName: "TIMESTAMP"}},
+			Rows: [][]odriver.Value{{
+				{Kind: odriver.Int64, Int64: 1},
+				{Kind: odriver.Timestamp, Time: time.Date(-43, 3, 15, 12, 0, 0, 0, time.UTC)},
+			}},
 		}},
 	}
 	fake := &fakeRedshiftDriver{countRows: 42, session: session}
@@ -192,6 +195,7 @@ func TestRedshiftAdapterSeam(t *testing.T) {
 	require.True(t, session.gotOpts.MaskingEnabled)
 	require.Len(t, results, 1)
 	require.Equal(t, int64(1), results[0].Rows[0].Values[0].GetInt64Value())
+	require.Equal(t, "0044-03-15 12:00:00 BC", results[0].Rows[0].Values[1].GetStringValue())
 
 	var logs []*storepb.TaskRunLog
 	rows, err := d.Execute(ctx, "-- txn-mode = off\nINSERT INTO t VALUES (1)", db.ExecuteOptions{

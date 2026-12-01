@@ -149,6 +149,26 @@ func TestConvertDatabaseMetadataRoundTrip(t *testing.T) {
 	}
 }
 
+// TestConvertV1DatabaseMetadataRoundTrip fails when the v1 API gains a field
+// anywhere under DatabaseMetadata that the store metadata does not keep. The
+// ignored fields are the resource name, which the stored metadata supplies, and
+// the deprecated spatial fields no engine stores.
+func TestConvertV1DatabaseMetadataRoundTrip(t *testing.T) {
+	t.Parallel()
+	for enumIndex := 0; ; enumIndex++ {
+		in := &v1pb.DatabaseMetadata{}
+		moreEnumValues := fillAllFields(in.ProtoReflect(), enumIndex, map[protoreflect.FullName]bool{})
+		out := convertStoreDatabaseMetadata(convertV1DatabaseMetadata(nil, in), nil, 0)
+		require.Empty(t, cmp.Diff(in, out, protocmp.Transform(),
+			protocmp.IgnoreFields(&v1pb.DatabaseMetadata{}, "name"),
+			protocmp.IgnoreFields(&v1pb.DimensionalConfig{}, "srid", "constraints"),
+		), "enum value index %d", enumIndex)
+		if !moreEnumValues {
+			break
+		}
+	}
+}
+
 func TestConvertSubpartitionTemplateRoundTrip(t *testing.T) {
 	t.Parallel()
 	in := &metadatapb.TablePartitionMetadata{

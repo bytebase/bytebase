@@ -2683,6 +2683,8 @@ export declare type ColumnMetadata = Message<"bytebase.v1.ColumnMetadata"> & {
   position: number;
 
   /**
+   * Whether default is non-empty. Ignored on input, where default alone decides.
+   *
    * @generated from field: bool has_default = 3;
    */
   hasDefault: boolean;
@@ -3864,16 +3866,20 @@ export declare type DimensionalConfig = Message<"bytebase.v1.DimensionalConfig">
   dataType: string;
 
   /**
-   * Spatial reference system identifier (SRID)
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
    *
-   * @generated from field: int32 srid = 3;
+   * @generated from field: int32 srid = 3 [deprecated = true];
+   * @deprecated
    */
   srid: number;
 
   /**
-   * Coordinate system constraints
+   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
+   * returned and is ignored on input.
    *
-   * @generated from field: repeated bytebase.v1.DimensionConstraint constraints = 4;
+   * @generated from field: repeated bytebase.v1.DimensionConstraint constraints = 4 [deprecated = true];
+   * @deprecated
    */
   constraints: DimensionConstraint[];
 
@@ -3909,6 +3915,7 @@ export declare const DimensionalConfigSchema: GenMessage<DimensionalConfig>;
  * DimensionConstraint defines constraints for a spatial dimension.
  *
  * @generated from message bytebase.v1.DimensionConstraint
+ * @deprecated
  */
 export declare type DimensionConstraint = Message<"bytebase.v1.DimensionConstraint"> & {
   /**
@@ -3943,6 +3950,7 @@ export declare type DimensionConstraint = Message<"bytebase.v1.DimensionConstrai
 /**
  * Describes the message bytebase.v1.DimensionConstraint.
  * Use `create(DimensionConstraintSchema)` to create a new message.
+ * @deprecated
  */
 export declare const DimensionConstraintSchema: GenMessage<DimensionConstraint>;
 

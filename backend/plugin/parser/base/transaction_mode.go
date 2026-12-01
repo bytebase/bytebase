@@ -101,8 +101,9 @@ func ParseTransactionConfig(script string) (transaction.Config, string) {
 // CleanDirectives removes all Bytebase directive comments from a SQL statement.
 // This includes: -- txn-mode, -- txn-isolation, -- ghost
 // Use this before passing statements to external tools (like gh-ost) that may not handle directives.
+// It also drops a leading byte order mark.
 func CleanDirectives(script string) string {
-	lines := strings.Split(script, "\n")
+	lines := strings.Split(strings.TrimPrefix(script, ByteOrderMark), "\n")
 	if len(lines) == 0 {
 		return script
 	}

@@ -1424,7 +1424,8 @@ message ColumnMetadata {
   // The position is the position in columns.
   int32 position = 2;
 
-  bool has_default = 3;
+  // Whether default is non-empty. Ignored on input, where default alone decides.
+  bool has_default = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // The default value of column.
   string default = 4;
@@ -1869,11 +1870,13 @@ message DimensionalConfig {
   // Spatial data type (GEOMETRY, GEOGRAPHY, POINT, POLYGON, etc.)
   string data_type = 2;
 
-  // Spatial reference system identifier (SRID)
-  int32 srid = 3;
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+  int32 srid = 3 [deprecated = true];
 
-  // Coordinate system constraints
-  repeated DimensionConstraint constraints = 4;
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input.
+  repeated DimensionConstraint constraints = 4 [deprecated = true];
 
   // PostgreSQL operator class, e.g. gist_geometry_ops_nd.
   string operator_class = 5;
@@ -1887,6 +1890,8 @@ message DimensionalConfig {
 
 // DimensionConstraint defines constraints for a spatial dimension.
 message DimensionConstraint {
+  option deprecated = true;
+
   // Dimension name/type (X, Y, Z, M, etc.)
   string dimension = 1;
 

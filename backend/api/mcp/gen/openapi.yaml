@@ -11385,6 +11385,8 @@ components:
         hasDefault:
           type: boolean
           title: has_default
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
+          readOnly: true
         default:
           type: string
           title: default
@@ -13442,13 +13444,19 @@ components:
           type: integer
           title: srid
           format: int32
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
         constraints:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.DimensionConstraint'
           title: constraints
-          description: Coordinate system constraints
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
         operatorClass:
           type: string
           title: operator_class

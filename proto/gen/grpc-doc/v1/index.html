@@ -25231,7 +25231,7 @@ engine does not state it. </p></td>
                   <td>has_default</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Whether default is non-empty. Ignored on input, where default alone decides. </p></td>
                 </tr>
               
                 <tr>
@@ -26144,14 +26144,16 @@ instances/{instance}/databases/{database}/changelogs/{changelog} or projects/{pr
                   <td>srid</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p>Spatial reference system identifier (SRID) </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. A column&#39;s SRID is ColumnMetadata.srid. </p></td>
                 </tr>
               
                 <tr>
                   <td>constraints</td>
                   <td><a href="#bytebase.v1.DimensionConstraint">DimensionConstraint</a></td>
                   <td>repeated</td>
-                  <td><p>Coordinate system constraints </p></td>
+                  <td><p><strong>Deprecated.</strong> Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never
+returned and is ignored on input. </p></td>
                 </tr>
               
                 <tr>
@@ -26178,6 +26180,32 @@ instances/{instance}/databases/{database}/changelogs/{changelog} or projects/{pr
             </tbody>
           </table>
 
+          
+            
+            
+            <h4>Fields with deprecated option</h4>
+            <table>
+              <thead>
+                <tr>
+                  <td>Name</td>
+                  <td>Option</td>
+                </tr>
+              </thead>
+              <tbody>
+              
+                <tr>
+                  <td>srid</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+                <tr>
+                  <td>constraints</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+              </tbody>
+            </table>
+            
           
 
         
