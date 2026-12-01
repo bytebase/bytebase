@@ -9,7 +9,49 @@ import type {
   DatabaseMetadata,
 } from "@/types/proto-es/v1/database_service_pb";
 import { engineNameV1 } from "@/utils/v1/instance";
-import type { AgentSqlConnectionSnapshot } from "./sqlEditorContext";
+import type {
+  AgentSqlConnectionSnapshot,
+  AgentSqlContextCapture,
+} from "./sqlEditorContext";
+
+export type AgentSqlTemplateStarterId =
+  | "write-query"
+  | "find-database"
+  | "fix-error"
+  | "explore-database"
+  | "table-relationships"
+  | "explain-selection"
+  | "review-selection"
+  | "improve-selection";
+
+export type AgentSqlStarterId = AgentSqlTemplateStarterId | "database-question";
+
+export const SQL_EDITOR_TEMPLATE_STARTER_KEYS = {
+  "write-query": "agent.contextual-start.sql-write-query",
+  "find-database": "agent.contextual-start.sql-find-database",
+  "fix-error": "agent.contextual-start.sql-fix-error",
+  "explore-database": "agent.contextual-start.sql-explore-database",
+  "table-relationships": "agent.contextual-start.sql-table-relationships",
+  "explain-selection": "agent.contextual-start.sql-explain-selection",
+  "review-selection": "agent.contextual-start.sql-review-selection",
+  "improve-selection": "agent.contextual-start.sql-improve-selection",
+} as const satisfies Record<AgentSqlTemplateStarterId, string>;
+
+export function getSqlEditorTemplateStarterIds(
+  sqlEditor?: AgentSqlContextCapture,
+  canCaptureSqlSelection = false
+): AgentSqlTemplateStarterId[] | undefined {
+  if (!sqlEditor) return undefined;
+  const sql = sqlEditor.kind === "ready" ? sqlEditor.snapshot : undefined;
+  const selection = sql?.editorTarget?.selection;
+  return canCaptureSqlSelection && selection && selection.end > selection.start
+    ? ["explain-selection", "review-selection", "improve-selection"]
+    : sql?.connection
+      ? ["explore-database", "write-query", "table-relationships"]
+      : sql?.project || sqlEditor.kind === "pending"
+        ? ["write-query", "find-database", "fix-error"]
+        : ["write-query", "fix-error"];
+}
 
 const MAX_METADATA_CHARS = 40_000;
 const MAX_COMMENT_CHARS = 512;

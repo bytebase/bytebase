@@ -3,10 +3,15 @@ import { describe, expect, test } from "vitest";
 import { AIChatMessageRole } from "@/types/proto-es/v1/ai_service_pb";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import { DatabaseMetadataSchema } from "@/types/proto-es/v1/database_service_pb";
-import type { AgentSqlConnectionSnapshot } from "./sqlEditorContext";
+import type {
+  AgentSqlConnectionSnapshot,
+  AgentSqlContextCapture,
+} from "./sqlEditorContext";
 import {
   buildSqlEditorSuggestionMessages,
+  getSqlEditorTemplateStarterIds,
   parseSqlEditorSuggestions,
+  SQL_EDITOR_TEMPLATE_STARTER_KEYS,
 } from "./sqlEditorSuggestions";
 
 const connection: AgentSqlConnectionSnapshot = {
@@ -15,6 +20,44 @@ const connection: AgentSqlConnectionSnapshot = {
   engine: Engine.POSTGRES,
   querySchema: "public",
 };
+
+describe("getSqlEditorTemplateStarterIds", () => {
+  test.each([
+    { capture: undefined, expected: undefined },
+    {
+      capture: { kind: "pending" },
+      expected: ["write-query", "find-database", "fix-error"],
+    },
+    {
+      capture: { kind: "ready", snapshot: { version: 1 } },
+      expected: ["write-query", "fix-error"],
+    },
+    {
+      capture: {
+        kind: "ready",
+        snapshot: { version: 1, project: connection.project },
+      },
+      expected: ["write-query", "find-database", "fix-error"],
+    },
+    {
+      capture: {
+        kind: "ready",
+        snapshot: { version: 1, project: connection.project, connection },
+      },
+      expected: ["explore-database", "write-query", "table-relationships"],
+    },
+  ])("preserves existing templates for $capture", ({ capture, expected }) => {
+    const ids = getSqlEditorTemplateStarterIds(
+      capture as AgentSqlContextCapture | undefined
+    );
+    expect(ids).toEqual(expected);
+    for (const id of ids ?? []) {
+      expect(SQL_EDITOR_TEMPLATE_STARTER_KEYS[id]).toBe(
+        `agent.contextual-start.sql-${id}`
+      );
+    }
+  });
+});
 
 const metadata = createProto(DatabaseMetadataSchema, {
   name: "instances/example/databases/app/metadata",

@@ -18,6 +18,11 @@ import { projectNamePrefix } from "@/lib/resourceName";
 import type { AgentPageResource } from "../logic/chatContext";
 import { isAgentSendShortcut } from "../logic/sendShortcut";
 import type { AgentSqlContextCapture } from "../logic/sqlEditorContext";
+import {
+  type AgentSqlStarterId,
+  getSqlEditorTemplateStarterIds,
+  SQL_EDITOR_TEMPLATE_STARTER_KEYS,
+} from "../logic/sqlEditorSuggestions";
 import type {
   AgentDraft,
   AgentResourceReference,
@@ -33,17 +38,7 @@ import {
   useSqlEditorSuggestions,
 } from "./useSqlEditorSuggestions";
 
-type AgentSqlTemplateStarterId =
-  | "write-query"
-  | "find-database"
-  | "fix-error"
-  | "explore-database"
-  | "table-relationships"
-  | "explain-selection"
-  | "review-selection"
-  | "improve-selection";
-
-export type AgentSqlStarterId = AgentSqlTemplateStarterId | "database-question";
+export type { AgentSqlStarterId } from "../logic/sqlEditorSuggestions";
 
 interface AgentContextualStartProps {
   page: AgentPageResource;
@@ -259,16 +254,10 @@ export function AgentContextualStart({
   }
 
   const sql = sqlEditor?.kind === "ready" ? sqlEditor.snapshot : undefined;
-  const selection = sql?.editorTarget?.selection;
-  const sqlStarters: AgentSqlTemplateStarterId[] | undefined = sqlEditor
-    ? canCaptureSqlSelection && selection && selection.end > selection.start
-      ? ["explain-selection", "review-selection", "improve-selection"]
-      : sql?.connection
-        ? ["explore-database", "write-query", "table-relationships"]
-        : sql?.project || sqlEditor.kind === "pending"
-          ? ["write-query", "find-database", "fix-error"]
-          : ["write-query", "fix-error"]
-    : undefined;
+  const sqlStarters = getSqlEditorTemplateStarterIds(
+    sqlEditor,
+    canCaptureSqlSelection
+  );
   if (sqlEditor) heading = t("agent.contextual-start.sql-heading");
   const canSuggestFromDatabase = Boolean(
     sqlSuggestionsEnabled &&
@@ -287,16 +276,6 @@ export function AgentContextualStart({
   });
   const suggestionsLoading =
     canSuggestFromDatabase && generatedSuggestions.status === "loading";
-  const sqlPrompts: Record<AgentSqlTemplateStarterId, string> = {
-    "write-query": t("agent.contextual-start.sql-write-query"),
-    "find-database": t("agent.contextual-start.sql-find-database"),
-    "fix-error": t("agent.contextual-start.sql-fix-error"),
-    "explore-database": t("agent.contextual-start.sql-explore-database"),
-    "table-relationships": t("agent.contextual-start.sql-table-relationships"),
-    "explain-selection": t("agent.contextual-start.sql-explain-selection"),
-    "review-selection": t("agent.contextual-start.sql-review-selection"),
-    "improve-selection": t("agent.contextual-start.sql-improve-selection"),
-  };
   const prompts: {
     text: string;
     starter?: AgentSqlStarterId;
@@ -312,7 +291,7 @@ export function AgentContextualStart({
         ? []
         : sqlStarters
           ? sqlStarters.map((starter) => ({
-              text: sqlPrompts[starter],
+              text: t(SQL_EDITOR_TEMPLATE_STARTER_KEYS[starter]),
               starter,
             }))
           : suggestions.map((text) => ({ text }));
