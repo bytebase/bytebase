@@ -223,9 +223,8 @@ func GetMySQLContainer(ctx context.Context) (*Container, error) {
 	return startMySQL(ctx, args...)
 }
 
-// GetLowerCaseMySQLContainer starts MySQL with lower_case_table_names=1, which
-// a server takes only when it initializes.
-func GetLowerCaseMySQLContainer(ctx context.Context) (*Container, error) {
+// getLowerCaseMySQLContainer starts MySQL with lower_case_table_names=1.
+func getLowerCaseMySQLContainer(ctx context.Context) (*Container, error) {
 	return startMySQL(ctx, "--lower-case-table-names=1")
 }
 
