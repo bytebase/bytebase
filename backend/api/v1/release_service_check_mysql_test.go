@@ -3,14 +3,17 @@ package v1
 import (
 	"testing"
 
+	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/schema"
 
 	// Blank import registers the MySQL ParseStatements func used by base.ParseStatements.
 	_ "github.com/bytebase/bytebase/backend/plugin/parser/mysql"
 	_ "github.com/bytebase/bytebase/backend/plugin/parser/oceanbase"
+	_ "github.com/bytebase/bytebase/backend/plugin/schema/mysql"
 )
 
 // TestEngineSupportsDeclarativeRelease asserts MySQL is admitted into the declarative
@@ -116,4 +119,37 @@ func TestMySQLSDLGateFailsClosedOnUnclassifiedStatement(t *testing.T) {
 	require.False(t, isAllowedInSDL(storepb.Engine_MYSQL, got[1].Type), "UNSPECIFIED must fail closed")
 	require.Equal(t, 2, got[1].Line, "the disallowed advice must carry the GRANT's line")
 	require.Contains(t, got[1].Text, "GRANT")
+}
+
+// A MySQL SDL that Bytebase exports frames a stored program of an ANSI_QUOTES sql_mode,
+// whose '"' identifiers the parser reads as strings, in SET sql_mode statements.
+func TestMySQLSDLCheckTextAdmitsTextHeldPrograms(t *testing.T) {
+	t.Parallel()
+	meta := &metadatapb.DatabaseSchemaMetadata{
+		Name: "db",
+		Schemas: []*metadatapb.SchemaMetadata{{
+			Tables: []*metadatapb.TableMetadata{{
+				Name:    "t",
+				Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "int", Position: 1}},
+			}},
+			Procedures: []*metadatapb.ProcedureMetadata{{
+				Name:       "p",
+				Definition: "CREATE PROCEDURE \"p\"()\nBEGIN SELECT \"id\" FROM \"t\"; END",
+				SqlMode:    "ANSI_QUOTES",
+			}},
+		}},
+	}
+	sdl, err := schema.GetDatabaseDefinition(storepb.Engine_MYSQL, schema.GetDefinitionContext{SDLFormat: true}, meta)
+	require.NoError(t, err)
+	require.Contains(t, sdl, "SET sql_mode = 'ANSI_QUOTES'")
+
+	_, err = base.ParseStatements(storepb.Engine_MYSQL, sdl)
+	require.Error(t, err, "the program does not parse in the default sql_mode")
+
+	stmts, err := base.ParseStatements(storepb.Engine_MYSQL, sdlCheckText(storepb.Engine_MYSQL, sdl))
+	require.NoError(t, err)
+	got, err := getStatementTypesWithPositionsForEngine(storepb.Engine_MYSQL, base.ExtractASTs(stmts))
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, storepb.StatementType_CREATE_TABLE, got[0].Type)
 }
