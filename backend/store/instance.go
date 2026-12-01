@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	celast "github.com/google/cel-go/common/ast"
 	celoperators "github.com/google/cel-go/common/operators"
 	celoverloads "github.com/google/cel-go/common/overloads"
@@ -703,26 +704,10 @@ func validateInstanceDataSources(metadata *storepb.Instance) error {
 	return ValidateDataSources(metadata.GetDataSources())
 }
 
-// IsObjectCaseSensitive returns true if the engine ignores database and table case sensitive.
+// IsObjectCaseSensitive returns whether the instance compares database, schema,
+// table and view names as written.
 func IsObjectCaseSensitive(instance *InstanceMessage) bool {
-	switch instance.Metadata.GetEngine() {
-	case storepb.Engine_TIDB, storepb.Engine_SPANNER:
-		// Spanner folds every schema object name; its database IDs are lowercase.
-		return false
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE:
-		return instance.Metadata == nil || instance.Metadata.MysqlLowerCaseTableNames == 0
-	case storepb.Engine_DORIS:
-		// Doris's lower_case_table_names covers table names only; a database
-		// name in another case is one Doris rejects.
-		return instance.Metadata.MysqlLowerCaseTableNames == 0
-	case storepb.Engine_MSSQL:
-		// The server's default collation, which decides database names, is
-		// case-insensitive by default and not synced. The names inside a database
-		// follow its own collation: see model.NewDatabaseMetadata.
-		return false
-	default:
-		return true
-	}
+	return omnianalysis.ObjectNamesCaseSensitive(instance.Metadata.GetEngine().String(), instance.Metadata.GetMysqlLowerCaseTableNames())
 }
 
 func (s *Store) obfuscateInstance(ctx context.Context, instance *storepb.Instance) (*storepb.Instance, error) {

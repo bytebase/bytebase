@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 
@@ -95,13 +96,7 @@ func NewDatabaseMetadata(
 	engine storepb.Engine,
 	isObjectCaseSensitive bool,
 ) *DatabaseMetadata {
-	isDetailCaseSensitive := getIsDetailCaseSensitive(engine)
-	if engine == storepb.Engine_MSSQL {
-		// A SQL Server database compares the names in it by its own catalog
-		// collation, which the sync records; the instance decides database names.
-		isObjectCaseSensitive = metadata.GetCaseSensitiveNames()
-		isDetailCaseSensitive = isObjectCaseSensitive
-	}
+	isObjectCaseSensitive, isDetailCaseSensitive := omnianalysis.DatabaseNameCase(engine.String(), isObjectCaseSensitive, metadata)
 	dbMetadata := &DatabaseMetadata{
 		proto:                 metadata,
 		rawDump:               schema,
@@ -1298,17 +1293,4 @@ func (t *TableMetadata) RenameIndex(oldName string, newName string) error {
 	t.internalIndexes[newIndexID] = oldIndex
 
 	return nil
-}
-
-// getIsDetailCaseSensitive reports whether the engine compares column, index,
-// routine and sequence names as written. MySQL and its forks, Doris, StarRocks,
-// Spanner and BigQuery fold column names whatever they do with table names.
-func getIsDetailCaseSensitive(engine storepb.Engine) bool {
-	switch engine {
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_TIDB, storepb.Engine_MSSQL, storepb.Engine_OCEANBASE,
-		storepb.Engine_DORIS, storepb.Engine_STARROCKS, storepb.Engine_SPANNER, storepb.Engine_BIGQUERY:
-		return false
-	default:
-		return true
-	}
 }
