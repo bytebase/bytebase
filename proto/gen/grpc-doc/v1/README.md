@@ -576,6 +576,7 @@
     - [ListDatabasesResponse](#bytebase-v1-ListDatabasesResponse)
     - [MaterializedViewMetadata](#bytebase-v1-MaterializedViewMetadata)
     - [PackageMetadata](#bytebase-v1-PackageMetadata)
+    - [PolicyMetadata](#bytebase-v1-PolicyMetadata)
     - [ProcedureMetadata](#bytebase-v1-ProcedureMetadata)
     - [RangeTypeMetadata](#bytebase-v1-RangeTypeMetadata)
     - [RuleMetadata](#bytebase-v1-RuleMetadata)
@@ -9744,6 +9745,27 @@ PackageMetadata is the metadata for packages.
 
 
 
+<a name="bytebase-v1-PolicyMetadata"></a>
+
+### PolicyMetadata
+PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | The name is the name of the policy. |
+| restrictive | [bool](#bool) |  | Whether the policy is AS RESTRICTIVE rather than PERMISSIVE. |
+| command | [string](#string) |  | The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE. |
+| roles | [string](#string) | repeated | The roles the policy applies to; &#34;public&#34; is PUBLIC. |
+| using_expression | [string](#string) |  | The USING expression, or empty. |
+| check_expression | [string](#string) |  | The WITH CHECK expression, or empty. |
+| comment | [string](#string) |  | The comment is the comment of the policy. |
+
+
+
+
+
+
 <a name="bytebase-v1-ProcedureMetadata"></a>
 
 ### ProcedureMetadata
@@ -9929,6 +9951,7 @@ For example: project == &#34;projects/{project resource id}&#34; name.contains(&
 | extend | [bool](#bool) |  | Whether a scaled sequence extends its values past MAXVALUE (SCALE EXTEND). Oracle specific field. |
 | session | [bool](#bool) |  | Whether the sequence belongs to a session rather than to the schema (SESSION). Oracle specific field. |
 | sharded | [bool](#bool) |  | Whether the sequence is sharded (SHARD). Oracle specific field. |
+| unlogged | [bool](#bool) |  | Whether the sequence is UNLOGGED. PostgreSQL specific field. |
 
 
 
@@ -10110,6 +10133,10 @@ TableMetadata is the metadata for tables.
 | tiflash_location_labels | [string](#string) | repeated | The tiflash_location_labels is the LOCATION LABELS of the table&#39;s TiFlash replicas. TiDB specific field. |
 | tablespace | [string](#string) |  | The tablespace is the tablespace of a table. |
 | has_materialized_view_log | [bool](#bool) | optional | Whether the table has a materialized view log. Unset when the engine does not report it. OceanBase specific field. |
+| unlogged | [bool](#bool) |  | Whether the table is UNLOGGED. PostgreSQL specific field. |
+| row_level_security | [bool](#bool) |  | Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field. |
+| force_row_level_security | [bool](#bool) |  | Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field. |
+| policies | [PolicyMetadata](#bytebase-v1-PolicyMetadata) | repeated | The row-level security policies on the table. PostgreSQL specific field. |
 
 
 

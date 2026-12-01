@@ -276,6 +276,7 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 				Extend:      sequence.Extend,
 				Session:     sequence.Session,
 				Sharded:     sequence.Sharded,
+				Unlogged:    sequence.Unlogged,
 			}
 			s.Sequences = append(s.Sequences, v1Sequence)
 		}
@@ -564,6 +565,10 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 		Tablespace:             table.Tablespace,
 		HasMaterializedViewLog: table.HasMaterializedViewLog,
 		ExcludeConstraints:     convertStoreExcludeConstraints(table.ExcludeConstraints),
+		Unlogged:               table.Unlogged,
+		RowLevelSecurity:       table.RowLevelSecurity,
+		ForceRowLevelSecurity:  table.ForceRowLevelSecurity,
+		Policies:               convertStorePolicies(table.Policies),
 	}
 	for _, partition := range table.Partitions {
 		if partition == nil {
@@ -609,6 +614,44 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 		t.Triggers = append(t.Triggers, convertStoreTriggerMetadata(trigger))
 	}
 	return t
+}
+
+func convertStorePolicies(policies []*metadatapb.PolicyMetadata) []*v1pb.PolicyMetadata {
+	var result []*v1pb.PolicyMetadata
+	for _, p := range policies {
+		if p == nil {
+			continue
+		}
+		result = append(result, &v1pb.PolicyMetadata{
+			Name:            p.Name,
+			Restrictive:     p.Restrictive,
+			Command:         p.Command,
+			Roles:           p.Roles,
+			UsingExpression: p.UsingExpression,
+			CheckExpression: p.CheckExpression,
+			Comment:         p.Comment,
+		})
+	}
+	return result
+}
+
+func convertV1Policies(policies []*v1pb.PolicyMetadata) []*metadatapb.PolicyMetadata {
+	var result []*metadatapb.PolicyMetadata
+	for _, p := range policies {
+		if p == nil {
+			continue
+		}
+		result = append(result, &metadatapb.PolicyMetadata{
+			Name:            p.Name,
+			Restrictive:     p.Restrictive,
+			Command:         p.Command,
+			Roles:           p.Roles,
+			UsingExpression: p.UsingExpression,
+			CheckExpression: p.CheckExpression,
+			Comment:         p.Comment,
+		})
+	}
+	return result
 }
 
 func convertStoreTriggerMetadata(trigger *metadatapb.TriggerMetadata) *v1pb.TriggerMetadata {
@@ -1173,6 +1216,7 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 				Extend:      sequence.Extend,
 				Session:     sequence.Session,
 				Sharded:     sequence.Sharded,
+				Unlogged:    sequence.Unlogged,
 			}
 			s.Sequences = append(s.Sequences, storeSequence)
 		}
@@ -1511,6 +1555,10 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 		TiflashLocationLabels:  table.TiflashLocationLabels,
 		Tablespace:             table.Tablespace,
 		HasMaterializedViewLog: table.HasMaterializedViewLog,
+		Unlogged:               table.Unlogged,
+		RowLevelSecurity:       table.RowLevelSecurity,
+		ForceRowLevelSecurity:  table.ForceRowLevelSecurity,
+		Policies:               convertV1Policies(table.Policies),
 		ExcludeConstraints:     convertV1ExcludeConstraints(table.ExcludeConstraints),
 	}
 	for _, column := range table.Columns {

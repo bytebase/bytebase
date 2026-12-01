@@ -19389,6 +19389,42 @@ components:
       title: PolicyDelta
       additionalProperties: false
       description: Describes changes between two IAM policies.
+    bytebase.v1.PolicyMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the policy.
+        restrictive:
+          type: boolean
+          title: restrictive
+          description: Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+        command:
+          type: string
+          title: command
+          description: 'The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE.'
+        roles:
+          type: array
+          items:
+            type: string
+          title: roles
+          description: The roles the policy applies to; "public" is PUBLIC.
+        usingExpression:
+          type: string
+          title: using_expression
+          description: The USING expression, or empty.
+        checkExpression:
+          type: string
+          title: check_expression
+          description: The WITH CHECK expression, or empty.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of the policy.
+      title: PolicyMetadata
+      additionalProperties: false
+      description: PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
     bytebase.v1.PolicyResourceType:
       type: string
       title: PolicyResourceType
@@ -22643,6 +22679,10 @@ components:
           type: boolean
           title: sharded
           description: Whether the sequence is sharded (SHARD). Oracle specific field.
+        unlogged:
+          type: boolean
+          title: unlogged
+          description: Whether the sequence is UNLOGGED. PostgreSQL specific field.
       title: SequenceMetadata
       additionalProperties: false
     bytebase.v1.ServiceAccount:
@@ -23728,6 +23768,24 @@ components:
           description: |-
             Whether the table has a materialized view log. Unset when the engine does
              not report it. OceanBase specific field.
+        unlogged:
+          type: boolean
+          title: unlogged
+          description: Whether the table is UNLOGGED. PostgreSQL specific field.
+        rowLevelSecurity:
+          type: boolean
+          title: row_level_security
+          description: Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+        forceRowLevelSecurity:
+          type: boolean
+          title: force_row_level_security
+          description: Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+        policies:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PolicyMetadata'
+          title: policies
+          description: The row-level security policies on the table. PostgreSQL specific field.
       title: TableMetadata
       additionalProperties: false
       description: TableMetadata is the metadata for tables.

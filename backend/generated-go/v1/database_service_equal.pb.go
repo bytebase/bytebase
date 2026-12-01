@@ -1091,6 +1091,9 @@ func (x *SequenceMetadata) Equal(y *SequenceMetadata) bool {
 	if x.Sharded != y.Sharded {
 		return false
 	}
+	if x.Unlogged != y.Unlogged {
+		return false
+	}
 	return true
 }
 
@@ -1363,6 +1366,59 @@ func (x *TableMetadata) Equal(y *TableMetadata) bool {
 		return false
 	}
 	if p, q := x.HasMaterializedViewLog, y.HasMaterializedViewLog; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
+		return false
+	}
+	if x.Unlogged != y.Unlogged {
+		return false
+	}
+	if x.RowLevelSecurity != y.RowLevelSecurity {
+		return false
+	}
+	if x.ForceRowLevelSecurity != y.ForceRowLevelSecurity {
+		return false
+	}
+	if len(x.Policies) != len(y.Policies) {
+		return false
+	}
+	for i := 0; i < len(x.Policies); i++ {
+		if !x.Policies[i].Equal(y.Policies[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (x *PolicyMetadata) Equal(y *PolicyMetadata) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Name != y.Name {
+		return false
+	}
+	if x.Restrictive != y.Restrictive {
+		return false
+	}
+	if x.Command != y.Command {
+		return false
+	}
+	if len(x.Roles) != len(y.Roles) {
+		return false
+	}
+	for i := 0; i < len(x.Roles); i++ {
+		if x.Roles[i] != y.Roles[i] {
+			return false
+		}
+	}
+	if x.UsingExpression != y.UsingExpression {
+		return false
+	}
+	if x.CheckExpression != y.CheckExpression {
+		return false
+	}
+	if x.Comment != y.Comment {
 		return false
 	}
 	return true

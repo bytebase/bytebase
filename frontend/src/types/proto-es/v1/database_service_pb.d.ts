@@ -1849,6 +1849,13 @@ export declare type SequenceMetadata = Message<"bytebase.v1.SequenceMetadata"> &
    * @generated from field: bool sharded = 19;
    */
   sharded: boolean;
+
+  /**
+   * Whether the sequence is UNLOGGED. PostgreSQL specific field.
+   *
+   * @generated from field: bool unlogged = 20;
+   */
+  unlogged: boolean;
 };
 
 /**
@@ -2308,6 +2315,34 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
    * @generated from field: optional bool has_materialized_view_log = 37;
    */
   hasMaterializedViewLog?: boolean | undefined;
+
+  /**
+   * Whether the table is UNLOGGED. PostgreSQL specific field.
+   *
+   * @generated from field: bool unlogged = 38;
+   */
+  unlogged: boolean;
+
+  /**
+   * Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+   *
+   * @generated from field: bool row_level_security = 39;
+   */
+  rowLevelSecurity: boolean;
+
+  /**
+   * Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+   *
+   * @generated from field: bool force_row_level_security = 40;
+   */
+  forceRowLevelSecurity: boolean;
+
+  /**
+   * The row-level security policies on the table. PostgreSQL specific field.
+   *
+   * @generated from field: repeated bytebase.v1.PolicyMetadata policies = 41;
+   */
+  policies: PolicyMetadata[];
 };
 
 /**
@@ -2315,6 +2350,68 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
  * Use `create(TableMetadataSchema)` to create a new message.
  */
 export declare const TableMetadataSchema: GenMessage<TableMetadata>;
+
+/**
+ * PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
+ *
+ * @generated from message bytebase.v1.PolicyMetadata
+ */
+export declare type PolicyMetadata = Message<"bytebase.v1.PolicyMetadata"> & {
+  /**
+   * The name is the name of the policy.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+   *
+   * @generated from field: bool restrictive = 2;
+   */
+  restrictive: boolean;
+
+  /**
+   * The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE.
+   *
+   * @generated from field: string command = 3;
+   */
+  command: string;
+
+  /**
+   * The roles the policy applies to; "public" is PUBLIC.
+   *
+   * @generated from field: repeated string roles = 4;
+   */
+  roles: string[];
+
+  /**
+   * The USING expression, or empty.
+   *
+   * @generated from field: string using_expression = 5;
+   */
+  usingExpression: string;
+
+  /**
+   * The WITH CHECK expression, or empty.
+   *
+   * @generated from field: string check_expression = 6;
+   */
+  checkExpression: string;
+
+  /**
+   * The comment is the comment of the policy.
+   *
+   * @generated from field: string comment = 7;
+   */
+  comment: string;
+};
+
+/**
+ * Describes the message bytebase.v1.PolicyMetadata.
+ * Use `create(PolicyMetadataSchema)` to create a new message.
+ */
+export declare const PolicyMetadataSchema: GenMessage<PolicyMetadata>;
 
 /**
  * CheckConstraintMetadata is the metadata for check constraints.
