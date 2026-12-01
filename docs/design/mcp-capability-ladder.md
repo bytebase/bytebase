@@ -491,7 +491,9 @@ write access makes real changes. In clients that can't ask for confirmation, wri
 without asking. Approve only on a machine you control." Its mode chip carries the same icon as the settings page's. One
 wording table serves both surfaces. The headings name the session rather than the policy, because
 the person approving is deciding about their own session; there is no docs link, so the approval
-screen stays one decision.
+screen stays one decision. Where each part sits and what stays on screen is
+[mcp-consent-layout.md](mcp-consent-layout.md)'s: it pins the bound and audit lines and the caution
+with the buttons.
 
 Neither surface carries a detail line per row, so the whole list is bounded once, on the line that
 limits it by the reader's own permissions: "Every MCP session is limited by the connected user's
@@ -677,7 +679,7 @@ which repeats what the tier tags already say.
 | Edit · Read-only or Read-write picked | Icon cards with the pick selected; the pick's "Best for" line; the disclosure for the pick, collapsed by default, rendering the post-save view, expanded as the two groups (D14) and the docs link; separator; footer sentence (naming the change when dirty), Cancel, Save (enabled only when dirty). |
 | Edit · Disabled picked | Icon cards with Disabled selected; its "Best for" line; the static soft-error line in the disclosure slot (D7); separator; footer sentence (naming the change when dirty), Cancel, Save. |
 | Edit · nothing picked | Only reachable from an unreadable or unserved ceiling: icon cards with no selection; "Pick a mode to save this policy." in the disclosure slot; Cancel, Save disabled. |
-| Consent page | The mode chip; "This session may" with the served rows; "This session may not" with the rest, ending with the row no mode serves; the bound and audit lines; the caution under Read-write (D10). |
+| Consent page | The mode chip; "This session may" with the served rows; "This session may not" with the rest, ending with the row no mode serves; the bound and audit lines and, under Read-write, the caution, pinned above the buttons (D10). |
 
 ## Copy
 
