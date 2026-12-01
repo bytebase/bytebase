@@ -706,7 +706,8 @@ func validateInstanceDataSources(metadata *storepb.Instance) error {
 // IsObjectCaseSensitive returns true if the engine ignores database and table case sensitive.
 func IsObjectCaseSensitive(instance *InstanceMessage) bool {
 	switch instance.Metadata.GetEngine() {
-	case storepb.Engine_TIDB:
+	case storepb.Engine_TIDB, storepb.Engine_SPANNER:
+		// Spanner folds every schema object name; its database IDs are lowercase.
 		return false
 	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE:
 		return instance.Metadata == nil || instance.Metadata.MysqlLowerCaseTableNames == 0

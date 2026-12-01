@@ -1300,12 +1300,13 @@ func (t *TableMetadata) RenameIndex(oldName string, newName string) error {
 	return nil
 }
 
-// getIsDetailCaseSensitive is a special case for MySQL, MariaDB, and TiDB.
-// From MySQL documentation:
-// Partition, subpartition, column, index, stored routine, event, and resource group names are not case-sensitive on any platform, nor are column aliases.
+// getIsDetailCaseSensitive reports whether the engine compares column, index,
+// routine and sequence names as written. MySQL and its forks, Doris, StarRocks,
+// Spanner and BigQuery fold column names whatever they do with table names.
 func getIsDetailCaseSensitive(engine storepb.Engine) bool {
 	switch engine {
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_TIDB, storepb.Engine_MSSQL, storepb.Engine_OCEANBASE:
+	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_TIDB, storepb.Engine_MSSQL, storepb.Engine_OCEANBASE,
+		storepb.Engine_DORIS, storepb.Engine_STARROCKS, storepb.Engine_SPANNER, storepb.Engine_BIGQUERY:
 		return false
 	default:
 		return true

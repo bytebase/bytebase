@@ -520,3 +520,30 @@ func TestNewDatabaseMetadataFollowsSQLServerNameCase(t *testing.T) {
 	require.False(t, caseInsensitive.GetIsObjectCaseSensitive())
 	require.Equal(t, "a", caseInsensitive.GetSchemaMetadata("DBO").GetTable("T").GetColumn("A").GetProto().Name)
 }
+
+func TestNewDatabaseMetadataFoldsColumnNames(t *testing.T) {
+	for _, c := range []struct {
+		engine                storepb.Engine
+		isObjectCaseSensitive bool
+	}{
+		{storepb.Engine_DORIS, true},
+		{storepb.Engine_STARROCKS, true},
+		{storepb.Engine_SPANNER, false},
+		{storepb.Engine_BIGQUERY, true},
+	} {
+		database := NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+			Schemas: []*metadatapb.SchemaMetadata{{
+				Name: "",
+				Tables: []*metadatapb.TableMetadata{{
+					Name:    "t",
+					Columns: []*metadatapb.ColumnMetadata{{Name: "ssn"}},
+					Indexes: []*metadatapb.IndexMetadata{{Name: "idx_ssn"}},
+				}},
+			}},
+		}, nil, nil, c.engine, c.isObjectCaseSensitive)
+		table := database.GetSchemaMetadata("").GetTable("t")
+		require.Equal(t, "ssn", table.GetColumn("SSN").GetProto().Name, c.engine)
+		require.Equal(t, "idx_ssn", table.GetIndex("IDX_SSN").GetProto().Name, c.engine)
+		require.Equal(t, !c.isObjectCaseSensitive, database.GetSchemaMetadata("").GetTable("T") != nil, c.engine)
+	}
+}

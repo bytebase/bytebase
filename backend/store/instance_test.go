@@ -21,6 +21,8 @@ func TestIsObjectCaseSensitive(t *testing.T) {
 		{storepb.Engine_DORIS, 2, false},
 		// StarRocks holds lower_case_table_names read-only at 0.
 		{storepb.Engine_STARROCKS, 0, true},
+		{storepb.Engine_SPANNER, 0, false},
+		{storepb.Engine_BIGQUERY, 0, true},
 	} {
 		instance := &InstanceMessage{Metadata: &storepb.Instance{Engine: c.engine, MysqlLowerCaseTableNames: c.lowerCaseTableNames}}
 		require.Equal(t, c.want, IsObjectCaseSensitive(instance), "%v lower_case_table_names=%d", c.engine, c.lowerCaseTableNames)
