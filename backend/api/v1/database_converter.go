@@ -431,6 +431,21 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 				SkipDump:       rangeType.SkipDump,
 			})
 		}
+		for _, domain := range schema.Domains {
+			if domain == nil {
+				continue
+			}
+			s.Domains = append(s.Domains, &v1pb.DomainMetadata{
+				Name:             domain.Name,
+				BaseType:         domain.BaseType,
+				Collation:        domain.Collation,
+				Default:          domain.Default,
+				NotNull:          domain.NotNull,
+				CheckConstraints: convertStoreCheckConstraints(domain.CheckConstraints),
+				Comment:          domain.Comment,
+				SkipDump:         domain.SkipDump,
+			})
+		}
 		for _, index := range schema.OtherIndexes {
 			if index == nil {
 				continue
@@ -642,6 +657,12 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 			continue
 		}
 		t.Triggers = append(t.Triggers, convertStoreTriggerMetadata(trigger))
+	}
+	for _, parent := range table.Inherits {
+		if parent == nil {
+			continue
+		}
+		t.Inherits = append(t.Inherits, &v1pb.DependencyTable{Schema: parent.Schema, Table: parent.Table})
 	}
 	return t
 }
@@ -857,6 +878,7 @@ func convertStoreCheckConstraints(checks []*metadatapb.CheckConstraintMetadata) 
 			NotEnforced:       check.NotEnforced,
 			NotValidated:      check.NotValidated,
 			NotForReplication: check.NotForReplication,
+			Inherited:         check.Inherited,
 		})
 	}
 	return result
@@ -908,6 +930,7 @@ func convertStoreColumnMetadata(column *metadatapb.ColumnMetadata) *v1pb.ColumnM
 		CollationInherited:           column.CollationInherited,
 		WithoutSystemVersioning:      column.WithoutSystemVersioning,
 		Sparse:                       column.IsSparse,
+		Inherited:                    column.Inherited,
 	}
 	switch column.IdentityGeneration {
 	case metadatapb.ColumnMetadata_ALWAYS:
@@ -1333,6 +1356,21 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 				SkipDump:       rangeType.SkipDump,
 			})
 		}
+		for _, domain := range schema.Domains {
+			if domain == nil {
+				continue
+			}
+			s.Domains = append(s.Domains, &metadatapb.DomainMetadata{
+				Name:             domain.Name,
+				BaseType:         domain.BaseType,
+				Collation:        domain.Collation,
+				Default:          domain.Default,
+				NotNull:          domain.NotNull,
+				CheckConstraints: convertV1CheckConstraints(domain.CheckConstraints),
+				Comment:          domain.Comment,
+				SkipDump:         domain.SkipDump,
+			})
+		}
 		for _, index := range schema.OtherIndexes {
 			if index == nil {
 				continue
@@ -1701,6 +1739,12 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 		}
 		t.Triggers = append(t.Triggers, convertV1TriggerMetadata(trigger))
 	}
+	for _, parent := range table.Inherits {
+		if parent == nil {
+			continue
+		}
+		t.Inherits = append(t.Inherits, &metadatapb.DependencyTable{Schema: parent.Schema, Table: parent.Table})
+	}
 	return t
 }
 
@@ -1792,6 +1836,7 @@ func convertV1CheckConstraints(checks []*v1pb.CheckConstraintMetadata) []*metada
 			NotEnforced:       check.NotEnforced,
 			NotValidated:      check.NotValidated,
 			NotForReplication: check.NotForReplication,
+			Inherited:         check.Inherited,
 		})
 	}
 	return result
@@ -1842,6 +1887,7 @@ func convertV1ColumnMetadata(column *v1pb.ColumnMetadata) *metadatapb.ColumnMeta
 		CollationInherited:             column.CollationInherited,
 		WithoutSystemVersioning:        column.WithoutSystemVersioning,
 		IsSparse:                       column.Sparse,
+		Inherited:                      column.Inherited,
 	}
 
 	switch column.IdentityGeneration {
