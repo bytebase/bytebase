@@ -110,7 +110,6 @@ func pgQuery(ctx context.Context, d *Driver, statement string, queryContext db.Q
 		return nil, err
 	}
 	converted := util.OmniResultsToQueryResultsWith(results, queryContext.MaximumSQLResultSize, util.QueryResultOptions{
-		ClearExplainPlan:          queryContext.Explain,
 		FillZeroAffectedRows:      true,
 		FormatOutOfRangeTimestamp: pgdriver.FormatTimestamp,
 	})

@@ -32,50 +32,6 @@ func TestExplainFormat(t *testing.T) {
 	require.Equal(t, base.ExplainFormatDefault, db.ExplainFormat((*v1pb.QueryOption)(nil).GetExplainFormat()))
 }
 
-func TestExplainResultFormat(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		engine storepb.Engine
-		format v1pb.QueryOption_ExplainFormat
-		want   v1pb.QueryOption_ExplainFormat
-		isPlan bool
-	}{
-		{name: "postgres default", engine: storepb.Engine_POSTGRES, want: v1pb.QueryOption_TEXT, isPlan: true},
-		{name: "postgres json", engine: storepb.Engine_POSTGRES, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "mssql xml", engine: storepb.Engine_MSSQL, format: v1pb.QueryOption_XML, want: v1pb.QueryOption_XML, isPlan: true},
-		{name: "spanner default", engine: storepb.Engine_SPANNER, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "mysql unknown", engine: storepb.Engine_MYSQL, format: v1pb.QueryOption_TEXT, want: v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED, isPlan: true},
-		// The one format MySQL asks for outright, and so the one it can report.
-		{name: "mysql json", engine: storepb.Engine_MYSQL, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "mariadb json", engine: storepb.Engine_MARIADB, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "mariadb default", engine: storepb.Engine_MARIADB, want: v1pb.QueryOption_TEXT, isPlan: true},
-		{name: "tidb json", engine: storepb.Engine_TIDB, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "oracle json", engine: storepb.Engine_ORACLE, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "oracle default", engine: storepb.Engine_ORACLE, want: v1pb.QueryOption_TEXT, isPlan: true},
-		{name: "clickhouse json", engine: storepb.Engine_CLICKHOUSE, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "trino json", engine: storepb.Engine_TRINO, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
-		// MongoDB has one plan format, so it is the default as well.
-		{name: "mongodb default", engine: storepb.Engine_MONGODB, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "mongodb json", engine: storepb.Engine_MONGODB, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "cockroachdb json", engine: storepb.Engine_COCKROACHDB, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "cockroachdb default", engine: storepb.Engine_COCKROACHDB, want: v1pb.QueryOption_TEXT, isPlan: true},
-		{name: "databricks default", engine: storepb.Engine_DATABRICKS, want: v1pb.QueryOption_TEXT, isPlan: true},
-		{name: "elasticsearch default", engine: storepb.Engine_ELASTICSEARCH, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "elasticsearch json", engine: storepb.Engine_ELASTICSEARCH, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "cosmosdb default", engine: storepb.Engine_COSMOSDB, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "snowflake json", engine: storepb.Engine_SNOWFLAKE, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "snowflake default", engine: storepb.Engine_SNOWFLAKE, want: v1pb.QueryOption_TEXT, isPlan: true},
-		{name: "hive json", engine: storepb.Engine_HIVE, format: v1pb.QueryOption_JSON, want: v1pb.QueryOption_JSON, isPlan: true},
-		{name: "bigquery dry run", engine: storepb.Engine_BIGQUERY},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, isPlan := db.ExplainResultFormat(tc.engine, tc.format)
-			require.Equal(t, tc.want, got)
-			require.Equal(t, tc.isPlan, isPlan)
-		})
-	}
-}
-
 // TestSupportedExplainFormats pins which engines are refused an explain request
 // outright. An explain request skips the read-only validation an ordinary query
 // gets, on the understanding that the driver turns the statement into a plan, so

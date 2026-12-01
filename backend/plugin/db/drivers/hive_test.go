@@ -133,6 +133,11 @@ func TestHiveToQueryResult(t *testing.T) {
 	require.Empty(t, converted.Error)
 	require.Nil(t, converted.QueryPlan)
 
+	// Only an explain request's results carry the plan the driver states.
+	result.Plan = &odriver.Plan{Format: "TEXT"}
+	require.Nil(t, hiveQueryResult(t, result, db.QueryContext{}).QueryPlan)
+	require.Equal(t, &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_TEXT}, hiveQueryResult(t, result, db.QueryContext{Explain: true}).QueryPlan)
+
 	result.Truncated = true
 	result.Err = errors.New("boom")
 	require.Equal(t, util.FormatMaximumSQLResultSizeMessage(64), hiveQueryResult(t, result, db.QueryContext{MaximumSQLResultSize: 64}).Error)

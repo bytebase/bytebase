@@ -46,7 +46,6 @@ var clickhouseSpec = spec{
 				return !omnich.SessionSurvived(ctx, session, results)
 			},
 		}, util.QueryResultOptions{
-			ClearExplainPlan: queryContext.Explain,
 			TypedExplainPlan: true,
 			TruncatedWins:    true,
 			ConvertValue: func(value odriver.Value) *v1pb.RowValue {

@@ -25,10 +25,7 @@ import (
 // QueryResultOptions customizes how OmniResultToQueryResultWith converts an
 // omni/driver.Result into an API QueryResult.
 type QueryResultOptions struct {
-	// ClearExplainPlan clears QueryPlan so the API layer stamps the requested
-	// format for explain requests.
-	ClearExplainPlan bool
-	// ClearExplainPlanOnError also clears QueryPlan when result.Err != nil.
+	// ClearExplainPlanOnError clears QueryPlan when result.Err != nil.
 	ClearExplainPlanOnError bool
 	// TypedExplainPlan builds QueryPlan using db.TypedExplainPlan instead of
 	// exact uppercase enum lookup.
@@ -408,7 +405,7 @@ func OmniResultToQueryResultWith(result *omnidriver.Result, maxResultBytes int64
 			})
 		}
 	}
-	clearPlan := opts.ClearExplainPlan || (opts.ClearExplainPlanOnError && result.Err != nil)
+	clearPlan := opts.ClearExplainPlanOnError && result.Err != nil
 	if !opts.SkipPlan && !clearPlan && result.Plan != nil {
 		if opts.TypedExplainPlan {
 			out.QueryPlan = db.TypedExplainPlan(result.Plan.Format, result.Plan.Executed, true)
@@ -475,10 +472,10 @@ func MySQLForkQueryOptions(queryContext db.QueryContext) omnidriver.QueryOptions
 }
 
 // MySQLForkQueryResultOptions returns QueryResultOptions for Doris and
-// StarRocks adapters.
-func MySQLForkQueryResultOptions() QueryResultOptions {
+// StarRocks adapters. Only an explain request's results carry a plan.
+func MySQLForkQueryResultOptions(queryContext db.QueryContext) QueryResultOptions {
 	return QueryResultOptions{
-		SkipPlan:     true,
+		SkipPlan:     !queryContext.Explain,
 		SkipMessages: true,
 		ConvertValue: MySQLForkRowValue,
 	}

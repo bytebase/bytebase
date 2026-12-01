@@ -416,9 +416,9 @@ func (s *stubPGSession) Query(ctx context.Context, script string, opts odriver.Q
 func (*stubPGSession) Close() error { return nil }
 
 // TestPGQueryConnAdapterSeam pins PG-specific adapter transformations in
-// QueryConn: held session reuse, lowercase ExplainFormat mapping and QueryPlan
-// suppression, zero-affected-rows filling, out-of-proto-range timestamp text
-// conversion, and *pgconn.PgError detail extraction.
+// QueryConn: held session reuse, ExplainFormat forwarding, zero-affected-rows
+// filling, out-of-proto-range timestamp text conversion, and *pgconn.PgError
+// detail extraction.
 func TestPGQueryConnAdapterSeam(t *testing.T) {
 	ctx := context.Background()
 
@@ -444,7 +444,7 @@ func TestPGQueryConnAdapterSeam(t *testing.T) {
 			Option:               &v1pb.QueryOption{ExplainFormat: v1pb.QueryOption_JSON},
 		})
 		require.NoError(t, err)
-		require.Nil(t, explainRes[0].GetQueryPlan(), "explain requests omit typed QueryPlan")
+		require.Equal(t, v1pb.QueryOption_JSON, explainRes[0].GetQueryPlan().GetFormat())
 
 		selfExplainRes, err := driver.QueryConn(ctx, "EXPLAIN (FORMAT JSON) SELECT 1", db.QueryContext{
 			MaximumSQLResultSize: 1 << 20,

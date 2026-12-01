@@ -33,7 +33,6 @@ var snowflakeSpec = spec{
 			queryOpts,
 			util.SessionQueryOptions{KeepOnError: snowflakedriver.IsRecoverableQueryError},
 			util.QueryResultOptions{
-				ClearExplainPlan:          queryContext.Explain,
 				ClearExplainPlanOnError:   true,
 				TypedExplainPlan:          true,
 				IncludePlanContent:        true,

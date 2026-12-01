@@ -244,7 +244,7 @@ func TestOceanBaseAdapterSeam(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Len(t, res, 1)
-	require.Nil(t, res[0].QueryPlan, "explain requests leave QueryPlan nil for the API layer")
+	require.Equal(t, &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_JSON}, res[0].QueryPlan)
 	require.Equal(t, odriver.QueryOptions{
 		Limit:          10,
 		Explain:        true,

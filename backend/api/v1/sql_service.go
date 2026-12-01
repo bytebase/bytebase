@@ -888,16 +888,6 @@ func queryRetry(
 	}
 	slog.Debug("execute success", slog.String("instance", instance.ResourceID), slog.String("statement", originalStatement), slog.Duration("duration", duration))
 	if queryContext.Explain {
-		if format, ok := db.ExplainResultFormat(instance.Metadata.GetEngine(), queryContext.Option.GetExplainFormat()); ok {
-			for _, result := range results {
-				// A driver that stated the plan itself keeps it, with whether it
-				// ran and anything it carried: Elasticsearch answers an explain
-				// with the profile of a search it executed.
-				if result.Error == "" && result.QueryPlan == nil {
-					result.QueryPlan = &v1pb.QueryResult_QueryPlan{Format: format}
-				}
-			}
-		}
 		return results, nil, duration, nil
 	}
 

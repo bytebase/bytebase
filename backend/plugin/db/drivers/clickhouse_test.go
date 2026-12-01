@@ -152,13 +152,11 @@ func TestClickHouseToQueryResult(t *testing.T) {
 		Executed: true,
 	}, explain.QueryPlan)
 
-	// An explain request leaves the plan to the API handler, which describes
-	// the request's format.
 	request := toQueryResult(&omnidriver.Result{
 		Statement: "EXPLAIN SELECT 1",
 		Plan:      &omnidriver.Plan{Format: "TEXT"},
 	}, db.QueryContext{Explain: true})
-	require.Nil(t, request.QueryPlan)
+	require.Equal(t, &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_TEXT}, request.QueryPlan)
 
 	truncated := toQueryResult(&omnidriver.Result{
 		Statement: "SELECT 1",

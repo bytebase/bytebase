@@ -50,28 +50,6 @@ func SupportedExplainFormats(engine storepb.Engine) []v1pb.QueryOption_ExplainFo
 	return formats
 }
 
-// ExplainResultFormat returns the format of a query plan result. The boolean is
-// false when the engine uses the explain path for something other than a plan.
-func ExplainResultFormat(engine storepb.Engine, format v1pb.QueryOption_ExplainFormat) (v1pb.QueryOption_ExplainFormat, bool) {
-	if engine == storepb.Engine_BIGQUERY {
-		return v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED, false
-	}
-	// MySQL has no text format to name: the plain EXPLAIN that every other
-	// format builds follows the session's explain_format from 8.0.32, so the
-	// JSON we ask for outright is the only answer the request settles.
-	if engine == storepb.Engine_MYSQL && format != v1pb.QueryOption_JSON {
-		return v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED, true
-	}
-	if format != v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED {
-		return format, true
-	}
-	// An engine with one plan format answers in it when none is asked for.
-	if supported := SupportedExplainFormats(engine); len(supported) == 1 {
-		return supported[0], true
-	}
-	return v1pb.QueryOption_TEXT, true
-}
-
 // TypedExplainPlan describes the plan a result carries because the caller's own
 // statement asked for one, from the engine parser's DescribeExplain:
 //

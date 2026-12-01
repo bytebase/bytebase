@@ -52,7 +52,7 @@ var hiveSpec = spec{
 			ExplainFormat:  util.OmniExplainFormat(queryContext.Option.GetExplainFormat()),
 			MaxResultBytes: queryContext.MaximumSQLResultSize,
 		}, util.QueryResultOptions{
-			SkipPlan:             true,
+			SkipPlan:             !queryContext.Explain,
 			SkipMessages:         true,
 			UppercaseColumnTypes: true,
 			TruncatedWins:        true,

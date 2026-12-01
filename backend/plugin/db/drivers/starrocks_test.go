@@ -204,7 +204,7 @@ func TestStarRocksToRowValue(t *testing.T) {
 func TestStarRocksToQueryResult(t *testing.T) {
 	latency := 5 * time.Millisecond
 	toQueryResult := func(result *omnidriver.Result, maxResultBytes int64) *v1pb.QueryResult {
-		return util.OmniResultToQueryResultWith(result, maxResultBytes, util.MySQLForkQueryResultOptions())
+		return util.OmniResultToQueryResultWith(result, maxResultBytes, util.MySQLForkQueryResultOptions(db.QueryContext{}))
 	}
 
 	t.Run("a result set keeps the driver's columns, rows and statement", func(t *testing.T) {
@@ -265,7 +265,7 @@ func TestStarRocksToQueryResult(t *testing.T) {
 	})
 
 	t.Run("no statements is no results", func(t *testing.T) {
-		require.Nil(t, util.OmniResultsToQueryResultsWith(nil, 0, util.MySQLForkQueryResultOptions()))
+		require.Nil(t, util.OmniResultsToQueryResultsWith(nil, 0, util.MySQLForkQueryResultOptions(db.QueryContext{})))
 	})
 }
 

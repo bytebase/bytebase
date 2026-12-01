@@ -36,7 +36,7 @@ var oceanbaseSpec = spec{
 			statement,
 			util.OmniQueryOptions(queryContext, false),
 			util.SessionQueryOptions{WrapOpenError: "failed to open a session"},
-			util.QueryResultOptions{ClearExplainPlan: queryContext.Explain},
+			util.QueryResultOptions{},
 		)
 	},
 	// Autocommit runs the statement alone, for a rule whose statement OceanBase

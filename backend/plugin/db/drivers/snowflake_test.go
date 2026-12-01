@@ -377,7 +377,6 @@ func TestSnowflakeQueryConnLazySessionAndExplainOptions(t *testing.T) {
 	d := newFakeSnowflakeDriver(impl, "SAMPLE_DB")
 	require.Equal(t, 0, impl.sessionCalls, "session must not be opened before first QueryConn")
 
-	// Explain: true leaves QueryPlan nil so SQLService stamps the requested format.
 	gotExplain, err := d.QueryConn(context.Background(), "SELECT 1", db.QueryContext{
 		Schema:               "ANALYTICS",
 		Limit:                100,
@@ -397,7 +396,7 @@ func TestSnowflakeQueryConnLazySessionAndExplainOptions(t *testing.T) {
 		MaxResultBytes: 1 << 20,
 	}, s1.gotOpts)
 	require.Len(t, gotExplain, 1)
-	require.Nil(t, gotExplain[0].QueryPlan)
+	require.Equal(t, &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_JSON}, gotExplain[0].QueryPlan)
 
 	// User-written EXPLAIN (Explain: false) reuses the held session and maps
 	// lowercase "json" onto QueryOption_JSON.

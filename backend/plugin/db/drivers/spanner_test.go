@@ -347,7 +347,7 @@ func TestSpannerAdapterSeam(t *testing.T) {
 	require.True(t, sess.closed)
 	require.Equal(t, odriver.QueryOptions{Limit: 2, Explain: true, MaxResultBytes: 2048}, sess.gotOpts)
 	require.Len(t, got, 1)
-	require.Nil(t, got[0].QueryPlan)
+	require.Equal(t, &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_JSON}, got[0].QueryPlan)
 
 	affected, err := d.Execute(ctx, "-- txn-mode=off\nUPDATE Singers SET FirstName = 'a' WHERE SingerId = 1", db.ExecuteOptions{
 		CreateDatabase: true,

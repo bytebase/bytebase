@@ -33,7 +33,7 @@ func TestOmniResultsToQueryResultsWith(t *testing.T) {
 	require.NotNil(t, withPlan[0].QueryPlan)
 	require.Equal(t, v1pb.QueryOption_JSON, withPlan[0].QueryPlan.Format)
 
-	withoutPlan := OmniResultsToQueryResultsWith(results, 1024, QueryResultOptions{ClearExplainPlan: true})
+	withoutPlan := OmniResultsToQueryResultsWith(results, 1024, QueryResultOptions{SkipPlan: true})
 	require.Len(t, withoutPlan, 1)
 	require.Nil(t, withoutPlan[0].QueryPlan)
 
@@ -142,8 +142,9 @@ func TestQueryResultOptionsExtensionsAndMySQLForkHelpers(t *testing.T) {
 			MaskingEnabled: true,
 		}, opts)
 
-		resOpts := MySQLForkQueryResultOptions()
+		resOpts := MySQLForkQueryResultOptions(db.QueryContext{})
 		require.True(t, resOpts.SkipPlan)
+		require.False(t, MySQLForkQueryResultOptions(db.QueryContext{Explain: true}).SkipPlan, "an explain request keeps the driver's plan")
 		require.True(t, resOpts.SkipMessages)
 		require.NotNil(t, resOpts.ConvertValue)
 

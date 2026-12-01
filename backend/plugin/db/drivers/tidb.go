@@ -40,7 +40,7 @@ var tidbSpec = spec{
 			statement,
 			util.OmniQueryOptions(queryContext, true),
 			util.SessionQueryOptions{},
-			util.QueryResultOptions{ClearExplainPlan: queryContext.Explain},
+			util.QueryResultOptions{},
 		)
 	},
 	// A BATCH ... DRY RUN probe passes Autocommit, because TiDB refuses it

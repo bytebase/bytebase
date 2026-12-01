@@ -40,7 +40,6 @@ var cockroachdbSpec = spec{
 			util.OmniQueryOptions(queryContext, true),
 			util.SessionQueryOptions{},
 			util.QueryResultOptions{
-				ClearExplainPlan:     queryContext.Explain,
 				FillZeroAffectedRows: true,
 				// CockroachDB prints timestamps as PostgreSQL does.
 				FormatOutOfRangeTimestamp: pgdriver.FormatTimestamp,
