@@ -3621,6 +3621,36 @@ export declare type PackageMetadata = Message<"bytebase.v1.PackageMetadata"> & {
    * @generated from field: string definition = 2;
    */
   definition: string;
+
+  /**
+   * The body of a MariaDB package, unset when it has none. MariaDB's
+   * definition is the specification alone.
+   *
+   * @generated from field: bytebase.v1.PackageBodyMetadata body = 3;
+   */
+  body?: PackageBodyMetadata | undefined;
+
+  /**
+   * MySQL specific metadata, of the specification.
+   *
+   * @generated from field: string character_set_client = 4;
+   */
+  characterSetClient: string;
+
+  /**
+   * @generated from field: string collation_connection = 5;
+   */
+  collationConnection: string;
+
+  /**
+   * @generated from field: string database_collation = 6;
+   */
+  databaseCollation: string;
+
+  /**
+   * @generated from field: string sql_mode = 7;
+   */
+  sqlMode: string;
 };
 
 /**
@@ -3628,6 +3658,42 @@ export declare type PackageMetadata = Message<"bytebase.v1.PackageMetadata"> & {
  * Use `create(PackageMetadataSchema)` to create a new message.
  */
 export declare const PackageMetadataSchema: GenMessage<PackageMetadata>;
+
+/**
+ * PackageBodyMetadata is a MariaDB package's CREATE PACKAGE BODY, with the
+ * session it was created under, which may differ from the specification's.
+ *
+ * @generated from message bytebase.v1.PackageBodyMetadata
+ */
+export declare type PackageBodyMetadata = Message<"bytebase.v1.PackageBodyMetadata"> & {
+  /**
+   * The CREATE PACKAGE BODY statement.
+   *
+   * @generated from field: string definition = 1;
+   */
+  definition: string;
+
+  /**
+   * @generated from field: string character_set_client = 2;
+   */
+  characterSetClient: string;
+
+  /**
+   * @generated from field: string collation_connection = 3;
+   */
+  collationConnection: string;
+
+  /**
+   * @generated from field: string sql_mode = 4;
+   */
+  sqlMode: string;
+};
+
+/**
+ * Describes the message bytebase.v1.PackageBodyMetadata.
+ * Use `create(PackageBodyMetadataSchema)` to create a new message.
+ */
+export declare const PackageBodyMetadataSchema: GenMessage<PackageBodyMetadata>;
 
 /**
  * @generated from message bytebase.v1.TaskMetadata

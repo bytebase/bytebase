@@ -1813,6 +1813,32 @@ message PackageMetadata {
 
   // The definition is the definition of a package.
   string definition = 2;
+
+  // The body of a MariaDB package, unset when it has none. MariaDB's
+  // definition is the specification alone.
+  PackageBodyMetadata body = 3;
+
+  // MySQL specific metadata, of the specification.
+  string character_set_client = 4;
+
+  string collation_connection = 5;
+
+  string database_collation = 6;
+
+  string sql_mode = 7;
+}
+
+// PackageBodyMetadata is a MariaDB package's CREATE PACKAGE BODY, with the
+// session it was created under, which may differ from the specification's.
+message PackageBodyMetadata {
+  // The CREATE PACKAGE BODY statement.
+  string definition = 1;
+
+  string character_set_client = 2;
+
+  string collation_connection = 3;
+
+  string sql_mode = 4;
 }
 
 message TaskMetadata {

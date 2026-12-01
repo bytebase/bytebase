@@ -575,6 +575,7 @@
     - [ListDatabasesRequest](#bytebase-v1-ListDatabasesRequest)
     - [ListDatabasesResponse](#bytebase-v1-ListDatabasesResponse)
     - [MaterializedViewMetadata](#bytebase-v1-MaterializedViewMetadata)
+    - [PackageBodyMetadata](#bytebase-v1-PackageBodyMetadata)
     - [PackageMetadata](#bytebase-v1-PackageMetadata)
     - [PeriodMetadata](#bytebase-v1-PeriodMetadata)
     - [PolicyMetadata](#bytebase-v1-PolicyMetadata)
@@ -9741,6 +9742,25 @@ MaterializedViewMetadata is the metadata for materialized views.
 
 
 
+<a name="bytebase-v1-PackageBodyMetadata"></a>
+
+### PackageBodyMetadata
+PackageBodyMetadata is a MariaDB package&#39;s CREATE PACKAGE BODY, with the
+session it was created under, which may differ from the specification&#39;s.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| definition | [string](#string) |  | The CREATE PACKAGE BODY statement. |
+| character_set_client | [string](#string) |  |  |
+| collation_connection | [string](#string) |  |  |
+| sql_mode | [string](#string) |  |  |
+
+
+
+
+
+
 <a name="bytebase-v1-PackageMetadata"></a>
 
 ### PackageMetadata
@@ -9751,6 +9771,11 @@ PackageMetadata is the metadata for packages.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name is the name of a package. |
 | definition | [string](#string) |  | The definition is the definition of a package. |
+| body | [PackageBodyMetadata](#bytebase-v1-PackageBodyMetadata) |  | The body of a MariaDB package, unset when it has none. MariaDB&#39;s definition is the specification alone. |
+| character_set_client | [string](#string) |  | MySQL specific metadata, of the specification. |
+| collation_connection | [string](#string) |  |  |
+| database_collation | [string](#string) |  |  |
+| sql_mode | [string](#string) |  |  |
 
 
 

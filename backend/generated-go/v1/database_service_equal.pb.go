@@ -2025,6 +2025,43 @@ func (x *PackageMetadata) Equal(y *PackageMetadata) bool {
 	if x.Definition != y.Definition {
 		return false
 	}
+	if !x.Body.Equal(y.Body) {
+		return false
+	}
+	if x.CharacterSetClient != y.CharacterSetClient {
+		return false
+	}
+	if x.CollationConnection != y.CollationConnection {
+		return false
+	}
+	if x.DatabaseCollation != y.DatabaseCollation {
+		return false
+	}
+	if x.SqlMode != y.SqlMode {
+		return false
+	}
+	return true
+}
+
+func (x *PackageBodyMetadata) Equal(y *PackageBodyMetadata) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Definition != y.Definition {
+		return false
+	}
+	if x.CharacterSetClient != y.CharacterSetClient {
+		return false
+	}
+	if x.CollationConnection != y.CollationConnection {
+		return false
+	}
+	if x.SqlMode != y.SqlMode {
+		return false
+	}
 	return true
 }
 

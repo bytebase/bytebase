@@ -6950,6 +6950,54 @@ paths:
           schema:
             type: string
             title: definition
+        - name: metadata.schemas.packages.body.definition
+          in: query
+          description: The CREATE PACKAGE BODY statement.
+          schema:
+            type: string
+            title: definition
+        - name: metadata.schemas.packages.body.characterSetClient
+          in: query
+          description: The metadata.schemas.packages.body.characterSetClient query parameter.
+          schema:
+            type: string
+            title: character_set_client
+        - name: metadata.schemas.packages.body.collationConnection
+          in: query
+          description: The metadata.schemas.packages.body.collationConnection query parameter.
+          schema:
+            type: string
+            title: collation_connection
+        - name: metadata.schemas.packages.body.sqlMode
+          in: query
+          description: The metadata.schemas.packages.body.sqlMode query parameter.
+          schema:
+            type: string
+            title: sql_mode
+        - name: metadata.schemas.packages.characterSetClient
+          in: query
+          description: MySQL specific metadata, of the specification.
+          schema:
+            type: string
+            title: character_set_client
+        - name: metadata.schemas.packages.collationConnection
+          in: query
+          description: The metadata.schemas.packages.collationConnection query parameter.
+          schema:
+            type: string
+            title: collation_connection
+        - name: metadata.schemas.packages.databaseCollation
+          in: query
+          description: The metadata.schemas.packages.databaseCollation query parameter.
+          schema:
+            type: string
+            title: database_collation
+        - name: metadata.schemas.packages.sqlMode
+          in: query
+          description: The metadata.schemas.packages.sqlMode query parameter.
+          schema:
+            type: string
+            title: sql_mode
         - name: metadata.schemas.owner
           in: query
           description: The owner of the schema.
@@ -15796,6 +15844,54 @@ paths:
           schema:
             type: string
             title: definition
+        - name: metadata.schemas.packages.body.definition
+          in: query
+          description: The CREATE PACKAGE BODY statement.
+          schema:
+            type: string
+            title: definition
+        - name: metadata.schemas.packages.body.characterSetClient
+          in: query
+          description: The metadata.schemas.packages.body.characterSetClient query parameter.
+          schema:
+            type: string
+            title: character_set_client
+        - name: metadata.schemas.packages.body.collationConnection
+          in: query
+          description: The metadata.schemas.packages.body.collationConnection query parameter.
+          schema:
+            type: string
+            title: collation_connection
+        - name: metadata.schemas.packages.body.sqlMode
+          in: query
+          description: The metadata.schemas.packages.body.sqlMode query parameter.
+          schema:
+            type: string
+            title: sql_mode
+        - name: metadata.schemas.packages.characterSetClient
+          in: query
+          description: MySQL specific metadata, of the specification.
+          schema:
+            type: string
+            title: character_set_client
+        - name: metadata.schemas.packages.collationConnection
+          in: query
+          description: The metadata.schemas.packages.collationConnection query parameter.
+          schema:
+            type: string
+            title: collation_connection
+        - name: metadata.schemas.packages.databaseCollation
+          in: query
+          description: The metadata.schemas.packages.databaseCollation query parameter.
+          schema:
+            type: string
+            title: database_collation
+        - name: metadata.schemas.packages.sqlMode
+          in: query
+          description: The metadata.schemas.packages.sqlMode query parameter.
+          schema:
+            type: string
+            title: sql_mode
         - name: metadata.schemas.owner
           in: query
           description: The owner of the schema.
@@ -33266,6 +33362,27 @@ components:
         - OBJECT
         - ARRAY
       description: Object schema data types.
+    bytebase.v1.PackageBodyMetadata:
+      type: object
+      properties:
+        definition:
+          type: string
+          title: definition
+          description: The CREATE PACKAGE BODY statement.
+        characterSetClient:
+          type: string
+          title: character_set_client
+        collationConnection:
+          type: string
+          title: collation_connection
+        sqlMode:
+          type: string
+          title: sql_mode
+      title: PackageBodyMetadata
+      additionalProperties: false
+      description: |-
+        PackageBodyMetadata is a MariaDB package's CREATE PACKAGE BODY, with the
+         session it was created under, which may differ from the specification's.
     bytebase.v1.PackageMetadata:
       type: object
       properties:
@@ -33277,6 +33394,26 @@ components:
           type: string
           title: definition
           description: The definition is the definition of a package.
+        body:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PackageBodyMetadata'
+          title: body
+          description: |-
+            The body of a MariaDB package, unset when it has none. MariaDB's
+             definition is the specification alone.
+        characterSetClient:
+          type: string
+          title: character_set_client
+          description: MySQL specific metadata, of the specification.
+        collationConnection:
+          type: string
+          title: collation_connection
+        databaseCollation:
+          type: string
+          title: database_collation
+        sqlMode:
+          type: string
+          title: sql_mode
       title: PackageMetadata
       additionalProperties: false
       description: PackageMetadata is the metadata for packages.

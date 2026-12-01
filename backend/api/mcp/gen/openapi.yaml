@@ -18731,6 +18731,27 @@ components:
         - OBJECT
         - ARRAY
       description: Object schema data types.
+    bytebase.v1.PackageBodyMetadata:
+      type: object
+      properties:
+        definition:
+          type: string
+          title: definition
+          description: The CREATE PACKAGE BODY statement.
+        characterSetClient:
+          type: string
+          title: character_set_client
+        collationConnection:
+          type: string
+          title: collation_connection
+        sqlMode:
+          type: string
+          title: sql_mode
+      title: PackageBodyMetadata
+      additionalProperties: false
+      description: |-
+        PackageBodyMetadata is a MariaDB package's CREATE PACKAGE BODY, with the
+         session it was created under, which may differ from the specification's.
     bytebase.v1.PackageMetadata:
       type: object
       properties:
@@ -18742,6 +18763,26 @@ components:
           type: string
           title: definition
           description: The definition is the definition of a package.
+        body:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PackageBodyMetadata'
+          title: body
+          description: |-
+            The body of a MariaDB package, unset when it has none. MariaDB's
+             definition is the specification alone.
+        characterSetClient:
+          type: string
+          title: character_set_client
+          description: MySQL specific metadata, of the specification.
+        collationConnection:
+          type: string
+          title: collation_connection
+        databaseCollation:
+          type: string
+          title: database_collation
+        sqlMode:
+          type: string
+          title: sql_mode
       title: PackageMetadata
       additionalProperties: false
       description: PackageMetadata is the metadata for packages.

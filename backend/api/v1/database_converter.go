@@ -212,8 +212,20 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 				continue
 			}
 			v1Package := &v1pb.PackageMetadata{
-				Name:       p.Name,
-				Definition: p.Definition,
+				Name:                p.Name,
+				Definition:          p.Definition,
+				CharacterSetClient:  p.CharacterSetClient,
+				CollationConnection: p.CollationConnection,
+				DatabaseCollation:   p.DatabaseCollation,
+				SqlMode:             p.SqlMode,
+			}
+			if b := p.Body; b != nil {
+				v1Package.Body = &v1pb.PackageBodyMetadata{
+					Definition:          b.Definition,
+					CharacterSetClient:  b.CharacterSetClient,
+					CollationConnection: b.CollationConnection,
+					SqlMode:             b.SqlMode,
+				}
 			}
 			s.Packages = append(s.Packages, v1Package)
 		}
@@ -1149,8 +1161,20 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 				continue
 			}
 			storePackage := &metadatapb.PackageMetadata{
-				Name:       p.Name,
-				Definition: p.Definition,
+				Name:                p.Name,
+				Definition:          p.Definition,
+				CharacterSetClient:  p.CharacterSetClient,
+				CollationConnection: p.CollationConnection,
+				DatabaseCollation:   p.DatabaseCollation,
+				SqlMode:             p.SqlMode,
+			}
+			if b := p.Body; b != nil {
+				storePackage.Body = &metadatapb.PackageBodyMetadata{
+					Definition:          b.Definition,
+					CharacterSetClient:  b.CharacterSetClient,
+					CollationConnection: b.CollationConnection,
+					SqlMode:             b.SqlMode,
+				}
 			}
 			s.Packages = append(s.Packages, storePackage)
 		}

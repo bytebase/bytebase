@@ -2388,6 +2388,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.PackageBodyMetadata"><span class="badge">M</span>PackageBodyMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.PackageMetadata"><span class="badge">M</span>PackageMetadata</a>
                 </li>
               
@@ -27775,6 +27779,51 @@ container. Oracle specific field. </p></td>
 
         
       
+        <h3 id="bytebase.v1.PackageBodyMetadata">PackageBodyMetadata</h3>
+        <p>PackageBodyMetadata is a MariaDB package's CREATE PACKAGE BODY, with the</p><p>session it was created under, which may differ from the specification's.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>definition</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The CREATE PACKAGE BODY statement. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>character_set_client</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>collation_connection</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sql_mode</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="bytebase.v1.PackageMetadata">PackageMetadata</h3>
         <p>PackageMetadata is the metadata for packages.</p>
 
@@ -27797,6 +27846,42 @@ container. Oracle specific field. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The definition is the definition of a package. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>body</td>
+                  <td><a href="#bytebase.v1.PackageBodyMetadata">PackageBodyMetadata</a></td>
+                  <td></td>
+                  <td><p>The body of a MariaDB package, unset when it has none. MariaDB&#39;s
+definition is the specification alone. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>character_set_client</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>MySQL specific metadata, of the specification. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>collation_connection</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>database_collation</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sql_mode</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
                 </tr>
               
             </tbody>
