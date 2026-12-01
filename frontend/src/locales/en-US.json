@@ -4127,10 +4127,12 @@
         "copy-prompt": "Copy the prompt",
         "copy-setup": "Copy the setup for {{tool}}",
         "desktop": {
-          "add": "Add this to the file and save it.",
+          "add": "Paste this right after the first <code>{{brace}}</code> and save the file.",
           "example": "See an example",
           "open-file": "From that folder, open <code>{{file}}</code> in a text editor.",
-          "open-folder": "In Claude Desktop, click your name in the lower-left corner, then <ui>{{path}}</ui>. A folder opens.",
+          "open-folder": "In Claude Desktop, click your name in the lower-left corner, then <ui>{{path}}</ui>. Under <ui>{{section}}</ui>, click <ui>{{button}}</ui>. A folder opens.",
+          "other-file": "If it is empty, holds only <code>{{empty}}</code>, or already has <code>{{key}}</code>, follow the example instead of step 4.",
+          "quit": "Quit Claude Desktop completely. Closing its window leaves it running.",
           "requirement": "Requires Node.js 20 or later."
         },
         "other": {
@@ -4142,7 +4144,7 @@
         "setup-guide": "Setup guide",
         "sign-in": {
           "claude-code": "In Claude Code, run /mcp, select bytebase, and choose Authenticate. In the browser window that opens, sign in to Bytebase and click {{allow}}.",
-          "claude-desktop": "Quit and reopen Claude Desktop. In the browser window that opens, sign in to Bytebase and click {{allow}}.",
+          "claude-desktop": "Open Claude Desktop again. In the browser window that opens, sign in to Bytebase and click {{allow}}.",
           "codex": "The command opens a browser window. Sign in to Bytebase and click {{allow}}. If no window opened, run codex mcp login bytebase.",
           "copilot-cli": "Start Copilot CLI. In the browser window that opens, sign in to Bytebase and click {{allow}}. If no window opens, run /mcp auth bytebase in Copilot CLI.",
           "default": "The first time your AI tool uses Bytebase, a browser window opens. Sign in to Bytebase and click {{allow}}.",
