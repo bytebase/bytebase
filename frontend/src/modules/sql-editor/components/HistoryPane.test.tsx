@@ -3,6 +3,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createStore, type StoreApi } from "zustand";
+import { sqlEditorEvents } from "@/modules/sql-editor/model/events";
+import {
+  createQueryHistorySlice,
+  selectQueryHistoryEntry,
+} from "@/modules/sql-editor/store/queryHistory";
+import type { SQLEditorStoreState } from "@/modules/sql-editor/store/types";
 
 interface HistoryTestEntry {
   queryHistories: Array<{
@@ -12,6 +18,19 @@ interface HistoryTestEntry {
   }>;
   nextPageToken: string | undefined;
 }
+
+type HistoryPaneSelectionState = Pick<
+  SQLEditorStoreState,
+  | "fetchQueryHistoryList"
+  | "mergeLatest"
+  | "resetPageToken"
+  | "linkedQueryHistoryTabId"
+  | "setLinkedQueryHistory"
+> & {
+  linkedQueryHistory:
+    | { name: string; statement: string; createTime?: unknown }
+    | undefined;
+};
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -33,9 +52,10 @@ const mocks = vi.hoisted(() => ({
     nextPageToken: "" as string | undefined,
   },
   fetchQueryHistoryList: vi.fn().mockResolvedValue({ queryHistories: [] }),
+  mergeLatest: vi.fn().mockResolvedValue({ queryHistories: [] }),
+  searchQueryHistories: vi.fn(),
   resetPageToken: vi.fn(),
   pushNotification: vi.fn(),
-  sqlEditorEventsEmit: vi.fn().mockResolvedValue(undefined),
   externalUrl: "https://example.com" as string | undefined,
   linkedQueryHistory: undefined as
     | { name: string; statement: string; createTime: unknown }
@@ -45,6 +65,14 @@ const mocks = vi.hoisted(() => ({
   reactiveHistoryStore: undefined as
     | StoreApi<{ historyEntry: HistoryTestEntry }>
     | undefined,
+  queryHistoryStore: undefined as StoreApi<SQLEditorStoreState> | undefined,
+}));
+
+vi.mock("@/api", () => ({
+  queryHistoryServiceClientConnect: {
+    searchQueryHistories: (...args: unknown[]) =>
+      mocks.searchQueryHistories(...args),
+  },
 }));
 
 vi.mock("react-i18next", () => ({
@@ -112,41 +140,38 @@ vi.mock("@/modules/sql-editor/store/editor", () => ({
 
 vi.mock("@/modules/sql-editor/store", async () => {
   const { useStore } = await vi.importActual<typeof import("zustand")>("zustand");
+  const { selectQueryHistoryEntry } = await vi.importActual<
+    typeof import("@/modules/sql-editor/store/queryHistory")
+  >("@/modules/sql-editor/store/queryHistory");
   return {
-    selectQueryHistoryEntry: () => (state: { historyEntry: HistoryTestEntry }) =>
-      state.historyEntry,
+    selectQueryHistoryEntry: (
+      filter: Parameters<typeof selectQueryHistoryEntry>[0]
+    ) =>
+      mocks.queryHistoryStore
+        ? selectQueryHistoryEntry(filter)
+        : (state: { historyEntry: HistoryTestEntry }) => state.historyEntry,
     useSQLEditorStore: (
-      selector: (s: {
-        historyEntry: HistoryTestEntry;
-        fetchQueryHistoryList: typeof mocks.fetchQueryHistoryList;
-        resetPageToken: typeof mocks.resetPageToken;
-        linkedQueryHistory: typeof mocks.linkedQueryHistory;
-        linkedQueryHistoryTabId: typeof mocks.linkedQueryHistoryTabId;
-        setLinkedQueryHistory: typeof mocks.setLinkedQueryHistory;
-      }) => unknown
+      selector: (s: HistoryPaneSelectionState) => unknown
     ) => {
+      if (mocks.queryHistoryStore) {
+        return useStore(mocks.queryHistoryStore, selector);
+      }
       const historyEntry = mocks.reactiveHistoryStore
         ? useStore(mocks.reactiveHistoryStore, (state) => state.historyEntry)
         : mocks.historyEntry;
-      return selector({
+      const state = {
         historyEntry,
         fetchQueryHistoryList: mocks.fetchQueryHistoryList,
+        mergeLatest: mocks.mergeLatest,
         resetPageToken: mocks.resetPageToken,
         linkedQueryHistory: mocks.linkedQueryHistory,
         linkedQueryHistoryTabId: mocks.linkedQueryHistoryTabId,
         setLinkedQueryHistory: mocks.setLinkedQueryHistory,
-      });
+      };
+      return selector(state);
     },
   };
 });
-
-vi.mock("@/modules/sql-editor/model/events", () => ({
-  sqlEditorEvents: {
-    emit: mocks.sqlEditorEventsEmit,
-    on: vi.fn().mockReturnValue(() => {}),
-    off: vi.fn(),
-  },
-}));
 
 vi.mock("@/types", () => ({
   DEBOUNCE_SEARCH_DELAY: 300,
@@ -154,6 +179,11 @@ vi.mock("@/types", () => ({
 }));
 
 vi.mock("@/utils", () => ({
+  extractDatabaseResourceName: (name: string) => {
+    const match = name.match(/^instances\/(.+)\/databases\/(.+)$/);
+    return { instanceName: match?.[1], databaseName: match?.[2] };
+  },
+  isNullOrUndefined: (value: unknown) => value === null || value === undefined,
   extractProjectResourceName: (name: string) =>
     name.match(/(?:^|\/)projects\/([^/]+)(?:$|\/)/)?.[1] ?? "",
   extractQueryHistoryUID: (name: string) =>
@@ -214,8 +244,59 @@ const makeHistory = (
   createTime: { seconds: BigInt(1705312200), nanos: 0 },
 });
 
+const makeQueryHistoryStore = () =>
+  createStore<SQLEditorStoreState>()((...args) => ({
+    ...createQueryHistorySlice(...args),
+    asidePanelTab: "HISTORY",
+    showConnectionPanel: false,
+    highlightAccessGrantName: undefined,
+    aiPanelSize: 0.3,
+    resultPanelSize: 0.4,
+    resultPanelMaximized: false,
+    linkedQueryHistory: undefined,
+    linkedQueryHistoryTabId: undefined,
+    linkedQueryHistoryBaseline: undefined,
+    setAsidePanelTab: vi.fn(),
+    setLinkedQueryHistory: vi.fn(),
+    setShowConnectionPanel: vi.fn(),
+    setHighlightAccessGrantName: vi.fn(),
+    handleEditorPanelResize: vi.fn(),
+    setResultPanelMaximized: vi.fn(),
+    handleResultPanelResize: vi.fn(),
+    treeState: "UNSET",
+    treeNodeKeysById: {},
+    setTreeState: vi.fn(),
+    collectTreeNode: vi.fn(),
+    treeNodeKeysByTarget: vi.fn(() => []),
+    webTerminalQueryItemsByTabId: {},
+    ensureWebTerminalQueryState: vi.fn(),
+    clearWebTerminalQueryState: vi.fn(),
+    replaceWebTerminalQueryItems: vi.fn(),
+    pushWebTerminalQueryItem: vi.fn(),
+    updateWebTerminalQueryItem: vi.fn(),
+    autoSaveController: null,
+    setAutoSaveController: vi.fn(),
+    abortAutoSave: vi.fn(),
+    maybeSwitchProject: vi.fn(async () => undefined),
+    maybeUpdateSavedQuery: vi.fn(async () => undefined),
+    createSavedQuery: vi.fn(async () => undefined),
+  }));
+
+const searchHistory = async (container: HTMLElement, statement: string) => {
+  const input = container.querySelector("input") as HTMLInputElement;
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, statement);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => vi.advanceTimersByTime(300));
+};
+
 beforeEach(async () => {
   vi.clearAllMocks();
+  vi.spyOn(sqlEditorEvents, "emit");
 
   mocks.useTranslation.mockReturnValue({ t: (key: string) => key });
 
@@ -227,6 +308,8 @@ beforeEach(async () => {
 
   mocks.historyEntry = { queryHistories: [], nextPageToken: "" };
   mocks.reactiveHistoryStore = undefined;
+  mocks.queryHistoryStore = undefined;
+  mocks.searchQueryHistories.mockReset();
   mocks.resetPageToken.mockReset();
   mocks.fetchQueryHistoryList.mockReset().mockResolvedValue({ queryHistories: [] });
 
@@ -241,10 +324,242 @@ beforeEach(async () => {
 
 afterEach(() => {
   document.body.innerHTML = "";
+  vi.restoreAllMocks();
+  sqlEditorEvents.clearListeners();
   vi.useRealTimers();
 });
 
 describe("HistoryPane", () => {
+  test("post-execute refresh merges matching queries into active search without losing loaded pages", async () => {
+    vi.useFakeTimers();
+    mocks.currentTabDatabase = "instances/i/databases/d";
+    const old = makeHistory("histories/old", "SELECT account_id FROM old");
+    const older = makeHistory("histories/older", "SELECT account_id FROM older");
+    const latest = makeHistory(
+      "histories/latest",
+      "SELECT account_id FROM latest"
+    );
+    const store = makeQueryHistoryStore();
+    mocks.queryHistoryStore = store;
+    mocks.searchQueryHistories
+      .mockResolvedValueOnce({ queryHistories: [], nextPageToken: "" })
+      .mockResolvedValueOnce({
+        queryHistories: [old],
+        nextPageToken: "search-page2",
+      })
+      .mockResolvedValueOnce({
+        queryHistories: [older],
+        nextPageToken: "search-page3",
+      });
+    const { container, render, unmount } = renderIntoContainer(<HistoryPane />);
+    await act(async () => render());
+    await searchHistory(container, "SELECT account_id");
+    const loadMore = () =>
+      [...container.querySelectorAll("button")].find((button) =>
+        button.textContent?.includes("common.load-more")
+      ) as HTMLButtonElement;
+    await act(async () => loadMore().click());
+
+    await act(async () => {
+      await sqlEditorEvents.emit("query-executed", {
+        project: "projects/another",
+        database: mocks.currentTabDatabase as string,
+      });
+      await sqlEditorEvents.emit("query-executed", {
+        project: mocks.project,
+        database: "instances/i/databases/another",
+      });
+    });
+    expect(mocks.searchQueryHistories).toHaveBeenCalledTimes(3);
+
+    mocks.searchQueryHistories
+      .mockResolvedValueOnce({
+        queryHistories: [latest, old],
+        nextPageToken: "recent-next",
+      })
+      .mockResolvedValueOnce({
+        queryHistories: [latest, old],
+        nextPageToken: "search-new",
+      });
+    await act(async () => {
+      await store.getState().mergeLatest({
+        project: mocks.project,
+        database: mocks.currentTabDatabase,
+      });
+      await sqlEditorEvents.emit("query-executed", {
+        project: mocks.project,
+        database: mocks.currentTabDatabase as string,
+      });
+    });
+
+    expect(mocks.searchQueryHistories).toHaveBeenCalledTimes(5);
+    expect(
+      [...container.querySelectorAll("[data-history-row]")].map(
+        (row) => row.textContent
+      )
+    ).toEqual([
+      expect.stringContaining("SELECT account_id FROM latest"),
+      expect.stringContaining("SELECT account_id FROM old"),
+      expect.stringContaining("SELECT account_id FROM older"),
+    ]);
+    mocks.searchQueryHistories.mockResolvedValueOnce({
+      queryHistories: [
+        older,
+        makeHistory("histories/oldest", "SELECT account_id FROM oldest"),
+      ],
+      nextPageToken: "",
+    });
+    await act(async () => loadMore().click());
+    expect(mocks.searchQueryHistories.mock.lastCall?.[0]).toMatchObject({
+      pageToken: "search-page3",
+      filter: expect.stringContaining('statement.contains("SELECT account_id")'),
+    });
+    expect(container.querySelectorAll("[data-history-row]")).toHaveLength(4);
+    expect(container.textContent).toContain("SELECT account_id FROM oldest");
+    unmount();
+  });
+
+  test("project-wide search refreshes matches executed in any of its databases", async () => {
+    vi.useFakeTimers();
+    mocks.currentTabDatabase = undefined;
+    mocks.queryHistoryStore = makeQueryHistoryStore();
+    const old = makeHistory("histories/old", "SELECT account_id FROM old");
+    const latest = makeHistory(
+      "histories/latest",
+      "SELECT account_id FROM latest"
+    );
+    mocks.searchQueryHistories
+      .mockResolvedValueOnce({ queryHistories: [], nextPageToken: "" })
+      .mockResolvedValueOnce({ queryHistories: [old], nextPageToken: "search-next" });
+    const { container, render, unmount } = renderIntoContainer(<HistoryPane />);
+    await act(async () => render());
+    await searchHistory(container, "SELECT account_id");
+
+    mocks.searchQueryHistories.mockResolvedValueOnce({
+      queryHistories: [latest, old],
+      nextPageToken: "new-next",
+    });
+    await act(async () => {
+      await sqlEditorEvents.emit("query-executed", {
+        project: mocks.project,
+        database: "instances/i/databases/another",
+      });
+    });
+
+    expect(container.textContent).toContain("SELECT account_id FROM latest");
+    expect(container.querySelectorAll("[data-history-row]")).toHaveLength(2);
+    expect(mocks.searchQueryHistories.mock.lastCall?.[0]).toMatchObject({
+      parent: "projects/proj1",
+      pageToken: "",
+      filter: 'type == "QUERY" && statement.contains("SELECT account_id")',
+    });
+    unmount();
+  });
+
+  test("a refresh completing after a search switch leaves the active results and cursor untouched", async () => {
+    vi.useFakeTimers();
+    mocks.currentTabDatabase = "instances/i/databases/d";
+    const store = makeQueryHistoryStore();
+    mocks.queryHistoryStore = store;
+    const oldA = makeHistory("histories/a", "SELECT account_id FROM old");
+    const oldB = makeHistory("histories/b", "SELECT order_id FROM old");
+    mocks.searchQueryHistories
+      .mockResolvedValueOnce({ queryHistories: [], nextPageToken: "" })
+      .mockResolvedValueOnce({ queryHistories: [oldA], nextPageToken: "a-next" });
+    const { container, render, unmount } = renderIntoContainer(<HistoryPane />);
+    await act(async () => render());
+    await searchHistory(container, "SELECT account_id");
+
+    let resolveRefresh!: (response: {
+      queryHistories: ReturnType<typeof makeHistory>[];
+      nextPageToken: string;
+    }) => void;
+    mocks.searchQueryHistories.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRefresh = resolve;
+      })
+    );
+    let refresh!: Promise<void>;
+    await act(async () => {
+      refresh = sqlEditorEvents.emit("query-executed", {
+        project: mocks.project,
+        database: mocks.currentTabDatabase as string,
+      });
+    });
+    mocks.searchQueryHistories.mockResolvedValueOnce({
+      queryHistories: [oldB],
+      nextPageToken: "b-next",
+    });
+    await searchHistory(container, "SELECT order_id");
+    await act(async () => {
+      resolveRefresh({
+        queryHistories: [
+          makeHistory("histories/new-a", "SELECT account_id FROM latest"),
+          oldA,
+        ],
+        nextPageToken: "new-a-next",
+      });
+      await refresh;
+    });
+
+    expect(container.textContent).toContain("SELECT order_id FROM old");
+    expect(container.textContent).not.toContain("SELECT account_id");
+    expect(
+      selectQueryHistoryEntry({
+        project: mocks.project,
+        database: mocks.currentTabDatabase,
+        statement: "SELECT order_id",
+      })(store.getState())
+    ).toEqual({ queryHistories: [oldB], nextPageToken: "b-next" });
+    expect(
+      selectQueryHistoryEntry({
+        project: mocks.project,
+        database: mocks.currentTabDatabase,
+        statement: "SELECT account_id",
+      })(store.getState()).queryHistories
+    ).toHaveLength(2);
+    unmount();
+  });
+
+  test("a failed search refresh keeps cached results and pagination usable", async () => {
+    vi.useFakeTimers();
+    mocks.currentTabDatabase = "instances/i/databases/d";
+    const store = makeQueryHistoryStore();
+    mocks.queryHistoryStore = store;
+    const old = makeHistory("histories/old", "SELECT account_id FROM old");
+    mocks.searchQueryHistories
+      .mockResolvedValueOnce({ queryHistories: [], nextPageToken: "" })
+      .mockResolvedValueOnce({ queryHistories: [old], nextPageToken: "search-next" });
+    const { container, render, unmount } = renderIntoContainer(<HistoryPane />);
+    await act(async () => render());
+    await searchHistory(container, "SELECT account_id");
+
+    mocks.searchQueryHistories.mockRejectedValueOnce(new Error("refresh failed"));
+    await act(async () => {
+      await sqlEditorEvents.emit("query-executed", {
+        project: mocks.project,
+        database: mocks.currentTabDatabase as string,
+      });
+    });
+
+    expect(container.textContent).toContain("SELECT account_id FROM old");
+    expect(container.querySelector(".animate-spin")).toBeNull();
+    mocks.searchQueryHistories.mockResolvedValueOnce({
+      queryHistories: [makeHistory("histories/older", "SELECT account_id FROM older")],
+      nextPageToken: "",
+    });
+    const loadMore = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("common.load-more")
+    ) as HTMLButtonElement;
+    await act(async () => loadMore.click());
+    expect(mocks.searchQueryHistories.mock.lastCall?.[0]).toMatchObject({
+      pageToken: "search-next",
+    });
+    expect(container.textContent).toContain("SELECT account_id FROM older");
+    expect(container.querySelectorAll("[data-history-row]")).toHaveLength(2);
+    unmount();
+  });
+
   test("clearing an uncommitted draft preserves reactive cached pages and cursor", async () => {
     vi.useFakeTimers();
     const entry = {
@@ -493,7 +808,7 @@ describe("HistoryPane", () => {
       historyRow.click();
     });
 
-    expect(mocks.sqlEditorEventsEmit).toHaveBeenCalledWith(
+    expect(sqlEditorEvents.emit).toHaveBeenCalledWith(
       "append-editor-content",
       { content: "SELECT * FROM users", select: true }
     );

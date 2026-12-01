@@ -191,7 +191,7 @@ for (const surface of surfaces.filter((surface) => surface !== "issues")) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${env.baseURL}${pathFor(surface)}`);
     const opener = page.getByRole("button", {
-      name: surface === "sql-editor" ? "Saved queries" : "Open mobile sidebar",
+      name: surface === "sql-editor" ? "Open saved query" : "Open mobile sidebar",
       exact: true,
     });
     const navigation = page.getByRole("dialog", { name: "Navigation", exact: true });

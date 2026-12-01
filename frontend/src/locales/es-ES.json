@@ -4777,6 +4777,7 @@
       "open-project-error": "No se pudo abrir el proyecto. Intenta seleccionarlo de nuevo.",
       "open-query": "Abrir consulta",
       "open-query-error": "No se pudo abrir esta consulta. La concesión o la base de datos pueden haber cambiado.",
+      "open-saved-query": "Abrir consulta guardada",
       "query-database": "Consultar base de datos",
       "recent-queries": "Consultas recientes",
       "unavailable": "Esta lista no está disponible para ti.",

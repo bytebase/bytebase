@@ -697,12 +697,15 @@ describe("Welcome", () => {
     unmount();
   });
 
-  test("opens the saved-query drawer from its compact shortcut", async () => {
+  test("opens the saved-query drawer from a compact borderless action", async () => {
     mocks.projectName = "projects/test";
     const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={() => {}} />);
     render();
     await flushEffects();
-    const shortcut = within(container).getByRole("button", { name: "saved-query.self" });
+    const shortcut = within(container).getByRole("button", { name: "sql-editor.landing.open-saved-query" });
+    expect(shortcut).toHaveClass("h-7");
+    expect(shortcut).not.toHaveClass("border");
+    expect(shortcut.querySelector(".lucide-folder-open")).not.toBeNull();
     act(() => shortcut.click());
     expect(mocks.openSidebar).toHaveBeenCalledWith("SAVED_QUERY", shortcut);
     unmount();
@@ -715,7 +718,7 @@ describe("Welcome", () => {
     const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={() => {}} />);
     render();
     await flushEffects();
-    const shortcut = within(container).getByRole("button", { name: "saved-query.self" });
+    const shortcut = within(container).getByRole("button", { name: "sql-editor.landing.open-saved-query" });
     expect(shortcut).toBeDisabled();
     act(() => shortcut.click());
     expect(mocks.openSidebar).not.toHaveBeenCalled();

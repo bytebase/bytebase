@@ -15,7 +15,10 @@ import { HumanizeTs } from "@/components/HumanizeTs";
 import { Button } from "@/components/ui/button";
 import { writeTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
-import { sqlEditorEvents } from "@/modules/sql-editor/model/events";
+import {
+  type SQLEditorEvents,
+  sqlEditorEvents,
+} from "@/modules/sql-editor/model/events";
 import type { QueryHistoryFilter } from "@/modules/sql-editor/store";
 import {
   selectQueryHistoryEntry,
@@ -29,6 +32,7 @@ import {
 import { useAppStore } from "@/stores/app";
 import { getTimeForPbTimestampProtoEs } from "@/types";
 import type { QueryHistory } from "@/types/proto-es/v1/query_history_service_pb";
+import { isValidDatabaseName } from "@/types/v1/database";
 import { extractProjectResourceName, extractQueryHistoryUID } from "@/utils";
 import { queryHistoryTabTitle } from "@/utils/v1/queryHistory";
 import { HistorySearchInput } from "./HistorySearchInput";
@@ -43,6 +47,7 @@ export function HistoryPane() {
     (s) => s.fetchQueryHistoryList
   );
   const resetPageToken = useSQLEditorStore((s) => s.resetPageToken);
+  const mergeLatest = useSQLEditorStore((s) => s.mergeLatest);
   const workspaceExternalURL = useAppStore((s) => s.serverInfo?.externalUrl);
   const linkedQueryHistory = useSQLEditorStore((s) => s.linkedQueryHistory);
   const linkedQueryHistoryTabId = useSQLEditorStore(
@@ -56,9 +61,6 @@ export function HistoryPane() {
   const [searchText, setSearchText] = useState("");
   const [loadingQuery, setLoadingQuery] = useState<QueryHistoryFilter>();
   const latestRequestRef = useRef(0);
-  // Bumped when `query-executed` fires; forces React to re-read the
-  // store cache (which `useExecuteSQL` / `webTerminal` have already
-  // refreshed via `mergeLatest` by the time we get the event).
   const [, bumpRefresh] = useReducer((c: number) => c + 1, 0);
 
   const currentTabDatabase = useSQLEditorTabState(
@@ -102,18 +104,31 @@ export function HistoryPane() {
     }
   }, [fetchHistory, historyData.queryHistories.length]);
 
-  // Force a re-render on every post-execute event. The store cache is
-  // already up-to-date by the time the event fires (`useExecuteSQL` /
-  // `webTerminal` chain the emit in `.finally` after `mergeLatest`
-  // resolves). The bumped reducer state triggers a render, which
-  // re-runs the `selectQueryHistoryEntry` selector and reads the merged
-  // list — preserving any pages the user had already loaded.
+  // Executors refresh only the unfiltered cache. Refresh the active search
+  // separately so its matches stay current without discarding loaded pages.
   useEffect(() => {
-    sqlEditorEvents.on("query-executed", bumpRefresh);
-    return () => {
-      sqlEditorEvents.off("query-executed", bumpRefresh);
+    const refreshHistory = async ({
+      data: { database, project },
+    }: {
+      data: SQLEditorEvents["query-executed"];
+    }) => {
+      if (
+        project !== historyQuery.project ||
+        (isValidDatabaseName(historyQuery.database) &&
+          database !== historyQuery.database)
+      ) {
+        return;
+      }
+      if (historyQuery.statement) {
+        await mergeLatest(historyQuery).catch(() => undefined);
+      }
+      bumpRefresh();
     };
-  }, []);
+    sqlEditorEvents.on("query-executed", refreshHistory);
+    return () => {
+      sqlEditorEvents.off("query-executed", refreshHistory);
+    };
+  }, [historyQuery, mergeLatest]);
 
   const onSearchUpdate = useCallback(
     (next: string) => {

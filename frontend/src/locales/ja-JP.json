@@ -4777,6 +4777,7 @@
       "open-project-error": "プロジェクトを開けませんでした。もう一度選択してください。",
       "open-query": "クエリを開く",
       "open-query-error": "クエリを開けませんでした。アクセス許可またはデータベースが変更された可能性があります。",
+      "open-saved-query": "保存済みクエリを開く",
       "query-database": "データベースをクエリ",
       "recent-queries": "最近のクエリ",
       "unavailable": "この一覧にはアクセスできません。",

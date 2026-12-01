@@ -650,7 +650,7 @@ for (const width of [320, 390, 768, 1280]) {
     }
     const header = landingHeader(page);
     const selectDatabase = header.getByRole("button", { name: "Query database", exact: true });
-    const savedShortcut = header.getByRole("button", { name: "Saved queries", exact: true });
+    const savedShortcut = header.getByRole("button", { name: "Open saved query", exact: true });
     await expect(selectDatabase).toBeEnabled();
     await expect(page.getByRole("region", { name: "My saved queries", exact: true })).toHaveCount(0);
     if (width < 800) {
@@ -718,7 +718,7 @@ for (const width of [320, 390, 768, 1280]) {
 }
 
 for (const [openerName, placeholder] of [
-  ["Saved queries", "Search saved queries"],
+  ["Open saved query", "Search saved queries"],
   ["View history", "Search by statement"],
 ] as const) {
   test(`mobile ${openerName} opens its sidebar and returns focus to its opener`, async ({ page }) => {
@@ -2016,7 +2016,7 @@ test.describe("restricted landing", () => {
     await expect(page.getByRole("button", { name: "Query database", exact: true })).toBeDisabled();
     await expect(databaseSection(page).getByRole("button", { name: env.database, exact: true })).toBeDisabled();
     await expect(databaseSection(page).getByRole("button", { name: "Find database", exact: true })).toBeDisabled();
-    await expect(landingHeader(page).getByRole("button", { name: "Saved queries", exact: true })).toBeDisabled();
+    await expect(landingHeader(page).getByRole("button", { name: "Open saved query", exact: true })).toBeDisabled();
     await expect(historySection(page).getByText("No query history in this project yet.", { exact: true })).toBeVisible();
     await expect(page.getByText(savedQueries[0].title, { exact: true })).toHaveCount(0);
   });

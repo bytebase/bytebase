@@ -373,20 +373,27 @@ export function SQLEditorRouteShell() {
       });
       return false;
     }
-    if (openedSheetTab) {
-      tabsState.setCurrentTabId(openedSheetTab.id);
-      return true;
-    }
-    const connection = await extractSavedQueryConnection(sheet);
+    const connection = openedSheetTab
+      ? { ...openedSheetTab.connection }
+      : await extractSavedQueryConnection(sheet);
     if (!isCurrent()) return false;
     const schema = route.query.schema;
     const table = route.query.table;
-    if (typeof schema === "string" && schema) {
-      connection.schema = schema;
+    const explicitScope =
+      typeof schema === "string" || typeof table === "string";
+    if (explicitScope) {
+      delete connection.schema;
+      delete connection.table;
+      if (typeof schema === "string") connection.schema = schema;
+      if (typeof table === "string" && table) {
+        connection.table = table;
+        connection.schema ??= "";
+      }
     }
-    if (typeof table === "string" && table) {
-      connection.table = table;
-      connection.schema ??= "";
+    if (openedSheetTab) {
+      if (explicitScope) tabsState.updateTab(openedSheetTab.id, { connection });
+      tabsState.setCurrentTabId(openedSheetTab.id);
+      return true;
     }
     tabsState.addTab({
       connection,

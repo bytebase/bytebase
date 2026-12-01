@@ -4777,6 +4777,7 @@
       "open-project-error": "Couldn't open the project. Try selecting it again.",
       "open-query": "Open query",
       "open-query-error": "Couldn't open this query. The grant or database may have changed.",
+      "open-saved-query": "Open saved query",
       "query-database": "Query database",
       "recent-queries": "Recent queries",
       "unavailable": "This list is not available to you.",

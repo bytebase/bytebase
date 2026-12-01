@@ -1,5 +1,5 @@
 import { enableMapSet } from "immer";
-import { cloneDeep, head, isUndefined, omitBy, pick } from "lodash-es";
+import { cloneDeep, head, isEqual, isUndefined, omitBy, pick } from "lodash-es";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { immer } from "zustand/middleware/immer";
 import { useShallow } from "zustand/react/shallow";
@@ -59,7 +59,7 @@ export interface SQLEditorTabsState {
   openTmpTabList: PersistentTab[];
   /** Currently active tab id; empty when no tabs are open. */
   currentTabId: string;
-  /** Advances on local tab changes, but not persisted-tab hydration. */
+  /** Tracks local input and navigation, excluding runtime query results and save status. */
   localRevision: number;
 
   setCurrentTabId: (id: string) => void;
@@ -319,13 +319,20 @@ export const useSQLEditorTabsStore: UseBoundStore<
     },
 
     updateTab(id, payload) {
-      if (!get().tabsById.has(id)) return undefined;
+      const existing = get().tabsById.get(id);
+      if (!existing) return undefined;
+      const changesInput = Object.entries(payload).some(
+        ([key, value]) =>
+          key !== "status" &&
+          key !== "databaseQueryContexts" &&
+          !isEqual(existing[key as keyof SQLEditorTab], value)
+      );
       set((s) => {
         const tab = s.tabsById.get(id);
         if (!tab) return;
         Object.assign(tab, payload);
         upsertOpenTabDraft(s, tab, false);
-        s.localRevision += 1;
+        if (changesInput) s.localRevision += 1;
       });
       persistOpenTabs(get().openTmpTabList);
       return get().tabsById.get(id);
@@ -367,7 +374,6 @@ export const useSQLEditorTabsStore: UseBoundStore<
         const arr = draftTab.databaseQueryContexts.get(database)!;
         arr.splice(index, 1);
         next = arr[index] ?? arr[index - 1];
-        s.localRevision += 1;
       });
       return next;
     },
@@ -385,7 +391,6 @@ export const useSQLEditorTabsStore: UseBoundStore<
         const filtered = existing.filter((c) => !target.has(c.id));
         if (filtered.length !== existing.length) {
           draftTab.databaseQueryContexts.set(database, filtered);
-          s.localRevision += 1;
         }
       });
     },
@@ -397,7 +402,6 @@ export const useSQLEditorTabsStore: UseBoundStore<
       set((s) => {
         const draftTab = s.tabsById.get(id);
         draftTab?.databaseQueryContexts?.delete(database);
-        s.localRevision += 1;
       });
     },
 
@@ -418,8 +422,10 @@ export const useSQLEditorTabsStore: UseBoundStore<
           .get(owner.tabId)
           ?.databaseQueryContexts?.get(database)?.[owner.index];
         if (!target) return;
+        if (context.params && !isEqual(target.params, context.params)) {
+          s.localRevision += 1;
+        }
         Object.assign(target, context);
-        s.localRevision += 1;
       });
       return get()
         .tabsById.get(owner.tabId)

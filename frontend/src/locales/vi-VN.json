@@ -4777,6 +4777,7 @@
       "open-project-error": "Không thể mở dự án. Hãy chọn lại dự án.",
       "open-query": "Mở truy vấn",
       "open-query-error": "Không thể mở truy vấn này. Quyền truy cập hoặc cơ sở dữ liệu có thể đã thay đổi.",
+      "open-saved-query": "Mở truy vấn đã lưu",
       "query-database": "Truy vấn cơ sở dữ liệu",
       "recent-queries": "Truy vấn gần đây",
       "unavailable": "Bạn không có quyền truy cập danh sách này.",

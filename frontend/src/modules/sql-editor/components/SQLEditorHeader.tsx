@@ -1,18 +1,12 @@
 import { Building2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  router,
-  SQL_EDITOR_DATABASE_MODULE,
   SQL_EDITOR_HOME_MODULE,
   SQL_EDITOR_PROJECT_MODULE,
   useCurrentRoute,
   useNavigate,
 } from "@/app/router";
-import {
-  SQL_EDITOR_INSTANCE_MODULE,
-  SQL_EDITOR_SAVED_QUERY_MODULE,
-} from "@/app/router/handles";
 import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { HeaderBreadcrumb } from "@/components/header/HeaderBreadcrumb";
 import { ProfileMenuTrigger } from "@/components/header/ProfileMenuTrigger";
@@ -26,7 +20,6 @@ import {
 import { getProjectName, isValidProjectName } from "@/lib/resourceName";
 import { useSqlEditorAgentOverlay } from "@/modules/sql-editor/hooks/useSqlEditorAgentOverlay";
 import { isSqlEditorWorkspaceLandingRoute } from "@/modules/sql-editor/model/landing";
-import { useSQLEditorStore } from "@/modules/sql-editor/store";
 import {
   getSQLEditorEditorState,
   useSQLEditorEditorState,
@@ -38,16 +31,6 @@ import { defaultProject } from "@/types/v1/project";
 import { isDarkTheme } from "./theme/derive";
 import { useSQLEditorTheme } from "./theme/SQLEditorThemeScope";
 
-function currentEditorOwnerKey() {
-  const app = useAppStore.getState();
-  return JSON.stringify([
-    app.serverInfo?.workspace,
-    app.currentUser?.name,
-    app.currentUser?.email,
-    app.currentUser?.workspace,
-  ]);
-}
-
 export function SQLEditorHeader() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   useSqlEditorAgentOverlay(profileMenuOpen);
@@ -58,13 +41,10 @@ export function SQLEditorHeader() {
   const workspace = useWorkspace();
   const switchWorkspace = useSwitchWorkspace();
   const theme = useSQLEditorTheme();
-  const mounted = useRef(true);
-  const pendingProjectSelection = useRef<(() => void) | undefined>(undefined);
   const projectName = useSQLEditorEditorState((s) => s.project);
   const visibleProjectName = isSqlEditorWorkspaceLandingRoute(route)
     ? ""
     : projectName;
-  const maybeSwitchProject = useSQLEditorStore((s) => s.maybeSwitchProject);
   const setRecentProject = useAppStore((s) => s.setRecentProject);
   const loadWorkspacePermissionState = useAppStore(
     (s) => s.loadWorkspacePermissionState
@@ -88,20 +68,10 @@ export function SQLEditorHeader() {
     void loadWorkspacePermissionState();
   }, [loadWorkspacePermissionState]);
 
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      pendingProjectSelection.current?.();
-    };
-  }, []);
-
   const handleSelectProject = useCallback(
-    async (project: Project, event: React.MouseEvent<HTMLElement>) => {
+    (project: Project, event: React.MouseEvent<HTMLElement>) => {
       const openInNewTab = event.ctrlKey || event.metaKey;
-      const sourceEditor = getSQLEditorEditorState();
-      const sourceProject = sourceEditor.project;
-      if (!openInNewTab) pendingProjectSelection.current?.();
+      const sourceProject = getSQLEditorEditorState().project;
       if (!openInNewTab && project.name !== sourceProject) {
         const tabsState = getSQLEditorTabsState();
         for (const persisted of tabsState.openTmpTabList) {
@@ -122,84 +92,15 @@ export function SQLEditorHeader() {
           project: getProjectName(project.name),
         },
       });
+      record(route.fullPath);
+      setRecentProject(project.name);
       if (openInNewTab) {
-        record(route.fullPath);
-        setRecentProject(project.name);
         window.open(route.fullPath, "_blank");
-        return;
-      }
-      if (project.name === sourceProject && sourceEditor.projectContextReady) {
-        record(route.fullPath);
-        setRecentProject(project.name);
+      } else {
         void navigate.push(route);
-        return;
-      }
-
-      const sourcePath = router.currentRoute.value.fullPath;
-      const sourceRevision = getSQLEditorTabsState().localRevision;
-      const sourceOwner = currentEditorOwnerKey();
-      let canceled = false;
-      let automaticTargetPath: string | undefined;
-      const ownsSource = () =>
-        mounted.current &&
-        !canceled &&
-        currentEditorOwnerKey() === sourceOwner &&
-        getSQLEditorTabsState().localRevision === sourceRevision;
-      const canSwitch = () =>
-        ownsSource() &&
-        router.currentRoute.value.fullPath === sourcePath &&
-        getSQLEditorEditorState().project === sourceProject;
-      const removeGuard = router.beforeEach((to, _from, next, options) => {
-        // Only URL sync from the admitted project may retain this intent.
-        const isAutomaticTarget =
-          options?.historyAction === "REPLACE" &&
-          getSQLEditorEditorState().project === project.name &&
-          [
-            SQL_EDITOR_PROJECT_MODULE,
-            SQL_EDITOR_DATABASE_MODULE,
-            SQL_EDITOR_INSTANCE_MODULE,
-            SQL_EDITOR_SAVED_QUERY_MODULE,
-          ].includes(to.name ?? "") &&
-          to.params.project === getProjectName(project.name);
-        if (isAutomaticTarget) {
-          automaticTargetPath = to.fullPath;
-        } else {
-          canceled = true;
-        }
-        next();
-      });
-      const cancelSelection = () => {
-        canceled = true;
-        removeGuard();
-        if (pendingProjectSelection.current === cancelSelection) {
-          pendingProjectSelection.current = undefined;
-        }
-      };
-      pendingProjectSelection.current = cancelSelection;
-      try {
-        const switchedProject = await maybeSwitchProject(
-          project.name,
-          canSwitch
-        );
-        const currentPath = router.currentRoute.value.fullPath;
-        if (
-          switchedProject !== project.name ||
-          !ownsSource() ||
-          getSQLEditorEditorState().project !== switchedProject ||
-          (currentPath !== sourcePath && currentPath !== automaticTargetPath)
-        )
-          return;
-        record(route.fullPath);
-        setRecentProject(project.name);
-        void navigate.push(route);
-      } finally {
-        removeGuard();
-        if (pendingProjectSelection.current === cancelSelection) {
-          pendingProjectSelection.current = undefined;
-        }
       }
     },
-    [maybeSwitchProject, navigate, record, setRecentProject, t]
+    [navigate, record, setRecentProject, t]
   );
 
   const handleBeforeSwitchWorkspace = useCallback(() => {
@@ -220,12 +121,6 @@ export function SQLEditorHeader() {
         name: SQL_EDITOR_HOME_MODULE,
       });
 
-      if (
-        workspaceName !== workspace?.name ||
-        (!event.ctrlKey && !event.metaKey)
-      ) {
-        pendingProjectSelection.current?.();
-      }
       if (workspaceName === workspace?.name) {
         record(route.fullPath);
         if (event.ctrlKey || event.metaKey) {

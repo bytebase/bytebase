@@ -1,4 +1,4 @@
-import { Database, FileCode, PlugZap, RotateCw } from "lucide-react";
+import { Database, FolderOpen, PlugZap, RotateCw } from "lucide-react";
 import {
   type MouseEvent as ReactMouseEvent,
   useEffect,
@@ -481,14 +481,15 @@ export function Welcome({
                   >
                     <Button
                       type="button"
-                      appearance="outline"
+                      appearance="secondary"
+                      size="sm"
                       disabled={!canBrowseSavedQueries}
                       onClick={(event) =>
                         openSidebar("SAVED_QUERY", event.currentTarget)
                       }
                     >
-                      <FileCode size={16} />
-                      {t("saved-query.self")}
+                      <FolderOpen size={16} aria-hidden="true" />
+                      {t("sql-editor.landing.open-saved-query")}
                     </Button>
                   </PermissionGuard>
                 </div>

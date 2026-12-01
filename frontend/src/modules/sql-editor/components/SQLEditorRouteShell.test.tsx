@@ -46,6 +46,11 @@ const mocks = vi.hoisted(() => {
     setCurrentTabId: vi.fn((id: string) => {
       tabsState.currentTabId = id;
     }),
+    updateTab: vi.fn((id: string, payload: Partial<SQLEditorTab>) => {
+      const tab = tabsState.tabsById.get(id);
+      if (tab) Object.assign(tab, payload);
+      return tab;
+    }),
     updateCurrentTab: vi.fn(),
   };
   const editorState = {
@@ -558,6 +563,56 @@ describe("SQLEditorRouteShell", () => {
     await act(async () => { await Promise.resolve(); });
     expect(mocks.tabsState.addTab).toHaveBeenCalledWith(expect.objectContaining({ savedQuery: "projects/proj1/savedQueries/sheet2" }));
     unmount();
+  });
+
+  describe.each([false, true])("explicit saved-query scope: restored=%s", (restored) => {
+    test.each([
+      { query: { schema: "tenant_a", table: "orders" }, scope: { schema: "tenant_a", table: "orders" } },
+      { query: { schema: "tenant_a" }, scope: { schema: "tenant_a" } },
+      { query: { table: "orders" }, scope: { schema: "", table: "orders" } },
+      { query: { schema: "", table: "orders" }, scope: { schema: "", table: "orders" } },
+      { query: { schema: "" }, scope: { schema: "" } },
+      { query: { table: "" }, scope: {} },
+    ])("replaces scope with $query without replacing local SQL", async ({ query, scope }) => {
+      const connection = { instance: "instances/inst1", database: "instances/inst1/databases/db1", dataSourceId: "readonly" };
+      const existing = {
+        id: "retained",
+        savedQuery: "projects/proj1/savedQueries/sheet1",
+        title: "Local query",
+        statement: "SELECT unsaved;",
+        status: restored ? "CLEAN" : "DIRTY",
+        connection: { ...connection, schema: "old_schema", table: "old_table" },
+        databaseQueryContexts: new Map(),
+      } as SQLEditorTab;
+      if (restored) {
+        mocks.editorState.projectContextReady = false;
+        mocks.tabsState.initProject.mockImplementationOnce(async () => {
+          mocks.tabsState.tabsById.set(existing.id, existing);
+          mocks.tabsState.currentTabId = existing.id;
+        });
+      } else {
+        mocks.tabsState.tabsById.set(existing.id, existing);
+      }
+      mocks.renderRoute = { ...mocks.renderRoute, name: "sql-editor.saved-query", params: { project: "proj1", savedQuery: "sheet1" }, query, fullPath: "/sql-editor/projects/proj1/savedQueries/sheet1" };
+      mocks.currentRoute = mocks.renderRoute;
+      const { unmount } = renderShell();
+      await act(async () => { await Promise.resolve(); });
+      expect(mocks.tabsState.currentTabId).toBe(existing.id);
+      expect(mocks.tabsState.tabsById.get(existing.id)).toMatchObject({
+        statement: "SELECT unsaved;",
+        title: "Local query",
+        status: restored ? "CLEAN" : "DIRTY",
+        databaseQueryContexts: existing.databaseQueryContexts,
+      });
+      expect(existing.connection).toEqual({ ...connection, ...scope });
+      expect(mocks.tabsState.addTab).not.toHaveBeenCalled();
+      expect(mocks.navigateReplace).toHaveBeenLastCalledWith({
+        name: "sql-editor.saved-query",
+        params: { project: "proj1", savedQuery: "sheet1" },
+        query: scope.schema || "table" in scope ? scope : {},
+      });
+      unmount();
+    });
   });
 
   test("ignores a late saved query fetch after workspace Home", async () => {

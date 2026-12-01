@@ -4777,6 +4777,7 @@
       "open-project-error": "无法打开项目，请重新选择。",
       "open-query": "打开查询",
       "open-query-error": "无法打开此查询，授权或数据库可能已发生变化。",
+      "open-saved-query": "打开已保存的查询",
       "query-database": "查询数据库",
       "recent-queries": "最近的查询",
       "unavailable": "你无权访问此列表。",

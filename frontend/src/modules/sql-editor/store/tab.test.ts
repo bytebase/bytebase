@@ -1,6 +1,10 @@
+import { create } from "@bufbuild/protobuf";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { extractSavedQueryConnection } from "@/lib/sqlEditorConnection";
 import { useAppStore } from "@/stores/app";
+import type { SQLEditorDatabaseQueryContext } from "@/types";
+import { Engine } from "@/types/proto-es/v1/common_pb";
+import { QueryResponseSchema } from "@/types/proto-es/v1/sql_service_pb";
 import {
   storageKeySqlEditorCurrentTab,
   storageKeySqlEditorTabs,
@@ -110,6 +114,119 @@ afterEach(() => {
 });
 
 describe("useSQLEditorTabsStore", () => {
+  test.each(["result", "context-map", "autosave"])(
+    "finishes guarded cross-project hydration after a background %s update",
+    async (operation) => {
+      const database = "instances/mysql-instance/databases/bytebase";
+      const context: SQLEditorDatabaseQueryContext = {
+        id: "running",
+        status: "EXECUTING",
+        params: {
+          statement: "SELECT 1;",
+          connection: { instance: "instances/mysql-instance", database },
+          engine: Engine.MYSQL,
+          explain: false,
+          selection: null,
+        },
+      };
+      const source = getSQLEditorTabsState().addTab({
+        savedQuery: "projects/source/savedQueries/source",
+        statement: "SELECT 1;",
+        status: "CLEAN",
+        databaseQueryContexts: new Map([[database, [context]]]),
+      });
+      storage.set(
+        storageKeySqlEditorTabs(
+          "",
+          "projects/aaa",
+          useAppStore.getState().currentUser!.email
+        ),
+        JSON.stringify([
+          {
+            id: "destination",
+            savedQuery: "projects/aaa/savedQueries/destination",
+            mode: "SAVED_QUERY",
+          },
+        ])
+      );
+      let finishSavedQuery!: (value: unknown) => void;
+      mocks.getOrFetchSavedQueryByName.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishSavedQuery = resolve;
+          })
+      );
+      const revision = getSQLEditorTabsState().localRevision;
+      const isCurrent = () =>
+        getSQLEditorTabsState().localRevision === revision;
+      const hydration = getSQLEditorTabsState().initProject(
+        "projects/aaa",
+        isCurrent
+      );
+      await vi.waitFor(() => expect(finishSavedQuery).toBeTypeOf("function"));
+      if (operation === "result") {
+        getSQLEditorTabsState().updateDatabaseQueryContext({
+          database,
+          contextId: context.id,
+          context: {
+            status: "DONE",
+            resultSet: { ...create(QueryResponseSchema), error: "" },
+          },
+        });
+      } else if (operation === "context-map") {
+        getSQLEditorTabsState().updateTab(source.id, {
+          databaseQueryContexts: new Map([
+            [database, [{ ...context, status: "DONE" }]],
+          ]),
+        });
+      } else {
+        getSQLEditorTabsState().updateTab(source.id, { status: "SAVING" });
+        getSQLEditorTabsState().updateTab(source.id, {
+          status: "CLEAN",
+          statement: source.statement,
+          connection: { ...source.connection },
+          savedQuery: source.savedQuery,
+          title: source.title,
+        });
+      }
+      const stillCurrent = isCurrent();
+      finishSavedQuery({
+        name: "projects/aaa/savedQueries/destination",
+        project: "projects/aaa",
+        content: new TextEncoder().encode("SELECT 2;"),
+      });
+      await hydration;
+      expect(stillCurrent).toBe(true);
+      expect(getSQLEditorTabsState().currentTabId).toBe("destination");
+      expect(getSQLEditorTabsState().tabsById.has(source.id)).toBe(false);
+    }
+  );
+
+  test("query parameter edits still invalidate pending tab hydration", () => {
+    const database = "instances/mysql-instance/databases/bytebase";
+    const context: SQLEditorDatabaseQueryContext = {
+      id: "running",
+      status: "DONE",
+      params: {
+        statement: "SELECT 1;",
+        connection: { instance: "instances/mysql-instance", database },
+        engine: Engine.MYSQL,
+        explain: false,
+        selection: null,
+      },
+    };
+    getSQLEditorTabsState().addTab({
+      databaseQueryContexts: new Map([[database, [context]]]),
+    });
+    const revision = getSQLEditorTabsState().localRevision;
+    getSQLEditorTabsState().updateDatabaseQueryContext({
+      database,
+      contextId: context.id,
+      context: { params: { ...context.params, statement: "SELECT 2;" } },
+    });
+    expect(getSQLEditorTabsState().localRevision).toBeGreaterThan(revision);
+  });
+
   test("does not start a database lookup after a canceled saved-query hydration resolves", async () => {
     const draft = getSQLEditorTabsState().addTab({
       statement: "SELECT 42;",
