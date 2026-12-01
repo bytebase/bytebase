@@ -39,6 +39,7 @@ import (
 type ceilingStore struct {
 	*testServerStore
 	current atomic.Int32
+	reads   atomic.Int32
 }
 
 func newCeilingStore(capability storepb.MCPSetting_Capability) *ceilingStore {
@@ -52,6 +53,7 @@ func (s *ceilingStore) set(capability storepb.MCPSetting_Capability) {
 }
 
 func (s *ceilingStore) GetMCPSettingsUncached(context.Context, string) (*storepb.MCPSetting, error) {
+	s.reads.Add(1)
 	return &storepb.MCPSetting{Capability: storepb.MCPSetting_Capability(s.current.Load())}, nil
 }
 
@@ -230,7 +232,6 @@ func confirmedTools(t *testing.T) []confirmedTool {
 	}
 }
 
-// licensedTools are the confirmed tools whose write needs a plan feature.
 func licensedTools(t *testing.T) []confirmedTool {
 	t.Helper()
 	tools := slices.DeleteFunc(confirmedTools(t), func(tool confirmedTool) bool {
@@ -240,7 +241,6 @@ func licensedTools(t *testing.T) []confirmedTool {
 	return tools
 }
 
-// testLicense is a workspace's license, which a test removes.
 type testLicense struct {
 	removed atomic.Bool
 	checks  atomic.Int32
@@ -726,8 +726,7 @@ func TestConfirmedToolsRefuseAnUnaskedAnswerWithoutALicense(t *testing.T) {
 }
 
 func TestUnlicensedWriteLeavesTheCeilingUnread(t *testing.T) {
-	stores, license := newTestServerStore(), &testLicense{}
-	stores.capabilityErr = errors.New("connection refused")
+	stores, license := newCeilingStore(storepb.MCPSetting_READ_ONLY), &testLicense{}
 	license.remove()
 	s := newPolicyServer(t, &policyMock{})
 	s.store, s.checkFeature = stores, license.checkFeature
@@ -735,6 +734,7 @@ func TestUnlicensedWriteLeavesTheCeilingUnread(t *testing.T) {
 
 	err := s.checkBeforeAsking(withWorkspaceID(context.Background(), "ws-test"), write, unaskedWrite{})
 	require.ErrorContains(t, err, "LICENSE_REQUIRED")
+	require.Zero(t, stores.reads.Load())
 
 	err = s.checkBeforeAsking(context.Background(), write, unaskedWrite{})
 	require.ErrorContains(t, err, "no workspace on the session")

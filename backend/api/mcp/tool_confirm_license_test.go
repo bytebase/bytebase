@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	apiv1 "github.com/bytebase/bytebase/backend/api/v1"
 	"github.com/bytebase/bytebase/backend/common"
@@ -53,8 +54,13 @@ func TestConfirmedToolsRefuseAnUnlicensedWriteAsItsHandlerDoes(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: "ws-test", Value: &storepb.WorkspaceApprovalSetting{}})
-	require.NoError(t, err)
+	for name, value := range map[storepb.SettingName]proto.Message{
+		storepb.SettingName_SYSTEM:             &storepb.SystemSetting{},
+		storepb.SettingName_WORKSPACE_APPROVAL: &storepb.WorkspaceApprovalSetting{},
+	} {
+		_, err = stores.UpsertSetting(ctx, &store.SettingMessage{Name: name, Workspace: "ws-test", Value: value})
+		require.NoError(t, err)
+	}
 	iamManager, err := iam.NewManager(stores, nil, false)
 	require.NoError(t, err)
 	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
@@ -63,6 +69,9 @@ func TestConfirmedToolsRefuseAnUnlicensedWriteAsItsHandlerDoes(t *testing.T) {
 	_, policies := v1connect.NewOrgPolicyServiceHandler(apiv1.NewOrgPolicyService(stores, licenses, iamManager))
 	production, err := NewServer(stores, &config.Profile{Mode: common.ReleaseModeDev}, revalidationSecret, nil, licenses)
 	require.NoError(t, err)
+	free, err := licenses.LoadSubscriptionFromDB(ctx, "ws-test")
+	require.NoError(t, err)
+	require.Nil(t, free)
 
 	for _, tool := range licensedTools(t) {
 		t.Run(tool.name, func(t *testing.T) {
@@ -81,6 +90,9 @@ func TestConfirmedToolsRefuseAnUnlicensedWriteAsItsHandlerDoes(t *testing.T) {
 			}
 			refusal := licenses.IsFeatureEnabled(ctx, "ws-test", tool.feature)
 			require.ErrorContains(t, refusal, tool.feature.String())
+			_, err := licenses.LoadSubscriptionFromDB(ctx, "ws-unreadable")
+			require.Error(t, err)
+			require.EqualError(t, production.checkFeature(ctx, "ws-unreadable", tool.feature), refusal.Error(), "a license that cannot be read counts as Free")
 
 			res := callConfirmedTool(t, session, tool.call)
 			require.True(t, res.IsError)

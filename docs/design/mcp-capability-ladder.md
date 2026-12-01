@@ -265,16 +265,17 @@ and the gate would, in their words: `LicenseService.IsFeatureEnabled` and
 - The handler and the gate still decide every write. The early checks only improve the answer, and
   the license can lapse or the ceiling be lowered while the form is open.
 - For a client that can show the form, the checks are the last step before the form. A request the
-  tool refuses, a change already in place and a role request keep their own answers, and a change
-  to the license or the ceiling while the tool prepares the form is not missed.
+  tool refuses, a change already in place and a role request keep their own answers. The ceiling is
+  read live, so it cannot change unseen while the tool prepares the form. The license comes through
+  the cache the handler uses, so a change made through another replica can reach both late.
 - For a client that cannot, the checks stand where the form check does. What a tool checks before
   that keeps its own answer.
 - A call that carries an answer to a form this server signed shows no form, so nothing is checked
   early: a decline is reported as a decline, and a write it sends meets the gate and the handler.
 - A ceiling that cannot be read refuses the call as a retryable outage, never as a policy refusal.
 - A license that cannot be read counts as Free (`LoadEffectiveSubscription`), so the call gets the
-  license refusal and not an outage. The handler reads the license the same way, through the same
-  cache, so it would refuse that write too. A license refusal leaves the ceiling unread.
+  license refusal and not an outage, as a write in the handler does. The fallback is not cached, so
+  a later call reads the license again. A license refusal leaves the ceiling unread.
 - The early ceiling refusal is streamed as the gate's is, and not stored
   ([audit-what-produces-a-row.md](audit-what-produces-a-row.md)). An outage is not streamed, and
   neither is a license refusal.
