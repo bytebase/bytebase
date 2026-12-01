@@ -35,7 +35,7 @@ it hosts two self-hosted GitHub Actions runners for the whole org.
 | Machine type | `n2-custom-20-32768` — 20 vCPU, 32 GB |
 | Provisioning | `SPOT`, `instanceTerminationAction=STOP` |
 | Image | `ubuntu-2404-lts-amd64` |
-| Boot disk | 100 GB pd-balanced, `--no-boot-disk-auto-delete` |
+| Boot disk | 150 GB pd-balanced, `--no-boot-disk-auto-delete` |
 | Scratch | 2 x 375 GB Local SSD (NVMe), striped into one 750 GB `/scratch` |
 | External IP | reserved; carries all egress, and inbound SSH |
 | Inbound | SSH only, via the VPC default rule; no tag, no custom rules |
@@ -47,9 +47,9 @@ it hosts two self-hosted GitHub Actions runners for the whole org.
 | 20 vCPU (N2) | $0.003290 / vCPU-hr | $48.03 |
 | 32 GiB RAM (N2) | $0.000441 / GiB-hr | $10.30 |
 | 750 GB Local SSD | $0.052800 / GB-mo | $39.60 |
-| 100 GB pd-balanced | $0.110 / GB-mo | $11.00 |
+| 150 GB pd-balanced | $0.110 / GB-mo | $16.50 |
 | Reserved external IP | $0.0025 / hr | $1.82 |
-| **Total** | | **$110.76** |
+| **Total** | | **$116.26** |
 
 Catalog prices, re-verified 2026-09-03. vCPU and RAM are changeable on a stopped
 instance with `set-machine-type`; Local SSD capacity is fixed at creation.

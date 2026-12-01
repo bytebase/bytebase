@@ -47,7 +47,7 @@ if [[ -n "$DEV" ]] && ! mountpoint -q /scratch; then
   mount -o noatime,discard "$DEV" /scratch
 fi
 # Everything below assumes it. Falling back to the boot disk would put swap, Docker,
-# work trees and caches on the 100 GB disk that holds /home.
+# work trees and caches on the 150 GB disk that holds /home.
 mountpoint -q /scratch || fatal "no Local SSD at /scratch"
 chmod 1777 /scratch                                   # OS Login accounts create their own subtree
 mkdir -p /scratch/tmp && chmod 1777 /scratch/tmp
