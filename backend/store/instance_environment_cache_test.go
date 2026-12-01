@@ -78,12 +78,18 @@ func TestUpdateInstanceThatFailsToCommitKeepsCachedDatabases(t *testing.T) {
 			t.Parallel()
 			ctx, db, s := newProjectPurgeCacheFixture(t)
 			seedEnvironmentCacheFixture(ctx, t, db, s)
-			_, err := s.UpdateInstance(ctx, patch)
+			find := &store.FindInstanceMessage{Workspace: "default", ResourceID: &instanceID}
+			_, err := s.GetInstance(ctx, find)
+			require.NoError(t, err)
+			_, err = s.UpdateInstance(ctx, patch)
 			require.Error(t, err)
 
 			// A cache dropped before the failed commit would now read this row.
 			_, err = db.ExecContext(ctx, `UPDATE instance SET environment = 'staging' WHERE resource_id = 'env-instance'`)
 			require.NoError(t, err)
+			instance, err := s.GetInstance(ctx, find)
+			require.NoError(t, err)
+			require.Equal(t, "test", *instance.EnvironmentID)
 			for _, workspace := range []string{"default", ""} {
 				require.Equal(t, "test", effectiveEnvironment(ctx, t, s, workspace, "env-instance", "inherits"))
 			}
