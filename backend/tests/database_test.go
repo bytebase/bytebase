@@ -68,7 +68,7 @@ func TestCreateDatabaseRecordsStoredName(t *testing.T) {
 	a := require.New(t)
 	ctl, ctx := startWorkspace(context.Background(), t)
 
-	mysql := provision(t, testcontainer.GetLowerCaseMySQLContainer)
+	mysql := testcontainer.SharedLowerCaseMySQLContainer(t)
 	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
 		InstanceId: shortInstanceID(),
 		Instance: &v1pb.Instance{
