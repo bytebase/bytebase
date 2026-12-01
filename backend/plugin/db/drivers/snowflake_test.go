@@ -27,7 +27,6 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
 func TestSnowflakeConfig(t *testing.T) {
@@ -631,29 +630,6 @@ func TestSnowflakeQueryConnDropsSessionOnErrorOrCanceledContext(t *testing.T) {
 		require.True(t, session.closed)
 		require.Nil(t, d.Session())
 	})
-}
-
-func TestSnowflakeDirectiveShiftMapsEveryRemovedShape(t *testing.T) {
-	for _, tc := range []struct {
-		script string
-		want   string
-	}{
-		{"-- txn-mode=off\nINSERT INTO t VALUES (1)", "INSERT INTO t VALUES (1)"},
-		{"-- keep\n-- txn-mode=off\nINSERT INTO t VALUES (1)", "INSERT INTO t VALUES (1)"},
-		{"-- txn-mode=off\n-- keep\nINSERT INTO t VALUES (1)", "-- keep\nINSERT INTO t VALUES (1)"},
-		{"-- keep\n\n-- txn-isolation=serializable\n\nINSERT INTO t VALUES (1)", "\nINSERT INTO t VALUES (1)"},
-		{"INSERT INTO t VALUES (1)", "INSERT INTO t VALUES (1)"},
-		{"-- txn-mode=off\nSELECT 1;\n  SELECT 2", "SELECT 1;\n  SELECT 2"},
-		{"-- txn-mode=off\nSELECT 1;\n  SELECT 2  ", "SELECT 1;\n  SELECT 2"},
-		{"-- txn-mode=off\n  SELECT 1", "SELECT 1"},
-		{"-- txn-mode=off\n\u00a0SELECT 1", "SELECT 1"},
-	} {
-		t.Run(tc.script, func(t *testing.T) {
-			_, cleaned := base.ParseTransactionConfig(tc.script)
-			start, end := util.DirectiveShift(tc.script, cleaned)(0, len(cleaned))
-			require.Equal(t, tc.want, tc.script[start:end])
-		})
-	}
 }
 
 func TestSnowflakeExecuteModesAndLogging(t *testing.T) {

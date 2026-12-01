@@ -3,6 +3,7 @@ package base
 import (
 	"context"
 	"errors"
+	"strings"
 
 	lsp "github.com/bytebase/lsp-protocol"
 	omnianalysis "github.com/bytebase/omni/analysis"
@@ -22,18 +23,19 @@ func OmniEngine(engines ...any) Engine {
 				return omniSplit(script, splitter), nil
 			}
 		}
+		if splitter, ok := engine.(omnianalysis.StrictSplitter); ok {
+			e.Split = func(script string) ([]Statement, error) {
+				return omniStrictSplit(script, splitter)
+			}
+		}
 		if parser, ok := engine.(omnianalysis.Parser); ok {
 			e.Parse = func(script string) ([]ParsedStatement, error) {
 				return omniParse(script, parser)
 			}
 		}
 		if classifier, ok := engine.(omnianalysis.StatementClassifier); ok {
-			e.StatementTypes = func(asts []AST) ([]storepb.StatementType, error) {
-				typed, err := OmniStatementTypesWithPosition(classifier, asts)
-				if err != nil {
-					return nil, err
-				}
-				return ExtractTypesFromPositions(typed), nil
+			e.StatementTypes = func(asts []AST) ([]StatementTypeWithPosition, error) {
+				return omniStatementTypesWithPosition(classifier, asts)
 			}
 		}
 		if ranger, ok := engine.(omnianalysis.StatementRanger); ok {
@@ -58,9 +60,6 @@ func OmniEngine(engines ...any) Engine {
 				return ExplainStatementResult(explain, err, OmniError)
 			}
 		}
-		if limiter, ok := engine.(omnianalysis.ResultLimiter); ok {
-			e.ResultLimit = limiter.ResultLimit
-		}
 		if resolver, ok := engine.(omnianalysis.QuerySpanResolver); ok {
 			e.QuerySpans = func(ctx context.Context, gCtx GetQuerySpanContext, statements []Statement, database, schema string, ignoreCaseSensitive bool) ([]*QuerySpan, error) {
 				return omniQuerySpans(ctx, resolver, gCtx, statements, database, schema, ignoreCaseSensitive)
@@ -80,6 +79,12 @@ func OmniEngine(engines ...any) Engine {
 			e.GenerateRestoreSQL = func(ctx context.Context, rCtx RestoreContext, statement string, backupItem *storepb.PriorBackupDetail_Item) (string, error) {
 				return omniRestoreSQL(ctx, generator, rCtx, statement, backupItem)
 			}
+		}
+		if creator, ok := engine.(omnianalysis.DatabaseCreator); ok {
+			e.DatabaseCreator = creator
+		}
+		if commenter, ok := engine.(omnianalysis.BackupCommenter); ok {
+			e.BackupCommenter = commenter
 		}
 		if completer, ok := engine.(omnianalysis.Completer); ok {
 			e.Complete = func(ctx context.Context, cCtx CompletionContext, statement string, caretLine int, caretOffset int) ([]Candidate, error) {
@@ -117,22 +122,28 @@ type wrappedError struct {
 func (e *wrappedError) Error() string { return e.message }
 func (e *wrappedError) Unwrap() error { return e.err }
 
-// OmniStatementTypesWithPosition classifies each parsed statement, keeping the
-// line it starts on and its text.
-func OmniStatementTypesWithPosition(classifier omnianalysis.StatementClassifier, asts []AST) ([]StatementTypeWithPosition, error) {
-	return CollectStatementTypesWithPosition(asts, func(a AST) ([]storepb.StatementType, string, bool, error) {
-		parsed, ok := a.(*NodeAST[any])
+// omniStatementTypesWithPosition classifies each parsed statement, keeping the
+// line it ends on and its text. A STATEMENT_TYPE_UNSPECIFIED entry is kept so
+// that a statement the engine does not name fails closed.
+func omniStatementTypesWithPosition(classifier omnianalysis.StatementClassifier, asts []AST) ([]StatementTypeWithPosition, error) {
+	return collectStatementTypesWithPosition(asts, func(a AST) ([]storepb.StatementType, string, bool, error) {
+		parsed, ok := a.(interface{ ASTNode() any })
 		if !ok {
 			return nil, "", false, errors.New("expected an AST from an omni engine")
 		}
+		text := ASTSource(a)
 		types := classifier.StatementTypes(omnianalysis.ParsedStatement{
-			Statement: omnianalysis.Statement{Text: parsed.Text},
-			Node:      parsed.Node,
+			Statement: omnianalysis.Statement{Text: text},
+			Node:      parsed.ASTNode(),
 		})
 		if len(types) == 0 {
 			return nil, "", false, nil
 		}
-		return OmniStatementTypes(types), parsed.Text, true, nil
+		converted := make([]storepb.StatementType, 0, len(types))
+		for _, t := range types {
+			converted = append(converted, OmniStatementType(t))
+		}
+		return converted, text, true, nil
 	})
 }
 
@@ -140,6 +151,24 @@ func omniSplit(script string, splitter omnianalysis.Splitter) []Statement {
 	return BuildStatements(script, splitter.Split(script), func(s omnianalysis.Statement) (int, int, bool) {
 		return s.Start, s.End, s.Empty
 	}, false)
+}
+
+// omniStrictSplit returns a script that is not blank but holds no statement, such
+// as one of only comments, as one statement with no position, so it still runs.
+func omniStrictSplit(script string, splitter omnianalysis.StrictSplitter) ([]Statement, error) {
+	statements, err := splitter.SplitStrict(script)
+	if err != nil {
+		return nil, OmniError(err)
+	}
+	if len(statements) == 0 {
+		if strings.TrimSpace(script) == "" {
+			return nil, nil
+		}
+		return []Statement{{Text: script}}, nil
+	}
+	return BuildStatements(script, statements, func(s omnianalysis.Statement) (int, int, bool) {
+		return s.Start, s.End, s.Empty
+	}, false), nil
 }
 
 func omniParse(script string, parser omnianalysis.Parser) ([]ParsedStatement, error) {
@@ -381,11 +410,12 @@ func omniChanges(extractor omnianalysis.ChangeExtractor, database, schema string
 		summary.ChangedResources.AddTable(resource.Database, resource.Schema, &storepb.ChangedResourceTable{Name: resource.Table}, resource.AffectsData)
 	}
 	for _, dml := range changes.DMLStatements {
-		text := dml.Text
+		text, shape := dml.Text, dml.Shape
 		if dml.SearchPath != nil {
-			text = WithSearchPath(text, dml.SearchPath)
+			text, shape = WithSearchPath(text, dml.SearchPath), WithSearchPath(shape, dml.SearchPath)
 		}
 		summary.DMLStatements = append(summary.DMLStatements, text)
+		summary.DMLShapes = append(summary.DMLShapes, shape)
 	}
 	return summary, nil
 }

@@ -60,5 +60,5 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	errSpans, err := base.GetQuerySpan(ctx, base.GetQuerySpanContext{}, storepb.Engine_ELASTICSEARCH, []base.Statement{{Text: "db.users.find({})"}}, "", "", false)
 	require.Error(t, err)
 	require.Nil(t, errSpans)
-	require.Contains(t, err.Error(), "syntax error at line 0, column 3")
+	require.Contains(t, err.Error(), "syntax error at line 1, column 2")
 }

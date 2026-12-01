@@ -79,7 +79,7 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 	// Create database.
 	slog.DebugContext(ctx, "Start creating database...",
 		slog.String("instance", instance.Metadata.GetTitle()),
-		slog.String("database", createConfig.Database),
+		slog.String("database", task.GetDatabaseName()),
 		slog.String("statement", statement),
 	)
 
@@ -91,10 +91,12 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 		}
 		environmentID = &envID
 	}
+	// The task holds the name the engine stores the database under, which its
+	// statement creates; the plan holds the name as requested.
 	database, err := exec.store.UpsertDatabase(ctx, &store.DatabaseMessage{
 		ProjectID:     plan.ProjectID,
 		InstanceID:    instance.ResourceID,
-		DatabaseName:  createConfig.Database,
+		DatabaseName:  task.GetDatabaseName(),
 		EnvironmentID: environmentID,
 		Metadata:      &storepb.DatabaseMetadata{},
 	})

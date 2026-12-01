@@ -30,7 +30,7 @@ func TestSplitSQLSeam(t *testing.T) {
 
 	// DELIMITER directive round-trip keeps exact Range slicing.
 	delimSQL := "DELIMITER //\nCREATE PROCEDURE p()\nBEGIN\n  SELECT 1;\nEND//\nDELIMITER ;\nCALL p();"
-	delimList, err := SplitSQL(delimSQL)
+	delimList, err := base.SplitMultiSQL(storepb.Engine_MYSQL, delimSQL)
 	require.NoError(t, err)
 	delimList = base.FilterEmptyStatements(delimList)
 	require.Len(t, delimList, 2)

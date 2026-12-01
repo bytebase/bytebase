@@ -9,4 +9,4 @@ import (
 
 var mariadbSpec = mysqlFamilySpec(func(ctx context.Context, cfg odriver.Config) (odriver.Driver, error) {
 	return mariadbd.Open(ctx, cfg)
-})
+}, mariadbd.ExplainFormats())

@@ -29,9 +29,10 @@ import (
 // elasticsearchSpec opens without reaching the endpoint, though an SSH data
 // source dials its jump host and an AWS IAM login resolves its credentials.
 var elasticsearchSpec = spec{
-	open:    elasticsearchOpen,
-	adapter: util.AdapterOptions{WithInstanceMetadata: true},
-	query:   elasticsearchQuery,
+	explainFormats: esdriver.ExplainFormats(),
+	open:           elasticsearchOpen,
+	adapter:        util.AdapterOptions{WithInstanceMetadata: true},
+	query:          elasticsearchQuery,
 	ping: func(ctx context.Context, d *Driver) error {
 		if err := d.OmniAdapter.Ping(ctx); err != nil {
 			return openSearchConnectionError(d.config.DataSource, err)

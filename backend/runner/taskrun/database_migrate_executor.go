@@ -7,6 +7,9 @@ import (
 	"strings"
 	"time"
 
+	oracleanalysis "github.com/bytebase/omni/oracle/analysis"
+	omnipg "github.com/bytebase/omni/pg"
+	pganalysis "github.com/bytebase/omni/pg/analysis"
 	ghostbase "github.com/github/gh-ost/go/base"
 	"github.com/github/gh-ost/go/logic"
 	gomysql "github.com/go-sql-driver/mysql"
@@ -21,8 +24,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
-	oracleparser "github.com/bytebase/bytebase/backend/plugin/parser/oracle"
-	"github.com/bytebase/bytebase/backend/plugin/parser/pg"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
@@ -797,7 +798,6 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		targetDatabaseName = common.FormatProjectDatabase(*instance.ProjectID, database.InstanceID, backupDBName)
 	}
 	var backupDatabase *store.DatabaseMessage
-	var backupDriver db.Driver
 
 	_, backupInstanceID, backupDatabaseName, err := common.GetDatabaseResourceName(targetDatabaseName)
 	if err != nil {
@@ -812,11 +812,6 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		if backupDatabase == nil {
 			return nil, errors.Errorf("backup database %q not found", targetDatabaseName)
 		}
-		backupDriver, err = exec.dbFactory.GetAdminDatabaseDriver(driverCtx, instance, backupDatabase, db.ConnectionContext{})
-		if err != nil {
-			return nil, errors.Wrap(err, "failed to get backup database driver")
-		}
-		defer backupDriver.Close(driverCtx)
 	}
 
 	project, err := exec.store.GetProject(ctx, &store.FindProjectMessage{Workspace: instance.Workspace, ResourceID: &database.ProjectID})
@@ -842,7 +837,7 @@ func (exec *DatabaseMigrateExecutor) backupData(
 	if database.Engine == storepb.Engine_ORACLE {
 		// The transform takes the version from the instance metadata, which is what
 		// the driver was opened with; the driver has no version method of its own.
-		if version, err := oracleparser.ParseVersion(instance.Metadata.GetVersion()); err == nil {
+		if version, err := oracleanalysis.ParseVersion(instance.Metadata.GetVersion()); err == nil {
 			tc.Version = version
 		}
 	}
@@ -875,33 +870,21 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		if _, err := driver.Execute(driverCtx, backupStatement, db.ExecuteOptions{}); err != nil {
 			return nil, errors.Wrapf(err, "failed to execute backup statement %q", backupStatement)
 		}
-		switch instance.Metadata.GetEngine() {
-		case storepb.Engine_TIDB, storepb.Engine_MYSQL, storepb.Engine_MARIADB:
-			if _, err := driver.Execute(driverCtx, buildMySQLFamilyBackupTableCommentStatement(backupDatabaseName, statement.TargetTableName, bbSource, database.DatabaseName, statement.SourceTableName), db.ExecuteOptions{}); err != nil {
+		commentStatement, err := parserbase.BackupCommentStatement(database.Engine, parserbase.BackupCommentRequest{
+			BackupDatabase: backupDatabaseName,
+			BackupTable:    statement.TargetTableName,
+			Label:          bbSource,
+			SourceDatabase: database.DatabaseName,
+			SourceSchema:   statement.SourceSchema,
+			SourceTable:    statement.SourceTableName,
+		})
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to build table comment")
+		}
+		if commentStatement != "" {
+			if _, err := driver.Execute(driverCtx, commentStatement, db.ExecuteOptions{}); err != nil {
 				return nil, errors.Wrap(err, "failed to set table comment")
 			}
-		case storepb.Engine_MSSQL:
-			schemaName := statement.SourceSchema
-			if schemaName == "" {
-				schemaName = "dbo"
-			}
-			if _, err := backupDriver.Execute(driverCtx, fmt.Sprintf("EXEC sp_addextendedproperty 'MS_Description', '%s, source table (%s, %s, %s)', 'SCHEMA', 'dbo', 'TABLE', '%s'", bbSource, database.DatabaseName, schemaName, statement.SourceTableName, statement.TargetTableName), db.ExecuteOptions{}); err != nil {
-				return nil, errors.Wrap(err, "failed to set table comment")
-			}
-		case storepb.Engine_POSTGRES:
-			schemaName := statement.SourceSchema
-			if schemaName == "" {
-				schemaName = "public"
-			}
-			if _, err := driver.Execute(driverCtx, fmt.Sprintf(`COMMENT ON TABLE "%s"."%s" IS '%s, source table (%s, %s)'`, backupDatabaseName, statement.TargetTableName, bbSource, schemaName, statement.SourceTableName), db.ExecuteOptions{}); err != nil {
-				return nil, errors.Wrap(err, "failed to set table comment")
-			}
-		case storepb.Engine_ORACLE:
-			if _, err := driver.Execute(driverCtx, fmt.Sprintf(`COMMENT ON TABLE "%s"."%s" IS '%s, source table (%s, %s)'`, backupDatabaseName, statement.TargetTableName, bbSource, database.DatabaseName, statement.SourceTableName), db.ExecuteOptions{}); err != nil {
-				return nil, errors.Wrap(err, "failed to set table comment")
-			}
-		default:
-			// No action needed for other database engines
 		}
 
 		item := &storepb.PriorBackupDetail_Item{
@@ -936,10 +919,6 @@ func (exec *DatabaseMigrateExecutor) backupData(
 	}
 
 	return priorBackupDetail, nil
-}
-
-func buildMySQLFamilyBackupTableCommentStatement(backupDatabaseName, targetTableName, bbSource, databaseName, sourceTableName string) string {
-	return fmt.Sprintf("ALTER TABLE `%s`.`%s` COMMENT = '%s, source table (%s, %s)'", backupDatabaseName, targetTableName, bbSource, databaseName, sourceTableName)
 }
 
 func buildGetDatabaseMetadataFunc(storeInstance *store.Store, workspace string) parserbase.GetDatabaseMetadataFunc {
@@ -985,11 +964,21 @@ func buildListDatabaseNamesFunc(storeInstance *store.Store) parserbase.ListDatab
 	}
 }
 
+// getPrependStatements returns the script's first SET role or SET search_path,
+// ending in a semicolon, or "" if it has none or is not PostgreSQL.
 func getPrependStatements(engine storepb.Engine, statement string) (string, error) {
 	if engine != storepb.Engine_POSTGRES {
 		return "", nil
 	}
-	return pg.ExtractPrependStatement(statement)
+	stmts, err := omnipg.Parse(statement)
+	if err != nil {
+		return "", errors.Wrap(err, "failed to parse statement")
+	}
+	prepend := pganalysis.PrependStatements(stmts)
+	if prepend == "" {
+		return "", nil
+	}
+	return prepend + ";", nil
 }
 
 func diff(ctx context.Context, s *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, sheetContent string) (string, error) {

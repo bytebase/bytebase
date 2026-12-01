@@ -16,6 +16,7 @@ import (
 )
 
 var oceanbaseSpec = spec{
+	explainFormats: oceanbasedriver.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		cfg, err := oceanbaseConfig(ctx, d, config)
 		if err != nil {

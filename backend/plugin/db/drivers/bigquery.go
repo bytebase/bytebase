@@ -12,6 +12,7 @@ import (
 )
 
 var bigquerySpec = spec{
+	explainFormats: bqdriver.ExplainFormats(),
 	open: func(ctx context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		return bqdriver.Open(ctx, bigqueryConfig(config))
 	},

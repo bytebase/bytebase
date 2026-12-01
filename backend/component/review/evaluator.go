@@ -1196,8 +1196,9 @@ func expandCELVars(base map[string]any, statementTypes []storepb.StatementType, 
 		tableNames = []string{""}
 	}
 
-	// Both producers return one entry per statement, so a sheet of N statements
-	// yields N identical activations for the same type. Rule matching asks
+	// A summary report stored by an earlier version holds one entry per
+	// statement, so a sheet of N statements yields N identical activations for
+	// the same type. Rule matching asks
 	// whether ANY activation matches, so duplicates cannot change the answer,
 	// and every rule is evaluated against every activation: a 2 MiB sheet of
 	// short statements is tens of thousands of pointless evaluations per target.

@@ -4,9 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/bytebase/omni/mongo"
 	"github.com/bytebase/omni/mongo/analysis"
-	"github.com/bytebase/omni/mongo/ast"
 	omnicompletion "github.com/bytebase/omni/mongo/completion"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -15,71 +13,8 @@ import (
 
 func init() {
 	engine := base.OmniEngine(analysis.Engine, omnicompletion.Engine)
-	engine.Split = SplitSQL
-	engine.Parse = parseMongoShell
 	engine.QuerySpan = GetQuerySpan
 	base.Register(engine, storepb.Engine_MONGODB)
-}
-
-// AST wraps an omni MongoDB AST node and implements the base.AST interface.
-type AST = base.NodeAST[ast.Node]
-
-// GetNode extracts the omni AST node from a base.AST interface.
-func GetNode(a base.AST) (ast.Node, bool) {
-	return base.ExtractNode[ast.Node](a)
-}
-
-// SplitSQL splits the input into multiple MongoDB statements.
-// Unlike SQL-based engines that split on semicolons, MongoDB statements can be
-// separated by newlines without semicolons, so we use the parser to identify
-// statement boundaries.
-func SplitSQL(statement string) ([]base.Statement, error) {
-	stmts, err := parseMongoShell(statement)
-	if err != nil {
-		return nil, err
-	}
-
-	if len(stmts) == 0 {
-		if len(strings.TrimSpace(statement)) == 0 {
-			return nil, nil
-		}
-		return []base.Statement{{Text: statement}}, nil
-	}
-
-	var result []base.Statement
-	for _, ps := range stmts {
-		result = append(result, ps.Statement)
-	}
-	return result, nil
-}
-
-// parseMongoShell parses a MongoDB shell script strictly so a parse error in any
-// statement fails the whole input instead of silently dropping statements (BYT-9950).
-func parseMongoShell(statement string) ([]base.ParsedStatement, error) {
-	stmts, err := mongo.Parse(statement)
-	if err != nil {
-		return nil, err
-	}
-	return convertStatements(statement, stmts), nil
-}
-
-func convertStatements(input string, stmts []mongo.Statement) []base.ParsedStatement {
-	var result []base.ParsedStatement
-	positionMapper := base.NewByteOffsetPositionMapper(input)
-	for _, stmt := range stmts {
-		if stmt.Empty() {
-			continue
-		}
-		baseStmt := base.NewExactStatement(input, positionMapper, stmt.ByteStart, stmt.ByteEnd, false)
-		result = append(result, base.ParsedStatement{
-			Statement: baseStmt,
-			AST: &AST{
-				Node:          stmt.AST,
-				StartPosition: baseStmt.Start,
-			},
-		})
-	}
-	return result
 }
 
 // GetQuerySpan returns a QuerySpan for a MongoDB shell statement, classifying

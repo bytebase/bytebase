@@ -16,6 +16,7 @@ import (
 // hiveSpec opens and pings HiveServer2. With Kerberos, util.Lock is held from
 // the environment bootstrap until the ping answers.
 var hiveSpec = spec{
+	explainFormats: hivedriver.ExplainFormats(),
 	open: func(ctx context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		if _, ok := config.DataSource.GetSaslConfig().GetMechanism().(*storepb.SASLConfig_KrbConfig); ok {
 			util.Lock.Lock()

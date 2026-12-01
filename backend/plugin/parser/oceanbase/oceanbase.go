@@ -13,26 +13,10 @@ import (
 
 func init() {
 	engine := base.OmniEngine(analysis.Engine, omnicompletion.Engine)
-	engine.StatementTypes = GetStatementTypes
 	base.Register(engine, storepb.Engine_OCEANBASE)
 }
 
 // GetNode extracts the omni AST node from a base.AST interface.
 func GetNode(a base.AST) (ast.Node, bool) {
 	return base.ExtractNode[ast.Node](a)
-}
-
-// SplitSQL splits a script through the registered OceanBase engine.
-func SplitSQL(statement string) ([]base.Statement, error) {
-	return base.SplitMultiSQL(storepb.Engine_OCEANBASE, statement)
-}
-
-func GetStatementTypes(asts []base.AST) ([]storepb.StatementType, error) {
-	return base.CollectOmniStatementTypes(asts, GetNode, "expected AST for OceanBase", analysis.StatementTypeOf)
-}
-
-// EstimateAffectedRowsFromExplainJSON returns the EST.ROWS estimate from OceanBase
-// `EXPLAIN FORMAT=JSON` output.
-func EstimateAffectedRowsFromExplainJSON(plan string) (int64, error) {
-	return analysis.EstimateAffectedRowsFromExplainJSON(plan)
 }

@@ -385,7 +385,6 @@ func TestPGCloudSQLIAMDialerClosesWhenOpenFails(t *testing.T) {
 type stubPGDriver struct {
 	sessionOpens int
 	session      odriver.Session
-	instance     *odriver.Instance
 	dumpedMeta   *metadatapb.DatabaseSchemaMetadata
 }
 
@@ -395,8 +394,8 @@ func (d *stubPGDriver) Session(context.Context) (odriver.Session, error) {
 	d.sessionOpens++
 	return d.session, nil
 }
-func (d *stubPGDriver) SyncInstance(context.Context) (*odriver.Instance, error) {
-	return d.instance, nil
+func (*stubPGDriver) SyncInstance(context.Context) (*odriver.Instance, error) {
+	return &odriver.Instance{}, nil
 }
 func (*stubPGDriver) SyncDatabase(context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
 	return nil, nil
@@ -527,34 +526,31 @@ func TestPGQueryConnAdapterSeam(t *testing.T) {
 }
 
 func TestPGSyncInstanceSkipsNeonPostgresDatabase(t *testing.T) {
+	t.Parallel()
+	pgContainer := testcontainer.SharedPgContainer(t)
+	dbName, _ := testcontainer.NewPgDatabase(t)
 	ctx := context.Background()
-	makeDriver := func(vendor storepb.Vendor) *Driver {
-		return &Driver{
-			spec: pgSpec,
-			OmniAdapter: util.OmniAdapter{
-				Driver: &stubPGDriver{
-					instance: &odriver.Instance{
-						Version: "16.0",
-						Databases: []*metadatapb.DatabaseSchemaMetadata{
-							{Name: "postgres"},
-							{Name: "appdb"},
-						},
-					},
-				},
-				WithInstanceMetadata: true,
-			},
-			config: db.ConnectionConfig{ConnectionContext: db.ConnectionContext{Vendor: vendor}},
+	databases := func(vendor storepb.Vendor) []string {
+		driver, err := newDriver(pgSpec).Open(ctx, storepb.Engine_POSTGRES, db.ConnectionConfig{
+			DataSource:        &storepb.DataSource{Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres"},
+			Password:          "root-password",
+			ConnectionContext: db.ConnectionContext{DatabaseName: dbName, Vendor: vendor},
+		})
+		require.NoError(t, err)
+		defer func() { _ = driver.Close(ctx) }()
+		meta, err := driver.SyncInstance(ctx)
+		require.NoError(t, err)
+		var names []string
+		for _, database := range meta.Databases {
+			names = append(names, database.Name)
 		}
+		return names
 	}
 
-	genericMeta, err := makeDriver(storepb.Vendor_VENDOR_UNSPECIFIED).SyncInstance(ctx)
-	require.NoError(t, err)
-	require.Len(t, genericMeta.Databases, 2)
-
-	neonMeta, err := makeDriver(storepb.Vendor_NEON).SyncInstance(ctx)
-	require.NoError(t, err)
-	require.Len(t, neonMeta.Databases, 1)
-	require.Equal(t, "appdb", neonMeta.Databases[0].Name)
+	require.Contains(t, databases(storepb.Vendor_VENDOR_UNSPECIFIED), "postgres")
+	neon := databases(storepb.Vendor_NEON)
+	require.NotContains(t, neon, "postgres")
+	require.Contains(t, neon, dbName)
 }
 
 func TestPGDumpOmitsBackupSchema(t *testing.T) {
@@ -697,6 +693,41 @@ func TestPGQueryConnStopsServerQueryWhenContextEnds(t *testing.T) {
 	}
 }
 
+func TestPGExecuteLogsCommandRangesInTheSheet(t *testing.T) {
+	t.Parallel()
+	pgContainer := testcontainer.SharedPgContainer(t)
+	dbName, _ := testcontainer.NewPgDatabase(t)
+	ctx := context.Background()
+	driver, err := newDriver(pgSpec).Open(ctx, storepb.Engine_POSTGRES, db.ConnectionConfig{
+		DataSource:        &storepb.DataSource{Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres"},
+		Password:          "root-password",
+		ConnectionContext: db.ConnectionContext{DatabaseName: dbName},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = driver.Close(ctx) })
+
+	sheet := "\uFEFF-- 迁移说明\r\n-- txn-mode = on\r\n-- txn-isolation = READ COMMITTED\r\n" +
+		"CREATE TABLE t (id INT, name TEXT);\r\n" +
+		"INSERT INTO t VALUES (1, '你好🙂');\r\n" +
+		"  UPDATE t SET name = 'ü' WHERE id = 1;\r\n"
+	var got []string
+	_, err = driver.Execute(ctx, sheet, db.ExecuteOptions{
+		CreateTaskRunLog: func(_ time.Time, entry *storepb.TaskRunLog) error {
+			if r := entry.GetCommandExecute().GetRange(); r != nil {
+				// A command's range starts after the previous one's end.
+				got = append(got, strings.TrimSpace(sheet[r.GetStart():r.GetEnd()]))
+			}
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{
+		"CREATE TABLE t (id INT, name TEXT);",
+		"INSERT INTO t VALUES (1, '你好🙂');",
+		"UPDATE t SET name = 'ü' WHERE id = 1;",
+	}, got)
+}
+
 // countPGSessions counts the sessions in the database, other than the one asking, that match the pg_stat_activity condition.
 func countPGSessions(t *testing.T, rawDB *sql.DB, dbName, condition string) int {
 	t.Helper()
@@ -770,7 +801,7 @@ func TestPGProbeTenantMode(t *testing.T) {
 	require.Equal(t, []string{
 		"SELECT u.rolname FROM pg_roles AS u JOIN pg_database AS d ON (d.datdba = u.oid) WHERE d.datname = current_database();",
 		"BEGIN;",
-		"SET SESSION ROLE 'app_owner';",
+		`SET SESSION ROLE "app_owner";`,
 		"SET search_path = app",
 		"EXPLAIN (FORMAT JSON) UPDATE t SET c = 1",
 		"ROLLBACK;",

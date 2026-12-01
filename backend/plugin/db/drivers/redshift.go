@@ -6,6 +6,7 @@ import (
 
 	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
+	pgdriver "github.com/bytebase/omni/pg/driver"
 	redshiftdriver "github.com/bytebase/omni/redshift/driver"
 	"github.com/pkg/errors"
 
@@ -15,6 +16,7 @@ import (
 )
 
 var redshiftSpec = spec{
+	explainFormats: redshiftdriver.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		cfg, err := redshiftConfig(config)
 		if err != nil {
@@ -35,7 +37,10 @@ var redshiftSpec = spec{
 		LoggerOptions:                 []util.ExecuteLoggerOption{util.WithOmitPerResultAffectedRows()},
 	},
 	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-		return d.QueryHeldConn(ctx, statement, util.OmniQueryOptions(queryContext, true, ""), util.SessionQueryOptions{}, util.QueryResultOptions{})
+		return d.QueryHeldConn(ctx, statement, util.OmniQueryOptions(queryContext, true, ""), util.SessionQueryOptions{}, util.QueryResultOptions{
+			// Redshift prints timestamps as PostgreSQL does.
+			FormatOutOfRangeTimestamp: pgdriver.FormatTimestamp,
+		})
 	},
 	// The contract has no renderer for a Redshift snapshot, so a dump writes
 	// nothing.

@@ -17,6 +17,7 @@ import (
 )
 
 var redisSpec = spec{
+	explainFormats: omniredis.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		cfg, options, err := redisConfig(config)
 		if err != nil {

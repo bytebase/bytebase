@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	lsp "github.com/bytebase/lsp-protocol"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -25,6 +26,11 @@ func TestSplitAndDiagnoseSeam(t *testing.T) {
 	require.Equal(t, int32(4), stmts[1].Start.Line)
 	require.NotNil(t, stmts[1].Range)
 
+	// A script holding no request runs whole.
+	stmts, err = base.SplitMultiSQL(storepb.Engine_ELASTICSEARCH, "# note\n")
+	require.NoError(t, err)
+	require.Equal(t, []base.Statement{{Text: "# note\n"}}, stmts)
+
 	validDiags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_ELASTICSEARCH, "GET /users/_search\n{}")
 	require.NoError(t, err)
 	require.Empty(t, validDiags)
@@ -33,4 +39,5 @@ func TestSplitAndDiagnoseSeam(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, invalidDiags)
 	require.Equal(t, "Syntax check", invalidDiags[0].Source)
+	require.Equal(t, lsp.Range{Start: lsp.Position{Character: 1}, End: lsp.Position{Character: 2}}, invalidDiags[0].Range)
 }

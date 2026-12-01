@@ -128,6 +128,7 @@
       endposition: null
 - statement: |-
     CREATE SCHEMA [Select];
+    GO
     CREATE DATABASE [From];
     CREATE UNIQUE INDEX
       [Where] ON Person(Id);
@@ -146,7 +147,7 @@
       title: NAMING_IDENTIFIER_NO_KEYWORD
       content: Identifier [from] is a keyword identifier and should be avoided.
       startposition:
-        line: 2
+        line: 3
         column: 0
       endposition: null
     - status: 2
@@ -154,7 +155,7 @@
       title: NAMING_IDENTIFIER_NO_KEYWORD
       content: Identifier [where] is a keyword identifier and should be avoided.
       startposition:
-        line: 4
+        line: 5
         column: 0
       endposition: null
 - statement: |-
@@ -296,7 +297,9 @@
       endposition: null
 - statement: |-
     CREATE TABLE [Select].[From].Person (Id INT, INDEX [Where] (Id));
+    GO
     CREATE VIEW [Order] AS SELECT 1 AS [Group];
+    GO
     CREATE TABLE [By] WITH (DISTRIBUTION = ROUND_ROBIN) AS SELECT 1 AS Id;
     SELECT 1 AS [Having] INTO [Into];
     EXEC sp_rename 'dbo.Person', 'Union';

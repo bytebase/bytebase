@@ -12,6 +12,7 @@ import (
 )
 
 var databricksSpec = spec{
+	explainFormats: databricksdriver.ExplainFormats(),
 	open: func(ctx context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		return databricksdriver.Open(ctx, databricksConfig(config))
 	},
@@ -22,7 +23,6 @@ var databricksSpec = spec{
 		StripDirectivesOnly: true,
 		PassCreateDatabase:  true,
 		PassMaxRetries:      true,
-		ShiftCommandRanges:  true,
 	},
 	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
 		return d.QueryHeldConn(

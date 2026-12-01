@@ -11,6 +11,7 @@ import (
 	"github.com/zeebo/xxh3"
 
 	lsp "github.com/bytebase/lsp-protocol"
+	omnianalysis "github.com/bytebase/omni/analysis"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store/model"
@@ -65,9 +66,9 @@ type GenerateRestoreSQLFunc func(ctx context.Context, rCtx RestoreContext, state
 // ParseStatementsFunc is the interface for parsing SQL statements and returning []ParsedStatement.
 type ParseStatementsFunc func(statement string) ([]ParsedStatement, error)
 
-// GetStatementTypesFunc returns the types of statements in the ASTs.
-// Statement types include: INSERT, UPDATE, DELETE (DML), CREATE_TABLE, ALTER_TABLE, DROP_TABLE, etc. (DDL).
-type GetStatementTypesFunc func([]AST) ([]storepb.StatementType, error)
+// GetStatementTypesFunc returns the type of each statement in the ASTs, in
+// order, with the line it ends on and its text.
+type GetStatementTypesFunc func([]AST) ([]StatementTypeWithPosition, error)
 
 // Engine defines the parser capabilities an engine plugin registers.
 // Any nil field is omitted.
@@ -84,10 +85,11 @@ type Engine struct {
 	// precedence over QuerySpan.
 	QuerySpans           GetQuerySpansFunc
 	Explain              ExplainStatementFunc
-	ResultLimit          ResultLimitFunc
 	ExtractChanged       ExtractChangedResourcesFunc
 	TransformDMLToSelect TransformDMLToSelectFunc
 	GenerateRestoreSQL   GenerateRestoreSQLFunc
+	DatabaseCreator      omnianalysis.DatabaseCreator
+	BackupCommenter      omnianalysis.BackupCommenter
 }
 
 // Register registers every non-nil capability in spec for each target engine.
@@ -148,10 +150,6 @@ func mergeEngine(cur *Engine, spec Engine, engine storepb.Engine) {
 		checkDup(cur.Explain != nil, "Explain")
 		cur.Explain = spec.Explain
 	}
-	if spec.ResultLimit != nil {
-		checkDup(cur.ResultLimit != nil, "ResultLimit")
-		cur.ResultLimit = spec.ResultLimit
-	}
 	if spec.ExtractChanged != nil {
 		checkDup(cur.ExtractChanged != nil, "ExtractChanged")
 		cur.ExtractChanged = spec.ExtractChanged
@@ -163,6 +161,14 @@ func mergeEngine(cur *Engine, spec Engine, engine storepb.Engine) {
 	if spec.GenerateRestoreSQL != nil {
 		checkDup(cur.GenerateRestoreSQL != nil, "GenerateRestoreSQL")
 		cur.GenerateRestoreSQL = spec.GenerateRestoreSQL
+	}
+	if spec.DatabaseCreator != nil {
+		checkDup(cur.DatabaseCreator != nil, "DatabaseCreator")
+		cur.DatabaseCreator = spec.DatabaseCreator
+	}
+	if spec.BackupCommenter != nil {
+		checkDup(cur.BackupCommenter != nil, "BackupCommenter")
+		cur.BackupCommenter = spec.BackupCommenter
 	}
 }
 
@@ -194,6 +200,43 @@ func ValidateSQLForEditor(engine storepb.Engine, statement string) (bool, bool, 
 // package init functions before any request runs.
 func HasQueryValidator(engine storepb.Engine) bool {
 	return engines[engine].ValidateQuery != nil
+}
+
+// CreateDatabaseRequest is a database to create and the options it is created with.
+type CreateDatabaseRequest = omnianalysis.CreateDatabaseRequest
+
+// CheckCreateDatabase returns an error for a database engine refuses to create
+// for request. An engine with no creator requires a character set and a
+// collation.
+func CheckCreateDatabase(engine storepb.Engine, request CreateDatabaseRequest) error {
+	creator := engines[engine].DatabaseCreator
+	if creator == nil {
+		return omnianalysis.RequireCharacterSetAndCollation(engine.String(), request)
+	}
+	return creator.CheckCreateDatabase(request)
+}
+
+// CreateDatabaseStatement returns the name of the database engine creates for
+// request and the script that creates it.
+func CreateDatabaseStatement(engine storepb.Engine, request CreateDatabaseRequest) (string, string, error) {
+	creator := engines[engine].DatabaseCreator
+	if creator == nil {
+		return "", "", errors.Errorf("unsupported database type %s", engine)
+	}
+	return omnianalysis.CreatedDatabaseName(creator, request), creator.CreateDatabase(request), nil
+}
+
+// BackupCommentRequest is a backup table and the source its comment records.
+type BackupCommentRequest = omnianalysis.BackupCommentRequest
+
+// BackupCommentStatement returns the statement that records a backup table's
+// source in its comment, or "" for an engine that records none.
+func BackupCommentStatement(engine storepb.Engine, request BackupCommentRequest) (string, error) {
+	commenter := engines[engine].BackupCommenter
+	if commenter == nil {
+		return "", nil
+	}
+	return commenter.BackupComment(request)
 }
 
 // ExtractChangedResources extracts the changed resources from the SQL.
@@ -322,8 +365,20 @@ func ParseStatements(engine storepb.Engine, statement string) ([]ParsedStatement
 	return f(statement)
 }
 
-// GetStatementTypes returns the types of statements in the ASTs.
+// GetStatementTypes returns each type of the statements in the ASTs once, in
+// the order it first appears.
 func GetStatementTypes(engine storepb.Engine, asts []AST) ([]storepb.StatementType, error) {
+	typed, err := GetStatementTypesWithPosition(engine, asts)
+	if err != nil {
+		return nil, err
+	}
+	return uniqueStatementTypes(typed), nil
+}
+
+// GetStatementTypesWithPosition returns the type of each statement in the
+// ASTs, in order, with its one-based end line and its text. A statement the
+// engine does not name is STATEMENT_TYPE_UNSPECIFIED.
+func GetStatementTypesWithPosition(engine storepb.Engine, asts []AST) ([]StatementTypeWithPosition, error) {
 	f := engines[engine].StatementTypes
 	if f == nil {
 		return nil, errors.Errorf("engine %s is not supported", engine)
@@ -389,6 +444,9 @@ type ChangeSummary struct {
 	// A statement that runs after the sheet changes the search path starts with WithSearchPath's
 	// prefix, which the driver splits off and runs before the EXPLAIN.
 	DMLStatements []string
+	// DMLShapes holds the shape of each DMLStatements entry: statements of one
+	// shape differ only in literals, spacing, and comments.
+	DMLShapes []string
 	// DMLCount counts the DML statements, including those DMLStatements omits.
 	DMLCount int
 	// InsertCount counts the rows of INSERT ... VALUES statements.

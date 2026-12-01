@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/bytebase/omni/cockroachdb/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 
@@ -19,9 +20,9 @@ func TestParseSeam(t *testing.T) {
 	asts := base.ExtractASTs(stmts)
 	require.Len(t, asts, 2)
 	for _, a := range asts {
-		_, ok := a.(*AST)
+		parsed, ok := a.(*base.NodeAST[any])
 		require.True(t, ok)
-		require.Equal(t, int32(1), a.ASTStartPosition().Line)
+		require.IsType(t, analysis.ParsedStatement{}, parsed.Node)
 	}
 
 	_, err = base.ParseStatements(storepb.Engine_COCKROACHDB, "SELECT FROM")
@@ -111,17 +112,6 @@ func TestExplainStatementSeam(t *testing.T) {
 
 	_, err := base.ExplainStatement(storepb.Engine_COCKROACHDB, "EXPLAIN ANALYZE SELECT 1", base.ExplainFormatJSON)
 	require.ErrorIs(t, err, base.ErrExplainAnalyzeExecutes)
-}
-
-func TestStatementWithResultLimitSeam(t *testing.T) {
-	for statement, want := range map[string]string{
-		"SELECT * FROM t LIMIT 100": "SELECT * FROM t LIMIT 10",
-		// A CTE wrapper would move AS OF SYSTEM TIME off the top-level statement.
-		"SELECT * FROM t AS OF SYSTEM TIME '-10s'": "SELECT * FROM t AS OF SYSTEM TIME '-10s' LIMIT 10",
-		"SHOW RANGES FROM TABLE t":                 "SHOW RANGES FROM TABLE t",
-	} {
-		require.Equal(t, want, base.StatementWithResultLimit(storepb.Engine_COCKROACHDB, statement, 10, ""))
-	}
 }
 
 func databaseMetadata() *model.DatabaseMetadata {

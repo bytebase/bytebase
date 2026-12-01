@@ -7,7 +7,6 @@ import (
 
 	odriver "github.com/bytebase/omni/driver"
 	oracledriver "github.com/bytebase/omni/oracle/driver"
-	oracleparser "github.com/bytebase/omni/oracle/parser"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -16,6 +15,7 @@ import (
 )
 
 var oracleSpec = spec{
+	explainFormats: oracledriver.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		dataSource := config.DataSource
 		cfg := odriver.Config{
@@ -43,12 +43,12 @@ var oracleSpec = spec{
 		ParseTransactionDirective: true,
 		PassMaxRetries:            true,
 		RefuseCreateDatabase:      true,
-		Preprocess:                withoutSQLPlusCommands,
+		Preprocess:                oracledriver.WithoutSQLPlusCommands,
 	},
 	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
 		return d.QueryHeldConn(
 			ctx,
-			withoutSQLPlusCommands(statement),
+			oracledriver.WithoutSQLPlusCommands(statement),
 			util.OmniQueryOptions(queryContext, true, util.OmniExplainFormat(queryContext.Option.GetExplainFormat(), "TEXT", v1pb.QueryOption_JSON)),
 			util.SessionQueryOptions{WrapOpenError: "failed to open a session"},
 			util.QueryResultOptions{},
@@ -111,33 +111,4 @@ func oracleTLSConfig(dataSource *storepb.DataSource) (*tls.Config, error) {
 	config.InsecureSkipVerify = !dataSource.GetVerifyTlsCertificate()
 	config.VerifyPeerCertificate = nil
 	return config, nil
-}
-
-// withoutSQLPlusCommands blanks the SQL*Plus commands of a script, which Oracle
-// does not execute over a session. They are blanked rather than removed, so
-// every other statement keeps its byte offsets and a logged range still names
-// the script's own text.
-func withoutSQLPlusCommands(script string) string {
-	var commands []oracleparser.Segment
-	for _, segment := range oracleparser.Split(script) {
-		if segment.Kind == oracleparser.SegmentSQLPlusCommand {
-			commands = append(commands, segment)
-		}
-	}
-	if len(commands) == 0 {
-		return script
-	}
-	blanked := []byte(script)
-	for _, command := range commands {
-		end := command.ByteEnd
-		// The command's line break goes with it, so the next statement starts
-		// at its own first character.
-		for end < len(blanked) && (blanked[end] == '\r' || blanked[end] == '\n') {
-			end++
-		}
-		for i := command.ByteStart; i < end; i++ {
-			blanked[i] = ' '
-		}
-	}
-	return string(blanked)
 }

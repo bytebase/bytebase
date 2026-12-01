@@ -25,6 +25,7 @@ const cosmosDBEmulatorKey = "C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVT
 // cosmosdbSpec has no execute: the query language has no statement that
 // changes data, and the omni driver has no Executor.
 var cosmosdbSpec = spec{
+	explainFormats: omnicosmosdb.ExplainFormats(),
 	open: func(ctx context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		cfg, err := cosmosdbConfig(config.DataSource, config.ConnectionContext.DatabaseName)
 		if err != nil {

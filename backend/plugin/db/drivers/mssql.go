@@ -23,6 +23,7 @@ import (
 )
 
 var mssqlSpec = spec{
+	explainFormats: mssqldriver.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		cfg, caFile, err := mssqlConfig(config)
 		if err != nil {

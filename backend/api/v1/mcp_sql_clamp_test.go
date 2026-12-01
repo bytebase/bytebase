@@ -271,18 +271,13 @@ func TestMCPClampRefusesWhatItCannotShowIsARead(t *testing.T) {
 			reason:    "the statement is not a read",
 		},
 		{
-			// Doris nests block comments and omni's Doris lexer does not: it
-			// ends one at the first "*/", so the tail leaks back into the
-			// token stream. What leaks is not a clause, so the statement does
-			// not parse and is refused as a syntax error rather than reaching
-			// the export gate. Doris, which nests, reads the same text as an
-			// export, so the two disagree about what this statement is and it
-			// is refused either way (BOT-93).
+			// Block comments nest in Doris and in omni's Doris lexer, so the
+			// comment ends at the second "*/" and OUTFILE is read (BOT-93).
 			name:      "a nested comment cannot hide a Doris export",
 			engine:    storepb.Engine_DORIS,
 			statement: "SELECT * FROM employee\nINTO /* outer /* inner */ tail */ OUTFILE \"s3://bucket/export/\"\nFORMAT AS PARQUET",
 			refused:   true,
-			reason:    "the statement could not be parsed",
+			reason:    "the statement is not a read",
 		},
 		{
 			name:      "nor can a line comment",
@@ -358,18 +353,10 @@ func TestMCPClampRefusesWhatItCannotShowIsARead(t *testing.T) {
 			statement: "SELECT 1 /* INTO OUTFILE 's3://b/' */",
 		},
 		{
-			// Not "inside a comment" for a NESTED one: omni's Doris lexer ends
-			// a comment at the first "*/", so "OUTFILE */" leaks back into the
-			// token stream, where it parses as nothing and the statement is
-			// refused as a syntax error. Doris itself nests, so this query is
-			// a plain SELECT 1 there (BOT-93). Pinned as the cost of failing
-			// closed on a disagreement rather than guessing which lexer is
-			// right.
-			name:      "a nested comment holding the keyword refuses, though Doris would not",
+			// The keyword sits inside the outer comment, as Doris reads it.
+			name:      "and inside a nested comment",
 			engine:    storepb.Engine_DORIS,
 			statement: "SELECT 1 /* outer /* inner */ OUTFILE */",
-			refused:   true,
-			reason:    "the statement could not be parsed",
 		},
 		{
 			name:      "a read on an engine with no splitter is still classified",

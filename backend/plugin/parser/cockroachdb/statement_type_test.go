@@ -24,5 +24,5 @@ ALTER INDEX t@idx RENAME TO idx2;`
 	}, got)
 
 	_, err = base.GetStatementTypes(storepb.Engine_COCKROACHDB, []base.AST{foreignAST{}})
-	require.ErrorContains(t, err, "expected CockroachDB AST")
+	require.ErrorContains(t, err, "expected an AST from an omni engine")
 }

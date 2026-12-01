@@ -18,12 +18,3 @@ func init() {
 func GetNode(a base.AST) (ast.Node, bool) {
 	return base.ExtractNode[ast.Node](a)
 }
-
-// StatementTypeWithPosition contains statement type and its position information.
-type StatementTypeWithPosition = base.StatementTypeWithPosition
-
-// GetStatementTypes returns statement types with position information.
-// The line numbers are one-based.
-func GetStatementTypes(asts []base.AST) ([]StatementTypeWithPosition, error) {
-	return base.OmniStatementTypesWithPosition(analysis.Engine, asts)
-}

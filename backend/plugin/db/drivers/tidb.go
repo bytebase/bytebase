@@ -15,6 +15,7 @@ import (
 )
 
 var tidbSpec = spec{
+	explainFormats: tidbdriver.ExplainFormats(),
 	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
 		cfg, err := tidbConfig(d, config)
 		if err != nil {

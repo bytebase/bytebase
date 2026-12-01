@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bytebase/omni/oracle/analysis"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -15,11 +16,11 @@ func TestTransformDMLToSelectSeam(t *testing.T) {
 	longTable := strings.Repeat("a", 40)
 	sql := "\nUPDATE " + longTable + " SET c1 = 1 WHERE id = 2;"
 
-	// Oracle 11g truncates backup table names to 30 bytes via tCtx.Version.(*Version).
+	// Oracle 11g truncates backup table names to 30 bytes via tCtx.Version.(*analysis.Version).
 	stmts11g, err := base.TransformDMLToSelect(
 		context.Background(),
 		storepb.Engine_ORACLE,
-		base.TransformContext{Version: &Version{First: 11, Second: 2}},
+		base.TransformContext{Version: &analysis.Version{First: 11, Second: 2}},
 		sql,
 		"HR",
 		"BACKUP",
@@ -37,7 +38,7 @@ func TestTransformDMLToSelectSeam(t *testing.T) {
 	stmts19c, err := base.TransformDMLToSelect(
 		context.Background(),
 		storepb.Engine_ORACLE,
-		base.TransformContext{Version: &Version{First: 19, Second: 0}},
+		base.TransformContext{Version: &analysis.Version{First: 19, Second: 0}},
 		sql,
 		"HR",
 		"BACKUP",

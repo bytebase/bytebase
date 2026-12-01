@@ -37,6 +37,7 @@
       endposition: null
 - statement: |-
     CREATE SCHEMA AUTHORIZATION dbo;
+    GO
     DROP SCHEMA dbo;
   changeType: 1
 - statement: DROP DATABASE MyDB;
@@ -223,6 +224,7 @@
       endposition: null
 - statement: |-
     CREATE SCHEMA Sales;
+    GO
     DROP SCHEMA sales;
     DROP SCHEMA Other;
   want:
@@ -231,7 +233,7 @@
       title: SCHEMA_BACKWARD_COMPATIBILITY
       content: Drop schema master.other may cause incompatibility with the existing data and code
       startposition:
-        line: 3
+        line: 4
         column: 0
       endposition: null
 - statement: |-

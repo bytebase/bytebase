@@ -15,9 +15,11 @@ const VSCODE_GUIDE_URL = `${MCP_SETUP_GUIDE_URL}#vs-code`;
 const EXTERNAL_URL_PLACEHOLDER = "{https://your-bytebase-url.com}";
 
 // Claude Desktop's own labels and file name, shown as that app shows them.
-const DESKTOP_SETTINGS_PATH =
-  "Settings > Desktop app > Extensions > Edit config";
+const DESKTOP_SETTINGS_PATH = "Settings > Desktop app > Extensions";
+const DESKTOP_SETTINGS_SECTION = "Local MCP servers";
+const DESKTOP_SETTINGS_BUTTON = "Edit config";
 const DESKTOP_CONFIG_FILE = "claude_desktop_config.json";
+const DESKTOP_SERVERS_KEY = "mcpServers";
 const DESKTOP_TOOL_ID = "claude-desktop";
 
 // Text the user copies: a command for a terminal, or an entry for a file.
@@ -84,17 +86,18 @@ export function MCPConnectSection() {
         title: "Claude Desktop",
         // claude_desktop_config.json takes only servers Claude starts with a
         // command, so the entry starts the npm package, which forwards to
-        // this instance. Hand-formatted to keep args on one line.
+        // this instance. Hand-formatted to keep args on one line. The trailing
+        // comma makes it valid before the settings the file already holds.
         block: {
           title: DESKTOP_CONFIG_FILE,
           value: [
-            '"mcpServers": {',
+            `"${DESKTOP_SERVERS_KEY}": {`,
             '  "bytebase": {',
             '    "command": "npx",',
             '    "args": ["-y", "@bytebase/bytebase-mcp"],',
             `    "env": { "BYTEBASE_URL": "${base}" }`,
             "  }",
-            "}",
+            "},",
           ].join("\n"),
           wrap: false,
         },
@@ -345,23 +348,40 @@ function DesktopSetup({ toolTitle, block, urlReady }: BlockProps) {
         <li className="pl-1">
           <Trans
             i18nKey="settings.mcp.connect.desktop.open-folder"
-            values={{ path: DESKTOP_SETTINGS_PATH }}
+            values={{
+              path: DESKTOP_SETTINGS_PATH,
+              section: DESKTOP_SETTINGS_SECTION,
+              button: DESKTOP_SETTINGS_BUTTON,
+            }}
             components={{ ui: <span className="font-medium text-main" /> }}
           />
         </li>
+        <li className="pl-1">{t("settings.mcp.connect.desktop.quit")}</li>
         <li className="pl-1">
           <Trans
             i18nKey="settings.mcp.connect.desktop.open-file"
             values={{ file: DESKTOP_CONFIG_FILE }}
-            components={{
-              code: (
-                <code className="rounded-xs bg-control-bg px-1 py-0.5 font-mono text-xs text-main" />
-              ),
-            }}
+            components={{ code: <InlineCode /> }}
           />
+          <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-control-light">
+            <span>
+              <Trans
+                i18nKey="settings.mcp.connect.desktop.other-file"
+                values={{ empty: "{}", key: DESKTOP_SERVERS_KEY }}
+                components={{ code: <InlineCode /> }}
+              />
+            </span>
+            <GuideLink href={DESKTOP_GUIDE_URL}>
+              {t("settings.mcp.connect.desktop.example")}
+            </GuideLink>
+          </p>
         </li>
         <li className="pl-1">
-          {t("settings.mcp.connect.desktop.add")}
+          <Trans
+            i18nKey="settings.mcp.connect.desktop.add"
+            values={{ brace: "{" }}
+            components={{ code: <InlineCode /> }}
+          />
           <div className="mt-2 flex flex-col gap-y-2">
             <ToolBlock
               toolTitle={toolTitle}
@@ -371,11 +391,8 @@ function DesktopSetup({ toolTitle, block, urlReady }: BlockProps) {
           </div>
         </li>
       </ol>
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-control-light">
+      <p className="text-sm text-control-light">
         {t("settings.mcp.connect.desktop.requirement")}
-        <GuideLink href={DESKTOP_GUIDE_URL}>
-          {t("settings.mcp.connect.desktop.example")}
-        </GuideLink>
       </p>
     </div>
   );
@@ -418,6 +435,14 @@ function CodeBlock({
         {value}
       </pre>
     </div>
+  );
+}
+
+function InlineCode({ children }: { readonly children?: ReactNode }) {
+  return (
+    <code className="rounded-xs bg-control-bg px-1 py-0.5 font-mono text-xs text-main">
+      {children}
+    </code>
   );
 }
 

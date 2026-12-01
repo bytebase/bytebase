@@ -281,7 +281,6 @@ func TestOmniAdapterMethods(t *testing.T) {
 		PassIsolation:             true,
 		PassCreateDatabase:        true,
 		PassMaxRetries:            true,
-		ShiftCommandRanges:        true,
 	})
 	require.NoError(t, err)
 	require.Equal(t, int64(3), affected)

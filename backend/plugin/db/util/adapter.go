@@ -4,6 +4,7 @@ package util
 import (
 	"context"
 	"io"
+	"strings"
 	"sync"
 
 	"connectrpc.com/connect"
@@ -131,13 +132,11 @@ type ExecuteConfig struct {
 	PassCreateDatabase bool
 	// PassMaxRetries forwards opts.MaximumRetries to Executor.Execute.
 	PassMaxRetries bool
-	// ShiftCommandRanges maps cleaned-script byte offsets back to the caller's
-	// original script using DirectiveShift.
-	ShiftCommandRanges bool
 	// DefaultTransaction sets Transaction when directives are not parsed.
 	DefaultTransaction omnidriver.TransactionMode
 	// Preprocess transforms the script (after directive stripping) before
-	// passing it to Executor.Execute.
+	// passing it to Executor.Execute. It must keep every byte offset, since
+	// logged command ranges are mapped back to the caller's script through it.
 	Preprocess func(string) string
 	// LoggerOptions appends additional ExecuteLoggerOption values.
 	LoggerOptions []ExecuteLoggerOption
@@ -398,8 +397,9 @@ func (a *OmniAdapter) QueryEphemeralConn(
 	return OmniResultsToQueryResultsWith(results, queryOpts.MaxResultBytes, resultOpts), nil
 }
 
-// BuildExecuteOptions strips configured transaction directives from statement
-// and constructs the matching omni/driver.ExecuteOptions according to cfg.
+// BuildExecuteOptions strips a leading byte order mark and configured
+// transaction directives from statement and constructs the matching
+// omni/driver.ExecuteOptions according to cfg.
 func BuildExecuteOptions(statement string, opts db.ExecuteOptions, cfg ExecuteConfig) (string, omnidriver.ExecuteOptions) {
 	cleaned := statement
 	var txMode omnidriver.TransactionMode
@@ -411,31 +411,26 @@ func BuildExecuteOptions(statement string, opts db.ExecuteOptions, cfg ExecuteCo
 	case cfg.ParseTransactionDirective && (!cfg.SkipDirectiveOnCreateDatabase || !opts.CreateDatabase):
 		txMode, isolation, cleaned = parseTransactionMode(statement)
 	default:
+		cleaned = strings.TrimPrefix(statement, base.ByteOrderMark)
 		txMode = cfg.DefaultTransaction
 	}
 
-	loggerOpts := make([]ExecuteLoggerOption, 0, len(cfg.LoggerOptions)+1)
-	if cfg.ShiftCommandRanges {
-		shift := DirectiveShift(statement, cleaned)
-		loggerOpts = append(loggerOpts, WithCommandRange(func(command omnidriver.Command) *storepb.Range {
-			start, end := shift(command.ByteStart, command.ByteEnd)
-			return &storepb.Range{Start: int32(start), End: int32(end)}
-		}))
-	}
-	if cfg.RangeIncludesTerminator {
-		loggerOpts = append(loggerOpts, WithCommandRange(func(command omnidriver.Command) *storepb.Range {
-			end := command.ByteEnd
-			if end < len(statement) && statement[end] == ';' {
-				end++
-			}
-			return &storepb.Range{Start: int32(command.ByteStart), End: int32(end)}
-		}))
-	}
-	loggerOpts = append(loggerOpts, cfg.LoggerOptions...)
-
+	// A logged range is read against the caller's script (the sheet), not the
+	// script the driver ran without its byte order mark and directive lines.
+	shift := DirectiveShift(statement, cleaned)
 	if cfg.Preprocess != nil {
 		cleaned = cfg.Preprocess(cleaned)
 	}
+	loggerOpts := make([]ExecuteLoggerOption, 0, len(cfg.LoggerOptions)+1)
+	loggerOpts = append(loggerOpts, WithCommandRange(func(command omnidriver.Command) *storepb.Range {
+		end := command.ByteEnd
+		if cfg.RangeIncludesTerminator && end < len(cleaned) && cleaned[end] == ';' {
+			end++
+		}
+		start, end := shift(command.ByteStart, end)
+		return &storepb.Range{Start: int32(start), End: int32(end)}
+	}))
+	loggerOpts = append(loggerOpts, cfg.LoggerOptions...)
 
 	execOpts := omnidriver.ExecuteOptions{
 		Transaction: txMode,
