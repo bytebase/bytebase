@@ -1297,6 +1297,11 @@ message TableMetadata {
   // table with a clustered index, which states its own. SQL Server specific
   // field.
   string data_compression = 44;
+
+  // The storage_parameters are the table's storage parameters, each
+  // "name=value", followed by its TOAST table's named "toast.name".
+  // PostgreSQL specific field.
+  repeated string storage_parameters = 45;
 }
 
 // PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
@@ -1513,6 +1518,10 @@ message TablePartitionMetadata {
 
   // The tablespace is the tablespace a partition is explicitly assigned to.
   optional string tablespace = 17;
+
+  // The storage_parameters are the partition's storage parameters, as a
+  // table's. PostgreSQL specific field.
+  repeated string storage_parameters = 18;
 }
 
 // ColumnMetadata is the metadata for columns.
@@ -2140,6 +2149,14 @@ message IndexMetadata {
   // COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
   // Server specific field.
   string data_compression = 28;
+
+  // Whether the primary key or unique constraint the index backs is
+  // DEFERRABLE. PostgreSQL specific field.
+  bool deferrable = 29;
+
+  // Whether the primary key or unique constraint the index backs is INITIALLY
+  // DEFERRED. PostgreSQL specific field.
+  bool initially_deferred = 30;
 }
 
 // IndexConstraintMetadata is the metadata for a constraint an index enforces.
@@ -2211,6 +2228,12 @@ message ForeignKeyMetadata {
 
   // Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
   bool not_for_replication = 12;
+
+  // Whether the foreign key is DEFERRABLE. PostgreSQL specific field.
+  bool deferrable = 13;
+
+  // Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
+  bool initially_deferred = 14;
 }
 
 // DatabaseSchema is the metadata for databases.

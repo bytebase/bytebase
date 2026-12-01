@@ -491,6 +491,8 @@ func convertStoreIndexMetadata(index *metadatapb.IndexMetadata) *v1pb.IndexMetad
 		KeyBlockSize:      index.KeyBlockSize,
 		WithoutOverlaps:   index.WithoutOverlaps,
 		DataCompression:   index.DataCompression,
+		Deferrable:        index.Deferrable,
+		InitiallyDeferred: index.InitiallyDeferred,
 	}
 }
 
@@ -578,6 +580,7 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 		TiflashLocationLabels:  table.TiflashLocationLabels,
 		Tablespace:             table.Tablespace,
 		HasMaterializedViewLog: table.HasMaterializedViewLog,
+		StorageParameters:      table.StorageParameters,
 		ExcludeConstraints:     convertStoreExcludeConstraints(table.ExcludeConstraints),
 		Unlogged:               table.Unlogged,
 		RowLevelSecurity:       table.RowLevelSecurity,
@@ -626,6 +629,8 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 			NotEnforced:       foreignKey.NotEnforced,
 			NotValidated:      foreignKey.NotValidated,
 			NotForReplication: foreignKey.NotForReplication,
+			Deferrable:        foreignKey.Deferrable,
+			InitiallyDeferred: foreignKey.InitiallyDeferred,
 		})
 	}
 	t.CheckConstraints = convertStoreCheckConstraints(table.CheckConstraints)
@@ -790,6 +795,7 @@ func convertStoreTablePartitionMetadata(partition *metadatapb.TablePartitionMeta
 		Algorithm:          partition.Algorithm,
 		IntervalClause:     partition.IntervalClause,
 		Tablespace:         partition.Tablespace,
+		StorageParameters:  partition.StorageParameters,
 	}
 	switch partition.Type {
 	case metadatapb.TablePartitionMetadata_RANGE:
@@ -1381,6 +1387,8 @@ func convertV1IndexMetadata(index *v1pb.IndexMetadata) *metadatapb.IndexMetadata
 		KeyBlockSize:      index.KeyBlockSize,
 		WithoutOverlaps:   index.WithoutOverlaps,
 		DataCompression:   index.DataCompression,
+		Deferrable:        index.Deferrable,
+		InitiallyDeferred: index.InitiallyDeferred,
 	}
 }
 
@@ -1630,6 +1638,7 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 		RowLevelSecurity:       table.RowLevelSecurity,
 		ForceRowLevelSecurity:  table.ForceRowLevelSecurity,
 		Policies:               convertV1Policies(table.Policies),
+		StorageParameters:      table.StorageParameters,
 		ExcludeConstraints:     convertV1ExcludeConstraints(table.ExcludeConstraints),
 		SystemTime:             convertV1SystemTimeMetadata(table.SystemTime),
 		DataCompression:        table.DataCompression,
@@ -1667,6 +1676,8 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 			NotEnforced:       foreignKey.NotEnforced,
 			NotValidated:      foreignKey.NotValidated,
 			NotForReplication: foreignKey.NotForReplication,
+			Deferrable:        foreignKey.Deferrable,
+			InitiallyDeferred: foreignKey.InitiallyDeferred,
 		})
 	}
 	for _, partition := range table.Partitions {
@@ -1714,6 +1725,7 @@ func convertV1TablePartitionMetadata(tablePartition *v1pb.TablePartitionMetadata
 		Algorithm:          tablePartition.Algorithm,
 		IntervalClause:     tablePartition.IntervalClause,
 		Tablespace:         tablePartition.Tablespace,
+		StorageParameters:  tablePartition.StorageParameters,
 	}
 	switch tablePartition.Type {
 	case v1pb.TablePartitionMetadata_RANGE:
