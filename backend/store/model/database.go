@@ -96,6 +96,12 @@ func NewDatabaseMetadata(
 	isObjectCaseSensitive bool,
 ) *DatabaseMetadata {
 	isDetailCaseSensitive := getIsDetailCaseSensitive(engine)
+	if engine == storepb.Engine_MSSQL {
+		// A SQL Server database compares the names in it by its own catalog
+		// collation, which the sync records; the instance decides database names.
+		isObjectCaseSensitive = metadata.GetCaseSensitiveNames()
+		isDetailCaseSensitive = isObjectCaseSensitive
+	}
 	dbMetadata := &DatabaseMetadata{
 		proto:                 metadata,
 		rawDump:               schema,

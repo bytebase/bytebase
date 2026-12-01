@@ -137,7 +137,7 @@ func (e *StatementAdviseExecutor) runReview(
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
 		ListDatabaseNamesFunc: e.buildListDatabaseNamesFunc(),
 		InstanceID:            instance.ResourceID,
-		IsObjectCaseSensitive: store.IsObjectCaseSensitive(instance),
+		IsObjectCaseSensitive: originMetadata.GetIsObjectCaseSensitive(),
 	})
 	if err != nil {
 		return nil, err

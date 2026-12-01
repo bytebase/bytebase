@@ -943,6 +943,7 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 	m := &metadatapb.DatabaseSchemaMetadata{
 		Name:                  stored.GetName(),
 		PublicSynonyms:        stored.GetPublicSynonyms(),
+		CaseSensitiveNames:    stored.GetCaseSensitiveNames(),
 		CharacterSet:          metadata.CharacterSet,
 		Collation:             metadata.Collation,
 		Owner:                 metadata.Owner,

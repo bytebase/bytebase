@@ -715,9 +715,9 @@ func IsObjectCaseSensitive(instance *InstanceMessage) bool {
 		// name in another case is one Doris rejects.
 		return instance.Metadata.MysqlLowerCaseTableNames == 0
 	case storepb.Engine_MSSQL:
-		// In fact, SQL Server is possible to create a case-sensitive database and case-insensitive database on one instance.
-		// https://www.webucator.com/article/how-to-check-case-sensitivity-in-sql-server/
-		// But by default, SQL Server is case-insensitive.
+		// The server's default collation, which decides database names, is
+		// case-insensitive by default and not synced. The names inside a database
+		// follow its own collation: see model.NewDatabaseMetadata.
 		return false
 	default:
 		return true
