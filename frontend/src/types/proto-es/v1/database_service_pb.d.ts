@@ -3599,6 +3599,14 @@ export declare type MaterializedViewMetadata = Message<"bytebase.v1.Materialized
    * @generated from field: repeated bytebase.v1.TablePartitionMetadata partitions = 10;
    */
   partitions: TablePartitionMetadata[];
+
+  /**
+   * The storage_parameters are the materialized view's storage parameters,
+   * as TableMetadata states a table's. PostgreSQL specific field.
+   *
+   * @generated from field: repeated string storage_parameters = 11;
+   */
+  storageParameters: string[];
 };
 
 /**

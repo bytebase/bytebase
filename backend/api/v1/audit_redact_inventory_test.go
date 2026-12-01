@@ -767,6 +767,7 @@ var auditRecordedFields = []string{
 	"bytebase.v1.MaterializedViewMetadata.comment",
 	"bytebase.v1.MaterializedViewMetadata.definition",
 	"bytebase.v1.MaterializedViewMetadata.name",
+	"bytebase.v1.MaterializedViewMetadata.storage_parameters",
 	"bytebase.v1.MaterializedViewMetadata.tablespace",
 	"bytebase.v1.MoveMySavedQueriesRequest.parent",
 	"bytebase.v1.MoveMySavedQueriesRequest.source_folder",

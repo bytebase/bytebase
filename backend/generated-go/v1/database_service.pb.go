@@ -5941,9 +5941,12 @@ type MaterializedViewMetadata struct {
 	Tablespace string `protobuf:"bytes,9,opt,name=tablespace,proto3" json:"tablespace,omitempty"`
 	// The partitions is the list of partitions of a materialized view's
 	// container. Oracle specific field.
-	Partitions    []*TablePartitionMetadata `protobuf:"bytes,10,rep,name=partitions,proto3" json:"partitions,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Partitions []*TablePartitionMetadata `protobuf:"bytes,10,rep,name=partitions,proto3" json:"partitions,omitempty"`
+	// The storage_parameters are the materialized view's storage parameters,
+	// as TableMetadata states a table's. PostgreSQL specific field.
+	StorageParameters []string `protobuf:"bytes,11,rep,name=storage_parameters,json=storageParameters,proto3" json:"storage_parameters,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *MaterializedViewMetadata) Reset() {
@@ -6042,6 +6045,13 @@ func (x *MaterializedViewMetadata) GetTablespace() string {
 func (x *MaterializedViewMetadata) GetPartitions() []*TablePartitionMetadata {
 	if x != nil {
 		return x.Partitions
+	}
+	return nil
+}
+
+func (x *MaterializedViewMetadata) GetStorageParameters() []string {
+	if x != nil {
+		return x.StorageParameters
 	}
 	return nil
 }
@@ -8755,7 +8765,7 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x10DependencyColumn\x12\x16\n" +
 	"\x06schema\x18\x01 \x01(\tR\x06schema\x12\x14\n" +
 	"\x05table\x18\x02 \x01(\tR\x05table\x12\x16\n" +
-	"\x06column\x18\x03 \x01(\tR\x06column\"\xdf\x03\n" +
+	"\x06column\x18\x03 \x01(\tR\x06column\"\x8e\x04\n" +
 	"\x18MaterializedViewMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
 	"\n" +
@@ -8773,7 +8783,8 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\n" +
 	"partitions\x18\n" +
 	" \x03(\v2#.bytebase.v1.TablePartitionMetadataR\n" +
-	"partitions\"?\n" +
+	"partitions\x12-\n" +
+	"\x12storage_parameters\x18\v \x03(\tR\x11storageParameters\"?\n" +
 	"\x0fDependencyTable\x12\x16\n" +
 	"\x06schema\x18\x01 \x01(\tR\x06schema\x12\x14\n" +
 	"\x05table\x18\x02 \x01(\tR\x05table\"\x95\x03\n" +

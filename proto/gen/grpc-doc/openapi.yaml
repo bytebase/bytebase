@@ -7191,6 +7191,16 @@ paths:
           schema:
             type: string
             title: placement_policy
+        - name: metadata.schemas.materializedViews.storageParameters
+          in: query
+          description: |-
+            The storage_parameters are the materialized view's storage parameters,
+             as TableMetadata states a table's. PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storage_parameters
         - name: metadata.schemas.packages.name
           in: query
           description: The name is the name of a package.
@@ -16450,6 +16460,16 @@ paths:
           schema:
             type: string
             title: placement_policy
+        - name: metadata.schemas.materializedViews.storageParameters
+          in: query
+          description: |-
+            The storage_parameters are the materialized view's storage parameters,
+             as TableMetadata states a table's. PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storage_parameters
         - name: metadata.schemas.packages.name
           in: query
           description: The name is the name of a package.
@@ -33849,6 +33869,14 @@ components:
           description: |-
             The partitions is the list of partitions of a materialized view's
              container. Oracle specific field.
+        storageParameters:
+          type: array
+          items:
+            type: string
+          title: storage_parameters
+          description: |-
+            The storage_parameters are the materialized view's storage parameters,
+             as TableMetadata states a table's. PostgreSQL specific field.
       title: MaterializedViewMetadata
       additionalProperties: false
       description: MaterializedViewMetadata is the metadata for materialized views.

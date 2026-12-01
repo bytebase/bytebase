@@ -9783,6 +9783,7 @@ MaterializedViewMetadata is the metadata for materialized views.
 | columns | [ColumnMetadata](#bytebase-v1-ColumnMetadata) | repeated | The columns is the ordered list of columns in a materialized view. |
 | tablespace | [string](#string) |  | The tablespace is the tablespace of a materialized view&#39;s container. Oracle specific field. |
 | partitions | [TablePartitionMetadata](#bytebase-v1-TablePartitionMetadata) | repeated | The partitions is the list of partitions of a materialized view&#39;s container. Oracle specific field. |
+| storage_parameters | [string](#string) | repeated | The storage_parameters are the materialized view&#39;s storage parameters, as TableMetadata states a table&#39;s. PostgreSQL specific field. |
 
 
 

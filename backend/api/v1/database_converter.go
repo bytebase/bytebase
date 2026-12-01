@@ -350,11 +350,12 @@ func convertStoreDatabaseMetadata(metadata *metadatapb.DatabaseSchemaMetadata, f
 				continue
 			}
 			v1Matview := &v1pb.MaterializedViewMetadata{
-				Name:       matview.Name,
-				Definition: matview.Definition,
-				Comment:    matview.Comment,
-				SkipDump:   matview.SkipDump,
-				Tablespace: matview.Tablespace,
+				Name:              matview.Name,
+				Definition:        matview.Definition,
+				Comment:           matview.Comment,
+				SkipDump:          matview.SkipDump,
+				Tablespace:        matview.Tablespace,
+				StorageParameters: matview.StorageParameters,
 			}
 			for _, column := range matview.Columns {
 				if column == nil {
@@ -1105,11 +1106,12 @@ func convertV1DatabaseMetadata(stored *metadatapb.DatabaseSchemaMetadata, metada
 				continue
 			}
 			storeMaterializedView := &metadatapb.MaterializedViewMetadata{
-				Name:       materializedView.Name,
-				Definition: materializedView.Definition,
-				Comment:    materializedView.Comment,
-				SkipDump:   materializedView.SkipDump,
-				Tablespace: materializedView.Tablespace,
+				Name:              materializedView.Name,
+				Definition:        materializedView.Definition,
+				Comment:           materializedView.Comment,
+				SkipDump:          materializedView.SkipDump,
+				Tablespace:        materializedView.Tablespace,
+				StorageParameters: materializedView.StorageParameters,
 			}
 			for _, column := range materializedView.Columns {
 				if column == nil {

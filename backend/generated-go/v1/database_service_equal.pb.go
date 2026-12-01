@@ -2023,6 +2023,14 @@ func (x *MaterializedViewMetadata) Equal(y *MaterializedViewMetadata) bool {
 			return false
 		}
 	}
+	if len(x.StorageParameters) != len(y.StorageParameters) {
+		return false
+	}
+	for i := 0; i < len(x.StorageParameters); i++ {
+		if x.StorageParameters[i] != y.StorageParameters[i] {
+			return false
+		}
+	}
 	return true
 }
 
