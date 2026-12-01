@@ -384,15 +384,16 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 
 	if v := patch.SyncMetadata; v != nil {
 		metadata, err := protojson.Marshal(&storepb.Instance{
-			Version:                  v.Version,
-			LastSyncTime:             v.LastSyncTime,
-			MysqlLowerCaseTableNames: v.MysqlLowerCaseTableNames,
-			Roles:                    v.Roles,
+			Version:                    v.Version,
+			LastSyncTime:               v.LastSyncTime,
+			MysqlLowerCaseTableNames:   v.MysqlLowerCaseTableNames,
+			CaseSensitiveDatabaseNames: v.CaseSensitiveDatabaseNames,
+			Roles:                      v.Roles,
 		})
 		if err != nil {
 			return nil, err
 		}
-		set.Comma("metadata = (metadata - 'version' - 'lastSyncTime' - 'mysqlLowerCaseTableNames' - 'roles') || ?::jsonb", metadata)
+		set.Comma("metadata = (metadata - 'version' - 'lastSyncTime' - 'mysqlLowerCaseTableNames' - 'caseSensitiveDatabaseNames' - 'roles') || ?::jsonb", metadata)
 	}
 
 	if set.Len() == 0 {
@@ -708,6 +709,12 @@ func validateInstanceDataSources(metadata *storepb.Instance) error {
 // table and view names as written.
 func IsObjectCaseSensitive(instance *InstanceMessage) bool {
 	return omnianalysis.ObjectNamesCaseSensitive(instance.Metadata.GetEngine().String(), instance.Metadata.GetMysqlLowerCaseTableNames())
+}
+
+// IsDatabaseNameCaseSensitive returns whether the instance compares database
+// names as written.
+func IsDatabaseNameCaseSensitive(instance *InstanceMessage) bool {
+	return IsObjectCaseSensitive(instance) || instance.Metadata.GetCaseSensitiveDatabaseNames()
 }
 
 func (s *Store) obfuscateInstance(ctx context.Context, instance *storepb.Instance) (*storepb.Instance, error) {

@@ -56,6 +56,7 @@ func GetResources(
 		GetDatabaseMetadataFunc:       getDatabaseMetadataFunc,
 		ListDatabaseNamesFunc:         listDatabaseNamesFunc,
 		GetLinkedDatabaseMetadataFunc: getLinkedDatabaseMetadataFunc,
+		CaseSensitiveDatabaseNames:    store.IsDatabaseNameCaseSensitive(instance),
 	}, engine, statements, databaseName, defaultSchema, !store.IsObjectCaseSensitive(instance))
 	if err != nil {
 		return nil, err

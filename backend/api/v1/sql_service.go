@@ -981,6 +981,7 @@ func buildQuerySpans(
 			GetDatabaseMetadataFunc:       parsercontext.BuildGetDatabaseMetadataFunc(stores),
 			ListDatabaseNamesFunc:         parsercontext.BuildListDatabaseNamesFunc(stores),
 			GetLinkedDatabaseMetadataFunc: parsercontext.BuildGetLinkedDatabaseMetadataFunc(stores, instance.Metadata.GetEngine()),
+			CaseSensitiveDatabaseNames:    store.IsDatabaseNameCaseSensitive(instance),
 		},
 		instance.Metadata.GetEngine(),
 		statements,
@@ -1843,16 +1844,16 @@ func (s *SQLService) checkExplainAccess(
 }
 
 // findDatabaseAsTyped resolves a database name as a statement spells it. An
-// engine that folds case accepts DB_B for db_b, so there the name is matched
-// case-insensitively against the instance's databases. nil means Bytebase does
-// not track the name.
+// instance that folds database names accepts DB_B for db_b, so there the name
+// is matched case-insensitively against the instance's databases. nil means
+// Bytebase does not track the name.
 func (s *SQLService) findDatabaseAsTyped(ctx context.Context, instance *store.InstanceMessage, name string) (*store.DatabaseMessage, error) {
 	workspace := common.GetWorkspaceIDFromContext(ctx)
 	database, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{Workspace: workspace, InstanceID: &instance.ResourceID, DatabaseName: &name})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to resolve database %q: %v", name, err))
 	}
-	if database != nil || store.IsObjectCaseSensitive(instance) {
+	if database != nil || store.IsDatabaseNameCaseSensitive(instance) {
 		return database, nil
 	}
 	databases, err := s.store.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: workspace, InstanceID: &instance.ResourceID})

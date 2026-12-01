@@ -560,10 +560,13 @@ type Instance struct {
 	Roles                    []*InstanceRole        `protobuf:"bytes,12,rep,name=roles,proto3" json:"roles,omitempty"`
 	// Labels are key-value pairs that can be attached to the instance.
 	// For example, { "org_group": "infrastructure", "environment": "production" }
-	Labels        map[string]string `protobuf:"bytes,13,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Vendor        Vendor            `protobuf:"varint,14,opt,name=vendor,proto3,enum=bytebase.store.Vendor" json:"vendor,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Labels map[string]string `protobuf:"bytes,13,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Vendor Vendor            `protobuf:"varint,14,opt,name=vendor,proto3,enum=bytebase.store.Vendor" json:"vendor,omitempty"`
+	// Whether the server compares database names as written, as SQL Server does
+	// under a case-sensitive server collation.
+	CaseSensitiveDatabaseNames bool `protobuf:"varint,15,opt,name=case_sensitive_database_names,json=caseSensitiveDatabaseNames,proto3" json:"case_sensitive_database_names,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *Instance) Reset() {
@@ -685,6 +688,13 @@ func (x *Instance) GetVendor() Vendor {
 		return x.Vendor
 	}
 	return Vendor_VENDOR_UNSPECIFIED
+}
+
+func (x *Instance) GetCaseSensitiveDatabaseNames() bool {
+	if x != nil {
+		return x.CaseSensitiveDatabaseNames
+	}
+	return false
 }
 
 // InstanceRole is the API message for instance role.
@@ -2043,7 +2053,7 @@ const file_store_instance_proto_rawDesc = "" +
 	"\n" +
 	"\x14store/instance.proto\x12\x0ebytebase.store\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x12store/common.proto\"-\n" +
 	"\rSyncDatabases\x12\x1c\n" +
-	"\tdatabases\x18\x01 \x03(\tR\tdatabases\"\xd9\x05\n" +
+	"\tdatabases\x18\x01 \x03(\tR\tdatabases\"\x9c\x06\n" +
 	"\bInstance\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12.\n" +
 	"\x06engine\x18\x02 \x01(\x0e2\x16.bytebase.store.EngineR\x06engine\x12\x1e\n" +
@@ -2060,7 +2070,8 @@ const file_store_instance_proto_rawDesc = "" +
 	"\x0elast_sync_time\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\flastSyncTime\x122\n" +
 	"\x05roles\x18\f \x03(\v2\x1c.bytebase.store.InstanceRoleR\x05roles\x12<\n" +
 	"\x06labels\x18\r \x03(\v2$.bytebase.store.Instance.LabelsEntryR\x06labels\x12.\n" +
-	"\x06vendor\x18\x0e \x01(\x0e2\x16.bytebase.store.VendorR\x06vendor\x1a9\n" +
+	"\x06vendor\x18\x0e \x01(\x0e2\x16.bytebase.store.VendorR\x06vendor\x12A\n" +
+	"\x1dcase_sensitive_database_names\x18\x0f \x01(\bR\x1acaseSensitiveDatabaseNames\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\b\x10\t\"\xce\x01\n" +
