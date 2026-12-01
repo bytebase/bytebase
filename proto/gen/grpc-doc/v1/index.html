@@ -2224,6 +2224,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.ColumnFamilyMetadata"><span class="badge">M</span>ColumnFamilyMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.ColumnMetadata"><span class="badge">M</span>ColumnMetadata</a>
                 </li>
               
@@ -2285,6 +2289,10 @@
               
                 <li>
                   <a href="#bytebase.v1.DimensionalConfig"><span class="badge">M</span>DimensionalConfig</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.v1.DomainMetadata"><span class="badge">M</span>DomainMetadata</a>
                 </li>
               
                 <li>
@@ -25146,6 +25154,14 @@ was added or enabled were not validated (SQL Server&#39;s WITH NOCHECK). </p></t
 field. </p></td>
                 </tr>
               
+                <tr>
+                  <td>inherited</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the table holds the check constraint only because a table it
+inherits from does. PostgreSQL specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -25227,6 +25243,37 @@ engine does not state it. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The rules is the ICU rules a collation tailors its locale with. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.ColumnFamilyMetadata">ColumnFamilyMetadata</h3>
+        <p>ColumnFamilyMetadata is a CockroachDB column family: the columns stored</p><p>together in one key-value pair.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of the column family. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>columns</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The columns are the columns of the column family. </p></td>
                 </tr>
               
             </tbody>
@@ -25481,6 +25528,14 @@ VERSIONING. MariaDB specific field. </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>Whether the column is SPARSE. SQL Server specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>inherited</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the table has the column only because a table it inherits from
+does. PostgreSQL specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -26265,6 +26320,83 @@ returned and is ignored on input. </p></td>
 
         
       
+        <h3 id="bytebase.v1.DomainMetadata">DomainMetadata</h3>
+        <p>DomainMetadata is the metadata for a PostgreSQL domain.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of a domain. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>base_type</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The base_type is the type the domain is over, with its modifiers,
+schema-qualified when it is not a pg_catalog type. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>collation</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The collation is the collation the domain declares, when it is not its
+base type&#39;s. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>default</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The default is the default expression of a domain. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>not_null</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the domain is NOT NULL. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>check_constraints</td>
+                  <td><a href="#bytebase.v1.CheckConstraintMetadata">CheckConstraintMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The check_constraints is the list of check constraints of a domain. An
+expression ends with NOT VALID for a constraint that has not validated
+existing values. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment is the comment of a domain. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>skip_dump</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether to skip this domain during schema dump operations. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="bytebase.v1.EnumTypeMetadata">EnumTypeMetadata</h3>
         <p></p>
 
@@ -26787,6 +26919,20 @@ added or enabled were not validated (SQL Server&#39;s WITH NOCHECK). </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>deferrable</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the foreign key is DEFERRABLE. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>initially_deferred</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -27474,6 +27620,22 @@ start columns. MariaDB specific field. </p></td>
                   <td><p>The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
 COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
 Server specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>deferrable</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the primary key or unique constraint the index backs is
+DEFERRABLE. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>initially_deferred</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the primary key or unique constraint the index backs is INITIALLY
+DEFERRED. PostgreSQL specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -28429,6 +28591,14 @@ PostgreSQL specific field. </p></td>
                   <td><p>The other_indexes is the list of indexes the schema owns that are on none
 of its tables or materialized views, such as an index on another schema&#39;s
 table or a cluster index. Oracle specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>domains</td>
+                  <td><a href="#bytebase.v1.DomainMetadata">DomainMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The domains is the list of domains in a schema. A column typed by a
+domain names the domain. PostgreSQL specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -29439,6 +29609,32 @@ table with a clustered index, which states its own. SQL Server specific
 field. </p></td>
                 </tr>
               
+                <tr>
+                  <td>storage_parameters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The storage_parameters are the table&#39;s storage parameters, each
+&#34;name=value&#34;, followed by its TOAST table&#39;s named &#34;toast.name&#34;.
+PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>column_families</td>
+                  <td><a href="#bytebase.v1.ColumnFamilyMetadata">ColumnFamilyMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The column_families are the table&#39;s column families, in the order the
+table states them. Empty for a table with one family named primary.
+CockroachDB specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>inherits</td>
+                  <td><a href="#bytebase.v1.DependencyTable">DependencyTable</a></td>
+                  <td>repeated</td>
+                  <td><p>The inherits is the list of tables a table inherits from with INHERITS,
+in the order the table names them. PostgreSQL specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -29598,6 +29794,22 @@ set on the first partition of a table that keeps an explicit template. </p></td>
                   <td><a href="#string">string</a></td>
                   <td>optional</td>
                   <td><p>The tablespace is the tablespace a partition is explicitly assigned to. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>storage_parameters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The storage_parameters are the partition&#39;s storage parameters, as a
+table&#39;s. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>placement_policy</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The placement_policy is the name of the partition&#39;s PLACEMENT POLICY,
+empty when the partition follows its table&#39;s. TiDB specific field. </p></td>
                 </tr>
               
             </tbody>

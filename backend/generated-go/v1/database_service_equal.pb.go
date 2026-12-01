@@ -796,6 +796,53 @@ func (x *SchemaMetadata) Equal(y *SchemaMetadata) bool {
 			return false
 		}
 	}
+	if len(x.Domains) != len(y.Domains) {
+		return false
+	}
+	for i := 0; i < len(x.Domains); i++ {
+		if !x.Domains[i].Equal(y.Domains[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (x *DomainMetadata) Equal(y *DomainMetadata) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Name != y.Name {
+		return false
+	}
+	if x.BaseType != y.BaseType {
+		return false
+	}
+	if x.Collation != y.Collation {
+		return false
+	}
+	if x.Default != y.Default {
+		return false
+	}
+	if x.NotNull != y.NotNull {
+		return false
+	}
+	if len(x.CheckConstraints) != len(y.CheckConstraints) {
+		return false
+	}
+	for i := 0; i < len(x.CheckConstraints); i++ {
+		if !x.CheckConstraints[i].Equal(y.CheckConstraints[i]) {
+			return false
+		}
+	}
+	if x.Comment != y.Comment {
+		return false
+	}
+	if x.SkipDump != y.SkipDump {
+		return false
+	}
 	return true
 }
 
@@ -1394,6 +1441,51 @@ func (x *TableMetadata) Equal(y *TableMetadata) bool {
 	if x.DataCompression != y.DataCompression {
 		return false
 	}
+	if len(x.StorageParameters) != len(y.StorageParameters) {
+		return false
+	}
+	for i := 0; i < len(x.StorageParameters); i++ {
+		if x.StorageParameters[i] != y.StorageParameters[i] {
+			return false
+		}
+	}
+	if len(x.ColumnFamilies) != len(y.ColumnFamilies) {
+		return false
+	}
+	for i := 0; i < len(x.ColumnFamilies); i++ {
+		if !x.ColumnFamilies[i].Equal(y.ColumnFamilies[i]) {
+			return false
+		}
+	}
+	if len(x.Inherits) != len(y.Inherits) {
+		return false
+	}
+	for i := 0; i < len(x.Inherits); i++ {
+		if !x.Inherits[i].Equal(y.Inherits[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (x *ColumnFamilyMetadata) Equal(y *ColumnFamilyMetadata) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Name != y.Name {
+		return false
+	}
+	if len(x.Columns) != len(y.Columns) {
+		return false
+	}
+	for i := 0; i < len(x.Columns); i++ {
+		if x.Columns[i] != y.Columns[i] {
+			return false
+		}
+	}
 	return true
 }
 
@@ -1503,6 +1595,9 @@ func (x *CheckConstraintMetadata) Equal(y *CheckConstraintMetadata) bool {
 		return false
 	}
 	if x.NotForReplication != y.NotForReplication {
+		return false
+	}
+	if x.Inherited != y.Inherited {
 		return false
 	}
 	return true
@@ -1638,6 +1733,17 @@ func (x *TablePartitionMetadata) Equal(y *TablePartitionMetadata) bool {
 	if p, q := x.Tablespace, y.Tablespace; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
 		return false
 	}
+	if len(x.StorageParameters) != len(y.StorageParameters) {
+		return false
+	}
+	for i := 0; i < len(x.StorageParameters); i++ {
+		if x.StorageParameters[i] != y.StorageParameters[i] {
+			return false
+		}
+	}
+	if x.PlacementPolicy != y.PlacementPolicy {
+		return false
+	}
 	return true
 }
 
@@ -1738,6 +1844,9 @@ func (x *ColumnMetadata) Equal(y *ColumnMetadata) bool {
 		return false
 	}
 	if x.Sparse != y.Sparse {
+		return false
+	}
+	if x.Inherited != y.Inherited {
 		return false
 	}
 	return true
@@ -2493,6 +2602,12 @@ func (x *IndexMetadata) Equal(y *IndexMetadata) bool {
 	if x.DataCompression != y.DataCompression {
 		return false
 	}
+	if x.Deferrable != y.Deferrable {
+		return false
+	}
+	if x.InitiallyDeferred != y.InitiallyDeferred {
+		return false
+	}
 	return true
 }
 
@@ -2593,6 +2708,12 @@ func (x *ForeignKeyMetadata) Equal(y *ForeignKeyMetadata) bool {
 		return false
 	}
 	if x.NotForReplication != y.NotForReplication {
+		return false
+	}
+	if x.Deferrable != y.Deferrable {
+		return false
+	}
+	if x.InitiallyDeferred != y.InitiallyDeferred {
 		return false
 	}
 	return true

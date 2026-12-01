@@ -2422,6 +2422,14 @@ paths:
           schema:
             type: boolean
             title: sparse
+        - name: metadata.schemas.tables.columns.inherited
+          in: query
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.tables.indexes.name
           in: query
           description: The name is the name of an index.
@@ -2874,6 +2882,22 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.tables.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.tables.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
         - name: metadata.schemas.tables.engine
           in: query
           description: The engine is the engine of a table.
@@ -3015,6 +3039,18 @@ paths:
           schema:
             type: boolean
             title: not_for_replication
+        - name: metadata.schemas.tables.foreignKeys.deferrable
+          in: query
+          description: Whether the foreign key is DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.tables.foreignKeys.initiallyDeferred
+          in: query
+          description: Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
         - name: metadata.schemas.tables.partitions.name
           in: query
           description: The name is the name of a table partition.
@@ -3520,6 +3556,22 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.tables.partitions.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.tables.partitions.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
         - name: metadata.schemas.tables.partitions.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -3562,6 +3614,14 @@ paths:
           schema:
             type: boolean
             title: not_for_replication
+        - name: metadata.schemas.tables.partitions.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.tables.partitions.excludeConstraints.name
           in: query
           description: The name is the name of an EXCLUDE constraint.
@@ -3629,6 +3689,24 @@ paths:
           schema:
             type: string
             title: tablespace
+        - name: metadata.schemas.tables.partitions.storageParameters
+          in: query
+          description: |-
+            The storage_parameters are the partition's storage parameters, as a
+             table's. PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storage_parameters
+        - name: metadata.schemas.tables.partitions.placementPolicy
+          in: query
+          description: |-
+            The placement_policy is the name of the partition's PLACEMENT POLICY,
+             empty when the partition follows its table's. TiDB specific field.
+          schema:
+            type: string
+            title: placement_policy
         - name: metadata.schemas.tables.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -3671,6 +3749,14 @@ paths:
           schema:
             type: boolean
             title: not_for_replication
+        - name: metadata.schemas.tables.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.tables.owner
           in: query
           description: The owner of the table.
@@ -4051,6 +4137,43 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.tables.storageParameters
+          in: query
+          description: |-
+            The storage_parameters are the table's storage parameters, each
+             "name=value", followed by its TOAST table's named "toast.name".
+             PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storage_parameters
+        - name: metadata.schemas.tables.columnFamilies.name
+          in: query
+          description: The name is the name of the column family.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.tables.columnFamilies.columns
+          in: query
+          description: The columns are the columns of the column family.
+          schema:
+            type: array
+            items:
+              type: string
+            title: columns
+        - name: metadata.schemas.tables.inherits.schema
+          in: query
+          description: The schema is the schema of a reference table.
+          schema:
+            type: string
+            title: schema
+        - name: metadata.schemas.tables.inherits.table
+          in: query
+          description: The table is the name of a reference table.
+          schema:
+            type: string
+            title: table
         - name: metadata.schemas.externalTables.name
           in: query
           description: The name is the name of a external table.
@@ -4302,6 +4425,14 @@ paths:
           schema:
             type: boolean
             title: sparse
+        - name: metadata.schemas.externalTables.columns.inherited
+          in: query
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.externalTables.options
           in: query
           description: |-
@@ -4377,6 +4508,14 @@ paths:
           schema:
             type: boolean
             title: not_for_replication
+        - name: metadata.schemas.externalTables.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.externalTables.pattern
           in: query
           description: |-
@@ -4718,6 +4857,14 @@ paths:
           schema:
             type: boolean
             title: sparse
+        - name: metadata.schemas.views.columns.inherited
+          in: query
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.views.triggers.name
           in: query
           description: The name is the name of the trigger.
@@ -5294,6 +5441,22 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.views.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.views.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
         - name: metadata.schemas.functions.name
           in: query
           description: The name is the name of a function.
@@ -6077,6 +6240,22 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.materializedViews.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.materializedViews.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
         - name: metadata.schemas.materializedViews.skipDump
           in: query
           description: The metadata.schemas.materializedViews.skipDump query parameter.
@@ -6316,6 +6495,14 @@ paths:
           schema:
             type: boolean
             title: sparse
+        - name: metadata.schemas.materializedViews.columns.inherited
+          in: query
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.materializedViews.tablespace
           in: query
           description: |-
@@ -6829,6 +7016,22 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.materializedViews.partitions.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.materializedViews.partitions.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
         - name: metadata.schemas.materializedViews.partitions.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -6871,6 +7074,14 @@ paths:
           schema:
             type: boolean
             title: not_for_replication
+        - name: metadata.schemas.materializedViews.partitions.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.materializedViews.partitions.excludeConstraints.name
           in: query
           description: The name is the name of an EXCLUDE constraint.
@@ -6938,6 +7149,24 @@ paths:
           schema:
             type: string
             title: tablespace
+        - name: metadata.schemas.materializedViews.partitions.storageParameters
+          in: query
+          description: |-
+            The storage_parameters are the partition's storage parameters, as a
+             table's. PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storage_parameters
+        - name: metadata.schemas.materializedViews.partitions.placementPolicy
+          in: query
+          description: |-
+            The placement_policy is the name of the partition's PLACEMENT POLICY,
+             empty when the partition follows its table's. TiDB specific field.
+          schema:
+            type: string
+            title: placement_policy
         - name: metadata.schemas.packages.name
           in: query
           description: The name is the name of a package.
@@ -7884,6 +8113,118 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.otherIndexes.index.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.otherIndexes.index.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
+        - name: metadata.schemas.domains.name
+          in: query
+          description: The name is the name of a domain.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.domains.baseType
+          in: query
+          description: |-
+            The base_type is the type the domain is over, with its modifiers,
+             schema-qualified when it is not a pg_catalog type.
+          schema:
+            type: string
+            title: base_type
+        - name: metadata.schemas.domains.collation
+          in: query
+          description: |-
+            The collation is the collation the domain declares, when it is not its
+             base type's.
+          schema:
+            type: string
+            title: collation
+        - name: metadata.schemas.domains.default
+          in: query
+          description: The default is the default expression of a domain.
+          schema:
+            type: string
+            title: default
+        - name: metadata.schemas.domains.notNull
+          in: query
+          description: Whether the domain is NOT NULL.
+          schema:
+            type: boolean
+            title: not_null
+        - name: metadata.schemas.domains.checkConstraints.name
+          in: query
+          description: The name is the name of a check constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.domains.checkConstraints.expression
+          in: query
+          description: The expression is the expression of a check constraint.
+          schema:
+            type: string
+            title: expression
+        - name: metadata.schemas.domains.checkConstraints.comment
+          in: query
+          description: The comment is the comment of a check constraint.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.domains.checkConstraints.notEnforced
+          in: query
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
+          schema:
+            type: boolean
+            title: not_enforced
+        - name: metadata.schemas.domains.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.domains.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
+        - name: metadata.schemas.domains.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
+        - name: metadata.schemas.domains.comment
+          in: query
+          description: The comment is the comment of a domain.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.domains.skipDump
+          in: query
+          description: Whether to skip this domain during schema dump operations.
+          schema:
+            type: boolean
+            title: skip_dump
         - name: metadata.characterSet
           in: query
           description: The character_set is the character set of a database.
@@ -11316,6 +11657,14 @@ paths:
           schema:
             type: boolean
             title: sparse
+        - name: metadata.schemas.tables.columns.inherited
+          in: query
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.tables.indexes.name
           in: query
           description: The name is the name of an index.
@@ -11768,6 +12117,22 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.tables.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.tables.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
         - name: metadata.schemas.tables.engine
           in: query
           description: The engine is the engine of a table.
@@ -11909,6 +12274,18 @@ paths:
           schema:
             type: boolean
             title: not_for_replication
+        - name: metadata.schemas.tables.foreignKeys.deferrable
+          in: query
+          description: Whether the foreign key is DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.tables.foreignKeys.initiallyDeferred
+          in: query
+          description: Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
         - name: metadata.schemas.tables.partitions.name
           in: query
           description: The name is the name of a table partition.
@@ -12414,6 +12791,22 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.tables.partitions.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.tables.partitions.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
         - name: metadata.schemas.tables.partitions.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -12456,6 +12849,14 @@ paths:
           schema:
             type: boolean
             title: not_for_replication
+        - name: metadata.schemas.tables.partitions.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.tables.partitions.excludeConstraints.name
           in: query
           description: The name is the name of an EXCLUDE constraint.
@@ -12523,6 +12924,24 @@ paths:
           schema:
             type: string
             title: tablespace
+        - name: metadata.schemas.tables.partitions.storageParameters
+          in: query
+          description: |-
+            The storage_parameters are the partition's storage parameters, as a
+             table's. PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storage_parameters
+        - name: metadata.schemas.tables.partitions.placementPolicy
+          in: query
+          description: |-
+            The placement_policy is the name of the partition's PLACEMENT POLICY,
+             empty when the partition follows its table's. TiDB specific field.
+          schema:
+            type: string
+            title: placement_policy
         - name: metadata.schemas.tables.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -12565,6 +12984,14 @@ paths:
           schema:
             type: boolean
             title: not_for_replication
+        - name: metadata.schemas.tables.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.tables.owner
           in: query
           description: The owner of the table.
@@ -12945,6 +13372,43 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.tables.storageParameters
+          in: query
+          description: |-
+            The storage_parameters are the table's storage parameters, each
+             "name=value", followed by its TOAST table's named "toast.name".
+             PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storage_parameters
+        - name: metadata.schemas.tables.columnFamilies.name
+          in: query
+          description: The name is the name of the column family.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.tables.columnFamilies.columns
+          in: query
+          description: The columns are the columns of the column family.
+          schema:
+            type: array
+            items:
+              type: string
+            title: columns
+        - name: metadata.schemas.tables.inherits.schema
+          in: query
+          description: The schema is the schema of a reference table.
+          schema:
+            type: string
+            title: schema
+        - name: metadata.schemas.tables.inherits.table
+          in: query
+          description: The table is the name of a reference table.
+          schema:
+            type: string
+            title: table
         - name: metadata.schemas.externalTables.name
           in: query
           description: The name is the name of a external table.
@@ -13196,6 +13660,14 @@ paths:
           schema:
             type: boolean
             title: sparse
+        - name: metadata.schemas.externalTables.columns.inherited
+          in: query
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.externalTables.options
           in: query
           description: |-
@@ -13271,6 +13743,14 @@ paths:
           schema:
             type: boolean
             title: not_for_replication
+        - name: metadata.schemas.externalTables.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.externalTables.pattern
           in: query
           description: |-
@@ -13612,6 +14092,14 @@ paths:
           schema:
             type: boolean
             title: sparse
+        - name: metadata.schemas.views.columns.inherited
+          in: query
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.views.triggers.name
           in: query
           description: The name is the name of the trigger.
@@ -14188,6 +14676,22 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.views.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.views.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
         - name: metadata.schemas.functions.name
           in: query
           description: The name is the name of a function.
@@ -14971,6 +15475,22 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.materializedViews.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.materializedViews.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
         - name: metadata.schemas.materializedViews.skipDump
           in: query
           description: The metadata.schemas.materializedViews.skipDump query parameter.
@@ -15210,6 +15730,14 @@ paths:
           schema:
             type: boolean
             title: sparse
+        - name: metadata.schemas.materializedViews.columns.inherited
+          in: query
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.materializedViews.tablespace
           in: query
           description: |-
@@ -15723,6 +16251,22 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.materializedViews.partitions.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.materializedViews.partitions.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
         - name: metadata.schemas.materializedViews.partitions.checkConstraints.name
           in: query
           description: The name is the name of a check constraint.
@@ -15765,6 +16309,14 @@ paths:
           schema:
             type: boolean
             title: not_for_replication
+        - name: metadata.schemas.materializedViews.partitions.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.schemas.materializedViews.partitions.excludeConstraints.name
           in: query
           description: The name is the name of an EXCLUDE constraint.
@@ -15832,6 +16384,24 @@ paths:
           schema:
             type: string
             title: tablespace
+        - name: metadata.schemas.materializedViews.partitions.storageParameters
+          in: query
+          description: |-
+            The storage_parameters are the partition's storage parameters, as a
+             table's. PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storage_parameters
+        - name: metadata.schemas.materializedViews.partitions.placementPolicy
+          in: query
+          description: |-
+            The placement_policy is the name of the partition's PLACEMENT POLICY,
+             empty when the partition follows its table's. TiDB specific field.
+          schema:
+            type: string
+            title: placement_policy
         - name: metadata.schemas.packages.name
           in: query
           description: The name is the name of a package.
@@ -16778,6 +17348,118 @@ paths:
           schema:
             type: string
             title: data_compression
+        - name: metadata.schemas.otherIndexes.index.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.otherIndexes.index.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
+        - name: metadata.schemas.domains.name
+          in: query
+          description: The name is the name of a domain.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.domains.baseType
+          in: query
+          description: |-
+            The base_type is the type the domain is over, with its modifiers,
+             schema-qualified when it is not a pg_catalog type.
+          schema:
+            type: string
+            title: base_type
+        - name: metadata.schemas.domains.collation
+          in: query
+          description: |-
+            The collation is the collation the domain declares, when it is not its
+             base type's.
+          schema:
+            type: string
+            title: collation
+        - name: metadata.schemas.domains.default
+          in: query
+          description: The default is the default expression of a domain.
+          schema:
+            type: string
+            title: default
+        - name: metadata.schemas.domains.notNull
+          in: query
+          description: Whether the domain is NOT NULL.
+          schema:
+            type: boolean
+            title: not_null
+        - name: metadata.schemas.domains.checkConstraints.name
+          in: query
+          description: The name is the name of a check constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.domains.checkConstraints.expression
+          in: query
+          description: The expression is the expression of a check constraint.
+          schema:
+            type: string
+            title: expression
+        - name: metadata.schemas.domains.checkConstraints.comment
+          in: query
+          description: The comment is the comment of a check constraint.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.domains.checkConstraints.notEnforced
+          in: query
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
+          schema:
+            type: boolean
+            title: not_enforced
+        - name: metadata.schemas.domains.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.domains.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
+        - name: metadata.schemas.domains.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
+        - name: metadata.schemas.domains.comment
+          in: query
+          description: The comment is the comment of a domain.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.domains.skipDump
+          in: query
+          description: Whether to skip this domain during schema dump operations.
+          schema:
+            type: boolean
+            title: skip_dump
         - name: metadata.characterSet
           in: query
           description: The character_set is the character set of a database.
@@ -25834,6 +26516,12 @@ components:
           description: |-
             Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
              field.
+        inherited:
+          type: boolean
+          title: inherited
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
       title: CheckConstraintMetadata
       additionalProperties: false
       description: CheckConstraintMetadata is the metadata for check constraints.
@@ -26015,6 +26703,24 @@ components:
       title: ColumnCatalog
       additionalProperties: false
       description: Column metadata within a table.
+    bytebase.v1.ColumnFamilyMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the column family.
+        columns:
+          type: array
+          items:
+            type: string
+          title: columns
+          description: The columns are the columns of the column family.
+      title: ColumnFamilyMetadata
+      additionalProperties: false
+      description: |-
+        ColumnFamilyMetadata is a CockroachDB column family: the columns stored
+         together in one key-value pair.
     bytebase.v1.ColumnMetadata:
       type: object
       properties:
@@ -26192,6 +26898,12 @@ components:
           type: boolean
           title: sparse
           description: Whether the column is SPARSE. SQL Server specific field.
+        inherited:
+          type: boolean
+          title: inherited
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
       title: ColumnMetadata
       additionalProperties: false
       description: ColumnMetadata is the metadata for columns.
@@ -28207,6 +28919,53 @@ components:
           description: Projects that could not be enumerated must not be interpreted as empty.
       title: DiscoverNeonBranchesResponse
       additionalProperties: false
+    bytebase.v1.DomainMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a domain.
+        baseType:
+          type: string
+          title: base_type
+          description: |-
+            The base_type is the type the domain is over, with its modifiers,
+             schema-qualified when it is not a pg_catalog type.
+        collation:
+          type: string
+          title: collation
+          description: |-
+            The collation is the collation the domain declares, when it is not its
+             base type's.
+        default:
+          type: string
+          title: default
+          description: The default is the default expression of a domain.
+        notNull:
+          type: boolean
+          title: not_null
+          description: Whether the domain is NOT NULL.
+        checkConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
+          title: check_constraints
+          description: |-
+            The check_constraints is the list of check constraints of a domain. An
+             expression ends with NOT VALID for a constraint that has not validated
+             existing values.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a domain.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this domain during schema dump operations.
+      title: DomainMetadata
+      additionalProperties: false
+      description: DomainMetadata is the metadata for a PostgreSQL domain.
     bytebase.v1.EmailSetting:
       type: object
       anyOf:
@@ -28964,6 +29723,14 @@ components:
           type: boolean
           title: not_for_replication
           description: Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
+        deferrable:
+          type: boolean
+          title: deferrable
+          description: Whether the foreign key is DEFERRABLE. PostgreSQL specific field.
+        initiallyDeferred:
+          type: boolean
+          title: initially_deferred
+          description: Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
       title: ForeignKeyMetadata
       additionalProperties: false
       description: ForeignKeyMetadata is the metadata for foreign keys.
@@ -30125,6 +30892,18 @@ components:
             The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
              COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
              Server specific field.
+        deferrable:
+          type: boolean
+          title: deferrable
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+        initiallyDeferred:
+          type: boolean
+          title: initially_deferred
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
       title: IndexMetadata
       additionalProperties: false
       description: IndexMetadata is the metadata for indexes.
@@ -36772,6 +37551,14 @@ components:
             The other_indexes is the list of indexes the schema owns that are on none
              of its tables or materialized views, such as an index on another schema's
              table or a cluster index. Oracle specific field.
+        domains:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.DomainMetadata'
+          title: domains
+          description: |-
+            The domains is the list of domains in a schema. A column typed by a
+             domain names the domain. PostgreSQL specific field.
       title: SchemaMetadata
       additionalProperties: false
       description: |-
@@ -38589,6 +39376,32 @@ components:
             The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a
              table with a clustered index, which states its own. SQL Server specific
              field.
+        storageParameters:
+          type: array
+          items:
+            type: string
+          title: storage_parameters
+          description: |-
+            The storage_parameters are the table's storage parameters, each
+             "name=value", followed by its TOAST table's named "toast.name".
+             PostgreSQL specific field.
+        columnFamilies:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ColumnFamilyMetadata'
+          title: column_families
+          description: |-
+            The column_families are the table's column families, in the order the
+             table states them. Empty for a table with one family named primary.
+             CockroachDB specific field.
+        inherits:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.DependencyTable'
+          title: inherits
+          description: |-
+            The inherits is the list of tables a table inherits from with INHERITS,
+             in the order the table names them. PostgreSQL specific field.
       title: TableMetadata
       additionalProperties: false
       description: TableMetadata is the metadata for tables.
@@ -38708,6 +39521,20 @@ components:
             - "null"
           title: tablespace
           description: The tablespace is the tablespace a partition is explicitly assigned to.
+        storageParameters:
+          type: array
+          items:
+            type: string
+          title: storage_parameters
+          description: |-
+            The storage_parameters are the partition's storage parameters, as a
+             table's. PostgreSQL specific field.
+        placementPolicy:
+          type: string
+          title: placement_policy
+          description: |-
+            The placement_policy is the name of the partition's PLACEMENT POLICY,
+             empty when the partition follows its table's. TiDB specific field.
       title: TablePartitionMetadata
       additionalProperties: false
       description: TablePartitionMetadata is the metadata for table partitions.
