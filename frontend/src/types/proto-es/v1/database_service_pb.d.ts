@@ -1278,6 +1278,15 @@ export declare type SchemaMetadata = Message<"bytebase.v1.SchemaMetadata"> & {
    * @generated from field: repeated bytebase.v1.DomainMetadata domains = 22;
    */
   domains: DomainMetadata[];
+
+  /**
+   * The user_defined_types is the list of user-defined types in a schema:
+   * alias types and table types. A column or parameter of one names the type.
+   * SQL Server specific field.
+   *
+   * @generated from field: repeated bytebase.v1.UserDefinedTypeMetadata user_defined_types = 23;
+   */
+  userDefinedTypes: UserDefinedTypeMetadata[];
 };
 
 /**
@@ -1285,6 +1294,67 @@ export declare type SchemaMetadata = Message<"bytebase.v1.SchemaMetadata"> & {
  * Use `create(SchemaMetadataSchema)` to create a new message.
  */
 export declare const SchemaMetadataSchema: GenMessage<SchemaMetadata>;
+
+/**
+ * UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:
+ * an alias type over a system type, or a table type, which has columns.
+ *
+ * @generated from message bytebase.v1.UserDefinedTypeMetadata
+ */
+export declare type UserDefinedTypeMetadata = Message<"bytebase.v1.UserDefinedTypeMetadata"> & {
+  /**
+   * The name is the name of a type.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The base_type is the system type an alias type is over, with its length,
+   * precision or scale, such as "varchar(20)".
+   *
+   * @generated from field: string base_type = 2;
+   */
+  baseType: string;
+
+  /**
+   * Whether an alias type allows NULL. A column of the type that states
+   * neither NULL nor NOT NULL takes it.
+   *
+   * @generated from field: bool nullable = 3;
+   */
+  nullable: boolean;
+
+  /**
+   * The columns is the ordered list of a table type's columns. Their
+   * defaults have no names.
+   *
+   * @generated from field: repeated bytebase.v1.ColumnMetadata columns = 4;
+   */
+  columns: ColumnMetadata[];
+
+  /**
+   * The indexes is the list of a table type's indexes, its primary key and
+   * unique constraints among them, which have no names.
+   *
+   * @generated from field: repeated bytebase.v1.IndexMetadata indexes = 5;
+   */
+  indexes: IndexMetadata[];
+
+  /**
+   * The check_constraints is the list of a table type's check constraints,
+   * which have no names.
+   *
+   * @generated from field: repeated bytebase.v1.CheckConstraintMetadata check_constraints = 6;
+   */
+  checkConstraints: CheckConstraintMetadata[];
+};
+
+/**
+ * Describes the message bytebase.v1.UserDefinedTypeMetadata.
+ * Use `create(UserDefinedTypeMetadataSchema)` to create a new message.
+ */
+export declare const UserDefinedTypeMetadataSchema: GenMessage<UserDefinedTypeMetadata>;
 
 /**
  * DomainMetadata is the metadata for a PostgreSQL domain.

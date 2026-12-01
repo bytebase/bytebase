@@ -603,6 +603,7 @@
     - [TessellationConfig](#bytebase-v1-TessellationConfig)
     - [TriggerMetadata](#bytebase-v1-TriggerMetadata)
     - [UpdateDatabaseRequest](#bytebase-v1-UpdateDatabaseRequest)
+    - [UserDefinedTypeMetadata](#bytebase-v1-UserDefinedTypeMetadata)
     - [ViewMetadata](#bytebase-v1-ViewMetadata)
   
     - [ColumnMetadata.IdentityGeneration](#bytebase-v1-ColumnMetadata-IdentityGeneration)
@@ -9984,6 +9985,7 @@ This is the concept of schema in Postgres, but it&#39;s a no-op for MySQL.
 | range_types | [RangeTypeMetadata](#bytebase-v1-RangeTypeMetadata) | repeated | The range_types is the list of user-defined range types in a schema. PostgreSQL specific field. |
 | other_indexes | [SchemaIndexMetadata](#bytebase-v1-SchemaIndexMetadata) | repeated | The other_indexes is the list of indexes the schema owns that are on none of its tables or materialized views, such as an index on another schema&#39;s table or a cluster index. Oracle specific field. |
 | domains | [DomainMetadata](#bytebase-v1-DomainMetadata) | repeated | The domains is the list of domains in a schema. A column typed by a domain names the domain. PostgreSQL specific field. |
+| user_defined_types | [UserDefinedTypeMetadata](#bytebase-v1-UserDefinedTypeMetadata) | repeated | The user_defined_types is the list of user-defined types in a schema: alias types and table types. A column or parameter of one names the type. SQL Server specific field. |
 
 
 
@@ -10384,6 +10386,27 @@ TessellationConfig defines tessellation parameters for spatial indexes.
 
 The database&#39;s `name` field is used to identify the database to update. Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database} |
 | update_mask | [google.protobuf.FieldMask](#google-protobuf-FieldMask) |  | The list of fields to update. |
+
+
+
+
+
+
+<a name="bytebase-v1-UserDefinedTypeMetadata"></a>
+
+### UserDefinedTypeMetadata
+UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:
+an alias type over a system type, or a table type, which has columns.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | The name is the name of a type. |
+| base_type | [string](#string) |  | The base_type is the system type an alias type is over, with its length, precision or scale, such as &#34;varchar(20)&#34;. |
+| nullable | [bool](#bool) |  | Whether an alias type allows NULL. A column of the type that states neither NULL nor NOT NULL takes it. |
+| columns | [ColumnMetadata](#bytebase-v1-ColumnMetadata) | repeated | The columns is the ordered list of a table type&#39;s columns. Their defaults have no names. |
+| indexes | [IndexMetadata](#bytebase-v1-IndexMetadata) | repeated | The indexes is the list of a table type&#39;s indexes, its primary key and unique constraints among them, which have no names. |
+| check_constraints | [CheckConstraintMetadata](#bytebase-v1-CheckConstraintMetadata) | repeated | The check_constraints is the list of a table type&#39;s check constraints, which have no names. |
 
 
 
