@@ -490,3 +490,33 @@ func TestTableMutationsIgnorePartitionAliases(t *testing.T) {
 	a.Equal([]string{"archive", "events"}, schemaMetadata.ListTableNames())
 	a.Equal("archive", schemaMetadata.GetTable("archive").GetProto().GetName())
 }
+
+func TestNewDatabaseMetadataFollowsSQLServerNameCase(t *testing.T) {
+	table := func(name string, columns ...string) *metadatapb.TableMetadata {
+		table := &metadatapb.TableMetadata{Name: name}
+		for _, column := range columns {
+			table.Columns = append(table.Columns, &metadatapb.ColumnMetadata{Name: column})
+		}
+		return table
+	}
+	caseSensitive := NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+		CaseSensitiveNames: true,
+		Schemas: []*metadatapb.SchemaMetadata{
+			{Name: "dbo", Tables: []*metadatapb.TableMetadata{table("T", "pub"), table("t", "A", "a")}},
+		},
+	}, nil, nil, storepb.Engine_MSSQL, false)
+	require.True(t, caseSensitive.GetIsObjectCaseSensitive())
+	schema := caseSensitive.GetSchemaMetadata("dbo")
+	require.Nil(t, caseSensitive.GetSchemaMetadata("DBO"))
+	require.Equal(t, "pub", schema.GetTable("T").GetProto().Columns[0].Name)
+	require.Equal(t, "A", schema.GetTable("t").GetColumn("A").GetProto().Name)
+	require.Equal(t, "a", schema.GetTable("t").GetColumn("a").GetProto().Name)
+
+	caseInsensitive := NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+		Schemas: []*metadatapb.SchemaMetadata{
+			{Name: "dbo", Tables: []*metadatapb.TableMetadata{table("t", "a")}},
+		},
+	}, nil, nil, storepb.Engine_MSSQL, false)
+	require.False(t, caseInsensitive.GetIsObjectCaseSensitive())
+	require.Equal(t, "a", caseInsensitive.GetSchemaMetadata("DBO").GetTable("T").GetColumn("A").GetProto().Name)
+}

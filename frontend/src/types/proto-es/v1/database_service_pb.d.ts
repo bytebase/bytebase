@@ -1270,6 +1270,14 @@ export declare type SchemaMetadata = Message<"bytebase.v1.SchemaMetadata"> & {
    * @generated from field: repeated bytebase.v1.SchemaIndexMetadata other_indexes = 21;
    */
   otherIndexes: SchemaIndexMetadata[];
+
+  /**
+   * The domains is the list of domains in a schema. A column typed by a
+   * domain names the domain. PostgreSQL specific field.
+   *
+   * @generated from field: repeated bytebase.v1.DomainMetadata domains = 22;
+   */
+  domains: DomainMetadata[];
 };
 
 /**
@@ -1277,6 +1285,79 @@ export declare type SchemaMetadata = Message<"bytebase.v1.SchemaMetadata"> & {
  * Use `create(SchemaMetadataSchema)` to create a new message.
  */
 export declare const SchemaMetadataSchema: GenMessage<SchemaMetadata>;
+
+/**
+ * DomainMetadata is the metadata for a PostgreSQL domain.
+ *
+ * @generated from message bytebase.v1.DomainMetadata
+ */
+export declare type DomainMetadata = Message<"bytebase.v1.DomainMetadata"> & {
+  /**
+   * The name is the name of a domain.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The base_type is the type the domain is over, with its modifiers,
+   * schema-qualified when it is not a pg_catalog type.
+   *
+   * @generated from field: string base_type = 2;
+   */
+  baseType: string;
+
+  /**
+   * The collation is the collation the domain declares, when it is not its
+   * base type's.
+   *
+   * @generated from field: string collation = 3;
+   */
+  collation: string;
+
+  /**
+   * The default is the default expression of a domain.
+   *
+   * @generated from field: string default = 4;
+   */
+  default: string;
+
+  /**
+   * Whether the domain is NOT NULL.
+   *
+   * @generated from field: bool not_null = 5;
+   */
+  notNull: boolean;
+
+  /**
+   * The check_constraints is the list of check constraints of a domain. An
+   * expression ends with NOT VALID for a constraint that has not validated
+   * existing values.
+   *
+   * @generated from field: repeated bytebase.v1.CheckConstraintMetadata check_constraints = 6;
+   */
+  checkConstraints: CheckConstraintMetadata[];
+
+  /**
+   * The comment is the comment of a domain.
+   *
+   * @generated from field: string comment = 7;
+   */
+  comment: string;
+
+  /**
+   * Whether to skip this domain during schema dump operations.
+   *
+   * @generated from field: bool skip_dump = 8;
+   */
+  skipDump: boolean;
+};
+
+/**
+ * Describes the message bytebase.v1.DomainMetadata.
+ * Use `create(DomainMetadataSchema)` to create a new message.
+ */
+export declare const DomainMetadataSchema: GenMessage<DomainMetadata>;
 
 /**
  * SynonymMetadata is the metadata for a synonym.
@@ -2368,6 +2449,32 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
    * @generated from field: string data_compression = 44;
    */
   dataCompression: string;
+
+  /**
+   * The storage_parameters are the table's storage parameters, each
+   * "name=value", followed by its TOAST table's named "toast.name".
+   * PostgreSQL specific field.
+   *
+   * @generated from field: repeated string storage_parameters = 45;
+   */
+  storageParameters: string[];
+
+  /**
+   * The column_families are the table's column families, in the order the
+   * table states them. Empty for a table with one family named primary.
+   * CockroachDB specific field.
+   *
+   * @generated from field: repeated bytebase.v1.ColumnFamilyMetadata column_families = 46;
+   */
+  columnFamilies: ColumnFamilyMetadata[];
+
+  /**
+   * The inherits is the list of tables a table inherits from with INHERITS,
+   * in the order the table names them. PostgreSQL specific field.
+   *
+   * @generated from field: repeated bytebase.v1.DependencyTable inherits = 47;
+   */
+  inherits: DependencyTable[];
 };
 
 /**
@@ -2375,6 +2482,34 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
  * Use `create(TableMetadataSchema)` to create a new message.
  */
 export declare const TableMetadataSchema: GenMessage<TableMetadata>;
+
+/**
+ * ColumnFamilyMetadata is a CockroachDB column family: the columns stored
+ * together in one key-value pair.
+ *
+ * @generated from message bytebase.v1.ColumnFamilyMetadata
+ */
+export declare type ColumnFamilyMetadata = Message<"bytebase.v1.ColumnFamilyMetadata"> & {
+  /**
+   * The name is the name of the column family.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The columns are the columns of the column family.
+   *
+   * @generated from field: repeated string columns = 2;
+   */
+  columns: string[];
+};
+
+/**
+ * Describes the message bytebase.v1.ColumnFamilyMetadata.
+ * Use `create(ColumnFamilyMetadataSchema)` to create a new message.
+ */
+export declare const ColumnFamilyMetadataSchema: GenMessage<ColumnFamilyMetadata>;
 
 /**
  * PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
@@ -2558,11 +2693,36 @@ export declare type CheckConstraintMetadata = Message<"bytebase.v1.CheckConstrai
   comment: string;
 
   /**
-   * Whether the check constraint is NOT ENFORCED.
+   * Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+   * NOCHECK CONSTRAINT.
    *
    * @generated from field: bool not_enforced = 4;
    */
   notEnforced: boolean;
+
+  /**
+   * Whether the check constraint is enforced but the rows that existed when it
+   * was added or enabled were not validated (SQL Server's WITH NOCHECK).
+   *
+   * @generated from field: bool not_validated = 5;
+   */
+  notValidated: boolean;
+
+  /**
+   * Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+   * field.
+   *
+   * @generated from field: bool not_for_replication = 6;
+   */
+  notForReplication: boolean;
+
+  /**
+   * Whether the table holds the check constraint only because a table it
+   * inherits from does. PostgreSQL specific field.
+   *
+   * @generated from field: bool inherited = 7;
+   */
+  inherited: boolean;
 };
 
 /**
@@ -2805,6 +2965,22 @@ export declare type TablePartitionMetadata = Message<"bytebase.v1.TablePartition
    * @generated from field: optional string tablespace = 17;
    */
   tablespace?: string | undefined;
+
+  /**
+   * The storage_parameters are the partition's storage parameters, as a
+   * table's. PostgreSQL specific field.
+   *
+   * @generated from field: repeated string storage_parameters = 18;
+   */
+  storageParameters: string[];
+
+  /**
+   * The placement_policy is the name of the partition's PLACEMENT POLICY,
+   * empty when the partition follows its table's. TiDB specific field.
+   *
+   * @generated from field: string placement_policy = 19;
+   */
+  placementPolicy: string;
 };
 
 /**
@@ -3085,6 +3261,13 @@ export declare type ColumnMetadata = Message<"bytebase.v1.ColumnMetadata"> & {
   notSecondary: boolean;
 
   /**
+   * Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+   *
+   * @generated from field: bool is_rowguidcol = 29;
+   */
+  isRowguidcol: boolean;
+
+  /**
    * Whether the column's character set is inherited from its table rather
    * than declared. Unset when the sync did not record it. MySQL and OceanBase
    * specific field.
@@ -3116,6 +3299,14 @@ export declare type ColumnMetadata = Message<"bytebase.v1.ColumnMetadata"> & {
    * @generated from field: bool sparse = 28;
    */
   sparse: boolean;
+
+  /**
+   * Whether the table has the column only because a table it inherits from
+   * does. PostgreSQL specific field.
+   *
+   * @generated from field: bool inherited = 30;
+   */
+  inherited: boolean;
 };
 
 /**
@@ -3597,6 +3788,36 @@ export declare type PackageMetadata = Message<"bytebase.v1.PackageMetadata"> & {
    * @generated from field: string definition = 2;
    */
   definition: string;
+
+  /**
+   * The body of a MariaDB package, unset when it has none. MariaDB's
+   * definition is the specification alone.
+   *
+   * @generated from field: bytebase.v1.PackageBodyMetadata body = 3;
+   */
+  body?: PackageBodyMetadata | undefined;
+
+  /**
+   * MySQL specific metadata, of the specification.
+   *
+   * @generated from field: string character_set_client = 4;
+   */
+  characterSetClient: string;
+
+  /**
+   * @generated from field: string collation_connection = 5;
+   */
+  collationConnection: string;
+
+  /**
+   * @generated from field: string database_collation = 6;
+   */
+  databaseCollation: string;
+
+  /**
+   * @generated from field: string sql_mode = 7;
+   */
+  sqlMode: string;
 };
 
 /**
@@ -3604,6 +3825,42 @@ export declare type PackageMetadata = Message<"bytebase.v1.PackageMetadata"> & {
  * Use `create(PackageMetadataSchema)` to create a new message.
  */
 export declare const PackageMetadataSchema: GenMessage<PackageMetadata>;
+
+/**
+ * PackageBodyMetadata is a MariaDB package's CREATE PACKAGE BODY, with the
+ * session it was created under, which may differ from the specification's.
+ *
+ * @generated from message bytebase.v1.PackageBodyMetadata
+ */
+export declare type PackageBodyMetadata = Message<"bytebase.v1.PackageBodyMetadata"> & {
+  /**
+   * The CREATE PACKAGE BODY statement.
+   *
+   * @generated from field: string definition = 1;
+   */
+  definition: string;
+
+  /**
+   * @generated from field: string character_set_client = 2;
+   */
+  characterSetClient: string;
+
+  /**
+   * @generated from field: string collation_connection = 3;
+   */
+  collationConnection: string;
+
+  /**
+   * @generated from field: string sql_mode = 4;
+   */
+  sqlMode: string;
+};
+
+/**
+ * Describes the message bytebase.v1.PackageBodyMetadata.
+ * Use `create(PackageBodyMetadataSchema)` to create a new message.
+ */
+export declare const PackageBodyMetadataSchema: GenMessage<PackageBodyMetadata>;
 
 /**
  * @generated from message bytebase.v1.TaskMetadata
@@ -4407,6 +4664,22 @@ export declare type IndexMetadata = Message<"bytebase.v1.IndexMetadata"> & {
    * @generated from field: string data_compression = 28;
    */
   dataCompression: string;
+
+  /**
+   * Whether the primary key or unique constraint the index backs is
+   * DEFERRABLE. PostgreSQL specific field.
+   *
+   * @generated from field: bool deferrable = 29;
+   */
+  deferrable: boolean;
+
+  /**
+   * Whether the primary key or unique constraint the index backs is INITIALLY
+   * DEFERRED. PostgreSQL specific field.
+   *
+   * @generated from field: bool initially_deferred = 30;
+   */
+  initiallyDeferred: boolean;
 };
 
 /**
@@ -4562,6 +4835,42 @@ export declare type ForeignKeyMetadata = Message<"bytebase.v1.ForeignKeyMetadata
    * @generated from field: string comment = 9;
    */
   comment: string;
+
+  /**
+   * Whether the foreign key is disabled by SQL Server's NOCHECK CONSTRAINT.
+   *
+   * @generated from field: bool not_enforced = 10;
+   */
+  notEnforced: boolean;
+
+  /**
+   * Whether the foreign key is enforced but the rows that existed when it was
+   * added or enabled were not validated (SQL Server's WITH NOCHECK).
+   *
+   * @generated from field: bool not_validated = 11;
+   */
+  notValidated: boolean;
+
+  /**
+   * Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
+   *
+   * @generated from field: bool not_for_replication = 12;
+   */
+  notForReplication: boolean;
+
+  /**
+   * Whether the foreign key is DEFERRABLE. PostgreSQL specific field.
+   *
+   * @generated from field: bool deferrable = 13;
+   */
+  deferrable: boolean;
+
+  /**
+   * Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
+   *
+   * @generated from field: bool initially_deferred = 14;
+   */
+  initiallyDeferred: boolean;
 };
 
 /**

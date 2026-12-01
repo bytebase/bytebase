@@ -11188,7 +11188,27 @@ components:
         notEnforced:
           type: boolean
           title: not_enforced
-          description: Whether the check constraint is NOT ENFORCED.
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+        notForReplication:
+          type: boolean
+          title: not_for_replication
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+        inherited:
+          type: boolean
+          title: inherited
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
       title: CheckConstraintMetadata
       additionalProperties: false
       description: CheckConstraintMetadata is the metadata for check constraints.
@@ -11370,6 +11390,24 @@ components:
       title: ColumnCatalog
       additionalProperties: false
       description: Column metadata within a table.
+    bytebase.v1.ColumnFamilyMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the column family.
+        columns:
+          type: array
+          items:
+            type: string
+          title: columns
+          description: The columns are the columns of the column family.
+      title: ColumnFamilyMetadata
+      additionalProperties: false
+      description: |-
+        ColumnFamilyMetadata is a CockroachDB column family: the columns stored
+         together in one key-value pair.
     bytebase.v1.ColumnMetadata:
       type: object
       properties:
@@ -11515,6 +11553,10 @@ components:
           type: boolean
           title: not_secondary
           description: Whether the column is NOT SECONDARY. MySQL specific field.
+        isRowguidcol:
+          type: boolean
+          title: is_rowguidcol
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
         characterSetInherited:
           type:
             - boolean
@@ -11543,6 +11585,12 @@ components:
           type: boolean
           title: sparse
           description: Whether the column is SPARSE. SQL Server specific field.
+        inherited:
+          type: boolean
+          title: inherited
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
       title: ColumnMetadata
       additionalProperties: false
       description: ColumnMetadata is the metadata for columns.
@@ -13558,6 +13606,53 @@ components:
           description: Projects that could not be enumerated must not be interpreted as empty.
       title: DiscoverNeonBranchesResponse
       additionalProperties: false
+    bytebase.v1.DomainMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a domain.
+        baseType:
+          type: string
+          title: base_type
+          description: |-
+            The base_type is the type the domain is over, with its modifiers,
+             schema-qualified when it is not a pg_catalog type.
+        collation:
+          type: string
+          title: collation
+          description: |-
+            The collation is the collation the domain declares, when it is not its
+             base type's.
+        default:
+          type: string
+          title: default
+          description: The default is the default expression of a domain.
+        notNull:
+          type: boolean
+          title: not_null
+          description: Whether the domain is NOT NULL.
+        checkConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
+          title: check_constraints
+          description: |-
+            The check_constraints is the list of check constraints of a domain. An
+             expression ends with NOT VALID for a constraint that has not validated
+             existing values.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a domain.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this domain during schema dump operations.
+      title: DomainMetadata
+      additionalProperties: false
+      description: DomainMetadata is the metadata for a PostgreSQL domain.
     bytebase.v1.EmailSetting:
       type: object
       anyOf:
@@ -14301,6 +14396,28 @@ components:
           type: string
           title: comment
           description: The comment is the comment of a foreign key.
+        notEnforced:
+          type: boolean
+          title: not_enforced
+          description: Whether the foreign key is disabled by SQL Server's NOCHECK CONSTRAINT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the foreign key is enforced but the rows that existed when it was
+             added or enabled were not validated (SQL Server's WITH NOCHECK).
+        notForReplication:
+          type: boolean
+          title: not_for_replication
+          description: Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
+        deferrable:
+          type: boolean
+          title: deferrable
+          description: Whether the foreign key is DEFERRABLE. PostgreSQL specific field.
+        initiallyDeferred:
+          type: boolean
+          title: initially_deferred
+          description: Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
       title: ForeignKeyMetadata
       additionalProperties: false
       description: ForeignKeyMetadata is the metadata for foreign keys.
@@ -15462,6 +15579,18 @@ components:
             The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
              COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
              Server specific field.
+        deferrable:
+          type: boolean
+          title: deferrable
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+        initiallyDeferred:
+          type: boolean
+          title: initially_deferred
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
       title: IndexMetadata
       additionalProperties: false
       description: IndexMetadata is the metadata for indexes.
@@ -18699,6 +18828,27 @@ components:
         - OBJECT
         - ARRAY
       description: Object schema data types.
+    bytebase.v1.PackageBodyMetadata:
+      type: object
+      properties:
+        definition:
+          type: string
+          title: definition
+          description: The CREATE PACKAGE BODY statement.
+        characterSetClient:
+          type: string
+          title: character_set_client
+        collationConnection:
+          type: string
+          title: collation_connection
+        sqlMode:
+          type: string
+          title: sql_mode
+      title: PackageBodyMetadata
+      additionalProperties: false
+      description: |-
+        PackageBodyMetadata is a MariaDB package's CREATE PACKAGE BODY, with the
+         session it was created under, which may differ from the specification's.
     bytebase.v1.PackageMetadata:
       type: object
       properties:
@@ -18710,6 +18860,26 @@ components:
           type: string
           title: definition
           description: The definition is the definition of a package.
+        body:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PackageBodyMetadata'
+          title: body
+          description: |-
+            The body of a MariaDB package, unset when it has none. MariaDB's
+             definition is the specification alone.
+        characterSetClient:
+          type: string
+          title: character_set_client
+          description: MySQL specific metadata, of the specification.
+        collationConnection:
+          type: string
+          title: collation_connection
+        databaseCollation:
+          type: string
+          title: database_collation
+        sqlMode:
+          type: string
+          title: sql_mode
       title: PackageMetadata
       additionalProperties: false
       description: PackageMetadata is the metadata for packages.
@@ -22068,6 +22238,14 @@ components:
             The other_indexes is the list of indexes the schema owns that are on none
              of its tables or materialized views, such as an index on another schema's
              table or a cluster index. Oracle specific field.
+        domains:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.DomainMetadata'
+          title: domains
+          description: |-
+            The domains is the list of domains in a schema. A column typed by a
+             domain names the domain. PostgreSQL specific field.
       title: SchemaMetadata
       additionalProperties: false
       description: |-
@@ -23885,6 +24063,32 @@ components:
             The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a
              table with a clustered index, which states its own. SQL Server specific
              field.
+        storageParameters:
+          type: array
+          items:
+            type: string
+          title: storage_parameters
+          description: |-
+            The storage_parameters are the table's storage parameters, each
+             "name=value", followed by its TOAST table's named "toast.name".
+             PostgreSQL specific field.
+        columnFamilies:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ColumnFamilyMetadata'
+          title: column_families
+          description: |-
+            The column_families are the table's column families, in the order the
+             table states them. Empty for a table with one family named primary.
+             CockroachDB specific field.
+        inherits:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.DependencyTable'
+          title: inherits
+          description: |-
+            The inherits is the list of tables a table inherits from with INHERITS,
+             in the order the table names them. PostgreSQL specific field.
       title: TableMetadata
       additionalProperties: false
       description: TableMetadata is the metadata for tables.
@@ -24004,6 +24208,20 @@ components:
             - "null"
           title: tablespace
           description: The tablespace is the tablespace a partition is explicitly assigned to.
+        storageParameters:
+          type: array
+          items:
+            type: string
+          title: storage_parameters
+          description: |-
+            The storage_parameters are the partition's storage parameters, as a
+             table's. PostgreSQL specific field.
+        placementPolicy:
+          type: string
+          title: placement_policy
+          description: |-
+            The placement_policy is the name of the partition's PLACEMENT POLICY,
+             empty when the partition follows its table's. TiDB specific field.
       title: TablePartitionMetadata
       additionalProperties: false
       description: TablePartitionMetadata is the metadata for table partitions.

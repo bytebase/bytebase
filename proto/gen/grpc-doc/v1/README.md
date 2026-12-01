@@ -534,6 +534,7 @@
     - [BoundingBox](#bytebase-v1-BoundingBox)
     - [CheckConstraintMetadata](#bytebase-v1-CheckConstraintMetadata)
     - [CollationMetadata](#bytebase-v1-CollationMetadata)
+    - [ColumnFamilyMetadata](#bytebase-v1-ColumnFamilyMetadata)
     - [ColumnMetadata](#bytebase-v1-ColumnMetadata)
     - [CompositeTypeAttribute](#bytebase-v1-CompositeTypeAttribute)
     - [CompositeTypeMetadata](#bytebase-v1-CompositeTypeMetadata)
@@ -550,6 +551,7 @@
     - [DiffSchemaResponse](#bytebase-v1-DiffSchemaResponse)
     - [DimensionConstraint](#bytebase-v1-DimensionConstraint)
     - [DimensionalConfig](#bytebase-v1-DimensionalConfig)
+    - [DomainMetadata](#bytebase-v1-DomainMetadata)
     - [EnumTypeMetadata](#bytebase-v1-EnumTypeMetadata)
     - [EventMetadata](#bytebase-v1-EventMetadata)
     - [EventTriggerMetadata](#bytebase-v1-EventTriggerMetadata)
@@ -575,6 +577,7 @@
     - [ListDatabasesRequest](#bytebase-v1-ListDatabasesRequest)
     - [ListDatabasesResponse](#bytebase-v1-ListDatabasesResponse)
     - [MaterializedViewMetadata](#bytebase-v1-MaterializedViewMetadata)
+    - [PackageBodyMetadata](#bytebase-v1-PackageBodyMetadata)
     - [PackageMetadata](#bytebase-v1-PackageMetadata)
     - [PeriodMetadata](#bytebase-v1-PeriodMetadata)
     - [PolicyMetadata](#bytebase-v1-PolicyMetadata)
@@ -8877,7 +8880,10 @@ CheckConstraintMetadata is the metadata for check constraints.
 | name | [string](#string) |  | The name is the name of a check constraint. |
 | expression | [string](#string) |  | The expression is the expression of a check constraint. |
 | comment | [string](#string) |  | The comment is the comment of a check constraint. |
-| not_enforced | [bool](#bool) |  | Whether the check constraint is NOT ENFORCED. |
+| not_enforced | [bool](#bool) |  | Whether the check constraint is NOT ENFORCED, or disabled by SQL Server&#39;s NOCHECK CONSTRAINT. |
+| not_validated | [bool](#bool) |  | Whether the check constraint is enforced but the rows that existed when it was added or enabled were not validated (SQL Server&#39;s WITH NOCHECK). |
+| not_for_replication | [bool](#bool) |  | Whether the check constraint is NOT FOR REPLICATION. SQL Server specific field. |
+| inherited | [bool](#bool) |  | Whether the table holds the check constraint only because a table it inherits from does. PostgreSQL specific field. |
 
 
 
@@ -8901,6 +8907,23 @@ CollationMetadata is the metadata for a PostgreSQL collation.
 | comment | [string](#string) |  | The comment is the comment of a collation. |
 | skip_dump | [bool](#bool) |  | Whether to skip this collation during schema dump operations. |
 | rules | [string](#string) |  | The rules is the ICU rules a collation tailors its locale with. |
+
+
+
+
+
+
+<a name="bytebase-v1-ColumnFamilyMetadata"></a>
+
+### ColumnFamilyMetadata
+ColumnFamilyMetadata is a CockroachDB column family: the columns stored
+together in one key-value pair.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | The name is the name of the column family. |
+| columns | [string](#string) | repeated | The columns are the columns of the column family. |
 
 
 
@@ -8947,10 +8970,12 @@ This field is populated when syncing from the database. When empty (e.g., when p
 | default_dropped | [bool](#bool) |  | Whether an explicit ALTER COLUMN DROP DEFAULT removed the default on a nullable column. MySQL, OceanBase and TiDB specific field. |
 | generated_invisible_primary_key | [bool](#bool) |  | Whether the column is a generated invisible primary key (my_row_id). MySQL specific field. |
 | not_secondary | [bool](#bool) |  | Whether the column is NOT SECONDARY. MySQL specific field. |
+| is_rowguidcol | [bool](#bool) |  | Whether the column is its table&#39;s ROWGUIDCOL. SQL Server specific field. |
 | character_set_inherited | [bool](#bool) | optional | Whether the column&#39;s character set is inherited from its table rather than declared. Unset when the sync did not record it. MySQL and OceanBase specific field. |
 | collation_inherited | [bool](#bool) | optional | Whether the column&#39;s collation is inherited from its table rather than declared. Unset when the sync did not record it. MySQL and OceanBase specific field. |
 | without_system_versioning | [bool](#bool) |  | Whether the column of a system-versioned table is declared WITHOUT SYSTEM VERSIONING. MariaDB specific field. |
 | sparse | [bool](#bool) |  | Whether the column is SPARSE. SQL Server specific field. |
+| inherited | [bool](#bool) |  | Whether the table has the column only because a table it inherits from does. PostgreSQL specific field. |
 
 
 
@@ -9234,6 +9259,28 @@ DimensionalConfig defines dimensional and constraint parameters for spatial inde
 
 
 
+<a name="bytebase-v1-DomainMetadata"></a>
+
+### DomainMetadata
+DomainMetadata is the metadata for a PostgreSQL domain.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | The name is the name of a domain. |
+| base_type | [string](#string) |  | The base_type is the type the domain is over, with its modifiers, schema-qualified when it is not a pg_catalog type. |
+| collation | [string](#string) |  | The collation is the collation the domain declares, when it is not its base type&#39;s. |
+| default | [string](#string) |  | The default is the default expression of a domain. |
+| not_null | [bool](#bool) |  | Whether the domain is NOT NULL. |
+| check_constraints | [CheckConstraintMetadata](#bytebase-v1-CheckConstraintMetadata) | repeated | The check_constraints is the list of check constraints of a domain. An expression ends with NOT VALID for a constraint that has not validated existing values. |
+| comment | [string](#string) |  | The comment is the comment of a domain. |
+| skip_dump | [bool](#bool) |  | Whether to skip this domain during schema dump operations. |
+
+
+
+
+
+
 <a name="bytebase-v1-EnumTypeMetadata"></a>
 
 ### EnumTypeMetadata
@@ -9393,6 +9440,11 @@ ForeignKeyMetadata is the metadata for foreign keys.
 | on_update | [string](#string) |  | The on_update is the on update action of a foreign key. |
 | match_type | [string](#string) |  | The match_type is the match type of a foreign key. The match_type is the PostgreSQL specific field. It&#39;s empty string for other databases. |
 | comment | [string](#string) |  | The comment is the comment of a foreign key. |
+| not_enforced | [bool](#bool) |  | Whether the foreign key is disabled by SQL Server&#39;s NOCHECK CONSTRAINT. |
+| not_validated | [bool](#bool) |  | Whether the foreign key is enforced but the rows that existed when it was added or enabled were not validated (SQL Server&#39;s WITH NOCHECK). |
+| not_for_replication | [bool](#bool) |  | Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field. |
+| deferrable | [bool](#bool) |  | Whether the foreign key is DEFERRABLE. PostgreSQL specific field. |
+| initially_deferred | [bool](#bool) |  | Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field. |
 
 
 
@@ -9628,6 +9680,8 @@ IndexMetadata is the metadata for indexes.
 | key_block_size | [int64](#int64) |  | The key_block_size is the index&#39;s KEY_BLOCK_SIZE, 0 when unset. |
 | without_overlaps | [bool](#bool) |  | Whether the key ends in the table&#39;s application-time period, declared WITHOUT OVERLAPS; the last two expressions are then the period&#39;s end and start columns. MariaDB specific field. |
 | data_compression | [string](#string) |  | The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index, COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL Server specific field. |
+| deferrable | [bool](#bool) |  | Whether the primary key or unique constraint the index backs is DEFERRABLE. PostgreSQL specific field. |
+| initially_deferred | [bool](#bool) |  | Whether the primary key or unique constraint the index backs is INITIALLY DEFERRED. PostgreSQL specific field. |
 
 
 
@@ -9735,6 +9789,25 @@ MaterializedViewMetadata is the metadata for materialized views.
 
 
 
+<a name="bytebase-v1-PackageBodyMetadata"></a>
+
+### PackageBodyMetadata
+PackageBodyMetadata is a MariaDB package&#39;s CREATE PACKAGE BODY, with the
+session it was created under, which may differ from the specification&#39;s.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| definition | [string](#string) |  | The CREATE PACKAGE BODY statement. |
+| character_set_client | [string](#string) |  |  |
+| collation_connection | [string](#string) |  |  |
+| sql_mode | [string](#string) |  |  |
+
+
+
+
+
+
 <a name="bytebase-v1-PackageMetadata"></a>
 
 ### PackageMetadata
@@ -9745,6 +9818,11 @@ PackageMetadata is the metadata for packages.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name is the name of a package. |
 | definition | [string](#string) |  | The definition is the definition of a package. |
+| body | [PackageBodyMetadata](#bytebase-v1-PackageBodyMetadata) |  | The body of a MariaDB package, unset when it has none. MariaDB&#39;s definition is the specification alone. |
+| character_set_client | [string](#string) |  | MySQL specific metadata, of the specification. |
+| collation_connection | [string](#string) |  |  |
+| database_collation | [string](#string) |  |  |
+| sql_mode | [string](#string) |  |  |
 
 
 
@@ -9904,6 +9982,7 @@ This is the concept of schema in Postgres, but it&#39;s a no-op for MySQL.
 | collations | [CollationMetadata](#bytebase-v1-CollationMetadata) | repeated | The collations is the list of user-defined collations in a schema. PostgreSQL specific field. |
 | range_types | [RangeTypeMetadata](#bytebase-v1-RangeTypeMetadata) | repeated | The range_types is the list of user-defined range types in a schema. PostgreSQL specific field. |
 | other_indexes | [SchemaIndexMetadata](#bytebase-v1-SchemaIndexMetadata) | repeated | The other_indexes is the list of indexes the schema owns that are on none of its tables or materialized views, such as an index on another schema&#39;s table or a cluster index. Oracle specific field. |
+| domains | [DomainMetadata](#bytebase-v1-DomainMetadata) | repeated | The domains is the list of domains in a schema. A column typed by a domain names the domain. PostgreSQL specific field. |
 
 
 
@@ -10184,6 +10263,9 @@ TableMetadata is the metadata for tables.
 | application_period | [PeriodMetadata](#bytebase-v1-PeriodMetadata) |  | The application-time period of the table, PERIOD FOR name (start, end). MariaDB specific field. |
 | system_time | [SystemTimeMetadata](#bytebase-v1-SystemTimeMetadata) |  | The table&#39;s PERIOD FOR SYSTEM_TIME and system versioning. Unset for a table without the period. SQL Server specific field. |
 | data_compression | [string](#string) |  | The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a table with a clustered index, which states its own. SQL Server specific field. |
+| storage_parameters | [string](#string) | repeated | The storage_parameters are the table&#39;s storage parameters, each &#34;name=value&#34;, followed by its TOAST table&#39;s named &#34;toast.name&#34;. PostgreSQL specific field. |
+| column_families | [ColumnFamilyMetadata](#bytebase-v1-ColumnFamilyMetadata) | repeated | The column_families are the table&#39;s column families, in the order the table states them. Empty for a table with one family named primary. CockroachDB specific field. |
+| inherits | [DependencyTable](#bytebase-v1-DependencyTable) | repeated | The inherits is the list of tables a table inherits from with INHERITS, in the order the table names them. PostgreSQL specific field. |
 
 
 
@@ -10215,6 +10297,8 @@ TablePartitionMetadata is the metadata for table partitions.
 | interval_clause | [string](#string) |  | The interval_clause is the unexpanded TiDB RANGE INTERVAL (...) FIRST ... LAST ... clause. |
 | template_subpartitions | [TablePartitionMetadata](#bytebase-v1-TablePartitionMetadata) | repeated | The template_subpartitions is the OceanBase SUBPARTITION TEMPLATE. It is set on the first partition of a table that keeps an explicit template. |
 | tablespace | [string](#string) | optional | The tablespace is the tablespace a partition is explicitly assigned to. |
+| storage_parameters | [string](#string) | repeated | The storage_parameters are the partition&#39;s storage parameters, as a table&#39;s. PostgreSQL specific field. |
+| placement_policy | [string](#string) |  | The placement_policy is the name of the partition&#39;s PLACEMENT POLICY, empty when the partition follows its table&#39;s. TiDB specific field. |
 
 
 

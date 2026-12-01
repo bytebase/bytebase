@@ -836,6 +836,41 @@ message SchemaMetadata {
   // of its tables or materialized views, such as an index on another schema's
   // table or a cluster index. Oracle specific field.
   repeated SchemaIndexMetadata other_indexes = 21;
+
+  // The domains is the list of domains in a schema. A column typed by a
+  // domain names the domain. PostgreSQL specific field.
+  repeated DomainMetadata domains = 22;
+}
+
+// DomainMetadata is the metadata for a PostgreSQL domain.
+message DomainMetadata {
+  // The name is the name of a domain.
+  string name = 1;
+
+  // The base_type is the type the domain is over, with its modifiers,
+  // schema-qualified when it is not a pg_catalog type.
+  string base_type = 2;
+
+  // The collation is the collation the domain declares, when it is not its
+  // base type's.
+  string collation = 3;
+
+  // The default is the default expression of a domain.
+  string default = 4;
+
+  // Whether the domain is NOT NULL.
+  bool not_null = 5;
+
+  // The check_constraints is the list of check constraints of a domain. An
+  // expression ends with NOT VALID for a constraint that has not validated
+  // existing values.
+  repeated CheckConstraintMetadata check_constraints = 6;
+
+  // The comment is the comment of a domain.
+  string comment = 7;
+
+  // Whether to skip this domain during schema dump operations.
+  bool skip_dump = 8;
 }
 
 // SynonymMetadata is the metadata for a synonym.
@@ -1297,6 +1332,30 @@ message TableMetadata {
   // table with a clustered index, which states its own. SQL Server specific
   // field.
   string data_compression = 44;
+
+  // The storage_parameters are the table's storage parameters, each
+  // "name=value", followed by its TOAST table's named "toast.name".
+  // PostgreSQL specific field.
+  repeated string storage_parameters = 45;
+
+  // The column_families are the table's column families, in the order the
+  // table states them. Empty for a table with one family named primary.
+  // CockroachDB specific field.
+  repeated ColumnFamilyMetadata column_families = 46;
+
+  // The inherits is the list of tables a table inherits from with INHERITS,
+  // in the order the table names them. PostgreSQL specific field.
+  repeated DependencyTable inherits = 47;
+}
+
+// ColumnFamilyMetadata is a CockroachDB column family: the columns stored
+// together in one key-value pair.
+message ColumnFamilyMetadata {
+  // The name is the name of the column family.
+  string name = 1;
+
+  // The columns are the columns of the column family.
+  repeated string columns = 2;
 }
 
 // PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
@@ -1370,8 +1429,21 @@ message CheckConstraintMetadata {
   // The comment is the comment of a check constraint.
   string comment = 3;
 
-  // Whether the check constraint is NOT ENFORCED.
+  // Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+  // NOCHECK CONSTRAINT.
   bool not_enforced = 4;
+
+  // Whether the check constraint is enforced but the rows that existed when it
+  // was added or enabled were not validated (SQL Server's WITH NOCHECK).
+  bool not_validated = 5;
+
+  // Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+  // field.
+  bool not_for_replication = 6;
+
+  // Whether the table holds the check constraint only because a table it
+  // inherits from does. PostgreSQL specific field.
+  bool inherited = 7;
 }
 
 // RuleMetadata is the metadata for a PostgreSQL rule.
@@ -1504,6 +1576,14 @@ message TablePartitionMetadata {
 
   // The tablespace is the tablespace a partition is explicitly assigned to.
   optional string tablespace = 17;
+
+  // The storage_parameters are the partition's storage parameters, as a
+  // table's. PostgreSQL specific field.
+  repeated string storage_parameters = 18;
+
+  // The placement_policy is the name of the partition's PLACEMENT POLICY,
+  // empty when the partition follows its table's. TiDB specific field.
+  string placement_policy = 19;
 }
 
 // ColumnMetadata is the metadata for columns.
@@ -1614,6 +1694,9 @@ message ColumnMetadata {
   // Whether the column is NOT SECONDARY. MySQL specific field.
   bool not_secondary = 24;
 
+  // Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+  bool is_rowguidcol = 29;
+
   // Whether the column's character set is inherited from its table rather
   // than declared. Unset when the sync did not record it. MySQL and OceanBase
   // specific field.
@@ -1630,6 +1713,10 @@ message ColumnMetadata {
 
   // Whether the column is SPARSE. SQL Server specific field.
   bool sparse = 28;
+
+  // Whether the table has the column only because a table it inherits from
+  // does. PostgreSQL specific field.
+  bool inherited = 30;
 }
 
 message GenerationMetadata {
@@ -1801,6 +1888,32 @@ message PackageMetadata {
 
   // The definition is the definition of a package.
   string definition = 2;
+
+  // The body of a MariaDB package, unset when it has none. MariaDB's
+  // definition is the specification alone.
+  PackageBodyMetadata body = 3;
+
+  // MySQL specific metadata, of the specification.
+  string character_set_client = 4;
+
+  string collation_connection = 5;
+
+  string database_collation = 6;
+
+  string sql_mode = 7;
+}
+
+// PackageBodyMetadata is a MariaDB package's CREATE PACKAGE BODY, with the
+// session it was created under, which may differ from the specification's.
+message PackageBodyMetadata {
+  // The CREATE PACKAGE BODY statement.
+  string definition = 1;
+
+  string character_set_client = 2;
+
+  string collation_connection = 3;
+
+  string sql_mode = 4;
 }
 
 message TaskMetadata {
@@ -2102,6 +2215,14 @@ message IndexMetadata {
   // COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
   // Server specific field.
   string data_compression = 28;
+
+  // Whether the primary key or unique constraint the index backs is
+  // DEFERRABLE. PostgreSQL specific field.
+  bool deferrable = 29;
+
+  // Whether the primary key or unique constraint the index backs is INITIALLY
+  // DEFERRED. PostgreSQL specific field.
+  bool initially_deferred = 30;
 }
 
 // IndexConstraintMetadata is the metadata for a constraint an index enforces.
@@ -2163,6 +2284,22 @@ message ForeignKeyMetadata {
 
   // The comment is the comment of a foreign key.
   string comment = 9;
+
+  // Whether the foreign key is disabled by SQL Server's NOCHECK CONSTRAINT.
+  bool not_enforced = 10;
+
+  // Whether the foreign key is enforced but the rows that existed when it was
+  // added or enabled were not validated (SQL Server's WITH NOCHECK).
+  bool not_validated = 11;
+
+  // Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
+  bool not_for_replication = 12;
+
+  // Whether the foreign key is DEFERRABLE. PostgreSQL specific field.
+  bool deferrable = 13;
+
+  // Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
+  bool initially_deferred = 14;
 }
 
 // DatabaseSchema is the metadata for databases.
