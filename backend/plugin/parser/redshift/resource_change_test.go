@@ -27,7 +27,7 @@ UPDATE t1 SET c2 = 2;`
 	require.Equal(t, &base.ChangeSummary{
 		ChangedResources: wantResources,
 		DMLStatements:    []string{"UPDATE t1 SET c2 = 2;"},
-		DMLShapes:        []string{"UPDATE t1 SET c2=?;"},
+		DMLShapes:        []string{"UPDATE t1 SET c2 = ? ;"},
 		DMLCount:         1,
 		InsertCount:      2,
 	}, got)
