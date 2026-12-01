@@ -2012,6 +2012,13 @@ export declare type TriggerMetadata = Message<"bytebase.v1.TriggerMetadata"> & {
    * @generated from field: bool skip_dump = 9;
    */
   skipDump: boolean;
+
+  /**
+   * Whether the trigger is disabled and does not fire.
+   *
+   * @generated from field: bool disabled = 10;
+   */
+  disabled: boolean;
 };
 
 /**

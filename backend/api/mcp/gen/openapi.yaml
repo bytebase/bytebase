@@ -25348,6 +25348,10 @@ components:
           type: boolean
           title: skip_dump
           description: Whether to skip this trigger during schema dump operations.
+        disabled:
+          type: boolean
+          title: disabled
+          description: Whether the trigger is disabled and does not fire.
       title: TriggerMetadata
       additionalProperties: false
     bytebase.v1.UndeleteInstanceRequest:

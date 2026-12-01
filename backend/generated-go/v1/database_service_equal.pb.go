@@ -1178,6 +1178,9 @@ func (x *TriggerMetadata) Equal(y *TriggerMetadata) bool {
 	if x.SkipDump != y.SkipDump {
 		return false
 	}
+	if x.Disabled != y.Disabled {
+		return false
+	}
 	return true
 }
 

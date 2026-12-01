@@ -10364,6 +10364,7 @@ TessellationConfig defines tessellation parameters for spatial indexes.
 | collation_connection | [string](#string) |  | The collation used for the connection when creating the trigger. |
 | comment | [string](#string) |  | The comment describing the trigger. |
 | skip_dump | [bool](#bool) |  | Whether to skip this trigger during schema dump operations. |
+| disabled | [bool](#bool) |  | Whether the trigger is disabled and does not fire. |
 
 
 

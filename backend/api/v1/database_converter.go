@@ -744,6 +744,7 @@ func convertStoreTriggerMetadata(trigger *metadatapb.TriggerMetadata) *v1pb.Trig
 		CollationConnection: trigger.CollationConnection,
 		Comment:             trigger.Comment,
 		SkipDump:            trigger.SkipDump,
+		Disabled:            trigger.Disabled,
 	}
 }
 
@@ -1759,6 +1760,7 @@ func convertV1TriggerMetadata(trigger *v1pb.TriggerMetadata) *metadatapb.Trigger
 		CollationConnection: trigger.CollationConnection,
 		Comment:             trigger.Comment,
 		SkipDump:            trigger.SkipDump,
+		Disabled:            trigger.Disabled,
 	}
 }
 

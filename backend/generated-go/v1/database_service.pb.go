@@ -3767,7 +3767,9 @@ type TriggerMetadata struct {
 	// The comment describing the trigger.
 	Comment string `protobuf:"bytes,8,opt,name=comment,proto3" json:"comment,omitempty"`
 	// Whether to skip this trigger during schema dump operations.
-	SkipDump      bool `protobuf:"varint,9,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	SkipDump bool `protobuf:"varint,9,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	// Whether the trigger is disabled and does not fire.
+	Disabled      bool `protobuf:"varint,10,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3861,6 +3863,13 @@ func (x *TriggerMetadata) GetComment() string {
 func (x *TriggerMetadata) GetSkipDump() bool {
 	if x != nil {
 		return x.SkipDump
+	}
+	return false
+}
+
+func (x *TriggerMetadata) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
 	}
 	return false
 }
@@ -8497,7 +8506,7 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x06extend\x18\x11 \x01(\bR\x06extend\x12\x18\n" +
 	"\asession\x18\x12 \x01(\bR\asession\x12\x18\n" +
 	"\asharded\x18\x13 \x01(\bR\asharded\x12\x1a\n" +
-	"\bunlogged\x18\x14 \x01(\bR\bunlogged\"\x9e\x02\n" +
+	"\bunlogged\x18\x14 \x01(\bR\bunlogged\"\xba\x02\n" +
 	"\x0fTriggerMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05event\x18\x02 \x01(\tR\x05event\x12\x16\n" +
@@ -8507,7 +8516,9 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x14character_set_client\x18\x06 \x01(\tR\x12characterSetClient\x121\n" +
 	"\x14collation_connection\x18\a \x01(\tR\x13collationConnection\x12\x18\n" +
 	"\acomment\x18\b \x01(\tR\acomment\x12\x1b\n" +
-	"\tskip_dump\x18\t \x01(\bR\bskipDump\"\xff\x03\n" +
+	"\tskip_dump\x18\t \x01(\bR\bskipDump\x12\x1a\n" +
+	"\bdisabled\x18\n" +
+	" \x01(\bR\bdisabled\"\xff\x03\n" +
 	"\x15ExternalTableMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x120\n" +
 	"\x14external_server_name\x18\x02 \x01(\tR\x12externalServerName\x124\n" +

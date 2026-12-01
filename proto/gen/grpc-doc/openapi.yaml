@@ -3829,6 +3829,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.tables.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.tables.skipDump
           in: query
           description: Whether to skip this table during schema dump operations.
@@ -4580,6 +4586,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.externalTables.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.externalTables.autoRefresh
           in: query
           description: |-
@@ -4921,6 +4933,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.views.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.views.skipDump
           in: query
           description: The metadata.schemas.views.skipDump query parameter.
@@ -5788,6 +5806,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.materializedViews.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.materializedViews.indexes.name
           in: query
           description: The name is the name of an index.
@@ -13064,6 +13088,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.tables.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.tables.skipDump
           in: query
           description: Whether to skip this table during schema dump operations.
@@ -13815,6 +13845,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.externalTables.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.externalTables.autoRefresh
           in: query
           description: |-
@@ -14156,6 +14192,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.views.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.views.skipDump
           in: query
           description: The metadata.schemas.views.skipDump query parameter.
@@ -15023,6 +15065,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.materializedViews.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.materializedViews.indexes.name
           in: query
           description: The name is the name of an index.
@@ -40661,6 +40709,10 @@ components:
           type: boolean
           title: skip_dump
           description: Whether to skip this trigger during schema dump operations.
+        disabled:
+          type: boolean
+          title: disabled
+          description: Whether the trigger is disabled and does not fire.
       title: TriggerMetadata
       additionalProperties: false
     bytebase.v1.UndeleteInstanceRequest:

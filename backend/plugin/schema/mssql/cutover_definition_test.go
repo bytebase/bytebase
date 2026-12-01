@@ -19,6 +19,7 @@ func factsMetadata() (*metadatapb.DatabaseSchemaMetadata, *metadatapb.DatabaseSc
 			{
 				Name:     "dbo",
 				SkipDump: true,
+				Comment:  "schema comment",
 				Synonyms: []*metadatapb.SynonymMetadata{{Name: "syn", TargetSchema: "dbo", TargetName: "t"}},
 				Sequences: []*metadatapb.SequenceMetadata{{
 					Name: "seq", DataType: "bigint", Start: "1", Comment: "seq comment",
@@ -32,9 +33,12 @@ func factsMetadata() (*metadatapb.DatabaseSchemaMetadata, *metadatapb.DatabaseSc
 						{Name: "v", Type: "int", Default: "((1))", DefaultConstraintName: "DF_t_v"},
 					},
 					Indexes: []*metadatapb.IndexMetadata{
-						{Name: "PK_t", Type: "CLUSTERED", Primary: true, Unique: true, IsConstraint: true, Expressions: []string{"id"}},
+						{Name: "PK_t", Type: "CLUSTERED", Primary: true, Unique: true, IsConstraint: true, Expressions: []string{"id"}, Comment: "key comment"},
+						{Name: "IX_t_v", Type: "NONCLUSTERED", Expressions: []string{"v"}, Comment: "index comment"},
 					},
-					Triggers: []*metadatapb.TriggerMetadata{{Name: "trg", Body: "CREATE TRIGGER [dbo].[trg] ON [dbo].[t] AFTER INSERT AS SELECT 1"}},
+					CheckConstraints: []*metadatapb.CheckConstraintMetadata{{Name: "CK_t_v", Expression: "([v]>(0))", Comment: "check comment"}},
+					ForeignKeys:      []*metadatapb.ForeignKeyMetadata{{Name: "FK_t_v", Columns: []string{"v"}, ReferencedSchema: "dbo", ReferencedTable: "t", ReferencedColumns: []string{"id"}, Comment: "fk comment"}},
+					Triggers:         []*metadatapb.TriggerMetadata{{Name: "trg", Body: "CREATE TRIGGER [dbo].[trg] ON [dbo].[t] AFTER INSERT AS SELECT 1"}},
 				}},
 				Views: []*metadatapb.ViewMetadata{{
 					Name:       "v",
@@ -70,7 +74,10 @@ func factsMetadata() (*metadatapb.DatabaseSchemaMetadata, *metadatapb.DatabaseSc
 					},
 					Indexes: []*metadatapb.IndexMetadata{
 						{Name: "PK_t", Type: "CLUSTERED", Primary: true, Unique: true, IsConstraint: true, Expressions: []string{"id"}},
+						{Name: "IX_t_v", Type: "NONCLUSTERED", Expressions: []string{"v"}},
 					},
+					CheckConstraints: []*metadatapb.CheckConstraintMetadata{{Name: "CK_t_v", Expression: "([v]>(0))"}},
+					ForeignKeys:      []*metadatapb.ForeignKeyMetadata{{Name: "FK_t_v", Columns: []string{"v"}, ReferencedSchema: "dbo", ReferencedTable: "t", ReferencedColumns: []string{"id"}}},
 				}},
 				Views: []*metadatapb.ViewMetadata{{
 					Name:       "v",
@@ -123,7 +130,9 @@ func TestDefinitionPreservesUnrenderedFacts(t *testing.T) {
 	require.Len(t, s.Sequences, 1)
 	require.Len(t, s.Synonyms, 1)
 	require.True(t, s.Tables[0].SkipDump)
+	require.Equal(t, "schema comment", s.Comment)
 	require.Equal(t, "table comment", s.Tables[0].Comment)
+	require.Equal(t, "key comment", s.Tables[0].Indexes[0].Comment)
 	require.Len(t, s.Tables[0].Triggers, 1)
 	require.Equal(t, "DF_t_v", s.Tables[0].Columns[1].DefaultConstraintName)
 	require.True(t, s.Views[0].SkipDump)

@@ -1138,6 +1138,9 @@ message TriggerMetadata {
 
   // Whether to skip this trigger during schema dump operations.
   bool skip_dump = 9;
+
+  // Whether the trigger is disabled and does not fire.
+  bool disabled = 10;
 }
 
 message ExternalTableMetadata {
