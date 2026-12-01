@@ -592,6 +592,9 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 	if p := table.ApplicationPeriod; p != nil {
 		t.ApplicationPeriod = &v1pb.PeriodMetadata{Name: p.Name, StartColumn: p.StartColumn, EndColumn: p.EndColumn}
 	}
+	for _, family := range table.ColumnFamilies {
+		t.ColumnFamilies = append(t.ColumnFamilies, &v1pb.ColumnFamilyMetadata{Name: family.Name, Columns: family.Columns})
+	}
 	for _, partition := range table.Partitions {
 		if partition == nil {
 			continue
@@ -796,6 +799,7 @@ func convertStoreTablePartitionMetadata(partition *metadatapb.TablePartitionMeta
 		IntervalClause:     partition.IntervalClause,
 		Tablespace:         partition.Tablespace,
 		StorageParameters:  partition.StorageParameters,
+		PlacementPolicy:    partition.PlacementPolicy,
 	}
 	switch partition.Type {
 	case metadatapb.TablePartitionMetadata_RANGE:
@@ -1647,6 +1651,9 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 	if p := table.ApplicationPeriod; p != nil {
 		t.ApplicationPeriod = &metadatapb.PeriodMetadata{Name: p.Name, StartColumn: p.StartColumn, EndColumn: p.EndColumn}
 	}
+	for _, family := range table.ColumnFamilies {
+		t.ColumnFamilies = append(t.ColumnFamilies, &metadatapb.ColumnFamilyMetadata{Name: family.Name, Columns: family.Columns})
+	}
 	for _, column := range table.Columns {
 		if column == nil {
 			continue
@@ -1727,6 +1734,7 @@ func convertV1TablePartitionMetadata(tablePartition *v1pb.TablePartitionMetadata
 		IntervalClause:     tablePartition.IntervalClause,
 		Tablespace:         tablePartition.Tablespace,
 		StorageParameters:  tablePartition.StorageParameters,
+		PlacementPolicy:    tablePartition.PlacementPolicy,
 	}
 	switch tablePartition.Type {
 	case v1pb.TablePartitionMetadata_RANGE:

@@ -1302,6 +1302,21 @@ message TableMetadata {
   // "name=value", followed by its TOAST table's named "toast.name".
   // PostgreSQL specific field.
   repeated string storage_parameters = 45;
+
+  // The column_families are the table's column families, in the order the
+  // table states them. Empty for a table with one family named primary.
+  // CockroachDB specific field.
+  repeated ColumnFamilyMetadata column_families = 46;
+}
+
+// ColumnFamilyMetadata is a CockroachDB column family: the columns stored
+// together in one key-value pair.
+message ColumnFamilyMetadata {
+  // The name is the name of the column family.
+  string name = 1;
+
+  // The columns are the columns of the column family.
+  repeated string columns = 2;
 }
 
 // PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
@@ -1522,6 +1537,10 @@ message TablePartitionMetadata {
   // The storage_parameters are the partition's storage parameters, as a
   // table's. PostgreSQL specific field.
   repeated string storage_parameters = 18;
+
+  // The placement_policy is the name of the partition's PLACEMENT POLICY,
+  // empty when the partition follows its table's. TiDB specific field.
+  string placement_policy = 19;
 }
 
 // ColumnMetadata is the metadata for columns.
