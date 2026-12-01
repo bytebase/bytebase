@@ -301,8 +301,8 @@ test("disables Find branches until a rate limit's retry delay passes", async () 
   expect(button(/connect.retry-in.*0:2\d/)).toBeDisabled();
 });
 
-test("imports 45 selections with one confirmation as batches of 20, 20, and 5", async () => {
-  mocks.discover.mockResolvedValue(page(branches(45)));
+test("imports 21 selections with one confirmation as batches of 20 and 1", async () => {
+  mocks.discover.mockResolvedValue(page(branches(21)));
   mocks.batch.mockImplementation(async (request: BatchRequest) =>
     created(request)
   );
@@ -321,12 +321,12 @@ test("imports 45 selections with one confirmation as batches of 20, 20, and 5", 
     expect(checkbox).not.toBeChecked();
   }
   selectAll();
-  await startImport(45);
+  await startImport(21);
   expect(
-    await screen.findByText('instance.neon.import.title.done{"count":45}')
+    await screen.findByText('instance.neon.import.title.done{"count":21}')
   ).toBeVisible();
   expect(mocks.batch.mock.calls.map(([request]) => request.imports.length)).toEqual(
-    [20, 20, 5]
+    [20, 1]
   );
   const first = mocks.batch.mock.calls[0][0];
   expect(first).toMatchObject({

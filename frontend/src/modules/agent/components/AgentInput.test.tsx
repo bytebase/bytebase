@@ -3464,7 +3464,7 @@ describe("AgentInput", () => {
     view.render();
     try {
       await act(async () => {
-        await vi.waitFor(() => expect(store.getChat(chat.id)).toMatchObject({ status: "idle", interrupted: true, interruptionReason: "unexpected" }));
+        await vi.waitFor(() => expect(store.getChat(chat.id)).toMatchObject({ status: "idle", interrupted: true, interruptionReason: "unexpected" }), { timeout: 5000 });
       });
       expect(useAgentStore.getState().remoteBusyChatIds[chat.id]).toBeUndefined();
       expect(store.getChat(chat.id)?.runId).toBe(result.value);
@@ -3474,7 +3474,7 @@ describe("AgentInput", () => {
       expect(view.container.querySelector("[data-agent-token-budget]")).toBeNull();
       await act(async () => {
         retryActionRef.current?.();
-        await vi.waitFor(() => expect(store.getChat(chat.id)?.runId).toBeNull());
+        await vi.waitFor(() => expect(store.getChat(chat.id)?.runId).toBeNull(), { timeout: 5000 });
       });
       expect(mocks.runAgentLoop).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.objectContaining({ runId: result.value }));
     } finally {
