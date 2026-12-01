@@ -28,7 +28,7 @@ var databricksSpec = spec{
 		return d.QueryHeldConn(
 			ctx,
 			statement,
-			util.OmniQueryOptions(queryContext, true, queryContext.Option.GetExplainFormat().String()),
+			util.OmniQueryOptions(queryContext, true),
 			util.SessionQueryOptions{},
 			util.QueryResultOptions{},
 		)

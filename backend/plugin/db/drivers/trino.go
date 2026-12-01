@@ -42,7 +42,7 @@ var trinoSpec = spec{
 		return d.QueryHeldConn(
 			ctx,
 			statement,
-			util.OmniQueryOptions(queryContext, true, util.OmniExplainFormat(queryContext.Option.GetExplainFormat(), "", v1pb.QueryOption_TEXT, v1pb.QueryOption_JSON)),
+			util.OmniQueryOptions(queryContext, true),
 			util.SessionQueryOptions{WrapOpenError: "failed to open a session"},
 			// A statement that reports no count (DDL, SET SESSION) shows
 			// "Affected Rows 0".

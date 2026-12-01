@@ -804,6 +804,57 @@ func (x *SchemaMetadata) Equal(y *SchemaMetadata) bool {
 			return false
 		}
 	}
+	if len(x.UserDefinedTypes) != len(y.UserDefinedTypes) {
+		return false
+	}
+	for i := 0; i < len(x.UserDefinedTypes); i++ {
+		if !x.UserDefinedTypes[i].Equal(y.UserDefinedTypes[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (x *UserDefinedTypeMetadata) Equal(y *UserDefinedTypeMetadata) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Name != y.Name {
+		return false
+	}
+	if x.BaseType != y.BaseType {
+		return false
+	}
+	if x.Nullable != y.Nullable {
+		return false
+	}
+	if len(x.Columns) != len(y.Columns) {
+		return false
+	}
+	for i := 0; i < len(x.Columns); i++ {
+		if !x.Columns[i].Equal(y.Columns[i]) {
+			return false
+		}
+	}
+	if len(x.Indexes) != len(y.Indexes) {
+		return false
+	}
+	for i := 0; i < len(x.Indexes); i++ {
+		if !x.Indexes[i].Equal(y.Indexes[i]) {
+			return false
+		}
+	}
+	if len(x.CheckConstraints) != len(y.CheckConstraints) {
+		return false
+	}
+	for i := 0; i < len(x.CheckConstraints); i++ {
+		if !x.CheckConstraints[i].Equal(y.CheckConstraints[i]) {
+			return false
+		}
+	}
 	return true
 }
 
@@ -1176,6 +1227,9 @@ func (x *TriggerMetadata) Equal(y *TriggerMetadata) bool {
 		return false
 	}
 	if x.SkipDump != y.SkipDump {
+		return false
+	}
+	if x.Disabled != y.Disabled {
 		return false
 	}
 	return true
@@ -2017,6 +2071,14 @@ func (x *MaterializedViewMetadata) Equal(y *MaterializedViewMetadata) bool {
 	}
 	for i := 0; i < len(x.Partitions); i++ {
 		if !x.Partitions[i].Equal(y.Partitions[i]) {
+			return false
+		}
+	}
+	if len(x.StorageParameters) != len(y.StorageParameters) {
+		return false
+	}
+	for i := 0; i < len(x.StorageParameters); i++ {
+		if x.StorageParameters[i] != y.StorageParameters[i] {
 			return false
 		}
 	}

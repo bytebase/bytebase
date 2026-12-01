@@ -33,7 +33,7 @@ func TestOmniResultsToQueryResultsWith(t *testing.T) {
 	require.NotNil(t, withPlan[0].QueryPlan)
 	require.Equal(t, v1pb.QueryOption_JSON, withPlan[0].QueryPlan.Format)
 
-	withoutPlan := OmniResultsToQueryResultsWith(results, 1024, QueryResultOptions{ClearExplainPlan: true})
+	withoutPlan := OmniResultsToQueryResultsWith(results, 1024, QueryResultOptions{SkipPlan: true})
 	require.Len(t, withoutPlan, 1)
 	require.Nil(t, withoutPlan[0].QueryPlan)
 
@@ -109,6 +109,7 @@ func TestQueryResultOptionsExtensionsAndMySQLForkHelpers(t *testing.T) {
 			Explain:              true,
 			MaximumSQLResultSize: 4096,
 			MaskingEnabled:       true,
+			Option:               &v1pb.QueryOption{ExplainFormat: v1pb.QueryOption_JSON},
 		}
 		require.Equal(t, omnidriver.QueryOptions{
 			Schema:         "app",
@@ -117,14 +118,14 @@ func TestQueryResultOptionsExtensionsAndMySQLForkHelpers(t *testing.T) {
 			ExplainFormat:  "JSON",
 			MaxResultBytes: 4096,
 			MaskingEnabled: true,
-		}, OmniQueryOptions(qCtx, true, "JSON"))
+		}, OmniQueryOptions(qCtx, true))
+		qCtx.Option = nil
 		require.Equal(t, omnidriver.QueryOptions{
 			Limit:          25,
 			Explain:        true,
-			ExplainFormat:  "TEXT",
 			MaxResultBytes: 4096,
 			MaskingEnabled: true,
-		}, OmniQueryOptions(qCtx, false, "TEXT"))
+		}, OmniQueryOptions(qCtx, false))
 	})
 
 	t.Run("MySQLFork helpers", func(t *testing.T) {
@@ -141,8 +142,9 @@ func TestQueryResultOptionsExtensionsAndMySQLForkHelpers(t *testing.T) {
 			MaskingEnabled: true,
 		}, opts)
 
-		resOpts := MySQLForkQueryResultOptions()
+		resOpts := MySQLForkQueryResultOptions(db.QueryContext{})
 		require.True(t, resOpts.SkipPlan)
+		require.False(t, MySQLForkQueryResultOptions(db.QueryContext{Explain: true}).SkipPlan, "an explain request keeps the driver's plan")
 		require.True(t, resOpts.SkipMessages)
 		require.NotNil(t, resOpts.ConvertValue)
 
@@ -169,9 +171,9 @@ func TestFillZeroAffectedRows(t *testing.T) {
 }
 
 func TestOmniExplainFormat(t *testing.T) {
-	require.Equal(t, "JSON", OmniExplainFormat(v1pb.QueryOption_JSON, "TEXT", v1pb.QueryOption_JSON))
-	require.Equal(t, "TEXT", OmniExplainFormat(v1pb.QueryOption_XML, "TEXT", v1pb.QueryOption_JSON))
-	require.Equal(t, "", OmniExplainFormat(v1pb.QueryOption_XML, "", v1pb.QueryOption_TEXT, v1pb.QueryOption_JSON))
+	require.Equal(t, "JSON", OmniExplainFormat(v1pb.QueryOption_JSON))
+	require.Equal(t, "XML", OmniExplainFormat(v1pb.QueryOption_XML))
+	require.Equal(t, "", OmniExplainFormat(v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED))
 }
 
 func TestOmniInstanceToMetadata(t *testing.T) {

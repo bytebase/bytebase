@@ -92,7 +92,7 @@ func (w *Workflow) CreateDraftIssue(ctx context.Context, input CreateDraftIssueI
 	if err := tx.QueryRowContext(ctx, `
 		SELECT deleted FROM project
 		WHERE workspace = $1 AND resource_id = $2
-		FOR UPDATE`, input.Workspace, issue.ProjectID).Scan(&projectDeleted); errors.Is(err, sql.ErrNoRows) {
+		FOR NO KEY UPDATE`, input.Workspace, issue.ProjectID).Scan(&projectDeleted); errors.Is(err, sql.ErrNoRows) {
 		return nil, workflowError(ErrorNotFound, "project %s not found", issue.ProjectID)
 	} else if err != nil {
 		return nil, workflowWrap(ErrorInternal, err, "failed to lock project for draft creation")

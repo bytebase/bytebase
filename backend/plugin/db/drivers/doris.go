@@ -31,7 +31,7 @@ func mysqlForkSpec(open func(context.Context, odriver.Config) (odriver.Driver, e
 		adapter: util.AdapterOptions{WithInstanceMetadata: true, NotFoundResource: "database"},
 		execute: util.MySQLForkExecuteConfig,
 		query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-			return d.QueryHeldConn(ctx, statement, util.MySQLForkQueryOptions(queryContext), util.SessionQueryOptions{}, util.MySQLForkQueryResultOptions())
+			return d.QueryHeldConn(ctx, statement, util.MySQLForkQueryOptions(queryContext), util.SessionQueryOptions{}, util.MySQLForkQueryResultOptions(queryContext))
 		},
 	}
 }

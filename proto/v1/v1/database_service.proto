@@ -840,6 +840,38 @@ message SchemaMetadata {
   // The domains is the list of domains in a schema. A column typed by a
   // domain names the domain. PostgreSQL specific field.
   repeated DomainMetadata domains = 22;
+
+  // The user_defined_types is the list of user-defined types in a schema:
+  // alias types and table types. A column or parameter of one names the type.
+  // SQL Server specific field.
+  repeated UserDefinedTypeMetadata user_defined_types = 23;
+}
+
+// UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:
+// an alias type over a system type, or a table type, which has columns.
+message UserDefinedTypeMetadata {
+  // The name is the name of a type.
+  string name = 1;
+
+  // The base_type is the system type an alias type is over, with its length,
+  // precision or scale, such as "varchar(20)".
+  string base_type = 2;
+
+  // Whether an alias type allows NULL. A column of the type that states
+  // neither NULL nor NOT NULL takes it.
+  bool nullable = 3;
+
+  // The columns is the ordered list of a table type's columns. Their
+  // defaults have no names.
+  repeated ColumnMetadata columns = 4;
+
+  // The indexes is the list of a table type's indexes, its primary key and
+  // unique constraints among them, which have no names.
+  repeated IndexMetadata indexes = 5;
+
+  // The check_constraints is the list of a table type's check constraints,
+  // which have no names.
+  repeated CheckConstraintMetadata check_constraints = 6;
 }
 
 // DomainMetadata is the metadata for a PostgreSQL domain.
@@ -1138,6 +1170,9 @@ message TriggerMetadata {
 
   // Whether to skip this trigger during schema dump operations.
   bool skip_dump = 9;
+
+  // Whether the trigger is disabled and does not fire.
+  bool disabled = 10;
 }
 
 message ExternalTableMetadata {
@@ -1814,6 +1849,10 @@ message MaterializedViewMetadata {
   // The partitions is the list of partitions of a materialized view's
   // container. Oracle specific field.
   repeated TablePartitionMetadata partitions = 10;
+
+  // The storage_parameters are the materialized view's storage parameters,
+  // as TableMetadata states a table's. PostgreSQL specific field.
+  repeated string storage_parameters = 11;
 }
 
 message DependencyTable {

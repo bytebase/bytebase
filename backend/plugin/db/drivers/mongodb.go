@@ -32,7 +32,7 @@ var mongodbSpec = spec{
 	// MongoDB runs one statement at a time, so no transaction option applies.
 	execute: util.ExecuteConfig{PassMaxRetries: true},
 	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-		return d.QueryEphemeralConn(ctx, statement, util.OmniQueryOptions(queryContext, true, ""), util.QueryResultOptions{})
+		return d.QueryEphemeralConn(ctx, statement, util.OmniQueryOptions(queryContext, true), util.QueryResultOptions{})
 	},
 }
 

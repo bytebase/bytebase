@@ -3829,6 +3829,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.tables.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.tables.skipDump
           in: query
           description: Whether to skip this table during schema dump operations.
@@ -4580,6 +4586,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.externalTables.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.externalTables.autoRefresh
           in: query
           description: |-
@@ -4921,6 +4933,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.views.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.views.skipDump
           in: query
           description: The metadata.schemas.views.skipDump query parameter.
@@ -5788,6 +5806,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.materializedViews.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.materializedViews.indexes.name
           in: query
           description: The name is the name of an index.
@@ -7167,6 +7191,16 @@ paths:
           schema:
             type: string
             title: placement_policy
+        - name: metadata.schemas.materializedViews.storageParameters
+          in: query
+          description: |-
+            The storage_parameters are the materialized view's storage parameters,
+             as TableMetadata states a table's. PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storage_parameters
         - name: metadata.schemas.packages.name
           in: query
           description: The name is the name of a package.
@@ -8225,6 +8259,787 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.userDefinedTypes.name
+          in: query
+          description: The name is the name of a type.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.userDefinedTypes.baseType
+          in: query
+          description: |-
+            The base_type is the system type an alias type is over, with its length,
+             precision or scale, such as "varchar(20)".
+          schema:
+            type: string
+            title: base_type
+        - name: metadata.schemas.userDefinedTypes.nullable
+          in: query
+          description: |-
+            Whether an alias type allows NULL. A column of the type that states
+             neither NULL nor NOT NULL takes it.
+          schema:
+            type: boolean
+            title: nullable
+        - name: metadata.schemas.userDefinedTypes.columns.name
+          in: query
+          description: The name is the name of a column.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.userDefinedTypes.columns.position
+          in: query
+          description: The position is the position in columns.
+          schema:
+            type: integer
+            title: position
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.columns.hasDefault
+          in: query
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
+          schema:
+            type: boolean
+            title: has_default
+            readOnly: true
+        - name: metadata.schemas.userDefinedTypes.columns.default
+          in: query
+          description: The default value of column.
+          schema:
+            type: string
+            title: default
+        - name: metadata.schemas.userDefinedTypes.columns.defaultOnNull
+          in: query
+          description: |-
+            Oracle specific metadata.
+             The default_on_null is the default on null of a column.
+          schema:
+            type: boolean
+            title: default_on_null
+        - name: metadata.schemas.userDefinedTypes.columns.onUpdate
+          in: query
+          description: |-
+            The on_update is the on update action of a column.
+             For MySQL like databases, it's only supported for TIMESTAMP columns with
+             CURRENT_TIMESTAMP as on update value.
+          schema:
+            type: string
+            title: on_update
+        - name: metadata.schemas.userDefinedTypes.columns.nullable
+          in: query
+          description: The nullable is the nullable of a column.
+          schema:
+            type: boolean
+            title: nullable
+        - name: metadata.schemas.userDefinedTypes.columns.type
+          in: query
+          description: The type is the type of a column.
+          schema:
+            type: string
+            title: type
+        - name: metadata.schemas.userDefinedTypes.columns.characterSet
+          in: query
+          description: The character_set is the character_set of a column.
+          schema:
+            type: string
+            title: character_set
+        - name: metadata.schemas.userDefinedTypes.columns.collation
+          in: query
+          description: The collation is the collation of a column.
+          schema:
+            type: string
+            title: collation
+        - name: metadata.schemas.userDefinedTypes.columns.comment
+          in: query
+          description: The comment is the comment of a column.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.userDefinedTypes.columns.generation.type
+          in: query
+          description: The metadata.schemas.userDefinedTypes.columns.generation.type query parameter.
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.GenerationMetadata.Type'
+            title: type
+        - name: metadata.schemas.userDefinedTypes.columns.generation.expression
+          in: query
+          description: The metadata.schemas.userDefinedTypes.columns.generation.expression query parameter.
+          schema:
+            type: string
+            title: expression
+        - name: metadata.schemas.userDefinedTypes.columns.isIdentity
+          in: query
+          description: The metadata.schemas.userDefinedTypes.columns.isIdentity query parameter.
+          schema:
+            type: boolean
+            title: is_identity
+        - name: metadata.schemas.userDefinedTypes.columns.identityGeneration
+          in: query
+          description: The identity_generation is for identity columns, PG only.
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.ColumnMetadata.IdentityGeneration'
+            title: identity_generation
+        - name: metadata.schemas.userDefinedTypes.columns.identitySeed
+          in: query
+          description: The identity_seed is for identity columns, MSSQL only.
+          schema:
+            type: string
+            title: identity_seed
+            format: int64
+        - name: metadata.schemas.userDefinedTypes.columns.identityIncrement
+          in: query
+          description: The identity_increment is for identity columns, MSSQL only.
+          schema:
+            type: string
+            title: identity_increment
+            format: int64
+        - name: metadata.schemas.userDefinedTypes.columns.defaultConstraintName
+          in: query
+          description: |-
+            The default_constraint_name is the name of the default constraint, MSSQL only.
+             In MSSQL, default values are implemented as named constraints. When modifying or
+             dropping a column's default value, you must reference the constraint by name.
+             This field stores the actual constraint name from the database.
+
+             Example: A column definition like:
+               CREATE TABLE employees (
+                 status NVARCHAR(20) DEFAULT 'active'
+               )
+
+             Will create a constraint with an auto-generated name like 'DF__employees__statu__3B75D760'
+             or a user-defined name if specified:
+               ALTER TABLE employees ADD CONSTRAINT DF_employees_status DEFAULT 'active' FOR status
+
+             To modify the default, you must first drop the existing constraint by name:
+               ALTER TABLE employees DROP CONSTRAINT DF__employees__statu__3B75D760
+               ALTER TABLE employees ADD CONSTRAINT DF_employees_status DEFAULT 'inactive' FOR status
+
+             This field is populated when syncing from the database. When empty (e.g., when parsing
+             from SQL files), the system cannot automatically drop the constraint.
+          schema:
+            type: string
+            title: default_constraint_name
+        - name: metadata.schemas.userDefinedTypes.columns.srid
+          in: query
+          description: |-
+            The spatial reference system identifier of a spatial column, MySQL 8.0 only.
+             Unset means the column declares no SRID; presence carries the explicit SRID,
+             including the valid SRID 0. SRS_IDs are unsigned 32-bit (custom SRSs may exceed
+             int32).
+          schema:
+            type: integer
+            title: srid
+        - name: metadata.schemas.userDefinedTypes.columns.isInvisible
+          in: query
+          description: Whether the column is invisible (hidden from SELECT *), MySQL 8.0.23+ only.
+          schema:
+            type: boolean
+            title: is_invisible
+        - name: metadata.schemas.userDefinedTypes.columns.options
+          in: query
+          description: |-
+            The options is the list of a foreign table column's options, each
+             "key=value" with the value unquoted. PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: options
+        - name: metadata.schemas.userDefinedTypes.columns.collationSchema
+          in: query
+          description: |-
+            The collation_schema is the schema of the user-defined collation a column
+             names, empty for a collation in pg_catalog. PostgreSQL specific field.
+          schema:
+            type: string
+            title: collation_schema
+        - name: metadata.schemas.userDefinedTypes.columns.defaultDropped
+          in: query
+          description: |-
+            Whether an explicit ALTER COLUMN DROP DEFAULT removed the default on a
+             nullable column. MySQL, OceanBase and TiDB specific field.
+          schema:
+            type: boolean
+            title: default_dropped
+        - name: metadata.schemas.userDefinedTypes.columns.generatedInvisiblePrimaryKey
+          in: query
+          description: |-
+            Whether the column is a generated invisible primary key (my_row_id).
+             MySQL specific field.
+          schema:
+            type: boolean
+            title: generated_invisible_primary_key
+        - name: metadata.schemas.userDefinedTypes.columns.notSecondary
+          in: query
+          description: Whether the column is NOT SECONDARY. MySQL specific field.
+          schema:
+            type: boolean
+            title: not_secondary
+        - name: metadata.schemas.userDefinedTypes.columns.isRowguidcol
+          in: query
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+          schema:
+            type: boolean
+            title: is_rowguidcol
+        - name: metadata.schemas.userDefinedTypes.columns.characterSetInherited
+          in: query
+          description: |-
+            Whether the column's character set is inherited from its table rather
+             than declared. Unset when the sync did not record it. MySQL and OceanBase
+             specific field.
+          schema:
+            type: boolean
+            title: character_set_inherited
+        - name: metadata.schemas.userDefinedTypes.columns.collationInherited
+          in: query
+          description: |-
+            Whether the column's collation is inherited from its table rather than
+             declared. Unset when the sync did not record it. MySQL and OceanBase
+             specific field.
+          schema:
+            type: boolean
+            title: collation_inherited
+        - name: metadata.schemas.userDefinedTypes.columns.withoutSystemVersioning
+          in: query
+          description: |-
+            Whether the column of a system-versioned table is declared WITHOUT SYSTEM
+             VERSIONING. MariaDB specific field.
+          schema:
+            type: boolean
+            title: without_system_versioning
+        - name: metadata.schemas.userDefinedTypes.columns.sparse
+          in: query
+          description: Whether the column is SPARSE. SQL Server specific field.
+          schema:
+            type: boolean
+            title: sparse
+        - name: metadata.schemas.userDefinedTypes.columns.inherited
+          in: query
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
+        - name: metadata.schemas.userDefinedTypes.indexes.name
+          in: query
+          description: The name is the name of an index.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.userDefinedTypes.indexes.expressions
+          in: query
+          description: |-
+            The expressions are the ordered columns or expressions of an index.
+             This could refer to a column or an expression.
+          schema:
+            type: array
+            items:
+              type: string
+            title: expressions
+        - name: metadata.schemas.userDefinedTypes.indexes.keyLength
+          in: query
+          description: |-
+            The key_lengths are the ordered key lengths of an index.
+             If the key length is not specified, it's -1.
+          schema:
+            type: array
+            items:
+              type: string
+              format: int64
+            title: key_length
+        - name: metadata.schemas.userDefinedTypes.indexes.descending
+          in: query
+          description: The descending is the ordered descending of an index.
+          schema:
+            type: array
+            items:
+              type: boolean
+            title: descending
+        - name: metadata.schemas.userDefinedTypes.indexes.type
+          in: query
+          description: The type is the type of an index.
+          schema:
+            type: string
+            title: type
+        - name: metadata.schemas.userDefinedTypes.indexes.unique
+          in: query
+          description: The unique is whether the index is unique.
+          schema:
+            type: boolean
+            title: unique
+        - name: metadata.schemas.userDefinedTypes.indexes.primary
+          in: query
+          description: The primary is whether the index is a primary key index.
+          schema:
+            type: boolean
+            title: primary
+        - name: metadata.schemas.userDefinedTypes.indexes.visible
+          in: query
+          description: The visible is whether the index is visible.
+          schema:
+            type: boolean
+            title: visible
+        - name: metadata.schemas.userDefinedTypes.indexes.comment
+          in: query
+          description: The comment is the comment of an index.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.userDefinedTypes.indexes.definition
+          in: query
+          description: The definition of an index.
+          schema:
+            type: string
+            title: definition
+        - name: metadata.schemas.userDefinedTypes.indexes.parentIndexSchema
+          in: query
+          description: The schema name of the parent index.
+          schema:
+            type: string
+            title: parent_index_schema
+        - name: metadata.schemas.userDefinedTypes.indexes.parentIndexName
+          in: query
+          description: The index name of the parent index.
+          schema:
+            type: string
+            title: parent_index_name
+        - name: metadata.schemas.userDefinedTypes.indexes.granularity
+          in: query
+          description: The number of granules in the block. It's a ClickHouse specific field.
+          schema:
+            type: string
+            title: granularity
+            format: int64
+        - name: metadata.schemas.userDefinedTypes.indexes.isConstraint
+          in: query
+          description: |-
+            It's a PostgreSQL specific field.
+             The unique constraint and unique index are not the same thing in PostgreSQL.
+          schema:
+            type: boolean
+            title: is_constraint
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.method
+          in: query
+          description: Spatial indexing method (e.g., "SPATIAL", "R-TREE", "GIST")
+          schema:
+            type: string
+            title: method
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.scheme
+          in: query
+          description: Tessellation scheme (e.g., "GEOMETRY_GRID", "GEOGRAPHY_GRID", "GEOMETRY_AUTO_GRID")
+          schema:
+            type: string
+            title: scheme
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.gridLevels.level
+          in: query
+          description: Grid level number (1-4 for SQL Server)
+          schema:
+            type: integer
+            title: level
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.gridLevels.density
+          in: query
+          description: Grid density (LOW, MEDIUM, HIGH)
+          schema:
+            type: string
+            title: density
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.cellsPerObject
+          in: query
+          description: Number of cells per object (1-8192 for SQL Server)
+          schema:
+            type: integer
+            title: cells_per_object
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.boundingBox.xmin
+          in: query
+          description: Minimum X coordinate
+          schema:
+            type: number
+            title: xmin
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.boundingBox.ymin
+          in: query
+          description: Minimum Y coordinate
+          schema:
+            type: number
+            title: ymin
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.boundingBox.xmax
+          in: query
+          description: Maximum X coordinate
+          schema:
+            type: number
+            title: xmax
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.boundingBox.ymax
+          in: query
+          description: Maximum Y coordinate
+          schema:
+            type: number
+            title: ymax
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.fillfactor
+          in: query
+          description: Fill factor percentage (1-100)
+          schema:
+            type: integer
+            title: fillfactor
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.buffering
+          in: query
+          description: Buffering mode for PostgreSQL (auto, on, off)
+          schema:
+            type: string
+            title: buffering
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.tablespace
+          in: query
+          description: Tablespace configuration for Oracle
+          schema:
+            type: string
+            title: tablespace
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.workTablespace
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.workTablespace query parameter.
+          schema:
+            type: string
+            title: work_tablespace
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.sdoLevel
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.sdoLevel query parameter.
+          schema:
+            type: integer
+            title: sdo_level
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.commitInterval
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.commitInterval query parameter.
+          schema:
+            type: integer
+            title: commit_interval
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.padIndex
+          in: query
+          description: SQL Server specific parameters
+          schema:
+            type: boolean
+            title: pad_index
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.sortInTempdb
+          in: query
+          description: ON, OFF
+          schema:
+            type: string
+            title: sort_in_tempdb
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.dropExisting
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.dropExisting query parameter.
+          schema:
+            type: boolean
+            title: drop_existing
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.online
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.online query parameter.
+          schema:
+            type: boolean
+            title: online
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.allowRowLocks
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.allowRowLocks query parameter.
+          schema:
+            type: boolean
+            title: allow_row_locks
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.allowPageLocks
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.allowPageLocks query parameter.
+          schema:
+            type: boolean
+            title: allow_page_locks
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.maxdop
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.maxdop query parameter.
+          schema:
+            type: integer
+            title: maxdop
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.dataCompression
+          in: query
+          description: NONE, ROW, PAGE
+          schema:
+            type: string
+            title: data_compression
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.dimensions
+          in: query
+          description: Number of dimensions (2-4, default 2)
+          schema:
+            type: integer
+            title: dimensions
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.dataType
+          in: query
+          description: Spatial data type (GEOMETRY, GEOGRAPHY, POINT, POLYGON, etc.)
+          schema:
+            type: string
+            title: data_type
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.srid
+          in: query
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
+          schema:
+            type: integer
+            title: srid
+            format: int32
+            deprecated: true
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.constraints.dimension
+          in: query
+          description: Dimension name/type (X, Y, Z, M, etc.)
+          schema:
+            type: string
+            title: dimension
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.constraints.minValue
+          in: query
+          description: Minimum value for this dimension
+          schema:
+            type: number
+            title: min_value
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.constraints.maxValue
+          in: query
+          description: Maximum value for this dimension
+          schema:
+            type: number
+            title: max_value
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.constraints.tolerance
+          in: query
+          description: Tolerance for this dimension
+          schema:
+            type: number
+            title: tolerance
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.operatorClass
+          in: query
+          description: PostgreSQL operator class, e.g. gist_geometry_ops_nd.
+          schema:
+            type: string
+            title: operator_class
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.layerGtype
+          in: query
+          description: Oracle geometry type constraint, e.g. POINT or POLYGON.
+          schema:
+            type: string
+            title: layer_gtype
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.parallelBuild
+          in: query
+          description: Whether the index is built in parallel.
+          schema:
+            type: boolean
+            title: parallel_build
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.engineSpecific.key
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.engineSpecific.key query parameter.
+          schema:
+            type: string
+            title: key
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.engineSpecific.value
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.engineSpecific.value query parameter.
+          schema:
+            type: string
+            title: value
+        - name: metadata.schemas.userDefinedTypes.indexes.opclassNames
+          in: query
+          description: |-
+            https://www.postgresql.org/docs/current/catalog-pg-opclass.html
+             Name of the operator class for each column. (PostgreSQL specific).
+          schema:
+            type: array
+            items:
+              type: string
+            title: opclass_names
+        - name: metadata.schemas.userDefinedTypes.indexes.opclassDefaults
+          in: query
+          description: True if the operator class is the default. (PostgreSQL specific).
+          schema:
+            type: array
+            items:
+              type: boolean
+            title: opclass_defaults
+        - name: metadata.schemas.userDefinedTypes.indexes.constraints.name
+          in: query
+          description: The name is the name of a constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.userDefinedTypes.indexes.constraints.columns
+          in: query
+          description: The columns is the ordered key columns or expressions of a constraint.
+          schema:
+            type: array
+            items:
+              type: string
+            title: columns
+        - name: metadata.schemas.userDefinedTypes.indexes.constraints.primary
+          in: query
+          description: Whether the constraint is the primary key.
+          schema:
+            type: boolean
+            title: primary
+        - name: metadata.schemas.userDefinedTypes.indexes.vector
+          in: query
+          description: Whether the index is a VECTOR INDEX. TiDB specific field.
+          schema:
+            type: boolean
+            title: vector
+        - name: metadata.schemas.userDefinedTypes.indexes.global
+          in: query
+          description: |-
+            Whether the index is a GLOBAL index of a partitioned table. TiDB specific
+             field.
+          schema:
+            type: boolean
+            title: global
+        - name: metadata.schemas.userDefinedTypes.indexes.scope
+          in: query
+          description: |-
+            The scope is the index scope: GLOBAL, LOCAL, or empty. OceanBase specific
+             field.
+          schema:
+            type: string
+            title: scope
+        - name: metadata.schemas.userDefinedTypes.indexes.storingColumns
+          in: query
+          description: |-
+            The storing_columns is the list of STORING columns an index carries.
+             OceanBase specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storing_columns
+        - name: metadata.schemas.userDefinedTypes.indexes.vectorParams
+          in: query
+          description: |-
+            The vector_params is the list of VECTOR INDEX WITH (...) parameters, each
+             "KEY=VALUE". OceanBase specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: vector_params
+        - name: metadata.schemas.userDefinedTypes.indexes.parser
+          in: query
+          description: |-
+            The parser is the WITH PARSER name of a full-text index. OceanBase
+             specific field.
+          schema:
+            type: string
+            title: parser
+        - name: metadata.schemas.userDefinedTypes.indexes.parserProperties.key
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.parserProperties.key query parameter.
+          schema:
+            type: string
+            title: key
+        - name: metadata.schemas.userDefinedTypes.indexes.parserProperties.value
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.parserProperties.value query parameter.
+          schema:
+            type: string
+            title: value
+        - name: metadata.schemas.userDefinedTypes.indexes.keyBlockSize
+          in: query
+          description: The key_block_size is the index's KEY_BLOCK_SIZE, 0 when unset.
+          schema:
+            type: string
+            title: key_block_size
+            format: int64
+        - name: metadata.schemas.userDefinedTypes.indexes.withoutOverlaps
+          in: query
+          description: |-
+            Whether the key ends in the table's application-time period, declared
+             WITHOUT OVERLAPS; the last two expressions are then the period's end and
+             start columns. MariaDB specific field.
+          schema:
+            type: boolean
+            title: without_overlaps
+        - name: metadata.schemas.userDefinedTypes.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
+        - name: metadata.schemas.userDefinedTypes.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.userDefinedTypes.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.name
+          in: query
+          description: The name is the name of a check constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.expression
+          in: query
+          description: The expression is the expression of a check constraint.
+          schema:
+            type: string
+            title: expression
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.comment
+          in: query
+          description: The comment is the comment of a check constraint.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.notEnforced
+          in: query
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
+          schema:
+            type: boolean
+            title: not_enforced
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.characterSet
           in: query
           description: The character_set is the character set of a database.
@@ -13064,6 +13879,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.tables.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.tables.skipDump
           in: query
           description: Whether to skip this table during schema dump operations.
@@ -13815,6 +14636,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.externalTables.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.externalTables.autoRefresh
           in: query
           description: |-
@@ -14156,6 +14983,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.views.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.views.skipDump
           in: query
           description: The metadata.schemas.views.skipDump query parameter.
@@ -15023,6 +15856,12 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.materializedViews.triggers.disabled
+          in: query
+          description: Whether the trigger is disabled and does not fire.
+          schema:
+            type: boolean
+            title: disabled
         - name: metadata.schemas.materializedViews.indexes.name
           in: query
           description: The name is the name of an index.
@@ -16402,6 +17241,16 @@ paths:
           schema:
             type: string
             title: placement_policy
+        - name: metadata.schemas.materializedViews.storageParameters
+          in: query
+          description: |-
+            The storage_parameters are the materialized view's storage parameters,
+             as TableMetadata states a table's. PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storage_parameters
         - name: metadata.schemas.packages.name
           in: query
           description: The name is the name of a package.
@@ -17460,6 +18309,787 @@ paths:
           schema:
             type: boolean
             title: skip_dump
+        - name: metadata.schemas.userDefinedTypes.name
+          in: query
+          description: The name is the name of a type.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.userDefinedTypes.baseType
+          in: query
+          description: |-
+            The base_type is the system type an alias type is over, with its length,
+             precision or scale, such as "varchar(20)".
+          schema:
+            type: string
+            title: base_type
+        - name: metadata.schemas.userDefinedTypes.nullable
+          in: query
+          description: |-
+            Whether an alias type allows NULL. A column of the type that states
+             neither NULL nor NOT NULL takes it.
+          schema:
+            type: boolean
+            title: nullable
+        - name: metadata.schemas.userDefinedTypes.columns.name
+          in: query
+          description: The name is the name of a column.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.userDefinedTypes.columns.position
+          in: query
+          description: The position is the position in columns.
+          schema:
+            type: integer
+            title: position
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.columns.hasDefault
+          in: query
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
+          schema:
+            type: boolean
+            title: has_default
+            readOnly: true
+        - name: metadata.schemas.userDefinedTypes.columns.default
+          in: query
+          description: The default value of column.
+          schema:
+            type: string
+            title: default
+        - name: metadata.schemas.userDefinedTypes.columns.defaultOnNull
+          in: query
+          description: |-
+            Oracle specific metadata.
+             The default_on_null is the default on null of a column.
+          schema:
+            type: boolean
+            title: default_on_null
+        - name: metadata.schemas.userDefinedTypes.columns.onUpdate
+          in: query
+          description: |-
+            The on_update is the on update action of a column.
+             For MySQL like databases, it's only supported for TIMESTAMP columns with
+             CURRENT_TIMESTAMP as on update value.
+          schema:
+            type: string
+            title: on_update
+        - name: metadata.schemas.userDefinedTypes.columns.nullable
+          in: query
+          description: The nullable is the nullable of a column.
+          schema:
+            type: boolean
+            title: nullable
+        - name: metadata.schemas.userDefinedTypes.columns.type
+          in: query
+          description: The type is the type of a column.
+          schema:
+            type: string
+            title: type
+        - name: metadata.schemas.userDefinedTypes.columns.characterSet
+          in: query
+          description: The character_set is the character_set of a column.
+          schema:
+            type: string
+            title: character_set
+        - name: metadata.schemas.userDefinedTypes.columns.collation
+          in: query
+          description: The collation is the collation of a column.
+          schema:
+            type: string
+            title: collation
+        - name: metadata.schemas.userDefinedTypes.columns.comment
+          in: query
+          description: The comment is the comment of a column.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.userDefinedTypes.columns.generation.type
+          in: query
+          description: The metadata.schemas.userDefinedTypes.columns.generation.type query parameter.
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.GenerationMetadata.Type'
+            title: type
+        - name: metadata.schemas.userDefinedTypes.columns.generation.expression
+          in: query
+          description: The metadata.schemas.userDefinedTypes.columns.generation.expression query parameter.
+          schema:
+            type: string
+            title: expression
+        - name: metadata.schemas.userDefinedTypes.columns.isIdentity
+          in: query
+          description: The metadata.schemas.userDefinedTypes.columns.isIdentity query parameter.
+          schema:
+            type: boolean
+            title: is_identity
+        - name: metadata.schemas.userDefinedTypes.columns.identityGeneration
+          in: query
+          description: The identity_generation is for identity columns, PG only.
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.ColumnMetadata.IdentityGeneration'
+            title: identity_generation
+        - name: metadata.schemas.userDefinedTypes.columns.identitySeed
+          in: query
+          description: The identity_seed is for identity columns, MSSQL only.
+          schema:
+            type: string
+            title: identity_seed
+            format: int64
+        - name: metadata.schemas.userDefinedTypes.columns.identityIncrement
+          in: query
+          description: The identity_increment is for identity columns, MSSQL only.
+          schema:
+            type: string
+            title: identity_increment
+            format: int64
+        - name: metadata.schemas.userDefinedTypes.columns.defaultConstraintName
+          in: query
+          description: |-
+            The default_constraint_name is the name of the default constraint, MSSQL only.
+             In MSSQL, default values are implemented as named constraints. When modifying or
+             dropping a column's default value, you must reference the constraint by name.
+             This field stores the actual constraint name from the database.
+
+             Example: A column definition like:
+               CREATE TABLE employees (
+                 status NVARCHAR(20) DEFAULT 'active'
+               )
+
+             Will create a constraint with an auto-generated name like 'DF__employees__statu__3B75D760'
+             or a user-defined name if specified:
+               ALTER TABLE employees ADD CONSTRAINT DF_employees_status DEFAULT 'active' FOR status
+
+             To modify the default, you must first drop the existing constraint by name:
+               ALTER TABLE employees DROP CONSTRAINT DF__employees__statu__3B75D760
+               ALTER TABLE employees ADD CONSTRAINT DF_employees_status DEFAULT 'inactive' FOR status
+
+             This field is populated when syncing from the database. When empty (e.g., when parsing
+             from SQL files), the system cannot automatically drop the constraint.
+          schema:
+            type: string
+            title: default_constraint_name
+        - name: metadata.schemas.userDefinedTypes.columns.srid
+          in: query
+          description: |-
+            The spatial reference system identifier of a spatial column, MySQL 8.0 only.
+             Unset means the column declares no SRID; presence carries the explicit SRID,
+             including the valid SRID 0. SRS_IDs are unsigned 32-bit (custom SRSs may exceed
+             int32).
+          schema:
+            type: integer
+            title: srid
+        - name: metadata.schemas.userDefinedTypes.columns.isInvisible
+          in: query
+          description: Whether the column is invisible (hidden from SELECT *), MySQL 8.0.23+ only.
+          schema:
+            type: boolean
+            title: is_invisible
+        - name: metadata.schemas.userDefinedTypes.columns.options
+          in: query
+          description: |-
+            The options is the list of a foreign table column's options, each
+             "key=value" with the value unquoted. PostgreSQL specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: options
+        - name: metadata.schemas.userDefinedTypes.columns.collationSchema
+          in: query
+          description: |-
+            The collation_schema is the schema of the user-defined collation a column
+             names, empty for a collation in pg_catalog. PostgreSQL specific field.
+          schema:
+            type: string
+            title: collation_schema
+        - name: metadata.schemas.userDefinedTypes.columns.defaultDropped
+          in: query
+          description: |-
+            Whether an explicit ALTER COLUMN DROP DEFAULT removed the default on a
+             nullable column. MySQL, OceanBase and TiDB specific field.
+          schema:
+            type: boolean
+            title: default_dropped
+        - name: metadata.schemas.userDefinedTypes.columns.generatedInvisiblePrimaryKey
+          in: query
+          description: |-
+            Whether the column is a generated invisible primary key (my_row_id).
+             MySQL specific field.
+          schema:
+            type: boolean
+            title: generated_invisible_primary_key
+        - name: metadata.schemas.userDefinedTypes.columns.notSecondary
+          in: query
+          description: Whether the column is NOT SECONDARY. MySQL specific field.
+          schema:
+            type: boolean
+            title: not_secondary
+        - name: metadata.schemas.userDefinedTypes.columns.isRowguidcol
+          in: query
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+          schema:
+            type: boolean
+            title: is_rowguidcol
+        - name: metadata.schemas.userDefinedTypes.columns.characterSetInherited
+          in: query
+          description: |-
+            Whether the column's character set is inherited from its table rather
+             than declared. Unset when the sync did not record it. MySQL and OceanBase
+             specific field.
+          schema:
+            type: boolean
+            title: character_set_inherited
+        - name: metadata.schemas.userDefinedTypes.columns.collationInherited
+          in: query
+          description: |-
+            Whether the column's collation is inherited from its table rather than
+             declared. Unset when the sync did not record it. MySQL and OceanBase
+             specific field.
+          schema:
+            type: boolean
+            title: collation_inherited
+        - name: metadata.schemas.userDefinedTypes.columns.withoutSystemVersioning
+          in: query
+          description: |-
+            Whether the column of a system-versioned table is declared WITHOUT SYSTEM
+             VERSIONING. MariaDB specific field.
+          schema:
+            type: boolean
+            title: without_system_versioning
+        - name: metadata.schemas.userDefinedTypes.columns.sparse
+          in: query
+          description: Whether the column is SPARSE. SQL Server specific field.
+          schema:
+            type: boolean
+            title: sparse
+        - name: metadata.schemas.userDefinedTypes.columns.inherited
+          in: query
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
+        - name: metadata.schemas.userDefinedTypes.indexes.name
+          in: query
+          description: The name is the name of an index.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.userDefinedTypes.indexes.expressions
+          in: query
+          description: |-
+            The expressions are the ordered columns or expressions of an index.
+             This could refer to a column or an expression.
+          schema:
+            type: array
+            items:
+              type: string
+            title: expressions
+        - name: metadata.schemas.userDefinedTypes.indexes.keyLength
+          in: query
+          description: |-
+            The key_lengths are the ordered key lengths of an index.
+             If the key length is not specified, it's -1.
+          schema:
+            type: array
+            items:
+              type: string
+              format: int64
+            title: key_length
+        - name: metadata.schemas.userDefinedTypes.indexes.descending
+          in: query
+          description: The descending is the ordered descending of an index.
+          schema:
+            type: array
+            items:
+              type: boolean
+            title: descending
+        - name: metadata.schemas.userDefinedTypes.indexes.type
+          in: query
+          description: The type is the type of an index.
+          schema:
+            type: string
+            title: type
+        - name: metadata.schemas.userDefinedTypes.indexes.unique
+          in: query
+          description: The unique is whether the index is unique.
+          schema:
+            type: boolean
+            title: unique
+        - name: metadata.schemas.userDefinedTypes.indexes.primary
+          in: query
+          description: The primary is whether the index is a primary key index.
+          schema:
+            type: boolean
+            title: primary
+        - name: metadata.schemas.userDefinedTypes.indexes.visible
+          in: query
+          description: The visible is whether the index is visible.
+          schema:
+            type: boolean
+            title: visible
+        - name: metadata.schemas.userDefinedTypes.indexes.comment
+          in: query
+          description: The comment is the comment of an index.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.userDefinedTypes.indexes.definition
+          in: query
+          description: The definition of an index.
+          schema:
+            type: string
+            title: definition
+        - name: metadata.schemas.userDefinedTypes.indexes.parentIndexSchema
+          in: query
+          description: The schema name of the parent index.
+          schema:
+            type: string
+            title: parent_index_schema
+        - name: metadata.schemas.userDefinedTypes.indexes.parentIndexName
+          in: query
+          description: The index name of the parent index.
+          schema:
+            type: string
+            title: parent_index_name
+        - name: metadata.schemas.userDefinedTypes.indexes.granularity
+          in: query
+          description: The number of granules in the block. It's a ClickHouse specific field.
+          schema:
+            type: string
+            title: granularity
+            format: int64
+        - name: metadata.schemas.userDefinedTypes.indexes.isConstraint
+          in: query
+          description: |-
+            It's a PostgreSQL specific field.
+             The unique constraint and unique index are not the same thing in PostgreSQL.
+          schema:
+            type: boolean
+            title: is_constraint
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.method
+          in: query
+          description: Spatial indexing method (e.g., "SPATIAL", "R-TREE", "GIST")
+          schema:
+            type: string
+            title: method
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.scheme
+          in: query
+          description: Tessellation scheme (e.g., "GEOMETRY_GRID", "GEOGRAPHY_GRID", "GEOMETRY_AUTO_GRID")
+          schema:
+            type: string
+            title: scheme
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.gridLevels.level
+          in: query
+          description: Grid level number (1-4 for SQL Server)
+          schema:
+            type: integer
+            title: level
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.gridLevels.density
+          in: query
+          description: Grid density (LOW, MEDIUM, HIGH)
+          schema:
+            type: string
+            title: density
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.cellsPerObject
+          in: query
+          description: Number of cells per object (1-8192 for SQL Server)
+          schema:
+            type: integer
+            title: cells_per_object
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.boundingBox.xmin
+          in: query
+          description: Minimum X coordinate
+          schema:
+            type: number
+            title: xmin
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.boundingBox.ymin
+          in: query
+          description: Minimum Y coordinate
+          schema:
+            type: number
+            title: ymin
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.boundingBox.xmax
+          in: query
+          description: Maximum X coordinate
+          schema:
+            type: number
+            title: xmax
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.tessellation.boundingBox.ymax
+          in: query
+          description: Maximum Y coordinate
+          schema:
+            type: number
+            title: ymax
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.fillfactor
+          in: query
+          description: Fill factor percentage (1-100)
+          schema:
+            type: integer
+            title: fillfactor
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.buffering
+          in: query
+          description: Buffering mode for PostgreSQL (auto, on, off)
+          schema:
+            type: string
+            title: buffering
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.tablespace
+          in: query
+          description: Tablespace configuration for Oracle
+          schema:
+            type: string
+            title: tablespace
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.workTablespace
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.workTablespace query parameter.
+          schema:
+            type: string
+            title: work_tablespace
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.sdoLevel
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.sdoLevel query parameter.
+          schema:
+            type: integer
+            title: sdo_level
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.commitInterval
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.commitInterval query parameter.
+          schema:
+            type: integer
+            title: commit_interval
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.padIndex
+          in: query
+          description: SQL Server specific parameters
+          schema:
+            type: boolean
+            title: pad_index
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.sortInTempdb
+          in: query
+          description: ON, OFF
+          schema:
+            type: string
+            title: sort_in_tempdb
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.dropExisting
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.dropExisting query parameter.
+          schema:
+            type: boolean
+            title: drop_existing
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.online
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.online query parameter.
+          schema:
+            type: boolean
+            title: online
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.allowRowLocks
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.allowRowLocks query parameter.
+          schema:
+            type: boolean
+            title: allow_row_locks
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.allowPageLocks
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.allowPageLocks query parameter.
+          schema:
+            type: boolean
+            title: allow_page_locks
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.maxdop
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.maxdop query parameter.
+          schema:
+            type: integer
+            title: maxdop
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.storage.dataCompression
+          in: query
+          description: NONE, ROW, PAGE
+          schema:
+            type: string
+            title: data_compression
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.dimensions
+          in: query
+          description: Number of dimensions (2-4, default 2)
+          schema:
+            type: integer
+            title: dimensions
+            format: int32
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.dataType
+          in: query
+          description: Spatial data type (GEOMETRY, GEOGRAPHY, POINT, POLYGON, etc.)
+          schema:
+            type: string
+            title: data_type
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.srid
+          in: query
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
+          schema:
+            type: integer
+            title: srid
+            format: int32
+            deprecated: true
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.constraints.dimension
+          in: query
+          description: Dimension name/type (X, Y, Z, M, etc.)
+          schema:
+            type: string
+            title: dimension
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.constraints.minValue
+          in: query
+          description: Minimum value for this dimension
+          schema:
+            type: number
+            title: min_value
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.constraints.maxValue
+          in: query
+          description: Maximum value for this dimension
+          schema:
+            type: number
+            title: max_value
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.constraints.tolerance
+          in: query
+          description: Tolerance for this dimension
+          schema:
+            type: number
+            title: tolerance
+            format: double
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.operatorClass
+          in: query
+          description: PostgreSQL operator class, e.g. gist_geometry_ops_nd.
+          schema:
+            type: string
+            title: operator_class
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.layerGtype
+          in: query
+          description: Oracle geometry type constraint, e.g. POINT or POLYGON.
+          schema:
+            type: string
+            title: layer_gtype
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.dimensional.parallelBuild
+          in: query
+          description: Whether the index is built in parallel.
+          schema:
+            type: boolean
+            title: parallel_build
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.engineSpecific.key
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.engineSpecific.key query parameter.
+          schema:
+            type: string
+            title: key
+        - name: metadata.schemas.userDefinedTypes.indexes.spatialConfig.engineSpecific.value
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.spatialConfig.engineSpecific.value query parameter.
+          schema:
+            type: string
+            title: value
+        - name: metadata.schemas.userDefinedTypes.indexes.opclassNames
+          in: query
+          description: |-
+            https://www.postgresql.org/docs/current/catalog-pg-opclass.html
+             Name of the operator class for each column. (PostgreSQL specific).
+          schema:
+            type: array
+            items:
+              type: string
+            title: opclass_names
+        - name: metadata.schemas.userDefinedTypes.indexes.opclassDefaults
+          in: query
+          description: True if the operator class is the default. (PostgreSQL specific).
+          schema:
+            type: array
+            items:
+              type: boolean
+            title: opclass_defaults
+        - name: metadata.schemas.userDefinedTypes.indexes.constraints.name
+          in: query
+          description: The name is the name of a constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.userDefinedTypes.indexes.constraints.columns
+          in: query
+          description: The columns is the ordered key columns or expressions of a constraint.
+          schema:
+            type: array
+            items:
+              type: string
+            title: columns
+        - name: metadata.schemas.userDefinedTypes.indexes.constraints.primary
+          in: query
+          description: Whether the constraint is the primary key.
+          schema:
+            type: boolean
+            title: primary
+        - name: metadata.schemas.userDefinedTypes.indexes.vector
+          in: query
+          description: Whether the index is a VECTOR INDEX. TiDB specific field.
+          schema:
+            type: boolean
+            title: vector
+        - name: metadata.schemas.userDefinedTypes.indexes.global
+          in: query
+          description: |-
+            Whether the index is a GLOBAL index of a partitioned table. TiDB specific
+             field.
+          schema:
+            type: boolean
+            title: global
+        - name: metadata.schemas.userDefinedTypes.indexes.scope
+          in: query
+          description: |-
+            The scope is the index scope: GLOBAL, LOCAL, or empty. OceanBase specific
+             field.
+          schema:
+            type: string
+            title: scope
+        - name: metadata.schemas.userDefinedTypes.indexes.storingColumns
+          in: query
+          description: |-
+            The storing_columns is the list of STORING columns an index carries.
+             OceanBase specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: storing_columns
+        - name: metadata.schemas.userDefinedTypes.indexes.vectorParams
+          in: query
+          description: |-
+            The vector_params is the list of VECTOR INDEX WITH (...) parameters, each
+             "KEY=VALUE". OceanBase specific field.
+          schema:
+            type: array
+            items:
+              type: string
+            title: vector_params
+        - name: metadata.schemas.userDefinedTypes.indexes.parser
+          in: query
+          description: |-
+            The parser is the WITH PARSER name of a full-text index. OceanBase
+             specific field.
+          schema:
+            type: string
+            title: parser
+        - name: metadata.schemas.userDefinedTypes.indexes.parserProperties.key
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.parserProperties.key query parameter.
+          schema:
+            type: string
+            title: key
+        - name: metadata.schemas.userDefinedTypes.indexes.parserProperties.value
+          in: query
+          description: The metadata.schemas.userDefinedTypes.indexes.parserProperties.value query parameter.
+          schema:
+            type: string
+            title: value
+        - name: metadata.schemas.userDefinedTypes.indexes.keyBlockSize
+          in: query
+          description: The key_block_size is the index's KEY_BLOCK_SIZE, 0 when unset.
+          schema:
+            type: string
+            title: key_block_size
+            format: int64
+        - name: metadata.schemas.userDefinedTypes.indexes.withoutOverlaps
+          in: query
+          description: |-
+            Whether the key ends in the table's application-time period, declared
+             WITHOUT OVERLAPS; the last two expressions are then the period's end and
+             start columns. MariaDB specific field.
+          schema:
+            type: boolean
+            title: without_overlaps
+        - name: metadata.schemas.userDefinedTypes.indexes.dataCompression
+          in: query
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+          schema:
+            type: string
+            title: data_compression
+        - name: metadata.schemas.userDefinedTypes.indexes.deferrable
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: deferrable
+        - name: metadata.schemas.userDefinedTypes.indexes.initiallyDeferred
+          in: query
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: initially_deferred
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.name
+          in: query
+          description: The name is the name of a check constraint.
+          schema:
+            type: string
+            title: name
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.expression
+          in: query
+          description: The expression is the expression of a check constraint.
+          schema:
+            type: string
+            title: expression
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.comment
+          in: query
+          description: The comment is the comment of a check constraint.
+          schema:
+            type: string
+            title: comment
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.notEnforced
+          in: query
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
+          schema:
+            type: boolean
+            title: not_enforced
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.notValidated
+          in: query
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+          schema:
+            type: boolean
+            title: not_validated
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.notForReplication
+          in: query
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+          schema:
+            type: boolean
+            title: not_for_replication
+        - name: metadata.schemas.userDefinedTypes.checkConstraints.inherited
+          in: query
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
+          schema:
+            type: boolean
+            title: inherited
         - name: metadata.characterSet
           in: query
           description: The character_set is the character set of a database.
@@ -33801,6 +35431,14 @@ components:
           description: |-
             The partitions is the list of partitions of a materialized view's
              container. Oracle specific field.
+        storageParameters:
+          type: array
+          items:
+            type: string
+          title: storage_parameters
+          description: |-
+            The storage_parameters are the materialized view's storage parameters,
+             as TableMetadata states a table's. PostgreSQL specific field.
       title: MaterializedViewMetadata
       additionalProperties: false
       description: MaterializedViewMetadata is the metadata for materialized views.
@@ -37559,6 +39197,15 @@ components:
           description: |-
             The domains is the list of domains in a schema. A column typed by a
              domain names the domain. PostgreSQL specific field.
+        userDefinedTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.UserDefinedTypeMetadata'
+          title: user_defined_types
+          description: |-
+            The user_defined_types is the list of user-defined types in a schema:
+             alias types and table types. A column or parameter of one names the type.
+             SQL Server specific field.
       title: SchemaMetadata
       additionalProperties: false
       description: |-
@@ -40661,6 +42308,10 @@ components:
           type: boolean
           title: skip_dump
           description: Whether to skip this trigger during schema dump operations.
+        disabled:
+          type: boolean
+          title: disabled
+          description: Whether the trigger is disabled and does not fire.
       title: TriggerMetadata
       additionalProperties: false
     bytebase.v1.UndeleteInstanceRequest:
@@ -41449,6 +43100,54 @@ components:
           description: source means where the user comes from. For now we support Entra ID SCIM sync, so the source could be Entra ID.
       title: Profile
       additionalProperties: false
+    bytebase.v1.UserDefinedTypeMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a type.
+        baseType:
+          type: string
+          title: base_type
+          description: |-
+            The base_type is the system type an alias type is over, with its length,
+             precision or scale, such as "varchar(20)".
+        nullable:
+          type: boolean
+          title: nullable
+          description: |-
+            Whether an alias type allows NULL. A column of the type that states
+             neither NULL nor NOT NULL takes it.
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ColumnMetadata'
+          title: columns
+          description: |-
+            The columns is the ordered list of a table type's columns. Their
+             defaults have no names.
+        indexes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.IndexMetadata'
+          title: indexes
+          description: |-
+            The indexes is the list of a table type's indexes, its primary key and
+             unique constraints among them, which have no names.
+        checkConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
+          title: check_constraints
+          description: |-
+            The check_constraints is the list of a table type's check constraints,
+             which have no names.
+      title: UserDefinedTypeMetadata
+      additionalProperties: false
+      description: |-
+        UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:
+         an alias type over a system type, or a table type, which has columns.
     bytebase.v1.VCSType:
       type: string
       title: VCSType

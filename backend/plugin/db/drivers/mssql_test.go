@@ -311,23 +311,6 @@ func TestMSSQLAzureTokenProviderAsksForAzureSQL(t *testing.T) {
 	require.Equal(t, []string{"https://database.windows.net/.default"}, credential.scopes)
 }
 
-func TestMSSQLExplainFormat(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		option *v1pb.QueryOption
-		want   string
-	}{
-		{name: "no option", option: nil, want: "TEXT"},
-		{name: "empty option", option: &v1pb.QueryOption{}, want: "TEXT"},
-		{name: "text", option: &v1pb.QueryOption{ExplainFormat: v1pb.QueryOption_TEXT}, want: "TEXT"},
-		{name: "xml", option: &v1pb.QueryOption{ExplainFormat: v1pb.QueryOption_XML}, want: "XML"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, util.OmniExplainFormat(tc.option.GetExplainFormat(), "TEXT", v1pb.QueryOption_XML))
-		})
-	}
-}
-
 // newMSSQLTestCA returns a self-signed CA certificate in PEM.
 func newMSSQLTestCA(t *testing.T) []byte {
 	t.Helper()

@@ -106,6 +106,7 @@ func stripUnrenderedFacts(metadata *metadatapb.DatabaseSchemaMetadata) *metadata
 	out := proto.CloneOf(metadata)
 	for _, schema := range out.GetSchemas() {
 		schema.SkipDump = false
+		schema.Comment = ""
 		schema.Sequences = nil
 		schema.Synonyms = nil
 		for _, table := range schema.GetTables() {
@@ -115,6 +116,9 @@ func stripUnrenderedFacts(metadata *metadatapb.DatabaseSchemaMetadata) *metadata
 			view.SkipDump = false
 			view.Comment = ""
 			view.Triggers = nil
+			for _, index := range view.GetIndexes() {
+				index.Comment = ""
+			}
 		}
 		for _, function := range schema.GetFunctions() {
 			function.SkipDump = false
@@ -144,6 +148,15 @@ func stripTableFacts(table *metadatapb.TableMetadata) {
 	for _, column := range table.GetColumns() {
 		column.Comment = ""
 		column.DefaultConstraintName = ""
+	}
+	for _, index := range table.GetIndexes() {
+		index.Comment = ""
+	}
+	for _, check := range table.GetCheckConstraints() {
+		check.Comment = ""
+	}
+	for _, fk := range table.GetForeignKeys() {
+		fk.Comment = ""
 	}
 }
 

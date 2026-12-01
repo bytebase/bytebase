@@ -13,7 +13,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
@@ -131,13 +130,6 @@ func TestCockroachDBTaskRunSessionConversion(t *testing.T) {
 	require.Nil(t, withoutSessionStart.ClientAddr)
 	require.Nil(t, withoutSessionStart.BackendStart)
 	require.Nil(t, withoutSessionStart.QueryStart)
-}
-
-func TestCockroachDBExplainFormat(t *testing.T) {
-	require.Equal(t, "JSON", util.OmniExplainFormat(v1pb.QueryOption_JSON, "TEXT", v1pb.QueryOption_JSON))
-	require.Equal(t, "TEXT", util.OmniExplainFormat(v1pb.QueryOption_TEXT, "TEXT", v1pb.QueryOption_JSON))
-	require.Equal(t, "TEXT", util.OmniExplainFormat(v1pb.QueryOption_XML, "TEXT", v1pb.QueryOption_JSON))
-	require.Equal(t, "TEXT", util.OmniExplainFormat(v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED, "TEXT", v1pb.QueryOption_JSON))
 }
 
 func TestCockroachDBQueryFormatsOutOfRangeTimestamps(t *testing.T) {

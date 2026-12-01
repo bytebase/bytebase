@@ -25,10 +25,7 @@ import (
 // QueryResultOptions customizes how OmniResultToQueryResultWith converts an
 // omni/driver.Result into an API QueryResult.
 type QueryResultOptions struct {
-	// ClearExplainPlan clears QueryPlan so the API layer stamps the requested
-	// format for explain requests.
-	ClearExplainPlan bool
-	// ClearExplainPlanOnError also clears QueryPlan when result.Err != nil.
+	// ClearExplainPlanOnError clears QueryPlan when result.Err != nil.
 	ClearExplainPlanOnError bool
 	// TypedExplainPlan builds QueryPlan using db.TypedExplainPlan instead of
 	// exact uppercase enum lookup.
@@ -86,15 +83,13 @@ func fillZeroAffectedRows(result *omnidriver.Result, queryResult *v1pb.QueryResu
 	}
 }
 
-// OmniExplainFormat maps an API ExplainFormat enum onto the contract's
-// uppercase format name when it is in supported, or returns fallback.
-func OmniExplainFormat(format v1pb.QueryOption_ExplainFormat, fallback string, supported ...v1pb.QueryOption_ExplainFormat) string {
-	for _, s := range supported {
-		if format == s {
-			return format.String()
-		}
+// OmniExplainFormat names format as the contract's QueryOptions.ExplainFormat:
+// the enum name, which the omni drivers' ExplainFormats list, or empty for none.
+func OmniExplainFormat(format v1pb.QueryOption_ExplainFormat) string {
+	if format == v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED {
+		return ""
 	}
-	return fallback
+	return format.String()
 }
 
 // omniInstanceToMetadata converts an omni/driver.Instance into db.InstanceMetadata.
@@ -410,7 +405,7 @@ func OmniResultToQueryResultWith(result *omnidriver.Result, maxResultBytes int64
 			})
 		}
 	}
-	clearPlan := opts.ClearExplainPlan || (opts.ClearExplainPlanOnError && result.Err != nil)
+	clearPlan := opts.ClearExplainPlanOnError && result.Err != nil
 	if !opts.SkipPlan && !clearPlan && result.Plan != nil {
 		if opts.TypedExplainPlan {
 			out.QueryPlan = db.TypedExplainPlan(result.Plan.Format, result.Plan.Executed, true)
@@ -455,13 +450,12 @@ func FormatDefaultTimestamp(t time.Time, withTZ bool) string {
 }
 
 // OmniQueryOptions maps db.QueryContext onto omnidriver.QueryOptions.
-// Set includeSchema to forward queryContext.Schema, and explainFormat for
-// engines that accept an explicit explain format name.
-func OmniQueryOptions(queryContext db.QueryContext, includeSchema bool, explainFormat string) omnidriver.QueryOptions {
+// Set includeSchema to forward queryContext.Schema.
+func OmniQueryOptions(queryContext db.QueryContext, includeSchema bool) omnidriver.QueryOptions {
 	opts := omnidriver.QueryOptions{
 		Limit:          queryContext.Limit,
 		Explain:        queryContext.Explain,
-		ExplainFormat:  explainFormat,
+		ExplainFormat:  OmniExplainFormat(queryContext.Option.GetExplainFormat()),
 		MaxResultBytes: queryContext.MaximumSQLResultSize,
 		MaskingEnabled: queryContext.MaskingEnabled,
 	}
@@ -474,14 +468,14 @@ func OmniQueryOptions(queryContext db.QueryContext, includeSchema bool, explainF
 // MySQLForkQueryOptions maps a db.QueryContext onto omnidriver.QueryOptions for
 // MySQL-protocol analytical forks (Doris and StarRocks).
 func MySQLForkQueryOptions(queryContext db.QueryContext) omnidriver.QueryOptions {
-	return OmniQueryOptions(queryContext, false, "")
+	return OmniQueryOptions(queryContext, false)
 }
 
 // MySQLForkQueryResultOptions returns QueryResultOptions for Doris and
-// StarRocks adapters.
-func MySQLForkQueryResultOptions() QueryResultOptions {
+// StarRocks adapters. Only an explain request's results carry a plan.
+func MySQLForkQueryResultOptions(queryContext db.QueryContext) QueryResultOptions {
 	return QueryResultOptions{
-		SkipPlan:     true,
+		SkipPlan:     !queryContext.Explain,
 		SkipMessages: true,
 		ConvertValue: MySQLForkRowValue,
 	}

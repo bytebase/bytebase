@@ -2500,6 +2500,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.UserDefinedTypeMetadata"><span class="badge">M</span>UserDefinedTypeMetadata</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.ViewMetadata"><span class="badge">M</span>ViewMetadata</a>
                 </li>
               
@@ -27934,6 +27938,14 @@ Oracle specific field. </p></td>
 container. Oracle specific field. </p></td>
                 </tr>
               
+                <tr>
+                  <td>storage_parameters</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The storage_parameters are the materialized view&#39;s storage parameters,
+as TableMetadata states a table&#39;s. PostgreSQL specific field. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -28599,6 +28611,15 @@ table or a cluster index. Oracle specific field. </p></td>
                   <td>repeated</td>
                   <td><p>The domains is the list of domains in a schema. A column typed by a
 domain names the domain. PostgreSQL specific field. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>user_defined_types</td>
+                  <td><a href="#bytebase.v1.UserDefinedTypeMetadata">UserDefinedTypeMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The user_defined_types is the list of user-defined types in a schema:
+alias types and table types. A column or parameter of one names the type.
+SQL Server specific field. </p></td>
                 </tr>
               
             </tbody>
@@ -30026,6 +30047,13 @@ TRUNCATE. </p></td>
                   <td><p>Whether to skip this trigger during schema dump operations. </p></td>
                 </tr>
               
+                <tr>
+                  <td>disabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the trigger is disabled and does not fire. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -30058,6 +30086,70 @@ Format: instances/{instance}/databases/{database} or projects/{project}/instance
                   <td><a href="#google.protobuf.FieldMask">google.protobuf.FieldMask</a></td>
                   <td></td>
                   <td><p>The list of fields to update. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.v1.UserDefinedTypeMetadata">UserDefinedTypeMetadata</h3>
+        <p>UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:</p><p>an alias type over a system type, or a table type, which has columns.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name is the name of a type. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>base_type</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The base_type is the system type an alias type is over, with its length,
+precision or scale, such as &#34;varchar(20)&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>nullable</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether an alias type allows NULL. A column of the type that states
+neither NULL nor NOT NULL takes it. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>columns</td>
+                  <td><a href="#bytebase.v1.ColumnMetadata">ColumnMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The columns is the ordered list of a table type&#39;s columns. Their
+defaults have no names. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>indexes</td>
+                  <td><a href="#bytebase.v1.IndexMetadata">IndexMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The indexes is the list of a table type&#39;s indexes, its primary key and
+unique constraints among them, which have no names. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>check_constraints</td>
+                  <td><a href="#bytebase.v1.CheckConstraintMetadata">CheckConstraintMetadata</a></td>
+                  <td>repeated</td>
+                  <td><p>The check_constraints is the list of a table type&#39;s check constraints,
+which have no names. </p></td>
                 </tr>
               
             </tbody>

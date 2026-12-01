@@ -39,14 +39,13 @@ var clickhouseSpec = spec{
 		return d.QueryHeldConn(ctx, statement, odriver.QueryOptions{
 			Limit:          queryContext.Limit,
 			Explain:        queryContext.Explain,
-			ExplainFormat:  queryContext.Option.GetExplainFormat().String(),
+			ExplainFormat:  util.OmniExplainFormat(queryContext.Option.GetExplainFormat()),
 			MaxResultBytes: queryContext.MaximumSQLResultSize,
 		}, util.SessionQueryOptions{
 			ShouldDiscardResults: func(ctx context.Context, session odriver.Session, results []*odriver.Result) bool {
 				return !omnich.SessionSurvived(ctx, session, results)
 			},
 		}, util.QueryResultOptions{
-			ClearExplainPlan: queryContext.Explain,
 			TypedExplainPlan: true,
 			TruncatedWins:    true,
 			ConvertValue: func(value odriver.Value) *v1pb.RowValue {

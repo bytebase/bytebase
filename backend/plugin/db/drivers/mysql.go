@@ -39,15 +39,11 @@ func mysqlFamilySpec(open func(context.Context, odriver.Config) (odriver.Driver,
 			PassIsolation:             true,
 		},
 		query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-			queryOpts := util.OmniQueryOptions(
-				queryContext,
-				false,
-				util.OmniExplainFormat(queryContext.Option.GetExplainFormat(), "", v1pb.QueryOption_TEXT, v1pb.QueryOption_JSON),
-			)
+			queryOpts := util.OmniQueryOptions(queryContext, false)
 			// The product reads a zero cap as "no rows", and the contract reads
 			// it as "no cap".
 			queryOpts.MaxResultBytes = util.PositiveMaxResultBytes(queryContext.MaximumSQLResultSize)
-			return d.QueryHeldConn(ctx, statement, queryOpts, util.SessionQueryOptions{}, util.QueryResultOptions{ClearExplainPlan: queryContext.Explain})
+			return d.QueryHeldConn(ctx, statement, queryOpts, util.SessionQueryOptions{}, util.QueryResultOptions{})
 		},
 		// A MySQL-family probe is an EXPLAIN, so the autocommit and transaction
 		// shapes answer the same.

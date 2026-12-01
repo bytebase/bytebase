@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 
@@ -95,13 +96,7 @@ func NewDatabaseMetadata(
 	engine storepb.Engine,
 	isObjectCaseSensitive bool,
 ) *DatabaseMetadata {
-	isDetailCaseSensitive := getIsDetailCaseSensitive(engine)
-	if engine == storepb.Engine_MSSQL {
-		// A SQL Server database compares the names in it by its own catalog
-		// collation, which the sync records; the instance decides database names.
-		isObjectCaseSensitive = metadata.GetCaseSensitiveNames()
-		isDetailCaseSensitive = isObjectCaseSensitive
-	}
+	isObjectCaseSensitive, isDetailCaseSensitive := omnianalysis.DatabaseNameCase(engine.String(), isObjectCaseSensitive, metadata)
 	dbMetadata := &DatabaseMetadata{
 		proto:                 metadata,
 		rawDump:               schema,
@@ -1298,16 +1293,4 @@ func (t *TableMetadata) RenameIndex(oldName string, newName string) error {
 	t.internalIndexes[newIndexID] = oldIndex
 
 	return nil
-}
-
-// getIsDetailCaseSensitive is a special case for MySQL, MariaDB, and TiDB.
-// From MySQL documentation:
-// Partition, subpartition, column, index, stored routine, event, and resource group names are not case-sensitive on any platform, nor are column aliases.
-func getIsDetailCaseSensitive(engine storepb.Engine) bool {
-	switch engine {
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_TIDB, storepb.Engine_MSSQL, storepb.Engine_OCEANBASE:
-		return false
-	default:
-		return true
-	}
 }

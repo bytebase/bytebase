@@ -34,7 +34,6 @@ var spannerSpec = spec{
 			Explain:        queryContext.Explain,
 			MaxResultBytes: queryContext.MaximumSQLResultSize,
 		}, util.QueryResultOptions{
-			ClearExplainPlan: queryContext.Explain,
 			TypedExplainPlan: true,
 			ConvertValue:     spannerRowValue,
 		})

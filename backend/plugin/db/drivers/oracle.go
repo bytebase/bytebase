@@ -49,7 +49,7 @@ var oracleSpec = spec{
 		return d.QueryHeldConn(
 			ctx,
 			oracledriver.WithoutSQLPlusCommands(statement),
-			util.OmniQueryOptions(queryContext, true, util.OmniExplainFormat(queryContext.Option.GetExplainFormat(), "TEXT", v1pb.QueryOption_JSON)),
+			util.OmniQueryOptions(queryContext, true),
 			util.SessionQueryOptions{WrapOpenError: "failed to open a session"},
 			util.QueryResultOptions{},
 		)

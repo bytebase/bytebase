@@ -34,9 +34,9 @@ var oceanbaseSpec = spec{
 		return d.QueryHeldConn(
 			ctx,
 			statement,
-			util.OmniQueryOptions(queryContext, false, util.OmniExplainFormat(queryContext.Option.GetExplainFormat(), "", v1pb.QueryOption_JSON)),
+			util.OmniQueryOptions(queryContext, false),
 			util.SessionQueryOptions{WrapOpenError: "failed to open a session"},
-			util.QueryResultOptions{ClearExplainPlan: queryContext.Explain},
+			util.QueryResultOptions{},
 		)
 	},
 	// Autocommit runs the statement alone, for a rule whose statement OceanBase

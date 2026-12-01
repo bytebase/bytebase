@@ -81,12 +81,6 @@ func TestHiveConfigTLS(t *testing.T) {
 	require.NotNil(t, tlsConfig)
 }
 
-func TestHiveExplainFormat(t *testing.T) {
-	require.Equal(t, "JSON", util.OmniExplainFormat(v1pb.QueryOption_JSON, "TEXT", v1pb.QueryOption_JSON))
-	require.Equal(t, "TEXT", util.OmniExplainFormat(v1pb.QueryOption_TEXT, "TEXT", v1pb.QueryOption_JSON))
-	require.Equal(t, "TEXT", util.OmniExplainFormat(v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED, "TEXT", v1pb.QueryOption_JSON))
-}
-
 // TestHiveRowValue keeps the product's shapes: a NULL is null, a 32-bit number is
 // Int32, a FLOAT is Float and a DOUBLE is Double.
 func TestHiveRowValue(t *testing.T) {
@@ -138,6 +132,11 @@ func TestHiveToQueryResult(t *testing.T) {
 	require.Len(t, converted.Rows, 1)
 	require.Empty(t, converted.Error)
 	require.Nil(t, converted.QueryPlan)
+
+	// Only an explain request's results carry the plan the driver states.
+	result.Plan = &odriver.Plan{Format: "TEXT"}
+	require.Nil(t, hiveQueryResult(t, result, db.QueryContext{}).QueryPlan)
+	require.Equal(t, &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_TEXT}, hiveQueryResult(t, result, db.QueryContext{Explain: true}).QueryPlan)
 
 	result.Truncated = true
 	result.Err = errors.New("boom")

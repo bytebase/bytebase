@@ -18488,6 +18488,14 @@ components:
           description: |-
             The partitions is the list of partitions of a materialized view's
              container. Oracle specific field.
+        storageParameters:
+          type: array
+          items:
+            type: string
+          title: storage_parameters
+          description: |-
+            The storage_parameters are the materialized view's storage parameters,
+             as TableMetadata states a table's. PostgreSQL specific field.
       title: MaterializedViewMetadata
       additionalProperties: false
       description: MaterializedViewMetadata is the metadata for materialized views.
@@ -22246,6 +22254,15 @@ components:
           description: |-
             The domains is the list of domains in a schema. A column typed by a
              domain names the domain. PostgreSQL specific field.
+        userDefinedTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.UserDefinedTypeMetadata'
+          title: user_defined_types
+          description: |-
+            The user_defined_types is the list of user-defined types in a schema:
+             alias types and table types. A column or parameter of one names the type.
+             SQL Server specific field.
       title: SchemaMetadata
       additionalProperties: false
       description: |-
@@ -25348,6 +25365,10 @@ components:
           type: boolean
           title: skip_dump
           description: Whether to skip this trigger during schema dump operations.
+        disabled:
+          type: boolean
+          title: disabled
+          description: Whether the trigger is disabled and does not fire.
       title: TriggerMetadata
       additionalProperties: false
     bytebase.v1.UndeleteInstanceRequest:
@@ -26136,6 +26157,54 @@ components:
           description: source means where the user comes from. For now we support Entra ID SCIM sync, so the source could be Entra ID.
       title: Profile
       additionalProperties: false
+    bytebase.v1.UserDefinedTypeMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a type.
+        baseType:
+          type: string
+          title: base_type
+          description: |-
+            The base_type is the system type an alias type is over, with its length,
+             precision or scale, such as "varchar(20)".
+        nullable:
+          type: boolean
+          title: nullable
+          description: |-
+            Whether an alias type allows NULL. A column of the type that states
+             neither NULL nor NOT NULL takes it.
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ColumnMetadata'
+          title: columns
+          description: |-
+            The columns is the ordered list of a table type's columns. Their
+             defaults have no names.
+        indexes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.IndexMetadata'
+          title: indexes
+          description: |-
+            The indexes is the list of a table type's indexes, its primary key and
+             unique constraints among them, which have no names.
+        checkConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
+          title: check_constraints
+          description: |-
+            The check_constraints is the list of a table type's check constraints,
+             which have no names.
+      title: UserDefinedTypeMetadata
+      additionalProperties: false
+      description: |-
+        UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:
+         an alias type over a system type, or a table type, which has columns.
     bytebase.v1.VCSType:
       type: string
       title: VCSType

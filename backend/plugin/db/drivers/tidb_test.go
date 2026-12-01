@@ -265,7 +265,7 @@ func TestTiDBQueryConnAdapterSeam(t *testing.T) {
 		require.Nil(t, driver.Session())
 	})
 
-	t.Run("maps explain format and suppresses typed plan on explain requests", func(t *testing.T) {
+	t.Run("maps explain format and keeps the driver's plan", func(t *testing.T) {
 		var gotOpts omnidriver.QueryOptions
 		sess := &stubTiDBSession{
 			queryFn: func(_ context.Context, statement string, opts omnidriver.QueryOptions) ([]*omnidriver.Result, error) {
@@ -286,14 +286,14 @@ func TestTiDBQueryConnAdapterSeam(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "JSON", gotOpts.ExplainFormat)
 		require.True(t, gotOpts.Explain)
-		require.Nil(t, explainRes[0].GetQueryPlan(), "explain requests omit typed QueryPlan")
+		require.Equal(t, v1pb.QueryOption_JSON, explainRes[0].GetQueryPlan().GetFormat())
 
 		ranRes, err := driver.QueryConn(ctx, "EXPLAIN FORMAT=tidb_json SELECT 1", db.QueryContext{
 			Explain:              false,
 			MaximumSQLResultSize: 1 << 20,
 		})
 		require.NoError(t, err)
-		require.Equal(t, "TEXT", gotOpts.ExplainFormat)
+		require.Empty(t, gotOpts.ExplainFormat)
 		require.Equal(t, v1pb.QueryOption_JSON, ranRes[0].GetQueryPlan().GetFormat())
 		require.False(t, ranRes[0].GetQueryPlan().GetExecuted())
 	})
