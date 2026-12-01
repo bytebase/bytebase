@@ -293,7 +293,7 @@ func TestTiDBQueryConnAdapterSeam(t *testing.T) {
 			MaximumSQLResultSize: 1 << 20,
 		})
 		require.NoError(t, err)
-		require.Equal(t, "TEXT", gotOpts.ExplainFormat)
+		require.Empty(t, gotOpts.ExplainFormat)
 		require.Equal(t, v1pb.QueryOption_JSON, ranRes[0].GetQueryPlan().GetFormat())
 		require.False(t, ranRes[0].GetQueryPlan().GetExecuted())
 	})

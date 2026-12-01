@@ -3,7 +3,6 @@ package drivers
 import (
 	"context"
 	"io"
-	"strings"
 
 	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
@@ -106,12 +105,7 @@ func pgConfig(config db.ConnectionConfig) (odriver.Config, error) {
 }
 
 func pgQuery(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-	explainFormat := strings.ToLower(util.OmniExplainFormat(
-		queryContext.Option.GetExplainFormat(),
-		"",
-		v1pb.QueryOption_TEXT, v1pb.QueryOption_JSON, v1pb.QueryOption_XML, v1pb.QueryOption_YAML,
-	))
-	results, err := d.QueryHeldSession(ctx, statement, util.OmniQueryOptions(queryContext, true, explainFormat), util.SessionQueryOptions{})
+	results, err := d.QueryHeldSession(ctx, statement, util.OmniQueryOptions(queryContext, true), util.SessionQueryOptions{})
 	if err != nil {
 		return nil, err
 	}

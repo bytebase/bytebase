@@ -456,7 +456,7 @@ func TestPGQueryConnAdapterSeam(t *testing.T) {
 			Schema:         "app",
 			Limit:          50,
 			Explain:        true,
-			ExplainFormat:  "json",
+			ExplainFormat:  "JSON",
 			MaxResultBytes: 1 << 20,
 		}, seenOpts[0])
 		require.Empty(t, seenOpts[1].ExplainFormat)

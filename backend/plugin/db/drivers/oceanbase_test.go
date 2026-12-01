@@ -142,13 +142,6 @@ Wf86aX6PepsntZv2GYlA5UpabfT2EZICICpJ5h/iI+i341gBmLiAFQOyTDT+/wQc
 6MF9+Yw1Yy0t
 -----END CERTIFICATE-----`
 
-// TestOceanBaseExplainFormat maps the API's plan format onto the driver's.
-func TestOceanBaseExplainFormat(t *testing.T) {
-	require.Equal(t, "JSON", util.OmniExplainFormat(v1pb.QueryOption_JSON, "", v1pb.QueryOption_JSON))
-	require.Equal(t, "", util.OmniExplainFormat(v1pb.QueryOption_TEXT, "", v1pb.QueryOption_JSON))
-	require.Equal(t, "", util.OmniExplainFormat(v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED, "", v1pb.QueryOption_JSON))
-}
-
 type fakeOceanBaseSession struct {
 	gotOpts odriver.QueryOptions
 	results []*odriver.Result

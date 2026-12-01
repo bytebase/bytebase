@@ -37,7 +37,7 @@ var redshiftSpec = spec{
 		LoggerOptions:                 []util.ExecuteLoggerOption{util.WithOmitPerResultAffectedRows()},
 	},
 	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-		return d.QueryHeldConn(ctx, statement, util.OmniQueryOptions(queryContext, true, ""), util.SessionQueryOptions{}, util.QueryResultOptions{
+		return d.QueryHeldConn(ctx, statement, util.OmniQueryOptions(queryContext, true), util.SessionQueryOptions{}, util.QueryResultOptions{
 			// Redshift prints timestamps as PostgreSQL does.
 			FormatOutOfRangeTimestamp: pgdriver.FormatTimestamp,
 		})

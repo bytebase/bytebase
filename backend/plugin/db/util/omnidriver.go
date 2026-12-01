@@ -86,15 +86,13 @@ func fillZeroAffectedRows(result *omnidriver.Result, queryResult *v1pb.QueryResu
 	}
 }
 
-// OmniExplainFormat maps an API ExplainFormat enum onto the contract's
-// uppercase format name when it is in supported, or returns fallback.
-func OmniExplainFormat(format v1pb.QueryOption_ExplainFormat, fallback string, supported ...v1pb.QueryOption_ExplainFormat) string {
-	for _, s := range supported {
-		if format == s {
-			return format.String()
-		}
+// OmniExplainFormat names format as the contract's QueryOptions.ExplainFormat:
+// the enum name, which the omni drivers' ExplainFormats list, or empty for none.
+func OmniExplainFormat(format v1pb.QueryOption_ExplainFormat) string {
+	if format == v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED {
+		return ""
 	}
-	return fallback
+	return format.String()
 }
 
 // omniInstanceToMetadata converts an omni/driver.Instance into db.InstanceMetadata.
@@ -455,13 +453,12 @@ func FormatDefaultTimestamp(t time.Time, withTZ bool) string {
 }
 
 // OmniQueryOptions maps db.QueryContext onto omnidriver.QueryOptions.
-// Set includeSchema to forward queryContext.Schema, and explainFormat for
-// engines that accept an explicit explain format name.
-func OmniQueryOptions(queryContext db.QueryContext, includeSchema bool, explainFormat string) omnidriver.QueryOptions {
+// Set includeSchema to forward queryContext.Schema.
+func OmniQueryOptions(queryContext db.QueryContext, includeSchema bool) omnidriver.QueryOptions {
 	opts := omnidriver.QueryOptions{
 		Limit:          queryContext.Limit,
 		Explain:        queryContext.Explain,
-		ExplainFormat:  explainFormat,
+		ExplainFormat:  OmniExplainFormat(queryContext.Option.GetExplainFormat()),
 		MaxResultBytes: queryContext.MaximumSQLResultSize,
 		MaskingEnabled: queryContext.MaskingEnabled,
 	}
@@ -474,7 +471,7 @@ func OmniQueryOptions(queryContext db.QueryContext, includeSchema bool, explainF
 // MySQLForkQueryOptions maps a db.QueryContext onto omnidriver.QueryOptions for
 // MySQL-protocol analytical forks (Doris and StarRocks).
 func MySQLForkQueryOptions(queryContext db.QueryContext) omnidriver.QueryOptions {
-	return OmniQueryOptions(queryContext, false, "")
+	return OmniQueryOptions(queryContext, false)
 }
 
 // MySQLForkQueryResultOptions returns QueryResultOptions for Doris and

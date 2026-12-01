@@ -21,7 +21,7 @@ var bigquerySpec = spec{
 	// per-statement row count, so the log holds one command spanning it.
 	execute: util.ExecuteConfig{PassMaxRetries: true},
 	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-		return d.QueryHeldConn(ctx, statement, util.OmniQueryOptions(queryContext, false, ""), util.SessionQueryOptions{}, util.QueryResultOptions{})
+		return d.QueryHeldConn(ctx, statement, util.OmniQueryOptions(queryContext, false), util.SessionQueryOptions{}, util.QueryResultOptions{})
 	},
 }
 

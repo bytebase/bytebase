@@ -47,11 +47,7 @@ var mssqlSpec = spec{
 	// The results of the batches before a failing one are returned with the
 	// error.
 	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-		results, err := d.QueryHeldSession(ctx, statement, util.OmniQueryOptions(
-			queryContext,
-			false,
-			util.OmniExplainFormat(queryContext.Option.GetExplainFormat(), "TEXT", v1pb.QueryOption_XML),
-		), util.SessionQueryOptions{})
+		results, err := d.QueryHeldSession(ctx, statement, util.OmniQueryOptions(queryContext, false), util.SessionQueryOptions{})
 		return util.OmniResultsToQueryResultsWith(results, queryContext.MaximumSQLResultSize, util.QueryResultOptions{}), err
 	},
 }

@@ -49,7 +49,7 @@ var hiveSpec = spec{
 		return d.QueryEphemeralConn(ctx, statement, odriver.QueryOptions{
 			Schema:         queryContext.Schema,
 			Explain:        queryContext.Explain,
-			ExplainFormat:  util.OmniExplainFormat(queryContext.Option.GetExplainFormat(), "TEXT", v1pb.QueryOption_JSON),
+			ExplainFormat:  util.OmniExplainFormat(queryContext.Option.GetExplainFormat()),
 			MaxResultBytes: queryContext.MaximumSQLResultSize,
 		}, util.QueryResultOptions{
 			SkipPlan:             true,
