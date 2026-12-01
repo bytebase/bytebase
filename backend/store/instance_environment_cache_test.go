@@ -61,6 +61,7 @@ func TestUpdateInstanceEnvironmentInvalidatesCachedDatabases(t *testing.T) {
 }
 
 func TestUpdateInstanceThatFailsToCommitKeepsCachedDatabases(t *testing.T) {
+	t.Parallel()
 	instanceID, prod, none, test, zero := "env-instance", "prod", "", "test", 0
 	// Activating an instance past a limit of zero fails the update at commit.
 	activate := func(patch *store.UpdateInstanceMessage) *store.UpdateInstanceMessage {
