@@ -576,7 +576,7 @@
     - [ListDatabasesResponse](#bytebase-v1-ListDatabasesResponse)
     - [MaterializedViewMetadata](#bytebase-v1-MaterializedViewMetadata)
     - [PackageMetadata](#bytebase-v1-PackageMetadata)
-    - [PolicyMetadata](#bytebase-v1-PolicyMetadata)
+    - [PeriodMetadata](#bytebase-v1-PeriodMetadata)
     - [ProcedureMetadata](#bytebase-v1-ProcedureMetadata)
     - [RangeTypeMetadata](#bytebase-v1-RangeTypeMetadata)
     - [RuleMetadata](#bytebase-v1-RuleMetadata)
@@ -8915,7 +8915,7 @@ ColumnMetadata is the metadata for columns.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name is the name of a column. |
 | position | [int32](#int32) |  | The position is the position in columns. |
-| has_default | [bool](#bool) |  | Whether default is non-empty. Ignored on input, where default alone decides. |
+| has_default | [bool](#bool) |  |  |
 | default | [string](#string) |  | The default value of column. |
 | default_on_null | [bool](#bool) |  | Oracle specific metadata. The default_on_null is the default on null of a column. |
 | on_update | [string](#string) |  | The on_update is the on update action of a column. For MySQL like databases, it&#39;s only supported for TIMESTAMP columns with CURRENT_TIMESTAMP as on update value. |
@@ -8947,6 +8947,7 @@ This field is populated when syncing from the database. When empty (e.g., when p
 | not_secondary | [bool](#bool) |  | Whether the column is NOT SECONDARY. MySQL specific field. |
 | character_set_inherited | [bool](#bool) | optional | Whether the column&#39;s character set is inherited from its table rather than declared. Unset when the sync did not record it. MySQL and OceanBase specific field. |
 | collation_inherited | [bool](#bool) | optional | Whether the column&#39;s collation is inherited from its table rather than declared. Unset when the sync did not record it. MySQL and OceanBase specific field. |
+| without_system_versioning | [bool](#bool) |  | Whether the column of a system-versioned table is declared WITHOUT SYSTEM VERSIONING. MariaDB specific field. |
 
 
 
@@ -9219,8 +9220,8 @@ DimensionalConfig defines dimensional and constraint parameters for spatial inde
 | ----- | ---- | ----- | ----------- |
 | dimensions | [int32](#int32) |  | Number of dimensions (2-4, default 2) |
 | data_type | [string](#string) |  | Spatial data type (GEOMETRY, GEOGRAPHY, POINT, POLYGON, etc.) |
-| srid | [int32](#int32) |  | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. A column&#39;s SRID is ColumnMetadata.srid. |
-| constraints | [DimensionConstraint](#bytebase-v1-DimensionConstraint) | repeated | **Deprecated.** Not stored: no engine&#39;s sync reports it and no DDL uses it, so it is never returned and is ignored on input. |
+| srid | [int32](#int32) |  | Spatial reference system identifier (SRID) |
+| constraints | [DimensionConstraint](#bytebase-v1-DimensionConstraint) | repeated | Coordinate system constraints |
 | operator_class | [string](#string) |  | PostgreSQL operator class, e.g. gist_geometry_ops_nd. |
 | layer_gtype | [string](#string) |  | Oracle geometry type constraint, e.g. POINT or POLYGON. |
 | parallel_build | [bool](#bool) |  | Whether the index is built in parallel. |
@@ -9622,6 +9623,7 @@ IndexMetadata is the metadata for indexes.
 | parser | [string](#string) |  | The parser is the WITH PARSER name of a full-text index. OceanBase specific field. |
 | parser_properties | [IndexMetadata.ParserPropertiesEntry](#bytebase-v1-IndexMetadata-ParserPropertiesEntry) | repeated | The parser_properties is the PARSER_PROPERTIES of a full-text index. OceanBase specific field. |
 | key_block_size | [int64](#int64) |  | The key_block_size is the index&#39;s KEY_BLOCK_SIZE, 0 when unset. |
+| without_overlaps | [bool](#bool) |  | Whether the key ends in the table&#39;s application-time period, declared WITHOUT OVERLAPS; the last two expressions are then the period&#39;s end and start columns. MariaDB specific field. |
 
 
 
@@ -9745,21 +9747,17 @@ PackageMetadata is the metadata for packages.
 
 
 
-<a name="bytebase-v1-PolicyMetadata"></a>
+<a name="bytebase-v1-PeriodMetadata"></a>
 
-### PolicyMetadata
-PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
+### PeriodMetadata
+PeriodMetadata is a period a table declares over two of its columns.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| name | [string](#string) |  | The name is the name of the policy. |
-| restrictive | [bool](#bool) |  | Whether the policy is AS RESTRICTIVE rather than PERMISSIVE. |
-| command | [string](#string) |  | The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE. |
-| roles | [string](#string) | repeated | The roles the policy applies to; &#34;public&#34; is PUBLIC. |
-| using_expression | [string](#string) |  | The USING expression, or empty. |
-| check_expression | [string](#string) |  | The WITH CHECK expression, or empty. |
-| comment | [string](#string) |  | The comment is the comment of the policy. |
+| name | [string](#string) |  | The name of the period. |
+| start_column | [string](#string) |  | The column holding the period&#39;s start. |
+| end_column | [string](#string) |  | The column holding the period&#39;s end. |
 
 
 
@@ -9951,7 +9949,6 @@ For example: project == &#34;projects/{project resource id}&#34; name.contains(&
 | extend | [bool](#bool) |  | Whether a scaled sequence extends its values past MAXVALUE (SCALE EXTEND). Oracle specific field. |
 | session | [bool](#bool) |  | Whether the sequence belongs to a session rather than to the schema (SESSION). Oracle specific field. |
 | sharded | [bool](#bool) |  | Whether the sequence is sharded (SHARD). Oracle specific field. |
-| unlogged | [bool](#bool) |  | Whether the sequence is UNLOGGED. PostgreSQL specific field. |
 
 
 
@@ -10133,10 +10130,7 @@ TableMetadata is the metadata for tables.
 | tiflash_location_labels | [string](#string) | repeated | The tiflash_location_labels is the LOCATION LABELS of the table&#39;s TiFlash replicas. TiDB specific field. |
 | tablespace | [string](#string) |  | The tablespace is the tablespace of a table. |
 | has_materialized_view_log | [bool](#bool) | optional | Whether the table has a materialized view log. Unset when the engine does not report it. OceanBase specific field. |
-| unlogged | [bool](#bool) |  | Whether the table is UNLOGGED. PostgreSQL specific field. |
-| row_level_security | [bool](#bool) |  | Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field. |
-| force_row_level_security | [bool](#bool) |  | Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field. |
-| policies | [PolicyMetadata](#bytebase-v1-PolicyMetadata) | repeated | The row-level security policies on the table. PostgreSQL specific field. |
+| application_period | [PeriodMetadata](#bytebase-v1-PeriodMetadata) |  | The application-time period of the table, PERIOD FOR name (start, end). MariaDB specific field. |
 
 
 
@@ -10404,6 +10398,7 @@ LIST, HASH (https://www.postgresql.org/docs/current/ddl-partitioning.html)
 | LINEAR_HASH | 6 |  |
 | KEY | 7 |  |
 | LINEAR_KEY | 8 |  |
+| SYSTEM_TIME | 9 | PARTITION BY SYSTEM_TIME. MariaDB specific value. |
 
 
 

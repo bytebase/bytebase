@@ -149,6 +149,8 @@ const (
 	TablePartitionMetadata_LINEAR_HASH      TablePartitionMetadata_Type = 6
 	TablePartitionMetadata_KEY              TablePartitionMetadata_Type = 7
 	TablePartitionMetadata_LINEAR_KEY       TablePartitionMetadata_Type = 8
+	// PARTITION BY SYSTEM_TIME. MariaDB specific value.
+	TablePartitionMetadata_SYSTEM_TIME TablePartitionMetadata_Type = 9
 )
 
 // Enum value maps for TablePartitionMetadata_Type.
@@ -163,6 +165,7 @@ var (
 		6: "LINEAR_HASH",
 		7: "KEY",
 		8: "LINEAR_KEY",
+		9: "SYSTEM_TIME",
 	}
 	TablePartitionMetadata_Type_value = map[string]int32{
 		"TYPE_UNSPECIFIED": 0,
@@ -174,6 +177,7 @@ var (
 		"LINEAR_HASH":      6,
 		"KEY":              7,
 		"LINEAR_KEY":       8,
+		"SYSTEM_TIME":      9,
 	}
 )
 
@@ -3443,9 +3447,7 @@ type SequenceMetadata struct {
 	// (SESSION). Oracle specific field.
 	Session bool `protobuf:"varint,18,opt,name=session,proto3" json:"session,omitempty"`
 	// Whether the sequence is sharded (SHARD). Oracle specific field.
-	Sharded bool `protobuf:"varint,19,opt,name=sharded,proto3" json:"sharded,omitempty"`
-	// Whether the sequence is UNLOGGED. PostgreSQL specific field.
-	Unlogged      bool `protobuf:"varint,20,opt,name=unlogged,proto3" json:"unlogged,omitempty"`
+	Sharded       bool `protobuf:"varint,19,opt,name=sharded,proto3" json:"sharded,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3609,13 +3611,6 @@ func (x *SequenceMetadata) GetSession() bool {
 func (x *SequenceMetadata) GetSharded() bool {
 	if x != nil {
 		return x.Sharded
-	}
-	return false
-}
-
-func (x *SequenceMetadata) GetUnlogged() bool {
-	if x != nil {
-		return x.Unlogged
 	}
 	return false
 }
@@ -3976,16 +3971,11 @@ type TableMetadata struct {
 	// Whether the table has a materialized view log. Unset when the engine does
 	// not report it. OceanBase specific field.
 	HasMaterializedViewLog *bool `protobuf:"varint,37,opt,name=has_materialized_view_log,json=hasMaterializedViewLog,proto3,oneof" json:"has_materialized_view_log,omitempty"`
-	// Whether the table is UNLOGGED. PostgreSQL specific field.
-	Unlogged bool `protobuf:"varint,38,opt,name=unlogged,proto3" json:"unlogged,omitempty"`
-	// Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
-	RowLevelSecurity bool `protobuf:"varint,39,opt,name=row_level_security,json=rowLevelSecurity,proto3" json:"row_level_security,omitempty"`
-	// Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
-	ForceRowLevelSecurity bool `protobuf:"varint,40,opt,name=force_row_level_security,json=forceRowLevelSecurity,proto3" json:"force_row_level_security,omitempty"`
-	// The row-level security policies on the table. PostgreSQL specific field.
-	Policies      []*PolicyMetadata `protobuf:"bytes,41,rep,name=policies,proto3" json:"policies,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The application-time period of the table, PERIOD FOR name (start, end).
+	// MariaDB specific field.
+	ApplicationPeriod *PeriodMetadata `protobuf:"bytes,38,opt,name=application_period,json=applicationPeriod,proto3" json:"application_period,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *TableMetadata) Reset() {
@@ -4277,69 +4267,40 @@ func (x *TableMetadata) GetHasMaterializedViewLog() bool {
 	return false
 }
 
-func (x *TableMetadata) GetUnlogged() bool {
+func (x *TableMetadata) GetApplicationPeriod() *PeriodMetadata {
 	if x != nil {
-		return x.Unlogged
-	}
-	return false
-}
-
-func (x *TableMetadata) GetRowLevelSecurity() bool {
-	if x != nil {
-		return x.RowLevelSecurity
-	}
-	return false
-}
-
-func (x *TableMetadata) GetForceRowLevelSecurity() bool {
-	if x != nil {
-		return x.ForceRowLevelSecurity
-	}
-	return false
-}
-
-func (x *TableMetadata) GetPolicies() []*PolicyMetadata {
-	if x != nil {
-		return x.Policies
+		return x.ApplicationPeriod
 	}
 	return nil
 }
 
-// PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
-type PolicyMetadata struct {
+// PeriodMetadata is a period a table declares over two of its columns.
+type PeriodMetadata struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The name is the name of the policy.
+	// The name of the period.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
-	Restrictive bool `protobuf:"varint,2,opt,name=restrictive,proto3" json:"restrictive,omitempty"`
-	// The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE.
-	Command string `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
-	// The roles the policy applies to; "public" is PUBLIC.
-	Roles []string `protobuf:"bytes,4,rep,name=roles,proto3" json:"roles,omitempty"`
-	// The USING expression, or empty.
-	UsingExpression string `protobuf:"bytes,5,opt,name=using_expression,json=usingExpression,proto3" json:"using_expression,omitempty"`
-	// The WITH CHECK expression, or empty.
-	CheckExpression string `protobuf:"bytes,6,opt,name=check_expression,json=checkExpression,proto3" json:"check_expression,omitempty"`
-	// The comment is the comment of the policy.
-	Comment       string `protobuf:"bytes,7,opt,name=comment,proto3" json:"comment,omitempty"`
+	// The column holding the period's start.
+	StartColumn string `protobuf:"bytes,2,opt,name=start_column,json=startColumn,proto3" json:"start_column,omitempty"`
+	// The column holding the period's end.
+	EndColumn     string `protobuf:"bytes,3,opt,name=end_column,json=endColumn,proto3" json:"end_column,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *PolicyMetadata) Reset() {
-	*x = PolicyMetadata{}
+func (x *PeriodMetadata) Reset() {
+	*x = PeriodMetadata{}
 	mi := &file_v1_database_service_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *PolicyMetadata) String() string {
+func (x *PeriodMetadata) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*PolicyMetadata) ProtoMessage() {}
+func (*PeriodMetadata) ProtoMessage() {}
 
-func (x *PolicyMetadata) ProtoReflect() protoreflect.Message {
+func (x *PeriodMetadata) ProtoReflect() protoreflect.Message {
 	mi := &file_v1_database_service_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -4351,56 +4312,28 @@ func (x *PolicyMetadata) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use PolicyMetadata.ProtoReflect.Descriptor instead.
-func (*PolicyMetadata) Descriptor() ([]byte, []int) {
+// Deprecated: Use PeriodMetadata.ProtoReflect.Descriptor instead.
+func (*PeriodMetadata) Descriptor() ([]byte, []int) {
 	return file_v1_database_service_proto_rawDescGZIP(), []int{40}
 }
 
-func (x *PolicyMetadata) GetName() string {
+func (x *PeriodMetadata) GetName() string {
 	if x != nil {
 		return x.Name
 	}
 	return ""
 }
 
-func (x *PolicyMetadata) GetRestrictive() bool {
+func (x *PeriodMetadata) GetStartColumn() string {
 	if x != nil {
-		return x.Restrictive
-	}
-	return false
-}
-
-func (x *PolicyMetadata) GetCommand() string {
-	if x != nil {
-		return x.Command
+		return x.StartColumn
 	}
 	return ""
 }
 
-func (x *PolicyMetadata) GetRoles() []string {
+func (x *PeriodMetadata) GetEndColumn() string {
 	if x != nil {
-		return x.Roles
-	}
-	return nil
-}
-
-func (x *PolicyMetadata) GetUsingExpression() string {
-	if x != nil {
-		return x.UsingExpression
-	}
-	return ""
-}
-
-func (x *PolicyMetadata) GetCheckExpression() string {
-	if x != nil {
-		return x.CheckExpression
-	}
-	return ""
-}
-
-func (x *PolicyMetadata) GetComment() string {
-	if x != nil {
-		return x.Comment
+		return x.EndColumn
 	}
 	return ""
 }
@@ -4854,9 +4787,8 @@ type ColumnMetadata struct {
 	// The name is the name of a column.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The position is the position in columns.
-	Position int32 `protobuf:"varint,2,opt,name=position,proto3" json:"position,omitempty"`
-	// Whether default is non-empty. Ignored on input, where default alone decides.
-	HasDefault bool `protobuf:"varint,3,opt,name=has_default,json=hasDefault,proto3" json:"has_default,omitempty"`
+	Position   int32 `protobuf:"varint,2,opt,name=position,proto3" json:"position,omitempty"`
+	HasDefault bool  `protobuf:"varint,3,opt,name=has_default,json=hasDefault,proto3" json:"has_default,omitempty"`
 	// The default value of column.
 	Default string `protobuf:"bytes,4,opt,name=default,proto3" json:"default,omitempty"`
 	// Oracle specific metadata.
@@ -4938,8 +4870,11 @@ type ColumnMetadata struct {
 	// declared. Unset when the sync did not record it. MySQL and OceanBase
 	// specific field.
 	CollationInherited *bool `protobuf:"varint,26,opt,name=collation_inherited,json=collationInherited,proto3,oneof" json:"collation_inherited,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Whether the column of a system-versioned table is declared WITHOUT SYSTEM
+	// VERSIONING. MariaDB specific field.
+	WithoutSystemVersioning bool `protobuf:"varint,27,opt,name=without_system_versioning,json=withoutSystemVersioning,proto3" json:"without_system_versioning,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *ColumnMetadata) Reset() {
@@ -5150,6 +5085,13 @@ func (x *ColumnMetadata) GetCharacterSetInherited() bool {
 func (x *ColumnMetadata) GetCollationInherited() bool {
 	if x != nil && x.CollationInherited != nil {
 		return *x.CollationInherited
+	}
+	return false
+}
+
+func (x *ColumnMetadata) GetWithoutSystemVersioning() bool {
+	if x != nil {
+		return x.WithoutSystemVersioning
 	}
 	return false
 }
@@ -6570,15 +6512,9 @@ type DimensionalConfig struct {
 	Dimensions int32 `protobuf:"varint,1,opt,name=dimensions,proto3" json:"dimensions,omitempty"`
 	// Spatial data type (GEOMETRY, GEOGRAPHY, POINT, POLYGON, etc.)
 	DataType string `protobuf:"bytes,2,opt,name=data_type,json=dataType,proto3" json:"data_type,omitempty"`
-	// Not stored: no engine's sync reports it and no DDL uses it, so it is never
-	// returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
-	//
-	// Deprecated: Marked as deprecated in v1/database_service.proto.
+	// Spatial reference system identifier (SRID)
 	Srid int32 `protobuf:"varint,3,opt,name=srid,proto3" json:"srid,omitempty"`
-	// Not stored: no engine's sync reports it and no DDL uses it, so it is never
-	// returned and is ignored on input.
-	//
-	// Deprecated: Marked as deprecated in v1/database_service.proto.
+	// Coordinate system constraints
 	Constraints []*DimensionConstraint `protobuf:"bytes,4,rep,name=constraints,proto3" json:"constraints,omitempty"`
 	// PostgreSQL operator class, e.g. gist_geometry_ops_nd.
 	OperatorClass string `protobuf:"bytes,5,opt,name=operator_class,json=operatorClass,proto3" json:"operator_class,omitempty"`
@@ -6634,7 +6570,6 @@ func (x *DimensionalConfig) GetDataType() string {
 	return ""
 }
 
-// Deprecated: Marked as deprecated in v1/database_service.proto.
 func (x *DimensionalConfig) GetSrid() int32 {
 	if x != nil {
 		return x.Srid
@@ -6642,7 +6577,6 @@ func (x *DimensionalConfig) GetSrid() int32 {
 	return 0
 }
 
-// Deprecated: Marked as deprecated in v1/database_service.proto.
 func (x *DimensionalConfig) GetConstraints() []*DimensionConstraint {
 	if x != nil {
 		return x.Constraints
@@ -6672,8 +6606,6 @@ func (x *DimensionalConfig) GetParallelBuild() bool {
 }
 
 // DimensionConstraint defines constraints for a spatial dimension.
-//
-// Deprecated: Marked as deprecated in v1/database_service.proto.
 type DimensionConstraint struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Dimension name/type (X, Y, Z, M, etc.)
@@ -6812,9 +6744,13 @@ type IndexMetadata struct {
 	// OceanBase specific field.
 	ParserProperties map[string]string `protobuf:"bytes,25,rep,name=parser_properties,json=parserProperties,proto3" json:"parser_properties,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// The key_block_size is the index's KEY_BLOCK_SIZE, 0 when unset.
-	KeyBlockSize  int64 `protobuf:"varint,26,opt,name=key_block_size,json=keyBlockSize,proto3" json:"key_block_size,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	KeyBlockSize int64 `protobuf:"varint,26,opt,name=key_block_size,json=keyBlockSize,proto3" json:"key_block_size,omitempty"`
+	// Whether the key ends in the table's application-time period, declared
+	// WITHOUT OVERLAPS; the last two expressions are then the period's end and
+	// start columns. MariaDB specific field.
+	WithoutOverlaps bool `protobuf:"varint,27,opt,name=without_overlaps,json=withoutOverlaps,proto3" json:"without_overlaps,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *IndexMetadata) Reset() {
@@ -7027,6 +6963,13 @@ func (x *IndexMetadata) GetKeyBlockSize() int64 {
 		return x.KeyBlockSize
 	}
 	return 0
+}
+
+func (x *IndexMetadata) GetWithoutOverlaps() bool {
+	if x != nil {
+		return x.WithoutOverlaps
+	}
+	return false
 }
 
 // IndexConstraintMetadata is the metadata for a constraint an index enforces.
@@ -7767,7 +7710,7 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\bsql_mode\x18\x04 \x01(\tR\asqlMode\x120\n" +
 	"\x14character_set_client\x18\x05 \x01(\tR\x12characterSetClient\x121\n" +
 	"\x14collation_connection\x18\x06 \x01(\tR\x13collationConnection\x12\x18\n" +
-	"\acomment\x18\a \x01(\tR\acomment\"\xa8\x04\n" +
+	"\acomment\x18\a \x01(\tR\acomment\"\x8c\x04\n" +
 	"\x10SequenceMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\tdata_type\x18\x02 \x01(\tR\bdataType\x12\x14\n" +
@@ -7791,8 +7734,7 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x05scale\x18\x10 \x01(\bR\x05scale\x12\x16\n" +
 	"\x06extend\x18\x11 \x01(\bR\x06extend\x12\x18\n" +
 	"\asession\x18\x12 \x01(\bR\asession\x12\x18\n" +
-	"\asharded\x18\x13 \x01(\bR\asharded\x12\x1a\n" +
-	"\bunlogged\x18\x14 \x01(\bR\bunlogged\"\x9e\x02\n" +
+	"\asharded\x18\x13 \x01(\bR\asharded\"\x9e\x02\n" +
 	"\x0fTriggerMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05event\x18\x02 \x01(\tR\x05event\x12\x16\n" +
@@ -7816,7 +7758,7 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\apattern\x18\n" +
 	" \x01(\tR\apattern\x128\n" +
 	"\btriggers\x18\v \x03(\v2\x1c.bytebase.v1.TriggerMetadataR\btriggers\x12!\n" +
-	"\fauto_refresh\x18\f \x01(\tR\vautoRefresh\"\xf7\r\n" +
+	"\fauto_refresh\x18\f \x01(\tR\vautoRefresh\"\x87\r\n" +
 	"\rTableMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x125\n" +
 	"\acolumns\x18\x02 \x03(\v2\x1b.bytebase.v1.ColumnMetadataR\acolumns\x124\n" +
@@ -7862,20 +7804,14 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\n" +
 	"tablespace\x18$ \x01(\tR\n" +
 	"tablespace\x12>\n" +
-	"\x19has_materialized_view_log\x18% \x01(\bH\x00R\x16hasMaterializedViewLog\x88\x01\x01\x12\x1a\n" +
-	"\bunlogged\x18& \x01(\bR\bunlogged\x12,\n" +
-	"\x12row_level_security\x18' \x01(\bR\x10rowLevelSecurity\x127\n" +
-	"\x18force_row_level_security\x18( \x01(\bR\x15forceRowLevelSecurity\x127\n" +
-	"\bpolicies\x18) \x03(\v2\x1b.bytebase.v1.PolicyMetadataR\bpoliciesB\x1c\n" +
-	"\x1a_has_materialized_view_log\"\xe6\x01\n" +
-	"\x0ePolicyMetadata\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
-	"\vrestrictive\x18\x02 \x01(\bR\vrestrictive\x12\x18\n" +
-	"\acommand\x18\x03 \x01(\tR\acommand\x12\x14\n" +
-	"\x05roles\x18\x04 \x03(\tR\x05roles\x12)\n" +
-	"\x10using_expression\x18\x05 \x01(\tR\x0fusingExpression\x12)\n" +
-	"\x10check_expression\x18\x06 \x01(\tR\x0fcheckExpression\x12\x18\n" +
-	"\acomment\x18\a \x01(\tR\acomment\"\x8a\x01\n" +
+	"\x19has_materialized_view_log\x18% \x01(\bH\x00R\x16hasMaterializedViewLog\x88\x01\x01\x12J\n" +
+	"\x12application_period\x18& \x01(\v2\x1b.bytebase.v1.PeriodMetadataR\x11applicationPeriodB\x1c\n" +
+	"\x1a_has_materialized_view_log\"f\n" +
+	"\x0ePeriodMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
+	"\fstart_column\x18\x02 \x01(\tR\vstartColumn\x12\x1d\n" +
+	"\n" +
+	"end_column\x18\x03 \x01(\tR\tendColumn\"\x8a\x01\n" +
 	"\x17CheckConstraintMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
 	"\n" +
@@ -7897,7 +7833,7 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
 	"\n" +
 	"expression\x18\x02 \x01(\tR\n" +
-	"expression\"\xc0\a\n" +
+	"expression\"\xd1\a\n" +
 	"\x16TablePartitionMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12<\n" +
 	"\x04type\x18\x02 \x01(\x0e2(.bytebase.v1.TablePartitionMetadata.TypeR\x04type\x12\x1e\n" +
@@ -7922,7 +7858,7 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x16template_subpartitions\x18\x10 \x03(\v2#.bytebase.v1.TablePartitionMetadataR\x15templateSubpartitions\x12#\n" +
 	"\n" +
 	"tablespace\x18\x11 \x01(\tH\x00R\n" +
-	"tablespace\x88\x01\x01\"\x8a\x01\n" +
+	"tablespace\x88\x01\x01\"\x9b\x01\n" +
 	"\x04Type\x12\x14\n" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\t\n" +
 	"\x05RANGE\x10\x01\x12\x11\n" +
@@ -7933,12 +7869,13 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\vLINEAR_HASH\x10\x06\x12\a\n" +
 	"\x03KEY\x10\a\x12\x0e\n" +
 	"\n" +
-	"LINEAR_KEY\x10\bB\r\n" +
-	"\v_tablespace\"\xbf\t\n" +
+	"LINEAR_KEY\x10\b\x12\x0f\n" +
+	"\vSYSTEM_TIME\x10\tB\r\n" +
+	"\v_tablespace\"\xf5\t\n" +
 	"\x0eColumnMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
-	"\bposition\x18\x02 \x01(\x05R\bposition\x12%\n" +
-	"\vhas_default\x18\x03 \x01(\bB\x04\xe2A\x01\x03R\n" +
+	"\bposition\x18\x02 \x01(\x05R\bposition\x12\x1f\n" +
+	"\vhas_default\x18\x03 \x01(\bR\n" +
 	"hasDefault\x12\x18\n" +
 	"\adefault\x18\x04 \x01(\tR\adefault\x12&\n" +
 	"\x0fdefault_on_null\x18\x05 \x01(\bR\rdefaultOnNull\x12\x1b\n" +
@@ -7966,7 +7903,8 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x1fgenerated_invisible_primary_key\x18\x17 \x01(\bR\x1cgeneratedInvisiblePrimaryKey\x12#\n" +
 	"\rnot_secondary\x18\x18 \x01(\bR\fnotSecondary\x12;\n" +
 	"\x17character_set_inherited\x18\x19 \x01(\bH\x01R\x15characterSetInherited\x88\x01\x01\x124\n" +
-	"\x13collation_inherited\x18\x1a \x01(\bH\x02R\x12collationInherited\x88\x01\x01\"U\n" +
+	"\x13collation_inherited\x18\x1a \x01(\bH\x02R\x12collationInherited\x88\x01\x01\x12:\n" +
+	"\x19without_system_versioning\x18\x1b \x01(\bR\x17withoutSystemVersioning\"U\n" +
 	"\x12IdentityGeneration\x12#\n" +
 	"\x1fIDENTITY_GENERATION_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +
@@ -8138,23 +8076,23 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x0fallow_row_locks\x18\v \x01(\bR\rallowRowLocks\x12(\n" +
 	"\x10allow_page_locks\x18\f \x01(\bR\x0eallowPageLocks\x12\x16\n" +
 	"\x06maxdop\x18\r \x01(\x05R\x06maxdop\x12)\n" +
-	"\x10data_compression\x18\x0e \x01(\tR\x0fdataCompression\"\x9f\x02\n" +
+	"\x10data_compression\x18\x0e \x01(\tR\x0fdataCompression\"\x97\x02\n" +
 	"\x11DimensionalConfig\x12\x1e\n" +
 	"\n" +
 	"dimensions\x18\x01 \x01(\x05R\n" +
 	"dimensions\x12\x1b\n" +
-	"\tdata_type\x18\x02 \x01(\tR\bdataType\x12\x16\n" +
-	"\x04srid\x18\x03 \x01(\x05B\x02\x18\x01R\x04srid\x12F\n" +
-	"\vconstraints\x18\x04 \x03(\v2 .bytebase.v1.DimensionConstraintB\x02\x18\x01R\vconstraints\x12%\n" +
+	"\tdata_type\x18\x02 \x01(\tR\bdataType\x12\x12\n" +
+	"\x04srid\x18\x03 \x01(\x05R\x04srid\x12B\n" +
+	"\vconstraints\x18\x04 \x03(\v2 .bytebase.v1.DimensionConstraintR\vconstraints\x12%\n" +
 	"\x0eoperator_class\x18\x05 \x01(\tR\roperatorClass\x12\x1f\n" +
 	"\vlayer_gtype\x18\x06 \x01(\tR\n" +
 	"layerGtype\x12%\n" +
-	"\x0eparallel_build\x18\a \x01(\bR\rparallelBuild\"\x8f\x01\n" +
+	"\x0eparallel_build\x18\a \x01(\bR\rparallelBuild\"\x8b\x01\n" +
 	"\x13DimensionConstraint\x12\x1c\n" +
 	"\tdimension\x18\x01 \x01(\tR\tdimension\x12\x1b\n" +
 	"\tmin_value\x18\x02 \x01(\x01R\bminValue\x12\x1b\n" +
 	"\tmax_value\x18\x03 \x01(\x01R\bmaxValue\x12\x1c\n" +
-	"\ttolerance\x18\x04 \x01(\x01R\ttolerance:\x02\x18\x01\"\x97\b\n" +
+	"\ttolerance\x18\x04 \x01(\x01R\ttolerance\"\xc2\b\n" +
 	"\rIndexMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vexpressions\x18\x02 \x03(\tR\vexpressions\x12\x1d\n" +
@@ -8187,7 +8125,8 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\rvector_params\x18\x17 \x03(\tR\fvectorParams\x12\x16\n" +
 	"\x06parser\x18\x18 \x01(\tR\x06parser\x12]\n" +
 	"\x11parser_properties\x18\x19 \x03(\v20.bytebase.v1.IndexMetadata.ParserPropertiesEntryR\x10parserProperties\x12$\n" +
-	"\x0ekey_block_size\x18\x1a \x01(\x03R\fkeyBlockSize\x1aC\n" +
+	"\x0ekey_block_size\x18\x1a \x01(\x03R\fkeyBlockSize\x12)\n" +
+	"\x10without_overlaps\x18\x1b \x01(\bR\x0fwithoutOverlaps\x1aC\n" +
 	"\x15ParserPropertiesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"a\n" +
@@ -8325,7 +8264,7 @@ var file_v1_database_service_proto_goTypes = []any{
 	(*TriggerMetadata)(nil),                    // 46: bytebase.v1.TriggerMetadata
 	(*ExternalTableMetadata)(nil),              // 47: bytebase.v1.ExternalTableMetadata
 	(*TableMetadata)(nil),                      // 48: bytebase.v1.TableMetadata
-	(*PolicyMetadata)(nil),                     // 49: bytebase.v1.PolicyMetadata
+	(*PeriodMetadata)(nil),                     // 49: bytebase.v1.PeriodMetadata
 	(*CheckConstraintMetadata)(nil),            // 50: bytebase.v1.CheckConstraintMetadata
 	(*RuleMetadata)(nil),                       // 51: bytebase.v1.RuleMetadata
 	(*ExcludeConstraintMetadata)(nil),          // 52: bytebase.v1.ExcludeConstraintMetadata
@@ -8415,7 +8354,7 @@ var file_v1_database_service_proto_depIdxs = []int32{
 	46,  // 47: bytebase.v1.TableMetadata.triggers:type_name -> bytebase.v1.TriggerMetadata
 	51,  // 48: bytebase.v1.TableMetadata.rules:type_name -> bytebase.v1.RuleMetadata
 	52,  // 49: bytebase.v1.TableMetadata.exclude_constraints:type_name -> bytebase.v1.ExcludeConstraintMetadata
-	49,  // 50: bytebase.v1.TableMetadata.policies:type_name -> bytebase.v1.PolicyMetadata
+	49,  // 50: bytebase.v1.TableMetadata.application_period:type_name -> bytebase.v1.PeriodMetadata
 	2,   // 51: bytebase.v1.TablePartitionMetadata.type:type_name -> bytebase.v1.TablePartitionMetadata.Type
 	53,  // 52: bytebase.v1.TablePartitionMetadata.subpartitions:type_name -> bytebase.v1.TablePartitionMetadata
 	72,  // 53: bytebase.v1.TablePartitionMetadata.indexes:type_name -> bytebase.v1.IndexMetadata

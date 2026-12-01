@@ -1849,13 +1849,6 @@ export declare type SequenceMetadata = Message<"bytebase.v1.SequenceMetadata"> &
    * @generated from field: bool sharded = 19;
    */
   sharded: boolean;
-
-  /**
-   * Whether the sequence is UNLOGGED. PostgreSQL specific field.
-   *
-   * @generated from field: bool unlogged = 20;
-   */
-  unlogged: boolean;
 };
 
 /**
@@ -2317,32 +2310,12 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
   hasMaterializedViewLog?: boolean | undefined;
 
   /**
-   * Whether the table is UNLOGGED. PostgreSQL specific field.
+   * The application-time period of the table, PERIOD FOR name (start, end).
+   * MariaDB specific field.
    *
-   * @generated from field: bool unlogged = 38;
+   * @generated from field: bytebase.v1.PeriodMetadata application_period = 38;
    */
-  unlogged: boolean;
-
-  /**
-   * Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
-   *
-   * @generated from field: bool row_level_security = 39;
-   */
-  rowLevelSecurity: boolean;
-
-  /**
-   * Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
-   *
-   * @generated from field: bool force_row_level_security = 40;
-   */
-  forceRowLevelSecurity: boolean;
-
-  /**
-   * The row-level security policies on the table. PostgreSQL specific field.
-   *
-   * @generated from field: repeated bytebase.v1.PolicyMetadata policies = 41;
-   */
-  policies: PolicyMetadata[];
+  applicationPeriod?: PeriodMetadata | undefined;
 };
 
 /**
@@ -2352,66 +2325,38 @@ export declare type TableMetadata = Message<"bytebase.v1.TableMetadata"> & {
 export declare const TableMetadataSchema: GenMessage<TableMetadata>;
 
 /**
- * PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
+ * PeriodMetadata is a period a table declares over two of its columns.
  *
- * @generated from message bytebase.v1.PolicyMetadata
+ * @generated from message bytebase.v1.PeriodMetadata
  */
-export declare type PolicyMetadata = Message<"bytebase.v1.PolicyMetadata"> & {
+export declare type PeriodMetadata = Message<"bytebase.v1.PeriodMetadata"> & {
   /**
-   * The name is the name of the policy.
+   * The name of the period.
    *
    * @generated from field: string name = 1;
    */
   name: string;
 
   /**
-   * Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+   * The column holding the period's start.
    *
-   * @generated from field: bool restrictive = 2;
+   * @generated from field: string start_column = 2;
    */
-  restrictive: boolean;
+  startColumn: string;
 
   /**
-   * The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE.
+   * The column holding the period's end.
    *
-   * @generated from field: string command = 3;
+   * @generated from field: string end_column = 3;
    */
-  command: string;
-
-  /**
-   * The roles the policy applies to; "public" is PUBLIC.
-   *
-   * @generated from field: repeated string roles = 4;
-   */
-  roles: string[];
-
-  /**
-   * The USING expression, or empty.
-   *
-   * @generated from field: string using_expression = 5;
-   */
-  usingExpression: string;
-
-  /**
-   * The WITH CHECK expression, or empty.
-   *
-   * @generated from field: string check_expression = 6;
-   */
-  checkExpression: string;
-
-  /**
-   * The comment is the comment of the policy.
-   *
-   * @generated from field: string comment = 7;
-   */
-  comment: string;
+  endColumn: string;
 };
 
 /**
- * Describes the message bytebase.v1.PolicyMetadata.
- * Use `create(PolicyMetadataSchema)` to create a new message.
+ * Describes the message bytebase.v1.PeriodMetadata.
+ * Use `create(PeriodMetadataSchema)` to create a new message.
  */
-export declare const PolicyMetadataSchema: GenMessage<PolicyMetadata>;
+export declare const PeriodMetadataSchema: GenMessage<PeriodMetadata>;
 
 /**
  * CheckConstraintMetadata is the metadata for check constraints.
@@ -2752,6 +2697,13 @@ export enum TablePartitionMetadata_Type {
    * @generated from enum value: LINEAR_KEY = 8;
    */
   LINEAR_KEY = 8,
+
+  /**
+   * PARTITION BY SYSTEM_TIME. MariaDB specific value.
+   *
+   * @generated from enum value: SYSTEM_TIME = 9;
+   */
+  SYSTEM_TIME = 9,
 }
 
 /**
@@ -2780,8 +2732,6 @@ export declare type ColumnMetadata = Message<"bytebase.v1.ColumnMetadata"> & {
   position: number;
 
   /**
-   * Whether default is non-empty. Ignored on input, where default alone decides.
-   *
    * @generated from field: bool has_default = 3;
    */
   hasDefault: boolean;
@@ -2977,6 +2927,14 @@ export declare type ColumnMetadata = Message<"bytebase.v1.ColumnMetadata"> & {
    * @generated from field: optional bool collation_inherited = 26;
    */
   collationInherited?: boolean | undefined;
+
+  /**
+   * Whether the column of a system-versioned table is declared WITHOUT SYSTEM
+   * VERSIONING. MariaDB specific field.
+   *
+   * @generated from field: bool without_system_versioning = 27;
+   */
+  withoutSystemVersioning: boolean;
 };
 
 /**
@@ -3963,20 +3921,16 @@ export declare type DimensionalConfig = Message<"bytebase.v1.DimensionalConfig">
   dataType: string;
 
   /**
-   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
-   * returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+   * Spatial reference system identifier (SRID)
    *
-   * @generated from field: int32 srid = 3 [deprecated = true];
-   * @deprecated
+   * @generated from field: int32 srid = 3;
    */
   srid: number;
 
   /**
-   * Not stored: no engine's sync reports it and no DDL uses it, so it is never
-   * returned and is ignored on input.
+   * Coordinate system constraints
    *
-   * @generated from field: repeated bytebase.v1.DimensionConstraint constraints = 4 [deprecated = true];
-   * @deprecated
+   * @generated from field: repeated bytebase.v1.DimensionConstraint constraints = 4;
    */
   constraints: DimensionConstraint[];
 
@@ -4012,7 +3966,6 @@ export declare const DimensionalConfigSchema: GenMessage<DimensionalConfig>;
  * DimensionConstraint defines constraints for a spatial dimension.
  *
  * @generated from message bytebase.v1.DimensionConstraint
- * @deprecated
  */
 export declare type DimensionConstraint = Message<"bytebase.v1.DimensionConstraint"> & {
   /**
@@ -4047,7 +4000,6 @@ export declare type DimensionConstraint = Message<"bytebase.v1.DimensionConstrai
 /**
  * Describes the message bytebase.v1.DimensionConstraint.
  * Use `create(DimensionConstraintSchema)` to create a new message.
- * @deprecated
  */
 export declare const DimensionConstraintSchema: GenMessage<DimensionConstraint>;
 
@@ -4250,6 +4202,15 @@ export declare type IndexMetadata = Message<"bytebase.v1.IndexMetadata"> & {
    * @generated from field: int64 key_block_size = 26;
    */
   keyBlockSize: bigint;
+
+  /**
+   * Whether the key ends in the table's application-time period, declared
+   * WITHOUT OVERLAPS; the last two expressions are then the period's end and
+   * start columns. MariaDB specific field.
+   *
+   * @generated from field: bool without_overlaps = 27;
+   */
+  withoutOverlaps: boolean;
 };
 
 /**

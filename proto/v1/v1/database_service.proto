@@ -1284,6 +1284,10 @@ message TableMetadata {
 
   // The row-level security policies on the table. PostgreSQL specific field.
   repeated PolicyMetadata policies = 41;
+
+  // The application-time period of the table, PERIOD FOR name (start, end).
+  // MariaDB specific field.
+  PeriodMetadata application_period = 42;
 }
 
 // PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
@@ -1308,6 +1312,18 @@ message PolicyMetadata {
 
   // The comment is the comment of the policy.
   string comment = 7;
+}
+
+// PeriodMetadata is a period a table declares over two of its columns.
+message PeriodMetadata {
+  // The name of the period.
+  string name = 1;
+
+  // The column holding the period's start.
+  string start_column = 2;
+
+  // The column holding the period's end.
+  string end_column = 3;
 }
 
 // CheckConstraintMetadata is the metadata for check constraints.
@@ -1382,6 +1398,8 @@ message TablePartitionMetadata {
     LINEAR_HASH = 6;
     KEY = 7;
     LINEAR_KEY = 8;
+    // PARTITION BY SYSTEM_TIME. MariaDB specific value.
+    SYSTEM_TIME = 9;
   }
 
   // The type of a table partition.
@@ -1572,6 +1590,10 @@ message ColumnMetadata {
   // declared. Unset when the sync did not record it. MySQL and OceanBase
   // specific field.
   optional bool collation_inherited = 26;
+
+  // Whether the column of a system-versioned table is declared WITHOUT SYSTEM
+  // VERSIONING. MariaDB specific field.
+  bool without_system_versioning = 27;
 }
 
 message GenerationMetadata {
@@ -2034,6 +2056,11 @@ message IndexMetadata {
 
   // The key_block_size is the index's KEY_BLOCK_SIZE, 0 when unset.
   int64 key_block_size = 26;
+
+  // Whether the key ends in the table's application-time period, declared
+  // WITHOUT OVERLAPS; the last two expressions are then the period's end and
+  // start columns. MariaDB specific field.
+  bool without_overlaps = 27;
 }
 
 // IndexConstraintMetadata is the metadata for a constraint an index enforces.

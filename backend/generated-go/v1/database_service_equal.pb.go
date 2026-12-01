@@ -1091,9 +1091,6 @@ func (x *SequenceMetadata) Equal(y *SequenceMetadata) bool {
 	if x.Sharded != y.Sharded {
 		return false
 	}
-	if x.Unlogged != y.Unlogged {
-		return false
-	}
 	return true
 }
 
@@ -1368,27 +1365,13 @@ func (x *TableMetadata) Equal(y *TableMetadata) bool {
 	if p, q := x.HasMaterializedViewLog, y.HasMaterializedViewLog; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
 		return false
 	}
-	if x.Unlogged != y.Unlogged {
+	if !x.ApplicationPeriod.Equal(y.ApplicationPeriod) {
 		return false
-	}
-	if x.RowLevelSecurity != y.RowLevelSecurity {
-		return false
-	}
-	if x.ForceRowLevelSecurity != y.ForceRowLevelSecurity {
-		return false
-	}
-	if len(x.Policies) != len(y.Policies) {
-		return false
-	}
-	for i := 0; i < len(x.Policies); i++ {
-		if !x.Policies[i].Equal(y.Policies[i]) {
-			return false
-		}
 	}
 	return true
 }
 
-func (x *PolicyMetadata) Equal(y *PolicyMetadata) bool {
+func (x *PeriodMetadata) Equal(y *PeriodMetadata) bool {
 	if x == y {
 		return true
 	}
@@ -1398,27 +1381,10 @@ func (x *PolicyMetadata) Equal(y *PolicyMetadata) bool {
 	if x.Name != y.Name {
 		return false
 	}
-	if x.Restrictive != y.Restrictive {
+	if x.StartColumn != y.StartColumn {
 		return false
 	}
-	if x.Command != y.Command {
-		return false
-	}
-	if len(x.Roles) != len(y.Roles) {
-		return false
-	}
-	for i := 0; i < len(x.Roles); i++ {
-		if x.Roles[i] != y.Roles[i] {
-			return false
-		}
-	}
-	if x.UsingExpression != y.UsingExpression {
-		return false
-	}
-	if x.CheckExpression != y.CheckExpression {
-		return false
-	}
-	if x.Comment != y.Comment {
+	if x.EndColumn != y.EndColumn {
 		return false
 	}
 	return true
@@ -1667,6 +1633,9 @@ func (x *ColumnMetadata) Equal(y *ColumnMetadata) bool {
 		return false
 	}
 	if p, q := x.CollationInherited, y.CollationInherited; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
+		return false
+	}
+	if x.WithoutSystemVersioning != y.WithoutSystemVersioning {
 		return false
 	}
 	return true
@@ -2377,6 +2346,9 @@ func (x *IndexMetadata) Equal(y *IndexMetadata) bool {
 		}
 	}
 	if x.KeyBlockSize != y.KeyBlockSize {
+		return false
+	}
+	if x.WithoutOverlaps != y.WithoutOverlaps {
 		return false
 	}
 	return true

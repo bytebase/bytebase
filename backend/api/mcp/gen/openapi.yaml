@@ -11385,8 +11385,6 @@ components:
         hasDefault:
           type: boolean
           title: has_default
-          description: Whether default is non-empty. Ignored on input, where default alone decides.
-          readOnly: true
         default:
           type: string
           title: default
@@ -11533,6 +11531,12 @@ components:
             Whether the column's collation is inherited from its table rather than
              declared. Unset when the sync did not record it. MySQL and OceanBase
              specific field.
+        withoutSystemVersioning:
+          type: boolean
+          title: without_system_versioning
+          description: |-
+            Whether the column of a system-versioned table is declared WITHOUT SYSTEM
+             VERSIONING. MariaDB specific field.
       title: ColumnMetadata
       additionalProperties: false
       description: ColumnMetadata is the metadata for columns.
@@ -13444,19 +13448,13 @@ components:
           type: integer
           title: srid
           format: int32
-          description: |-
-            Not stored: no engine's sync reports it and no DDL uses it, so it is never
-             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
-          deprecated: true
+          description: Spatial reference system identifier (SRID)
         constraints:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.DimensionConstraint'
           title: constraints
-          description: |-
-            Not stored: no engine's sync reports it and no DDL uses it, so it is never
-             returned and is ignored on input.
-          deprecated: true
+          description: Coordinate system constraints
         operatorClass:
           type: string
           title: operator_class
@@ -15438,6 +15436,13 @@ components:
           title: key_block_size
           format: int64
           description: The key_block_size is the index's KEY_BLOCK_SIZE, 0 when unset.
+        withoutOverlaps:
+          type: boolean
+          title: without_overlaps
+          description: |-
+            Whether the key ends in the table's application-time period, declared
+             WITHOUT OVERLAPS; the last two expressions are then the period's end and
+             start columns. MariaDB specific field.
       title: IndexMetadata
       additionalProperties: false
       description: IndexMetadata is the metadata for indexes.
@@ -18721,6 +18726,24 @@ components:
              Empty when the subscription will not renew (e.g. scheduled to cancel at period end).
       title: PaymentInfo
       additionalProperties: false
+    bytebase.v1.PeriodMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name of the period.
+        startColumn:
+          type: string
+          title: start_column
+          description: The column holding the period's start.
+        endColumn:
+          type: string
+          title: end_column
+          description: The column holding the period's end.
+      title: PeriodMetadata
+      additionalProperties: false
+      description: PeriodMetadata is a period a table declares over two of its columns.
     bytebase.v1.PermissionDeniedDetail:
       type: object
       properties:
@@ -19389,42 +19412,6 @@ components:
       title: PolicyDelta
       additionalProperties: false
       description: Describes changes between two IAM policies.
-    bytebase.v1.PolicyMetadata:
-      type: object
-      properties:
-        name:
-          type: string
-          title: name
-          description: The name is the name of the policy.
-        restrictive:
-          type: boolean
-          title: restrictive
-          description: Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
-        command:
-          type: string
-          title: command
-          description: 'The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE.'
-        roles:
-          type: array
-          items:
-            type: string
-          title: roles
-          description: The roles the policy applies to; "public" is PUBLIC.
-        usingExpression:
-          type: string
-          title: using_expression
-          description: The USING expression, or empty.
-        checkExpression:
-          type: string
-          title: check_expression
-          description: The WITH CHECK expression, or empty.
-        comment:
-          type: string
-          title: comment
-          description: The comment is the comment of the policy.
-      title: PolicyMetadata
-      additionalProperties: false
-      description: PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
     bytebase.v1.PolicyResourceType:
       type: string
       title: PolicyResourceType
@@ -22679,10 +22666,6 @@ components:
           type: boolean
           title: sharded
           description: Whether the sequence is sharded (SHARD). Oracle specific field.
-        unlogged:
-          type: boolean
-          title: unlogged
-          description: Whether the sequence is UNLOGGED. PostgreSQL specific field.
       title: SequenceMetadata
       additionalProperties: false
     bytebase.v1.ServiceAccount:
@@ -23768,24 +23751,13 @@ components:
           description: |-
             Whether the table has a materialized view log. Unset when the engine does
              not report it. OceanBase specific field.
-        unlogged:
-          type: boolean
-          title: unlogged
-          description: Whether the table is UNLOGGED. PostgreSQL specific field.
-        rowLevelSecurity:
-          type: boolean
-          title: row_level_security
-          description: Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
-        forceRowLevelSecurity:
-          type: boolean
-          title: force_row_level_security
-          description: Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
-        policies:
-          type: array
-          items:
-            $ref: '#/components/schemas/bytebase.v1.PolicyMetadata'
-          title: policies
-          description: The row-level security policies on the table. PostgreSQL specific field.
+        applicationPeriod:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PeriodMetadata'
+          title: application_period
+          description: |-
+            The application-time period of the table, PERIOD FOR name (start, end).
+             MariaDB specific field.
       title: TableMetadata
       additionalProperties: false
       description: TableMetadata is the metadata for tables.
@@ -23921,6 +23893,7 @@ components:
         - LINEAR_HASH
         - KEY
         - LINEAR_KEY
+        - SYSTEM_TIME
       description: |-
         Type is the type of a table partition, some database engines may not
          support all types. Only avilable for the following database engines now:

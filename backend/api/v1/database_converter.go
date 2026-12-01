@@ -477,6 +477,7 @@ func convertStoreIndexMetadata(index *metadatapb.IndexMetadata) *v1pb.IndexMetad
 		Parser:            index.Parser,
 		ParserProperties:  index.ParserProperties,
 		KeyBlockSize:      index.KeyBlockSize,
+		WithoutOverlaps:   index.WithoutOverlaps,
 	}
 }
 
@@ -569,6 +570,9 @@ func convertStoreTableMetadata(table *metadatapb.TableMetadata) *v1pb.TableMetad
 		RowLevelSecurity:       table.RowLevelSecurity,
 		ForceRowLevelSecurity:  table.ForceRowLevelSecurity,
 		Policies:               convertStorePolicies(table.Policies),
+	}
+	if p := table.ApplicationPeriod; p != nil {
+		t.ApplicationPeriod = &v1pb.PeriodMetadata{Name: p.Name, StartColumn: p.StartColumn, EndColumn: p.EndColumn}
 	}
 	for _, partition := range table.Partitions {
 		if partition == nil {
@@ -758,6 +762,8 @@ func convertStoreTablePartitionMetadata(partition *metadatapb.TablePartitionMeta
 		metadata.Type = v1pb.TablePartitionMetadata_KEY
 	case metadatapb.TablePartitionMetadata_LINEAR_KEY:
 		metadata.Type = v1pb.TablePartitionMetadata_LINEAR_KEY
+	case metadatapb.TablePartitionMetadata_SYSTEM_TIME:
+		metadata.Type = v1pb.TablePartitionMetadata_SYSTEM_TIME
 	default:
 		metadata.Type = v1pb.TablePartitionMetadata_TYPE_UNSPECIFIED
 	}
@@ -841,6 +847,7 @@ func convertStoreColumnMetadata(column *metadatapb.ColumnMetadata) *v1pb.ColumnM
 		NotSecondary:                 column.NotSecondary,
 		CharacterSetInherited:        column.CharsetInherited,
 		CollationInherited:           column.CollationInherited,
+		WithoutSystemVersioning:      column.WithoutSystemVersioning,
 	}
 	switch column.IdentityGeneration {
 	case metadatapb.ColumnMetadata_ALWAYS:
@@ -1310,6 +1317,7 @@ func convertV1IndexMetadata(index *v1pb.IndexMetadata) *metadatapb.IndexMetadata
 		Parser:            index.Parser,
 		ParserProperties:  index.ParserProperties,
 		KeyBlockSize:      index.KeyBlockSize,
+		WithoutOverlaps:   index.WithoutOverlaps,
 	}
 }
 
@@ -1561,6 +1569,9 @@ func convertV1TableMetadata(table *v1pb.TableMetadata) *metadatapb.TableMetadata
 		Policies:               convertV1Policies(table.Policies),
 		ExcludeConstraints:     convertV1ExcludeConstraints(table.ExcludeConstraints),
 	}
+	if p := table.ApplicationPeriod; p != nil {
+		t.ApplicationPeriod = &metadatapb.PeriodMetadata{Name: p.Name, StartColumn: p.StartColumn, EndColumn: p.EndColumn}
+	}
 	for _, column := range table.Columns {
 		if column == nil {
 			continue
@@ -1653,6 +1664,8 @@ func convertV1TablePartitionMetadata(tablePartition *v1pb.TablePartitionMetadata
 		metadata.Type = metadatapb.TablePartitionMetadata_KEY
 	case v1pb.TablePartitionMetadata_LINEAR_KEY:
 		metadata.Type = metadatapb.TablePartitionMetadata_LINEAR_KEY
+	case v1pb.TablePartitionMetadata_SYSTEM_TIME:
+		metadata.Type = metadatapb.TablePartitionMetadata_SYSTEM_TIME
 	default:
 		metadata.Type = metadatapb.TablePartitionMetadata_TYPE_UNSPECIFIED
 	}
@@ -1735,6 +1748,7 @@ func convertV1ColumnMetadata(column *v1pb.ColumnMetadata) *metadatapb.ColumnMeta
 		NotSecondary:                   column.NotSecondary,
 		CharsetInherited:               column.CharacterSetInherited,
 		CollationInherited:             column.CollationInherited,
+		WithoutSystemVersioning:        column.WithoutSystemVersioning,
 	}
 
 	switch column.IdentityGeneration {
