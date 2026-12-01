@@ -1,8 +1,6 @@
 package base
 
 import (
-	"strings"
-
 	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 
@@ -81,71 +79,4 @@ func ExplainStatementResult(explain string, err error, convertErr func(error) er
 		return "", convertErr(err)
 	}
 	return "", err
-}
-
-// StartsWithExplain reports whether the first keyword of statement is EXPLAIN,
-// ignoring leading comments and whitespace. It stands in for an AST check on an
-// engine whose parser cannot answer, which is enough to keep such an engine from
-// planning a plan.
-//
-// A block comment holding another one is read as no keyword at all, because
-// which statement follows it depends on the engine and this function has none
-// to ask. PostgreSQL, SQL Server, Snowflake and Spark nest them, so in
-// `/* /* */ EXPLAIN */ SELECT ssn FROM t` the EXPLAIN is still inside the
-// comment and the statement is the SELECT. MySQL and Oracle end the comment at
-// the first `*/`, so in `/* /* */ SELECT '*/ EXPLAIN', ssn FROM t` the
-// statement is that SELECT and the EXPLAIN is inside a string. Either reading
-// hands the other dialect a statement that returns rows, and callers stand work
-// down for a plan — masking is one — so neither is safe to guess.
-func StartsWithExplain(statement string) bool {
-	s := statement
-	for {
-		s = strings.TrimLeft(s, " \t\r\n\v\f")
-		switch {
-		case strings.HasPrefix(s, "--"):
-			_, rest, found := strings.Cut(s, "\n")
-			if !found {
-				return false
-			}
-			s = rest
-		case strings.HasPrefix(s, "/*"):
-			rest, closed := pastBlockComment(s)
-			if !closed {
-				return false
-			}
-			s = rest
-		default:
-			const explain = "EXPLAIN"
-			if len(s) < len(explain) || !strings.EqualFold(s[:len(explain)], explain) {
-				return false
-			}
-			// The keyword ends the statement or is followed by something that
-			// cannot continue an identifier, so EXPLAINED is not an EXPLAIN.
-			if len(s) == len(explain) {
-				return true
-			}
-			c := s[len(explain)]
-			return c != '_' && c != '$' && (c < '0' || c > '9') && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && c < 0x80
-		}
-	}
-}
-
-// pastBlockComment returns what follows the block comment opening s, and
-// reports whether it could be read at all. A comment left open cannot be, and
-// neither can one holding another `/*`: see StartsWithExplain for why that is
-// a question about the engine rather than about the text.
-//
-// Whichever delimiter comes first decides, one position at a time, because the
-// two can overlap: the second `/*` of `/*/*/` ends where the first `*/` begins,
-// so searching for the closer and then looking back for an opener finds none.
-func pastBlockComment(s string) (string, bool) {
-	for at := len("/*"); at < len(s); at++ {
-		switch {
-		case strings.HasPrefix(s[at:], "/*"):
-			return "", false
-		case strings.HasPrefix(s[at:], "*/"):
-			return s[at+len("*/"):], true
-		}
-	}
-	return "", false
 }

@@ -52,8 +52,7 @@ func (s *QueryResultMasker) MaskResults(ctx context.Context, spans []*parserbase
 	// We expect the len(spans) == len(results), but to avoid NPE, we use the min(len(spans), len(results)) here.
 	loopBoundary := min(len(spans), len(results))
 	for i := 0; i < loopBoundary; i++ {
-		// A plan is not row data, so it has no columns to trace to a masking policy.
-		if parserbase.StartsWithExplain(results[i].Statement) {
+		if returnsPlan(spans[i]) {
 			continue
 		}
 		if results[i].Error == "" && spans[i].FunctionNotSupportedError != nil {
@@ -96,6 +95,13 @@ func (s *QueryResultMasker) MaskResults(ctx context.Context, spans []*parserbase
 	}
 
 	return nil
+}
+
+// returnsPlan reports whether the statement answers with a query plan, as the
+// engine's parser classifies it. A plan is not row data, so it has no columns to
+// trace to a masking policy.
+func returnsPlan(span *parserbase.QuerySpan) bool {
+	return span.Type == parserbase.Explain || span.ExplainAnalyze
 }
 
 // maskingBlockedByUnresolvedColumns keeps the re-sync trigger and masking
