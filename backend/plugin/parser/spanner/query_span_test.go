@@ -76,3 +76,42 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	var notFound *base.ResourceNotFoundError
 	require.ErrorAs(t, span.NotFoundError, &notFound)
 }
+
+// A column read through a view carries the base column it comes from, so the
+// masker finds the table column's semantic type.
+func TestGetQuerySpanThroughView(t *testing.T) {
+	metadata := &metadatapb.DatabaseSchemaMetadata{
+		Name: "db",
+		Schemas: []*metadatapb.SchemaMetadata{{
+			Tables: []*metadatapb.TableMetadata{
+				{Name: "users", Columns: []*metadatapb.ColumnMetadata{{Name: "id"}, {Name: "email"}}},
+			},
+			Views: []*metadatapb.ViewMetadata{
+				{
+					Name:       "contacts",
+					Definition: "SELECT u.id, u.email AS mail FROM users AS u",
+					Columns:    []*metadatapb.ColumnMetadata{{Name: "id"}, {Name: "mail"}},
+				},
+				{
+					Name:       "loud_contacts",
+					Definition: "SELECT UPPER(c.mail) AS shout FROM contacts AS c",
+					Columns:    []*metadatapb.ColumnMetadata{{Name: "shout"}},
+				},
+			},
+		}},
+	}
+	getter, lister := buildMockDatabaseMetadataGetter(storepb.Engine_SPANNER, []*metadatapb.DatabaseSchemaMetadata{metadata})
+	gCtx := base.GetQuerySpanContext{
+		GetDatabaseMetadataFunc: getter,
+		ListDatabaseNamesFunc:   lister,
+		Engine:                  storepb.Engine_SPANNER,
+	}
+
+	span, err := querySpan(gCtx, "SELECT mail FROM contacts")
+	require.NoError(t, err)
+	require.Equal(t, []string{"contacts.mail", "users.email"}, sourcesOf(span.Results[0]))
+
+	span, err = querySpan(gCtx, "SELECT shout FROM loud_contacts")
+	require.NoError(t, err)
+	require.Equal(t, []string{"contacts.mail", "loud_contacts.shout", "users.email"}, sourcesOf(span.Results[0]))
+}
