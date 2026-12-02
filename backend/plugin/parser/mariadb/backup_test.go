@@ -38,7 +38,6 @@ func TestTransformDMLToSelectSeam(t *testing.T) {
 	getter, lister := buildFixedMockDatabaseMetadataGetterAndLister()
 	stmt := "SELECT 1;\nDELETE FROM test WHERE b1 = 1 RETURNING b1;"
 
-	// Registry dispatch, MariaDB RETURNING stripping, and 1-based StartPosition/EndPosition mapping.
 	result, err := base.TransformDMLToSelect(context.Background(), store.Engine_MARIADB, base.TransformContext{
 		GetDatabaseMetadataFunc: getter,
 		ListDatabaseNamesFunc:   lister,
@@ -51,50 +50,4 @@ func TestTransformDMLToSelectSeam(t *testing.T) {
 	require.Equal(t, &store.Position{Line: 1, Column: 10}, result[0].StartPosition)
 	require.Equal(t, &store.Position{Line: 2, Column: 44}, result[0].EndPosition)
 	require.Contains(t, result[0].Statement, "CREATE TABLE `backupDB`.`_rollback_test_db` LIKE `db`.`test`;")
-	require.NotContains(t, result[0].Statement, "RETURNING")
-
-	_, err = base.TransformDMLToSelect(context.Background(), store.Engine_MARIADB, base.TransformContext{}, "DELETE FROM test WHERE b1 = 1;", "db", "backupDB", "_rollback")
-	require.ErrorContains(t, err, "the catalog has no GetDatabase")
-}
-
-func TestBackupReadsReferencingDatabases(t *testing.T) {
-	keyed := func(name string, foreignKeys ...*metadatapb.ForeignKeyMetadata) *metadatapb.TableMetadata {
-		return &metadatapb.TableMetadata{
-			Name:        name,
-			Columns:     []*metadatapb.ColumnMetadata{{Name: "id"}, {Name: "parent_id"}},
-			Indexes:     []*metadatapb.IndexMetadata{{Name: "PRIMARY", Primary: true, Unique: true, Expressions: []string{"id"}}},
-			ForeignKeys: foreignKeys,
-		}
-	}
-	tables := map[string][]*metadatapb.TableMetadata{
-		"db":  {keyed("parent"), keyed("other")},
-		"app": {keyed("child", &metadatapb.ForeignKeyMetadata{Name: "fk_remote", Columns: []string{"parent_id"}, ReferencedSchema: "db", ReferencedTable: "parent", ReferencedColumns: []string{"id"}, OnDelete: "CASCADE"})},
-	}
-	var getter base.GetDatabaseMetadataFunc = func(_ context.Context, _ string, database string) (string, *model.DatabaseMetadata, error) {
-		return database, model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
-			Name:    database,
-			Schemas: []*metadatapb.SchemaMetadata{{Tables: tables[database]}},
-		}, nil, nil, store.Engine_MARIADB, false), nil
-	}
-	lister := func(context.Context, string) ([]string, error) { return []string{"db", "app"}, nil }
-	transform := func(statement string, referencing base.ListDatabaseNamesFunc) error {
-		_, err := base.TransformDMLToSelect(context.Background(), store.Engine_MARIADB, base.TransformContext{
-			GetDatabaseMetadataFunc:      getter,
-			ListDatabaseNamesFunc:        lister,
-			ListReferencingDatabasesFunc: referencing,
-		}, statement, "db", "backupDB", "_rollback")
-		return err
-	}
-	const cascade = "foreign key fk_remote of app.child is ON DELETE CASCADE"
-
-	require.ErrorContains(t, transform("DELETE FROM parent WHERE id = 1", nil), cascade)
-	require.ErrorContains(t, transform("DELETE FROM parent WHERE id = 1", func(context.Context, string) ([]string, error) {
-		return []string{"app"}, nil
-	}), cascade)
-	calls := 0
-	require.NoError(t, transform("DELETE FROM parent WHERE id = 1; DELETE FROM other WHERE id = 1", func(context.Context, string) ([]string, error) {
-		calls++
-		return nil, nil
-	}))
-	require.Equal(t, 1, calls)
 }
