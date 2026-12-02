@@ -938,9 +938,9 @@ var commonAllowedSDLStatementTypes = map[storepb.StatementType]bool{
 // SDL allowlist. MySQL declarative dumps also emit scheduled events as CREATE EVENT —
 // a MySQL-only object with no PostgreSQL analog (the pg parser can never classify one,
 // but keying it per engine documents the intent and keeps other engines' gates exact).
-// PostgreSQL SDL dumps declare enum and range types as CREATE TYPE and the pg
+// PostgreSQL SDL dumps declare enum types as CREATE TYPE and the pg
 // classifier names them CREATE_TYPE, so without the entry a database with an enum
-// fails the SDL check its own dump feeds. 
+// fails the SDL check its own dump feeds.
 var extraAllowedSDLStatementTypesByEngine = map[storepb.Engine]map[storepb.StatementType]bool{
 	storepb.Engine_MYSQL: {
 		storepb.StatementType_CREATE_EVENT: true,
