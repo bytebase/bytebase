@@ -7,17 +7,6 @@ import (
 	"strings"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
-	clickhouseanalysis "github.com/bytebase/omni/clickhouse/analysis"
-	mariadbanalysis "github.com/bytebase/omni/mariadb/analysis"
-	mssqlanalysis "github.com/bytebase/omni/mssql/analysis"
-	mysqlanalysis "github.com/bytebase/omni/mysql/analysis"
-	oceanbaseanalysis "github.com/bytebase/omni/oceanbase/analysis"
-	oracleanalysis "github.com/bytebase/omni/oracle/analysis"
-	pganalysis "github.com/bytebase/omni/pg/analysis"
-	redshiftanalysis "github.com/bytebase/omni/redshift/analysis"
-	snowflakeanalysis "github.com/bytebase/omni/snowflake/analysis"
-	spanneranalysis "github.com/bytebase/omni/spanner/analysis"
-	tidbanalysis "github.com/bytebase/omni/tidb/analysis"
 	"github.com/pkg/errors"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -98,32 +87,10 @@ func SQLStatementPrefix(engine storepb.Engine, database string, resourceList []b
 }
 
 func literalWriter(engine storepb.Engine) (omnianalysis.LiteralWriter, error) {
-	switch engine {
-	case storepb.Engine_MYSQL:
-		return mysqlanalysis.Engine, nil
-	case storepb.Engine_MARIADB:
-		return mariadbanalysis.Engine, nil
-	case storepb.Engine_TIDB:
-		return tidbanalysis.Engine, nil
-	case storepb.Engine_OCEANBASE:
-		return oceanbaseanalysis.Engine, nil
-	case storepb.Engine_SPANNER:
-		return spanneranalysis.Engine, nil
-	case storepb.Engine_CLICKHOUSE:
-		return clickhouseanalysis.Engine, nil
-	case storepb.Engine_MSSQL:
-		return mssqlanalysis.Engine, nil
-	case storepb.Engine_ORACLE:
-		return oracleanalysis.Engine, nil
-	case storepb.Engine_POSTGRES:
-		return pganalysis.Engine, nil
-	case storepb.Engine_REDSHIFT:
-		return redshiftanalysis.Engine, nil
-	case storepb.Engine_SNOWFLAKE:
-		return snowflakeanalysis.Engine, nil
-	default:
-		return nil, errors.Errorf("unsupported engine %v for exporting as SQL", engine)
+	if writer := base.GetLiteralWriter(engine); writer != nil {
+		return writer, nil
 	}
+	return nil, errors.Errorf("unsupported engine %v for exporting as SQL", engine)
 }
 
 func convertValueToBytesInSQL(writer omnianalysis.LiteralWriter, value *v1pb.RowValue) ([]byte, error) {

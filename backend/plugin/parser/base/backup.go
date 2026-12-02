@@ -7,7 +7,8 @@ import (
 )
 
 type TransformContext struct {
-	Version                 any
+	// Version is the server version the instance last recorded, or empty.
+	Version                 string
 	InstanceID              string
 	GetDatabaseMetadataFunc GetDatabaseMetadataFunc
 	ListDatabaseNamesFunc   ListDatabaseNamesFunc

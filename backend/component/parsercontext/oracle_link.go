@@ -2,75 +2,15 @@ package parsercontext
 
 import (
 	"context"
-	"strings"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	oracleanalysis "github.com/bytebase/omni/oracle/analysis"
 	oracledriver "github.com/bytebase/omni/oracle/driver"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
-
-// dataSourceReachesLinkTarget reports whether a data source connects to the
-// database the link names: its host and port equal one of the link's addresses
-// and it connects by the same identity, service name or SID. go-ora connects
-// by SID whenever the data source sets one, else by service name, so that is
-// the identity compared. Compared whole: 10.0.0.5 is not 10.0.0.50, and ORCL is
-// not ORCL.corp.com.
-func dataSourceReachesLinkTarget(target oracledriver.ConnectTarget, dataSource *storepb.DataSource) bool {
-	host := strings.ToLower(strings.TrimSpace(dataSource.GetHost()))
-	port := dataSource.GetPort()
-	reachable := false
-	for _, endpoint := range target.Endpoints {
-		if host == endpoint.Host && port == endpoint.Port {
-			reachable = true
-			break
-		}
-	}
-	if !reachable {
-		return false
-	}
-	if sid := dataSource.GetSid(); sid != "" {
-		return target.SID != "" && strings.EqualFold(sid, target.SID)
-	}
-	serviceName := dataSource.GetServiceName()
-	return serviceName != "" && target.Service != "" && strings.EqualFold(serviceName, target.Service)
-}
-
-// selectLinkDefinition picks the link the statement names out of the
-// definitions synced from ALL_DB_LINKS, comparing names case-insensitively.
-// Oracle appends the domain of the database's global name to `@REMOTE` and
-// looks up that name only: `REMOTE` without a domain, `REMOTE.WORLD` under
-// the domain WORLD. The domain is not synced, so the name, its domained
-// forms and a public and private link of one name are all candidates, and
-// they resolve only when they agree on host and user; otherwise the
-// statement could reach either, and nothing is returned. A connection
-// qualifier follows the domain (`REMOTE.WORLD@Q`) and names a different
-// link, so it must match. found reports whether any definition carried the
-// name.
-func selectLinkDefinition(name string, links []*metadatapb.LinkedDatabaseMetadata) (link *metadatapb.LinkedDatabaseMetadata, found bool) {
-	base, qualifier, _ := strings.Cut(name, "@")
-	for _, candidate := range links {
-		candidateBase, candidateQualifier, _ := strings.Cut(candidate.GetName(), "@")
-		if !strings.EqualFold(candidateQualifier, qualifier) {
-			continue
-		}
-		domained := len(candidateBase) > len(base)+1 && strings.EqualFold(candidateBase[:len(base)+1], base+".")
-		if !domained && !strings.EqualFold(candidateBase, base) {
-			continue
-		}
-		found = true
-		if link == nil {
-			link = candidate
-			continue
-		}
-		if !strings.EqualFold(link.GetHost(), candidate.GetHost()) || !strings.EqualFold(link.GetUsername(), candidate.GetUsername()) {
-			return nil, true
-		}
-	}
-	return link, found
-}
 
 // oracleLinkResolution is the database an Oracle link resolves to. Meta is
 // nil when it resolves to nothing, and Reason says why.
@@ -109,7 +49,7 @@ func resolveOracleLink(ctx context.Context, s *store.Store, workspaceID string, 
 		if meta == nil {
 			continue
 		}
-		candidate, found := selectLinkDefinition(linkName, meta.GetProto().GetLinkedDatabases())
+		candidate, found := oracleanalysis.SelectDatabaseLink(linkName, meta.GetProto().GetLinkedDatabases())
 		if !found {
 			continue
 		}
@@ -152,7 +92,7 @@ func resolveOracleLink(ctx context.Context, s *store.Store, workspaceID string, 
 			continue
 		}
 		for _, dataSource := range instance.Metadata.GetDataSources() {
-			if dataSourceReachesLinkTarget(target, dataSource) {
+			if target.Reaches(dataSource.GetHost(), dataSource.GetPort(), dataSource.GetSid(), dataSource.GetServiceName()) {
 				matches = append(matches, database)
 				break
 			}

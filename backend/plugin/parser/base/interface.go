@@ -67,6 +67,7 @@ type Engine struct {
 	GenerateRestoreSQL   func(ctx context.Context, rCtx RestoreContext, statement string, backupItem *storepb.PriorBackupDetail_Item) (string, error)
 	DatabaseCreator      omnianalysis.DatabaseCreator
 	BackupCommenter      omnianalysis.BackupCommenter
+	LiteralWriter        omnianalysis.LiteralWriter
 }
 
 // Register registers every non-nil capability in spec for each target engine.
@@ -135,6 +136,11 @@ func HasCompleter(engine storepb.Engine) bool {
 // registered for engine.
 func HasBackupGenerator(engine storepb.Engine) bool {
 	return engines[engine].TransformDMLToSelect != nil
+}
+
+// GetLiteralWriter returns the writer of engine's SQL literals, or nil.
+func GetLiteralWriter(engine storepb.Engine) omnianalysis.LiteralWriter {
+	return engines[engine].LiteralWriter
 }
 
 // CreateDatabaseRequest is a database to create and the options it is created with.
