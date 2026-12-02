@@ -277,7 +277,7 @@ func (s *PlanService) UpdatePlan(ctx context.Context, request *connect.Request[v
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan %q not found", req.Plan.Name))
 	}
 
-	if storePlanConfigHasRelease(oldPlan.Config) && slices.Contains(req.UpdateMask.Paths, "specs") {
+	if review.IsReleaseBackedPlan(oldPlan.Config) && slices.Contains(req.UpdateMask.Paths, "specs") {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("disallowed to update the plan specs because the plan is created from a release"))
 	}
 
@@ -480,7 +480,7 @@ func (s *PlanService) RunPlanChecks(ctx context.Context, request *connect.Reques
 	if plan == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan not found"))
 	}
-	if storePlanConfigHasRelease(plan.Config) {
+	if review.IsReleaseBackedPlan(plan.Config) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("cannot run plan checks because plan %q has release", plan.Name))
 	}
 	// Once a rollout exists the plan is frozen; re-running checks produces the
@@ -791,17 +791,6 @@ func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs 
 		}
 	}
 	return databaseGroup, nil
-}
-
-func storePlanConfigHasRelease(plan *storepb.PlanConfig) bool {
-	for _, spec := range plan.GetSpecs() {
-		if c, ok := spec.Config.(*storepb.PlanConfig_Spec_ChangeDatabaseConfig); ok {
-			if c.ChangeDatabaseConfig.Release != "" {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func storePlanConfigHasCreateDatabase(plan *storepb.PlanConfig) bool {
