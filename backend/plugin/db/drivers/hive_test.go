@@ -118,7 +118,7 @@ func hiveQueryResult(t *testing.T, result *odriver.Result, queryContext db.Query
 func TestHiveToQueryResult(t *testing.T) {
 	result := &odriver.Result{
 		Statement: "SELECT 1",
-		Columns:   []odriver.Column{{Name: "id", TypeName: "int"}, {Name: "note", TypeName: "string"}},
+		Columns:   []odriver.Column{{Name: "id", TypeName: "INT"}, {Name: "note", TypeName: "STRING"}},
 		Rows:      [][]odriver.Value{{{Kind: odriver.Int32, Int64: 1}, {Kind: odriver.String, String: "a"}}},
 	}
 	converted := hiveQueryResult(t, result, db.QueryContext{})
@@ -211,7 +211,7 @@ func TestHiveAdapterSeam(t *testing.T) {
 	sess := &fakeHiveSession{
 		results: []*odriver.Result{{
 			Statement: "SELECT id FROM orders",
-			Columns:   []odriver.Column{{Name: "id", TypeName: "int"}},
+			Columns:   []odriver.Column{{Name: "id", TypeName: "INT"}},
 			Rows: [][]odriver.Value{
 				{{Kind: odriver.Int32, Int64: 1}},
 				{{Kind: odriver.Int32, Int64: 2}},

@@ -48,7 +48,6 @@ var cassandraSpec = spec{
 
 var cassandraQueryResultOptions = util.QueryResultOptions{
 	SkipPlan:      true,
-	SkipMessages:  true,
 	TruncatedWins: true,
 	ConvertValue: func(value odriver.Value) *v1pb.RowValue {
 		switch value.Kind {

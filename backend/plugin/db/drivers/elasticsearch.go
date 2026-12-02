@@ -176,7 +176,6 @@ func elasticsearchQuery(ctx context.Context, d *Driver, statement string, queryC
 		}
 		results = append(results, util.OmniResultToQueryResultWith(stmtResult, queryContext.MaximumSQLResultSize, util.QueryResultOptions{
 			SkipColumnTypes:    true,
-			SkipMessages:       true,
 			TypedExplainPlan:   true,
 			IncludePlanContent: true,
 			TruncatedWins:      true,

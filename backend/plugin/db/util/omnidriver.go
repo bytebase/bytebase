@@ -34,10 +34,6 @@ type QueryResultOptions struct {
 	IncludePlanContent bool
 	// SkipPlan omits QueryPlan completely.
 	SkipPlan bool
-	// SkipMessages omits result.Messages.
-	SkipMessages bool
-	// UppercaseColumnTypes uppercases each ColumnTypeName.
-	UppercaseColumnTypes bool
 	// SkipColumnTypes leaves ColumnTypeNames empty.
 	SkipColumnTypes bool
 	// TruncatedWins checks result.Truncated before result.Err when setting Error.
@@ -211,19 +207,14 @@ func (l *ExecuteLogger) CommandResponse(affectedRows int64, perResult []int64, e
 	l.opts.LogCommandResponse(affectedRows, perResult, errorString(err))
 }
 
+// TransactionControl logs op as the enum value of the same name, and drops an
+// op the enum does not name.
 func (l *ExecuteLogger) TransactionControl(op omnidriver.TransactionOp, err error) {
-	var control storepb.TaskRunLog_TransactionControl_Type
-	switch op {
-	case omnidriver.Begin:
-		control = storepb.TaskRunLog_TransactionControl_BEGIN
-	case omnidriver.Commit:
-		control = storepb.TaskRunLog_TransactionControl_COMMIT
-	case omnidriver.Rollback:
-		control = storepb.TaskRunLog_TransactionControl_ROLLBACK
-	default:
+	control := storepb.TaskRunLog_TransactionControl_Type_value[string(op)]
+	if control == 0 {
 		return
 	}
-	l.opts.LogTransactionControl(control, errorString(err))
+	l.opts.LogTransactionControl(storepb.TaskRunLog_TransactionControl_Type(control), errorString(err))
 }
 
 func (l *ExecuteLogger) Retry(err error, attempt, _ int) {
@@ -356,11 +347,7 @@ func OmniResultToQueryResultWith(result *omnidriver.Result, maxResultBytes int64
 		for i, column := range result.Columns {
 			out.ColumnNames[i] = column.Name
 			if !opts.SkipColumnTypes {
-				typeName := column.TypeName
-				if opts.UppercaseColumnTypes {
-					typeName = strings.ToUpper(typeName)
-				}
-				out.ColumnTypeNames[i] = typeName
+				out.ColumnTypeNames[i] = column.TypeName
 			}
 		}
 	}
@@ -398,13 +385,11 @@ func OmniResultToQueryResultWith(result *omnidriver.Result, maxResultBytes int64
 		affected.Latency = out.Latency
 		out = affected
 	}
-	if !opts.SkipMessages {
-		for _, message := range result.Messages {
-			out.Messages = append(out.Messages, &v1pb.QueryResult_Message{
-				Level:   v1pb.QueryResult_Message_Level(v1pb.QueryResult_Message_Level_value[message.Level]),
-				Content: message.Content,
-			})
-		}
+	for _, message := range result.Messages {
+		out.Messages = append(out.Messages, &v1pb.QueryResult_Message{
+			Level:   v1pb.QueryResult_Message_Level(v1pb.QueryResult_Message_Level_value[message.Level]),
+			Content: message.Content,
+		})
 	}
 	clearPlan := opts.ClearExplainPlanOnError && result.Err != nil
 	if !opts.SkipPlan && !clearPlan && result.Plan != nil {
@@ -477,7 +462,6 @@ func MySQLForkQueryOptions(queryContext db.QueryContext) omnidriver.QueryOptions
 func MySQLForkQueryResultOptions(queryContext db.QueryContext) QueryResultOptions {
 	return QueryResultOptions{
 		SkipPlan:     !queryContext.Explain,
-		SkipMessages: true,
 		ConvertValue: MySQLForkRowValue,
 	}
 }

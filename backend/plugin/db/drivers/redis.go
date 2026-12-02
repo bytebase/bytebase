@@ -80,7 +80,6 @@ func redisAddresses(dataSource *storepb.DataSource) string {
 
 var redisQueryResultOptions = util.QueryResultOptions{
 	SkipPlan:      true,
-	SkipMessages:  true,
 	TruncatedWins: true,
 	ConvertValue: func(value odriver.Value) *v1pb.RowValue {
 		switch value.Kind {
