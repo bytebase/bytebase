@@ -1167,8 +1167,8 @@ func (t *elasticsearchTables) maskResults(spans []*parserbase.QuerySpan, results
 		if refusal == "" {
 			err := maskElasticsearchResult(result, analysis, tables, t, semanticTypeToMaskerMap)
 			var unresolved *errElasticsearchUnresolvedIndex
-			if errors.As(err, &unresolved) {
-				refusal = unresolved.Error()
+			if errors.As(err, &unresolved) || errors.Is(err, esanalysis.ErrUnmaskable) {
+				refusal = err.Error()
 			} else if err != nil {
 				return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to mask ES response"))
 			}

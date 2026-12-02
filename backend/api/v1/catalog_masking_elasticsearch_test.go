@@ -429,6 +429,13 @@ func TestElasticsearchMaskResultsByIndex(t *testing.T) {
 			want:        []string{`{"hits":[{"_index":"users","fields":{"email":["******"],"contact.phone":["******"],"name":["u"]},"highlight":{"email":["******"]},"sort":[30,"******"]}]}`},
 		},
 		{
+			description: "a script sort refuses the result",
+			request:     "GET users/_search\n{\"sort\":{\"_script\":{\"type\":\"string\",\"script\":\"doc['email'].value\"}}}",
+			columns:     []string{"hits"},
+			values:      []string{`{"hits":[{"_index":"users","sort":["u@x"]}]}`},
+			wantError:   "the values of a script sort cannot be masked",
+		},
+		{
 			description: "a hit that names no index refuses the result",
 			request:     "GET users/_search",
 			columns:     []string{"hits"},
