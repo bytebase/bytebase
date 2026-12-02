@@ -5,11 +5,11 @@ import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/store/model"
@@ -54,7 +54,7 @@ func TestWalkThroughAdvice(t *testing.T) {
 		t.Run(tc.engine.String()+"/"+tc.statement, func(t *testing.T) {
 			_, advice := walkThrough(t, tc.engine, tc.statement)
 			require.NotNil(t, advice)
-			require.Equal(t, tc.wantCode.Int32(), advice.Code)
+			require.Equal(t, int32(tc.wantCode), advice.Code)
 			if tc.wantContent != "" {
 				require.Equal(t, tc.wantContent, advice.Content)
 			}

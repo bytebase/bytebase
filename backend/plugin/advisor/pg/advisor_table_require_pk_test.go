@@ -5,13 +5,13 @@ import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -107,7 +107,7 @@ func TestTableRequirePKSearchPath(t *testing.T) {
 
 			var got []*storepb.Advice
 			for _, a := range advice {
-				if a.Code == code.TableNoPK.Int32() {
+				if a.Code == int32(code.TableNoPK) {
 					got = append(got, a)
 				}
 			}

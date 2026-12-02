@@ -67,9 +67,6 @@ func OmniResultsToQueryResultsWith(results []*omnidriver.Result, maxResultBytes 
 // fillZeroAffectedRows populates one "Affected Rows: 0" row when the contract
 // returned a columnless, error-free result with nil AffectedRows.
 func fillZeroAffectedRows(result *omnidriver.Result, queryResult *v1pb.QueryResult) {
-	if result == nil || queryResult == nil {
-		return
-	}
 	if len(result.Columns) == 0 && result.AffectedRows == nil && result.Err == nil && !result.Truncated {
 		affected := buildAffectedRowsResult(0, queryResult.Messages)
 		queryResult.ColumnNames = affected.ColumnNames
@@ -137,67 +134,22 @@ func parseTransactionMode(script string) (omnidriver.TransactionMode, omnidriver
 	return txMode, omnidriver.IsolationLevel(config.Isolation), cleaned
 }
 
-// ExecuteLoggerOption configures an ExecuteLogger.
-type ExecuteLoggerOption func(*ExecuteLogger)
-
-// WithCommandRange customizes how a command's byte range is mapped into a
-// TaskRunLog Range.
-func WithCommandRange(fn func(omnidriver.Command) *storepb.Range) ExecuteLoggerOption {
-	return func(l *ExecuteLogger) {
-		l.commandRange = fn
-	}
-}
-
-// WithOmitPerResultAffectedRows omits per-statement affected-row counts from
-// CommandResponse log entries while keeping total affectedRows.
-func WithOmitPerResultAffectedRows() ExecuteLoggerOption {
-	return func(l *ExecuteLogger) {
-		l.omitPerResultAffectedRows = true
-	}
-}
-
-// WithSkipCommandLogs suppresses CommandExecute and CommandResponse log entries
-// so only transaction control and retry events are recorded.
-func WithSkipCommandLogs() ExecuteLoggerOption {
-	return func(l *ExecuteLogger) {
-		l.skipCommandLogs = true
-	}
-}
-
-// ExecuteLogger bridges omni/driver.ExecuteLogger onto Bytebase's task run log.
-type ExecuteLogger struct {
+// executeLogger bridges omni/driver.ExecuteLogger onto Bytebase's task run log.
+type executeLogger struct {
 	opts                      db.ExecuteOptions
 	commandRange              func(omnidriver.Command) *storepb.Range
 	omitPerResultAffectedRows bool
 	skipCommandLogs           bool
 }
 
-// NewExecuteLogger creates an ExecuteLogger that reports execution steps to opts.
-func NewExecuteLogger(opts db.ExecuteOptions, options ...ExecuteLoggerOption) *ExecuteLogger {
-	l := &ExecuteLogger{opts: opts}
-	for _, option := range options {
-		option(l)
-	}
-	return l
-}
-
-func (l *ExecuteLogger) CommandExecute(command omnidriver.Command) {
+func (l *executeLogger) CommandExecute(command omnidriver.Command) {
 	if l.skipCommandLogs {
 		return
 	}
-	var commandRange *storepb.Range
-	if l.commandRange != nil {
-		commandRange = l.commandRange(command)
-	} else {
-		commandRange = &storepb.Range{
-			Start: int32(command.ByteStart),
-			End:   int32(command.ByteEnd),
-		}
-	}
-	l.opts.LogCommandExecute(commandRange, command.Text)
+	l.opts.LogCommandExecute(l.commandRange(command), command.Text)
 }
 
-func (l *ExecuteLogger) CommandResponse(affectedRows int64, perResult []int64, err error) {
+func (l *executeLogger) CommandResponse(affectedRows int64, perResult []int64, err error) {
 	if l.skipCommandLogs {
 		return
 	}
@@ -209,7 +161,7 @@ func (l *ExecuteLogger) CommandResponse(affectedRows int64, perResult []int64, e
 
 // TransactionControl logs op as the enum value of the same name, and drops an
 // op the enum does not name.
-func (l *ExecuteLogger) TransactionControl(op omnidriver.TransactionOp, err error) {
+func (l *executeLogger) TransactionControl(op omnidriver.TransactionOp, err error) {
 	control := storepb.TaskRunLog_TransactionControl_Type_value[string(op)]
 	if control == 0 {
 		return
@@ -217,7 +169,7 @@ func (l *ExecuteLogger) TransactionControl(op omnidriver.TransactionOp, err erro
 	l.opts.LogTransactionControl(storepb.TaskRunLog_TransactionControl_Type(control), errorString(err))
 }
 
-func (l *ExecuteLogger) Retry(err error, attempt, _ int) {
+func (l *executeLogger) Retry(err error, attempt, _ int) {
 	l.opts.LogRetryInfo(err, attempt)
 }
 
@@ -315,18 +267,6 @@ func sameLine(scriptLine, cleanedLine string, first, last bool) bool {
 		candidate = strings.TrimRightFunc(candidate, unicode.IsSpace)
 	}
 	return candidate == cleanedLine
-}
-
-// OmniResultToQueryResult converts one result of the driver contract
-// (github.com/bytebase/omni/driver) into the API's QueryResult. Every adapter
-// over an omni driver returns its results through this, so the conversion lives
-// here rather than in each engine's package.
-//
-// maxResultBytes is the cap the caller passed as QueryOptions.MaxResultBytes;
-// the contract stops reading at it and sets Truncated, and the message the API
-// shows for that cap is the caller's to format.
-func OmniResultToQueryResult(result *omnidriver.Result, maxResultBytes int64) *v1pb.QueryResult {
-	return OmniResultToQueryResultWith(result, maxResultBytes, QueryResultOptions{})
 }
 
 // OmniResultToQueryResultWith converts one omni driver result into an API
@@ -449,12 +389,6 @@ func OmniQueryOptions(queryContext db.QueryContext, includeSchema bool) omnidriv
 		opts.Schema = queryContext.Schema
 	}
 	return opts
-}
-
-// MySQLForkQueryOptions maps a db.QueryContext onto omnidriver.QueryOptions for
-// MySQL-protocol analytical forks (Doris and StarRocks).
-func MySQLForkQueryOptions(queryContext db.QueryContext) omnidriver.QueryOptions {
-	return OmniQueryOptions(queryContext, false)
 }
 
 // MySQLForkQueryResultOptions returns QueryResultOptions for Doris and

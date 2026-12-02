@@ -3,10 +3,10 @@ package pg
 import (
 	"testing"
 
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 )
 
 func TestCheckSDLStyle(t *testing.T) {
@@ -83,7 +83,7 @@ func TestCheckSDLStyle(t *testing.T) {
 		for i, w := range expected {
 			a := advices[i]
 			require.Equal(t, storepb.Advice_ERROR, a.Status, "advice %d", i)
-			require.Equal(t, w.code.Int32(), a.Code, "advice %d", i)
+			require.Equal(t, int32(w.code), a.Code, "advice %d", i)
 			require.Equal(t, w.title, a.Title, "advice %d", i)
 			require.Equal(t, &storepb.Position{Line: w.line, Column: 0}, a.StartPosition, "advice %d", i)
 			for _, sub := range w.contain {

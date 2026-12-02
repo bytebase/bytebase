@@ -848,8 +848,8 @@ func (s *DatabaseService) DiffSchema(ctx context.Context, req *connect.Request[v
 	// The SDL gate must key off the instance's REAL engine, not the parser engine:
 	// getParserEngine aliases MARIADB and OCEANBASE to MYSQL, which would otherwise route
 	// their raw-schema DiffSchema through the omni MySQL SDL path (canonicalizing MariaDB as
-	// MySQL 8.0 and emitting utf8mb4_0900_ai_ci, which MariaDB lacks). The downstream diff
-	// paths still take the parser engine.
+	// MySQL 8.0 and emitting utf8mb4_0900_ai_ci, which MariaDB lacks). The metadata diff
+	// takes the real engine too, as each engine registers its own.
 	rawEngine, err := s.getRawEngine(ctx, req.Msg)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get engine"))
@@ -874,7 +874,7 @@ func (s *DatabaseService) DiffSchema(ctx context.Context, req *connect.Request[v
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get target schema"))
 	}
-	migrationSQL, err := schema.DiffMigration(metadataDiffEngine(rawEngine, engine), sourceDBSchema, targetDBSchema)
+	migrationSQL, err := schema.DiffMigration(rawEngine, sourceDBSchema, targetDBSchema)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to compute schema diff"))
 	}
@@ -987,16 +987,6 @@ func (s *DatabaseService) getDiffSchemaDatabase(ctx context.Context, name string
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database %q", name))
 	}
 	return database, nil
-}
-
-// metadataDiffEngine is the engine a metadata diff registers under. MariaDB and
-// OceanBase parse as MySQL but register their diff under their own engines, where
-// each engine's own omni catalog renders it; MySQL's runs on omni's MySQL catalog.
-func metadataDiffEngine(rawEngine, parserEngine storepb.Engine) storepb.Engine {
-	if rawEngine == storepb.Engine_MARIADB || rawEngine == storepb.Engine_OCEANBASE {
-		return rawEngine
-	}
-	return parserEngine
 }
 
 // shouldDiffSchemaViaSDL reports whether a raw-schema-text DiffSchema target should take the
@@ -1308,18 +1298,10 @@ func (s *DatabaseService) getParserEngine(ctx context.Context, request *v1pb.Dif
 
 func convertToParserEngine(e storepb.Engine) (storepb.Engine, error) {
 	switch e {
-	case storepb.Engine_POSTGRES:
-		return storepb.Engine_POSTGRES, nil
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE:
+	case storepb.Engine_MARIADB, storepb.Engine_OCEANBASE:
 		return storepb.Engine_MYSQL, nil
-	case storepb.Engine_TIDB:
-		return storepb.Engine_TIDB, nil
-	case storepb.Engine_ORACLE:
-		return storepb.Engine_ORACLE, nil
-	case storepb.Engine_MSSQL:
-		return storepb.Engine_MSSQL, nil
-	case storepb.Engine_COCKROACHDB:
-		return storepb.Engine_COCKROACHDB, nil
+	case storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_TIDB, storepb.Engine_ORACLE, storepb.Engine_MSSQL, storepb.Engine_COCKROACHDB:
+		return e, nil
 	default:
 		return storepb.Engine_ENGINE_UNSPECIFIED, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid engine type %v", e))
 	}

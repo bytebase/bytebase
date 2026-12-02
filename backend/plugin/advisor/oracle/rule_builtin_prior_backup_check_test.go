@@ -5,11 +5,11 @@ import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	_ "github.com/bytebase/bytebase/backend/plugin/parser/oracle"
 )
@@ -60,7 +60,7 @@ func TestOraclePriorBackupCheckAdapter(t *testing.T) {
 	t.Run("long column warning rendering and case-sensitive schema wiring", func(t *testing.T) {
 		advices := run(t, "UPDATE t_long SET ID = 1 WHERE ID = 2;", true)
 		require.Len(t, advices, 1)
-		require.Equal(t, code.BuiltinPriorBackupCheck.Int32(), advices[0].Code)
+		require.Equal(t, int32(code.BuiltinPriorBackupCheck), advices[0].Code)
 		require.Equal(t, storepb.SQLReviewRule_BUILTIN_PRIOR_BACKUP_CHECK.String(), advices[0].Title)
 		require.Contains(t, advices[0].Content, `"DB"."T_LONG"`)
 		require.Contains(t, advices[0].Content, `"PAYLOAD"`)
@@ -71,14 +71,14 @@ func TestOraclePriorBackupCheckAdapter(t *testing.T) {
 	t.Run("mixed DDL and DML rendering", func(t *testing.T) {
 		advices := run(t, "CREATE TABLE U (ID NUMBER);\nUPDATE T_LONG SET ID = 1 WHERE ID = 2;", true)
 		require.Len(t, advices, 2)
-		require.Equal(t, code.BuiltinPriorBackupCheck.Int32(), advices[0].Code)
+		require.Equal(t, int32(code.BuiltinPriorBackupCheck), advices[0].Code)
 		require.Contains(t, advices[0].Content, "mixed DDL and DML")
 	})
 
 	t.Run("missing backup database rendering", func(t *testing.T) {
 		advices := run(t, "UPDATE T_LONG SET ID = 1 WHERE ID = 2;", false)
 		require.Len(t, advices, 1)
-		require.Equal(t, code.DatabaseNotExists.Int32(), advices[0].Code)
+		require.Equal(t, int32(code.DatabaseNotExists), advices[0].Code)
 		require.Contains(t, advices[0].Content, `"BBDATAARCHIVE"`)
 	})
 }

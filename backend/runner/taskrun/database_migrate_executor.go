@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	oracleanalysis "github.com/bytebase/omni/oracle/analysis"
 	omnipg "github.com/bytebase/omni/pg"
 	pganalysis "github.com/bytebase/omni/pg/analysis"
 	ghostbase "github.com/github/gh-ost/go/base"
@@ -834,13 +833,7 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		IsCaseSensitive:              store.IsObjectCaseSensitive(instance),
 		CaseSensitiveDatabaseNames:   store.IsDatabaseNameCaseSensitive(instance),
 		DatabaseName:                 database.DatabaseName,
-	}
-	if database.Engine == storepb.Engine_ORACLE {
-		// The transform takes the version from the instance metadata, which is what
-		// the driver was opened with; the driver has no version method of its own.
-		if version, err := oracleanalysis.ParseVersion(instance.Metadata.GetVersion()); err == nil {
-			tc.Version = version
-		}
+		Version:                      instance.Metadata.GetVersion(),
 	}
 
 	if len(originStatement) > common.MaxSheetCheckSize {

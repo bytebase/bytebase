@@ -1,8 +1,8 @@
 package advisor
 
 import (
+	"cmp"
 	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,19 +21,6 @@ import (
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
-const (
-	// MockOldIndexName is the mock old index for test.
-	MockOldIndexName = "old_index"
-	// MockOldUKName is the mock old unique key for test.
-	MockOldUKName = "old_uk"
-	// MockOldMySQLPKName is the mock old primary key for MySQL test.
-	MockOldMySQLPKName = "PRIMARY"
-	// MockOldPostgreSQLPKName is the mock old primary key for PostgreSQL test.
-	MockOldPostgreSQLPKName = "old_pk"
-	// MockTableName is the mock table for test.
-	MockTableName = "tech_book"
-)
-
 var (
 	// MockMySQLDatabase is the mock MySQL database for test.
 	MockMySQLDatabase = &metadatapb.DatabaseSchemaMetadata{
@@ -42,7 +29,7 @@ var (
 			{
 				Tables: []*metadatapb.TableMetadata{
 					{
-						Name: MockTableName,
+						Name: "tech_book",
 						Columns: []*metadatapb.ColumnMetadata{
 							{
 								Name: "id",
@@ -59,18 +46,18 @@ var (
 						},
 						Indexes: []*metadatapb.IndexMetadata{
 							{
-								Name:        MockOldMySQLPKName,
+								Name:        "PRIMARY",
 								Expressions: []string{"id", "name"},
 								Unique:      true,
 								Primary:     true,
 							},
 							{
-								Name:        MockOldUKName,
+								Name:        "old_uk",
 								Expressions: []string{"id", "name"},
 								Unique:      true,
 							},
 							{
-								Name:        MockOldIndexName,
+								Name:        "old_index",
 								Expressions: []string{"id", "name"},
 							},
 						},
@@ -115,78 +102,24 @@ var (
 				Name: "public",
 				Tables: []*metadatapb.TableMetadata{
 					{
-						Name: MockTableName,
+						Name: "tech_book",
 						Columns: []*metadatapb.ColumnMetadata{
 							{Name: "id", Type: "integer", Position: 1},
 							{Name: "name", Type: "text", Position: 2},
 							{Name: "creator", Type: "text", Position: 3},
 						},
 						Indexes: []*metadatapb.IndexMetadata{
-							{
-								Name:        MockOldPostgreSQLPKName,
-								Expressions: []string{"id", "name"},
-								Unique:      true,
-								Primary:     true,
-							},
-							{
-								Name:        MockOldUKName,
-								Expressions: []string{"id", "name"},
-								Unique:      true,
-							},
-							{
-								Name:        MockOldIndexName,
-								Expressions: []string{"id", "name"},
-							},
-						},
-					},
-					{
-						Name: "orders",
-						Columns: []*metadatapb.ColumnMetadata{
-							{Name: "order_id", Type: "integer", Position: 1},
-							{Name: "customer_name", Type: "text", Position: 2},
-							{Name: "amount", Type: "numeric", Position: 3},
-							{Name: "note", Type: "text", Position: 4},
-							{Name: "name", Type: "text", Position: 5},
-						},
-						Indexes: []*metadatapb.IndexMetadata{
-							{Name: "orders_pkey", Expressions: []string{"order_id"}, Unique: true, Primary: true},
-							{Name: "idx_orders_customer", Expressions: []string{"customer_name"}},
-							{Name: "idx_orders_amount", Expressions: []string{"amount"}},
-						},
-					},
-					{
-						Name: "products",
-						Columns: []*metadatapb.ColumnMetadata{
-							{Name: "product_id", Type: "integer", Position: 1},
-							{Name: "title", Type: "text", Position: 2},
-							{Name: "price", Type: "numeric", Position: 3},
-						},
-						Indexes: []*metadatapb.IndexMetadata{
-							{Name: "products_pkey", Expressions: []string{"product_id"}, Unique: true, Primary: true},
-							{Name: "idx_products_price", Expressions: []string{"price"}},
-						},
-					},
-					{
-						Name: "no_index_table",
-						Columns: []*metadatapb.ColumnMetadata{
-							{Name: "col_a", Type: "integer", Position: 1},
-							{Name: "col_b", Type: "text", Position: 2},
-						},
-					},
-					{
-						Name: "insert_target",
-						Columns: []*metadatapb.ColumnMetadata{
-							{Name: "id", Type: "integer", Position: 1},
-							{Name: "name", Type: "text", Position: 2},
+							{Name: "old_pk", Expressions: []string{"id", "name"}, Unique: true, Primary: true},
+							{Name: "old_uk", Expressions: []string{"id", "name"}, Unique: true},
+							{Name: "old_index", Expressions: []string{"id", "name"}},
 						},
 					},
 				},
 			},
-			{
-				Name: "bbdataarchive", // MySQL backup database for testing
-			},
+			{Name: "bbdataarchive"},
 		},
 	}
+	// MockMSSQLDatabase is the mock MSSQL database for test.
 	MockMSSQLDatabase = &metadatapb.DatabaseSchemaMetadata{
 		Name: "master",
 		Schemas: []*metadatapb.SchemaMetadata{
@@ -199,56 +132,9 @@ var (
 							{Name: "c1", Type: "int"},
 							{Name: "c2", Type: "int"},
 							{Name: "c3", Type: "int"},
-							{Name: "c10", Type: "int"},
-							{Name: "c20", Type: "int"},
-							{Name: "foo", Type: "int"},
-							{Name: "bar", Type: "int"},
 						},
 						Indexes: []*metadatapb.IndexMetadata{
-							{
-								Name:        "idx_0",
-								Expressions: []string{"c1", "c2", "c3"},
-							},
-							{
-								Name:        "idx_1",
-								Expressions: []string{"c10", "c20"},
-							},
-						},
-					},
-					{
-						Name: "pokes2",
-						Columns: []*metadatapb.ColumnMetadata{
-							{Name: "foo", Type: "int"},
-							{Name: "bar", Type: "int"},
-							// c1 also exists here (non-indexed) so tests can verify
-							// qualified lookups distinguish pokes.c1 (indexed) from pokes2.c1.
-							{Name: "c1", Type: "int"},
-						},
-					},
-					{Name: "pokes3"},
-				},
-			},
-			{
-				Name: "sales",
-				Tables: []*metadatapb.TableMetadata{
-					{
-						Name: "orders",
-						Columns: []*metadatapb.ColumnMetadata{
-							{Name: "order_id", Type: "int"},
-							{Name: "customer_id", Type: "int"},
-							{Name: "note", Type: "varchar"},
-						},
-						Indexes: []*metadatapb.IndexMetadata{
-							{
-								Name:        "PRIMARY",
-								Expressions: []string{"order_id"},
-								Unique:      true,
-								Primary:     true,
-							},
-							{
-								Name:        "idx_customer",
-								Expressions: []string{"customer_id"},
-							},
+							{Name: "idx_0", Expressions: []string{"c1", "c2", "c3"}},
 						},
 					},
 				},
@@ -256,14 +142,11 @@ var (
 		},
 	}
 	// MockOracleDatabase is the mock Oracle database for test. Oracle's sync
-	// (omni's oracle/driver) stores SchemaMetadata{Name: ""} — a single
-	// anonymous schema containing every object. The mock mirrors this so
-	// advisors resolve tables the same way in tests and production.
+	// stores every object under one anonymous schema.
 	MockOracleDatabase = &metadatapb.DatabaseSchemaMetadata{
 		Name: "TEST_DB",
 		Schemas: []*metadatapb.SchemaMetadata{
 			{
-				Name: "",
 				Tables: []*metadatapb.TableMetadata{
 					{
 						Name: "TECH_BOOK",
@@ -277,184 +160,88 @@ var (
 							{Name: "IDX_TECH_BOOK_NAME", Expressions: []string{"ID", "NAME"}},
 						},
 					},
-					{
-						Name: "ORDERS",
-						Columns: []*metadatapb.ColumnMetadata{
-							{Name: "ORDER_ID", Type: "NUMBER"},
-							{Name: "CUSTOMER_NAME", Type: "VARCHAR2(255)"},
-							{Name: "AMOUNT", Type: "NUMBER"},
-							{Name: "NOTE", Type: "VARCHAR2(255)"},
-							{Name: "NAME", Type: "VARCHAR2(255)"},
-						},
-						Indexes: []*metadatapb.IndexMetadata{
-							{Name: "ORDERS_PK", Expressions: []string{"ORDER_ID"}, Unique: true, Primary: true},
-							{Name: "IDX_ORDERS_CUSTOMER", Expressions: []string{"CUSTOMER_NAME"}},
-							{Name: "IDX_ORDERS_AMOUNT", Expressions: []string{"AMOUNT"}},
-						},
-					},
-					{
-						Name: "PRODUCTS",
-						Columns: []*metadatapb.ColumnMetadata{
-							{Name: "PRODUCT_ID", Type: "NUMBER"},
-							{Name: "TITLE", Type: "VARCHAR2(255)"},
-							{Name: "PRICE", Type: "NUMBER"},
-						},
-						Indexes: []*metadatapb.IndexMetadata{
-							{Name: "PRODUCTS_PK", Expressions: []string{"PRODUCT_ID"}, Unique: true, Primary: true},
-							{Name: "IDX_PRODUCTS_PRICE", Expressions: []string{"PRICE"}},
-						},
-					},
-					{
-						Name: "NO_INDEX_TABLE",
-						Columns: []*metadatapb.ColumnMetadata{
-							{Name: "COL_A", Type: "NUMBER"},
-							{Name: "COL_B", Type: "VARCHAR2(255)"},
-						},
-					},
-					{
-						Name: "INSERT_TARGET",
-						Columns: []*metadatapb.ColumnMetadata{
-							{Name: "ID", Type: "NUMBER"},
-							{Name: "NAME", Type: "VARCHAR2(255)"},
-						},
-					},
 				},
 			},
 		},
 	}
 )
 
-// testCase is the data struct for advisor YAML test fixtures.
+// testCase is one case of an advisor YAML corpus.
 type testCase struct {
 	Statement string            `yaml:"statement"`
 	Want      []*storepb.Advice `yaml:"want,omitempty"`
 }
 
-// RunSQLReviewRuleTest helps to test the SQL review rule.
-// The rule parameter should be a complete rule with Type, Level, and Payload already set.
+// RunSQLReviewRuleTest runs rule, a complete rule with its Type, Level and
+// Payload set, over test/<lower-case rule type>.yaml through SQLReviewCheck
+// against the engine's mock database, or rewrites the corpus when record is set.
 func RunSQLReviewRuleTest(t *testing.T, rule *storepb.SQLReviewRule, dbType storepb.Engine, record bool) {
-	require.NotNil(t, rule, "rule must not be nil")
-	require.NotEqual(t, storepb.SQLReviewRule_TYPE_UNSPECIFIED, rule.Type, "rule type must be specified")
-
+	path := filepath.Join("test", strings.ToLower(rule.Type.String())+".yaml")
+	byteValue, err := os.ReadFile(path)
+	require.NoError(t, err)
 	var tests []testCase
+	require.NoError(t, yaml.Unmarshal(byteValue, &tests), rule.Type)
 
-	fileName := strings.Map(func(r rune) rune {
-		switch r {
-		case '.', '-':
-			return '_'
-		default:
-			return r
-		}
-	}, strings.ToLower(rule.Type.String()))
-	filepath := filepath.Join("test", fileName+".yaml")
-	yamlFile, err := os.Open(filepath)
-	require.NoError(t, err)
-	defer yamlFile.Close()
-
-	byteValue, err := io.ReadAll(yamlFile)
-	require.NoError(t, err)
-	err = yaml.Unmarshal(byteValue, &tests)
-	require.NoError(t, err, rule.Type)
+	schemaMetadata, curDB, isCaseSensitive := MockMySQLDatabase, "TEST_DB", false
+	switch dbType {
+	case storepb.Engine_POSTGRES:
+		schemaMetadata, isCaseSensitive = MockPostgreSQLDatabase, true
+	case storepb.Engine_MSSQL:
+		schemaMetadata, curDB = MockMSSQLDatabase, "master"
+	case storepb.Engine_ORACLE:
+		// Oracle compares object names as written, and its sync stores them upper-case.
+		schemaMetadata, isCaseSensitive = MockOracleDatabase, true
+	default:
+	}
+	testRule, ok := proto.Clone(rule).(*storepb.SQLReviewRule)
+	require.True(t, ok)
+	if testRule.Engine == storepb.Engine_ENGINE_UNSPECIFIED {
+		testRule.Engine = dbType
+	}
 
 	sm := sheet.NewManager()
 	for i, tc := range tests {
-		// Set metadata and database-specific settings based on engine type
-		var schemaMetadata *metadatapb.DatabaseSchemaMetadata
-		curDB := "TEST_DB"
-		isCaseSensitive := false
-
-		switch dbType {
-		case storepb.Engine_POSTGRES:
-			schemaMetadata = MockPostgreSQLDatabase
-			isCaseSensitive = true
-		case storepb.Engine_MSSQL:
-			schemaMetadata = MockMSSQLDatabase
-			curDB = "master"
-		case storepb.Engine_MYSQL:
-			schemaMetadata = MockMySQLDatabase
-		case storepb.Engine_ORACLE:
-			schemaMetadata = MockOracleDatabase
-			curDB = "TEST_DB"
-			// Match production: store.IsObjectCaseSensitive(Oracle) returns
-			// true via the default branch in backend/store/instance.go. Test
-			// fixtures use upper-case identifiers like the real Oracle sync.
-			isCaseSensitive = true
-		default:
-			// Fallback to MySQL for engines without specific mock
-			schemaMetadata = MockMySQLDatabase
+		snapshot := func() *model.DatabaseMetadata {
+			metadata, ok := proto.Clone(schemaMetadata).(*metadatapb.DatabaseSchemaMetadata)
+			require.True(t, ok)
+			return model.NewDatabaseMetadata(metadata, nil, nil, dbType, isCaseSensitive)
 		}
-
-		// Create OriginalMetadata as DatabaseMetadata (read-only)
-		// Clone to avoid mutations affecting future test cases
-		metadata, ok := proto.Clone(schemaMetadata).(*metadatapb.DatabaseSchemaMetadata)
-		require.True(t, ok, "failed to clone metadata")
-		originalMetadata := model.NewDatabaseMetadata(metadata, nil, nil, dbType, isCaseSensitive)
-
-		// Create FinalMetadata as DatabaseMetadata (mutable for walk-through)
-		// Clone to avoid mutations affecting future test cases
-		metadata, ok = proto.Clone(schemaMetadata).(*metadatapb.DatabaseSchemaMetadata)
-		require.True(t, ok, "failed to clone metadata")
-		finalMetadata := model.NewDatabaseMetadata(metadata, nil, nil, dbType, isCaseSensitive)
-
-		// Use the rule provided by the caller (already has Type, Level, and Payload set).
-		// Old test fixtures omit Engine for brevity; production rule configs must set it.
-		testRule, ok := proto.Clone(rule).(*storepb.SQLReviewRule)
-		require.True(t, ok, "failed to clone rule")
-		if testRule.Engine == storepb.Engine_ENGINE_UNSPECIFIED {
-			testRule.Engine = dbType
-		}
-		ruleList := []*storepb.SQLReviewRule{testRule}
-
-		checkCtx := Context{
+		adviceList, err := SQLReviewCheck(t.Context(), sm, tc.Statement, []*storepb.SQLReviewRule{testRule}, Context{
 			DBType:                dbType,
-			OriginalMetadata:      originalMetadata,
-			FinalMetadata:         finalMetadata,
+			OriginalMetadata:      snapshot(),
+			FinalMetadata:         snapshot(),
 			CurrentDatabase:       curDB,
 			DBSchema:              schemaMetadata,
 			IsObjectCaseSensitive: isCaseSensitive,
-			EnablePriorBackup:     true, // Enable backup for testing
+			EnablePriorBackup:     true,
 			NoAppendBuiltin:       true,
 			TenantMode:            true,
-		}
-
-		adviceList, err := SQLReviewCheck(t.Context(), sm, tc.Statement, ruleList, checkCtx)
-		// Sort adviceList by (line, content)
-		slices.SortFunc(adviceList, func(x, y *storepb.Advice) int {
-			if x.GetStartPosition() == nil || y.GetStartPosition() == nil {
-				if x.GetStartPosition() == nil && y.GetStartPosition() == nil {
-					return 0
-				} else if x.GetStartPosition() == nil {
-					return -1
-				}
-				return 1
-			}
-			if x.GetStartPosition().Line != y.GetStartPosition().Line {
-				if x.GetStartPosition().Line < y.GetStartPosition().Line {
-					return -1
-				}
-				return 1
-			}
-			if x.Content < y.Content {
-				return -1
-			} else if x.Content > y.Content {
-				return 1
-			}
-			return 0
 		})
-
 		require.NoError(t, err)
+		// Advice without a position sorts first, the rest by line and content.
+		slices.SortFunc(adviceList, func(x, y *storepb.Advice) int {
+			xp, yp := x.GetStartPosition(), y.GetStartPosition()
+			if xp == nil || yp == nil {
+				return cmp.Compare(btoi(xp != nil), btoi(yp != nil))
+			}
+			return cmp.Or(cmp.Compare(xp.Line, yp.Line), cmp.Compare(x.Content, y.Content))
+		})
 		if record {
 			tests[i].Want = adviceList
 		} else {
 			require.Equalf(t, tc.Want, adviceList, "rule: %s, statements: %s", rule.Type, tc.Statement)
 		}
 	}
-
 	if record {
-		err := yamlFile.Close()
-		require.NoError(t, err)
-		yamltest.Record(t, filepath, tests)
+		yamltest.Record(t, path, tests)
 	}
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // ProbeCall records how a rule asked the connection to probe.

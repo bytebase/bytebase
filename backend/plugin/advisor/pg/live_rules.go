@@ -11,12 +11,12 @@ import (
 	"github.com/bytebase/omni/pg/ast"
 	pgv1review "github.com/bytebase/omni/pg/v1review"
 	"github.com/bytebase/omni/v1review"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 

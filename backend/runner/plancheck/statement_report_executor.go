@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/sheet"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 
@@ -103,7 +103,7 @@ func (e *StatementReportExecutor) RunForTarget(ctx context.Context, target *Chec
 	}
 	if estimateWarning != "" {
 		planCheckRunResult.Status = storepb.Advice_WARNING
-		planCheckRunResult.Code = code.StatementExplainQueryFailed.Int32()
+		planCheckRunResult.Code = int32(code.StatementExplainQueryFailed)
 		planCheckRunResult.Title = AffectedRowsEstimateIncompleteTitle
 		planCheckRunResult.Content = estimateWarning
 	}

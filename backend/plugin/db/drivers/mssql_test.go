@@ -321,28 +321,9 @@ func newMSSQLTestCA(t *testing.T) []byte {
 }
 
 type fakeMSSQLDriver struct {
-	sessionOpens int
-	sessions     []*fakeMSSQLSession
-
-	execScript string
-	execOpts   odriver.ExecuteOptions
-	execFn     func(context.Context, string, odriver.ExecuteOptions) (int64, error)
-
+	fakeDriver
 	instance *odriver.Instance
 	dumpDDL  string
-}
-
-func (*fakeMSSQLDriver) Ping(context.Context) error { return nil }
-func (*fakeMSSQLDriver) Close() error               { return nil }
-
-func (f *fakeMSSQLDriver) Session(context.Context) (odriver.Session, error) {
-	f.sessionOpens++
-	if len(f.sessions) > 0 {
-		s := f.sessions[0]
-		f.sessions = f.sessions[1:]
-		return s, nil
-	}
-	return &fakeMSSQLSession{}, nil
 }
 
 func (f *fakeMSSQLDriver) SyncInstance(context.Context) (*odriver.Instance, error) {
@@ -358,34 +339,6 @@ func (f *fakeMSSQLDriver) Dump(_ context.Context, out io.Writer, _ *metadatapb.D
 	return err
 }
 
-func (f *fakeMSSQLDriver) Execute(ctx context.Context, script string, opts odriver.ExecuteOptions) (int64, error) {
-	f.execScript = script
-	f.execOpts = opts
-	if f.execFn != nil {
-		return f.execFn(ctx, script, opts)
-	}
-	return 1, nil
-}
-
-type fakeMSSQLSession struct {
-	gotOpts odriver.QueryOptions
-	queryFn func(context.Context, string, odriver.QueryOptions) ([]*odriver.Result, error)
-	closed  bool
-}
-
-func (s *fakeMSSQLSession) Query(ctx context.Context, statement string, opts odriver.QueryOptions) ([]*odriver.Result, error) {
-	s.gotOpts = opts
-	if s.queryFn != nil {
-		return s.queryFn(ctx, statement, opts)
-	}
-	return []*odriver.Result{{Statement: statement}}, nil
-}
-
-func (s *fakeMSSQLSession) Close() error {
-	s.closed = true
-	return nil
-}
-
 // TestMSSQLQueryConnAdapterSeam pins QueryConn's held session reuse, option
 // forwarding, value shape conversion (including empty binary, timestamps,
 // affected rows, truncation, and partial results on error), and session drop
@@ -399,8 +352,8 @@ func TestMSSQLQueryConnAdapterSeam(t *testing.T) {
 		dt2Time := time.Date(2024, 1, 2, 3, 4, 5, 120000000, time.UTC)
 		affected := int64(1)
 
-		sess := &fakeMSSQLSession{
-			queryFn: func(_ context.Context, statement string, _ odriver.QueryOptions) ([]*odriver.Result, error) {
+		sess := &fakeSession{
+			queryFn: func(_ context.Context, statement string) ([]*odriver.Result, error) {
 				if statement == "CREATE TABLE #session (id INT);" {
 					return []*odriver.Result{{Statement: statement}}, nil
 				}
@@ -435,8 +388,8 @@ func TestMSSQLQueryConnAdapterSeam(t *testing.T) {
 				}, nil
 			},
 		}
-		fake := &fakeMSSQLDriver{sessions: []*fakeMSSQLSession{sess}}
-		d := &Driver{spec: mssqlSpec, OmniAdapter: util.OmniAdapter{Driver: fake}}
+		fake := &fakeDriver{sessions: []*fakeSession{sess}}
+		d := fakeOmni(mssqlSpec, fake)
 		qctx := db.QueryContext{
 			Limit:                2,
 			Explain:              true,
@@ -450,13 +403,13 @@ func TestMSSQLQueryConnAdapterSeam(t *testing.T) {
 		results, err := d.QueryConn(ctx, "SELECT ...", qctx)
 		require.NoError(t, err)
 
-		require.Equal(t, 1, fake.sessionOpens)
+		require.Equal(t, 1, fake.opened)
 		require.Same(t, sess, d.Session())
-		require.Equal(t, 2, sess.gotOpts.Limit)
-		require.True(t, sess.gotOpts.Explain)
-		require.Equal(t, "XML", sess.gotOpts.ExplainFormat)
-		require.Equal(t, int64(1<<20), sess.gotOpts.MaxResultBytes)
-		require.True(t, sess.gotOpts.MaskingEnabled)
+		require.Equal(t, 2, sess.opts.Limit)
+		require.True(t, sess.opts.Explain)
+		require.Equal(t, "XML", sess.opts.ExplainFormat)
+		require.Equal(t, int64(1<<20), sess.opts.MaxResultBytes)
+		require.True(t, sess.opts.MaskingEnabled)
 
 		require.Len(t, results, 2)
 		values := results[0].GetRows()[0].GetValues()
@@ -479,8 +432,8 @@ func TestMSSQLQueryConnAdapterSeam(t *testing.T) {
 
 	t.Run("returns partial converted results alongside query error and drops session", func(t *testing.T) {
 		batchErr := errors.New("cannot match the batch's result sets to its statements")
-		sess := &fakeMSSQLSession{
-			queryFn: func(context.Context, string, odriver.QueryOptions) ([]*odriver.Result, error) {
+		sess := &fakeSession{
+			queryFn: func(context.Context, string) ([]*odriver.Result, error) {
 				return []*odriver.Result{
 					{
 						Statement: "SELECT 1;",
@@ -491,7 +444,7 @@ func TestMSSQLQueryConnAdapterSeam(t *testing.T) {
 				}, batchErr
 			},
 		}
-		d := &Driver{spec: mssqlSpec, OmniAdapter: util.OmniAdapter{Driver: &fakeMSSQLDriver{sessions: []*fakeMSSQLSession{sess}}}}
+		d := fakeOmni(mssqlSpec, &fakeDriver{sessions: []*fakeSession{sess}})
 
 		results, err := d.QueryConn(ctx, "SELECT 1;\nGO\nEXEC dbo.two_sets;\nSELECT 1;", db.QueryContext{MaximumSQLResultSize: 1})
 		require.ErrorIs(t, err, batchErr)
@@ -504,11 +457,11 @@ func TestMSSQLQueryConnAdapterSeam(t *testing.T) {
 
 func TestMSSQLExecuteParsesTxnModeAndIgnoresIsolation(t *testing.T) {
 	fake := &fakeMSSQLDriver{
-		execFn: func(_ context.Context, script string, opts odriver.ExecuteOptions) (int64, error) {
+		fakeDriver: fakeDriver{execFn: func(script string, opts odriver.ExecuteOptions) (int64, error) {
 			opts.Log.CommandExecute(odriver.Command{Text: script, ByteStart: 0, ByteEnd: len(script)})
 			opts.Log.CommandResponse(1, []int64{1}, nil)
 			return 1, nil
-		},
+		}},
 		instance: &odriver.Instance{Version: "16.0.4150.1 (2022)", Databases: []*metadatapb.DatabaseSchemaMetadata{{Name: "appdb"}}, CaseSensitiveDatabaseNames: true},
 		dumpDDL:  "CREATE TABLE [dbo].[t] ([id] INT);",
 	}

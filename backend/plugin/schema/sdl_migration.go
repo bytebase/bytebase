@@ -4,9 +4,9 @@ import (
 	"context"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
+	"github.com/bytebase/omni/v1review/code"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -56,7 +56,7 @@ func omniSDLDropAdvices(engine storepb.Engine, migrator omnianalysis.SDLMigrator
 			}
 			advices = append(advices, &storepb.Advice{
 				Status:  status,
-				Code:    sdlFindingCodes[finding.Code].Int32(),
+				Code:    int32(sdlFindingCodes[finding.Code]),
 				Title:   finding.Title,
 				Content: finding.Content,
 			})

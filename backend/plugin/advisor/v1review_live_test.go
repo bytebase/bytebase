@@ -7,11 +7,11 @@ import (
 	"testing"
 
 	"github.com/bytebase/omni/v1review"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
@@ -74,12 +74,12 @@ func TestV1RowLimit(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []*storepb.Advice{
 		{
-			Status: storepb.Advice_ERROR, Code: code.StatementAffectedRowExceedsLimit.Int32(), Title: "STATEMENT_AFFECTED_ROW_LIMIT",
+			Status: storepb.Advice_ERROR, Code: int32(code.StatementAffectedRowExceedsLimit), Title: "STATEMENT_AFFECTED_ROW_LIMIT",
 			Content:       `The statement "UPDATE t SET a = 0;" affected 100 rows (estimated). The count exceeds 10.`,
 			StartPosition: &storepb.Position{Line: 1},
 		},
 		{
-			Status: storepb.Advice_WARNING, Code: code.StatementAffectedRowExceedsLimit.Int32(), Title: "STATEMENT_AFFECTED_ROW_LIMIT",
+			Status: storepb.Advice_WARNING, Code: int32(code.StatementAffectedRowExceedsLimit), Title: "STATEMENT_AFFECTED_ROW_LIMIT",
 			Content:       fmt.Sprintf("Only the first %d statements were estimated; 2 more were not checked against the row limit.", common.MaximumLintExplainSize),
 			StartPosition: &storepb.Position{Line: int32(common.MaximumLintExplainSize + 1)},
 		},

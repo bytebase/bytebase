@@ -34,7 +34,7 @@ var redshiftSpec = spec{
 		ParseTransactionDirective:     true,
 		SkipDirectiveOnCreateDatabase: true,
 		PassCreateDatabase:            true,
-		LoggerOptions:                 []util.ExecuteLoggerOption{util.WithOmitPerResultAffectedRows()},
+		OmitPerResultAffectedRows:     true,
 	},
 	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
 		return d.QueryHeldConn(ctx, statement, util.OmniQueryOptions(queryContext, true), util.SessionQueryOptions{}, util.QueryResultOptions{

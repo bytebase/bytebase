@@ -2,9 +2,9 @@ package pg
 
 import (
 	pganalysis "github.com/bytebase/omni/pg/analysis"
+	"github.com/bytebase/omni/v1review/code"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 )
 
 // CheckSDLIntegrity performs comprehensive integrity checks across SDL files.

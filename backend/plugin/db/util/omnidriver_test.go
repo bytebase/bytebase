@@ -128,19 +128,6 @@ func TestQueryResultOptionsExtensionsAndMySQLForkHelpers(t *testing.T) {
 	})
 
 	t.Run("MySQLFork helpers", func(t *testing.T) {
-		opts := MySQLForkQueryOptions(db.QueryContext{
-			Limit:                50,
-			Explain:              true,
-			MaximumSQLResultSize: 2048,
-			MaskingEnabled:       true,
-		})
-		require.Equal(t, omnidriver.QueryOptions{
-			Limit:          50,
-			Explain:        true,
-			MaxResultBytes: 2048,
-			MaskingEnabled: true,
-		}, opts)
-
 		resOpts := MySQLForkQueryResultOptions(db.QueryContext{})
 		require.True(t, resOpts.SkipPlan)
 		require.False(t, MySQLForkQueryResultOptions(db.QueryContext{Explain: true}).SkipPlan, "an explain request keeps the driver's plan")
@@ -156,14 +143,14 @@ func TestQueryResultOptionsExtensionsAndMySQLForkHelpers(t *testing.T) {
 
 func TestFillZeroAffectedRows(t *testing.T) {
 	result := &omnidriver.Result{Statement: "CREATE TABLE t (id INT)"}
-	qr := OmniResultToQueryResult(result, 1024)
+	qr := OmniResultToQueryResultWith(result, 1024, QueryResultOptions{})
 	fillZeroAffectedRows(result, qr)
 	require.Equal(t, []string{"Affected Rows"}, qr.ColumnNames)
 	require.Equal(t, int64(1), qr.RowsCount)
 	require.Equal(t, int64(0), qr.Rows[0].Values[0].GetInt64Value())
 
 	errResult := &omnidriver.Result{Statement: "BAD", Err: errors.New("boom")}
-	errQR := OmniResultToQueryResult(errResult, 1024)
+	errQR := OmniResultToQueryResultWith(errResult, 1024, QueryResultOptions{})
 	fillZeroAffectedRows(errResult, errQR)
 	require.Empty(t, errQR.ColumnNames)
 }
@@ -205,7 +192,7 @@ func TestOmniInstanceToMetadata(t *testing.T) {
 	require.Equal(t, "SUPERUSER", withMeta.Metadata.GetRoles()[0].GetAttribute())
 }
 
-func TestExecuteLoggerOptions(t *testing.T) {
+func TestExecuteLogger(t *testing.T) {
 	var logs []*storepb.TaskRunLog
 	opts := db.ExecuteOptions{
 		CreateTaskRunLog: func(_ time.Time, entry *storepb.TaskRunLog) error {
@@ -214,9 +201,9 @@ func TestExecuteLoggerOptions(t *testing.T) {
 		},
 	}
 
-	omitLogger := NewExecuteLogger(opts, WithOmitPerResultAffectedRows(), WithCommandRange(func(cmd omnidriver.Command) *storepb.Range {
+	omitLogger := &executeLogger{opts: opts, omitPerResultAffectedRows: true, commandRange: func(cmd omnidriver.Command) *storepb.Range {
 		return &storepb.Range{Start: int32(cmd.ByteStart + 1), End: int32(cmd.ByteEnd + 1)}
-	}))
+	}}
 	omitLogger.CommandExecute(omnidriver.Command{ByteStart: 0, ByteEnd: 8, Text: "SELECT 1"})
 	omitLogger.CommandResponse(3, []int64{1, 2}, nil)
 	omitLogger.TransactionControl(omnidriver.Begin, nil)
@@ -230,7 +217,7 @@ func TestExecuteLoggerOptions(t *testing.T) {
 	require.Equal(t, int32(1), logs[3].GetRetryInfo().GetRetryCount())
 
 	logs = nil
-	skipLogger := NewExecuteLogger(opts, WithSkipCommandLogs())
+	skipLogger := &executeLogger{opts: opts, skipCommandLogs: true}
 	skipLogger.CommandExecute(omnidriver.Command{Text: "SELECT 1"})
 	skipLogger.CommandResponse(1, []int64{1}, nil)
 	skipLogger.TransactionControl(omnidriver.Commit, nil)

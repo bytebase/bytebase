@@ -4,12 +4,12 @@ import (
 	"context"
 	"testing"
 
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 )
 
 func TestStatementDMLDryRun(t *testing.T) {
@@ -58,7 +58,7 @@ func TestStatementDMLDryRun(t *testing.T) {
 			wantExplained: []string{"MERGE INTO missing USING s ON missing.id = s.id WHEN MATCHED THEN DELETE"},
 			want: []*storepb.Advice{{
 				Status:        storepb.Advice_WARNING,
-				Code:          code.StatementDMLDryRunFailed.Int32(),
+				Code:          int32(code.StatementDMLDryRunFailed),
 				Title:         "STATEMENT_DML_DRY_RUN",
 				Content:       `"MERGE INTO missing USING s ON missing.id = s.id WHEN MATCHED THEN DELETE" dry runs failed: relation in "MERGE INTO missing USING s ON missing.id = s.id WHEN MATCHED THEN DELETE" does not exist`,
 				StartPosition: &storepb.Position{Line: 1},

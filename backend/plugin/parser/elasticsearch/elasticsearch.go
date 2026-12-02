@@ -21,23 +21,5 @@ func GetQuerySpan(_ context.Context, _ base.GetQuerySpanContext, stmt base.State
 	if err != nil {
 		return nil, err
 	}
-	span := &base.QuerySpan{Type: rawSpan.Type, ElasticsearchAnalysis: rawSpan.ElasticsearchAnalysis}
-	if rawSpan.PredicatePaths != nil {
-		span.PredicatePaths = make(map[string]*base.PathAST, len(rawSpan.PredicatePaths))
-		for key, p := range rawSpan.PredicatePaths {
-			span.PredicatePaths[key] = convertPathAST(p)
-		}
-	}
-	return span, nil
-}
-
-func convertPathAST(p *es.PathAST) *base.PathAST {
-	if p == nil || p.Root == nil {
-		return nil
-	}
-	var nodes []base.SelectorNode
-	for src := p.Root; src != nil; src = src.Next {
-		nodes = append(nodes, base.NewItemSelector(src.Name))
-	}
-	return base.BuildPathAST(nodes)
+	return &base.QuerySpan{Type: rawSpan.Type, ElasticsearchAnalysis: rawSpan.ElasticsearchAnalysis}, nil
 }

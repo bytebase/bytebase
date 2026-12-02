@@ -25,7 +25,7 @@ var spannerSpec = spec{
 		ParseTransactionDirective: true,
 		PassCreateDatabase:        true,
 		PassMaxRetries:            true,
-		LoggerOptions:             []util.ExecuteLoggerOption{util.WithSkipCommandLogs()},
+		SkipCommandLogs:           true,
 	},
 	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
 		return d.QueryEphemeralConn(ctx, statement, odriver.QueryOptions{

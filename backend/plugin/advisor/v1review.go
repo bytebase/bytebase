@@ -6,11 +6,11 @@ import (
 	"sync/atomic"
 
 	"github.com/bytebase/omni/v1review"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
@@ -95,9 +95,7 @@ func (v *V1[N]) advisor(rule v1review.Rule[N]) Func {
 			DBSchema:            checkCtx.DBSchema,
 			ObjectCaseSensitive: checkCtx.IsObjectCaseSensitive,
 			CurrentDatabase:     checkCtx.CurrentDatabase,
-			SearchPath: func() []string {
-				return model.NewDatabaseMetadata(checkCtx.DBSchema, nil, nil, checkCtx.DBType, checkCtx.IsObjectCaseSensitive).GetSearchPathForCurrentUser(checkCtx.SessionUser)
-			},
+			SessionUser:         checkCtx.SessionUser,
 		}
 		if priorBackup {
 			in.PriorBackup = priorBackupFacts(ctx, checkCtx)
@@ -183,7 +181,7 @@ func v1PositionPB(p *v1review.Position) *storepb.Position {
 
 // NewAdvice returns advice placed at an omni v1review position.
 func NewAdvice(status storepb.Advice_Status, c code.Code, title, content string, pos *v1review.Position) *storepb.Advice {
-	return &storepb.Advice{Status: status, Code: c.Int32(), Title: title, Content: content, StartPosition: v1PositionPB(pos)}
+	return &storepb.Advice{Status: status, Code: int32(c), Title: title, Content: content, StartPosition: v1PositionPB(pos)}
 }
 
 // V1SchemaPtrOf converts a DatabaseMetadata snapshot to a v1review.Schema, nil for nil metadata.

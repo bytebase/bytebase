@@ -11,7 +11,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
 
 func TestDatabricksConfig(t *testing.T) {
@@ -79,42 +78,16 @@ func TestDatabricksConfig(t *testing.T) {
 	}
 }
 
-type fakeDatabricksDriver struct {
-	execScript string
-	execOpts   odbdriver.ExecuteOptions
-}
-
-func (*fakeDatabricksDriver) Ping(context.Context) error { return nil }
-func (*fakeDatabricksDriver) Close() error               { return nil }
-
-func (f *fakeDatabricksDriver) Execute(_ context.Context, script string, opts odbdriver.ExecuteOptions) (int64, error) {
-	f.execScript = script
-	f.execOpts = opts
-	if opts.Log != nil {
-		opts.Log.CommandExecute(odbdriver.Command{Text: script, ByteStart: 0, ByteEnd: len(script)})
-		opts.Log.CommandResponse(2, []int64{2}, nil)
-	}
-	return 2, nil
-}
-
-type fakeDatabricksSession struct {
-	gotOpts odbdriver.QueryOptions
-	results []*odbdriver.Result
-}
-
-func (s *fakeDatabricksSession) Query(_ context.Context, _ string, opts odbdriver.QueryOptions) ([]*odbdriver.Result, error) {
-	s.gotOpts = opts
-	return s.results, nil
-}
-
-func (*fakeDatabricksSession) Close() error { return nil }
-
 // TestDatabricksExecuteLogsRangesInTheCallersScript pins that Execute strips transaction
 // directives without setting a transaction mode and shifts TaskRunLog ranges
 // back into the caller's original script.
 func TestDatabricksExecuteLogsRangesInTheCallersScript(t *testing.T) {
-	fake := &fakeDatabricksDriver{}
-	d := &Driver{spec: databricksSpec, OmniAdapter: util.OmniAdapter{Driver: fake}}
+	fake := &fakeDriver{execFn: func(script string, opts odbdriver.ExecuteOptions) (int64, error) {
+		opts.Log.CommandExecute(odbdriver.Command{Text: script, ByteStart: 0, ByteEnd: len(script)})
+		opts.Log.CommandResponse(2, []int64{2}, nil)
+		return 2, nil
+	}}
+	d := fakeOmni(databricksSpec, fake)
 
 	script := "-- txn-mode=off\nINSERT INTO workspace.analytics.lookup (id, label) VALUES (1, 'x'), (2, 'y')"
 	var logs []*storepb.TaskRunLog
@@ -142,7 +115,7 @@ func TestDatabricksExecuteLogsRangesInTheCallersScript(t *testing.T) {
 }
 
 func TestDatabricksQueryConnSeam(t *testing.T) {
-	session := &fakeDatabricksSession{
+	session := &fakeSession{
 		results: []*odbdriver.Result{{
 			Statement: "SELECT 1",
 			Columns:   []odbdriver.Column{{Name: "n", TypeName: "INT"}},
@@ -162,12 +135,12 @@ func TestDatabricksQueryConnSeam(t *testing.T) {
 		MaskingEnabled:       true,
 	})
 	require.NoError(t, err)
-	require.Equal(t, "analytics", session.gotOpts.Schema)
-	require.Equal(t, 50, session.gotOpts.Limit)
-	require.True(t, session.gotOpts.Explain)
-	require.Equal(t, "TEXT", session.gotOpts.ExplainFormat)
-	require.Equal(t, int64(4096), session.gotOpts.MaxResultBytes)
-	require.True(t, session.gotOpts.MaskingEnabled)
+	require.Equal(t, "analytics", session.opts.Schema)
+	require.Equal(t, 50, session.opts.Limit)
+	require.True(t, session.opts.Explain)
+	require.Equal(t, "TEXT", session.opts.ExplainFormat)
+	require.Equal(t, int64(4096), session.opts.MaxResultBytes)
+	require.True(t, session.opts.MaskingEnabled)
 	require.Len(t, results, 1)
 	require.Equal(t, int64(1), results[0].Rows[0].Values[0].GetInt64Value())
 	require.Equal(t, v1pb.QueryOption_TEXT, results[0].QueryPlan.GetFormat())

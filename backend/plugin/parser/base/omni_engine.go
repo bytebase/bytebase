@@ -91,6 +91,9 @@ func OmniEngine(engines ...any) Engine {
 		if commenter, ok := engine.(omnianalysis.BackupCommenter); ok {
 			e.BackupCommenter = commenter
 		}
+		if writer, ok := engine.(omnianalysis.LiteralWriter); ok {
+			e.LiteralWriter = writer
+		}
 		if completer, ok := engine.(omnianalysis.Completer); ok {
 			e.Complete = func(ctx context.Context, cCtx CompletionContext, statement string, caretLine int, caretOffset int) ([]Candidate, error) {
 				return omniComplete(ctx, completer, cCtx, statement, caretLine, caretOffset), nil

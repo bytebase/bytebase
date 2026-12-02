@@ -7,12 +7,12 @@ import (
 	"testing"
 
 	odriver "github.com/bytebase/omni/driver"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 )
 
 func TestStatementDMLDryRun(t *testing.T) {
@@ -105,7 +105,7 @@ func TestStatementDMLDryRun(t *testing.T) {
 			require.Equal(t, tc.wantProbes, prober.Probes)
 			require.Len(t, advices, tc.wantAdvice)
 			for _, a := range advices {
-				require.Equal(t, code.StatementDMLDryRunFailed.Int32(), a.Code)
+				require.Equal(t, int32(code.StatementDMLDryRunFailed), a.Code)
 			}
 		})
 	}

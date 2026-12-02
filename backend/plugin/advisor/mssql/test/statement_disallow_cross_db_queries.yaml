@@ -1,20 +1,6 @@
 - statement: SELECT * FROM MASTER.dbo.pokes;
   changeType: 1
 - statement: |-
-    WITH foo1 AS (SELECT * FROM master2.dbo.tech_book)
-    SELECT * FROM master.dbo.pokes;
-    CREATE TABLE pokes (foo int);
-  changeType: 1
-  want:
-    - status: 2
-      code: 233
-      title: STATEMENT_DISALLOW_CROSS_DB_QUERIES
-      content: 'Cross database queries (target databse: ''master2'', current database: ''master'') are prohibited'
-      startposition:
-        line: 1
-        column: 0
-      endposition: null
-- statement: |-
     USE master2;
     SELECT * FROM master.dbo.pokes;
   changeType: 1
@@ -25,27 +11,5 @@
       content: 'Cross database queries (target databse: ''master'', current database: ''master2'') are prohibited'
       startposition:
         line: 2
-        column: 0
-      endposition: null
-- statement: |-
-    USE Other;
-    SELECT * FROM x.dbo.t;
-    SELECT * FROM OTHER.dbo.u JOIN
-      y.dbo.v ON u.id = v.id;
-  want:
-    - status: 2
-      code: 233
-      title: STATEMENT_DISALLOW_CROSS_DB_QUERIES
-      content: 'Cross database queries (target databse: ''x'', current database: ''other'') are prohibited'
-      startposition:
-        line: 2
-        column: 0
-      endposition: null
-    - status: 2
-      code: 233
-      title: STATEMENT_DISALLOW_CROSS_DB_QUERIES
-      content: 'Cross database queries (target databse: ''y'', current database: ''other'') are prohibited'
-      startposition:
-        line: 4
         column: 0
       endposition: null

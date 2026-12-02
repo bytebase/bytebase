@@ -133,8 +133,8 @@ func TestCockroachDBTaskRunSessionConversion(t *testing.T) {
 }
 
 func TestCockroachDBQueryFormatsOutOfRangeTimestamps(t *testing.T) {
-	sess := &stubPGSession{
-		queryFn: func(_ context.Context, script string, _ odriver.QueryOptions) ([]*odriver.Result, error) {
+	sess := &fakeSession{
+		queryFn: func(_ context.Context, script string) ([]*odriver.Result, error) {
 			return []*odriver.Result{{
 				Statement: script,
 				Columns:   []odriver.Column{{Name: "bc", TypeName: "TIMESTAMPTZ"}, {Name: "far", TypeName: "TIMESTAMP"}, {Name: "ok", TypeName: "TIMESTAMP"}},
@@ -146,7 +146,7 @@ func TestCockroachDBQueryFormatsOutOfRangeTimestamps(t *testing.T) {
 			}}, nil
 		},
 	}
-	d := &Driver{spec: cockroachdbSpec, OmniAdapter: util.OmniAdapter{Driver: &stubPGDriver{session: sess}}}
+	d := fakeOmni(cockroachdbSpec, &fakeDriver{sessions: []*fakeSession{sess}})
 
 	results, err := d.QueryConn(context.Background(), "SELECT bc, far, ok", db.QueryContext{MaximumSQLResultSize: 1 << 20})
 	require.NoError(t, err)

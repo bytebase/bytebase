@@ -14,7 +14,7 @@ import (
 func TestGetQuerySpanSeam(t *testing.T) {
 	ctx := context.Background()
 
-	// Registry dispatch, QueryType conversion, ElasticsearchAnalysis (including blocked features), and nested PathAST conversion.
+	// Registry dispatch, QueryType conversion, and ElasticsearchAnalysis (including blocked features and predicate fields).
 	spans, err := base.GetQuerySpan(
 		ctx,
 		base.GetQuerySpanContext{},
@@ -33,10 +33,7 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	require.Equal(t, esanalysis.APIMaskSearch, span.ElasticsearchAnalysis.API)
 	require.Equal(t, "users", span.ElasticsearchAnalysis.Index)
 	require.Equal(t, []esanalysis.BlockedFeature{esanalysis.BlockedFeatureAggs}, span.ElasticsearchAnalysis.BlockedFeatures)
-	require.Contains(t, span.PredicatePaths, "contact.email")
-	pathStr, err := span.PredicatePaths["contact.email"].String()
-	require.NoError(t, err)
-	require.Equal(t, "contact.email", pathStr)
+	require.Equal(t, []string{"contact.email"}, span.ElasticsearchAnalysis.PredicateFields)
 
 	// QueryType variants across DML, DDL, Select, and SelectInfoSchema, plus GetDoc API mapping.
 	for _, tc := range []struct {

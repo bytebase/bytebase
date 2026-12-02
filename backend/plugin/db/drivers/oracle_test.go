@@ -84,8 +84,8 @@ func TestOracleConnectionParams(t *testing.T) {
 // masking included: the rows of a statement whose span cannot be traced must not
 // reach the caller.
 func TestOracleQueryOptionsCarriesTheRequest(t *testing.T) {
-	session := &captureOracleSession{}
-	d := &Driver{spec: oracleSpec, OmniAdapter: util.OmniAdapter{Driver: &fakeOracleDriver{}}}
+	session := &fakeSession{}
+	d := fakeOmni(oracleSpec, &fakeDriver{})
 	d.SetSession(session)
 	_, err := d.QueryConn(context.Background(), "SELECT 1 FROM DUAL", db.QueryContext{
 		Schema:               "APP",
@@ -96,7 +96,7 @@ func TestOracleQueryOptionsCarriesTheRequest(t *testing.T) {
 		Option:               &v1pb.QueryOption{ExplainFormat: v1pb.QueryOption_JSON},
 	})
 	require.NoError(t, err)
-	options := session.gotOpts
+	options := session.opts
 	require.Equal(t, "APP", options.Schema)
 	require.Equal(t, 10, options.Limit)
 	require.True(t, options.Explain)
@@ -221,81 +221,26 @@ func TestOracleOpenAppliesTLSSettings(t *testing.T) {
 }
 
 type fakeOracleDriver struct {
-	sessionOpens int
-	sessions     []*captureOracleSession
-	sessionErr   error
-
-	execScript string
-	execOpts   omnidriver.ExecuteOptions
-	execFn     func(context.Context, string, omnidriver.ExecuteOptions) (int64, error)
-
+	fakeDriver
 	ownsLink    bool
 	ownsLinkErr error
-}
-
-func (*fakeOracleDriver) Ping(context.Context) error { return nil }
-func (*fakeOracleDriver) Close() error               { return nil }
-
-func (f *fakeOracleDriver) Session(context.Context) (omnidriver.Session, error) {
-	f.sessionOpens++
-	if f.sessionErr != nil {
-		return nil, f.sessionErr
-	}
-	if len(f.sessions) > 0 {
-		s := f.sessions[0]
-		f.sessions = f.sessions[1:]
-		return s, nil
-	}
-	return &captureOracleSession{}, nil
-}
-
-func (f *fakeOracleDriver) Execute(ctx context.Context, script string, opts omnidriver.ExecuteOptions) (int64, error) {
-	f.execScript = script
-	f.execOpts = opts
-	if f.execFn != nil {
-		return f.execFn(ctx, script, opts)
-	}
-	return 1, nil
 }
 
 func (f *fakeOracleDriver) OwnsPrivateDatabaseLink(context.Context) (bool, error) {
 	return f.ownsLink, f.ownsLinkErr
 }
 
-type captureOracleSession struct {
-	gotStatements []string
-	gotStatement  string
-	gotOpts       omnidriver.QueryOptions
-	queryFn       func(context.Context, string, omnidriver.QueryOptions) ([]*omnidriver.Result, error)
-	closed        bool
-}
-
-func (s *captureOracleSession) Query(ctx context.Context, stmt string, opts omnidriver.QueryOptions) ([]*omnidriver.Result, error) {
-	s.gotStatements = append(s.gotStatements, stmt)
-	s.gotStatement = stmt
-	s.gotOpts = opts
-	if s.queryFn != nil {
-		return s.queryFn(ctx, stmt, opts)
-	}
-	return []*omnidriver.Result{{Statement: stmt}}, nil
-}
-
-func (s *captureOracleSession) Close() error {
-	s.closed = true
-	return nil
-}
-
 func TestOracleExecuteAndQueryConnSQLPlusSeam(t *testing.T) {
 	ctx := context.Background()
-	fake := &fakeOracleDriver{
-		execFn: func(_ context.Context, script string, opts omnidriver.ExecuteOptions) (int64, error) {
+	fake := &fakeDriver{
+		execFn: func(script string, opts omnidriver.ExecuteOptions) (int64, error) {
 			opts.Log.CommandExecute(omnidriver.Command{Text: script, ByteStart: 0, ByteEnd: len(script)})
 			opts.Log.CommandResponse(1, []int64{1}, nil)
 			return 1, nil
 		},
 	}
-	session := &captureOracleSession{}
-	d := &Driver{spec: oracleSpec, OmniAdapter: util.OmniAdapter{Driver: fake}}
+	session := &fakeSession{}
+	d := fakeOmni(oracleSpec, fake)
 	d.SetSession(session)
 
 	_, err := d.Execute(ctx, "CREATE TABLE T (ID NUMBER)", db.ExecuteOptions{CreateDatabase: true})
@@ -323,8 +268,9 @@ func TestOracleExecuteAndQueryConnSQLPlusSeam(t *testing.T) {
 
 	_, err = d.QueryConn(ctx, "SET DEFINE OFF\nSELECT 1 FROM DUAL", db.QueryContext{MaximumSQLResultSize: 1024})
 	require.NoError(t, err)
-	require.NotContains(t, session.gotStatement, "SET DEFINE OFF")
-	require.Contains(t, session.gotStatement, "SELECT 1 FROM DUAL")
+	require.Len(t, session.statements, 1)
+	require.NotContains(t, session.statements[0], "SET DEFINE OFF")
+	require.Contains(t, session.statements[0], "SELECT 1 FROM DUAL")
 }
 
 func TestOracleQueryConnAdapterSeam(t *testing.T) {
@@ -332,8 +278,8 @@ func TestOracleQueryConnAdapterSeam(t *testing.T) {
 
 	t.Run("reuses one session across calls and converts values", func(t *testing.T) {
 		affected := int64(2)
-		sess := &captureOracleSession{
-			queryFn: func(_ context.Context, stmt string, _ omnidriver.QueryOptions) ([]*omnidriver.Result, error) {
+		sess := &fakeSession{
+			queryFn: func(_ context.Context, stmt string) ([]*omnidriver.Result, error) {
 				if strings.HasPrefix(stmt, "ALTER SESSION") {
 					return []*omnidriver.Result{{Statement: stmt}}, nil
 				}
@@ -353,8 +299,8 @@ func TestOracleQueryConnAdapterSeam(t *testing.T) {
 				}, nil
 			},
 		}
-		fake := &fakeOracleDriver{sessions: []*captureOracleSession{sess}}
-		d := &Driver{spec: oracleSpec, OmniAdapter: util.OmniAdapter{Driver: fake}}
+		fake := &fakeDriver{sessions: []*fakeSession{sess}}
+		d := fakeOmni(oracleSpec, fake)
 		qctx := db.QueryContext{Schema: "APP", Limit: 5, MaximumSQLResultSize: 1024}
 
 		_, err := d.QueryConn(ctx, "ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY/MM/DD'", qctx)
@@ -362,10 +308,10 @@ func TestOracleQueryConnAdapterSeam(t *testing.T) {
 		results, err := d.QueryConn(ctx, "SELECT TO_CHAR(DATE '2026-01-02') AS D, NULL AS N FROM DUAL", qctx)
 		require.NoError(t, err)
 
-		require.Equal(t, 1, fake.sessionOpens)
+		require.Equal(t, 1, fake.opened)
 		require.Same(t, sess, d.Session())
-		require.Equal(t, "APP", sess.gotOpts.Schema)
-		require.Equal(t, 5, sess.gotOpts.Limit)
+		require.Equal(t, "APP", sess.opts.Schema)
+		require.Equal(t, 5, sess.opts.Limit)
 		require.Len(t, results, 2)
 		require.Equal(t, "2026/01/02", results[0].Rows[0].Values[0].GetStringValue())
 		require.IsType(t, (*v1pb.RowValue_NullValue)(nil), results[0].Rows[0].Values[1].Kind)
@@ -374,8 +320,7 @@ func TestOracleQueryConnAdapterSeam(t *testing.T) {
 	})
 
 	t.Run("wraps session open errors", func(t *testing.T) {
-		fake := &fakeOracleDriver{sessionErr: errors.New("ORA-01435")}
-		d := &Driver{spec: oracleSpec, OmniAdapter: util.OmniAdapter{Driver: fake}}
+		d := fakeOmni(oracleSpec, &fakeDriver{sessionErr: errors.New("ORA-01435")})
 		_, err := d.QueryConn(ctx, "SELECT 1 FROM DUAL", db.QueryContext{MaximumSQLResultSize: 1024})
 		require.ErrorContains(t, err, "failed to open a session")
 		require.ErrorContains(t, err, "ORA-01435")

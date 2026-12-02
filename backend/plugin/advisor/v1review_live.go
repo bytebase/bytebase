@@ -6,11 +6,11 @@ import (
 
 	odriver "github.com/bytebase/omni/driver"
 	"github.com/bytebase/omni/v1review"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
@@ -290,7 +290,7 @@ func (v *V1[N]) onlineMigration(engine storepb.Engine, fn func([]N, v1review.Sch
 			if checkCtx.EnableGhost {
 				return nil, nil
 			}
-			adviceList[0].Code = code.AdviseOnlineMigration.Int32()
+			adviceList[0].Code = int32(code.AdviseOnlineMigration)
 			return adviceList, nil
 		}
 		if len(adviceList) == 0 && checkCtx.EnableGhost {

@@ -5,11 +5,11 @@ import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
@@ -34,6 +34,6 @@ DELETE p FROM dbo.pokes AS p WHERE p.c1 = 1;`
 	})
 	require.NoError(t, err)
 	require.Len(t, advices, 1)
-	require.Equal(t, code.BuiltinPriorBackupCheck.Int32(), advices[0].Code)
+	require.Equal(t, int32(code.BuiltinPriorBackupCheck), advices[0].Code)
 	require.Equal(t, `The statement type is not the same for all statements on the same table "master.dbo.pokes"`, advices[0].Content)
 }

@@ -99,22 +99,12 @@ func TestBigQueryConfig(t *testing.T) {
 	}
 }
 
+// fakeBigQueryDriver reports no version, as omni's BigQuery driver does.
 type fakeBigQueryDriver struct {
-	execScript string
-	execOpts   odriver.ExecuteOptions
-	databases  []*metadatapb.DatabaseSchemaMetadata
+	fakeDriver
+	databases []*metadatapb.DatabaseSchemaMetadata
 }
 
-func (*fakeBigQueryDriver) Ping(context.Context) error { return nil }
-func (*fakeBigQueryDriver) Close() error               { return nil }
-
-func (f *fakeBigQueryDriver) Execute(_ context.Context, script string, opts odriver.ExecuteOptions) (int64, error) {
-	f.execScript = script
-	f.execOpts = opts
-	return 2, nil
-}
-
-// SyncInstance reports no version, as omni's BigQuery driver does.
 func (f *fakeBigQueryDriver) SyncInstance(context.Context) (*odriver.Instance, error) {
 	return &odriver.Instance{Databases: f.databases}, nil
 }
@@ -123,26 +113,17 @@ func (*fakeBigQueryDriver) SyncDatabase(context.Context) (*metadatapb.DatabaseSc
 	return nil, nil
 }
 
-type stubBigQuerySession struct {
-	results []*odriver.Result
-}
-
-func (s *stubBigQuerySession) Query(context.Context, string, odriver.QueryOptions) ([]*odriver.Result, error) {
-	return s.results, nil
-}
-
-func (*stubBigQuerySession) Close() error { return nil }
-
 func TestBigQueryAdapterSeam(t *testing.T) {
 	ctx := context.Background()
 	affected := int64(3)
 	const maxResultBytes = 1 << 20
 
 	fake := &fakeBigQueryDriver{
-		databases: []*metadatapb.DatabaseSchemaMetadata{{Name: "analytics"}},
+		fakeDriver: fakeDriver{execFn: func(string, odriver.ExecuteOptions) (int64, error) { return 2, nil }},
+		databases:  []*metadatapb.DatabaseSchemaMetadata{{Name: "analytics"}},
 	}
 	d := &Driver{spec: bigquerySpec, OmniAdapter: util.OmniAdapter{Driver: fake}}
-	d.SetSession(&stubBigQuerySession{
+	d.SetSession(&fakeSession{
 		results: []*odriver.Result{
 			{
 				Statement: "SELEKT 1",
@@ -192,23 +173,12 @@ func TestBigQueryAdapterSeam(t *testing.T) {
 	require.Equal(t, "analytics", instance.Databases[0].Name)
 }
 
-type captureBigQuerySession struct {
-	opts odriver.QueryOptions
-}
-
-func (s *captureBigQuerySession) Query(_ context.Context, _ string, opts odriver.QueryOptions) ([]*odriver.Result, error) {
-	s.opts = opts
-	return nil, nil
-}
-
-func (*captureBigQuerySession) Close() error { return nil }
-
 // A masked query must reach the driver as masked: the driver withholds rows for
 // statements whose columns it cannot trace, which is the only place a runtime
 // statement — EXECUTE IMMEDIATE, a stored procedure — can be kept from a masked
 // caller.
 func TestBigQueryQueryConnCarriesMaskingMode(t *testing.T) {
-	session := &captureBigQuerySession{}
+	session := &fakeSession{results: []*odriver.Result{}}
 	d := newDriver(bigquerySpec)
 	d.SetSession(session)
 

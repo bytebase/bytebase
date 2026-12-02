@@ -4,27 +4,22 @@ import (
 	"encoding/json"
 	"testing"
 
+	cosmosanalysis "github.com/bytebase/omni/cosmosdb/analysis"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
 func TestGetFirstSemanticTypeInPath(t *testing.T) {
 	t.Parallel()
-	containerName := "container"
-	containerNode := base.NewItemSelector(containerName)
-
 	testCases := []struct {
-		nodes        []base.SelectorNode
+		path         cosmosanalysis.FieldPath
 		objectSchema *storepb.ObjectSchema
 		want         string
 	}{
 		{
-			nodes: []base.SelectorNode{
-				base.NewItemSelector("a"),
-			},
+			path: cosmosanalysis.FieldPath{cosmosanalysis.ItemSelector("container"), cosmosanalysis.ItemSelector("a")},
 			objectSchema: &storepb.ObjectSchema{
 				Type: storepb.ObjectSchema_OBJECT,
 				Kind: &storepb.ObjectSchema_StructKind_{
@@ -41,11 +36,7 @@ func TestGetFirstSemanticTypeInPath(t *testing.T) {
 			want: "st-a",
 		},
 		{
-			nodes: []base.SelectorNode{
-				base.NewItemSelector("a"),
-				base.NewArraySelector("b", 1),
-				base.NewItemSelector("c"),
-			},
+			path: cosmosanalysis.FieldPath{cosmosanalysis.ItemSelector("container"), cosmosanalysis.ItemSelector("a"), cosmosanalysis.ItemSelector("b"), cosmosanalysis.ArraySelector("1", 1), cosmosanalysis.ItemSelector("c")},
 			objectSchema: &storepb.ObjectSchema{
 				Type: storepb.ObjectSchema_OBJECT,
 				Kind: &storepb.ObjectSchema_StructKind_{
@@ -88,10 +79,7 @@ func TestGetFirstSemanticTypeInPath(t *testing.T) {
 			want: "st-c",
 		},
 		{
-			nodes: []base.SelectorNode{
-				base.NewItemSelector("a"),
-				base.NewItemSelector("c"),
-			},
+			path: cosmosanalysis.FieldPath{cosmosanalysis.ItemSelector("container"), cosmosanalysis.ItemSelector("a"), cosmosanalysis.ItemSelector("c")},
 			objectSchema: &storepb.ObjectSchema{
 				Type: storepb.ObjectSchema_OBJECT,
 				Kind: &storepb.ObjectSchema_StructKind_{
@@ -119,19 +107,7 @@ func TestGetFirstSemanticTypeInPath(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
-		if len(tc.nodes) == 0 {
-			continue
-		}
-
-		ast := base.NewPathAST(containerNode)
-		next := ast.Root
-		for i := 0; i < len(tc.nodes); i++ {
-			next.SetNext(tc.nodes[i])
-			next = next.GetNext()
-		}
-
-		got := getFirstSemanticTypeInPath(ast, tc.objectSchema)
-		require.Equal(t, tc.want, got)
+		require.Equal(t, tc.want, getFirstSemanticTypeInPath(tc.path, tc.objectSchema))
 	}
 }
 
@@ -143,7 +119,7 @@ func TestWalkAndMaskJSON(t *testing.T) {
 	type testCase struct {
 		description          string
 		input                string
-		fieldPathsElements   map[string][]base.SelectorNode
+		fieldPaths           map[string][]cosmosanalysis.FieldPath
 		objectSchema         *storepb.ObjectSchema
 		semanticTypeToMasker map[string]masker.Masker
 		want                 string
@@ -422,10 +398,10 @@ func TestWalkAndMaskJSON(t *testing.T) {
         "number": "4111-1111-1111-1111"
     }
 }`,
-			fieldPathsElements: map[string][]base.SelectorNode{
-				"firstName": {base.NewItemSelector("firstName")},
-				"street":    {base.NewItemSelector("address"), base.NewItemSelector("street")},
-				"number":    {base.NewItemSelector("creditCard"), base.NewItemSelector("number")},
+			fieldPaths: map[string][]cosmosanalysis.FieldPath{
+				"firstName": {{cosmosanalysis.ItemSelector("container"), cosmosanalysis.ItemSelector("firstName")}},
+				"street":    {{cosmosanalysis.ItemSelector("container"), cosmosanalysis.ItemSelector("address"), cosmosanalysis.ItemSelector("street")}},
+				"number":    {{cosmosanalysis.ItemSelector("container"), cosmosanalysis.ItemSelector("creditCard"), cosmosanalysis.ItemSelector("number")}},
 			},
 			objectSchema: &storepb.ObjectSchema{
 				Type: storepb.ObjectSchema_OBJECT,
@@ -476,19 +452,7 @@ func TestWalkAndMaskJSON(t *testing.T) {
 		err := json.Unmarshal([]byte(tc.input), &input)
 		require.NoError(t, err, tc.description)
 
-		fieldPaths := make(map[string][]*base.PathAST)
-		if len(tc.fieldPathsElements) > 0 {
-			for field, e := range tc.fieldPathsElements {
-				ast := base.NewPathAST(base.NewItemSelector("container"))
-				next := ast.Root
-				for i := 0; i < len(e); i++ {
-					next.SetNext(e[i])
-					next = next.GetNext()
-				}
-				fieldPaths[field] = []*base.PathAST{ast}
-			}
-		}
-		got, err := walkAndMaskJSON(input, fieldPaths, tc.objectSchema, tc.semanticTypeToMasker)
+		got, err := walkAndMaskJSON(input, tc.fieldPaths, tc.objectSchema, tc.semanticTypeToMasker)
 		require.NoError(t, err, tc.description)
 
 		output, err := json.Marshal(got)

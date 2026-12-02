@@ -6,10 +6,11 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/bytebase/omni/v1review/code"
+
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 )
@@ -161,7 +162,7 @@ func SQLReviewCheck(
 		if err != nil {
 			errorAdvices = append(errorAdvices, &storepb.Advice{
 				Status:  storepb.Advice_ERROR,
-				Code:    code.Internal.Int32(),
+				Code:    int32(code.Internal),
 				Title:   ruleType.String(),
 				Content: fmt.Sprintf("Rule check failed: %v", err),
 			})
@@ -214,7 +215,7 @@ func checkStatementMaximumSQLSize(statements string, rule *storepb.SQLReviewRule
 	if err != nil {
 		return &storepb.Advice{
 			Status:  storepb.Advice_ERROR,
-			Code:    code.Internal.Int32(),
+			Code:    int32(code.Internal),
 			Title:   rule.Type.String(),
 			Content: fmt.Sprintf("Rule check failed: %v", err),
 		}
@@ -223,7 +224,7 @@ func checkStatementMaximumSQLSize(statements string, rule *storepb.SQLReviewRule
 	if numberPayload == nil {
 		return &storepb.Advice{
 			Status:  storepb.Advice_ERROR,
-			Code:    code.Internal.Int32(),
+			Code:    int32(code.Internal),
 			Title:   rule.Type.String(),
 			Content: "number_payload is required for this rule",
 		}
@@ -236,7 +237,7 @@ func checkStatementMaximumSQLSize(statements string, rule *storepb.SQLReviewRule
 	}
 	return &storepb.Advice{
 		Status:  status,
-		Code:    code.StatementExceedMaximumSQLSize.Int32(),
+		Code:    int32(code.StatementExceedMaximumSQLSize),
 		Title:   rule.Type.String(),
 		Content: fmt.Sprintf("The SQL size is %d bytes, which exceeds the maximum SQL size of %d bytes.", size, maximum),
 	}

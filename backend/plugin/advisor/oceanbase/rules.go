@@ -9,10 +9,10 @@ import (
 	"github.com/bytebase/omni/oceanbase/ast"
 	oceanbasev1review "github.com/bytebase/omni/oceanbase/v1review"
 	"github.com/bytebase/omni/v1review"
+	"github.com/bytebase/omni/v1review/code"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	oceanbaseparser "github.com/bytebase/bytebase/backend/plugin/parser/oceanbase"
 )
 

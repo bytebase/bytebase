@@ -6,10 +6,10 @@ import (
 
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -51,9 +51,9 @@ func TestOmniSDLDropAdvices(t *testing.T) {
 	require.Equal(t, "8.0", migrator.request.EngineVersion)
 	require.Equal(t, []string{"archive"}, migrator.request.SkipSchemas)
 	require.Equal(t, []*storepb.Advice{
-		{Status: storepb.Advice_WARNING, Code: code.SDLDropOperation.Int32(), Title: "DROP operation detected", Content: "drop t"},
-		{Status: storepb.Advice_WARNING, Code: code.SDLReplaceOperation.Int32(), Title: "CREATE OR REPLACE operation detected", Content: "replace f"},
-		{Status: storepb.Advice_ERROR, Code: code.Unsupported.Int32(), Title: "old", Content: "too old"},
+		{Status: storepb.Advice_WARNING, Code: int32(code.SDLDropOperation), Title: "DROP operation detected", Content: "drop t"},
+		{Status: storepb.Advice_WARNING, Code: int32(code.SDLReplaceOperation), Title: "CREATE OR REPLACE operation detected", Content: "replace f"},
+		{Status: storepb.Advice_ERROR, Code: int32(code.Unsupported), Title: "old", Content: "too old"},
 	}, advices)
 
 	sql, err := omniSDLMigration(migrator)("a", "b", "", nil)

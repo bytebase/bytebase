@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/masker"
@@ -69,7 +68,6 @@ func cosmosDBMaskers() map[string]masker.Masker {
 	}
 }
 
-// getCosmosDBQuerySpan parses a CosmosDB SQL query and returns the query span.
 func getCosmosDBQuerySpan(t *testing.T, query string) *base.QuerySpan {
 	t.Helper()
 	span, err := cosmosdbparser.GetQuerySpan(context.TODO(), base.GetQuerySpanContext{}, base.Statement{Text: query}, "", "", false)
@@ -77,610 +75,106 @@ func getCosmosDBQuerySpan(t *testing.T, query string) *base.QuerySpan {
 	return span
 }
 
-// maskCosmosDBResultsForTest replicates the maskResults logic without store/database dependencies.
-// It handles both object and scalar (VALUE query) results.
-func maskCosmosDBResultsForTest(span *base.QuerySpan, results []*v1pb.QueryResult, schema *storepb.ObjectSchema, maskers map[string]masker.Masker) error {
-	if len(span.Results) != 1 {
-		return errors.Errorf("expected 1 span result, got %d", len(span.Results))
+func TestCosmosDBMaskDocument(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		query string
+		input string
+		want  string
+	}{
+		{name: "select top", query: `SELECT TOP 10 c.name, c.email FROM c`, input: `{"name":"Alice","email":"alice@example.com"}`, want: `{"name":"Alice","email":"******"}`},
+		{name: "select star", query: `SELECT * FROM c`, input: `{"name":"Alice","email":"alice@example.com","country":"US"}`, want: `{"name":"Alice","email":"******","country":"US"}`},
+		{name: "select top star", query: `SELECT TOP 5 * FROM c`, input: `{"name":"Alice","email":"alice@example.com"}`, want: `{"name":"Alice","email":"******"}`},
+		{name: "functions in select", query: `SELECT c.name, c.email, UPPER(c.country) AS upperCountry FROM c`, input: `{"name":"Alice","email":"alice@example.com","upperCountry":"US"}`, want: `{"name":"Alice","email":"******","upperCountry":"US"}`},
+		{name: "aggregation", query: `SELECT COUNT(1) AS totalRecords FROM c`, input: `{"totalRecords":42}`, want: `{"totalRecords":42}`},
+		{name: "group by", query: `SELECT c.country, COUNT(1) AS cnt FROM c GROUP BY c.country`, input: `{"country":"US","cnt":5}`, want: `{"country":"US","cnt":5}`},
+		{name: "order by", query: `SELECT c.name, c.email FROM c ORDER BY c.name ASC`, input: `{"name":"Alice","email":"alice@example.com"}`, want: `{"name":"Alice","email":"******"}`},
+		{name: "offset limit", query: `SELECT c.name, c.email FROM c ORDER BY c.name OFFSET 0 LIMIT 10`, input: `{"name":"Alice","email":"alice@example.com"}`, want: `{"name":"Alice","email":"******"}`},
+		{name: "string functions", query: `SELECT UPPER(c.name) AS upperName, LOWER(c.country) AS lowerCountry, LENGTH(c.name) AS nameLen FROM c`, input: `{"upperName":"ALICE","lowerCountry":"us","nameLen":5}`, want: `{"upperName":"ALICE","lowerCountry":"us","nameLen":5}`},
+		{name: "math functions", query: `SELECT c.name, ROUND(c.score) AS roundedScore FROM c`, input: `{"name":"Alice","roundedScore":95}`, want: `{"name":"Alice","roundedScore":95}`},
+		{name: "type check functions", query: `SELECT c.name, IS_STRING(c.name) AS isStr, IS_NUMBER(c.population) AS isNum FROM c`, input: `{"name":"Alice","isStr":true,"isNum":true}`, want: `{"name":"Alice","isStr":true,"isNum":true}`},
+		{name: "underscore fields", query: `SELECT c._ts, c._etag, c.name FROM c`, input: `{"_ts":1743702439,"_etag":"abc123","name":"Alice"}`, want: `{"_ts":1743702439,"_etag":"abc123","name":"Alice"}`},
+		{name: "nested field projection", query: `SELECT c.name, c.contact.phone AS phone FROM c`, input: `{"name":"Alice","phone":"123-456"}`, want: `{"name":"Alice","phone":"******"}`},
+		{name: "distinct value", query: `SELECT DISTINCT VALUE c.country FROM c`, input: `{"country":"US"}`, want: `{"country":"US"}`},
+		{name: "distinct value sensitive", query: `SELECT DISTINCT VALUE c.email FROM c`, input: `{"email":"alice@example.com"}`, want: `{"email":"******"}`},
+		{name: "geospatial", query: `SELECT c.name, ST_DISTANCE(c.location, {"type": "Point", "coordinates": [55.2708, 25.2048]}) AS dist FROM c`, input: `{"name":"Alice","dist":1234.5}`, want: `{"name":"Alice","dist":"******"}`},
+		{name: "arithmetic projection", query: `SELECT c.name, c.population / 1000 AS popK FROM c`, input: `{"name":"Alice","popK":1}`, want: `{"name":"Alice","popK":1}`},
+		{name: "string concat projection", query: `SELECT c.name || " - " || c.country AS label FROM c`, input: `{"label":"Alice - US"}`, want: `{"label":"Alice - US"}`},
+		{name: "string concat with sensitive field", query: `SELECT c.name || " - " || c.email AS label FROM c`, input: `{"label":"Alice - alice@example.com"}`, want: `{"label":"******"}`},
+		{name: "nested function projection", query: `SELECT c.name, ROUND(StringToNumber(c.population)) AS rounded FROM c`, input: `{"name":"Alice","rounded":1000}`, want: `{"name":"Alice","rounded":1000}`},
+		{name: "arithmetic on function projection", query: `SELECT CONCAT(c.name, " - ", c.country) AS label, StringToNumber(c.population) / 1000 AS populationInThousands FROM c`, input: `{"label":"Alice - US","populationInThousands":1}`, want: `{"label":"Alice - US","populationInThousands":1}`},
+		{name: "expr with sensitive field alias", query: `SELECT UPPER(c.name) AS email FROM c`, input: `{"email":"ALICE"}`, want: `{"email":"ALICE"}`},
+		{name: "expr mixed with direct fields", query: `SELECT c.email, UPPER(c.name) AS upperName, c.population / 1000 AS popK FROM c`, input: `{"email":"alice@example.com","upperName":"ALICE","popK":1}`, want: `{"email":"******","upperName":"ALICE","popK":1}`},
+		{name: "expr on sensitive field non matching alias", query: `SELECT UPPER(c.email) AS upperEmail FROM c`, input: `{"upperEmail":"ALICE@EXAMPLE.COM"}`, want: `{"upperEmail":"******"}`},
+		{name: "concat with sensitive arg", query: `SELECT CONCAT(c.name, " <", c.email, ">") AS display FROM c`, input: `{"display":"Alice <alice@example.com>"}`, want: `{"display":"******"}`},
 	}
-	for _, result := range results {
-		for _, row := range result.Rows {
-			if len(row.Values) != 1 {
-				continue
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var doc map[string]any
+			require.NoError(t, json.Unmarshal([]byte(tc.input), &doc))
+			masked, err := walkAndMaskJSON(doc, cosmosDBSourcePaths(getCosmosDBQuerySpan(t, tc.query).CosmosDBAnalysis), cosmosDBTestSchema(), cosmosDBMaskers())
+			require.NoError(t, err)
+			got, err := json.Marshal(masked)
+			require.NoError(t, err)
+			requireJSONEqual(t, tc.want, string(got))
+		})
+	}
+}
+
+// TestCosmosDBMaskValue masks SELECT VALUE results, which the driver returns
+// as bare JSON scalars rather than objects.
+func TestCosmosDBMaskValue(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		query string
+		value string
+		want  string
+	}{
+		{query: `SELECT VALUE c.email FROM container c`, value: `"alice@example.com"`, want: `"******"`},
+		{query: `SELECT VALUE c.name FROM container c`, value: `"Alice"`, want: `"Alice"`},
+		{query: `SELECT VALUE COUNT(1) FROM c`, value: `42`, want: `42`},
+		{query: `SELECT VALUE CONCAT(c.name, " <", c.email, ">") FROM container c`, value: `"Alice <alice@example.com>"`, want: `"******"`},
+		{query: `SELECT VALUE CONCAT(c.name, " - ", c.country) FROM container c`, value: `"Alice - US"`, want: `"Alice - US"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.query, func(t *testing.T) {
+			t.Parallel()
+			result := &v1pb.QueryResult{Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: tc.value}}}}}}
+			require.NoError(t, maskCosmosDBResults(getCosmosDBQuerySpan(t, tc.query).CosmosDBAnalysis, []*v1pb.QueryResult{result}, cosmosDBTestSchema(), cosmosDBMaskers()))
+			require.Equal(t, tc.want, result.Rows[0].Values[0].GetStringValue())
+		})
+	}
+}
+
+func TestCosmosDBPredicateRefusal(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		query string
+		want  string
+	}{
+		{query: `SELECT * FROM c WHERE c.email != "test@example.com"`, want: `using path "c.email"`},
+		{query: `SELECT * FROM c WHERE c.email IN ("alice@example.com", "bob@example.com")`, want: `using path "c.email"`},
+		{query: `SELECT * FROM c WHERE c.contact.phone = "123-456"`, want: `using path "c.contact.phone"`},
+		{query: `SELECT * FROM c WHERE CONTAINS(c.email, "example")`, want: `using path "c.email"`},
+		{query: `SELECT * FROM c WHERE c.age BETWEEN 18 AND 65`},
+		{query: `SELECT * FROM c WHERE c.country IN ("US", "UK", "CA")`},
+		{query: `SELECT * FROM c WHERE c.status != "inactive"`},
+		{query: `SELECT * FROM c WHERE c.country != "US" AND c._ts > 1743702439`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.query, func(t *testing.T) {
+			t.Parallel()
+			result := &v1pb.QueryResult{Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: `{"name":"Alice"}`}}}}}, RowsCount: 1}
+			require.NoError(t, maskCosmosDBResults(getCosmosDBQuerySpan(t, tc.query).CosmosDBAnalysis, []*v1pb.QueryResult{result}, cosmosDBTestSchema(), cosmosDBMaskers()))
+			if tc.want == "" {
+				require.Empty(t, result.Error)
+				require.Len(t, result.Rows, 1)
+				return
 			}
-			value := row.Values[0].GetStringValue()
-			if value == "" {
-				continue
-			}
-			doc := make(map[string]any)
-			if err := json.Unmarshal([]byte(value), &doc); err != nil {
-				// VALUE query: the result is a scalar, not an object.
-				// Check if any source field path is sensitive and mask the scalar directly.
-				masked, maskErr := maskCosmosDBScalarValue(span, value, schema, maskers)
-				if maskErr != nil {
-					return maskErr
-				}
-				row.Values[0] = &v1pb.RowValue{
-					Kind: &v1pb.RowValue_StringValue{StringValue: masked},
-				}
-				continue
-			}
-			maskedDoc, err := maskCosmosDB(span, doc, schema, maskers)
-			if err != nil {
-				return err
-			}
-			maskedValue, err := json.Marshal(maskedDoc)
-			if err != nil {
-				return err
-			}
-			row.Values[0] = &v1pb.RowValue{
-				Kind: &v1pb.RowValue_StringValue{StringValue: string(maskedValue)},
-			}
-		}
+			require.Contains(t, result.Error, tc.want)
+			require.Empty(t, result.Rows)
+		})
 	}
-	return nil
-}
-
-// maskCosmosDBDoc parses the query, gets span, and masks the document.
-func maskCosmosDBDoc(t *testing.T, query string, inputJSON string, schema *storepb.ObjectSchema, maskers map[string]masker.Masker) string {
-	t.Helper()
-	span := getCosmosDBQuerySpan(t, query)
-
-	var doc map[string]any
-	require.NoError(t, json.Unmarshal([]byte(inputJSON), &doc))
-
-	masked, err := maskCosmosDB(span, doc, schema, maskers)
-	require.NoError(t, err)
-
-	out, err := json.Marshal(masked)
-	require.NoError(t, err)
-	return string(out)
-}
-
-// ---------------------------------------------------------------------------
-// Test: Result masking with new syntax
-// ---------------------------------------------------------------------------
-
-func TestCosmosDBMaskingSelectTop(t *testing.T) {
-	t.Parallel()
-	// SELECT TOP N should mask sensitive fields just like regular SELECT.
-	query := `SELECT TOP 10 c.name, c.email FROM c`
-	input := `{"name":"Alice","email":"alice@example.com"}`
-	want := `{"name":"Alice","email":"******"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingSelectStar(t *testing.T) {
-	t.Parallel()
-	// SELECT * masks all fields based on schema.
-	query := `SELECT * FROM c`
-	input := `{"name":"Alice","email":"alice@example.com","country":"US"}`
-	want := `{"name":"Alice","email":"******","country":"US"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingSelectTopStar(t *testing.T) {
-	t.Parallel()
-	// SELECT TOP N * masks like SELECT *.
-	query := `SELECT TOP 5 * FROM c`
-	input := `{"name":"Alice","email":"alice@example.com"}`
-	want := `{"name":"Alice","email":"******"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingFunctionsInSelect(t *testing.T) {
-	t.Parallel()
-	// Functions in SELECT produce computed values. The function result column
-	// (aliased) shouldn't match any schema field, so it should pass through unmasked.
-	// Direct field references should still be masked.
-	query := `SELECT c.name, c.email, UPPER(c.country) AS upperCountry FROM c`
-	input := `{"name":"Alice","email":"alice@example.com","upperCountry":"US"}`
-	want := `{"name":"Alice","email":"******","upperCountry":"US"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingAggregation(t *testing.T) {
-	t.Parallel()
-	// Aggregation result: COUNT(1) AS totalRecords.
-	// The result is a computed value, not a direct field reference.
-	query := `SELECT COUNT(1) AS totalRecords FROM c`
-	input := `{"totalRecords":42}`
-	want := `{"totalRecords":42}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingGroupBy(t *testing.T) {
-	t.Parallel()
-	// GROUP BY with aggregation. Direct field (country) + function result (cnt).
-	query := `SELECT c.country, COUNT(1) AS cnt FROM c GROUP BY c.country`
-	input := `{"country":"US","cnt":5}`
-	want := `{"country":"US","cnt":5}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingOrderBy(t *testing.T) {
-	t.Parallel()
-	// ORDER BY doesn't affect masking.
-	query := `SELECT c.name, c.email FROM c ORDER BY c.name ASC`
-	input := `{"name":"Alice","email":"alice@example.com"}`
-	want := `{"name":"Alice","email":"******"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingOffsetLimit(t *testing.T) {
-	t.Parallel()
-	// OFFSET LIMIT doesn't affect masking.
-	query := `SELECT c.name, c.email FROM c ORDER BY c.name OFFSET 0 LIMIT 10`
-	input := `{"name":"Alice","email":"alice@example.com"}`
-	want := `{"name":"Alice","email":"******"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingStringFunctions(t *testing.T) {
-	t.Parallel()
-	// String functions in SELECT: UPPER, LOWER, LENGTH.
-	query := `SELECT UPPER(c.name) AS upperName, LOWER(c.country) AS lowerCountry, LENGTH(c.name) AS nameLen FROM c`
-	input := `{"upperName":"ALICE","lowerCountry":"us","nameLen":5}`
-	want := `{"upperName":"ALICE","lowerCountry":"us","nameLen":5}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingMathFunctions(t *testing.T) {
-	t.Parallel()
-	// Math functions in SELECT.
-	query := `SELECT c.name, ROUND(c.score) AS roundedScore FROM c`
-	input := `{"name":"Alice","roundedScore":95}`
-	want := `{"name":"Alice","roundedScore":95}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingTypeCheckFunctions(t *testing.T) {
-	t.Parallel()
-	// Type-check functions in SELECT.
-	query := `SELECT c.name, IS_STRING(c.name) AS isStr, IS_NUMBER(c.population) AS isNum FROM c`
-	input := `{"name":"Alice","isStr":true,"isNum":true}`
-	want := `{"name":"Alice","isStr":true,"isNum":true}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingUnderscoreFields(t *testing.T) {
-	t.Parallel()
-	// Underscore-prefixed fields like _ts, _etag should work with the new IDENTIFIER rule.
-	query := `SELECT c._ts, c._etag, c.name FROM c`
-	input := `{"_ts":1743702439,"_etag":"abc123","name":"Alice"}`
-	want := `{"_ts":1743702439,"_etag":"abc123","name":"Alice"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingNestedFieldProjection(t *testing.T) {
-	t.Parallel()
-	// Projecting nested sensitive field.
-	query := `SELECT c.name, c.contact.phone AS phone FROM c`
-	input := `{"name":"Alice","phone":"123-456"}`
-	want := `{"name":"Alice","phone":"******"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingDistinctValue(t *testing.T) {
-	t.Parallel()
-	// SELECT DISTINCT VALUE returns scalar values, not objects.
-	// The result is just a plain value like "US" instead of {"country":"US"}.
-	// CosmosDB returns each value as a single-field JSON, but the masking
-	// code needs to handle this correctly.
-	query := `SELECT DISTINCT VALUE c.country FROM c`
-	input := `{"country":"US"}`
-	want := `{"country":"US"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingDistinctValueSensitive(t *testing.T) {
-	t.Parallel()
-	// SELECT DISTINCT VALUE on a sensitive field.
-	query := `SELECT DISTINCT VALUE c.email FROM c`
-	input := `{"email":"alice@example.com"}`
-	want := `{"email":"******"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingGeospatial(t *testing.T) {
-	t.Parallel()
-	// Geospatial function with JSON object literal where source field IS sensitive.
-	// ST_DISTANCE(c.location, ...) -- c.location is tagged with bb.default.
-	// The distance result must be masked because it derives from sensitive location data.
-	query := `SELECT c.name, ST_DISTANCE(c.location, {"type": "Point", "coordinates": [55.2708, 25.2048]}) AS dist FROM c`
-	input := `{"name":"Alice","dist":1234.5}`
-	want := `{"name":"Alice","dist":"******"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingValueSensitive(t *testing.T) {
-	t.Parallel()
-	// SELECT VALUE c.email returns scalar values from CosmosDB, not objects.
-	// The driver returns each result as a raw JSON string (e.g., "\"alice@example.com\"").
-	// maskResults must handle non-object JSON values for VALUE queries.
-	schema := cosmosDBTestSchema()
-	maskers := cosmosDBMaskers()
-	query := `SELECT VALUE c.email FROM container c`
-	span := getCosmosDBQuerySpan(t, query)
-
-	// Simulate the driver result: a scalar JSON string.
-	row := &v1pb.QueryRow{
-		Values: []*v1pb.RowValue{
-			{Kind: &v1pb.RowValue_StringValue{StringValue: `"alice@example.com"`}},
-		},
-	}
-	result := &v1pb.QueryResult{
-		ColumnNames:     []string{"result"},
-		ColumnTypeNames: []string{"TEXT"},
-		Rows:            []*v1pb.QueryRow{row},
-	}
-
-	err := maskCosmosDBResultsForTest(span, []*v1pb.QueryResult{result}, schema, maskers)
-	require.NoError(t, err)
-	require.Equal(t, `"******"`, row.Values[0].GetStringValue())
-}
-
-func TestCosmosDBMaskingValueNonSensitive(t *testing.T) {
-	t.Parallel()
-	// SELECT VALUE c.name returns scalar values; c.name is not sensitive.
-	schema := cosmosDBTestSchema()
-	maskers := cosmosDBMaskers()
-	query := `SELECT VALUE c.name FROM container c`
-	span := getCosmosDBQuerySpan(t, query)
-
-	row := &v1pb.QueryRow{
-		Values: []*v1pb.RowValue{
-			{Kind: &v1pb.RowValue_StringValue{StringValue: `"Alice"`}},
-		},
-	}
-	result := &v1pb.QueryResult{
-		ColumnNames:     []string{"result"},
-		ColumnTypeNames: []string{"TEXT"},
-		Rows:            []*v1pb.QueryRow{row},
-	}
-
-	err := maskCosmosDBResultsForTest(span, []*v1pb.QueryResult{result}, schema, maskers)
-	require.NoError(t, err)
-	require.Equal(t, `"Alice"`, row.Values[0].GetStringValue())
-}
-
-func TestCosmosDBMaskingValueCount(t *testing.T) {
-	t.Parallel()
-	// SELECT VALUE COUNT(1) returns a number. No source field, not masked.
-	schema := cosmosDBTestSchema()
-	maskers := cosmosDBMaskers()
-	query := `SELECT VALUE COUNT(1) FROM c`
-	span := getCosmosDBQuerySpan(t, query)
-
-	row := &v1pb.QueryRow{
-		Values: []*v1pb.RowValue{
-			{Kind: &v1pb.RowValue_StringValue{StringValue: `42`}},
-		},
-	}
-	result := &v1pb.QueryResult{
-		ColumnNames:     []string{"result"},
-		ColumnTypeNames: []string{"TEXT"},
-		Rows:            []*v1pb.QueryRow{row},
-	}
-
-	err := maskCosmosDBResultsForTest(span, []*v1pb.QueryResult{result}, schema, maskers)
-	require.NoError(t, err)
-	require.Equal(t, `42`, row.Values[0].GetStringValue())
-}
-
-func TestCosmosDBMaskingValueConcatSensitive(t *testing.T) {
-	t.Parallel()
-	// SELECT VALUE CONCAT(c.name, " <", c.email, ">") -- no alias, expression has sensitive c.email.
-	// The expression has no output name, but source paths must still be tracked so
-	// findMaskerForScalarValue can detect that c.email is sensitive and mask the result.
-	schema := cosmosDBTestSchema()
-	maskers := cosmosDBMaskers()
-	query := `SELECT VALUE CONCAT(c.name, " <", c.email, ">") FROM container c`
-	span := getCosmosDBQuerySpan(t, query)
-
-	row := &v1pb.QueryRow{
-		Values: []*v1pb.RowValue{
-			{Kind: &v1pb.RowValue_StringValue{StringValue: `"Alice <alice@example.com>"`}},
-		},
-	}
-	result := &v1pb.QueryResult{
-		ColumnNames:     []string{"result"},
-		ColumnTypeNames: []string{"TEXT"},
-		Rows:            []*v1pb.QueryRow{row},
-	}
-
-	err := maskCosmosDBResultsForTest(span, []*v1pb.QueryResult{result}, schema, maskers)
-	require.NoError(t, err)
-	require.Equal(t, `"******"`, row.Values[0].GetStringValue())
-}
-
-func TestCosmosDBMaskingValueConcatNonSensitive(t *testing.T) {
-	t.Parallel()
-	// SELECT VALUE CONCAT(c.name, " - ", c.country) -- no alias, no sensitive fields.
-	schema := cosmosDBTestSchema()
-	maskers := cosmosDBMaskers()
-	query := `SELECT VALUE CONCAT(c.name, " - ", c.country) FROM container c`
-	span := getCosmosDBQuerySpan(t, query)
-
-	row := &v1pb.QueryRow{
-		Values: []*v1pb.RowValue{
-			{Kind: &v1pb.RowValue_StringValue{StringValue: `"Alice - US"`}},
-		},
-	}
-	result := &v1pb.QueryResult{
-		ColumnNames:     []string{"result"},
-		ColumnTypeNames: []string{"TEXT"},
-		Rows:            []*v1pb.QueryRow{row},
-	}
-
-	err := maskCosmosDBResultsForTest(span, []*v1pb.QueryResult{result}, schema, maskers)
-	require.NoError(t, err)
-	require.Equal(t, `"Alice - US"`, row.Values[0].GetStringValue())
-}
-
-// ---------------------------------------------------------------------------
-// Test: Expression projections
-// ---------------------------------------------------------------------------
-
-func TestCosmosDBMaskingArithmeticProjection(t *testing.T) {
-	t.Parallel()
-	// Arithmetic expression: c.population / 1000 AS popK.
-	// Expression path is nil, alias "popK" not in schema, so not masked.
-	query := `SELECT c.name, c.population / 1000 AS popK FROM c`
-	input := `{"name":"Alice","popK":1}`
-	want := `{"name":"Alice","popK":1}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingStringConcatProjection(t *testing.T) {
-	t.Parallel()
-	// String concatenation of non-sensitive fields: c.name || " - " || c.country AS label.
-	// Source fields (name, country) are not sensitive, so result is not masked.
-	query := `SELECT c.name || " - " || c.country AS label FROM c`
-	input := `{"label":"Alice - US"}`
-	want := `{"label":"Alice - US"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingStringConcatWithSensitiveField(t *testing.T) {
-	t.Parallel()
-	// String concatenation that includes a sensitive field.
-	// c.name || " - " || c.email AS label -- c.email is sensitive.
-	// Result must be masked because it derives from sensitive data.
-	query := `SELECT c.name || " - " || c.email AS label FROM c`
-	input := `{"label":"Alice - alice@example.com"}`
-	want := `{"label":"******"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingNestedFunctionProjection(t *testing.T) {
-	t.Parallel()
-	// Nested function calls: ROUND(StringToNumber(c.population)).
-	// Expression path is nil, computed value not masked.
-	query := `SELECT c.name, ROUND(StringToNumber(c.population)) AS rounded FROM c`
-	input := `{"name":"Alice","rounded":1000}`
-	want := `{"name":"Alice","rounded":1000}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingArithmeticOnFunctionProjection(t *testing.T) {
-	t.Parallel()
-	// Arithmetic on function result: StringToNumber(c.population) / 1000.
-	// Expression path is nil, alias not in schema, not masked.
-	query := `SELECT CONCAT(c.name, " - ", c.country) AS label, StringToNumber(c.population) / 1000 AS populationInThousands FROM c`
-	input := `{"label":"Alice - US","populationInThousands":1}`
-	want := `{"label":"Alice - US","populationInThousands":1}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingExprWithSensitiveFieldAlias(t *testing.T) {
-	t.Parallel()
-	// Expression alias matches a sensitive schema field name.
-	// UPPER(c.name) AS email -- source field c.name is NOT sensitive.
-	// Even though alias "email" is sensitive in the schema, the masking
-	// should be driven by the source field (c.name), not the alias.
-	// Since c.name is not sensitive, the result is NOT masked.
-	query := `SELECT UPPER(c.name) AS email FROM c`
-	input := `{"email":"ALICE"}`
-	want := `{"email":"ALICE"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingExprMixedWithDirectFields(t *testing.T) {
-	t.Parallel()
-	// Mix of direct field references and expressions.
-	// Direct sensitive field (email) should be masked.
-	// Expression results from non-sensitive fields (upperName, popK) should not be masked.
-	query := `SELECT c.email, UPPER(c.name) AS upperName, c.population / 1000 AS popK FROM c`
-	input := `{"email":"alice@example.com","upperName":"ALICE","popK":1}`
-	want := `{"email":"******","upperName":"ALICE","popK":1}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingExprOnSensitiveFieldNonMatchingAlias(t *testing.T) {
-	t.Parallel()
-	// Function wrapping a sensitive field with a non-matching alias.
-	// UPPER(c.email) AS upperEmail -- c.email IS sensitive.
-	// The result must be masked because it derives from sensitive data,
-	// regardless of the alias name.
-	query := `SELECT UPPER(c.email) AS upperEmail FROM c`
-	input := `{"upperEmail":"ALICE@EXAMPLE.COM"}`
-	want := `{"upperEmail":"******"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-func TestCosmosDBMaskingConcatWithSensitiveArg(t *testing.T) {
-	t.Parallel()
-	// CONCAT with a sensitive field argument.
-	// CONCAT(c.name, " <", c.email, ">") AS display -- c.email is sensitive.
-	// Result must be masked because it contains sensitive data.
-	query := `SELECT CONCAT(c.name, " <", c.email, ">") AS display FROM c`
-	input := `{"display":"Alice <alice@example.com>"}`
-	want := `{"display":"******"}`
-
-	got := maskCosmosDBDoc(t, query, input, cosmosDBTestSchema(), cosmosDBMaskers())
-	requireJSONEqual(t, want, got)
-}
-
-// ---------------------------------------------------------------------------
-// Test: Predicate blocking with new WHERE operators
-// ---------------------------------------------------------------------------
-
-func TestCosmosDBPredicateNotEqual(t *testing.T) {
-	t.Parallel()
-	// WHERE with != on a sensitive field should be detected.
-	query := `SELECT * FROM c WHERE c.email != "test@example.com"`
-	span := getCosmosDBQuerySpan(t, query)
-	schema := cosmosDBTestSchema()
-
-	_, ok := span.PredicatePaths["c.email"]
-	require.True(t, ok, "expected c.email in predicate paths")
-
-	semanticType := getFirstSemanticTypeInPath(span.PredicatePaths["c.email"], schema)
-	require.Equal(t, masker.DefaultSemanticTypeID, semanticType, "email should be sensitive in predicate")
-}
-
-func TestCosmosDBPredicateIn(t *testing.T) {
-	t.Parallel()
-	// WHERE with IN on a sensitive field should be detected.
-	query := `SELECT * FROM c WHERE c.email IN ("alice@example.com", "bob@example.com")`
-	span := getCosmosDBQuerySpan(t, query)
-	schema := cosmosDBTestSchema()
-
-	_, ok := span.PredicatePaths["c.email"]
-	require.True(t, ok, "expected c.email in predicate paths")
-
-	semanticType := getFirstSemanticTypeInPath(span.PredicatePaths["c.email"], schema)
-	require.Equal(t, masker.DefaultSemanticTypeID, semanticType, "email should be sensitive in predicate")
-}
-
-func TestCosmosDBPredicateBetween(t *testing.T) {
-	t.Parallel()
-	// WHERE with BETWEEN on a non-sensitive field should NOT be blocked.
-	query := `SELECT * FROM c WHERE c.age BETWEEN 18 AND 65`
-	span := getCosmosDBQuerySpan(t, query)
-	schema := cosmosDBTestSchema()
-
-	_, ok := span.PredicatePaths["c.age"]
-	require.True(t, ok, "expected c.age in predicate paths")
-
-	semanticType := getFirstSemanticTypeInPath(span.PredicatePaths["c.age"], schema)
-	require.Equal(t, "", semanticType, "age should not be sensitive")
-}
-
-func TestCosmosDBPredicateInNonSensitive(t *testing.T) {
-	t.Parallel()
-	// WHERE with IN on a non-sensitive field should NOT be blocked.
-	query := `SELECT * FROM c WHERE c.country IN ("US", "UK", "CA")`
-	span := getCosmosDBQuerySpan(t, query)
-	schema := cosmosDBTestSchema()
-
-	_, ok := span.PredicatePaths["c.country"]
-	require.True(t, ok, "expected c.country in predicate paths")
-
-	semanticType := getFirstSemanticTypeInPath(span.PredicatePaths["c.country"], schema)
-	require.Equal(t, "", semanticType, "country should not be sensitive")
-}
-
-func TestCosmosDBPredicateNotEqualNonSensitive(t *testing.T) {
-	t.Parallel()
-	// WHERE with != on a non-sensitive field should NOT be blocked.
-	query := `SELECT * FROM c WHERE c.status != "inactive"`
-	span := getCosmosDBQuerySpan(t, query)
-	schema := cosmosDBTestSchema()
-
-	_, ok := span.PredicatePaths["c.status"]
-	require.True(t, ok, "expected c.status in predicate paths")
-
-	semanticType := getFirstSemanticTypeInPath(span.PredicatePaths["c.status"], schema)
-	require.Equal(t, "", semanticType, "status should not be sensitive")
-}
-
-func TestCosmosDBPredicateNestedSensitive(t *testing.T) {
-	t.Parallel()
-	// WHERE with nested sensitive field c.contact.phone.
-	query := `SELECT * FROM c WHERE c.contact.phone = "123-456"`
-	span := getCosmosDBQuerySpan(t, query)
-	schema := cosmosDBTestSchema()
-
-	_, ok := span.PredicatePaths["c.contact.phone"]
-	require.True(t, ok, "expected c.contact.phone in predicate paths")
-
-	semanticType := getFirstSemanticTypeInPath(span.PredicatePaths["c.contact.phone"], schema)
-	require.Equal(t, masker.DefaultSemanticTypeID, semanticType, "contact.phone should be sensitive")
-}
-
-func TestCosmosDBPredicateFunctionInWhere(t *testing.T) {
-	t.Parallel()
-	// Function used in WHERE clause should extract fields from arguments.
-	query := `SELECT * FROM c WHERE CONTAINS(c.email, "example")`
-	span := getCosmosDBQuerySpan(t, query)
-	schema := cosmosDBTestSchema()
-
-	_, ok := span.PredicatePaths["c.email"]
-	require.True(t, ok, "expected c.email in predicate paths from function argument")
-
-	semanticType := getFirstSemanticTypeInPath(span.PredicatePaths["c.email"], schema)
-	require.Equal(t, masker.DefaultSemanticTypeID, semanticType, "email should be sensitive even in function")
-}
-
-func TestCosmosDBPredicateCompoundWhere(t *testing.T) {
-	t.Parallel()
-	// Compound WHERE with multiple operators including new ones.
-	query := `SELECT * FROM c WHERE c.country != "US" AND c._ts > 1743702439`
-	span := getCosmosDBQuerySpan(t, query)
-
-	_, ok := span.PredicatePaths["c.country"]
-	require.True(t, ok, "expected c.country in predicate paths")
-
-	_, ok = span.PredicatePaths["c._ts"]
-	require.True(t, ok, "expected c._ts in predicate paths")
 }

@@ -4,9 +4,9 @@ import (
 	"context"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
+	"github.com/bytebase/omni/v1review/code"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
@@ -49,7 +49,6 @@ func omniWalkThrough(engine storepb.Engine, walker omnianalysis.WalkThrougher) f
 			},
 			Script:      wtCtx.RawSQL,
 			SessionUser: wtCtx.SessionUser,
-			SearchPath:  formatSearchPath(d.GetConfiguredSearchPath()),
 		}, base.OmniParsedStatements(asts))
 		if result.Database != nil {
 			d.ReplaceFrom(model.NewDatabaseMetadata(result.Database.Metadata, nil, d.GetConfig(), engine, result.Database.ObjectCaseSensitive))
@@ -83,29 +82,9 @@ func walkThroughAdvice(finding *omnianalysis.WalkThroughFinding, asts []base.AST
 	}
 	return &storepb.Advice{
 		Status:        status,
-		Code:          c.Int32(),
+		Code:          int32(c),
 		Title:         finding.Title,
 		Content:       finding.Content,
 		StartPosition: start,
 	}
-}
-
-// formatSearchPath writes a configured PostgreSQL search path as omni's
-// catalog takes it: "$user" for the current user, skipping an empty schema.
-func formatSearchPath(configured []model.PGSearchPathItem) []string {
-	if len(configured) == 0 {
-		return nil
-	}
-	searchPath := make([]string, 0, len(configured))
-	for _, item := range configured {
-		if item.CurrentUser {
-			searchPath = append(searchPath, "$user")
-			continue
-		}
-		if item.Schema == "" {
-			continue
-		}
-		searchPath = append(searchPath, item.Schema)
-	}
-	return searchPath
 }
