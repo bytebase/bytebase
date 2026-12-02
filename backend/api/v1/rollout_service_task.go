@@ -85,6 +85,9 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 		return nil, err
 	}
 	engine := instance.Metadata.GetEngine()
+	if !common.EngineSupportCreateDatabase(engine) {
+		return nil, errors.Errorf("creating database is not supported for engine %v", engine.String())
+	}
 	request := parserbase.CreateDatabaseRequest{
 		Name:                c.Database,
 		CharacterSet:        c.CharacterSet,
