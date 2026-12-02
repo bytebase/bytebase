@@ -27,6 +27,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
+	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -658,36 +659,28 @@ func (s *Syncer) SyncDatabaseSchema(ctx context.Context, database *store.Databas
 }
 
 func (s *Syncer) databaseBackupAvailable(ctx context.Context, instance *store.InstanceMessage, dbMetadata *metadatapb.DatabaseSchemaMetadata) bool {
-	if !common.EngineSupportPriorBackup(instance.Metadata.GetEngine()) {
+	engine := instance.Metadata.GetEngine()
+	if !parserbase.HasBackupGenerator(engine) {
 		return false
 	}
-	switch instance.Metadata.GetEngine() {
-	case storepb.Engine_POSTGRES:
-		if dbMetadata == nil {
-			return false
-		}
-		for _, schema := range dbMetadata.Schemas {
-			if schema.GetName() == common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES) {
+	dbName := common.BackupDatabaseNameOfEngine(engine)
+	if engine == storepb.Engine_POSTGRES {
+		for _, schema := range dbMetadata.GetSchemas() {
+			if schema.GetName() == dbName {
 				return true
 			}
 		}
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_MSSQL, storepb.Engine_TIDB, storepb.Engine_ORACLE:
-		dbName := common.BackupDatabaseNameOfEngine(instance.Metadata.GetEngine())
-		backupDB, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{
-			InstanceID:   &instance.ResourceID,
-			DatabaseName: &dbName,
-		})
-		if err != nil {
-			slog.Debug("Failed to get backup database", "err", err)
-			return false
-		}
-		return backupDB != nil
-	default:
-		// Unsupported database engine for backup
-		slog.Debug("Unsupported database engine for backup", "engine", instance.Metadata.GetEngine())
 		return false
 	}
-	return false
+	backupDB, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{
+		InstanceID:   &instance.ResourceID,
+		DatabaseName: &dbName,
+	})
+	if err != nil {
+		slog.Debug("Failed to get backup database", "err", err)
+		return false
+	}
+	return backupDB != nil
 }
 
 func (s *Syncer) getOrDefaultSyncInterval(ctx context.Context, instance *store.InstanceMessage) time.Duration {

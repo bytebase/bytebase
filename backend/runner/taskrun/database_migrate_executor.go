@@ -211,7 +211,7 @@ func (exec *DatabaseMigrateExecutor) runStandardMigration(ctx context.Context, d
 			})
 
 			// Check if we should skip backup or not.
-			if common.EngineSupportPriorBackup(database.Engine) {
+			if parserbase.HasBackupGenerator(database.Engine) {
 				var backupErr error
 				priorBackupDetail, backupErr = exec.backupData(ctx, driverCtx, sheet.Statement, task.Payload, task, instance, database)
 				if backupErr != nil {

@@ -126,6 +126,17 @@ func HasQueryValidator(engine storepb.Engine) bool {
 	return engines[engine].ValidateQuery != nil
 }
 
+// HasCompleter reports whether a completer is registered for engine.
+func HasCompleter(engine storepb.Engine) bool {
+	return engines[engine].Complete != nil
+}
+
+// HasBackupGenerator reports whether the prior-backup statement generator is
+// registered for engine.
+func HasBackupGenerator(engine storepb.Engine) bool {
+	return engines[engine].TransformDMLToSelect != nil
+}
+
 // CreateDatabaseRequest is a database to create and the options it is created with.
 type CreateDatabaseRequest = omnianalysis.CreateDatabaseRequest
 

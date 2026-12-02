@@ -565,18 +565,9 @@ func getSchemaMetadata(engine storepb.Engine, dbMetadata *model.DatabaseMetadata
 }
 
 func replaceBackupTableWithSource(ctx context.Context, stores *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, spans []*parserbase.QuerySpan) error {
-	switch instance.Metadata.GetEngine() {
-	case storepb.Engine_POSTGRES:
-		// Don't need to check the database name for postgres here.
-		// We backup the table to the same database with bbdataarchive schema for Postgres.
-	case storepb.Engine_ORACLE:
-		if database.DatabaseName != common.BackupDatabaseNameOfEngine(storepb.Engine_ORACLE) {
-			return nil
-		}
-	default:
-		if database.DatabaseName != common.BackupDatabaseNameOfEngine(instance.Metadata.GetEngine()) {
-			return nil
-		}
+	// PostgreSQL keeps backup tables in a schema of the same database.
+	if engine := instance.Metadata.GetEngine(); engine != storepb.Engine_POSTGRES && database.DatabaseName != common.BackupDatabaseNameOfEngine(engine) {
+		return nil
 	}
 	dbMetadata, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
 		Workspace:    common.GetWorkspaceIDFromContext(ctx),
@@ -805,14 +796,10 @@ func remoteColumnRefusal(ctx context.Context, columns parserbase.SourceColumnSet
 }
 
 func isBackupTable(engine storepb.Engine, column parserbase.ColumnResource) bool {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		return column.Schema == common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)
-	case storepb.Engine_ORACLE:
-		return column.Database == common.BackupDatabaseNameOfEngine(storepb.Engine_ORACLE)
-	default:
-		return column.Database == common.BackupDatabaseNameOfEngine(engine)
+	if engine == storepb.Engine_POSTGRES {
+		return column.Schema == common.BackupDatabaseNameOfEngine(engine)
 	}
+	return column.Database == common.BackupDatabaseNameOfEngine(engine)
 }
 
 func queryRetry(
