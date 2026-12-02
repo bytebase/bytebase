@@ -11,7 +11,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/dynamodb"
 )
 
 const (

@@ -13,41 +13,15 @@ type Code int
 // Application error codes.
 const (
 	// 0 ~ 99 general error.
-	Ok             Code = 0
-	Internal       Code = 1
-	NotAuthorized  Code = 2
-	Invalid        Code = 3
-	NotFound       Code = 4
-	Conflict       Code = 5
-	NotImplemented Code = 6
-	SizeExceeded   Code = 7
+	Ok           Code = 0
+	Internal     Code = 1
+	Invalid      Code = 3
+	NotFound     Code = 4
+	Conflict     Code = 5
+	SizeExceeded Code = 7
 
 	// 101 ~ 199 db error.
-	DBConnectionFailure Code = 101
-	DBExecutionError    Code = 102
-
-	// 201 db migration error
-	// Db migration is a core feature, so we separate it from the db error.
-	MigrationSchemaMissing  Code = 201
-	MigrationAlreadyApplied Code = 202
-	MigrationOutOfOrder     Code = 203
-	MigrationPending        Code = 205
-	MigrationFailed         Code = 206
-
-	// 301 task error.
-	TaskTimingNotAllowed Code = 301
-
-	// 401 task sql type error.
-	TaskTypeNotDML         Code = 401
-	TaskTypeNotDDL         Code = 402
-	TaskTypeDropDatabase   Code = 403
-	TaskTypeCreateDatabase Code = 404
-	TaskTypeDropTable      Code = 405
-	TaskTypeDropIndex      Code = 406
-	TaskTypeDropColumn     Code = 407
-	TaskTypeDropPrimaryKey Code = 408
-	TaskTypeDropForeignKey Code = 409
-	TaskTypeDropCheck      Code = 410
+	DBExecutionError Code = 102
 )
 
 // Int returns the int type of code.

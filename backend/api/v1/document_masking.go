@@ -4,13 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
 	cosmosanalysis "github.com/bytebase/omni/cosmosdb/analysis"
+	"github.com/bytebase/omni/document"
 	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	mongoanalysis "github.com/bytebase/omni/mongo/analysis"
@@ -27,28 +26,26 @@ import (
 
 // documentMasker masks query results for document-oriented databases
 // (CosmosDB, MongoDB, Elasticsearch) that require per-engine masking logic.
-type documentMasker interface {
-	maskResults(
-		ctx context.Context,
-		stores *store.Store,
-		database *store.DatabaseMessage,
-		spans []*parserbase.QuerySpan,
-		results []*v1pb.QueryResult,
-		semanticTypeToMaskerMap map[string]masker.Masker,
-		queryContext db.QueryContext,
-	) error
-}
+type documentMasker func(
+	ctx context.Context,
+	stores *store.Store,
+	database *store.DatabaseMessage,
+	spans []*parserbase.QuerySpan,
+	results []*v1pb.QueryResult,
+	semanticTypeToMaskerMap map[string]masker.Masker,
+	queryContext db.QueryContext,
+) error
 
 // getDocumentMasker returns the appropriate documentMasker for the given engine,
 // or nil if the engine does not use document-based masking.
 func getDocumentMasker(engine storepb.Engine) documentMasker {
 	switch engine {
 	case storepb.Engine_COSMOSDB:
-		return &cosmosDBMasker{}
+		return maskCosmosDB
 	case storepb.Engine_MONGODB:
-		return &mongoDBMasker{}
+		return maskMongoDB
 	case storepb.Engine_ELASTICSEARCH:
-		return &elasticsearchMasker{}
+		return maskElasticsearch
 	default:
 		return nil
 	}
@@ -57,6 +54,23 @@ func getDocumentMasker(engine storepb.Engine) documentMasker {
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
+
+// loadDocumentDatabase returns the synced metadata and the configuration of a
+// database, or nils for one that is not synced.
+func loadDocumentDatabase(ctx context.Context, stores *store.Store, instanceID, databaseName string) (*metadatapb.DatabaseSchemaMetadata, *storepb.DatabaseConfig, error) {
+	dbSchema, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
+		Workspace:    common.GetWorkspaceIDFromContext(ctx),
+		InstanceID:   instanceID,
+		DatabaseName: databaseName,
+	})
+	if err != nil {
+		return nil, nil, errors.Wrapf(err, "failed to get database schema: %q", databaseName)
+	}
+	if dbSchema == nil {
+		return nil, nil, nil
+	}
+	return dbSchema.GetProto(), dbSchema.GetConfig(), nil
+}
 
 // preExecuteMaskingCheck runs engine-specific pre-execution checks that block
 // queries masking cannot cover. A MongoDB or Elasticsearch condition on a
@@ -72,7 +86,14 @@ func preExecuteMaskingCheck(
 	case storepb.Engine_MONGODB:
 		return newMongoDBDatabases(ctx, stores, database).checkSpans(spans)
 	case storepb.Engine_ELASTICSEARCH:
-		return preExecuteMaskingCheckElasticsearch(ctx, stores, database, spans)
+		tables, err := loadElasticsearchTables(ctx, stores, database)
+		if err != nil {
+			return connect.NewError(connect.CodeInternal, err)
+		}
+		if err := tables.checkRequests(spans); err != nil {
+			return connect.NewError(connect.CodeInvalidArgument, err)
+		}
+		return nil
 	default:
 		return nil
 	}
@@ -88,25 +109,14 @@ type mongoDBDatabases struct {
 
 type mongoDBDatabase struct {
 	views   map[string]string
-	schemas map[string]*storepb.ObjectSchema
+	schemas map[string]*document.Schema
 }
 
 func newMongoDBDatabases(ctx context.Context, stores *store.Store, database *store.DatabaseMessage) *mongoDBDatabases {
 	return &mongoDBDatabases{
 		current: database.DatabaseName,
 		load: func(name string) (*metadatapb.DatabaseSchemaMetadata, *storepb.DatabaseConfig, error) {
-			dbSchema, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-				Workspace:    common.GetWorkspaceIDFromContext(ctx),
-				InstanceID:   database.InstanceID,
-				DatabaseName: name,
-			})
-			if err != nil {
-				return nil, nil, errors.Wrapf(err, "failed to get database schema: %q", name)
-			}
-			if dbSchema == nil {
-				return nil, nil, nil
-			}
-			return dbSchema.GetProto(), dbSchema.GetConfig(), nil
+			return loadDocumentDatabase(ctx, stores, database.InstanceID, name)
 		},
 		loaded: map[string]*mongoDBDatabase{},
 	}
@@ -120,7 +130,7 @@ func (d *mongoDBDatabases) get(name string) (*mongoDBDatabase, error) {
 	if err != nil {
 		return nil, err
 	}
-	db := &mongoDBDatabase{views: map[string]string{}, schemas: map[string]*storepb.ObjectSchema{}}
+	db := &mongoDBDatabase{views: map[string]string{}, schemas: map[string]*document.Schema{}}
 	for _, schema := range metadata.GetSchemas() {
 		for _, view := range schema.GetViews() {
 			db.views[view.GetName()] = view.GetDefinition()
@@ -129,7 +139,7 @@ func (d *mongoDBDatabases) get(name string) (*mongoDBDatabase, error) {
 	for _, schema := range config.GetSchemas() {
 		for _, table := range schema.GetTables() {
 			if _, ok := db.schemas[table.GetName()]; !ok {
-				db.schemas[table.GetName()] = table.GetObjectSchema()
+				db.schemas[table.GetName()] = documentSchema(table.GetObjectSchema())
 			}
 		}
 	}
@@ -139,7 +149,7 @@ func (d *mongoDBDatabases) get(name string) (*mongoDBDatabase, error) {
 
 // schema returns the masking schema of a collection of the database the
 // statement runs in, nil when it has none.
-func (d *mongoDBDatabases) schema(collection string) (*storepb.ObjectSchema, error) {
+func (d *mongoDBDatabases) schema(collection string) (*document.Schema, error) {
 	db, err := d.get(d.current)
 	if err != nil {
 		return nil, err
@@ -180,8 +190,8 @@ func (d *mongoDBDatabases) checkSpans(spans []*parserbase.QuerySpan) error {
 		if err != nil {
 			return connect.NewError(connect.CodeInternal, err)
 		}
-		if refusal := mongoDBPredicateRefusal(analysis, source, joined); refusal != "" {
-			return &errPredicateRefusal{message: refusal}
+		if condition := analysis.MaskedCondition(source, joined); condition != nil {
+			return &errPredicateRefusal{message: mongoDBPredicateRefusal(condition)}
 		}
 	}
 	return nil
@@ -247,7 +257,7 @@ func (d *mongoDBDatabases) checkReads(analysis *mongoanalysis.StatementAnalysis)
 			if err != nil {
 				return err
 			}
-			if !objectSchemaHasSemanticTypes(db.schemas[ns.Collection]) {
+			if !db.schemas[ns.Collection].Tagged() {
 				continue
 			}
 			// The read itself is covered once per place masking puts it; what
@@ -262,420 +272,86 @@ func (d *mongoDBDatabases) checkReads(analysis *mongoanalysis.StatementAnalysis)
 	return nil
 }
 
-func preExecuteMaskingCheckElasticsearch(
-	ctx context.Context,
-	stores *store.Store,
-	database *store.DatabaseMessage,
-	spans []*parserbase.QuerySpan,
-) error {
-	tables, err := loadElasticsearchTables(ctx, stores, database)
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
+// mongoDBPredicateRefusal returns the refusal of a condition on a masked
+// field.
+func mongoDBPredicateRefusal(condition *mongoanalysis.MaskedCondition) string {
+	switch {
+	case condition.Opaque:
+		return fmt.Sprintf("using %q in query predicate is not allowed on a collection with fields tagged by a semantic type", condition.Path)
+	case condition.Field == condition.Path:
+		return fmt.Sprintf("using field %q tagged by semantic type %q in query predicate is not allowed", condition.Path, condition.Tag)
+	default:
+		return fmt.Sprintf("using field %q, which holds field %q tagged by semantic type %q, in query predicate is not allowed", condition.Path, condition.Field, condition.Tag)
 	}
-	if err := tables.checkRequests(spans); err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, err)
-	}
-	return nil
-}
-
-// mongoDBPredicateRefusal checks each field a read's conditions test against
-// the schema of the document it tests, which holds the joins before it. A
-// condition on a field holding a masked field compares the masked value too,
-// and one analysis cannot follow may test any field.
-func mongoDBPredicateRefusal(analysis *mongoanalysis.StatementAnalysis, source *storepb.ObjectSchema, joined []joinedSchema) string {
-	if analysis.OpaquePredicate != "" && objectSchemaHasSemanticTypes(injectJoinedSchemas(source, joined)) {
-		return fmt.Sprintf("using %q in query predicate is not allowed on a collection with fields tagged by a semantic type", analysis.OpaquePredicate)
-	}
-	for _, predicate := range analysis.Predicates {
-		schema := injectJoinedSchemas(source, joined[:min(predicate.Joins, len(joined))])
-		semanticType, node := mongoDBSchemaAt(predicate.Path, schema)
-		if semanticType != "" {
-			return fmt.Sprintf("using field %q tagged by semantic type %q in query predicate is not allowed", predicate.Path, semanticType)
-		}
-		if inner, semanticType := firstSemanticField(node, predicate.Path); inner != "" {
-			return fmt.Sprintf("using field %q, which holds field %q tagged by semantic type %q, in query predicate is not allowed", predicate.Path, inner, semanticType)
-		}
-	}
-	return ""
-}
-
-// mongoDBSchemaAt walks a dotted MongoDB path through the schema, stepping
-// into arrays as MongoDB does, a number step indexing one. It returns the
-// first semantic type on the way, or else the schema of the field the path
-// names; both are empty when the schema does not hold the path.
-func mongoDBSchemaAt(path string, schema *storepb.ObjectSchema) (string, *storepb.ObjectSchema) {
-	current := schema
-	for part := range strings.SplitSeq(path, ".") {
-		inArray := false
-		for current.GetSemanticType() == "" && current.GetArrayKind() != nil {
-			current = current.GetArrayKind().GetKind()
-			inArray = true
-		}
-		if current.GetSemanticType() != "" {
-			return current.GetSemanticType(), nil
-		}
-		child, ok := current.GetStructKind().GetProperties()[part]
-		if !ok {
-			if _, err := strconv.Atoi(part); err == nil && inArray {
-				continue
-			}
-			return "", nil
-		}
-		current = child
-	}
-	for current.GetSemanticType() == "" && current.GetArrayKind() != nil {
-		current = current.GetArrayKind().GetKind()
-	}
-	return current.GetSemanticType(), current
-}
-
-// firstSemanticField returns the path and semantic type of the first field
-// below schema, at path, that has a semantic type, in name order.
-func firstSemanticField(schema *storepb.ObjectSchema, path string) (string, string) {
-	for schema.GetSemanticType() == "" && schema.GetArrayKind() != nil {
-		schema = schema.GetArrayKind().GetKind()
-	}
-	properties := schema.GetStructKind().GetProperties()
-	for _, name := range slices.Sorted(maps.Keys(properties)) {
-		child := properties[name]
-		if child.GetSemanticType() != "" {
-			return path + "." + name, child.GetSemanticType()
-		}
-		if inner, semanticType := firstSemanticField(child, path+"."+name); inner != "" {
-			return inner, semanticType
-		}
-	}
-	return "", ""
-}
-
-// predicateRefusal returns the refusal for predicates that use a field the
-// schema tags with a semantic type, or "" if none does.
-func predicateRefusal(fields []string, objectSchema *storepb.ObjectSchema) string {
-	if objectSchema == nil {
-		return ""
-	}
-	for _, pathStr := range fields {
-		semanticType := lookupSemanticTypeByDotPath(pathStr, objectSchema)
-		if semanticType != "" {
-			return fmt.Sprintf("using field %q tagged by semantic type %q in query predicate is not allowed", pathStr, semanticType)
-		}
-	}
-	return ""
-}
-
-func getFirstSemanticTypeInPath(path cosmosanalysis.FieldPath, objectSchema *storepb.ObjectSchema) string {
-	steps := cosmosDBDocumentPath(path)
-	if len(steps) == 0 || objectSchema == nil {
-		return ""
-	}
-	if objectSchema.SemanticType != "" {
-		return objectSchema.SemanticType
-	}
-	os := objectSchema
-	for _, step := range steps {
-		if step.name == "" || os.Type != storepb.ObjectSchema_OBJECT {
-			return ""
-		}
-		child, ok := os.GetStructKind().GetProperties()[step.name]
-		if !ok {
-			return ""
-		}
-		os = child
-		if step.indexed {
-			if os.Type != storepb.ObjectSchema_ARRAY {
-				return ""
-			}
-			os = os.GetArrayKind().GetKind()
-			if os == nil {
-				return ""
-			}
-		}
-		if os.SemanticType != "" {
-			return os.SemanticType
-		}
-	}
-	return ""
 }
 
 // ---------------------------------------------------------------------------
 // Shared JSON masking utilities
 // ---------------------------------------------------------------------------
 
-// maskDocumentString unmarshals a JSON string, masks it recursively using
-// the ObjectSchema and semantic type maskers, and marshals it back.
-func maskDocumentString(document string, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) (string, error) {
-	if document == "" || objectSchema == nil {
-		return document, nil
+// documentSchema converts a masking schema for omni's document walks.
+func documentSchema(schema *storepb.ObjectSchema) *document.Schema {
+	if schema == nil {
+		return nil
 	}
-
-	var parsed any
-	if err := json.Unmarshal([]byte(document), &parsed); err != nil {
-		return "", errors.Wrap(err, "failed to unmarshal document")
+	converted := &document.Schema{Tag: schema.GetSemanticType()}
+	switch schema.GetType() {
+	case storepb.ObjectSchema_OBJECT:
+		converted.Type = document.Object
+	case storepb.ObjectSchema_ARRAY:
+		converted.Type = document.Array
+	default:
 	}
-
-	masked, err := walkAndMaskJSONRecursive(parsed, objectSchema, semanticTypeToMasker)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to mask document")
-	}
-
-	out, err := json.Marshal(masked)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to marshal masked document")
-	}
-	return string(out), nil
-}
-
-func walkAndMaskJSON(data map[string]any, fieldPaths map[string][]cosmosanalysis.FieldPath, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) (map[string]any, error) {
-	result := make(map[string]any)
-	for key, value := range data {
-		masked, err := maskJSONField(key, value, fieldPaths, objectSchema, semanticTypeToMasker)
-		if err != nil {
-			return nil, err
-		}
-		result[key] = masked
-	}
-	return result, nil
-}
-
-// maskJSONField masks a single field value based on its source field paths or direct schema lookup.
-func maskJSONField(key string, value any, fieldPaths map[string][]cosmosanalysis.FieldPath, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) (any, error) {
-	if paths, ok := fieldPaths[key]; ok && len(paths) > 0 {
-		return maskFieldBySourcePaths(value, paths, objectSchema, semanticTypeToMasker)
-	}
-	return maskFieldByDirectLookup(key, value, objectSchema, semanticTypeToMasker)
-}
-
-// maskFieldBySourcePaths checks all source paths for sensitivity, then falls back to recursive walk.
-func maskFieldBySourcePaths(value any, paths []cosmosanalysis.FieldPath, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) (any, error) {
-	if m := findMaskerForPaths(paths, objectSchema, semanticTypeToMasker); m != nil {
-		return applyMaskerToJSONMember(value, m)
-	}
-	o, _ := getObjectSchemaByPath(objectSchema, cosmosDBFieldNames(paths[0]))
-	return walkAndMaskJSONRecursive(value, o, semanticTypeToMasker)
-}
-
-// maskFieldByDirectLookup looks up the key directly in the schema (used when no field paths are recorded).
-func maskFieldByDirectLookup(key string, value any, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) (any, error) {
-	o, semanticType := getObjectSchemaByPath(objectSchema, []string{key})
-	if semanticType != "" {
-		if m, ok := semanticTypeToMasker[semanticType]; ok {
-			return applyMaskerToJSONMember(value, m)
+	if structKind := schema.GetStructKind(); structKind != nil {
+		converted.Properties = map[string]*document.Schema{}
+		for name, property := range structKind.GetProperties() {
+			converted.Properties[name] = documentSchema(property)
 		}
 	}
-	return walkAndMaskJSONRecursive(value, o, semanticTypeToMasker)
+	if arrayKind := schema.GetArrayKind(); arrayKind != nil {
+		converted.Items = documentSchema(arrayKind.GetKind())
+	}
+	return converted
 }
 
-// findMaskerForPaths returns the masker of the first source field path that
-// resolves to a semantic type with one, or nil.
-func findMaskerForPaths(paths []cosmosanalysis.FieldPath, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) masker.Masker {
-	for _, path := range paths {
-		_, semanticType := getObjectSchemaByPath(objectSchema, cosmosDBFieldNames(path))
-		if m, ok := semanticTypeToMasker[semanticType]; semanticType != "" && ok {
-			return m
+// documentMask masks a value by the masker of its semantic type: an object or
+// an array whole, as the JSON text it encodes.
+func documentMask(semanticTypeToMasker map[string]masker.Masker) document.MaskFunc {
+	return func(semanticType string, value any) (any, bool, error) {
+		m, ok := semanticTypeToMasker[semanticType]
+		if !ok {
+			return value, false, nil
 		}
-	}
-	return nil
-}
-
-func getObjectSchemaByPath(objectSchema *storepb.ObjectSchema, path []string) (*storepb.ObjectSchema, string) {
-	outer := objectSchema
-	outerSemanticType := outer.SemanticType
-	if outerSemanticType != "" {
-		return outer, outer.SemanticType
-	}
-	for _, identifier := range path {
-		switch outer.Type {
-		case storepb.ObjectSchema_OBJECT:
-			v := outer.GetStructKind().GetProperties()
-			if v == nil {
-				return nil, outerSemanticType
+		switch value.(type) {
+		case map[string]any, []any:
+			jsonBytes, err := json.Marshal(value)
+			if err != nil {
+				return nil, true, errors.Wrap(err, "failed to marshal JSON member")
 			}
-			inner, ok := v[identifier]
-			if !ok {
-				return nil, outerSemanticType
-			}
-			outer = inner
-			outerSemanticType = outer.SemanticType
-		case storepb.ObjectSchema_ARRAY:
-			v := outer.GetArrayKind().GetKind()
-			if v == nil {
-				return nil, outerSemanticType
-			}
-			if v.Type != storepb.ObjectSchema_OBJECT {
-				return nil, outerSemanticType
-			}
-			p := v.GetStructKind().GetProperties()
-			if p == nil {
-				return nil, outerSemanticType
-			}
-			inner, ok := p[identifier]
-			if !ok {
-				return nil, outerSemanticType
-			}
-			outer = inner
-			outerSemanticType = outer.SemanticType
+			value = string(jsonBytes)
 		default:
-			// Other schema types
-			return nil, outerSemanticType
 		}
+		rowValue, ok := getRowValueFromJSONAtomicMember(value)
+		if !ok {
+			return nil, true, errors.Errorf("cannot mask JSON member of type %T", value)
+		}
+		return getJSONMemberFromRowValue(m.Mask(&masker.MaskData{Data: rowValue})), true, nil
 	}
-
-	return outer, outerSemanticType
 }
 
-func walkAndMaskJSONRecursive(data any, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) (any, error) {
-	if objectSchema == nil {
-		return data, nil
-	}
-	// Schema is ARRAY but data is a single element (e.g. field unwound by $unwind).
-	// When there is no array-level semantic type, descend into the item schema so
-	// that item-level masking still applies to the unwound scalar or object.
-	if objectSchema.Type == storepb.ObjectSchema_ARRAY && objectSchema.SemanticType == "" {
-		if _, isArray := data.([]any); !isArray {
-			if itemSchema := objectSchema.GetArrayKind().GetKind(); itemSchema != nil {
-				return walkAndMaskJSONRecursive(data, itemSchema, semanticTypeToMasker)
-			}
-			return data, nil
-		}
-	}
-	switch data := data.(type) {
-	case map[string]any:
-		if objectSchema.SemanticType != "" {
-			// If the semantic type is found, replace the entire value directly.
-			if m, ok := semanticTypeToMasker[objectSchema.SemanticType]; ok {
-				return applyMaskerToJSONMember(data, m)
-			}
-		} else {
-			// Otherwise, recursively walk the object.
-			structKind := objectSchema.GetStructKind()
-			// Quick return if there is no struct kind in object schema.
-			if structKind == nil {
-				return data, nil
-			}
-			for key, value := range data {
-				if childObjectSchema, ok := structKind.Properties[key]; ok {
-					// Recursively walk the property if child object schema found.
-					var err error
-					data[key], err = walkAndMaskJSONRecursive(value, childObjectSchema, semanticTypeToMasker)
-					if err != nil {
-						return nil, err
-					}
-				}
-			}
-		}
-		return data, nil
-	case []any:
-		if objectSchema.SemanticType != "" {
-			// If the semantic type is found, replace the entire value directly.
-			if m, ok := semanticTypeToMasker[objectSchema.SemanticType]; ok {
-				return applyMaskerToJSONMember(data, m)
-			}
-		} else {
-			// A schema that is not an array's describes each item: an
-			// Elasticsearch field of any type, and a MongoDB or Cosmos DB field,
-			// may hold a list of its values.
-			childObjectSchema := objectSchema
-			if arrayKind := objectSchema.GetArrayKind(); arrayKind != nil {
-				childObjectSchema = arrayKind.GetKind()
-			}
-			if childObjectSchema == nil {
-				return data, nil
-			}
-			// Otherwise, recursively walk the array.
-			for i, value := range data {
-				maskedValue, err := walkAndMaskJSONRecursive(value, childObjectSchema, semanticTypeToMasker)
-				if err != nil {
-					return nil, err
-				}
-				data[i] = maskedValue
-			}
-		}
-	default:
-		// For JSON atomic member, apply the masker if semantic type is found.
-		if objectSchema.SemanticType != "" {
-			if m, ok := semanticTypeToMasker[objectSchema.SemanticType]; ok {
-				maskedData, err := applyMaskerToData(data, m)
-				if err != nil {
-					return nil, err
-				}
-				return maskedData, nil
-			}
-		}
-	}
-	return data, nil
-}
-
-func applyMaskerToJSONMember(data any, m masker.Masker) (any, error) {
-	if rowValue, ok := getRowValueFromJSONAtomicMember(data); ok {
-		return getJSONMemberFromRowValue(m.Mask(&masker.MaskData{Data: rowValue})), nil
-	}
-
-	jsonBytes, err := json.Marshal(data)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to marshal JSON member")
-	}
-	return getJSONMemberFromRowValue(m.Mask(&masker.MaskData{
-		Data: &v1pb.RowValue{
-			Kind: &v1pb.RowValue_StringValue{
-				StringValue: string(jsonBytes),
-			},
-		},
-	})), nil
-}
-
-func applyMaskerToData(data any, m masker.Masker) (any, error) {
-	switch data := data.(type) {
-	case map[string]any:
-		// Recursively apply the masker to the object.
-		for key, value := range data {
-			maskedValue, err := applyMaskerToData(value, m)
-			if err != nil {
-				return nil, err
-			}
-			data[key] = maskedValue
-		}
-	case []any:
-		// Recursively apply the masker to the array.
-		for i, value := range data {
-			maskedValue, err := applyMaskerToData(value, m)
-			if err != nil {
-				return nil, err
-			}
-			data[i] = maskedValue
-		}
-	default:
-		// Apply the masker to the atomic value.
-		if wrappedValue, ok := getRowValueFromJSONAtomicMember(data); ok {
-			maskedValue := m.Mask(&masker.MaskData{Data: wrappedValue})
-			return getJSONMemberFromRowValue(maskedValue), nil
-		}
-	}
-
-	return data, nil
-}
-
+// getJSONMemberFromRowValue returns a masked member. A masker returns its
+// input's kind, one of those getRowValueFromJSONAtomicMember gives, or a string.
 func getJSONMemberFromRowValue(rowValue *v1pb.RowValue) any {
 	switch rowValue := rowValue.Kind.(type) {
-	case *v1pb.RowValue_NullValue:
-		return nil
 	case *v1pb.RowValue_BoolValue:
 		return rowValue.BoolValue
-	case *v1pb.RowValue_BytesValue:
-		return string(rowValue.BytesValue)
 	case *v1pb.RowValue_DoubleValue:
 		return rowValue.DoubleValue
-	case *v1pb.RowValue_FloatValue:
-		return rowValue.FloatValue
-	case *v1pb.RowValue_Int32Value:
-		return rowValue.Int32Value
 	case *v1pb.RowValue_StringValue:
 		return rowValue.StringValue
-	case *v1pb.RowValue_Uint32Value:
-		return rowValue.Uint32Value
-	case *v1pb.RowValue_Uint64Value:
-		return rowValue.Uint64Value
+	default:
+		return nil
 	}
-	return nil
 }
 
 func getRowValueFromJSONAtomicMember(data any) (result *v1pb.RowValue, ok bool) {
@@ -696,10 +372,12 @@ func getRowValueFromJSONAtomicMember(data any) (result *v1pb.RowValue, ok bool) 
 		}, true
 	case json.Number:
 		// A number about to be masked is masked as a double, as one decoded
-		// without UseNumber is.
+		// without UseNumber is; one a double cannot hold, such as 1e400, by its text.
 		f, err := data.Float64()
 		if err != nil {
-			return nil, false
+			return &v1pb.RowValue{
+				Kind: &v1pb.RowValue_StringValue{StringValue: data.String()},
+			}, true
 		}
 		return &v1pb.RowValue{
 			Kind: &v1pb.RowValue_DoubleValue{DoubleValue: f},
@@ -716,10 +394,7 @@ func getRowValueFromJSONAtomicMember(data any) (result *v1pb.RowValue, ok bool) 
 // CosmosDB
 // ---------------------------------------------------------------------------
 
-// cosmosDBMasker implements documentMasker for CosmosDB.
-type cosmosDBMasker struct{}
-
-func (*cosmosDBMasker) maskResults(
+func maskCosmosDB(
 	ctx context.Context,
 	stores *store.Store,
 	database *store.DatabaseMessage,
@@ -735,167 +410,42 @@ func (*cosmosDBMasker) maskResults(
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, errors.New(err.Error()))
 	}
-	return maskCosmosDBResults(spans[0].CosmosDBAnalysis, results, objectSchema, semanticTypeToMaskerMap)
+	return maskCosmosDBResults(spans[0].CosmosDBAnalysis, results, documentSchema(objectSchema), semanticTypeToMaskerMap)
 }
 
-func maskCosmosDBResults(analysis *cosmosanalysis.QueryAnalysis, results []*v1pb.QueryResult, objectSchema *storepb.ObjectSchema, semanticTypeToMaskerMap map[string]masker.Masker) error {
-	if refusal := cosmosDBPredicateRefusal(analysis, objectSchema); refusal != "" {
+func maskCosmosDBResults(analysis *cosmosanalysis.QueryAnalysis, results []*v1pb.QueryResult, objectSchema *document.Schema, semanticTypeToMaskerMap map[string]masker.Masker) error {
+	if path, semanticType := analysis.MaskedPredicate(objectSchema); semanticType != "" {
 		for _, result := range results {
-			result.Error = refusal
+			result.Error = fmt.Sprintf("using path %q tagged by semantic type %q in WHERE clause is not allowed", path.String(), semanticType)
 			result.Rows = nil
 			result.RowsCount = 0
 		}
 		return nil
 	}
-	if objectSchema == nil {
-		return nil
-	}
-	sourcePaths := cosmosDBSourcePaths(analysis)
+	mask := documentMask(semanticTypeToMaskerMap)
 	for _, result := range results {
 		for _, row := range result.Rows {
 			if len(row.Values) != 1 {
 				continue
 			}
 			value := row.Values[0].GetStringValue()
-			if value == "" {
-				continue
-			}
-			doc := make(map[string]any)
-			if err := json.Unmarshal([]byte(value), &doc); err != nil {
-				// VALUE query: result is a scalar, not a JSON object.
-				masked, maskErr := maskCosmosDBScalarValue(sourcePaths, value, objectSchema, semanticTypeToMaskerMap)
-				if maskErr != nil {
-					return connect.NewError(connect.CodeInternal, errors.Errorf("failed to mask scalar value: %v", maskErr))
-				}
-				row.Values[0] = &v1pb.RowValue{
-					Kind: &v1pb.RowValue_StringValue{StringValue: masked},
-				}
-				continue
-			}
-			maskedDoc, err := walkAndMaskJSON(doc, sourcePaths, objectSchema, semanticTypeToMaskerMap)
+			masked, err := analysis.MaskResult(value, objectSchema, mask)
 			if err != nil {
-				return connect.NewError(connect.CodeInternal, errors.Errorf("failed to mask document: %v", err))
+				return connect.NewError(connect.CodeInternal, err)
 			}
-			maskedValue, err := json.Marshal(maskedDoc)
-			if err != nil {
-				return connect.NewError(connect.CodeInternal, errors.Errorf("failed to marshal masked document: %v", err))
-			}
-			row.Values[0] = &v1pb.RowValue{
-				Kind: &v1pb.RowValue_StringValue{
-					StringValue: string(maskedValue),
-				},
+			if masked != value {
+				row.Values[0] = &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: masked}}
 			}
 		}
 	}
 	return nil
 }
 
-// cosmosDBPredicateRefusal returns the refusal for a query whose WHERE clause
-// uses a path the schema tags with a semantic type, or "" if none does.
-func cosmosDBPredicateRefusal(analysis *cosmosanalysis.QueryAnalysis, objectSchema *storepb.ObjectSchema) string {
-	if analysis == nil {
-		return ""
-	}
-	for _, path := range analysis.Predicates {
-		if semanticType := getFirstSemanticTypeInPath(path, objectSchema); semanticType != "" {
-			return fmt.Sprintf("using path %q tagged by semantic type %q in WHERE clause is not allowed", path.String(), semanticType)
-		}
-	}
-	return ""
-}
-
-// cosmosDBStep is a property a Cosmos DB field path selects, marked when an
-// array index follows it.
-type cosmosDBStep struct {
-	name    string
-	indexed bool
-}
-
-// cosmosDBDocumentPath returns the properties a field path selects below the
-// alias it starts at. Consecutive array indexes mark their property once.
-func cosmosDBDocumentPath(path cosmosanalysis.FieldPath) []cosmosDBStep {
-	var steps []cosmosDBStep
-	for i, selector := range path {
-		if selector.IsArray() && i > 0 {
-			steps[len(steps)-1].indexed = true
-			continue
-		}
-		steps = append(steps, cosmosDBStep{name: selector.Name, indexed: selector.IsArray()})
-	}
-	if len(steps) == 0 {
-		return nil
-	}
-	return steps[1:]
-}
-
-// cosmosDBFieldNames returns the property names a field path selects below the
-// alias it starts at.
-func cosmosDBFieldNames(path cosmosanalysis.FieldPath) []string {
-	var names []string
-	for _, step := range cosmosDBDocumentPath(path) {
-		names = append(names, step.name)
-	}
-	return names
-}
-
-// cosmosDBSourcePaths returns the source field paths of each property a query
-// returns, by its name.
-func cosmosDBSourcePaths(analysis *cosmosanalysis.QueryAnalysis) map[string][]cosmosanalysis.FieldPath {
-	paths := map[string][]cosmosanalysis.FieldPath{}
-	if analysis == nil {
-		return paths
-	}
-	for _, projection := range analysis.Projections {
-		for _, path := range projection.SourcePaths {
-			if len(path) > 0 {
-				paths[projection.Name] = append(paths[projection.Name], path)
-			}
-		}
-	}
-	return paths
-}
-
-// maskCosmosDBScalarValue handles VALUE query results where the JSON is a scalar
-// (string, number, bool) rather than an object. It checks if any projected source
-// field path resolves to a sensitive semantic type and masks the raw JSON accordingly.
-func maskCosmosDBScalarValue(fieldPaths map[string][]cosmosanalysis.FieldPath, rawJSON string, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) (string, error) {
-	var m masker.Masker
-	for _, paths := range fieldPaths {
-		if m = findMaskerForPaths(paths, objectSchema, semanticTypeToMasker); m != nil {
-			break
-		}
-	}
-	if m == nil {
-		return rawJSON, nil
-	}
-	return applyMaskerToScalarJSON(rawJSON, m)
-}
-
-// applyMaskerToScalarJSON parses a raw JSON scalar, masks it, and re-serializes.
-func applyMaskerToScalarJSON(rawJSON string, m masker.Masker) (string, error) {
-	var parsed any
-	if err := json.Unmarshal([]byte(rawJSON), &parsed); err != nil {
-		return rawJSON, nil //nolint:nilerr // Unparseable JSON: pass through as-is.
-	}
-	masked, err := applyMaskerToJSONMember(parsed, m)
-	if err != nil {
-		return "", err
-	}
-	out, err := json.Marshal(masked)
-	if err != nil {
-		return "", err
-	}
-	return string(out), nil
-}
-
 // ---------------------------------------------------------------------------
 // MongoDB
 // ---------------------------------------------------------------------------
 
-// mongoDBMasker implements documentMasker for MongoDB.
-type mongoDBMasker struct{}
-
-func (*mongoDBMasker) maskResults(
+func maskMongoDB(
 	ctx context.Context,
 	stores *store.Store,
 	database *store.DatabaseMessage,
@@ -918,25 +468,25 @@ func (*mongoDBMasker) maskResults(
 
 // mongoDBSchemas returns the masking schemas of a maskable read's collection
 // and of each collection it joins, in the order of its Joins.
-func mongoDBSchemas(analysis *mongoanalysis.StatementAnalysis, schemaOf func(collection string) (*storepb.ObjectSchema, error)) (*storepb.ObjectSchema, []joinedSchema, error) {
+func mongoDBSchemas(analysis *mongoanalysis.StatementAnalysis, schemaOf func(collection string) (*document.Schema, error)) (*document.Schema, []*document.Schema, error) {
 	source, err := schemaOf(analysis.Collection)
 	if err != nil {
 		return nil, nil, errors.Wrapf(err, "failed to get object schema for collection %q", analysis.Collection)
 	}
-	var joined []joinedSchema
+	var joined []*document.Schema
 	for _, join := range analysis.Joins {
 		js, err := schemaOf(join.Collection)
 		if err != nil {
 			return nil, nil, errors.Wrapf(err, "failed to get object schema for joined collection %q", join.Collection)
 		}
-		joined = append(joined, joinedSchema{asField: join.AsField, schema: js})
+		joined = append(joined, js)
 	}
 	return source, joined, nil
 }
 
 // maskMongoDBResult masks the documents of a maskable read's result by its
 // result schema.
-func maskMongoDBResult(analysis *mongoanalysis.StatementAnalysis, result *v1pb.QueryResult, schemaOf func(collection string) (*storepb.ObjectSchema, error), semanticTypeToMaskerMap map[string]masker.Masker) error {
+func maskMongoDBResult(analysis *mongoanalysis.StatementAnalysis, result *v1pb.QueryResult, schemaOf func(collection string) (*document.Schema, error), semanticTypeToMaskerMap map[string]masker.Masker) error {
 	if analysis == nil || analysis.Collection == "" || !analysis.Maskable() {
 		return nil
 	}
@@ -944,10 +494,11 @@ func maskMongoDBResult(analysis *mongoanalysis.StatementAnalysis, result *v1pb.Q
 	if err != nil {
 		return err
 	}
-	objectSchema := injectJoinedSchemas(source, joined)
+	objectSchema := analysis.ResultSchema(source, joined)
 	if objectSchema == nil {
 		return nil
 	}
+	mask := documentMask(semanticTypeToMaskerMap)
 	for _, row := range result.Rows {
 		if len(row.Values) == 0 {
 			continue
@@ -956,7 +507,7 @@ func maskMongoDBResult(analysis *mongoanalysis.StatementAnalysis, result *v1pb.Q
 		if value == "" {
 			continue
 		}
-		maskedValue, err := maskDocumentString(value, objectSchema, semanticTypeToMaskerMap)
+		maskedValue, err := document.MaskJSON(value, objectSchema, mask)
 		if err != nil {
 			return errors.Wrapf(err, "failed to mask MongoDB response")
 		}
@@ -984,57 +535,9 @@ func checkMongoDBRequestBlocked(analysis *mongoanalysis.StatementAnalysis) error
 	}
 }
 
-// injectJoinedSchemas adds array-of-objects schemas for each $lookup/$graphLookup join
-// into the source objectSchema so masking covers the joined field.
-// The as field holds an array of joined documents, so the injected schema is ARRAY{item: joinedSchema}.
-// A source collection with no schema starts from an empty one, so its joins are
-// still masked; one whose whole document has a semantic type is masked whole.
-// A joined collection with no schema is skipped.
-func injectJoinedSchemas(objectSchema *storepb.ObjectSchema, joins []joinedSchema) *storepb.ObjectSchema {
-	hasSchema := func(j joinedSchema) bool { return j.schema != nil }
-	if !slices.ContainsFunc(joins, hasSchema) || objectSchema.GetSemanticType() != "" {
-		return objectSchema
-	}
-
-	// Clone properties map so we don't mutate the cached schema.
-	properties := objectSchema.GetStructKind().GetProperties()
-	props := make(map[string]*storepb.ObjectSchema, len(properties)+len(joins))
-	maps.Copy(props, properties)
-	for _, j := range joins {
-		if j.schema == nil {
-			continue
-		}
-		props[j.asField] = &storepb.ObjectSchema{
-			Type: storepb.ObjectSchema_ARRAY,
-			Kind: &storepb.ObjectSchema_ArrayKind_{
-				ArrayKind: &storepb.ObjectSchema_ArrayKind{
-					Kind: j.schema,
-				},
-			},
-		}
-	}
-	return &storepb.ObjectSchema{
-		Type: storepb.ObjectSchema_OBJECT,
-		Kind: &storepb.ObjectSchema_StructKind_{
-			StructKind: &storepb.ObjectSchema_StructKind{
-				Properties: props,
-			},
-		},
-	}
-}
-
-// joinedSchema pairs an as-field name with its resolved ObjectSchema.
-type joinedSchema struct {
-	asField string
-	schema  *storepb.ObjectSchema
-}
-
 // ---------------------------------------------------------------------------
 // Elasticsearch
 // ---------------------------------------------------------------------------
-
-// elasticsearchMasker implements documentMasker for Elasticsearch.
-type elasticsearchMasker struct{}
 
 // elasticsearchTables is what a sync stored about an Elasticsearch database:
 // the indices, data streams and aliases a request's targets resolve against,
@@ -1042,29 +545,22 @@ type elasticsearchMasker struct{}
 type elasticsearchTables struct {
 	metadata *metadatapb.DatabaseSchemaMetadata
 	known    map[string]bool
-	masked   map[string]*storepb.ObjectSchema
+	masked   map[string]*document.Schema
 }
 
 func loadElasticsearchTables(ctx context.Context, stores *store.Store, database *store.DatabaseMessage) (*elasticsearchTables, error) {
-	dbSchema, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    common.GetWorkspaceIDFromContext(ctx),
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-	})
+	metadata, config, err := loadDocumentDatabase(ctx, stores, database.InstanceID, database.DatabaseName)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get database schema: %q", database.DatabaseName)
+		return nil, err
 	}
-	if dbSchema == nil {
-		return newElasticsearchTables(nil, nil), nil
-	}
-	return newElasticsearchTables(dbSchema.GetProto(), dbSchema.GetConfig()), nil
+	return newElasticsearchTables(metadata, config), nil
 }
 
 func newElasticsearchTables(metadata *metadatapb.DatabaseSchemaMetadata, config *storepb.DatabaseConfig) *elasticsearchTables {
 	t := &elasticsearchTables{
 		metadata: metadata,
 		known:    map[string]bool{},
-		masked:   map[string]*storepb.ObjectSchema{},
+		masked:   map[string]*document.Schema{},
 	}
 	for _, schema := range metadata.GetSchemas() {
 		for _, table := range schema.GetTables() {
@@ -1073,8 +569,8 @@ func newElasticsearchTables(metadata *metadatapb.DatabaseSchemaMetadata, config 
 	}
 	for _, schema := range config.GetSchemas() {
 		for _, table := range schema.GetTables() {
-			if objectSchemaHasSemanticTypes(table.GetObjectSchema()) {
-				t.masked[table.GetName()] = table.GetObjectSchema()
+			if schema := documentSchema(table.GetObjectSchema()); schema.Tagged() {
+				t.masked[table.GetName()] = schema
 			}
 		}
 	}
@@ -1083,7 +579,7 @@ func newElasticsearchTables(metadata *metadatapb.DatabaseSchemaMetadata, config 
 
 // schemaOf returns the masking schema of the table an index name reads, nil
 // when that table has none, and false when the name reads no synced table.
-func (t *elasticsearchTables) schemaOf(index string) (*storepb.ObjectSchema, bool) {
+func (t *elasticsearchTables) schemaOf(index string) (*document.Schema, bool) {
 	table, ok := esanalysis.IndexTable(index, func(name string) bool { return t.known[name] })
 	if !ok {
 		return nil, false
@@ -1092,8 +588,8 @@ func (t *elasticsearchTables) schemaOf(index string) (*storepb.ObjectSchema, boo
 }
 
 // maskedSchemas returns the masking schemas of the tables given.
-func (t *elasticsearchTables) maskedSchemas(tables []string) []*storepb.ObjectSchema {
-	var schemas []*storepb.ObjectSchema
+func (t *elasticsearchTables) maskedSchemas(tables []string) []*document.Schema {
+	var schemas []*document.Schema
 	for _, table := range tables {
 		if schema := t.masked[table]; schema != nil {
 			schemas = append(schemas, schema)
@@ -1132,8 +628,8 @@ func (t *elasticsearchTables) checkRequests(spans []*parserbase.QuerySpan) error
 			return errors.Errorf("a _source read of %s is not supported when data masking is configured; name one index", quoteNames(tables))
 		}
 		for _, schema := range schemas {
-			if refusal := predicateRefusal(analysis.PredicateFields, schema); refusal != "" {
-				return &errPredicateRefusal{message: refusal}
+			if field, semanticType := analysis.MaskedPredicate(schema); semanticType != "" {
+				return &errPredicateRefusal{message: fmt.Sprintf("using field %q tagged by semantic type %q in query predicate is not allowed", field, semanticType)}
 			}
 		}
 		if slices.ContainsFunc(analysis.SortFields, func(keys []string) bool { return slices.Contains(keys, "_script") }) {
@@ -1161,7 +657,7 @@ func (e *errElasticsearchUnresolvedIndex) Error() string {
 	return fmt.Sprintf("the result holds documents of index %q, which is not synced, and data masking is configured; sync the database and run the query again", e.index)
 }
 
-func (*elasticsearchMasker) maskResults(
+func maskElasticsearch(
 	ctx context.Context,
 	stores *store.Store,
 	database *store.DatabaseMessage,
@@ -1210,6 +706,7 @@ func maskElasticsearchResult(result *v1pb.QueryResult, analysis *esanalysis.Requ
 	if analysis.API == esanalysis.APIMaskGetSource {
 		return maskElasticsearchGetSource(result, tables, t, semanticTypeToMaskerMap)
 	}
+	mask := documentMask(semanticTypeToMaskerMap)
 	maskers := func(index string) (esanalysis.DocumentMasker, error) {
 		schema, ok := t.schemaOf(index)
 		if !ok {
@@ -1218,7 +715,7 @@ func maskElasticsearchResult(result *v1pb.QueryResult, analysis *esanalysis.Requ
 		if schema == nil {
 			return nil, nil
 		}
-		return &elasticsearchDocument{schema: schema, maskers: semanticTypeToMaskerMap}, nil
+		return esanalysis.SchemaMasker(schema, mask), nil
 	}
 	for _, row := range result.Rows {
 		values := make([]string, len(row.Values))
@@ -1235,28 +732,6 @@ func maskElasticsearchResult(result *v1pb.QueryResult, analysis *esanalysis.Requ
 		}
 	}
 	return nil
-}
-
-// elasticsearchDocument masks the documents of one index by its schema.
-type elasticsearchDocument struct {
-	schema  *storepb.ObjectSchema
-	maskers map[string]masker.Masker
-}
-
-func (d *elasticsearchDocument) Source(source any) (any, error) {
-	return walkAndMaskJSONRecursive(source, d.schema, d.maskers)
-}
-
-func (d *elasticsearchDocument) Field(path string, value any) (any, error) {
-	semanticType := lookupSemanticTypeByDotPath(path, d.schema)
-	if semanticType == "" {
-		return value, nil
-	}
-	m, ok := d.maskers[semanticType]
-	if !ok {
-		return value, nil
-	}
-	return applyMaskerToData(value, m)
 }
 
 // maskElasticsearchGetSource masks a _source read, whose columns are the
@@ -1278,7 +753,7 @@ func maskElasticsearchGetSource(result *v1pb.QueryResult, tables []string, t *el
 			if len(tables) != 1 {
 				return errors.Errorf("a _source read of %s cannot be masked", quoteNames(tables))
 			}
-			maskedValue, err := maskElasticsearchGetSourceColumn(colName, value, schemas[0], semanticTypeToMaskerMap)
+			maskedValue, err := esanalysis.MaskSourceField(colName, value, schemas[0], documentMask(semanticTypeToMaskerMap))
 			if err != nil {
 				return err
 			}
@@ -1286,78 +761,6 @@ func maskElasticsearchGetSource(result *v1pb.QueryResult, tables []string, t *el
 		}
 	}
 	return nil
-}
-
-// lookupSemanticTypeByDotPath splits a dot-delimited field path and walks the ObjectSchema,
-// through the items of arrays, to find the semantic type at the leaf.
-func lookupSemanticTypeByDotPath(dotPath string, objectSchema *storepb.ObjectSchema) string {
-	parts := strings.Split(dotPath, ".")
-	current := objectSchema
-	for _, part := range parts {
-		// A dotted path reaches into the documents of an array, as a
-		// $lookup's joined field holds them.
-		for current != nil && current.SemanticType == "" && current.GetArrayKind() != nil {
-			current = current.GetArrayKind().GetKind()
-		}
-		if current == nil {
-			return ""
-		}
-		if current.SemanticType != "" {
-			return current.SemanticType
-		}
-		structKind := current.GetStructKind()
-		if structKind == nil {
-			return ""
-		}
-		props := structKind.GetProperties()
-		if props == nil {
-			return ""
-		}
-		child, ok := props[part]
-		if !ok {
-			return ""
-		}
-		current = child
-	}
-	// A condition on an array field matches its items too.
-	for current != nil && current.SemanticType == "" && current.GetArrayKind() != nil {
-		current = current.GetArrayKind().GetKind()
-	}
-	if current != nil {
-		return current.SemanticType
-	}
-	return ""
-}
-
-// maskElasticsearchGetSourceColumn masks a single field value from a GET _source response.
-// In _source responses, each top-level document field becomes a separate column.
-// fieldName is the column name (= field name), valueJSON is the marshaled value.
-func maskElasticsearchGetSourceColumn(fieldName, valueJSON string, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) (string, error) {
-	var childSchema *storepb.ObjectSchema
-	if structKind := objectSchema.GetStructKind(); structKind != nil {
-		if props := structKind.GetProperties(); props != nil {
-			childSchema = props[fieldName]
-		}
-	}
-	if childSchema == nil {
-		return valueJSON, nil
-	}
-
-	var value any
-	if err := json.Unmarshal([]byte(valueJSON), &value); err != nil {
-		return "", errors.Wrapf(err, "failed to unmarshal field %q", fieldName)
-	}
-
-	masked, err := walkAndMaskJSONRecursive(value, childSchema, semanticTypeToMasker)
-	if err != nil {
-		return "", err
-	}
-
-	out, err := json.Marshal(masked)
-	if err != nil {
-		return "", errors.Wrapf(err, "failed to marshal masked field %q", fieldName)
-	}
-	return string(out), nil
 }
 
 // checkElasticsearchRequestBlocked returns an error if the request must be blocked
@@ -1376,24 +779,14 @@ func checkElasticsearchRequestBlocked(analysis *esanalysis.RequestAnalysis) erro
 	return nil
 }
 
-// getTableObjectSchema retrieves the ObjectSchema for a table/collection/index/container
-// by name from the database config. This is the shared implementation for all document
-// databases (CosmosDB containers, MongoDB collections, Elasticsearch indices).
+// getTableObjectSchema returns the ObjectSchema of a CosmosDB container, nil
+// when it has none.
 func getTableObjectSchema(ctx context.Context, stores *store.Store, instanceID, databaseName, tableName string) (*storepb.ObjectSchema, error) {
-	dbMetadata, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    common.GetWorkspaceIDFromContext(ctx),
-		InstanceID:   instanceID,
-		DatabaseName: databaseName,
-	})
+	_, config, err := loadDocumentDatabase(ctx, stores, instanceID, databaseName)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get database schema: %q", databaseName)
+		return nil, err
 	}
-
-	if dbMetadata == nil {
-		return nil, nil
-	}
-
-	for _, schema := range dbMetadata.GetConfig().GetSchemas() {
+	for _, schema := range config.GetSchemas() {
 		for _, table := range schema.GetTables() {
 			if table.GetName() == tableName {
 				return table.GetObjectSchema(), nil
@@ -1402,27 +795,4 @@ func getTableObjectSchema(ctx context.Context, stores *store.Store, instanceID, 
 	}
 
 	return nil, nil
-}
-
-// objectSchemaHasSemanticTypes recursively checks if any node in the ObjectSchema has a semantic type set.
-func objectSchemaHasSemanticTypes(os *storepb.ObjectSchema) bool {
-	if os == nil {
-		return false
-	}
-	if os.SemanticType != "" {
-		return true
-	}
-	if sk := os.GetStructKind(); sk != nil {
-		for _, prop := range sk.GetProperties() {
-			if objectSchemaHasSemanticTypes(prop) {
-				return true
-			}
-		}
-	}
-	if ak := os.GetArrayKind(); ak != nil {
-		if objectSchemaHasSemanticTypes(ak.GetKind()) {
-			return true
-		}
-	}
-	return false
 }

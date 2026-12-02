@@ -304,8 +304,7 @@ func TestWorkspaceInstanceResourceNames(t *testing.T) {
 	require.Equal(t, "instance-1", instanceID)
 	require.Equal(t, "database-1", databaseID)
 
-	revision := FormatRevision("instance-1", "database-1", "revision-1")
-	require.Equal(t, "instances/instance-1/databases/database-1/revisions/revision-1", revision)
+	revision := "instances/instance-1/databases/database-1/revisions/revision-1"
 	instanceID, databaseID, revisionID, err := GetInstanceDatabaseRevisionID(revision)
 	require.NoError(t, err)
 	require.Equal(t, "instance-1", instanceID)
@@ -337,8 +336,7 @@ func TestProjectInstanceResourceNames(t *testing.T) {
 	require.Equal(t, "instance-1", instanceID)
 	require.Equal(t, "database-1", databaseID)
 
-	revision := FormatProjectRevision("project-1", "instance-1", "database-1", "revision-1")
-	require.Equal(t, "projects/project-1/instances/instance-1/databases/database-1/revisions/revision-1", revision)
+	revision := "projects/project-1/instances/instance-1/databases/database-1/revisions/revision-1"
 	projectID, instanceID, databaseID, revisionID, err := GetProjectIDInstanceDatabaseRevisionID(revision)
 	require.NoError(t, err)
 	require.Equal(t, "project-1", projectID)

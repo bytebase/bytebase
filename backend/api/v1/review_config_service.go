@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	"github.com/bytebase/omni/v1review"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -14,7 +15,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
-	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -377,11 +377,8 @@ func validateSQLReviewRule(rule *v1pb.SQLReviewRule) error {
 		}
 		// If format is set, validate template tokens
 		if payload.Format != "" {
-			tokens, _ := advisor.ParseTemplateTokens(payload.Format)
-			for _, token := range tokens {
-				if _, ok := advisor.TemplateNamingTokens[ruleType][token]; !ok {
-					return errors.Errorf("invalid template token %s for rule %s", token, ruleType)
-				}
+			if token := v1review.UnknownTemplateToken(ruleType.String(), payload.Format); token != "" {
+				return errors.Errorf("invalid template token %s for rule %s", token, ruleType)
 			}
 		}
 		// If maxLength is set, validate it's positive (maxLength == 0 means not set)

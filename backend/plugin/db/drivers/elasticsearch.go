@@ -4,14 +4,11 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"net/url"
 	"strings"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
 	odriver "github.com/bytebase/omni/driver"
-	esdriver "github.com/bytebase/omni/elasticsearch/driver"
+	elasticsearchdriver "github.com/bytebase/omni/elasticsearch/driver"
 	"github.com/pkg/errors"
-	"google.golang.org/protobuf/proto"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -22,60 +19,47 @@ import (
 // elasticsearchSpec opens without reaching the endpoint, though an SSH data
 // source dials its jump host and an AWS IAM login resolves its credentials.
 var elasticsearchSpec = spec{
-	explainFormats: esdriver.ExplainFormats(),
-	open:           elasticsearchOpen,
-	adapter:        util.AdapterOptions{WithInstanceMetadata: true},
-	query:          elasticsearchQuery,
+	explainFormats: elasticsearchdriver.ExplainFormats(),
+	config:         elasticsearchConfig,
+	open: func(ctx context.Context, cfg odriver.Config, config db.ConnectionConfig) (odriver.Driver, error) {
+		if !isOpenSearchIAM(config.DataSource) {
+			return elasticsearchdriver.Open(ctx, cfg)
+		}
+		sigV4, err := openSearchSigV4(ctx, config)
+		if err != nil {
+			return nil, err
+		}
+		return elasticsearchdriver.Open(ctx, cfg, elasticsearchdriver.Options{OpenSearch: true, SigV4: sigV4})
+	},
+	query: elasticsearchQuery,
 	ping: func(ctx context.Context, d *Driver) error {
-		if err := d.OmniAdapter.Ping(ctx); err != nil {
+		if err := d.Driver.Ping(ctx); err != nil {
 			return openSearchConnectionError(d.config.DataSource, err)
 		}
 		return nil
 	},
 }
 
-func elasticsearchOpen(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
-	dataSource := config.DataSource
-	cfg := odriver.Config{
-		Host: elasticsearchHost(dataSource),
-		Port: dataSource.GetPort(),
-	}
-	if elasticsearchSecure(dataSource) {
-		tlsConfig, err := elasticsearchTLSConfig(dataSource)
-		if err != nil {
-			return nil, err
+func elasticsearchConfig(_ context.Context, d *Driver, config db.ConnectionConfig) (odriver.Config, error) {
+	ds := config.DataSource
+	cfg := baseConfig(config)
+	if elasticsearchSecure(ds) {
+		cfg.TLS = func(host string) (*tls.Config, error) {
+			return elasticsearchTLSConfig(ds, host)
 		}
-		cfg.TLS = func(string) (*tls.Config, error) { return tlsConfig, nil }
 	}
-	if !isOpenSearchIAM(dataSource) {
-		cfg.User = dataSource.GetUsername()
-		cfg.Password = config.Password
-		if err := util.SetupSSHDial(dataSource, &cfg, &d.OmniAdapter, true); err != nil {
-			return nil, err
-		}
-		return esdriver.Open(ctx, cfg, esdriver.Options{})
+	if isOpenSearchIAM(ds) {
+		cfg.User, cfg.Password = "", ""
+		return cfg, nil
 	}
-	sigV4, err := openSearchSigV4(ctx, config)
-	if err != nil {
-		return nil, err
-	}
-	return esdriver.Open(ctx, cfg, esdriver.Options{OpenSearch: true, SigV4: sigV4})
+	err := d.tunnel(ds, &cfg, true)
+	return cfg, err
 }
 
 // isOpenSearchIAM reports whether the endpoint is a managed OpenSearch domain
 // reached with SigV4.
 func isOpenSearchIAM(dataSource *storepb.DataSource) bool {
 	return dataSource.GetAuthenticationType() == storepb.DataSource_AWS_RDS_IAM
-}
-
-// elasticsearchHost is the host with its port glued on when the host carries
-// its own scheme: the contract then ignores Config.Port.
-func elasticsearchHost(dataSource *storepb.DataSource) string {
-	host := dataSource.GetHost()
-	if port := dataSource.GetPort(); port != "" && strings.Contains(host, "://") {
-		return host + ":" + port
-	}
-	return host
 }
 
 // elasticsearchSecure reports whether the endpoint is reached over https:
@@ -87,29 +71,18 @@ func elasticsearchSecure(dataSource *storepb.DataSource) bool {
 		strings.HasPrefix(strings.ToLower(strings.TrimSpace(dataSource.GetHost())), "https://")
 }
 
-// elasticsearchTLSConfig returns the TLS settings the endpoint is verified
-// with. A data source with no TLS settings encrypts without verifying, and a CA
-// certificate joins the endpoint's roots whether or not verification is on.
-func elasticsearchTLSConfig(dataSource *storepb.DataSource) (*tls.Config, error) {
-	// The certificate is checked against the host's name, so a host that
-	// carries its own scheme and port is checked by the name inside it.
-	if host := dataSource.GetHost(); strings.Contains(host, "://") {
-		u, err := url.Parse(strings.TrimSpace(host))
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to parse address %q", host)
-		}
-		dataSource = proto.CloneOf(dataSource)
-		dataSource.Host = u.Hostname()
-	}
-	tlsConfig, err := util.GetTLSConfig(dataSource)
+// elasticsearchTLSConfig returns the TLS settings host is verified with. A data
+// source with no TLS settings encrypts without verifying, and a CA certificate
+// joins the endpoint's roots whether or not verification is on.
+func elasticsearchTLSConfig(ds *storepb.DataSource, host string) (*tls.Config, error) {
+	tlsConfig, err := util.GetTLSConfigForHost(ds, host)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to get TLS config")
+		return nil, err
 	}
 	if tlsConfig == nil {
 		tlsConfig = &tls.Config{InsecureSkipVerify: true}
 	}
-	tlsConfig.MinVersion = tls.VersionTLS12
-	if ca := dataSource.GetSslCa(); ca != "" {
+	if ca := ds.GetSslCa(); ca != "" {
 		if tlsConfig.RootCAs == nil {
 			tlsConfig.RootCAs = x509.NewCertPool()
 		}
@@ -122,7 +95,7 @@ func elasticsearchTLSConfig(dataSource *storepb.DataSource) (*tls.Config, error)
 
 // openSearchSigV4 resolves the AWS credentials a managed OpenSearch domain's
 // requests are signed with, failing here rather than on the first request.
-func openSearchSigV4(ctx context.Context, config db.ConnectionConfig) (*esdriver.SigV4, error) {
+func openSearchSigV4(ctx context.Context, config db.ConnectionConfig) (*elasticsearchdriver.SigV4, error) {
 	if config.DataSource.GetRegion() == "" {
 		return nil, errors.New("region is required for AWS IAM authentication")
 	}
@@ -130,13 +103,10 @@ func openSearchSigV4(ctx context.Context, config db.ConnectionConfig) (*esdriver
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := awsCfg.Credentials.(*aws.CredentialsCache); !ok {
-		awsCfg.Credentials = aws.NewCredentialsCache(awsCfg.Credentials)
-	}
 	if _, err := awsCfg.Credentials.Retrieve(ctx); err != nil {
 		return nil, errors.Wrap(err, "failed to retrieve AWS credentials")
 	}
-	return &esdriver.SigV4{Region: awsCfg.Region, Credentials: awsCfg.Credentials}, nil
+	return &elasticsearchdriver.SigV4{Region: awsCfg.Region, Credentials: awsCfg.Credentials}, nil
 }
 
 // openSearchConnectionError names what a managed OpenSearch domain's refusal
@@ -162,36 +132,12 @@ func openSearchConnectionError(dataSource *storepb.DataSource, err error) error 
 // elasticsearchQuery runs each request of a read-only script. A request that
 // fails fails the call, so the results before it are not answered either.
 func elasticsearchQuery(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-	stmtResults, err := d.QueryEphemeralSession(ctx, statement, odriver.QueryOptions{
-		Explain:        queryContext.Explain,
-		MaxResultBytes: queryContext.MaximumSQLResultSize,
-	})
+	results, err := d.querySession(ctx, statement, queryOptions(queryContext))
+	if err == nil {
+		err = firstError(results)
+	}
 	if err != nil {
 		return nil, err
 	}
-	var results []*v1pb.QueryResult
-	for _, stmtResult := range stmtResults {
-		if stmtResult.Err != nil {
-			return nil, stmtResult.Err
-		}
-		results = append(results, util.OmniResultToQueryResultWith(stmtResult, queryContext.MaximumSQLResultSize, util.QueryResultOptions{
-			SkipColumnTypes:    true,
-			TypedExplainPlan:   true,
-			IncludePlanContent: true,
-			TruncatedWins:      true,
-			// Every answer is text: a JSON value re-encoded, or the body as the
-			// endpoint wrote it.
-			ConvertValue: func(value odriver.Value) *v1pb.RowValue {
-				switch value.Kind {
-				case odriver.Null:
-					return util.NullRowValue
-				case odriver.String:
-					return stringValue(value.String)
-				default:
-					return printedValue(value)
-				}
-			},
-		}))
-	}
-	return results, nil
+	return d.spec.queryResults(results, queryContext.MaximumSQLResultSize), nil
 }

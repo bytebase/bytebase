@@ -713,7 +713,7 @@ func TestToolGuidanceNamesOnlyServedToolsAndOperations(t *testing.T) {
 		for _, match := range operationID.FindAllStringSubmatch(text, -1) {
 			endpoint, ok := idx.GetEndpoint(match[1])
 			require.True(t, ok, "%s names operation %q, which call_api cannot resolve", source, match[1])
-			class, err := auth.MCPMethodClassOfProcedure(endpoint.Path)
+			class, _, err := auth.MCPAnnotationsOfProcedure(endpoint.Path)
 			require.NoError(t, err)
 			require.False(t, auth.MCPClassIsRefused(class), "%s names operation %q, which is %v: no MCP session can call it", source, match[1], class)
 		}

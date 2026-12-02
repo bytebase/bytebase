@@ -1,41 +1,10 @@
 package db
 
-import (
-	"strings"
-
-	odriver "github.com/bytebase/omni/driver"
-	"github.com/pkg/errors"
-)
+import odriver "github.com/bytebase/omni/driver"
 
 // Prober is a driver's probe: the statement a rule runs to read the engine's
 // plan or dry run, in a transaction the driver rolls back.
 type Prober = odriver.Prober
-
-// ProbePlan is result read as one JSON plan: every text cell of every row, in
-// order, for an engine that splits its plan across rows.
-func ProbePlan(result *odriver.Result) (string, error) {
-	var plan strings.Builder
-	cells := 0
-	if result != nil {
-		for _, row := range result.Rows {
-			for _, cell := range row {
-				switch cell.Kind {
-				case odriver.String:
-					plan.WriteString(cell.String)
-				case odriver.Bytes:
-					plan.Write(cell.Bytes)
-				default:
-					continue
-				}
-				cells++
-			}
-		}
-	}
-	if cells == 0 {
-		return "", errors.New("the probe result has no cell to read as a plan")
-	}
-	return plan.String(), nil
-}
 
 // RowEstimator is a driver's planner estimate of the rows a change modifies.
 type RowEstimator = odriver.RowEstimator

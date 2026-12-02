@@ -31,9 +31,11 @@ const (
 // The explain request owns the EXPLAIN clause. A statement that already asks for
 // a plan is rebuilt around the statement it plans, so the request's format
 // replaces the caller's own options and no request ever plans a plan. The one
-// refusal is a caller's EXPLAIN ANALYZE: see ErrExplainAnalyzeExecutes. Where the
-// engine's parser cannot say which statement is planned, the statement is
-// returned unchanged rather than wrapped in a second EXPLAIN.
+// refusal is a caller's EXPLAIN ANALYZE, which omni's ErrExplainAnalyzeExecutes
+// reports: that statement plans by executing what it plans, which an explain
+// request never does. Where the engine's parser cannot say which statement is
+// planned, the statement is returned unchanged rather than wrapped in a second
+// EXPLAIN.
 //
 // It fails for an engine that does not plan by prefixing EXPLAIN, and so does not
 // execute the statement it plans — Oracle (EXPLAIN PLAN FOR), SQL Server (SET
@@ -41,22 +43,16 @@ const (
 // all. Those drivers produce a plan on their own and never ask; a caller that
 // cannot tell which kind of engine it holds asks HasExplainStatement first.
 func ExplainStatement(engine storepb.Engine, statement string, format ExplainFormat) (string, error) {
-	f := engines[engine].Explain
-	if f == nil {
+	explainer, ok := capability[omnianalysis.Explainer](engine)
+	if !ok {
 		return "", errors.Errorf("%s does not plan a statement by prefixing EXPLAIN", engine)
 	}
-	return f(statement, format)
+	return explainer.Explain(statement, format)
 }
 
 // HasExplainStatement reports whether engine plans a statement by prefixing
 // EXPLAIN to it, which is what makes the statement that runs something other than
 // the one the caller holds.
 func HasExplainStatement(engine storepb.Engine) bool {
-	return engines[engine].Explain != nil
+	return has[omnianalysis.Explainer](engine)
 }
-
-// ErrExplainAnalyzeExecutes is what an engine returns for a caller's own EXPLAIN
-// ANALYZE. That statement plans by executing what it plans, which an explain
-// request never does, and planning it without the ANALYZE would quietly answer a
-// question the caller did not ask.
-var ErrExplainAnalyzeExecutes = omnianalysis.ErrExplainAnalyzeExecutes

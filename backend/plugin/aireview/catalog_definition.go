@@ -2,6 +2,7 @@ package aireview
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -29,7 +30,11 @@ func (c *catalogTools) index() []*catalogObject {
 func (c *catalogTools) indexDatabase() {
 	for _, trigger := range c.schema.GetEventTriggers() {
 		c.objects = append(c.objects, &catalogObject{kind: kindEventTrigger, name: trigger.GetName(), render: func() string {
-			return join(plainEventTrigger(trigger), extensionMember(trigger.GetSkipDump()), plainComment("", trigger.GetComment()))
+			definition := trigger.GetDefinition()
+			if !trigger.GetEnabled() {
+				definition += "\nDISABLED"
+			}
+			return join(definition, extensionMember(trigger.GetSkipDump()), plainFact("COMMENT", trigger.GetComment()))
 		}})
 	}
 	for _, link := range c.schema.GetLinkedDatabases() {
@@ -39,7 +44,7 @@ func (c *catalogTools) indexDatabase() {
 				definition += " CONNECT TO " + ident(username)
 			}
 			if host := link.GetHost(); host != "" {
-				definition += " USING " + sqlStrings([]string{host})
+				definition += " USING " + sqlString(host)
 			}
 			return definition
 		}})
@@ -47,7 +52,7 @@ func (c *catalogTools) indexDatabase() {
 	for _, extension := range c.schema.GetExtensions() {
 		c.objects = append(c.objects, &catalogObject{kind: kindExtension, schema: extension.GetSchema(), name: extension.GetName(), render: func() string {
 			definition := fmt.Sprintf("EXTENSION %s VERSION %s", qualify(extension.GetSchema(), extension.GetName()), extension.GetVersion())
-			return join(definition, plainComment("", extension.GetDescription()))
+			return join(definition, plainFact("COMMENT", extension.GetDescription()))
 		}})
 	}
 }
@@ -63,21 +68,27 @@ func (c *catalogTools) indexSchema(s *metadatapb.SchemaMetadata) {
 			if owner := s.GetOwner(); owner != "" {
 				definition += " OWNER " + owner
 			}
-			return join(definition, extensionMember(s.GetSkipDump()), plainComment("", s.GetComment()))
+			return join(definition, extensionMember(s.GetSkipDump()), plainFact("COMMENT", s.GetComment()))
 		}})
 	}
-	add := func(kind string, name string, signature string, statistics *tableStatistics, render func() string) {
-		c.objects = append(c.objects, &catalogObject{kind: kind, schema: schemaName, name: name, signature: signature, statistics: statistics, render: render})
+	add := func(kind string, object interface{ GetName() string }, render func() string) {
+		entry := &catalogObject{kind: kind, schema: schemaName, name: object.GetName(), render: render}
+		if routine, ok := object.(interface{ GetSignature() string }); ok {
+			entry.signature = routine.GetSignature()
+		}
+		if table, ok := object.(*metadatapb.TableMetadata); ok {
+			entry.statistics = c.statisticsOf(table)
+		}
+		c.objects = append(c.objects, entry)
 	}
 	// addMember is add for a kind PostgreSQL marks when an extension owns the
 	// object. The schema renderers do not write the mark, so it follows the
 	// definition.
-	addMember := func(kind string, name string, signature string, statistics *tableStatistics, skipDump bool, render func() string) {
-		if skipDump {
-			definition := render
-			render = func() string { return join(definition(), extensionMember(true)) }
-		}
-		add(kind, name, signature, statistics, render)
+	addMember := func(kind string, object interface {
+		GetName() string
+		GetSkipDump() bool
+	}, render func() string) {
+		add(kind, object, func() string { return join(render(), extensionMember(object.GetSkipDump())) })
 	}
 	owned := make(map[string][]*metadatapb.SequenceMetadata)
 	for _, sequence := range s.GetSequences() {
@@ -86,95 +97,80 @@ func (c *catalogTools) indexSchema(s *metadatapb.SchemaMetadata) {
 		}
 	}
 	for _, table := range s.GetTables() {
-		addMember(kindTable, table.GetName(), "", statisticsOf(c.syncedStatistics(), table), table.GetSkipDump(), func() string {
-			return c.tableDefinition(schemaName, table, owned[table.GetName()])
-		})
+		addMember(kindTable, table, func() string { return c.tableDefinition(schemaName, table, owned[table.GetName()]) })
 	}
 	for _, table := range s.GetExternalTables() {
-		add(kindExternalTable, table.GetName(), "", nil, func() string {
+		add(kindExternalTable, table, func() string {
 			return join(plainExternalTable(c.engine, schemaName, table), columnComments(table.GetColumns()))
 		})
 	}
 	for _, view := range s.GetViews() {
-		addMember(kindView, view.GetName(), "", nil, view.GetSkipDump(), func() string { return c.viewDefinition(schemaName, view) })
+		addMember(kindView, view, func() string { return c.viewDefinition(schemaName, view) })
 	}
 	for _, view := range s.GetMaterializedViews() {
-		addMember(kindMaterializedView, view.GetName(), "", nil, view.GetSkipDump(), func() string { return c.materializedViewDefinition(schemaName, view) })
+		addMember(kindMaterializedView, view, func() string { return c.materializedViewDefinition(schemaName, view) })
 	}
 	for _, function := range s.GetFunctions() {
-		addMember(kindFunction, function.GetName(), function.GetSignature(), nil, function.GetSkipDump(), func() string {
-			render := func(function *metadatapb.FunctionMetadata) (string, error) {
-				return schema.GetFunctionDefinition(c.engine, schemaName, function)
-			}
+		addMember(kindFunction, function, func() string {
 			type functionpb = metadatapb.FunctionMetadata
 			// Each creation setting is its own part, so one a renderer
 			// leaves out, such as MySQL's database collation, is still shown.
-			return complete(function, render, function.GetDefinition,
-				extra[*functionpb]{strip: func(f *functionpb) { f.SqlMode = "" }, text: contextLine("sql_mode", function.GetSqlMode())},
-				extra[*functionpb]{strip: func(f *functionpb) { f.CharacterSetClient = "" }, text: contextLine("character_set_client", function.GetCharacterSetClient())},
-				extra[*functionpb]{strip: func(f *functionpb) { f.CollationConnection = "" }, text: contextLine("collation_connection", function.GetCollationConnection())},
-				extra[*functionpb]{strip: func(f *functionpb) { f.DatabaseCollation = "" }, text: contextLine("database_collation", function.GetDatabaseCollation())},
-				extra[*functionpb]{strip: func(f *functionpb) { f.Comment = "" }, text: plainComment("", function.GetComment())},
+			return complete(c.engine, schemaName, function, schema.GetFunctionDefinition, function.GetDefinition(),
+				extra[*functionpb]{strip: func(f *functionpb) { f.SqlMode = "" }, text: createdWith("sql_mode", function.GetSqlMode())},
+				extra[*functionpb]{strip: func(f *functionpb) { f.CharacterSetClient = "" }, text: createdWith("character_set_client", function.GetCharacterSetClient())},
+				extra[*functionpb]{strip: func(f *functionpb) { f.CollationConnection = "" }, text: createdWith("collation_connection", function.GetCollationConnection())},
+				extra[*functionpb]{strip: func(f *functionpb) { f.DatabaseCollation = "" }, text: createdWith("database_collation", function.GetDatabaseCollation())},
+				extra[*functionpb]{strip: func(f *functionpb) { f.Comment = "" }, text: plainFact("COMMENT", function.GetComment())},
 			)
 		})
 	}
 	for _, procedure := range s.GetProcedures() {
-		addMember(kindProcedure, procedure.GetName(), procedure.GetSignature(), nil, procedure.GetSkipDump(), func() string {
-			render := func(procedure *metadatapb.ProcedureMetadata) (string, error) {
-				return schema.GetProcedureDefinition(c.engine, schemaName, procedure)
-			}
+		addMember(kindProcedure, procedure, func() string {
 			type procedurepb = metadatapb.ProcedureMetadata
-			return complete(procedure, render, procedure.GetDefinition,
-				extra[*procedurepb]{strip: func(p *procedurepb) { p.SqlMode = "" }, text: contextLine("sql_mode", procedure.GetSqlMode())},
-				extra[*procedurepb]{strip: func(p *procedurepb) { p.CharacterSetClient = "" }, text: contextLine("character_set_client", procedure.GetCharacterSetClient())},
-				extra[*procedurepb]{strip: func(p *procedurepb) { p.CollationConnection = "" }, text: contextLine("collation_connection", procedure.GetCollationConnection())},
-				extra[*procedurepb]{strip: func(p *procedurepb) { p.DatabaseCollation = "" }, text: contextLine("database_collation", procedure.GetDatabaseCollation())},
-				extra[*procedurepb]{strip: func(p *procedurepb) { p.Comment = "" }, text: plainComment("", procedure.GetComment())},
+			// Each creation setting is its own part, so one a renderer
+			// leaves out, such as MySQL's database collation, is still shown.
+			return complete(c.engine, schemaName, procedure, schema.GetProcedureDefinition, procedure.GetDefinition(),
+				extra[*procedurepb]{strip: func(p *procedurepb) { p.SqlMode = "" }, text: createdWith("sql_mode", procedure.GetSqlMode())},
+				extra[*procedurepb]{strip: func(p *procedurepb) { p.CharacterSetClient = "" }, text: createdWith("character_set_client", procedure.GetCharacterSetClient())},
+				extra[*procedurepb]{strip: func(p *procedurepb) { p.CollationConnection = "" }, text: createdWith("collation_connection", procedure.GetCollationConnection())},
+				extra[*procedurepb]{strip: func(p *procedurepb) { p.DatabaseCollation = "" }, text: createdWith("database_collation", procedure.GetDatabaseCollation())},
+				extra[*procedurepb]{strip: func(p *procedurepb) { p.Comment = "" }, text: plainFact("COMMENT", procedure.GetComment())},
 			)
 		})
 	}
 	for _, sequence := range s.GetSequences() {
-		addMember(kindSequence, sequence.GetName(), "", nil, sequence.GetSkipDump(), func() string {
-			render := func(sequence *metadatapb.SequenceMetadata) (string, error) {
-				return schema.GetSequenceDefinition(c.engine, schemaName, sequence)
-			}
-			plain := func() string { return plainSequence(schemaName, sequence) }
-			return complete(sequence, render, plain,
-				extra[*metadatapb.SequenceMetadata]{
-					strip: func(sequence *metadatapb.SequenceMetadata) { sequence.Comment = "" },
-					text:  plainComment("", sequence.GetComment()),
-				},
+		addMember(kindSequence, sequence, func() string {
+			type sequencepb = metadatapb.SequenceMetadata
+			return complete(c.engine, schemaName, sequence, schema.GetSequenceDefinition, plainSequence(schemaName, sequence),
+				extra[*sequencepb]{strip: func(s *sequencepb) { s.Comment = "" }, text: plainFact("COMMENT", sequence.GetComment())},
 				// The position as of the sync, which the definition does not
 				// carry.
-				extra[*metadatapb.SequenceMetadata]{
-					strip: func(sequence *metadatapb.SequenceMetadata) { sequence.LastValue = "" },
-					text:  plainFact("LAST VALUE AT SYNC", sequence.GetLastValue()),
-				},
+				extra[*sequencepb]{strip: func(s *sequencepb) { s.LastValue = "" }, text: plainFact("LAST VALUE AT SYNC", sequence.GetLastValue())},
 			)
 		})
 	}
 	for _, pkg := range s.GetPackages() {
-		add(kindPackage, pkg.GetName(), "", nil, pkg.GetDefinition)
+		add(kindPackage, pkg, pkg.GetDefinition)
 	}
 	for _, event := range s.GetEvents() {
-		add(kindEvent, event.GetName(), "", nil, func() string {
-			context := creationContext{sqlMode: event.GetSqlMode(), characterSetClient: event.GetCharacterSetClient(), collationConnection: event.GetCollationConnection(), timeZone: event.GetTimeZone()}
-			return join(event.GetDefinition(), context.text(), plainComment("", event.GetComment()))
+		add(kindEvent, event, func() string {
+			context := createdWith("sql_mode", event.GetSqlMode(), "character_set_client", event.GetCharacterSetClient(), "collation_connection", event.GetCollationConnection(), "time_zone", event.GetTimeZone())
+			return join(event.GetDefinition(), context, plainFact("COMMENT", event.GetComment()))
 		})
 	}
 	for _, stream := range s.GetStreams() {
-		add(kindStream, stream.GetName(), "", nil, func() string {
+		add(kindStream, stream, func() string {
 			// The definition is the stream's DDL, which says neither who owns
 			// it nor whether it went stale.
 			var stale string
 			if stream.GetStale() {
 				stale = "STALE: the stream can no longer return the changes since its offset"
 			}
-			return join(stream.GetDefinition(), plainFact("OWNER", stream.GetOwner()), stale, plainComment("", stream.GetComment()))
+			return join(stream.GetDefinition(), plainFact("OWNER", stream.GetOwner()), stale, plainFact("COMMENT", stream.GetComment()))
 		})
 	}
 	for _, task := range s.GetTasks() {
-		add(kindTask, task.GetName(), "", nil, func() string {
+		add(kindTask, task, func() string {
 			// The definition is the task's DDL, which says neither who owns
 			// it nor whether it is running.
 			var state string
@@ -185,29 +181,31 @@ func (c *catalogTools) indexSchema(s *metadatapb.SchemaMetadata) {
 				state = "STATE: suspended"
 			default:
 			}
-			return join(task.GetDefinition(), plainFact("OWNER", task.GetOwner()), state, plainComment("", task.GetComment()))
+			return join(task.GetDefinition(), plainFact("OWNER", task.GetOwner()), state, plainFact("COMMENT", task.GetComment()))
 		})
 	}
 	for _, enum := range s.GetEnumTypes() {
-		addMember(kindEnumType, enum.GetName(), "", nil, enum.GetSkipDump(), func() string {
-			definition := fmt.Sprintf("ENUM TYPE %s: %s", qualify(schemaName, enum.GetName()), sqlStrings(enum.GetValues()))
-			return join(definition, plainComment("", enum.GetComment()))
+		addMember(kindEnumType, enum, func() string {
+			definition := fmt.Sprintf("ENUM TYPE %s: %s", qualify(schemaName, enum.GetName()), list(enum.GetValues(), ", ", sqlString))
+			return join(definition, plainFact("COMMENT", enum.GetComment()))
 		})
 	}
 	for _, composite := range s.GetCompositeTypes() {
-		addMember(kindCompositeType, composite.GetName(), "", nil, composite.GetSkipDump(), func() string {
-			attributes := make([]string, 0, len(composite.GetAttributes()))
-			comments := []string{plainComment("", composite.GetComment())}
-			for _, attribute := range composite.GetAttributes() {
+		addMember(kindCompositeType, composite, func() string {
+			attributes := list(composite.GetAttributes(), ", ", func(attribute *metadatapb.CompositeTypeAttribute) string {
 				text := ident(attribute.GetName()) + " " + attribute.GetType()
 				if collation := attribute.GetCollation(); collation != "" {
 					text += " COLLATE " + collation
 				}
-				attributes = append(attributes, text)
-				comments = append(comments, plainComment("ATTRIBUTE "+ident(attribute.GetName()), attribute.GetComment()))
-			}
-			definition := fmt.Sprintf("COMPOSITE TYPE %s (%s)", qualify(schemaName, composite.GetName()), strings.Join(attributes, ", "))
-			return join(definition, lines(comments))
+				return text
+			})
+			comments := list(composite.GetAttributes(), "\n", func(attribute *metadatapb.CompositeTypeAttribute) string {
+				return plainFact("COMMENT ON ATTRIBUTE "+ident(attribute.GetName()), attribute.GetComment())
+			})
+			return join(
+				fmt.Sprintf("COMPOSITE TYPE %s (%s)", qualify(schemaName, composite.GetName()), attributes),
+				plainFact("COMMENT", composite.GetComment())+"\n"+comments,
+			)
 		})
 	}
 }
@@ -215,8 +213,8 @@ func (c *catalogTools) indexSchema(s *metadatapb.SchemaMetadata) {
 // statisticsOf returns the statistics the sync holds of a table. A value the
 // engine's sync reads is shown even when it reads 0. Another value is shown
 // only when it is not 0, because 0 is also what an unread value holds.
-func statisticsOf(synced statisticsSynced, table *metadatapb.TableMetadata) *tableStatistics {
-	rows, data, index := synced.rows, synced.data, synced.index
+func (c *catalogTools) statisticsOf(table *metadatapb.TableMetadata) *tableStatistics {
+	rows, data, index := c.syncedStatistics()
 	value := func(synced bool, v int64) *int64 {
 		if !synced && v == 0 {
 			return nil
@@ -234,28 +232,22 @@ func statisticsOf(synced statisticsSynced, table *metadatapb.TableMetadata) *tab
 	return statistics
 }
 
-// statisticsSynced says which table statistics a sync reads.
-type statisticsSynced struct{ rows, data, index bool }
-
 // syncedStatistics reports which table statistics the sync of this database
 // reads. Redshift reads the row count and writes 0 for the sizes, and reads
 // nothing for a datashare database.
-func (c *catalogTools) syncedStatistics() statisticsSynced {
+func (c *catalogTools) syncedStatistics() (rows, data, index bool) {
 	switch c.engine {
 	case storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE,
 		storepb.Engine_TIDB, storepb.Engine_STARROCKS, storepb.Engine_DORIS, storepb.Engine_MONGODB:
-		return statisticsSynced{rows: true, data: true, index: true}
+		return true, true, true
 	case storepb.Engine_SNOWFLAKE, storepb.Engine_CLICKHOUSE, storepb.Engine_BIGQUERY, storepb.Engine_HIVE, storepb.Engine_ELASTICSEARCH:
-		return statisticsSynced{rows: true, data: true}
+		return true, true, false
 	case storepb.Engine_REDSHIFT:
-		if c.schema.GetDatashare() {
-			return statisticsSynced{}
-		}
-		return statisticsSynced{rows: true}
+		return !c.schema.GetDatashare(), false, false
 	case storepb.Engine_MSSQL, storepb.Engine_ORACLE, storepb.Engine_COCKROACHDB, storepb.Engine_DYNAMODB:
-		return statisticsSynced{rows: true}
+		return true, false, false
 	default:
-		return statisticsSynced{}
+		return false, false, false
 	}
 }
 
@@ -274,11 +266,11 @@ type extra[T proto.Message] struct {
 // plain listing and every extra. The test is a second rendering because the
 // text of an extra can stand in the definition for another reason, as a
 // comment that repeats a name does.
-func complete[T proto.Message](object T, render func(T) (string, error), plain func() string, extras ...extra[T]) string {
-	definition, err := render(object)
+func complete[T proto.Message](engine storepb.Engine, schemaName string, object T, render func(storepb.Engine, string, T) (string, error), plain string, extras ...extra[T]) string {
+	definition, err := render(engine, schemaName, object)
 	rendered := err == nil && strings.TrimSpace(definition) != ""
 	if !rendered {
-		definition = plain()
+		definition = plain
 	}
 	parts := []string{definition}
 	for _, extra := range extras {
@@ -288,7 +280,7 @@ func complete[T proto.Message](object T, render func(T) (string, error), plain f
 		if rendered {
 			bare := proto.CloneOf(object)
 			extra.strip(bare)
-			if without, err := render(bare); err != nil || without != definition {
+			if without, err := render(engine, schemaName, bare); err != nil || without != definition {
 				continue
 			}
 		}
@@ -298,122 +290,101 @@ func complete[T proto.Message](object T, render func(T) (string, error), plain f
 }
 
 func (c *catalogTools) tableDefinition(schemaName string, table *metadatapb.TableMetadata, owned []*metadatapb.SequenceMetadata) string {
-	type tablepb = metadatapb.TableMetadata
+	type (
+		tablepb  = metadatapb.TableMetadata
+		columnpb = metadatapb.ColumnMetadata
+		indexpb  = metadatapb.IndexMetadata
+	)
 	// The renderer writes the ownership of every sequence it is given, so it
 	// gets the ones this table owns.
-	render := func(table *tablepb) (string, error) {
-		return schema.GetTableDefinition(c.engine, schemaName, table, owned)
+	render := func(engine storepb.Engine, schemaName string, table *tablepb) (string, error) {
+		return schema.GetTableDefinition(engine, schemaName, table, owned)
 	}
-	plain := func() string { return plainTable(c.engine, schemaName, table) }
 	parts := []extra[*tablepb]{
 		{strip: func(table *tablepb) { table.Indexes = nil }, text: plainIndexes(table.GetIndexes(), table.GetColumns())},
 		{strip: func(table *tablepb) { table.ForeignKeys = nil }, text: plainForeignKeys(table.GetForeignKeys())},
-		{strip: func(table *tablepb) { table.CheckConstraints = nil }, text: plainCheckConstraints(table.GetCheckConstraints())},
-		{strip: func(table *tablepb) { table.ExcludeConstraints = nil }, text: plainExcludeConstraints(table.GetExcludeConstraints())},
+		{strip: func(table *tablepb) { table.CheckConstraints = nil }, text: plainConstraints("CHECK", table.GetCheckConstraints())},
+		{strip: func(table *tablepb) { table.ExcludeConstraints = nil }, text: plainConstraints("EXCLUDE", table.GetExcludeConstraints())},
 		{strip: func(table *tablepb) { table.Partitions = nil }, text: plainPartitions(table.GetPartitions())},
 		{strip: func(table *tablepb) { table.Rules = nil }, text: plainRules(table.GetRules())},
-		{strip: func(table *tablepb) { enableRules(table.GetRules()) }, text: disabledRules(table.GetRules())},
-		{strip: func(table *tablepb) { table.Comment = "" }, text: plainComment("", table.GetComment())},
+		{strip: func(table *tablepb) { each(table.GetRules(), enableRule) }, text: disabledRules(table.GetRules())},
+		{strip: func(table *tablepb) { table.Comment = "" }, text: plainFact("COMMENT", table.GetComment())},
 		{strip: func(table *tablepb) { table.Owner = "" }, text: plainFact("OWNER", table.GetOwner())},
-		{strip: func(table *tablepb) { showIndexes(table.GetIndexes()) }, text: invisibleIndexes(c.engine, table.GetIndexes())},
-		{strip: func(table *tablepb) { stripDefaultConstraintNames(table.GetColumns()) }, text: defaultConstraintNames(table.GetColumns())},
+		{strip: func(table *tablepb) { each(table.GetIndexes(), func(i *indexpb) { i.Visible = true }) }, text: invisibleIndexes(c.engine, table.GetIndexes())},
+		{strip: func(table *tablepb) { each(table.GetColumns(), func(c *columnpb) { c.DefaultConstraintName = "" }) }, text: defaultConstraintNames(table.GetColumns())},
 		{strip: func(table *tablepb) { table.SortingKeys = nil }, text: plainFact("SORTING KEY", strings.Join(table.GetSortingKeys(), ", "))},
 		{strip: func(table *tablepb) { table.ShardingInfo = "" }, text: plainFact("SHARDING", table.GetShardingInfo())},
 		{strip: func(table *tablepb) { table.PrimaryKeyType = "" }, text: plainFact("PRIMARY KEY TYPE", table.GetPrimaryKeyType())},
-		{strip: func(table *tablepb) { stripColumnComments(table.GetColumns()) }, text: columnComments(table.GetColumns())},
-		{strip: func(table *tablepb) { stripIndexComments(table.GetIndexes()) }, text: indexComments(table.GetIndexes())},
+		{strip: func(table *tablepb) { each(table.GetColumns(), clearColumnComment) }, text: columnComments(table.GetColumns())},
+		{strip: func(table *tablepb) { each(table.GetIndexes(), clearIndexComment) }, text: indexComments(table.GetIndexes())},
 	}
 	parts = append(parts, partitionParts(table.GetPartitions(), table.GetColumns())...)
 	parts = append(parts, triggerParts(qualify(schemaName, table.GetName()), table,
 		func(table *tablepb, triggers []*metadatapb.TriggerMetadata) { table.Triggers = triggers })...)
-	return complete(table, render, plain, parts...)
+	return complete(c.engine, schemaName, table, render, plainTable(c.engine, schemaName, table), parts...)
 }
 
 func (c *catalogTools) viewDefinition(schemaName string, view *metadatapb.ViewMetadata) string {
 	type viewpb = metadatapb.ViewMetadata
-	render := func(view *viewpb) (string, error) {
-		return schema.GetViewDefinition(c.engine, schemaName, view)
-	}
 	on := qualify(schemaName, view.GetName())
-	plain := func() string { return fmt.Sprintf("VIEW %s AS\n%s", on, view.GetDefinition()) }
 	parts := []extra[*viewpb]{
 		{strip: func(view *viewpb) { view.Rules = nil }, text: plainRules(view.GetRules())},
-		{strip: func(view *viewpb) { enableRules(view.GetRules()) }, text: disabledRules(view.GetRules())},
-		{strip: func(view *viewpb) { view.Comment = "" }, text: plainComment("", view.GetComment())},
+		{strip: func(view *viewpb) { each(view.GetRules(), enableRule) }, text: disabledRules(view.GetRules())},
+		{strip: func(view *viewpb) { view.Comment = "" }, text: plainFact("COMMENT", view.GetComment())},
 		// The columns are the only schema left of a view whose definition is
 		// hidden, such as an encrypted SQL Server view.
 		{strip: func(view *viewpb) { view.Columns = nil }, text: viewColumns(view.GetColumns())},
-		{strip: func(view *viewpb) { stripColumnComments(view.GetColumns()) }, text: columnComments(view.GetColumns())},
+		{strip: func(view *viewpb) { each(view.GetColumns(), clearColumnComment) }, text: columnComments(view.GetColumns())},
 	}
 	parts = append(parts, triggerParts(on, view,
 		func(view *viewpb, triggers []*metadatapb.TriggerMetadata) { view.Triggers = triggers })...)
-	return complete(view, render, plain, parts...)
+	return complete(c.engine, schemaName, view, schema.GetViewDefinition, fmt.Sprintf("VIEW %s AS\n%s", on, view.GetDefinition()), parts...)
 }
 
 func (c *catalogTools) materializedViewDefinition(schemaName string, view *metadatapb.MaterializedViewMetadata) string {
 	type viewpb = metadatapb.MaterializedViewMetadata
-	render := func(view *viewpb) (string, error) {
-		return schema.GetMaterializedViewDefinition(c.engine, schemaName, view)
-	}
 	on := qualify(schemaName, view.GetName())
-	plain := func() string { return fmt.Sprintf("MATERIALIZED VIEW %s AS\n%s", on, view.GetDefinition()) }
 	parts := []extra[*viewpb]{
 		{strip: func(view *viewpb) { view.Indexes = nil }, text: plainIndexes(view.GetIndexes(), nil)},
-		{strip: func(view *viewpb) { view.Comment = "" }, text: plainComment("", view.GetComment())},
-		{strip: func(view *viewpb) { stripIndexComments(view.GetIndexes()) }, text: indexComments(view.GetIndexes())},
+		{strip: func(view *viewpb) { view.Comment = "" }, text: plainFact("COMMENT", view.GetComment())},
+		{strip: func(view *viewpb) { each(view.GetIndexes(), clearIndexComment) }, text: indexComments(view.GetIndexes())},
 	}
 	parts = append(parts, triggerParts(on, view,
 		func(view *viewpb, triggers []*metadatapb.TriggerMetadata) { view.Triggers = triggers })...)
-	return complete(view, render, plain, parts...)
+	return complete(c.engine, schemaName, view, schema.GetMaterializedViewDefinition, fmt.Sprintf("MATERIALIZED VIEW %s AS\n%s", on, view.GetDefinition()), parts...)
 }
 
 // partitionParts returns what hangs on the partitions of a table as extras:
 // their indexes, the comments of those, and their constraints.
 func partitionParts(partitions []*metadatapb.TablePartitionMetadata, columns []*metadatapb.ColumnMetadata) []extra[*metadatapb.TableMetadata] {
 	type partitionpb = metadatapb.TablePartitionMetadata
-	fields := []struct {
-		text  func(*partitionpb) string
-		strip func(*partitionpb)
-	}{
-		{
-			text:  func(partition *partitionpb) string { return plainIndexes(partition.GetIndexes(), columns) },
-			strip: func(partition *partitionpb) { partition.Indexes = nil },
-		},
-		{
-			text:  func(partition *partitionpb) string { return indexComments(partition.GetIndexes()) },
-			strip: func(partition *partitionpb) { stripIndexComments(partition.GetIndexes()) },
-		},
-		{
-			text:  func(partition *partitionpb) string { return plainCheckConstraints(partition.GetCheckConstraints()) },
-			strip: func(partition *partitionpb) { partition.CheckConstraints = nil },
-		},
-		{
-			text:  func(partition *partitionpb) string { return plainExcludeConstraints(partition.GetExcludeConstraints()) },
-			strip: func(partition *partitionpb) { partition.ExcludeConstraints = nil },
-		},
+	part := func(strip func(*partitionpb), text func(*partitionpb) string) extra[*metadatapb.TableMetadata] {
+		return extra[*metadatapb.TableMetadata]{
+			strip: func(table *metadatapb.TableMetadata) { each(allPartitions(table.GetPartitions()), strip) },
+			text: list(allPartitions(partitions), "\n", func(partition *partitionpb) string {
+				text := text(partition)
+				if text == "" {
+					return ""
+				}
+				return fmt.Sprintf("ON PARTITION %s:\n  %s", ident(partition.GetName()), strings.ReplaceAll(text, "\n", "\n  "))
+			}),
+		}
 	}
-	parts := make([]extra[*metadatapb.TableMetadata], 0, len(fields))
-	for _, field := range fields {
-		var all []string
-		eachPartition(partitions, func(partition *partitionpb) {
-			if text := field.text(partition); text != "" {
-				all = append(all, fmt.Sprintf("ON PARTITION %s:\n  %s", ident(partition.GetName()), strings.ReplaceAll(text, "\n", "\n  ")))
-			}
-		})
-		parts = append(parts, extra[*metadatapb.TableMetadata]{
-			strip: func(table *metadatapb.TableMetadata) { eachPartition(table.GetPartitions(), field.strip) },
-			text:  lines(all),
-		})
+	return []extra[*metadatapb.TableMetadata]{
+		part(func(p *partitionpb) { p.Indexes = nil }, func(p *partitionpb) string { return plainIndexes(p.GetIndexes(), columns) }),
+		part(func(p *partitionpb) { each(p.GetIndexes(), clearIndexComment) }, func(p *partitionpb) string { return indexComments(p.GetIndexes()) }),
+		part(func(p *partitionpb) { p.CheckConstraints = nil }, func(p *partitionpb) string { return plainConstraints("CHECK", p.GetCheckConstraints()) }),
+		part(func(p *partitionpb) { p.ExcludeConstraints = nil }, func(p *partitionpb) string { return plainConstraints("EXCLUDE", p.GetExcludeConstraints()) }),
 	}
-	return parts
 }
 
-// eachPartition visits the partitions and the partitions inside them.
-func eachPartition(partitions []*metadatapb.TablePartitionMetadata, visit func(*metadatapb.TablePartitionMetadata)) {
+// allPartitions returns the partitions, each followed by the ones inside it.
+func allPartitions(partitions []*metadatapb.TablePartitionMetadata) []*metadatapb.TablePartitionMetadata {
+	var all []*metadatapb.TablePartitionMetadata
 	for _, partition := range partitions {
-		visit(partition)
-		eachPartition(partition.GetSubpartitions(), visit)
+		all = append(append(all, partition), allPartitions(partition.GetSubpartitions())...)
 	}
+	return all
 }
 
 // triggered is an object that triggers can be set on.
@@ -426,158 +397,97 @@ type triggered interface {
 // extras. The triggers a dump skips are extras of their own, since a renderer
 // that writes the others leaves those out.
 func triggerParts[T triggered](on string, object T, set func(T, []*metadatapb.TriggerMetadata)) []extra[T] {
+	type triggerpb = metadatapb.TriggerMetadata
 	var parts []extra[T]
 	for _, skipped := range []bool{false, true} {
-		var kept []*metadatapb.TriggerMetadata
-		var comments []string
-		for _, trigger := range object.GetTriggers() {
-			if trigger.GetSkipDump() == skipped {
-				kept = append(kept, trigger)
-				comments = append(comments, plainComment("TRIGGER "+ident(trigger.GetName()), trigger.GetComment()))
-			}
-		}
+		in := func(trigger *triggerpb) bool { return trigger.GetSkipDump() == skipped }
+		out := func(trigger *triggerpb) bool { return !in(trigger) }
+		kept := slices.DeleteFunc(slices.Clone(object.GetTriggers()), out)
 		parts = append(parts,
 			extra[T]{
-				strip: func(object T) {
-					var others []*metadatapb.TriggerMetadata
-					for _, trigger := range object.GetTriggers() {
-						if trigger.GetSkipDump() != skipped {
-							others = append(others, trigger)
-						}
-					}
-					set(object, others)
-				},
-				text: plainTriggers(on, kept),
+				strip: func(object T) { set(object, slices.DeleteFunc(object.GetTriggers(), in)) },
+				text:  plainTriggers(on, kept),
 			},
 			extra[T]{
 				strip: func(object T) {
-					for _, trigger := range object.GetTriggers() {
-						if trigger.GetSkipDump() == skipped {
-							trigger.Comment = ""
-						}
-					}
+					each(slices.DeleteFunc(slices.Clone(object.GetTriggers()), out), func(trigger *triggerpb) { trigger.Comment = "" })
 				},
-				text: lines(comments),
+				text: list(kept, "\n", func(trigger *triggerpb) string {
+					return plainFact("COMMENT ON TRIGGER "+ident(trigger.GetName()), trigger.GetComment())
+				}),
 			},
 		)
 	}
 	return parts
 }
 
-// plainComment writes the comment of an object, or of the part of it that on
-// names.
-func plainComment(on string, comment string) string {
-	switch {
-	case comment == "":
-		return ""
-	case on == "":
-		return "COMMENT: " + comment
-	default:
-		return fmt.Sprintf("COMMENT ON %s: %s", on, comment)
-	}
-}
-
 func columnComments(columns []*metadatapb.ColumnMetadata) string {
-	comments := make([]string, 0, len(columns))
-	for _, column := range columns {
-		comments = append(comments, plainComment("COLUMN "+ident(column.GetName()), column.GetComment()))
-	}
-	return lines(comments)
+	return list(columns, "\n", func(column *metadatapb.ColumnMetadata) string {
+		return plainFact("COMMENT ON COLUMN "+ident(column.GetName()), column.GetComment())
+	})
 }
 
-func stripColumnComments(columns []*metadatapb.ColumnMetadata) {
-	for _, column := range columns {
-		column.Comment = ""
-	}
-}
+func clearColumnComment(column *metadatapb.ColumnMetadata) { column.Comment = "" }
 
 func indexComments(indexes []*metadatapb.IndexMetadata) string {
-	comments := make([]string, 0, len(indexes))
-	for _, index := range indexes {
-		comments = append(comments, plainComment("INDEX "+ident(index.GetName()), index.GetComment()))
-	}
-	return lines(comments)
+	return list(indexes, "\n", func(index *metadatapb.IndexMetadata) string {
+		return plainFact("COMMENT ON INDEX "+ident(index.GetName()), index.GetComment())
+	})
 }
 
-func stripIndexComments(indexes []*metadatapb.IndexMetadata) {
-	for _, index := range indexes {
-		index.Comment = ""
+func clearIndexComment(index *metadatapb.IndexMetadata) { index.Comment = "" }
+
+func each[T any](items []T, do func(T)) {
+	for _, item := range items {
+		do(item)
 	}
 }
 
-// lines puts the lines that are not empty one below the other.
-func lines(all []string) string {
-	kept := make([]string, 0, len(all))
-	for _, line := range all {
-		if line != "" {
-			kept = append(kept, line)
+// list joins the texts of the items that are not empty.
+func list[T any](items []T, separator string, text func(T) string) string {
+	texts := make([]string, 0, len(items))
+	for _, item := range items {
+		if text := text(item); text != "" {
+			texts = append(texts, text)
 		}
 	}
-	return strings.Join(kept, "\n")
+	return strings.Join(texts, separator)
 }
 
 // join puts the parts of a definition one blank line apart.
 func join(parts ...string) string {
-	kept := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if part = strings.TrimSpace(part); part != "" {
-			kept = append(kept, part)
-		}
-	}
-	return strings.Join(kept, "\n\n")
+	return list(parts, "\n\n", strings.TrimSpace)
 }
 
 func plainTriggers(on string, triggers []*metadatapb.TriggerMetadata) string {
-	parts := make([]string, 0, len(triggers))
-	for _, trigger := range triggers {
+	return list(triggers, "\n\n", func(trigger *metadatapb.TriggerMetadata) string {
 		body := strings.TrimSpace(trigger.GetBody())
-		context := creationContext{sqlMode: trigger.GetSqlMode(), characterSetClient: trigger.GetCharacterSetClient(), collationConnection: trigger.GetCollationConnection()}.text()
-		switch {
-		case body == "":
-		case len(body) >= 6 && strings.EqualFold(body[:6], "CREATE"):
-			// PostgreSQL syncs the whole statement as the body.
-			parts = append(parts, join(body, context, extensionMember(trigger.GetSkipDump())))
-		default:
-			parts = append(parts, join(fmt.Sprintf("TRIGGER %s %s %s ON %s\n%s", ident(trigger.GetName()), trigger.GetTiming(), trigger.GetEvent(), on, body), context, extensionMember(trigger.GetSkipDump())))
+		if body == "" {
+			return ""
 		}
-	}
-	return strings.Join(parts, "\n\n")
+		// PostgreSQL syncs the whole statement as the body.
+		if len(body) < 6 || !strings.EqualFold(body[:6], "CREATE") {
+			body = fmt.Sprintf("TRIGGER %s %s %s ON %s\n%s", ident(trigger.GetName()), trigger.GetTiming(), trigger.GetEvent(), on, body)
+		}
+		context := createdWith("sql_mode", trigger.GetSqlMode(), "character_set_client", trigger.GetCharacterSetClient(), "collation_connection", trigger.GetCollationConnection())
+		return join(body, context, extensionMember(trigger.GetSkipDump()))
+	})
 }
 
-// creationContext is what a MySQL-family trigger or event was created under:
-// the session's SQL mode, client character set, connection collation, and
-// time zone. They change how its body parses, compares, and schedules.
-type creationContext struct {
-	sqlMode             string
-	characterSetClient  string
-	collationConnection string
-	timeZone            string
-}
-
-func (c creationContext) text() string {
+// createdWith names the settings a MySQL-family program was created under,
+// given as names and values. They change how its body parses, compares, and
+// schedules.
+func createdWith(namesAndValues ...string) string {
 	var settings []string
-	for _, setting := range []struct{ name, value string }{
-		{name: "sql_mode", value: c.sqlMode},
-		{name: "character_set_client", value: c.characterSetClient},
-		{name: "collation_connection", value: c.collationConnection},
-		{name: "time_zone", value: c.timeZone},
-	} {
-		if setting.value != "" {
-			settings = append(settings, fmt.Sprintf("%s=%s", setting.name, setting.value))
+	for i := 0; i < len(namesAndValues); i += 2 {
+		if value := namesAndValues[i+1]; value != "" {
+			settings = append(settings, namesAndValues[i]+"="+value)
 		}
 	}
 	if len(settings) == 0 {
 		return ""
 	}
 	return "-- created with " + strings.Join(settings, ", ")
-}
-
-// contextLine names one setting a MySQL-family routine was created under.
-func contextLine(name string, value string) string {
-	if value == "" {
-		return ""
-	}
-	return fmt.Sprintf("-- created with %s=%s", name, value)
 }
 
 // extensionMember marks an object PostgreSQL says an extension owns.
@@ -605,21 +515,13 @@ func ident(name string) string {
 }
 
 func idents(names []string) string {
-	quoted := make([]string, 0, len(names))
-	for _, name := range names {
-		quoted = append(quoted, ident(name))
-	}
-	return strings.Join(quoted, ", ")
+	return list(names, ", ", ident)
 }
 
-// sqlStrings writes values as SQL string literals, so a value holding a
-// comma or a quote stays one value.
-func sqlStrings(values []string) string {
-	literals := make([]string, 0, len(values))
-	for _, value := range values {
-		literals = append(literals, "'"+strings.ReplaceAll(value, "'", "''")+"'")
-	}
-	return strings.Join(literals, ", ")
+// sqlString writes a value as a SQL string literal, so a value holding a comma
+// or a quote stays one value.
+func sqlString(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
 }
 
 // viewColumns lists the synced columns of a view by name and type.
@@ -627,11 +529,9 @@ func viewColumns(columns []*metadatapb.ColumnMetadata) string {
 	if len(columns) == 0 {
 		return ""
 	}
-	all := make([]string, 0, len(columns))
-	for _, column := range columns {
-		all = append(all, fmt.Sprintf("  %s %s", ident(column.GetName()), column.GetType()))
-	}
-	return "COLUMNS:\n" + strings.Join(all, "\n")
+	return "COLUMNS:\n" + list(columns, "\n", func(column *metadatapb.ColumnMetadata) string {
+		return fmt.Sprintf("  %s %s", ident(column.GetName()), column.GetType())
+	})
 }
 
 // plainFact writes a fact the definition does not carry, such as an owner.
@@ -642,28 +542,9 @@ func plainFact(label string, value string) string {
 	return label + ": " + value
 }
 
-func plainEventTrigger(trigger *metadatapb.EventTriggerMetadata) string {
-	definition := trigger.GetDefinition()
-	if definition == "" {
-		definition = fmt.Sprintf("EVENT TRIGGER %s ON %s", ident(trigger.GetName()), trigger.GetEvent())
-		if tags := trigger.GetTags(); len(tags) > 0 {
-			definition += fmt.Sprintf(" WHEN TAG IN (%s)", sqlStrings(tags))
-		}
-		definition += fmt.Sprintf(" EXECUTE FUNCTION %s()", qualify(trigger.GetFunctionSchema(), trigger.GetFunctionName()))
-	}
-	if !trigger.GetEnabled() {
-		definition += "\nDISABLED"
-	}
-	return definition
-}
-
 func plainTable(engine storepb.Engine, schemaName string, table *metadatapb.TableMetadata) string {
 	var b strings.Builder
-	_, _ = fmt.Fprintf(&b, "TABLE %s (\n", qualify(schemaName, table.GetName()))
-	for _, column := range table.GetColumns() {
-		_, _ = fmt.Fprintf(&b, "  %s\n", plainColumn(engine, column))
-	}
-	_, _ = b.WriteString(")")
+	_, _ = fmt.Fprintf(&b, "TABLE %s (%s)", qualify(schemaName, table.GetName()), plainColumns(engine, table.GetColumns()))
 	storage := table.GetEngine()
 	// Hive's sync writes HDFS for every table without reading its storage.
 	if engine == storepb.Engine_HIVE {
@@ -690,20 +571,17 @@ func plainIndexes(indexes []*metadatapb.IndexMetadata, columns []*metadatapb.Col
 	for _, column := range columns {
 		columnNames[column.GetName()] = true
 	}
-	all := make([]string, 0, len(indexes))
-	for _, index := range indexes {
+	return list(indexes, "\n", func(index *metadatapb.IndexMetadata) string {
 		// DynamoDB syncs an empty range index for a table with no range key.
 		if index.GetDefinition() == "" && len(index.GetExpressions()) == 0 {
-			continue
+			return ""
 		}
-		all = append(all, plainIndex(index, columnNames))
-	}
-	return lines(all)
+		return plainIndex(index, columnNames)
+	})
 }
 
 func plainForeignKeys(keys []*metadatapb.ForeignKeyMetadata) string {
-	all := make([]string, 0, len(keys))
-	for _, key := range keys {
+	return list(keys, "\n", func(key *metadatapb.ForeignKeyMetadata) string {
 		definition := fmt.Sprintf("FOREIGN KEY %s (%s) REFERENCES %s (%s)", ident(key.GetName()), idents(key.GetColumns()), qualify(key.GetReferencedSchema(), key.GetReferencedTable()), idents(key.GetReferencedColumns()))
 		matchType := key.GetMatchType()
 		// MySQL and MariaDB report NONE, for a key declared with no MATCH.
@@ -719,32 +597,23 @@ func plainForeignKeys(keys []*metadatapb.ForeignKeyMetadata) string {
 				definition += fmt.Sprintf(" %s %s", clause.keyword, clause.value)
 			}
 		}
-		all = append(all, definition)
-	}
-	return lines(all)
+		return definition
+	})
 }
 
-func plainCheckConstraints(checks []*metadatapb.CheckConstraintMetadata) string {
-	all := make([]string, 0, len(checks))
-	for _, check := range checks {
-		all = append(all, fmt.Sprintf("CHECK %s %s", ident(check.GetName()), check.GetExpression()))
-	}
-	return lines(all)
-}
-
-func plainExcludeConstraints(excludes []*metadatapb.ExcludeConstraintMetadata) string {
-	all := make([]string, 0, len(excludes))
-	for _, exclude := range excludes {
-		all = append(all, fmt.Sprintf("EXCLUDE %s %s", ident(exclude.GetName()), exclude.GetExpression()))
-	}
-	return lines(all)
+func plainConstraints[T interface {
+	GetName() string
+	GetExpression() string
+}](keyword string, constraints []T) string {
+	return list(constraints, "\n", func(constraint T) string {
+		return fmt.Sprintf("%s %s %s", keyword, ident(constraint.GetName()), constraint.GetExpression())
+	})
 }
 
 // plainPartitions writes only the parts of a partition the sync holds. Hive
 // syncs the names alone.
 func plainPartitions(partitions []*metadatapb.TablePartitionMetadata) string {
-	var all []string
-	for _, partition := range partitions {
+	return list(partitions, "\n", func(partition *metadatapb.TablePartitionMetadata) string {
 		definition := "PARTITION " + ident(partition.GetName())
 		if kind := partition.GetType(); kind != metadatapb.TablePartitionMetadata_TYPE_UNSPECIFIED {
 			definition += " BY " + strings.ReplaceAll(kind.String(), "_", " ")
@@ -759,24 +628,15 @@ func plainPartitions(partitions []*metadatapb.TablePartitionMetadata) string {
 		if count := partition.GetUseDefault(); count != "" && count != "0" {
 			definition += " PARTITIONS " + count
 		}
-		all = append(all, definition)
 		if subpartitions := plainPartitions(partition.GetSubpartitions()); subpartitions != "" {
-			all = append(all, "  "+strings.ReplaceAll(subpartitions, "\n", "\n  "))
+			definition += "\n  " + strings.ReplaceAll(subpartitions, "\n", "\n  ")
 		}
-	}
-	return lines(all)
+		return definition
+	})
 }
 
 func plainRules(rules []*metadatapb.RuleMetadata) string {
-	all := make([]string, 0, len(rules))
-	for _, rule := range rules {
-		definition := rule.GetDefinition()
-		if definition == "" {
-			definition = fmt.Sprintf("RULE %s ON %s WHERE %s DO %s", ident(rule.GetName()), rule.GetEvent(), rule.GetCondition(), rule.GetAction())
-		}
-		all = append(all, definition)
-	}
-	return lines(all)
+	return list(rules, "\n", (*metadatapb.RuleMetadata).GetDefinition)
 }
 
 // invisibleIndexes names the indexes the optimizer ignores. Only the syncs
@@ -787,56 +647,38 @@ func invisibleIndexes(engine storepb.Engine, indexes []*metadatapb.IndexMetadata
 	default:
 		return ""
 	}
-	var all []string
-	for _, index := range indexes {
-		if !index.GetVisible() {
-			all = append(all, fmt.Sprintf("INDEX %s INVISIBLE", ident(index.GetName())))
+	return list(indexes, "\n", func(index *metadatapb.IndexMetadata) string {
+		if index.GetVisible() {
+			return ""
 		}
-	}
-	return lines(all)
-}
-
-func showIndexes(indexes []*metadatapb.IndexMetadata) {
-	for _, index := range indexes {
-		index.Visible = true
-	}
+		return fmt.Sprintf("INDEX %s INVISIBLE", ident(index.GetName()))
+	})
 }
 
 // defaultConstraintNames names the constraints that hold column defaults,
 // which SQL Server syncs and a change to a default has to drop by name.
 func defaultConstraintNames(columns []*metadatapb.ColumnMetadata) string {
-	var all []string
-	for _, column := range columns {
-		if name := column.GetDefaultConstraintName(); name != "" {
-			all = append(all, fmt.Sprintf("DEFAULT CONSTRAINT %s ON COLUMN %s", ident(name), ident(column.GetName())))
+	return list(columns, "\n", func(column *metadatapb.ColumnMetadata) string {
+		name := column.GetDefaultConstraintName()
+		if name == "" {
+			return ""
 		}
-	}
-	return lines(all)
-}
-
-func stripDefaultConstraintNames(columns []*metadatapb.ColumnMetadata) {
-	for _, column := range columns {
-		column.DefaultConstraintName = ""
-	}
+		return fmt.Sprintf("DEFAULT CONSTRAINT %s ON COLUMN %s", ident(name), ident(column.GetName()))
+	})
 }
 
 // disabledRules names the rules that are switched off. Only PostgreSQL syncs
 // rules, and it reads whether each one is enabled.
 func disabledRules(rules []*metadatapb.RuleMetadata) string {
-	var all []string
-	for _, rule := range rules {
-		if !rule.GetIsEnabled() {
-			all = append(all, fmt.Sprintf("RULE %s DISABLED", ident(rule.GetName())))
+	return list(rules, "\n", func(rule *metadatapb.RuleMetadata) string {
+		if rule.GetIsEnabled() {
+			return ""
 		}
-	}
-	return lines(all)
+		return fmt.Sprintf("RULE %s DISABLED", ident(rule.GetName()))
+	})
 }
 
-func enableRules(rules []*metadatapb.RuleMetadata) {
-	for _, rule := range rules {
-		rule.IsEnabled = true
-	}
-}
+func enableRule(rule *metadatapb.RuleMetadata) { rule.IsEnabled = true }
 
 func plainExternalTable(engine storepb.Engine, schemaName string, table *metadatapb.ExternalTableMetadata) string {
 	var b strings.Builder
@@ -847,24 +689,20 @@ func plainExternalTable(engine storepb.Engine, schemaName string, table *metadat
 	if database := table.GetExternalDatabaseName(); database != "" {
 		_, _ = fmt.Fprintf(&b, " DATABASE %s", ident(database))
 	}
-	_, _ = b.WriteString(" (\n")
-	for _, column := range table.GetColumns() {
-		_, _ = fmt.Fprintf(&b, "  %s\n", plainColumn(engine, column))
-	}
-	_, _ = b.WriteString(")")
+	_, _ = fmt.Fprintf(&b, " (%s)", plainColumns(engine, table.GetColumns()))
 	return b.String()
+}
+
+// plainColumns writes the columns of a table on lines of their own.
+func plainColumns(engine storepb.Engine, columns []*metadatapb.ColumnMetadata) string {
+	return "\n" + list(columns, "", func(column *metadatapb.ColumnMetadata) string { return "  " + plainColumn(engine, column) + "\n" })
 }
 
 // syncsNullability reports whether the engine's sync reads column
 // nullability. Where it does not, every column would read as NOT NULL, so the
 // fallback writes no nullability at all.
 func syncsNullability(engine storepb.Engine) bool {
-	switch engine {
-	case storepb.Engine_HIVE, storepb.Engine_DYNAMODB:
-		return false
-	default:
-		return true
-	}
+	return engine != storepb.Engine_HIVE && engine != storepb.Engine_DYNAMODB
 }
 
 func plainColumn(engine storepb.Engine, column *metadatapb.ColumnMetadata) string {

@@ -18,7 +18,6 @@ import (
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -142,18 +141,11 @@ func (h *Handler) getInstanceID() string {
 	return id
 }
 
-func (h *Handler) getScene() base.SceneType {
+// isQueryScene reports whether the editor runs only statements that read.
+func (h *Handler) isQueryScene() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.metadata == nil {
-		return base.SceneTypeAll
-	}
-	switch h.metadata.Scene {
-	case "query":
-		return base.SceneTypeQuery
-	default:
-		return base.SceneTypeAll
-	}
+	return h.metadata != nil && h.metadata.Scene == "query"
 }
 
 func (h *Handler) getEngineType(ctx context.Context) storepb.Engine {

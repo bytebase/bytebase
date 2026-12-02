@@ -6,11 +6,10 @@ import (
 	"strings"
 
 	odriver "github.com/bytebase/omni/driver"
-	omnidynamodb "github.com/bytebase/omni/dynamodb/driver"
+	dynamodbdriver "github.com/bytebase/omni/dynamodb/driver"
 	"github.com/pkg/errors"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
@@ -19,78 +18,42 @@ import (
 // the data source assumes a role, because util.LoadAWSConfig resolves the
 // role's keys.
 var dynamodbSpec = spec{
-	explainFormats: omnidynamodb.ExplainFormats(),
-	open: func(ctx context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
-		cfg, err := dynamodbConfig(ctx, config)
-		if err != nil {
-			return nil, err
-		}
-		return omnidynamodb.Open(ctx, cfg)
-	},
-	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-		return d.QueryEphemeralConn(ctx, statement, odriver.QueryOptions{
-			Limit:          queryContext.Limit,
-			Explain:        queryContext.Explain,
-			MaxResultBytes: queryContext.MaximumSQLResultSize,
-		}, util.QueryResultOptions{
-			SkipPlan:      true,
-			TruncatedWins: true,
-			ConvertValue: func(value odriver.Value) *v1pb.RowValue {
-				switch value.Kind {
-				case odriver.Null:
-					return util.NullRowValue
-				case odriver.Bool, odriver.Bytes, odriver.String:
-					return util.OmniRowValue(value)
-				case odriver.Structured:
-					return jsonValue(value)
-				default:
-					return printedValue(value)
-				}
-			},
-		})
-	},
+	explainFormats: dynamodbdriver.ExplainFormats(),
+	config:         dynamodbConfig,
+	open:           opener(dynamodbdriver.Open),
 }
 
-func dynamodbConfig(ctx context.Context, config db.ConnectionConfig) (odriver.Config, error) {
-	dataSource := config.DataSource
+func dynamodbConfig(ctx context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Config, error) {
+	ds := config.DataSource
+	cfg := baseConfig(config)
 	awsConfig, err := util.LoadAWSConfig(ctx, config)
 	if err != nil {
-		return odriver.Config{}, err
+		return cfg, err
 	}
-	params := map[string]string{
-		omnidynamodb.ParamRegion: awsConfig.Region,
+	cfg.Params = map[string]string{dynamodbdriver.ParamRegion: awsConfig.Region}
+	if accountID := ds.GetExtraConnectionParameters()["accountId"]; accountID != "" {
+		cfg.Params[dynamodbdriver.ParamAccountID] = accountID
 	}
-	var user, password string
-	awsCredential := dataSource.GetAwsCredential()
-	switch {
+	cfg.TLS = dynamodbEndpointTLS(ds)
+	// Both stay empty without a credential, so the omni driver reads the default
+	// chain.
+	cfg.User, cfg.Password = "", ""
+	switch awsCredential := ds.GetAwsCredential(); {
 	case awsCredential.GetRoleArn() != "":
 		// The contract takes a key pair, so the assumed role's cached keys are
 		// read once; a refreshing cache has no place on the other side.
 		value, err := awsConfig.Credentials.Retrieve(ctx)
 		if err != nil {
-			return odriver.Config{}, errors.Wrap(err, "failed to retrieve AWS credentials")
+			return cfg, errors.Wrap(err, "failed to retrieve AWS credentials")
 		}
-		user, password = value.AccessKeyID, value.SecretAccessKey
-		params[omnidynamodb.ParamSessionToken] = value.SessionToken
+		cfg.User, cfg.Password = value.AccessKeyID, value.SecretAccessKey
+		cfg.Params[dynamodbdriver.ParamSessionToken] = value.SessionToken
 	case awsCredential.GetAccessKeyId() != "":
-		user, password = awsCredential.GetAccessKeyId(), awsCredential.GetSecretAccessKey()
-		params[omnidynamodb.ParamSessionToken] = awsCredential.GetSessionToken()
+		cfg.User, cfg.Password = awsCredential.GetAccessKeyId(), awsCredential.GetSecretAccessKey()
+		cfg.Params[dynamodbdriver.ParamSessionToken] = awsCredential.GetSessionToken()
 	default:
-		// Both stay empty, so the omni driver reads the default chain.
 	}
-	if accountID := dataSource.GetExtraConnectionParameters()["accountId"]; accountID != "" {
-		params[omnidynamodb.ParamAccountID] = accountID
-	}
-	return odriver.Config{
-		Host:          dataSource.GetHost(),
-		Port:          dataSource.GetPort(),
-		Database:      config.ConnectionContext.DatabaseName,
-		User:          user,
-		Password:      password,
-		TLS:           dynamodbEndpointTLS(dataSource),
-		Params:        params,
-		EngineVersion: config.ConnectionContext.EngineVersion,
-	}, nil
+	return cfg, nil
 }
 
 // dynamodbEndpointTLS makes the driver reach a bare host over https, or is nil

@@ -220,7 +220,7 @@ func TestResolveRawResourceRequiresIdentifiers(t *testing.T) {
 		"instances/",
 		"instances/instance-a/databases/",
 	} {
-		resource, err := resolveRawResource(ctx, nil, name)
+		resource, err := resolveRawResourceWithArchivedProject(ctx, nil, name, false)
 		require.Error(t, err, name)
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), name)
 		require.Nil(t, resource, name)

@@ -44,11 +44,6 @@ type WebhookPostSection struct {
 	Href string `json:"href,omitempty"`
 }
 
-// WebhookPostLine is the API message for Feishu webhook POST line.
-type WebhookPostLine struct {
-	SectionList []WebhookPostSection `json:""`
-}
-
 // WebhookPost is the API message for Feishu webhook POST.
 type WebhookPost struct {
 	Title       string                 `json:"title"`

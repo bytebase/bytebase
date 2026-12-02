@@ -3,23 +3,15 @@ package drivers
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"database/sql"
-	"encoding/pem"
 	"errors"
 	"io"
-	"math/big"
-	"strings"
 	"testing"
 	"time"
 
 	"cloud.google.com/go/cloudsqlconn"
 	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
-	pgdriver "github.com/bytebase/omni/pg/driver"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
@@ -28,249 +20,62 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
 
-func TestPGConfigKeepsEachValueWhole(t *testing.T) {
-	open := func(edit func(*storepb.DataSource)) (db.Driver, error) {
-		dataSource := &storepb.DataSource{Username: "dba", Host: "db.example.com", Port: "5432"}
-		edit(dataSource)
-		return newDriver(pgSpec).Open(context.Background(), storepb.Engine_POSTGRES, db.ConnectionConfig{
-			DataSource:        dataSource,
-			ConnectionContext: db.ConnectionContext{DatabaseName: "postgres"},
-		})
-	}
-
-	t.Run("a host carrying options stays one host", func(t *testing.T) {
-		cfg, err := pgConfig(db.ConnectionConfig{
-			DataSource: &storepb.DataSource{Username: "dba", Host: "db.example.com port=6543", Port: "5432"},
-		})
-		require.NoError(t, err)
-		require.Equal(t, "db.example.com port=6543", cfg.Host)
-		require.Equal(t, "5432", cfg.Port)
-	})
-	t.Run("an extra parameter keeps libpq syntax", func(t *testing.T) {
-		cfg, err := pgConfig(db.ConnectionConfig{
-			DataSource: &storepb.DataSource{
-				Username:                  "dba",
-				Host:                      "db.example.com",
-				Port:                      "5432",
-				ExtraConnectionParameters: map[string]string{"options": "'-c search_path=hr'"},
-			},
-		})
-		require.NoError(t, err)
-		require.Equal(t, "'-c search_path=hr'", cfg.Params["options"])
-	})
-	t.Run("a blank user is refused", func(t *testing.T) {
-		_, err := open(func(ds *storepb.DataSource) { ds.Username = "" })
-		require.ErrorContains(t, err, "user must be set")
-	})
-	t.Run("a client certificate needs its key", func(t *testing.T) {
-		_, err := open(func(ds *storepb.DataSource) { ds.SslCert = "cert" })
-		require.ErrorContains(t, err, "ssl-cert and ssl-key must be both set or unset")
-	})
-}
-
-func TestPGConfigReadsTheContextThenTheDataSource(t *testing.T) {
-	cfg, err := pgConfig(db.ConnectionConfig{
-		DataSource:        &storepb.DataSource{Username: "dba", Host: "db.example.com", Port: "5432", Database: "from-data-source"},
-		ConnectionContext: db.ConnectionContext{DatabaseName: "from-context"},
-	})
-	require.NoError(t, err)
-	require.Equal(t, "from-context", cfg.Database)
-
-	cfg, err = pgConfig(db.ConnectionConfig{
-		DataSource: &storepb.DataSource{Username: "dba", Host: "db.example.com", Port: "5432", Database: "from-data-source"},
-	})
-	require.NoError(t, err)
-	require.Equal(t, "from-data-source", cfg.Database)
-}
-
-func TestPGConfigNamesTheSession(t *testing.T) {
-	cfg, err := pgConfig(db.ConnectionConfig{
-		DataSource: &storepb.DataSource{Username: "dba", Host: "db.example.com", Port: "5432"},
-	})
-	require.NoError(t, err)
-	require.Equal(t, "bytebase", cfg.ApplicationName)
-
-	taskRunUID := int64(7)
-	cfg, err = pgConfig(db.ConnectionConfig{
-		DataSource:        &storepb.DataSource{Username: "dba", Host: "db.example.com", Port: "5432"},
-		ConnectionContext: db.ConnectionContext{TaskRunUID: &taskRunUID, ReadOnly: true, EngineVersion: "16.0"},
-	})
-	require.NoError(t, err)
-	require.Equal(t, "bytebase-taskrun-7", cfg.ApplicationName)
-	require.True(t, cfg.ReadOnly)
-	require.Equal(t, "16.0", cfg.EngineVersion)
-}
-
-func TestPGRDSIAMBuildsATokenForTheWholeUser(t *testing.T) {
-	// Static credentials sign the token locally; no AWS file or endpoint is read.
-	t.Setenv("AWS_CONFIG_FILE", t.TempDir()+"/config")
-	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", t.TempDir()+"/credentials")
+// setHermeticAWSEnv pins credentials and points STS at an unroutable local
+// endpoint, so that no AWS file or endpoint is read and an attempted AssumeRole
+// fails fast.
+func setHermeticAWSEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("AWS_ACCESS_KEY_ID", "AKIAIOSFODNN7EXAMPLE")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "not-a-real-secret")
+	t.Setenv("AWS_SESSION_TOKEN", "")
+	t.Setenv("AWS_ENDPOINT_URL_STS", "http://127.0.0.1:1")
+	t.Setenv("AWS_MAX_ATTEMPTS", "1")
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 	// A set AWS_PROFILE makes the SDK load that profile strictly, and the files
-	// above have none.
+	// below have none.
 	t.Setenv("AWS_PROFILE", "")
-	config := db.ConnectionConfig{
-		DataSource: &storepb.DataSource{
-			Host:               "rds.example.com",
-			Port:               "5432",
-			Username:           "dba host=other.example.com",
-			Region:             "us-east-1",
-			AuthenticationType: storepb.DataSource_AWS_RDS_IAM,
-			IamExtension: &storepb.DataSource_AwsCredential{
-				AwsCredential: &storepb.DataSource_AWSCredential{AccessKeyId: "AKIDEXAMPLE", SecretAccessKey: "not-a-real-secret"},
-			},
-		},
-	}
-	token, err := util.RDSAuthToken(context.Background(), config)
-	require.NoError(t, err)
-	require.Contains(t, token, "X-Amz-Signature")
+	t.Setenv("AWS_CONFIG_FILE", t.TempDir()+"/config")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", t.TempDir()+"/credentials")
+}
 
-	// The user is a struct field, not a connection-string value, so no part of it
-	// can name another keyword.
-	cfg, err := pgConfig(config)
+// TestRDSIAM pins the RDS IAM login: a token in place of the password, pgx's
+// own TLS negotiation for PostgreSQL, and TLS always on for MySQL, verified
+// against the operator's CA.
+func TestRDSIAM(t *testing.T) {
+	setHermeticAWSEnv(t)
+	pki := newTestPKI(t, "db.example.com")
+	config := testConnection()
+	ds := config.DataSource
+	ds.Region, ds.AuthenticationType, ds.SslCa = "us-east-1", storepb.DataSource_AWS_RDS_IAM, pki.ca
+
+	cfg, err := mapConfig(t, storepb.Engine_POSTGRES, config)
 	require.NoError(t, err)
-	require.Equal(t, "rds.example.com", cfg.Host)
-	require.Equal(t, "dba host=other.example.com", cfg.User)
-	// The token is the credential; TLS stays pgx's default negotiation.
+	require.Contains(t, cfg.Password, "X-Amz-Signature")
 	require.Nil(t, cfg.TLS)
-}
 
-func TestPGTLSConfigBindsEveryHost(t *testing.T) {
-	hosts := []string{"pg-1.example.com", "pg-2.example.com", "pg-3.example.com"}
-	caPEM, serverCertDERByHost := generatePGCAAndServerCertificates(t, hosts)
-	cfg, err := pgConfig(db.ConnectionConfig{
-		DataSource: &storepb.DataSource{
-			Username:             "dba",
-			Host:                 strings.Join(hosts, ","),
-			Port:                 "5432",
-			UseSsl:               true,
-			VerifyTlsCertificate: true,
-			SslCa:                caPEM,
-		},
-	})
+	cfg, err = mapConfig(t, storepb.Engine_MYSQL, config)
 	require.NoError(t, err)
-	require.NotNil(t, cfg.TLS)
-
-	for _, host := range hosts {
-		tlsConfig, err := cfg.TLS(host)
-		require.NoError(t, err)
-		require.Equal(t, host, tlsConfig.ServerName)
-		require.NotNil(t, tlsConfig.RootCAs)
-		require.NotNil(t, tlsConfig.VerifyPeerCertificate)
-		require.NoError(t, tlsConfig.VerifyPeerCertificate([][]byte{serverCertDERByHost[host]}, nil))
-		for _, other := range hosts {
-			if other == host {
-				continue
-			}
-			require.Error(t, tlsConfig.VerifyPeerCertificate([][]byte{serverCertDERByHost[other]}, nil))
-		}
-	}
-}
-
-func TestPGTLSConfigDisablesVerification(t *testing.T) {
-	cfg, err := pgConfig(db.ConnectionConfig{
-		DataSource: &storepb.DataSource{
-			Username: "dba",
-			Host:     "primary.example.com,fallback.example.com",
-			Port:     "5432",
-			UseSsl:   true,
-		},
-	})
-	require.NoError(t, err)
-
-	// SNI still names the host, even though the certificate is not verified.
-	for _, host := range []string{"primary.example.com", "fallback.example.com"} {
-		tlsConfig, err := cfg.TLS(host)
-		require.NoError(t, err)
-		require.Equal(t, host, tlsConfig.ServerName)
-		require.True(t, tlsConfig.InsecureSkipVerify)
-	}
-}
-
-func TestPGTLSConfigAddsTheClientCertificate(t *testing.T) {
-	certPEM, keyPEM := generatePGClientCertificatePEM(t)
-	cfg, err := pgConfig(db.ConnectionConfig{
-		DataSource: &storepb.DataSource{
-			Username: "dba",
-			Host:     "db.example.com",
-			Port:     "5432",
-			UseSsl:   true,
-			SslCert:  certPEM,
-			SslKey:   keyPEM,
-		},
-	})
-	require.NoError(t, err)
+	require.Contains(t, cfg.Password, "X-Amz-Signature")
+	require.Equal(t, map[string]string{"k": "v", "allowCleartextPasswords": "true"}, cfg.Params)
 	tlsConfig, err := cfg.TLS("db.example.com")
 	require.NoError(t, err)
-	require.Len(t, tlsConfig.Certificates, 1)
-}
+	require.True(t, tlsConfig.InsecureSkipVerify)
+	require.Nil(t, tlsConfig.VerifyPeerCertificate)
 
-func generatePGClientCertificatePEM(t *testing.T) (string, string) {
-	t.Helper()
-
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	ds.VerifyTlsCertificate = true
+	cfg, err = mapConfig(t, storepb.Engine_MYSQL, config)
 	require.NoError(t, err)
-
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject: pkix.Name{
-			CommonName: "bytebase-test-client",
-		},
-		NotBefore: time.Now().Add(-time.Hour),
-		NotAfter:  time.Now().Add(time.Hour),
-		KeyUsage:  x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{
-			x509.ExtKeyUsageClientAuth,
-		},
-	}
-	certDER, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	tlsConfig, err = cfg.TLS("db.example.com")
 	require.NoError(t, err)
+	require.NoError(t, tlsConfig.VerifyPeerCertificate([][]byte{pki.server["db.example.com"].Certificate[0]}, nil))
 
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
-	return string(certPEM), string(keyPEM)
-}
-
-func generatePGCAAndServerCertificates(t *testing.T, hosts []string) (string, map[string][]byte) {
-	t.Helper()
-
-	caKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-	caTemplate := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "bytebase-test-ca"},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(time.Hour),
-		KeyUsage:              x509.KeyUsageCertSign,
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-	}
-	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
-	require.NoError(t, err)
-
-	serverCertDERByHost := make(map[string][]byte, len(hosts))
-	for i, host := range hosts {
-		serverKey, err := rsa.GenerateKey(rand.Reader, 2048)
-		require.NoError(t, err)
-		serverTemplate := &x509.Certificate{
-			SerialNumber: big.NewInt(int64(i + 2)),
-			Subject:      pkix.Name{CommonName: host},
-			DNSNames:     []string{host},
-			NotBefore:    time.Now().Add(-time.Hour),
-			NotAfter:     time.Now().Add(time.Hour),
-			KeyUsage:     x509.KeyUsageDigitalSignature,
-			ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		}
-		serverDER, err := x509.CreateCertificate(rand.Reader, serverTemplate, caTemplate, &serverKey.PublicKey, caKey)
-		require.NoError(t, err)
-		serverCertDERByHost[host] = serverDER
-	}
-
-	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
-	return string(caPEM), serverCertDERByHost
+	// A CA that does not parse is an error rather than a silent fallback to the
+	// downloaded bundle.
+	ds.SslCa = "not a certificate"
+	_, err = mapConfig(t, storepb.Engine_MYSQL, config)
+	require.ErrorContains(t, err, "failed to parse ssl_ca certificates")
 }
 
 const pgCloudSQLTestInstance = "example-project:us-central1:example-instance"
@@ -308,8 +113,7 @@ func TestPGCloudSQLIAMDialerClosesWithDriver(t *testing.T) {
 	require.NoError(t, opened.Close(ctx))
 
 	d := newDriver(pgSpec)
-	impl, err := pgSpec.open(ctx, d, config)
-	require.NoError(t, err)
+	impl := openPG(t, d, config)
 	t.Cleanup(func() { _ = impl.Close() })
 	require.NoError(t, d.Close(ctx))
 
@@ -333,130 +137,38 @@ func TestPGCloudSQLIAMDialerClosesWhenOpenFails(t *testing.T) {
 	// close the connector itself. A failure after the spec built the connector
 	// is forced here, keeping the pg driver to observe the dialer through.
 	var impl odriver.Driver
-	d := newDriver(pgSpec)
-	err = d.OpenWith(ctx, pgSpec.adapter, func(*util.OmniAdapter) (odriver.Driver, error) {
-		opened, err := pgSpec.open(ctx, d, pgCloudSQLIAMConnectionConfig(pgCloudSQLTestInstance))
-		require.NoError(t, err)
-		impl = opened
-		return nil, errors.New("open failed after the connector was built")
-	})
+	failing := pgSpec
+	failing.config = func(_ context.Context, d *Driver, config db.ConnectionConfig) (odriver.Config, error) {
+		impl = openPG(t, d, config)
+		return odriver.Config{}, errors.New("open failed after the connector was built")
+	}
+	_, err = newDriver(failing).Open(ctx, storepb.Engine_POSTGRES, pgCloudSQLIAMConnectionConfig(pgCloudSQLTestInstance))
 	require.Error(t, err)
 	t.Cleanup(func() { _ = impl.Close() })
 	require.ErrorIs(t, impl.Ping(ctx), cloudsqlconn.ErrDialerClosed)
 }
 
-type dumpingPGDriver struct {
-	fakeDriver
-	dumpedMeta *metadatapb.DatabaseSchemaMetadata
+func openPG(t *testing.T, d *Driver, config db.ConnectionConfig) odriver.Driver {
+	t.Helper()
+	cfg, err := pgConfig(context.Background(), d, config)
+	require.NoError(t, err)
+	require.Empty(t, cfg.Host+cfg.Port, "the connector names the instance")
+	require.Nil(t, cfg.TLS, "the connector provides the TLS")
+	impl, err := pgSpec.open(context.Background(), cfg, config)
+	require.NoError(t, err)
+	return impl
 }
 
-func (d *dumpingPGDriver) Dump(_ context.Context, w io.Writer, meta *metadatapb.DatabaseSchemaMetadata) error {
-	d.dumpedMeta = meta
-	_, err := io.WriteString(w, "dumped")
-	return err
-}
-
-// TestPGQueryConnAdapterSeam pins PG-specific adapter transformations in
-// QueryConn: held session reuse, ExplainFormat forwarding, zero-affected-rows
-// filling, out-of-proto-range timestamp text conversion, and *pgconn.PgError
-// detail extraction.
-func TestPGQueryConnAdapterSeam(t *testing.T) {
-	ctx := context.Background()
-
-	t.Run("reuses held session and forwards options", func(t *testing.T) {
-		sess := &fakeSession{
-			queryFn: func(_ context.Context, script string) ([]*odriver.Result, error) {
-				return []*odriver.Result{{
-					Statement: script,
-					Plan:      &odriver.Plan{Format: "JSON"},
-				}}, nil
-			},
-		}
-		stub := &fakeDriver{sessions: []*fakeSession{sess}}
-		driver := fakeOmni(pgSpec, stub)
-
-		explainRes, err := driver.QueryConn(ctx, "SELECT 1", db.QueryContext{
-			Schema:               "app",
-			Limit:                50,
-			Explain:              true,
-			MaximumSQLResultSize: 1 << 20,
-			Option:               &v1pb.QueryOption{ExplainFormat: v1pb.QueryOption_JSON},
-		})
-		require.NoError(t, err)
-		require.Equal(t, odriver.QueryOptions{
-			Schema:         "app",
-			Limit:          50,
-			Explain:        true,
-			ExplainFormat:  "JSON",
-			MaxResultBytes: 1 << 20,
-		}, sess.opts)
-		require.Equal(t, v1pb.QueryOption_JSON, explainRes[0].GetQueryPlan().GetFormat())
-
-		selfExplainRes, err := driver.QueryConn(ctx, "EXPLAIN (FORMAT JSON) SELECT 1", db.QueryContext{
-			MaximumSQLResultSize: 1 << 20,
-		})
-		require.NoError(t, err)
-		require.Equal(t, v1pb.QueryOption_JSON, selfExplainRes[0].GetQueryPlan().GetFormat())
-		require.Equal(t, 1, stub.opened, "QueryConn reuses one held session across calls")
-		require.Empty(t, sess.opts.ExplainFormat)
-	})
-
-	t.Run("fills zero affected rows for statements without a count", func(t *testing.T) {
-		driver := fakeOmni(pgSpec, &fakeDriver{})
-
-		results, err := driver.QueryConn(ctx, "CREATE TABLE counted (id int);", db.QueryContext{MaximumSQLResultSize: 1 << 20})
-		require.NoError(t, err)
-		require.Len(t, results, 1)
-		require.Equal(t, []string{"Affected Rows"}, results[0].GetColumnNames())
-		require.Equal(t, int64(0), results[0].GetRows()[0].GetValues()[0].GetInt64Value())
-		require.Equal(t, int64(1), results[0].GetRowsCount())
-	})
-
-	t.Run("rewrites out-of-proto-range timestamps as text", func(t *testing.T) {
-		bcTime := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
-		okTime := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
-		sess := &fakeSession{
-			queryFn: func(_ context.Context, script string) ([]*odriver.Result, error) {
-				return []*odriver.Result{{
-					Statement: script,
-					Columns:   []odriver.Column{{Name: "ts", TypeName: "TIMESTAMP"}, {Name: "ok", TypeName: "TIMESTAMP"}},
-					Rows: [][]odriver.Value{{
-						{Kind: odriver.Timestamp, Time: bcTime},
-						{Kind: odriver.Timestamp, Time: okTime},
-					}},
-				}}, nil
-			},
-		}
-		driver := fakeOmni(pgSpec, &fakeDriver{sessions: []*fakeSession{sess}})
-
-		results, err := driver.QueryConn(ctx, "SELECT ts, ok", db.QueryContext{MaximumSQLResultSize: 1 << 20})
-		require.NoError(t, err)
-		values := results[0].GetRows()[0].GetValues()
-		require.Equal(t, "0001-01-01 00:00:00 BC", values[0].GetStringValue())
-		require.NotNil(t, values[1].GetTimestampValue())
-	})
-
-	t.Run("attaches PostgresError details from *pgconn.PgError", func(t *testing.T) {
-		sess := &fakeSession{
-			queryFn: func(_ context.Context, script string) ([]*odriver.Result, error) {
-				return []*odriver.Result{{
-					Statement: script,
-					Err: &pgconn.PgError{
-						Severity: "ERROR",
-						Code:     "42P01",
-						Message:  `relation "missing_table" does not exist`,
-					},
-				}}, nil
-			},
-		}
-		driver := fakeOmni(pgSpec, &fakeDriver{sessions: []*fakeSession{sess}})
-
-		results, err := driver.QueryConn(ctx, "SELECT * FROM missing_table;", db.QueryContext{MaximumSQLResultSize: 1 << 20})
-		require.NoError(t, err)
-		require.Len(t, results, 1)
-		require.Equal(t, "42P01", results[0].GetPostgresError().GetCode())
-		require.Contains(t, results[0].GetPostgresError().GetMessage(), "missing_table")
-	})
+func TestPGQueryAttachesTheServersErrorFields(t *testing.T) {
+	session := &fakeSession{results: []*odriver.Result{
+		{Err: &pgconn.PgError{Severity: "ERROR", Code: "42P01", Message: `relation "missing" does not exist`, Position: 15}},
+		{Err: errors.New("connection lost")},
+	}}
+	results, err := fakeOmni(pgSpec, &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "SELECT * FROM missing", db.QueryContext{})
+	require.NoError(t, err)
+	require.Equal(t, "42P01", results[0].GetPostgresError().GetCode())
+	require.Equal(t, int32(15), results[0].GetPostgresError().GetPosition())
+	require.Nil(t, results[1].DetailedError)
 }
 
 func TestPGSyncInstanceSkipsNeonPostgresDatabase(t *testing.T) {
@@ -487,10 +199,21 @@ func TestPGSyncInstanceSkipsNeonPostgresDatabase(t *testing.T) {
 	require.Contains(t, neon, dbName)
 }
 
+type dumpingPGDriver struct {
+	fakeDriver
+	dumpedMeta *metadatapb.DatabaseSchemaMetadata
+}
+
+func (d *dumpingPGDriver) Dump(_ context.Context, w io.Writer, meta *metadatapb.DatabaseSchemaMetadata) error {
+	d.dumpedMeta = meta
+	_, err := io.WriteString(w, "dumped")
+	return err
+}
+
 func TestPGDumpOmitsBackupSchema(t *testing.T) {
 	backupSchema := common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)
 	stub := &dumpingPGDriver{}
-	driver := &Driver{spec: pgSpec, OmniAdapter: util.OmniAdapter{Driver: stub}}
+	driver := fakeOmni(pgSpec, stub)
 
 	input := &metadatapb.DatabaseSchemaMetadata{
 		Name: "appdb",
@@ -504,28 +227,6 @@ func TestPGDumpOmitsBackupSchema(t *testing.T) {
 	require.Len(t, stub.dumpedMeta.Schemas, 1)
 	require.Equal(t, "public", stub.dumpedMeta.Schemas[0].Name)
 	require.Len(t, input.Schemas, 2, "Dump does not mutate the caller's metadata")
-}
-
-func TestPGTaskRunSessionConversion(t *testing.T) {
-	start := time.Date(2026, 3, 4, 5, 0, 0, 0, time.UTC)
-	queryStart := start.Add(2 * time.Second)
-	state := "active"
-	got := pgSession(&pgdriver.BackendSession{
-		PID:             "100",
-		BlockedByPIDs:   []string{"50"},
-		Query:           "SELECT pg_sleep(5);",
-		State:           &state,
-		ApplicationName: "bytebase-taskrun-42",
-		BackendStart:    start,
-		QueryStart:      &queryStart,
-	})
-	require.Equal(t, "100", got.GetPid())
-	require.Equal(t, []string{"50"}, got.GetBlockedByPids())
-	require.Equal(t, "SELECT pg_sleep(5);", got.GetQuery())
-	require.Equal(t, "active", got.GetState())
-	require.Equal(t, "bytebase-taskrun-42", got.GetApplicationName())
-	require.Nil(t, got.GetXactStart())
-	require.Equal(t, queryStart, got.GetQueryStart().AsTime())
 }
 
 func TestPGQueryConnStopsServerQueryWhenContextEnds(t *testing.T) {

@@ -31,7 +31,6 @@ const (
 	InstanceNamePrefix         = "instances/"
 	PolicyNamePrefix           = "policies/"
 	DatabaseIDPrefix           = "databases/"
-	InstanceRolePrefix         = "roles/"
 	UserNamePrefix             = "users/"
 	IdentityProviderNamePrefix = "idps/"
 	SettingNamePrefix          = "settings/"
@@ -39,22 +38,14 @@ const (
 	TaskPrefix                 = "tasks/"
 	TaskRunPrefix              = "taskRuns/"
 	PlanPrefix                 = "plans/"
-	PlanCheckRunPrefix         = "planCheckRuns/"
-	SpecPrefix                 = "specs/"
 	RolePrefix                 = "roles/"
 	WebhookIDPrefix            = "webhooks/"
 	SheetIDPrefix              = "sheets/"
 	SavedQueryIDPrefix         = "savedQueries/"
 	DatabaseGroupNamePrefix    = "databaseGroups/"
-	SchemaNamePrefix           = "schemas/"
-	TableNamePrefix            = "tables/"
 	ChangelogPrefix            = "changelogs/"
 	IssueNamePrefix            = "issues/"
 	IssueCommentNamePrefix     = "issueComments/"
-	PipelineNamePrefix         = "pipelines/"
-	LogNamePrefix              = "logs/"
-	BranchPrefix               = "branches/"
-	DeploymentConfigPrefix     = "deploymentConfigs/"
 	AuditLogPrefix             = "auditLogs/"
 	GroupPrefix                = "groups/"
 	ReviewConfigPrefix         = "reviewConfigs/"
@@ -752,17 +743,8 @@ func FormatReleaseFile(release string, fileID string) string {
 	return fmt.Sprintf("%s/%s%s", release, FileNamePrefix, url.PathEscape(fileID))
 }
 
-func FormatRevision(instanceID, databaseID string, revisionID string) string {
-	return fmt.Sprintf("%s/%s%s", FormatDatabase(instanceID, databaseID), RevisionNamePrefix, revisionID)
-}
-
 func FormatChangelog(instanceID, databaseID string, changelogID string) string {
 	return fmt.Sprintf("%s/%s%s", FormatDatabase(instanceID, databaseID), ChangelogPrefix, changelogID)
-}
-
-// FormatProjectRevision formats a project revision resource name.
-func FormatProjectRevision(projectID, instanceID, databaseID, revisionID string) string {
-	return fmt.Sprintf("%s/%s%s", FormatProjectDatabase(projectID, instanceID, databaseID), RevisionNamePrefix, revisionID)
 }
 
 // FormatProjectChangelog formats a project changelog resource name.

@@ -56,7 +56,7 @@ func (h *Handler) handleTextDocumentCompletion(ctx context.Context, _ *jsonrpc2.
 		return newEmptyCompletionList(), nil
 	}
 	candidates, err := parserbase.Completion(ctx, engine, parserbase.CompletionContext{
-		Scene:             h.getScene(),
+		ReadOnly:          h.isQueryScene(),
 		InstanceID:        h.getInstanceID(),
 		DefaultDatabase:   defaultDatabase,
 		DefaultSchema:     h.getDefaultSchema(),
@@ -100,26 +100,27 @@ func (h *Handler) handleTextDocumentCompletion(ctx context.Context, _ *jsonrpc2.
 }
 
 func generateSortText(_ lsp.CompletionParams, _ storepb.Engine, candidate parserbase.Candidate) string {
+	text := "0." + candidate.Text
 	switch candidate.Type {
 	case parserbase.CandidateTypeColumn:
-		return "01" + candidate.TextWithPriority()
+		return "01" + text
 	case parserbase.CandidateTypeSchema:
-		return "02" + candidate.TextWithPriority()
-	case parserbase.CandidateTypeTable, parserbase.CandidateTypeForeignTable:
-		return "03" + candidate.TextWithPriority()
+		return "02" + text
+	case parserbase.CandidateTypeTable:
+		return "03" + text
 	case parserbase.CandidateTypeView, parserbase.CandidateTypeMaterializedView, parserbase.CandidateTypeSequence:
-		return "04" + candidate.TextWithPriority()
+		return "04" + text
 	case parserbase.CandidateTypeFunction:
-		return "05" + candidate.TextWithPriority()
+		return "05" + text
 	case parserbase.CandidateTypeKeyword:
 		switch candidate.Text {
 		case "SELECT", "SHOW", "SET", "FROM", "WHERE":
-			return "09" + candidate.TextWithPriority()
+			return "09" + text
 		default:
-			return "10" + candidate.TextWithPriority()
+			return "10" + text
 		}
 	default:
-		return "10" + string(candidate.Type) + candidate.TextWithPriority()
+		return "10" + string(candidate.Type) + text
 	}
 }
 
@@ -129,7 +130,7 @@ func convertLSPCompletionItemKind(tp parserbase.CandidateType) lsp.CompletionIte
 		return lsp.ModuleCompletion
 	case parserbase.CandidateTypeDatabase:
 		return lsp.ClassCompletion
-	case parserbase.CandidateTypeTable, parserbase.CandidateTypeForeignTable:
+	case parserbase.CandidateTypeTable:
 		return lsp.FieldCompletion
 	case parserbase.CandidateTypeColumn:
 		return lsp.InterfaceCompletion

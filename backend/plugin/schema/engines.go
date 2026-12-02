@@ -1,6 +1,8 @@
 package schema
 
 import (
+	"slices"
+
 	"github.com/bytebase/omni/clickhouse/deparse"
 	crdbcatalog "github.com/bytebase/omni/cockroachdb/catalog"
 	mariadbanalysis "github.com/bytebase/omni/mariadb/analysis"
@@ -19,164 +21,178 @@ import (
 	tidbcatalog "github.com/bytebase/omni/tidb/catalog"
 	trinodeparse "github.com/bytebase/omni/trino/deparse"
 
+	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
-// engines maps each engine to the schema capabilities omni gives it. It is set
-// in init because the capabilities read the table back through MetadataToSDL.
-var engines map[storepb.Engine]capabilities
+// capabilities holds the schema capabilities of one engine. A nil definition
+// is one the engine does not have.
+type capabilities struct {
+	Database          func(GetDefinitionContext, *metadatapb.DatabaseSchemaMetadata) (string, error)
+	MultiFileDatabase func(*metadatapb.DatabaseSchemaMetadata) ([]File, error)
+	Schema            func(*metadatapb.SchemaMetadata) (string, error)
+	Table             func(string, *metadatapb.TableMetadata, []*metadatapb.SequenceMetadata) (string, error)
+	View              func(string, *metadatapb.ViewMetadata) (string, error)
+	MaterializedView  func(string, *metadatapb.MaterializedViewMetadata) (string, error)
+	Function          func(string, *metadatapb.FunctionMetadata) (string, error)
+	Procedure         func(string, *metadatapb.ProcedureMetadata) (string, error)
+	Sequence          func(string, *metadatapb.SequenceMetadata) (string, error)
+	// omni implements the engine's metadata, migration, SDL and walk-through
+	// capabilities.
+	omni any
+	// backupSchemas are the schemas holding Bytebase's backups, which
+	// migrations and SDL leave out.
+	backupSchemas []string
+}
 
-func init() {
-	engines = map[storepb.Engine]capabilities{
-		storepb.Engine_POSTGRES: {
-			definitions: definitions{
-				Database:          pgDatabaseDefinition,
-				MultiFileDatabase: pgMultiFileDatabaseDefinition,
-				Schema:            pgcatalog.SchemaDefinition,
-				Table:             pgcatalog.TableDefinition,
-				View:              pgcatalog.ViewDefinition,
-				MaterializedView:  pgcatalog.MaterializedViewDefinition,
-				Function:          pgcatalog.FunctionDefinition,
-				Sequence:          pgcatalog.SequenceDefinition,
-			},
-			DiffSDLMigration:      omniSDLMigration(pganalysis.Engine, pgBackupSchema),
-			DiffMetadataMigration: omniMetadataMigration(pganalysis.Engine, pgBackupSchema),
-			SDLDropAdvices:        omniSDLDropAdvices(storepb.Engine_POSTGRES, pganalysis.Engine, pgBackupSchema),
-			WalkThrough:           omniWalkThrough(storepb.Engine_POSTGRES, pganalysis.Engine),
+// withoutBackupSchema returns metadata without the backup schemas when ctx skips them.
+func (c capabilities) withoutBackupSchema(ctx GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) *metadatapb.DatabaseSchemaMetadata {
+	if !ctx.SkipBackupSchema || len(c.backupSchemas) == 0 {
+		return metadata
+	}
+	filtered := &metadatapb.DatabaseSchemaMetadata{
+		Extensions:          metadata.Extensions,
+		ForeignDataWrappers: metadata.ForeignDataWrappers,
+		ForeignServers:      metadata.ForeignServers,
+		EventTriggers:       metadata.EventTriggers,
+	}
+	for _, schema := range metadata.Schemas {
+		if !slices.Contains(c.backupSchemas, schema.Name) {
+			filtered.Schemas = append(filtered.Schemas, schema)
+		}
+	}
+	return filtered
+}
+
+// engines maps each engine to the schema capabilities omni gives it.
+var engines = map[storepb.Engine]capabilities{
+	storepb.Engine_POSTGRES: {
+		Database:          databaseDefinition(pgcatalog.DatabaseDefinition),
+		MultiFileDatabase: multiFileDefinition(pgcatalog.MultiFileDefinition),
+		Schema:            pgcatalog.SchemaDefinition,
+		Table:             pgcatalog.TableDefinition,
+		View:              pgcatalog.ViewDefinition,
+		MaterializedView:  pgcatalog.MaterializedViewDefinition,
+		Function:          pgcatalog.FunctionDefinition,
+		Sequence:          pgcatalog.SequenceDefinition,
+		omni:              pganalysis.Engine,
+		backupSchemas:     []string{common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)},
+	},
+	storepb.Engine_COCKROACHDB: {
+		Database:          databaseDefinition(crdbcatalog.DatabaseDefinition),
+		MultiFileDatabase: multiFileDefinition(crdbcatalog.MultiFileDefinition),
+		Schema:            crdbcatalog.SchemaDefinition,
+		Table:             crdbcatalog.TableDefinition,
+		View:              crdbcatalog.ViewDefinition,
+		MaterializedView:  crdbcatalog.MaterializedViewDefinition,
+		Function:          crdbcatalog.FunctionDefinition,
+		Sequence:          crdbcatalog.SequenceDefinition,
+		omni:              crdbcatalog.Engine,
+	},
+	storepb.Engine_MYSQL: {
+		Database: databaseDefinition(mysqlcatalog.DatabaseDefinition),
+		// Each declarative rollout re-concatenates the files
+		// (action/command/file.go) into the single-file SDL dump.
+		MultiFileDatabase: multiFileDefinition(mysqlcatalog.MultiFileDefinition),
+		Table:             ignoreTableScope(mysqlcatalog.TableDefinition),
+		View:              ignoreScope(mysqlcatalog.ViewDefinition),
+		Function:          ignoreScope(mysqlcatalog.FunctionDefinition),
+		Procedure:         ignoreScope(mysqlcatalog.ProcedureDefinition),
+		omni:              mysqlanalysis.Engine,
+	},
+	storepb.Engine_MARIADB: {
+		Database:  databaseDefinition(mariadbcatalog.DatabaseDefinition),
+		Table:     ignoreTableScope(mariadbcatalog.TableDefinition),
+		View:      ignoreScope(mariadbcatalog.ViewDefinition),
+		Function:  ignoreScope(mariadbcatalog.FunctionDefinition),
+		Procedure: ignoreScope(mariadbcatalog.ProcedureDefinition),
+		Sequence:  ignoreScope(mariadbcatalog.SequenceDefinition),
+		omni:      mariadbanalysis.Engine,
+	},
+	storepb.Engine_OCEANBASE: {
+		Database:  databaseDefinition(oceanbasecatalog.DatabaseDefinition),
+		Table:     ignoreTableScope(oceanbasecatalog.TableDefinition),
+		View:      ignoreScope(oceanbasecatalog.ViewDefinition),
+		Function:  ignoreScope(oceanbasecatalog.FunctionDefinition),
+		Procedure: ignoreScope(oceanbasecatalog.ProcedureDefinition),
+		omni:      oceanbaseanalysis.Engine,
+	},
+	// TiDB has no SDL form, so its dump ignores SDLFormat.
+	storepb.Engine_TIDB: {
+		Database: func(ctx GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
+			return tidbcatalog.DatabaseDefinition(metadata, tidbcatalog.DefinitionOptions{PrintHeader: ctx.PrintHeader})
 		},
-		// CockroachDB has no backup schema, so SkipBackupSchema leaves nothing out.
-		storepb.Engine_COCKROACHDB: {
-			definitions: definitions{
-				Database: func(ctx GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
-					return crdbcatalog.DatabaseDefinition(metadata, crdbcatalog.DefinitionOptions{PrintHeader: ctx.PrintHeader, SDLFormat: ctx.SDLFormat})
-				},
-				MultiFileDatabase: func(_ GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (*MultiFileSchemaResult, error) {
-					return multiFileResult(crdbcatalog.MultiFileDefinition(metadata))
-				},
-				Schema:           crdbcatalog.SchemaDefinition,
-				Table:            crdbcatalog.TableDefinition,
-				View:             crdbcatalog.ViewDefinition,
-				MaterializedView: crdbcatalog.MaterializedViewDefinition,
-				Function:         crdbcatalog.FunctionDefinition,
-				Sequence:         crdbcatalog.SequenceDefinition,
-			},
-			DiffSDLMigration:      omniSDLMigration(crdbcatalog.Engine),
-			DiffMetadataMigration: omniMetadataMigration(crdbcatalog.Engine),
-			SDLDropAdvices:        omniSDLDropAdvices(storepb.Engine_COCKROACHDB, crdbcatalog.Engine),
+		Table:     ignoreTableScope(tidbcatalog.TableDefinition),
+		View:      ignoreScope(tidbcatalog.ViewDefinition),
+		Function:  ignoreScope(tidbcatalog.FunctionDefinition),
+		Procedure: ignoreScope(tidbcatalog.ProcedureDefinition),
+		omni:      tidbanalysis.Engine,
+	},
+	// Oracle schemas map 1:1 to database users, so Schema is left out, and
+	// sequences are not rendered on their own.
+	storepb.Engine_ORACLE: {
+		Database:         ignoreContext(oraclecatalog.DatabaseDefinition),
+		Table:            oraclecatalog.GetTableDefinition,
+		View:             oraclecatalog.GetViewDefinition,
+		MaterializedView: oraclecatalog.GetMaterializedViewDefinition,
+		Function:         oraclecatalog.GetFunctionDefinition,
+		Procedure:        oraclecatalog.GetProcedureDefinition,
+		omni:             oraclecatalog.Engine,
+	},
+	// SQL Server's modules keep their stored text, with GO after each.
+	storepb.Engine_MSSQL: {
+		Database: func(_ GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
+			return mssqlcatalog.DatabaseDefinition(metadata, mssqlcatalog.DefinitionOptions{StoredModuleText: true})
 		},
-		// MultiFileDatabase, DiffSDLMigration and SDLDropAdvices are MySQL-only:
-		// OceanBase is intentionally unregistered pending live oracle validation.
-		storepb.Engine_MYSQL: {
-			definitions: definitions{
-				Database: func(ctx GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
-					return mysqlcatalog.DatabaseDefinition(metadata, mysqlcatalog.DefinitionOptions{PrintHeader: ctx.PrintHeader, SDLFormat: ctx.SDLFormat})
-				},
-				// Each declarative rollout re-concatenates the files
-				// (action/command/file.go) into the single-file SDL dump.
-				MultiFileDatabase: func(_ GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (*MultiFileSchemaResult, error) {
-					return multiFileResult(mysqlcatalog.MultiFileDefinition(metadata))
-				},
-				Table:     ignoreTableScope(mysqlcatalog.TableDefinition),
-				View:      ignoreScope(mysqlcatalog.ViewDefinition),
-				Function:  ignoreScope(mysqlcatalog.FunctionDefinition),
-				Procedure: ignoreScope(mysqlcatalog.ProcedureDefinition),
-			},
-			DatabaseMetadata:      omniDatabaseMetadata(mysqlanalysis.Engine),
-			DiffSDLMigration:      omniSDLMigration(mysqlanalysis.Engine),
-			SDLDropAdvices:        omniSDLDropAdvices(storepb.Engine_MYSQL, mysqlanalysis.Engine),
-			DiffMetadataMigration: omniMetadataMigration(mysqlanalysis.Engine),
-			WalkThrough:           omniWalkThrough(storepb.Engine_MYSQL, mysqlanalysis.Engine),
+		Table: mssqlcatalog.GetTableDefinition,
+		View: func(_ string, view *metadatapb.ViewMetadata) (string, error) {
+			return view.GetDefinition() + ";\n\nGO\n\n", nil
 		},
-		storepb.Engine_MARIADB: {
-			definitions: definitions{
-				Database: func(ctx GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
-					return mariadbcatalog.DatabaseDefinition(metadata, mariadbcatalog.DefinitionOptions{PrintHeader: ctx.PrintHeader, SDLFormat: ctx.SDLFormat})
-				},
-				Table:     ignoreTableScope(mariadbcatalog.TableDefinition),
-				View:      ignoreScope(mariadbcatalog.ViewDefinition),
-				Function:  ignoreScope(mariadbcatalog.FunctionDefinition),
-				Procedure: ignoreScope(mariadbcatalog.ProcedureDefinition),
-				Sequence:  ignoreScope(mariadbcatalog.SequenceDefinition),
-			},
-			DatabaseMetadata:      omniDatabaseMetadata(mariadbanalysis.Engine),
-			DiffMetadataMigration: omniMetadataMigration(mariadbanalysis.Engine),
-			WalkThrough:           omniWalkThrough(storepb.Engine_MARIADB, mariadbanalysis.Engine),
+		Function: func(_ string, function *metadatapb.FunctionMetadata) (string, error) {
+			return function.GetDefinition() + "\n\nGO\n\n", nil
 		},
-		storepb.Engine_OCEANBASE: {
-			definitions: definitions{
-				Database: func(ctx GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
-					return oceanbasecatalog.DatabaseDefinition(metadata, oceanbasecatalog.DefinitionOptions{PrintHeader: ctx.PrintHeader, SDLFormat: ctx.SDLFormat})
-				},
-				Table:     ignoreTableScope(oceanbasecatalog.TableDefinition),
-				View:      ignoreScope(oceanbasecatalog.ViewDefinition),
-				Function:  ignoreScope(oceanbasecatalog.FunctionDefinition),
-				Procedure: ignoreScope(oceanbasecatalog.ProcedureDefinition),
-			},
-			DatabaseMetadata:      omniDatabaseMetadata(oceanbaseanalysis.Engine),
-			DiffMetadataMigration: omniMetadataMigration(oceanbaseanalysis.Engine),
-			WalkThrough:           omniWalkThrough(storepb.Engine_OCEANBASE, oceanbaseanalysis.Engine),
+		Procedure: func(_ string, procedure *metadatapb.ProcedureMetadata) (string, error) {
+			return procedure.GetDefinition() + "\n\nGO\n\n", nil
 		},
-		// TiDB has no SDL form, so its dump ignores SDLFormat.
-		storepb.Engine_TIDB: {
-			definitions: definitions{
-				Database: func(ctx GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
-					return tidbcatalog.DatabaseDefinition(metadata, tidbcatalog.DefinitionOptions{PrintHeader: ctx.PrintHeader})
-				},
-				Table:     ignoreTableScope(tidbcatalog.TableDefinition),
-				View:      ignoreScope(tidbcatalog.ViewDefinition),
-				Function:  ignoreScope(tidbcatalog.FunctionDefinition),
-				Procedure: ignoreScope(tidbcatalog.ProcedureDefinition),
-			},
-			DatabaseMetadata:      omniDatabaseMetadata(tidbanalysis.Engine),
-			DiffMetadataMigration: omniMetadataMigration(tidbanalysis.Engine),
-			WalkThrough:           omniWalkThrough(storepb.Engine_TIDB, tidbanalysis.Engine),
-		},
-		// Oracle schemas map 1:1 to database users, so Schema is left out, and
-		// sequences are not rendered on their own.
-		storepb.Engine_ORACLE: {
-			definitions: definitions{
-				Database: func(_ GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
-					return oraclecatalog.DatabaseDefinition(oracleStripUnrenderedFacts(metadata))
-				},
-				Table:            oracleTableDefinition,
-				View:             oraclecatalog.GetViewDefinition,
-				MaterializedView: oracleMaterializedViewDefinition,
-				Function:         oraclecatalog.GetFunctionDefinition,
-				Procedure:        oraclecatalog.GetProcedureDefinition,
-			},
-			DatabaseMetadata:      omniDatabaseMetadata(oraclecatalog.Engine),
-			DiffMetadataMigration: omniMetadataMigration(oraclecatalog.Engine),
-		},
-		storepb.Engine_MSSQL: {
-			definitions: definitions{
-				Database:  mssqlDatabaseDefinition,
-				Table:     mssqlTableDefinition,
-				View:      mssqlViewDefinition,
-				Function:  mssqlFunctionDefinition,
-				Procedure: mssqlProcedureDefinition,
-			},
-			DatabaseMetadata:      omniDatabaseMetadata(mssqlcatalog.Engine),
-			DiffMetadataMigration: omniMetadataMigration(mssqlcatalog.Engine),
-		},
-		storepb.Engine_REDSHIFT: {
-			definitions: definitions{
-				Database: ignoreContext(redshiftcatalog.DatabaseDefinition),
-				Table:    ignoreSequences(redshiftcatalog.GetTableDefinition),
-				View:     redshiftcatalog.GetViewDefinition,
-			},
-		},
-		storepb.Engine_CLICKHOUSE: {
-			definitions: definitions{
-				Database: ignoreContext(deparse.DatabaseDefinition),
-				Table:    ignoreSequences(deparse.GetTableDefinition),
-				View:     deparse.GetViewDefinition,
-			},
-		},
-		storepb.Engine_TRINO: {
-			definitions: definitions{
-				Database: ignoreContext(trinodeparse.DatabaseDefinitionFromProto),
-			},
-		},
+		omni: mssqlcatalog.Engine,
+	},
+	storepb.Engine_REDSHIFT: {
+		Database: ignoreContext(redshiftcatalog.DatabaseDefinition),
+		Table:    ignoreSequences(redshiftcatalog.GetTableDefinition),
+		View:     redshiftcatalog.GetViewDefinition,
+	},
+	storepb.Engine_CLICKHOUSE: {
+		Database: ignoreContext(deparse.DatabaseDefinition),
+		Table:    ignoreSequences(deparse.GetTableDefinition),
+		View:     deparse.GetViewDefinition,
+	},
+	storepb.Engine_TRINO: {
+		Database: ignoreContext(trinodeparse.DatabaseDefinitionFromProto),
+	},
+}
+
+// databaseDefinition adapts an omni catalog's renderer, whose options every
+// catalog declares alike.
+func databaseDefinition[O ~struct {
+	PrintHeader bool
+	SDLFormat   bool
+}](fn func(*metadatapb.DatabaseSchemaMetadata, O) (string, error)) func(GetDefinitionContext, *metadatapb.DatabaseSchemaMetadata) (string, error) {
+	return func(ctx GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
+		return fn(metadata, O{PrintHeader: ctx.PrintHeader, SDLFormat: ctx.SDLFormat})
+	}
+}
+
+func multiFileDefinition[F ~struct {
+	Name    string
+	Content string
+}](fn func(*metadatapb.DatabaseSchemaMetadata) ([]F, error)) func(*metadatapb.DatabaseSchemaMetadata) ([]File, error) {
+	return func(metadata *metadatapb.DatabaseSchemaMetadata) ([]File, error) {
+		files, err := fn(metadata)
+		var result []File
+		for _, file := range files {
+			result = append(result, File(file))
+		}
+		return result, err
 	}
 }
 
@@ -205,23 +221,4 @@ func ignoreScope[T any](fn func(T) (string, error)) func(string, T) (string, err
 	return func(_ string, object T) (string, error) {
 		return fn(object)
 	}
-}
-
-// multiFileResult converts an omni catalog's definition files; no files from
-// omni stay no files.
-func multiFileResult[F ~struct {
-	Name    string
-	Content string
-}](files []F, err error) (*MultiFileSchemaResult, error) {
-	if err != nil {
-		return nil, err
-	}
-	result := &MultiFileSchemaResult{}
-	if files != nil {
-		result.Files = make([]File, 0, len(files))
-		for _, file := range files {
-			result.Files = append(result.Files, File(file))
-		}
-	}
-	return result, nil
 }

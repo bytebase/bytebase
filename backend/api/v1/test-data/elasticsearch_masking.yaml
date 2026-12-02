@@ -1,72 +1,8 @@
-# Test data for Elasticsearch response masking.
-#
-# ObjectSchema used by all tests:
-#   - "email"         : STRING, semanticType "bb.default"
-#   - "contact.phone" : STRING, semanticType "bb.default"
-#   - "name"          : STRING  (no semantic type)
-#   - "age"           : NUMBER  (no semantic type)
-#   - "contact.city"  : STRING  (no semantic type)
-#
-# The masker for "bb.default" is DefaultFullMasker which replaces values with "******".
+# Test data for Elasticsearch masking.
 #
 # MaskableAPI enum: APIUnsupported=0, APIMaskSearch=1, APIMaskGetDoc=2, APIMaskGetSource=3, APIMaskMGet=4, APIMaskExplain=5, APIBlocked=6
 # BlockedFeature enum: BlockedFeatureAggs=0, BlockedFeatureSuggest=1, BlockedFeatureScriptFields=2,
 #   BlockedFeatureRuntimeMappings=3, BlockedFeatureStoredFields=4, BlockedFeatureDocvalueFields=5
-
-lookupSemanticType:
-  - description: "email field"
-    dotPath: "email"
-    wantType: "bb.default"
-  - description: "nested contact.phone"
-    dotPath: "contact.phone"
-    wantType: "bb.default"
-  - description: "name field (no semantic type)"
-    dotPath: "name"
-    wantType: ""
-  - description: "age field (no semantic type)"
-    dotPath: "age"
-    wantType: ""
-  - description: "contact.city (no semantic type)"
-    dotPath: "contact.city"
-    wantType: ""
-  - description: "unknown field"
-    dotPath: "unknown"
-    wantType: ""
-  - description: "contact.unknown"
-    dotPath: "contact.unknown"
-    wantType: ""
-  - description: "deeply.nested.path"
-    dotPath: "deeply.nested.path"
-    wantType: ""
-  - description: "empty path"
-    dotPath: ""
-    wantType: ""
-
-maskDocSource:
-  - description: "masks _source column"
-    input: '{"name":"Alice","email":"alice@example.com","contact":{"phone":"555-1234","city":"NYC"}}'
-    want: '{"name":"Alice","email":"******","contact":{"phone":"******","city":"NYC"}}'
-  - description: "masks each object of an array an object field holds"
-    input: '{"name":"Alice","contact":[{"phone":"555-0001","city":"NYC"},{"phone":"555-0002"}]}'
-    want: '{"name":"Alice","contact":[{"phone":"******","city":"NYC"},{"phone":"******"}]}'
-
-maskGetSourceColumn:
-  - description: "masks sensitive field"
-    fieldName: "email"
-    input: '"alice@example.com"'
-    want: '"******"'
-  - description: "does not mask non-sensitive field"
-    fieldName: "name"
-    input: '"Alice"'
-    want: '"Alice"'
-  - description: "masks nested object field"
-    fieldName: "contact"
-    input: '{"phone":"555-1234","city":"NYC"}'
-    want: '{"phone":"******","city":"NYC"}'
-  - description: "unknown field passes through"
-    fieldName: "unknown_field"
-    input: '"value"'
-    want: '"value"'
 
 checkBlocked:
   - description: "allowed search"

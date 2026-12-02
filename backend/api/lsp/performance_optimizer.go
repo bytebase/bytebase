@@ -100,7 +100,6 @@ func (*DiagnosticsDebouncer) runDiagnostics(
 	engineType := handler.getEngineType(ctx)
 
 	// Check cache first for statement ranges
-	var diagnostics []lsp.Diagnostic
 	var statementRanges []lsp.Range
 	var cacheHit bool
 
@@ -115,11 +114,7 @@ func (*DiagnosticsDebouncer) runDiagnostics(
 	}
 
 	// Run expensive diagnostics (always fresh, not cached)
-	var err error
-	diagnostics, err = base.Diagnose(ctx, base.DiagnoseContext{}, engineType, content)
-	if err != nil {
-		slog.Warn("diagnose error", log.BBError(err))
-	}
+	diagnostics := base.Diagnose(engineType, content)
 
 	// Check context cancellation after diagnostics
 	select {
@@ -146,23 +141,19 @@ func (*DiagnosticsDebouncer) runDiagnostics(
 	// Parse statement ranges if not cached
 	if !cacheHit {
 		rangeStart := time.Now()
-		statementRanges, err = base.GetStatementRanges(ctx, base.StatementRangeContext{}, engineType, content)
-		if err != nil {
-			slog.Warn("get statement ranges error", log.BBError(err))
-		} else {
-			slog.Debug("Statement range parsing completed",
-				slog.String("uri", string(uri)),
-				slog.Duration("duration", time.Since(rangeStart)),
-				slog.Int("rangeCount", len(statementRanges)))
+		statementRanges = base.GetStatementRanges(engineType, content)
+		slog.Debug("Statement range parsing completed",
+			slog.String("uri", string(uri)),
+			slog.Duration("duration", time.Since(rangeStart)),
+			slog.Int("rangeCount", len(statementRanges)))
 
-			// Cache the results
-			if handler.contentCache != nil {
-				handler.contentCache.Set(string(uri), &CachedContent{
-					Content:         content,
-					LastModified:    time.Now(),
-					StatementRanges: statementRanges,
-				})
-			}
+		// Cache the results
+		if handler.contentCache != nil {
+			handler.contentCache.Set(string(uri), &CachedContent{
+				Content:         content,
+				LastModified:    time.Now(),
+				StatementRanges: statementRanges,
+			})
 		}
 	}
 

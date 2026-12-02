@@ -102,59 +102,15 @@ func TestRedirectDoesNotSendKey(t *testing.T) {
 	require.False(t, received)
 }
 
-func TestPagination(t *testing.T) {
-	calls := 0
-	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		require.Equal(t, "org-test", r.URL.Query().Get("org_id"))
-		switch r.URL.Query().Get("cursor") {
-		case "":
-			_, _ = fmt.Fprint(w, `{"projects":[{"id":"p1","name":"one"}],"pagination":{"cursor":"opaque + /"}}`)
-		case "opaque + /":
-			_, _ = fmt.Fprint(w, `{"projects":[{"id":"p2","name":"two"}],"pagination":{"cursor":"last"}}`)
-		case "last":
-			_, _ = fmt.Fprint(w, `{"projects":[]}`)
-		default:
-			t.Error("invalid cursor")
-		}
-	})
-	projects, err := client.ListProjects(context.Background(), "org-test")
-	require.NoError(t, err)
-	require.Len(t, projects, 2)
-	require.Equal(t, 3, calls)
-}
-
-func TestBranchesNextPagination(t *testing.T) {
-	calls := 0
-	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		require.Equal(t, "created_at", r.URL.Query().Get("sort_by"))
-		if r.URL.Query().Get("cursor") == "" {
-			_, _ = fmt.Fprint(w, `{"branches":[{"id":"br-first","name":"first"}],"pagination":{"next":"second"}}`)
-		} else {
-			_, _ = fmt.Fprint(w, `{"branches":[{"id":"br-second","name":"second"}]}`)
-		}
-	})
-	branches, err := client.ListBranches(context.Background(), "project")
-	require.NoError(t, err)
-	require.Len(t, branches, 2)
-	require.Equal(t, 2, calls)
-}
-
 func TestInvalidResponses(t *testing.T) {
-	for _, body := range []string{`<html>secret</html>`, `{}`, `null`, `{"projects":null}`, `{"projects":[],"unavailable_project_ids":["p1"]}`} {
+	for _, body := range []string{`<html>secret</html>`, `{}`, `null`, `{"organizations":null}`} {
 		t.Run(body, func(t *testing.T) {
 			client := testClient(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, body) })
-			_, err := client.ListProjects(context.Background(), "")
+			_, err := client.ListOrganizations(context.Background())
 			require.Error(t, err)
 			require.NotContains(t, err.Error(), "secret")
 		})
 	}
-	client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprint(w, `{"projects":[{"id":"p1","name":"first"}],"pagination":{"cursor":"same"}}`)
-	})
-	_, err := client.ListProjects(context.Background(), "")
-	require.ErrorContains(t, err, "pagination")
 }
 
 func TestDiscoveryPartialBranchFailure(t *testing.T) {
@@ -208,7 +164,7 @@ func TestCancellationAndInput(t *testing.T) {
 	defer cancel()
 	_, err := client.ListOrganizations(ctx)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	_, err = client.ListBranches(context.Background(), "../secrets")
+	_, err = client.ListDatabases(context.Background(), "../secrets", "br-test")
 	require.ErrorIs(t, err, ErrInvalidArgument)
 	client.apiKey = "bad\r\nkey"
 	_, err = client.ListOrganizations(context.Background())
@@ -227,17 +183,6 @@ func TestTransportErrorIsRedacted(t *testing.T) {
 	_, err := client.ListOrganizations(context.Background())
 	require.Error(t, err)
 	require.False(t, strings.Contains(err.Error(), "secret"))
-}
-
-func TestPaginationLimit(t *testing.T) {
-	calls := 0
-	client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		calls++
-		_, _ = fmt.Fprintf(w, `{"branches":[{"id":"br-test","name":"main"}],"pagination":{"next":"page-%d"}}`, calls)
-	})
-	_, err := client.ListBranches(context.Background(), "project")
-	require.ErrorContains(t, err, "page limit")
-	require.Equal(t, maxPages, calls)
 }
 
 func TestResponseSizeLimit(t *testing.T) {

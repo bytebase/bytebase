@@ -15,12 +15,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 
-	// The report engines' classifiers live in the parser registry, and the
-	// driver type assertions that used to pull them in are gone. Keep these
-	// imports even though nothing names them.
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/cockroachdb"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/pg"
-
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )

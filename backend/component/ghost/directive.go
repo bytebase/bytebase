@@ -34,15 +34,3 @@ func ParseGhostDirective(content string) (map[string]string, error) {
 func IsGhostEnabled(content string) bool {
 	return ghostDirectiveRegex.MatchString(strings.TrimPrefix(content, byteOrderMark))
 }
-
-// RemoveGhostDirective removes the ghost directive from sheet content.
-func RemoveGhostDirective(content string) string {
-	lines := strings.Split(content, "\n")
-	var result []string
-	for _, line := range lines {
-		if !ghostDirectiveRegex.MatchString(line) {
-			result = append(result, line)
-		}
-	}
-	return strings.TrimSpace(strings.Join(result, "\n"))
-}

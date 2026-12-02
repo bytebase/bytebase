@@ -5,52 +5,28 @@ import (
 	"strings"
 
 	odriver "github.com/bytebase/omni/driver"
-	omnimongo "github.com/bytebase/omni/mongo/driver"
-	"github.com/pkg/errors"
+	mongodriver "github.com/bytebase/omni/mongo/driver"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
 
 var mongodbSpec = spec{
-	explainFormats: omnimongo.ExplainFormats(),
-	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
-		cfg, options, err := mongodbConfig(config)
-		if err != nil {
-			return nil, err
-		}
-		// The tunnel needs the client Open would otherwise leave unclosed, so
-		// the dial is set up here.
-		if err := util.SetupSSHDial(config.DataSource, &cfg, &d.OmniAdapter, true); err != nil {
-			return nil, err
-		}
-		return omnimongo.Open(ctx, cfg, options)
-	},
-	adapter: util.AdapterOptions{WithInstanceMetadata: true},
-	// MongoDB runs one statement at a time, so no transaction option applies.
-	execute: util.ExecuteConfig{PassMaxRetries: true},
-	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-		return d.QueryEphemeralConn(ctx, statement, util.OmniQueryOptions(queryContext, true), util.QueryResultOptions{})
+	explainFormats: mongodriver.ExplainFormats(),
+	config:         mongodbConfig,
+	open: func(ctx context.Context, cfg odriver.Config, config db.ConnectionConfig) (odriver.Driver, error) {
+		return mongodriver.Open(ctx, cfg, mongodriver.Options{SRV: config.DataSource.GetSrv()})
 	},
 }
 
-func mongodbConfig(config db.ConnectionConfig) (odriver.Config, omnimongo.Options, error) {
-	dataSource := config.DataSource
-	if dataSource == nil {
-		return odriver.Config{}, omnimongo.Options{}, errors.New("mongodb: a data source is required")
-	}
-	cfg := odriver.Config{
-		Host:     mongodbHost(dataSource),
-		Port:     dataSource.GetPort(),
-		Database: config.ConnectionContext.DatabaseName,
-		User:     dataSource.GetUsername(),
-		Password: config.Password,
-		Params:   mongodbParams(dataSource),
-		TLS:      util.HostTLSFunc(dataSource),
-	}
-	return cfg, omnimongo.Options{SRV: dataSource.GetSrv()}, nil
+func mongodbConfig(_ context.Context, d *Driver, config db.ConnectionConfig) (odriver.Config, error) {
+	ds := config.DataSource
+	cfg := baseConfig(config)
+	cfg.Host = mongodbHost(ds)
+	cfg.Params = mongodbParams(ds)
+	cfg.TLS = hostTLS(ds)
+	err := d.tunnel(ds, &cfg, true)
+	return cfg, err
 }
 
 // mongodbHost is the connection string's authority: the data source's host

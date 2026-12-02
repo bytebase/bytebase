@@ -61,32 +61,10 @@ func BootKerberosEnv(cfg *storepb.SASLConfig_KrbConfig) error {
 		cfg.KrbConfig.Realm,
 		protocol, cfg.KrbConfig.KdcHost, cfg.KrbConfig.KdcPort,
 	)
-	if err := func() error {
-		f, err := os.Create(tmpKrbConfPath)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		if _, err = f.WriteString(cfgContent); err != nil {
-			return err
-		}
-		return nil
-	}(); err != nil {
+	if err := os.WriteFile(tmpKrbConfPath, []byte(cfgContent), 0o666); err != nil {
 		return err
 	}
-
-	// Create a tmp .keytab.
-	if err := func() error {
-		f, err := os.Create(tmpKeytabPath)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		if _, err := f.Write(cfg.KrbConfig.Keytab); err != nil {
-			return err
-		}
-		return nil
-	}(); err != nil {
+	if err := os.WriteFile(tmpKeytabPath, cfg.KrbConfig.Keytab, 0o666); err != nil {
 		return err
 	}
 

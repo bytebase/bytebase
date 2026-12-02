@@ -530,19 +530,12 @@ func MCPClassIsRefused(class v1pb.MCPMethodClass) bool {
 	}
 }
 
-// MCPMethodClassOfProcedure resolves the MCP classification for a connect
-// procedure path such as "/bytebase.v1.AuthService/Login". Callers that only
-// decide what to ADVERTISE may treat an error as "not classified"; the
-// enforcement path must not — it reads the class off the AuthContext, which
-// fails the request outright when the annotation cannot be resolved.
-func MCPMethodClassOfProcedure(procedure string) (v1pb.MCPMethodClass, error) {
-	class, _, err := MCPAnnotationsOfProcedure(procedure)
-	return class, err
-}
-
-// MCPAnnotationsOfProcedure resolves both MCP annotations of a procedure, its
-// class and its recorded denial reason, under the same caveat as
-// MCPMethodClassOfProcedure.
+// MCPAnnotationsOfProcedure resolves both MCP annotations of a connect
+// procedure path such as "/bytebase.v1.AuthService/Login": its class and its
+// recorded denial reason. Callers that only decide what to ADVERTISE may treat
+// an error as "not classified"; the enforcement path must not — it reads the
+// class off the AuthContext, which fails the request outright when the
+// annotation cannot be resolved.
 func MCPAnnotationsOfProcedure(procedure string) (v1pb.MCPMethodClass, v1pb.MCPDenialReason, error) {
 	unresolved := func(err error) (v1pb.MCPMethodClass, v1pb.MCPDenialReason, error) {
 		return v1pb.MCPMethodClass_MCP_METHOD_CLASS_UNSPECIFIED, v1pb.MCPDenialReason_MCP_DENIAL_REASON_UNSPECIFIED, err
