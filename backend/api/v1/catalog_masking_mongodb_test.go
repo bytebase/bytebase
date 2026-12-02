@@ -307,15 +307,21 @@ func testMongoDBDatabases() *mongoDBDatabases {
 }
 
 func testMongoDBUsersSchema() *storepb.ObjectSchema {
-	return &storepb.ObjectSchema{
-		Type: storepb.ObjectSchema_OBJECT,
-		Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{
-			Properties: map[string]*storepb.ObjectSchema{
-				"name":  {Type: storepb.ObjectSchema_STRING},
-				"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.DefaultSemanticTypeID},
-			},
-		}},
+	object := func(properties map[string]*storepb.ObjectSchema) *storepb.ObjectSchema {
+		return &storepb.ObjectSchema{Type: storepb.ObjectSchema_OBJECT, Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: properties}}}
 	}
+	contact := func() *storepb.ObjectSchema {
+		return object(map[string]*storepb.ObjectSchema{
+			"phone": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.DefaultSemanticTypeID},
+			"city":  {Type: storepb.ObjectSchema_STRING},
+		})
+	}
+	return object(map[string]*storepb.ObjectSchema{
+		"name":     {Type: storepb.ObjectSchema_STRING},
+		"email":    {Type: storepb.ObjectSchema_STRING, SemanticType: masker.DefaultSemanticTypeID},
+		"contact":  contact(),
+		"contacts": {Type: storepb.ObjectSchema_ARRAY, Kind: &storepb.ObjectSchema_ArrayKind_{ArrayKind: &storepb.ObjectSchema_ArrayKind{Kind: contact()}}},
+	})
 }
 
 func TestMongoDBCheckReads(t *testing.T) {
@@ -377,49 +383,49 @@ func TestMongoDBJoinMaskedWithoutSourceSchema(t *testing.T) {
 
 func TestMongoDBPredicateRefusal(t *testing.T) {
 	t.Parallel()
-	orders := &storepb.ObjectSchema{Type: storepb.ObjectSchema_OBJECT}
-	joinedOverEmail := injectJoinedSchemas(testMongoDBUsersSchema(), []joinedSchema{{asField: "email", schema: orders}})
-	joinedUsers := injectJoinedSchemas(nil, []joinedSchema{{asField: "u", schema: testMongoDBUsersSchema()}})
 	tests := []struct {
 		statement string
-		source    *storepb.ObjectSchema
-		result    *storepb.ObjectSchema
 		want      string
 	}{
-		{
-			// The join overwrites email, but the $match before it reads the source field.
-			statement: `db.users.aggregate([{$match: {email: "guess@example.com"}}, {$lookup: {from: "orders", localField: "_id", foreignField: "userId", as: "email"}}])`,
-			source:    testMongoDBUsersSchema(),
-			result:    joinedOverEmail,
-			want:      `using field "email"`,
-		},
-		{
-			statement: `db.orders.aggregate([{$lookup: {from: "users", localField: "u", foreignField: "_id", as: "u"}}, {$match: {"u.email": "guess@example.com"}}])`,
-			result:    joinedUsers,
-			want:      `using field "u.email"`,
-		},
-		{
-			statement: `db.orders.aggregate([{$lookup: {from: "users", localField: "u", foreignField: "_id", as: "u"}}, {$match: {u: {$elemMatch: {name: "n"}}}}])`,
-			result:    injectJoinedSchemas(nil, []joinedSchema{{asField: "u", schema: &storepb.ObjectSchema{Type: storepb.ObjectSchema_OBJECT, SemanticType: masker.DefaultSemanticTypeID}}}),
-			want:      `using field "u"`,
-		},
-		{
-			statement: `db.users.find({name: "n"})`,
-			source:    testMongoDBUsersSchema(),
-			result:    testMongoDBUsersSchema(),
-		},
+		// The join overwrites email, but the $match before it reads the source field.
+		{statement: `db.users.aggregate([{$match: {email: "guess@example.com"}}, {$lookup: {from: "orders", localField: "_id", foreignField: "userId", as: "email"}}])`, want: `using field "email"`},
+		{statement: `db.orders.aggregate([{$lookup: {from: "users", localField: "u", foreignField: "_id", as: "u"}}, {$match: {"u.email": "guess@example.com"}}])`, want: `using field "u.email"`},
+		{statement: `db.users.find({$expr: {$eq: ["$email", "guess@example.com"]}})`, want: `using field "email"`},
+		{statement: `db.users.aggregate([{$match: {$expr: {$eq: ["$email", "guess@example.com"]}}}])`, want: `using field "email"`},
+		{statement: `db.users.find({$expr: {$in: ["guess@example.com", {$map: {input: {$objectToArray: "$$ROOT"}, in: "$$this.v"}}]}})`, want: `using "$$ROOT" in query predicate`},
+		{statement: `db.users.find({$where: "this.email == 'guess@example.com'"})`, want: `using "$where" in query predicate`},
+		{statement: `db.users.find({$expr: {$function: {body: "function(e) { return e == 'g' }", args: ["$email"], lang: "js"}}})`, want: `using "$function" in query predicate`},
+		{statement: `db.users.find({$jsonSchema: {properties: {email: {enum: ["guess@example.com"]}}}})`, want: `using "$jsonSchema" in query predicate`},
+		{statement: `db.users.find({contact: {$in: [{phone: "555", city: "c"}]}})`, want: `using field "contact", which holds field "contact.phone"`},
+		{statement: `db.users.find({contacts: {$elemMatch: {phone: "555"}}})`, want: `using field "contacts", which holds field "contacts.phone"`},
+		{statement: `db.users.find({"contacts.0.phone": "555"})`, want: `using field "contacts.0.phone"`},
+		{statement: `db.orders.aggregate([{$lookup: {from: "users", localField: "u", foreignField: "_id", as: "u"}}, {$match: {u: {$elemMatch: {name: "n"}}}}])`, want: `using field "u", which holds field "u.contact.phone"`},
+		{statement: `db.users.aggregate([{$redact: {$cond: [{$eq: ["$email", "g"]}, "$$KEEP", "$$PRUNE"]}}])`, want: `using "$redact" in query predicate`},
+		{statement: `db.orders.aggregate([{$lookup: {from: "users", localField: "guess", foreignField: "email", as: "u"}}])`, want: `using field "u.email"`},
+		{statement: `db.users.aggregate([{$lookup: {from: "orders", localField: "email", foreignField: "guess", as: "o"}}])`, want: `using field "email"`},
+		{statement: `db.orders.aggregate([{$graphLookup: {from: "users", startWith: "$guess", connectFromField: "email", connectToField: "email", as: "u"}}])`, want: `using field "u.email"`},
+		{statement: `db.users.aggregate([{$setWindowFields: {partitionBy: {$eq: ["$email", "g"]}, output: {n: {$count: {}}}}}])`, want: `using field "email"`},
+		{statement: `db.users.find().min({email: "b"}).hint({email: 1})`, want: `using field "email"`},
+		{statement: `db.users.find({name: "n", "contact.city": "c", "contacts.city": "c"})`},
+		{statement: `db.users.find({$expr: {$eq: ["$name", "n"]}})`},
+		{statement: `db.users.aggregate([{$match: {name: "n"}}, {$lookup: {from: "orders", localField: "_id", foreignField: "u", as: "o"}}, {$match: {"o.guess": "g"}}])`},
+		{statement: `db.orders.find({$where: "this.guess == 'g'"})`},
+		// The join's "as" overwrites localField after the join matched on it.
+		{statement: `db.orders.aggregate([{$lookup: {from: "users", localField: "u", foreignField: "_id", as: "u"}}])`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.statement, func(t *testing.T) {
 			t.Parallel()
 			span, err := mongodbparser.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, parserbase.Statement{Text: tc.statement}, "mydb", "", false)
 			require.NoError(t, err)
-			got := mongoDBPredicateRefusal(span.MongoDBAnalysis.PredicateFields, tc.source, tc.result)
+			err = testMongoDBDatabases().checkSpans([]*parserbase.QuerySpan{span})
 			if tc.want == "" {
-				require.Empty(t, got)
+				require.NoError(t, err)
 				return
 			}
-			require.Contains(t, got, tc.want)
+			var refusal *errPredicateRefusal
+			require.ErrorAs(t, err, &refusal)
+			require.ErrorContains(t, err, tc.want)
 		})
 	}
 }
@@ -437,7 +443,6 @@ func TestMaskMongoDBResult(t *testing.T) {
 		statement string
 		document  string
 		want      string
-		wantError string
 	}{
 		{statement: `db.users.find()`, document: `{"name":"n","email":"e@x"}`, want: `{"email":"******","name":"n"}`},
 		{
@@ -446,8 +451,9 @@ func TestMaskMongoDBResult(t *testing.T) {
 			want:      `{"item":"x","u":[{"email":"******"}]}`,
 		},
 		{statement: `db.orders.find()`, document: `{"email":"e@x"}`, want: `{"email":"e@x"}`},
+		// A join of a collection with no schema leaves the document as the driver wrote it.
+		{statement: `db.orders.aggregate([{$lookup: {from: "items", localField: "i", foreignField: "_id", as: "i"}}])`, document: `{"z":1,"i":[]}`, want: `{"z":1,"i":[]}`},
 		{statement: `db.users.countDocuments({})`, document: `{"email":"e@x"}`, want: `{"email":"e@x"}`},
-		{statement: `db.users.find({email: "e@x"})`, document: `{"email":"e@x"}`, wantError: `using field "email"`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.statement, func(t *testing.T) {
@@ -456,11 +462,6 @@ func TestMaskMongoDBResult(t *testing.T) {
 			require.NoError(t, err)
 			result := &v1pb.QueryResult{Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: tc.document}}}}}}
 			require.NoError(t, maskMongoDBResult(span.MongoDBAnalysis, result, schemaOf, maskers))
-			if tc.wantError != "" {
-				require.Contains(t, result.Error, tc.wantError)
-				require.Empty(t, result.Rows)
-				return
-			}
 			require.Equal(t, tc.want, result.Rows[0].Values[0].GetStringValue())
 		})
 	}

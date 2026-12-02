@@ -20,7 +20,7 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	require.Len(t, spans, 1)
 	require.Equal(t, base.Select, spans[0].Type)
 	require.Equal(t, analysis.OpFindOne, spans[0].MongoDBAnalysis.Operation)
-	require.Equal(t, []string{"contact.phone"}, spans[0].MongoDBAnalysis.PredicateFields)
+	require.Equal(t, []analysis.Predicate{{Path: "contact.phone"}}, spans[0].MongoDBAnalysis.Predicates)
 
 	// Any other statement carries none.
 	for _, statement := range []string{`db.users.insertOne({name: "bob"})`, `db.users.find().explain()`, `db.users.find({}); db.users.findOne({})`} {

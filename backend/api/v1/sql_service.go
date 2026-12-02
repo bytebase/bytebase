@@ -856,6 +856,10 @@ func queryRetry(
 			return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
 		}
 		if err := preExecuteMaskingCheck(ctx, stores, instance.Metadata.GetEngine(), database, spans); err != nil {
+			var refusal *errPredicateRefusal
+			if errors.As(err, &refusal) {
+				return refusedQueryResults(refusal.message, originalStatement), nil, time.Duration(0), nil
+			}
 			return nil, nil, time.Duration(0), err
 		}
 	}

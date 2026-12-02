@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
+	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -57,8 +59,8 @@ func getDocumentMasker(engine storepb.Engine) documentMasker {
 // ---------------------------------------------------------------------------
 
 // preExecuteMaskingCheck runs engine-specific pre-execution checks that block
-// queries with unsupported APIs. Sensitive predicate checks are handled
-// post-execution on a per-statement basis by checkSensitivePredicates.
+// queries masking cannot cover. A MongoDB condition on a masked field returns
+// *errPredicateRefusal.
 func preExecuteMaskingCheck(
 	ctx context.Context,
 	stores *store.Store,
@@ -171,8 +173,28 @@ func (d *mongoDBDatabases) checkSpans(spans []*parserbase.QuerySpan) error {
 			}
 			return connect.NewError(connect.CodeInternal, err)
 		}
+		if analysis.Collection == "" || !analysis.Maskable() {
+			continue
+		}
+		source, joined, err := mongoDBSchemas(analysis, d.schema)
+		if err != nil {
+			return connect.NewError(connect.CodeInternal, err)
+		}
+		if refusal := mongoDBPredicateRefusal(analysis, source, joined); refusal != "" {
+			return &errPredicateRefusal{message: refusal}
+		}
 	}
 	return nil
+}
+
+// errPredicateRefusal refuses, before execution, a statement whose conditions
+// test a masked field; the caller reports it as the statement's error.
+type errPredicateRefusal struct {
+	message string
+}
+
+func (e *errPredicateRefusal) Error() string {
+	return e.message
 }
 
 // namespace names ns by its database, the one the statement runs in for "".
@@ -255,15 +277,74 @@ func preExecuteMaskingCheckElasticsearch(
 	return nil
 }
 
-// mongoDBPredicateRefusal checks a read's predicates against its collection's
-// schema and against its result's: a $match before a $lookup reads the source
-// fields, which the join's "as" may then overwrite, and one after it reads the
-// joined fields.
-func mongoDBPredicateRefusal(fields []string, source, result *storepb.ObjectSchema) string {
-	if refusal := predicateRefusal(fields, source); refusal != "" {
-		return refusal
+// mongoDBPredicateRefusal checks each field a read's conditions test against
+// the schema of the document it tests, which holds the joins before it. A
+// condition on a field holding a masked field compares the masked value too,
+// and one analysis cannot follow may test any field.
+func mongoDBPredicateRefusal(analysis *mongoanalysis.StatementAnalysis, source *storepb.ObjectSchema, joined []joinedSchema) string {
+	if analysis.OpaquePredicate != "" && objectSchemaHasSemanticTypes(injectJoinedSchemas(source, joined)) {
+		return fmt.Sprintf("using %q in query predicate is not allowed on a collection with fields tagged by a semantic type", analysis.OpaquePredicate)
 	}
-	return predicateRefusal(fields, result)
+	for _, predicate := range analysis.Predicates {
+		schema := injectJoinedSchemas(source, joined[:min(predicate.Joins, len(joined))])
+		semanticType, node := mongoDBSchemaAt(predicate.Path, schema)
+		if semanticType != "" {
+			return fmt.Sprintf("using field %q tagged by semantic type %q in query predicate is not allowed", predicate.Path, semanticType)
+		}
+		if inner, semanticType := firstSemanticField(node, predicate.Path); inner != "" {
+			return fmt.Sprintf("using field %q, which holds field %q tagged by semantic type %q, in query predicate is not allowed", predicate.Path, inner, semanticType)
+		}
+	}
+	return ""
+}
+
+// mongoDBSchemaAt walks a dotted MongoDB path through the schema, stepping
+// into arrays as MongoDB does, a number step indexing one. It returns the
+// first semantic type on the way, or else the schema of the field the path
+// names; both are empty when the schema does not hold the path.
+func mongoDBSchemaAt(path string, schema *storepb.ObjectSchema) (string, *storepb.ObjectSchema) {
+	current := schema
+	for part := range strings.SplitSeq(path, ".") {
+		inArray := false
+		for current.GetSemanticType() == "" && current.GetArrayKind() != nil {
+			current = current.GetArrayKind().GetKind()
+			inArray = true
+		}
+		if current.GetSemanticType() != "" {
+			return current.GetSemanticType(), nil
+		}
+		child, ok := current.GetStructKind().GetProperties()[part]
+		if !ok {
+			if _, err := strconv.Atoi(part); err == nil && inArray {
+				continue
+			}
+			return "", nil
+		}
+		current = child
+	}
+	for current.GetSemanticType() == "" && current.GetArrayKind() != nil {
+		current = current.GetArrayKind().GetKind()
+	}
+	return current.GetSemanticType(), current
+}
+
+// firstSemanticField returns the path and semantic type of the first field
+// below schema, at path, that has a semantic type, in name order.
+func firstSemanticField(schema *storepb.ObjectSchema, path string) (string, string) {
+	for schema.GetSemanticType() == "" && schema.GetArrayKind() != nil {
+		schema = schema.GetArrayKind().GetKind()
+	}
+	properties := schema.GetStructKind().GetProperties()
+	for _, name := range slices.Sorted(maps.Keys(properties)) {
+		child := properties[name]
+		if child.GetSemanticType() != "" {
+			return path + "." + name, child.GetSemanticType()
+		}
+		if inner, semanticType := firstSemanticField(child, path+"."+name); inner != "" {
+			return inner, semanticType
+		}
+	}
+	return "", ""
 }
 
 // predicateRefusal returns the refusal for predicates that use a field the
@@ -834,33 +915,35 @@ func (*mongoDBMasker) maskResults(
 	return nil
 }
 
-// maskMongoDBResult masks the documents of a maskable read's result by its
-// result schema, or refuses the result when its predicates use a masked field.
-func maskMongoDBResult(analysis *mongoanalysis.StatementAnalysis, result *v1pb.QueryResult, schemaOf func(collection string) (*storepb.ObjectSchema, error), semanticTypeToMaskerMap map[string]masker.Masker) error {
-	if analysis == nil || analysis.Collection == "" || !analysis.Maskable() {
-		return nil
-	}
+// mongoDBSchemas returns the masking schemas of a maskable read's collection
+// and of each collection it joins, in the order of its Joins.
+func mongoDBSchemas(analysis *mongoanalysis.StatementAnalysis, schemaOf func(collection string) (*storepb.ObjectSchema, error)) (*storepb.ObjectSchema, []joinedSchema, error) {
 	source, err := schemaOf(analysis.Collection)
 	if err != nil {
-		return errors.Wrapf(err, "failed to get object schema for collection %q", analysis.Collection)
+		return nil, nil, errors.Wrapf(err, "failed to get object schema for collection %q", analysis.Collection)
 	}
 	var joined []joinedSchema
 	for _, join := range analysis.Joins {
 		js, err := schemaOf(join.Collection)
 		if err != nil {
-			return errors.Wrapf(err, "failed to get object schema for joined collection %q", join.Collection)
+			return nil, nil, errors.Wrapf(err, "failed to get object schema for joined collection %q", join.Collection)
 		}
-		if js != nil {
-			joined = append(joined, joinedSchema{asField: join.AsField, schema: js})
-		}
+		joined = append(joined, joinedSchema{asField: join.AsField, schema: js})
 	}
-	objectSchema := injectJoinedSchemas(source, joined)
-	if refusal := mongoDBPredicateRefusal(analysis.PredicateFields, source, objectSchema); refusal != "" {
-		result.Error = refusal
-		result.Rows = nil
-		result.RowsCount = 0
+	return source, joined, nil
+}
+
+// maskMongoDBResult masks the documents of a maskable read's result by its
+// result schema.
+func maskMongoDBResult(analysis *mongoanalysis.StatementAnalysis, result *v1pb.QueryResult, schemaOf func(collection string) (*storepb.ObjectSchema, error), semanticTypeToMaskerMap map[string]masker.Masker) error {
+	if analysis == nil || analysis.Collection == "" || !analysis.Maskable() {
 		return nil
 	}
+	source, joined, err := mongoDBSchemas(analysis, schemaOf)
+	if err != nil {
+		return err
+	}
+	objectSchema := injectJoinedSchemas(source, joined)
 	if objectSchema == nil {
 		return nil
 	}
@@ -907,7 +990,8 @@ func checkMongoDBRequestBlocked(analysis *mongoanalysis.StatementAnalysis) error
 // still masked; one whose whole document has a semantic type is masked whole.
 // A joined collection with no schema is skipped.
 func injectJoinedSchemas(objectSchema *storepb.ObjectSchema, joins []joinedSchema) *storepb.ObjectSchema {
-	if len(joins) == 0 || objectSchema.GetSemanticType() != "" {
+	hasSchema := func(j joinedSchema) bool { return j.schema != nil }
+	if !slices.ContainsFunc(joins, hasSchema) || objectSchema.GetSemanticType() != "" {
 		return objectSchema
 	}
 
