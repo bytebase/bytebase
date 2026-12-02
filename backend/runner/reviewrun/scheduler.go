@@ -2,11 +2,12 @@
 //
 // The execution model follows the task run runner: claim every AVAILABLE
 // slot for this replica, dispatch serially, execute each run in its own
-// goroutine, and guarantee a terminal write on every path. There is no
-// cancel — re-running supersedes a RUNNING execution, whose fenced
-// completion then matches zero rows — and no execution timeout: a run on a
-// dead replica is failed by the heartbeat reaper, and a hung run on a live
-// replica is superseded by the next re-run.
+// goroutine, and guarantee a terminal write on every path. Re-running
+// supersedes a RUNNING execution: its fenced completion matches zero rows,
+// and the replica running it stops it on its next pass. There is no cancel
+// for the user and no execution timeout: a run on a dead replica is failed by
+// the heartbeat reaper, and a hung run on a live replica is superseded by the
+// next re-run.
 package reviewrun
 
 import (
@@ -64,6 +65,10 @@ type Scheduler struct {
 	// runs tracks the goroutines dispatchReviewRun spawns; Run waits for them,
 	// or they outlive the store.
 	runs sync.WaitGroup
+
+	// inFlight holds the cancel function of every execution running on this
+	// replica, keyed by its claim.
+	inFlight sync.Map // map[store.ClaimedReviewRun]context.CancelFunc
 }
 
 // Run runs the scheduler.
@@ -114,6 +119,12 @@ func (s *Scheduler) scheduleReviewRuns(ctx context.Context) (retErr error) {
 		}
 	}()
 
+	// Before the claim, so a superseded execution stops before the run that
+	// supersedes it starts. A failure here only delays the stop.
+	if err := s.cancelLostReviewRuns(ctx); err != nil {
+		slog.Warn("failed to cancel superseded review runs", log.BBError(err))
+	}
+
 	claimed, err := s.store.ClaimAvailableReviewRuns(ctx, s.profile.ReplicaID)
 	if err != nil {
 		return errors.Wrapf(err, "failed to claim available review runs")
@@ -122,6 +133,47 @@ func (s *Scheduler) scheduleReviewRuns(ctx context.Context) (retErr error) {
 		s.runs.Go(func() { s.runReviewRunOnce(ctx, c) })
 	}
 	result = productmetrics.ResultSuccess
+	return nil
+}
+
+// cancelLostReviewRuns stops every execution in flight on this replica whose
+// claim no longer holds: a newer run superseded it, or the reaper failed it.
+// Its completion would match zero rows, so the rest of its work, model calls
+// included, is wasted. The claim is read from the store, so a replica also
+// stops an execution that a run claimed by another replica superseded.
+func (s *Scheduler) cancelLostReviewRuns(ctx context.Context) error {
+	idle := true
+	s.inFlight.Range(func(any, any) bool {
+		idle = false
+		return false
+	})
+	if idle {
+		return nil
+	}
+
+	running, err := s.store.ListRunningReviewRuns(ctx, s.profile.ReplicaID)
+	if err != nil {
+		return errors.Wrapf(err, "failed to list running review runs")
+	}
+	held := make(map[store.ClaimedReviewRun]bool, len(running))
+	for _, c := range running {
+		held[*c] = true
+	}
+	s.inFlight.Range(func(key, _ any) bool {
+		claimed, ok := key.(store.ClaimedReviewRun)
+		if !ok || held[claimed] {
+			return true
+		}
+		// Removed here so the next pass does not cancel it again.
+		if cancel, ok := s.inFlight.LoadAndDelete(claimed); ok {
+			cancel.(context.CancelFunc)()
+			slog.Info("canceled a review run whose claim no longer holds",
+				slog.String("project", claimed.ProjectID),
+				slog.Int64("issue_id", claimed.IssueUID),
+				slog.Int64("attempt", claimed.Attempt))
+		}
+		return true
+	})
 	return nil
 }
 
@@ -136,8 +188,13 @@ func (s *Scheduler) runReviewRunOnce(ctx context.Context, claimed *store.Claimed
 		}
 	}()
 
-	results, err := runExecutorOnce(ctx, s.executor, claimed)
-	if err != nil && errors.Is(err, context.Canceled) {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	s.inFlight.Store(*claimed, cancel)
+	defer s.inFlight.Delete(*claimed)
+
+	results, err := runExecutorOnce(runCtx, s.executor, claimed)
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
 		// Shutdown: the completion write would fail on the same canceled
 		// context. The replica's heartbeat stops with the process, so the
 		// reaper fails this run.
@@ -146,6 +203,8 @@ func (s *Scheduler) runReviewRunOnce(ctx context.Context, claimed *store.Claimed
 			slog.Int64("issue_id", claimed.IssueUID))
 		return
 	}
+	// An execution cancelLostReviewRuns stopped is completed like any other:
+	// the write matches zero rows.
 	s.completeReviewRun(ctx, claimed, results, err)
 }
 
