@@ -24,8 +24,8 @@ import {
   SETTING_ROUTE_WORKSPACE_SUBSCRIPTION,
   useCurrentRoute,
   WORKSPACE_ROUTE_AUDIT_LOG,
+  WORKSPACE_ROUTE_CATALOG_TAGS,
   WORKSPACE_ROUTE_CUSTOM_APPROVAL,
-  WORKSPACE_ROUTE_DATA_CLASSIFICATION,
   WORKSPACE_ROUTE_EXPORT_DESTINATIONS,
   WORKSPACE_ROUTE_GLOBAL_MASKING,
   WORKSPACE_ROUTE_GROUPS,
@@ -36,7 +36,6 @@ import {
   WORKSPACE_ROUTE_MEMBERS,
   WORKSPACE_ROUTE_RISK_ASSESSMENT,
   WORKSPACE_ROUTE_ROLES,
-  WORKSPACE_ROUTE_SEMANTIC_TYPES,
   WORKSPACE_ROUTE_SERVICE_ACCOUNTS,
   WORKSPACE_ROUTE_SQL_REVIEW,
   WORKSPACE_ROUTE_USERS,
@@ -199,13 +198,8 @@ function useSidebarItems(): SidebarItem[] {
         type: "div",
         children: [
           {
-            title: t("settings.sensitive-data.semantic-types.self"),
-            name: WORKSPACE_ROUTE_SEMANTIC_TYPES,
-            type: "route",
-          },
-          {
-            title: t("settings.sidebar.data-classification"),
-            name: WORKSPACE_ROUTE_DATA_CLASSIFICATION,
+            title: t("settings.sidebar.catalog-tags"),
+            name: WORKSPACE_ROUTE_CATALOG_TAGS,
             type: "route",
           },
           {

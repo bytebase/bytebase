@@ -885,7 +885,7 @@ describe("shared action receipts", () => {
     policy: `${workspaceName}/policies/MASKING_RULE`,
     rule: {
       id,
-      semanticType: "semanticTypes/example",
+      algorithm: { fullMask: {} },
       condition: { title: "Edited title", expression: "true" },
     },
     savedAt: 100,

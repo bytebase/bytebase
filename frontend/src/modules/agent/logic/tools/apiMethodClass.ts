@@ -137,15 +137,22 @@ export const getApiMethodClass = (
   return path ? methodClasses.get(path) : undefined;
 };
 
-// GetSetting is READ because the MCP gate serves four settings and the handler
-// strips the masking salt for MCP sessions. This agent calls with the console
-// session, which reaches neither, so it asks first, as it does for Query.
+// These methods are READ because MCP narrows each response: the GetSetting gate
+// serves three settings, and policy reads blank masking-rule SHA-256 salts. This
+// agent calls with the console session, which gets neither, so it asks first,
+// as it does for Query.
+const consoleWiderReads = new Set([
+  "/bytebase.v1.SQLService/Query",
+  "/bytebase.v1.SettingService/GetSetting",
+  "/bytebase.v1.OrgPolicyService/GetPolicy",
+  "/bytebase.v1.OrgPolicyService/ListPolicies",
+]);
+
 export const apiCallNeedsConfirmation = (operationId: string): boolean => {
   const path = getEndpointPath(operationId);
   return (
     !path ||
-    path === "/bytebase.v1.SQLService/Query" ||
-    path === "/bytebase.v1.SettingService/GetSetting" ||
+    consoleWiderReads.has(path) ||
     methodClasses.get(path) !== MCPMethodClass.READ
   );
 };

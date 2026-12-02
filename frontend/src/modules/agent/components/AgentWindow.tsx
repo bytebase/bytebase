@@ -485,8 +485,7 @@ export function AgentWindow() {
       contextualStart.kind === "instance" ||
       contextualStart.kind === "instance-create" ||
       contextualStart.kind === "global-masking" ||
-      contextualStart.kind === "semantic-types" ||
-      contextualStart.kind === "data-classification" ||
+      contextualStart.kind === "catalog-tags" ||
       contextualStart.kind === "masking-exemption"
     ) {
       return true;
@@ -829,8 +828,7 @@ export function AgentWindow() {
       contextualStart.kind === "instance" ||
       contextualStart.kind === "instance-create" ||
       contextualStart.kind === "global-masking" ||
-      contextualStart.kind === "semantic-types" ||
-      contextualStart.kind === "data-classification" ||
+      contextualStart.kind === "catalog-tags" ||
       contextualStart.kind === "masking-exemption" ||
       !canReferenceContextualResource
     ) {
@@ -1234,21 +1232,19 @@ export function AgentWindow() {
             : t("agent.contextual-start.instance-create-title")
           : contextualStart.kind === "global-masking"
             ? t("settings.sidebar.global-masking")
-            : contextualStart.kind === "semantic-types"
-              ? t("settings.sensitive-data.semantic-types.self")
-              : contextualStart.kind === "data-classification"
-                ? t("settings.sidebar.data-classification")
-                : contextualStart.kind === "masking-exemption"
-                  ? getContextLabel(contextualStart.project)
-                  : (contextualReference?.label ??
-                    (contextualStart.kind === "database" ||
-                    contextualStart.kind === "database-catalog"
-                      ? extractDatabaseResourceName(contextualStart.names[0])
-                          .databaseName
-                      : contextualStart.kind === "instance"
-                        ? instancesByName?.[contextualStart.name]?.title ||
-                          `#${contextualStart.name.split("/").at(-1)}`
-                        : `#${contextualStart.name.split("/").at(-1)}`))
+            : contextualStart.kind === "catalog-tags"
+              ? t("settings.sidebar.catalog-tags")
+              : contextualStart.kind === "masking-exemption"
+                ? getContextLabel(contextualStart.project)
+                : (contextualReference?.label ??
+                  (contextualStart.kind === "database" ||
+                  contextualStart.kind === "database-catalog"
+                    ? extractDatabaseResourceName(contextualStart.names[0])
+                        .databaseName
+                    : contextualStart.kind === "instance"
+                      ? instancesByName?.[contextualStart.name]?.title ||
+                        `#${contextualStart.name.split("/").at(-1)}`
+                      : `#${contextualStart.name.split("/").at(-1)}`))
     : "";
 
   const conversationContext = currentChat

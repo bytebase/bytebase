@@ -242,7 +242,7 @@ func convertToStorePBMskingRulePolicy(policy *v1pb.MaskingRulePolicy) *storepb.M
 				Description: rule.Condition.Description,
 				Location:    rule.Condition.Location,
 			},
-			SemanticType: rule.SemanticType,
+			Algorithm: convertToStoreMaskingAlgorithm(rule.GetAlgorithm()),
 		})
 	}
 
@@ -262,13 +262,93 @@ func convertToV1PBMaskingRulePolicy(policy *storepb.MaskingRulePolicy) *v1pb.Mas
 				Description: rule.Condition.Description,
 				Location:    rule.Condition.Location,
 			},
-			SemanticType: rule.SemanticType,
+			Algorithm: convertToV1MaskingAlgorithm(rule.GetAlgorithm()),
 		})
 	}
 
 	return &v1pb.MaskingRulePolicy{
 		Rules: rules,
 	}
+}
+
+func convertToStoreMaskingAlgorithm(algorithm *v1pb.MaskingAlgorithm) *storepb.MaskingAlgorithm {
+	if algorithm == nil {
+		return nil
+	}
+	result := &storepb.MaskingAlgorithm{}
+	switch mask := algorithm.GetMask().(type) {
+	case *v1pb.MaskingAlgorithm_FullMask_:
+		result.Mask = &storepb.MaskingAlgorithm_FullMask_{FullMask: &storepb.MaskingAlgorithm_FullMask{
+			Substitution: mask.FullMask.GetSubstitution(),
+		}}
+	case *v1pb.MaskingAlgorithm_RangeMask_:
+		rangeMask := &storepb.MaskingAlgorithm_RangeMask{}
+		for _, slice := range mask.RangeMask.GetSlices() {
+			rangeMask.Slices = append(rangeMask.Slices, &storepb.MaskingAlgorithm_RangeMask_Slice{
+				Start:        slice.GetStart(),
+				End:          slice.GetEnd(),
+				Substitution: slice.GetSubstitution(),
+			})
+		}
+		result.Mask = &storepb.MaskingAlgorithm_RangeMask_{RangeMask: rangeMask}
+	case *v1pb.MaskingAlgorithm_Sha256Mask:
+		result.Mask = &storepb.MaskingAlgorithm_Sha256Mask{Sha256Mask: &storepb.MaskingAlgorithm_SHA256Mask{
+			Salt: mask.Sha256Mask.GetSalt(),
+		}}
+	case *v1pb.MaskingAlgorithm_InnerOuterMask_:
+		result.Mask = &storepb.MaskingAlgorithm_InnerOuterMask_{InnerOuterMask: &storepb.MaskingAlgorithm_InnerOuterMask{
+			PrefixLen:    mask.InnerOuterMask.GetPrefixLen(),
+			SuffixLen:    mask.InnerOuterMask.GetSuffixLen(),
+			Type:         storepb.MaskingAlgorithm_InnerOuterMask_MaskType(mask.InnerOuterMask.GetType()),
+			Substitution: mask.InnerOuterMask.GetSubstitution(),
+		}}
+	case *v1pb.MaskingAlgorithm_DefaultPartialMask_:
+		result.Mask = &storepb.MaskingAlgorithm_DefaultPartialMask_{DefaultPartialMask: &storepb.MaskingAlgorithm_DefaultPartialMask{}}
+	case *v1pb.MaskingAlgorithm_Reveal_:
+		result.Mask = &storepb.MaskingAlgorithm_Reveal_{Reveal: &storepb.MaskingAlgorithm_Reveal{}}
+	default:
+	}
+	return result
+}
+
+func convertToV1MaskingAlgorithm(algorithm *storepb.MaskingAlgorithm) *v1pb.MaskingAlgorithm {
+	if algorithm == nil {
+		return nil
+	}
+	result := &v1pb.MaskingAlgorithm{}
+	switch mask := algorithm.GetMask().(type) {
+	case *storepb.MaskingAlgorithm_FullMask_:
+		result.Mask = &v1pb.MaskingAlgorithm_FullMask_{FullMask: &v1pb.MaskingAlgorithm_FullMask{
+			Substitution: mask.FullMask.GetSubstitution(),
+		}}
+	case *storepb.MaskingAlgorithm_RangeMask_:
+		rangeMask := &v1pb.MaskingAlgorithm_RangeMask{}
+		for _, slice := range mask.RangeMask.GetSlices() {
+			rangeMask.Slices = append(rangeMask.Slices, &v1pb.MaskingAlgorithm_RangeMask_Slice{
+				Start:        slice.GetStart(),
+				End:          slice.GetEnd(),
+				Substitution: slice.GetSubstitution(),
+			})
+		}
+		result.Mask = &v1pb.MaskingAlgorithm_RangeMask_{RangeMask: rangeMask}
+	case *storepb.MaskingAlgorithm_Sha256Mask:
+		result.Mask = &v1pb.MaskingAlgorithm_Sha256Mask{Sha256Mask: &v1pb.MaskingAlgorithm_SHA256Mask{
+			Salt: mask.Sha256Mask.GetSalt(),
+		}}
+	case *storepb.MaskingAlgorithm_InnerOuterMask_:
+		result.Mask = &v1pb.MaskingAlgorithm_InnerOuterMask_{InnerOuterMask: &v1pb.MaskingAlgorithm_InnerOuterMask{
+			PrefixLen:    mask.InnerOuterMask.GetPrefixLen(),
+			SuffixLen:    mask.InnerOuterMask.GetSuffixLen(),
+			Type:         v1pb.MaskingAlgorithm_InnerOuterMask_MaskType(mask.InnerOuterMask.GetType()),
+			Substitution: mask.InnerOuterMask.GetSubstitution(),
+		}}
+	case *storepb.MaskingAlgorithm_DefaultPartialMask_:
+		result.Mask = &v1pb.MaskingAlgorithm_DefaultPartialMask_{DefaultPartialMask: &v1pb.MaskingAlgorithm_DefaultPartialMask{}}
+	case *storepb.MaskingAlgorithm_Reveal_:
+		result.Mask = &v1pb.MaskingAlgorithm_Reveal_{Reveal: &v1pb.MaskingAlgorithm_Reveal{}}
+	default:
+	}
+	return result
 }
 
 func convertToStorePBMaskingExemptionPolicyPayload(policy *v1pb.MaskingExemptionPolicy) (*storepb.MaskingExemptionPolicy, error) {

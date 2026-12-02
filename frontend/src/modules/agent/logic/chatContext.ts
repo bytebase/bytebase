@@ -13,9 +13,8 @@ import {
   PROJECT_V1_ROUTE_MASKING_EXEMPTION,
   PROJECT_V1_ROUTE_MASKING_EXEMPTION_CREATE,
   PROJECT_V1_ROUTE_PLAN_DETAIL,
-  WORKSPACE_ROUTE_DATA_CLASSIFICATION,
+  WORKSPACE_ROUTE_CATALOG_TAGS,
   WORKSPACE_ROUTE_GLOBAL_MASKING,
-  WORKSPACE_ROUTE_SEMANTIC_TYPES,
 } from "@/app/router/handles";
 import { projectNamePrefix, workspaceNamePrefix } from "@/lib/resourceName";
 import { useAppStore } from "@/stores/app";
@@ -73,8 +72,7 @@ export type AgentPageResource =
   | { kind: "instance"; name: string; project?: string }
   | { kind: "instance-create"; project?: string }
   | { kind: "global-masking" }
-  | { kind: "semantic-types" }
-  | { kind: "data-classification" }
+  | { kind: "catalog-tags" }
   | { kind: "masking-exemption"; project: string };
 
 export type AgentMaskingPageResource = Extract<
@@ -82,8 +80,7 @@ export type AgentMaskingPageResource = Extract<
   {
     kind:
       | "global-masking"
-      | "semantic-types"
-      | "data-classification"
+      | "catalog-tags"
       | "database-catalog"
       | "masking-exemption";
   }
@@ -94,8 +91,7 @@ export function isAgentMaskingPageResource(
 ): page is AgentMaskingPageResource {
   return (
     page?.kind === "global-masking" ||
-    page?.kind === "semantic-types" ||
-    page?.kind === "data-classification" ||
+    page?.kind === "catalog-tags" ||
     page?.kind === "database-catalog" ||
     page?.kind === "masking-exemption"
   );
@@ -118,11 +114,8 @@ export function resolveAgentPageResource(
   if (route.name === WORKSPACE_ROUTE_GLOBAL_MASKING) {
     return { kind: "global-masking" };
   }
-  if (route.name === WORKSPACE_ROUTE_SEMANTIC_TYPES) {
-    return { kind: "semantic-types" };
-  }
-  if (route.name === WORKSPACE_ROUTE_DATA_CLASSIFICATION) {
-    return { kind: "data-classification" };
+  if (route.name === WORKSPACE_ROUTE_CATALOG_TAGS) {
+    return { kind: "catalog-tags" };
   }
   if (
     (route.name === INSTANCE_ROUTE_DETAIL ||

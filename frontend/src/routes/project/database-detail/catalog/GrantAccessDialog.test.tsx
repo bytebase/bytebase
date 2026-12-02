@@ -61,7 +61,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("@/lib/sensitive-data/components-utils", () => ({
-  getClassificationLevelOptions: () => [],
+  getLevelOptions: () => [],
 }));
 
 vi.mock("@/lib/sensitive-data/exemptionDataUtils", () => ({
@@ -263,21 +263,24 @@ vi.mock("@/stores/app", () => ({
     (
       selector: (state: {
         settingsByName: Record<string, unknown>;
-        hasInstanceFeature: () => boolean;
+        hasFeature: () => boolean;
+        getSettingByName: () => undefined;
         workspaceResourceName: () => string;
       }) => unknown
     ) =>
       selector({
         settingsByName: {},
-        hasInstanceFeature: () => mocks.featureToRef().value,
+        hasFeature: () => mocks.featureToRef().value,
+        getSettingByName: () => undefined,
         workspaceResourceName: () => "workspaces/default",
       }),
     {
       getState: () => ({
         getOrFetchPolicyByParentAndType: mocks.getOrFetchPolicyByParentAndType,
         upsertPolicy: mocks.upsertPolicy,
-        classification: () => [],
-        hasInstanceFeature: () => mocks.featureToRef().value,
+        getCatalogTagSetting: () => ({ levels: [], semanticTypes: [] }),
+        getOrFetchSettingByName: async () => undefined,
+        hasFeature: () => mocks.featureToRef().value,
       }),
     }
   ),
@@ -375,7 +378,7 @@ const createColumnList = (): SensitiveColumn[] =>
         table: "book",
         column: "",
         semanticTypeId: "",
-        classificationId: "",
+        level: 0,
         target: {} as SensitiveColumn["maskData"]["target"],
       } as SensitiveColumn["maskData"],
     },
@@ -526,7 +529,7 @@ describe("GrantAccessDialog", () => {
             table: "book",
             column: "id",
             semanticTypeId: "",
-            classificationId: "",
+            level: 0,
             target: {} as SensitiveColumn["maskData"]["target"],
           } as SensitiveColumn["maskData"],
         },

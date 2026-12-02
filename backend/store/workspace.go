@@ -15,6 +15,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
@@ -120,7 +121,7 @@ func (s *Store) CreateWorkspace(ctx context.Context, create *WorkspaceMessage, a
 	settings := []defaultSetting{
 		{storepb.SettingName_SYSTEM, &storepb.SystemSetting{}},
 		{storepb.SettingName_APP_IM, &storepb.AppIMSetting{}},
-		{storepb.SettingName_DATA_CLASSIFICATION, &storepb.DataClassificationSetting{}},
+		{storepb.SettingName_CATALOG_TAGS, &storepb.CatalogTagSetting{Levels: masker.DefaultLevels()}},
 		{storepb.SettingName_WORKSPACE_APPROVAL, &storepb.WorkspaceApprovalSetting{
 			Rules: []*storepb.WorkspaceApprovalSetting_Rule{
 				{
@@ -203,6 +204,18 @@ func (s *Store) CreateWorkspace(ctx context.Context, create *WorkspaceMessage, a
 		create.ResourceID, string(reviewRulePayload),
 	); err != nil {
 		return nil, errors.Wrap(err, "failed to create workspace review rule policy")
+	}
+
+	maskingRulePayload, err := protojson.Marshal(&storepb.MaskingRulePolicy{Rules: masker.DefaultMaskingRules()})
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to marshal masking rule policy")
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO policy (workspace, resource_type, resource, type, payload, inherit_from_parent, enforce)
+		 VALUES ($1, 'WORKSPACE', 'workspaces/' || $1, 'MASKING_RULE', $2, FALSE, TRUE)`,
+		create.ResourceID, string(maskingRulePayload),
+	); err != nil {
+		return nil, errors.Wrap(err, "failed to create workspace masking rule policy")
 	}
 
 	// Create default project — used by schema sync to hold unassigned databases.

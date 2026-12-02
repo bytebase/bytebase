@@ -30,6 +30,12 @@ vi.mock("@/stores/app", () => {
   };
 });
 
+vi.mock("@/hooks/useCatalogTags", () => ({
+  useCatalogTags: () => ({
+    levels: [{ level: 3, title: "Confidential" }],
+  }),
+}));
+
 vi.mock("@/hooks/useAppProject", () => ({
   useAppProject: () => mocks.projectData,
 }));
@@ -135,14 +141,14 @@ const makeReason = (overrides?: {
   semanticTypeTitle?: string;
   algorithm?: string;
   context?: string;
-  classificationLevel?: string;
+  level?: number;
 }) =>
   ({
     semanticTypeIcon: overrides?.semanticTypeIcon ?? "",
     semanticTypeTitle: overrides?.semanticTypeTitle ?? "",
     algorithm: overrides?.algorithm ?? "",
     context: overrides?.context ?? "",
-    classificationLevel: overrides?.classificationLevel ?? "",
+    level: overrides?.level ?? 0,
   }) as unknown as import("@/types/proto-es/v1/sql_service_pb").MaskingReason;
 
 const setupDefaultMocks = (allowJIT = false) => {
@@ -234,6 +240,40 @@ describe("MaskingReasonPopover", () => {
 
     expect(container.textContent).toContain("Email");
     expect(container.textContent).toContain("masking.reason.semantic-type");
+    unmount();
+  });
+
+  test("explains a rule match without a semantic type by algorithm, rule, and level", () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <MaskingReasonPopover
+        reason={makeReason({
+          algorithm: "Partial mask",
+          context: "Matched masking rule: Confidential tables",
+          level: 3,
+        })}
+      />
+    );
+    render();
+
+    const text = container.textContent ?? "";
+    expect(text).not.toContain("masking.reason.semantic-type");
+    expect(text).toContain(
+      "settings.sensitive-data.algorithms.default-partial-mask.self"
+    );
+    expect(text).toContain("Matched masking rule: Confidential tables");
+    expect(text).toContain("masking.reason.level");
+    expect(text).toContain("3 (Confidential)");
+    unmount();
+  });
+
+  test("shows an algorithm name it does not know as the server sent it", () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <MaskingReasonPopover reason={makeReason({ algorithm: "Custom" })} />
+    );
+    render();
+
+    expect(container.textContent).toContain("Custom");
+    expect(container.textContent).not.toContain("masking.reason.level");
     unmount();
   });
 

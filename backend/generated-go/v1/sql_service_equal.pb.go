@@ -344,7 +344,7 @@ func (x *MaskingReason) Equal(y *MaskingReason) bool {
 	if x.Context != y.Context {
 		return false
 	}
-	if x.ClassificationLevel != y.ClassificationLevel {
+	if x.Level != y.Level {
 		return false
 	}
 	if x.SemanticTypeIcon != y.SemanticTypeIcon {

@@ -132,10 +132,6 @@
       "masking-catalog-heading": "カラムの表示内容について質問する",
       "masking-catalog-rule": "このカラムに適用されるマスキングルールはどれですか？",
       "masking-catalog-visibility": "開発者にはこのカラムがどう見えますか？",
-      "masking-classification-effect": "この分類だけでカラムの値はマスキングされますか？",
-      "masking-classification-exemptions": "例外によってユーザーの表示内容はどう変わりますか？",
-      "masking-classification-heading": "データ分類について質問する",
-      "masking-classification-rules": "機密データに適用されるマスキングルールはどれですか？",
       "masking-exemption-effect": "この例外で誰が未マスキングの値を見られますか？",
       "masking-exemption-heading": "プロジェクトの例外について質問する",
       "masking-exemption-review": "この例外を許可する前に何を確認すべきですか？",
@@ -147,10 +143,10 @@
       "masking-rule-configure": "このルールの設定を手伝ってください。",
       "masking-rule-effect": "このルールのマスキング効果を説明してください。",
       "masking-rule-review": "このルールをレビューしてください。",
-      "masking-semantic-algorithm": "このマスキングアルゴリズムで保持される部分はどこですか？",
-      "masking-semantic-heading": "セマンティックタイプについて質問する",
-      "masking-semantic-rules": "このセマンティックタイプを使うマスキングルールはどれですか？",
-      "masking-semantic-short-values": "非常に短い値はどうなりますか？",
+      "masking-tags-heading": "カタログタグについて質問する",
+      "masking-tags-level": "レベルはマスキングにどう影響しますか？",
+      "masking-tags-mask": "セマンティックタイプが付いた列をマスクするには？",
+      "masking-tags-rules": "これらのタグを使うマスキングルールはどれですか？",
       "plan-changes": "このプランではどのようなデータベース変更を提案していますか？",
       "plan-create-heading": "データベース変更 Plan を作成する",
       "plan-create-sql": "この Plan のデータベース変更 SQL の作成を手伝ってください。",
@@ -269,10 +265,10 @@
         "workspace": "ワークスペース内のすべてのデータベース"
       },
       "semantic-type-choice": {
-        "create": "カスタムマスキングタイプを作成…",
-        "create-description": "指定したマスキング設定で新しいセマンティックタイプを準備します。",
-        "create-placeholder": "希望するマスキング方法を入力",
-        "question": "これらの列に使用するセマンティックタイプを選択してください。"
+        "create": "セマンティックタイプを作成…",
+        "create-description": "データの種類に応じた新しいセマンティックタイプを準備します。",
+        "create-placeholder": "データの種類を入力",
+        "question": "このルールで一致させるセマンティックタイプを選択してください。"
       },
       "unmask-method": {
         "exemption": "マスキング免除",
@@ -301,6 +297,7 @@
       "unsaved": "未保存のフォームに入力するだけです。免除を付与する前に内容を確認してください。"
     },
     "masking-rule-draft": {
+      "algorithm": "マスキングアルゴリズム",
       "all-databases": "ワークスペース内のすべてのデータベース",
       "applied": "下書きに適用済み",
       "apply": "下書きに適用",
@@ -318,7 +315,6 @@
       },
       "review-many": "{{count}} 件のルールの下書きを確認",
       "scope": "データベースの範囲",
-      "semantic-type": "セマンティックタイプ",
       "unavailable": "下書きを適用できませんでした。エディター、権限、設定が変更された可能性があります。現在のフォームを確認し、Agent に再作成を依頼してください。",
       "unsaved": "未保存のフォームにのみ入力します。ルールを作成する前に確認してください。"
     },
@@ -1235,12 +1231,17 @@
   "database": {
     "access-denied": "データベースにアクセスする権限がありません",
     "all": "すべてのデータベース",
+    "catalog-tags": {
+      "database-tags": "データベースのタグ",
+      "database-tags-description": "データベースに付けたタグは、その中のすべてのスキーマ、テーブル、列に適用されます。",
+      "effective-level": "有効レベル",
+      "effective-level-description": "このオブジェクト、またはこれを含むオブジェクトに付けられた最も高いレベルです。マスキングルールはこのレベルで照合します。",
+      "level": "レベル",
+      "level-description": "選択した列に付ける機密レベルです。高いほど機密性が高くなります。",
+      "none": "なし"
+    },
     "change-database": "データベースの変更",
     "checks": "チェック",
-    "classification": {
-      "description": "分類レベルを定義して、列やデータベース全体に一貫したマスキングポリシーを適用します。",
-      "self": "分類"
-    },
     "column": "列",
     "columns": "カラム",
     "comment": "コメント",
@@ -2813,8 +2814,8 @@
   "masking": {
     "reason": {
       "algorithm": "マスキング方法",
-      "classification": "分類レベル",
       "context": "ルール",
+      "level": "機密レベル",
       "semantic-type": "セマンティックタイプ",
       "title": "なぜこのデータはマスクされていますか？"
     }
@@ -3868,11 +3869,6 @@
     },
     "template-database": "テンプレートデータベース"
   },
-  "schema-template": {
-    "classification": {
-      "search": "カテゴリを検索する"
-    }
-  },
   "sensitive-data": {
     "self": "機密データ"
   },
@@ -3890,6 +3886,50 @@
       "security": "セキュリティ",
       "self": "アカウント設定",
       "update-password": "パスワードを更新"
+    },
+    "catalog-tags": {
+      "built-in": "組み込み",
+      "custom-tags": {
+        "add": "カスタムタグを追加",
+        "allowed-values": "許可される値",
+        "allowed-values-description": "Enter キーを押すかカンマを入力して値を追加します。",
+        "description": "データ分類など、決まった値の集合を持つワークスペースのラベルです。マスキングルールはこれを参照しません。",
+        "edit": "カスタムタグを編集",
+        "key-description": "カタログはこのキーで値を保存します。タグの作成後は変更できません。",
+        "remove-value": "{{value}} を削除",
+        "title": "カスタムタグ"
+      },
+      "delete-description": "データベース、スキーマ、テーブル、列にまだ付いている定義は削除できません。先にカタログから外してください。",
+      "delete-item": "{{name}} を削除",
+      "description": "タグはデータベース、スキーマ、テーブル、列に含まれるデータを表します。マスキングルールはセマンティックタイプとレベルのタグに一致し、カスタムタグはカタログの整理に使います。",
+      "edit-item": "{{name}} を編集",
+      "error": {
+        "id-duplicate": "この ID は別のセマンティックタイプで使われています",
+        "id-required": "ID は必須です",
+        "id-reserved": "\"bb.\" で始まる ID は組み込みタイプ用に予約されています",
+        "image-too-large": "画像は 2 MiB 以下にしてください",
+        "key-duplicate": "このキーは別のカスタムタグで使われています",
+        "key-invalid": "キーに \".\" を含めることはできず、\"bb\" にすることもできません",
+        "key-required": "キーは必須です",
+        "values-required": "値を 1 つ以上追加してください"
+      },
+      "levels": {
+        "add": "レベルを追加",
+        "default-title": "レベル {{level}}",
+        "description": "レベルは 1 から番号が付き、大きいほど機密性が高くなります。列のレベルは、その列、テーブル、スキーマ、データベースに設定された最も高いレベルです。",
+        "level": "レベル",
+        "remove": "レベル {{level}} を削除",
+        "title": "機密レベル",
+        "title-of": "レベル {{level}} のタイトル"
+      },
+      "semantic-types": {
+        "add": "セマンティックタイプを追加",
+        "description": "メールアドレスなど、列が保持するデータの種類です。組み込みタイプは読み取り専用です。",
+        "edit": "セマンティックタイプを編集",
+        "icon-description": "絵文字、または 2 MiB 以下の画像です。",
+        "id-description": "列とマスキングルールはこの ID でタイプを参照します。作成後は変更できず、\"bb.\" で始まる ID は予約されています。"
+      },
+      "upload-image": "画像をアップロード"
     },
     "export-destinations": {
       "configured": "設定済み",
@@ -4404,8 +4444,14 @@
     "sensitive-data": {
       "algorithms": {
         "add": "アルゴリズムを追加",
+        "default-partial-mask": {
+          "description": "値の中央部分を残し、先頭と末尾をマスクします。例えば \"address\" は \"**dre**\" になります。",
+          "self": "部分マスク"
+        },
         "edit": "アルゴリズムを編集",
         "error": {
+          "algorithm-required": "マスキングアルゴリズムを選択してください",
+          "length-invalid": "プレフィックスとサフィックスの長さは 0 以上の整数にしてください",
           "salt-required": "塩分値を入力してください",
           "slice-invalid-number": "マスク範囲の開始値と終了値は数値である必要があります",
           "slice-overlap": "マスキング範囲は重複できません",
@@ -4428,11 +4474,6 @@
           "suffix-length": "サフィックスの長さ",
           "type": "マスクタイプ"
         },
-        "md5-mask": {
-          "salt": "ソルト値",
-          "salt-label": "ソルト値は、元の値からハッシュ値を生成するために使用されます。",
-          "self": "MD5ハッシュ"
-        },
         "range-mask": {
           "label": "範囲マスキングでは、マスクされた文字列を使用して、開始インデックスから終了インデックスまでの元の値を置き換えます (排他的)。インデックスは 0 から始まります。",
           "self": "範囲マスキング",
@@ -4440,34 +4481,34 @@
           "slice-start": "出発点",
           "substitution": "マスク文字列"
         },
+        "reveal": {
+          "description": "一致した列をマスクしません。以降のルールは適用されません。",
+          "self": "平文"
+        },
+        "select": "アルゴリズムを選択",
+        "sha256-mask": {
+          "salt": "ソルト値",
+          "salt-label": "ソルト値は、元の値からハッシュ値を生成するために使用されます。",
+          "self": "SHA-256ハッシュ"
+        },
         "table": {
           "masking-type": "アルゴリズムの種類"
         }
       },
       "apply-masking": "マスキングを適用",
-      "classification": {
-        "empty-classification": "「classification」フィールドが空です",
-        "guide-classification": "「classification」は各カテゴリを ID でマッピングします。リーフカテゴリはレベル番号を参照する必要があり、親カテゴリはレベルを省略します。",
-        "guide-hierarchy": "ID はダッシュ区切りの階層を使用します（例: 「1」は親、「1-1」と「1-2」はその子）。",
-        "guide-intro": "下の分類 JSON を編集してください。分類が未設定の場合はサンプルテンプレートが提供されます。",
-        "guide-levels": "「levels」は 1 から始まる連続した番号で機密度の階層を定義します（例: 1 = 公開、2 = 社内、3 = 機密）。",
-        "invalid-json": "無効な JSON 形式です",
-        "missing-classification": "「classification」フィールドがありません",
-        "missing-levels": "「levels」フィールドがありません"
-      },
       "columns-to-mask": "マスキングするカラム",
       "global-rules": {
+        "algorithm": "マスキングアルゴリズム",
         "condition": "ルール条件",
         "condition-order": "条件付きシーケンス",
         "create-rule": "ルールを作成",
         "delete-rule": "ルールを削除",
         "delete-rule-tip": "このルールを削除しますか?",
-        "description": "グローバル ルールを使用してバッチでマスキングを適用します。たとえば、「email」という名前のすべての列は特定のセマンティック タイプでマスキングされ、マスキング アルゴリズムが適用されます。",
+        "description": "各ルールは条件とマスキングアルゴリズムの組み合わせです。例えば、本番環境でメールアドレスのセマンティックタイプが付いた列をすべてマスクしたり、開発環境をマスクなしにしたりできます。",
         "edit-rule": "{{name}}を編集",
         "edit-rule-tooltip": "ルールを編集",
         "error": {
           "invalid-condition": "条件が無効です",
-          "missing-semantic-type": "セマンティックタイプは必須です",
           "save-failed": "変更を保存できませんでした。下書きは保持されています。再試行してください。"
         },
         "move-down": "ルールを下へ移動",
@@ -4476,8 +4517,7 @@
         "re-order": "並び替え",
         "rule-count": "ルール（{{count}}）",
         "save-order": "順序を保存",
-        "save-rule": "ルールを保存",
-        "semantic-type": "セマンティックタイプ"
+        "save-rule": "ルールを保存"
       },
       "grant-access": "アクセスを許可する",
       "mark-sensitive-data": "機密データをマークする",
@@ -4487,18 +4527,13 @@
       "semantic-type-description": "セマンティックタイプは同じ種類のデータを表すカラムをグループ化し、Bytebase が一貫したマスキングを適用できるようにします。",
       "semantic-types": {
         "error": {
-          "no-changes-to-save": "保存する変更はありません",
           "title-required": "タイトルは必須です"
         },
-        "label": "同じセマンティック タイプの列は、同じマスキング アルゴリズムを使用します。",
-        "masking-effect": "マスキング効果: {{effect}}",
         "select": "セマンティックタイプの選択",
         "self": "セマンティックタイプ",
         "table": {
-          "delete": "このセマンティック タイプを削除しますか?",
           "description": "説明",
           "icon": "アイコン",
-          "masking-algorithm": "マスキングアルゴリズム",
           "semantic-type": "セマンティックタイプ",
           "title": "タイトル"
         }
@@ -4524,6 +4559,7 @@
     },
     "sidebar": {
       "audit-log": "監査ログ",
+      "catalog-tags": "カタログタグ",
       "custom-roles": "カスタムロール",
       "data-access": "データアクセス",
       "data-classification": "データ分類",

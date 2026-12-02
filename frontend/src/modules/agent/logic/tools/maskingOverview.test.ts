@@ -1,10 +1,14 @@
 // @vitest-environment node
-import { create } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { silentContextKey } from "@/api/context-key";
 import { State } from "@/types/proto-es/v1/common_pb";
-import { Algorithm_InnerOuterMask_MaskType } from "@/types/proto-es/v1/setting_service_pb";
+import { MaskingAlgorithm_InnerOuterMask_MaskType } from "@/types/proto-es/v1/org_policy_service_pb";
+import {
+  type CatalogTagSettingSchema,
+  SettingSchema,
+} from "@/types/proto-es/v1/setting_service_pb";
 import type { AgentPageResource } from "../chatContext";
 import { createMaskingOverviewTool } from "./maskingOverview";
 
@@ -40,6 +44,29 @@ import {
   GetDatabaseRequestSchema,
 } from "@/types/proto-es/v1/database_service_pb";
 import { InstanceResourceSchema } from "@/types/proto-es/v1/instance_service_pb";
+
+const catalogTags = (
+  value: MessageInitShape<typeof CatalogTagSettingSchema> = {}
+) =>
+  create(SettingSchema, {
+    name: "settings/CATALOG_TAGS",
+    value: {
+      value: {
+        case: "catalogTags",
+        value: {
+          semanticTypes: [
+            { id: "bb.email", title: "Email" },
+            { id: "bb.phone", title: "Phone" },
+          ],
+          levels: [
+            { level: 1, title: "Level 1" },
+            { level: 2, title: "Level 2" },
+          ],
+          ...value,
+        },
+      },
+    },
+  });
 
 describe("masking overview", () => {
   beforeEach(() => {
@@ -114,7 +141,11 @@ describe("masking overview", () => {
     expect(result.error).toBeUndefined();
     expect(result.page).toBe("workspace");
     expect(result.setup).toEqual({ steps: [] });
-    expect(mocks.getSetting).toHaveBeenCalledTimes(2);
+    expect(mocks.getSetting).toHaveBeenCalledTimes(1);
+    expect(mocks.getSetting).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "settings/CATALOG_TAGS" }),
+      expect.anything()
+    );
     expect(mocks.getMaskingSetup).toHaveBeenCalledWith({
       workspaceName: "workspaces/default",
       projectName: undefined,
@@ -144,9 +175,7 @@ describe("masking overview", () => {
   test.each(["", " ", " \t\n"])(
     "treats blank optional filters %j as a workspace overview",
     async (blank) => {
-      mocks.getSetting.mockResolvedValue({
-        value: { value: { case: "semanticType", value: { types: [] } } },
-      });
+      mocks.getSetting.mockResolvedValue(catalogTags());
       const result = JSON.parse(
         await createMaskingOverviewTool({ context: "workspaces/default" })({
           project: blank,
@@ -157,13 +186,14 @@ describe("masking overview", () => {
 
       expect(result.error).toBeUndefined();
       expect(result.page).toBe("workspace");
-      expect(result.semanticTypes).toMatchObject({
+      expect(result.catalogTags).toMatchObject({
         status: "available",
-        types: [
-          expect.objectContaining({ id: "bb.default" }),
-          expect.objectContaining({ id: "bb.default-partial" }),
+        semanticTypes: [
+          expect.objectContaining({ id: "bb.email", builtIn: true }),
+          expect.objectContaining({ id: "bb.phone", builtIn: true }),
         ],
       });
+      expect(result.catalogTags).not.toHaveProperty("requestedTypeId");
       expect(mocks.getMaskingSetup).toHaveBeenCalledWith({
         workspaceName: "workspaces/default",
         projectName: undefined,
@@ -180,7 +210,9 @@ describe("masking overview", () => {
       mocks.getDatabase.mockResolvedValue(
         create(DatabaseSchema$, { name: database, project })
       );
-      mocks.getDatabaseCatalog.mockResolvedValue({ schemas: [] });
+      mocks.getDatabaseCatalog.mockResolvedValue(
+        create(DatabaseCatalogSchema, { schemas: [] })
+      );
       const result = JSON.parse(
         await createMaskingOverviewTool({
           context: project,
@@ -307,7 +339,9 @@ describe("masking overview", () => {
       const project = "projects/sample";
       const observed = create(DatabaseSchema$, { name: database, project });
       mocks.getDatabase.mockResolvedValue(observed);
-      mocks.getDatabaseCatalog.mockResolvedValue({ schemas: [] });
+      mocks.getDatabaseCatalog.mockResolvedValue(
+        create(DatabaseCatalogSchema, { schemas: [] })
+      );
       const result = JSON.parse(
         await createMaskingOverviewTool({
           context: project,
@@ -338,7 +372,9 @@ describe("masking overview", () => {
       }),
     });
     mocks.getDatabase.mockResolvedValue(observed);
-    mocks.getDatabaseCatalog.mockResolvedValue({ schemas: [] });
+    mocks.getDatabaseCatalog.mockResolvedValue(
+      create(DatabaseCatalogSchema, { schemas: [] })
+    );
 
     const result = JSON.parse(
       await createMaskingOverviewTool({
@@ -437,15 +473,10 @@ describe("masking overview", () => {
       missingPermissions: ["bb.settings.get"],
     };
     const setup = {
-      steps: [
-        { id: "semantic-types", readAccess },
-        { id: "data-classification", readAccess },
-      ],
+      steps: [{ id: "catalog-tags", readAccess }],
     };
     mocks.getMaskingSetup.mockResolvedValue(setup);
-    mocks.getSetting.mockResolvedValue({
-      value: { value: { case: "semanticType", value: { types: [] } } },
-    });
+    mocks.getSetting.mockResolvedValue(catalogTags());
     const result = JSON.parse(
       await createMaskingOverviewTool({
         context: "workspaces/default",
@@ -453,17 +484,15 @@ describe("masking overview", () => {
     );
 
     expect(result.setup).toEqual(setup);
-    expect(result.semanticTypes).toMatchObject({
+    expect(result.catalogTags).toMatchObject({
       status: "unavailable",
       reason: "permission-denied",
       missingPermissions: ["bb.settings.get"],
     });
-    expect(result.classification.reason).toBe("permission-denied");
+    expect(result).not.toHaveProperty("classification");
+    expect(result).not.toHaveProperty("semanticTypes");
     expect(result.openTargets).not.toContainEqual({
-      kind: "open-semantic-types",
-    });
-    expect(result.openTargets).not.toContainEqual({
-      kind: "open-data-classification",
+      kind: "open-catalog-tags",
     });
     expect(mocks.getSetting).not.toHaveBeenCalled();
   });
@@ -581,89 +610,86 @@ describe("masking overview", () => {
   });
 
   test("does not offer a settings-page link when route read eligibility is unknown", async () => {
-    mocks.getSetting.mockResolvedValue({
-      value: { value: { case: "semanticType", value: { types: [] } } },
-    });
+    mocks.getSetting.mockResolvedValue(catalogTags());
     const result = JSON.parse(
       await createMaskingOverviewTool({ context: "workspaces/default" })()
     );
-    expect(result.semanticTypes.status).toBe("available");
+    expect(result.catalogTags.status).toBe("available");
     expect(result.openTargets).not.toContainEqual({
-      kind: "open-semantic-types",
+      kind: "open-catalog-tags",
     });
   });
 
-  test("reports built-in types when the semantic setting is missing and read access is confirmed", async () => {
-    mocks.getSetting.mockRejectedValue(
-      new ConnectError("missing", Code.NotFound)
+  test("reports server-provided built-in types, levels, and custom tags with confirmed read access", async () => {
+    mocks.getSetting.mockResolvedValue(
+      catalogTags({
+        customTags: [
+          {
+            key: "classification",
+            title: "Classification",
+            allowedValues: ["Contact", "Health"],
+          },
+        ],
+      })
     );
     mocks.getMaskingSetup.mockResolvedValue({
-      steps: [{ id: "semantic-types", readAccess: { status: "allowed" } }],
+      steps: [{ id: "catalog-tags", readAccess: { status: "allowed" } }],
     });
 
     const result = JSON.parse(
       await createMaskingOverviewTool({ context: "workspaces/default" })()
     );
 
-    expect(result.semanticTypes).toMatchObject({
+    expect(result.catalogTags).toEqual({
       status: "available",
-      configured: false,
-      totalTypes: 2,
-      truncated: false,
-      types: [
-        { id: "bb.default", algorithm: { kind: "default-full-mask" } },
+      semanticTypes: [
+        { id: "bb.email", title: "Email", description: "", builtIn: true },
+        { id: "bb.phone", title: "Phone", description: "", builtIn: true },
+      ],
+      totalSemanticTypes: 2,
+      semanticTypesTruncated: false,
+      levels: [
+        { level: 1, title: "Level 1" },
+        { level: 2, title: "Level 2" },
+      ],
+      totalLevels: 2,
+      customTags: [
         {
-          id: "bb.default-partial",
-          algorithm: { kind: "default-partial-mask" },
+          key: "classification",
+          title: "Classification",
+          allowedValues: ["Contact", "Health"],
+          totalAllowedValues: 2,
         },
       ],
+      totalCustomTags: 1,
     });
-    expect(result.openTargets).toContainEqual({ kind: "open-semantic-types" });
+    expect(result.openTargets).toContainEqual({ kind: "open-catalog-tags" });
   });
 
-  test("does not verify a missing semantic setting without confirmed read access", async () => {
-    mocks.getSetting.mockRejectedValue(
-      new ConnectError("missing", Code.NotFound)
-    );
-
-    const result = JSON.parse(
-      await createMaskingOverviewTool({ context: "workspaces/default" })()
-    );
-
-    expect(result.semanticTypes).toEqual({
-      status: "unavailable",
-      reason: "permission-unverified",
-    });
-    expect(result.openTargets).not.toContainEqual({
-      kind: "open-semantic-types",
-    });
-  });
-
-  test.each([Code.PermissionDenied, Code.Unavailable])(
-    "does not expose built-in types after a failed semantic setting read with code %s",
+  test.each([Code.NotFound, Code.PermissionDenied, Code.Unavailable])(
+    "does not invent catalog tags after a failed setting read with code %s",
     async (code) => {
       mocks.getSetting.mockRejectedValue(new ConnectError("read failed", code));
       mocks.getMaskingSetup.mockResolvedValue({
-        steps: [{ id: "semantic-types", readAccess: { status: "allowed" } }],
+        steps: [{ id: "catalog-tags", readAccess: { status: "allowed" } }],
       });
 
       const result = JSON.parse(
         await createMaskingOverviewTool({ context: "workspaces/default" })()
       );
 
-      expect(result.semanticTypes).toEqual({ status: "unavailable" });
+      expect(result.catalogTags).toEqual({ status: "unavailable" });
       expect(result.openTargets).not.toContainEqual({
-        kind: "open-semantic-types",
+        kind: "open-catalog-tags",
       });
     }
   );
 
-  test("returns policy and catalog metadata without exposing exemption identities or row values", async () => {
+  test("returns policy and catalog metadata without exposing exemption identities, salts, or row values", async () => {
     mocks.getMaskingSetup.mockResolvedValue({
       steps: [
         "global-masking",
-        "semantic-types",
-        "data-classification",
+        "catalog-tags",
         "database-catalog",
         "masking-exemptions",
       ].map((id) => ({ id, readAccess: { status: "allowed" } })),
@@ -685,8 +711,31 @@ describe("masking overview", () => {
             value: {
               rules: [
                 {
-                  semanticType: "Email",
-                  condition: { expression: 'resource.column_name == "email"' },
+                  id: "rule-email",
+                  condition: {
+                    expression: 'resource.tags.bb.semantic_type == "bb.email"',
+                  },
+                  algorithm: {
+                    mask: {
+                      case: "sha256Mask",
+                      value: { salt: "never expose this salt" },
+                    },
+                  },
+                },
+                {
+                  id: "rule-phone",
+                  condition: { expression: 'resource.column_name == "phone"' },
+                  algorithm: {
+                    mask: {
+                      case: "innerOuterMask",
+                      value: {
+                        type: MaskingAlgorithm_InnerOuterMask_MaskType.INNER,
+                        prefixLen: 1,
+                        suffixLen: 2,
+                        substitution: "*",
+                      },
+                    },
+                  },
                 },
               ],
             },
@@ -707,83 +756,49 @@ describe("masking overview", () => {
         },
       };
     });
-    mocks.getSetting.mockImplementation(async ({ name }: { name: string }) =>
-      name.includes("SEMANTIC_TYPES")
-        ? {
-            value: {
-              value: {
-                case: "semanticType",
-                value: {
-                  types: [
-                    {
-                      id: "email-id",
-                      title: "Email",
-                      algorithm: {
-                        mask: {
-                          case: "md5Mask",
-                          value: { salt: "never expose this salt" },
-                        },
-                      },
-                    },
-                    {
-                      id: "phone-id",
-                      title: "Phone",
-                      algorithm: {
-                        mask: {
-                          case: "innerOuterMask",
-                          value: {
-                            type: Algorithm_InnerOuterMask_MaskType.INNER,
-                            prefixLen: 1,
-                            suffixLen: 2,
-                            substitution: "*",
+    mocks.getSetting.mockResolvedValue(catalogTags());
+    mocks.getDatabase.mockResolvedValue({ name: database, project });
+    mocks.getDatabaseCatalog.mockResolvedValue(
+      create(DatabaseCatalogSchema, {
+        name: `${database}/catalog`,
+        tags: { "bb.level": { value: { case: "intValue", value: 1 } } },
+        schemas: [
+          {
+            name: "app",
+            tags: {},
+            tables: [
+              {
+                name: "users",
+                tags: {
+                  "bb.level": { value: { case: "intValue", value: 2 } },
+                  classification: {
+                    value: { case: "stringValue", value: "Contact" },
+                  },
+                },
+                kind: {
+                  case: "columns",
+                  value: {
+                    columns: [
+                      {
+                        name: "email",
+                        tags: {
+                          "bb.semantic_type": {
+                            value: { case: "stringValue", value: "bb.email" },
+                          },
+                          "bb.level": {
+                            value: { case: "intValue", value: 1 },
                           },
                         },
                       },
-                    },
-                  ],
+                    ],
+                  },
                 },
               },
-            },
-          }
-        : {
-            value: {
-              value: {
-                case: "dataClassification",
-                value: {
-                  configs: [
-                    { title: "Default", levels: [], classification: {} },
-                  ],
-                },
-              },
-            },
-          }
+            ],
+          },
+        ],
+      })
     );
-    mocks.getDatabase.mockResolvedValue({ name: database, project });
-    mocks.getDatabaseCatalog.mockResolvedValue({
-      name: `${database}/catalog`,
-      schemas: [
-        {
-          name: "app",
-          tables: [
-            {
-              name: "users",
-              kind: {
-                case: "columns",
-                value: {
-                  columns: [
-                    {
-                      name: "email",
-                      semanticType: "email-id",
-                      classification: "confidential",
-                    },
-                  ],
-                },
-              },
-            },
-          ],
-        },
-      ],
-    });
 
     const result = await createMaskingOverviewTool({
       page,
@@ -792,27 +807,14 @@ describe("masking overview", () => {
     const overview = JSON.parse(result);
 
     expect(overview.maskingPolicy.rules).toEqual([
-      { semanticType: "Email", condition: 'resource.column_name == "email"' },
-    ]);
-
-    expect(overview.catalog.columns).toEqual([
       {
-        schema: "app",
-        table: "users",
-        column: "email",
-        semanticType: "email-id",
-        classification: "confidential",
+        id: "rule-email",
+        condition: 'resource.tags.bb.semantic_type == "bb.email"',
+        algorithm: { kind: "sha256-mask", saltConfigured: true },
       },
-    ]);
-    expect(overview.semanticTypes.types).toContainEqual(
-      expect.objectContaining({
-        id: "email-id",
-        algorithm: { kind: "md5-mask", saltConfigured: true },
-      })
-    );
-    expect(overview.semanticTypes.types).toContainEqual(
-      expect.objectContaining({
-        id: "phone-id",
+      {
+        id: "rule-phone",
+        condition: 'resource.column_name == "phone"',
         algorithm: {
           kind: "inner-outer-mask",
           type: "inner",
@@ -820,8 +822,35 @@ describe("masking overview", () => {
           suffixLen: 2,
           substitution: "*",
         },
-      })
+      },
+    ]);
+    expect(overview.catalog).toMatchObject({
+      status: "available",
+      database,
+      databaseTags: { "bb.level": 1 },
+      containers: [
+        {
+          schema: "app",
+          table: "users",
+          tags: { "bb.level": 2, classification: "Contact" },
+        },
+      ],
+      columns: [
+        {
+          schema: "app",
+          table: "users",
+          column: "email",
+          tags: { "bb.semantic_type": "bb.email", "bb.level": 1 },
+          effectiveLevel: 2,
+        },
+      ],
+      totalColumns: 1,
+      truncated: false,
+    });
+    expect(overview.catalogTags.semanticTypes).toContainEqual(
+      expect.objectContaining({ id: "bb.email", builtIn: true })
     );
+    expect(overview).not.toHaveProperty("classification");
     expect(overview.exemptions.exemptions).toEqual([
       {
         memberCount: 1,
@@ -831,8 +860,7 @@ describe("masking overview", () => {
     expect(overview.openTargets).toEqual(
       expect.arrayContaining([
         { kind: "open-global-masking" },
-        { kind: "open-semantic-types" },
-        { kind: "open-data-classification" },
+        { kind: "open-catalog-tags" },
         { kind: "open-project-masking-exemptions", project },
         { kind: "open-database-catalog", project, database },
       ])
@@ -856,6 +884,103 @@ describe("masking overview", () => {
     );
   });
 
+  test.each<[string, unknown, unknown]>([
+    [
+      "full mask with the server default",
+      { case: "fullMask", value: { substitution: "" } },
+      { kind: "full-mask", substitution: "******" },
+    ],
+    [
+      "full mask with a substitution",
+      { case: "fullMask", value: { substitution: "#" } },
+      { kind: "full-mask", substitution: "#" },
+    ],
+    [
+      "built-in partial mask",
+      { case: "defaultPartialMask", value: {} },
+      {
+        kind: "default-partial-mask",
+        stringAndBytes: {
+          visiblePortion: "length-dependent middle portion",
+          prefix: "**",
+          suffix: "**",
+        },
+      },
+    ],
+    ["reveal", { case: "reveal", value: {} }, { kind: "reveal" }],
+    [
+      "sha256 without a salt",
+      { case: "sha256Mask", value: { salt: "" } },
+      { kind: "sha256-mask", saltConfigured: false },
+    ],
+    ["a missing algorithm", undefined, { kind: "unspecified" }],
+  ])("summarizes a rule with %s", async (_, mask, algorithm) => {
+    mocks.getPolicy.mockResolvedValue({
+      enforce: true,
+      policy: {
+        case: "maskingRulePolicy",
+        value: {
+          rules: [
+            {
+              id: "rule-1",
+              condition: { expression: "true" },
+              ...(mask ? { algorithm: { mask } } : {}),
+            },
+          ],
+        },
+      },
+    });
+
+    const result = JSON.parse(
+      await createMaskingOverviewTool({ context: "workspaces/default" })()
+    );
+
+    expect(result.maskingPolicy.rules).toEqual([
+      { id: "rule-1", condition: "true", algorithm },
+    ]);
+  });
+
+  test("bounds range-mask slices in rule summaries", async () => {
+    mocks.getPolicy.mockResolvedValue({
+      policy: {
+        case: "maskingRulePolicy",
+        value: {
+          rules: [
+            {
+              id: "rule-1",
+              condition: { expression: "true" },
+              algorithm: {
+                mask: {
+                  case: "rangeMask",
+                  value: {
+                    slices: Array.from({ length: 21 }, (_, index) => ({
+                      start: index * 2,
+                      end: index * 2 + 1,
+                      substitution: "x".repeat(501),
+                    })),
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    const result = JSON.parse(
+      await createMaskingOverviewTool({ context: "workspaces/default" })()
+    );
+
+    const [rule] = result.maskingPolicy.rules;
+    expect(rule.algorithm).toMatchObject({
+      kind: "range-mask",
+      totalSlices: 21,
+      truncated: true,
+    });
+    expect(rule.algorithm.slices).toHaveLength(20);
+    expect(rule.algorithm.slices[0].substitution).toBe(`${"x".repeat(500)}...`);
+  });
+
   test("refuses project exemption context without an exact project page", async () => {
     const page = {
       kind: "masking-exemption",
@@ -870,261 +995,113 @@ describe("masking overview", () => {
     expect(mocks.getSetting).not.toHaveBeenCalled();
   });
 
-  test("includes the effective built-in algorithms when no semantic types are configured", async () => {
-    mocks.getSetting.mockResolvedValue({
-      value: { value: { case: "semanticType", value: { types: [] } } },
-    });
+  test("bounds semantic types and counts every type before truncation", async () => {
+    mocks.getSetting.mockResolvedValue(
+      catalogTags({
+        semanticTypes: [
+          { id: "bb.email", title: "Email" },
+          ...Array.from({ length: 101 }, (_, index) => ({
+            id: `custom-${index}`,
+            title: `Custom ${index}`,
+            description: "x".repeat(501),
+          })),
+        ],
+      })
+    );
 
     const result = JSON.parse(
       await createMaskingOverviewTool({
-        page: { kind: "semantic-types" },
+        page: { kind: "catalog-tags" },
         workspaceName: "workspaces/default",
       })()
     );
 
-    expect(result.semanticTypes).toEqual({
-      status: "available",
-      types: [
-        expect.objectContaining({
-          id: "bb.default",
-          algorithm: { kind: "default-full-mask", substitution: "******" },
-        }),
-        expect.objectContaining({
-          id: "bb.default-partial",
-          algorithm: {
-            kind: "default-partial-mask",
-            stringAndBytes: {
-              visiblePortion: "length-dependent middle portion",
-              prefix: "**",
-              suffix: "**",
-            },
-          },
-        }),
-      ],
-      totalTypes: 2,
-      truncated: false,
+    expect(result.page).toBe("catalog-tags");
+    expect(result.catalogTags.semanticTypes).toHaveLength(100);
+    expect(result.catalogTags.totalSemanticTypes).toBe(102);
+    expect(result.catalogTags.semanticTypesTruncated).toBe(true);
+    expect(result.catalogTags.semanticTypes[0]).toEqual({
+      id: "bb.email",
+      title: "Email",
+      description: "",
+      builtIn: true,
+    });
+    expect(result.catalogTags.semanticTypes[1]).toEqual({
+      id: "custom-0",
+      title: "Custom 0",
+      description: `${"x".repeat(500)}...`,
+      builtIn: false,
     });
   });
 
-  test("ignores stored built-in overrides and counts effective types before truncation", async () => {
-    mocks.getSetting.mockResolvedValue({
-      value: {
-        value: {
-          case: "semanticType",
-          value: {
-            types: [
-              {
-                id: "bb.default",
-                title: "Stored default override",
-                algorithm: {
-                  mask: {
-                    case: "md5Mask",
-                    value: { salt: "never expose this salt" },
-                  },
-                },
-              },
-              {
-                id: "bb.default-partial",
-                title: "Stored partial override",
-                algorithm: {
-                  mask: { case: "fullMask", value: { substitution: "X" } },
-                },
-              },
-              ...Array.from({ length: 100 }, (_, index) => ({
-                id: `custom-${index}`,
-                title: `Custom ${index}`,
-                algorithm: {
-                  mask: { case: "fullMask", value: { substitution: "*" } },
-                },
-              })),
-            ],
-          },
-        },
-      },
-    });
-
-    const response = await createMaskingOverviewTool({
-      page: { kind: "semantic-types" },
-      workspaceName: "workspaces/default",
-    })();
-    const result = JSON.parse(response);
-
-    expect(result.semanticTypes.types).toHaveLength(100);
-    expect(result.semanticTypes.totalTypes).toBe(102);
-    expect(result.semanticTypes.truncated).toBe(true);
-    expect(result.semanticTypes.types[0]).toEqual(
-      expect.objectContaining({
-        id: "bb.default",
-        algorithm: { kind: "default-full-mask", substitution: "******" },
+  test("looks up an exact saved type beyond the bounded catalog without exposing other types", async () => {
+    mocks.getSetting.mockResolvedValue(
+      catalogTags({
+        semanticTypes: Array.from({ length: 150 }, (_, index) => ({
+          id: `custom-${index}`,
+          title: `Custom ${index}`,
+          description: "Configured type",
+        })),
       })
     );
-    expect(result.semanticTypes.types[1]).toEqual(
-      expect.objectContaining({
-        id: "bb.default-partial",
-        algorithm: {
-          kind: "default-partial-mask",
-          stringAndBytes: {
-            visiblePortion: "length-dependent middle portion",
-            prefix: "**",
-            suffix: "**",
-          },
-        },
-      })
-    );
-    expect(result.semanticTypes.types[99]).toEqual(
-      expect.objectContaining({
-        id: "custom-97",
-        algorithm: { kind: "full-mask", substitution: "*" },
-      })
-    );
-    expect(response).not.toContain("Stored default override");
-    expect(response).not.toContain("Stored partial override");
-    expect(response).not.toContain("never expose this salt");
-  });
-
-  test("looks up an exact saved type beyond the bounded catalog without exposing other types or salts", async () => {
-    const types = Array.from({ length: 150 }, (_, index) => ({
-      id: `custom-${index}`,
-      title: `Custom ${index}`,
-      description: "Configured type",
-      algorithm: {
-        mask: { case: "md5Mask", value: { salt: `private-salt-${index}` } },
-      },
-    }));
-    mocks.getSetting.mockResolvedValue({
-      value: { value: { case: "semanticType", value: { types } } },
-    });
     const overview = createMaskingOverviewTool({
       context: "workspaces/default",
     });
     const bounded = JSON.parse(await overview());
-    expect(bounded.semanticTypes.types).toHaveLength(100);
-    expect(bounded.semanticTypes.truncated).toBe(true);
+    expect(bounded.catalogTags.semanticTypes).toHaveLength(100);
+    expect(bounded.catalogTags.semanticTypesTruncated).toBe(true);
 
     const response = await overview({ semanticTypeId: "custom-149" });
     const result = JSON.parse(response);
-    expect(result.semanticTypes).toEqual({
+    expect(result.catalogTags).toMatchObject({
       status: "available",
       requestedTypeId: "custom-149",
       requestedTypeFound: true,
-      types: [
+      semanticTypes: [
         {
           id: "custom-149",
           title: "Custom 149",
           description: "Configured type",
-          algorithm: { kind: "md5-mask", saltConfigured: true },
+          builtIn: false,
         },
       ],
-      totalTypes: 152,
-      truncated: false,
+      totalSemanticTypes: 150,
+      semanticTypesTruncated: false,
     });
-    expect(response).not.toContain("private-salt");
     expect(response).not.toContain('"custom-148"');
   });
 
   test("refreshes a newly saved exact type instead of substituting the first available type", async () => {
-    const type = {
-      id: "newly-created",
-      title: "Custom type",
-      description: "",
-      algorithm: {
-        mask: { case: "fullMask", value: { substitution: "hidden" } },
-      },
-    };
-    mocks.getSetting.mockImplementation(async () => ({
-      value: { value: { case: "semanticType", value: { types: [] } } },
-    }));
+    const type = { id: "newly-created", title: "Custom type" };
+    mocks.getSetting.mockResolvedValue(catalogTags());
     const overview = createMaskingOverviewTool({
       context: "workspaces/default",
     });
     expect(
-      JSON.parse(await overview({ semanticTypeId: type.id })).semanticTypes
+      JSON.parse(await overview({ semanticTypeId: type.id })).catalogTags
     ).toMatchObject({
       requestedTypeId: type.id,
       requestedTypeFound: false,
-      types: [],
-      truncated: false,
+      semanticTypes: [],
+      semanticTypesTruncated: false,
     });
-    mocks.getSetting.mockImplementation(async () => ({
-      value: { value: { case: "semanticType", value: { types: [type] } } },
-    }));
+    mocks.getSetting.mockResolvedValue(
+      catalogTags({ semanticTypes: [{ id: "bb.email", title: "Email" }, type] })
+    );
     expect(
-      JSON.parse(await overview({ semanticTypeId: type.id })).semanticTypes
+      JSON.parse(await overview({ semanticTypeId: type.id })).catalogTags
     ).toMatchObject({
       requestedTypeId: type.id,
       requestedTypeFound: true,
-      types: [
-        {
-          id: type.id,
-          algorithm: { kind: "full-mask", substitution: "hidden" },
-        },
-      ],
+      semanticTypes: [{ id: type.id, title: type.title, builtIn: false }],
     });
   });
 
-  test("exact type lookup retains effective builtin behavior and bounded algorithm configuration", async () => {
-    mocks.getSetting.mockResolvedValue({
-      value: {
-        value: {
-          case: "semanticType",
-          value: {
-            types: [
-              {
-                id: "bb.default",
-                title: "Invalid override",
-                algorithm: {
-                  mask: { case: "md5Mask", value: { salt: "secret" } },
-                },
-              },
-              {
-                id: "many-slices",
-                title: "Large range",
-                algorithm: {
-                  mask: {
-                    case: "rangeMask",
-                    value: {
-                      slices: Array.from({ length: 21 }, (_, start) => ({
-                        start,
-                        end: start + 1,
-                        substitution: "*",
-                      })),
-                    },
-                  },
-                },
-              },
-            ],
-          },
-        },
-      },
-    });
-    const overview = createMaskingOverviewTool({
-      context: "workspaces/default",
-    });
-    const builtin = JSON.parse(
-      await overview({ semanticTypeId: "bb.default" })
-    );
-    expect(builtin.semanticTypes.types).toEqual([
-      expect.objectContaining({
-        id: "bb.default",
-        algorithm: { kind: "default-full-mask", substitution: "******" },
-      }),
-    ]);
-    const ranged = JSON.parse(
-      await overview({ semanticTypeId: "many-slices" })
-    );
-    expect(ranged.semanticTypes.types[0].algorithm).toMatchObject({
-      kind: "range-mask",
-      totalSlices: 21,
-      truncated: true,
-    });
-    expect(ranged.semanticTypes.types[0].algorithm.slices).toHaveLength(20);
-  });
-
-  test("does not bypass semantic-type read authorization for exact lookup", async () => {
+  test("does not bypass catalog tag read authorization for exact lookup", async () => {
     mocks.getMaskingSetup.mockResolvedValue({
       steps: [
         {
-          id: "semantic-types",
+          id: "catalog-tags",
           readAccess: {
             status: "denied",
             scope: "workspaces/default",
@@ -1132,7 +1109,6 @@ describe("masking overview", () => {
             missingPermissions: ["bb.settings.get"],
           },
         },
-        { id: "data-classification", readAccess: { status: "denied" } },
       ],
     });
     const result = JSON.parse(
@@ -1140,29 +1116,27 @@ describe("masking overview", () => {
         semanticTypeId: "custom-149",
       })
     );
-    expect(result.semanticTypes).toMatchObject({
+    expect(result.catalogTags).toMatchObject({
       status: "unavailable",
       reason: "permission-denied",
     });
     expect(mocks.getSetting).not.toHaveBeenCalled();
-    expect(result.semanticTypes.requestedTypeFound).toBeUndefined();
+    expect(result.catalogTags.requestedTypeFound).toBeUndefined();
   });
 
   test("does not trim a nonblank exact semantic type ID", async () => {
-    mocks.getSetting.mockResolvedValue({
-      value: { value: { case: "semanticType", value: { types: [] } } },
-    });
+    mocks.getSetting.mockResolvedValue(catalogTags());
     const result = JSON.parse(
       await createMaskingOverviewTool({ context: "workspaces/default" })({
-        semanticTypeId: " bb.default ",
+        semanticTypeId: " bb.email ",
       })
     );
 
-    expect(result.semanticTypes).toMatchObject({
+    expect(result.catalogTags).toMatchObject({
       status: "available",
-      requestedTypeId: " bb.default ",
+      requestedTypeId: " bb.email ",
       requestedTypeFound: false,
-      types: [],
+      semanticTypes: [],
     });
   });
 
@@ -1179,72 +1153,6 @@ describe("masking overview", () => {
       expect(mocks.getSetting).not.toHaveBeenCalled();
     }
   );
-
-  test("distinguishes built-in masking from empty configurable full and range algorithms", async () => {
-    mocks.getSetting.mockResolvedValue({
-      value: {
-        value: {
-          case: "semanticType",
-          value: {
-            types: [
-              {
-                id: "custom-full",
-                title: "Custom full",
-                algorithm: {
-                  mask: { case: "fullMask", value: { substitution: "" } },
-                },
-              },
-              {
-                id: "custom-range",
-                title: "Custom range",
-                algorithm: {
-                  mask: { case: "rangeMask", value: { slices: [] } },
-                },
-              },
-            ],
-          },
-        },
-      },
-    });
-
-    const result = JSON.parse(
-      await createMaskingOverviewTool({
-        page: { kind: "semantic-types" },
-        workspaceName: "workspaces/default",
-      })()
-    );
-
-    expect(result.semanticTypes.types).toEqual([
-      expect.objectContaining({
-        id: "bb.default",
-        algorithm: { kind: "default-full-mask", substitution: "******" },
-      }),
-      expect.objectContaining({
-        id: "bb.default-partial",
-        algorithm: {
-          kind: "default-partial-mask",
-          stringAndBytes: {
-            visiblePortion: "length-dependent middle portion",
-            prefix: "**",
-            suffix: "**",
-          },
-        },
-      }),
-      expect.objectContaining({
-        id: "custom-full",
-        algorithm: { kind: "full-mask", substitution: "" },
-      }),
-      expect.objectContaining({
-        id: "custom-range",
-        algorithm: {
-          kind: "range-mask",
-          slices: [],
-          totalSlices: 0,
-          truncated: false,
-        },
-      }),
-    ]);
-  });
 
   test("includes nested document and array fields with their semantic types", async () => {
     const project = "projects/sample";
@@ -1334,27 +1242,29 @@ describe("masking overview", () => {
     expect(result.catalog).toEqual({
       status: "available",
       database,
+      databaseTags: {},
+      containers: [],
       columns: [
         {
           schema: "app",
           table: "users",
           column: "contact.email",
-          semanticType: "email-id",
-          classification: "",
+          tags: { "bb.semantic_type": "email-id" },
+          effectiveLevel: 0,
         },
         {
           schema: "app",
           table: "users",
           column: "phones.number",
-          semanticType: "phone-id",
-          classification: "",
+          tags: { "bb.semantic_type": "phone-id" },
+          effectiveLevel: 0,
         },
         {
           schema: "app",
           table: "users",
           column: "tags",
-          semanticType: "",
-          classification: "",
+          tags: {},
+          effectiveLevel: 0,
         },
       ],
       totalColumns: 3,
@@ -1423,9 +1333,67 @@ describe("masking overview", () => {
       schema: "app",
       table: "documents",
       column: "field_198",
-      semanticType: "email-id",
-      classification: "",
+      tags: { "bb.semantic_type": "email-id" },
+      effectiveLevel: 0,
     });
+  });
+
+  test("reports a column's effective level as the highest level across its containers", async () => {
+    const project = "projects/sample";
+    const database = `${project}/instances/primary/databases/app`;
+    const level = (value: number) => ({
+      "bb.level": { value: { case: "intValue" as const, value } },
+    });
+    mocks.getDatabase.mockResolvedValue({ name: database, project });
+    mocks.getDatabaseCatalog.mockResolvedValue(
+      create(DatabaseCatalogSchema, {
+        name: `${database}/catalog`,
+        tags: level(1),
+        schemas: [
+          {
+            name: "app",
+            tags: level(3),
+            tables: [
+              {
+                name: "users",
+                kind: {
+                  case: "columns",
+                  value: {
+                    columns: [{ name: "id" }, { name: "ssn", tags: level(4) }],
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      })
+    );
+
+    const result = JSON.parse(
+      await createMaskingOverviewTool({
+        page: { kind: "database-catalog", project, names: [database] },
+        workspaceName: "workspaces/default",
+      })()
+    );
+
+    expect(result.catalog.databaseTags).toEqual({ "bb.level": 1 });
+    expect(result.catalog.containers).toEqual([
+      { schema: "app", tags: { "bb.level": 3 } },
+    ]);
+    expect(
+      result.catalog.columns.map(
+        ({
+          column,
+          effectiveLevel,
+        }: {
+          column: string;
+          effectiveLevel: number;
+        }) => [column, effectiveLevel]
+      )
+    ).toEqual([
+      ["id", 3],
+      ["ssn", 4],
+    ]);
   });
 
   test("verifies a catalog database belongs to the page project before reading its catalog", async () => {

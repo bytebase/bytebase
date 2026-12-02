@@ -1,42 +1,22 @@
-import { create } from "@bufbuild/protobuf";
 import { isEqual } from "lodash-es";
 import { v4 as uuidv4 } from "uuid";
 import { useAppStore } from "@/stores/app";
-import {
-  type Algorithm,
-  Algorithm_InnerOuterMask_MaskType,
-  AlgorithmSchema,
-  type SemanticTypeSetting_SemanticType,
-} from "@/types/proto-es/v1/setting_service_pb";
+import type { CatalogTagSetting } from "@/types/proto-es/v1/setting_service_pb";
+import { readCatalogTagSetting } from "./catalogTagSetting";
 import type { MaskingRuleDraftContext } from "./maskingRuleDraft";
 import {
   getSemanticTypeDraftEditorSnapshot,
   type SemanticTypeDraftEditorSnapshot,
 } from "./semanticTypeDraftTarget";
-import { readSemanticTypeSetting } from "./semanticTypeSetting";
 import { getMaskingSetup } from "./tools/maskingSetup";
 
+// A new semantic type definition for settings/CATALOG_TAGS. It names a kind of
+// data; masking rules pick the algorithm.
 export interface SemanticTypeDraft {
   id: string;
   title: string;
   description: string;
-  algorithm: Algorithm;
 }
-
-export type SemanticTypeDraftAlgorithm =
-  | { kind: "full-mask"; substitution: string }
-  | {
-      kind: "range-mask";
-      slices: { start: number; end: number; substitution: string }[];
-    }
-  | { kind: "md5-mask" }
-  | {
-      kind: "inner-outer-mask";
-      type: "inner" | "outer";
-      prefixLen: number;
-      suffixLen: number;
-      substitution: string;
-    };
 
 interface DraftEntry {
   draft: SemanticTypeDraft;
@@ -73,173 +53,6 @@ function text(value: unknown, limit: number, allowEmpty = false): string {
   return value;
 }
 
-function substitution(value: unknown): string {
-  const result = text(value, 16, true);
-  if (!result.length || new TextEncoder().encode(result).length > 16)
-    throw new Error("A masking substitution must be at most 16 bytes.");
-  return result;
-}
-
-function index(value: unknown): number {
-  if (
-    typeof value !== "number" ||
-    !Number.isInteger(value) ||
-    value < 0 ||
-    value > 2147483647
-  )
-    throw new Error(
-      "Masking positions must be nonnegative int32 character indices."
-    );
-  return value;
-}
-
-function parseAlgorithm(raw: unknown): SemanticTypeDraftAlgorithm {
-  const value = record(raw);
-  switch (value.kind) {
-    case "full-mask":
-      fields(value, ["kind", "substitution"]);
-      return {
-        kind: value.kind,
-        substitution: substitution(value.substitution),
-      };
-    case "md5-mask":
-      fields(value, ["kind"]);
-      return { kind: value.kind };
-    case "range-mask": {
-      fields(value, ["kind", "slices"]);
-      if (
-        !Array.isArray(value.slices) ||
-        value.slices.length === 0 ||
-        value.slices.length > 100
-      )
-        throw new Error("Range masking requires between 1 and 100 slices.");
-      const slices = value.slices.map((rawSlice) => {
-        const slice = record(rawSlice);
-        fields(slice, ["start", "end", "substitution"]);
-        const start = index(slice.start);
-        const end = index(slice.end);
-        if (start >= end)
-          throw new Error("A masking slice start must be less than its end.");
-        return { start, end, substitution: substitution(slice.substitution) };
-      });
-      for (let i = 0; i < slices.length; i++)
-        if (
-          slices
-            .slice(0, i)
-            .some(
-              (prior) =>
-                slices[i].start < prior.end && prior.start < slices[i].end
-            )
-        )
-          throw new Error("Masking slices must not overlap.");
-      return { kind: value.kind, slices };
-    }
-    case "inner-outer-mask": {
-      fields(value, ["kind", "type", "prefixLen", "suffixLen", "substitution"]);
-      if (value.type !== "inner" && value.type !== "outer")
-        throw new Error("Choose inner or outer masking.");
-      const prefixLen = index(value.prefixLen);
-      const suffixLen = index(value.suffixLen);
-      if (prefixLen + suffixLen > 2147483647)
-        throw new Error("The combined masking margins exceed the int32 range.");
-      return {
-        kind: value.kind,
-        type: value.type,
-        prefixLen,
-        suffixLen,
-        substitution: substitution(value.substitution),
-      };
-    }
-    default:
-      throw new Error("The semantic type masking algorithm is unsupported.");
-  }
-}
-
-function buildAlgorithm(value: SemanticTypeDraftAlgorithm): Algorithm {
-  switch (value.kind) {
-    case "full-mask":
-      return create(AlgorithmSchema, {
-        mask: { case: "fullMask", value: { substitution: value.substitution } },
-      });
-    case "range-mask":
-      return create(AlgorithmSchema, {
-        mask: { case: "rangeMask", value: { slices: value.slices } },
-      });
-    case "md5-mask":
-      return create(AlgorithmSchema, {
-        mask: { case: "md5Mask", value: { salt: uuidv4() } },
-      });
-    case "inner-outer-mask":
-      return create(AlgorithmSchema, {
-        mask: {
-          case: "innerOuterMask",
-          value: {
-            type:
-              value.type === "inner"
-                ? Algorithm_InnerOuterMask_MaskType.INNER
-                : Algorithm_InnerOuterMask_MaskType.OUTER,
-            prefixLen: value.prefixLen,
-            suffixLen: value.suffixLen,
-            substitution: value.substitution,
-          },
-        },
-      });
-  }
-}
-
-export function getSafeSemanticTypeDraftSummary(draft: SemanticTypeDraft): Omit<
-  SemanticTypeDraft,
-  "algorithm"
-> & {
-  algorithm: SemanticTypeDraftAlgorithm;
-} {
-  const mask = draft.algorithm?.mask;
-  let algorithm: SemanticTypeDraftAlgorithm;
-  switch (mask?.case) {
-    case "fullMask":
-      algorithm = { kind: "full-mask", substitution: mask.value.substitution };
-      break;
-    case "rangeMask":
-      algorithm = {
-        kind: "range-mask",
-        slices: mask.value.slices.map(({ start, end, substitution }) => ({
-          start,
-          end,
-          substitution,
-        })),
-      };
-      break;
-    case "md5Mask":
-      algorithm = { kind: "md5-mask" };
-      break;
-    case "innerOuterMask":
-      if (
-        mask.value.type !== Algorithm_InnerOuterMask_MaskType.INNER &&
-        mask.value.type !== Algorithm_InnerOuterMask_MaskType.OUTER
-      )
-        throw new Error("Choose inner or outer masking.");
-      algorithm = {
-        kind: "inner-outer-mask",
-        type:
-          mask.value.type === Algorithm_InnerOuterMask_MaskType.INNER
-            ? "inner"
-            : "outer",
-        prefixLen: mask.value.prefixLen,
-        suffixLen: mask.value.suffixLen,
-        substitution: mask.value.substitution,
-      };
-      break;
-    default:
-      throw new Error("The semantic type masking algorithm is unsupported.");
-  }
-  return {
-    id: draft.id,
-    title: draft.title,
-    description: draft.description,
-    algorithm: parseAlgorithm(algorithm),
-  };
-}
-
 function assertContext(context: MaskingRuleDraftContext): void {
   const state = useAppStore.getState();
   if (
@@ -266,18 +79,12 @@ export async function validateSemanticTypeDraft(
 export async function validateSemanticTypeDraftForSave(
   draft: SemanticTypeDraft,
   context: MaskingRuleDraftContext
-): Promise<{
-  draft: SemanticTypeDraft;
-  types: SemanticTypeSetting_SemanticType[];
-}> {
+): Promise<{ draft: SemanticTypeDraft; catalogTags: CatalogTagSetting }> {
   assertContext(context);
   if (!uuidPattern.test(draft.id))
     throw new Error("A new semantic type requires its own generated UUID.");
   text(draft.title, 200);
   text(draft.description, 2000, true);
-  getSafeSemanticTypeDraftSummary(draft);
-  if (draft.algorithm.mask.case === "md5Mask")
-    text(draft.algorithm.mask.value.salt, 1000);
   let subscriptionVerified = false;
   try {
     subscriptionVerified = Boolean(
@@ -289,30 +96,27 @@ export async function validateSemanticTypeDraftForSave(
   assertContext(context);
   if (!subscriptionVerified)
     throw new Error(
-      "The masking feature is unverified because its subscription could not be refreshed."
+      "The data classification feature is unverified because its subscription could not be refreshed."
     );
   const setup = await getMaskingSetup({ workspaceName: context.workspaceName });
   assertContext(context);
-  if (setup.features.masking !== "available")
-    throw new Error("The masking feature is unavailable or unverified.");
-  const semanticTypes = setup.steps.find(
-    (step) => step.id === "semantic-types"
-  );
-  for (const evidence of [semanticTypes?.readAccess, semanticTypes?.configure])
+  if (setup.features.classification !== "available")
+    throw new Error(
+      "The data classification feature is unavailable or unverified."
+    );
+  const catalogTags = setup.steps.find((step) => step.id === "catalog-tags");
+  for (const evidence of [catalogTags?.readAccess, catalogTags?.configure])
     if (evidence?.status !== "allowed")
       throw new Error(
-        `Semantic type permission check failed. Permission status: ${evidence?.status ?? "unknown"}. Required permissions: ${evidence?.requiredPermissions.join(", ") || "bb.settings.get, bb.settings.set, bb.policies.update"}.`
+        `Catalog tag permission check failed. Permission status: ${evidence?.status ?? "unknown"}. Required permissions: ${evidence?.requiredPermissions.join(", ") || "bb.settings.get, bb.settings.set"}.`
       );
-  const { setting } = await readSemanticTypeSetting();
+  const setting = await readCatalogTagSetting();
   assertContext(context);
-  const value = setting.value?.value;
-  if (value?.case !== "semanticType")
-    throw new Error("The semantic type setting could not be verified.");
-  if (value.value.types.some((existing) => existing.id === draft.id))
+  if (setting.semanticTypes.some((existing) => existing.id === draft.id))
     throw new Error(
       "The semantic type ID already exists. Prepare a new draft."
     );
-  return { draft: structuredClone(draft), types: value.value.types };
+  return { draft: structuredClone(draft), catalogTags: setting };
 }
 
 function purgeExpiredDrafts(): void {
@@ -350,19 +154,18 @@ export async function prepareSemanticTypeDraft(
   context: MaskingRuleDraftContext
 ): Promise<{ draftId: string; draft: SemanticTypeDraft }> {
   const value = record(raw);
-  fields(value, ["title", "description", "algorithm"]);
+  fields(value, ["title", "description"]);
   const title = text(value.title, 200).trim();
   const description = text(
     value.description === undefined ? "" : value.description,
     2000,
     true
   );
-  const algorithm = buildAlgorithm(parseAlgorithm(value.algorithm));
   assertContext(context);
   const source = await getSemanticTypeDraftEditorSnapshot(context);
   assertSource(source, source);
   const draft = await validateSemanticTypeDraft(
-    { id: uuidv4(), title, description, algorithm },
+    { id: uuidv4(), title, description },
     context
   );
   assertSource(source, await getSemanticTypeDraftEditorSnapshot(context));

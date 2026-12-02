@@ -1,12 +1,10 @@
 // @vitest-environment node
 import { create } from "@bufbuild/protobuf";
-import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppStoreState } from "@/stores/app/types";
 import { SettingSchema } from "@/types/proto-es/v1/setting_service_pb";
 import {
   consumeSemanticTypeDraft,
-  getSafeSemanticTypeDraftSummary,
   getSemanticTypeDraft,
   getSemanticTypeDraftSource,
   prepareSemanticTypeDraft,
@@ -42,10 +40,14 @@ const context = {
   chatId: "semantic-chat",
 };
 const proposal = {
-  title: "Email preview",
+  title: "Employee ID",
   description: "Synthetic",
-  algorithm: { kind: "full-mask", substitution: "******" },
 };
+const catalogTags = (semanticTypes: { id: string; title: string }[]) =>
+  create(SettingSchema, {
+    name: "settings/CATALOG_TAGS",
+    value: { value: { case: "catalogTags", value: { semanticTypes } } },
+  });
 const snapshot = { sessionId: "page-1", revision: "1", busy: false };
 
 function setup(): Awaited<ReturnType<typeof getMaskingSetup>> {
@@ -95,9 +97,7 @@ function setup(): Awaited<ReturnType<typeof getMaskingSetup>> {
       classification: "available",
       catalogMasking: "unknown",
     },
-    steps: [
-      { id: "semantic-types", readAccess: evidence, configure: evidence },
-    ],
+    steps: [{ id: "catalog-tags", readAccess: evidence, configure: evidence }],
   };
 }
 beforeEach(() => {
@@ -112,65 +112,51 @@ beforeEach(() => {
   mocks.refreshSubscription.mockResolvedValue({});
   mocks.getMaskingSetup.mockResolvedValue(setup());
   mocks.getSetting.mockResolvedValue(
-    create(SettingSchema, {
-      name: "settings/SEMANTIC_TYPES",
-      value: { value: { case: "semanticType", value: { types: [] } } },
-    })
+    catalogTags([{ id: "bb.email", title: "Email" }])
   );
   mocks.getSnapshot.mockResolvedValue(undefined);
 });
 afterEach(() => vi.useRealTimers());
 
 describe("semanticTypeDraft", () => {
-  it("prepares the first custom type when no semantic type setting exists", async () => {
-    mocks.getSetting.mockRejectedValue(
-      new ConnectError("Setting not found", Code.NotFound)
-    );
-
+  it("prepares a definition without an algorithm beside the built-in types", async () => {
     const prepared = await prepareSemanticTypeDraft(proposal, context);
     const validated = await validateSemanticTypeDraftForSave(
       prepared.draft,
       context
     );
 
-    expect(prepared.draft.title).toBe(proposal.title);
+    expect(prepared.draft).toEqual({
+      id: expect.stringMatching(/^[\da-f-]{36}$/),
+      title: proposal.title,
+      description: proposal.description,
+    });
     expect(validated.draft).toEqual(prepared.draft);
-    expect(validated.types).toEqual([]);
+    expect(validated.catalogTags.semanticTypes.map((type) => type.id)).toEqual([
+      "bb.email",
+    ]);
   });
 
   it("prepares a new unsaved type and preserves duplicate title and configuration", async () => {
     const first = await prepareSemanticTypeDraft(proposal, context);
-    mocks.getSetting.mockResolvedValue(
-      create(SettingSchema, {
-        value: {
-          value: { case: "semanticType", value: { types: [first.draft] } },
-        },
-      })
-    );
+    mocks.getSetting.mockResolvedValue(catalogTags([first.draft]));
     const second = await prepareSemanticTypeDraft(proposal, context);
     expect(first.draft.id).toMatch(/^[\da-f-]{36}$/);
     expect(first.draftId).not.toBe(first.draft.id);
     expect(second.draft.id).not.toBe(first.draft.id);
     expect(second.draft.title).toBe(first.draft.title);
-    expect(second.draft.algorithm).toEqual(first.draft.algorithm);
     expect(getSemanticTypeDraft(first.draftId, context)).toEqual(first.draft);
     expect(mocks.getSetting).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "settings/SEMANTIC_TYPES" }),
+      expect.objectContaining({ name: "settings/CATALOG_TAGS" }),
       expect.anything()
     );
   });
 
   it("returns the fresh types from the final save validation read", async () => {
     const { draft } = await prepareSemanticTypeDraft(proposal, context);
-    const setting = create(SettingSchema, {
-      value: {
-        value: {
-          case: "semanticType",
-          value: { types: [{ ...draft, id: "other-custom-type" }] },
-        },
-      },
-    });
-    mocks.getSetting.mockResolvedValue(setting);
+    mocks.getSetting.mockResolvedValue(
+      catalogTags([{ ...draft, id: "other-custom-type" }])
+    );
     mocks.getSetting.mockClear();
 
     const validated = await validateSemanticTypeDraftForSave(draft, context);
@@ -178,95 +164,9 @@ describe("semanticTypeDraft", () => {
     expect(mocks.getSetting).toHaveBeenCalledTimes(1);
     expect(validated.draft).toEqual(draft);
     expect(validated.draft).not.toBe(draft);
-    expect(validated.types).toEqual([
+    expect(validated.catalogTags.semanticTypes).toEqual([
       expect.objectContaining({ id: "other-custom-type", title: draft.title }),
     ]);
-  });
-
-  it.each([
-    [
-      {
-        kind: "range-mask",
-        slices: [
-          { start: 0, end: 2, substitution: "*" },
-          { start: 4, end: 8, substitution: "x" },
-        ],
-      },
-      "rangeMask",
-    ],
-    [{ kind: "md5-mask" }, "md5Mask"],
-    [
-      {
-        kind: "inner-outer-mask",
-        type: "inner",
-        prefixLen: 1,
-        suffixLen: 2,
-        substitution: "*",
-      },
-      "innerOuterMask",
-    ],
-    [
-      {
-        kind: "inner-outer-mask",
-        type: "outer",
-        prefixLen: 0,
-        suffixLen: 0,
-        substitution: "*",
-      },
-      "innerOuterMask",
-    ],
-  ])("builds supported algorithm %j", async (algorithm, expected) => {
-    const { draft } = await prepareSemanticTypeDraft(
-      { ...proposal, algorithm },
-      context
-    );
-    expect(draft.algorithm.mask.case).toBe(expected);
-    expect(getSafeSemanticTypeDraftSummary(draft).algorithm).toMatchObject(
-      algorithm
-    );
-  });
-
-  it("generates distinct MD5 salts without putting salt in the safe summary", async () => {
-    const first = await prepareSemanticTypeDraft(
-      { ...proposal, algorithm: { kind: "md5-mask" } },
-      context
-    );
-    const second = await prepareSemanticTypeDraft(
-      { ...proposal, algorithm: { kind: "md5-mask" } },
-      context
-    );
-    expect(first.draft.algorithm.mask.case).toBe("md5Mask");
-    if (
-      first.draft.algorithm.mask.case !== "md5Mask" ||
-      second.draft.algorithm.mask.case !== "md5Mask"
-    )
-      throw new Error("Expected MD5");
-    expect(first.draft.algorithm.mask.value.salt).toBeTruthy();
-    expect(first.draft.algorithm.mask.value.salt).not.toBe(
-      second.draft.algorithm.mask.value.salt
-    );
-    expect(
-      JSON.stringify(getSafeSemanticTypeDraftSummary(first.draft))
-    ).not.toContain(first.draft.algorithm.mask.value.salt);
-    expect(getSafeSemanticTypeDraftSummary(first.draft).algorithm).toEqual({
-      kind: "md5-mask",
-    });
-  });
-
-  it("accepts whitespace replacement and the 16-byte Unicode boundary", async () => {
-    for (const replacement of [" ", "🙂".repeat(4)]) {
-      const { draft } = await prepareSemanticTypeDraft(
-        {
-          ...proposal,
-          algorithm: { kind: "full-mask", substitution: replacement },
-        },
-        context
-      );
-      expect(getSafeSemanticTypeDraftSummary(draft).algorithm).toEqual({
-        kind: "full-mask",
-        substitution: replacement,
-      });
-    }
   });
 
   it.each([
@@ -276,83 +176,8 @@ describe("semanticTypeDraft", () => {
     { ...proposal, title: "x".repeat(201) },
     { ...proposal, description: "x".repeat(2001) },
     { ...proposal, description: null },
-    { ...proposal, algorithm: { kind: "full-mask", substitution: "" } },
-    {
-      ...proposal,
-      algorithm: { kind: "full-mask", substitution: "🙂".repeat(5) },
-    },
-    { ...proposal, algorithm: { kind: "full-mask", substitution: "x\0" } },
-    { ...proposal, algorithm: { kind: "md5-mask", salt: "from-model" } },
-    { ...proposal, algorithm: { kind: "unsupported" } },
-    { ...proposal, algorithm: { kind: "range-mask", slices: [] } },
-    {
-      ...proposal,
-      algorithm: {
-        kind: "range-mask",
-        slices: [{ start: -1, end: 2, substitution: "*" }],
-      },
-    },
-    {
-      ...proposal,
-      algorithm: {
-        kind: "range-mask",
-        slices: [{ start: 1, end: 1, substitution: "*" }],
-      },
-    },
-    {
-      ...proposal,
-      algorithm: {
-        kind: "range-mask",
-        slices: [{ start: 0.5, end: 2, substitution: "*" }],
-      },
-    },
-    {
-      ...proposal,
-      algorithm: {
-        kind: "range-mask",
-        slices: [{ start: 0, end: 2147483648, substitution: "*" }],
-      },
-    },
-    {
-      ...proposal,
-      algorithm: {
-        kind: "range-mask",
-        slices: [
-          { start: 0, end: 4, substitution: "*" },
-          { start: 2, end: 6, substitution: "*" },
-        ],
-      },
-    },
-    {
-      ...proposal,
-      algorithm: {
-        kind: "inner-outer-mask",
-        type: "unknown",
-        prefixLen: 0,
-        suffixLen: 0,
-        substitution: "*",
-      },
-    },
-    {
-      ...proposal,
-      algorithm: {
-        kind: "inner-outer-mask",
-        type: "inner",
-        prefixLen: -1,
-        suffixLen: 0,
-        substitution: "*",
-      },
-    },
-    {
-      ...proposal,
-      algorithm: {
-        kind: "inner-outer-mask",
-        type: "inner",
-        prefixLen: 2147483647,
-        suffixLen: 1,
-        substitution: "*",
-      },
-    },
+    { ...proposal, icon: "🙂" },
+    { ...proposal, algorithm: { kind: "full-mask", substitution: "*" } },
   ])("rejects invalid or model-owned private fields %j", async (raw) => {
     await expect(prepareSemanticTypeDraft(raw, context)).rejects.toThrow();
     expect(mocks.getSetting).not.toHaveBeenCalled();
@@ -380,7 +205,7 @@ describe("semanticTypeDraft", () => {
     );
     mocks.refreshSubscription.mockResolvedValue({});
     const unavailable = setup();
-    unavailable.features.masking = "unavailable";
+    unavailable.features.classification = "unavailable";
     mocks.getMaskingSetup.mockResolvedValue(unavailable);
     await expect(prepareSemanticTypeDraft(proposal, context)).rejects.toThrow(
       /feature/i
@@ -390,7 +215,9 @@ describe("semanticTypeDraft", () => {
     await expect(prepareSemanticTypeDraft(proposal, context)).rejects.toThrow(
       /Permission denied/
     );
-    mocks.getSetting.mockResolvedValue(create(SettingSchema));
+    mocks.getSetting.mockResolvedValue(
+      create(SettingSchema, { name: "settings/CATALOG_TAGS" })
+    );
     await expect(prepareSemanticTypeDraft(proposal, context)).rejects.toThrow(
       /setting/i
     );
@@ -401,11 +228,7 @@ describe("semanticTypeDraft", () => {
       proposal,
       context
     );
-    mocks.getSetting.mockResolvedValue(
-      create(SettingSchema, {
-        value: { value: { case: "semanticType", value: { types: [draft] } } },
-      })
-    );
+    mocks.getSetting.mockResolvedValue(catalogTags([draft]));
     await expect(revalidateSemanticTypeDraft(draftId, context)).rejects.toThrow(
       /already|exists|collision/i
     );
@@ -455,9 +278,7 @@ describe("semanticTypeDraft", () => {
         ...mocks.state,
         currentUser: { name: "users/other@example.com" },
       } as AppStoreState;
-      return create(SettingSchema, {
-        value: { value: { case: "semanticType", value: { types: [] } } },
-      });
+      return catalogTags([]);
     });
     await expect(prepareSemanticTypeDraft(proposal, context)).rejects.toThrow(
       /context/i
@@ -484,9 +305,7 @@ describe("semanticTypeDraft", () => {
     const { draftId } = await prepareSemanticTypeDraft(proposal, context);
     mocks.getSetting.mockImplementation(async () => {
       vi.advanceTimersByTime(30 * 60 * 1000);
-      return create(SettingSchema, {
-        value: { value: { case: "semanticType", value: { types: [] } } },
-      });
+      return catalogTags([]);
     });
     await expect(revalidateSemanticTypeDraft(draftId, context)).rejects.toThrow(
       /expired|unavailable/i

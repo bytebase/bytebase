@@ -167,11 +167,10 @@ const overview = () => ({
         readAccess: { status: "allowed" },
         configure: { status: "allowed" },
       },
-      { id: "semantic-types", readAccess: { status: "allowed" } },
     ],
   },
   maskingPolicy: { status: "available", configured: false },
-  semanticTypes: { status: "available", configured: false },
+  catalogTags: { status: "available" },
   catalog: { status: "available", database },
 });
 const overviewCall = (result: unknown = overview(), id = "overview") =>
@@ -875,7 +874,7 @@ describe("getQueryResponseActions", () => {
     { algorithm: "Full mask", context: "Multiple source columns" },
     { semanticTypeId: "private" },
     { maskingRuleId: "rule" },
-    { classificationLevel: 2 },
+    { level: 2 },
   ])(
     "offers unmasked-access help from positive masking evidence: %j",
     (reason) => {
@@ -894,7 +893,7 @@ describe("getQueryResponseActions", () => {
     [],
     [{}],
     [null],
-    [{ algorithm: "", semanticTypeId: "", classificationLevel: 0 }],
+    [{ algorithm: "", semanticTypeId: "", level: 0 }],
   ])(
     "does not infer masking from visible or mask-like values with reasons %j",
     (masked) => {
@@ -1080,13 +1079,7 @@ describe("getQueryResponseActions", () => {
       value.setup.steps[0].readAccess.status = "unknown";
     },
     (value: ReturnType<typeof overview>) => {
-      value.setup.steps[1].readAccess.status = "denied";
-    },
-    (value: ReturnType<typeof overview>) => {
       value.maskingPolicy.status = "unavailable";
-    },
-    (value: ReturnType<typeof overview>) => {
-      value.semanticTypes.status = "unavailable";
     },
     (value: ReturnType<typeof overview>) => {
       value.catalog.database = "instances/main/databases/other";

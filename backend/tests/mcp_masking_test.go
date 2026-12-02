@@ -51,10 +51,10 @@ const (
 )
 
 // mcpMaskingFixture is one live server holding one Postgres row whose `secret`
-// column carries a full-mask semantic type, reachable two ways: an open MCP
-// session and the console clients on ctl. Both belong to the same principal,
-// which is what makes every assertion below about the transport rather than
-// about who is asking.
+// column a full-mask rule matches by its semantic type, reachable two ways: an
+// open MCP session and the console clients on ctl. Both belong to the same
+// principal, which is what makes every assertion below about the transport
+// rather than about who is asking.
 type mcpMaskingFixture struct {
 	ctl *controller
 	ctx context.Context
@@ -80,30 +80,8 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 	// the masked-write guard recognizes this one string: a workspace that
 	// configured any other substitution is outside what the guard can detect,
 	// and pinning the recognizable one is what makes the guard testable.
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
-		AllowMissing: true,
-		Setting: &v1pb.Setting{
-			Name: "settings/" + v1pb.Setting_SEMANTIC_TYPES.String(),
-			Value: &v1pb.SettingValue{
-				Value: &v1pb.SettingValue_SemanticType{
-					SemanticType: &v1pb.SemanticTypeSetting{
-						Types: []*v1pb.SemanticTypeSetting_SemanticType{
-							{
-								Id:    "default",
-								Title: "Default",
-								Algorithm: &v1pb.Algorithm{
-									Mask: &v1pb.Algorithm_FullMask_{
-										FullMask: &v1pb.Algorithm_FullMask{Substitution: maskPlaceholder},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}))
-	a.NoError(err)
+	a.NoError(ctl.setMaskingRules(ctx, newMaskingRule("secret", "Secret", `resource.tags.bb.semantic_type == "bb.secret"`,
+		&v1pb.MaskingAlgorithm{Mask: &v1pb.MaskingAlgorithm_FullMask_{FullMask: &v1pb.MaskingAlgorithm_FullMask{Substitution: maskPlaceholder}}})))
 
 	container := sharedPgTarget(t)
 	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
@@ -137,7 +115,7 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 
 	// Postgres puts the table in `public`; the catalog is keyed by the schema
 	// the query span resolves, so an empty schema name here would attach the
-	// semantic type to nothing and every mask assertion below would be vacuous.
+	// tag to nothing and every mask assertion below would be vacuous.
 	_, err = ctl.databaseCatalogServiceClient.UpdateDatabaseCatalog(ctx, connect.NewRequest(&v1pb.UpdateDatabaseCatalogRequest{
 		Catalog: &v1pb.DatabaseCatalog{
 			Name: fmt.Sprintf("%s/catalog", databaseResp.Msg.Name),
@@ -150,7 +128,7 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 							Kind: &v1pb.TableCatalog_Columns_{
 								Columns: &v1pb.TableCatalog_Columns{
 									Columns: []*v1pb.ColumnCatalog{
-										{Name: "secret", SemanticType: "default"},
+										{Name: "secret", Tags: semanticTypeTag("bb.secret")},
 									},
 								},
 							},
@@ -181,9 +159,9 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 
 	// The precondition every later assertion rests on. With nothing granted to
 	// anybody the column is masked on both paths, so a real value read later is
-	// the provisioning at work rather than a semantic type that never attached.
+	// the provisioning at work rather than a tag that never attached.
 	a.Equal(maskPlaceholder, f.consoleReadsSecret(t),
-		"precondition: the semantic type must actually mask the column")
+		"precondition: the masking rule must actually mask the column")
 	a.Equal(maskPlaceholder, f.agentReadsSecret(t, session),
 		"precondition: and mask it over MCP too")
 	return f

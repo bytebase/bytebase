@@ -477,13 +477,6 @@ export declare type Project = Message<"bytebase.v1.Project"> & {
   webhooks: Webhook[];
 
   /**
-   * The data classification configuration ID for the project.
-   *
-   * @generated from field: string data_classification_config_id = 5;
-   */
-  dataClassificationConfigId: string;
-
-  /**
    * Labels available for tagging issues in this project.
    *
    * @generated from field: repeated bytebase.v1.Label issue_labels = 6;

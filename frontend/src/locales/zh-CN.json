@@ -132,10 +132,6 @@
       "masking-catalog-heading": "询问列的可见内容",
       "masking-catalog-rule": "此列适用哪条数据脱敏规则？",
       "masking-catalog-visibility": "开发者会看到此列的什么内容？",
-      "masking-classification-effect": "此分类本身会脱敏列值吗？",
-      "masking-classification-exemptions": "例外会如何影响用户看到的内容？",
-      "masking-classification-heading": "询问数据分类",
-      "masking-classification-rules": "哪些脱敏规则适用于机密数据？",
       "masking-exemption-effect": "此例外允许谁查看未脱敏的值？",
       "masking-exemption-heading": "询问项目例外",
       "masking-exemption-review": "授予此例外前应检查什么？",
@@ -147,10 +143,10 @@
       "masking-rule-configure": "帮我配置此规则。",
       "masking-rule-effect": "解释此规则的数据脱敏效果。",
       "masking-rule-review": "审查此规则。",
-      "masking-semantic-algorithm": "此脱敏算法会保留哪些部分？",
-      "masking-semantic-heading": "询问语义类型",
-      "masking-semantic-rules": "哪些脱敏规则使用此语义类型？",
-      "masking-semantic-short-values": "很短的值会如何处理？",
+      "masking-tags-heading": "询问目录标签",
+      "masking-tags-level": "级别如何影响脱敏？",
+      "masking-tags-mask": "如何对带有语义类型的列进行脱敏？",
+      "masking-tags-rules": "哪些脱敏规则使用了这些标签？",
       "plan-changes": "此计划拟进行哪些数据库变更？",
       "plan-create-heading": "起草数据库变更计划",
       "plan-create-sql": "帮我为此计划起草数据库变更 SQL。",
@@ -269,10 +265,10 @@
         "workspace": "工作空间内的所有数据库"
       },
       "semantic-type-choice": {
-        "create": "创建自定义脱敏类型…",
-        "create-description": "按所需脱敏配置准备新的语义类型。",
-        "create-placeholder": "描述希望如何对数据进行脱敏",
-        "question": "应使用哪种语义类型对这些列进行脱敏？"
+        "create": "创建语义类型…",
+        "create-description": "为一类数据准备新的语义类型。",
+        "create-placeholder": "填写数据的类别",
+        "question": "此规则应匹配哪种语义类型？"
       },
       "unmask-method": {
         "exemption": "脱敏豁免",
@@ -301,6 +297,7 @@
       "unsaved": "仅填写未保存的表单。请检查后再选择授予豁免。"
     },
     "masking-rule-draft": {
+      "algorithm": "脱敏算法",
       "all-databases": "工作空间内所有数据库",
       "applied": "已填入草稿",
       "apply": "应用到草稿",
@@ -318,7 +315,6 @@
       },
       "review-many": "审核 {{count}} 条规则草稿",
       "scope": "数据库范围",
-      "semantic-type": "语义类型",
       "unavailable": "无法应用此草稿。编辑器、权限或配置可能已更改。请检查当前表单，并让 Agent 重新准备草稿。",
       "unsaved": "仅填写未保存的表单。请检查后再选择创建规则。"
     },
@@ -1235,12 +1231,17 @@
   "database": {
     "access-denied": "您无权访问该数据库",
     "all": "所有数据库",
+    "catalog-tags": {
+      "database-tags": "数据库标签",
+      "database-tags-description": "附加到数据库的标签适用于其中的每个 schema、表和列。",
+      "effective-level": "生效级别",
+      "effective-level-description": "附加到此对象或包含它的任一对象上的最高级别。脱敏规则按此级别匹配。",
+      "level": "级别",
+      "level-description": "要附加到所选列的敏感级别。级别越高越敏感。",
+      "none": "无"
+    },
     "change-database": "变更数据库",
     "checks": "Check 约束",
-    "classification": {
-      "description": "定义分类分级，跨列和数据库统一应用脱敏策略。",
-      "self": "分类"
-    },
     "column": "列",
     "columns": "列",
     "comment": "注释",
@@ -2813,8 +2814,8 @@
   "masking": {
     "reason": {
       "algorithm": "遮盖方法",
-      "classification": "分类级别",
       "context": "规则",
+      "level": "敏感级别",
       "semantic-type": "语义类型",
       "title": "为什么这些数据被遮盖？"
     }
@@ -3868,11 +3869,6 @@
     },
     "template-database": "模板数据库"
   },
-  "schema-template": {
-    "classification": {
-      "search": "搜索分类"
-    }
-  },
   "sensitive-data": {
     "self": "敏感数据"
   },
@@ -3890,6 +3886,50 @@
       "security": "安全",
       "self": "账号设置",
       "update-password": "更新密码"
+    },
+    "catalog-tags": {
+      "built-in": "内置",
+      "custom-tags": {
+        "add": "添加自定义标签",
+        "allowed-values": "允许的值",
+        "allowed-values-description": "按 Enter 键或输入逗号以添加取值。",
+        "description": "具有固定取值集合的工作空间标签，例如数据分类。脱敏规则不会读取它们。",
+        "edit": "编辑自定义标签",
+        "key-description": "目录以此键存储取值。创建标签后无法更改。",
+        "remove-value": "移除 {{value}}",
+        "title": "自定义标签"
+      },
+      "delete-description": "仍附加在数据库、模式、表或列上的定义无法删除。请先将其从目录中移除。",
+      "delete-item": "删除 {{name}}",
+      "description": "标签描述数据库、模式、表和列所包含的数据。脱敏规则匹配语义类型和级别标签；自定义标签用于组织目录。",
+      "edit-item": "编辑 {{name}}",
+      "error": {
+        "id-duplicate": "其他语义类型已使用此 ID",
+        "id-required": "ID 为必填项",
+        "id-reserved": "以 \"bb.\" 开头的 ID 保留给内置类型",
+        "image-too-large": "图片不能超过 2 MiB",
+        "key-duplicate": "其他自定义标签已使用此键",
+        "key-invalid": "键不能包含 \".\"，也不能为 \"bb\"",
+        "key-required": "键为必填项",
+        "values-required": "请至少添加一个取值"
+      },
+      "levels": {
+        "add": "添加级别",
+        "default-title": "级别 {{level}}",
+        "description": "级别从 1 开始编号，级别越高越敏感。列的级别取该列及其所在表、模式或数据库上设置的最高级别。",
+        "level": "级别",
+        "remove": "移除级别 {{level}}",
+        "title": "敏感级别",
+        "title-of": "级别 {{level}} 的标题"
+      },
+      "semantic-types": {
+        "add": "添加语义类型",
+        "description": "列所存储数据的种类，例如电子邮件地址。内置类型为只读。",
+        "edit": "编辑语义类型",
+        "icon-description": "一个表情符号，或不超过 2 MiB 的图片。",
+        "id-description": "列和脱敏规则通过此 ID 引用该类型。创建后无法更改，以 \"bb.\" 开头的 ID 为保留 ID。"
+      },
+      "upload-image": "上传图片"
     },
     "export-destinations": {
       "configured": "已配置",
@@ -4404,8 +4444,14 @@
     "sensitive-data": {
       "algorithms": {
         "add": "添加算法",
+        "default-partial-mask": {
+          "description": "保留值的中间部分，遮掩开头和结尾。例如，\"address\" 会变为 \"**dre**\"。",
+          "self": "部分遮掩"
+        },
         "edit": "编辑算法",
         "error": {
+          "algorithm-required": "请选择遮掩算法",
+          "length-invalid": "前缀和后缀长度必须是大于或等于 0 的整数",
           "salt-required": "请填写盐值",
           "slice-invalid-number": "遮掩范围起始值和结束值必须是数字",
           "slice-overlap": "遮掩范围不能有重叠",
@@ -4428,11 +4474,6 @@
           "suffix-length": "后缀长度",
           "type": "遮掩类型"
         },
-        "md5-mask": {
-          "salt": "盐值 (Salt)",
-          "salt-label": "盐值 (Salt) 用于通过原始值生成哈希值。",
-          "self": "MD5 哈希"
-        },
         "range-mask": {
           "label": "范围遮掩使用遮掩字符串来替换从起始索引到结束索引（不包含结束索引）的原始值，索引从 0 开始。",
           "self": "范围遮掩",
@@ -4440,34 +4481,34 @@
           "slice-start": "起始位置",
           "substitution": "遮掩字符串"
         },
+        "reveal": {
+          "description": "匹配的列不做遮掩，后续规则不再作用于这些列。",
+          "self": "明文"
+        },
+        "select": "选择算法",
+        "sha256-mask": {
+          "salt": "盐值 (Salt)",
+          "salt-label": "盐值 (Salt) 用于通过原始值生成哈希值。",
+          "self": "SHA-256 哈希"
+        },
         "table": {
           "masking-type": "算法类型"
         }
       },
       "apply-masking": "应用脱敏",
-      "classification": {
-        "empty-classification": "\"classification\" 字段为空",
-        "guide-classification": "\"classification\" 以 ID 为键映射各分类。叶子分类必须引用级别编号，父分类省略级别。",
-        "guide-hierarchy": "ID 使用短横线分隔的层级结构（例如 \"1\" 为父分类，\"1-1\" 和 \"1-2\" 为其子分类）。",
-        "guide-intro": "在下方编辑分类分级的 JSON 配置。未配置时将显示示例模板。",
-        "guide-levels": "\"levels\" 定义敏感级别，级别编号从 1 开始连续递增（例如 1 = 公开、2 = 内部、3 = 机密）。",
-        "invalid-json": "JSON 格式无效",
-        "missing-classification": "缺少 \"classification\" 字段",
-        "missing-levels": "缺少 \"levels\" 字段"
-      },
       "columns-to-mask": "要脱敏的列",
       "global-rules": {
+        "algorithm": "遮掩算法",
         "condition": "规则条件",
         "condition-order": "条件序列",
         "create-rule": "创建规则",
         "delete-rule": "删除规则",
         "delete-rule-tip": "删除这条规则？",
-        "description": "使用全局规则批量脱敏，例如所有名为「电子邮件」的列将被脱敏成特定语义类型，并应用对应的脱敏算法。",
+        "description": "每条规则将一个条件与一种遮掩算法配对。例如，在生产环境中遮掩所有标记为电子邮箱语义类型的列，或者让开发环境不做遮掩。",
         "edit-rule": "编辑 {{name}}",
         "edit-rule-tooltip": "编辑规则",
         "error": {
           "invalid-condition": "规则的条件无效",
-          "missing-semantic-type": "需要指定语义类型",
           "save-failed": "无法保存更改。草稿已保留，请重试。"
         },
         "move-down": "下移规则",
@@ -4476,8 +4517,7 @@
         "re-order": "排序",
         "rule-count": "规则（{{count}}）",
         "save-order": "保存顺序",
-        "save-rule": "保存规则",
-        "semantic-type": "语义类型"
+        "save-rule": "保存规则"
       },
       "grant-access": "授予访问权限",
       "mark-sensitive-data": "标记敏感数据",
@@ -4487,18 +4527,13 @@
       "semantic-type-description": "语义类型对含义相同的列进行分组，以便 Bytebase 应用一致的脱敏方式。",
       "semantic-types": {
         "error": {
-          "no-changes-to-save": "没有需要保存的更改",
           "title-required": "标题为必填项"
         },
-        "label": "具有相同语义类型的列会使用相同的脱敏算法。",
-        "masking-effect": "脱敏效果：{{effect}}",
         "select": "选择语义类型",
         "self": "语义类型",
         "table": {
-          "delete": "删除这个语义类型？",
           "description": "描述",
           "icon": "图标",
-          "masking-algorithm": "脱敏算法",
           "semantic-type": "语义类型",
           "title": "标题"
         }
@@ -4524,6 +4559,7 @@
     },
     "sidebar": {
       "audit-log": "审计日志",
+      "catalog-tags": "目录标签",
       "custom-roles": "自定义角色",
       "data-access": "数据访问",
       "data-classification": "数据分类",

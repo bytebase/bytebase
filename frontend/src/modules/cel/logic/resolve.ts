@@ -12,6 +12,7 @@ import type {
   ListMembershipOperator,
   LogicalOperator,
   Operator,
+  PresenceExpr,
   RawStringExpr,
   SimpleExpr,
   StringExpr,
@@ -20,6 +21,7 @@ import type {
 } from "../types";
 import {
   ExprType,
+  getOperatorListByFactor,
   isBooleanFactor,
   isCollectionOperator,
   isCompareOperator,
@@ -184,7 +186,7 @@ const isListMembershipCall = (expr: CELExpr): boolean => {
   }
 };
 
-const resolveEqualityExpr = (expr: CELExpr): EqualityExpr => {
+const resolveEqualityExpr = (expr: CELExpr): EqualityExpr | PresenceExpr => {
   const callExpr =
     expr.exprKind?.case === "callExpr" ? expr.exprKind.value : null;
   if (!callExpr)
@@ -192,6 +194,18 @@ const resolveEqualityExpr = (expr: CELExpr): EqualityExpr => {
   const operator = callExpr.function as EqualityOperator;
   const [factorExpr, valueExpr] = callExpr.args;
   const factor = getFactorName(factorExpr);
+  if (
+    operator === "_!=_" &&
+    isStringFactor(factor) &&
+    constantStringOf(valueExpr) === "" &&
+    getOperatorListByFactor(factor).includes("@is_set")
+  ) {
+    return {
+      type: ExprType.Condition,
+      operator: "@is_set",
+      args: [factor, ""],
+    };
+  }
   if (isNumberFactor(factor)) {
     return {
       type: ExprType.Condition,
@@ -351,20 +365,18 @@ export const emptySimpleExpr = (
   };
 };
 
-// `resource.environment_id` parses as a select on the ident `resource`; the
-// dotted ident is what `buildCELExpr` emits. Only an ident or a select names a
-// factor.
+// `resource.tags.bb.level` parses as a chain of selects ending in the ident
+// `resource`; the dotted ident is what `buildCELExpr` emits. Only an ident or
+// a select chain over one names a factor.
 export const factorNameOf = (expr: CELExpr | undefined): string | undefined => {
   if (expr?.exprKind?.case === "identExpr") {
     return expr.exprKind.value.name;
   }
   if (expr?.exprKind?.case === "selectExpr") {
-    const { operand, field } = expr.exprKind.value;
-    const operandName =
-      operand?.exprKind?.case === "identExpr"
-        ? operand.exprKind.value.name
-        : "";
-    return `${operandName}.${field}`;
+    const { operand, field, testOnly } = expr.exprKind.value;
+    if (testOnly) return undefined;
+    const operandName = factorNameOf(operand);
+    return operandName === undefined ? undefined : `${operandName}.${field}`;
   }
   return undefined;
 };

@@ -130,7 +130,7 @@ export declare type Setting = Message<"bytebase.v1.Setting"> & {
   /**
    * The resource name of the setting.
    * Format: settings/{setting}
-   * Example: "settings/SEMANTIC_TYPES"
+   * Example: "settings/CATALOG_TAGS"
    *
    * @generated from field: string name = 1;
    */
@@ -180,16 +180,6 @@ export enum Setting_SettingName {
   AI = 4,
 
   /**
-   * @generated from enum value: DATA_CLASSIFICATION = 5;
-   */
-  DATA_CLASSIFICATION = 5,
-
-  /**
-   * @generated from enum value: SEMANTIC_TYPES = 6;
-   */
-  SEMANTIC_TYPES = 6,
-
-  /**
    * @generated from enum value: ENVIRONMENT = 7;
    */
   ENVIRONMENT = 7,
@@ -208,6 +198,11 @@ export enum Setting_SettingName {
    * @generated from enum value: EXPORT = 10;
    */
   EXPORT = 10,
+
+  /**
+   * @generated from enum value: CATALOG_TAGS = 11;
+   */
+  CATALOG_TAGS = 11,
 }
 
 /**
@@ -244,18 +239,6 @@ export declare type SettingValue = Message<"bytebase.v1.SettingValue"> & {
     case: "workspaceApproval";
   } | {
     /**
-     * @generated from field: bytebase.v1.DataClassificationSetting data_classification = 4;
-     */
-    value: DataClassificationSetting;
-    case: "dataClassification";
-  } | {
-    /**
-     * @generated from field: bytebase.v1.SemanticTypeSetting semantic_type = 5;
-     */
-    value: SemanticTypeSetting;
-    case: "semanticType";
-  } | {
-    /**
      * @generated from field: bytebase.v1.AISetting ai = 6;
      */
     value: AISetting;
@@ -284,6 +267,12 @@ export declare type SettingValue = Message<"bytebase.v1.SettingValue"> & {
      */
     value: ExportSetting;
     case: "export";
+  } | {
+    /**
+     * @generated from field: bytebase.v1.CatalogTagSetting catalog_tags = 11;
+     */
+    value: CatalogTagSetting;
+    case: "catalogTags";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1082,358 +1071,146 @@ export enum WorkspaceApprovalSetting_Rule_Source {
 export declare const WorkspaceApprovalSetting_Rule_SourceSchema: GenEnum<WorkspaceApprovalSetting_Rule_Source>;
 
 /**
- * @generated from message bytebase.v1.DataClassificationSetting
+ * CatalogTagSetting defines the tags that database catalogs attach to their
+ * databases, schemas, tables, and columns.
+ *
+ * @generated from message bytebase.v1.CatalogTagSetting
  */
-export declare type DataClassificationSetting = Message<"bytebase.v1.DataClassificationSetting"> & {
+export declare type CatalogTagSetting = Message<"bytebase.v1.CatalogTagSetting"> & {
   /**
-   * @generated from field: repeated bytebase.v1.DataClassificationSetting.DataClassificationConfig configs = 1;
+   * The semantic types, built-in "bb." types first. Updates may include the
+   * built-in types unchanged; they are never stored.
+   *
+   * @generated from field: repeated bytebase.v1.CatalogTagSetting.SemanticType semantic_types = 1;
    */
-  configs: DataClassificationSetting_DataClassificationConfig[];
+  semanticTypes: CatalogTagSetting_SemanticType[];
+
+  /**
+   * The sensitivity levels, ordered by level.
+   *
+   * @generated from field: repeated bytebase.v1.CatalogTagSetting.Level levels = 2;
+   */
+  levels: CatalogTagSetting_Level[];
+
+  /**
+   * The custom tags.
+   *
+   * @generated from field: repeated bytebase.v1.CatalogTagSetting.CustomTag custom_tags = 3;
+   */
+  customTags: CatalogTagSetting_CustomTag[];
 };
 
 /**
- * Describes the message bytebase.v1.DataClassificationSetting.
- * Use `create(DataClassificationSettingSchema)` to create a new message.
+ * Describes the message bytebase.v1.CatalogTagSetting.
+ * Use `create(CatalogTagSettingSchema)` to create a new message.
  */
-export declare const DataClassificationSettingSchema: GenMessage<DataClassificationSetting>;
+export declare const CatalogTagSettingSchema: GenMessage<CatalogTagSetting>;
 
 /**
- * @generated from message bytebase.v1.DataClassificationSetting.DataClassificationConfig
+ * A semantic type names the kind of data a column holds, such as an email
+ * address. Masking rules match it through resource.tags.bb.semantic_type.
+ *
+ * @generated from message bytebase.v1.CatalogTagSetting.SemanticType
  */
-export declare type DataClassificationSetting_DataClassificationConfig = Message<"bytebase.v1.DataClassificationSetting.DataClassificationConfig"> & {
+export declare type CatalogTagSetting_SemanticType = Message<"bytebase.v1.CatalogTagSetting.SemanticType"> & {
   /**
-   * id is the uuid for classification. Each project can chose one classification config.
+   * The ID that catalogs attach as the "bb.semantic_type" tag value. IDs
+   * starting with "bb." are reserved for the read-only built-in types.
    *
    * @generated from field: string id = 1;
    */
   id: string;
 
   /**
-   * @generated from field: string title = 2;
-   */
-  title: string;
-
-  /**
-   * levels is user defined level list for classification.
-   *
-   * @generated from field: repeated bytebase.v1.DataClassificationSetting.DataClassificationConfig.Level levels = 3;
-   */
-  levels: DataClassificationSetting_DataClassificationConfig_Level[];
-
-  /**
-   * classification is the id - DataClassification map.
-   * The id should in [0-9]+-[0-9]+-[0-9]+ format.
-   *
-   * @generated from field: map<string, bytebase.v1.DataClassificationSetting.DataClassificationConfig.DataClassification> classification = 4;
-   */
-  classification: { [key: string]: DataClassificationSetting_DataClassificationConfig_DataClassification };
-};
-
-/**
- * Describes the message bytebase.v1.DataClassificationSetting.DataClassificationConfig.
- * Use `create(DataClassificationSetting_DataClassificationConfigSchema)` to create a new message.
- */
-export declare const DataClassificationSetting_DataClassificationConfigSchema: GenMessage<DataClassificationSetting_DataClassificationConfig>;
-
-/**
- * @generated from message bytebase.v1.DataClassificationSetting.DataClassificationConfig.Level
- */
-export declare type DataClassificationSetting_DataClassificationConfig_Level = Message<"bytebase.v1.DataClassificationSetting.DataClassificationConfig.Level"> & {
-  /**
-   * @generated from field: string title = 2;
-   */
-  title: string;
-
-  /**
-   * The numeric level for ordering. Higher = more sensitive.
-   *
-   * @generated from field: int32 level = 4;
-   */
-  level: number;
-};
-
-/**
- * Describes the message bytebase.v1.DataClassificationSetting.DataClassificationConfig.Level.
- * Use `create(DataClassificationSetting_DataClassificationConfig_LevelSchema)` to create a new message.
- */
-export declare const DataClassificationSetting_DataClassificationConfig_LevelSchema: GenMessage<DataClassificationSetting_DataClassificationConfig_Level>;
-
-/**
- * @generated from message bytebase.v1.DataClassificationSetting.DataClassificationConfig.DataClassification
- */
-export declare type DataClassificationSetting_DataClassificationConfig_DataClassification = Message<"bytebase.v1.DataClassificationSetting.DataClassificationConfig.DataClassification"> & {
-  /**
-   * id is the classification id in [0-9]+-[0-9]+-[0-9]+ format.
-   *
-   * @generated from field: string id = 1;
-   */
-  id: string;
-
-  /**
-   * @generated from field: string title = 2;
-   */
-  title: string;
-
-  /**
-   * The sensitivity level. Maps to Level.level.
-   *
-   * @generated from field: optional int32 level = 4;
-   */
-  level?: number | undefined;
-};
-
-/**
- * Describes the message bytebase.v1.DataClassificationSetting.DataClassificationConfig.DataClassification.
- * Use `create(DataClassificationSetting_DataClassificationConfig_DataClassificationSchema)` to create a new message.
- */
-export declare const DataClassificationSetting_DataClassificationConfig_DataClassificationSchema: GenMessage<DataClassificationSetting_DataClassificationConfig_DataClassification>;
-
-/**
- * @generated from message bytebase.v1.SemanticTypeSetting
- */
-export declare type SemanticTypeSetting = Message<"bytebase.v1.SemanticTypeSetting"> & {
-  /**
-   * @generated from field: repeated bytebase.v1.SemanticTypeSetting.SemanticType types = 1;
-   */
-  types: SemanticTypeSetting_SemanticType[];
-};
-
-/**
- * Describes the message bytebase.v1.SemanticTypeSetting.
- * Use `create(SemanticTypeSettingSchema)` to create a new message.
- */
-export declare const SemanticTypeSettingSchema: GenMessage<SemanticTypeSetting>;
-
-/**
- * @generated from message bytebase.v1.SemanticTypeSetting.SemanticType
- */
-export declare type SemanticTypeSetting_SemanticType = Message<"bytebase.v1.SemanticTypeSetting.SemanticType"> & {
-  /**
-   * id is the uuid for semantic type.
-   *
-   * @generated from field: string id = 1;
-   */
-  id: string;
-
-  /**
-   * the title of the semantic type, it should not be empty.
+   * The title of the semantic type. It must not be empty.
    *
    * @generated from field: string title = 2;
    */
   title: string;
 
   /**
-   * the description of the semantic type, it can be empty.
+   * The description of the semantic type.
    *
    * @generated from field: string description = 3;
    */
   description: string;
 
   /**
-   * @generated from field: bytebase.v1.Algorithm algorithm = 6;
-   */
-  algorithm?: Algorithm | undefined;
-
-  /**
-   * icon is the icon for semantic type, it can be emoji or base64 encoded image.
+   * The icon, either an emoji or a base64 encoded image.
    *
-   * @generated from field: string icon = 7;
+   * @generated from field: string icon = 4;
    */
   icon: string;
 };
 
 /**
- * Describes the message bytebase.v1.SemanticTypeSetting.SemanticType.
- * Use `create(SemanticTypeSetting_SemanticTypeSchema)` to create a new message.
+ * Describes the message bytebase.v1.CatalogTagSetting.SemanticType.
+ * Use `create(CatalogTagSetting_SemanticTypeSchema)` to create a new message.
  */
-export declare const SemanticTypeSetting_SemanticTypeSchema: GenMessage<SemanticTypeSetting_SemanticType>;
+export declare const CatalogTagSetting_SemanticTypeSchema: GenMessage<CatalogTagSetting_SemanticType>;
 
 /**
- * @generated from message bytebase.v1.Algorithm
+ * A sensitivity level. Masking rules match it through resource.tags.bb.level.
+ *
+ * @generated from message bytebase.v1.CatalogTagSetting.Level
  */
-export declare type Algorithm = Message<"bytebase.v1.Algorithm"> & {
+export declare type CatalogTagSetting_Level = Message<"bytebase.v1.CatalogTagSetting.Level"> & {
   /**
-   * @generated from oneof bytebase.v1.Algorithm.mask
+   * The sensitivity rank. Levels are unique and consecutive from 1, and a
+   * higher level is more sensitive.
+   *
+   * @generated from field: int32 level = 1;
    */
-  mask: {
-    /**
-     * @generated from field: bytebase.v1.Algorithm.FullMask full_mask = 1;
-     */
-    value: Algorithm_FullMask;
-    case: "fullMask";
-  } | {
-    /**
-     * @generated from field: bytebase.v1.Algorithm.RangeMask range_mask = 2;
-     */
-    value: Algorithm_RangeMask;
-    case: "rangeMask";
-  } | {
-    /**
-     * @generated from field: bytebase.v1.Algorithm.MD5Mask md5_mask = 3;
-     */
-    value: Algorithm_MD5Mask;
-    case: "md5Mask";
-  } | {
-    /**
-     * @generated from field: bytebase.v1.Algorithm.InnerOuterMask inner_outer_mask = 4;
-     */
-    value: Algorithm_InnerOuterMask;
-    case: "innerOuterMask";
-  } | { case: undefined; value?: undefined };
+  level: number;
+
+  /**
+   * The title of the level, such as "Confidential".
+   *
+   * @generated from field: string title = 2;
+   */
+  title: string;
 };
 
 /**
- * Describes the message bytebase.v1.Algorithm.
- * Use `create(AlgorithmSchema)` to create a new message.
+ * Describes the message bytebase.v1.CatalogTagSetting.Level.
+ * Use `create(CatalogTagSetting_LevelSchema)` to create a new message.
  */
-export declare const AlgorithmSchema: GenMessage<Algorithm>;
+export declare const CatalogTagSetting_LevelSchema: GenMessage<CatalogTagSetting_Level>;
 
 /**
- * @generated from message bytebase.v1.Algorithm.FullMask
+ * A workspace-defined tag whose value is one of a fixed set of strings.
+ *
+ * @generated from message bytebase.v1.CatalogTagSetting.CustomTag
  */
-export declare type Algorithm_FullMask = Message<"bytebase.v1.Algorithm.FullMask"> & {
+export declare type CatalogTagSetting_CustomTag = Message<"bytebase.v1.CatalogTagSetting.CustomTag"> & {
   /**
-   * substitution is the string used to replace the original value, the
-   * max length of the string is 16 bytes.
+   * The tag key, such as "classification". It must not be empty, contain
+   * ".", or be "bb".
    *
-   * @generated from field: string substitution = 1;
+   * @generated from field: string key = 1;
    */
-  substitution: string;
+  key: string;
+
+  /**
+   * The title of the tag.
+   *
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * The values the tag accepts: non-empty, distinct strings.
+   *
+   * @generated from field: repeated string allowed_values = 3;
+   */
+  allowedValues: string[];
 };
 
 /**
- * Describes the message bytebase.v1.Algorithm.FullMask.
- * Use `create(Algorithm_FullMaskSchema)` to create a new message.
+ * Describes the message bytebase.v1.CatalogTagSetting.CustomTag.
+ * Use `create(CatalogTagSetting_CustomTagSchema)` to create a new message.
  */
-export declare const Algorithm_FullMaskSchema: GenMessage<Algorithm_FullMask>;
-
-/**
- * @generated from message bytebase.v1.Algorithm.RangeMask
- */
-export declare type Algorithm_RangeMask = Message<"bytebase.v1.Algorithm.RangeMask"> & {
-  /**
-   * We store it as a repeated field to face the fact that the original value may have multiple parts should be masked.
-   * But frontend can be started with a single rule easily.
-   *
-   * @generated from field: repeated bytebase.v1.Algorithm.RangeMask.Slice slices = 1;
-   */
-  slices: Algorithm_RangeMask_Slice[];
-};
-
-/**
- * Describes the message bytebase.v1.Algorithm.RangeMask.
- * Use `create(Algorithm_RangeMaskSchema)` to create a new message.
- */
-export declare const Algorithm_RangeMaskSchema: GenMessage<Algorithm_RangeMask>;
-
-/**
- * @generated from message bytebase.v1.Algorithm.RangeMask.Slice
- */
-export declare type Algorithm_RangeMask_Slice = Message<"bytebase.v1.Algorithm.RangeMask.Slice"> & {
-  /**
-   * start is the start character index (0-based) of the original value, should be less than end.
-   * Uses character indices (not byte offsets) for display-oriented masking.
-   * Example: For "你好world", character index 2 refers to 'w' (the 3rd character).
-   *
-   * @generated from field: int32 start = 1;
-   */
-  start: number;
-
-  /**
-   * end is the end character index (exclusive) of the original value.
-   * Uses character indices (not byte offsets) for display-oriented masking.
-   *
-   * @generated from field: int32 end = 2;
-   */
-  end: number;
-
-  /**
-   * substitution is the string used to replace the OriginalValue[start:end).
-   *
-   * @generated from field: string substitution = 3;
-   */
-  substitution: string;
-};
-
-/**
- * Describes the message bytebase.v1.Algorithm.RangeMask.Slice.
- * Use `create(Algorithm_RangeMask_SliceSchema)` to create a new message.
- */
-export declare const Algorithm_RangeMask_SliceSchema: GenMessage<Algorithm_RangeMask_Slice>;
-
-/**
- * @generated from message bytebase.v1.Algorithm.MD5Mask
- */
-export declare type Algorithm_MD5Mask = Message<"bytebase.v1.Algorithm.MD5Mask"> & {
-  /**
-   * salt is the salt value to generate a different hash that with the word alone.
-   *
-   * @generated from field: string salt = 1;
-   */
-  salt: string;
-};
-
-/**
- * Describes the message bytebase.v1.Algorithm.MD5Mask.
- * Use `create(Algorithm_MD5MaskSchema)` to create a new message.
- */
-export declare const Algorithm_MD5MaskSchema: GenMessage<Algorithm_MD5Mask>;
-
-/**
- * @generated from message bytebase.v1.Algorithm.InnerOuterMask
- */
-export declare type Algorithm_InnerOuterMask = Message<"bytebase.v1.Algorithm.InnerOuterMask"> & {
-  /**
-   * @generated from field: int32 prefix_len = 1;
-   */
-  prefixLen: number;
-
-  /**
-   * @generated from field: int32 suffix_len = 2;
-   */
-  suffixLen: number;
-
-  /**
-   * @generated from field: bytebase.v1.Algorithm.InnerOuterMask.MaskType type = 3;
-   */
-  type: Algorithm_InnerOuterMask_MaskType;
-
-  /**
-   * @generated from field: string substitution = 4;
-   */
-  substitution: string;
-};
-
-/**
- * Describes the message bytebase.v1.Algorithm.InnerOuterMask.
- * Use `create(Algorithm_InnerOuterMaskSchema)` to create a new message.
- */
-export declare const Algorithm_InnerOuterMaskSchema: GenMessage<Algorithm_InnerOuterMask>;
-
-/**
- * @generated from enum bytebase.v1.Algorithm.InnerOuterMask.MaskType
- */
-export enum Algorithm_InnerOuterMask_MaskType {
-  /**
-   * @generated from enum value: MASK_TYPE_UNSPECIFIED = 0;
-   */
-  MASK_TYPE_UNSPECIFIED = 0,
-
-  /**
-   * @generated from enum value: INNER = 1;
-   */
-  INNER = 1,
-
-  /**
-   * @generated from enum value: OUTER = 2;
-   */
-  OUTER = 2,
-}
-
-/**
- * Describes the enum bytebase.v1.Algorithm.InnerOuterMask.MaskType.
- */
-export declare const Algorithm_InnerOuterMask_MaskTypeSchema: GenEnum<Algorithm_InnerOuterMask_MaskType>;
+export declare const CatalogTagSetting_CustomTagSchema: GenMessage<CatalogTagSetting_CustomTag>;
 
 /**
  * @generated from message bytebase.v1.AISetting

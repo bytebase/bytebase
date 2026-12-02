@@ -726,14 +726,14 @@ func TestTheApprovalReadsAreServed(t *testing.T) {
 			"%s must be READ: an agent working for a user has to name who approves, see the masking rules and exemptions, and see pending access requests (BYT-9292)", procedure)
 	}
 	require.Equal(t, v1pb.MCPMethodClass_EXCLUDED, class[v1connect.SettingServiceListSettingsProcedure],
-		"ListSettings returns every setting, past the per-name rule GetSetting is held to and without stripping the masking salt")
+		"ListSettings returns every setting, past the per-name rule GetSetting is held to")
 }
 
 // TestMCPGateServesOnlyTheReadableSettings walks every setting name the API
 // knows, so a setting added later is refused until someone decides otherwise.
 func TestMCPGateServesOnlyTheReadableSettings(t *testing.T) {
 	readable := []v1pb.Setting_SettingName{
-		v1pb.Setting_WORKSPACE_APPROVAL, v1pb.Setting_ENVIRONMENT, v1pb.Setting_SEMANTIC_TYPES, v1pb.Setting_DATA_CLASSIFICATION,
+		v1pb.Setting_WORKSPACE_APPROVAL, v1pb.Setting_ENVIRONMENT, v1pb.Setting_CATALOG_TAGS,
 	}
 	for _, setting := range v1pb.Setting_SettingName_value {
 		require.Equal(t, slices.Contains(readable, v1pb.Setting_SettingName(setting)), auth.MCPCanReadSetting(v1pb.Setting_SettingName(setting)),
@@ -749,7 +749,7 @@ func TestMCPGateServesOnlyTheReadableSettings(t *testing.T) {
 		require.False(t, got.dispatched, name)
 		require.True(t, got.auditMarked, name)
 		require.Contains(t, got.err.Error(), fmt.Sprintf("%q", name), "the denial must name the setting it refused")
-		require.Contains(t, got.err.Error(), "settings/WORKSPACE_APPROVAL, settings/ENVIRONMENT, settings/SEMANTIC_TYPES, settings/DATA_CLASSIFICATION",
+		require.Contains(t, got.err.Error(), "settings/WORKSPACE_APPROVAL, settings/ENVIRONMENT, settings/CATALOG_TAGS",
 			"the denial must name the settings that can be read")
 		require.Contains(t, got.err.Error(), "Bytebase console")
 	}

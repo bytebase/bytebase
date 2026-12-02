@@ -312,14 +312,9 @@ describe("AgentContextualStart masking contexts", () => {
       "agent.contextual-start.masking-global-effect",
     ],
     [
-      { kind: "semantic-types" },
-      "agent.contextual-start.masking-semantic-heading",
-      "agent.contextual-start.masking-semantic-algorithm",
-    ],
-    [
-      { kind: "data-classification" },
-      "agent.contextual-start.masking-classification-heading",
-      "agent.contextual-start.masking-classification-effect",
+      { kind: "catalog-tags" },
+      "agent.contextual-start.masking-tags-heading",
+      "agent.contextual-start.masking-tags-mask",
     ],
     [
       { kind: "database-catalog", project: "projects/sample", names: ["projects/sample/instances/primary/databases/app"] },

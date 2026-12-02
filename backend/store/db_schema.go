@@ -32,7 +32,8 @@ func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*mo
 		SELECT
 			db_schema.metadata,
 			db_schema.raw_dump,
-			db_schema.config
+			db_schema.config,
+			db_schema.synced_at IS NOT NULL
 		FROM db_schema
 		JOIN instance ON instance.resource_id = db_schema.instance
 		WHERE db_schema.instance = ? AND db_schema.db_name = ?`, find.InstanceID, find.DatabaseName)
@@ -46,10 +47,12 @@ func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*mo
 	}
 
 	var metadata, schema, config []byte
+	var synced bool
 	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(
 		&metadata,
 		&schema,
 		&config,
+		&synced,
 	); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
@@ -61,6 +64,7 @@ func (s *Store) GetDBSchema(ctx context.Context, find *FindDBSchemaMessage) (*mo
 	if err != nil {
 		return nil, err
 	}
+	dbMetadata.SetSynced(synced)
 
 	s.dbSchemaCache.Add(getDBSchemaCacheKey(find.InstanceID, find.DatabaseName), dbMetadata)
 
@@ -180,21 +184,23 @@ func (s *Store) UpsertDBSchema(
 	return stored, nil
 }
 
-// UpdateDBSchema updates a database schema.
+// UpdateDBSchema updates a database's catalog. The row is created when the
+// database has not synced yet, so a catalog can be attached right after the
+// database is created; the first sync then fills metadata and keeps config.
 func (s *Store) UpdateDBSchema(ctx context.Context, instanceID, databaseName string, patch *UpdateDBSchemaMessage) error {
-	set := qb.Q()
-	if v := patch.Config; v != nil {
-		bytes, err := protojson.Marshal(v)
-		if err != nil {
-			return err
-		}
-		set.Comma("config = ?", bytes)
-	}
-	if set.Len() == 0 {
+	if patch.Config == nil {
 		return errors.New("no fields to update")
 	}
+	bytes, err := protojson.Marshal(patch.Config)
+	if err != nil {
+		return err
+	}
 
-	q := qb.Q().Space("UPDATE db_schema SET ? WHERE instance = ? AND db_name = ?", set, instanceID, databaseName)
+	q := qb.Q().Space(`
+		INSERT INTO db_schema (instance, db_name, config)
+		VALUES (?, ?, ?)
+		ON CONFLICT(instance, db_name) DO UPDATE SET config = EXCLUDED.config`,
+		instanceID, databaseName, bytes)
 
 	query, args, err := q.ToSQL()
 	if err != nil {
@@ -215,6 +221,32 @@ func (s *Store) UpdateDBSchema(ctx context.Context, instanceID, databaseName str
 	s.dbSchemaCache.Remove(getDBSchemaCacheKey(instanceID, databaseName))
 
 	return nil
+}
+
+// ForEachDatabaseConfig calls visit with the catalog of every database in the
+// workspace that has one.
+func (s *Store) ForEachDatabaseConfig(ctx context.Context, workspaceID string, visit func(*storepb.DatabaseConfig)) error {
+	rows, err := s.GetDB().QueryContext(ctx, `
+		SELECT db_schema.config
+		FROM db_schema
+		JOIN instance ON instance.resource_id = db_schema.instance
+		WHERE instance.workspace = $1 AND db_schema.config <> '{}'::jsonb`, workspaceID)
+	if err != nil {
+		return errors.Wrap(err, "failed to list database catalogs")
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var bytes []byte
+		if err := rows.Scan(&bytes); err != nil {
+			return err
+		}
+		config := &storepb.DatabaseConfig{}
+		if err := common.ProtojsonUnmarshaler.Unmarshal(bytes, config); err != nil {
+			return errors.Wrap(err, "failed to unmarshal database catalog")
+		}
+		visit(config)
+	}
+	return rows.Err()
 }
 
 func (s *Store) convertMetadataAndConfig(ctx context.Context, metadata, schema, config []byte, workspaceID string, instanceID string) (*model.DatabaseMetadata, error) {

@@ -8,6 +8,7 @@ import (
 	"github.com/google/cel-go/cel"
 	celast "github.com/google/cel-go/common/ast"
 	"github.com/google/cel-go/common/operators"
+	"github.com/google/cel-go/common/types"
 
 	"github.com/bytebase/bytebase/backend/common"
 )
@@ -212,5 +213,109 @@ func (d *maskingRulesDiff) indexLiterals() {
 				d.literals[text] = append(d.literals[text], condition)
 			}
 		}
+	}
+}
+
+// levelAttributes name a column's level in a masking condition: the tag, and
+// its deprecated alias.
+var levelAttributes = []string{common.CELAttributeResourceTagLevel, common.CELAttributeResourceClassificationLevel}
+
+// hasUnflooredLevelCeiling reports whether condition bounds the level from
+// above, as level <= K with K >= 1 or level < K with K >= 2, in an && chain
+// that does not also bound it from below by level > 0 or level >= 1. A column
+// with no level has level 0, so such a bound matches it too. A condition that
+// does not parse reports false; checkMaskingRules refuses it.
+func hasUnflooredLevelCeiling(condition string) bool {
+	env, err := maskingScopeEnv()
+	if err != nil {
+		return false
+	}
+	parsed, issues := env.Parse(condition)
+	if issues != nil && issues.Err() != nil {
+		return false
+	}
+	return unflooredCeiling(parsed.NativeRep().Expr(), false)
+}
+
+func unflooredCeiling(e celast.Expr, floored bool) bool {
+	if e.Kind() != celast.CallKind {
+		return false
+	}
+	call := e.AsCall()
+	if call.FunctionName() == operators.LogicalAnd {
+		terms := conjuncts(e)
+		floored = floored || slices.ContainsFunc(terms, func(term celast.Expr) bool {
+			bound, ok := levelBound(term)
+			return ok && !bound.upper && bound.least >= 1
+		})
+		return slices.ContainsFunc(terms, func(term celast.Expr) bool { return unflooredCeiling(term, floored) })
+	}
+	if bound, ok := levelBound(e); ok {
+		return bound.upper && !floored && bound.most >= 1
+	}
+	return slices.ContainsFunc(call.Args(), func(arg celast.Expr) bool { return unflooredCeiling(arg, floored) })
+}
+
+// levelComparison is what a comparison of the level with an integer admits:
+// at most most when upper, else at least least.
+type levelComparison struct {
+	upper       bool
+	most, least int64
+}
+
+// levelBound reads level < K, level <= K, level > K and level >= K, either
+// side first.
+func levelBound(e celast.Expr) (levelComparison, bool) {
+	if e.Kind() != celast.CallKind || len(e.AsCall().Args()) != 2 {
+		return levelComparison{}, false
+	}
+	left, right := e.AsCall().Args()[0], e.AsCall().Args()[1]
+	function := e.AsCall().FunctionName()
+	if !isLevel(left) {
+		// K < level is level > K.
+		left, right = right, left
+		function = map[string]string{operators.Less: operators.Greater, operators.LessEquals: operators.GreaterEquals,
+			operators.Greater: operators.Less, operators.GreaterEquals: operators.LessEquals}[function]
+	}
+	if !isLevel(left) || right.Kind() != celast.LiteralKind {
+		return levelComparison{}, false
+	}
+	k, ok := right.AsLiteral().(types.Int)
+	if !ok {
+		return levelComparison{}, false
+	}
+	switch function {
+	case operators.Less:
+		return levelComparison{upper: true, most: int64(k) - 1}, true
+	case operators.LessEquals:
+		return levelComparison{upper: true, most: int64(k)}, true
+	case operators.Greater:
+		return levelComparison{least: int64(k) + 1}, true
+	case operators.GreaterEquals:
+		return levelComparison{least: int64(k)}, true
+	default:
+		return levelComparison{}, false
+	}
+}
+
+func isLevel(e celast.Expr) bool {
+	name, ok := qualifiedName(e)
+	return ok && slices.Contains(levelAttributes, name)
+}
+
+// qualifiedName returns the dotted name of a chain of selects on an
+// identifier, such as resource.tags.bb.level.
+func qualifiedName(e celast.Expr) (string, bool) {
+	switch e.Kind() {
+	case celast.IdentKind:
+		return e.AsIdent(), true
+	case celast.SelectKind:
+		if e.AsSelect().IsTestOnly() {
+			return "", false
+		}
+		operand, ok := qualifiedName(e.AsSelect().Operand())
+		return operand + "." + e.AsSelect().FieldName(), ok
+	default:
+		return "", false
 	}
 }

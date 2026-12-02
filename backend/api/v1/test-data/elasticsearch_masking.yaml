@@ -1,13 +1,13 @@
 # Test data for Elasticsearch response masking.
 #
 # ObjectSchema used by all tests:
-#   - "email"         : STRING, semanticType "bb.default"
-#   - "contact.phone" : STRING, semanticType "bb.default"
+#   - "email"         : STRING, semanticType "bb.sensitive"
+#   - "contact.phone" : STRING, semanticType "bb.sensitive"
 #   - "name"          : STRING  (no semantic type)
 #   - "age"           : NUMBER  (no semantic type)
 #   - "contact.city"  : STRING  (no semantic type)
 #
-# The masker for "bb.default" is DefaultFullMasker which replaces values with "******".
+# The masker for "bb.sensitive" is DefaultFullMasker which replaces values with "******".
 #
 # MaskableAPI enum: APIUnsupported=0, APIMaskSearch=1, APIMaskGetDoc=2, APIMaskGetSource=3, APIMaskMGet=4, APIMaskExplain=5, APIBlocked=6
 # BlockedFeature enum: BlockedFeatureAggs=0, BlockedFeatureSuggest=1, BlockedFeatureScriptFields=2,
@@ -16,10 +16,10 @@
 lookupSemanticType:
   - description: "email field"
     dotPath: "email"
-    wantType: "bb.default"
+    wantType: "bb.sensitive"
   - description: "nested contact.phone"
     dotPath: "contact.phone"
-    wantType: "bb.default"
+    wantType: "bb.sensitive"
   - description: "name field (no semantic type)"
     dotPath: "name"
     wantType: ""

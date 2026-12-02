@@ -141,6 +141,55 @@ func (Policy_Resource) EnumDescriptor() ([]byte, []int) {
 	return file_store_policy_proto_rawDescGZIP(), []int{0, 1}
 }
 
+type MaskingAlgorithm_InnerOuterMask_MaskType int32
+
+const (
+	MaskingAlgorithm_InnerOuterMask_MASK_TYPE_UNSPECIFIED MaskingAlgorithm_InnerOuterMask_MaskType = 0
+	MaskingAlgorithm_InnerOuterMask_INNER                 MaskingAlgorithm_InnerOuterMask_MaskType = 1
+	MaskingAlgorithm_InnerOuterMask_OUTER                 MaskingAlgorithm_InnerOuterMask_MaskType = 2
+)
+
+// Enum value maps for MaskingAlgorithm_InnerOuterMask_MaskType.
+var (
+	MaskingAlgorithm_InnerOuterMask_MaskType_name = map[int32]string{
+		0: "MASK_TYPE_UNSPECIFIED",
+		1: "INNER",
+		2: "OUTER",
+	}
+	MaskingAlgorithm_InnerOuterMask_MaskType_value = map[string]int32{
+		"MASK_TYPE_UNSPECIFIED": 0,
+		"INNER":                 1,
+		"OUTER":                 2,
+	}
+)
+
+func (x MaskingAlgorithm_InnerOuterMask_MaskType) Enum() *MaskingAlgorithm_InnerOuterMask_MaskType {
+	p := new(MaskingAlgorithm_InnerOuterMask_MaskType)
+	*p = x
+	return p
+}
+
+func (x MaskingAlgorithm_InnerOuterMask_MaskType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (MaskingAlgorithm_InnerOuterMask_MaskType) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_policy_proto_enumTypes[2].Descriptor()
+}
+
+func (MaskingAlgorithm_InnerOuterMask_MaskType) Type() protoreflect.EnumType {
+	return &file_store_policy_proto_enumTypes[2]
+}
+
+func (x MaskingAlgorithm_InnerOuterMask_MaskType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use MaskingAlgorithm_InnerOuterMask_MaskType.Descriptor instead.
+func (MaskingAlgorithm_InnerOuterMask_MaskType) EnumDescriptor() ([]byte, []int) {
+	return file_store_policy_proto_rawDescGZIP(), []int{6, 3, 0}
+}
+
 type Policy struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -412,6 +461,152 @@ func (x *MaskingRulePolicy) GetRules() []*MaskingRulePolicy_MaskingRule {
 	return nil
 }
 
+type MaskingAlgorithm struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Mask:
+	//
+	//	*MaskingAlgorithm_FullMask_
+	//	*MaskingAlgorithm_RangeMask_
+	//	*MaskingAlgorithm_InnerOuterMask_
+	//	*MaskingAlgorithm_DefaultPartialMask_
+	//	*MaskingAlgorithm_Reveal_
+	//	*MaskingAlgorithm_Sha256Mask
+	Mask          isMaskingAlgorithm_Mask `protobuf_oneof:"mask"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MaskingAlgorithm) Reset() {
+	*x = MaskingAlgorithm{}
+	mi := &file_store_policy_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MaskingAlgorithm) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MaskingAlgorithm) ProtoMessage() {}
+
+func (x *MaskingAlgorithm) ProtoReflect() protoreflect.Message {
+	mi := &file_store_policy_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MaskingAlgorithm.ProtoReflect.Descriptor instead.
+func (*MaskingAlgorithm) Descriptor() ([]byte, []int) {
+	return file_store_policy_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *MaskingAlgorithm) GetMask() isMaskingAlgorithm_Mask {
+	if x != nil {
+		return x.Mask
+	}
+	return nil
+}
+
+func (x *MaskingAlgorithm) GetFullMask() *MaskingAlgorithm_FullMask {
+	if x != nil {
+		if x, ok := x.Mask.(*MaskingAlgorithm_FullMask_); ok {
+			return x.FullMask
+		}
+	}
+	return nil
+}
+
+func (x *MaskingAlgorithm) GetRangeMask() *MaskingAlgorithm_RangeMask {
+	if x != nil {
+		if x, ok := x.Mask.(*MaskingAlgorithm_RangeMask_); ok {
+			return x.RangeMask
+		}
+	}
+	return nil
+}
+
+func (x *MaskingAlgorithm) GetInnerOuterMask() *MaskingAlgorithm_InnerOuterMask {
+	if x != nil {
+		if x, ok := x.Mask.(*MaskingAlgorithm_InnerOuterMask_); ok {
+			return x.InnerOuterMask
+		}
+	}
+	return nil
+}
+
+func (x *MaskingAlgorithm) GetDefaultPartialMask() *MaskingAlgorithm_DefaultPartialMask {
+	if x != nil {
+		if x, ok := x.Mask.(*MaskingAlgorithm_DefaultPartialMask_); ok {
+			return x.DefaultPartialMask
+		}
+	}
+	return nil
+}
+
+func (x *MaskingAlgorithm) GetReveal() *MaskingAlgorithm_Reveal {
+	if x != nil {
+		if x, ok := x.Mask.(*MaskingAlgorithm_Reveal_); ok {
+			return x.Reveal
+		}
+	}
+	return nil
+}
+
+func (x *MaskingAlgorithm) GetSha256Mask() *MaskingAlgorithm_SHA256Mask {
+	if x != nil {
+		if x, ok := x.Mask.(*MaskingAlgorithm_Sha256Mask); ok {
+			return x.Sha256Mask
+		}
+	}
+	return nil
+}
+
+type isMaskingAlgorithm_Mask interface {
+	isMaskingAlgorithm_Mask()
+}
+
+type MaskingAlgorithm_FullMask_ struct {
+	FullMask *MaskingAlgorithm_FullMask `protobuf:"bytes,1,opt,name=full_mask,json=fullMask,proto3,oneof"`
+}
+
+type MaskingAlgorithm_RangeMask_ struct {
+	RangeMask *MaskingAlgorithm_RangeMask `protobuf:"bytes,2,opt,name=range_mask,json=rangeMask,proto3,oneof"`
+}
+
+type MaskingAlgorithm_InnerOuterMask_ struct {
+	InnerOuterMask *MaskingAlgorithm_InnerOuterMask `protobuf:"bytes,4,opt,name=inner_outer_mask,json=innerOuterMask,proto3,oneof"`
+}
+
+type MaskingAlgorithm_DefaultPartialMask_ struct {
+	DefaultPartialMask *MaskingAlgorithm_DefaultPartialMask `protobuf:"bytes,5,opt,name=default_partial_mask,json=defaultPartialMask,proto3,oneof"`
+}
+
+type MaskingAlgorithm_Reveal_ struct {
+	Reveal *MaskingAlgorithm_Reveal `protobuf:"bytes,6,opt,name=reveal,proto3,oneof"`
+}
+
+type MaskingAlgorithm_Sha256Mask struct {
+	Sha256Mask *MaskingAlgorithm_SHA256Mask `protobuf:"bytes,7,opt,name=sha256_mask,json=sha256Mask,proto3,oneof"`
+}
+
+func (*MaskingAlgorithm_FullMask_) isMaskingAlgorithm_Mask() {}
+
+func (*MaskingAlgorithm_RangeMask_) isMaskingAlgorithm_Mask() {}
+
+func (*MaskingAlgorithm_InnerOuterMask_) isMaskingAlgorithm_Mask() {}
+
+func (*MaskingAlgorithm_DefaultPartialMask_) isMaskingAlgorithm_Mask() {}
+
+func (*MaskingAlgorithm_Reveal_) isMaskingAlgorithm_Mask() {}
+
+func (*MaskingAlgorithm_Sha256Mask) isMaskingAlgorithm_Mask() {}
+
 type TagPolicy struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// tags is the key-value map for resources.
@@ -423,7 +618,7 @@ type TagPolicy struct {
 
 func (x *TagPolicy) Reset() {
 	*x = TagPolicy{}
-	mi := &file_store_policy_proto_msgTypes[6]
+	mi := &file_store_policy_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -435,7 +630,7 @@ func (x *TagPolicy) String() string {
 func (*TagPolicy) ProtoMessage() {}
 
 func (x *TagPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_store_policy_proto_msgTypes[6]
+	mi := &file_store_policy_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -448,7 +643,7 @@ func (x *TagPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TagPolicy.ProtoReflect.Descriptor instead.
 func (*TagPolicy) Descriptor() ([]byte, []int) {
-	return file_store_policy_proto_rawDescGZIP(), []int{6}
+	return file_store_policy_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *TagPolicy) GetTags() map[string]string {
@@ -477,7 +672,7 @@ type Binding struct {
 
 func (x *Binding) Reset() {
 	*x = Binding{}
-	mi := &file_store_policy_proto_msgTypes[7]
+	mi := &file_store_policy_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -489,7 +684,7 @@ func (x *Binding) String() string {
 func (*Binding) ProtoMessage() {}
 
 func (x *Binding) ProtoReflect() protoreflect.Message {
-	mi := &file_store_policy_proto_msgTypes[7]
+	mi := &file_store_policy_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -502,7 +697,7 @@ func (x *Binding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Binding.ProtoReflect.Descriptor instead.
 func (*Binding) Descriptor() ([]byte, []int) {
-	return file_store_policy_proto_rawDescGZIP(), []int{7}
+	return file_store_policy_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Binding) GetRole() string {
@@ -537,7 +732,7 @@ type IamPolicy struct {
 
 func (x *IamPolicy) Reset() {
 	*x = IamPolicy{}
-	mi := &file_store_policy_proto_msgTypes[8]
+	mi := &file_store_policy_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -549,7 +744,7 @@ func (x *IamPolicy) String() string {
 func (*IamPolicy) ProtoMessage() {}
 
 func (x *IamPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_store_policy_proto_msgTypes[8]
+	mi := &file_store_policy_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -562,7 +757,7 @@ func (x *IamPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IamPolicy.ProtoReflect.Descriptor instead.
 func (*IamPolicy) Descriptor() ([]byte, []int) {
-	return file_store_policy_proto_rawDescGZIP(), []int{8}
+	return file_store_policy_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *IamPolicy) GetBindings() []*Binding {
@@ -602,7 +797,7 @@ type QueryDataPolicy struct {
 
 func (x *QueryDataPolicy) Reset() {
 	*x = QueryDataPolicy{}
-	mi := &file_store_policy_proto_msgTypes[9]
+	mi := &file_store_policy_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -614,7 +809,7 @@ func (x *QueryDataPolicy) String() string {
 func (*QueryDataPolicy) ProtoMessage() {}
 
 func (x *QueryDataPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_store_policy_proto_msgTypes[9]
+	mi := &file_store_policy_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -627,7 +822,7 @@ func (x *QueryDataPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueryDataPolicy.ProtoReflect.Descriptor instead.
 func (*QueryDataPolicy) Descriptor() ([]byte, []int) {
-	return file_store_policy_proto_rawDescGZIP(), []int{9}
+	return file_store_policy_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *QueryDataPolicy) GetMaximumResultRows() int32 {
@@ -701,7 +896,7 @@ type MaskingExemptionPolicy_Exemption struct {
 
 func (x *MaskingExemptionPolicy_Exemption) Reset() {
 	*x = MaskingExemptionPolicy_Exemption{}
-	mi := &file_store_policy_proto_msgTypes[10]
+	mi := &file_store_policy_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -713,7 +908,7 @@ func (x *MaskingExemptionPolicy_Exemption) String() string {
 func (*MaskingExemptionPolicy_Exemption) ProtoMessage() {}
 
 func (x *MaskingExemptionPolicy_Exemption) ProtoReflect() protoreflect.Message {
-	mi := &file_store_policy_proto_msgTypes[10]
+	mi := &file_store_policy_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -746,16 +941,16 @@ func (x *MaskingExemptionPolicy_Exemption) GetCondition() *expr.Expr {
 type MaskingRulePolicy_MaskingRule struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// A unique identifier for a node in UUID format.
-	Id            string     `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Condition     *expr.Expr `protobuf:"bytes,2,opt,name=condition,proto3" json:"condition,omitempty"`
-	SemanticType  string     `protobuf:"bytes,3,opt,name=semantic_type,json=semanticType,proto3" json:"semantic_type,omitempty"`
+	Id            string            `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Condition     *expr.Expr        `protobuf:"bytes,2,opt,name=condition,proto3" json:"condition,omitempty"`
+	Algorithm     *MaskingAlgorithm `protobuf:"bytes,4,opt,name=algorithm,proto3" json:"algorithm,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MaskingRulePolicy_MaskingRule) Reset() {
 	*x = MaskingRulePolicy_MaskingRule{}
-	mi := &file_store_policy_proto_msgTypes[11]
+	mi := &file_store_policy_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -767,7 +962,7 @@ func (x *MaskingRulePolicy_MaskingRule) String() string {
 func (*MaskingRulePolicy_MaskingRule) ProtoMessage() {}
 
 func (x *MaskingRulePolicy_MaskingRule) ProtoReflect() protoreflect.Message {
-	mi := &file_store_policy_proto_msgTypes[11]
+	mi := &file_store_policy_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -797,9 +992,353 @@ func (x *MaskingRulePolicy_MaskingRule) GetCondition() *expr.Expr {
 	return nil
 }
 
-func (x *MaskingRulePolicy_MaskingRule) GetSemanticType() string {
+func (x *MaskingRulePolicy_MaskingRule) GetAlgorithm() *MaskingAlgorithm {
 	if x != nil {
-		return x.SemanticType
+		return x.Algorithm
+	}
+	return nil
+}
+
+type MaskingAlgorithm_FullMask struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// substitution is the string used to replace the original value, the
+	// max length of the string is 16 bytes.
+	Substitution  string `protobuf:"bytes,1,opt,name=substitution,proto3" json:"substitution,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MaskingAlgorithm_FullMask) Reset() {
+	*x = MaskingAlgorithm_FullMask{}
+	mi := &file_store_policy_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MaskingAlgorithm_FullMask) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MaskingAlgorithm_FullMask) ProtoMessage() {}
+
+func (x *MaskingAlgorithm_FullMask) ProtoReflect() protoreflect.Message {
+	mi := &file_store_policy_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MaskingAlgorithm_FullMask.ProtoReflect.Descriptor instead.
+func (*MaskingAlgorithm_FullMask) Descriptor() ([]byte, []int) {
+	return file_store_policy_proto_rawDescGZIP(), []int{6, 0}
+}
+
+func (x *MaskingAlgorithm_FullMask) GetSubstitution() string {
+	if x != nil {
+		return x.Substitution
+	}
+	return ""
+}
+
+type MaskingAlgorithm_RangeMask struct {
+	state         protoimpl.MessageState              `protogen:"open.v1"`
+	Slices        []*MaskingAlgorithm_RangeMask_Slice `protobuf:"bytes,1,rep,name=slices,proto3" json:"slices,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MaskingAlgorithm_RangeMask) Reset() {
+	*x = MaskingAlgorithm_RangeMask{}
+	mi := &file_store_policy_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MaskingAlgorithm_RangeMask) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MaskingAlgorithm_RangeMask) ProtoMessage() {}
+
+func (x *MaskingAlgorithm_RangeMask) ProtoReflect() protoreflect.Message {
+	mi := &file_store_policy_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MaskingAlgorithm_RangeMask.ProtoReflect.Descriptor instead.
+func (*MaskingAlgorithm_RangeMask) Descriptor() ([]byte, []int) {
+	return file_store_policy_proto_rawDescGZIP(), []int{6, 1}
+}
+
+func (x *MaskingAlgorithm_RangeMask) GetSlices() []*MaskingAlgorithm_RangeMask_Slice {
+	if x != nil {
+		return x.Slices
+	}
+	return nil
+}
+
+type MaskingAlgorithm_SHA256Mask struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The salt appended to the value before hashing, so equal values do not
+	// hash to a guessable digest.
+	Salt          string `protobuf:"bytes,1,opt,name=salt,proto3" json:"salt,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MaskingAlgorithm_SHA256Mask) Reset() {
+	*x = MaskingAlgorithm_SHA256Mask{}
+	mi := &file_store_policy_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MaskingAlgorithm_SHA256Mask) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MaskingAlgorithm_SHA256Mask) ProtoMessage() {}
+
+func (x *MaskingAlgorithm_SHA256Mask) ProtoReflect() protoreflect.Message {
+	mi := &file_store_policy_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MaskingAlgorithm_SHA256Mask.ProtoReflect.Descriptor instead.
+func (*MaskingAlgorithm_SHA256Mask) Descriptor() ([]byte, []int) {
+	return file_store_policy_proto_rawDescGZIP(), []int{6, 2}
+}
+
+func (x *MaskingAlgorithm_SHA256Mask) GetSalt() string {
+	if x != nil {
+		return x.Salt
+	}
+	return ""
+}
+
+type MaskingAlgorithm_InnerOuterMask struct {
+	state         protoimpl.MessageState                   `protogen:"open.v1"`
+	PrefixLen     int32                                    `protobuf:"varint,1,opt,name=prefix_len,json=prefixLen,proto3" json:"prefix_len,omitempty"`
+	SuffixLen     int32                                    `protobuf:"varint,2,opt,name=suffix_len,json=suffixLen,proto3" json:"suffix_len,omitempty"`
+	Type          MaskingAlgorithm_InnerOuterMask_MaskType `protobuf:"varint,3,opt,name=type,proto3,enum=bytebase.store.MaskingAlgorithm_InnerOuterMask_MaskType" json:"type,omitempty"`
+	Substitution  string                                   `protobuf:"bytes,4,opt,name=substitution,proto3" json:"substitution,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MaskingAlgorithm_InnerOuterMask) Reset() {
+	*x = MaskingAlgorithm_InnerOuterMask{}
+	mi := &file_store_policy_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MaskingAlgorithm_InnerOuterMask) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MaskingAlgorithm_InnerOuterMask) ProtoMessage() {}
+
+func (x *MaskingAlgorithm_InnerOuterMask) ProtoReflect() protoreflect.Message {
+	mi := &file_store_policy_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MaskingAlgorithm_InnerOuterMask.ProtoReflect.Descriptor instead.
+func (*MaskingAlgorithm_InnerOuterMask) Descriptor() ([]byte, []int) {
+	return file_store_policy_proto_rawDescGZIP(), []int{6, 3}
+}
+
+func (x *MaskingAlgorithm_InnerOuterMask) GetPrefixLen() int32 {
+	if x != nil {
+		return x.PrefixLen
+	}
+	return 0
+}
+
+func (x *MaskingAlgorithm_InnerOuterMask) GetSuffixLen() int32 {
+	if x != nil {
+		return x.SuffixLen
+	}
+	return 0
+}
+
+func (x *MaskingAlgorithm_InnerOuterMask) GetType() MaskingAlgorithm_InnerOuterMask_MaskType {
+	if x != nil {
+		return x.Type
+	}
+	return MaskingAlgorithm_InnerOuterMask_MASK_TYPE_UNSPECIFIED
+}
+
+func (x *MaskingAlgorithm_InnerOuterMask) GetSubstitution() string {
+	if x != nil {
+		return x.Substitution
+	}
+	return ""
+}
+
+// DefaultPartialMask masks the value with the built-in partial ranges.
+type MaskingAlgorithm_DefaultPartialMask struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MaskingAlgorithm_DefaultPartialMask) Reset() {
+	*x = MaskingAlgorithm_DefaultPartialMask{}
+	mi := &file_store_policy_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MaskingAlgorithm_DefaultPartialMask) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MaskingAlgorithm_DefaultPartialMask) ProtoMessage() {}
+
+func (x *MaskingAlgorithm_DefaultPartialMask) ProtoReflect() protoreflect.Message {
+	mi := &file_store_policy_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MaskingAlgorithm_DefaultPartialMask.ProtoReflect.Descriptor instead.
+func (*MaskingAlgorithm_DefaultPartialMask) Descriptor() ([]byte, []int) {
+	return file_store_policy_proto_rawDescGZIP(), []int{6, 4}
+}
+
+// Reveal leaves the value as it is.
+type MaskingAlgorithm_Reveal struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MaskingAlgorithm_Reveal) Reset() {
+	*x = MaskingAlgorithm_Reveal{}
+	mi := &file_store_policy_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MaskingAlgorithm_Reveal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MaskingAlgorithm_Reveal) ProtoMessage() {}
+
+func (x *MaskingAlgorithm_Reveal) ProtoReflect() protoreflect.Message {
+	mi := &file_store_policy_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MaskingAlgorithm_Reveal.ProtoReflect.Descriptor instead.
+func (*MaskingAlgorithm_Reveal) Descriptor() ([]byte, []int) {
+	return file_store_policy_proto_rawDescGZIP(), []int{6, 5}
+}
+
+type MaskingAlgorithm_RangeMask_Slice struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// start is the start character index (0-based) of the original value, should be less than end.
+	// Uses character indices (not byte offsets) for display-oriented masking.
+	// Example: For "你好world", character index 2 refers to 'w' (the 3rd character).
+	Start int32 `protobuf:"varint,1,opt,name=start,proto3" json:"start,omitempty"`
+	// end is the end character index (exclusive) of the original value.
+	// Uses character indices (not byte offsets) for display-oriented masking.
+	End int32 `protobuf:"varint,2,opt,name=end,proto3" json:"end,omitempty"`
+	// OriginalValue[start:end) would be replaced with substitution.
+	Substitution  string `protobuf:"bytes,3,opt,name=substitution,proto3" json:"substitution,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MaskingAlgorithm_RangeMask_Slice) Reset() {
+	*x = MaskingAlgorithm_RangeMask_Slice{}
+	mi := &file_store_policy_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MaskingAlgorithm_RangeMask_Slice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MaskingAlgorithm_RangeMask_Slice) ProtoMessage() {}
+
+func (x *MaskingAlgorithm_RangeMask_Slice) ProtoReflect() protoreflect.Message {
+	mi := &file_store_policy_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MaskingAlgorithm_RangeMask_Slice.ProtoReflect.Descriptor instead.
+func (*MaskingAlgorithm_RangeMask_Slice) Descriptor() ([]byte, []int) {
+	return file_store_policy_proto_rawDescGZIP(), []int{6, 1, 0}
+}
+
+func (x *MaskingAlgorithm_RangeMask_Slice) GetStart() int32 {
+	if x != nil {
+		return x.Start
+	}
+	return 0
+}
+
+func (x *MaskingAlgorithm_RangeMask_Slice) GetEnd() int32 {
+	if x != nil {
+		return x.End
+	}
+	return 0
+}
+
+func (x *MaskingAlgorithm_RangeMask_Slice) GetSubstitution() string {
+	if x != nil {
+		return x.Substitution
 	}
 	return ""
 }
@@ -839,13 +1378,47 @@ const file_store_policy_proto_rawDesc = "" +
 	"exemptions\x1aV\n" +
 	"\tExemption\x12\x18\n" +
 	"\amembers\x18\x01 \x03(\tR\amembers\x12/\n" +
-	"\tcondition\x18\x02 \x01(\v2\x11.google.type.ExprR\tcondition\"\xcd\x01\n" +
+	"\tcondition\x18\x02 \x01(\v2\x11.google.type.ExprR\tcondition\"\xfe\x01\n" +
 	"\x11MaskingRulePolicy\x12C\n" +
-	"\x05rules\x18\x01 \x03(\v2-.bytebase.store.MaskingRulePolicy.MaskingRuleR\x05rules\x1as\n" +
+	"\x05rules\x18\x01 \x03(\v2-.bytebase.store.MaskingRulePolicy.MaskingRuleR\x05rules\x1a\xa3\x01\n" +
 	"\vMaskingRule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12/\n" +
-	"\tcondition\x18\x02 \x01(\v2\x11.google.type.ExprR\tcondition\x12#\n" +
-	"\rsemantic_type\x18\x03 \x01(\tR\fsemanticType\"}\n" +
+	"\tcondition\x18\x02 \x01(\v2\x11.google.type.ExprR\tcondition\x12>\n" +
+	"\talgorithm\x18\x04 \x01(\v2 .bytebase.store.MaskingAlgorithmR\talgorithmJ\x04\b\x03\x10\x04R\rsemantic_type\"\xb9\b\n" +
+	"\x10MaskingAlgorithm\x12H\n" +
+	"\tfull_mask\x18\x01 \x01(\v2).bytebase.store.MaskingAlgorithm.FullMaskH\x00R\bfullMask\x12K\n" +
+	"\n" +
+	"range_mask\x18\x02 \x01(\v2*.bytebase.store.MaskingAlgorithm.RangeMaskH\x00R\trangeMask\x12[\n" +
+	"\x10inner_outer_mask\x18\x04 \x01(\v2/.bytebase.store.MaskingAlgorithm.InnerOuterMaskH\x00R\x0einnerOuterMask\x12g\n" +
+	"\x14default_partial_mask\x18\x05 \x01(\v23.bytebase.store.MaskingAlgorithm.DefaultPartialMaskH\x00R\x12defaultPartialMask\x12A\n" +
+	"\x06reveal\x18\x06 \x01(\v2'.bytebase.store.MaskingAlgorithm.RevealH\x00R\x06reveal\x12N\n" +
+	"\vsha256_mask\x18\a \x01(\v2+.bytebase.store.MaskingAlgorithm.SHA256MaskH\x00R\n" +
+	"sha256Mask\x1a.\n" +
+	"\bFullMask\x12\"\n" +
+	"\fsubstitution\x18\x01 \x01(\tR\fsubstitution\x1a\xaa\x01\n" +
+	"\tRangeMask\x12H\n" +
+	"\x06slices\x18\x01 \x03(\v20.bytebase.store.MaskingAlgorithm.RangeMask.SliceR\x06slices\x1aS\n" +
+	"\x05Slice\x12\x14\n" +
+	"\x05start\x18\x01 \x01(\x05R\x05start\x12\x10\n" +
+	"\x03end\x18\x02 \x01(\x05R\x03end\x12\"\n" +
+	"\fsubstitution\x18\x03 \x01(\tR\fsubstitution\x1a \n" +
+	"\n" +
+	"SHA256Mask\x12\x12\n" +
+	"\x04salt\x18\x01 \x01(\tR\x04salt\x1a\xfd\x01\n" +
+	"\x0eInnerOuterMask\x12\x1d\n" +
+	"\n" +
+	"prefix_len\x18\x01 \x01(\x05R\tprefixLen\x12\x1d\n" +
+	"\n" +
+	"suffix_len\x18\x02 \x01(\x05R\tsuffixLen\x12L\n" +
+	"\x04type\x18\x03 \x01(\x0e28.bytebase.store.MaskingAlgorithm.InnerOuterMask.MaskTypeR\x04type\x12\"\n" +
+	"\fsubstitution\x18\x04 \x01(\tR\fsubstitution\";\n" +
+	"\bMaskType\x12\x19\n" +
+	"\x15MASK_TYPE_UNSPECIFIED\x10\x00\x12\t\n" +
+	"\x05INNER\x10\x01\x12\t\n" +
+	"\x05OUTER\x10\x02\x1a\x14\n" +
+	"\x12DefaultPartialMask\x1a\b\n" +
+	"\x06RevealB\x06\n" +
+	"\x04maskJ\x04\b\x03\x10\x04R\bmd5_mask\"}\n" +
 	"\tTagPolicy\x127\n" +
 	"\x04tags\x18\x01 \x03(\v2#.bytebase.store.TagPolicy.TagsEntryR\x04tags\x1a7\n" +
 	"\tTagsEntry\x12\x10\n" +
@@ -879,41 +1452,59 @@ func file_store_policy_proto_rawDescGZIP() []byte {
 	return file_store_policy_proto_rawDescData
 }
 
-var file_store_policy_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_store_policy_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_store_policy_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_store_policy_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_store_policy_proto_goTypes = []any{
-	(Policy_Type)(0),                         // 0: bytebase.store.Policy.Type
-	(Policy_Resource)(0),                     // 1: bytebase.store.Policy.Resource
-	(*Policy)(nil),                           // 2: bytebase.store.Policy
-	(*ReviewRulePolicy)(nil),                 // 3: bytebase.store.ReviewRulePolicy
-	(*ReviewAIPolicy)(nil),                   // 4: bytebase.store.ReviewAIPolicy
-	(*RolloutPolicy)(nil),                    // 5: bytebase.store.RolloutPolicy
-	(*MaskingExemptionPolicy)(nil),           // 6: bytebase.store.MaskingExemptionPolicy
-	(*MaskingRulePolicy)(nil),                // 7: bytebase.store.MaskingRulePolicy
-	(*TagPolicy)(nil),                        // 8: bytebase.store.TagPolicy
-	(*Binding)(nil),                          // 9: bytebase.store.Binding
-	(*IamPolicy)(nil),                        // 10: bytebase.store.IamPolicy
-	(*QueryDataPolicy)(nil),                  // 11: bytebase.store.QueryDataPolicy
-	(*MaskingExemptionPolicy_Exemption)(nil), // 12: bytebase.store.MaskingExemptionPolicy.Exemption
-	(*MaskingRulePolicy_MaskingRule)(nil),    // 13: bytebase.store.MaskingRulePolicy.MaskingRule
-	nil,                                      // 14: bytebase.store.TagPolicy.TagsEntry
-	(ReviewRuleType)(0),                      // 15: bytebase.store.ReviewRuleType
-	(*expr.Expr)(nil),                        // 16: google.type.Expr
+	(Policy_Type)(0),     // 0: bytebase.store.Policy.Type
+	(Policy_Resource)(0), // 1: bytebase.store.Policy.Resource
+	(MaskingAlgorithm_InnerOuterMask_MaskType)(0), // 2: bytebase.store.MaskingAlgorithm.InnerOuterMask.MaskType
+	(*Policy)(nil),                              // 3: bytebase.store.Policy
+	(*ReviewRulePolicy)(nil),                    // 4: bytebase.store.ReviewRulePolicy
+	(*ReviewAIPolicy)(nil),                      // 5: bytebase.store.ReviewAIPolicy
+	(*RolloutPolicy)(nil),                       // 6: bytebase.store.RolloutPolicy
+	(*MaskingExemptionPolicy)(nil),              // 7: bytebase.store.MaskingExemptionPolicy
+	(*MaskingRulePolicy)(nil),                   // 8: bytebase.store.MaskingRulePolicy
+	(*MaskingAlgorithm)(nil),                    // 9: bytebase.store.MaskingAlgorithm
+	(*TagPolicy)(nil),                           // 10: bytebase.store.TagPolicy
+	(*Binding)(nil),                             // 11: bytebase.store.Binding
+	(*IamPolicy)(nil),                           // 12: bytebase.store.IamPolicy
+	(*QueryDataPolicy)(nil),                     // 13: bytebase.store.QueryDataPolicy
+	(*MaskingExemptionPolicy_Exemption)(nil),    // 14: bytebase.store.MaskingExemptionPolicy.Exemption
+	(*MaskingRulePolicy_MaskingRule)(nil),       // 15: bytebase.store.MaskingRulePolicy.MaskingRule
+	(*MaskingAlgorithm_FullMask)(nil),           // 16: bytebase.store.MaskingAlgorithm.FullMask
+	(*MaskingAlgorithm_RangeMask)(nil),          // 17: bytebase.store.MaskingAlgorithm.RangeMask
+	(*MaskingAlgorithm_SHA256Mask)(nil),         // 18: bytebase.store.MaskingAlgorithm.SHA256Mask
+	(*MaskingAlgorithm_InnerOuterMask)(nil),     // 19: bytebase.store.MaskingAlgorithm.InnerOuterMask
+	(*MaskingAlgorithm_DefaultPartialMask)(nil), // 20: bytebase.store.MaskingAlgorithm.DefaultPartialMask
+	(*MaskingAlgorithm_Reveal)(nil),             // 21: bytebase.store.MaskingAlgorithm.Reveal
+	(*MaskingAlgorithm_RangeMask_Slice)(nil),    // 22: bytebase.store.MaskingAlgorithm.RangeMask.Slice
+	nil,                                         // 23: bytebase.store.TagPolicy.TagsEntry
+	(ReviewRuleType)(0),                         // 24: bytebase.store.ReviewRuleType
+	(*expr.Expr)(nil),                           // 25: google.type.Expr
 }
 var file_store_policy_proto_depIdxs = []int32{
-	15, // 0: bytebase.store.ReviewRulePolicy.rules:type_name -> bytebase.store.ReviewRuleType
-	12, // 1: bytebase.store.MaskingExemptionPolicy.exemptions:type_name -> bytebase.store.MaskingExemptionPolicy.Exemption
-	13, // 2: bytebase.store.MaskingRulePolicy.rules:type_name -> bytebase.store.MaskingRulePolicy.MaskingRule
-	14, // 3: bytebase.store.TagPolicy.tags:type_name -> bytebase.store.TagPolicy.TagsEntry
-	16, // 4: bytebase.store.Binding.condition:type_name -> google.type.Expr
-	9,  // 5: bytebase.store.IamPolicy.bindings:type_name -> bytebase.store.Binding
-	16, // 6: bytebase.store.MaskingExemptionPolicy.Exemption.condition:type_name -> google.type.Expr
-	16, // 7: bytebase.store.MaskingRulePolicy.MaskingRule.condition:type_name -> google.type.Expr
-	8,  // [8:8] is the sub-list for method output_type
-	8,  // [8:8] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	24, // 0: bytebase.store.ReviewRulePolicy.rules:type_name -> bytebase.store.ReviewRuleType
+	14, // 1: bytebase.store.MaskingExemptionPolicy.exemptions:type_name -> bytebase.store.MaskingExemptionPolicy.Exemption
+	15, // 2: bytebase.store.MaskingRulePolicy.rules:type_name -> bytebase.store.MaskingRulePolicy.MaskingRule
+	16, // 3: bytebase.store.MaskingAlgorithm.full_mask:type_name -> bytebase.store.MaskingAlgorithm.FullMask
+	17, // 4: bytebase.store.MaskingAlgorithm.range_mask:type_name -> bytebase.store.MaskingAlgorithm.RangeMask
+	19, // 5: bytebase.store.MaskingAlgorithm.inner_outer_mask:type_name -> bytebase.store.MaskingAlgorithm.InnerOuterMask
+	20, // 6: bytebase.store.MaskingAlgorithm.default_partial_mask:type_name -> bytebase.store.MaskingAlgorithm.DefaultPartialMask
+	21, // 7: bytebase.store.MaskingAlgorithm.reveal:type_name -> bytebase.store.MaskingAlgorithm.Reveal
+	18, // 8: bytebase.store.MaskingAlgorithm.sha256_mask:type_name -> bytebase.store.MaskingAlgorithm.SHA256Mask
+	23, // 9: bytebase.store.TagPolicy.tags:type_name -> bytebase.store.TagPolicy.TagsEntry
+	25, // 10: bytebase.store.Binding.condition:type_name -> google.type.Expr
+	11, // 11: bytebase.store.IamPolicy.bindings:type_name -> bytebase.store.Binding
+	25, // 12: bytebase.store.MaskingExemptionPolicy.Exemption.condition:type_name -> google.type.Expr
+	25, // 13: bytebase.store.MaskingRulePolicy.MaskingRule.condition:type_name -> google.type.Expr
+	9,  // 14: bytebase.store.MaskingRulePolicy.MaskingRule.algorithm:type_name -> bytebase.store.MaskingAlgorithm
+	22, // 15: bytebase.store.MaskingAlgorithm.RangeMask.slices:type_name -> bytebase.store.MaskingAlgorithm.RangeMask.Slice
+	2,  // 16: bytebase.store.MaskingAlgorithm.InnerOuterMask.type:type_name -> bytebase.store.MaskingAlgorithm.InnerOuterMask.MaskType
+	17, // [17:17] is the sub-list for method output_type
+	17, // [17:17] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_store_policy_proto_init() }
@@ -922,13 +1513,21 @@ func file_store_policy_proto_init() {
 		return
 	}
 	file_store_review_rule_proto_init()
+	file_store_policy_proto_msgTypes[6].OneofWrappers = []any{
+		(*MaskingAlgorithm_FullMask_)(nil),
+		(*MaskingAlgorithm_RangeMask_)(nil),
+		(*MaskingAlgorithm_InnerOuterMask_)(nil),
+		(*MaskingAlgorithm_DefaultPartialMask_)(nil),
+		(*MaskingAlgorithm_Reveal_)(nil),
+		(*MaskingAlgorithm_Sha256Mask)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_policy_proto_rawDesc), len(file_store_policy_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   13,
+			NumEnums:      3,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

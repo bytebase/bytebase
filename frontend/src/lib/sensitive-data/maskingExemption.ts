@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { useMemo } from "react";
+import { useCatalogTags } from "@/hooks/useCatalogTags";
 import type {
   ConditionExpr,
   ConditionGroupExpr,
@@ -8,7 +9,6 @@ import type {
   SimpleExpr,
 } from "@/modules/cel";
 import { buildCELExpr, ExprType } from "@/modules/cel";
-import { useAppStore } from "@/stores/app";
 import type { DatabaseResource } from "@/types";
 import { ExprSchema } from "@/types/proto-es/google/type/expr_pb";
 import {
@@ -21,16 +21,17 @@ import {
   getDatabaseNameOptionConfig,
 } from "@/utils";
 import {
-  CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
   CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
   CEL_ATTRIBUTE_RESOURCE_DATABASE,
   CEL_ATTRIBUTE_RESOURCE_DATABASE_NAME,
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID,
   CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
+  CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL,
+  CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
 } from "@/utils/cel-attributes";
 import type { OptionConfig } from "@/utils/expr";
-import { getClassificationLevelOptions } from "./components-utils";
+import { getLevelLabel } from "./catalogTags";
 import { getExpressionsForDatabaseResource } from "./utils";
 
 export type MaskingExemptionResourceMode = "ALL" | "EXPRESSION" | "SELECT";
@@ -192,7 +193,8 @@ export const getMaskingExemptionSelectorConfig = (): {
     CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
     CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
     CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
-    CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
+    CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
+    CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL,
   ],
   factorOperatorOverrideMap: new Map<Factor, Operator[]>([
     [CEL_ATTRIBUTE_RESOURCE_DATABASE, ["_==_", "@in"]],
@@ -211,21 +213,31 @@ export const useMaskingExemptionExprConfig = (
     []
   );
 
-  const settingsByName = useAppStore((store) => store.settingsByName);
+  const { semanticTypes, levels } = useCatalogTags();
   const factorOptionConfigMap = useMemo((): Map<Factor, OptionConfig> => {
     return factorList.reduce((map, factor) => {
       if (factor === CEL_ATTRIBUTE_RESOURCE_DATABASE) {
         map.set(factor, getDatabaseNameOptionConfig(projectName));
-      } else if (factor === CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL) {
+      } else if (factor === CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE) {
         map.set(factor, {
-          options: getClassificationLevelOptions(),
+          options: semanticTypes.map((type) => ({
+            label: `${type.title || type.id} (${type.id})`,
+            value: type.id,
+          })),
+        });
+      } else if (factor === CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL) {
+        map.set(factor, {
+          options: levels.map((level) => ({
+            label: getLevelLabel(levels, level.level),
+            value: String(level.level),
+          })),
         });
       } else {
         map.set(factor, { options: [] });
       }
       return map;
     }, new Map<Factor, OptionConfig>());
-  }, [factorList, projectName, settingsByName]);
+  }, [factorList, projectName, semanticTypes, levels]);
 
   return {
     factorList,

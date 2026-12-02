@@ -1,3 +1,4 @@
+import type { MaskingDraftAlgorithm } from "./maskingAlgorithm";
 import type {
   MaskingRuleDraft,
   MaskingRuleDraftContext,
@@ -10,7 +11,8 @@ export interface MaskingRuleEditorSnapshot {
   title: string;
   condition: string;
   conditionStatus?: "valid" | "incomplete";
-  semanticType: string;
+  // Undefined while the form has no complete algorithm. Never carries a salt.
+  algorithm?: MaskingDraftAlgorithm;
   chatId?: string;
 }
 

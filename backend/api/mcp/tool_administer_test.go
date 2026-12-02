@@ -2485,8 +2485,7 @@ func TestRuleFormsKeepWithinTheClientsCut(t *testing.T) {
 		}
 		return markedText(random, most)
 	}
-	types, err := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{semanticType("marked", markedText(random, 400), nil)})
-	require.NoError(t, err)
+	marked := rangeMask(maskSlice(0, 4, markedText(random, 400)))
 	for range 600 {
 		fallback := fallbackRule()
 		fallback.Template.Title = text(3000)
@@ -2496,7 +2495,7 @@ func TestRuleFormsKeepWithinTheClientsCut(t *testing.T) {
 			rule := changeRule(text(300), fmt.Sprintf(`resource.project_id == "p%d%s"`, i, text(40)), [][]string{nil, {"roles/workspaceDBA"}}[random.IntN(2)]...)
 			rule.Template.Description = text(200)
 			stored = append(stored, rule)
-			masks = append(masks, maskingRule(fmt.Sprintf("r%d", i), text(300), fmt.Sprintf(`resource.column_name == "c%d%s"`, i, text(40)), []string{"bb.default", "marked", ""}[random.IntN(3)]))
+			masks = append(masks, maskingRule(fmt.Sprintf("r%d", i), text(300), fmt.Sprintf(`resource.column_name == "c%d%s"`, i, text(40)), []*v1pb.MaskingAlgorithm{fullMask(), marked, nil}[random.IntN(3)]))
 		}
 		requested, requestedMasks := slices.Clone(stored), slices.Clone(masks)
 		for range 1 + random.IntN(3) {
@@ -2509,7 +2508,7 @@ func TestRuleFormsKeepWithinTheClientsCut(t *testing.T) {
 				added := changeRule(text(most), fmt.Sprintf(`resource.project_id == "new%d%s"`, random.IntN(1<<30), text(most/10)), "roles/projectOwner")
 				added.Template.Description = text(most)
 				requested = append(requested, added)
-				requestedMasks = append(requestedMasks, maskingRule(fmt.Sprintf("n%d", random.IntN(1<<30)), text(most), fmt.Sprintf(`resource.column_name == "new%d%s"`, random.IntN(1<<30), text(most/10)), "marked"))
+				requestedMasks = append(requestedMasks, maskingRule(fmt.Sprintf("n%d", random.IntN(1<<30)), text(most), fmt.Sprintf(`resource.column_name == "new%d%s"`, random.IntN(1<<30), text(most/10)), marked))
 			default:
 				renamed := proto.CloneOf(requested[at])
 				renamed.Template.Title, renamed.Template.Description = text(3000), text(300)
@@ -2528,7 +2527,7 @@ func TestRuleFormsKeepWithinTheClientsCut(t *testing.T) {
 		if len(diff.changes) > 0 {
 			check(approvalRulesForm(alice, diff, issuesLine([]string{"hr#12"}, false), ""))
 		}
-		maskDiff, err := diffMaskingRules(masks, requestedMasks, types, "")
+		maskDiff, err := diffMaskingRules(masks, requestedMasks, "")
 		require.NoError(t, err)
 		if len(maskDiff.changes) > 0 {
 			check(maskingRulesForm(alice, maskDiff, ""))

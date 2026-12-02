@@ -47,6 +47,34 @@ func (x *DatabaseCatalog) Equal(y *DatabaseCatalog) bool {
 			return false
 		}
 	}
+	if len(x.Tags) != len(y.Tags) {
+		return false
+	}
+	for k := range x.Tags {
+		_, ok := y.Tags[k]
+		if !ok {
+			return false
+		}
+		if !x.Tags[k].Equal(y.Tags[k]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (x *TagValue) Equal(y *TagValue) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.GetStringValue() != y.GetStringValue() {
+		return false
+	}
+	if x.GetIntValue() != y.GetIntValue() {
+		return false
+	}
 	return true
 }
 
@@ -65,6 +93,18 @@ func (x *SchemaCatalog) Equal(y *SchemaCatalog) bool {
 	}
 	for i := 0; i < len(x.Tables); i++ {
 		if !x.Tables[i].Equal(y.Tables[i]) {
+			return false
+		}
+	}
+	if len(x.Tags) != len(y.Tags) {
+		return false
+	}
+	for k := range x.Tags {
+		_, ok := y.Tags[k]
+		if !ok {
+			return false
+		}
+		if !x.Tags[k].Equal(y.Tags[k]) {
 			return false
 		}
 	}
@@ -105,8 +145,17 @@ func (x *TableCatalog) Equal(y *TableCatalog) bool {
 	if !x.GetObjectSchema().Equal(y.GetObjectSchema()) {
 		return false
 	}
-	if x.Classification != y.Classification {
+	if len(x.Tags) != len(y.Tags) {
 		return false
+	}
+	for k := range x.Tags {
+		_, ok := y.Tags[k]
+		if !ok {
+			return false
+		}
+		if !x.Tags[k].Equal(y.Tags[k]) {
+			return false
+		}
 	}
 	return true
 }
@@ -121,9 +170,6 @@ func (x *ColumnCatalog) Equal(y *ColumnCatalog) bool {
 	if x.Name != y.Name {
 		return false
 	}
-	if x.SemanticType != y.SemanticType {
-		return false
-	}
 	if len(x.Labels) != len(y.Labels) {
 		return false
 	}
@@ -136,8 +182,17 @@ func (x *ColumnCatalog) Equal(y *ColumnCatalog) bool {
 			return false
 		}
 	}
-	if x.Classification != y.Classification {
+	if len(x.Tags) != len(y.Tags) {
 		return false
+	}
+	for k := range x.Tags {
+		_, ok := y.Tags[k]
+		if !ok {
+			return false
+		}
+		if !x.Tags[k].Equal(y.Tags[k]) {
+			return false
+		}
 	}
 	if !x.ObjectSchema.Equal(y.ObjectSchema) {
 		return false

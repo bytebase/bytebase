@@ -28,7 +28,11 @@ describe("saved action outcome context", () => {
     kind: "masking-rule",
     draftId: "draft-rule",
     policy: "workspaces/example/policies/MASKING_RULE",
-    rule: { id, semanticType: "example", condition: { expression: "true" } },
+    rule: {
+      id,
+      algorithm: { sha256Mask: { salt: "" } },
+      condition: { expression: "true" },
+    },
     savedAt: 100,
   });
   const grant = (): Extract<AgentActionReceipt, { kind: "access-grant" }> => ({
@@ -229,7 +233,7 @@ describe("saved action outcome context", () => {
         status: "SAVED",
         policy: "workspaces/example/policies/MASKING_RULE",
         ruleId: "rule-1",
-        semanticType: "example",
+        algorithm: "sha256-mask",
       },
     ]);
     expect(saved).toEqual(original);
@@ -403,7 +407,7 @@ describe("saved action outcome context", () => {
     const receipts = Array.from({ length: 25 }, (_, index) => {
       const receipt = rule(`rule-${index}`);
       if (receipt.kind === "masking-rule")
-        receipt.rule.semanticType = "x".repeat(300);
+        receipt.rule.id = `${"x".repeat(300)}-${index}`;
       return receipt;
     });
     const history = sanitizeOutboundHistory([
@@ -414,8 +418,7 @@ describe("saved action outcome context", () => {
     const data = outcomeData(history[1].content);
     expect(data.receipts).toHaveLength(20);
     expect(data.omittedReceipts).toBe(5);
-    expect(data.receipts[0].ruleId).toBe("rule-5");
-    expect(data.receipts[0].semanticType).toHaveLength(256);
+    expect(data.receipts[0].ruleId).toHaveLength(256);
     expect(
       data.receipts.every(
         (receipt: { truncated: boolean }) => receipt.truncated

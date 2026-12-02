@@ -119,8 +119,6 @@ type Project struct {
 	// Whether to block rollout when plan check finds errors.
 	RequirePlanCheckNoError bool `protobuf:"varint,16,opt,name=require_plan_check_no_error,json=requirePlanCheckNoError,proto3" json:"require_plan_check_no_error,omitempty"`
 	AllowRequestRole        bool `protobuf:"varint,17,opt,name=allow_request_role,json=allowRequestRole,proto3" json:"allow_request_role,omitempty"`
-	// The data classification configuration ID for the project.
-	DataClassificationConfigId string `protobuf:"bytes,18,opt,name=data_classification_config_id,json=dataClassificationConfigId,proto3" json:"data_classification_config_id,omitempty"`
 	// Once enabled, users can request and use the just-in-time access in the SQL Editor.
 	AllowJustInTimeAccess bool `protobuf:"varint,19,opt,name=allow_just_in_time_access,json=allowJustInTimeAccess,proto3" json:"allow_just_in_time_access,omitempty"`
 	// Whether to allow the last Plan editor to approve a database change issue.
@@ -250,13 +248,6 @@ func (x *Project) GetAllowRequestRole() bool {
 		return x.AllowRequestRole
 	}
 	return false
-}
-
-func (x *Project) GetDataClassificationConfigId() string {
-	if x != nil {
-		return x.DataClassificationConfigId
-	}
-	return ""
 }
 
 func (x *Project) GetAllowJustInTimeAccess() bool {
@@ -423,8 +414,7 @@ const file_store_project_proto_rawDesc = "" +
 	"\x05Label\x12\x14\n" +
 	"\x05value\x18\x01 \x01(\tR\x05value\x12(\n" +
 	"\x05color\x18\x02 \x01(\v2\x12.google.type.ColorR\x05color\x12\x14\n" +
-	"\x05group\x18\x03 \x01(\tR\x05group\"\x90\n" +
-	"\n" +
+	"\x05group\x18\x03 \x01(\tR\x05group\"\xf2\t\n" +
 	"\aProject\x128\n" +
 	"\fissue_labels\x18\x01 \x03(\v2\x15.bytebase.store.LabelR\vissueLabels\x12,\n" +
 	"\x12force_issue_labels\x18\x02 \x01(\bR\x10forceIssueLabels\x12.\n" +
@@ -439,8 +429,7 @@ const file_store_project_proto_rawDesc = "" +
 	"\x12enforce_sql_review\x18\x0e \x01(\bR\x10enforceSqlReview\x124\n" +
 	"\x16require_issue_approval\x18\x0f \x01(\bR\x14requireIssueApproval\x12<\n" +
 	"\x1brequire_plan_check_no_error\x18\x10 \x01(\bR\x17requirePlanCheckNoError\x12,\n" +
-	"\x12allow_request_role\x18\x11 \x01(\bR\x10allowRequestRole\x12A\n" +
-	"\x1ddata_classification_config_id\x18\x12 \x01(\tR\x1adataClassificationConfigId\x128\n" +
+	"\x12allow_request_role\x18\x11 \x01(\bR\x10allowRequestRole\x128\n" +
 	"\x19allow_just_in_time_access\x18\x13 \x01(\bR\x15allowJustInTimeAccess\x12D\n" +
 	"\x1fallow_last_plan_editor_approval\x18\x14 \x01(\bR\x1ballowLastPlanEditorApproval\x12L\n" +
 	"\x0eexport_setting\x18\x15 \x01(\v2%.bytebase.store.Project.ExportSettingR\rexportSetting\x1a?\n" +
@@ -454,7 +443,7 @@ const file_store_project_proto_rawDesc = "" +
 	"sharepoint\x18\x01 \x01(\v2-.bytebase.store.Project.SharePointDestinationR\n" +
 	"sharepoint\x1a)\n" +
 	"\x15SharePointDestination\x12\x10\n" +
-	"\x03url\x18\x01 \x01(\tR\x03urlJ\x04\b\x03\x10\x05J\x04\b\x06\x10\bB\x8f\x01\n" +
+	"\x03url\x18\x01 \x01(\tR\x03urlJ\x04\b\x03\x10\x05J\x04\b\x06\x10\bJ\x04\b\x12\x10\x13R\x1ddata_classification_config_idB\x8f\x01\n" +
 	"\x12com.bytebase.storeB\fProjectProtoP\x01Z\x12generated-go/store\xa2\x02\x03BSX\xaa\x02\x0eBytebase.Store\xca\x02\x0eBytebase\\Store\xe2\x02\x1aBytebase\\Store\\GPBMetadata\xea\x02\x0fBytebase::Storeb\x06proto3"
 
 var (

@@ -22,7 +22,13 @@ import {
   SubscriptionSchema,
 } from "@/types/proto-es/v1/subscription_service_pb";
 import {
+  buildMaskingAlgorithm,
+  type MaskingDraftAlgorithm,
+  summarizeMaskingAlgorithm,
+} from "./maskingAlgorithm";
+import {
   consumeMaskingRuleDraft,
+  excludeUntaggedLevels,
   getMaskingRuleDraft,
   getMaskingRuleDraftSource,
   getMaskingRuleDrafts,
@@ -82,12 +88,42 @@ const context = {
 const project = "projects/example";
 const database = "instances/primary/databases/app.v2";
 const expression = 'resource.column_name == "email"';
-const input: MaskingRuleDraft = {
+const algorithm: MaskingDraftAlgorithm = {
+  kind: "full-mask",
+  substitution: "",
+};
+const input = {
   title: "Mask email",
   condition: expression,
-  semanticType: "example.email",
+  algorithm,
   scope: { kind: "workspace" },
 };
+const draftOf = (patch: Partial<MaskingRuleDraft> = {}): MaskingRuleDraft => ({
+  title: input.title,
+  condition: input.condition,
+  algorithm: buildMaskingAlgorithm(algorithm),
+  scope: { kind: "workspace" },
+  ...patch,
+});
+const semanticTypeCondition = (id: string) =>
+  `resource.tags.bb.semantic_type == ${JSON.stringify(id)}`;
+const catalogTags = (semanticTypes: { id: string; title?: string }[]) =>
+  create(SettingSchema, {
+    name: "settings/CATALOG_TAGS",
+    value: {
+      value: {
+        case: "catalogTags",
+        value: {
+          semanticTypes,
+          levels: [1, 2, 3, 4].map((level) => ({
+            level,
+            title: `Level ${level}`,
+          })),
+        },
+      },
+    },
+  });
+const editorAlgorithm = { kind: "full-mask" as const, substitution: "" };
 
 const ident = (name: string) =>
   create(ExprSchema, { exprKind: { case: "identExpr", value: { name } } });
@@ -112,6 +148,11 @@ const call = (fn: string, args: Expr[], target?: Expr) =>
 const equals = (factor: string, value: string) =>
   call("_==_", [ident(factor), string(value)]);
 const expressions = new Map<string, Expr>();
+const useSemanticTypeCondition = (id: string) => {
+  const condition = semanticTypeCondition(id);
+  expressions.set(condition, equals("resource.tags.bb.semantic_type", id));
+  return condition;
+};
 
 function allowedSetup(): Awaited<ReturnType<typeof getMaskingSetup>> {
   const maskingRequirement = {
@@ -162,7 +203,7 @@ function allowedSetup(): Awaited<ReturnType<typeof getMaskingSetup>> {
     },
     steps: [
       {
-        id: "semantic-types",
+        id: "catalog-tags",
         readAccess: evidence,
         configure: evidence,
       },
@@ -198,15 +239,10 @@ beforeEach(() => {
   );
   mocks.getMaskingSetup.mockResolvedValue(allowedSetup());
   mocks.getSetting.mockResolvedValue(
-    create(SettingSchema, {
-      name: "settings/SEMANTIC_TYPES",
-      value: {
-        value: {
-          case: "semanticType",
-          value: { types: [{ id: "example.email", title: "Email" }] },
-        },
-      },
-    })
+    catalogTags([
+      { id: "bb.email", title: "Email" },
+      { id: "example.email", title: "Example email" },
+    ])
   );
   mocks.getPolicy.mockResolvedValue(
     create(PolicySchema, {
@@ -471,13 +507,35 @@ describe("masking rule drafts", () => {
       ],
     },
     {
-      condition: "resource.classification_level >= 3",
-      ast: call("_>=_", [ident("resource.classification_level"), integer(3n)]),
+      condition: "resource.tags.bb.level >= 3",
+      ast: call("_>=_", [ident("resource.tags.bb.level"), integer(3n)]),
       args: [
         {
           type: "Condition",
           operator: "_>=_",
-          args: ["resource.classification_level", 3],
+          args: ["resource.tags.bb.level", 3],
+        },
+      ],
+    },
+    {
+      condition: 'resource.schema_name == "public"',
+      ast: equals("resource.schema_name", "public"),
+      args: [
+        {
+          type: "Condition",
+          operator: "_==_",
+          args: ["resource.schema_name", "public"],
+        },
+      ],
+    },
+    {
+      condition: 'resource.tags.bb.semantic_type == "bb.email"',
+      ast: equals("resource.tags.bb.semantic_type", "bb.email"),
+      args: [
+        {
+          type: "Condition",
+          operator: "_==_",
+          args: ["resource.tags.bb.semantic_type", "bb.email"],
         },
       ],
     },
@@ -500,59 +558,30 @@ describe("masking rule drafts", () => {
     }
   );
 
-  it("rejects a schema-specific predicate that the global rule selector cannot preserve", async () => {
-    const condition = 'resource.schema_name == "public"';
-    expressions.set(condition, equals("resource.schema_name", "public"));
-
-    await expect(
-      prepareMaskingRuleDraft({ ...input, condition }, context)
-    ).rejects.toThrow(/selector/i);
-  });
-
-  it("prepares a built-in rule before the semantic types setting exists", async () => {
-    mocks.getSetting.mockRejectedValue(
-      new ConnectError("missing", Code.NotFound)
-    );
-
-    const { draft } = await prepareMaskingRuleDraft(
-      { ...input, semanticType: "bb.default" },
-      context
-    );
-
-    expect(draft).toMatchObject({
-      title: "Mask email",
-      semanticType: "bb.default",
-      scope: { kind: "workspace" },
-    });
-  });
-
-  it("prepares full-email and partial-name rules together before the semantic types setting exists", async () => {
-    mocks.getSetting.mockRejectedValue(
-      new ConnectError("missing", Code.NotFound)
-    );
+  it("prepares full-email and partial-name rules together without reading catalog tags", async () => {
     const nameCondition = 'resource.column_name == "name"';
     expressions.set(nameCondition, equals("resource.column_name", "name"));
 
     const { draftId, drafts } = await prepareMaskingRuleDrafts(
       {
         rules: [
-          { ...input, semanticType: "bb.default" },
+          input,
           {
             ...input,
             title: "Partially mask name",
             condition: nameCondition,
-            semanticType: "bb.default-partial",
+            algorithm: { kind: "default-partial-mask" },
           },
         ],
       },
       context
     );
 
-    expect(drafts.map((draft) => draft.semanticType)).toEqual([
-      "bb.default",
-      "bb.default-partial",
-    ]);
+    expect(
+      drafts.map((draft) => summarizeMaskingAlgorithm(draft.algorithm))
+    ).toEqual([algorithm, { kind: "default-partial-mask" }]);
     expect(getMaskingRuleDrafts(draftId, context)).toEqual(drafts);
+    expect(mocks.getSetting).not.toHaveBeenCalled();
     expect(
       await parseMaskingRuleDraftCondition(drafts[0].condition)
     ).toMatchObject({
@@ -562,6 +591,120 @@ describe("masking rule drafts", () => {
       await parseMaskingRuleDraftCondition(drafts[1].condition)
     ).toMatchObject({
       args: [{ args: ["resource.column_name", "name"] }],
+    });
+  });
+
+  it("generates a local SHA-256 salt once per proposal and keeps it on revalidation", async () => {
+    const sha256 = { ...input, algorithm: { kind: "sha256-mask" } };
+    const saltOf = (draft: MaskingRuleDraft) =>
+      draft.algorithm.mask.case === "sha256Mask"
+        ? draft.algorithm.mask.value.salt
+        : undefined;
+    const { draftId, drafts } = await prepareMaskingRuleDrafts(
+      { rules: [sha256, sha256] },
+      context
+    );
+    const salts = drafts.map(saltOf);
+    expect(salts[0]).toBeTruthy();
+    expect(salts[1]).toBeTruthy();
+    expect(salts[0]).not.toBe(salts[1]);
+    const revalidated = await revalidateMaskingRuleDrafts(draftId, context);
+    expect(revalidated.map(saltOf)).toEqual(salts);
+  });
+
+  describe("untagged level bounds", () => {
+    const level = "resource.tags.bb.level";
+    const condition = (operator: string, value: number) => ({
+      type: "Condition",
+      operator,
+      args: [level, value],
+    });
+
+    it.each(["_<_", "_<=_"])(
+      "bounds an upper %s level comparison below by level > 0",
+      (operator) => {
+        expect(
+          excludeUntaggedLevels({
+            type: "ConditionGroup",
+            operator: "_&&_",
+            args: [condition(operator, 2)],
+          } as never)
+        ).toEqual({
+          type: "ConditionGroup",
+          operator: "_&&_",
+          args: [
+            {
+              type: "ConditionGroup",
+              operator: "_&&_",
+              args: [condition("_>_", 0), condition(operator, 2)],
+            },
+          ],
+        });
+      }
+    );
+
+    it.each([
+      ["_>_", 0],
+      ["_>=_", 1],
+    ])(
+      "does not duplicate an enclosing conjunction's %s %i floor, even inside OR",
+      (operator, value) => {
+        const guarded = {
+          type: "ConditionGroup",
+          operator: "_&&_",
+          args: [
+            condition(operator, value),
+            {
+              type: "ConditionGroup",
+              operator: "_||_",
+              args: [
+                condition("_<=_", 2),
+                {
+                  type: "Condition",
+                  operator: "_==_",
+                  args: ["resource.column_name", "email"],
+                },
+              ],
+            },
+          ],
+        };
+        expect(excludeUntaggedLevels(guarded as never)).toEqual(guarded);
+      }
+    );
+
+    it("leaves lower bounds, equality, and other factors unchanged", () => {
+      const expr = {
+        type: "ConditionGroup",
+        operator: "_||_",
+        args: [
+          condition("_>=_", 3),
+          condition("_==_", 0),
+          {
+            type: "Condition",
+            operator: "_<_",
+            args: ["statement.affected_rows", 10],
+          },
+        ],
+      };
+      expect(excludeUntaggedLevels(expr as never)).toEqual(expr);
+    });
+
+    it("emits the bounded condition in the prepared draft", async () => {
+      const raw = "resource.tags.bb.level <= 2";
+      expressions.set(raw, call("_<=_", [ident(level), integer(2n)]));
+
+      const { draft } = await prepareMaskingRuleDraft(
+        { ...input, condition: raw },
+        context
+      );
+
+      expect(draft.condition).not.toBe(raw);
+      expect(await parseMaskingRuleDraftCondition(draft.condition)).toEqual({
+        type: "ConditionGroup",
+        operator: "_&&_",
+        args: [condition("_>_", 0), condition("_<=_", 2)],
+      });
+      expect(mocks.getSetting).not.toHaveBeenCalled();
     });
   });
 
@@ -616,13 +759,15 @@ describe("masking rule drafts", () => {
   });
 
   it("allows reviewing a removed semantic type only so the member can replace it", async () => {
-    const proposal = { ...input, semanticType: "removed" };
+    const proposal = draftOf({
+      condition: useSemanticTypeCondition("removed"),
+    });
     await expect(validateMaskingRuleDraft(proposal, context)).rejects.toThrow(
       /semantic type/i
     );
     await expect(
       validateMaskingRuleDraft(proposal, context, { purpose: "review" })
-    ).resolves.toMatchObject({ semanticType: "removed" });
+    ).resolves.toMatchObject({ title: proposal.title });
     const setup = allowedSetup();
     setup.steps[1].configure = {
       ...setup.steps[1].configure,
@@ -636,7 +781,7 @@ describe("masking rule drafts", () => {
 
   it("does not duplicate scoped equality conjuncts when queue drafts are repeatedly validated", async () => {
     let draft = await validateMaskingRuleDraft(
-      { ...input, scope: { kind: "database", database, project } },
+      draftOf({ scope: { kind: "database", database, project } }),
       context
     );
     const original = await parseMaskingRuleDraftCondition(draft.condition);
@@ -661,7 +806,7 @@ describe("masking rule drafts", () => {
       ])
     );
     const draft = await validateMaskingRuleDraft(
-      { ...input, condition, scope: { kind: "project", project } },
+      draftOf({ condition, scope: { kind: "project", project } }),
       context
     );
     const parsed = await parseMaskingRuleDraftCondition(draft.condition);
@@ -687,7 +832,7 @@ describe("masking rule drafts", () => {
       [],
       [input],
       Array.from({ length: 11 }, () => input),
-      [input, { ...input, semanticType: "missing" }],
+      [input, { ...input, algorithm: { kind: "unsupported" } }],
       [input, { ...input, scope: { kind: "project", project } }],
     ].map((rules) => [rules])
   )("rejects an invalid batch without partial delivery: %j", async (rules) => {
@@ -703,15 +848,15 @@ describe("masking rule drafts", () => {
     ).rejects.toThrow(/editor/i);
     expect(mocks.getMaskingSetup).not.toHaveBeenCalled();
   });
-  it("prepares a bounded unsaved rule with observed semantic type", async () => {
+  it("prepares a bounded unsaved rule with its algorithm", async () => {
     const { draftId, draft } = await prepareMaskingRuleDraft(input, context);
 
     expect(draftId).toBeTruthy();
     expect(draft).toMatchObject({
       title: "Mask email",
-      semanticType: "example.email",
       scope: { kind: "workspace" },
     });
+    expect(summarizeMaskingAlgorithm(draft.algorithm)).toEqual(algorithm);
     expect(getMaskingRuleDraft(draftId, context)).toEqual(draft);
     draft.title = "Mutated outside registry";
     expect(getMaskingRuleDraft(draftId, context)?.title).toBe("Mask email");
@@ -743,7 +888,10 @@ describe("masking rule drafts", () => {
     { title: "x".repeat(201) },
     { condition: "x".repeat(20_001) },
     { condition: "resource.column_name\0" },
-    { semanticType: "x".repeat(201) },
+    { algorithm: undefined },
+    { algorithm: { kind: "full-mask", substitution: "x".repeat(17) } },
+    { algorithm: { kind: "sha256-mask", salt: "from-model" } },
+    { semanticType: "bb.email" },
     { scope: { kind: "project", project: "projects/-" } },
     { scope: { kind: "project", project: "" } },
     { scope: { kind: "database", project: "", database } },
@@ -791,10 +939,10 @@ describe("masking rule drafts", () => {
   });
 
   it("rejects a type coercion that would change the proposed condition", async () => {
-    const condition = 'resource.classification_level == "confidential"';
+    const condition = 'resource.tags.bb.level == "confidential"';
     expressions.set(
       condition,
-      equals("resource.classification_level", "confidential")
+      equals("resource.tags.bb.level", "confidential")
     );
 
     await expect(parseMaskingRuleDraftCondition(condition)).rejects.toThrow();
@@ -823,24 +971,46 @@ describe("masking rule drafts", () => {
     );
   });
 
-  it.each(["global-masking", "semantic-types"])(
-    "requires verified %s read permission",
-    async (id) => {
-      const setup = allowedSetup();
-      const step = setup.steps.find((item) => item.id === id)!;
-      step.readAccess = { ...step.readAccess, status: "unknown" };
-      mocks.getMaskingSetup.mockResolvedValue(setup);
+  it("requires verified global-masking read permission", async () => {
+    const setup = allowedSetup();
+    setup.steps[1].readAccess = {
+      ...setup.steps[1].readAccess,
+      status: "unknown",
+    };
+    mocks.getMaskingSetup.mockResolvedValue(setup);
 
-      await expect(prepareMaskingRuleDraft(input, context)).rejects.toThrow(
-        /permission/i
-      );
-    }
-  );
+    await expect(prepareMaskingRuleDraft(input, context)).rejects.toThrow(
+      /permission/i
+    );
+  });
 
-  it("does not accept a builtin semantic type when settings cannot be observed", async () => {
+  it("requires catalog-tags read permission only for a tag-value predicate", async () => {
+    const setup = allowedSetup();
+    setup.steps[0].readAccess = {
+      ...setup.steps[0].readAccess,
+      status: "unknown",
+    };
+    mocks.getMaskingSetup.mockResolvedValue(setup);
+
+    await expect(
+      prepareMaskingRuleDraft(input, context)
+    ).resolves.toBeDefined();
+    await expect(
+      prepareMaskingRuleDraft(
+        { ...input, condition: useSemanticTypeCondition("bb.email") },
+        context
+      )
+    ).rejects.toThrow(/permission/i);
+    expect(mocks.getSetting).not.toHaveBeenCalled();
+  });
+
+  it("does not accept a semantic type when catalog tags cannot be observed", async () => {
     mocks.getSetting.mockRejectedValue(new Error("Settings unavailable"));
     await expect(
-      prepareMaskingRuleDraft({ ...input, semanticType: "bb.default" }, context)
+      prepareMaskingRuleDraft(
+        { ...input, condition: useSemanticTypeCondition("bb.email") },
+        context
+      )
     ).rejects.toThrow();
   });
 
@@ -883,7 +1053,12 @@ describe("masking rule drafts", () => {
       };
       mocks.getMaskingSetup.mockResolvedValue(setup);
 
-      const result = prepareMaskingRuleDraft(input, context);
+      const result = prepareMaskingRuleDraft(
+        index === 0
+          ? { ...input, condition: useSemanticTypeCondition("bb.email") }
+          : input,
+        context
+      );
       await expect(result).rejects.toThrow(`Permission status: ${status}`);
       await expect(result).rejects.toThrow(`Scope: ${context.workspaceName}`);
       await expect(result).rejects.toThrow(
@@ -908,13 +1083,43 @@ describe("masking rule drafts", () => {
     }
   );
 
-  it("rejects a semantic type absent from fresh settings", async () => {
+  it("accepts a semantic type ID from fresh catalog tags", async () => {
     await expect(
       prepareMaskingRuleDraft(
-        { ...input, semanticType: "example.missing" },
+        { ...input, condition: useSemanticTypeCondition("example.email") },
+        context
+      )
+    ).resolves.toBeDefined();
+    expect(mocks.getSetting).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "settings/CATALOG_TAGS" }),
+      expect.anything()
+    );
+  });
+
+  it("rejects a semantic type absent from fresh catalog tags", async () => {
+    await expect(
+      prepareMaskingRuleDraft(
+        { ...input, condition: useSemanticTypeCondition("example.missing") },
         context
       )
     ).rejects.toThrow(/semantic type/i);
+  });
+
+  it("rejects an undefined level for preparation but allows review", async () => {
+    const condition = "resource.tags.bb.level == 7";
+    expressions.set(
+      condition,
+      call("_==_", [ident("resource.tags.bb.level"), integer(7n)])
+    );
+
+    await expect(
+      prepareMaskingRuleDraft({ ...input, condition }, context)
+    ).rejects.toThrow(/level 7/i);
+    await expect(
+      validateMaskingRuleDraft(draftOf({ condition }), context, {
+        purpose: "review",
+      })
+    ).resolves.toBeDefined();
   });
 
   it.each(["denied", "unknown"] as const)(
@@ -1103,12 +1308,11 @@ describe("masking rule drafts", () => {
   });
 
   it("rejects a semantic type removed after preparation", async () => {
-    const { draftId } = await prepareMaskingRuleDraft(input, context);
-    mocks.getSetting.mockResolvedValue(
-      create(SettingSchema, {
-        value: { value: { case: "semanticType", value: { types: [] } } },
-      })
+    const { draftId } = await prepareMaskingRuleDraft(
+      { ...input, condition: useSemanticTypeCondition("example.email") },
+      context
     );
+    mocks.getSetting.mockResolvedValue(catalogTags([]));
     await expect(revalidateMaskingRuleDraft(draftId, context)).rejects.toThrow(
       /semantic type/i
     );
@@ -1165,7 +1369,7 @@ describe("masking rule drafts", () => {
       revision: "1",
       title: "Original",
       condition: expression,
-      semanticType: "example.email",
+      algorithm: editorAlgorithm,
       chatId: context.chatId,
     };
     mocks.getSnapshot.mockResolvedValue(source);
@@ -1188,7 +1392,7 @@ describe("masking rule drafts", () => {
         mode,
         title: "New email rule",
         condition: expression,
-        semanticType: "example.email",
+        algorithm: editorAlgorithm,
       });
 
       const { draftId } = await prepareMaskingRuleDraft(input, context);
@@ -1205,7 +1409,7 @@ describe("masking rule drafts", () => {
         mode: "edit",
         title: "Existing email rule",
         condition: expression,
-        semanticType: "example.email",
+        algorithm: editorAlgorithm,
       };
       mocks.getSnapshot.mockResolvedValue(source);
 
@@ -1229,7 +1433,7 @@ describe("masking rule drafts", () => {
         revision: "current-revision",
         title: "Manually changed",
         condition: expression,
-        semanticType: "example.email",
+        algorithm: editorAlgorithm,
         chatId: context.chatId,
       };
       mocks.getSnapshot.mockResolvedValue(current);
@@ -1261,7 +1465,7 @@ describe("masking rule drafts", () => {
       revision: "1",
       title: "Earlier read",
       condition: expression,
-      semanticType: "example.email",
+      algorithm: editorAlgorithm,
       chatId: context.chatId,
     };
     mocks.getSnapshot.mockResolvedValue(source);
@@ -1282,24 +1486,18 @@ describe("masking rule drafts", () => {
         revision: "1",
         title: "Earlier read",
         condition: expression,
-        semanticType: "example.email",
+        algorithm: editorAlgorithm,
         chatId: context.chatId,
       };
       mocks.getSnapshot.mockResolvedValue(source);
-      mocks.getSetting.mockImplementation(async () => {
+      mocks.getPolicy.mockImplementation(async () => {
         mocks.getSnapshot.mockResolvedValue({
           ...source,
           revision: "2",
           title: "Manually changed during validation",
         });
-        return create(SettingSchema, {
-          name: "settings/SEMANTIC_TYPES",
-          value: {
-            value: {
-              case: "semanticType",
-              value: { types: [{ id: "example.email", title: "Email" }] },
-            },
-          },
+        return create(PolicySchema, {
+          policy: { case: "maskingRulePolicy", value: { rules: [] } },
         });
       });
 
@@ -1321,7 +1519,7 @@ describe("masking rule drafts", () => {
         revision: "1",
         title: "Original",
         condition: expression,
-        semanticType: "example.email",
+        algorithm: editorAlgorithm,
         chatId,
       });
       const result = prepareMaskingRuleDraft(input, context);
@@ -1342,15 +1540,13 @@ describe("masking rule drafts", () => {
           name: "users/other@example.com",
         } as AppStoreState["currentUser"],
       };
-      return create(SettingSchema, {
-        value: {
-          value: {
-            case: "semanticType",
-            value: { types: [{ id: "example.email" }] },
-          },
-        },
-      });
+      return catalogTags([{ id: "example.email" }]);
     });
-    await expect(prepareMaskingRuleDraft(input, context)).rejects.toThrow();
+    await expect(
+      prepareMaskingRuleDraft(
+        { ...input, condition: useSemanticTypeCondition("example.email") },
+        context
+      )
+    ).rejects.toThrow(/context/i);
   });
 });

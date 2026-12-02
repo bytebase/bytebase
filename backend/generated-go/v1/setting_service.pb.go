@@ -86,12 +86,11 @@ const (
 	Setting_WORKSPACE_APPROVAL       Setting_SettingName = 2
 	Setting_APP_IM                   Setting_SettingName = 3
 	Setting_AI                       Setting_SettingName = 4
-	Setting_DATA_CLASSIFICATION      Setting_SettingName = 5
-	Setting_SEMANTIC_TYPES           Setting_SettingName = 6
 	Setting_ENVIRONMENT              Setting_SettingName = 7
 	Setting_EMAIL                    Setting_SettingName = 8
 	Setting_MCP                      Setting_SettingName = 9
 	Setting_EXPORT                   Setting_SettingName = 10
+	Setting_CATALOG_TAGS             Setting_SettingName = 11
 )
 
 // Enum value maps for Setting_SettingName.
@@ -102,12 +101,11 @@ var (
 		2:  "WORKSPACE_APPROVAL",
 		3:  "APP_IM",
 		4:  "AI",
-		5:  "DATA_CLASSIFICATION",
-		6:  "SEMANTIC_TYPES",
 		7:  "ENVIRONMENT",
 		8:  "EMAIL",
 		9:  "MCP",
 		10: "EXPORT",
+		11: "CATALOG_TAGS",
 	}
 	Setting_SettingName_value = map[string]int32{
 		"SETTING_NAME_UNSPECIFIED": 0,
@@ -115,12 +113,11 @@ var (
 		"WORKSPACE_APPROVAL":       2,
 		"APP_IM":                   3,
 		"AI":                       4,
-		"DATA_CLASSIFICATION":      5,
-		"SEMANTIC_TYPES":           6,
 		"ENVIRONMENT":              7,
 		"EMAIL":                    8,
 		"MCP":                      9,
 		"EXPORT":                   10,
+		"CATALOG_TAGS":             11,
 	}
 )
 
@@ -268,55 +265,6 @@ func (WorkspaceApprovalSetting_Rule_Source) EnumDescriptor() ([]byte, []int) {
 	return file_v1_setting_service_proto_rawDescGZIP(), []int{14, 0, 0}
 }
 
-type Algorithm_InnerOuterMask_MaskType int32
-
-const (
-	Algorithm_InnerOuterMask_MASK_TYPE_UNSPECIFIED Algorithm_InnerOuterMask_MaskType = 0
-	Algorithm_InnerOuterMask_INNER                 Algorithm_InnerOuterMask_MaskType = 1
-	Algorithm_InnerOuterMask_OUTER                 Algorithm_InnerOuterMask_MaskType = 2
-)
-
-// Enum value maps for Algorithm_InnerOuterMask_MaskType.
-var (
-	Algorithm_InnerOuterMask_MaskType_name = map[int32]string{
-		0: "MASK_TYPE_UNSPECIFIED",
-		1: "INNER",
-		2: "OUTER",
-	}
-	Algorithm_InnerOuterMask_MaskType_value = map[string]int32{
-		"MASK_TYPE_UNSPECIFIED": 0,
-		"INNER":                 1,
-		"OUTER":                 2,
-	}
-)
-
-func (x Algorithm_InnerOuterMask_MaskType) Enum() *Algorithm_InnerOuterMask_MaskType {
-	p := new(Algorithm_InnerOuterMask_MaskType)
-	*p = x
-	return p
-}
-
-func (x Algorithm_InnerOuterMask_MaskType) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (Algorithm_InnerOuterMask_MaskType) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[4].Descriptor()
-}
-
-func (Algorithm_InnerOuterMask_MaskType) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[4]
-}
-
-func (x Algorithm_InnerOuterMask_MaskType) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use Algorithm_InnerOuterMask_MaskType.Descriptor instead.
-func (Algorithm_InnerOuterMask_MaskType) EnumDescriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{17, 3, 0}
-}
-
 type AISetting_Provider int32
 
 const (
@@ -356,11 +304,11 @@ func (x AISetting_Provider) String() string {
 }
 
 func (AISetting_Provider) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[5].Descriptor()
+	return file_v1_setting_service_proto_enumTypes[4].Descriptor()
 }
 
 func (AISetting_Provider) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[5]
+	return &file_v1_setting_service_proto_enumTypes[4]
 }
 
 func (x AISetting_Provider) Number() protoreflect.EnumNumber {
@@ -369,7 +317,7 @@ func (x AISetting_Provider) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AISetting_Provider.Descriptor instead.
 func (AISetting_Provider) EnumDescriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{18, 0}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{16, 0}
 }
 
 type EmailSetting_Type int32
@@ -402,11 +350,11 @@ func (x EmailSetting_Type) String() string {
 }
 
 func (EmailSetting_Type) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[6].Descriptor()
+	return file_v1_setting_service_proto_enumTypes[5].Descriptor()
 }
 
 func (EmailSetting_Type) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[6]
+	return &file_v1_setting_service_proto_enumTypes[5]
 }
 
 func (x EmailSetting_Type) Number() protoreflect.EnumNumber {
@@ -415,7 +363,7 @@ func (x EmailSetting_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EmailSetting_Type.Descriptor instead.
 func (EmailSetting_Type) EnumDescriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{20, 0}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{18, 0}
 }
 
 type EmailSetting_SMTPConfig_Encryption int32
@@ -454,11 +402,11 @@ func (x EmailSetting_SMTPConfig_Encryption) String() string {
 }
 
 func (EmailSetting_SMTPConfig_Encryption) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[7].Descriptor()
+	return file_v1_setting_service_proto_enumTypes[6].Descriptor()
 }
 
 func (EmailSetting_SMTPConfig_Encryption) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[7]
+	return &file_v1_setting_service_proto_enumTypes[6]
 }
 
 func (x EmailSetting_SMTPConfig_Encryption) Number() protoreflect.EnumNumber {
@@ -467,7 +415,7 @@ func (x EmailSetting_SMTPConfig_Encryption) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EmailSetting_SMTPConfig_Encryption.Descriptor instead.
 func (EmailSetting_SMTPConfig_Encryption) EnumDescriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{20, 0, 0}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{18, 0, 0}
 }
 
 type EmailSetting_SMTPConfig_Authentication int32
@@ -509,11 +457,11 @@ func (x EmailSetting_SMTPConfig_Authentication) String() string {
 }
 
 func (EmailSetting_SMTPConfig_Authentication) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[8].Descriptor()
+	return file_v1_setting_service_proto_enumTypes[7].Descriptor()
 }
 
 func (EmailSetting_SMTPConfig_Authentication) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[8]
+	return &file_v1_setting_service_proto_enumTypes[7]
 }
 
 func (x EmailSetting_SMTPConfig_Authentication) Number() protoreflect.EnumNumber {
@@ -522,7 +470,7 @@ func (x EmailSetting_SMTPConfig_Authentication) Number() protoreflect.EnumNumber
 
 // Deprecated: Use EmailSetting_SMTPConfig_Authentication.Descriptor instead.
 func (EmailSetting_SMTPConfig_Authentication) EnumDescriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{20, 0, 1}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{18, 0, 1}
 }
 
 type ListSettingsRequest struct {
@@ -774,7 +722,7 @@ type Setting struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The resource name of the setting.
 	// Format: settings/{setting}
-	// Example: "settings/SEMANTIC_TYPES"
+	// Example: "settings/CATALOG_TAGS"
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The configuration value of the setting.
 	Value         *SettingValue `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
@@ -834,13 +782,12 @@ type SettingValue struct {
 	//	*SettingValue_AppIm
 	//	*SettingValue_WorkspaceProfile
 	//	*SettingValue_WorkspaceApproval
-	//	*SettingValue_DataClassification
-	//	*SettingValue_SemanticType
 	//	*SettingValue_Ai
 	//	*SettingValue_Environment
 	//	*SettingValue_Email
 	//	*SettingValue_Mcp
 	//	*SettingValue_Export
+	//	*SettingValue_CatalogTags
 	Value         isSettingValue_Value `protobuf_oneof:"value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -910,24 +857,6 @@ func (x *SettingValue) GetWorkspaceApproval() *WorkspaceApprovalSetting {
 	return nil
 }
 
-func (x *SettingValue) GetDataClassification() *DataClassificationSetting {
-	if x != nil {
-		if x, ok := x.Value.(*SettingValue_DataClassification); ok {
-			return x.DataClassification
-		}
-	}
-	return nil
-}
-
-func (x *SettingValue) GetSemanticType() *SemanticTypeSetting {
-	if x != nil {
-		if x, ok := x.Value.(*SettingValue_SemanticType); ok {
-			return x.SemanticType
-		}
-	}
-	return nil
-}
-
 func (x *SettingValue) GetAi() *AISetting {
 	if x != nil {
 		if x, ok := x.Value.(*SettingValue_Ai); ok {
@@ -973,6 +902,15 @@ func (x *SettingValue) GetExport() *ExportSetting {
 	return nil
 }
 
+func (x *SettingValue) GetCatalogTags() *CatalogTagSetting {
+	if x != nil {
+		if x, ok := x.Value.(*SettingValue_CatalogTags); ok {
+			return x.CatalogTags
+		}
+	}
+	return nil
+}
+
 type isSettingValue_Value interface {
 	isSettingValue_Value()
 }
@@ -987,14 +925,6 @@ type SettingValue_WorkspaceProfile struct {
 
 type SettingValue_WorkspaceApproval struct {
 	WorkspaceApproval *WorkspaceApprovalSetting `protobuf:"bytes,3,opt,name=workspace_approval,json=workspaceApproval,proto3,oneof"`
-}
-
-type SettingValue_DataClassification struct {
-	DataClassification *DataClassificationSetting `protobuf:"bytes,4,opt,name=data_classification,json=dataClassification,proto3,oneof"`
-}
-
-type SettingValue_SemanticType struct {
-	SemanticType *SemanticTypeSetting `protobuf:"bytes,5,opt,name=semantic_type,json=semanticType,proto3,oneof"`
 }
 
 type SettingValue_Ai struct {
@@ -1017,15 +947,15 @@ type SettingValue_Export struct {
 	Export *ExportSetting `protobuf:"bytes,10,opt,name=export,proto3,oneof"`
 }
 
+type SettingValue_CatalogTags struct {
+	CatalogTags *CatalogTagSetting `protobuf:"bytes,11,opt,name=catalog_tags,json=catalogTags,proto3,oneof"`
+}
+
 func (*SettingValue_AppIm) isSettingValue_Value() {}
 
 func (*SettingValue_WorkspaceProfile) isSettingValue_Value() {}
 
 func (*SettingValue_WorkspaceApproval) isSettingValue_Value() {}
-
-func (*SettingValue_DataClassification) isSettingValue_Value() {}
-
-func (*SettingValue_SemanticType) isSettingValue_Value() {}
 
 func (*SettingValue_Ai) isSettingValue_Value() {}
 
@@ -1036,6 +966,8 @@ func (*SettingValue_Email) isSettingValue_Value() {}
 func (*SettingValue_Mcp) isSettingValue_Value() {}
 
 func (*SettingValue_Export) isSettingValue_Value() {}
+
+func (*SettingValue_CatalogTags) isSettingValue_Value() {}
 
 // ExportSetting holds each export destination provider's credentials.
 type ExportSetting struct {
@@ -1692,27 +1624,35 @@ func (x *WorkspaceApprovalSetting) GetRules() []*WorkspaceApprovalSetting_Rule {
 	return nil
 }
 
-type DataClassificationSetting struct {
-	state         protoimpl.MessageState                                `protogen:"open.v1"`
-	Configs       []*DataClassificationSetting_DataClassificationConfig `protobuf:"bytes,1,rep,name=configs,proto3" json:"configs,omitempty"`
+// CatalogTagSetting defines the tags that database catalogs attach to their
+// databases, schemas, tables, and columns.
+type CatalogTagSetting struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The semantic types, built-in "bb." types first. Updates may include the
+	// built-in types unchanged; they are never stored.
+	SemanticTypes []*CatalogTagSetting_SemanticType `protobuf:"bytes,1,rep,name=semantic_types,json=semanticTypes,proto3" json:"semantic_types,omitempty"`
+	// The sensitivity levels, ordered by level.
+	Levels []*CatalogTagSetting_Level `protobuf:"bytes,2,rep,name=levels,proto3" json:"levels,omitempty"`
+	// The custom tags.
+	CustomTags    []*CatalogTagSetting_CustomTag `protobuf:"bytes,3,rep,name=custom_tags,json=customTags,proto3" json:"custom_tags,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *DataClassificationSetting) Reset() {
-	*x = DataClassificationSetting{}
+func (x *CatalogTagSetting) Reset() {
+	*x = CatalogTagSetting{}
 	mi := &file_v1_setting_service_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DataClassificationSetting) String() string {
+func (x *CatalogTagSetting) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DataClassificationSetting) ProtoMessage() {}
+func (*CatalogTagSetting) ProtoMessage() {}
 
-func (x *DataClassificationSetting) ProtoReflect() protoreflect.Message {
+func (x *CatalogTagSetting) ProtoReflect() protoreflect.Message {
 	mi := &file_v1_setting_service_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1724,175 +1664,31 @@ func (x *DataClassificationSetting) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DataClassificationSetting.ProtoReflect.Descriptor instead.
-func (*DataClassificationSetting) Descriptor() ([]byte, []int) {
+// Deprecated: Use CatalogTagSetting.ProtoReflect.Descriptor instead.
+func (*CatalogTagSetting) Descriptor() ([]byte, []int) {
 	return file_v1_setting_service_proto_rawDescGZIP(), []int{15}
 }
 
-func (x *DataClassificationSetting) GetConfigs() []*DataClassificationSetting_DataClassificationConfig {
+func (x *CatalogTagSetting) GetSemanticTypes() []*CatalogTagSetting_SemanticType {
 	if x != nil {
-		return x.Configs
+		return x.SemanticTypes
 	}
 	return nil
 }
 
-type SemanticTypeSetting struct {
-	state         protoimpl.MessageState              `protogen:"open.v1"`
-	Types         []*SemanticTypeSetting_SemanticType `protobuf:"bytes,1,rep,name=types,proto3" json:"types,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SemanticTypeSetting) Reset() {
-	*x = SemanticTypeSetting{}
-	mi := &file_v1_setting_service_proto_msgTypes[16]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SemanticTypeSetting) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SemanticTypeSetting) ProtoMessage() {}
-
-func (x *SemanticTypeSetting) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[16]
+func (x *CatalogTagSetting) GetLevels() []*CatalogTagSetting_Level {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SemanticTypeSetting.ProtoReflect.Descriptor instead.
-func (*SemanticTypeSetting) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{16}
-}
-
-func (x *SemanticTypeSetting) GetTypes() []*SemanticTypeSetting_SemanticType {
-	if x != nil {
-		return x.Types
+		return x.Levels
 	}
 	return nil
 }
 
-type Algorithm struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Types that are valid to be assigned to Mask:
-	//
-	//	*Algorithm_FullMask_
-	//	*Algorithm_RangeMask_
-	//	*Algorithm_Md5Mask
-	//	*Algorithm_InnerOuterMask_
-	Mask          isAlgorithm_Mask `protobuf_oneof:"mask"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Algorithm) Reset() {
-	*x = Algorithm{}
-	mi := &file_v1_setting_service_proto_msgTypes[17]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Algorithm) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Algorithm) ProtoMessage() {}
-
-func (x *Algorithm) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[17]
+func (x *CatalogTagSetting) GetCustomTags() []*CatalogTagSetting_CustomTag {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Algorithm.ProtoReflect.Descriptor instead.
-func (*Algorithm) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{17}
-}
-
-func (x *Algorithm) GetMask() isAlgorithm_Mask {
-	if x != nil {
-		return x.Mask
+		return x.CustomTags
 	}
 	return nil
 }
-
-func (x *Algorithm) GetFullMask() *Algorithm_FullMask {
-	if x != nil {
-		if x, ok := x.Mask.(*Algorithm_FullMask_); ok {
-			return x.FullMask
-		}
-	}
-	return nil
-}
-
-func (x *Algorithm) GetRangeMask() *Algorithm_RangeMask {
-	if x != nil {
-		if x, ok := x.Mask.(*Algorithm_RangeMask_); ok {
-			return x.RangeMask
-		}
-	}
-	return nil
-}
-
-func (x *Algorithm) GetMd5Mask() *Algorithm_MD5Mask {
-	if x != nil {
-		if x, ok := x.Mask.(*Algorithm_Md5Mask); ok {
-			return x.Md5Mask
-		}
-	}
-	return nil
-}
-
-func (x *Algorithm) GetInnerOuterMask() *Algorithm_InnerOuterMask {
-	if x != nil {
-		if x, ok := x.Mask.(*Algorithm_InnerOuterMask_); ok {
-			return x.InnerOuterMask
-		}
-	}
-	return nil
-}
-
-type isAlgorithm_Mask interface {
-	isAlgorithm_Mask()
-}
-
-type Algorithm_FullMask_ struct {
-	FullMask *Algorithm_FullMask `protobuf:"bytes,1,opt,name=full_mask,json=fullMask,proto3,oneof"`
-}
-
-type Algorithm_RangeMask_ struct {
-	RangeMask *Algorithm_RangeMask `protobuf:"bytes,2,opt,name=range_mask,json=rangeMask,proto3,oneof"`
-}
-
-type Algorithm_Md5Mask struct {
-	Md5Mask *Algorithm_MD5Mask `protobuf:"bytes,3,opt,name=md5_mask,json=md5Mask,proto3,oneof"`
-}
-
-type Algorithm_InnerOuterMask_ struct {
-	InnerOuterMask *Algorithm_InnerOuterMask `protobuf:"bytes,4,opt,name=inner_outer_mask,json=innerOuterMask,proto3,oneof"`
-}
-
-func (*Algorithm_FullMask_) isAlgorithm_Mask() {}
-
-func (*Algorithm_RangeMask_) isAlgorithm_Mask() {}
-
-func (*Algorithm_Md5Mask) isAlgorithm_Mask() {}
-
-func (*Algorithm_InnerOuterMask_) isAlgorithm_Mask() {}
 
 type AISetting struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
@@ -1913,7 +1709,7 @@ type AISetting struct {
 
 func (x *AISetting) Reset() {
 	*x = AISetting{}
-	mi := &file_v1_setting_service_proto_msgTypes[18]
+	mi := &file_v1_setting_service_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1925,7 +1721,7 @@ func (x *AISetting) String() string {
 func (*AISetting) ProtoMessage() {}
 
 func (x *AISetting) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[18]
+	mi := &file_v1_setting_service_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1938,7 +1734,7 @@ func (x *AISetting) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AISetting.ProtoReflect.Descriptor instead.
 func (*AISetting) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{18}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AISetting) GetEnabled() bool {
@@ -1999,7 +1795,7 @@ type EnvironmentSetting struct {
 
 func (x *EnvironmentSetting) Reset() {
 	*x = EnvironmentSetting{}
-	mi := &file_v1_setting_service_proto_msgTypes[19]
+	mi := &file_v1_setting_service_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2011,7 +1807,7 @@ func (x *EnvironmentSetting) String() string {
 func (*EnvironmentSetting) ProtoMessage() {}
 
 func (x *EnvironmentSetting) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[19]
+	mi := &file_v1_setting_service_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2024,7 +1820,7 @@ func (x *EnvironmentSetting) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnvironmentSetting.ProtoReflect.Descriptor instead.
 func (*EnvironmentSetting) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{19}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *EnvironmentSetting) GetEnvironments() []*EnvironmentSetting_Environment {
@@ -2049,7 +1845,7 @@ type EmailSetting struct {
 
 func (x *EmailSetting) Reset() {
 	*x = EmailSetting{}
-	mi := &file_v1_setting_service_proto_msgTypes[20]
+	mi := &file_v1_setting_service_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2061,7 +1857,7 @@ func (x *EmailSetting) String() string {
 func (*EmailSetting) ProtoMessage() {}
 
 func (x *EmailSetting) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[20]
+	mi := &file_v1_setting_service_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2074,7 +1870,7 @@ func (x *EmailSetting) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EmailSetting.ProtoReflect.Descriptor instead.
 func (*EmailSetting) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{20}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *EmailSetting) GetFrom() string {
@@ -2135,7 +1931,7 @@ type TestEmailSettingRequest struct {
 
 func (x *TestEmailSettingRequest) Reset() {
 	*x = TestEmailSettingRequest{}
-	mi := &file_v1_setting_service_proto_msgTypes[21]
+	mi := &file_v1_setting_service_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2147,7 +1943,7 @@ func (x *TestEmailSettingRequest) String() string {
 func (*TestEmailSettingRequest) ProtoMessage() {}
 
 func (x *TestEmailSettingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[21]
+	mi := &file_v1_setting_service_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2160,7 +1956,7 @@ func (x *TestEmailSettingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestEmailSettingRequest.ProtoReflect.Descriptor instead.
 func (*TestEmailSettingRequest) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{21}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *TestEmailSettingRequest) GetParent() string {
@@ -2194,7 +1990,7 @@ type TestEmailSettingResponse struct {
 
 func (x *TestEmailSettingResponse) Reset() {
 	*x = TestEmailSettingResponse{}
-	mi := &file_v1_setting_service_proto_msgTypes[22]
+	mi := &file_v1_setting_service_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2206,7 +2002,7 @@ func (x *TestEmailSettingResponse) String() string {
 func (*TestEmailSettingResponse) ProtoMessage() {}
 
 func (x *TestEmailSettingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[22]
+	mi := &file_v1_setting_service_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2219,7 +2015,7 @@ func (x *TestEmailSettingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestEmailSettingResponse.ProtoReflect.Descriptor instead.
 func (*TestEmailSettingResponse) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{22}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *TestEmailSettingResponse) GetSuccess() bool {
@@ -2245,7 +2041,7 @@ type AppIMSetting_Slack struct {
 
 func (x *AppIMSetting_Slack) Reset() {
 	*x = AppIMSetting_Slack{}
-	mi := &file_v1_setting_service_proto_msgTypes[23]
+	mi := &file_v1_setting_service_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2257,7 +2053,7 @@ func (x *AppIMSetting_Slack) String() string {
 func (*AppIMSetting_Slack) ProtoMessage() {}
 
 func (x *AppIMSetting_Slack) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[23]
+	mi := &file_v1_setting_service_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2290,7 +2086,7 @@ type AppIMSetting_Feishu struct {
 
 func (x *AppIMSetting_Feishu) Reset() {
 	*x = AppIMSetting_Feishu{}
-	mi := &file_v1_setting_service_proto_msgTypes[24]
+	mi := &file_v1_setting_service_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2302,7 +2098,7 @@ func (x *AppIMSetting_Feishu) String() string {
 func (*AppIMSetting_Feishu) ProtoMessage() {}
 
 func (x *AppIMSetting_Feishu) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[24]
+	mi := &file_v1_setting_service_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2343,7 +2139,7 @@ type AppIMSetting_Wecom struct {
 
 func (x *AppIMSetting_Wecom) Reset() {
 	*x = AppIMSetting_Wecom{}
-	mi := &file_v1_setting_service_proto_msgTypes[25]
+	mi := &file_v1_setting_service_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2355,7 +2151,7 @@ func (x *AppIMSetting_Wecom) String() string {
 func (*AppIMSetting_Wecom) ProtoMessage() {}
 
 func (x *AppIMSetting_Wecom) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[25]
+	mi := &file_v1_setting_service_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2402,7 +2198,7 @@ type AppIMSetting_Lark struct {
 
 func (x *AppIMSetting_Lark) Reset() {
 	*x = AppIMSetting_Lark{}
-	mi := &file_v1_setting_service_proto_msgTypes[26]
+	mi := &file_v1_setting_service_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2414,7 +2210,7 @@ func (x *AppIMSetting_Lark) String() string {
 func (*AppIMSetting_Lark) ProtoMessage() {}
 
 func (x *AppIMSetting_Lark) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[26]
+	mi := &file_v1_setting_service_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2455,7 +2251,7 @@ type AppIMSetting_DingTalk struct {
 
 func (x *AppIMSetting_DingTalk) Reset() {
 	*x = AppIMSetting_DingTalk{}
-	mi := &file_v1_setting_service_proto_msgTypes[27]
+	mi := &file_v1_setting_service_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2467,7 +2263,7 @@ func (x *AppIMSetting_DingTalk) String() string {
 func (*AppIMSetting_DingTalk) ProtoMessage() {}
 
 func (x *AppIMSetting_DingTalk) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[27]
+	mi := &file_v1_setting_service_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2518,7 +2314,7 @@ type AppIMSetting_Teams struct {
 
 func (x *AppIMSetting_Teams) Reset() {
 	*x = AppIMSetting_Teams{}
-	mi := &file_v1_setting_service_proto_msgTypes[28]
+	mi := &file_v1_setting_service_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2530,7 +2326,7 @@ func (x *AppIMSetting_Teams) String() string {
 func (*AppIMSetting_Teams) ProtoMessage() {}
 
 func (x *AppIMSetting_Teams) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[28]
+	mi := &file_v1_setting_service_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2585,7 +2381,7 @@ type AppIMSetting_IMSetting struct {
 
 func (x *AppIMSetting_IMSetting) Reset() {
 	*x = AppIMSetting_IMSetting{}
-	mi := &file_v1_setting_service_proto_msgTypes[29]
+	mi := &file_v1_setting_service_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2597,7 +2393,7 @@ func (x *AppIMSetting_IMSetting) String() string {
 func (*AppIMSetting_IMSetting) ProtoMessage() {}
 
 func (x *AppIMSetting_IMSetting) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[29]
+	mi := &file_v1_setting_service_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2743,7 +2539,7 @@ type WorkspaceProfileSetting_PasswordRestriction struct {
 
 func (x *WorkspaceProfileSetting_PasswordRestriction) Reset() {
 	*x = WorkspaceProfileSetting_PasswordRestriction{}
-	mi := &file_v1_setting_service_proto_msgTypes[30]
+	mi := &file_v1_setting_service_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2755,7 +2551,7 @@ func (x *WorkspaceProfileSetting_PasswordRestriction) String() string {
 func (*WorkspaceProfileSetting_PasswordRestriction) ProtoMessage() {}
 
 func (x *WorkspaceProfileSetting_PasswordRestriction) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[30]
+	mi := &file_v1_setting_service_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2830,7 +2626,7 @@ type Announcement_AnnouncementTheme struct {
 
 func (x *Announcement_AnnouncementTheme) Reset() {
 	*x = Announcement_AnnouncementTheme{}
-	mi := &file_v1_setting_service_proto_msgTypes[32]
+	mi := &file_v1_setting_service_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2842,7 +2638,7 @@ func (x *Announcement_AnnouncementTheme) String() string {
 func (*Announcement_AnnouncementTheme) ProtoMessage() {}
 
 func (x *Announcement_AnnouncementTheme) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[32]
+	mi := &file_v1_setting_service_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2910,7 +2706,7 @@ type WorkspaceApprovalSetting_Rule struct {
 
 func (x *WorkspaceApprovalSetting_Rule) Reset() {
 	*x = WorkspaceApprovalSetting_Rule{}
-	mi := &file_v1_setting_service_proto_msgTypes[33]
+	mi := &file_v1_setting_service_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2922,7 +2718,7 @@ func (x *WorkspaceApprovalSetting_Rule) String() string {
 func (*WorkspaceApprovalSetting_Rule) ProtoMessage() {}
 
 func (x *WorkspaceApprovalSetting_Rule) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[33]
+	mi := &file_v1_setting_service_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2959,35 +2755,38 @@ func (x *WorkspaceApprovalSetting_Rule) GetSource() WorkspaceApprovalSetting_Rul
 	return WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED
 }
 
-type DataClassificationSetting_DataClassificationConfig struct {
+// A semantic type names the kind of data a column holds, such as an email
+// address. Masking rules match it through resource.tags.bb.semantic_type.
+type CatalogTagSetting_SemanticType struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// id is the uuid for classification. Each project can chose one classification config.
-	Id    string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The ID that catalogs attach as the "bb.semantic_type" tag value. IDs
+	// starting with "bb." are reserved for the read-only built-in types.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The title of the semantic type. It must not be empty.
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	// levels is user defined level list for classification.
-	Levels []*DataClassificationSetting_DataClassificationConfig_Level `protobuf:"bytes,3,rep,name=levels,proto3" json:"levels,omitempty"`
-	// classification is the id - DataClassification map.
-	// The id should in [0-9]+-[0-9]+-[0-9]+ format.
-	Classification map[string]*DataClassificationSetting_DataClassificationConfig_DataClassification `protobuf:"bytes,4,rep,name=classification,proto3" json:"classification,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The description of the semantic type.
+	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	// The icon, either an emoji or a base64 encoded image.
+	Icon          string `protobuf:"bytes,4,opt,name=icon,proto3" json:"icon,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
-func (x *DataClassificationSetting_DataClassificationConfig) Reset() {
-	*x = DataClassificationSetting_DataClassificationConfig{}
-	mi := &file_v1_setting_service_proto_msgTypes[34]
+func (x *CatalogTagSetting_SemanticType) Reset() {
+	*x = CatalogTagSetting_SemanticType{}
+	mi := &file_v1_setting_service_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DataClassificationSetting_DataClassificationConfig) String() string {
+func (x *CatalogTagSetting_SemanticType) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DataClassificationSetting_DataClassificationConfig) ProtoMessage() {}
+func (*CatalogTagSetting_SemanticType) ProtoMessage() {}
 
-func (x *DataClassificationSetting_DataClassificationConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[34]
+func (x *CatalogTagSetting_SemanticType) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_setting_service_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2998,258 +2797,66 @@ func (x *DataClassificationSetting_DataClassificationConfig) ProtoReflect() prot
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DataClassificationSetting_DataClassificationConfig.ProtoReflect.Descriptor instead.
-func (*DataClassificationSetting_DataClassificationConfig) Descriptor() ([]byte, []int) {
+// Deprecated: Use CatalogTagSetting_SemanticType.ProtoReflect.Descriptor instead.
+func (*CatalogTagSetting_SemanticType) Descriptor() ([]byte, []int) {
 	return file_v1_setting_service_proto_rawDescGZIP(), []int{15, 0}
 }
 
-func (x *DataClassificationSetting_DataClassificationConfig) GetId() string {
+func (x *CatalogTagSetting_SemanticType) GetId() string {
 	if x != nil {
 		return x.Id
 	}
 	return ""
 }
 
-func (x *DataClassificationSetting_DataClassificationConfig) GetTitle() string {
+func (x *CatalogTagSetting_SemanticType) GetTitle() string {
 	if x != nil {
 		return x.Title
 	}
 	return ""
 }
 
-func (x *DataClassificationSetting_DataClassificationConfig) GetLevels() []*DataClassificationSetting_DataClassificationConfig_Level {
-	if x != nil {
-		return x.Levels
-	}
-	return nil
-}
-
-func (x *DataClassificationSetting_DataClassificationConfig) GetClassification() map[string]*DataClassificationSetting_DataClassificationConfig_DataClassification {
-	if x != nil {
-		return x.Classification
-	}
-	return nil
-}
-
-type DataClassificationSetting_DataClassificationConfig_Level struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Title string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	// The numeric level for ordering. Higher = more sensitive.
-	Level         int32 `protobuf:"varint,4,opt,name=level,proto3" json:"level,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *DataClassificationSetting_DataClassificationConfig_Level) Reset() {
-	*x = DataClassificationSetting_DataClassificationConfig_Level{}
-	mi := &file_v1_setting_service_proto_msgTypes[35]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *DataClassificationSetting_DataClassificationConfig_Level) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*DataClassificationSetting_DataClassificationConfig_Level) ProtoMessage() {}
-
-func (x *DataClassificationSetting_DataClassificationConfig_Level) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[35]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use DataClassificationSetting_DataClassificationConfig_Level.ProtoReflect.Descriptor instead.
-func (*DataClassificationSetting_DataClassificationConfig_Level) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{15, 0, 0}
-}
-
-func (x *DataClassificationSetting_DataClassificationConfig_Level) GetTitle() string {
-	if x != nil {
-		return x.Title
-	}
-	return ""
-}
-
-func (x *DataClassificationSetting_DataClassificationConfig_Level) GetLevel() int32 {
-	if x != nil {
-		return x.Level
-	}
-	return 0
-}
-
-type DataClassificationSetting_DataClassificationConfig_DataClassification struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// id is the classification id in [0-9]+-[0-9]+-[0-9]+ format.
-	Id    string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	// The sensitivity level. Maps to Level.level.
-	Level         *int32 `protobuf:"varint,4,opt,name=level,proto3,oneof" json:"level,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *DataClassificationSetting_DataClassificationConfig_DataClassification) Reset() {
-	*x = DataClassificationSetting_DataClassificationConfig_DataClassification{}
-	mi := &file_v1_setting_service_proto_msgTypes[36]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *DataClassificationSetting_DataClassificationConfig_DataClassification) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*DataClassificationSetting_DataClassificationConfig_DataClassification) ProtoMessage() {}
-
-func (x *DataClassificationSetting_DataClassificationConfig_DataClassification) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[36]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use DataClassificationSetting_DataClassificationConfig_DataClassification.ProtoReflect.Descriptor instead.
-func (*DataClassificationSetting_DataClassificationConfig_DataClassification) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{15, 0, 1}
-}
-
-func (x *DataClassificationSetting_DataClassificationConfig_DataClassification) GetId() string {
-	if x != nil {
-		return x.Id
-	}
-	return ""
-}
-
-func (x *DataClassificationSetting_DataClassificationConfig_DataClassification) GetTitle() string {
-	if x != nil {
-		return x.Title
-	}
-	return ""
-}
-
-func (x *DataClassificationSetting_DataClassificationConfig_DataClassification) GetLevel() int32 {
-	if x != nil && x.Level != nil {
-		return *x.Level
-	}
-	return 0
-}
-
-type SemanticTypeSetting_SemanticType struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// id is the uuid for semantic type.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// the title of the semantic type, it should not be empty.
-	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	// the description of the semantic type, it can be empty.
-	Description string     `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	Algorithm   *Algorithm `protobuf:"bytes,6,opt,name=algorithm,proto3" json:"algorithm,omitempty"`
-	// icon is the icon for semantic type, it can be emoji or base64 encoded image.
-	Icon          string `protobuf:"bytes,7,opt,name=icon,proto3" json:"icon,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SemanticTypeSetting_SemanticType) Reset() {
-	*x = SemanticTypeSetting_SemanticType{}
-	mi := &file_v1_setting_service_proto_msgTypes[38]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SemanticTypeSetting_SemanticType) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SemanticTypeSetting_SemanticType) ProtoMessage() {}
-
-func (x *SemanticTypeSetting_SemanticType) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[38]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SemanticTypeSetting_SemanticType.ProtoReflect.Descriptor instead.
-func (*SemanticTypeSetting_SemanticType) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{16, 0}
-}
-
-func (x *SemanticTypeSetting_SemanticType) GetId() string {
-	if x != nil {
-		return x.Id
-	}
-	return ""
-}
-
-func (x *SemanticTypeSetting_SemanticType) GetTitle() string {
-	if x != nil {
-		return x.Title
-	}
-	return ""
-}
-
-func (x *SemanticTypeSetting_SemanticType) GetDescription() string {
+func (x *CatalogTagSetting_SemanticType) GetDescription() string {
 	if x != nil {
 		return x.Description
 	}
 	return ""
 }
 
-func (x *SemanticTypeSetting_SemanticType) GetAlgorithm() *Algorithm {
-	if x != nil {
-		return x.Algorithm
-	}
-	return nil
-}
-
-func (x *SemanticTypeSetting_SemanticType) GetIcon() string {
+func (x *CatalogTagSetting_SemanticType) GetIcon() string {
 	if x != nil {
 		return x.Icon
 	}
 	return ""
 }
 
-type Algorithm_FullMask struct {
+// A sensitivity level. Masking rules match it through resource.tags.bb.level.
+type CatalogTagSetting_Level struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// substitution is the string used to replace the original value, the
-	// max length of the string is 16 bytes.
-	Substitution  string `protobuf:"bytes,1,opt,name=substitution,proto3" json:"substitution,omitempty"`
+	// The sensitivity rank. Levels are unique and consecutive from 1, and a
+	// higher level is more sensitive.
+	Level int32 `protobuf:"varint,1,opt,name=level,proto3" json:"level,omitempty"`
+	// The title of the level, such as "Confidential".
+	Title         string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *Algorithm_FullMask) Reset() {
-	*x = Algorithm_FullMask{}
-	mi := &file_v1_setting_service_proto_msgTypes[39]
+func (x *CatalogTagSetting_Level) Reset() {
+	*x = CatalogTagSetting_Level{}
+	mi := &file_v1_setting_service_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *Algorithm_FullMask) String() string {
+func (x *CatalogTagSetting_Level) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*Algorithm_FullMask) ProtoMessage() {}
+func (*CatalogTagSetting_Level) ProtoMessage() {}
 
-func (x *Algorithm_FullMask) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[39]
+func (x *CatalogTagSetting_Level) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_setting_service_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3260,42 +2867,54 @@ func (x *Algorithm_FullMask) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use Algorithm_FullMask.ProtoReflect.Descriptor instead.
-func (*Algorithm_FullMask) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{17, 0}
+// Deprecated: Use CatalogTagSetting_Level.ProtoReflect.Descriptor instead.
+func (*CatalogTagSetting_Level) Descriptor() ([]byte, []int) {
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{15, 1}
 }
 
-func (x *Algorithm_FullMask) GetSubstitution() string {
+func (x *CatalogTagSetting_Level) GetLevel() int32 {
 	if x != nil {
-		return x.Substitution
+		return x.Level
+	}
+	return 0
+}
+
+func (x *CatalogTagSetting_Level) GetTitle() string {
+	if x != nil {
+		return x.Title
 	}
 	return ""
 }
 
-type Algorithm_RangeMask struct {
+// A workspace-defined tag whose value is one of a fixed set of strings.
+type CatalogTagSetting_CustomTag struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// We store it as a repeated field to face the fact that the original value may have multiple parts should be masked.
-	// But frontend can be started with a single rule easily.
-	Slices        []*Algorithm_RangeMask_Slice `protobuf:"bytes,1,rep,name=slices,proto3" json:"slices,omitempty"`
+	// The tag key, such as "classification". It must not be empty, contain
+	// ".", or be "bb".
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// The title of the tag.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// The values the tag accepts: non-empty, distinct strings.
+	AllowedValues []string `protobuf:"bytes,3,rep,name=allowed_values,json=allowedValues,proto3" json:"allowed_values,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *Algorithm_RangeMask) Reset() {
-	*x = Algorithm_RangeMask{}
-	mi := &file_v1_setting_service_proto_msgTypes[40]
+func (x *CatalogTagSetting_CustomTag) Reset() {
+	*x = CatalogTagSetting_CustomTag{}
+	mi := &file_v1_setting_service_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *Algorithm_RangeMask) String() string {
+func (x *CatalogTagSetting_CustomTag) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*Algorithm_RangeMask) ProtoMessage() {}
+func (*CatalogTagSetting_CustomTag) ProtoMessage() {}
 
-func (x *Algorithm_RangeMask) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[40]
+func (x *CatalogTagSetting_CustomTag) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_setting_service_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3306,195 +2925,30 @@ func (x *Algorithm_RangeMask) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use Algorithm_RangeMask.ProtoReflect.Descriptor instead.
-func (*Algorithm_RangeMask) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{17, 1}
+// Deprecated: Use CatalogTagSetting_CustomTag.ProtoReflect.Descriptor instead.
+func (*CatalogTagSetting_CustomTag) Descriptor() ([]byte, []int) {
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{15, 2}
 }
 
-func (x *Algorithm_RangeMask) GetSlices() []*Algorithm_RangeMask_Slice {
+func (x *CatalogTagSetting_CustomTag) GetKey() string {
 	if x != nil {
-		return x.Slices
+		return x.Key
+	}
+	return ""
+}
+
+func (x *CatalogTagSetting_CustomTag) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *CatalogTagSetting_CustomTag) GetAllowedValues() []string {
+	if x != nil {
+		return x.AllowedValues
 	}
 	return nil
-}
-
-type Algorithm_MD5Mask struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// salt is the salt value to generate a different hash that with the word alone.
-	Salt          string `protobuf:"bytes,1,opt,name=salt,proto3" json:"salt,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Algorithm_MD5Mask) Reset() {
-	*x = Algorithm_MD5Mask{}
-	mi := &file_v1_setting_service_proto_msgTypes[41]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Algorithm_MD5Mask) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Algorithm_MD5Mask) ProtoMessage() {}
-
-func (x *Algorithm_MD5Mask) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[41]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Algorithm_MD5Mask.ProtoReflect.Descriptor instead.
-func (*Algorithm_MD5Mask) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{17, 2}
-}
-
-func (x *Algorithm_MD5Mask) GetSalt() string {
-	if x != nil {
-		return x.Salt
-	}
-	return ""
-}
-
-type Algorithm_InnerOuterMask struct {
-	state         protoimpl.MessageState            `protogen:"open.v1"`
-	PrefixLen     int32                             `protobuf:"varint,1,opt,name=prefix_len,json=prefixLen,proto3" json:"prefix_len,omitempty"`
-	SuffixLen     int32                             `protobuf:"varint,2,opt,name=suffix_len,json=suffixLen,proto3" json:"suffix_len,omitempty"`
-	Type          Algorithm_InnerOuterMask_MaskType `protobuf:"varint,3,opt,name=type,proto3,enum=bytebase.v1.Algorithm_InnerOuterMask_MaskType" json:"type,omitempty"`
-	Substitution  string                            `protobuf:"bytes,4,opt,name=substitution,proto3" json:"substitution,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Algorithm_InnerOuterMask) Reset() {
-	*x = Algorithm_InnerOuterMask{}
-	mi := &file_v1_setting_service_proto_msgTypes[42]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Algorithm_InnerOuterMask) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Algorithm_InnerOuterMask) ProtoMessage() {}
-
-func (x *Algorithm_InnerOuterMask) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[42]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Algorithm_InnerOuterMask.ProtoReflect.Descriptor instead.
-func (*Algorithm_InnerOuterMask) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{17, 3}
-}
-
-func (x *Algorithm_InnerOuterMask) GetPrefixLen() int32 {
-	if x != nil {
-		return x.PrefixLen
-	}
-	return 0
-}
-
-func (x *Algorithm_InnerOuterMask) GetSuffixLen() int32 {
-	if x != nil {
-		return x.SuffixLen
-	}
-	return 0
-}
-
-func (x *Algorithm_InnerOuterMask) GetType() Algorithm_InnerOuterMask_MaskType {
-	if x != nil {
-		return x.Type
-	}
-	return Algorithm_InnerOuterMask_MASK_TYPE_UNSPECIFIED
-}
-
-func (x *Algorithm_InnerOuterMask) GetSubstitution() string {
-	if x != nil {
-		return x.Substitution
-	}
-	return ""
-}
-
-type Algorithm_RangeMask_Slice struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// start is the start character index (0-based) of the original value, should be less than end.
-	// Uses character indices (not byte offsets) for display-oriented masking.
-	// Example: For "你好world", character index 2 refers to 'w' (the 3rd character).
-	Start int32 `protobuf:"varint,1,opt,name=start,proto3" json:"start,omitempty"`
-	// end is the end character index (exclusive) of the original value.
-	// Uses character indices (not byte offsets) for display-oriented masking.
-	End int32 `protobuf:"varint,2,opt,name=end,proto3" json:"end,omitempty"`
-	// substitution is the string used to replace the OriginalValue[start:end).
-	Substitution  string `protobuf:"bytes,3,opt,name=substitution,proto3" json:"substitution,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Algorithm_RangeMask_Slice) Reset() {
-	*x = Algorithm_RangeMask_Slice{}
-	mi := &file_v1_setting_service_proto_msgTypes[43]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Algorithm_RangeMask_Slice) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Algorithm_RangeMask_Slice) ProtoMessage() {}
-
-func (x *Algorithm_RangeMask_Slice) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[43]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Algorithm_RangeMask_Slice.ProtoReflect.Descriptor instead.
-func (*Algorithm_RangeMask_Slice) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{17, 1, 0}
-}
-
-func (x *Algorithm_RangeMask_Slice) GetStart() int32 {
-	if x != nil {
-		return x.Start
-	}
-	return 0
-}
-
-func (x *Algorithm_RangeMask_Slice) GetEnd() int32 {
-	if x != nil {
-		return x.End
-	}
-	return 0
-}
-
-func (x *Algorithm_RangeMask_Slice) GetSubstitution() string {
-	if x != nil {
-		return x.Substitution
-	}
-	return ""
 }
 
 type EnvironmentSetting_Environment struct {
@@ -3517,7 +2971,7 @@ type EnvironmentSetting_Environment struct {
 
 func (x *EnvironmentSetting_Environment) Reset() {
 	*x = EnvironmentSetting_Environment{}
-	mi := &file_v1_setting_service_proto_msgTypes[44]
+	mi := &file_v1_setting_service_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3529,7 +2983,7 @@ func (x *EnvironmentSetting_Environment) String() string {
 func (*EnvironmentSetting_Environment) ProtoMessage() {}
 
 func (x *EnvironmentSetting_Environment) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[44]
+	mi := &file_v1_setting_service_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3542,7 +2996,7 @@ func (x *EnvironmentSetting_Environment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnvironmentSetting_Environment.ProtoReflect.Descriptor instead.
 func (*EnvironmentSetting_Environment) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{19, 0}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{17, 0}
 }
 
 func (x *EnvironmentSetting_Environment) GetName() string {
@@ -3594,7 +3048,7 @@ type EmailSetting_SMTPConfig struct {
 
 func (x *EmailSetting_SMTPConfig) Reset() {
 	*x = EmailSetting_SMTPConfig{}
-	mi := &file_v1_setting_service_proto_msgTypes[46]
+	mi := &file_v1_setting_service_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3606,7 +3060,7 @@ func (x *EmailSetting_SMTPConfig) String() string {
 func (*EmailSetting_SMTPConfig) ProtoMessage() {}
 
 func (x *EmailSetting_SMTPConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[46]
+	mi := &file_v1_setting_service_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3619,7 +3073,7 @@ func (x *EmailSetting_SMTPConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EmailSetting_SMTPConfig.ProtoReflect.Descriptor instead.
 func (*EmailSetting_SMTPConfig) Descriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{20, 0}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{18, 0}
 }
 
 func (x *EmailSetting_SMTPConfig) GetHost() string {
@@ -3682,39 +3136,37 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\x12#\n" +
 	"\rallow_missing\x18\x03 \x01(\bR\fallowMissing\x12;\n" +
 	"\vupdate_mask\x18\x04 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\"\xd8\x02\n" +
+	"updateMask\"\xee\x02\n" +
 	"\aSetting\x12\x18\n" +
 	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x125\n" +
-	"\x05value\x18\x02 \x01(\v2\x19.bytebase.v1.SettingValueB\x04\xe2A\x01\x02R\x05value\"\xcc\x01\n" +
+	"\x05value\x18\x02 \x01(\v2\x19.bytebase.v1.SettingValueB\x04\xe2A\x01\x02R\x05value\"\xe2\x01\n" +
 	"\vSettingName\x12\x1c\n" +
 	"\x18SETTING_NAME_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11WORKSPACE_PROFILE\x10\x01\x12\x16\n" +
 	"\x12WORKSPACE_APPROVAL\x10\x02\x12\n" +
 	"\n" +
 	"\x06APP_IM\x10\x03\x12\x06\n" +
-	"\x02AI\x10\x04\x12\x17\n" +
-	"\x13DATA_CLASSIFICATION\x10\x05\x12\x12\n" +
-	"\x0eSEMANTIC_TYPES\x10\x06\x12\x0f\n" +
+	"\x02AI\x10\x04\x12\x0f\n" +
 	"\vENVIRONMENT\x10\a\x12\t\n" +
 	"\x05EMAIL\x10\b\x12\a\n" +
 	"\x03MCP\x10\t\x12\n" +
 	"\n" +
 	"\x06EXPORT\x10\n" +
-	":-\xeaA*\n" +
-	"\x14bytebase.com/Setting\x12\x12settings/{setting}\"\xa1\x05\n" +
+	"\x12\x10\n" +
+	"\fCATALOG_TAGS\x10\v\"\x04\b\x05\x10\x05\"\x04\b\x06\x10\x06*\x13DATA_CLASSIFICATION*\x0eSEMANTIC_TYPES:-\xeaA*\n" +
+	"\x14bytebase.com/Setting\x12\x12settings/{setting}\"\xf2\x04\n" +
 	"\fSettingValue\x122\n" +
 	"\x06app_im\x18\x01 \x01(\v2\x19.bytebase.v1.AppIMSettingH\x00R\x05appIm\x12S\n" +
 	"\x11workspace_profile\x18\x02 \x01(\v2$.bytebase.v1.WorkspaceProfileSettingH\x00R\x10workspaceProfile\x12V\n" +
-	"\x12workspace_approval\x18\x03 \x01(\v2%.bytebase.v1.WorkspaceApprovalSettingH\x00R\x11workspaceApproval\x12Y\n" +
-	"\x13data_classification\x18\x04 \x01(\v2&.bytebase.v1.DataClassificationSettingH\x00R\x12dataClassification\x12G\n" +
-	"\rsemantic_type\x18\x05 \x01(\v2 .bytebase.v1.SemanticTypeSettingH\x00R\fsemanticType\x12(\n" +
+	"\x12workspace_approval\x18\x03 \x01(\v2%.bytebase.v1.WorkspaceApprovalSettingH\x00R\x11workspaceApproval\x12(\n" +
 	"\x02ai\x18\x06 \x01(\v2\x16.bytebase.v1.AISettingH\x00R\x02ai\x12C\n" +
 	"\venvironment\x18\a \x01(\v2\x1f.bytebase.v1.EnvironmentSettingH\x00R\venvironment\x121\n" +
 	"\x05email\x18\b \x01(\v2\x19.bytebase.v1.EmailSettingH\x00R\x05email\x12+\n" +
 	"\x03mcp\x18\t \x01(\v2\x17.bytebase.v1.MCPSettingH\x00R\x03mcp\x124\n" +
 	"\x06export\x18\n" +
-	" \x01(\v2\x1a.bytebase.v1.ExportSettingH\x00R\x06exportB\a\n" +
-	"\x05value\"O\n" +
+	" \x01(\v2\x1a.bytebase.v1.ExportSettingH\x00R\x06export\x12C\n" +
+	"\fcatalog_tags\x18\v \x01(\v2\x1e.bytebase.v1.CatalogTagSettingH\x00R\vcatalogTagsB\a\n" +
+	"\x05valueJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x13data_classificationR\rsemantic_type\"O\n" +
 	"\rExportSetting\x12>\n" +
 	"\n" +
 	"sharepoint\x18\x01 \x01(\v2\x1e.bytebase.v1.SharePointSettingR\n" +
@@ -3835,61 +3287,24 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x0fCHANGE_DATABASE\x10\x01\x12\x13\n" +
 	"\x0fCREATE_DATABASE\x10\x02\x12\x10\n" +
 	"\fREQUEST_ROLE\x10\x04\x12\x12\n" +
-	"\x0eREQUEST_ACCESS\x10\x05\"\x04\b\x03\x10\x03*\vEXPORT_DATA\"\xd5\x05\n" +
-	"\x19DataClassificationSetting\x12Y\n" +
-	"\aconfigs\x18\x01 \x03(\v2?.bytebase.v1.DataClassificationSetting.DataClassificationConfigR\aconfigs\x1a\xdc\x04\n" +
-	"\x18DataClassificationConfig\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\x12]\n" +
-	"\x06levels\x18\x03 \x03(\v2E.bytebase.v1.DataClassificationSetting.DataClassificationConfig.LevelR\x06levels\x12{\n" +
-	"\x0eclassification\x18\x04 \x03(\v2S.bytebase.v1.DataClassificationSetting.DataClassificationConfig.ClassificationEntryR\x0eclassification\x1a?\n" +
-	"\x05Level\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
-	"\x05level\x18\x04 \x01(\x05R\x05levelJ\x04\b\x01\x10\x02J\x04\b\x03\x10\x04\x1ae\n" +
-	"\x12DataClassification\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\x12\x19\n" +
-	"\x05level\x18\x04 \x01(\x05H\x00R\x05level\x88\x01\x01B\b\n" +
-	"\x06_levelJ\x04\b\x03\x10\x04\x1a\x95\x01\n" +
-	"\x13ClassificationEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12h\n" +
-	"\x05value\x18\x02 \x01(\v2R.bytebase.v1.DataClassificationSetting.DataClassificationConfig.DataClassificationR\x05value:\x028\x01\"\x83\x02\n" +
-	"\x13SemanticTypeSetting\x12C\n" +
-	"\x05types\x18\x01 \x03(\v2-.bytebase.v1.SemanticTypeSetting.SemanticTypeR\x05types\x1a\xa6\x01\n" +
+	"\x0eREQUEST_ACCESS\x10\x05\"\x04\b\x03\x10\x03*\vEXPORT_DATA\"\xed\x03\n" +
+	"\x11CatalogTagSetting\x12R\n" +
+	"\x0esemantic_types\x18\x01 \x03(\v2+.bytebase.v1.CatalogTagSetting.SemanticTypeR\rsemanticTypes\x12<\n" +
+	"\x06levels\x18\x02 \x03(\v2$.bytebase.v1.CatalogTagSetting.LevelR\x06levels\x12I\n" +
+	"\vcustom_tags\x18\x03 \x03(\v2(.bytebase.v1.CatalogTagSetting.CustomTagR\n" +
+	"customTags\x1aj\n" +
 	"\fSemanticType\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\x124\n" +
-	"\talgorithm\x18\x06 \x01(\v2\x16.bytebase.v1.AlgorithmR\talgorithm\x12\x12\n" +
-	"\x04icon\x18\a \x01(\tR\x04iconJ\x04\b\x04\x10\x06\"\x8e\x06\n" +
-	"\tAlgorithm\x12>\n" +
-	"\tfull_mask\x18\x01 \x01(\v2\x1f.bytebase.v1.Algorithm.FullMaskH\x00R\bfullMask\x12A\n" +
-	"\n" +
-	"range_mask\x18\x02 \x01(\v2 .bytebase.v1.Algorithm.RangeMaskH\x00R\trangeMask\x12;\n" +
-	"\bmd5_mask\x18\x03 \x01(\v2\x1e.bytebase.v1.Algorithm.MD5MaskH\x00R\amd5Mask\x12Q\n" +
-	"\x10inner_outer_mask\x18\x04 \x01(\v2%.bytebase.v1.Algorithm.InnerOuterMaskH\x00R\x0einnerOuterMask\x1a.\n" +
-	"\bFullMask\x12\"\n" +
-	"\fsubstitution\x18\x01 \x01(\tR\fsubstitution\x1a\xa0\x01\n" +
-	"\tRangeMask\x12>\n" +
-	"\x06slices\x18\x01 \x03(\v2&.bytebase.v1.Algorithm.RangeMask.SliceR\x06slices\x1aS\n" +
-	"\x05Slice\x12\x14\n" +
-	"\x05start\x18\x01 \x01(\x05R\x05start\x12\x10\n" +
-	"\x03end\x18\x02 \x01(\x05R\x03end\x12\"\n" +
-	"\fsubstitution\x18\x03 \x01(\tR\fsubstitution\x1a\x1d\n" +
-	"\aMD5Mask\x12\x12\n" +
-	"\x04salt\x18\x01 \x01(\tR\x04salt\x1a\xf3\x01\n" +
-	"\x0eInnerOuterMask\x12\x1d\n" +
-	"\n" +
-	"prefix_len\x18\x01 \x01(\x05R\tprefixLen\x12\x1d\n" +
-	"\n" +
-	"suffix_len\x18\x02 \x01(\x05R\tsuffixLen\x12B\n" +
-	"\x04type\x18\x03 \x01(\x0e2..bytebase.v1.Algorithm.InnerOuterMask.MaskTypeR\x04type\x12\"\n" +
-	"\fsubstitution\x18\x04 \x01(\tR\fsubstitution\";\n" +
-	"\bMaskType\x12\x19\n" +
-	"\x15MASK_TYPE_UNSPECIFIED\x10\x00\x12\t\n" +
-	"\x05INNER\x10\x01\x12\t\n" +
-	"\x05OUTER\x10\x02B\x06\n" +
-	"\x04mask\"\xd8\x02\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x12\n" +
+	"\x04icon\x18\x04 \x01(\tR\x04icon\x1a3\n" +
+	"\x05Level\x12\x14\n" +
+	"\x05level\x18\x01 \x01(\x05R\x05level\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x1aZ\n" +
+	"\tCustomTag\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12%\n" +
+	"\x0eallowed_values\x18\x03 \x03(\tR\rallowedValues\"\xd8\x02\n" +
 	"\tAISetting\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12;\n" +
 	"\bprovider\x18\x02 \x01(\x0e2\x1f.bytebase.v1.AISetting.ProviderR\bprovider\x12\x1a\n" +
@@ -3980,152 +3395,132 @@ func file_v1_setting_service_proto_rawDescGZIP() []byte {
 	return file_v1_setting_service_proto_rawDescData
 }
 
-var file_v1_setting_service_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_v1_setting_service_proto_msgTypes = make([]protoimpl.MessageInfo, 47)
+var file_v1_setting_service_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
+var file_v1_setting_service_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_v1_setting_service_proto_goTypes = []any{
 	(DatabaseChangeMode)(0),                             // 0: bytebase.v1.DatabaseChangeMode
 	(Setting_SettingName)(0),                            // 1: bytebase.v1.Setting.SettingName
 	(MCPSetting_Capability)(0),                          // 2: bytebase.v1.MCPSetting.Capability
 	(WorkspaceApprovalSetting_Rule_Source)(0),           // 3: bytebase.v1.WorkspaceApprovalSetting.Rule.Source
-	(Algorithm_InnerOuterMask_MaskType)(0),              // 4: bytebase.v1.Algorithm.InnerOuterMask.MaskType
-	(AISetting_Provider)(0),                             // 5: bytebase.v1.AISetting.Provider
-	(EmailSetting_Type)(0),                              // 6: bytebase.v1.EmailSetting.Type
-	(EmailSetting_SMTPConfig_Encryption)(0),             // 7: bytebase.v1.EmailSetting.SMTPConfig.Encryption
-	(EmailSetting_SMTPConfig_Authentication)(0),         // 8: bytebase.v1.EmailSetting.SMTPConfig.Authentication
-	(*ListSettingsRequest)(nil),                         // 9: bytebase.v1.ListSettingsRequest
-	(*ListSettingsResponse)(nil),                        // 10: bytebase.v1.ListSettingsResponse
-	(*GetSettingRequest)(nil),                           // 11: bytebase.v1.GetSettingRequest
-	(*GetSettingResponse)(nil),                          // 12: bytebase.v1.GetSettingResponse
-	(*UpdateSettingRequest)(nil),                        // 13: bytebase.v1.UpdateSettingRequest
-	(*Setting)(nil),                                     // 14: bytebase.v1.Setting
-	(*SettingValue)(nil),                                // 15: bytebase.v1.SettingValue
-	(*ExportSetting)(nil),                               // 16: bytebase.v1.ExportSetting
-	(*SharePointSetting)(nil),                           // 17: bytebase.v1.SharePointSetting
-	(*AppIMSetting)(nil),                                // 18: bytebase.v1.AppIMSetting
-	(*WorkspaceProfileSetting)(nil),                     // 19: bytebase.v1.WorkspaceProfileSetting
-	(*MCPSetting)(nil),                                  // 20: bytebase.v1.MCPSetting
-	(*SQLEditorThemeSetting)(nil),                       // 21: bytebase.v1.SQLEditorThemeSetting
-	(*Announcement)(nil),                                // 22: bytebase.v1.Announcement
-	(*WorkspaceApprovalSetting)(nil),                    // 23: bytebase.v1.WorkspaceApprovalSetting
-	(*DataClassificationSetting)(nil),                   // 24: bytebase.v1.DataClassificationSetting
-	(*SemanticTypeSetting)(nil),                         // 25: bytebase.v1.SemanticTypeSetting
-	(*Algorithm)(nil),                                   // 26: bytebase.v1.Algorithm
-	(*AISetting)(nil),                                   // 27: bytebase.v1.AISetting
-	(*EnvironmentSetting)(nil),                          // 28: bytebase.v1.EnvironmentSetting
-	(*EmailSetting)(nil),                                // 29: bytebase.v1.EmailSetting
-	(*TestEmailSettingRequest)(nil),                     // 30: bytebase.v1.TestEmailSettingRequest
-	(*TestEmailSettingResponse)(nil),                    // 31: bytebase.v1.TestEmailSettingResponse
-	(*AppIMSetting_Slack)(nil),                          // 32: bytebase.v1.AppIMSetting.Slack
-	(*AppIMSetting_Feishu)(nil),                         // 33: bytebase.v1.AppIMSetting.Feishu
-	(*AppIMSetting_Wecom)(nil),                          // 34: bytebase.v1.AppIMSetting.Wecom
-	(*AppIMSetting_Lark)(nil),                           // 35: bytebase.v1.AppIMSetting.Lark
-	(*AppIMSetting_DingTalk)(nil),                       // 36: bytebase.v1.AppIMSetting.DingTalk
-	(*AppIMSetting_Teams)(nil),                          // 37: bytebase.v1.AppIMSetting.Teams
-	(*AppIMSetting_IMSetting)(nil),                      // 38: bytebase.v1.AppIMSetting.IMSetting
-	(*WorkspaceProfileSetting_PasswordRestriction)(nil), // 39: bytebase.v1.WorkspaceProfileSetting.PasswordRestriction
-	nil,                                    // 40: bytebase.v1.SQLEditorThemeSetting.TokensEntry
-	(*Announcement_AnnouncementTheme)(nil), // 41: bytebase.v1.Announcement.AnnouncementTheme
-	(*WorkspaceApprovalSetting_Rule)(nil),  // 42: bytebase.v1.WorkspaceApprovalSetting.Rule
-	(*DataClassificationSetting_DataClassificationConfig)(nil),                    // 43: bytebase.v1.DataClassificationSetting.DataClassificationConfig
-	(*DataClassificationSetting_DataClassificationConfig_Level)(nil),              // 44: bytebase.v1.DataClassificationSetting.DataClassificationConfig.Level
-	(*DataClassificationSetting_DataClassificationConfig_DataClassification)(nil), // 45: bytebase.v1.DataClassificationSetting.DataClassificationConfig.DataClassification
-	nil,                                      // 46: bytebase.v1.DataClassificationSetting.DataClassificationConfig.ClassificationEntry
-	(*SemanticTypeSetting_SemanticType)(nil), // 47: bytebase.v1.SemanticTypeSetting.SemanticType
-	(*Algorithm_FullMask)(nil),               // 48: bytebase.v1.Algorithm.FullMask
-	(*Algorithm_RangeMask)(nil),              // 49: bytebase.v1.Algorithm.RangeMask
-	(*Algorithm_MD5Mask)(nil),                // 50: bytebase.v1.Algorithm.MD5Mask
-	(*Algorithm_InnerOuterMask)(nil),         // 51: bytebase.v1.Algorithm.InnerOuterMask
-	(*Algorithm_RangeMask_Slice)(nil),        // 52: bytebase.v1.Algorithm.RangeMask.Slice
-	(*EnvironmentSetting_Environment)(nil),   // 53: bytebase.v1.EnvironmentSetting.Environment
-	nil,                                      // 54: bytebase.v1.EnvironmentSetting.Environment.TagsEntry
-	(*EmailSetting_SMTPConfig)(nil),          // 55: bytebase.v1.EmailSetting.SMTPConfig
-	(*fieldmaskpb.FieldMask)(nil),            // 56: google.protobuf.FieldMask
-	(*durationpb.Duration)(nil),              // 57: google.protobuf.Duration
-	(WebhookType)(0),                         // 58: bytebase.v1.WebhookType
-	(*color.Color)(nil),                      // 59: google.type.Color
-	(*ApprovalTemplate)(nil),                 // 60: bytebase.v1.ApprovalTemplate
-	(*expr.Expr)(nil),                        // 61: google.type.Expr
+	(AISetting_Provider)(0),                             // 4: bytebase.v1.AISetting.Provider
+	(EmailSetting_Type)(0),                              // 5: bytebase.v1.EmailSetting.Type
+	(EmailSetting_SMTPConfig_Encryption)(0),             // 6: bytebase.v1.EmailSetting.SMTPConfig.Encryption
+	(EmailSetting_SMTPConfig_Authentication)(0),         // 7: bytebase.v1.EmailSetting.SMTPConfig.Authentication
+	(*ListSettingsRequest)(nil),                         // 8: bytebase.v1.ListSettingsRequest
+	(*ListSettingsResponse)(nil),                        // 9: bytebase.v1.ListSettingsResponse
+	(*GetSettingRequest)(nil),                           // 10: bytebase.v1.GetSettingRequest
+	(*GetSettingResponse)(nil),                          // 11: bytebase.v1.GetSettingResponse
+	(*UpdateSettingRequest)(nil),                        // 12: bytebase.v1.UpdateSettingRequest
+	(*Setting)(nil),                                     // 13: bytebase.v1.Setting
+	(*SettingValue)(nil),                                // 14: bytebase.v1.SettingValue
+	(*ExportSetting)(nil),                               // 15: bytebase.v1.ExportSetting
+	(*SharePointSetting)(nil),                           // 16: bytebase.v1.SharePointSetting
+	(*AppIMSetting)(nil),                                // 17: bytebase.v1.AppIMSetting
+	(*WorkspaceProfileSetting)(nil),                     // 18: bytebase.v1.WorkspaceProfileSetting
+	(*MCPSetting)(nil),                                  // 19: bytebase.v1.MCPSetting
+	(*SQLEditorThemeSetting)(nil),                       // 20: bytebase.v1.SQLEditorThemeSetting
+	(*Announcement)(nil),                                // 21: bytebase.v1.Announcement
+	(*WorkspaceApprovalSetting)(nil),                    // 22: bytebase.v1.WorkspaceApprovalSetting
+	(*CatalogTagSetting)(nil),                           // 23: bytebase.v1.CatalogTagSetting
+	(*AISetting)(nil),                                   // 24: bytebase.v1.AISetting
+	(*EnvironmentSetting)(nil),                          // 25: bytebase.v1.EnvironmentSetting
+	(*EmailSetting)(nil),                                // 26: bytebase.v1.EmailSetting
+	(*TestEmailSettingRequest)(nil),                     // 27: bytebase.v1.TestEmailSettingRequest
+	(*TestEmailSettingResponse)(nil),                    // 28: bytebase.v1.TestEmailSettingResponse
+	(*AppIMSetting_Slack)(nil),                          // 29: bytebase.v1.AppIMSetting.Slack
+	(*AppIMSetting_Feishu)(nil),                         // 30: bytebase.v1.AppIMSetting.Feishu
+	(*AppIMSetting_Wecom)(nil),                          // 31: bytebase.v1.AppIMSetting.Wecom
+	(*AppIMSetting_Lark)(nil),                           // 32: bytebase.v1.AppIMSetting.Lark
+	(*AppIMSetting_DingTalk)(nil),                       // 33: bytebase.v1.AppIMSetting.DingTalk
+	(*AppIMSetting_Teams)(nil),                          // 34: bytebase.v1.AppIMSetting.Teams
+	(*AppIMSetting_IMSetting)(nil),                      // 35: bytebase.v1.AppIMSetting.IMSetting
+	(*WorkspaceProfileSetting_PasswordRestriction)(nil), // 36: bytebase.v1.WorkspaceProfileSetting.PasswordRestriction
+	nil,                                    // 37: bytebase.v1.SQLEditorThemeSetting.TokensEntry
+	(*Announcement_AnnouncementTheme)(nil), // 38: bytebase.v1.Announcement.AnnouncementTheme
+	(*WorkspaceApprovalSetting_Rule)(nil),  // 39: bytebase.v1.WorkspaceApprovalSetting.Rule
+	(*CatalogTagSetting_SemanticType)(nil), // 40: bytebase.v1.CatalogTagSetting.SemanticType
+	(*CatalogTagSetting_Level)(nil),        // 41: bytebase.v1.CatalogTagSetting.Level
+	(*CatalogTagSetting_CustomTag)(nil),    // 42: bytebase.v1.CatalogTagSetting.CustomTag
+	(*EnvironmentSetting_Environment)(nil), // 43: bytebase.v1.EnvironmentSetting.Environment
+	nil,                                    // 44: bytebase.v1.EnvironmentSetting.Environment.TagsEntry
+	(*EmailSetting_SMTPConfig)(nil),        // 45: bytebase.v1.EmailSetting.SMTPConfig
+	(*fieldmaskpb.FieldMask)(nil),          // 46: google.protobuf.FieldMask
+	(*durationpb.Duration)(nil),            // 47: google.protobuf.Duration
+	(WebhookType)(0),                       // 48: bytebase.v1.WebhookType
+	(*color.Color)(nil),                    // 49: google.type.Color
+	(*ApprovalTemplate)(nil),               // 50: bytebase.v1.ApprovalTemplate
+	(*expr.Expr)(nil),                      // 51: google.type.Expr
 }
 var file_v1_setting_service_proto_depIdxs = []int32{
-	14, // 0: bytebase.v1.ListSettingsResponse.settings:type_name -> bytebase.v1.Setting
-	14, // 1: bytebase.v1.GetSettingResponse.setting:type_name -> bytebase.v1.Setting
-	14, // 2: bytebase.v1.UpdateSettingRequest.setting:type_name -> bytebase.v1.Setting
-	56, // 3: bytebase.v1.UpdateSettingRequest.update_mask:type_name -> google.protobuf.FieldMask
-	15, // 4: bytebase.v1.Setting.value:type_name -> bytebase.v1.SettingValue
-	18, // 5: bytebase.v1.SettingValue.app_im:type_name -> bytebase.v1.AppIMSetting
-	19, // 6: bytebase.v1.SettingValue.workspace_profile:type_name -> bytebase.v1.WorkspaceProfileSetting
-	23, // 7: bytebase.v1.SettingValue.workspace_approval:type_name -> bytebase.v1.WorkspaceApprovalSetting
-	24, // 8: bytebase.v1.SettingValue.data_classification:type_name -> bytebase.v1.DataClassificationSetting
-	25, // 9: bytebase.v1.SettingValue.semantic_type:type_name -> bytebase.v1.SemanticTypeSetting
-	27, // 10: bytebase.v1.SettingValue.ai:type_name -> bytebase.v1.AISetting
-	28, // 11: bytebase.v1.SettingValue.environment:type_name -> bytebase.v1.EnvironmentSetting
-	29, // 12: bytebase.v1.SettingValue.email:type_name -> bytebase.v1.EmailSetting
-	20, // 13: bytebase.v1.SettingValue.mcp:type_name -> bytebase.v1.MCPSetting
-	16, // 14: bytebase.v1.SettingValue.export:type_name -> bytebase.v1.ExportSetting
-	17, // 15: bytebase.v1.ExportSetting.sharepoint:type_name -> bytebase.v1.SharePointSetting
-	38, // 16: bytebase.v1.AppIMSetting.settings:type_name -> bytebase.v1.AppIMSetting.IMSetting
-	57, // 17: bytebase.v1.WorkspaceProfileSetting.refresh_token_duration:type_name -> google.protobuf.Duration
-	22, // 18: bytebase.v1.WorkspaceProfileSetting.announcement:type_name -> bytebase.v1.Announcement
-	57, // 19: bytebase.v1.WorkspaceProfileSetting.maximum_request_expiration:type_name -> google.protobuf.Duration
-	0,  // 20: bytebase.v1.WorkspaceProfileSetting.database_change_mode:type_name -> bytebase.v1.DatabaseChangeMode
-	57, // 21: bytebase.v1.WorkspaceProfileSetting.inactive_session_timeout:type_name -> google.protobuf.Duration
-	39, // 22: bytebase.v1.WorkspaceProfileSetting.password_restriction:type_name -> bytebase.v1.WorkspaceProfileSetting.PasswordRestriction
-	57, // 23: bytebase.v1.WorkspaceProfileSetting.access_token_duration:type_name -> google.protobuf.Duration
-	57, // 24: bytebase.v1.WorkspaceProfileSetting.query_timeout:type_name -> google.protobuf.Duration
-	21, // 25: bytebase.v1.WorkspaceProfileSetting.sql_editor_custom_theme:type_name -> bytebase.v1.SQLEditorThemeSetting
-	57, // 26: bytebase.v1.WorkspaceProfileSetting.maximum_role_expiration:type_name -> google.protobuf.Duration
-	2,  // 27: bytebase.v1.MCPSetting.capability:type_name -> bytebase.v1.MCPSetting.Capability
-	40, // 28: bytebase.v1.SQLEditorThemeSetting.tokens:type_name -> bytebase.v1.SQLEditorThemeSetting.TokensEntry
-	41, // 29: bytebase.v1.Announcement.theme:type_name -> bytebase.v1.Announcement.AnnouncementTheme
-	42, // 30: bytebase.v1.WorkspaceApprovalSetting.rules:type_name -> bytebase.v1.WorkspaceApprovalSetting.Rule
-	43, // 31: bytebase.v1.DataClassificationSetting.configs:type_name -> bytebase.v1.DataClassificationSetting.DataClassificationConfig
-	47, // 32: bytebase.v1.SemanticTypeSetting.types:type_name -> bytebase.v1.SemanticTypeSetting.SemanticType
-	48, // 33: bytebase.v1.Algorithm.full_mask:type_name -> bytebase.v1.Algorithm.FullMask
-	49, // 34: bytebase.v1.Algorithm.range_mask:type_name -> bytebase.v1.Algorithm.RangeMask
-	50, // 35: bytebase.v1.Algorithm.md5_mask:type_name -> bytebase.v1.Algorithm.MD5Mask
-	51, // 36: bytebase.v1.Algorithm.inner_outer_mask:type_name -> bytebase.v1.Algorithm.InnerOuterMask
-	5,  // 37: bytebase.v1.AISetting.provider:type_name -> bytebase.v1.AISetting.Provider
-	53, // 38: bytebase.v1.EnvironmentSetting.environments:type_name -> bytebase.v1.EnvironmentSetting.Environment
-	6,  // 39: bytebase.v1.EmailSetting.type:type_name -> bytebase.v1.EmailSetting.Type
-	55, // 40: bytebase.v1.EmailSetting.smtp:type_name -> bytebase.v1.EmailSetting.SMTPConfig
-	29, // 41: bytebase.v1.TestEmailSettingRequest.email_setting:type_name -> bytebase.v1.EmailSetting
-	58, // 42: bytebase.v1.AppIMSetting.IMSetting.type:type_name -> bytebase.v1.WebhookType
-	32, // 43: bytebase.v1.AppIMSetting.IMSetting.slack:type_name -> bytebase.v1.AppIMSetting.Slack
-	33, // 44: bytebase.v1.AppIMSetting.IMSetting.feishu:type_name -> bytebase.v1.AppIMSetting.Feishu
-	34, // 45: bytebase.v1.AppIMSetting.IMSetting.wecom:type_name -> bytebase.v1.AppIMSetting.Wecom
-	35, // 46: bytebase.v1.AppIMSetting.IMSetting.lark:type_name -> bytebase.v1.AppIMSetting.Lark
-	36, // 47: bytebase.v1.AppIMSetting.IMSetting.dingtalk:type_name -> bytebase.v1.AppIMSetting.DingTalk
-	37, // 48: bytebase.v1.AppIMSetting.IMSetting.teams:type_name -> bytebase.v1.AppIMSetting.Teams
-	57, // 49: bytebase.v1.WorkspaceProfileSetting.PasswordRestriction.password_rotation:type_name -> google.protobuf.Duration
-	59, // 50: bytebase.v1.SQLEditorThemeSetting.TokensEntry.value:type_name -> google.type.Color
-	59, // 51: bytebase.v1.Announcement.AnnouncementTheme.background:type_name -> google.type.Color
-	59, // 52: bytebase.v1.Announcement.AnnouncementTheme.text:type_name -> google.type.Color
-	60, // 53: bytebase.v1.WorkspaceApprovalSetting.Rule.template:type_name -> bytebase.v1.ApprovalTemplate
-	61, // 54: bytebase.v1.WorkspaceApprovalSetting.Rule.condition:type_name -> google.type.Expr
-	3,  // 55: bytebase.v1.WorkspaceApprovalSetting.Rule.source:type_name -> bytebase.v1.WorkspaceApprovalSetting.Rule.Source
-	44, // 56: bytebase.v1.DataClassificationSetting.DataClassificationConfig.levels:type_name -> bytebase.v1.DataClassificationSetting.DataClassificationConfig.Level
-	46, // 57: bytebase.v1.DataClassificationSetting.DataClassificationConfig.classification:type_name -> bytebase.v1.DataClassificationSetting.DataClassificationConfig.ClassificationEntry
-	45, // 58: bytebase.v1.DataClassificationSetting.DataClassificationConfig.ClassificationEntry.value:type_name -> bytebase.v1.DataClassificationSetting.DataClassificationConfig.DataClassification
-	26, // 59: bytebase.v1.SemanticTypeSetting.SemanticType.algorithm:type_name -> bytebase.v1.Algorithm
-	52, // 60: bytebase.v1.Algorithm.RangeMask.slices:type_name -> bytebase.v1.Algorithm.RangeMask.Slice
-	4,  // 61: bytebase.v1.Algorithm.InnerOuterMask.type:type_name -> bytebase.v1.Algorithm.InnerOuterMask.MaskType
-	54, // 62: bytebase.v1.EnvironmentSetting.Environment.tags:type_name -> bytebase.v1.EnvironmentSetting.Environment.TagsEntry
-	59, // 63: bytebase.v1.EnvironmentSetting.Environment.color:type_name -> google.type.Color
-	7,  // 64: bytebase.v1.EmailSetting.SMTPConfig.encryption:type_name -> bytebase.v1.EmailSetting.SMTPConfig.Encryption
-	8,  // 65: bytebase.v1.EmailSetting.SMTPConfig.authentication:type_name -> bytebase.v1.EmailSetting.SMTPConfig.Authentication
-	9,  // 66: bytebase.v1.SettingService.ListSettings:input_type -> bytebase.v1.ListSettingsRequest
-	11, // 67: bytebase.v1.SettingService.GetSetting:input_type -> bytebase.v1.GetSettingRequest
-	13, // 68: bytebase.v1.SettingService.UpdateSetting:input_type -> bytebase.v1.UpdateSettingRequest
-	30, // 69: bytebase.v1.SettingService.TestEmailSetting:input_type -> bytebase.v1.TestEmailSettingRequest
-	10, // 70: bytebase.v1.SettingService.ListSettings:output_type -> bytebase.v1.ListSettingsResponse
-	14, // 71: bytebase.v1.SettingService.GetSetting:output_type -> bytebase.v1.Setting
-	14, // 72: bytebase.v1.SettingService.UpdateSetting:output_type -> bytebase.v1.Setting
-	31, // 73: bytebase.v1.SettingService.TestEmailSetting:output_type -> bytebase.v1.TestEmailSettingResponse
-	70, // [70:74] is the sub-list for method output_type
-	66, // [66:70] is the sub-list for method input_type
-	66, // [66:66] is the sub-list for extension type_name
-	66, // [66:66] is the sub-list for extension extendee
-	0,  // [0:66] is the sub-list for field type_name
+	13, // 0: bytebase.v1.ListSettingsResponse.settings:type_name -> bytebase.v1.Setting
+	13, // 1: bytebase.v1.GetSettingResponse.setting:type_name -> bytebase.v1.Setting
+	13, // 2: bytebase.v1.UpdateSettingRequest.setting:type_name -> bytebase.v1.Setting
+	46, // 3: bytebase.v1.UpdateSettingRequest.update_mask:type_name -> google.protobuf.FieldMask
+	14, // 4: bytebase.v1.Setting.value:type_name -> bytebase.v1.SettingValue
+	17, // 5: bytebase.v1.SettingValue.app_im:type_name -> bytebase.v1.AppIMSetting
+	18, // 6: bytebase.v1.SettingValue.workspace_profile:type_name -> bytebase.v1.WorkspaceProfileSetting
+	22, // 7: bytebase.v1.SettingValue.workspace_approval:type_name -> bytebase.v1.WorkspaceApprovalSetting
+	24, // 8: bytebase.v1.SettingValue.ai:type_name -> bytebase.v1.AISetting
+	25, // 9: bytebase.v1.SettingValue.environment:type_name -> bytebase.v1.EnvironmentSetting
+	26, // 10: bytebase.v1.SettingValue.email:type_name -> bytebase.v1.EmailSetting
+	19, // 11: bytebase.v1.SettingValue.mcp:type_name -> bytebase.v1.MCPSetting
+	15, // 12: bytebase.v1.SettingValue.export:type_name -> bytebase.v1.ExportSetting
+	23, // 13: bytebase.v1.SettingValue.catalog_tags:type_name -> bytebase.v1.CatalogTagSetting
+	16, // 14: bytebase.v1.ExportSetting.sharepoint:type_name -> bytebase.v1.SharePointSetting
+	35, // 15: bytebase.v1.AppIMSetting.settings:type_name -> bytebase.v1.AppIMSetting.IMSetting
+	47, // 16: bytebase.v1.WorkspaceProfileSetting.refresh_token_duration:type_name -> google.protobuf.Duration
+	21, // 17: bytebase.v1.WorkspaceProfileSetting.announcement:type_name -> bytebase.v1.Announcement
+	47, // 18: bytebase.v1.WorkspaceProfileSetting.maximum_request_expiration:type_name -> google.protobuf.Duration
+	0,  // 19: bytebase.v1.WorkspaceProfileSetting.database_change_mode:type_name -> bytebase.v1.DatabaseChangeMode
+	47, // 20: bytebase.v1.WorkspaceProfileSetting.inactive_session_timeout:type_name -> google.protobuf.Duration
+	36, // 21: bytebase.v1.WorkspaceProfileSetting.password_restriction:type_name -> bytebase.v1.WorkspaceProfileSetting.PasswordRestriction
+	47, // 22: bytebase.v1.WorkspaceProfileSetting.access_token_duration:type_name -> google.protobuf.Duration
+	47, // 23: bytebase.v1.WorkspaceProfileSetting.query_timeout:type_name -> google.protobuf.Duration
+	20, // 24: bytebase.v1.WorkspaceProfileSetting.sql_editor_custom_theme:type_name -> bytebase.v1.SQLEditorThemeSetting
+	47, // 25: bytebase.v1.WorkspaceProfileSetting.maximum_role_expiration:type_name -> google.protobuf.Duration
+	2,  // 26: bytebase.v1.MCPSetting.capability:type_name -> bytebase.v1.MCPSetting.Capability
+	37, // 27: bytebase.v1.SQLEditorThemeSetting.tokens:type_name -> bytebase.v1.SQLEditorThemeSetting.TokensEntry
+	38, // 28: bytebase.v1.Announcement.theme:type_name -> bytebase.v1.Announcement.AnnouncementTheme
+	39, // 29: bytebase.v1.WorkspaceApprovalSetting.rules:type_name -> bytebase.v1.WorkspaceApprovalSetting.Rule
+	40, // 30: bytebase.v1.CatalogTagSetting.semantic_types:type_name -> bytebase.v1.CatalogTagSetting.SemanticType
+	41, // 31: bytebase.v1.CatalogTagSetting.levels:type_name -> bytebase.v1.CatalogTagSetting.Level
+	42, // 32: bytebase.v1.CatalogTagSetting.custom_tags:type_name -> bytebase.v1.CatalogTagSetting.CustomTag
+	4,  // 33: bytebase.v1.AISetting.provider:type_name -> bytebase.v1.AISetting.Provider
+	43, // 34: bytebase.v1.EnvironmentSetting.environments:type_name -> bytebase.v1.EnvironmentSetting.Environment
+	5,  // 35: bytebase.v1.EmailSetting.type:type_name -> bytebase.v1.EmailSetting.Type
+	45, // 36: bytebase.v1.EmailSetting.smtp:type_name -> bytebase.v1.EmailSetting.SMTPConfig
+	26, // 37: bytebase.v1.TestEmailSettingRequest.email_setting:type_name -> bytebase.v1.EmailSetting
+	48, // 38: bytebase.v1.AppIMSetting.IMSetting.type:type_name -> bytebase.v1.WebhookType
+	29, // 39: bytebase.v1.AppIMSetting.IMSetting.slack:type_name -> bytebase.v1.AppIMSetting.Slack
+	30, // 40: bytebase.v1.AppIMSetting.IMSetting.feishu:type_name -> bytebase.v1.AppIMSetting.Feishu
+	31, // 41: bytebase.v1.AppIMSetting.IMSetting.wecom:type_name -> bytebase.v1.AppIMSetting.Wecom
+	32, // 42: bytebase.v1.AppIMSetting.IMSetting.lark:type_name -> bytebase.v1.AppIMSetting.Lark
+	33, // 43: bytebase.v1.AppIMSetting.IMSetting.dingtalk:type_name -> bytebase.v1.AppIMSetting.DingTalk
+	34, // 44: bytebase.v1.AppIMSetting.IMSetting.teams:type_name -> bytebase.v1.AppIMSetting.Teams
+	47, // 45: bytebase.v1.WorkspaceProfileSetting.PasswordRestriction.password_rotation:type_name -> google.protobuf.Duration
+	49, // 46: bytebase.v1.SQLEditorThemeSetting.TokensEntry.value:type_name -> google.type.Color
+	49, // 47: bytebase.v1.Announcement.AnnouncementTheme.background:type_name -> google.type.Color
+	49, // 48: bytebase.v1.Announcement.AnnouncementTheme.text:type_name -> google.type.Color
+	50, // 49: bytebase.v1.WorkspaceApprovalSetting.Rule.template:type_name -> bytebase.v1.ApprovalTemplate
+	51, // 50: bytebase.v1.WorkspaceApprovalSetting.Rule.condition:type_name -> google.type.Expr
+	3,  // 51: bytebase.v1.WorkspaceApprovalSetting.Rule.source:type_name -> bytebase.v1.WorkspaceApprovalSetting.Rule.Source
+	44, // 52: bytebase.v1.EnvironmentSetting.Environment.tags:type_name -> bytebase.v1.EnvironmentSetting.Environment.TagsEntry
+	49, // 53: bytebase.v1.EnvironmentSetting.Environment.color:type_name -> google.type.Color
+	6,  // 54: bytebase.v1.EmailSetting.SMTPConfig.encryption:type_name -> bytebase.v1.EmailSetting.SMTPConfig.Encryption
+	7,  // 55: bytebase.v1.EmailSetting.SMTPConfig.authentication:type_name -> bytebase.v1.EmailSetting.SMTPConfig.Authentication
+	8,  // 56: bytebase.v1.SettingService.ListSettings:input_type -> bytebase.v1.ListSettingsRequest
+	10, // 57: bytebase.v1.SettingService.GetSetting:input_type -> bytebase.v1.GetSettingRequest
+	12, // 58: bytebase.v1.SettingService.UpdateSetting:input_type -> bytebase.v1.UpdateSettingRequest
+	27, // 59: bytebase.v1.SettingService.TestEmailSetting:input_type -> bytebase.v1.TestEmailSettingRequest
+	9,  // 60: bytebase.v1.SettingService.ListSettings:output_type -> bytebase.v1.ListSettingsResponse
+	13, // 61: bytebase.v1.SettingService.GetSetting:output_type -> bytebase.v1.Setting
+	13, // 62: bytebase.v1.SettingService.UpdateSetting:output_type -> bytebase.v1.Setting
+	28, // 63: bytebase.v1.SettingService.TestEmailSetting:output_type -> bytebase.v1.TestEmailSettingResponse
+	60, // [60:64] is the sub-list for method output_type
+	56, // [56:60] is the sub-list for method input_type
+	56, // [56:56] is the sub-list for extension type_name
+	56, // [56:56] is the sub-list for extension extendee
+	0,  // [0:56] is the sub-list for field type_name
 }
 
 func init() { file_v1_setting_service_proto_init() }
@@ -4140,24 +3535,17 @@ func file_v1_setting_service_proto_init() {
 		(*SettingValue_AppIm)(nil),
 		(*SettingValue_WorkspaceProfile)(nil),
 		(*SettingValue_WorkspaceApproval)(nil),
-		(*SettingValue_DataClassification)(nil),
-		(*SettingValue_SemanticType)(nil),
 		(*SettingValue_Ai)(nil),
 		(*SettingValue_Environment)(nil),
 		(*SettingValue_Email)(nil),
 		(*SettingValue_Mcp)(nil),
 		(*SettingValue_Export)(nil),
+		(*SettingValue_CatalogTags)(nil),
 	}
-	file_v1_setting_service_proto_msgTypes[17].OneofWrappers = []any{
-		(*Algorithm_FullMask_)(nil),
-		(*Algorithm_RangeMask_)(nil),
-		(*Algorithm_Md5Mask)(nil),
-		(*Algorithm_InnerOuterMask_)(nil),
-	}
-	file_v1_setting_service_proto_msgTypes[20].OneofWrappers = []any{
+	file_v1_setting_service_proto_msgTypes[18].OneofWrappers = []any{
 		(*EmailSetting_Smtp)(nil),
 	}
-	file_v1_setting_service_proto_msgTypes[29].OneofWrappers = []any{
+	file_v1_setting_service_proto_msgTypes[27].OneofWrappers = []any{
 		(*AppIMSetting_IMSetting_Slack)(nil),
 		(*AppIMSetting_IMSetting_Feishu)(nil),
 		(*AppIMSetting_IMSetting_Wecom)(nil),
@@ -4165,14 +3553,13 @@ func file_v1_setting_service_proto_init() {
 		(*AppIMSetting_IMSetting_Dingtalk)(nil),
 		(*AppIMSetting_IMSetting_Teams)(nil),
 	}
-	file_v1_setting_service_proto_msgTypes[36].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_setting_service_proto_rawDesc), len(file_v1_setting_service_proto_rawDesc)),
-			NumEnums:      9,
-			NumMessages:   47,
+			NumEnums:      8,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
@@ -35,10 +36,8 @@ func getSettingMessage(name storepb.SettingName) (proto.Message, error) {
 		return &storepb.SystemSetting{}, nil
 	case storepb.SettingName_WORKSPACE_APPROVAL:
 		return &storepb.WorkspaceApprovalSetting{}, nil
-	case storepb.SettingName_SEMANTIC_TYPES:
-		return &storepb.SemanticTypeSetting{}, nil
-	case storepb.SettingName_DATA_CLASSIFICATION:
-		return &storepb.DataClassificationSetting{}, nil
+	case storepb.SettingName_CATALOG_TAGS:
+		return &storepb.CatalogTagSetting{}, nil
 	case storepb.SettingName_AI:
 		return &storepb.AISetting{}, nil
 	case storepb.SettingName_ENVIRONMENT:
@@ -188,36 +187,21 @@ func (s *Store) GetWorkspaceApprovalSetting(ctx context.Context, workspaceID str
 	return val, nil
 }
 
-// GetSemanticTypesSetting gets the semantic types setting.
-func (s *Store) GetSemanticTypesSetting(ctx context.Context, workspaceID string) (*storepb.SemanticTypeSetting, error) {
-	setting, err := s.GetSetting(ctx, workspaceID, storepb.SettingName_SEMANTIC_TYPES)
+// GetCatalogTagSetting gets the stored catalog tag definitions. Built-in
+// semantic types are never stored. A workspace without the row reads the
+// default levels.
+func (s *Store) GetCatalogTagSetting(ctx context.Context, workspaceID string) (*storepb.CatalogTagSetting, error) {
+	setting, err := s.GetSetting(ctx, workspaceID, storepb.SettingName_CATALOG_TAGS)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get setting %v", storepb.SettingName_SEMANTIC_TYPES)
+		return nil, errors.Wrapf(err, "failed to get setting %v", storepb.SettingName_CATALOG_TAGS)
 	}
 	if setting == nil {
-		return &storepb.SemanticTypeSetting{}, nil
+		return &storepb.CatalogTagSetting{Levels: masker.DefaultLevels()}, nil
 	}
 
-	val, ok := setting.Value.(*storepb.SemanticTypeSetting)
+	val, ok := setting.Value.(*storepb.CatalogTagSetting)
 	if !ok {
-		return nil, errors.Errorf("invalid setting value type for %s", storepb.SettingName_SEMANTIC_TYPES)
-	}
-	return val, nil
-}
-
-// GetDataClassificationSetting gets the data classification setting.
-func (s *Store) GetDataClassificationSetting(ctx context.Context, workspaceID string) (*storepb.DataClassificationSetting, error) {
-	setting, err := s.GetSetting(ctx, workspaceID, storepb.SettingName_DATA_CLASSIFICATION)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get setting %v", storepb.SettingName_DATA_CLASSIFICATION)
-	}
-	if setting == nil {
-		return &storepb.DataClassificationSetting{}, nil
-	}
-
-	val, ok := setting.Value.(*storepb.DataClassificationSetting)
-	if !ok {
-		return nil, errors.Errorf("invalid setting value type for %s", storepb.SettingName_DATA_CLASSIFICATION)
+		return nil, errors.Errorf("invalid setting value type for %s", storepb.SettingName_CATALOG_TAGS)
 	}
 	return val, nil
 }

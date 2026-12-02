@@ -218,7 +218,6 @@ vi.mock("@/components/monaco/MonacoEditor", () => ({
 vi.mock("../logic/semanticTypeDraft", () => ({
   getSemanticTypeDraft: mocks.getSemanticTypeDraft,
   getSemanticTypeDraftSource: () => undefined,
-  getSafeSemanticTypeDraftSummary: (draft: unknown) => draft,
   revalidateSemanticTypeDraft: vi.fn(),
   consumeSemanticTypeDraft: vi.fn(),
 }));
@@ -454,7 +453,7 @@ describe("AgentChat", () => {
       draftId: `saved-draft-${index}`,
       rule: {
         id: `saved-rule-${index}`,
-        semanticType: "ssn",
+        algorithm: { fullMask: {} },
         condition: { title: `Saved masking rule ${index + 1}`, expression: "true" },
       },
       savedAt: 100,
@@ -462,7 +461,7 @@ describe("AgentChat", () => {
     mocks.getMaskingRuleDraft.mockReturnValue({
       title: "Old unsaved draft",
       condition: "true",
-      semanticType: "ssn",
+      algorithm: { mask: { case: "fullMask", value: { substitution: "" } } },
       scope: { kind: "workspace" },
     });
     store.addMessage({
@@ -1421,7 +1420,7 @@ describe("AgentChat", () => {
     const draft = {
       title: "Mask email columns",
       condition: 'resource.column_name == "email"',
-      semanticType: "bb.default",
+      algorithm: { mask: { case: "fullMask", value: { substitution: "" } } },
       scope: { kind: "workspace" },
     };
     mocks.getMaskingRuleDraft.mockReturnValue(draft);

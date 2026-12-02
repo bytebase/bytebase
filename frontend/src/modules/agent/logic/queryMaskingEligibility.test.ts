@@ -17,7 +17,6 @@ const allowedSetup = () => ({
       configure: { status: "allowed" },
       readAccess: { status: "allowed" },
     },
-    { id: "semantic-types", readAccess: { status: "allowed" } },
   ],
 });
 
@@ -46,7 +45,7 @@ describe("resolveQueryMaskingEligibility", () => {
     }
   );
 
-  test("allows discovery without masking-policy, semantic-type, or project facets", async () => {
+  test("allows discovery without masking-policy, catalog-tag, or project facets", async () => {
     expect(
       await resolveQueryMaskingEligibility(workspaceName, database)
     ).toEqual({
@@ -77,7 +76,6 @@ describe("resolveQueryMaskingEligibility", () => {
   test.each([
     { step: "global-masking", access: "configure" },
     { step: "global-masking", access: "readAccess" },
-    { step: "semantic-types", access: "readAccess" },
   ])("requires positive $step $access evidence", async ({ step, access }) => {
     for (const status of ["denied", "unknown", "needs-scope", undefined]) {
       const setup = allowedSetup();
@@ -98,22 +96,18 @@ describe("resolveQueryMaskingEligibility", () => {
     }
   });
 
-  test.each(["global-masking", "semantic-types"])(
-    "omits discovery when the %s step is missing",
-    async (missingStep) => {
-      const setup = allowedSetup();
-      mocks.getMaskingSetup.mockResolvedValue({
-        ...setup,
-        steps: setup.steps.filter((step) => step.id !== missingStep),
-      });
-      expect(
-        await resolveQueryMaskingEligibility(workspaceName, database)
-      ).toEqual({
-        database,
-        allowed: false,
-      });
-    }
-  );
+  test("omits discovery when the global-masking step is missing", async () => {
+    mocks.getMaskingSetup.mockResolvedValue({
+      ...allowedSetup(),
+      steps: [],
+    });
+    expect(
+      await resolveQueryMaskingEligibility(workspaceName, database)
+    ).toEqual({
+      database,
+      allowed: false,
+    });
+  });
 
   test.each([undefined, null, {}, { features: {}, steps: [] }])(
     "fails closed for incomplete setup evidence: %j",

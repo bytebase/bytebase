@@ -6,13 +6,6 @@ import { SemanticTypeSelect } from "@/components/SemanticTypeSelect";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Table,
   TableBody,
   TableCell,
@@ -20,16 +13,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { getLevelTag, withLevelTag } from "@/lib/sensitive-data/catalogTags";
 import type { MaskData } from "@/lib/sensitive-data/types";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { autoDatabaseRoute } from "@/utils";
-
-const EMPTY_SELECT_VALUE = "__EMPTY__";
-
-type SelectOption = {
-  label: string;
-  value: string;
-};
+import { EffectiveLevelHint, LevelTagSelect } from "./CatalogTagControls";
 
 function itemKey(item: MaskData) {
   const parts = [];
@@ -40,48 +28,6 @@ function itemKey(item: MaskData) {
   return parts.join("::");
 }
 
-function EditableSelect({
-  value,
-  options,
-  disabled,
-  placeholder,
-  onValueChange,
-}: {
-  value: string;
-  options: SelectOption[];
-  disabled: boolean;
-  placeholder: string;
-  onValueChange: (value: string) => void;
-}) {
-  const normalizedValue = value || EMPTY_SELECT_VALUE;
-  const selectedLabel =
-    options.find((option) => option.value === value)?.label || placeholder;
-
-  return (
-    <Select
-      disabled={disabled}
-      value={normalizedValue}
-      onValueChange={(nextValue) =>
-        onValueChange(
-          !nextValue || nextValue === EMPTY_SELECT_VALUE ? "" : nextValue
-        )
-      }
-    >
-      <SelectTrigger className="w-full">
-        <SelectValue>{selectedLabel}</SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={EMPTY_SELECT_VALUE}>{placeholder}</SelectItem>
-        {options.map((option) => (
-          <SelectItem key={option.value} value={option.value}>
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-
 export function SensitiveColumnTable({
   database,
   columnList,
@@ -89,10 +35,10 @@ export function SensitiveColumnTable({
   showSelection,
   canEdit,
   showOperation,
-  classificationOptions,
+  getEffectiveLevel,
   onCheckedColumnListChange,
   onSemanticTypeChange,
-  onClassificationChange,
+  onLevelChange,
   onDelete,
 }: {
   database: Database;
@@ -101,16 +47,14 @@ export function SensitiveColumnTable({
   showSelection: boolean;
   canEdit: boolean;
   showOperation: boolean;
-  classificationOptions: SelectOption[];
+  // The highest level across the item and its containers.
+  getEffectiveLevel: (item: MaskData) => number;
   onCheckedColumnListChange: (columnList: MaskData[]) => void;
   onSemanticTypeChange: (
     item: MaskData,
     semanticTypeId: string
   ) => void | Promise<void>;
-  onClassificationChange: (
-    item: MaskData,
-    classificationId: string
-  ) => void | Promise<void>;
+  onLevelChange: (item: MaskData, level: number) => void | Promise<void>;
   onDelete: (item: MaskData) => void;
 }) {
   const { t } = useTranslation();
@@ -177,7 +121,7 @@ export function SensitiveColumnTable({
             <TableHead>
               {t("settings.sensitive-data.semantic-types.table.semantic-type")}
             </TableHead>
-            <TableHead>{t("database.classification.self")}</TableHead>
+            <TableHead>{t("database.catalog-tags.level")}</TableHead>
             {showOperation && (
               <TableHead className="w-16">{t("common.operation")}</TableHead>
             )}
@@ -202,8 +146,7 @@ export function SensitiveColumnTable({
               const isChecked = checkedKeySet.has(key);
               const semanticTypeDisabled =
                 !canEdit || !!item.disableSemanticType;
-              const classificationDisabled =
-                !canEdit || !!item.disableClassification;
+              const levelTags = withLevelTag({}, item.level);
 
               return (
                 <TableRow
@@ -252,15 +195,23 @@ export function SensitiveColumnTable({
                     />
                   </TableCell>
                   <TableCell>
-                    <EditableSelect
-                      value={item.classificationId}
-                      options={classificationOptions}
-                      disabled={classificationDisabled}
-                      placeholder={t("common.empty")}
-                      onValueChange={(classificationId) =>
-                        void onClassificationChange(item, classificationId)
-                      }
-                    />
+                    {item.disableLevel ? (
+                      <span className="text-control-placeholder">-</span>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <LevelTagSelect
+                          tags={levelTags}
+                          readonly={!canEdit}
+                          onChange={(tags) =>
+                            onLevelChange(item, getLevelTag(tags))
+                          }
+                        />
+                        <EffectiveLevelHint
+                          tags={levelTags}
+                          effectiveLevel={getEffectiveLevel(item)}
+                        />
+                      </div>
+                    )}
                   </TableCell>
                   {showOperation && (
                     <TableCell className="w-16">

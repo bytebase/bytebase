@@ -106,6 +106,7 @@ export const createDatabaseCatalogSlice: AppSliceCreator<
       const validCatalog = createProto(DatabaseCatalogSchema, {
         name: catalog.name,
         schemas: [],
+        tags: catalog.tags,
       });
       // Drop schemas that no longer exist in the database metadata, but keep
       // them all if metadata can't be loaded (e.g. missing permission).

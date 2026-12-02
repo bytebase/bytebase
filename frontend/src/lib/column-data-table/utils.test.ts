@@ -1,6 +1,12 @@
 import { create } from "@bufbuild/protobuf";
 import { expect, test, vi } from "vitest";
 import {
+  getSemanticTypeTag,
+  LEVEL_TAG_KEY,
+  withLevelTag,
+  withSemanticTypeTag,
+} from "@/lib/sensitive-data/catalogTags";
+import {
   type DatabaseCatalog,
   DatabaseCatalogSchema,
 } from "@/types/proto-es/v1/database_catalog_service_pb";
@@ -31,13 +37,17 @@ test("updates multiple columns and uses the provided localized notification", as
         tables: [
           {
             name: "customers",
-            classification: "sensitive",
+            tags: withLevelTag({}, 3),
             kind: {
               case: "columns",
               value: {
                 columns: [
-                  { name: "email", labels: { owner: "sales" } },
-                  { name: "id", semanticType: "existing" },
+                  {
+                    name: "email",
+                    labels: { owner: "sales" },
+                    tags: withLevelTag({}, 2),
+                  },
+                  { name: "id", tags: withSemanticTypeTag({}, "existing") },
                 ],
               },
             },
@@ -53,45 +63,41 @@ test("updates multiple columns and uses the provided localized notification", as
     schema: "public",
     table: "customers",
     column: ["email", "phone"],
-    columnCatalog: { semanticType: "bb.default" },
+    columnCatalog: (current) => ({
+      tags: withSemanticTypeTag(current.tags, "bb.email"),
+    }),
     notification: "Updated",
   });
 
   expect(mocks.updateDatabaseCatalog).toHaveBeenCalledTimes(1);
-  expect(mocks.updateDatabaseCatalog.mock.calls[0]?.[0]).toMatchObject({
-    schemas: [
-      {
-        tables: [
-          {
-            classification: "sensitive",
-            kind: {
-              case: "columns",
-              value: {
-                columns: [
-                  {
-                    name: "email",
-                    semanticType: "bb.default",
-                    labels: { owner: "sales" },
-                  },
-                  { name: "id", semanticType: "existing" },
-                  { name: "phone", semanticType: "bb.default" },
-                ],
-              },
-            },
-          },
-        ],
-      },
-    ],
+  const updated = mocks.updateDatabaseCatalog.mock.calls[0]?.[0];
+  const table = updated?.schemas[0]?.tables[0];
+  expect(table?.tags[LEVEL_TAG_KEY]?.value).toEqual({
+    case: "intValue",
+    value: 3,
   });
-  expect(catalog.schemas[0]?.tables[0]?.kind).toMatchObject({
-    case: "columns",
-    value: {
-      columns: [
-        { name: "email", semanticType: "" },
-        { name: "id", semanticType: "existing" },
-      ],
-    },
+  const columns =
+    table?.kind.case === "columns" ? table.kind.value.columns : [];
+  expect(columns.map((column) => column.name)).toEqual([
+    "email",
+    "id",
+    "phone",
+  ]);
+  expect(columns.map((column) => getSemanticTypeTag(column.tags))).toEqual([
+    "bb.email",
+    "existing",
+    "bb.email",
+  ]);
+  expect(columns[0]?.labels).toEqual({ owner: "sales" });
+  expect(columns[0]?.tags[LEVEL_TAG_KEY]?.value).toEqual({
+    case: "intValue",
+    value: 2,
   });
+  const original =
+    catalog.schemas[0]?.tables[0]?.kind.case === "columns"
+      ? catalog.schemas[0].tables[0].kind.value.columns
+      : [];
+  expect(getSemanticTypeTag(original[0]?.tags)).toBe("");
   expect(mocks.pushNotification).toHaveBeenCalledTimes(1);
   expect(mocks.pushNotification).toHaveBeenCalledWith(
     expect.objectContaining({ title: "Updated" })

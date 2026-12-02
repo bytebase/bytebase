@@ -18,6 +18,10 @@ import {
 } from "@/utils/accessGrant";
 import type { TimeReading } from "@/utils/datetime";
 import {
+  redactMaskingAlgorithmSalt,
+  summarizeMaskingAlgorithm,
+} from "./maskingAlgorithm";
+import {
   createSubmittedAccessGrant,
   decodeSubmittedAccessGrant,
   normalizeSubmittedAccessGrants,
@@ -47,6 +51,14 @@ const grantStatuses = new Set([
   "UNKNOWN",
   "UNAVAILABLE",
 ]);
+
+// Receipts persist locally and are compared with policy reads, so they never
+// keep an SHA-256 salt.
+export function redactMaskingRuleSalt(
+  rule: MaskingRulePolicy_MaskingRule
+): MaskingRulePolicy_MaskingRule {
+  return { ...rule, algorithm: redactMaskingAlgorithmSalt(rule.algorithm) };
+}
 
 export function createAccessGrantActionReceipt(
   grant: AccessGrant,
@@ -187,13 +199,12 @@ function normalizeReceipt(raw: unknown): AgentActionReceipt | undefined {
       policyPattern[raw.kind].test(raw.policy)
     ) {
       if (raw.kind === "masking-rule") {
-        const rule = fromJson(
-          MaskingRulePolicy_MaskingRuleSchema,
-          raw.rule as JsonObject
+        const rule = redactMaskingRuleSalt(
+          fromJson(MaskingRulePolicy_MaskingRuleSchema, raw.rule as JsonObject)
         );
         if (
           !rule.id.trim() ||
-          !rule.semanticType.trim() ||
+          !summarizeMaskingAlgorithm(rule.algorithm) ||
           !rule.condition?.expression.trim()
         )
           return undefined;

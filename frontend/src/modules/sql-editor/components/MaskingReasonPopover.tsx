@@ -9,11 +9,27 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useAppProject } from "@/hooks/useAppProject";
+import { useCatalogTags } from "@/hooks/useCatalogTags";
+import { getLevelLabel } from "@/lib/sensitive-data/catalogTags";
+import {
+  type MaskingAlgorithmKind,
+  maskingAlgorithmTitleKey,
+} from "@/lib/sensitive-data/maskingAlgorithm";
 import { useSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
 import { useAppStore } from "@/stores/app";
 import type { MaskingReason } from "@/types/proto-es/v1/sql_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { AccessGrantRequestDrawer } from "./AccessGrantRequestDrawer";
+
+// The algorithm names the server reports in MaskingReason.algorithm.
+const ALGORITHM_KIND_BY_NAME: Record<string, MaskingAlgorithmKind> = {
+  "Full mask": "full-mask",
+  "Range mask": "range-mask",
+  "Hash (SHA-256)": "sha256-mask",
+  "Inner/Outer mask": "inner-outer-mask",
+  "Partial mask": "default-partial-mask",
+  Reveal: "reveal",
+};
 
 interface Props {
   readonly reason: MaskingReason;
@@ -44,14 +60,11 @@ export function MaskingReasonPopover({
 
   const targets = useMemo(() => (database ? [database] : []), [database]);
 
+  const { levels } = useCatalogTags();
+
   const formatAlgorithm = (algorithm: string): string => {
-    const algorithmKey = algorithm.toLowerCase().replace(/\s+/g, "-");
-    const key = `masking.algorithms.${algorithmKey}`;
-    const translated = t(key);
-    if (translated === key) {
-      return algorithm;
-    }
-    return translated;
+    const kind = ALGORITHM_KIND_BY_NAME[algorithm];
+    return kind ? t(maskingAlgorithmTitleKey(kind)) : algorithm;
   };
 
   const handleTriggerClick = () => {
@@ -139,12 +152,14 @@ export function MaskingReasonPopover({
               </div>
             )}
 
-            {!!reason.classificationLevel && (
+            {reason.level > 0 && (
               <div className="text-sm">
                 <span className="text-control-placeholder">
-                  {t("masking.reason.classification")}:
+                  {t("masking.reason.level")}:
                 </span>
-                <span className="ml-1">{reason.classificationLevel}</span>
+                <span className="ml-1">
+                  {getLevelLabel(levels, reason.level)}
+                </span>
               </div>
             )}
 

@@ -10,9 +10,14 @@ import {
 } from "../logic/draftHandoff";
 import { resolveAgentHandoffRoute } from "../logic/handoff";
 import {
+  maskingAlgorithmLabelKey,
+  summarizeMaskingAlgorithm,
+} from "../logic/maskingAlgorithm";
+import {
   consumeMaskingRuleDraft,
   getMaskingRuleDraftSource,
   getMaskingRuleDrafts,
+  type MaskingRuleDraft,
   revalidateMaskingRuleDraft,
   revalidateMaskingRuleDrafts,
 } from "../logic/maskingRuleDraft";
@@ -40,6 +45,10 @@ export function MaskingRuleDraftButton({
   messageId: string;
 }) {
   const { t } = useTranslation();
+  const algorithmLabel = (algorithm: MaskingRuleDraft["algorithm"]) => {
+    const summary = summarizeMaskingAlgorithm(algorithm);
+    return summary ? t(maskingAlgorithmLabelKey(summary)) : "";
+  };
   const userName = useAppStore((state) => state.currentUser?.name);
   const workspaceName = useAppStore((state) => state.workspaceResourceName());
   const ownsSelectedChat = useAgentStore(
@@ -163,9 +172,11 @@ export function MaskingRuleDraftButton({
             </div>
             <div className="flex flex-wrap items-baseline gap-x-2">
               <dt className="text-control-light">
-                {t("agent.masking-rule-draft.semantic-type")}
+                {t("agent.masking-rule-draft.algorithm")}
               </dt>
-              <dd className="min-w-0 wrap-anywhere">{draft.semanticType}</dd>
+              <dd className="min-w-0 wrap-anywhere">
+                {algorithmLabel(draft.algorithm)}
+              </dd>
             </div>
           </dl>
           <code className="max-h-24 max-w-full overflow-y-auto whitespace-pre-wrap text-xs wrap-anywhere">

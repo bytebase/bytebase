@@ -64,8 +64,11 @@ type MaskedColumn struct {
 	// apart columns that share a name.
 	Index        int    `json:"index"`
 	SemanticType string `json:"semanticType,omitempty"`
-	Algorithm    string `json:"algorithm,omitempty"`
-	Context      string `json:"context,omitempty"`
+	// Level is the column's sensitivity level, as masking rules read it
+	// (resource.tags.bb.level), or 0 for none.
+	Level     int32  `json:"level,omitempty"`
+	Algorithm string `json:"algorithm,omitempty"`
+	Context   string `json:"context,omitempty"`
 }
 
 // queryDatabaseDescription is the description for the query_database tool.
@@ -273,6 +276,7 @@ type queryResult struct {
 // maskingReason holds the MaskingReason fields the tool reports.
 type maskingReason struct {
 	SemanticTypeTitle string `json:"semanticTypeTitle"`
+	Level             int32  `json:"level"`
 	Algorithm         string `json:"algorithm"`
 	Context           string `json:"context"`
 }
@@ -475,6 +479,7 @@ func maskedColumns(columns []string, reasons []maskingReason) []MaskedColumn {
 			Column:       columns[i],
 			Index:        i,
 			SemanticType: reason.SemanticTypeTitle,
+			Level:        reason.Level,
 			Algorithm:    reason.Algorithm,
 			Context:      reason.Context,
 		})

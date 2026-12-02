@@ -137,7 +137,7 @@ func TestGetFirstSemanticTypeInPath(t *testing.T) {
 
 func TestWalkAndMaskJSON(t *testing.T) {
 	t.Parallel()
-	innerMasker, err := masker.NewInnerOuterMasker(storepb.Algorithm_InnerOuterMask_INNER, 1, 1, "*")
+	innerMasker, err := masker.NewInnerOuterMasker(storepb.MaskingAlgorithm_InnerOuterMask_INNER, 1, 1, "*")
 	require.NoError(t, err)
 
 	type testCase struct {
@@ -471,7 +471,7 @@ func TestWalkAndMaskJSON(t *testing.T) {
 
 func TestWalkAndMaskJSONRecursiveSemanticTypeMasksJSONContainerAsString(t *testing.T) {
 	t.Parallel()
-	innerMasker, err := masker.NewInnerOuterMasker(storepb.Algorithm_InnerOuterMask_INNER, 1, 1, "*")
+	innerMasker, err := masker.NewInnerOuterMasker(storepb.MaskingAlgorithm_InnerOuterMask_INNER, 1, 1, "*")
 	require.NoError(t, err)
 
 	testCases := []struct {

@@ -1,19 +1,34 @@
 import { create, toJsonString } from "@bufbuild/protobuf";
 import type {
   ButtonHTMLAttributes,
-  ElementType,
   InputHTMLAttributes,
   ReactNode,
 } from "react";
-import { act, createElement, useState } from "react";
+import {
+  act,
+  Children,
+  createContext,
+  createElement,
+  isValidElement,
+  useContext,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  type CatalogTags,
+  getLevelTag,
+  getSemanticTypeTag,
+  withLevelTag,
+  withSemanticTypeTag,
+} from "@/lib/sensitive-data/catalogTags";
 import { Engine } from "@/types/proto-es/v1/common_pb";
-import { TableCatalogSchema } from "@/types/proto-es/v1/database_catalog_service_pb";
+import {
+  type ColumnCatalog,
+  TableCatalogSchema,
+} from "@/types/proto-es/v1/database_catalog_service_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
-import type { DataClassificationSetting_DataClassificationConfig } from "@/types/proto-es/v1/setting_service_pb";
 import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
-import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import type { TableDetailSheetData } from "./TableDetailSheet";
 
 (
@@ -23,6 +38,7 @@ import type { TableDetailSheetData } from "./TableDetailSheet";
 const mocks = vi.hoisted(() => ({
   useTranslation: vi.fn(() => ({
     t: (key: string) => key,
+    i18n: { exists: () => false },
   })),
   useDatabaseCatalog: vi.fn(),
   updateDatabaseCatalog: vi.fn(),
@@ -30,9 +46,6 @@ const mocks = vi.hoisted(() => ({
   pushNotification: vi.fn(),
   getOrFetchSettingByName: vi.fn(),
   getSettingByName: vi.fn(),
-  getProjectClassification: vi.fn(),
-  hasFeature: vi.fn(() => true),
-  instanceMissingLicense: vi.fn(() => false),
   updateColumnCatalog: vi.fn(),
   updateTableCatalog: vi.fn(),
   getDatabaseProject: vi.fn(),
@@ -165,24 +178,72 @@ vi.mock("@/components/ui/table", () => ({
   ),
 }));
 
-vi.mock("@/components/FeatureAttention", () => ({
-  FeatureAttention: ({ feature }: { feature: PlanFeature }) => (
-    <div>{PlanFeature[feature]}</div>
-  ),
-}));
-
-vi.mock("@/types/semanticTypes", () => ({
-  isBuiltinSemanticTypeId: (id: string) => id.startsWith("bb."),
-  getSemanticTypeListWithBuiltins: (
-    semanticTypeList: Array<{ id: string; title: string }>
-  ) => [
-    { id: "bb.default", title: "Default" },
-    { id: "bb.default-partial", title: "Default Partial" },
-    ...semanticTypeList.filter(
-      ({ id }) => id !== "bb.default" && id !== "bb.default-partial"
+vi.mock("@/components/ui/select", () => {
+  const textOf = (node: ReactNode): string =>
+    Children.toArray(node)
+      .map((child) =>
+        isValidElement<{ children?: ReactNode }>(child)
+          ? textOf(child.props.children)
+          : String(child)
+      )
+      .join("");
+  const SelectContext = createContext<{
+    value?: string;
+    onValueChange?: (value: string) => void;
+  }>({});
+  return {
+    Select: ({
+      value,
+      onValueChange,
+      children,
+    }: {
+      value?: string;
+      onValueChange?: (value: string) => void;
+      children: ReactNode;
+    }) => (
+      <SelectContext.Provider value={{ value, onValueChange }}>
+        {children}
+      </SelectContext.Provider>
     ),
-  ],
-}));
+    SelectTrigger: ({
+      children,
+      "aria-label": ariaLabel,
+    }: {
+      children: ReactNode;
+      "aria-label"?: string;
+    }) => <div data-label={ariaLabel}>{children}</div>,
+    SelectValue: ({
+      children,
+    }: {
+      children?: ReactNode | ((value: string | undefined) => ReactNode);
+    }) => {
+      const { value } = useContext(SelectContext);
+      return (
+        <span data-testid="select-value">
+          {typeof children === "function" ? children(value) : children}
+        </span>
+      );
+    },
+    SelectContent: ({ children }: { children: ReactNode }) => {
+      const { value, onValueChange } = useContext(SelectContext);
+      return (
+        <select
+          value={value}
+          onChange={(event) => onValueChange?.(event.target.value)}
+        >
+          {children}
+        </select>
+      );
+    },
+    SelectItem: ({
+      value,
+      children,
+    }: {
+      value: string;
+      children: ReactNode;
+    }) => <option value={value}>{textOf(children)}</option>,
+  };
+});
 
 vi.mock("@/stores", () => ({
   pushNotification: mocks.pushNotification,
@@ -201,9 +262,6 @@ vi.mock("@/stores/app", () => {
     updateDatabaseCatalog: mocks.updateDatabaseCatalog,
     getOrFetchSettingByName: mocks.getOrFetchSettingByName,
     getSettingByName: mocks.getSettingByName,
-    getProjectClassification: mocks.getProjectClassification,
-    hasFeature: mocks.hasFeature,
-    instanceMissingLicense: mocks.instanceMissingLicense,
   });
   return {
     useAppStore: Object.assign(
@@ -286,6 +344,23 @@ const changeValue = (
   });
 };
 
+const changeSelect = (select: HTMLSelectElement, value: string) => {
+  act(() => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      HTMLSelectElement.prototype,
+      "value"
+    );
+    descriptor?.set?.call(select, value);
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+};
+
+// The select a LevelTagSelect or CustomTagSelect renders inside `scope`.
+const selectIn = (scope: Element, label: string) =>
+  scope
+    .querySelector(`[data-label="${label}"]`)
+    ?.parentElement?.querySelector("select") as HTMLSelectElement;
+
 const makeDatabase = (engine = Engine.POSTGRES): Database =>
   ({
     name: "instances/inst1/databases/db",
@@ -300,51 +375,40 @@ beforeEach(async () => {
   mocks.useTranslation.mockReset();
   mocks.useTranslation.mockReturnValue({
     t: (key: string) => key,
+    i18n: { exists: () => false },
   });
   mocks.getOrFetchSettingByName.mockReset();
   mocks.getSettingByName.mockReset();
-  mocks.getProjectClassification.mockReset();
-  mocks.getProjectClassification.mockReturnValue({
-    id: "classification-config",
-    levels: [
-      { level: 1, title: "Level 1" },
-      { level: 2, title: "Level 2" },
-    ],
-    classification: {
-      PII: {
-        id: "PII",
-        title: "PII",
-        level: 1,
-      },
-      CONFIDENTIAL: {
-        id: "CONFIDENTIAL",
-        title: "Confidential",
-        level: 2,
-      },
-    },
-  });
   mocks.getSettingByName.mockImplementation((name: Setting_SettingName) => {
-    if (name !== Setting_SettingName.SEMANTIC_TYPES) {
+    if (name !== Setting_SettingName.CATALOG_TAGS) {
       return undefined;
     }
     return {
       value: {
         value: {
-          case: "semanticType",
+          case: "catalogTags",
           value: {
-            types: [
-              { id: "EMAIL", title: "Email" },
+            semanticTypes: [
+              { id: "bb.email", title: "Email" },
               { id: "PHONE", title: "Phone" },
+            ],
+            levels: [
+              { level: 1, title: "L1" },
+              { level: 2, title: "L2" },
+              { level: 3, title: "L3" },
+            ],
+            customTags: [
+              {
+                key: "classification",
+                title: "Classification",
+                allowedValues: ["Contact", "Health"],
+              },
             ],
           },
         },
       },
     };
   });
-  mocks.hasFeature.mockReset();
-  mocks.hasFeature.mockReturnValue(true);
-  mocks.instanceMissingLicense.mockReset();
-  mocks.instanceMissingLicense.mockReturnValue(false);
   mocks.useDatabaseCatalog.mockReset();
   mocks.useDatabaseCatalog.mockReturnValue({
     name: "instances/inst1/databases/db/catalog",
@@ -374,7 +438,6 @@ beforeEach(async () => {
   mocks.getDatabaseProject.mockReset();
   mocks.getDatabaseProject.mockReturnValue({
     name: "projects/proj1",
-    dataClassificationConfigId: "classification-config",
   });
   mocks.getInstanceResource.mockReset();
   mocks.getInstanceResource.mockImplementation(
@@ -483,18 +546,6 @@ describe("TableDetailSheet", () => {
   });
 
   test("restores the legacy table detail sections for columns and indexes", async () => {
-    const classificationConfig = {
-      id: "classification-config",
-      levels: [{ level: 1, title: "L1" }],
-      classification: {
-        PII: {
-          id: "PII",
-          title: "PII",
-          level: 1,
-        },
-      },
-    } as unknown as DataClassificationSetting_DataClassificationConfig;
-
     const { container, render, unmount } = renderIntoContainer(
       createElement(TableDetailSheet, {
         open: true,
@@ -505,13 +556,10 @@ describe("TableDetailSheet", () => {
           name: '"public"."audit"',
           schema: "public",
           tableName: "audit",
-          classification: "PII",
-          classificationConfig,
+          tableTags: withLevelTag({}, 1),
           columns: [
             {
               name: "id",
-              semanticType: "",
-              classification: "",
               type: "integer",
               defaultValue: "nextval('public.audit_id_seq'::regclass)",
               nullable: false,
@@ -520,8 +568,7 @@ describe("TableDetailSheet", () => {
             },
             {
               name: "query",
-              semanticType: "SQL",
-              classification: "PII",
+              tags: withSemanticTypeTag({}, "PHONE"),
               type: "text",
               defaultValue: "No default",
               nullable: true,
@@ -542,7 +589,6 @@ describe("TableDetailSheet", () => {
               comment: "",
             },
           ],
-          showColumnClassification: true,
           showColumnCollation: true,
           showCollation: true,
           showIndexComment: true,
@@ -550,6 +596,7 @@ describe("TableDetailSheet", () => {
           showIndexSize: true,
           showIndexVisible: false,
           showSemanticType: true,
+          showTags: true,
         },
       })
     );
@@ -557,8 +604,10 @@ describe("TableDetailSheet", () => {
     render();
     await flush();
 
-    expect(container.textContent).toContain("database.classification.self");
-    expect(container.textContent).toContain("PII");
+    expect(container.textContent).toContain("database.catalog-tags.level");
+    expect(container.textContent).toContain("1 (L1)");
+    expect(container.textContent).toContain("Classification");
+    expect(container.textContent).toContain("Phone");
     expect(container.textContent).toContain(
       "settings.sensitive-data.semantic-types.table.semantic-type"
     );
@@ -577,44 +626,24 @@ describe("TableDetailSheet", () => {
     unmount();
   });
 
-  test("restores edit actions for table classification and column semantic metadata", async () => {
-    const classificationConfig = {
-      id: "classification-config",
-      levels: [
-        { level: 1, title: "Level 1" },
-        { level: 2, title: "Level 2" },
-      ],
-      classification: {
-        PII: {
-          id: "PII",
-          title: "PII",
-          level: 1,
-        },
-        CONFIDENTIAL: {
-          id: "CONFIDENTIAL",
-          title: "Confidential",
-          level: 2,
-        },
-      },
-    } as unknown as DataClassificationSetting_DataClassificationConfig;
-
+  test("edits table and column tags", async () => {
+    const columnTags = withSemanticTypeTag(withLevelTag({}, 1), "bb.email");
     const { container, render, unmount } = renderIntoContainer(
-      createElement(TableDetailSheet as unknown as ElementType, {
+      createElement(TableDetailSheet, {
         open: true,
         onOpenChange: vi.fn(),
         table: {
           database: makeDatabase(),
           editable: true,
+          tagsEditable: true,
           name: '"public"."audit"',
           schema: "public",
           tableName: "audit",
-          classification: "PII",
-          classificationConfig,
+          tableTags: withLevelTag({}, 1),
           columns: [
             {
               name: "query",
-              semanticType: "EMAIL",
-              classification: "PII",
+              tags: columnTags,
               type: "text",
               defaultValue: "No default",
               nullable: true,
@@ -624,9 +653,9 @@ describe("TableDetailSheet", () => {
           dataSize: "8 KB",
           indexSize: "32 KB",
           indexes: [],
-          showColumnClassification: true,
           showIndexes: false,
           showSemanticType: true,
+          showTags: true,
         },
       })
     );
@@ -634,38 +663,26 @@ describe("TableDetailSheet", () => {
     render();
     await flush();
 
-    const tableEditButton = container.querySelector(
-      '[data-testid="table-classification-edit"]'
-    );
-    const semanticTypeEditButton = container.querySelector(
-      '[data-testid="column-semantic-type-query-edit"]'
-    );
-    const semanticTypeRemoveButton = container.querySelector(
-      '[data-testid="column-semantic-type-query-remove"]'
-    );
-    const classificationEditButton = container.querySelector(
-      '[data-testid="column-classification-query-edit"]'
-    );
-    const classificationRemoveButton = container.querySelector(
-      '[data-testid="column-classification-query-remove"]'
-    );
-
-    expect(tableEditButton).not.toBeNull();
-    expect(semanticTypeEditButton).not.toBeNull();
-    expect(semanticTypeRemoveButton).not.toBeNull();
-    expect(classificationEditButton).not.toBeNull();
-    expect(classificationRemoveButton).not.toBeNull();
-
-    press(tableEditButton as HTMLElement);
+    const [summary] = Array.from(container.querySelectorAll(".grid"));
+    changeSelect(selectIn(summary, "database.catalog-tags.level"), "2");
     await flush();
-    click(
+    expect(mocks.updateTableCatalog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        database: "instances/inst1/databases/db",
+        schema: "public",
+        table: "audit",
+      })
+    );
+    const tableUpdate = mocks.updateTableCatalog.mock.calls[0][0] as {
+      tableCatalog: { tags: CatalogTags };
+    };
+    expect(getLevelTag(tableUpdate.tableCatalog.tags)).toBe(2);
+
+    press(
       container.querySelector(
-        '[data-testid="classification-option-CONFIDENTIAL"]'
+        '[data-testid="column-semantic-type-query-edit"]'
       ) as HTMLElement
     );
-    await flush();
-
-    press(semanticTypeEditButton as HTMLElement);
     await flush();
     click(
       container.querySelector(
@@ -674,65 +691,47 @@ describe("TableDetailSheet", () => {
     );
     await flush();
 
-    click(classificationRemoveButton as HTMLElement);
+    const row = container.querySelector("tbody tr") as HTMLElement;
+    changeSelect(selectIn(row, "Classification"), "Health");
     await flush();
 
-    expect(mocks.updateTableCatalog).toHaveBeenCalledWith(
-      expect.objectContaining({
-        database: "instances/inst1/databases/db",
-        schema: "public",
-        table: "audit",
-        tableCatalog: { classification: "CONFIDENTIAL" },
-      })
-    );
-    expect(mocks.updateColumnCatalog).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        database: "instances/inst1/databases/db",
-        schema: "public",
-        table: "audit",
-        column: "query",
-        columnCatalog: { semanticType: "PHONE" },
-      })
-    );
-    expect(mocks.updateColumnCatalog).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        database: "instances/inst1/databases/db",
-        schema: "public",
-        table: "audit",
-        column: "query",
-        columnCatalog: { classification: "" },
-      })
-    );
+    const columnUpdate = (call: number) => {
+      const { column, columnCatalog } = mocks.updateColumnCatalog.mock.calls[
+        call
+      ][0] as {
+        column: string;
+        columnCatalog: (current: ColumnCatalog) => { tags: CatalogTags };
+      };
+      expect(column).toBe("query");
+      return columnCatalog({ tags: columnTags } as ColumnCatalog).tags;
+    };
+    expect(getSemanticTypeTag(columnUpdate(0))).toBe("PHONE");
+    expect(getLevelTag(columnUpdate(0))).toBe(1);
+    const second = columnUpdate(1);
+    expect(second.classification?.value).toEqual({
+      case: "stringValue",
+      value: "Health",
+    });
+    expect(getSemanticTypeTag(second)).toBe("bb.email");
 
     unmount();
   });
 
-  test("offers built-in semantic types when the workspace setting is empty", async () => {
-    mocks.getSettingByName.mockReturnValue({
-      value: {
-        value: {
-          case: "semanticType",
-          value: { types: [] },
-        },
-      },
-    });
-
+  test("offers the workspace semantic types in the column picker", async () => {
     const { container, render, unmount } = renderIntoContainer(
-      createElement(TableDetailSheet as unknown as ElementType, {
+      createElement(TableDetailSheet, {
         open: true,
         onOpenChange: vi.fn(),
         table: {
           database: makeDatabase(),
           editable: true,
+          tagsEditable: true,
           name: '"public"."audit"',
           schema: "public",
           tableName: "audit",
           columns: [
             {
               name: "email",
-              semanticType: "",
               type: "text",
               defaultValue: "No default",
               nullable: true,
@@ -759,34 +758,32 @@ describe("TableDetailSheet", () => {
     await flush();
 
     expect(
-      container.querySelector('[data-testid="semantic-type-option-bb-default"]')
+      container.querySelector('[data-testid="semantic-type-option-bb-email"]')
     ).not.toBeNull();
     expect(
-      container.querySelector(
-        '[data-testid="semantic-type-option-bb-default-partial"]'
-      )
+      container.querySelector('[data-testid="semantic-type-option-PHONE"]')
     ).not.toBeNull();
 
     unmount();
   });
 
-  test("loads classification config from settings when the dialog prop is unavailable", async () => {
+  test("keeps tags read-only when tag editing is not allowed", async () => {
     const { container, render, unmount } = renderIntoContainer(
-      createElement(TableDetailSheet as unknown as ElementType, {
+      createElement(TableDetailSheet, {
         open: true,
         onOpenChange: vi.fn(),
         table: {
           database: makeDatabase(),
           editable: true,
+          tagsEditable: false,
           name: '"public"."audit"',
           schema: "public",
           tableName: "audit",
-          classification: "PII",
+          tableTags: withLevelTag({}, 2),
           columns: [
             {
               name: "query",
-              semanticType: "EMAIL",
-              classification: "PII",
+              tags: withSemanticTypeTag({}, "PHONE"),
               type: "text",
               defaultValue: "No default",
               nullable: true,
@@ -796,9 +793,9 @@ describe("TableDetailSheet", () => {
           dataSize: "8 KB",
           indexSize: "32 KB",
           indexes: [],
-          showColumnClassification: true,
           showIndexes: false,
           showSemanticType: true,
+          showTags: true,
         },
       })
     );
@@ -806,39 +803,21 @@ describe("TableDetailSheet", () => {
     render();
     await flush();
 
-    expect(
-      container.querySelector('[data-testid="table-classification-edit"]')
-    ).not.toBeNull();
+    expect(container.querySelector("select")).toBeNull();
     expect(
       container.querySelector(
-        '[data-testid="column-classification-query-edit"]'
+        '[data-testid="column-semantic-type-query-edit"]'
       )
-    ).not.toBeNull();
-
-    press(
-      container.querySelector(
-        '[data-testid="column-classification-query-edit"]'
-      ) as HTMLElement
-    );
-    await flush();
-    click(
-      container.querySelector(
-        '[data-testid="classification-option-PII"]'
-      ) as HTMLElement
-    );
-    await flush();
-
-    expect(mocks.getOrFetchSettingByName).toHaveBeenCalledWith(
-      Setting_SettingName.DATA_CLASSIFICATION,
-      true
-    );
+    ).toBeNull();
+    expect(container.textContent).toContain("2 (L2)");
+    expect(container.textContent).toContain("Phone");
 
     unmount();
   });
 
-  test("shows unknown classification ids instead of replacing them with a placeholder", async () => {
+  test("shows the effective level a column inherits from its containers", async () => {
     const { container, render, unmount } = renderIntoContainer(
-      createElement(TableDetailSheet as unknown as ElementType, {
+      createElement(TableDetailSheet, {
         open: true,
         onOpenChange: vi.fn(),
         table: {
@@ -847,13 +826,23 @@ describe("TableDetailSheet", () => {
           name: '"public"."audit"',
           schema: "public",
           tableName: "audit",
-          classification: "LEGACY_PII",
-          columns: [],
+          containerLevel: 3,
+          tableTags: withLevelTag({}, 1),
+          columns: [
+            {
+              name: "query",
+              tags: withLevelTag({}, 2),
+              type: "text",
+              defaultValue: "No default",
+              nullable: true,
+            },
+          ],
           rowCount: "0",
           dataSize: "8 KB",
           indexSize: "32 KB",
           indexes: [],
           showIndexes: false,
+          showTags: true,
         },
       })
     );
@@ -861,14 +850,18 @@ describe("TableDetailSheet", () => {
     render();
     await flush();
 
-    expect(container.textContent).toContain("LEGACY_PII");
+    const hints = container.textContent?.match(
+      /database\.catalog-tags\.effective-level3 \(L3\)/g
+    );
+    // Once for the table and once for its column.
+    expect(hints).toHaveLength(2);
 
     unmount();
   });
 
   test("restores partition and trigger sections in the React table detail sheet", async () => {
     const { container, render, unmount } = renderIntoContainer(
-      createElement(TableDetailSheet as unknown as ElementType, {
+      createElement(TableDetailSheet, {
         open: true,
         onOpenChange: vi.fn(),
         table: {
@@ -927,7 +920,7 @@ describe("TableDetailSheet", () => {
           tables: [
             create(TableCatalogSchema, {
               name: "orders",
-              classification: "PII",
+              tags: withLevelTag({}, 2),
             }),
           ],
         },
@@ -935,7 +928,7 @@ describe("TableDetailSheet", () => {
     });
 
     const { container, render, unmount } = renderIntoContainer(
-      createElement(TableDetailSheet as unknown as ElementType, {
+      createElement(TableDetailSheet, {
         open: true,
         onOpenChange: vi.fn(),
         table: {
@@ -965,9 +958,7 @@ describe("TableDetailSheet", () => {
     expect((textarea as HTMLTextAreaElement).value).toContain(
       '"name": "orders"'
     );
-    expect((textarea as HTMLTextAreaElement).value).toContain(
-      '"classification": "PII"'
-    );
+    expect((textarea as HTMLTextAreaElement).value).toContain('"bb.level"');
 
     changeValue(
       textarea as HTMLTextAreaElement,
@@ -975,7 +966,7 @@ describe("TableDetailSheet", () => {
         TableCatalogSchema,
         create(TableCatalogSchema, {
           name: "orders",
-          classification: "PUBLIC",
+          tags: withLevelTag({}, 3),
         }),
         { prettySpaces: 2 }
       )
@@ -998,7 +989,7 @@ describe("TableDetailSheet", () => {
             tables: expect.arrayContaining([
               expect.objectContaining({
                 name: "orders",
-                classification: "PUBLIC",
+                tags: withLevelTag({}, 3),
               }),
             ]),
           }),

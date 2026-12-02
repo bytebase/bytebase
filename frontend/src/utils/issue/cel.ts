@@ -34,6 +34,7 @@ import {
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID,
   CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
+  CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL,
 } from "@/utils/cel-attributes";
 import { celString, celStringList } from "@/utils/v1/celLiteral";
 
@@ -568,7 +569,8 @@ const hasSummarizableScope = (expr: Expr): boolean => {
   const attribute = factorNameOf(call.args[0]);
   const value = call.args[1];
   if (
-    attribute === CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL &&
+    (attribute === CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL ||
+      attribute === CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL) &&
     ["_==_", "_!=_", "_<_", "_<=_", "_>_", "_>=_"].includes(call.function)
   ) {
     return (

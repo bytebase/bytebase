@@ -84,7 +84,7 @@ func (x ObjectSchema_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ObjectSchema_Type.Descriptor instead.
 func (ObjectSchema_Type) EnumDescriptor() ([]byte, []int) {
-	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{6, 0}
+	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{7, 0}
 }
 
 // Request message for getting a database catalog.
@@ -192,7 +192,9 @@ type DatabaseCatalog struct {
 	// Format: instances/{instance}/databases/{database}/catalog or projects/{project}/instances/{instance}/databases/{database}/catalog
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The schemas in the database.
-	Schemas       []*SchemaCatalog `protobuf:"bytes,2,rep,name=schemas,proto3" json:"schemas,omitempty"`
+	Schemas []*SchemaCatalog `protobuf:"bytes,2,rep,name=schemas,proto3" json:"schemas,omitempty"`
+	// The tags attached to the database, keyed by tag key. See ColumnCatalog.tags.
+	Tags          map[string]*TagValue `protobuf:"bytes,3,rep,name=tags,proto3" json:"tags,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -241,20 +243,114 @@ func (x *DatabaseCatalog) GetSchemas() []*SchemaCatalog {
 	return nil
 }
 
+func (x *DatabaseCatalog) GetTags() map[string]*TagValue {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
+// The value of a catalog tag.
+type TagValue struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Value:
+	//
+	//	*TagValue_StringValue
+	//	*TagValue_IntValue
+	Value         isTagValue_Value `protobuf_oneof:"value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TagValue) Reset() {
+	*x = TagValue{}
+	mi := &file_v1_database_catalog_service_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TagValue) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TagValue) ProtoMessage() {}
+
+func (x *TagValue) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_catalog_service_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TagValue.ProtoReflect.Descriptor instead.
+func (*TagValue) Descriptor() ([]byte, []int) {
+	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *TagValue) GetValue() isTagValue_Value {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
+func (x *TagValue) GetStringValue() string {
+	if x != nil {
+		if x, ok := x.Value.(*TagValue_StringValue); ok {
+			return x.StringValue
+		}
+	}
+	return ""
+}
+
+func (x *TagValue) GetIntValue() int32 {
+	if x != nil {
+		if x, ok := x.Value.(*TagValue_IntValue); ok {
+			return x.IntValue
+		}
+	}
+	return 0
+}
+
+type isTagValue_Value interface {
+	isTagValue_Value()
+}
+
+type TagValue_StringValue struct {
+	// The value of a "bb.semantic_type" or custom tag.
+	StringValue string `protobuf:"bytes,1,opt,name=string_value,json=stringValue,proto3,oneof"`
+}
+
+type TagValue_IntValue struct {
+	// The value of a "bb.level" tag.
+	IntValue int32 `protobuf:"varint,2,opt,name=int_value,json=intValue,proto3,oneof"`
+}
+
+func (*TagValue_StringValue) isTagValue_Value() {}
+
+func (*TagValue_IntValue) isTagValue_Value() {}
+
 // Schema metadata within a database.
 type SchemaCatalog struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The schema name.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The tables in the schema.
-	Tables        []*TableCatalog `protobuf:"bytes,2,rep,name=tables,proto3" json:"tables,omitempty"`
+	Tables []*TableCatalog `protobuf:"bytes,2,rep,name=tables,proto3" json:"tables,omitempty"`
+	// The tags attached to the schema, keyed by tag key. See ColumnCatalog.tags.
+	Tags          map[string]*TagValue `protobuf:"bytes,3,rep,name=tags,proto3" json:"tags,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SchemaCatalog) Reset() {
 	*x = SchemaCatalog{}
-	mi := &file_v1_database_catalog_service_proto_msgTypes[3]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -266,7 +362,7 @@ func (x *SchemaCatalog) String() string {
 func (*SchemaCatalog) ProtoMessage() {}
 
 func (x *SchemaCatalog) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_catalog_service_proto_msgTypes[3]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -279,7 +375,7 @@ func (x *SchemaCatalog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SchemaCatalog.ProtoReflect.Descriptor instead.
 func (*SchemaCatalog) Descriptor() ([]byte, []int) {
-	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{3}
+	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SchemaCatalog) GetName() string {
@@ -296,6 +392,13 @@ func (x *SchemaCatalog) GetTables() []*TableCatalog {
 	return nil
 }
 
+func (x *SchemaCatalog) GetTags() map[string]*TagValue {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
 // Table metadata within a schema.
 type TableCatalog struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -306,15 +409,15 @@ type TableCatalog struct {
 	//	*TableCatalog_Columns_
 	//	*TableCatalog_ObjectSchema
 	Kind isTableCatalog_Kind `protobuf_oneof:"kind"`
-	// The data classification level for this table.
-	Classification string `protobuf:"bytes,4,opt,name=classification,proto3" json:"classification,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The tags attached to the table, keyed by tag key. See ColumnCatalog.tags.
+	Tags          map[string]*TagValue `protobuf:"bytes,5,rep,name=tags,proto3" json:"tags,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TableCatalog) Reset() {
 	*x = TableCatalog{}
-	mi := &file_v1_database_catalog_service_proto_msgTypes[4]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -326,7 +429,7 @@ func (x *TableCatalog) String() string {
 func (*TableCatalog) ProtoMessage() {}
 
 func (x *TableCatalog) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_catalog_service_proto_msgTypes[4]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -339,7 +442,7 @@ func (x *TableCatalog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TableCatalog.ProtoReflect.Descriptor instead.
 func (*TableCatalog) Descriptor() ([]byte, []int) {
-	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{4}
+	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *TableCatalog) GetName() string {
@@ -374,11 +477,11 @@ func (x *TableCatalog) GetObjectSchema() *ObjectSchema {
 	return nil
 }
 
-func (x *TableCatalog) GetClassification() string {
+func (x *TableCatalog) GetTags() map[string]*TagValue {
 	if x != nil {
-		return x.Classification
+		return x.Tags
 	}
-	return ""
+	return nil
 }
 
 type isTableCatalog_Kind interface {
@@ -404,12 +507,15 @@ type ColumnCatalog struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The column name.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// The semantic type describing the data purpose.
-	SemanticType string `protobuf:"bytes,2,opt,name=semantic_type,json=semanticType,proto3" json:"semantic_type,omitempty"`
 	// User-defined labels for this column.
 	Labels map[string]string `protobuf:"bytes,3,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// The data classification level for this column.
-	Classification string `protobuf:"bytes,4,opt,name=classification,proto3" json:"classification,omitempty"`
+	// The tags attached to the column, keyed by tag key. Every key must be
+	// defined in settings/CATALOG_TAGS:
+	//   - "bb.semantic_type": string_value, a semantic type ID. Columns only.
+	//   - "bb.level": int_value, a sensitivity level. A column's effective level is
+	//     the highest level attached to it, its table, its schema, or its database.
+	//   - "<custom_key>": string_value, one of the custom tag's allowed values.
+	Tags map[string]*TagValue `protobuf:"bytes,6,rep,name=tags,proto3" json:"tags,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Object schema for complex column types like JSON.
 	ObjectSchema  *ObjectSchema `protobuf:"bytes,5,opt,name=object_schema,json=objectSchema,proto3,oneof" json:"object_schema,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -418,7 +524,7 @@ type ColumnCatalog struct {
 
 func (x *ColumnCatalog) Reset() {
 	*x = ColumnCatalog{}
-	mi := &file_v1_database_catalog_service_proto_msgTypes[5]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -430,7 +536,7 @@ func (x *ColumnCatalog) String() string {
 func (*ColumnCatalog) ProtoMessage() {}
 
 func (x *ColumnCatalog) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_catalog_service_proto_msgTypes[5]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -443,19 +549,12 @@ func (x *ColumnCatalog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ColumnCatalog.ProtoReflect.Descriptor instead.
 func (*ColumnCatalog) Descriptor() ([]byte, []int) {
-	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{5}
+	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ColumnCatalog) GetName() string {
 	if x != nil {
 		return x.Name
-	}
-	return ""
-}
-
-func (x *ColumnCatalog) GetSemanticType() string {
-	if x != nil {
-		return x.SemanticType
 	}
 	return ""
 }
@@ -467,11 +566,11 @@ func (x *ColumnCatalog) GetLabels() map[string]string {
 	return nil
 }
 
-func (x *ColumnCatalog) GetClassification() string {
+func (x *ColumnCatalog) GetTags() map[string]*TagValue {
 	if x != nil {
-		return x.Classification
+		return x.Tags
 	}
-	return ""
+	return nil
 }
 
 func (x *ColumnCatalog) GetObjectSchema() *ObjectSchema {
@@ -499,7 +598,7 @@ type ObjectSchema struct {
 
 func (x *ObjectSchema) Reset() {
 	*x = ObjectSchema{}
-	mi := &file_v1_database_catalog_service_proto_msgTypes[6]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -511,7 +610,7 @@ func (x *ObjectSchema) String() string {
 func (*ObjectSchema) ProtoMessage() {}
 
 func (x *ObjectSchema) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_catalog_service_proto_msgTypes[6]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -524,7 +623,7 @@ func (x *ObjectSchema) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObjectSchema.ProtoReflect.Descriptor instead.
 func (*ObjectSchema) Descriptor() ([]byte, []int) {
-	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{6}
+	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ObjectSchema) GetType() ObjectSchema_Type {
@@ -595,7 +694,7 @@ type TableCatalog_Columns struct {
 
 func (x *TableCatalog_Columns) Reset() {
 	*x = TableCatalog_Columns{}
-	mi := &file_v1_database_catalog_service_proto_msgTypes[7]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -607,7 +706,7 @@ func (x *TableCatalog_Columns) String() string {
 func (*TableCatalog_Columns) ProtoMessage() {}
 
 func (x *TableCatalog_Columns) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_catalog_service_proto_msgTypes[7]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -620,7 +719,7 @@ func (x *TableCatalog_Columns) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TableCatalog_Columns.ProtoReflect.Descriptor instead.
 func (*TableCatalog_Columns) Descriptor() ([]byte, []int) {
-	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{4, 0}
+	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{5, 0}
 }
 
 func (x *TableCatalog_Columns) GetColumns() []*ColumnCatalog {
@@ -641,7 +740,7 @@ type ObjectSchema_StructKind struct {
 
 func (x *ObjectSchema_StructKind) Reset() {
 	*x = ObjectSchema_StructKind{}
-	mi := &file_v1_database_catalog_service_proto_msgTypes[9]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -653,7 +752,7 @@ func (x *ObjectSchema_StructKind) String() string {
 func (*ObjectSchema_StructKind) ProtoMessage() {}
 
 func (x *ObjectSchema_StructKind) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_catalog_service_proto_msgTypes[9]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -666,7 +765,7 @@ func (x *ObjectSchema_StructKind) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObjectSchema_StructKind.ProtoReflect.Descriptor instead.
 func (*ObjectSchema_StructKind) Descriptor() ([]byte, []int) {
-	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{6, 0}
+	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{7, 0}
 }
 
 func (x *ObjectSchema_StructKind) GetProperties() map[string]*ObjectSchema {
@@ -687,7 +786,7 @@ type ObjectSchema_ArrayKind struct {
 
 func (x *ObjectSchema_ArrayKind) Reset() {
 	*x = ObjectSchema_ArrayKind{}
-	mi := &file_v1_database_catalog_service_proto_msgTypes[10]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -699,7 +798,7 @@ func (x *ObjectSchema_ArrayKind) String() string {
 func (*ObjectSchema_ArrayKind) ProtoMessage() {}
 
 func (x *ObjectSchema_ArrayKind) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_catalog_service_proto_msgTypes[10]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -712,7 +811,7 @@ func (x *ObjectSchema_ArrayKind) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObjectSchema_ArrayKind.ProtoReflect.Descriptor instead.
 func (*ObjectSchema_ArrayKind) Descriptor() ([]byte, []int) {
-	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{6, 1}
+	return file_v1_database_catalog_service_proto_rawDescGZIP(), []int{7, 1}
 }
 
 func (x *ObjectSchema_ArrayKind) GetKind() *ObjectSchema {
@@ -731,32 +830,49 @@ const file_v1_database_catalog_service_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tB%\xe2A\x01\x02\xfaA\x1e\n" +
 	"\x1cbytebase.com/DatabaseCatalogR\x04name\"q\n" +
 	"\x1cUpdateDatabaseCatalogRequest\x12<\n" +
-	"\acatalog\x18\x01 \x01(\v2\x1c.bytebase.v1.DatabaseCatalogB\x04\xe2A\x01\x02R\acatalogJ\x04\b\x02\x10\x03R\rallow_missing\"\xf9\x01\n" +
+	"\acatalog\x18\x01 \x01(\v2\x1c.bytebase.v1.DatabaseCatalogB\x04\xe2A\x01\x02R\acatalogJ\x04\b\x02\x10\x03R\rallow_missing\"\x85\x03\n" +
 	"\x0fDatabaseCatalog\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x124\n" +
-	"\aschemas\x18\x02 \x03(\v2\x1a.bytebase.v1.SchemaCatalogR\aschemas:\x9b\x01\xeaA\x97\x01\n" +
-	"\x1cbytebase.com/DatabaseCatalog\x121instances/{instance}/databases/{database}/catalog\x12Dprojects/{project}/instances/{instance}/databases/{database}/catalog\"V\n" +
+	"\aschemas\x18\x02 \x03(\v2\x1a.bytebase.v1.SchemaCatalogR\aschemas\x12:\n" +
+	"\x04tags\x18\x03 \x03(\v2&.bytebase.v1.DatabaseCatalog.TagsEntryR\x04tags\x1aN\n" +
+	"\tTagsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12+\n" +
+	"\x05value\x18\x02 \x01(\v2\x15.bytebase.v1.TagValueR\x05value:\x028\x01:\x9b\x01\xeaA\x97\x01\n" +
+	"\x1cbytebase.com/DatabaseCatalog\x121instances/{instance}/databases/{database}/catalog\x12Dprojects/{project}/instances/{instance}/databases/{database}/catalog\"W\n" +
+	"\bTagValue\x12#\n" +
+	"\fstring_value\x18\x01 \x01(\tH\x00R\vstringValue\x12\x1d\n" +
+	"\tint_value\x18\x02 \x01(\x05H\x00R\bintValueB\a\n" +
+	"\x05value\"\xe0\x01\n" +
 	"\rSchemaCatalog\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x121\n" +
-	"\x06tables\x18\x02 \x03(\v2\x19.bytebase.v1.TableCatalogR\x06tables\"\x94\x02\n" +
+	"\x06tables\x18\x02 \x03(\v2\x19.bytebase.v1.TableCatalogR\x06tables\x128\n" +
+	"\x04tags\x18\x03 \x03(\v2$.bytebase.v1.SchemaCatalog.TagsEntryR\x04tags\x1aN\n" +
+	"\tTagsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12+\n" +
+	"\x05value\x18\x02 \x01(\v2\x15.bytebase.v1.TagValueR\x05value:\x028\x01\"\x8b\x03\n" +
 	"\fTableCatalog\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12=\n" +
 	"\acolumns\x18\x02 \x01(\v2!.bytebase.v1.TableCatalog.ColumnsH\x00R\acolumns\x12@\n" +
-	"\robject_schema\x18\x03 \x01(\v2\x19.bytebase.v1.ObjectSchemaH\x00R\fobjectSchema\x12&\n" +
-	"\x0eclassification\x18\x04 \x01(\tR\x0eclassification\x1a?\n" +
+	"\robject_schema\x18\x03 \x01(\v2\x19.bytebase.v1.ObjectSchemaH\x00R\fobjectSchema\x127\n" +
+	"\x04tags\x18\x05 \x03(\v2#.bytebase.v1.TableCatalog.TagsEntryR\x04tags\x1a?\n" +
 	"\aColumns\x124\n" +
-	"\acolumns\x18\x01 \x03(\v2\x1a.bytebase.v1.ColumnCatalogR\acolumnsB\x06\n" +
-	"\x04kind\"\xc2\x02\n" +
+	"\acolumns\x18\x01 \x03(\v2\x1a.bytebase.v1.ColumnCatalogR\acolumns\x1aN\n" +
+	"\tTagsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12+\n" +
+	"\x05value\x18\x02 \x01(\v2\x15.bytebase.v1.TagValueR\x05value:\x028\x01B\x06\n" +
+	"\x04kindJ\x04\b\x04\x10\x05R\x0eclassification\"\xaa\x03\n" +
 	"\rColumnCatalog\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
-	"\rsemantic_type\x18\x02 \x01(\tR\fsemanticType\x12>\n" +
-	"\x06labels\x18\x03 \x03(\v2&.bytebase.v1.ColumnCatalog.LabelsEntryR\x06labels\x12&\n" +
-	"\x0eclassification\x18\x04 \x01(\tR\x0eclassification\x12C\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12>\n" +
+	"\x06labels\x18\x03 \x03(\v2&.bytebase.v1.ColumnCatalog.LabelsEntryR\x06labels\x128\n" +
+	"\x04tags\x18\x06 \x03(\v2$.bytebase.v1.ColumnCatalog.TagsEntryR\x04tags\x12C\n" +
 	"\robject_schema\x18\x05 \x01(\v2\x19.bytebase.v1.ObjectSchemaH\x00R\fobjectSchema\x88\x01\x01\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x10\n" +
-	"\x0e_object_schema\"\xd3\x04\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aN\n" +
+	"\tTagsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12+\n" +
+	"\x05value\x18\x02 \x01(\v2\x15.bytebase.v1.TagValueR\x05value:\x028\x01B\x10\n" +
+	"\x0e_object_schemaJ\x04\b\x02\x10\x03J\x04\b\x04\x10\x05R\rsemantic_typeR\x0eclassification\"\xd3\x04\n" +
 	"\fObjectSchema\x122\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x1e.bytebase.v1.ObjectSchema.TypeR\x04type\x12G\n" +
 	"\vstruct_kind\x18\x02 \x01(\v2$.bytebase.v1.ObjectSchema.StructKindH\x00R\n" +
@@ -803,46 +919,59 @@ func file_v1_database_catalog_service_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_database_catalog_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_v1_database_catalog_service_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_v1_database_catalog_service_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_v1_database_catalog_service_proto_goTypes = []any{
 	(ObjectSchema_Type)(0),               // 0: bytebase.v1.ObjectSchema.Type
 	(*GetDatabaseCatalogRequest)(nil),    // 1: bytebase.v1.GetDatabaseCatalogRequest
 	(*UpdateDatabaseCatalogRequest)(nil), // 2: bytebase.v1.UpdateDatabaseCatalogRequest
 	(*DatabaseCatalog)(nil),              // 3: bytebase.v1.DatabaseCatalog
-	(*SchemaCatalog)(nil),                // 4: bytebase.v1.SchemaCatalog
-	(*TableCatalog)(nil),                 // 5: bytebase.v1.TableCatalog
-	(*ColumnCatalog)(nil),                // 6: bytebase.v1.ColumnCatalog
-	(*ObjectSchema)(nil),                 // 7: bytebase.v1.ObjectSchema
-	(*TableCatalog_Columns)(nil),         // 8: bytebase.v1.TableCatalog.Columns
-	nil,                                  // 9: bytebase.v1.ColumnCatalog.LabelsEntry
-	(*ObjectSchema_StructKind)(nil),      // 10: bytebase.v1.ObjectSchema.StructKind
-	(*ObjectSchema_ArrayKind)(nil),       // 11: bytebase.v1.ObjectSchema.ArrayKind
-	nil,                                  // 12: bytebase.v1.ObjectSchema.StructKind.PropertiesEntry
+	(*TagValue)(nil),                     // 4: bytebase.v1.TagValue
+	(*SchemaCatalog)(nil),                // 5: bytebase.v1.SchemaCatalog
+	(*TableCatalog)(nil),                 // 6: bytebase.v1.TableCatalog
+	(*ColumnCatalog)(nil),                // 7: bytebase.v1.ColumnCatalog
+	(*ObjectSchema)(nil),                 // 8: bytebase.v1.ObjectSchema
+	nil,                                  // 9: bytebase.v1.DatabaseCatalog.TagsEntry
+	nil,                                  // 10: bytebase.v1.SchemaCatalog.TagsEntry
+	(*TableCatalog_Columns)(nil),         // 11: bytebase.v1.TableCatalog.Columns
+	nil,                                  // 12: bytebase.v1.TableCatalog.TagsEntry
+	nil,                                  // 13: bytebase.v1.ColumnCatalog.LabelsEntry
+	nil,                                  // 14: bytebase.v1.ColumnCatalog.TagsEntry
+	(*ObjectSchema_StructKind)(nil),      // 15: bytebase.v1.ObjectSchema.StructKind
+	(*ObjectSchema_ArrayKind)(nil),       // 16: bytebase.v1.ObjectSchema.ArrayKind
+	nil,                                  // 17: bytebase.v1.ObjectSchema.StructKind.PropertiesEntry
 }
 var file_v1_database_catalog_service_proto_depIdxs = []int32{
 	3,  // 0: bytebase.v1.UpdateDatabaseCatalogRequest.catalog:type_name -> bytebase.v1.DatabaseCatalog
-	4,  // 1: bytebase.v1.DatabaseCatalog.schemas:type_name -> bytebase.v1.SchemaCatalog
-	5,  // 2: bytebase.v1.SchemaCatalog.tables:type_name -> bytebase.v1.TableCatalog
-	8,  // 3: bytebase.v1.TableCatalog.columns:type_name -> bytebase.v1.TableCatalog.Columns
-	7,  // 4: bytebase.v1.TableCatalog.object_schema:type_name -> bytebase.v1.ObjectSchema
-	9,  // 5: bytebase.v1.ColumnCatalog.labels:type_name -> bytebase.v1.ColumnCatalog.LabelsEntry
-	7,  // 6: bytebase.v1.ColumnCatalog.object_schema:type_name -> bytebase.v1.ObjectSchema
-	0,  // 7: bytebase.v1.ObjectSchema.type:type_name -> bytebase.v1.ObjectSchema.Type
-	10, // 8: bytebase.v1.ObjectSchema.struct_kind:type_name -> bytebase.v1.ObjectSchema.StructKind
-	11, // 9: bytebase.v1.ObjectSchema.array_kind:type_name -> bytebase.v1.ObjectSchema.ArrayKind
-	6,  // 10: bytebase.v1.TableCatalog.Columns.columns:type_name -> bytebase.v1.ColumnCatalog
-	12, // 11: bytebase.v1.ObjectSchema.StructKind.properties:type_name -> bytebase.v1.ObjectSchema.StructKind.PropertiesEntry
-	7,  // 12: bytebase.v1.ObjectSchema.ArrayKind.kind:type_name -> bytebase.v1.ObjectSchema
-	7,  // 13: bytebase.v1.ObjectSchema.StructKind.PropertiesEntry.value:type_name -> bytebase.v1.ObjectSchema
-	1,  // 14: bytebase.v1.DatabaseCatalogService.GetDatabaseCatalog:input_type -> bytebase.v1.GetDatabaseCatalogRequest
-	2,  // 15: bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog:input_type -> bytebase.v1.UpdateDatabaseCatalogRequest
-	3,  // 16: bytebase.v1.DatabaseCatalogService.GetDatabaseCatalog:output_type -> bytebase.v1.DatabaseCatalog
-	3,  // 17: bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog:output_type -> bytebase.v1.DatabaseCatalog
-	16, // [16:18] is the sub-list for method output_type
-	14, // [14:16] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	5,  // 1: bytebase.v1.DatabaseCatalog.schemas:type_name -> bytebase.v1.SchemaCatalog
+	9,  // 2: bytebase.v1.DatabaseCatalog.tags:type_name -> bytebase.v1.DatabaseCatalog.TagsEntry
+	6,  // 3: bytebase.v1.SchemaCatalog.tables:type_name -> bytebase.v1.TableCatalog
+	10, // 4: bytebase.v1.SchemaCatalog.tags:type_name -> bytebase.v1.SchemaCatalog.TagsEntry
+	11, // 5: bytebase.v1.TableCatalog.columns:type_name -> bytebase.v1.TableCatalog.Columns
+	8,  // 6: bytebase.v1.TableCatalog.object_schema:type_name -> bytebase.v1.ObjectSchema
+	12, // 7: bytebase.v1.TableCatalog.tags:type_name -> bytebase.v1.TableCatalog.TagsEntry
+	13, // 8: bytebase.v1.ColumnCatalog.labels:type_name -> bytebase.v1.ColumnCatalog.LabelsEntry
+	14, // 9: bytebase.v1.ColumnCatalog.tags:type_name -> bytebase.v1.ColumnCatalog.TagsEntry
+	8,  // 10: bytebase.v1.ColumnCatalog.object_schema:type_name -> bytebase.v1.ObjectSchema
+	0,  // 11: bytebase.v1.ObjectSchema.type:type_name -> bytebase.v1.ObjectSchema.Type
+	15, // 12: bytebase.v1.ObjectSchema.struct_kind:type_name -> bytebase.v1.ObjectSchema.StructKind
+	16, // 13: bytebase.v1.ObjectSchema.array_kind:type_name -> bytebase.v1.ObjectSchema.ArrayKind
+	4,  // 14: bytebase.v1.DatabaseCatalog.TagsEntry.value:type_name -> bytebase.v1.TagValue
+	4,  // 15: bytebase.v1.SchemaCatalog.TagsEntry.value:type_name -> bytebase.v1.TagValue
+	7,  // 16: bytebase.v1.TableCatalog.Columns.columns:type_name -> bytebase.v1.ColumnCatalog
+	4,  // 17: bytebase.v1.TableCatalog.TagsEntry.value:type_name -> bytebase.v1.TagValue
+	4,  // 18: bytebase.v1.ColumnCatalog.TagsEntry.value:type_name -> bytebase.v1.TagValue
+	17, // 19: bytebase.v1.ObjectSchema.StructKind.properties:type_name -> bytebase.v1.ObjectSchema.StructKind.PropertiesEntry
+	8,  // 20: bytebase.v1.ObjectSchema.ArrayKind.kind:type_name -> bytebase.v1.ObjectSchema
+	8,  // 21: bytebase.v1.ObjectSchema.StructKind.PropertiesEntry.value:type_name -> bytebase.v1.ObjectSchema
+	1,  // 22: bytebase.v1.DatabaseCatalogService.GetDatabaseCatalog:input_type -> bytebase.v1.GetDatabaseCatalogRequest
+	2,  // 23: bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog:input_type -> bytebase.v1.UpdateDatabaseCatalogRequest
+	3,  // 24: bytebase.v1.DatabaseCatalogService.GetDatabaseCatalog:output_type -> bytebase.v1.DatabaseCatalog
+	3,  // 25: bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog:output_type -> bytebase.v1.DatabaseCatalog
+	24, // [24:26] is the sub-list for method output_type
+	22, // [22:24] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_v1_database_catalog_service_proto_init() }
@@ -851,12 +980,16 @@ func file_v1_database_catalog_service_proto_init() {
 		return
 	}
 	file_v1_annotation_proto_init()
-	file_v1_database_catalog_service_proto_msgTypes[4].OneofWrappers = []any{
+	file_v1_database_catalog_service_proto_msgTypes[3].OneofWrappers = []any{
+		(*TagValue_StringValue)(nil),
+		(*TagValue_IntValue)(nil),
+	}
+	file_v1_database_catalog_service_proto_msgTypes[5].OneofWrappers = []any{
 		(*TableCatalog_Columns_)(nil),
 		(*TableCatalog_ObjectSchema)(nil),
 	}
-	file_v1_database_catalog_service_proto_msgTypes[5].OneofWrappers = []any{}
-	file_v1_database_catalog_service_proto_msgTypes[6].OneofWrappers = []any{
+	file_v1_database_catalog_service_proto_msgTypes[6].OneofWrappers = []any{}
+	file_v1_database_catalog_service_proto_msgTypes[7].OneofWrappers = []any{
 		(*ObjectSchema_StructKind_)(nil),
 		(*ObjectSchema_ArrayKind_)(nil),
 	}
@@ -866,7 +999,7 @@ func file_v1_database_catalog_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_database_catalog_service_proto_rawDesc), len(file_v1_database_catalog_service_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   12,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

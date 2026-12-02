@@ -36,4 +36,16 @@ describe("stringifyExpr", () => {
   it("uses CEL membership syntax in raw expressions", () => {
     expect(stringifyExpr(call("@in", [ident("a"), ident("b")]))).toBe("a in b");
   });
+
+  it("prints a multi-level select chain as a dotted path", () => {
+    const select = (operand: Expr, field: string) =>
+      create(ExprSchema, {
+        exprKind: { case: "selectExpr", value: { operand, field } },
+      });
+    expect(
+      stringifyExpr(
+        select(select(select(ident("resource"), "tags"), "bb"), "level")
+      )
+    ).toBe("resource.tags.bb.level");
+  });
 });

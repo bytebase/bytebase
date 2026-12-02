@@ -18,12 +18,13 @@ enum SettingName {
   WORKSPACE_APPROVAL = 3;
   APP_IM = 4;
   AI = 5;
-  DATA_CLASSIFICATION = 6;
-  SEMANTIC_TYPES = 7;
+  reserved 6, 7;
+  reserved "DATA_CLASSIFICATION", "SEMANTIC_TYPES";
   ENVIRONMENT = 8;
   EMAIL = 9;
   MCP = 10;
   EXPORT = 11;
+  CATALOG_TAGS = 12;
 }
 
 // ExportSetting holds each export destination provider's credentials.
@@ -237,108 +238,38 @@ message WorkspaceApprovalSetting {
   repeated Rule rules = 1;
 }
 
-message DataClassificationSetting {
-  message DataClassificationConfig {
-    // id is the uuid for classification. Each project can chose one
-    // classification config.
-    string id = 1;
-    string title = 2;
-
-    message Level {
-      reserved 1, 3;
-      string title = 2;
-      // The numeric level for ordering. Higher = more sensitive.
-      int32 level = 4;
-    }
-
-    // levels is user defined level list for classification.
-    repeated Level levels = 3;
-
-    message DataClassification {
-      reserved 3;
-      // id is the classification id in [0-9]+-[0-9]+-[0-9]+ format.
-      string id = 1;
-      string title = 2;
-      // The sensitivity level. Maps to Level.level.
-      optional int32 level = 4;
-    }
-
-    // classification is the id - DataClassification map.
-    // The id should in [0-9]+-[0-9]+-[0-9]+ format.
-    map<string, DataClassification> classification = 4;
-  }
-
-  repeated DataClassificationConfig configs = 1;
-}
-
-message Algorithm {
-  message FullMask {
-    // substitution is the string used to replace the original value, the
-    // max length of the string is 16 bytes.
-    string substitution = 1;
-  }
-
-  message RangeMask {
-    message Slice {
-      // start is the start character index (0-based) of the original value, should be less than end.
-      // Uses character indices (not byte offsets) for display-oriented masking.
-      // Example: For "你好world", character index 2 refers to 'w' (the 3rd character).
-      int32 start = 1;
-      // end is the end character index (exclusive) of the original value.
-      // Uses character indices (not byte offsets) for display-oriented masking.
-      int32 end = 2;
-      // OriginalValue[start:end) would be replaced with substitution.
-      string substitution = 3;
-    }
-    // We store it as a repeated field to face the fact that the original value may have multiple parts should be masked.
-    // But frontend can be started with a single rule easily.
-    repeated Slice slices = 1;
-  }
-
-  message MD5Mask {
-    // salt is the salt value to generate a different hash that with the word alone.
-    string salt = 1;
-  }
-
-  message InnerOuterMask {
-    int32 prefix_len = 1;
-    int32 suffix_len = 2;
-
-    enum MaskType {
-      MASK_TYPE_UNSPECIFIED = 0;
-      INNER = 1;
-      OUTER = 2;
-    }
-
-    MaskType type = 3;
-    string substitution = 4;
-  }
-
-  oneof mask {
-    FullMask full_mask = 1;
-    RangeMask range_mask = 2;
-    MD5Mask md5_mask = 3;
-    InnerOuterMask inner_outer_mask = 4;
-  }
-}
-
-message SemanticTypeSetting {
+// CatalogTagSetting defines the tags that database catalogs attach to their
+// databases, schemas, tables, and columns.
+message CatalogTagSetting {
   message SemanticType {
-    reserved 4 to 5;
-    // id is the uuid for semantic type.
+    // The ID that catalogs attach as the "bb.semantic_type" tag value. The
+    // "bb." prefix is reserved for built-in types.
     string id = 1;
-    // the title of the semantic type, it should not be empty.
     string title = 2;
-    // the description of the semantic type, it can be empty.
     string description = 3;
-
-    Algorithm algorithm = 6;
-
-    // icon is the icon for semantic type, it can be emoji or base64 encoded image.
-    string icon = 7;
+    // The icon, either an emoji or a base64 encoded image.
+    string icon = 4;
   }
 
-  repeated SemanticType types = 1;
+  message Level {
+    // The sensitivity rank. Levels are unique and consecutive from 1, and a
+    // higher level is more sensitive.
+    int32 level = 1;
+    string title = 2;
+  }
+
+  message CustomTag {
+    // The tag key. It is non-empty, contains no ".", and is not "bb".
+    string key = 1;
+    string title = 2;
+    // The values the tag accepts: non-empty, distinct strings.
+    repeated string allowed_values = 3;
+  }
+
+  // The custom semantic types. Built-in "bb." types are not stored.
+  repeated SemanticType semantic_types = 1;
+  repeated Level levels = 2;
+  repeated CustomTag custom_tags = 3;
 }
 
 message AppIMSetting {

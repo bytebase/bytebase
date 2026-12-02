@@ -53,6 +53,7 @@ import {
   isConditionExpr,
   isConditionGroupExpr,
   isNumberFactor,
+  isPresenceOperator,
   isRawStringExpr,
   isStringFactor,
   isStringOperator,
@@ -1270,7 +1271,7 @@ function ConditionRow({
       <Trash2 className="size-4" />
     </Button>
   );
-  const valueInput = (
+  const valueInput = !isPresenceOperator(expr.operator) && (
     <ValueInput expr={expr} groupPath={groupPath} operandIndex={operandIndex} />
   );
 

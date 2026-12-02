@@ -26,7 +26,10 @@ import {
   type Policy,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import { getAccessGrantDisplayStatus } from "@/utils/accessGrant";
-import { decodeAccessGrantActionReceipt } from "./actionReceipt";
+import {
+  decodeAccessGrantActionReceipt,
+  redactMaskingRuleSalt,
+} from "./actionReceipt";
 import { decodeSubmittedAccessGrant } from "./submittedAccessGrant";
 import type { AgentActionObservation, AgentActionReceipt } from "./types";
 
@@ -127,8 +130,14 @@ export async function checkActionReceiptStatus(
       status: !current
         ? "NOT_FOUND"
         : isEqual(
-              toJson(MaskingRulePolicy_MaskingRuleSchema, current),
-              toJson(MaskingRulePolicy_MaskingRuleSchema, saved)
+              toJson(
+                MaskingRulePolicy_MaskingRuleSchema,
+                redactMaskingRuleSalt(current)
+              ),
+              toJson(
+                MaskingRulePolicy_MaskingRuleSchema,
+                redactMaskingRuleSalt(saved)
+              )
             )
           ? "SAVED"
           : "CHANGED",

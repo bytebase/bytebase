@@ -17,7 +17,7 @@ import {
 const policy = "workspaces/example/policies/MASKING_RULE";
 const rule = create(MaskingRulePolicy_MaskingRuleSchema, {
   id: "rule-1",
-  semanticType: "ssn",
+  algorithm: { mask: { case: "fullMask", value: { substitution: "*" } } },
   condition: { title: "Edited", expression: "true" },
 });
 
@@ -53,6 +53,41 @@ describe("action receipts", () => {
     });
     rule.condition!.title = "Later editor mutation";
     expect(receipt.rule).toMatchObject({ condition: { title: "Edited" } });
+  });
+
+  test("stores masking rules without an SHA-256 salt and requires an algorithm", () => {
+    const sha256Rule = create(MaskingRulePolicy_MaskingRuleSchema, {
+      id: "rule-sha256",
+      algorithm: {
+        mask: { case: "sha256Mask", value: { salt: "secret-salt" } },
+      },
+      condition: { expression: "true" },
+    });
+    const receipt = createMaskingRuleActionReceipt(
+      policy,
+      sha256Rule,
+      "draft-sha256",
+      100
+    )!;
+    expect(receipt.rule).toEqual({
+      id: "rule-sha256",
+      algorithm: { sha256Mask: {} },
+      condition: { expression: "true" },
+    });
+    expect(JSON.stringify(receipt)).not.toContain("secret-salt");
+    if (sha256Rule.algorithm?.mask.case !== "sha256Mask")
+      throw new Error("SHA-256");
+    expect(sha256Rule.algorithm.mask.value.salt).toBe("secret-salt");
+    expect(
+      createMaskingRuleActionReceipt(
+        policy,
+        create(MaskingRulePolicy_MaskingRuleSchema, {
+          id: "rule-none",
+          condition: { expression: "true" },
+        }),
+        "draft-none"
+      )
+    ).toBeUndefined();
   });
 
   test("migrates legacy Access Grant receipts and validates source provenance", () => {

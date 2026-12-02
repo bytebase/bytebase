@@ -293,7 +293,7 @@ func (x *MaskingRulePolicy_MaskingRule) Equal(y *MaskingRulePolicy_MaskingRule) 
 	} else if !proto.Equal(x.Condition, y.Condition) {
 		return false
 	}
-	if x.SemanticType != y.SemanticType {
+	if !x.Algorithm.Equal(y.Algorithm) {
 		return false
 	}
 	return true
@@ -313,6 +313,139 @@ func (x *MaskingRulePolicy) Equal(y *MaskingRulePolicy) bool {
 		if !x.Rules[i].Equal(y.Rules[i]) {
 			return false
 		}
+	}
+	return true
+}
+
+func (x *MaskingAlgorithm_FullMask) Equal(y *MaskingAlgorithm_FullMask) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Substitution != y.Substitution {
+		return false
+	}
+	return true
+}
+
+func (x *MaskingAlgorithm_RangeMask_Slice) Equal(y *MaskingAlgorithm_RangeMask_Slice) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Start != y.Start {
+		return false
+	}
+	if x.End != y.End {
+		return false
+	}
+	if x.Substitution != y.Substitution {
+		return false
+	}
+	return true
+}
+
+func (x *MaskingAlgorithm_RangeMask) Equal(y *MaskingAlgorithm_RangeMask) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if len(x.Slices) != len(y.Slices) {
+		return false
+	}
+	for i := 0; i < len(x.Slices); i++ {
+		if !x.Slices[i].Equal(y.Slices[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (x *MaskingAlgorithm_SHA256Mask) Equal(y *MaskingAlgorithm_SHA256Mask) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Salt != y.Salt {
+		return false
+	}
+	return true
+}
+
+func (x *MaskingAlgorithm_InnerOuterMask) Equal(y *MaskingAlgorithm_InnerOuterMask) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.PrefixLen != y.PrefixLen {
+		return false
+	}
+	if x.SuffixLen != y.SuffixLen {
+		return false
+	}
+	if x.Type != y.Type {
+		return false
+	}
+	if x.Substitution != y.Substitution {
+		return false
+	}
+	return true
+}
+
+func (x *MaskingAlgorithm_DefaultPartialMask) Equal(y *MaskingAlgorithm_DefaultPartialMask) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	return true
+}
+
+func (x *MaskingAlgorithm_Reveal) Equal(y *MaskingAlgorithm_Reveal) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	return true
+}
+
+func (x *MaskingAlgorithm) Equal(y *MaskingAlgorithm) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if !x.GetFullMask().Equal(y.GetFullMask()) {
+		return false
+	}
+	if !x.GetRangeMask().Equal(y.GetRangeMask()) {
+		return false
+	}
+	if !x.GetInnerOuterMask().Equal(y.GetInnerOuterMask()) {
+		return false
+	}
+	if !x.GetDefaultPartialMask().Equal(y.GetDefaultPartialMask()) {
+		return false
+	}
+	if !x.GetReveal().Equal(y.GetReveal()) {
+		return false
+	}
+	if !x.GetSha256Mask().Equal(y.GetSha256Mask()) {
+		return false
 	}
 	return true
 }

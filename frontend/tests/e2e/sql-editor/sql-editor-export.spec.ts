@@ -614,7 +614,7 @@ test.describe("Active export grant without bb.sql.export (C5, C6, C7)", () => {
 // zip and inspect the CSV bytes — a leak only shows in the file, not on screen.
 
 test.describe("Masking ↔ export security", () => {
-  const SEMANTIC_TYPE_ID = "bb.export-mask-qa";
+  const SEMANTIC_TYPE_ID = "bb.sensitive";
   const SCHEMA = "qa_export_mask";
   const TABLE = "secret";
   const COLUMN = "ssn";
@@ -627,15 +627,15 @@ test.describe("Masking ↔ export security", () => {
   // leak while the test stayed green.
   const SECRET_TOKEN = "QASECRETVALUE";
   // A UNIQUE full-mask substitution — not Bytebase's default "******". Asserting
-  // a unique marker proves OUR semantic type actually applied: if it silently
-  // failed to apply, the column would render plaintext (no masking rules exist on
-  // the fresh server) or a default "******", and this marker would be absent.
+  // a unique marker proves OUR masking rule actually applied: if it silently
+  // failed to apply, the column would render plaintext or the default
+  // "******" from the workspace's catch-all rule, and this marker would be absent.
   const MASK_MARKER = "QAEXPORTMASKED";
   const STATEMENT = `SELECT id, ${COLUMN} FROM ${SCHEMA}.${TABLE} ORDER BY id;`;
   let unmaskGrantName = "";
-  // Snapshot the SEMANTIC_TYPES setting so afterAll restores it (we overwrite it
-  // here, which would otherwise clobber it for later specs).
-  let originalSemanticTypes: unknown = null;
+  // Restores the workspace masking rules afterAll, so ours does not leak into
+  // later specs.
+  let restoreMaskingRules: (() => Promise<void>) | undefined;
 
   function readExportedCsv(zipPath: string): string {
     return execFileSync("unzip", ["-p", zipPath, "*.result.csv"], {
@@ -670,30 +670,21 @@ test.describe("Masking ↔ export security", () => {
       allowJustInTimeAccess: true,
     });
 
-    // Snapshot then register a FULL-mask semantic type. The masker resolves a
-    // column's algorithm from this registered setting by id (masking_evaluator.go),
-    // and FullMasker replaces the ENTIRE value with the substitution — so the
-    // masked cell is exactly MASK_MARKER and NO plaintext substring survives.
-    // (A partial/range mask would expose substrings and make a "no leak" check
-    // meaningless.)
-    originalSemanticTypes =
-      (await env.api.getSetting("SEMANTIC_TYPES"))?.value ?? null;
-    await env.api.upsertSetting(
-      "SEMANTIC_TYPES",
+    // Put a FULL-mask rule for this schema's tagged column ahead of the
+    // workspace rules. FullMasker replaces the ENTIRE value with the
+    // substitution — so the masked cell is exactly MASK_MARKER and NO plaintext
+    // substring survives. (A partial/range mask would expose substrings and make
+    // a "no leak" check meaningless.)
+    restoreMaskingRules = await env.api.prependMaskingRules([
       {
-        semanticType: {
-          types: [
-            {
-              id: SEMANTIC_TYPE_ID,
-              title: "QA Export Mask",
-              description: "masking ↔ export e2e",
-              algorithm: { fullMask: { substitution: MASK_MARKER } },
-            },
-          ],
+        id: "e2e00000-0000-4000-8000-000000000008",
+        condition: {
+          title: "QA export mask",
+          expression: `resource.schema_name == "${SCHEMA}" && resource.tags.bb.semantic_type == "${SEMANTIC_TYPE_ID}"`,
         },
+        algorithm: { fullMask: { substitution: MASK_MARKER } },
       },
-      "value.semantic_type",
-    );
+    ]);
 
     // Create the table with known plaintext via psql, sync, then mask the
     // column through the catalog (note the nested columns:{columns:[...]} shape).
@@ -719,7 +710,14 @@ test.describe("Masking ↔ export security", () => {
             {
               name: TABLE,
               columns: {
-                columns: [{ name: COLUMN, semanticType: SEMANTIC_TYPE_ID }],
+                columns: [
+                  {
+                    name: COLUMN,
+                    tags: {
+                      "bb.semantic_type": { stringValue: SEMANTIC_TYPE_ID },
+                    },
+                  },
+                ],
               },
             },
           ],
@@ -731,7 +729,7 @@ test.describe("Masking ↔ export security", () => {
   test.afterAll(async () => {
     // Restore each mutation independently and clean up the catalog: drop the
     // schema THEN re-sync so Bytebase forgets the masked table's metadata, and
-    // restore the SEMANTIC_TYPES setting we overwrote.
+    // restore the masking rules we changed.
     try {
       if (unmaskGrantName) await env.api.revokeAccessGrant(unmaskGrantName);
     } catch {
@@ -744,11 +742,7 @@ test.describe("Masking ↔ export security", () => {
       /* best-effort */
     }
     try {
-      await env.api.upsertSetting(
-        "SEMANTIC_TYPES",
-        originalSemanticTypes ?? { semanticType: { types: [] } },
-        "value.semantic_type",
-      );
+      await restoreMaskingRules?.();
     } catch {
       /* best-effort */
     }

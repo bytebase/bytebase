@@ -41,16 +41,14 @@ import { extractAgentSqlBlocks } from "../sqlResponse";
 import { agentApiErrorResult } from "../apiResponse";
 import { createApprovalReadScope } from "../approvalReadScope";
 import {
+  getSafeMaskingRuleDraftSummary,
   prepareMaskingRuleDraft,
   prepareMaskingRuleDrafts,
 } from "../maskingRuleDraft";
 import { MaskingRuleTargetClarificationError } from "../maskingRuleTarget";
 import { prepareMaskingExemptionDraft } from "../maskingExemptionDraft";
 import { createJustInTimeTools } from "../justInTime";
-import {
-  prepareSemanticTypeDraft,
-  getSafeSemanticTypeDraftSummary,
-} from "../semanticTypeDraft";
+import { prepareSemanticTypeDraft } from "../semanticTypeDraft";
 import {
   getMaskingExemptionEditorSnapshot,
   type MaskingExemptionEditorSnapshot,
@@ -977,8 +975,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
                       type: "string",
                       enum: [
                         "open-global-masking",
-                        "open-semantic-types",
-                        "open-data-classification",
+                        "open-catalog-tags",
                         "open-project-masking-exemptions",
                         "open-database-catalog",
                         "review-workspace-issues",
@@ -1120,7 +1117,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
     {
       name: "prepare_masking_rule_draft",
       description:
-        "Prepare a NEW unsaved global rule or refine its CREATE editor after confirming database scope. EDIT is review-only. Runtime validates conditions, semantic types, scope, permissions, features, and editor revision, and returns compact target metadata evidence. A current no-match requires member clarification before retrying. No opening or saving occurs; finish with done for the member-clicked draft action. Follow the loaded rule guide.",
+        "Prepare a NEW unsaved global rule or refine its CREATE editor after confirming database scope. EDIT is review-only. Runtime validates the condition, referenced semantic types and levels, algorithm, scope, permissions, features, and editor revision, and returns compact target metadata evidence. Never provide or ask for a hash salt. A current no-match requires member clarification before retrying. No opening or saving occurs; finish with done for the member-clicked draft action. Follow the loaded rule guide.",
       parametersSchema: {
         type: "object",
         properties: {
@@ -1129,12 +1126,78 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
             type: "string",
             maxLength: 20000,
             description:
-              "Selector-compatible predicate for the confirmed resources, including table breadth. Supports environment, project, instance, database, table, column and numeric classification-level factors; no named column is required for table-wide or classification rules. Use plain resource fields with equality, in, contains, startsWith, endsWith, matches, &&/|| and parentheses. Never lowerAscii(), arbitrary functions, or raw-only CEL.",
+              'Selector-compatible predicate for the confirmed resources, including table breadth. Supports resource.environment_id, project_id, instance_id, database_name, schema_name, table_name, column_name, resource.tags.bb.semantic_type (an exact semantic type ID, "" when untagged) and resource.tags.bb.level (integer, 0 when untagged); no named column is required for table-wide, semantic-type, or level rules. Runtime bounds level < K and <= K below by level > 0. Use plain resource fields with equality, in, comparisons, contains, startsWith, endsWith, matches, &&/|| and parentheses. Never lowerAscii(), arbitrary functions, raw-only CEL, or the deprecated resource.classification_level.',
           },
-          semanticType: {
-            type: "string",
+          algorithm: {
             description:
-              "Exact semantic type ID observed in the fresh masking overview.",
+              "The masking algorithm for matched columns. full-mask replaces the whole value (empty substitution uses ******); range-mask replaces non-overlapping character ranges; sha256-mask hashes with a runtime-generated salt; inner-outer-mask keeps or masks prefix/suffix lengths; default-partial-mask uses the built-in partial mask; reveal explicitly leaves matched columns unmasked so later rules do not apply.",
+            oneOf: [
+              {
+                type: "object",
+                properties: {
+                  kind: { type: "string", enum: ["full-mask"] },
+                  substitution: {
+                    type: "string",
+                    description:
+                      "At most 16 UTF-8 bytes. Empty uses the default ******.",
+                  },
+                },
+                required: ["kind"],
+                additionalProperties: false,
+              },
+              {
+                type: "object",
+                properties: {
+                  kind: { type: "string", enum: ["range-mask"] },
+                  slices: {
+                    type: "array",
+                    minItems: 1,
+                    maxItems: 20,
+                    items: {
+                      type: "object",
+                      properties: {
+                        start: { type: "integer", minimum: 0 },
+                        end: { type: "integer", minimum: 0 },
+                        substitution: { type: "string" },
+                      },
+                      required: ["start", "end", "substitution"],
+                      additionalProperties: false,
+                    },
+                  },
+                },
+                required: ["kind", "slices"],
+                additionalProperties: false,
+              },
+              {
+                type: "object",
+                properties: {
+                  kind: {
+                    type: "string",
+                    enum: ["sha256-mask", "default-partial-mask", "reveal"],
+                  },
+                },
+                required: ["kind"],
+                additionalProperties: false,
+              },
+              {
+                type: "object",
+                properties: {
+                  kind: { type: "string", enum: ["inner-outer-mask"] },
+                  type: { type: "string", enum: ["inner", "outer"] },
+                  prefixLen: { type: "integer", minimum: 0 },
+                  suffixLen: { type: "integer", minimum: 0 },
+                  substitution: { type: "string" },
+                },
+                required: [
+                  "kind",
+                  "type",
+                  "prefixLen",
+                  "suffixLen",
+                  "substitution",
+                ],
+                additionalProperties: false,
+              },
+            ],
           },
           allowUnmatchedTarget: {
             type: "boolean",
@@ -1155,14 +1218,14 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
             additionalProperties: false,
           },
         },
-        required: ["title", "condition", "semanticType", "scope"],
+        required: ["title", "condition", "algorithm", "scope"],
         additionalProperties: false,
       },
     },
     {
       name: "get_masking_overview",
       description:
-        "Read bounded current masking configuration and separate read/configure/feature eligibility. A project chat stays bound to its project; a workspace chat may select an accessible project. Database requires its project. Catalog defaults to 100 semantic types; semanticTypeId verifies one exact type beyond that cap, without salts. Unavailable/partial facets do not prove absence or denied access. No settings changes or row values; follow the loaded overview guide.",
+        "Read bounded current masking configuration and separate read/configure/feature eligibility: masking rules with their algorithms, catalog tag definitions (semantic types, levels, custom tags), project exemptions, and a database catalog's tags. A project chat stays bound to its project; a workspace chat may select an accessible project. Database requires its project. Catalog tags default to 100 semantic types; semanticTypeId verifies one exact type beyond that cap. Salts are never returned. Unavailable/partial facets do not prove absence or denied access. No settings changes or row values; follow the loaded overview guide.",
       parametersSchema: {
         type: "object",
         properties: {
@@ -1254,7 +1317,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
             type: "string",
             maxLength: 20000,
             description:
-              "Selector-compatible column/table/schema/classification predicate. Runtime adds the confirmed database constraint independently.",
+              "Selector-compatible schema/table/column, resource.tags.bb.semantic_type, or resource.tags.bb.level predicate. Runtime adds the confirmed database constraint independently.",
           },
           description: { type: "string", maxLength: 2000 },
           allowUnmatchedTarget: {
@@ -1285,7 +1348,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
     {
       name: "ask_masking_semantic_type",
       description:
-        "Ask which semantic type should mask the confirmed columns. No arguments: runtime reads fresh settings and permissions and supplies ALL built-in and custom types, including duplicate names or algorithms, without ranking or deduplication. Create a custom masking type is included only when read/configure permissions and feature availability are verified. Options are unselected. Existing type values are semantic-type:<exactTypeId>: remove exactly one semantic-type: prefix before passing the ID to get_masking_overview or a rule draft. The distinct action:create-semantic-type value requests creation. Do not substitute a generic full/partial ask_user question. A selection is not permission to open or save a form.",
+        "Ask which semantic type (kind of data, such as email) a rule should match through resource.tags.bb.semantic_type. A semantic type does not choose the masking algorithm. No arguments: runtime reads fresh catalog tag settings and permissions and supplies ALL built-in and custom types, including duplicate titles, without ranking or deduplication. Create a semantic type is included only when catalog tag configure permission and the data classification feature are verified. Options are unselected. Existing type values are semantic-type:<exactTypeId>: remove exactly one semantic-type: prefix before using the ID in get_masking_overview or a rule condition. The distinct action:create-semantic-type value requests creation. A selection is not permission to open or save a form.",
       parametersSchema: {
         type: "object",
         properties: {},
@@ -1308,78 +1371,14 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
     {
       name: "prepare_semantic_type_draft",
       description:
-        "Prepare a NEW unsaved semantic type after the member chooses creation and confirms its title and desired masking algorithm. Duplicated titles/configurations are allowed; never search for a substitute or ask the member to reuse another type. Runtime generates a unique ID and local MD5 salt, validates current settings/permissions/feature and rejects active or stale editors. No API write, page navigation, or form opening occurs. Finish with done; runtime supplies a member-clicked Open semantic type draft action. Only native Create saves. After the member saves, refresh masking overview and continue their original masking-rule task with the actual saved ID. Never provide or ask for a hash salt or real data. For inner/outer masks, short values can remain unchanged when preserved lengths cover the entire value.",
+        "Prepare a NEW unsaved semantic type definition (title and optional description) in the catalog tag settings after the member chooses creation and confirms its title. A semantic type names a kind of data; it has no masking algorithm, and masking rules choose the algorithm. Duplicated titles are allowed; never search for a substitute or ask the member to reuse another type. Runtime generates a unique ID, validates current settings/permissions/feature and rejects active or stale editors. No API write, page navigation, or form opening occurs. Finish with done; runtime supplies a member-clicked Open semantic type draft action. Only native Create saves. After the member saves, refresh masking overview and continue their original masking task with the actual saved ID. Creating a type does not tag any column or mask anything.",
       parametersSchema: {
         type: "object",
         properties: {
           title: { type: "string" },
           description: { type: "string" },
-          algorithm: {
-            oneOf: [
-              {
-                type: "object",
-                properties: {
-                  kind: { type: "string", enum: ["full-mask"] },
-                  substitution: {
-                    type: "string",
-                    description:
-                      "Nonempty substitution, at most 16 UTF-8 bytes.",
-                  },
-                },
-                required: ["kind", "substitution"],
-                additionalProperties: false,
-              },
-              {
-                type: "object",
-                properties: {
-                  kind: { type: "string", enum: ["range-mask"] },
-                  slices: {
-                    type: "array",
-                    minItems: 1,
-                    maxItems: 20,
-                    items: {
-                      type: "object",
-                      properties: {
-                        start: { type: "integer", minimum: 0 },
-                        end: { type: "integer", minimum: 0 },
-                        substitution: { type: "string" },
-                      },
-                      required: ["start", "end", "substitution"],
-                      additionalProperties: false,
-                    },
-                  },
-                },
-                required: ["kind", "slices"],
-                additionalProperties: false,
-              },
-              {
-                type: "object",
-                properties: { kind: { type: "string", enum: ["md5-mask"] } },
-                required: ["kind"],
-                additionalProperties: false,
-              },
-              {
-                type: "object",
-                properties: {
-                  kind: { type: "string", enum: ["inner-outer-mask"] },
-                  type: { type: "string", enum: ["inner", "outer"] },
-                  prefixLen: { type: "integer", minimum: 0 },
-                  suffixLen: { type: "integer", minimum: 0 },
-                  substitution: { type: "string" },
-                },
-                required: [
-                  "kind",
-                  "type",
-                  "prefixLen",
-                  "suffixLen",
-                  "substitution",
-                ],
-                additionalProperties: false,
-              },
-            ],
-          },
         },
-        required: ["title", "algorithm"],
+        required: ["title"],
         additionalProperties: false,
       },
     }
@@ -1986,15 +1985,33 @@ export function createToolExecutor(
           );
         }
         try {
-          return toToolResult(
-            JSON.stringify(
-              await (name === "prepare_masking_rule_drafts"
-                ? prepareMaskingRuleDrafts
-                : prepareMaskingRuleDraft)(args, context, {
-                requireSourceMatch: true,
-                source: observedMaskingRuleDraft,
+          const prepareOptions = {
+            requireSourceMatch: true as const,
+            source: observedMaskingRuleDraft,
+          };
+          if (name === "prepare_masking_rule_drafts") {
+            const prepared = await prepareMaskingRuleDrafts(
+              args,
+              context,
+              prepareOptions
+            );
+            return toToolResult(
+              JSON.stringify({
+                ...prepared,
+                drafts: prepared.drafts.map(getSafeMaskingRuleDraftSummary),
               })
-            )
+            );
+          }
+          const prepared = await prepareMaskingRuleDraft(
+            args,
+            context,
+            prepareOptions
+          );
+          return toToolResult(
+            JSON.stringify({
+              ...prepared,
+              draft: getSafeMaskingRuleDraftSummary(prepared.draft),
+            })
           );
         } catch (error) {
           return toToolResult(
@@ -2128,7 +2145,7 @@ export function createToolExecutor(
           return toToolResult(
             JSON.stringify({
               draftId: prepared.draftId,
-              draft: getSafeSemanticTypeDraftSummary(prepared.draft),
+              draft: prepared.draft,
             })
           );
         } catch (error) {

@@ -9,6 +9,8 @@ import {
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID,
   CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
+  CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL,
+  CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
 } from "@/utils/cel-attributes";
 import { celString, celStringList } from "@/utils/v1/celLiteral";
 import type { MaskData, SensitiveColumn } from "./types";
@@ -42,7 +44,9 @@ export const isCurrentColumnException = (
       .filter(
         (expr) =>
           !expr.startsWith(CEL_ATTRIBUTE_REQUEST_TIME) &&
-          !expr.startsWith(CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL)
+          !expr.startsWith(CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL) &&
+          !expr.startsWith(CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL) &&
+          !expr.startsWith(CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE)
       )
       .join(" && ")
   );

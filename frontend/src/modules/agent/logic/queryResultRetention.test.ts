@@ -171,7 +171,7 @@ describe("boundAgentQueryResult", () => {
                 maskingRuleId: "masking-rule",
                 algorithm: "full-mask",
                 context: "Matched masking rule",
-                classificationLevel: 2,
+                level: 2,
                 semanticTypeIcon: "",
               }
             : {}

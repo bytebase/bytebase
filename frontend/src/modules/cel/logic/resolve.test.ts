@@ -24,6 +24,24 @@ const call = (fn: string, args: Expr[], target?: Expr) =>
     exprKind: { case: "callExpr", value: { function: fn, args, target } },
   });
 const table = ident("resource.table_name");
+const int = (value: number) =>
+  create(ExprSchema, {
+    exprKind: {
+      case: "constExpr",
+      value: { constantKind: { case: "int64Value", value: BigInt(value) } },
+    },
+  });
+// The parser's shape for `a.b.c`: selects over the root ident.
+const select = (path: string) => {
+  const [root, ...fields] = path.split(".");
+  return fields.reduce(
+    (operand, field) =>
+      create(ExprSchema, {
+        exprKind: { case: "selectExpr", value: { operand, field } },
+      }),
+    ident(root)
+  );
+};
 
 describe("resolveCELExpr", () => {
   describe.each(["_&&_", "_||_"] as const)("%s groups", (operator) => {
@@ -252,6 +270,90 @@ describe("resolveCELExpr", () => {
     const built = await buildCELExpr(expr);
 
     expect(built).toBeDefined();
+    if (!built) {
+      throw new Error("expected built CEL expression");
+    }
+    expect(resolveCELExpr(built)).toEqual(expr);
+  });
+
+  it("names a factor from a multi-level select chain", () => {
+    expect(
+      resolveCELExpr(call("_>=_", [select("resource.tags.bb.level"), int(3)]))
+    ).toEqual({
+      type: ExprType.Condition,
+      operator: "_>=_",
+      args: ["resource.tags.bb.level", 3],
+    });
+    expect(
+      resolveCELExpr(
+        call("_==_", [
+          select("resource.tags.bb.semantic_type"),
+          string("bb.email"),
+        ])
+      )
+    ).toEqual({
+      type: ExprType.Condition,
+      operator: "_==_",
+      args: ["resource.tags.bb.semantic_type", "bb.email"],
+    });
+  });
+
+  it("keeps a select over a computed operand as raw CEL", () => {
+    const selectOnCall = create(ExprSchema, {
+      exprKind: {
+        case: "selectExpr",
+        value: { operand: call("f", []), field: "level" },
+      },
+    });
+    expect(resolveCELExpr(call("_==_", [selectOnCall, int(1)]))).toEqual({
+      type: ExprType.RawString,
+      content: "f().level == 1",
+    });
+  });
+
+  it("reads a non-empty semantic type check as is set", () => {
+    expect(
+      resolveCELExpr(
+        call("_!=_", [select("resource.tags.bb.semantic_type"), string("")])
+      )
+    ).toEqual({
+      type: ExprType.Condition,
+      operator: "@is_set",
+      args: ["resource.tags.bb.semantic_type", ""],
+    });
+  });
+
+  it('keeps != "" on factors without is set as an equality', () => {
+    expect(resolveCELExpr(call("_!=_", [table, string("")]))).toEqual({
+      type: ExprType.Condition,
+      operator: "_!=_",
+      args: ["resource.table_name", ""],
+    });
+  });
+
+  it.each<SimpleExpr>([
+    {
+      type: ExprType.Condition,
+      operator: "@is_set",
+      args: ["resource.tags.bb.semantic_type", ""],
+    },
+    {
+      type: ExprType.Condition,
+      operator: "@in",
+      args: ["resource.tags.bb.semantic_type", ["bb.email", "bb.phone"]],
+    },
+    {
+      type: ExprType.Condition,
+      operator: "_<=_",
+      args: ["resource.tags.bb.level", 2],
+    },
+    {
+      type: ExprType.Condition,
+      operator: "@not_in",
+      args: ["resource.tags.bb.level", [1, 2]],
+    },
+  ])("round-trips the tag condition $operator", async (expr) => {
+    const built = await buildCELExpr(expr);
     if (!built) {
       throw new Error("expected built CEL expression");
     }

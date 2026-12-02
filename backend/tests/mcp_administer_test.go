@@ -15,6 +15,7 @@ import (
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/bytebase/bytebase/backend/common"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
@@ -95,9 +96,9 @@ func TestMCPAdministersTheApprovalRulesAfterAConfirmation(t *testing.T) {
 }
 
 // TestMCPAdministersTheMaskingRulesAfterAConfirmation drives administer_workspace's
-// masking entry over a live session: call_api is refused, the first save on a
-// workspace with no masking rules creates the policy through allowMissing, and
-// a second change over the stored rules is stored as confirmed.
+// masking entry over a live session: call_api is refused, a change over the
+// seeded rules is stored as confirmed, and a rule list read back over MCP,
+// where a SHA-256 salt reads empty, keeps the stored salt.
 func TestMCPAdministersTheMaskingRulesAfterAConfirmation(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
@@ -117,27 +118,27 @@ func TestMCPAdministersTheMaskingRulesAfterAConfirmation(t *testing.T) {
 	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
 	a.NoError(err)
 	policyName := workspace.Msg.GetName() + "/policies/masking_rule"
-	stored := func() ([]*v1pb.MaskingRulePolicy_MaskingRule, bool) {
+	stored := func() []*v1pb.MaskingRulePolicy_MaskingRule {
 		policy, err := ctl.orgPolicyServiceClient.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
-		if connect.CodeOf(err) == connect.CodeNotFound {
-			return nil, false
-		}
 		a.NoError(err)
-		return policy.Msg.GetMaskingRulePolicy().GetRules(), true
+		return policy.Msg.GetMaskingRulePolicy().GetRules()
 	}
-	body := func(allowMissing bool, rules ...*v1pb.MaskingRulePolicy_MaskingRule) map[string]any {
+	readOverMCP := func() []*v1pb.MaskingRulePolicy_MaskingRule {
+		read := callAPIOnSession(ctx, t, session, "OrgPolicyService/GetPolicy", map[string]any{"name": policyName})
+		a.Equal(http.StatusOK, read.Status, read.Error)
+		policy := &v1pb.Policy{}
+		a.NoError(common.ProtojsonUnmarshaler.Unmarshal([]byte(read.RawResponse), policy))
+		return policy.GetMaskingRulePolicy().GetRules()
+	}
+	body := func(rules ...*v1pb.MaskingRulePolicy_MaskingRule) map[string]any {
 		encoded, err := protojson.Marshal(&v1pb.UpdatePolicyRequest{
 			Policy: &v1pb.Policy{Name: policyName, Type: v1pb.PolicyType_MASKING_RULE,
 				Policy: &v1pb.Policy_MaskingRulePolicy{MaskingRulePolicy: &v1pb.MaskingRulePolicy{Rules: rules}}},
-			AllowMissing: allowMissing,
 		})
 		a.NoError(err)
 		var decoded map[string]any
 		a.NoError(json.Unmarshal(encoded, &decoded))
 		return decoded
-	}
-	rule := func(id, title, condition, semanticType string) *v1pb.MaskingRulePolicy_MaskingRule {
-		return &v1pb.MaskingRulePolicy_MaskingRule{Id: id, Condition: &expr.Expr{Expression: condition, Title: title}, SemanticType: semanticType}
 	}
 	administer := func(body map[string]any) (bool, string) {
 		return callToolOnSession(ctx, t, session, "administer_workspace", map[string]any{
@@ -146,34 +147,50 @@ func TestMCPAdministersTheMaskingRulesAfterAConfirmation(t *testing.T) {
 		})
 	}
 
-	_, found := stored()
-	a.False(found, "a new workspace stores no masking rules")
-	prod := rule("6f1d2c3b-4a5e-4f60-8b7c-9d0e1f2a3b4c", "Personal data in prod",
-		`resource.environment_id == "prod" && resource.column_name in ["birth_date", "gender", "amount"]`, "bb.default")
+	seeded := stored()
+	a.NotEmpty(seeded, "a new workspace stores the default masking rules")
+	prod := newMaskingRule("6f1d2c3b-4a5e-4f60-8b7c-9d0e1f2a3b4c", "Personal data in prod",
+		`resource.environment_id == "prod" && resource.column_name in ["birth_date", "gender", "amount"]`, fullMaskAlgorithm())
+	withProd := append(slices.Clone(seeded), prod)
 
-	direct := callAPIOnSession(ctx, t, session, "OrgPolicyService/UpdatePolicy", body(true, prod))
+	direct := callAPIOnSession(ctx, t, session, "OrgPolicyService/UpdatePolicy", body(withProd...))
 	a.Equal(http.StatusForbidden, direct.Status, direct.Error)
 	a.Contains(direct.Error, "administer_workspace")
-	_, found = stored()
-	a.False(found, "call_api changed nothing")
+	a.Len(stored(), len(seeded), "call_api changed nothing")
 
-	failed, text := administer(body(true, prod))
+	failed, text := administer(body(withProd...))
 	a.False(failed, text)
 	a.Contains(text, "Applied")
 	a.Equal(int32(1), asked.Load())
-	rules, found := stored()
-	a.True(found, "the first save creates the policy")
-	a.Len(rules, 1)
-	a.Equal("bb.default", rules[0].GetSemanticType())
+	rules := stored()
+	a.Len(rules, len(withProd))
+	a.NotNil(rules[len(rules)-1].GetAlgorithm().GetFullMask())
 
-	test := rule("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "Test", `resource.environment_id == "test"`, "bb.default-partial")
-	failed, text = administer(body(false, append(rules, test)...))
+	// A level bound with no lower bound would match every untagged column.
+	failed, text = administer(body(append(slices.Clone(rules),
+		newMaskingRule("1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d", "Low", `resource.tags.bb.level <= 2`,
+			&v1pb.MaskingAlgorithm{Mask: &v1pb.MaskingAlgorithm_Reveal_{Reveal: &v1pb.MaskingAlgorithm_Reveal{}}}))...))
+	a.True(failed, text)
+	a.Contains(text, "bounds the level from above with no lower bound")
+	a.Equal(int32(1), asked.Load(), "a refused change asks nothing")
+
+	// The console sets a salt; MCP reads none, and writes the rules back.
+	salted := newMaskingRule("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "Hashed emails", `resource.tags.bb.semantic_type == "bb.email" && resource.environment_id == "test"`,
+		&v1pb.MaskingAlgorithm{Mask: &v1pb.MaskingAlgorithm_Sha256Mask{Sha256Mask: &v1pb.MaskingAlgorithm_SHA256Mask{Salt: "pepper"}}})
+	a.NoError(ctl.setMaskingRules(ctx, append([]*v1pb.MaskingRulePolicy_MaskingRule{salted}, rules...)...))
+	read := readOverMCP()
+	a.Equal(salted.GetId(), read[0].GetId())
+	a.NotNil(read[0].GetAlgorithm().GetSha256Mask())
+	a.Empty(read[0].GetAlgorithm().GetSha256Mask().GetSalt(), "an MCP session reads no salt")
+	test := newMaskingRule("2c3d4e5f-6071-4b8c-9d0e-1f2a3b4c5d6e", "Test", `resource.environment_id == "test"`, fullMaskAlgorithm())
+	failed, text = administer(body(append(read, test)...))
 	a.False(failed, text)
 	a.Contains(text, "Applied")
 	a.Equal(int32(2), asked.Load())
-	rules, _ = stored()
-	a.Len(rules, 2)
-	a.Equal(`resource.environment_id == "test"`, rules[1].GetCondition().GetExpression())
+	rules = stored()
+	a.Len(rules, len(read)+1)
+	a.Equal("pepper", rules[0].GetAlgorithm().GetSha256Mask().GetSalt(), "the stored salt survives the round trip")
+	a.Equal(`resource.environment_id == "test"`, rules[len(rules)-1].GetCondition().GetExpression())
 }
 
 // TestMCPAddsAPostgreSQLInstanceAfterAConfirmation provisions a server of its

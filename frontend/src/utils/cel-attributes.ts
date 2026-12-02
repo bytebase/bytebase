@@ -8,8 +8,16 @@ export const CEL_ATTRIBUTE_RESOURCE_TABLE_NAME = "resource.table_name";
 export const CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME = "resource.column_name";
 export const CEL_ATTRIBUTE_RESOURCE_DB_ENGINE = "resource.db_engine";
 export const CEL_ATTRIBUTE_RESOURCE_DATABASE = "resource.database";
+// Deprecated alias of CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL; the server still
+// compiles it, so the editors parse it but do not offer it.
 export const CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL =
   "resource.classification_level";
+// The column's semantic type ID, "" when unset.
+export const CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE =
+  "resource.tags.bb.semantic_type";
+// The column's effective level: the highest bb.level across its database,
+// schema, table, and column; 0 when untagged.
+export const CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL = "resource.tags.bb.level";
 export const CEL_ATTRIBUTE_RESOURCE_DATABASE_LABELS =
   "resource.database_labels";
 

@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
 func TestMaskingScopePhrase(t *testing.T) {
@@ -53,6 +55,9 @@ func TestMaskingScopeLeavesOtherConditionsAsCEL(t *testing.T) {
 		`.resource.table_name == "t"`,
 		`resource.classification_level >= 2`,
 		`resource.classification_level == 2`,
+		`resource.tags.bb.level >= 2`,
+		`resource.tags.bb.semantic_type == "bb.email"`,
+		`resource.tags.bb.semantic_type == "bb.email" && resource.table_name == "t"`,
 		`resource.environment_name == "prod"`,
 		`resource.table_name == b"t"`,
 		`resource.table_name == resource.column_name`,
@@ -224,7 +229,7 @@ func TestMaskingScopePhraseAgreesWithMaskingEvaluation(t *testing.T) {
 // unmask line of its own.
 func TestAdministerMaskingRulesNamesARuleByItsScope(t *testing.T) {
 	mock := &maskingMock{}
-	mock.setStored(maskingRule("r1", "Salary amounts", `resource.database_name == "hr_test" && resource.table_name == "salary" && resource.column_name == "amount"`, "bb.default"))
+	mock.setStored(maskingRule("r1", "Salary amounts", `resource.database_name == "hr_test" && resource.table_name == "salary" && resource.column_name == "amount"`, fullMask()))
 	user := &asker{answer: &mcp.ElicitResult{Action: "decline"}}
 	_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
 
@@ -373,4 +378,52 @@ func containsString(values []string, value string) bool {
 		}
 	}
 	return false
+}
+
+// A column with no level has level 0, so an upper bound on the level matches it
+// unless the same && chain also bounds the level from below.
+func TestMaskingConditionLevelCeilingNeedsAFloor(t *testing.T) {
+	for condition, unfloored := range map[string]bool{
+		`resource.tags.bb.level <= 2`:                                                                true,
+		`resource.tags.bb.level < 3`:                                                                 true,
+		`3 > resource.tags.bb.level`:                                                                 true,
+		`2 >= resource.tags.bb.level`:                                                                true,
+		`resource.classification_level <= 2`:                                                         true,
+		`resource.environment_id == "prod" && resource.tags.bb.level <= 2`:                           true,
+		`resource.tags.bb.level > 0 && resource.tags.bb.level <= 2`:                                  false,
+		`resource.tags.bb.level >= 1 && resource.tags.bb.level < 3`:                                  false,
+		`0 < resource.tags.bb.level && resource.tags.bb.level <= 2`:                                  false,
+		`resource.tags.bb.level >= 0 && resource.tags.bb.level <= 2`:                                 true,
+		`resource.tags.bb.level > 0 && (resource.tags.bb.level <= 2 || resource.column_name == "c")`: false,
+		`(resource.tags.bb.level > 0 && resource.column_name == "c") || resource.tags.bb.level <= 2`: true,
+		`resource.tags.bb.semantic_type != "" || resource.tags.bb.level <= 2`:                        true,
+		// Only columns with no level.
+		`resource.tags.bb.level < 1`:  false,
+		`resource.tags.bb.level <= 0`: false,
+		`resource.tags.bb.level == 0`: false,
+		// Lower bounds and other tests.
+		`resource.tags.bb.level >= 3`:                  false,
+		`resource.tags.bb.level == 2`:                  false,
+		`resource.tags.bb.semantic_type == "bb.email"`: false,
+		`resource.environment_id == "prod"`:            false,
+		`not CEL`:                                      false,
+	} {
+		require.Equal(t, unfloored, hasUnflooredLevelCeiling(condition), condition)
+	}
+}
+
+// The convention holds for a condition the request adds. A stored one that
+// predates it is kept, so the workspace can still change its other rules.
+func TestAdministerMaskingRulesKeepsAStoredLevelCeiling(t *testing.T) {
+	stored := []*v1pb.MaskingRulePolicy_MaskingRule{maskingRule("r1", "Low", `resource.tags.bb.level <= 2`, revealAlgorithm())}
+	requested := append(slices.Clone(stored), maskingRule("r2", "SSN", `resource.column_name == "ssn"`, fullMask()))
+	diff, err := diffMaskingRules(stored, requested, "")
+	require.NoError(t, err)
+	require.Equal(t, []formChange{{text: `Add rule 2 "SSN", Full mask: any db, any table, column "ssn"`}}, diff.changes)
+
+	_, err = diffMaskingRules(nil, requested, "")
+	var refused *toolError
+	require.ErrorAs(t, err, &refused)
+	require.Contains(t, refused.Message, "rule 1's condition")
+	require.Contains(t, refused.Suggestion, "resource.tags.bb.level > 0 && resource.tags.bb.level <= K")
 }

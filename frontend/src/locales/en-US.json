@@ -132,10 +132,6 @@
       "masking-catalog-heading": "Ask about column visibility",
       "masking-catalog-rule": "Which masking rule applies to this column?",
       "masking-catalog-visibility": "What would a developer see for this column?",
-      "masking-classification-effect": "Does this classification mask a column's values?",
-      "masking-classification-exemptions": "How can an exemption affect what a user sees?",
-      "masking-classification-heading": "Ask about data classification",
-      "masking-classification-rules": "Which masking rules target confidential data?",
       "masking-exemption-effect": "Who could see unmasked values under this exemption?",
       "masking-exemption-heading": "Ask about project exemptions",
       "masking-exemption-review": "What should I check before granting this exemption?",
@@ -147,10 +143,10 @@
       "masking-rule-configure": "Help me configure this rule.",
       "masking-rule-effect": "Explain the masking effect of this rule.",
       "masking-rule-review": "Review this rule.",
-      "masking-semantic-algorithm": "What does this masking algorithm preserve?",
-      "masking-semantic-heading": "Ask about semantic types",
-      "masking-semantic-rules": "Which masking rules use this semantic type?",
-      "masking-semantic-short-values": "What happens to very short values?",
+      "masking-tags-heading": "Ask about catalog tags",
+      "masking-tags-level": "How do levels affect masking?",
+      "masking-tags-mask": "How do I mask columns with a semantic type?",
+      "masking-tags-rules": "Which masking rules use these tags?",
       "plan-changes": "What database changes does this plan propose?",
       "plan-create-heading": "Draft a database change Plan",
       "plan-create-sql": "Help me draft a database change for this Plan.",
@@ -269,10 +265,10 @@
         "workspace": "All workspace databases"
       },
       "semantic-type-choice": {
-        "create": "Create a custom masking type…",
-        "create-description": "Prepare a new semantic type with your masking settings.",
-        "create-placeholder": "Describe how values should be masked",
-        "question": "Which semantic type should mask these columns?"
+        "create": "Create a semantic type…",
+        "create-description": "Prepare a new semantic type for a kind of data.",
+        "create-placeholder": "Name the kind of data",
+        "question": "Which semantic type should this rule match?"
       },
       "unmask-method": {
         "exemption": "Masking exemption",
@@ -301,6 +297,7 @@
       "unsaved": "Only fills the unsaved form. Review it before selecting Grant Exemption."
     },
     "masking-rule-draft": {
+      "algorithm": "Masking algorithm",
       "all-databases": "All workspace databases",
       "applied": "Applied to draft",
       "apply": "Apply to draft",
@@ -318,7 +315,6 @@
       },
       "review-many": "Review {{count}} rule drafts",
       "scope": "Database scope",
-      "semantic-type": "Semantic type",
       "unavailable": "Couldn't apply this draft. The editor, permissions, or configuration may have changed. Review the current form and ask Agent to prepare it again.",
       "unsaved": "Only fills the unsaved form. Review it before selecting Create rule."
     },
@@ -1235,12 +1231,17 @@
   "database": {
     "access-denied": "You don't have the permission to access this database.",
     "all": "All databases",
+    "catalog-tags": {
+      "database-tags": "Database tags",
+      "database-tags-description": "Tags attached to the database apply to every schema, table, and column in it.",
+      "effective-level": "Effective",
+      "effective-level-description": "The highest level attached to this object or to any object that contains it. Masking rules match this level.",
+      "level": "Level",
+      "level-description": "The sensitivity level to attach to the selected columns. Higher is more sensitive.",
+      "none": "None"
+    },
     "change-database": "Change Database",
     "checks": "Checks",
-    "classification": {
-      "description": "Define classification levels to apply consistent masking policies across columns and databases.",
-      "self": "Classification"
-    },
     "column": "Column",
     "columns": "Columns",
     "comment": "Comment",
@@ -2813,8 +2814,8 @@
   "masking": {
     "reason": {
       "algorithm": "Masking method",
-      "classification": "Classification level",
       "context": "Rule",
+      "level": "Sensitivity level",
       "semantic-type": "Semantic type",
       "title": "Why is this data masked?"
     }
@@ -3868,11 +3869,6 @@
     },
     "template-database": "Template database"
   },
-  "schema-template": {
-    "classification": {
-      "search": "Search classification"
-    }
-  },
   "sensitive-data": {
     "self": "Sensitive Data"
   },
@@ -3890,6 +3886,50 @@
       "security": "Security",
       "self": "Account settings",
       "update-password": "Update password"
+    },
+    "catalog-tags": {
+      "built-in": "Built-in",
+      "custom-tags": {
+        "add": "Add custom tag",
+        "allowed-values": "Allowed values",
+        "allowed-values-description": "Press Enter or type a comma to add a value.",
+        "description": "Workspace labels with a fixed set of values, such as a data classification. Masking rules don't read them.",
+        "edit": "Edit custom tag",
+        "key-description": "Catalogs store values under this key. It can't be changed after the tag is created.",
+        "remove-value": "Remove {{value}}",
+        "title": "Custom Tags"
+      },
+      "delete-description": "A definition that is still attached to a database, schema, table, or column can't be deleted. Remove it from the catalog first.",
+      "delete-item": "Delete {{name}}",
+      "description": "Tags describe what databases, schemas, tables, and columns contain. Masking rules match the semantic type and level tags; custom tags organize the catalog.",
+      "edit-item": "Edit {{name}}",
+      "error": {
+        "id-duplicate": "Another semantic type uses this ID",
+        "id-required": "ID is required",
+        "id-reserved": "IDs starting with \"bb.\" are reserved for built-in types",
+        "image-too-large": "The image must be at most 2 MiB",
+        "key-duplicate": "Another custom tag uses this key",
+        "key-invalid": "A key can't contain \".\" or be \"bb\"",
+        "key-required": "Key is required",
+        "values-required": "Add at least one value"
+      },
+      "levels": {
+        "add": "Add level",
+        "default-title": "Level {{level}}",
+        "description": "Levels are numbered from 1, and a higher level is more sensitive. A column's level is the highest level set on the column, its table, its schema, or its database.",
+        "level": "Level",
+        "remove": "Remove level {{level}}",
+        "title": "Sensitivity Levels",
+        "title-of": "Title of level {{level}}"
+      },
+      "semantic-types": {
+        "add": "Add semantic type",
+        "description": "The kind of data a column holds, such as an email address. Built-in types are read-only.",
+        "edit": "Edit semantic type",
+        "icon-description": "An emoji, or an image of at most 2 MiB.",
+        "id-description": "Columns and masking rules refer to the type by this ID. It can't be changed after the type is created, and IDs starting with \"bb.\" are reserved."
+      },
+      "upload-image": "Upload image"
     },
     "export-destinations": {
       "configured": "Configured",
@@ -4404,8 +4444,14 @@
     "sensitive-data": {
       "algorithms": {
         "add": "Add algorithm",
+        "default-partial-mask": {
+          "description": "Keeps the middle of the value and masks the start and end. For example, \"address\" becomes \"**dre**\".",
+          "self": "Partial mask"
+        },
         "edit": "Edit algorithm",
         "error": {
+          "algorithm-required": "Choose a masking algorithm",
+          "length-invalid": "Prefix and suffix lengths must be whole numbers of 0 or more",
           "salt-required": "Salt is required",
           "slice-invalid-number": "Slice start or end is not a valid number",
           "slice-overlap": "The slice range cannot overlap",
@@ -4428,11 +4474,6 @@
           "suffix-length": "Suffix Length",
           "type": "Mask Type"
         },
-        "md5-mask": {
-          "salt": "Salt",
-          "salt-label": "Salt is used to generate a hash from the original value.",
-          "self": "MD5 mask"
-        },
         "range-mask": {
           "label": "Range mask will replace the original value from start index to end index (end not included) with the substitution. The index starts from 0.",
           "self": "Range mask",
@@ -4440,34 +4481,34 @@
           "slice-start": "Slice start",
           "substitution": "Substitution"
         },
+        "reveal": {
+          "description": "Leaves matched columns unmasked. Rules below this one do not apply to them.",
+          "self": "Reveal"
+        },
+        "select": "Select algorithm",
+        "sha256-mask": {
+          "salt": "Salt",
+          "salt-label": "Salt is used to generate a hash from the original value.",
+          "self": "SHA-256 mask"
+        },
         "table": {
           "masking-type": "Masking Type"
         }
       },
       "apply-masking": "Apply masking",
-      "classification": {
-        "empty-classification": "The \"classification\" field is empty",
-        "guide-classification": "\"classification\" maps each category by ID. Leaf categories must reference a level number; parent categories omit the level.",
-        "guide-hierarchy": "IDs use a dash-separated hierarchy (e.g., \"1\" is a parent, \"1-1\" and \"1-2\" are its children).",
-        "guide-intro": "Edit the classification JSON below. An example template is provided when no classification is configured.",
-        "guide-levels": "\"levels\" defines sensitivity tiers with consecutive numbers starting from 1 (e.g., 1 = Public, 2 = Internal, 3 = Confidential).",
-        "invalid-json": "Invalid JSON format",
-        "missing-classification": "Missing \"classification\" field",
-        "missing-levels": "Missing \"levels\" field"
-      },
       "columns-to-mask": "Columns to mask",
       "global-rules": {
+        "algorithm": "Masking algorithm",
         "condition": "Rule condition",
         "condition-order": "Condition order",
         "create-rule": "Create rule",
         "delete-rule": "Delete rule",
         "delete-rule-tip": "Delete this rule?",
-        "description": "Use global rule to apply masking in batch, e.g. all columns named as \"email\" will be masked with the specific semantic type and apply the masking algorithm.",
+        "description": "Each rule pairs a condition with a masking algorithm. For example, mask every column tagged with the Email semantic type in production, or leave development environments unmasked.",
         "edit-rule": "Edit {{name}}",
         "edit-rule-tooltip": "Edit rule",
         "error": {
           "invalid-condition": "Condition is invalid",
-          "missing-semantic-type": "Semantic type is required",
           "save-failed": "Couldn't save changes. Your draft is kept; try again."
         },
         "move-down": "Move rule down",
@@ -4476,8 +4517,7 @@
         "re-order": "Reorder",
         "rule-count": "Rules ({{count}})",
         "save-order": "Save order",
-        "save-rule": "Save rule",
-        "semantic-type": "Semantic type"
+        "save-rule": "Save rule"
       },
       "grant-access": "Grant Access",
       "mark-sensitive-data": "Mark sensitive data",
@@ -4487,18 +4527,13 @@
       "semantic-type-description": "Semantic types group columns representing the same kind of data so Bytebase can apply consistent masking.",
       "semantic-types": {
         "error": {
-          "no-changes-to-save": "No changes to save",
           "title-required": "Title is required"
         },
-        "label": "Columns having the same semantic type will use the same masking algorithms.",
-        "masking-effect": "Masking effect: {{effect}}",
         "select": "Select semantic type",
         "self": "Semantic Types",
         "table": {
-          "delete": "Delete this semantic type?",
           "description": "Description",
           "icon": "Icon",
-          "masking-algorithm": "Masking Algorithm",
           "semantic-type": "Semantic Type",
           "title": "Title"
         }
@@ -4524,6 +4559,7 @@
     },
     "sidebar": {
       "audit-log": "Audit Logs",
+      "catalog-tags": "Catalog Tags",
       "custom-roles": "Custom Roles",
       "data-access": "Data Access",
       "data-classification": "Data Classification",

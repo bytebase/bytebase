@@ -56,7 +56,6 @@ import {
   PolicyResourceType,
   PolicyType,
 } from "@/types/proto-es/v1/org_policy_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { batchConvertParsedExprToCELString } from "@/utils/v1/cel";
 
@@ -80,13 +79,6 @@ export function ProjectMaskingExemptionCreatePage({
   // subscribe to re-render on project cache change
   void projectsByName;
   const project = useProjectByName(projectName);
-
-  // Ensure classification config is loaded
-  useEffect(() => {
-    useAppStore
-      .getState()
-      .getOrFetchSettingByName(Setting_SettingName.DATA_CLASSIFICATION, true);
-  }, []);
 
   const hasRequiredFeature = useAppStore((s) =>
     s.hasFeature(PlanFeature.FEATURE_DATA_MASKING)

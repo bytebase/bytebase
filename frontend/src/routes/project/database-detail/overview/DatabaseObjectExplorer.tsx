@@ -15,6 +15,7 @@ import {
   MARK_SENSITIVE_DATA_PRODUCT_INTRO,
   useProductIntro,
 } from "@/lib/productIntro";
+import { getEffectiveLevel } from "@/lib/sensitive-data/catalogTags";
 import { getColumnDefaultValuePlaceholder } from "@/modules/schema-editor/core/columnDefaultValue";
 import { useAppStore } from "@/stores/app";
 import {
@@ -30,8 +31,6 @@ import type {
   TaskMetadata,
 } from "@/types/proto-es/v1/database_service_pb";
 import { TablePartitionMetadata_Type } from "@/types/proto-es/v1/database_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
-import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   bytesToString,
   getDatabaseEngine,
@@ -48,6 +47,7 @@ import {
   instanceV1SupportsTrigger,
 } from "@/utils";
 import { instanceV1MaskingForNoSQL } from "@/utils/v1/instance";
+import { useCatalogTagFeature } from "../catalog/CatalogTagControls";
 import {
   type ObjectSectionRow,
   ObjectSectionTable,
@@ -113,14 +113,9 @@ export function DatabaseObjectExplorer({
   const tableQuery = useCurrentRoute().query.table;
   const routeTable = typeof tableQuery === "string" ? tableQuery : "";
   const databaseMetadata = useAppDatabaseMetadata(database.name);
-  const hasSensitiveDataFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING)
-  );
+  const hasTagFeature = useCatalogTagFeature();
   const catalog = useDatabaseCatalog(database.name, false);
   const project = getDatabaseProject(database);
-  const classificationConfig = useAppStore((s) =>
-    s.getProjectClassification(project.dataClassificationConfigId ?? "")
-  );
   const canUpdateCatalog = hasProjectPermissionV2(
     project,
     "bb.databaseCatalogs.update"
@@ -157,27 +152,30 @@ export function DatabaseObjectExplorer({
   const selectedTableCatalog = selectedTable
     ? getTableCatalog(catalog, selectedSchemaName, selectedTable.name)
     : undefined;
-  const showSemanticTypeColumn =
-    hasSensitiveDataFeature &&
-    [
-      Engine.MYSQL,
-      Engine.TIDB,
-      Engine.POSTGRES,
-      Engine.REDSHIFT,
-      Engine.ORACLE,
-      Engine.SNOWFLAKE,
-      Engine.MSSQL,
-      Engine.BIGQUERY,
-      Engine.SPANNER,
-      Engine.CASSANDRA,
-      Engine.TRINO,
-    ].includes(databaseEngine);
+  const showSemanticTypeColumn = [
+    Engine.MYSQL,
+    Engine.TIDB,
+    Engine.POSTGRES,
+    Engine.REDSHIFT,
+    Engine.ORACLE,
+    Engine.SNOWFLAKE,
+    Engine.MSSQL,
+    Engine.BIGQUERY,
+    Engine.SPANNER,
+    Engine.CASSANDRA,
+    Engine.TRINO,
+  ].includes(databaseEngine);
   const selectedTableDetail: TableDetailSheetData | undefined = selectedTable
     ? {
         database,
         editable: canUpdateCatalog,
-        classification: selectedTableCatalog?.classification,
-        classificationConfig,
+        tagsEditable: canUpdateCatalog && hasTagFeature,
+        tableTags: selectedTableCatalog?.tags,
+        containerLevel: getEffectiveLevel(
+          catalog.tags,
+          catalog.schemas.find((schema) => schema.name === selectedSchemaName)
+            ?.tags
+        ),
         collation: selectedTable.collation,
         columns: selectedTable.columns.map((column) => {
           const columnCatalog = getColumnCatalog(
@@ -188,8 +186,7 @@ export function DatabaseObjectExplorer({
           );
           return {
             name: column.name,
-            semanticType: columnCatalog?.semanticType,
-            classification: columnCatalog?.classification,
+            tags: columnCatalog?.tags,
             type: column.type,
             defaultValue: getColumnDefaultValuePlaceholder(column),
             nullable: column.nullable,
@@ -230,7 +227,7 @@ export function DatabaseObjectExplorer({
         rowCount: String(selectedTable.rowCount),
         schema: selectedSchemaName,
         showCharacterSet: databaseEngine !== Engine.POSTGRES,
-        showColumnClassification: hasSensitiveDataFeature,
+        showTags: true,
         showColumnCollation:
           databaseEngine !== Engine.CLICKHOUSE &&
           databaseEngine !== Engine.SNOWFLAKE,
@@ -260,12 +257,6 @@ export function DatabaseObjectExplorer({
         })),
       }
     : undefined;
-
-  useEffect(() => {
-    void useAppStore
-      .getState()
-      .getOrFetchSettingByName(Setting_SettingName.DATA_CLASSIFICATION, true);
-  }, []);
 
   useEffect(() => {
     setSelectedTableName((current) =>

@@ -1,22 +1,13 @@
 import { create, fromJsonString, toJsonString } from "@bufbuild/protobuf";
 import { cloneDeep } from "lodash-es";
-import { Pencil, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { classificationLevelBackgroundClasses } from "@/components/classification-level";
-import { FeatureAttention } from "@/components/FeatureAttention";
 import { SemanticTypePicker } from "@/components/SemanticTypeSelect";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { SearchInput } from "@/components/ui/search-input";
 import {
   Sheet,
   SheetBody,
@@ -33,12 +24,19 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { useCatalogTags } from "@/hooks/useCatalogTags";
 import { useDatabaseCatalog } from "@/hooks/useDatabaseCatalog";
 import { useSemanticTypes } from "@/hooks/useSemanticTypes";
 import {
   updateColumnCatalog,
   updateTableCatalog,
 } from "@/lib/column-data-table/utils";
+import {
+  type CatalogTags,
+  getEffectiveLevel,
+  getSemanticTypeTag,
+  withSemanticTypeTag,
+} from "@/lib/sensitive-data/catalogTags";
 import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
@@ -48,28 +46,27 @@ import {
   TableCatalogSchema,
 } from "@/types/proto-es/v1/database_catalog_service_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
-import type {
-  DataClassificationSetting_DataClassificationConfig,
-  SemanticTypeSetting_SemanticType,
-} from "@/types/proto-es/v1/setting_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
-import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
+import type { CatalogTagSetting_SemanticType } from "@/types/proto-es/v1/setting_service_pb";
 import {
-  getDatabaseProject,
   getInstanceResource,
   hasWorkspacePermissionV2,
   instanceV1MaskingForNoSQL,
 } from "@/utils";
+import {
+  CustomTagSelect,
+  EffectiveLevelHint,
+  LevelTagSelect,
+} from "../catalog/CatalogTagControls";
 
 interface TableColumnDetail {
   characterSet?: string;
-  classification?: string;
   collation?: string;
   comment?: string;
   defaultValue: string;
   name: string;
   nullable: boolean;
-  semanticType?: string;
+  // The tags attached to the column in the database catalog.
+  tags?: CatalogTags;
   type: string;
 }
 
@@ -89,9 +86,9 @@ interface TriggerDetail {
 }
 
 export interface TableDetailSheetData {
-  classification?: string;
-  classificationConfig?: DataClassificationSetting_DataClassificationConfig;
   columns: TableColumnDetail[];
+  // The highest level attached to the table's database and schema.
+  containerLevel?: number;
   collation?: string;
   dataSize: string;
   database?: Database;
@@ -109,7 +106,6 @@ export interface TableDetailSheetData {
   rowCount: string;
   schema?: string;
   showCharacterSet?: boolean;
-  showColumnClassification?: boolean;
   showColumnCollation?: boolean;
   showColumns?: boolean;
   showCollation?: boolean;
@@ -120,155 +116,25 @@ export interface TableDetailSheetData {
   showIndexVisible?: boolean;
   showPartitionTables?: boolean;
   showSemanticType?: boolean;
+  // Shows the level and custom tag columns.
+  showTags?: boolean;
   showTriggers?: boolean;
   tableName?: string;
+  // The tags attached to the table in the database catalog.
+  tableTags?: CatalogTags;
+  // Whether catalog tags may be edited; `editable` covers the raw catalog.
+  tagsEditable?: boolean;
   partitions?: TablePartitionDetail[];
   triggers?: TriggerDetail[];
-}
-
-interface ClassificationTreeNode {
-  children: ClassificationTreeNode[];
-  id: string;
-  isLeaf: boolean;
-  level?: number;
-  title: string;
 }
 
 function toTestId(value: string) {
   return value.replace(/[^a-zA-Z0-9_-]/g, "-");
 }
 
-function getClassificationEntry(
-  classification: string | undefined,
-  classificationConfig:
-    | DataClassificationSetting_DataClassificationConfig
-    | undefined
-) {
-  if (!classification || !classificationConfig) {
-    return undefined;
-  }
-
-  return classificationConfig.classification[classification];
-}
-
-function sortClassification(item1: { id: string }, item2: { id: string }) {
-  const id1s = item1.id.split("-");
-  const id2s = item2.id.split("-");
-
-  if (id1s.length !== id2s.length) {
-    return id1s.length - id2s.length;
-  }
-
-  for (let i = 0; i < id1s.length; i++) {
-    if (id1s[i] === id2s[i]) {
-      continue;
-    }
-
-    const id1 = Number(id1s[i]);
-    const id2 = Number(id2s[i]);
-    if (Number.isNaN(id1) || Number.isNaN(id2)) {
-      return id1s[i].localeCompare(id2s[i]);
-    }
-    return id1 - id2;
-  }
-
-  return 0;
-}
-
-function buildClassificationTree(
-  classificationConfig: DataClassificationSetting_DataClassificationConfig
-) {
-  const classifications = Object.values(
-    classificationConfig.classification
-  ).sort(sortClassification);
-  const nodeMap = new Map<string, ClassificationTreeNode>();
-  const roots: ClassificationTreeNode[] = [];
-
-  for (const classification of classifications) {
-    const node: ClassificationTreeNode = {
-      id: classification.id,
-      title: classification.title,
-      level: classification.level,
-      children: [],
-      isLeaf: true,
-    };
-    nodeMap.set(classification.id, node);
-  }
-
-  for (const classification of classifications) {
-    const node = nodeMap.get(classification.id);
-    if (!node) continue;
-
-    const parts = classification.id.split("-");
-    if (parts.length === 1) {
-      roots.push(node);
-      continue;
-    }
-
-    const parentId = parts.slice(0, -1).join("-");
-    const parent = nodeMap.get(parentId);
-    if (!parent) {
-      roots.push(node);
-      continue;
-    }
-
-    parent.children.push(node);
-    parent.isLeaf = false;
-  }
-
-  const sortNodes = (nodes: ClassificationTreeNode[]) => {
-    nodes.sort(sortClassification);
-    for (const node of nodes) {
-      sortNodes(node.children);
-      node.isLeaf = node.children.length === 0;
-    }
-  };
-
-  sortNodes(roots);
-  return roots;
-}
-
-function filterClassificationTree(
-  nodes: ClassificationTreeNode[],
-  searchText: string
-): ClassificationTreeNode[] {
-  const normalizedSearch = searchText.trim().toLowerCase();
-  if (!normalizedSearch) {
-    return nodes;
-  }
-
-  return nodes
-    .map((node) => {
-      const children = filterClassificationTree(
-        node.children,
-        normalizedSearch
-      );
-      const label = `${node.id} ${node.title}`.toLowerCase();
-      if (label.includes(normalizedSearch) || children.length > 0) {
-        return {
-          ...node,
-          children,
-          isLeaf: children.length === 0 && node.children.length === 0,
-        };
-      }
-      return undefined;
-    })
-    .filter((node): node is ClassificationTreeNode => node !== undefined);
-}
-
-function flattenClassificationTree(
-  nodes: ClassificationTreeNode[],
-  depth = 0
-): Array<{ depth: number; node: ClassificationTreeNode }> {
-  return nodes.flatMap((node) => [
-    { node, depth },
-    ...flattenClassificationTree(node.children, depth + 1),
-  ]);
-}
-
 function getSemanticTypeTitle(
   semanticTypeId: string | undefined,
-  semanticTypeList: SemanticTypeSetting_SemanticType[]
+  semanticTypeList: CatalogTagSetting_SemanticType[]
 ) {
   if (!semanticTypeId) {
     return "";
@@ -319,49 +185,6 @@ function MiniActionButton({
     >
       {children}
     </Button>
-  );
-}
-
-function ClassificationLevelBadge({
-  classification,
-  classificationConfig,
-  placeholder = "N/A",
-  showText = true,
-}: {
-  classification?: string;
-  classificationConfig?: DataClassificationSetting_DataClassificationConfig;
-  placeholder?: string;
-  showText?: boolean;
-}) {
-  const classificationEntry = getClassificationEntry(
-    classification,
-    classificationConfig
-  );
-  const level = (classificationConfig?.levels ?? []).find(
-    (level) => level.level === classificationEntry?.level
-  );
-  const levelColor =
-    classificationLevelBackgroundClasses[
-      (classificationEntry?.level ?? 0) - 1
-    ] ?? "bg-control-bg-hover";
-
-  return (
-    <span className="flex min-w-0 items-center gap-x-1">
-      {showText && (
-        <span className="min-w-0 truncate">
-          {classificationEntry?.title || classification || (
-            <span className="text-control-placeholder italic">
-              {placeholder}
-            </span>
-          )}
-        </span>
-      )}
-      {level && (
-        <span className={`rounded-xs px-1 py-0.5 text-xs ${levelColor}`}>
-          {level.title}
-        </span>
-      )}
-    </span>
   );
 }
 
@@ -505,140 +328,32 @@ function flattenPartitionRows(
   ]);
 }
 
-function ClassificationPickerPopover({
-  classificationConfig,
-  onSelect,
-  testId,
-}: {
-  classificationConfig: DataClassificationSetting_DataClassificationConfig;
-  onSelect: (classificationId: string) => void;
-  testId: string;
-}) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [searchText, setSearchText] = useState("");
-
-  useEffect(() => {
-    if (open) {
-      setSearchText("");
-    }
-  }, [open]);
-
-  const rows = useMemo(() => {
-    const tree = buildClassificationTree(classificationConfig);
-    return flattenClassificationTree(
-      filterClassificationTree(tree, searchText)
-    );
-  }, [classificationConfig, searchText]);
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        aria-label={t("common.edit")}
-        data-testid={testId}
-        className="inline-flex size-5 items-center justify-center rounded-xs text-control transition-colors hover:bg-control-bg hover:text-main focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent [&_svg]:pointer-events-none"
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.stopPropagation();
-          }
-        }}
-        onMouseDown={(event) => event.stopPropagation()}
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <Pencil className="size-3" />
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-96 p-0">
-        <div className="flex flex-col gap-y-2 p-3">
-          <SearchInput
-            placeholder={t("schema-template.classification.search")}
-            value={searchText}
-            onChange={(event) => setSearchText(event.target.value)}
-          />
-          <div className="max-h-80 overflow-y-auto rounded-sm border border-block-border">
-            {rows.length === 0 ? (
-              <div className="px-4 py-6 text-sm text-control-light">
-                {t("common.no-data")}
-              </div>
-            ) : (
-              <div className="divide-y divide-block-border">
-                {rows.map(({ node, depth }) => {
-                  const content = (
-                    <>
-                      <span className="truncate">
-                        {node.id} {node.title}
-                      </span>
-                      {node.level !== undefined && (
-                        <ClassificationLevelBadge
-                          classification={node.id}
-                          classificationConfig={classificationConfig}
-                          showText={false}
-                        />
-                      )}
-                    </>
-                  );
-
-                  if (!node.isLeaf) {
-                    return (
-                      <div
-                        key={node.id}
-                        className="flex items-center gap-x-2 px-4 py-2 text-sm font-medium text-main"
-                        style={{ paddingLeft: `${depth * 16 + 16}px` }}
-                      >
-                        {content}
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <Button
-                      key={node.id}
-                      type="button"
-                      appearance="secondary"
-                      size="sm"
-                      data-testid={`classification-option-${toTestId(node.id)}`}
-                      className="h-auto w-full justify-between rounded-none px-4 py-2 text-left text-sm font-normal whitespace-normal"
-                      style={{ paddingLeft: `${depth * 16 + 16}px` }}
-                      onClick={() => {
-                        onSelect(node.id);
-                        setOpen(false);
-                      }}
-                    >
-                      {content}
-                    </Button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-export function EditableClassificationCell({
-  classification,
-  classificationConfig,
+function EditableSemanticTypeCell({
   onApply,
   readonly = false,
+  semanticTypeId,
   testIdPrefix,
 }: {
-  classification?: string;
-  classificationConfig?: DataClassificationSetting_DataClassificationConfig;
-  onApply: (classificationId: string) => Promise<void> | void;
+  onApply: (semanticTypeId: string) => Promise<void> | void;
   readonly?: boolean;
+  semanticTypeId?: string;
   testIdPrefix: string;
 }) {
   const { t } = useTranslation();
+  const { semanticTypes: semanticTypeList } = useSemanticTypes();
+  const semanticTypeTitle = getSemanticTypeTitle(
+    semanticTypeId,
+    semanticTypeList
+  );
 
   return (
     <div className="flex min-w-0 items-center gap-x-1">
-      <ClassificationLevelBadge
-        classification={classification}
-        classificationConfig={classificationConfig}
-      />
-      {!readonly && classification && (
+      <span className="min-w-0 truncate">
+        {semanticTypeTitle || (
+          <span className="text-control-placeholder italic">N/A</span>
+        )}
+      </span>
+      {!readonly && semanticTypeId && (
         <MiniActionButton
           ariaLabel={t("common.remove")}
           dataTestId={`${testIdPrefix}-remove`}
@@ -650,117 +365,15 @@ export function EditableClassificationCell({
           <X className="size-3" />
         </MiniActionButton>
       )}
-      {!readonly && classificationConfig && (
-        <ClassificationPickerPopover
-          classificationConfig={classificationConfig}
+      {!readonly && (
+        <SemanticTypePicker
           testId={`${testIdPrefix}-edit`}
-          onSelect={(classificationId) => {
-            void onApply(classificationId);
+          onSelect={(nextSemanticTypeId) => {
+            void onApply(nextSemanticTypeId);
           }}
         />
       )}
     </div>
-  );
-}
-
-function EditableSemanticTypeCell({
-  database,
-  onApply,
-  readonly = false,
-  semanticTypeId,
-  testIdPrefix,
-}: {
-  database: Database;
-  onApply: (semanticTypeId: string) => Promise<void> | void;
-  readonly?: boolean;
-  semanticTypeId?: string;
-  testIdPrefix: string;
-}) {
-  const { t } = useTranslation();
-  const [showFeatureDialog, setShowFeatureDialog] = useState(false);
-
-  const { semanticTypes: semanticTypeList } = useSemanticTypes();
-  const hasSensitiveDataFeature = useAppStore((s) =>
-    s.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
-  );
-  const instanceMissingLicense = useAppStore((s) =>
-    s.instanceMissingLicense(
-      PlanFeature.FEATURE_DATA_MASKING,
-      getInstanceResource(database)
-    )
-  );
-
-  useEffect(() => {
-    void useAppStore
-      .getState()
-      .getOrFetchSettingByName(Setting_SettingName.SEMANTIC_TYPES, true);
-  }, []);
-
-  const semanticTypeTitle = getSemanticTypeTitle(
-    semanticTypeId,
-    semanticTypeList
-  );
-
-  return (
-    <>
-      <div className="flex min-w-0 items-center gap-x-1">
-        <span className="min-w-0 truncate">
-          {semanticTypeTitle || (
-            <span className="text-control-placeholder italic">N/A</span>
-          )}
-        </span>
-        {!readonly && semanticTypeId && (
-          <MiniActionButton
-            ariaLabel={t("common.remove")}
-            dataTestId={`${testIdPrefix}-remove`}
-            onClick={(event) => {
-              event.stopPropagation();
-              void onApply("");
-            }}
-          >
-            <X className="size-3" />
-          </MiniActionButton>
-        )}
-        {!readonly && (!hasSensitiveDataFeature || instanceMissingLicense) && (
-          <MiniActionButton
-            ariaLabel={t("common.edit")}
-            dataTestId={`${testIdPrefix}-edit`}
-            onClick={(event) => {
-              event.stopPropagation();
-              setShowFeatureDialog(true);
-            }}
-          >
-            <Pencil className="size-3" />
-          </MiniActionButton>
-        )}
-        {!readonly && hasSensitiveDataFeature && !instanceMissingLicense && (
-          <SemanticTypePicker
-            testId={`${testIdPrefix}-edit`}
-            onSelect={(nextSemanticTypeId) => {
-              void onApply(nextSemanticTypeId);
-            }}
-          />
-        )}
-      </div>
-
-      <Dialog open={showFeatureDialog} onOpenChange={setShowFeatureDialog}>
-        <DialogContent className="p-6">
-          <DialogTitle>{t("common.warning")}</DialogTitle>
-          <FeatureAttention
-            feature={PlanFeature.FEATURE_DATA_MASKING}
-            instance={getInstanceResource(database)}
-          />
-          <div className="mt-4 flex justify-end gap-x-2">
-            <Button
-              appearance="outline"
-              onClick={() => setShowFeatureDialog(false)}
-            >
-              {t("common.cancel")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </>
   );
 }
 
@@ -824,24 +437,10 @@ function TableDetailSheetContent({
     setColumnSearchKeyword("");
   }, [table?.name]);
 
-  const projectClassificationConfig = useAppStore((s) =>
-    table?.database
-      ? s.getProjectClassification(
-          getDatabaseProject(table.database).dataClassificationConfigId ?? ""
-        )
-      : undefined
-  );
-  const classificationConfig =
-    table?.classificationConfig ?? projectClassificationConfig;
-
-  useEffect(() => {
-    void useAppStore
-      .getState()
-      .getOrFetchSettingByName(Setting_SettingName.DATA_CLASSIFICATION, true);
-  }, []);
+  const { customTags } = useCatalogTags();
 
   const showCharacterSetColumn = table.showCharacterSet;
-  const showColumnClassification = table.showColumnClassification;
+  const showTags = table.showTags;
   const showColumnCollation = table.showColumnCollation;
   const showColumns = table.showColumns ?? true;
   const showNoSQLCatalog =
@@ -855,9 +454,15 @@ function TableDetailSheetContent({
   const showSummaryCollation = table.showCollation;
   const showTriggers = table.showTriggers && (table.triggers?.length ?? 0) > 0;
   const readonly = !table.editable;
+  const tagsReadonly = !table.tagsEditable;
+  // The level every column inherits: the table's own or its containers'.
+  const tableEffectiveLevel = Math.max(
+    table.containerLevel ?? 0,
+    getEffectiveLevel(table.tableTags)
+  );
   const partitionRows = flattenPartitionRows(table.partitions ?? []);
 
-  const handleTableClassificationApply = async (classificationId: string) => {
+  const handleTableTagsApply = async (tags: CatalogTags) => {
     if (!table.database || !table.tableName) {
       return;
     }
@@ -866,16 +471,15 @@ function TableDetailSheetContent({
       database: table.database.name,
       schema: table.schema ?? "",
       table: table.tableName,
-      tableCatalog: {
-        classification: classificationId,
-      },
+      tableCatalog: { tags },
       notification: t("common.updated"),
     });
   };
 
-  const handleColumnClassificationApply = async (
+  const handleColumnTagsApply = async (
     columnName: string,
-    classificationId: string
+    tags: (current: CatalogTags) => CatalogTags,
+    notification: string
   ) => {
     if (!table.database || !table.tableName) {
       return;
@@ -886,32 +490,8 @@ function TableDetailSheetContent({
       schema: table.schema ?? "",
       table: table.tableName,
       column: columnName,
-      columnCatalog: {
-        classification: classificationId,
-      },
-      notification: !classificationId
-        ? t("common.removed")
-        : t("common.update"),
-    });
-  };
-
-  const handleColumnSemanticTypeApply = async (
-    columnName: string,
-    semanticTypeId: string
-  ) => {
-    if (!table.database || !table.tableName) {
-      return;
-    }
-
-    await updateColumnCatalog({
-      database: table.database.name,
-      schema: table.schema ?? "",
-      table: table.tableName,
-      column: columnName,
-      columnCatalog: {
-        semanticType: semanticTypeId,
-      },
-      notification: !semanticTypeId ? t("common.removed") : t("common.update"),
+      columnCatalog: (current) => ({ tags: tags(current.tags) }),
+      notification,
     });
   };
 
@@ -923,20 +503,40 @@ function TableDetailSheetContent({
         </SheetHeader>
         <SheetBody>
           <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <div className="text-sm font-medium text-control-light">
-                {t("database.classification.self")}
+            {showTags && (
+              <div>
+                <div className="text-sm font-medium text-control-light">
+                  {t("database.catalog-tags.level")}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-main">
+                  <LevelTagSelect
+                    tags={table.tableTags}
+                    readonly={tagsReadonly}
+                    onChange={handleTableTagsApply}
+                  />
+                  <EffectiveLevelHint
+                    tags={table.tableTags}
+                    effectiveLevel={tableEffectiveLevel}
+                  />
+                </div>
               </div>
-              <div className="mt-1 text-sm text-main">
-                <EditableClassificationCell
-                  classification={table.classification}
-                  classificationConfig={classificationConfig}
-                  readonly={readonly}
-                  testIdPrefix="table-classification"
-                  onApply={handleTableClassificationApply}
-                />
-              </div>
-            </div>
+            )}
+            {showTags &&
+              customTags.map((tag) => (
+                <div key={tag.key}>
+                  <div className="text-sm font-medium text-control-light">
+                    {tag.title || tag.key}
+                  </div>
+                  <div className="mt-1 text-sm text-main">
+                    <CustomTagSelect
+                      tag={tag}
+                      tags={table.tableTags}
+                      readonly={tagsReadonly}
+                      onChange={handleTableTagsApply}
+                    />
+                  </div>
+                </div>
+              ))}
             {table.showEngine && (
               <div>
                 <div className="text-sm font-medium text-control-light">
@@ -1034,11 +634,17 @@ function TableDetailSheetContent({
                           )}
                         </th>
                       )}
-                      {showColumnClassification && (
+                      {showTags && (
                         <th className="px-4 py-2 font-medium">
-                          {t("database.classification.self")}
+                          {t("database.catalog-tags.level")}
                         </th>
                       )}
+                      {showTags &&
+                        customTags.map((tag) => (
+                          <th key={tag.key} className="px-4 py-2 font-medium">
+                            {tag.title || tag.key}
+                          </th>
+                        ))}
                       <th className="px-4 py-2 font-medium">
                         {t("common.type")}
                       </th>
@@ -1073,38 +679,69 @@ function TableDetailSheetContent({
                           <td className="px-4 py-3 text-sm text-control">
                             {table.database ? (
                               <EditableSemanticTypeCell
-                                database={table.database}
-                                readonly={readonly}
-                                semanticTypeId={column.semanticType}
+                                readonly={tagsReadonly}
+                                semanticTypeId={getSemanticTypeTag(column.tags)}
                                 testIdPrefix={`column-semantic-type-${toTestId(column.name)}`}
                                 onApply={(semanticTypeId) =>
-                                  handleColumnSemanticTypeApply(
+                                  handleColumnTagsApply(
                                     column.name,
-                                    semanticTypeId
+                                    (tags) =>
+                                      withSemanticTypeTag(tags, semanticTypeId),
+                                    !semanticTypeId
+                                      ? t("common.removed")
+                                      : t("common.updated")
                                   )
                                 }
                               />
                             ) : (
-                              column.semanticType || "-"
+                              getSemanticTypeTag(column.tags) || "-"
                             )}
                           </td>
                         )}
-                        {showColumnClassification && (
+                        {showTags && (
                           <td className="px-4 py-3 text-sm text-control">
-                            <EditableClassificationCell
-                              classification={column.classification}
-                              classificationConfig={classificationConfig}
-                              readonly={readonly}
-                              testIdPrefix={`column-classification-${toTestId(column.name)}`}
-                              onApply={(classificationId) =>
-                                handleColumnClassificationApply(
-                                  column.name,
-                                  classificationId
-                                )
-                              }
-                            />
+                            <div className="flex flex-wrap items-center gap-2">
+                              <LevelTagSelect
+                                tags={column.tags}
+                                readonly={tagsReadonly}
+                                onChange={(tags) =>
+                                  handleColumnTagsApply(
+                                    column.name,
+                                    () => tags,
+                                    t("common.updated")
+                                  )
+                                }
+                              />
+                              <EffectiveLevelHint
+                                tags={column.tags}
+                                effectiveLevel={Math.max(
+                                  tableEffectiveLevel,
+                                  getEffectiveLevel(column.tags)
+                                )}
+                              />
+                            </div>
                           </td>
                         )}
+                        {showTags &&
+                          customTags.map((tag) => (
+                            <td
+                              key={tag.key}
+                              className="px-4 py-3 text-sm text-control"
+                            >
+                              <CustomTagSelect
+                                tag={tag}
+                                tags={column.tags}
+                                readonly={tagsReadonly}
+                                onChange={(tags) =>
+                                  handleColumnTagsApply(
+                                    column.name,
+                                    () => tags,
+                                    t("common.updated")
+                                  )
+                                }
+                              />
+                            </td>
+                          ))}
                         <td className="px-4 py-3 text-sm text-control">
                           {column.type}
                         </td>
@@ -1136,7 +773,7 @@ function TableDetailSheetContent({
                           colSpan={
                             5 +
                             (showSemanticTypeColumn ? 1 : 0) +
-                            (showColumnClassification ? 1 : 0) +
+                            (showTags ? 1 + customTags.length : 0) +
                             (showCharacterSetColumn ? 1 : 0) +
                             (showColumnCollation ? 1 : 0)
                           }

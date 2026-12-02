@@ -366,7 +366,7 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 	})
 
 	t.Run("the setting read names the settings it serves", func(t *testing.T) {
-		const readable = "settings/WORKSPACE_APPROVAL, settings/ENVIRONMENT, settings/SEMANTIC_TYPES, settings/DATA_CLASSIFICATION"
+		const readable = "settings/WORKSPACE_APPROVAL, settings/ENVIRONMENT, settings/CATALOG_TAGS"
 		text := searchText(t, s, SearchInput{Service: "SettingService"})
 		served, unavailable, ok := strings.Cut(text, "## Not available over MCP")
 		require.True(t, ok)
@@ -374,7 +374,8 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 		require.Contains(t, served, readable)
 		require.Contains(t, served, "own Bytebase permissions still apply")
 		require.Contains(t, served, `returns "setting <NAME> not found"`)
-		require.Contains(t, served, "bb.default (full mask) and bb.default-partial (partial mask) always exist")
+		require.Contains(t, served, "CATALOG_TAGS holds the tags database catalogs attach: the semantic types, built-in bb.* types first")
+		require.Contains(t, served, "resource.tags.bb.semantic_type")
 		for _, method := range []string{"ListSettings", "TestEmailSetting"} {
 			require.Contains(t, unavailable, "SettingService/"+method)
 		}

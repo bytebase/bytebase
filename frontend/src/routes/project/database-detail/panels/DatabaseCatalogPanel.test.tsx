@@ -13,25 +13,26 @@ import {
 } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  getLevelTag,
+  getSemanticTypeTag,
+  getStringTag,
+  withLevelTag,
+  withSemanticTypeTag,
+} from "@/lib/sensitive-data/catalogTags";
 import type { DatabaseCatalog } from "@/types/proto-es/v1/database_catalog_service_pb";
 import { ObjectSchema_Type } from "@/types/proto-es/v1/database_catalog_service_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const makeColumn = (
-  overrides: Partial<{
-    name: string;
-    semanticType: string;
-    classification: string;
-  }> = {}
-) => ({
-  name: overrides.name ?? "email",
-  semanticType: overrides.semanticType ?? "EMAIL",
-  classification: overrides.classification ?? "PII",
+const makeColumn = () => ({
+  name: "email",
+  tags: withSemanticTypeTag(withLevelTag({}, 2), "EMAIL"),
 });
 
 const makeObjectSchema = () => ({
@@ -67,6 +68,7 @@ const makeObjectSchema = () => ({
 
 const makeDatabaseCatalog = (): DatabaseCatalog =>
   ({
+    tags: {},
     schemas: [
       {
         name: "public",
@@ -79,7 +81,7 @@ const makeDatabaseCatalog = (): DatabaseCatalog =>
                 columns: [makeColumn()],
               },
             },
-            classification: "",
+            tags: {},
           },
           {
             name: "profile",
@@ -87,7 +89,7 @@ const makeDatabaseCatalog = (): DatabaseCatalog =>
               case: "objectSchema",
               value: makeObjectSchema(),
             },
-            classification: "",
+            tags: {},
           },
         ],
       },
@@ -96,6 +98,7 @@ const makeDatabaseCatalog = (): DatabaseCatalog =>
 
 const makeSimpleCatalog = (): DatabaseCatalog =>
   ({
+    tags: {},
     schemas: [
       {
         name: "public",
@@ -108,7 +111,7 @@ const makeSimpleCatalog = (): DatabaseCatalog =>
                 columns: [makeColumn()],
               },
             },
-            classification: "",
+            tags: {},
           },
         ],
       },
@@ -166,6 +169,32 @@ const renderIntoContainer = (element: ReturnType<typeof createElement>) => {
   };
 };
 
+const catalogTagSetting = () => ({
+  value: {
+    value: {
+      case: "catalogTags",
+      value: {
+        semanticTypes: [
+          { id: "EMAIL", title: "Email" },
+          { id: "PHONE", title: "Phone" },
+        ],
+        levels: [
+          { level: 1, title: "Public" },
+          { level: 2, title: "Internal" },
+          { level: 3, title: "Confidential" },
+        ],
+        customTags: [
+          {
+            key: "classification",
+            title: "Classification",
+            allowedValues: ["Contact", "Health"],
+          },
+        ],
+      },
+    },
+  },
+});
+
 const mocks = vi.hoisted(() => {
   const localStorage = {
     clear: vi.fn(),
@@ -189,42 +218,11 @@ const mocks = vi.hoisted(() => {
     updateColumnCatalog: vi.fn(),
     updateDatabaseCatalog: vi.fn(),
     getOrFetchSettingByName: vi.fn(),
-    getProjectClassification: vi.fn(() => ({
-      id: "classification-config",
-      classification: {
-        PII: {
-          id: "PII",
-          title: "PII",
-        },
-        CONFIDENTIAL: {
-          id: "CONFIDENTIAL",
-          title: "Confidential",
-        },
-      },
-    })),
-    getSettingByName: vi.fn(() => ({
-      value: {
-        value: {
-          case: "semanticType",
-          value: {
-            types: [
-              {
-                id: "EMAIL",
-                title: "Email",
-              },
-              {
-                id: "PHONE",
-                title: "Phone",
-              },
-            ],
-          },
-        },
-      },
-    })),
+    updateDatabaseTags: vi.fn(),
+    getSettingByName: vi.fn(() => catalogTagSetting()),
     pushNotification: vi.fn(),
     getDatabaseProject: vi.fn((database: { project: string }) => ({
       name: database.project,
-      dataClassificationConfigId: "classification-config",
     })),
     getInstanceResource: vi.fn(() => ({
       name: "instances/inst1",
@@ -401,6 +399,7 @@ const mocks = vi.hoisted(() => {
     ),
     useTranslation: vi.fn(() => ({
       t: (key: string) => key,
+      i18n: { exists: () => false },
     })),
     useProductIntro: vi.fn(),
   };
@@ -435,6 +434,7 @@ vi.mock("@/hooks/useAppDatabaseMetadata", () => ({
 
 vi.mock("@/lib/column-data-table/utils", () => ({
   updateColumnCatalog: mocks.updateColumnCatalog,
+  updateDatabaseTags: mocks.updateDatabaseTags,
 }));
 
 vi.mock("@/stores/app", () => {
@@ -444,8 +444,7 @@ vi.mock("@/stores/app", () => {
     upsertPolicy: mocks.upsertPolicy,
     getOrFetchSettingByName: mocks.getOrFetchSettingByName,
     getSettingByName: mocks.getSettingByName,
-    getProjectClassification: mocks.getProjectClassification,
-    hasInstanceFeature: () => mocks.featureToRef().value,
+    hasFeature: () => mocks.featureToRef().value,
   });
   return {
     useAppStore: Object.assign(
@@ -614,6 +613,7 @@ beforeEach(async () => {
   mocks.useTranslation.mockReset();
   mocks.useTranslation.mockReturnValue({
     t: (key: string) => key,
+    i18n: { exists: () => false },
   });
   mocks.useDatabaseCatalog.mockReset();
   mocks.useDatabaseCatalog.mockReturnValue(makeDatabaseCatalog());
@@ -624,46 +624,15 @@ beforeEach(async () => {
   mocks.updateColumnCatalog.mockReset();
   mocks.updateColumnCatalog.mockResolvedValue(undefined);
   mocks.getOrFetchSettingByName.mockReset();
-  mocks.getProjectClassification.mockReset();
-  mocks.getProjectClassification.mockReturnValue({
-    id: "classification-config",
-    classification: {
-      PII: {
-        id: "PII",
-        title: "PII",
-      },
-      CONFIDENTIAL: {
-        id: "CONFIDENTIAL",
-        title: "Confidential",
-      },
-    },
-  });
+  mocks.updateDatabaseTags.mockReset();
+  mocks.updateDatabaseTags.mockResolvedValue(undefined);
   mocks.getSettingByName.mockReset();
-  mocks.getSettingByName.mockReturnValue({
-    value: {
-      value: {
-        case: "semanticType",
-        value: {
-          types: [
-            {
-              id: "EMAIL",
-              title: "Email",
-            },
-            {
-              id: "PHONE",
-              title: "Phone",
-            },
-          ],
-        },
-      },
-    },
-  });
+  mocks.getSettingByName.mockReturnValue(catalogTagSetting());
   mocks.pushNotification.mockReset();
   mocks.getDatabaseProject.mockReset();
   mocks.getDatabaseProject.mockImplementation(
     (database: { project: string }) => ({
       name: database.project,
-      dataClassificationConfigId: "classification-config",
     })
   );
   mocks.getInstanceResource.mockReset();
@@ -886,15 +855,6 @@ describe("DatabaseCatalogPanel", () => {
   });
 
   test("marks a selected database column with a semantic type", async () => {
-    mocks.getSettingByName.mockReturnValue({
-      value: {
-        value: {
-          case: "semanticType",
-          value: { types: [] },
-        },
-      },
-    });
-
     const { container, render, unmount } = renderIntoContainer(
       createElement(DatabaseCatalogPanel, {
         database: makeDatabase(),
@@ -916,7 +876,8 @@ describe("DatabaseCatalogPanel", () => {
     expect(sheet).not.toBeNull();
 
     let selects = Array.from(sheet?.querySelectorAll("select") ?? []);
-    expect(selects).toHaveLength(4);
+    // Schema, table, columns, semantic type, and level.
+    expect(selects).toHaveLength(5);
     await changeSelect(selects[0] as HTMLSelectElement, "0");
     let renderedValues = Array.from(
       sheet?.querySelectorAll('[data-testid="select-value"]') ?? []
@@ -934,8 +895,8 @@ describe("DatabaseCatalogPanel", () => {
     await changeSelect(selects[2] as HTMLSelectElement, "email");
     expect(
       Array.from(selects[3]?.options ?? []).map((option) => option.value)
-    ).toEqual(expect.arrayContaining(["bb.default", "bb.default-partial"]));
-    await changeSelect(selects[3] as HTMLSelectElement, "bb.default");
+    ).toEqual(expect.arrayContaining(["EMAIL", "PHONE"]));
+    await changeSelect(selects[3] as HTMLSelectElement, "PHONE");
 
     click(
       getButton(
@@ -950,31 +911,21 @@ describe("DatabaseCatalogPanel", () => {
       schema: "public",
       table: "book",
       column: "email",
-      columnCatalog: {
-        semanticType: "bb.default",
-      },
+      columnCatalog: expect.any(Function),
       notification: "common.updated",
     });
+    const { columnCatalog } = mocks.updateColumnCatalog.mock.calls[0][0] as {
+      columnCatalog: (current: { tags: Record<string, never> }) => {
+        tags: Parameters<typeof getSemanticTypeTag>[0];
+      };
+    };
+    expect(getSemanticTypeTag(columnCatalog({ tags: {} }).tags)).toBe("PHONE");
 
     unmount();
   });
 
-  test("offers built-in semantic types in the sensitive-column table", async () => {
-    const catalog = makeSimpleCatalog();
-    const table = catalog.schemas[0]?.tables[0];
-    if (!table || table.kind.case !== "columns") {
-      throw new Error("expected a column-backed table catalog");
-    }
-    table.kind.value.columns[0]!.semanticType = "bb.default";
-    mocks.useDatabaseCatalog.mockReturnValue(catalog);
-    mocks.getSettingByName.mockReturnValue({
-      value: {
-        value: {
-          case: "semanticType",
-          value: { types: [] },
-        },
-      },
-    });
+  test("offers the workspace semantic types in the sensitive-column table", async () => {
+    mocks.useDatabaseCatalog.mockReturnValue(makeSimpleCatalog());
 
     const { container, render, unmount } = renderIntoContainer(
       createElement(DatabaseCatalogPanel, {
@@ -985,15 +936,76 @@ describe("DatabaseCatalogPanel", () => {
     render();
     await flush();
 
-    const semanticTypeSelect = container.querySelector("select");
+    const semanticTypeSelect =
+      container.querySelector<HTMLSelectElement>("table select");
     expect(
       Array.from(semanticTypeSelect?.options ?? []).map(
         (option) => option.value
       )
-    ).toEqual(["__EMPTY__", "bb.default", "bb.default-partial"]);
+    ).toEqual(["__EMPTY__", "EMAIL", "PHONE"]);
     expect(
-      container.querySelector('[data-testid="select-value"]')?.textContent
-    ).not.toBe("common.empty");
+      container.querySelector('table [data-testid="select-value"]')?.textContent
+    ).toBe("Email");
+
+    unmount();
+  });
+
+  test("edits the database level and custom tags", async () => {
+    const { container, render, unmount } = renderIntoContainer(
+      createElement(DatabaseCatalogPanel, {
+        database: makeDatabase(),
+      })
+    );
+
+    render();
+    await flush();
+
+    const section = container.querySelector("section") as HTMLElement;
+    expect(section.textContent).toContain(
+      "database.catalog-tags.database-tags"
+    );
+    const [levelSelect, classificationSelect] = Array.from(
+      section.querySelectorAll("select")
+    );
+    expect(
+      Array.from(classificationSelect?.options ?? []).map(
+        (option) => option.value
+      )
+    ).toEqual(["__NONE__", "Contact", "Health"]);
+
+    await changeSelect(levelSelect as HTMLSelectElement, "3");
+    const update = mocks.updateDatabaseTags.mock.calls[0]?.[0] as {
+      database: string;
+      tags: (current: Record<string, never>) => Parameters<typeof getLevelTag>[0];
+    };
+    expect(update.database).toBe("instances/inst1/databases/db1");
+    expect(getLevelTag(update.tags({}))).toBe(3);
+
+    await changeSelect(classificationSelect as HTMLSelectElement, "Health");
+    const second = mocks.updateDatabaseTags.mock.calls[1]?.[0] as typeof update;
+    expect(getStringTag(second.tags({}), "classification")).toBe("Health");
+
+    unmount();
+  });
+
+  test("keeps database tags read-only without the Enterprise feature", async () => {
+    mocks.featureToRef.mockReturnValue({ value: false });
+
+    const { container, render, unmount } = renderIntoContainer(
+      createElement(DatabaseCatalogPanel, {
+        database: makeDatabase(),
+      })
+    );
+
+    render();
+    await flush();
+
+    const section = container.querySelector("section") as HTMLElement;
+    expect(section.querySelector("select")).toBeNull();
+    expect(mocks.FeatureAttention).toHaveBeenCalledWith(
+      { feature: PlanFeature.FEATURE_DATA_CLASSIFICATION },
+      undefined
+    );
 
     unmount();
   });
@@ -1153,7 +1165,7 @@ describe("DatabaseCatalogPanel", () => {
     unmount();
   });
 
-  test("updates semantic type and classification independently", async () => {
+  test("updates semantic type and level independently", async () => {
     const updateDatabaseCatalog = mocks.updateDatabaseCatalog;
     const getOrFetchSettingByName = mocks.getOrFetchSettingByName;
     const catalog = makeSimpleCatalog();
@@ -1169,30 +1181,35 @@ describe("DatabaseCatalogPanel", () => {
     await flush();
 
     expect(getOrFetchSettingByName).toHaveBeenCalledWith(
-      Setting_SettingName.SEMANTIC_TYPES,
-      true
-    );
-    expect(getOrFetchSettingByName).toHaveBeenCalledWith(
-      Setting_SettingName.DATA_CLASSIFICATION,
+      Setting_SettingName.CATALOG_TAGS,
       true
     );
 
-    const selects = Array.from(container.querySelectorAll("select"));
+    const selects = Array.from(container.querySelectorAll("table select"));
     expect(selects).toHaveLength(2);
 
-    await changeSelect(selects[0] as HTMLSelectElement, "");
-    expect(updateDatabaseCatalog).toHaveBeenCalledTimes(1);
-    const table = catalog.schemas[0]?.tables[0];
-    expect(table?.kind.case).toBe("columns");
-    if (!table || table.kind.case !== "columns") {
-      throw new Error("expected a column-backed table catalog");
-    }
-    expect(table.kind.value.columns[0]?.semanticType).toBe("");
-    expect(table.kind.value.columns[0]?.classification).toBe("PII");
+    const columnOf = (updated: DatabaseCatalog) => {
+      const table = updated.schemas[0]?.tables[0];
+      if (!table || table.kind.case !== "columns") {
+        throw new Error("expected a column-backed table catalog");
+      }
+      return table.kind.value.columns[0];
+    };
 
-    await changeSelect(selects[1] as HTMLSelectElement, "");
+    await changeSelect(selects[0] as HTMLSelectElement, "__EMPTY__");
+    expect(updateDatabaseCatalog).toHaveBeenCalledTimes(1);
+    const first = updateDatabaseCatalog.mock.calls[0][0] as DatabaseCatalog;
+    expect(getSemanticTypeTag(columnOf(first)?.tags)).toBe("");
+    expect(getLevelTag(columnOf(first)?.tags)).toBe(2);
+
+    await changeSelect(selects[1] as HTMLSelectElement, "3");
     expect(updateDatabaseCatalog).toHaveBeenCalledTimes(2);
-    expect(table.kind.value.columns[0]?.classification).toBe("");
+    const second = updateDatabaseCatalog.mock.calls[1][0] as DatabaseCatalog;
+    expect(getLevelTag(columnOf(second)?.tags)).toBe(3);
+    expect(getSemanticTypeTag(columnOf(second)?.tags)).toBe("EMAIL");
+
+    // The cached catalog is only replaced by the server's response.
+    expect(getSemanticTypeTag(columnOf(catalog)?.tags)).toBe("EMAIL");
 
     expect(mocks.pushNotification).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1298,7 +1315,7 @@ describe("DatabaseCatalogPanel", () => {
     await flush();
 
     const select = container.querySelector(
-      "select"
+      "table select"
     ) as HTMLSelectElement | null;
     expect(select).not.toBeNull();
     expect(select?.disabled).toBe(true);

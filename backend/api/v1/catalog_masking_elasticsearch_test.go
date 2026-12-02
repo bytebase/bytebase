@@ -25,14 +25,14 @@ func testElasticsearchObjectSchema() *storepb.ObjectSchema {
 			StructKind: &storepb.ObjectSchema_StructKind{
 				Properties: map[string]*storepb.ObjectSchema{
 					"name":  {Type: storepb.ObjectSchema_STRING},
-					"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.DefaultSemanticTypeID},
+					"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.SensitiveSemanticTypeID},
 					"age":   {Type: storepb.ObjectSchema_NUMBER},
 					"contact": {
 						Type: storepb.ObjectSchema_OBJECT,
 						Kind: &storepb.ObjectSchema_StructKind_{
 							StructKind: &storepb.ObjectSchema_StructKind{
 								Properties: map[string]*storepb.ObjectSchema{
-									"phone": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.DefaultSemanticTypeID},
+									"phone": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.SensitiveSemanticTypeID},
 									"city":  {Type: storepb.ObjectSchema_STRING},
 								},
 							},
@@ -51,7 +51,7 @@ func anyIndex(schema *storepb.ObjectSchema) elasticsearchIndexLookup {
 
 func testElasticsearchMaskerMap() map[string]masker.Masker {
 	return map[string]masker.Masker{
-		masker.DefaultSemanticTypeID: masker.NewDefaultFullMasker(),
+		masker.SensitiveSemanticTypeID: masker.NewDefaultFullMasker(),
 	}
 }
 
@@ -233,7 +233,7 @@ func TestMaskElasticsearchMSearchResponses(t *testing.T) {
 func TestMaskElasticsearchSourceObjectDirectReplacement(t *testing.T) {
 	t.Parallel()
 	maskers := map[string]masker.Masker{
-		masker.DefaultSemanticTypeID: masker.NewDefaultFullMasker(),
+		masker.SensitiveSemanticTypeID: masker.NewDefaultFullMasker(),
 	}
 
 	tests := []struct {
@@ -258,7 +258,7 @@ func TestMaskElasticsearchSourceObjectDirectReplacement(t *testing.T) {
 							"name": {Type: storepb.ObjectSchema_STRING},
 							"contact": {
 								Type:         storepb.ObjectSchema_OBJECT,
-								SemanticType: masker.DefaultSemanticTypeID,
+								SemanticType: masker.SensitiveSemanticTypeID,
 								Kind: &storepb.ObjectSchema_StructKind_{
 									StructKind: &storepb.ObjectSchema_StructKind{
 										Properties: map[string]*storepb.ObjectSchema{
@@ -290,7 +290,7 @@ func TestMaskElasticsearchSourceObjectDirectReplacement(t *testing.T) {
 							"name": {Type: storepb.ObjectSchema_STRING},
 							"tags": {
 								Type:         storepb.ObjectSchema_ARRAY,
-								SemanticType: masker.DefaultSemanticTypeID,
+								SemanticType: masker.SensitiveSemanticTypeID,
 							},
 						},
 					},
@@ -340,11 +340,20 @@ func TestCheckElasticsearchRequestBlocked(t *testing.T) {
 	}
 }
 
-// testElasticsearchTables is a synced database of users (masked), orders (not
-// masked) and the data stream logs-app (masked), with the alias people on
-// users and the alias everything on users and orders.
-func testElasticsearchTables() *elasticsearchTables {
-	return newElasticsearchTables(
+// testElasticsearchTables is a synced database of users (tagged), orders (not
+// tagged) and the data stream logs-app (tagged), with the alias people on
+// users and the alias everything on users and orders, read in prod under the
+// default rules.
+func testElasticsearchTables(t *testing.T) *elasticsearchTables {
+	t.Helper()
+	return testElasticsearchTablesOf(t, testDefaultDocumentMaskingPolicy(t), "prod")
+}
+
+func testElasticsearchTablesOf(t *testing.T, policy *documentMaskingPolicy, environment string) *elasticsearchTables {
+	t.Helper()
+	tables, err := newElasticsearchTables(
+		policy,
+		documentDatabase(environment),
 		&metadatapb.DatabaseSchemaMetadata{
 			Schemas: []*metadatapb.SchemaMetadata{{
 				Tables: []*metadatapb.TableMetadata{{Name: "logs-app"}, {Name: "orders"}, {Name: "users"}},
@@ -367,6 +376,8 @@ func testElasticsearchTables() *elasticsearchTables {
 			}},
 		},
 	)
+	require.NoError(t, err)
+	return tables
 }
 
 func testElasticsearchSpan(t *testing.T, request string) *parserbase.QuerySpan {
@@ -379,7 +390,7 @@ func testElasticsearchSpan(t *testing.T, request string) *parserbase.QuerySpan {
 
 func TestElasticsearchResolveTargets(t *testing.T) {
 	t.Parallel()
-	tables := testElasticsearchTables()
+	tables := testElasticsearchTables(t)
 	tests := []struct {
 		request        string
 		wantTables     []string
@@ -429,7 +440,7 @@ func TestElasticsearchResolveTargets(t *testing.T) {
 
 func TestElasticsearchCheckRequests(t *testing.T) {
 	t.Parallel()
-	tables := testElasticsearchTables()
+	tables := testElasticsearchTables(t)
 	tests := []struct {
 		request      string
 		wantContains string
@@ -463,14 +474,15 @@ func TestElasticsearchCheckRequests(t *testing.T) {
 
 	t.Run("no masking", func(t *testing.T) {
 		t.Parallel()
-		unmasked := newElasticsearchTables(tables.metadata, nil)
+		unmasked, err := newElasticsearchTables(testDefaultDocumentMaskingPolicy(t), documentDatabase("prod"), tables.metadata, nil)
+		require.NoError(t, err)
 		require.NoError(t, unmasked.checkRequests([]*parserbase.QuerySpan{testElasticsearchSpan(t, "GET newindex/_search")}))
 	})
 }
 
 func TestElasticsearchMaskResultsByIndex(t *testing.T) {
 	t.Parallel()
-	tables := testElasticsearchTables()
+	tables := testElasticsearchTables(t)
 	tests := []struct {
 		description string
 		request     string
@@ -596,7 +608,7 @@ func TestElasticsearchMaskResultsByIndex(t *testing.T) {
 			}
 			result := &v1pb.QueryResult{ColumnNames: tc.columns, Rows: []*v1pb.QueryRow{row}, RowsCount: 1}
 			spans := []*parserbase.QuerySpan{testElasticsearchSpan(t, tc.request)}
-			require.NoError(t, tables.maskResults(spans, []*v1pb.QueryResult{result}, testElasticsearchMaskerMap()))
+			require.NoError(t, tables.maskResults(spans, []*v1pb.QueryResult{result}))
 			if tc.wantError != "" {
 				require.Contains(t, result.Error, tc.wantError)
 				require.Empty(t, result.Rows)
@@ -608,6 +620,95 @@ func TestElasticsearchMaskResultsByIndex(t *testing.T) {
 			}
 			if tc.wantDigits != "" {
 				require.Contains(t, result.Rows[0].Values[0].GetStringValue(), tc.wantDigits)
+			}
+		})
+	}
+}
+
+func TestElasticsearchMaskingFollowsRules(t *testing.T) {
+	t.Parallel()
+	const (
+		aggregation = "GET people/_search\n{\"aggs\":{\"a\":{\"terms\":{\"field\":\"email\"}}}}"
+		predicate   = "GET users/_search\n{\"query\":{\"term\":{\"email\":\"u@x\"}}}"
+		search      = "GET users,logs-app/_search"
+	)
+	hits := `{"hits":[{"_index":"users","_source":{"email":"u@x"}},{"_index":"logs-app","_source":{"email":"l@x"}}]}`
+	tests := []struct {
+		description string
+		policy      *documentMaskingPolicy
+		environment string
+		request     string
+		// wantCheck is the refusal checkRequests returns before execution.
+		wantCheck string
+		// wantRefusal is the refusal maskResults puts in the result.
+		wantRefusal string
+		want        string
+	}{
+		{description: "unsupported feature in prod", policy: testDefaultDocumentMaskingPolicy(t), environment: "prod", request: aggregation, wantCheck: "not supported when data masking"},
+		{description: "unsupported feature where a Reveal rule applies", policy: testDefaultDocumentMaskingPolicy(t), environment: "test", request: aggregation},
+		{description: "unsynced index where a Reveal rule applies", policy: testDefaultDocumentMaskingPolicy(t), environment: "test", request: "GET newindex/_search"},
+		{description: "unsupported feature on an exempted index", policy: testDefaultDocumentMaskingPolicy(t, documentExemption(`resource.table_name == "users"`)), environment: "prod", request: aggregation},
+		{description: "predicate in prod", policy: testDefaultDocumentMaskingPolicy(t), environment: "prod", request: predicate, wantRefusal: `using field "email"`},
+		{description: "predicate where a Reveal rule applies", policy: testDefaultDocumentMaskingPolicy(t), environment: "test", request: predicate},
+		{description: "predicate on an exempted index", policy: testDefaultDocumentMaskingPolicy(t, documentExemption(`resource.table_name == "users"`)), environment: "prod", request: predicate},
+		{
+			description: "hits in prod",
+			policy:      testDefaultDocumentMaskingPolicy(t),
+			environment: "prod",
+			request:     search,
+			want:        `{"hits":[{"_index":"users","_source":{"email":"******"}},{"_index":"logs-app","_source":{"email":"******"}}]}`,
+		},
+		{
+			description: "hits where a Reveal rule applies",
+			policy:      testDefaultDocumentMaskingPolicy(t),
+			environment: "test",
+			request:     search,
+			want:        hits,
+		},
+		{
+			description: "hits of an exempted index",
+			policy:      testDefaultDocumentMaskingPolicy(t, documentExemption(`resource.table_name == "users"`)),
+			environment: "prod",
+			request:     search,
+			want:        `{"hits":[{"_index":"users","_source":{"email":"u@x"}},{"_index":"logs-app","_source":{"email":"******"}}]}`,
+		},
+		{
+			description: "hits masked by a rule on the index name",
+			policy: testDocumentMaskingPolicy(t, []*storepb.MaskingRulePolicy_MaskingRule{
+				documentMaskingRule(`resource.table_name == "logs-app"`, hashMask()),
+				documentMaskingRule(`resource.table_name == "users"`, masker.FullMaskAlgorithm()),
+			}),
+			environment: "test",
+			request:     search,
+			want:        `{"hits":[{"_index":"users","_source":{"email":"******"}},{"_index":"logs-app","_source":{"email":"#"}}]}`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.description, func(t *testing.T) {
+			t.Parallel()
+			tables := testElasticsearchTablesOf(t, tc.policy, tc.environment)
+			spans := []*parserbase.QuerySpan{testElasticsearchSpan(t, tc.request)}
+			err := tables.checkRequests(spans)
+			if tc.wantCheck != "" {
+				require.ErrorContains(t, err, tc.wantCheck)
+				return
+			}
+			require.NoError(t, err)
+
+			result := &v1pb.QueryResult{
+				ColumnNames: []string{"hits"},
+				Rows:        []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: hits}}}}},
+				RowsCount:   1,
+			}
+			require.NoError(t, tables.maskResults(spans, []*v1pb.QueryResult{result}))
+			if tc.wantRefusal != "" {
+				require.Contains(t, result.Error, tc.wantRefusal)
+				require.Empty(t, result.Rows)
+				return
+			}
+			require.Empty(t, result.Error)
+			if tc.want != "" {
+				requireJSONEqual(t, tc.want, result.Rows[0].Values[0].GetStringValue())
 			}
 		})
 	}

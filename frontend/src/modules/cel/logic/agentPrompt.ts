@@ -41,6 +41,8 @@ export function buildSelectorCapabilities(
           return [`${factor} == ${literal}`];
         case "_!=_":
           return [`${factor} != ${literal}`];
+        case "@is_set":
+          return [`${factor} != ""`];
         case "_<_":
         case "_<=_":
         case "_>=_":

@@ -99,8 +99,7 @@ function hasMaskingReason(value: unknown): boolean {
           (field) =>
             typeof reason[field] === "string" && reason[field].trim() !== ""
         ) ||
-          (typeof reason.classificationLevel === "number" &&
-            reason.classificationLevel > 0))
+          (typeof reason.level === "number" && reason.level > 0))
     )
   );
 }
@@ -283,8 +282,6 @@ function canConfigureMasking(
       latest.catalog.database !== database) ||
     !isRecord(latest.maskingPolicy) ||
     latest.maskingPolicy.status !== "available" ||
-    !isRecord(latest.semanticTypes) ||
-    latest.semanticTypes.status !== "available" ||
     !isRecord(latest.setup) ||
     !isRecord(latest.setup.features) ||
     latest.setup.features.masking !== "available" ||
@@ -300,16 +297,11 @@ function canConfigureMasking(
   const global = latest.setup.steps.find(
     (step) => isRecord(step) && step.id === "global-masking"
   );
-  const types = latest.setup.steps.find(
-    (step) => isRecord(step) && step.id === "semantic-types"
-  );
   return (
     isRecord(global?.configure) &&
     global.configure.status === "allowed" &&
     isRecord(global.readAccess) &&
-    global.readAccess.status === "allowed" &&
-    isRecord(types?.readAccess) &&
-    types.readAccess.status === "allowed"
+    global.readAccess.status === "allowed"
   );
 }
 

@@ -221,8 +221,7 @@ const withChatRunSegment = async (
 };
 const maskingHandoffKinds = new Set<AgentHandoff["kind"]>([
   "open-global-masking",
-  "open-semantic-types",
-  "open-data-classification",
+  "open-catalog-tags",
   "open-project-masking-exemptions",
   "open-database-catalog",
 ]);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Table,
@@ -10,15 +10,13 @@ import {
 } from "@/components/ui/table";
 import { useDatabaseCatalog } from "@/hooks/useDatabaseCatalog";
 import { updateTableCatalog } from "@/lib/column-data-table/utils";
-import { useAppStore } from "@/stores/app";
+import { getEffectiveLevel } from "@/lib/sensitive-data/catalogTags";
 import { getTableCatalog } from "@/stores/app/databaseCatalog";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type {
   Database,
   TableMetadata,
 } from "@/types/proto-es/v1/database_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
-import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   bytesToString,
   getDatabaseEngine,
@@ -26,7 +24,11 @@ import {
   hasProjectPermissionV2,
   hasSchemaProperty,
 } from "@/utils";
-import { EditableClassificationCell } from "./TableDetailSheet";
+import {
+  EffectiveLevelHint,
+  LevelTagSelect,
+  useCatalogTagFeature,
+} from "../catalog/CatalogTagControls";
 
 export function TableMetadataTable({
   database,
@@ -44,27 +46,19 @@ export function TableMetadataTable({
   const { t } = useTranslation();
   const databaseEngine = getDatabaseEngine(database);
   const showSchemaColumn = hasSchemaProperty(databaseEngine);
-  const showClassificationColumn = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING)
-  );
   const catalog = useDatabaseCatalog(database.name, false);
   const project = getDatabaseProject(database);
-  const classificationConfig = useAppStore((s) =>
-    s.getProjectClassification(project.dataClassificationConfigId ?? "")
-  );
-  const editable = hasProjectPermissionV2(
-    project,
-    "bb.databaseCatalogs.update"
+  const hasTagFeature = useCatalogTagFeature();
+  const editable =
+    hasTagFeature &&
+    hasProjectPermissionV2(project, "bb.databaseCatalogs.update");
+  const containerLevel = getEffectiveLevel(
+    catalog?.tags,
+    catalog?.schemas.find((schema) => schema.name === schemaName)?.tags
   );
 
   const showEngineColumn = databaseEngine !== Engine.POSTGRES;
   const showPartitionedColumn = databaseEngine === Engine.POSTGRES;
-
-  useEffect(() => {
-    void useAppStore
-      .getState()
-      .getOrFetchSettingByName(Setting_SettingName.DATA_CLASSIFICATION, true);
-  }, []);
 
   const columns = useMemo(
     () =>
@@ -73,12 +67,7 @@ export function TableMetadataTable({
           ? { key: "schema", label: t("common.schema") }
           : undefined,
         { key: "name", label: t("common.name") },
-        showClassificationColumn
-          ? {
-              key: "classification",
-              label: t("database.classification.self"),
-            }
-          : undefined,
+        { key: "level", label: t("database.catalog-tags.level") },
         showEngineColumn
           ? {
               key: "engine",
@@ -96,13 +85,7 @@ export function TableMetadataTable({
         { key: "indexSize", label: t("database.index-size") },
         { key: "comment", label: t("common.comment") },
       ].filter((column) => column !== undefined),
-    [
-      showClassificationColumn,
-      showEngineColumn,
-      showPartitionedColumn,
-      showSchemaColumn,
-      t,
-    ]
+    [showEngineColumn, showPartitionedColumn, showSchemaColumn, t]
   );
 
   if (loading) {
@@ -136,8 +119,7 @@ export function TableMetadataTable({
             const tableCatalog = catalog
               ? getTableCatalog(catalog, schemaName, table.name)
               : undefined;
-            const classification =
-              tableCatalog?.classification?.trim() || undefined;
+            const tableTags = tableCatalog?.tags;
 
             return (
               <TableRow
@@ -166,35 +148,37 @@ export function TableMetadataTable({
                   </TableCell>
                 )}
                 <TableCell className="text-main">{table.name}</TableCell>
-                {showClassificationColumn && (
-                  <TableCell>
-                    <div
-                      data-testid={`table-row-classification-${table.name}-action`}
-                      className="inline-flex"
-                      onClick={(event) => event.stopPropagation()}
-                      onMouseDown={(event) => event.stopPropagation()}
-                      onPointerDown={(event) => event.stopPropagation()}
-                    >
-                      <EditableClassificationCell
-                        classification={classification}
-                        classificationConfig={classificationConfig}
-                        readonly={!editable}
-                        testIdPrefix={`table-row-classification-${table.name}`}
-                        onApply={async (classificationId) => {
-                          await updateTableCatalog({
-                            database: database.name,
-                            schema: schemaName,
-                            table: table.name,
-                            tableCatalog: {
-                              classification: classificationId,
-                            },
-                            notification: t("common.updated"),
-                          });
-                        }}
-                      />
-                    </div>
-                  </TableCell>
-                )}
+                <TableCell>
+                  <div
+                    data-testid={`table-row-level-${table.name}-action`}
+                    className="inline-flex flex-wrap items-center gap-2"
+                    onClick={(event) => event.stopPropagation()}
+                    onMouseDown={(event) => event.stopPropagation()}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => event.stopPropagation()}
+                  >
+                    <LevelTagSelect
+                      tags={tableTags}
+                      readonly={!editable}
+                      onChange={async (tags) => {
+                        await updateTableCatalog({
+                          database: database.name,
+                          schema: schemaName,
+                          table: table.name,
+                          tableCatalog: { tags },
+                          notification: t("common.updated"),
+                        });
+                      }}
+                    />
+                    <EffectiveLevelHint
+                      tags={tableTags}
+                      effectiveLevel={Math.max(
+                        containerLevel,
+                        getEffectiveLevel(tableTags)
+                      )}
+                    />
+                  </div>
+                </TableCell>
                 {showEngineColumn && (
                   <TableCell>{table.engine || "-"}</TableCell>
                 )}

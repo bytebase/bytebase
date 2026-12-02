@@ -30,8 +30,8 @@ func mcpSession(ctx context.Context) bool {
 //
 // Only masker.DefaultFullMaskSubstitution is fixed in code: a full mask emits
 // it for any value when no substitution is configured, and the range,
-// default-range and MD5 maskers emit it on their NULL and bool arms. Everything
-// else is undetectable — an MD5 mask is 32 hex characters, indistinguishable
+// default-range and SHA-256 maskers emit it on their NULL and bool arms. Everything
+// else is undetectable — a SHA-256 mask is 64 hex characters, indistinguishable
 // from a real hash; a range or inner/outer mask embeds real characters from the
 // value; and a mask configured with its own substitution emits that admin's
 // text — though an all-asterisk substitution reaches the sentinel by arithmetic.

@@ -287,7 +287,6 @@ func convertToProject(projectMessage *store.ProjectMessage) *v1pb.Project {
 		State:                       convertDeletedToState(projectMessage.Deleted),
 		Title:                       projectMessage.Title,
 		Webhooks:                    projectWebhooks,
-		DataClassificationConfigId:  projectMessage.Setting.DataClassificationConfigId,
 		IssueLabels:                 issueLabels,
 		ForceIssueLabels:            projectMessage.Setting.ForceIssueLabels,
 		EnforceIssueTitle:           projectMessage.Setting.EnforceIssueTitle,
@@ -356,7 +355,6 @@ func convertToProjectMessage(resourceID string, project *v1pb.Project) *store.Pr
 			AllowRequestRole:            project.AllowRequestRole,
 			AllowJustInTimeAccess:       project.AllowJustInTimeAccess,
 			AllowLastPlanEditorApproval: project.AllowLastPlanEditorApproval,
-			DataClassificationConfigId:  project.DataClassificationConfigId,
 		},
 	}
 }

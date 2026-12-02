@@ -543,21 +543,20 @@ describe("getMaskingSetup", () => {
 
     expect(result.source).toBe("frontend-permission-check");
     expect(result.steps.map(({ id }: { id: string }) => id)).toEqual([
-      "semantic-types",
-      "data-classification",
+      "catalog-tags",
       "global-masking",
       "database-catalog",
       "masking-exemptions",
     ]);
-    expect(step(result, "semantic-types").readAccess).toEqual({
+    expect(step(result, "catalog-tags").readAccess).toEqual({
       status: "allowed",
       scope: workspaceName,
       requiredPermissions: ["bb.settings.get"],
       missingPermissions: [],
     });
-    expect(
-      step(result, "semantic-types").configure.requiredPermissions
-    ).toEqual(["bb.settings.set", "bb.policies.update"]);
+    expect(step(result, "catalog-tags").configure.requiredPermissions).toEqual([
+      "bb.settings.set",
+    ]);
     expect(step(result, "database-catalog").readAccess.status).toBe(
       "needs-scope"
     );
@@ -578,33 +577,23 @@ describe("getMaskingSetup", () => {
 
     const result = await getMaskingSetup({ workspaceName });
 
-    expect(step(result, "semantic-types").readAccess.status).toBe("allowed");
-    expect(step(result, "semantic-types").configure.status).toBe("denied");
-    expect(step(result, "semantic-types").configure.missingPermissions).toEqual(
-      ["bb.settings.set"]
-    );
+    expect(step(result, "catalog-tags").readAccess.status).toBe("allowed");
+    expect(step(result, "catalog-tags").configure.status).toBe("denied");
+    expect(step(result, "catalog-tags").configure.missingPermissions).toEqual([
+      "bb.settings.set",
+    ]);
     expect(step(result, "global-masking").configure.missingPermissions).toEqual(
       ["bb.policies.updateMaskingRulePolicy"]
     );
-    expect(
-      step(result, "data-classification").configure.missingPermissions
-    ).toEqual(["bb.settings.set"]);
   });
 
-  test("identifies the semantic-types page's additional UI permission explicitly", async () => {
+  test("does not require policy permissions to configure catalog tags", async () => {
     mocks.deniedWorkspace.add("bb.policies.update");
 
     const result = await getMaskingSetup({ workspaceName });
 
-    expect(step(result, "semantic-types").configure.missingPermissions).toEqual(
-      ["bb.policies.update"]
-    );
-    expect(
-      step(result, "semantic-types").additionalRequirements
-    ).toContainEqual({
-      source: "console-ui",
-      permission: "bb.policies.update",
-    });
+    expect(step(result, "catalog-tags").configure.status).toBe("allowed");
+    expect(step(result, "catalog-tags").additionalRequirements).toBeUndefined();
   });
 
   test("reports initial policy creation separately from permitted updates", async () => {
@@ -645,9 +634,9 @@ describe("getMaskingSetup", () => {
 
       const result = await getMaskingSetup({ workspaceName });
 
-      expect(step(result, "semantic-types").readAccess.status).toBe("unknown");
+      expect(step(result, "catalog-tags").readAccess.status).toBe("unknown");
       expect(
-        step(result, "semantic-types").readAccess.missingPermissions
+        step(result, "catalog-tags").readAccess.missingPermissions
       ).toEqual([]);
       expect(step(result, "global-masking").configure.status).toBe("unknown");
     }
@@ -670,8 +659,8 @@ describe("getMaskingSetup", () => {
 
       const result = await getMaskingSetup({ workspaceName });
 
-      expect(step(result, "semantic-types").readAccess.status).toBe("allowed");
-      expect(step(result, "semantic-types").configure.status).toBe("allowed");
+      expect(step(result, "catalog-tags").readAccess.status).toBe("allowed");
+      expect(step(result, "catalog-tags").configure.status).toBe("allowed");
     }
   );
 
@@ -727,10 +716,10 @@ describe("getMaskingSetup", () => {
 
     const result = await getMaskingSetup({ workspaceName });
 
-    expect(step(result, "semantic-types").readAccess.status).toBe("unknown");
-    expect(
-      step(result, "semantic-types").readAccess.missingPermissions
-    ).toEqual([]);
+    expect(step(result, "catalog-tags").readAccess.status).toBe("unknown");
+    expect(step(result, "catalog-tags").readAccess.missingPermissions).toEqual(
+      []
+    );
   });
 
   test.each([true, false])(
@@ -769,11 +758,11 @@ describe("getMaskingSetup", () => {
       const result = await getMaskingSetup({ workspaceName });
 
       expect(mocks.fetchCurrentUser).toHaveBeenCalledWith(true);
-      expect(step(result, "semantic-types").readAccess.status).toBe(
+      expect(step(result, "catalog-tags").readAccess.status).toBe(
         isMember ? "allowed" : "denied"
       );
       expect(
-        step(result, "semantic-types").readAccess.missingPermissions
+        step(result, "catalog-tags").readAccess.missingPermissions
       ).toEqual(isMember ? [] : ["bb.settings.get"]);
     }
   );
@@ -784,10 +773,10 @@ describe("getMaskingSetup", () => {
     const result = await getMaskingSetup({ workspaceName, projectName });
 
     expect(mocks.loadWorkspacePermissionState).toHaveBeenCalledOnce();
-    expect(step(result, "semantic-types").readAccess.status).toBe("unknown");
-    expect(
-      step(result, "semantic-types").readAccess.missingPermissions
-    ).toEqual([]);
+    expect(step(result, "catalog-tags").readAccess.status).toBe("unknown");
+    expect(step(result, "catalog-tags").readAccess.missingPermissions).toEqual(
+      []
+    );
     expect(step(result, "masking-exemptions").readAccess.status).toBe(
       "unknown"
     );
@@ -807,10 +796,10 @@ describe("getMaskingSetup", () => {
       const result = await getMaskingSetup({ workspaceName, projectName });
 
       expect(step(result, "global-masking").readAccess.status).toBe("unknown");
-      expect(step(result, "semantic-types").configure.status).toBe("unknown");
-      expect(
-        step(result, "semantic-types").configure.missingPermissions
-      ).toEqual([]);
+      expect(step(result, "catalog-tags").configure.status).toBe("unknown");
+      expect(step(result, "catalog-tags").configure.missingPermissions).toEqual(
+        []
+      );
       expect(step(result, "masking-exemptions").configure.status).toBe(
         "unknown"
       );

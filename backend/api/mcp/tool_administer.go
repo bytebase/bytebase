@@ -54,7 +54,7 @@ It serves four changes.
 
 The approval rules for database changes: send SettingService/UpdateSetting with setting.name "settings/WORKSPACE_APPROVAL" and the whole rule list in setting.value.workspaceApproval.rules. Read the stored rules first with call_api SettingService/GetSetting, change only the rules whose source is CHANGE_DATABASE, and send every other rule as stored, in its order. Give each rule you add the source CHANGE_DATABASE. Send a rule's source, condition.expression, template.title, template.description and template.flow.roles; other fields are refused. Name each approver in template.flow.roles by its role name, such as roles/workspaceDBA. An approval check tries the CHANGE_DATABASE rules in order, and the first whose condition matches decides who approves a change. When none matches, the rules with no source, such as the Fallback Rule, decide, and a change that no rule matches needs no approval.
 
-The masking rules: send OrgPolicyService/UpdatePolicy with policy.name "workspaces/{workspace}/policies/masking_rule", policy.type MASKING_RULE and the whole rule list in policy.maskingRulePolicy.rules, with allowMissing true when no rules are stored yet. Read the stored rules first with call_api OrgPolicyService/GetPolicy, and the semantic types with call_api SettingService/GetSetting on settings/SEMANTIC_TYPES; the built-in types bb.default (full mask) and bb.default-partial (partial mask) always exist. Send a rule's id, condition.expression, condition.title and semanticType; other fields are refused, and the tool sets updateMask. Keep each stored rule's id, and give each new rule a new UUID. Masking tries the rules in order, and the first whose condition matches gives a column its semantic type; a column that no rule matches keeps its own.
+The masking rules: send OrgPolicyService/UpdatePolicy with policy.name "workspaces/{workspace}/policies/masking_rule", policy.type MASKING_RULE and the whole rule list in policy.maskingRulePolicy.rules, with allowMissing true when no rules are stored yet. Read the stored rules first with call_api OrgPolicyService/GetPolicy, and the semantic types and levels with call_api SettingService/GetSetting on settings/CATALOG_TAGS. Send a rule's id, condition.expression, condition.title and algorithm, with sha256Mask unsalted: a kept rule keeps its salt. Other fields are refused, and the tool sets updateMask. Keep each stored rule's id, and give each new rule a new UUID. A column with no level has resource.tags.bb.level 0, so write an upper bound as "resource.tags.bb.level > 0 && resource.tags.bb.level <= K". Masking tries the rules in order, and the first whose condition matches masks a column with its algorithm, reveal {} for none; a column no rule matches is not masked.
 
 A PostgreSQL instance in a project: send InstanceService/CreateInstance with parent "projects/{project}", instanceId, and instance with title, engine POSTGRES, environment ("environments/{id}", or left out for none), activation, and one dataSources entry: type ADMIN, host, port, username, password, and optionally database, useSsl, verifyTlsCertificate and authenticationType PASSWORD; the tool sets its id. Other fields are refused, keys that name no field are ignored, and the default project cannot own an instance. Masking skips an instance that is not activated unless every instance is licensed; the create refuses activation true when no license is free, as on the Free plan. When the user accepts, Bytebase tests the connection and adds the instance only if it connects; its databases join the project for good.
 
@@ -62,7 +62,7 @@ A workload identity for CI jobs in one GitHub or GitLab repository: send Workloa
 
 The tool shows the user what changes and asks them to confirm in a form. It makes the change only when they accept; declining or cancelling changes nothing. Do not ask in chat first: the form is the question.
 
-Reading and changing the approval rules needs bb.settings.get and bb.settings.set, as in the console. Reading and changing the masking rules needs bb.policies.getMaskingRulePolicy and bb.policies.updateMaskingRulePolicy, bb.policies.createMaskingRulePolicy for the first save, and bb.settings.get for the semantic types. Adding an instance needs bb.instances.create, and a workload identity bb.workloadIdentities.create, bb.projects.getIamPolicy and bb.projects.setIamPolicy. call_api refuses each of these writes.`
+Reading and changing the approval rules needs bb.settings.get and bb.settings.set, as in the console. Reading and changing the masking rules needs bb.policies.getMaskingRulePolicy and bb.policies.updateMaskingRulePolicy, and bb.policies.createMaskingRulePolicy for the first save. Adding an instance needs bb.instances.create, and a workload identity bb.workloadIdentities.create, bb.projects.getIamPolicy and bb.projects.setIamPolicy. call_api refuses each of these writes.`
 
 func (s *Server) registerAdministerWorkspaceTool() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
@@ -531,10 +531,10 @@ type keptRule struct {
 	// was is its place among the kept rules as stored.
 	was int
 	// kind numbers what the rule gives to what it matches, its approvers or
-	// its semantic type: two rules that give the same have the same number.
+	// its masking algorithm: two rules that give the same have the same number.
 	kind int
-	// weak reports that the rule needs no approval, or that its type does not
-	// hide every value.
+	// weak reports that the rule needs no approval, or that its algorithm does
+	// not hide every value.
 	weak bool
 	// name builds label, which names the rule by its title, or by its place
 	// when it has none, with what it gives. A move's line can name only a rule
@@ -607,7 +607,7 @@ var approversPassed = passedWords{same: "with the same approvers", weak: "with n
 
 // passedSide is the kept rules that traded order with a moved rule, on one
 // side of it. The first matching rule decides: an approval rule's template
-// carries the approvers, and a masking rule gives its type. So only a rule
+// carries the approvers, and a masking rule its algorithm. So only a rule
 // that gives something else changes who approves, or how a column is masked.
 type passedSide struct {
 	total, same int

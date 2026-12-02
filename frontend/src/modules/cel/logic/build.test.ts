@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import { ExprType, type SimpleExpr } from "@/modules/cel";
 import {
   CEL_ATTRIBUTE_ISSUE_LABELS,
+  CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
   CEL_ATTRIBUTE_STATEMENT_TEXT,
 } from "@/utils/cel-attributes";
 import { buildCELExpr } from "./build";
+import stringifyExpr from "./stringify";
 
 describe("buildCELExpr", () => {
   it("builds label membership as value in issue.labels", async () => {
@@ -72,6 +74,18 @@ describe("buildCELExpr", () => {
     }
     expect(contains.target.exprKind.value.name).toBe(
       CEL_ATTRIBUTE_STATEMENT_TEXT
+    );
+  });
+
+  it("builds is set as a non-empty string comparison", async () => {
+    const built = await buildCELExpr({
+      type: ExprType.Condition,
+      operator: "@is_set",
+      args: [CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE, ""],
+    });
+
+    expect(built && stringifyExpr(built)).toBe(
+      'resource.tags.bb.semantic_type != ""'
     );
   });
 });

@@ -14,6 +14,7 @@ import { silentContextKey } from "@/api/context-key";
 import { WORKSPACE_ROUTE_LANDING } from "@/app/router";
 import { resolvePath } from "@/app/router/navigation";
 import { settingNamePrefix, workspaceNamePrefix } from "@/lib/resourceName";
+import { catalogTagSettingOf } from "@/lib/sensitive-data/catalogTags";
 import { getEnvironmentId } from "@/stores/modules/v1/common";
 import {
   broadcastWorkspaceSwitch,
@@ -31,7 +32,6 @@ import {
 import { SwitchWorkspaceRequestSchema } from "@/types/proto-es/v1/auth_service_pb";
 import {
   DatabaseChangeMode,
-  type DataClassificationSetting_DataClassificationConfig,
   type EnvironmentSetting_Environment,
   EnvironmentSetting_EnvironmentSchema,
   EnvironmentSettingSchema,
@@ -747,24 +747,10 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     getWorkspaceProfile: () =>
       get().workspaceProfile ?? EMPTY_WORKSPACE_PROFILE,
 
-    classification: () => {
-      const setting =
-        get().settingsByName[
-          `${settingNamePrefix}${
-            Setting_SettingName[Setting_SettingName.DATA_CLASSIFICATION]
-          }`
-        ];
-      const value = setting?.value?.value;
-      if (value?.case === "dataClassification") {
-        return value.value.configs;
-      }
-      return [] as DataClassificationSetting_DataClassificationConfig[];
-    },
-
-    getProjectClassification: (classificationId) =>
-      get()
-        .classification()
-        .find((config) => config.id === classificationId),
+    getCatalogTagSetting: () =>
+      catalogTagSettingOf(
+        get().getSettingByName(Setting_SettingName.CATALOG_TAGS)
+      ),
 
     updateWorkspaceProfile: async ({ payload, updateMask }) => {
       const base =

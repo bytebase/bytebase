@@ -205,13 +205,11 @@ func endpointNote(ep *EndpointInfo) string {
 	default:
 		return ""
 	}
-	// Masking adds the built-in types to the saved ones
-	// (getSemanticTypesSettingWithBuiltins, backend/api/v1/semantic_type.go).
 	return fmt.Sprintf("MCP sessions read only these settings: %s. The user's own Bytebase permissions still apply. "+
 		"A setting the workspace has never saved returns \"setting <NAME> not found\". "+
-		"SEMANTIC_TYPES lists the saved types only, without the MD5 masking salt. "+
-		"The built-in types bb.default (full mask) and bb.default-partial (partial mask) always exist as well, "+
-		"so \"not found\" for SEMANTIC_TYPES means only that no custom types are saved.", strings.Join(auth.MCPReadableSettingNames(), ", "))
+		"CATALOG_TAGS holds the tags database catalogs attach: the semantic types, built-in bb.* types first, "+
+		"the sensitivity levels, and the custom tags. Masking rules read a column's semantic type as resource.tags.bb.semantic_type "+
+		"and its level as resource.tags.bb.level.", strings.Join(auth.MCPReadableSettingNames(), ", "))
 }
 
 func (*Server) formatEndpoints(endpoints []*EndpointInfo, limit int) string {

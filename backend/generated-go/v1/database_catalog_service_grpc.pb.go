@@ -27,12 +27,12 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// DatabaseCatalogService manages database schema metadata and classification.
+// DatabaseCatalogService manages the tags and labels attached to database objects.
 type DatabaseCatalogServiceClient interface {
 	// Gets the catalog metadata for a database.
 	// Permissions required: bb.databaseCatalogs.get
 	GetDatabaseCatalog(ctx context.Context, in *GetDatabaseCatalogRequest, opts ...grpc.CallOption) (*DatabaseCatalog, error)
-	// Updates catalog metadata such as classifications and labels.
+	// Updates catalog metadata such as tags and labels.
 	// Permissions required: bb.databaseCatalogs.update
 	UpdateDatabaseCatalog(ctx context.Context, in *UpdateDatabaseCatalogRequest, opts ...grpc.CallOption) (*DatabaseCatalog, error)
 }
@@ -69,12 +69,12 @@ func (c *databaseCatalogServiceClient) UpdateDatabaseCatalog(ctx context.Context
 // All implementations must embed UnimplementedDatabaseCatalogServiceServer
 // for forward compatibility.
 //
-// DatabaseCatalogService manages database schema metadata and classification.
+// DatabaseCatalogService manages the tags and labels attached to database objects.
 type DatabaseCatalogServiceServer interface {
 	// Gets the catalog metadata for a database.
 	// Permissions required: bb.databaseCatalogs.get
 	GetDatabaseCatalog(context.Context, *GetDatabaseCatalogRequest) (*DatabaseCatalog, error)
-	// Updates catalog metadata such as classifications and labels.
+	// Updates catalog metadata such as tags and labels.
 	// Permissions required: bb.databaseCatalogs.update
 	UpdateDatabaseCatalog(context.Context, *UpdateDatabaseCatalogRequest) (*DatabaseCatalog, error)
 	mustEmbedUnimplementedDatabaseCatalogServiceServer()

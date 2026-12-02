@@ -297,47 +297,44 @@ test.describe("ACCESS pane Request-access-grant button opens the grant drawer", 
 // Runs as the ADMIN: the viewer user above lacks bb.sql.select, and L7 needs
 // the query to SUCCEED so masked cells render. Masking applies to admins too
 // (sql-editor-export.spec.ts asserts the mask marker on-screen as admin).
-// The masked column is seeded the same way as that spec's "Masking ↔ export
-// security" block: register a scoped full-mask semantic type, create a
-// throwaway schema via psql, and bind the column through the catalog —
-// all restored in afterAll. workers=1, so overwriting the shared
-// SEMANTIC_TYPES workspace setting cannot race the export spec.
+// The masked column is seeded like that spec's "Masking ↔ export security"
+// block: a custom semantic type tagged on a throwaway column and a masking
+// rule that full-masks it, all restored in afterAll. workers=1, so changing
+// the shared workspace setting and policy cannot race the export spec.
 test.describe("L7 — masked-cell popover offers Request unmask", () => {
-  const SEMANTIC_TYPE_ID = "bb.unmask-l7-qa";
+  const SEMANTIC_TYPE_ID = "qa_unmask_l7";
   const SCHEMA = "qa_unmask_l7";
   const TABLE = "secret";
   const COLUMN = "email_addr";
   // Unique full-mask substitution (not the default "******") so the cell
-  // provably carries OUR semantic type — see the export spec for why.
+  // provably matched OUR rule — see the export spec for why.
   const MASK_MARKER = "QAL7MASKED";
   const STATEMENT = `SELECT id, ${COLUMN} FROM ${SCHEMA}.${TABLE} ORDER BY id;`;
 
   let adminEditor: SqlEditorPage;
   let l7PgPort = "";
-  let originalSemanticTypes: unknown = null;
+  let restoreSemanticTypes: (() => Promise<void>) | undefined;
+  let restoreMaskingRules: (() => Promise<void>) | undefined;
 
   test.beforeAll(async () => {
     adminEditor = new SqlEditorPage(adminPage, env.baseURL);
     l7PgPort = await getInstancePgPort(env);
 
-    originalSemanticTypes =
-      (await env.api.getSetting("SEMANTIC_TYPES"))?.value ?? null;
-    await env.api.upsertSetting(
-      "SEMANTIC_TYPES",
+    restoreSemanticTypes = await env.api.addSemanticType({
+      id: SEMANTIC_TYPE_ID,
+      title: "QA L7 Unmask",
+      description: "L7 masked-cell popover e2e",
+    });
+    restoreMaskingRules = await env.api.prependMaskingRules([
       {
-        semanticType: {
-          types: [
-            {
-              id: SEMANTIC_TYPE_ID,
-              title: "QA L7 Unmask",
-              description: "L7 masked-cell popover e2e",
-              algorithm: { fullMask: { substitution: MASK_MARKER } },
-            },
-          ],
+        id: "e2e00000-0000-4000-8000-000000000007",
+        condition: {
+          title: "QA L7 unmask",
+          expression: `resource.tags.bb.semantic_type == "${SEMANTIC_TYPE_ID}"`,
         },
+        algorithm: { fullMask: { substitution: MASK_MARKER } },
       },
-      "value.semantic_type",
-    );
+    ]);
 
     execSql(env.databaseId, l7PgPort, `DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
     execSql(env.databaseId, l7PgPort, `CREATE SCHEMA ${SCHEMA}`);
@@ -361,7 +358,14 @@ test.describe("L7 — masked-cell popover offers Request unmask", () => {
             {
               name: TABLE,
               columns: {
-                columns: [{ name: COLUMN, semanticType: SEMANTIC_TYPE_ID }],
+                columns: [
+                  {
+                    name: COLUMN,
+                    tags: {
+                      "bb.semantic_type": { stringValue: SEMANTIC_TYPE_ID },
+                    },
+                  },
+                ],
               },
             },
           ],
@@ -382,11 +386,16 @@ test.describe("L7 — masked-cell popover offers Request unmask", () => {
       /* best-effort */
     }
     try {
-      await env.api.upsertSetting(
-        "SEMANTIC_TYPES",
-        originalSemanticTypes ?? { semanticType: { types: [] } },
-        "value.semantic_type",
-      );
+      await restoreMaskingRules?.();
+    } catch {
+      /* best-effort */
+    }
+    try {
+      await env.api.updateCatalog(env.database, {
+        name: `${env.database}/catalog`,
+        schemas: [],
+      });
+      await restoreSemanticTypes?.();
     } catch {
       /* best-effort */
     }

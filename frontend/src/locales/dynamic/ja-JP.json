@@ -3,21 +3,45 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
-          "bb-default": {
-            "algorithm": {
-              "description": "すべての値は「******」としてマスクされます",
-              "title": "フルマスク"
-            },
-            "description": "完全なマスク付きのデフォルトタイプ",
-            "title": "デフォルト"
+          "bb-address": {
+            "description": "郵便の宛先住所",
+            "title": "住所"
           },
-          "bb-default-partial": {
-            "algorithm": {
-              "description": "中央の生データのみを保持し、先頭と末尾を「**」で覆います。\nたとえば、「address」は「**dre**」としてマスクされます。",
-              "title": "範囲マスク"
-            },
-            "description": "部分マスク付きのデフォルトの部分タイプ",
-            "title": "デフォルト 部分的"
+          "bb-birth_date": {
+            "description": "生年月日",
+            "title": "生年月日"
+          },
+          "bb-credit_card": {
+            "description": "支払いカード番号",
+            "title": "クレジットカード"
+          },
+          "bb-email": {
+            "description": "メールアドレス",
+            "title": "メールアドレス"
+          },
+          "bb-full_name": {
+            "description": "個人の名前",
+            "title": "氏名"
+          },
+          "bb-ip_address": {
+            "description": "IPv4 または IPv6 アドレス",
+            "title": "IP アドレス"
+          },
+          "bb-phone": {
+            "description": "電話番号",
+            "title": "電話番号"
+          },
+          "bb-secret": {
+            "description": "パスワード、トークン、またはキー",
+            "title": "シークレット"
+          },
+          "bb-sensitive": {
+            "description": "その他の機密データ",
+            "title": "機密"
+          },
+          "bb-ssn": {
+            "description": "社会保障番号または国民識別番号",
+            "title": "個人識別番号"
           }
         }
       }

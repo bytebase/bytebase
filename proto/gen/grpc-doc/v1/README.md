@@ -224,12 +224,6 @@
   
 - [v1/setting_service.proto](#v1_setting_service-proto)
     - [AISetting](#bytebase-v1-AISetting)
-    - [Algorithm](#bytebase-v1-Algorithm)
-    - [Algorithm.FullMask](#bytebase-v1-Algorithm-FullMask)
-    - [Algorithm.InnerOuterMask](#bytebase-v1-Algorithm-InnerOuterMask)
-    - [Algorithm.MD5Mask](#bytebase-v1-Algorithm-MD5Mask)
-    - [Algorithm.RangeMask](#bytebase-v1-Algorithm-RangeMask)
-    - [Algorithm.RangeMask.Slice](#bytebase-v1-Algorithm-RangeMask-Slice)
     - [Announcement](#bytebase-v1-Announcement)
     - [Announcement.AnnouncementTheme](#bytebase-v1-Announcement-AnnouncementTheme)
     - [AppIMSetting](#bytebase-v1-AppIMSetting)
@@ -240,11 +234,10 @@
     - [AppIMSetting.Slack](#bytebase-v1-AppIMSetting-Slack)
     - [AppIMSetting.Teams](#bytebase-v1-AppIMSetting-Teams)
     - [AppIMSetting.Wecom](#bytebase-v1-AppIMSetting-Wecom)
-    - [DataClassificationSetting](#bytebase-v1-DataClassificationSetting)
-    - [DataClassificationSetting.DataClassificationConfig](#bytebase-v1-DataClassificationSetting-DataClassificationConfig)
-    - [DataClassificationSetting.DataClassificationConfig.ClassificationEntry](#bytebase-v1-DataClassificationSetting-DataClassificationConfig-ClassificationEntry)
-    - [DataClassificationSetting.DataClassificationConfig.DataClassification](#bytebase-v1-DataClassificationSetting-DataClassificationConfig-DataClassification)
-    - [DataClassificationSetting.DataClassificationConfig.Level](#bytebase-v1-DataClassificationSetting-DataClassificationConfig-Level)
+    - [CatalogTagSetting](#bytebase-v1-CatalogTagSetting)
+    - [CatalogTagSetting.CustomTag](#bytebase-v1-CatalogTagSetting-CustomTag)
+    - [CatalogTagSetting.Level](#bytebase-v1-CatalogTagSetting-Level)
+    - [CatalogTagSetting.SemanticType](#bytebase-v1-CatalogTagSetting-SemanticType)
     - [EmailSetting](#bytebase-v1-EmailSetting)
     - [EmailSetting.SMTPConfig](#bytebase-v1-EmailSetting-SMTPConfig)
     - [EnvironmentSetting](#bytebase-v1-EnvironmentSetting)
@@ -258,8 +251,6 @@
     - [MCPSetting](#bytebase-v1-MCPSetting)
     - [SQLEditorThemeSetting](#bytebase-v1-SQLEditorThemeSetting)
     - [SQLEditorThemeSetting.TokensEntry](#bytebase-v1-SQLEditorThemeSetting-TokensEntry)
-    - [SemanticTypeSetting](#bytebase-v1-SemanticTypeSetting)
-    - [SemanticTypeSetting.SemanticType](#bytebase-v1-SemanticTypeSetting-SemanticType)
     - [Setting](#bytebase-v1-Setting)
     - [SettingValue](#bytebase-v1-SettingValue)
     - [SharePointSetting](#bytebase-v1-SharePointSetting)
@@ -272,7 +263,6 @@
     - [WorkspaceProfileSetting.PasswordRestriction](#bytebase-v1-WorkspaceProfileSetting-PasswordRestriction)
   
     - [AISetting.Provider](#bytebase-v1-AISetting-Provider)
-    - [Algorithm.InnerOuterMask.MaskType](#bytebase-v1-Algorithm-InnerOuterMask-MaskType)
     - [DatabaseChangeMode](#bytebase-v1-DatabaseChangeMode)
     - [EmailSetting.SMTPConfig.Authentication](#bytebase-v1-EmailSetting-SMTPConfig-Authentication)
     - [EmailSetting.SMTPConfig.Encryption](#bytebase-v1-EmailSetting-SMTPConfig-Encryption)
@@ -428,15 +418,20 @@
 - [v1/database_catalog_service.proto](#v1_database_catalog_service-proto)
     - [ColumnCatalog](#bytebase-v1-ColumnCatalog)
     - [ColumnCatalog.LabelsEntry](#bytebase-v1-ColumnCatalog-LabelsEntry)
+    - [ColumnCatalog.TagsEntry](#bytebase-v1-ColumnCatalog-TagsEntry)
     - [DatabaseCatalog](#bytebase-v1-DatabaseCatalog)
+    - [DatabaseCatalog.TagsEntry](#bytebase-v1-DatabaseCatalog-TagsEntry)
     - [GetDatabaseCatalogRequest](#bytebase-v1-GetDatabaseCatalogRequest)
     - [ObjectSchema](#bytebase-v1-ObjectSchema)
     - [ObjectSchema.ArrayKind](#bytebase-v1-ObjectSchema-ArrayKind)
     - [ObjectSchema.StructKind](#bytebase-v1-ObjectSchema-StructKind)
     - [ObjectSchema.StructKind.PropertiesEntry](#bytebase-v1-ObjectSchema-StructKind-PropertiesEntry)
     - [SchemaCatalog](#bytebase-v1-SchemaCatalog)
+    - [SchemaCatalog.TagsEntry](#bytebase-v1-SchemaCatalog-TagsEntry)
     - [TableCatalog](#bytebase-v1-TableCatalog)
     - [TableCatalog.Columns](#bytebase-v1-TableCatalog-Columns)
+    - [TableCatalog.TagsEntry](#bytebase-v1-TableCatalog-TagsEntry)
+    - [TagValue](#bytebase-v1-TagValue)
     - [UpdateDatabaseCatalogRequest](#bytebase-v1-UpdateDatabaseCatalogRequest)
   
     - [ObjectSchema.Type](#bytebase-v1-ObjectSchema-Type)
@@ -640,6 +635,14 @@
     - [GetPolicyRequest](#bytebase-v1-GetPolicyRequest)
     - [ListPoliciesRequest](#bytebase-v1-ListPoliciesRequest)
     - [ListPoliciesResponse](#bytebase-v1-ListPoliciesResponse)
+    - [MaskingAlgorithm](#bytebase-v1-MaskingAlgorithm)
+    - [MaskingAlgorithm.DefaultPartialMask](#bytebase-v1-MaskingAlgorithm-DefaultPartialMask)
+    - [MaskingAlgorithm.FullMask](#bytebase-v1-MaskingAlgorithm-FullMask)
+    - [MaskingAlgorithm.InnerOuterMask](#bytebase-v1-MaskingAlgorithm-InnerOuterMask)
+    - [MaskingAlgorithm.RangeMask](#bytebase-v1-MaskingAlgorithm-RangeMask)
+    - [MaskingAlgorithm.RangeMask.Slice](#bytebase-v1-MaskingAlgorithm-RangeMask-Slice)
+    - [MaskingAlgorithm.Reveal](#bytebase-v1-MaskingAlgorithm-Reveal)
+    - [MaskingAlgorithm.SHA256Mask](#bytebase-v1-MaskingAlgorithm-SHA256Mask)
     - [MaskingExemptionPolicy](#bytebase-v1-MaskingExemptionPolicy)
     - [MaskingExemptionPolicy.Exemption](#bytebase-v1-MaskingExemptionPolicy-Exemption)
     - [MaskingRulePolicy](#bytebase-v1-MaskingRulePolicy)
@@ -653,6 +656,7 @@
     - [TagPolicy.TagsEntry](#bytebase-v1-TagPolicy-TagsEntry)
     - [UpdatePolicyRequest](#bytebase-v1-UpdatePolicyRequest)
   
+    - [MaskingAlgorithm.InnerOuterMask.MaskType](#bytebase-v1-MaskingAlgorithm-InnerOuterMask-MaskType)
     - [PolicyResourceType](#bytebase-v1-PolicyResourceType)
     - [PolicyType](#bytebase-v1-PolicyType)
   
@@ -2678,7 +2682,7 @@ QueryHistoryService manages query history records of SQL Editor queries and expo
 | masking_rule_id | [string](#string) |  | The masking rule ID that matched (if applicable). |
 | algorithm | [string](#string) |  | The masking algorithm used. |
 | context | [string](#string) |  | Additional context (e.g., &#34;Matched global rule: PII Protection&#34;). |
-| classification_level | [int32](#int32) |  | The classification level that triggered masking. |
+| level | [int32](#int32) |  | The column&#39;s effective sensitivity level (resource.tags.bb.level). |
 | semantic_type_icon | [string](#string) |  | Icon associated with the semantic type (if any). |
 
 
@@ -4283,104 +4287,6 @@ IssueService manages issues for tracking database changes and tasks.
 
 
 
-<a name="bytebase-v1-Algorithm"></a>
-
-### Algorithm
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| full_mask | [Algorithm.FullMask](#bytebase-v1-Algorithm-FullMask) |  |  |
-| range_mask | [Algorithm.RangeMask](#bytebase-v1-Algorithm-RangeMask) |  |  |
-| md5_mask | [Algorithm.MD5Mask](#bytebase-v1-Algorithm-MD5Mask) |  |  |
-| inner_outer_mask | [Algorithm.InnerOuterMask](#bytebase-v1-Algorithm-InnerOuterMask) |  |  |
-
-
-
-
-
-
-<a name="bytebase-v1-Algorithm-FullMask"></a>
-
-### Algorithm.FullMask
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| substitution | [string](#string) |  | substitution is the string used to replace the original value, the max length of the string is 16 bytes. |
-
-
-
-
-
-
-<a name="bytebase-v1-Algorithm-InnerOuterMask"></a>
-
-### Algorithm.InnerOuterMask
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| prefix_len | [int32](#int32) |  |  |
-| suffix_len | [int32](#int32) |  |  |
-| type | [Algorithm.InnerOuterMask.MaskType](#bytebase-v1-Algorithm-InnerOuterMask-MaskType) |  |  |
-| substitution | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-v1-Algorithm-MD5Mask"></a>
-
-### Algorithm.MD5Mask
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| salt | [string](#string) |  | salt is the salt value to generate a different hash that with the word alone. |
-
-
-
-
-
-
-<a name="bytebase-v1-Algorithm-RangeMask"></a>
-
-### Algorithm.RangeMask
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| slices | [Algorithm.RangeMask.Slice](#bytebase-v1-Algorithm-RangeMask-Slice) | repeated | We store it as a repeated field to face the fact that the original value may have multiple parts should be masked. But frontend can be started with a single rule easily. |
-
-
-
-
-
-
-<a name="bytebase-v1-Algorithm-RangeMask-Slice"></a>
-
-### Algorithm.RangeMask.Slice
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| start | [int32](#int32) |  | start is the start character index (0-based) of the original value, should be less than end. Uses character indices (not byte offsets) for display-oriented masking. Example: For &#34;你好world&#34;, character index 2 refers to &#39;w&#39; (the 3rd character). |
-| end | [int32](#int32) |  | end is the end character index (exclusive) of the original value. Uses character indices (not byte offsets) for display-oriented masking. |
-| substitution | [string](#string) |  | substitution is the string used to replace the OriginalValue[start:end). |
-
-
-
-
-
-
 <a name="bytebase-v1-Announcement"></a>
 
 ### Announcement
@@ -4548,82 +4454,70 @@ IssueService manages issues for tracking database changes and tasks.
 
 
 
-<a name="bytebase-v1-DataClassificationSetting"></a>
+<a name="bytebase-v1-CatalogTagSetting"></a>
 
-### DataClassificationSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| configs | [DataClassificationSetting.DataClassificationConfig](#bytebase-v1-DataClassificationSetting-DataClassificationConfig) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-v1-DataClassificationSetting-DataClassificationConfig"></a>
-
-### DataClassificationSetting.DataClassificationConfig
-
+### CatalogTagSetting
+CatalogTagSetting defines the tags that database catalogs attach to their
+databases, schemas, tables, and columns.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| id | [string](#string) |  | id is the uuid for classification. Each project can chose one classification config. |
-| title | [string](#string) |  |  |
-| levels | [DataClassificationSetting.DataClassificationConfig.Level](#bytebase-v1-DataClassificationSetting-DataClassificationConfig-Level) | repeated | levels is user defined level list for classification. |
-| classification | [DataClassificationSetting.DataClassificationConfig.ClassificationEntry](#bytebase-v1-DataClassificationSetting-DataClassificationConfig-ClassificationEntry) | repeated | classification is the id - DataClassification map. The id should in [0-9]&#43;-[0-9]&#43;-[0-9]&#43; format. |
+| semantic_types | [CatalogTagSetting.SemanticType](#bytebase-v1-CatalogTagSetting-SemanticType) | repeated | The semantic types, built-in &#34;bb.&#34; types first. Updates may include the built-in types unchanged; they are never stored. |
+| levels | [CatalogTagSetting.Level](#bytebase-v1-CatalogTagSetting-Level) | repeated | The sensitivity levels, ordered by level. |
+| custom_tags | [CatalogTagSetting.CustomTag](#bytebase-v1-CatalogTagSetting-CustomTag) | repeated | The custom tags. |
 
 
 
 
 
 
-<a name="bytebase-v1-DataClassificationSetting-DataClassificationConfig-ClassificationEntry"></a>
+<a name="bytebase-v1-CatalogTagSetting-CustomTag"></a>
 
-### DataClassificationSetting.DataClassificationConfig.ClassificationEntry
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| key | [string](#string) |  |  |
-| value | [DataClassificationSetting.DataClassificationConfig.DataClassification](#bytebase-v1-DataClassificationSetting-DataClassificationConfig-DataClassification) |  |  |
-
-
-
-
-
-
-<a name="bytebase-v1-DataClassificationSetting-DataClassificationConfig-DataClassification"></a>
-
-### DataClassificationSetting.DataClassificationConfig.DataClassification
-
+### CatalogTagSetting.CustomTag
+A workspace-defined tag whose value is one of a fixed set of strings.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| id | [string](#string) |  | id is the classification id in [0-9]&#43;-[0-9]&#43;-[0-9]&#43; format. |
-| title | [string](#string) |  |  |
-| level | [int32](#int32) | optional | The sensitivity level. Maps to Level.level. |
+| key | [string](#string) |  | The tag key, such as &#34;classification&#34;. It must not be empty, contain &#34;.&#34;, or be &#34;bb&#34;. |
+| title | [string](#string) |  | The title of the tag. |
+| allowed_values | [string](#string) | repeated | The values the tag accepts: non-empty, distinct strings. |
 
 
 
 
 
 
-<a name="bytebase-v1-DataClassificationSetting-DataClassificationConfig-Level"></a>
+<a name="bytebase-v1-CatalogTagSetting-Level"></a>
 
-### DataClassificationSetting.DataClassificationConfig.Level
-
+### CatalogTagSetting.Level
+A sensitivity level. Masking rules match it through resource.tags.bb.level.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| title | [string](#string) |  |  |
-| level | [int32](#int32) |  | The numeric level for ordering. Higher = more sensitive. |
+| level | [int32](#int32) |  | The sensitivity rank. Levels are unique and consecutive from 1, and a higher level is more sensitive. |
+| title | [string](#string) |  | The title of the level, such as &#34;Confidential&#34;. |
+
+
+
+
+
+
+<a name="bytebase-v1-CatalogTagSetting-SemanticType"></a>
+
+### CatalogTagSetting.SemanticType
+A semantic type names the kind of data a column holds, such as an email
+address. Masking rules match it through resource.tags.bb.semantic_type.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| id | [string](#string) |  | The ID that catalogs attach as the &#34;bb.semantic_type&#34; tag value. IDs starting with &#34;bb.&#34; are reserved for the read-only built-in types. |
+| title | [string](#string) |  | The title of the semantic type. It must not be empty. |
+| description | [string](#string) |  | The description of the semantic type. |
+| icon | [string](#string) |  | The icon, either an emoji or a base64 encoded image. |
 
 
 
@@ -4838,40 +4732,6 @@ workspace.
 
 
 
-<a name="bytebase-v1-SemanticTypeSetting"></a>
-
-### SemanticTypeSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| types | [SemanticTypeSetting.SemanticType](#bytebase-v1-SemanticTypeSetting-SemanticType) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-v1-SemanticTypeSetting-SemanticType"></a>
-
-### SemanticTypeSetting.SemanticType
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| id | [string](#string) |  | id is the uuid for semantic type. |
-| title | [string](#string) |  | the title of the semantic type, it should not be empty. |
-| description | [string](#string) |  | the description of the semantic type, it can be empty. |
-| algorithm | [Algorithm](#bytebase-v1-Algorithm) |  |  |
-| icon | [string](#string) |  | icon is the icon for semantic type, it can be emoji or base64 encoded image. |
-
-
-
-
-
-
 <a name="bytebase-v1-Setting"></a>
 
 ### Setting
@@ -4880,7 +4740,7 @@ The schema of setting.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| name | [string](#string) |  | The resource name of the setting. Format: settings/{setting} Example: &#34;settings/SEMANTIC_TYPES&#34; |
+| name | [string](#string) |  | The resource name of the setting. Format: settings/{setting} Example: &#34;settings/CATALOG_TAGS&#34; |
 | value | [SettingValue](#bytebase-v1-SettingValue) |  | The configuration value of the setting. |
 
 
@@ -4899,13 +4759,12 @@ The data in setting value.
 | app_im | [AppIMSetting](#bytebase-v1-AppIMSetting) |  |  |
 | workspace_profile | [WorkspaceProfileSetting](#bytebase-v1-WorkspaceProfileSetting) |  |  |
 | workspace_approval | [WorkspaceApprovalSetting](#bytebase-v1-WorkspaceApprovalSetting) |  |  |
-| data_classification | [DataClassificationSetting](#bytebase-v1-DataClassificationSetting) |  |  |
-| semantic_type | [SemanticTypeSetting](#bytebase-v1-SemanticTypeSetting) |  |  |
 | ai | [AISetting](#bytebase-v1-AISetting) |  |  |
 | environment | [EnvironmentSetting](#bytebase-v1-EnvironmentSetting) |  |  |
 | email | [EmailSetting](#bytebase-v1-EmailSetting) |  |  |
 | mcp | [MCPSetting](#bytebase-v1-MCPSetting) |  |  |
 | export | [ExportSetting](#bytebase-v1-ExportSetting) |  |  |
+| catalog_tags | [CatalogTagSetting](#bytebase-v1-CatalogTagSetting) |  |  |
 
 
 
@@ -5099,19 +4958,6 @@ For examples: resource.environment_id == &#34;prod&#34; &amp;&amp; statement.aff
 
 
 
-<a name="bytebase-v1-Algorithm-InnerOuterMask-MaskType"></a>
-
-### Algorithm.InnerOuterMask.MaskType
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| MASK_TYPE_UNSPECIFIED | 0 |  |
-| INNER | 1 |  |
-| OUTER | 2 |  |
-
-
-
 <a name="bytebase-v1-DatabaseChangeMode"></a>
 
 ### DatabaseChangeMode
@@ -5194,12 +5040,11 @@ value.mcp.capability out of the update mask, is rejected.
 | WORKSPACE_APPROVAL | 2 |  |
 | APP_IM | 3 |  |
 | AI | 4 |  |
-| DATA_CLASSIFICATION | 5 |  |
-| SEMANTIC_TYPES | 6 |  |
 | ENVIRONMENT | 7 |  |
 | EMAIL | 8 |  |
 | MCP | 9 |  |
 | EXPORT | 10 |  |
+| CATALOG_TAGS | 11 |  |
 
 
 
@@ -7266,9 +7111,8 @@ Column metadata within a table.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The column name. |
-| semantic_type | [string](#string) |  | The semantic type describing the data purpose. |
 | labels | [ColumnCatalog.LabelsEntry](#bytebase-v1-ColumnCatalog-LabelsEntry) | repeated | User-defined labels for this column. |
-| classification | [string](#string) |  | The data classification level for this column. |
+| tags | [ColumnCatalog.TagsEntry](#bytebase-v1-ColumnCatalog-TagsEntry) | repeated | The tags attached to the column, keyed by tag key. Every key must be defined in settings/CATALOG_TAGS: - &#34;bb.semantic_type&#34;: string_value, a semantic type ID. Columns only. - &#34;bb.level&#34;: int_value, a sensitivity level. A column&#39;s effective level is the highest level attached to it, its table, its schema, or its database. - &#34;&lt;custom_key&gt;&#34;: string_value, one of the custom tag&#39;s allowed values. |
 | object_schema | [ObjectSchema](#bytebase-v1-ObjectSchema) | optional | Object schema for complex column types like JSON. |
 
 
@@ -7292,6 +7136,22 @@ Column metadata within a table.
 
 
 
+<a name="bytebase-v1-ColumnCatalog-TagsEntry"></a>
+
+### ColumnCatalog.TagsEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [TagValue](#bytebase-v1-TagValue) |  |  |
+
+
+
+
+
+
 <a name="bytebase-v1-DatabaseCatalog"></a>
 
 ### DatabaseCatalog
@@ -7302,6 +7162,23 @@ Catalog metadata for a database including schemas, tables, and columns.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name of the database catalog. Format: instances/{instance}/databases/{database}/catalog or projects/{project}/instances/{instance}/databases/{database}/catalog |
 | schemas | [SchemaCatalog](#bytebase-v1-SchemaCatalog) | repeated | The schemas in the database. |
+| tags | [DatabaseCatalog.TagsEntry](#bytebase-v1-DatabaseCatalog-TagsEntry) | repeated | The tags attached to the database, keyed by tag key. See ColumnCatalog.tags. |
+
+
+
+
+
+
+<a name="bytebase-v1-DatabaseCatalog-TagsEntry"></a>
+
+### DatabaseCatalog.TagsEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [TagValue](#bytebase-v1-TagValue) |  |  |
 
 
 
@@ -7397,6 +7274,23 @@ Schema metadata within a database.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The schema name. |
 | tables | [TableCatalog](#bytebase-v1-TableCatalog) | repeated | The tables in the schema. |
+| tags | [SchemaCatalog.TagsEntry](#bytebase-v1-SchemaCatalog-TagsEntry) | repeated | The tags attached to the schema, keyed by tag key. See ColumnCatalog.tags. |
+
+
+
+
+
+
+<a name="bytebase-v1-SchemaCatalog-TagsEntry"></a>
+
+### SchemaCatalog.TagsEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [TagValue](#bytebase-v1-TagValue) |  |  |
 
 
 
@@ -7414,7 +7308,7 @@ Table metadata within a schema.
 | name | [string](#string) |  | The table name. |
 | columns | [TableCatalog.Columns](#bytebase-v1-TableCatalog-Columns) |  | Regular table columns. |
 | object_schema | [ObjectSchema](#bytebase-v1-ObjectSchema) |  | Object schema for JSON/XML columns. |
-| classification | [string](#string) |  | The data classification level for this table. |
+| tags | [TableCatalog.TagsEntry](#bytebase-v1-TableCatalog-TagsEntry) | repeated | The tags attached to the table, keyed by tag key. See ColumnCatalog.tags. |
 
 
 
@@ -7430,6 +7324,38 @@ Column list for regular tables.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | columns | [ColumnCatalog](#bytebase-v1-ColumnCatalog) | repeated | The columns in the table. |
+
+
+
+
+
+
+<a name="bytebase-v1-TableCatalog-TagsEntry"></a>
+
+### TableCatalog.TagsEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [TagValue](#bytebase-v1-TagValue) |  |  |
+
+
+
+
+
+
+<a name="bytebase-v1-TagValue"></a>
+
+### TagValue
+The value of a catalog tag.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| string_value | [string](#string) |  | The value of a &#34;bb.semantic_type&#34; or custom tag. |
+| int_value | [int32](#int32) |  | The value of a &#34;bb.level&#34; tag. |
 
 
 
@@ -7478,12 +7404,12 @@ Object schema data types.
 <a name="bytebase-v1-DatabaseCatalogService"></a>
 
 ### DatabaseCatalogService
-DatabaseCatalogService manages database schema metadata and classification.
+DatabaseCatalogService manages the tags and labels attached to database objects.
 
 | Method Name | Request Type | Response Type | Description |
 | ----------- | ------------ | ------------- | ------------|
 | GetDatabaseCatalog | [GetDatabaseCatalogRequest](#bytebase-v1-GetDatabaseCatalogRequest) | [DatabaseCatalog](#bytebase-v1-DatabaseCatalog) | Gets the catalog metadata for a database. Permissions required: bb.databaseCatalogs.get |
-| UpdateDatabaseCatalog | [UpdateDatabaseCatalogRequest](#bytebase-v1-UpdateDatabaseCatalogRequest) | [DatabaseCatalog](#bytebase-v1-DatabaseCatalog) | Updates catalog metadata such as classifications and labels. Permissions required: bb.databaseCatalogs.update |
+| UpdateDatabaseCatalog | [UpdateDatabaseCatalogRequest](#bytebase-v1-UpdateDatabaseCatalogRequest) | [DatabaseCatalog](#bytebase-v1-DatabaseCatalog) | Updates catalog metadata such as tags and labels. Permissions required: bb.databaseCatalogs.update |
 
  
 
@@ -10911,6 +10837,126 @@ GroupService manages user groups for organizing users and permissions.
 
 
 
+<a name="bytebase-v1-MaskingAlgorithm"></a>
+
+### MaskingAlgorithm
+The algorithm a masking rule applies.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| full_mask | [MaskingAlgorithm.FullMask](#bytebase-v1-MaskingAlgorithm-FullMask) |  | Full mask. |
+| range_mask | [MaskingAlgorithm.RangeMask](#bytebase-v1-MaskingAlgorithm-RangeMask) |  | Range mask. |
+| inner_outer_mask | [MaskingAlgorithm.InnerOuterMask](#bytebase-v1-MaskingAlgorithm-InnerOuterMask) |  | Inner or outer mask. |
+| default_partial_mask | [MaskingAlgorithm.DefaultPartialMask](#bytebase-v1-MaskingAlgorithm-DefaultPartialMask) |  | Default partial mask. |
+| reveal | [MaskingAlgorithm.Reveal](#bytebase-v1-MaskingAlgorithm-Reveal) |  | Reveal. |
+| sha256_mask | [MaskingAlgorithm.SHA256Mask](#bytebase-v1-MaskingAlgorithm-SHA256Mask) |  | SHA-256 mask. |
+
+
+
+
+
+
+<a name="bytebase-v1-MaskingAlgorithm-DefaultPartialMask"></a>
+
+### MaskingAlgorithm.DefaultPartialMask
+Masks the value with the built-in partial ranges.
+
+
+
+
+
+
+<a name="bytebase-v1-MaskingAlgorithm-FullMask"></a>
+
+### MaskingAlgorithm.FullMask
+Replaces the whole value.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| substitution | [string](#string) |  | The string that replaces the value, at most 16 bytes. Empty uses &#34;******&#34;. |
+
+
+
+
+
+
+<a name="bytebase-v1-MaskingAlgorithm-InnerOuterMask"></a>
+
+### MaskingAlgorithm.InnerOuterMask
+Masks the inside or the outside of the value.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| prefix_len | [int32](#int32) |  | The number of leading characters. |
+| suffix_len | [int32](#int32) |  | The number of trailing characters. |
+| type | [MaskingAlgorithm.InnerOuterMask.MaskType](#bytebase-v1-MaskingAlgorithm-InnerOuterMask-MaskType) |  | Which part of the value is masked. |
+| substitution | [string](#string) |  | The string that replaces each masked character. |
+
+
+
+
+
+
+<a name="bytebase-v1-MaskingAlgorithm-RangeMask"></a>
+
+### MaskingAlgorithm.RangeMask
+Replaces character ranges of the value.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| slices | [MaskingAlgorithm.RangeMask.Slice](#bytebase-v1-MaskingAlgorithm-RangeMask-Slice) | repeated | The ranges to replace. It must not be empty. |
+
+
+
+
+
+
+<a name="bytebase-v1-MaskingAlgorithm-RangeMask-Slice"></a>
+
+### MaskingAlgorithm.RangeMask.Slice
+A character range and its replacement.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| start | [int32](#int32) |  | start is the start character index (0-based) of the original value, should be less than end. Uses character indices (not byte offsets) for display-oriented masking. Example: For &#34;你好world&#34;, character index 2 refers to &#39;w&#39; (the 3rd character). |
+| end | [int32](#int32) |  | end is the end character index (exclusive) of the original value. Uses character indices (not byte offsets) for display-oriented masking. |
+| substitution | [string](#string) |  | substitution is the string used to replace the OriginalValue[start:end). |
+
+
+
+
+
+
+<a name="bytebase-v1-MaskingAlgorithm-Reveal"></a>
+
+### MaskingAlgorithm.Reveal
+Leaves the value unmasked.
+
+
+
+
+
+
+<a name="bytebase-v1-MaskingAlgorithm-SHA256Mask"></a>
+
+### MaskingAlgorithm.SHA256Mask
+Replaces the value with the hex-encoded SHA-256 hash of the value and salt.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| salt | [string](#string) |  | The salt appended to the value before hashing, so equal values do not hash to a guessable digest. MCP sessions read it as empty. An update that sends an empty salt for an existing rule keeps the rule&#39;s stored salt. |
+
+
+
+
+
+
 <a name="bytebase-v1-MaskingExemptionPolicy"></a>
 
 ### MaskingExemptionPolicy
@@ -10954,7 +11000,7 @@ Policy for configuring data masking rules.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| rules | [MaskingRulePolicy.MaskingRule](#bytebase-v1-MaskingRulePolicy-MaskingRule) | repeated | The list of masking rules. |
+| rules | [MaskingRulePolicy.MaskingRule](#bytebase-v1-MaskingRulePolicy-MaskingRule) | repeated | The masking rules, evaluated in order. The first rule whose condition matches a column decides how it is masked, and a column no rule matches is not masked. |
 
 
 
@@ -10972,12 +11018,10 @@ A rule that defines when and how to mask data.
 | id | [string](#string) |  | A unique identifier for the rule in UUID format. |
 | condition | [google.type.Expr](#google-type-Expr) |  | The condition for the masking rule. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
-Support variables: resource.environment_id: the environment resource id. resource.project_id: the project resource id. resource.instance_id: the instance resource id. resource.database_name: the database name. resource.table_name: the table name. resource.column_name: the column name. resource.classification_level: the classification level (integer).
+Support variables: resource.environment_id: the environment resource id. resource.project_id: the project resource id. resource.instance_id: the instance resource id. resource.database_name: the database name. resource.schema_name: the schema name, empty for engines without schemas. resource.table_name: the table name. resource.column_name: the column name. resource.tags.bb.semantic_type: the column&#39;s semantic type ID, empty when unset. resource.tags.bb.level: the highest sensitivity level attached to the column, its table, schema, or database; 0 when none is attached.
 
-Each variable support following operations: ==: the value equals the target. !=: the value not equals the target. in: the value matches one of the targets. !(in): the value not matches any of the targets. &lt;, &lt;=, &gt;, &gt;=: numeric comparison (classification_level only).
-
-For example: resource.environment_id == &#34;test&#34; &amp;&amp; resource.project_id == &#34;sample-project&#34; resource.instance_id == &#34;sample-instance&#34; &amp;&amp; resource.database_name == &#34;employee&#34; &amp;&amp; resource.table_name in [&#34;table1&#34;, &#34;table2&#34;] resource.environment_id != &#34;test&#34; || !(resource.project_id in [&#34;poject1&#34;, &#34;prject2&#34;]) resource.instance_id == &#34;sample-instance&#34; &amp;&amp; (resource.database_name == &#34;db1&#34; || resource.database_name == &#34;db2&#34;) |
-| semantic_type | [string](#string) |  | The semantic type of data to mask (e.g., &#34;SSN&#34;, &#34;EMAIL&#34;). |
+For example: resource.environment_id != &#34;prod&#34; resource.tags.bb.semantic_type == &#34;bb.email&#34; resource.tags.bb.level &gt;= 3 || resource.tags.bb.semantic_type != &#34;&#34; |
+| algorithm | [MaskingAlgorithm](#bytebase-v1-MaskingAlgorithm) |  | The algorithm that masks the columns the condition matches. It is required; use Reveal to leave the matched columns unmasked. |
 
 
 
@@ -11138,6 +11182,19 @@ The policy&#39;s `name` field is used to identify the instance to update. Format
 
 
  
+
+
+<a name="bytebase-v1-MaskingAlgorithm-InnerOuterMask-MaskType"></a>
+
+### MaskingAlgorithm.InnerOuterMask.MaskType
+Which part of the value is masked.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| MASK_TYPE_UNSPECIFIED | 0 | Unspecified. |
+| INNER | 1 | Masks the characters between the prefix and the suffix. |
+| OUTER | 2 | Masks the prefix and the suffix. |
+
 
 
 <a name="bytebase-v1-PolicyResourceType"></a>
@@ -11387,7 +11444,6 @@ When paginating, all other parameters provided to `ListProjects` must match the 
 | state | [State](#bytebase-v1-State) |  | The lifecycle state of the project. |
 | title | [string](#string) |  | The title or name of a project. It&#39;s not unique within the workspace. |
 | webhooks | [Webhook](#bytebase-v1-Webhook) | repeated | The list of webhooks configured for the project. |
-| data_classification_config_id | [string](#string) |  | The data classification configuration ID for the project. |
 | issue_labels | [Label](#bytebase-v1-Label) | repeated | Labels available for tagging issues in this project. |
 | force_issue_labels | [bool](#bool) |  | Force issue labels to be used when creating an issue. |
 | enforce_issue_title | [bool](#bool) |  | Enforce issue title to be created by user instead of generated by Bytebase. |

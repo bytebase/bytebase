@@ -1,4 +1,4 @@
-import { create } from "@bufbuild/protobuf";
+import { create, equals } from "@bufbuild/protobuf";
 import { isEqual } from "lodash-es";
 import {
   ArrowDown,
@@ -26,10 +26,6 @@ import { ExprEditor, type OptionConfig } from "@/components/ExprEditor";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { ProjectLabel } from "@/components/ProjectLabel";
-import {
-  SemanticTypeOption,
-  SemanticTypeSelect,
-} from "@/components/SemanticTypeSelect";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,15 +44,19 @@ import {
   WorkspacePageLayout,
   WorkspacePageToolbar,
 } from "@/components/WorkspacePageLayout";
-import { useSemanticTypes } from "@/hooks/useSemanticTypes";
+import { useCatalogTags } from "@/hooks/useCatalogTags";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
-import { getClassificationLevelOptions } from "@/lib/sensitive-data/components-utils";
+import { getLevelLabel } from "@/lib/sensitive-data/catalogTags";
+import { validateMaskingAlgorithm } from "@/lib/sensitive-data/maskingAlgorithm";
 import { cn } from "@/lib/utils";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
 import { createMaskingRuleActionReceipt } from "@/modules/agent/logic/actionReceipt";
+import { readCatalogTagSetting } from "@/modules/agent/logic/catalogTagSetting";
 import { openAgentPageHelp } from "@/modules/agent/logic/contextualHelp";
 import { openAgentWithPrompt } from "@/modules/agent/logic/instanceConnectionHelp";
+import { summarizeMaskingAlgorithm } from "@/modules/agent/logic/maskingAlgorithm";
 import {
+  excludeUntaggedLevels,
   type MaskingRuleDraft,
   parseMaskingRuleDraftCondition,
   validateMaskingRuleDraft,
@@ -66,7 +66,6 @@ import {
   type MaskingRuleEditorSnapshot,
   registerMaskingRuleDraftTarget,
 } from "@/modules/agent/logic/maskingRuleDraftTarget";
-import { readSemanticTypeSetting } from "@/modules/agent/logic/semanticTypeSetting";
 import { type AgentState, useAgentStore } from "@/modules/agent/store/agent";
 import type { ConditionGroupExpr, Factor, SimpleExpr } from "@/modules/cel";
 import {
@@ -81,16 +80,17 @@ import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { ExprSchema } from "@/types/proto-es/google/type/expr_pb";
 import type {
+  MaskingAlgorithm,
   MaskingRulePolicy_MaskingRule,
   Policy,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import {
+  MaskingAlgorithmSchema,
   MaskingRulePolicy_MaskingRuleSchema,
   MaskingRulePolicySchema,
   PolicyResourceType,
   PolicyType,
 } from "@/types/proto-es/v1/org_policy_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   arraySwap,
@@ -102,14 +102,20 @@ import {
   hasWorkspacePermissionV2,
 } from "@/utils";
 import {
-  CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
   CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
   CEL_ATTRIBUTE_RESOURCE_DATABASE_NAME,
   CEL_ATTRIBUTE_RESOURCE_ENVIRONMENT_ID,
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID,
   CEL_ATTRIBUTE_RESOURCE_PROJECT_ID,
+  CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
+  CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL,
+  CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
 } from "@/utils/cel-attributes";
+import {
+  describeMaskingAlgorithm,
+  MaskingAlgorithmField,
+} from "./MaskingAlgorithmField";
 
 type MaskingRuleMode = "NORMAL" | "EDIT" | "CREATE";
 interface MaskingRuleItem {
@@ -125,7 +131,7 @@ interface MaskingRuleItem {
 interface MaskingRuleEditorHandle {
   getLocalState: () => {
     title: string;
-    semanticType: string;
+    algorithm: MaskingAlgorithm | undefined;
     expr: ConditionGroupExpr;
   };
   openHelp: () => void;
@@ -151,6 +157,21 @@ function reviewChatUnavailable(state: AgentState, chatId: string): boolean {
     !!state.abortControllersByChatId[chatId]
   );
 }
+
+const sameAlgorithm = (
+  a: MaskingAlgorithm | undefined,
+  b: MaskingAlgorithm | undefined
+) => (a && b ? equals(MaskingAlgorithmSchema, a, b) : a === b);
+
+// Untagged columns have level 0, so `level <= K` alone would mask them too.
+const buildRuleCondition = async (
+  expr: ConditionGroupExpr
+): Promise<string | undefined> => {
+  const celExpr = await buildCELExpr(excludeUntaggedLevels(expr));
+  if (!celExpr) return undefined;
+  const [converted] = await batchConvertParsedExprToCELString([celExpr]);
+  return converted || undefined;
+};
 
 function singleRawCondition(expr: SimpleExpr): string | undefined {
   if (expr.type === ExprType.RawString) return expr.content;
@@ -238,12 +259,11 @@ function MaskingRuleEditor({
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const { semanticTypes } = useSemanticTypes();
   const [title, setTitle] = useState(
     initialDraft?.draft.title ?? maskingRule.condition?.title ?? ""
   );
-  const [semanticType, setSemanticType] = useState(
-    initialDraft?.draft.semanticType ?? maskingRule.semanticType ?? ""
+  const [algorithm, setAlgorithm] = useState<MaskingAlgorithm | undefined>(
+    initialDraft?.draft.algorithm ?? maskingRule.algorithm
   );
   const [expr, setExpr] = useState<ConditionGroupExpr>(
     initialDraft?.expr ?? wrapAsGroup(emptySimpleExpr())
@@ -272,7 +292,6 @@ function MaskingRuleEditor({
   const [conversionError, setConversionError] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const conditionErrorId = useId();
-  const semanticErrorId = useId();
   const locked = disabled || parsing || preparing;
 
   useEffect(() => {
@@ -295,18 +314,16 @@ function MaskingRuleEditor({
 
   const dirty =
     title !== (maskingRule.condition?.title ?? "") ||
-    semanticType !== maskingRule.semanticType ||
+    !sameAlgorithm(algorithm, maskingRule.algorithm) ||
     !isEqual(expr, savedExpr);
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
 
   const invalidCondition = !validateSimpleExpr(expr);
-  const invalidSemanticType = !semanticTypes.some(
-    (type) => type.id === semanticType
-  );
-  const invalidFields = invalidSemanticType || invalidCondition;
-  const fieldSignature = JSON.stringify([title, semanticType, expr]);
+  const invalidAlgorithm = validateMaskingAlgorithm(algorithm) !== undefined;
+  const invalidFields = invalidAlgorithm || invalidCondition;
+  const fieldSignature = JSON.stringify([title, algorithm, expr]);
   const revision = useRef({ signature: fieldSignature, value: 0 });
   if (revision.current.signature !== fieldSignature) {
     revision.current = {
@@ -316,7 +333,7 @@ function MaskingRuleEditor({
   }
   const currentFields = useRef({
     title,
-    semanticType,
+    algorithm,
     expr,
     savedExpr,
     chatId,
@@ -325,7 +342,7 @@ function MaskingRuleEditor({
   });
   currentFields.current = {
     title,
-    semanticType,
+    algorithm,
     expr,
     savedExpr,
     chatId,
@@ -340,7 +357,7 @@ function MaskingRuleEditor({
     () => ({
       getLocalState: () => ({
         title: currentFields.current.title,
-        semanticType: currentFields.current.semanticType,
+        algorithm: currentFields.current.algorithm,
         expr: structuredClone(currentFields.current.expr),
       }),
       openHelp: () => {
@@ -410,14 +427,9 @@ function MaskingRuleEditor({
         let incomplete = !validateSimpleExpr(fields.expr);
         try {
           if (!incomplete && !isEqual(fields.expr, fields.savedExpr)) {
-            const parsed = await buildCELExpr(fields.expr);
-            if (parsed) {
-              const [converted] = await batchConvertParsedExprToCELString([
-                parsed,
-              ]);
-              condition = rawCondition ?? converted ?? "";
-              incomplete = !converted;
-            } else incomplete = true;
+            const converted = await buildRuleCondition(fields.expr);
+            condition = rawCondition ?? converted ?? "";
+            incomplete = !converted;
           } else if (!incomplete) {
             condition = rawCondition ?? maskingRule.condition?.expression ?? "";
           }
@@ -429,8 +441,7 @@ function MaskingRuleEditor({
           fields.revision !== currentFields.current.revision ||
           currentFields.current.locked ||
           fields.title.length > 200 ||
-          condition.length > 20000 ||
-          fields.semanticType.length > 200
+          condition.length > 20000
         )
           return undefined;
         return {
@@ -439,7 +450,10 @@ function MaskingRuleEditor({
           revision: fields.revision,
           title: fields.title,
           condition,
-          semanticType: fields.semanticType,
+          algorithm:
+            validateMaskingAlgorithm(fields.algorithm) === undefined
+              ? summarizeMaskingAlgorithm(fields.algorithm)
+              : undefined,
           chatId: fields.chatId,
           ...(incomplete ? { conditionStatus: "incomplete" as const } : {}),
         };
@@ -456,13 +470,13 @@ function MaskingRuleEditor({
             "The masking rule draft has changed. Prepare it again."
           );
         setTitle(draft.title);
-        setSemanticType(draft.semanticType);
+        setAlgorithm(draft.algorithm);
         setExpr(nextExpr);
         setChatId(originatingChatId);
         setConversionError(false);
         const signature = JSON.stringify([
           draft.title,
-          draft.semanticType,
+          draft.algorithm,
           nextExpr,
         ]);
         if (revision.current.signature !== signature) {
@@ -474,7 +488,7 @@ function MaskingRuleEditor({
         currentFields.current = {
           ...fields,
           title: draft.title,
-          semanticType: draft.semanticType,
+          algorithm: draft.algorithm,
           expr: nextExpr,
           chatId: originatingChatId,
           revision: String(revision.current.value),
@@ -484,21 +498,15 @@ function MaskingRuleEditor({
     [helpOwner, maskingRule, mode, sessionId, t]
   );
   const showConditionError = !parsing && (invalidCondition || conversionError);
-  const showSemanticError = !parsing && invalidSemanticType;
   const handleConfirm = async () => {
     if (locked || !dirty || invalidFields) return;
     setPreparing(true);
     setConversionError(false);
     try {
       let expression = maskingRule.condition?.expression ?? "";
-      // Renaming or changing semantic type must not rewrite an untouched expression.
+      // Renaming or changing the algorithm must not rewrite an untouched expression.
       if (!isEqual(expr, savedExpr)) {
-        const celExpr = await buildCELExpr(expr);
-        if (!celExpr) {
-          setConversionError(true);
-          return;
-        }
-        const [converted] = await batchConvertParsedExprToCELString([celExpr]);
+        const converted = await buildRuleCondition(expr);
         if (!converted) {
           setConversionError(true);
           return;
@@ -507,7 +515,7 @@ function MaskingRuleEditor({
       }
       await onConfirm({
         ...maskingRule,
-        semanticType,
+        algorithm,
         condition: maskingRule.condition
           ? { ...maskingRule.condition, expression, title }
           : create(ExprSchema, { expression, title }),
@@ -613,25 +621,16 @@ function MaskingRuleEditor({
           )}
         </FormField>
         <FormField
-          title={t("settings.sensitive-data.global-rules.semantic-type")}
+          title={t("settings.sensitive-data.global-rules.algorithm")}
+          role="group"
+          aria-label={t("settings.sensitive-data.global-rules.algorithm")}
         >
-          <SemanticTypeSelect
-            aria-label={t("settings.sensitive-data.global-rules.semantic-type")}
-            aria-invalid={showSemanticError || undefined}
-            aria-describedby={showSemanticError ? semanticErrorId : undefined}
-            id={`masking-semantic-type-${maskingRule.id}`}
-            value={semanticType}
+          <MaskingAlgorithmField
+            algorithm={algorithm}
             disabled={locked}
-            className="w-full max-w-sm"
-            onValueChange={setSemanticType}
+            showError={!parsing}
+            onChange={setAlgorithm}
           />
-          {showSemanticError && (
-            <FormError id={semanticErrorId}>
-              {t(
-                "settings.sensitive-data.global-rules.error.missing-semantic-type"
-              )}
-            </FormError>
-          )}
         </FormField>
       </FormFieldGroup>
       {dirty ? (
@@ -656,13 +655,13 @@ function MaskingRuleEditor({
 export function GlobalMaskingPage() {
   const { t } = useTranslation();
   const hasSensitiveDataFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING)
+    s.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
   );
   const hasPermission = hasWorkspacePermissionV2(
     "bb.policies.updateMaskingRulePolicy"
   );
   const canEdit = hasPermission && hasSensitiveDataFeature;
-  const { semanticTypes } = useSemanticTypes();
+  const { semanticTypes, levels } = useCatalogTags();
   const [items, setItems] = useState<MaskingRuleItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [processing, setProcessing] = useState(false);
@@ -681,7 +680,7 @@ export function GlobalMaskingPage() {
     chatId: string;
     workspaceName: string;
     userName: string;
-    baseline: { rules: MaskingRulePolicy_MaskingRule[]; semantic: unknown };
+    baseline: { rules: MaskingRulePolicy_MaskingRule[]; tags: unknown };
     needsRecheck: boolean;
   };
   const [draftQueue, setDraftQueue] = useState<DraftQueue>();
@@ -752,7 +751,7 @@ export function GlobalMaskingPage() {
       chat.archived ||
       chat.workspaceName !== owner.workspaceName ||
       !hasWorkspacePermissionV2("bb.policies.updateMaskingRulePolicy") ||
-      !app.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING)
+      !app.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
     )
       throw new Error("The masking rule draft queue is no longer current.");
     return owner;
@@ -769,20 +768,19 @@ export function GlobalMaskingPage() {
       (policy !== null && policy.policy.case !== "maskingRulePolicy")
     )
       throw new Error("The masking rule policy could not be verified.");
-    const { setting } = await readSemanticTypeSetting();
+    const tags = await readCatalogTagSetting();
     if (
       app.workspaceResourceName() !== workspaceName ||
       useAppStore.getState().currentUser?.name !== userName
     )
       throw new Error("The masking rule draft context is no longer current.");
-    useAppStore.getState().setSettingByName(setting);
     return {
       rules: structuredClone(
         policy?.policy.case === "maskingRulePolicy"
           ? policy.policy.value.rules
           : []
       ),
-      semantic: structuredClone(setting.value),
+      tags: structuredClone(tags),
     };
   };
   const captureQueueEditor = () => {
@@ -797,7 +795,7 @@ export function GlobalMaskingPage() {
               draft: {
                 ...entry.draft,
                 title: fields.title,
-                semanticType: fields.semanticType,
+                algorithm: fields.algorithm ?? entry.draft.algorithm,
               },
               expr: fields.expr,
             }
@@ -1077,9 +1075,11 @@ export function GlobalMaskingPage() {
       CEL_ATTRIBUTE_RESOURCE_PROJECT_ID,
       CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID,
       CEL_ATTRIBUTE_RESOURCE_DATABASE_NAME,
+      CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
       CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
       CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
-      CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
+      CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
+      CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL,
     ],
     []
   );
@@ -1092,10 +1092,21 @@ export function GlobalMaskingPage() {
       })),
     [environmentList]
   );
-  const classificationSettingsByName = useAppStore((s) => s.settingsByName);
-  const classificationOptions = useMemo(
-    () => getClassificationLevelOptions(),
-    [classificationSettingsByName]
+  const semanticTypeOptions = useMemo(
+    () =>
+      semanticTypes.map((type) => ({
+        label: `${type.title || type.id} (${type.id})`,
+        value: type.id,
+      })),
+    [semanticTypes]
+  );
+  const levelOptions = useMemo(
+    () =>
+      levels.map((level) => ({
+        label: getLevelLabel(levels, level.level),
+        value: String(level.level),
+      })),
+    [levels]
   );
   const factorOptionsMap = useMemo((): Map<Factor, OptionConfig> => {
     const workspaceName = useAppStore.getState().workspaceResourceName();
@@ -1110,8 +1121,11 @@ export function GlobalMaskingPage() {
         case CEL_ATTRIBUTE_RESOURCE_PROJECT_ID:
           map.set(factor, getProjectIdOptionConfig());
           break;
-        case CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL:
-          map.set(factor, { options: classificationOptions });
+        case CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE:
+          map.set(factor, { options: semanticTypeOptions });
+          break;
+        case CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL:
+          map.set(factor, { options: levelOptions });
           break;
         case CEL_ATTRIBUTE_RESOURCE_DATABASE_NAME:
           map.set(factor, getDatabaseIdOptionConfig(workspaceName));
@@ -1121,7 +1135,7 @@ export function GlobalMaskingPage() {
       }
       return map;
     }, new Map<Factor, OptionConfig>());
-  }, [factorList, environmentOptions, classificationOptions]);
+  }, [factorList, environmentOptions, semanticTypeOptions, levelOptions]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1139,17 +1153,6 @@ export function GlobalMaskingPage() {
           : [];
       updateItems(rules.map((rule) => ({ mode: "NORMAL", rule })));
       setLoaded(true);
-      await Promise.all([
-        useAppStore
-          .getState()
-          .getOrFetchSettingByName(Setting_SettingName.SEMANTIC_TYPES, true),
-        useAppStore
-          .getState()
-          .getOrFetchSettingByName(
-            Setting_SettingName.DATA_CLASSIFICATION,
-            true
-          ),
-      ]);
     };
     void load();
     return () => {
@@ -1293,7 +1296,7 @@ export function GlobalMaskingPage() {
           {
             ...queued.draft,
             title: rule.condition?.title || queued.draft.title,
-            semanticType: rule.semanticType,
+            algorithm: rule.algorithm ?? queued.draft.algorithm,
             condition: rule.condition?.expression ?? "",
           },
           {
@@ -1629,13 +1632,11 @@ export function GlobalMaskingPage() {
                         )}
                       </dd>
                       <dt className="sr-only">
-                        {t("agent.masking-rule-draft.semantic-type")}
+                        {t("agent.masking-rule-draft.algorithm")}
                       </dt>
                       <dd className="flex min-w-0 items-baseline gap-2 wrap-anywhere">
                         <span aria-hidden="true">&middot;</span>
-                        {semanticTypes.find(
-                          (type) => type.id === entry.draft.semanticType
-                        )?.title ?? entry.draft.semanticType}
+                        {describeMaskingAlgorithm(entry.draft.algorithm, t)}
                       </dd>
                     </dl>
                   </div>
@@ -1680,9 +1681,6 @@ export function GlobalMaskingPage() {
         ) : (
           <ol className="m-0 flex min-w-0 list-decimal flex-col gap-4 pl-6 text-sm marker:text-control-light">
             {items.map((item, index) => {
-              const semanticType = semanticTypes.find(
-                (type) => type.id === item.rule.semanticType
-              );
               const title =
                 item.rule.condition?.title ||
                 `${t("settings.sensitive-data.global-rules.condition-order")} ${index + 1}`;
@@ -1798,20 +1796,11 @@ export function GlobalMaskingPage() {
                         <div className="flex min-w-0 flex-col gap-2">
                           <dt className="text-xs text-control-light">
                             {t(
-                              "settings.sensitive-data.global-rules.semantic-type"
+                              "settings.sensitive-data.global-rules.algorithm"
                             )}
                           </dt>
-                          <dd className="min-w-0">
-                            {semanticType ? (
-                              <SemanticTypeOption
-                                semanticType={semanticType}
-                                descriptionAsTooltip
-                              />
-                            ) : (
-                              <span className="wrap-anywhere">
-                                {item.rule.semanticType}
-                              </span>
-                            )}
+                          <dd className="min-w-0 wrap-anywhere">
+                            {describeMaskingAlgorithm(item.rule.algorithm, t)}
                           </dd>
                         </div>
                         <div className="flex min-w-0 flex-col gap-2">

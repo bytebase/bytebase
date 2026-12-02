@@ -1075,6 +1075,11 @@ func TestMaskedColumns(t *testing.T) {
 			want:   []MaskedColumn{{Column: "ssn", Index: 1, SemanticType: "SSN", Algorithm: "Full mask", Context: "Global masking rule: PII"}},
 		},
 		{
+			name:   "column masked by its level has no semantic type",
+			result: `{"columnNames":["salary"],"masked":[{"maskingRuleId":"r1","level":3,"algorithm":"Full mask","context":"Matched global rule: Level 3"}]}`,
+			want:   []MaskedColumn{{Column: "salary", Index: 0, Level: 3, Algorithm: "Full mask", Context: "Matched global rule: Level 3"}},
+		},
+		{
 			name:   "column from several source columns has no semantic type",
 			result: `{"columnNames":["contact"],"masked":[{"algorithm":"Full mask","context":"Multiple source columns"}]}`,
 			want:   []MaskedColumn{{Column: "contact", Index: 0, Algorithm: "Full mask", Context: "Multiple source columns"}},

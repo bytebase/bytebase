@@ -132,10 +132,6 @@
       "masking-catalog-heading": "Hỏi về khả năng hiển thị của cột",
       "masking-catalog-rule": "Quy tắc che dữ liệu nào áp dụng cho cột này?",
       "masking-catalog-visibility": "Nhà phát triển sẽ thấy gì ở cột này?",
-      "masking-classification-effect": "Phân loại này có tự che các giá trị trong cột không?",
-      "masking-classification-exemptions": "Ngoại lệ có thể thay đổi dữ liệu người dùng nhìn thấy thế nào?",
-      "masking-classification-heading": "Hỏi về phân loại dữ liệu",
-      "masking-classification-rules": "Quy tắc che dữ liệu nào áp dụng cho dữ liệu mật?",
       "masking-exemption-effect": "Ai có thể xem giá trị chưa được che theo ngoại lệ này?",
       "masking-exemption-heading": "Hỏi về ngoại lệ của dự án",
       "masking-exemption-review": "Tôi nên kiểm tra gì trước khi cấp ngoại lệ này?",
@@ -147,10 +143,10 @@
       "masking-rule-configure": "Giúp tôi cấu hình quy tắc này.",
       "masking-rule-effect": "Giải thích tác động che dữ liệu của quy tắc này.",
       "masking-rule-review": "Xem xét quy tắc này.",
-      "masking-semantic-algorithm": "Thuật toán che dữ liệu này giữ lại phần nào?",
-      "masking-semantic-heading": "Hỏi về kiểu ngữ nghĩa",
-      "masking-semantic-rules": "Quy tắc che dữ liệu nào sử dụng kiểu ngữ nghĩa này?",
-      "masking-semantic-short-values": "Điều gì xảy ra với các giá trị rất ngắn?",
+      "masking-tags-heading": "Hỏi về thẻ danh mục",
+      "masking-tags-level": "Các mức độ ảnh hưởng đến việc che dữ liệu như thế nào?",
+      "masking-tags-mask": "Làm cách nào để che các cột có kiểu ngữ nghĩa?",
+      "masking-tags-rules": "Những quy tắc che dữ liệu nào dùng các thẻ này?",
       "plan-changes": "Kế hoạch này đề xuất những thay đổi cơ sở dữ liệu nào?",
       "plan-create-heading": "Soạn Plan thay đổi cơ sở dữ liệu",
       "plan-create-sql": "Hãy giúp tôi soạn thay đổi cơ sở dữ liệu cho Plan này.",
@@ -269,10 +265,10 @@
         "workspace": "Tất cả cơ sở dữ liệu trong không gian làm việc"
       },
       "semantic-type-choice": {
-        "create": "Tạo kiểu che dữ liệu tùy chỉnh…",
-        "create-description": "Chuẩn bị kiểu ngữ nghĩa mới với cấu hình che dữ liệu của bạn.",
-        "create-placeholder": "Mô tả cách che các giá trị",
-        "question": "Kiểu ngữ nghĩa nào sẽ che dữ liệu cho các cột này?"
+        "create": "Tạo kiểu ngữ nghĩa…",
+        "create-description": "Chuẩn bị kiểu ngữ nghĩa mới cho một loại dữ liệu.",
+        "create-placeholder": "Nêu tên loại dữ liệu",
+        "question": "Quy tắc này nên khớp với kiểu ngữ nghĩa nào?"
       },
       "unmask-method": {
         "exemption": "Miễn trừ che dữ liệu",
@@ -301,6 +297,7 @@
       "unsaved": "Chỉ điền vào biểu mẫu chưa lưu. Hãy xem lại trước khi chọn Cấp miễn trừ."
     },
     "masking-rule-draft": {
+      "algorithm": "Thuật toán che dữ liệu",
       "all-databases": "Tất cả cơ sở dữ liệu trong không gian làm việc",
       "applied": "Đã áp dụng vào bản nháp",
       "apply": "Áp dụng vào bản nháp",
@@ -318,7 +315,6 @@
       },
       "review-many": "Xem lại {{count}} bản nháp quy tắc",
       "scope": "Phạm vi cơ sở dữ liệu",
-      "semantic-type": "Kiểu ngữ nghĩa",
       "unavailable": "Không thể áp dụng bản nháp. Trình chỉnh sửa, quyền hoặc cấu hình có thể đã thay đổi. Hãy xem lại biểu mẫu hiện tại và nhờ Agent chuẩn bị lại.",
       "unsaved": "Chỉ điền biểu mẫu chưa lưu. Hãy xem lại trước khi chọn Tạo quy tắc."
     },
@@ -1235,12 +1231,17 @@
   "database": {
     "access-denied": "Bạn không có quyền truy cập cơ sở dữ liệu này.",
     "all": "Tất cả cơ sở dữ liệu",
+    "catalog-tags": {
+      "database-tags": "Thẻ của cơ sở dữ liệu",
+      "database-tags-description": "Thẻ gắn với cơ sở dữ liệu áp dụng cho mọi schema, bảng và cột bên trong.",
+      "effective-level": "Hiệu lực",
+      "effective-level-description": "Mức cao nhất được gắn cho đối tượng này hoặc bất kỳ đối tượng nào chứa nó. Quy tắc che dữ liệu so khớp theo mức này.",
+      "level": "Mức",
+      "level-description": "Mức độ nhạy cảm gắn cho các cột đã chọn. Mức càng cao càng nhạy cảm.",
+      "none": "Không có"
+    },
     "change-database": "Thay đổi cơ sở dữ liệu",
     "checks": "Kiểm tra",
-    "classification": {
-      "description": "Xác định các cấp độ phân loại để áp dụng các chính sách che dữ liệu nhất quán trên các cột và cơ sở dữ liệu.",
-      "self": "Phân loại"
-    },
     "column": "Cột",
     "columns": "Cột",
     "comment": "Bình luận",
@@ -2813,8 +2814,8 @@
   "masking": {
     "reason": {
       "algorithm": "Phương pháp che dữ liệu",
-      "classification": "Mức phân loại",
       "context": "Quy tắc",
+      "level": "Mức độ nhạy cảm",
       "semantic-type": "Loại ngữ nghĩa",
       "title": "Tại sao dữ liệu này bị che?"
     }
@@ -3868,11 +3869,6 @@
     },
     "template-database": "Cơ sở dữ liệu mẫu"
   },
-  "schema-template": {
-    "classification": {
-      "search": "Tìm kiếm phân loại"
-    }
-  },
   "sensitive-data": {
     "self": "Dữ liệu nhạy cảm"
   },
@@ -3890,6 +3886,50 @@
       "security": "Bảo mật",
       "self": "Cài đặt tài khoản",
       "update-password": "Cập nhật mật khẩu"
+    },
+    "catalog-tags": {
+      "built-in": "Tích hợp sẵn",
+      "custom-tags": {
+        "add": "Thêm thẻ tùy chỉnh",
+        "allowed-values": "Giá trị được phép",
+        "allowed-values-description": "Nhấn Enter hoặc gõ dấu phẩy để thêm giá trị.",
+        "description": "Nhãn của không gian làm việc với một tập giá trị cố định, chẳng hạn phân loại dữ liệu. Quy tắc che dữ liệu không đọc chúng.",
+        "edit": "Chỉnh sửa thẻ tùy chỉnh",
+        "key-description": "Danh mục lưu giá trị theo khóa này. Không thể thay đổi sau khi tạo thẻ.",
+        "remove-value": "Xóa {{value}}",
+        "title": "Thẻ tùy chỉnh"
+      },
+      "delete-description": "Không thể xóa định nghĩa vẫn đang gắn với cơ sở dữ liệu, lược đồ, bảng hoặc cột. Hãy gỡ nó khỏi danh mục trước.",
+      "delete-item": "Xóa {{name}}",
+      "description": "Thẻ mô tả nội dung của cơ sở dữ liệu, lược đồ, bảng và cột. Quy tắc che dữ liệu khớp với thẻ loại ngữ nghĩa và cấp độ; thẻ tùy chỉnh dùng để sắp xếp danh mục.",
+      "edit-item": "Chỉnh sửa {{name}}",
+      "error": {
+        "id-duplicate": "Một loại ngữ nghĩa khác đã dùng ID này",
+        "id-required": "ID là bắt buộc",
+        "id-reserved": "ID bắt đầu bằng \"bb.\" được dành riêng cho các loại tích hợp sẵn",
+        "image-too-large": "Ảnh phải có dung lượng tối đa 2 MiB",
+        "key-duplicate": "Một thẻ tùy chỉnh khác đã dùng khóa này",
+        "key-invalid": "Khóa không được chứa \".\" hoặc là \"bb\"",
+        "key-required": "Khóa là bắt buộc",
+        "values-required": "Thêm ít nhất một giá trị"
+      },
+      "levels": {
+        "add": "Thêm cấp độ",
+        "default-title": "Cấp độ {{level}}",
+        "description": "Cấp độ được đánh số từ 1, cấp càng cao càng nhạy cảm. Cấp độ của một cột là cấp cao nhất được đặt trên cột, bảng, lược đồ hoặc cơ sở dữ liệu chứa nó.",
+        "level": "Cấp độ",
+        "remove": "Xóa cấp độ {{level}}",
+        "title": "Cấp độ nhạy cảm",
+        "title-of": "Tiêu đề của cấp độ {{level}}"
+      },
+      "semantic-types": {
+        "add": "Thêm loại ngữ nghĩa",
+        "description": "Loại dữ liệu mà một cột chứa, chẳng hạn địa chỉ email. Các loại tích hợp sẵn chỉ đọc.",
+        "edit": "Chỉnh sửa loại ngữ nghĩa",
+        "icon-description": "Một biểu tượng cảm xúc, hoặc một ảnh tối đa 2 MiB.",
+        "id-description": "Cột và quy tắc che dữ liệu tham chiếu loại bằng ID này. Không thể thay đổi sau khi tạo, và ID bắt đầu bằng \"bb.\" được dành riêng."
+      },
+      "upload-image": "Tải ảnh lên"
     },
     "export-destinations": {
       "configured": "Đã cấu hình",
@@ -4404,8 +4444,14 @@
     "sensitive-data": {
       "algorithms": {
         "add": "Thêm thuật toán",
+        "default-partial-mask": {
+          "description": "Giữ phần giữa của giá trị và che phần đầu và cuối. Ví dụ, \"address\" trở thành \"**dre**\".",
+          "self": "Che một phần"
+        },
         "edit": "Chỉnh sửa thuật toán",
         "error": {
+          "algorithm-required": "Hãy chọn thuật toán che",
+          "length-invalid": "Độ dài tiền tố và hậu tố phải là số nguyên từ 0 trở lên",
           "salt-required": "Yêu cầu muối",
           "slice-invalid-number": "Lát cắt bắt đầu hoặc kết thúc không phải là một số hợp lệ",
           "slice-overlap": "Phạm vi lát cắt không được chồng chéo",
@@ -4428,11 +4474,6 @@
           "suffix-length": "Độ dài hậu tố",
           "type": "Loại che"
         },
-        "md5-mask": {
-          "salt": "Muối",
-          "salt-label": "Muối được sử dụng để tạo một hàm băm từ giá trị ban đầu.",
-          "self": "Che MD5"
-        },
         "range-mask": {
           "label": "Che phạm vi sẽ thay thế giá trị ban đầu từ chỉ số bắt đầu đến chỉ số kết thúc (không bao gồm kết thúc) bằng chuỗi thay thế. Chỉ số bắt đầu từ 0.",
           "self": "Che phạm vi",
@@ -4440,34 +4481,34 @@
           "slice-start": "Bắt đầu lát cắt",
           "substitution": "Thay thế"
         },
+        "reveal": {
+          "description": "Không che các cột khớp. Các quy tắc bên dưới không áp dụng cho chúng.",
+          "self": "Hiển thị"
+        },
+        "select": "Chọn thuật toán",
+        "sha256-mask": {
+          "salt": "Muối",
+          "salt-label": "Muối được sử dụng để tạo một hàm băm từ giá trị ban đầu.",
+          "self": "Che SHA-256"
+        },
         "table": {
           "masking-type": "Loại che"
         }
       },
       "apply-masking": "Áp dụng che dữ liệu",
-      "classification": {
-        "empty-classification": "Trường \"classification\" đang trống",
-        "guide-classification": "\"classification\" ánh xạ mỗi danh mục theo ID. Danh mục lá phải tham chiếu một số cấp độ; danh mục cha bỏ qua cấp độ.",
-        "guide-hierarchy": "ID sử dụng cấu trúc phân cấp ngăn cách bằng dấu gạch ngang (ví dụ, \"1\" là cha, \"1-1\" và \"1-2\" là con của nó).",
-        "guide-intro": "Chỉnh sửa JSON phân loại bên dưới. Một mẫu ví dụ được cung cấp khi chưa cấu hình phân loại nào.",
-        "guide-levels": "\"levels\" xác định các bậc nhạy cảm với các số liên tiếp bắt đầu từ 1 (ví dụ, 1 = Công khai, 2 = Nội bộ, 3 = Bảo mật).",
-        "invalid-json": "Định dạng JSON không hợp lệ",
-        "missing-classification": "Thiếu trường \"classification\"",
-        "missing-levels": "Thiếu trường \"levels\""
-      },
       "columns-to-mask": "Các cột cần che",
       "global-rules": {
+        "algorithm": "Thuật toán che",
         "condition": "Điều kiện quy tắc",
         "condition-order": "Thứ tự điều kiện",
         "create-rule": "Tạo quy tắc",
         "delete-rule": "Xóa quy tắc",
         "delete-rule-tip": "Xóa quy tắc này?",
-        "description": "Sử dụng quy tắc toàn cục để áp dụng che giấu hàng loạt, ví dụ: tất cả các cột có tên là \"email\" sẽ được che bằng loại ngữ nghĩa cụ thể và áp dụng thuật toán che.",
+        "description": "Mỗi quy tắc ghép một điều kiện với một thuật toán che. Ví dụ: che mọi cột được gắn kiểu ngữ nghĩa Email trong môi trường production, hoặc không che trong môi trường phát triển.",
         "edit-rule": "Chỉnh sửa {{name}}",
         "edit-rule-tooltip": "Chỉnh sửa quy tắc",
         "error": {
           "invalid-condition": "Điều kiện không hợp lệ",
-          "missing-semantic-type": "Kiểu ngữ nghĩa là bắt buộc",
           "save-failed": "Không thể lưu thay đổi. Bản nháp được giữ lại; hãy thử lại."
         },
         "move-down": "Di chuyển quy tắc xuống",
@@ -4476,8 +4517,7 @@
         "re-order": "Sắp xếp lại",
         "rule-count": "Quy tắc ({{count}})",
         "save-order": "Lưu thứ tự",
-        "save-rule": "Lưu quy tắc",
-        "semantic-type": "Kiểu ngữ nghĩa"
+        "save-rule": "Lưu quy tắc"
       },
       "grant-access": "Cấp Quyền truy cập",
       "mark-sensitive-data": "Đánh dấu dữ liệu nhạy cảm",
@@ -4487,18 +4527,13 @@
       "semantic-type-description": "Kiểu ngữ nghĩa nhóm các cột biểu thị cùng một loại dữ liệu để Bytebase áp dụng cách che nhất quán.",
       "semantic-types": {
         "error": {
-          "no-changes-to-save": "Không có thay đổi để lưu",
           "title-required": "Tiêu đề là bắt buộc"
         },
-        "label": "Các cột có cùng loại ngữ nghĩa sẽ sử dụng cùng một thuật toán che.",
-        "masking-effect": "Hiệu ứng che: {{effect}}",
         "select": "Chọn loại ngữ nghĩa",
         "self": "Loại ngữ nghĩa",
         "table": {
-          "delete": "Xóa loại ngữ nghĩa này?",
           "description": "Mô tả",
           "icon": "Biểu tượng",
-          "masking-algorithm": "Thuật toán che",
           "semantic-type": "Loại ngữ nghĩa",
           "title": "Tiêu đề"
         }
@@ -4524,6 +4559,7 @@
     },
     "sidebar": {
       "audit-log": "Nhật ký kiểm tra",
+      "catalog-tags": "Thẻ danh mục",
       "custom-roles": "Vai trò tùy chỉnh",
       "data-access": "Truy cập dữ liệu",
       "data-classification": "Phân loại dữ liệu",

@@ -1,6 +1,4 @@
-import { create } from "@bufbuild/protobuf";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AlgorithmSchema } from "@/types/proto-es/v1/setting_service_pb";
 import type { SemanticTypeDraft } from "./semanticTypeDraft";
 import {
   getSemanticTypeDraftEditorSnapshot,
@@ -18,9 +16,6 @@ const draft: SemanticTypeDraft = {
   id: "9abb13f9-ad01-4b64-8d1d-b8197f984c6d",
   title: "Email",
   description: "",
-  algorithm: create(AlgorithmSchema, {
-    mask: { case: "fullMask", value: { substitution: "******" } },
-  }),
 };
 const snapshot = { sessionId: "page-1", revision: "1", busy: false };
 const cleanups: (() => void)[] = [];

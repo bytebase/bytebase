@@ -17,9 +17,11 @@ import {
   isCompareOperator,
   isEqualityOperator,
   isListMembershipOperator,
+  isPresenceOperator,
   isStringOperator,
   type ListMembershipOperator,
   type LogicalOperator,
+  type PresenceOperator,
   type StringOperator,
 } from "./operator";
 
@@ -61,7 +63,14 @@ export interface ListMembershipExpr extends BaseConditionExpr {
   args: [ListFactor, string];
 }
 
+// The value is always "": the expression means `factor != ""`.
+export interface PresenceExpr extends BaseConditionExpr {
+  operator: PresenceOperator;
+  args: [StringFactor, ""];
+}
+
 export type ConditionExpr =
+  | PresenceExpr
   | EqualityExpr
   | CompareExpr
   | CollectionExpr
@@ -122,6 +131,10 @@ export const isListMembershipExpr = (
     isListMembershipOperator(expr.operator) &&
     isListFactor(expr.args[0])
   );
+};
+
+export const isPresenceExpr = (expr: SimpleExpr): expr is PresenceExpr => {
+  return isConditionExpr(expr) && isPresenceOperator(expr.operator);
 };
 
 export const isRawStringExpr = (expr: SimpleExpr): expr is RawStringExpr => {

@@ -3,21 +3,45 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
-          "bb-default": {
-            "algorithm": {
-              "description": "Todos los valores se enmascararán como \"******\"",
-              "title": "Máscara completa"
-            },
-            "description": "Tipo predeterminado con enmascaramiento completo",
-            "title": "Por defecto"
+          "bb-address": {
+            "description": "Dirección postal",
+            "title": "Dirección"
           },
-          "bb-default-partial": {
-            "algorithm": {
-              "description": "Solo se conservan los datos sin procesar en el medio y se tapa el principio y el final con \"**\".\nPor ejemplo, \"dirección\" se enmascarará como \"**dre**\".",
-              "title": "Máscara de rango"
-            },
-            "description": "Tipo parcial predeterminado con enmascaramiento parcial",
-            "title": "Predeterminado Parcial"
+          "bb-birth_date": {
+            "description": "Fecha de nacimiento",
+            "title": "Fecha de nacimiento"
+          },
+          "bb-credit_card": {
+            "description": "Número de tarjeta de pago",
+            "title": "Tarjeta de crédito"
+          },
+          "bb-email": {
+            "description": "Dirección de correo electrónico",
+            "title": "Correo electrónico"
+          },
+          "bb-full_name": {
+            "description": "Nombre de una persona",
+            "title": "Nombre completo"
+          },
+          "bb-ip_address": {
+            "description": "Dirección IPv4 o IPv6",
+            "title": "Dirección IP"
+          },
+          "bb-phone": {
+            "description": "Número de teléfono",
+            "title": "Teléfono"
+          },
+          "bb-secret": {
+            "description": "Contraseña, token o clave",
+            "title": "Secreto"
+          },
+          "bb-sensitive": {
+            "description": "Otros datos sensibles",
+            "title": "Sensible"
+          },
+          "bb-ssn": {
+            "description": "Número de seguridad social o de identificación nacional",
+            "title": "Número de identificación"
           }
         }
       }

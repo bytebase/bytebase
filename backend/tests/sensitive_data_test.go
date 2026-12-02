@@ -11,10 +11,8 @@ import (
 	"connectrpc.com/connect"
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/testing/protocmp"
 	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -85,6 +83,8 @@ var (
 	}
 )
 
+const defaultMaskingRuleID = "0f6f2d55-4a7e-4c1b-8d0a-6b2d3c9e1f70"
+
 func TestSensitiveData(t *testing.T) {
 	databaseName := uniqueDB("sensitive_data")
 	const (
@@ -110,28 +110,8 @@ func TestSensitiveData(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
-		Setting: &v1pb.Setting{
-			Name: "settings/" + v1pb.Setting_SEMANTIC_TYPES.String(),
-			Value: &v1pb.SettingValue{
-				Value: &v1pb.SettingValue_SemanticType{
-					SemanticType: &v1pb.SemanticTypeSetting{
-						Types: []*v1pb.SemanticTypeSetting_SemanticType{
-							{
-								Id:    "default",
-								Title: "Default",
-								Algorithm: &v1pb.Algorithm{
-									Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{Substitution: "******"}},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-		AllowMissing: true,
-	}))
-	a.NoError(err)
+	a.NoError(ctl.addCustomSemanticTypes(ctx, &v1pb.CatalogTagSetting_SemanticType{Id: "default", Title: "Default"}))
+	a.NoError(ctl.setMaskingRules(ctx, newMaskingRule(defaultMaskingRuleID, "Default", `resource.tags.bb.semantic_type == "default"`, fullMaskAlgorithm())))
 
 	pgContainer := sharedPgTarget(t)
 
@@ -205,12 +185,12 @@ func TestSensitiveData(t *testing.T) {
 								Columns: &v1pb.TableCatalog_Columns{
 									Columns: []*v1pb.ColumnCatalog{
 										{
-											Name:         "id",
-											SemanticType: "default",
+											Name: "id",
+											Tags: semanticTypeTag("default"),
 										},
 										{
-											Name:         "author",
-											SemanticType: "default",
+											Name: "author",
+											Tags: semanticTypeTag("default"),
 										},
 									},
 								},
@@ -244,11 +224,6 @@ func TestSensitiveData(t *testing.T) {
 	a.NoError(err)
 	a.Equal(1, len(queryResp.Msg.Results))
 
-	// Build expected masked data dynamically with the correct instance name
-	// Extract instance ID from instance.Name (which is in format "instances/instance-id")
-	instanceParts := strings.Split(instance.Name, "/")
-	instanceID := instanceParts[len(instanceParts)-1]
-
 	expectedMaskedData := &v1pb.QueryResult{
 		ColumnNames:     []string{"id", "name", "author"},
 		ColumnTypeNames: []string{"INT4", "VARCHAR", "VARCHAR"},
@@ -256,14 +231,16 @@ func TestSensitiveData(t *testing.T) {
 			{
 				SemanticTypeId:    "default",
 				Algorithm:         "Full mask",
-				Context:           fmt.Sprintf("Column-level semantic type: %s.%s.public.%s.%s", instanceID, databaseName, tableName, "id"),
+				MaskingRuleId:     defaultMaskingRuleID,
+				Context:           "Global masking rule: Default",
 				SemanticTypeTitle: "Default",
 			},
 			nil,
 			{
 				SemanticTypeId:    "default",
 				Algorithm:         "Full mask",
-				Context:           fmt.Sprintf("Column-level semantic type: %s.%s.public.%s.%s", instanceID, databaseName, tableName, "author"),
+				MaskingRuleId:     defaultMaskingRuleID,
+				Context:           "Global masking rule: Default",
 				SemanticTypeTitle: "Default",
 			},
 		},
@@ -401,26 +378,7 @@ func TestSensitiveData(t *testing.T) {
 	// syncs the database, so it comes after the unsynced_rows checks.
 	_, err = targetDB.ExecContext(ctx, "ALTER TABLE ghost ADD COLUMN ghost_secret text; INSERT INTO ghost VALUES ('x')")
 	a.NoError(err)
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
-	a.NoError(err)
-	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
-		Policy: &v1pb.Policy{
-			Name: workspace.Msg.Name + "/policies/masking_rule",
-			Type: v1pb.PolicyType_MASKING_RULE,
-			Policy: &v1pb.Policy_MaskingRulePolicy{
-				MaskingRulePolicy: &v1pb.MaskingRulePolicy{
-					Rules: []*v1pb.MaskingRulePolicy_MaskingRule{{
-						Id:           "6b1e7c2a-3f4d-4e5a-9b8c-0d1e2f3a4b5c",
-						Condition:    &expr.Expr{Expression: `resource.column_name == "ghost_secret"`},
-						SemanticType: "default",
-					}},
-				},
-			},
-		},
-		AllowMissing: true,
-		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
-	}))
-	a.NoError(err)
+	a.NoError(ctl.setMaskingRules(ctx, newMaskingRule("6b1e7c2a-3f4d-4e5a-9b8c-0d1e2f3a4b5c", "", `resource.column_name == "ghost_secret"`, fullMaskAlgorithm())))
 	start := time.Now()
 	ghostResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
 		Name:      database.Name,

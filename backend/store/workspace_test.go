@@ -42,7 +42,7 @@ func TestCreateWorkspaceInitializesDefaults(t *testing.T) {
 	for _, name := range []storepb.SettingName{
 		storepb.SettingName_SYSTEM,
 		storepb.SettingName_APP_IM,
-		storepb.SettingName_DATA_CLASSIFICATION,
+		storepb.SettingName_CATALOG_TAGS,
 		storepb.SettingName_WORKSPACE_APPROVAL,
 		storepb.SettingName_WORKSPACE_PROFILE,
 		storepb.SettingName_ENVIRONMENT,
@@ -66,6 +66,15 @@ func TestCreateWorkspaceInitializesDefaults(t *testing.T) {
 		environments.Environments[0].Id,
 		environments.Environments[1].Id,
 	})
+
+	catalogTags, err := stores.GetCatalogTagSetting(ctx, workspaceID)
+	require.NoError(t, err)
+	require.Len(t, catalogTags.GetLevels(), 4)
+
+	maskingRules, err := stores.GetMaskingRulePolicy(ctx, workspaceID)
+	require.NoError(t, err)
+	require.NotEmpty(t, maskingRules.GetRules())
+	require.Equal(t, `resource.tags.bb.semantic_type != ""`, maskingRules.GetRules()[len(maskingRules.GetRules())-1].GetCondition().GetExpression())
 
 	defaultProjectID := common.DefaultProjectID(workspaceID)
 	project, err := stores.GetProject(ctx, &store.FindProjectMessage{Workspace: workspaceID, ResourceID: &defaultProjectID})

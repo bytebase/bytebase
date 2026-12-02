@@ -3,21 +3,45 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
-          "bb-default": {
-            "algorithm": {
-              "description": "All values will be masked as \"******\"",
-              "title": "Full mask"
-            },
-            "description": "Default type with full masking",
-            "title": "Default"
+          "bb-address": {
+            "description": "Postal address",
+            "title": "Address"
           },
-          "bb-default-partial": {
-            "algorithm": {
-              "description": "Only keep the raw data in the middle, and cover the beginning and end with \"**\".\nFor example, \"address\" will be masked as \"**dre**\".",
-              "title": "Range mask"
-            },
-            "description": "Default partial type with partial masking",
-            "title": "Default Partial"
+          "bb-birth_date": {
+            "description": "Date of birth",
+            "title": "Birth Date"
+          },
+          "bb-credit_card": {
+            "description": "Payment card number",
+            "title": "Credit Card"
+          },
+          "bb-email": {
+            "description": "Email address",
+            "title": "Email"
+          },
+          "bb-full_name": {
+            "description": "Person name",
+            "title": "Full Name"
+          },
+          "bb-ip_address": {
+            "description": "IPv4 or IPv6 address",
+            "title": "IP Address"
+          },
+          "bb-phone": {
+            "description": "Phone number",
+            "title": "Phone"
+          },
+          "bb-secret": {
+            "description": "Password, token, or key",
+            "title": "Secret"
+          },
+          "bb-sensitive": {
+            "description": "Other sensitive data",
+            "title": "Sensitive"
+          },
+          "bb-ssn": {
+            "description": "Social security or national identification number",
+            "title": "SSN"
           }
         }
       }

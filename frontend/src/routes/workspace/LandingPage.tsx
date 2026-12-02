@@ -41,8 +41,8 @@ import {
   SETTING_ROUTE_WORKSPACE_GENERAL,
   SETTING_ROUTE_WORKSPACE_SUBSCRIPTION,
   WORKSPACE_ROUTE_AUDIT_LOG,
+  WORKSPACE_ROUTE_CATALOG_TAGS,
   WORKSPACE_ROUTE_CUSTOM_APPROVAL,
-  WORKSPACE_ROUTE_DATA_CLASSIFICATION,
   WORKSPACE_ROUTE_EXPORT_DESTINATIONS,
   WORKSPACE_ROUTE_GLOBAL_MASKING,
   WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
@@ -52,7 +52,6 @@ import {
   WORKSPACE_ROUTE_MY_ISSUES,
   WORKSPACE_ROUTE_RISK_ASSESSMENT,
   WORKSPACE_ROUTE_ROLES,
-  WORKSPACE_ROUTE_SEMANTIC_TYPES,
   WORKSPACE_ROUTE_SERVICE_ACCOUNTS,
   WORKSPACE_ROUTE_SQL_REVIEW,
   WORKSPACE_ROUTE_USERS,
@@ -221,13 +220,8 @@ function useFullQuickLinkList(): QuickLinkDef[] {
       },
       // Data Access
       {
-        id: WORKSPACE_ROUTE_SEMANTIC_TYPES,
-        titleKey: "settings.sensitive-data.semantic-types.self",
-        icon: ShieldCheck,
-      },
-      {
-        id: WORKSPACE_ROUTE_DATA_CLASSIFICATION,
-        titleKey: "settings.sidebar.data-classification",
+        id: WORKSPACE_ROUTE_CATALOG_TAGS,
+        titleKey: "settings.sidebar.catalog-tags",
         icon: ShieldCheck,
       },
       {

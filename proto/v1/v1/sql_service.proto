@@ -356,8 +356,8 @@ message MaskingReason {
   // Additional context (e.g., "Matched global rule: PII Protection").
   string context = 5;
 
-  // The classification level that triggered masking.
-  int32 classification_level = 6;
+  // The column's effective sensitivity level (resource.tags.bb.level).
+  int32 level = 6;
 
   // Icon associated with the semantic type (if any).
   string semantic_type_icon = 7 [(bytebase.v1.audit_behavior) = OMIT];

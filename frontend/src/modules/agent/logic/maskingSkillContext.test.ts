@@ -13,7 +13,7 @@ describe("masking skill context", () => {
       "overview",
       "rule",
     ]);
-    expect(getMaskingSectionsForPage({ kind: "semantic-types" })).toEqual([
+    expect(getMaskingSectionsForPage({ kind: "catalog-tags" })).toEqual([
       "overview",
       "semantic-type",
     ]);
@@ -23,9 +23,13 @@ describe("masking skill context", () => {
         project: "projects/example",
       })
     ).toEqual(["overview", "exemption"]);
-    expect(getMaskingSectionsForPage({ kind: "data-classification" })).toEqual([
-      "overview",
-    ]);
+    expect(
+      getMaskingSectionsForPage({
+        kind: "database-catalog",
+        project: "projects/example",
+        names: ["projects/example/instances/primary/databases/app"],
+      })
+    ).toEqual(["overview"]);
   });
 
   test("includes overview dependencies without exposing unrelated drafts", () => {

@@ -1,9 +1,9 @@
 package masker
 
 import (
-	"crypto/md5"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +14,6 @@ import (
 
 	"github.com/pkg/errors"
 
-	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -494,26 +493,24 @@ func middle[T ~byte | ~rune](str []T) []T {
 	return ret
 }
 
-// MD5Masker is the masker that masks the data with their MD5 hash.
-type MD5Masker struct {
+// SHA256Masker is the masker that replaces a value with the hex-encoded
+// SHA-256 hash of the value followed by the salt.
+type SHA256Masker struct {
 	salt string
 }
 
-// NewMD5Masker returns a new MD5Masker.
-func NewMD5Masker(salt string) *MD5Masker {
-	return &MD5Masker{
+// NewSHA256Masker returns a new SHA256Masker.
+func NewSHA256Masker(salt string) *SHA256Masker {
+	return &SHA256Masker{
 		salt: salt,
 	}
 }
 
 // Mask implements Masker.Mask.
-func (m *MD5Masker) Mask(data *MaskData) *v1pb.RowValue {
+func (m *SHA256Masker) Mask(data *MaskData) *v1pb.RowValue {
 	f := func(s string) string {
-		h := md5.New()
-		if _, err := h.Write([]byte(s + m.salt)); err != nil {
-			slog.Error("Failed to write to md5 hash: %v", log.BBError(err))
-		}
-		return fmt.Sprintf("%x", h.Sum(nil))
+		sum := sha256.Sum256([]byte(s + m.salt))
+		return hex.EncodeToString(sum[:])
 	}
 
 	var stringValue string
@@ -581,9 +578,9 @@ func (m *MD5Masker) Mask(data *MaskData) *v1pb.RowValue {
 }
 
 // Equal implements Masker.Equal.
-func (m *MD5Masker) Equal(other Masker) bool {
-	if otherMD5Masker, ok := other.(*MD5Masker); ok {
-		return m.salt == otherMD5Masker.salt
+func (m *SHA256Masker) Equal(other Masker) bool {
+	if otherSHA256Masker, ok := other.(*SHA256Masker); ok {
+		return m.salt == otherSHA256Masker.salt
 	}
 	return false
 }
@@ -662,12 +659,12 @@ func maskProtoValue(m Masker, value *structpb.Value) *structpb.Value {
 	return nil
 }
 
-func NewInnerOuterMasker(storeMaskerType storepb.Algorithm_InnerOuterMask_MaskType, prefixLen, suffixLen int32, substitution string) (*InnerOuterMasker, error) {
+func NewInnerOuterMasker(storeMaskerType storepb.MaskingAlgorithm_InnerOuterMask_MaskType, prefixLen, suffixLen int32, substitution string) (*InnerOuterMasker, error) {
 	var maskerType int32
 	switch storeMaskerType {
-	case storepb.Algorithm_InnerOuterMask_INNER:
+	case storepb.MaskingAlgorithm_InnerOuterMask_INNER:
 		maskerType = InnerOuterMaskerTypeInner
-	case storepb.Algorithm_InnerOuterMask_OUTER:
+	case storepb.MaskingAlgorithm_InnerOuterMask_OUTER:
 		maskerType = InnerOuterMaskerTypeOuter
 	default:
 		return nil, errors.Errorf("invalid masker type %s", storeMaskerType)
@@ -744,39 +741,25 @@ func (m *InnerOuterMasker) Mask(data *MaskData) *v1pb.RowValue {
 		unmaskedData = s
 	default:
 	}
-	if isDataNullOrBool {
+	runes := []rune(unmaskedData)
+	// A value the margins would show whole, a margin that cannot apply, or an
+	// unknown type is hidden entirely rather than returned as is.
+	if isDataNullOrBool || m.isMarginNegative() || int64(m.prefixLen)+int64(m.suffixLen) >= int64(len(runes)) {
 		return &v1pb.RowValue{
 			Kind: &v1pb.RowValue_StringValue{
-				StringValue: strings.Repeat(m.substitution, 6),
+				StringValue: m.fullMask(),
 			},
 		}
 	}
 
-	maskedData := ""
-	// Do nothing if the sum of the margin excced the length of the data.
-	// Reference: https://dev.mysql.com/doc/refman/5.7/en/data-masking-functions.html#function_mask-inner.
-	if !m.isMarginSumWithinRange(len([]rune(unmaskedData))) {
-		return &v1pb.RowValue{
-			Kind: &v1pb.RowValue_StringValue{
-				StringValue: unmaskedData,
-			},
-		}
-	}
-	// Return null value if either margin is negetive.
-	if m.isMarginNegetive() {
-		return &v1pb.RowValue{
-			Kind: &v1pb.RowValue_NullValue{},
-		}
-	}
-
+	var maskedData string
 	switch m.maskerType {
 	case InnerOuterMaskerTypeInner:
-		maskedData = m.maskInner([]rune(unmaskedData))
+		maskedData = m.maskInner(runes)
 	case InnerOuterMaskerTypeOuter:
-		maskedData = m.maskOuter([]rune(unmaskedData))
+		maskedData = m.maskOuter(runes)
 	default:
-		// For undefined or unknown masker types, return the original data unmasked
-		maskedData = unmaskedData
+		maskedData = m.fullMask()
 	}
 
 	return &v1pb.RowValue{
@@ -786,58 +769,27 @@ func (m *InnerOuterMasker) Mask(data *MaskData) *v1pb.RowValue {
 	}
 }
 
-// Return true if either margin is negetive.
-func (m *InnerOuterMasker) isMarginSumWithinRange(lenRange int) bool {
-	return m.prefixLen+m.suffixLen <= int32(lenRange)
+// fullMask is what replaces a value the margins cannot mask in part.
+func (m *InnerOuterMasker) fullMask() string {
+	if m.substitution == "" {
+		return DefaultFullMaskSubstitution
+	}
+	return strings.Repeat(m.substitution, 6)
 }
 
-// Return true if either margin is negetive.
-func (m *InnerOuterMasker) isMarginNegetive() bool {
-	return int(m.prefixLen) < 0 || int(m.suffixLen) < 0
+func (m *InnerOuterMasker) isMarginNegative() bool {
+	return m.prefixLen < 0 || m.suffixLen < 0
 }
 
+// maskInner keeps the prefix and suffix. It requires prefixLen + suffixLen < len(data).
 func (m *InnerOuterMasker) maskInner(data []rune) string {
-	maskedData := ""
-	maxSuffixLen := len(data) - int(m.prefixLen)
-	if maskLen := maxSuffixLen - int(m.suffixLen); maskLen > 0 {
-		builder := strings.Builder{}
-		if _, err := builder.WriteString(string(data[:m.prefixLen])); err != nil {
-			return ""
-		}
-		if _, err := builder.WriteString(strings.Repeat(m.substitution, maskLen)); err != nil {
-			return ""
-		}
-		if _, err := builder.WriteString(string(data[m.prefixLen+int32(maskLen):])); err != nil {
-			return ""
-		}
-		maskedData = builder.String()
-	} else {
-		maskedData = string(data)
-	}
-	return maskedData
+	maskLen := len(data) - int(m.prefixLen) - int(m.suffixLen)
+	return string(data[:m.prefixLen]) + strings.Repeat(m.substitution, maskLen) + string(data[len(data)-int(m.suffixLen):])
 }
 
+// maskOuter masks the prefix and suffix. It requires prefixLen + suffixLen < len(data).
 func (m *InnerOuterMasker) maskOuter(data []rune) string {
-	maskedData := ""
-	maxSuffixLen := len(data) - int(m.prefixLen)
-	if dataLen := maxSuffixLen - int(m.suffixLen); dataLen > 0 {
-		builder := strings.Builder{}
-		dataStartIdx := m.prefixLen
-		dataEndIdx := m.prefixLen + int32(dataLen)
-		if _, err := builder.WriteString(strings.Repeat(m.substitution, int(m.prefixLen))); err != nil {
-			return ""
-		}
-		if _, err := builder.WriteString(string(data[dataStartIdx:dataEndIdx])); err != nil {
-			return ""
-		}
-		if _, err := builder.WriteString(strings.Repeat(m.substitution, int(m.suffixLen))); err != nil {
-			return ""
-		}
-		maskedData = builder.String()
-	} else {
-		maskedData = strings.Repeat(m.substitution, len(data))
-	}
-	return maskedData
+	return strings.Repeat(m.substitution, int(m.prefixLen)) + string(data[m.prefixLen:len(data)-int(m.suffixLen)]) + strings.Repeat(m.substitution, int(m.suffixLen))
 }
 
 var _ Masker = (*InnerOuterMasker)(nil)

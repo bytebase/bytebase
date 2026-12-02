@@ -16,6 +16,7 @@ import {
   CEL_ATTRIBUTE_RESOURCE_DATABASE,
   CEL_ATTRIBUTE_RESOURCE_ENVIRONMENT_ID,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
+  CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
   CEL_ATTRIBUTE_RISK_LEVEL,
   CEL_ATTRIBUTE_STATEMENT_SQL_TYPE,
 } from "@/utils/cel-attributes";
@@ -91,7 +92,10 @@ vi.mock("@/utils/v1/cel", () => ({
 vi.mock("@/modules/cel", async () => ({
   ExprType: MockExprType,
   LogicalOperatorList: ["_&&_", "_||_"],
-  getOperatorListByFactor: () => ["_==_", "@in"],
+  getOperatorListByFactor: (factor: string) =>
+    factor === "resource.tags.bb.semantic_type"
+      ? ["_==_", "@is_set"]
+      : ["_==_", "@in"],
   isBooleanFactor: () => false,
   isCollectionOperator: (operator: string) =>
     operator === "@in" || operator === "@not_in",
@@ -100,6 +104,7 @@ vi.mock("@/modules/cel", async () => ({
   isConditionGroupExpr: (expr: { type: string }) =>
     expr.type === MockExprType.ConditionGroup,
   isNumberFactor: () => false,
+  isPresenceOperator: (operator: string) => operator === "@is_set",
   isRawStringExpr: (expr: { type: string }) =>
     expr.type === MockExprType.RawString,
   isStringFactor: () => true,
@@ -1542,6 +1547,37 @@ describe("ExprEditor", () => {
     expect(input?.className).toContain("focus:ring-0");
     expect(input?.className).toContain("focus:border-0");
     expect(input?.className).toContain("placeholder:text-control-placeholder");
+
+    unmount();
+  });
+
+  test("is set takes no value and keeps the delete action", async () => {
+    const onUpdate = vi.fn();
+    const { container, unmount } = renderIntoContainer(
+      <ExprEditor
+        expr={{
+          type: ExprType.ConditionGroup,
+          operator: "_&&_",
+          args: [
+            {
+              type: ExprType.Condition,
+              operator: "@is_set",
+              args: [CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE, ""],
+            },
+          ],
+        }}
+        factorList={[CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE]}
+        onUpdate={onUpdate}
+      />
+    );
+    await flushEffects();
+
+    expect(
+      container.querySelector('input[placeholder="cel.condition.input-value"]')
+    ).toBeNull();
+    expect(container.textContent).toContain("@is_set");
+    expect(container.querySelector("svg.lucide-trash-2")).not.toBeNull();
+    expect(onUpdate).not.toHaveBeenCalled();
 
     unmount();
   });

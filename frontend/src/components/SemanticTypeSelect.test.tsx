@@ -1,40 +1,29 @@
 import { create } from "@bufbuild/protobuf";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import {
-  AlgorithmSchema,
-  SemanticTypeSetting_SemanticTypeSchema,
-} from "@/types/proto-es/v1/setting_service_pb";
+import { CatalogTagSetting_SemanticTypeSchema } from "@/types/proto-es/v1/setting_service_pb";
 import { SemanticTypeOption, SemanticTypeSelect } from "./SemanticTypeSelect";
 
 const semanticTypes = [
-  create(SemanticTypeSetting_SemanticTypeSchema, {
-    id: "bb.default",
-    title: "Default",
-  }),
-  create(SemanticTypeSetting_SemanticTypeSchema, {
-    id: "bb.default-partial",
-    title: "Default Partial",
-  }),
-  create(SemanticTypeSetting_SemanticTypeSchema, {
-    id: "EMAIL",
+  create(CatalogTagSetting_SemanticTypeSchema, {
+    id: "bb.email",
     title: "Email",
     description: "Email address",
-    algorithm: create(AlgorithmSchema, {
-      mask: {
-        case: "fullMask",
-        value: { substitution: "*" },
-      },
-    }),
+  }),
+  create(CatalogTagSetting_SemanticTypeSchema, {
+    id: "bb.phone",
+    title: "Phone",
+  }),
+  create(CatalogTagSetting_SemanticTypeSchema, {
+    id: "employee_id",
+    title: "Employee ID",
+    description: "Internal employee number",
   }),
 ];
 
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
-  useTranslation: () => ({
-    t: (key: string, options?: { effect?: string }) =>
-      options?.effect ? `${key}: ${options.effect}` : key,
-  }),
+  useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 vi.mock("@/hooks/useSemanticTypes", () => ({
@@ -43,32 +32,28 @@ vi.mock("@/hooks/useSemanticTypes", () => ({
 
 afterEach(cleanup);
 
-test("shows built-in and configured semantic types with their masking descriptions", async () => {
+test("shows built-in and configured semantic types with their descriptions", async () => {
   render(
     <SemanticTypeSelect
-      value="bb.default"
+      value="bb.email"
       onValueChange={vi.fn()}
       aria-label="Semantic type"
     />
   );
 
   const select = screen.getByLabelText("Semantic type");
-  expect(select.textContent).toContain("Default");
-  expect(select.textContent).not.toContain("bb.default");
+  expect(select.textContent).toContain("Email");
+  expect(select.textContent).not.toContain("bb.email");
 
   fireEvent.click(select);
 
   expect(await screen.findByRole("listbox")).toHaveClass(
     "w-(--anchor-width)"
   );
+  expect(await screen.findByText("Email address")).toBeInTheDocument();
   expect(
-    await screen.findByText(
-      "dynamic.settings.sensitive-data.semantic-types.template.bb-default.algorithm.description"
-    )
-  ).toBeInTheDocument();
-  expect(screen.getByRole("option", { name: /Email/ })).toHaveTextContent(
-    "settings.sensitive-data.semantic-types.masking-effect: settings.sensitive-data.algorithms.full-mask.self"
-  );
+    screen.getByRole("option", { name: /Employee ID/ })
+  ).toHaveTextContent("Internal employee number");
 });
 
 test("uses the supplied empty label for a cleared semantic type", () => {
@@ -115,10 +100,9 @@ test.each(["focus", "hover"])(
     const { container } = render(
       <SemanticTypeOption semanticType={semanticTypes[2]} descriptionAsTooltip />
     );
-    const description =
-      "settings.sensitive-data.semantic-types.masking-effect: settings.sensitive-data.algorithms.full-mask.self";
+    const description = "Internal employee number";
 
-    expect(container.textContent).toBe("Email");
+    expect(container.textContent).toBe("Employee ID");
     expect(screen.queryByText(description)).not.toBeInTheDocument();
     const info = screen.getByRole("button", { name: "common.description" });
     expect(info).not.toHaveAttribute("tabindex", "-1");
@@ -133,29 +117,15 @@ test.each(["focus", "hover"])(
     }
 
     expect(await screen.findByText(description)).toBeVisible();
-    expect(container.textContent).toBe("Email");
+    expect(container.textContent).toBe("Employee ID");
   }
 );
-
-test("preserves a built-in type's computed description in tooltip mode", async () => {
-  render(
-    <SemanticTypeOption semanticType={semanticTypes[0]} descriptionAsTooltip />
-  );
-
-  fireEvent.focus(screen.getByRole("button", { name: "common.description" }));
-
-  expect(
-    await screen.findByText(
-      "dynamic.settings.sensitive-data.semantic-types.template.bb-default.algorithm.description"
-    )
-  ).toBeVisible();
-});
 
 test("wraps the full semantic type name in tooltip mode", () => {
   const title = "LongSemanticTypeName".repeat(8);
   render(
     <SemanticTypeOption
-      semanticType={create(SemanticTypeSetting_SemanticTypeSchema, {
+      semanticType={create(CatalogTagSetting_SemanticTypeSchema, {
         id: "CUSTOM",
         title,
         description: "Configured semantic type",
@@ -171,7 +141,7 @@ test("wraps the full semantic type name in tooltip mode", () => {
 test("does not show an empty description trigger", () => {
   render(
     <SemanticTypeOption
-      semanticType={create(SemanticTypeSetting_SemanticTypeSchema, {
+      semanticType={create(CatalogTagSetting_SemanticTypeSchema, {
         id: "CUSTOM",
         title: "Custom",
       })}

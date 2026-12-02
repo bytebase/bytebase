@@ -223,7 +223,7 @@ describe("getSkill", () => {
       '"mask email" supplies resource.column_name == "email"'
     );
     expect(guidance).toContain(
-      "Preserve named columns through scope/type questions"
+      "Preserve named columns through scope/algorithm questions"
     );
     expect(guidance).toContain(
       "Do not ask exact-name versus another pattern merely because broader matches are possible"
@@ -232,7 +232,10 @@ describe("getSkill", () => {
       "Clarify genuinely ambiguous categories, conflicting column identities, or unresolved table breadth"
     );
     expect(guidance).toContain(
-      "Never infer suffix, case-insensitive, or semantic-category matching"
+      "Never infer suffix, case-insensitive, or semantic-type matching"
+    );
+    expect(guidance).toContain(
+      "ambiguous between a column-name and a semantic-type predicate"
     );
   });
 
@@ -262,12 +265,13 @@ describe("getSkill", () => {
     });
     for (const invariant of [
       "missing requested type must not be replaced",
-      "md5-mask has no salt argument",
-      "non-overlapping slices",
-      "discriminated plain algorithm shape",
+      "it has no algorithm, so never ask for masking parameters",
+      "Built-in bb.* types are read-only",
+      "prepare_semantic_type_draft({title,description?})",
       "never replaces an active create/edit form or saves",
       "Do not prepare a rule referencing the new type before its save is verified",
-      "Creation does not assign the type to columns",
+      "Creation does not tag columns, mask anything",
+      "A new type tags no columns",
     ]) {
       expect(guidance).toContain(invariant);
     }
@@ -276,8 +280,9 @@ describe("getSkill", () => {
   test("uses the complete permission-aware runtime semantic type and scope choices", () => {
     const guidance = getSkill({ name: "data-masking", section: "rule" });
     expect(guidance).toContain("ask_masking_semantic_type()");
-    expect(guidance).toContain("all available semantic types");
-    expect(guidance).toContain("Do not rank, filter, or deduplicate");
+    expect(guidance).toContain("lists all types from fresh catalog tags");
+    expect(guidance).toContain("Do not rank, filter, deduplicate, or invent");
+    expect(guidance).toContain("When the masking algorithm is unresolved");
     expect(guidance).toContain("ask_masking_rule_scope");
     expect(guidance).toContain(
       "choose-project collects its project candidate inline in response.input"
@@ -300,14 +305,11 @@ describe("getSkill", () => {
       section: "semantic-type",
     });
     expect(guidance).toContain("prepare_semantic_type_draft");
-    expect(guidance).toContain(
-      "Duplicate titles and equivalent masking configurations are allowed"
-    );
-    expect(guidance).toContain("Never accept, ask for, or reveal a hash salt");
+    expect(guidance).toContain("Duplicate titles are allowed");
     expect(guidance).toContain("Open semantic type draft");
     expect(guidance).toContain("verify its actual saved ID");
     expect(guidance).toContain("semanticTypeId");
-    expect(guidance).toContain("resume the original confirmed rule scope");
+    expect(guidance).toContain("resume the original confirmed task");
     expect(guidance).not.toContain(
       "Create a custom semantic type only if another algorithm or configuration is needed"
     );
@@ -326,8 +328,8 @@ describe("getSkill", () => {
     expect(guidance).toContain("target audience");
     expect(guidance).toContain("desired visibility");
     expect(guidance).toContain("existing semantic type");
-    expect(guidance).toContain("Classifications are optional");
-    expect(guidance).toContain("global rule or a direct catalog assignment");
+    expect(guidance).toContain("Rules on tags match only tagged columns");
+    expect(guidance).toContain("Name-based rules need no tags");
     expect(guidance).toContain("Exemptions are optional");
     expect(guidance).toContain("one actionable step at a time");
   });
@@ -392,24 +394,24 @@ describe("getSkill", () => {
     expect(guidance).toContain("Re-read get_masking_overview");
   });
 
-  test("does not offer direct catalog assignment as an override for a matching global rule", () => {
+  test("explains first-match rules and that tags alone never mask", () => {
     const guidance = getSkill({ name: "data-masking" });
 
-    expect(guidance).toContain("first matching global rule takes precedence");
-    expect(guidance).toContain("when it supplies a semantic type ID");
-    expect(guidance).toContain("direct catalog assignment cannot override it");
     expect(guidance).toContain(
-      "fallback when global evaluation supplies no semantic type ID"
+      "Catalog tags describe data and never mask by themselves"
+    );
+    expect(guidance).toContain("the first match applies its algorithm");
+    expect(guidance).toContain("no match or Reveal leaves values unmasked");
+    expect(guidance).toContain(
+      "Tagging catalog columns never masks them by itself"
     );
     expect(guidance).toContain(
-      "confirm that no global rule assigns a semantic type to the target columns"
+      "effective as the highest on the column, table, schema, or database"
     );
     expect(guidance).toContain(
       "If global rule evidence is unavailable, explain that the effect remains unverified"
     );
-    expect(guidance).not.toContain(
-      "explicit column semantic type can take precedence"
-    );
+    expect(guidance).not.toContain("direct catalog assignment");
   });
 
   test("marks setup ready only with verified permissions, features, and prerequisite configuration", () => {
@@ -460,10 +462,12 @@ describe("getSkill", () => {
 
     expect(guidance).toContain("Do not write saved masking policy");
     expect(guidance).toContain("Never modify masking rules");
-    expect(guidance).toContain("catalog metadata");
+    expect(guidance).toContain("database catalog tags");
     expect(guidance).toContain("Never query or read real row values");
     expect(guidance).toContain("synthetic values");
-    expect(guidance).toContain("prefix and suffix cover the whole value");
+    expect(guidance).toContain(
+      "A value no longer than prefix plus suffix is replaced whole"
+    );
     expect(guidance).toContain(
       "exact target returned by get_masking_overview in this turn"
     );

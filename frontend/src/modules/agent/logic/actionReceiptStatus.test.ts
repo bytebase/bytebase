@@ -10,6 +10,7 @@ import {
 import { ApprovalStatus, IssueStatus } from "@/types/proto-es/v1/common_pb";
 import { IssueSchema } from "@/types/proto-es/v1/issue_service_pb";
 import {
+  MaskingAlgorithmSchema,
   MaskingExemptionPolicy_ExemptionSchema,
   MaskingRulePolicy_MaskingRuleSchema,
   PolicySchema,
@@ -46,7 +47,7 @@ const grant = create(AccessGrantSchema, {
 const grantReceipt = () => createAccessGrantActionReceipt(grant, 100)!;
 const rule = create(MaskingRulePolicy_MaskingRuleSchema, {
   id: "rule-1",
-  semanticType: "email",
+  algorithm: { mask: { case: "sha256Mask", value: { salt: "stored-salt" } } },
   condition: {
     title: "Edited rule",
     expression: 'resource.column_name == "email"',
@@ -253,10 +254,34 @@ describe("action receipt status", () => {
       [
         create(MaskingRulePolicy_MaskingRuleSchema, {
           ...rule,
-          semanticType: "phone",
+          algorithm: create(MaskingAlgorithmSchema, {
+            mask: { case: "fullMask", value: { substitution: "*" } },
+          }),
         }),
       ],
       "CHANGED",
+    ],
+    [
+      [
+        create(MaskingRulePolicy_MaskingRuleSchema, {
+          ...rule,
+          algorithm: create(MaskingAlgorithmSchema, {
+            mask: { case: "sha256Mask", value: { salt: "other-salt" } },
+          }),
+        }),
+      ],
+      "SAVED",
+    ],
+    [
+      [
+        create(MaskingRulePolicy_MaskingRuleSchema, {
+          ...rule,
+          algorithm: create(MaskingAlgorithmSchema, {
+            mask: { case: "sha256Mask", value: { salt: "" } },
+          }),
+        }),
+      ],
+      "SAVED",
     ],
     [
       [

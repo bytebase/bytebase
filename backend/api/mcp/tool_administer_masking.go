@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
@@ -26,7 +27,7 @@ import (
 const (
 	// maskingRulesApply is the fixed text of the masking form. It is one line,
 	// so it goes in the message whenever a line is left.
-	maskingRulesApply = "First matching rule decides; unmatched columns keep their own type."
+	maskingRulesApply = "First matching rule decides; unmatched columns are not masked."
 
 	// maskingRulesEffect is the change's effect on the user: masking applies to
 	// their own queries too.
@@ -48,27 +49,46 @@ var maskingRules = adminRules{
 // maskingRequestFields names them.
 const maskingRulesPath = "policy.masking_rule_policy.rules"
 
+// maskingAlgorithmPath is where a rule's algorithm sits in an
+// UpdatePolicyRequest.
+const maskingAlgorithmPath = maskingRulesPath + ".algorithm"
+
 // maskingRequestFields are the UpdatePolicyRequest fields the masking entry
 // takes: what the console's rule editor writes, and policy.enforce and
 // policy.resource_type, which GetPolicy returns and this write ignores. A
 // request that sets any other field is refused before the form, since the form
-// could not state it.
+// could not state it. That includes a SHA-256 salt, which the form never shows.
 var maskingRequestFields = map[string]bool{
-	"policy":                                   true,
-	"policy.name":                              true,
-	"policy.type":                              true,
-	"policy.enforce":                           true,
-	"policy.resource_type":                     true,
-	"policy.masking_rule_policy":               true,
-	maskingRulesPath:                           true,
-	maskingRulesPath + ".id":                   true,
-	maskingRulesPath + ".condition":            true,
-	maskingRulesPath + ".condition.expression": true,
-	maskingRulesPath + ".condition.title":      true,
-	maskingRulesPath + ".semantic_type":        true,
-	"update_mask":                              true,
-	"update_mask.paths":                        true,
-	"allow_missing":                            true,
+	"policy":                                                 true,
+	"policy.name":                                            true,
+	"policy.type":                                            true,
+	"policy.enforce":                                         true,
+	"policy.resource_type":                                   true,
+	"policy.masking_rule_policy":                             true,
+	maskingRulesPath:                                         true,
+	maskingRulesPath + ".id":                                 true,
+	maskingRulesPath + ".condition":                          true,
+	maskingRulesPath + ".condition.expression":               true,
+	maskingRulesPath + ".condition.title":                    true,
+	maskingAlgorithmPath:                                     true,
+	maskingAlgorithmPath + ".full_mask":                      true,
+	maskingAlgorithmPath + ".full_mask.substitution":         true,
+	maskingAlgorithmPath + ".range_mask":                     true,
+	maskingAlgorithmPath + ".range_mask.slices":              true,
+	maskingAlgorithmPath + ".range_mask.slices.start":        true,
+	maskingAlgorithmPath + ".range_mask.slices.end":          true,
+	maskingAlgorithmPath + ".range_mask.slices.substitution": true,
+	maskingAlgorithmPath + ".sha256_mask":                    true,
+	maskingAlgorithmPath + ".inner_outer_mask":               true,
+	maskingAlgorithmPath + ".inner_outer_mask.prefix_len":    true,
+	maskingAlgorithmPath + ".inner_outer_mask.suffix_len":    true,
+	maskingAlgorithmPath + ".inner_outer_mask.type":          true,
+	maskingAlgorithmPath + ".inner_outer_mask.substitution":  true,
+	maskingAlgorithmPath + ".default_partial_mask":           true,
+	maskingAlgorithmPath + ".reveal":                         true,
+	"update_mask":                                            true,
+	"update_mask.paths":                                      true,
+	"allow_missing":                                          true,
 }
 
 // maskingRulesChange is a request to replace the workspace's masking rules.
@@ -96,9 +116,9 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 		}), nil, nil
 	}
 
-	// Read on both rounds: the form describes the rules and types as stored now,
-	// and an answer is acted on only while they read as they did when the user
-	// was asked.
+	// Read on both rounds: the form describes the rules as stored now, and an
+	// answer is acted on only while they read as they did when the user was
+	// asked.
 	stored, found, err := s.readMaskingRules(ctx, change.confirmedResource())
 	if err != nil {
 		return formatToolError(err), nil, nil
@@ -110,11 +130,7 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 			Suggestion: "send the same request with allowMissing: true",
 		}), nil, nil
 	}
-	types, storedTypes, err := s.readSemanticTypes(ctx)
-	if err != nil {
-		return formatToolError(err), nil, nil
-	}
-	diff, err := diffMaskingRules(stored, change.request.GetPolicy().GetMaskingRulePolicy().GetRules(), types, link)
+	diff, err := diffMaskingRules(stored, change.request.GetPolicy().GetMaskingRulePolicy().GetRules(), link)
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
@@ -126,8 +142,8 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
-	digest := maskingFormDigest(form, change.request, stored, storedTypes)
-	if result := s.confirmAdminChange(ctx, req, change, digest, form, maskingRules, "the masking rules, the semantic types or this request"); result != nil {
+	digest := maskingFormDigest(form, change.request, stored)
+	if result := s.confirmAdminChange(ctx, req, change, digest, form, maskingRules, "the masking rules or this request"); result != nil {
 		return result, nil, nil
 	}
 
@@ -192,10 +208,17 @@ func parseMaskingRulesChange(body map[string]any, workspace, link string) (*mask
 	}
 	request.UpdateMask = &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}}
 	if field := unlistedField(request.ProtoReflect(), "", maskingRequestFields); field != "" {
+		if field == maskingAlgorithmPath+".sha256_mask.salt" {
+			return nil, &toolError{
+				Code:       "FIELD_NOT_SUPPORTED",
+				Message:    "the request sets a SHA-256 salt, which the confirmation form does not show",
+				Suggestion: "send sha256Mask with no salt, as GetPolicy returns it: a rule that keeps its id keeps its stored salt. Set a salt signed in to the Bytebase console: " + link,
+			}
+		}
 		return nil, &toolError{
 			Code:       "FIELD_NOT_SUPPORTED",
 			Message:    fmt.Sprintf("the request sets %s, which administer_workspace does not change", field),
-			Suggestion: "send policy.name, policy.type, updateMask, allowMissing and each rule's id, condition.expression, condition.title and semanticType only, or change the rules signed in to the Bytebase console: " + link,
+			Suggestion: "send policy.name, policy.type, updateMask, allowMissing and each rule's id, condition.expression, condition.title and algorithm only, or change the rules signed in to the Bytebase console: " + link,
 		}
 	}
 	if err := checkMaskingRules(request.GetPolicy().GetMaskingRulePolicy().GetRules()); err != nil {
@@ -230,13 +253,30 @@ func checkMaskingRules(rules []*v1pb.MaskingRulePolicy_MaskingRule) error {
 				Message:    fmt.Sprintf("rule %d has no condition", i+1),
 				Suggestion: "give each rule a condition.expression, the CEL the console's rule editor writes",
 			}
+		case rule.GetAlgorithm().GetMask() == nil:
+			return &toolError{
+				Code:       "INVALID_REQUEST",
+				Message:    fmt.Sprintf("rule %d has no algorithm", i+1),
+				Suggestion: "give each rule an algorithm: fullMask, rangeMask, sha256Mask, innerOuterMask, defaultPartialMask, or reveal {} to leave the columns it matches unmasked",
+			}
 		}
 		ids[rule.GetId()] = true
 		if _, err := common.ValidateMaskingRuleCELExpr(rule.GetCondition().GetExpression()); err != nil {
 			return &toolError{
 				Code:       "INVALID_REQUEST",
 				Message:    fmt.Sprintf("rule %d's condition %q is not a masking rule condition: %v", i+1, rule.GetCondition().GetExpression(), err),
-				Suggestion: "use the variables the masking rule condition takes, such as resource.environment_id, resource.database_name, resource.table_name and resource.column_name",
+				Suggestion: "use the variables the masking rule condition takes: resource.environment_id, resource.project_id, resource.instance_id, resource.database_name, resource.schema_name, resource.table_name, resource.column_name, resource.tags.bb.semantic_type and resource.tags.bb.level",
+			}
+		}
+		algorithm, err := storeAlgorithm(rule.GetAlgorithm())
+		if err != nil {
+			return err
+		}
+		if err := masker.ValidateAlgorithm(algorithm); err != nil {
+			return &toolError{
+				Code:       "INVALID_REQUEST",
+				Message:    fmt.Sprintf("rule %d's algorithm is not valid: %v", i+1, err),
+				Suggestion: "fix the algorithm as the message says",
 			}
 		}
 	}
@@ -263,57 +303,19 @@ func (s *Server) readMaskingRules(ctx context.Context, name string) ([]*v1pb.Mas
 	return policy.GetMaskingRulePolicy().GetRules(), true, nil
 }
 
-// readSemanticTypes reads the workspace's semantic types with the user's
-// permissions. A workspace that stores none has only the built-in types.
-func (s *Server) readSemanticTypes(ctx context.Context) (map[string]*storepb.SemanticTypeSetting_SemanticType, []*v1pb.SemanticTypeSetting_SemanticType, error) {
-	resp, err := s.apiRequest(ctx, v1connect.SettingServiceGetSettingProcedure, map[string]any{"name": common.SettingNamePrefix + v1pb.Setting_SEMANTIC_TYPES.String()})
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "failed to read the semantic types")
-	}
-	if resp.Status == http.StatusNotFound {
-		types, err := semanticTypesFromSetting(nil)
-		return types, nil, err
-	}
-	if err := checkAPIResponse(resp, "read the semantic types", "bb.settings.get"); err != nil {
-		return nil, nil, err
-	}
-	setting := &v1pb.Setting{}
-	if err := common.ProtojsonUnmarshaler.Unmarshal(resp.Body, setting); err != nil {
-		return nil, nil, errors.Wrap(err, "failed to parse the semantic types")
-	}
-	stored := setting.GetValue().GetSemanticType().GetTypes()
-	types, err := semanticTypesFromSetting(stored)
-	return types, stored, err
-}
-
-// semanticTypesFromSetting maps the semantic types masking reads by their ID:
-// the stored types and the built-in ones.
-func semanticTypesFromSetting(stored []*v1pb.SemanticTypeSetting_SemanticType) (map[string]*storepb.SemanticTypeSetting_SemanticType, error) {
-	converted := make([]*storepb.SemanticTypeSetting_SemanticType, 0, len(stored))
-	for _, semanticType := range stored {
-		c, err := storeSemanticType(semanticType)
-		if err != nil {
-			return nil, err
-		}
-		converted = append(converted, c)
-	}
-	types := make(map[string]*storepb.SemanticTypeSetting_SemanticType)
-	for _, semanticType := range masker.WithBuiltinSemanticTypes(converted) {
-		types[semanticType.GetId()] = semanticType
-	}
-	return types, nil
-}
-
-// storeSemanticType converts an API semantic type to the store's message,
+// storeAlgorithm converts an API masking algorithm to the store's message,
 // which has the same fields, so the masker builds it as masking does.
-func storeSemanticType(semanticType *v1pb.SemanticTypeSetting_SemanticType) (*storepb.SemanticTypeSetting_SemanticType, error) {
-	encoded, err := protojson.Marshal(semanticType)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to read a semantic type")
+func storeAlgorithm(algorithm *v1pb.MaskingAlgorithm) (*storepb.MaskingAlgorithm, error) {
+	stored := &storepb.MaskingAlgorithm{}
+	if algorithm == nil {
+		return stored, nil
 	}
-	stored := &storepb.SemanticTypeSetting_SemanticType{}
+	encoded, err := protojson.Marshal(algorithm)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to read a masking algorithm")
+	}
 	if err := common.ProtojsonUnmarshaler.Unmarshal(encoded, stored); err != nil {
-		return nil, errors.Wrap(err, "failed to read a semantic type")
+		return nil, errors.Wrap(err, "failed to read a masking algorithm")
 	}
 	return stored, nil
 }
@@ -328,10 +330,6 @@ type maskingRulesDiff struct {
 	// each whether it is new, changed or kept as stored.
 	requested []*v1pb.MaskingRulePolicy_MaskingRule
 	marks     []string
-	// types describe each rule's semantic type, and typeLabels memoizes how
-	// the form names each of them.
-	types      map[string]*storepb.SemanticTypeSetting_SemanticType
-	typeLabels map[string]string
 	// moves counts the kept rules the change lines call moved.
 	moves int
 	// conditions are the conditions of the stored and the requested rules, each
@@ -350,11 +348,12 @@ type maskingRulesDiff struct {
 // rules are; a kept rule must keep its stored ID, so the form states every
 // change the write makes.
 //
-// Masking gives a column the type of the first rule that matches it, and a
-// column no rule matches keeps its own type. So a removed or moved rule can
-// hand columns to a rule that masks them less, and so can a rule given a type
-// that is not a full mask; these changes say they can unmask data.
-func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, types map[string]*storepb.SemanticTypeSetting_SemanticType, link string) (*maskingRulesDiff, error) {
+// Masking applies the algorithm of the first rule that matches a column, and
+// leaves a column no rule matches unmasked. So a removed or moved rule can
+// hand columns to a rule that masks them less, or to none, and so can a rule
+// given an algorithm that is not a full mask; these changes say they can
+// unmask data.
+func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, link string) (*maskingRulesDiff, error) {
 	// The request cannot carry such a field, so the write would drop it unstated.
 	for _, rule := range stored {
 		if field := unlistedField(rule.ProtoReflect(), maskingRulesPath, maskingRequestFields); field != "" {
@@ -381,17 +380,29 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 			Suggestion: "keep one rule per condition",
 		}
 	}
-	for _, rule := range requested {
-		if before := storedByCondition[rule.GetCondition().GetExpression()]; before != nil && before.GetId() != rule.GetId() {
+	for i, rule := range requested {
+		condition := rule.GetCondition().GetExpression()
+		before := storedByCondition[condition]
+		if before != nil && before.GetId() != rule.GetId() {
 			return nil, &toolError{
 				Code:       "INVALID_REQUEST",
-				Message:    fmt.Sprintf("the rule for %q has the id %q, and the stored rule for that condition has the id %q", rule.GetCondition().GetExpression(), rule.GetId(), before.GetId()),
+				Message:    fmt.Sprintf("the rule for %q has the id %q, and the stored rule for that condition has the id %q", condition, rule.GetId(), before.GetId()),
 				Suggestion: "keep each stored rule's id, and give each new rule a new UUID",
+			}
+		}
+		// A stored condition is kept as it is, so a workspace whose rules
+		// predate the convention can still change its other rules.
+		if before == nil && hasUnflooredLevelCeiling(condition) {
+			return nil, &toolError{
+				Code: "INVALID_REQUEST",
+				Message: fmt.Sprintf("rule %d's condition %q bounds the level from above with no lower bound, so it also matches every column with no level: "+
+					"their resource.tags.bb.level is 0", i+1, condition),
+				Suggestion: "write the bound as resource.tags.bb.level > 0 && resource.tags.bb.level <= K, or change the rule signed in to the Bytebase console: " + link,
 			}
 		}
 	}
 
-	diff := &maskingRulesDiff{requested: requested, types: types}
+	diff := &maskingRulesDiff{requested: requested}
 	for _, rule := range stored {
 		diff.conditions = append(diff.conditions, rule.GetCondition().GetExpression())
 	}
@@ -410,7 +421,7 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 			continue
 		}
 		diff.changes = append(diff.changes, formChange{
-			text:   fmt.Sprintf("Remove, %s: %s", diff.typePhrase(rule.GetSemanticType()), diff.conditionText(condition)),
+			text:   fmt.Sprintf("Remove, %s: %s", algorithmPhrase(rule.GetAlgorithm()), diff.conditionText(condition)),
 			effect: true,
 		})
 	}
@@ -423,18 +434,18 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 			continue
 		}
 		requestedKept = append(requestedKept, condition)
-		// A type's masker is built once for every rule that gives the type.
-		entry, ok := kinds[rule.GetSemanticType()]
+		key := algorithmKey(rule.GetAlgorithm())
+		entry, ok := kinds[key]
 		if !ok {
-			entry = keptRule{kind: len(kinds), weak: !diff.masksEveryValue(rule.GetSemanticType())}
-			kinds[rule.GetSemanticType()] = entry
+			entry = keptRule{kind: len(kinds), weak: !masksEveryValue(rule.GetAlgorithm())}
+			kinds[key] = entry
 		}
 		entry.was = storedPlace[condition]
 		entry.name = func() string {
 			if rule.GetCondition().GetTitle() == "" {
-				return fmt.Sprintf("rule %d (%s)", i+1, diff.typePhrase(rule.GetSemanticType()))
+				return fmt.Sprintf("rule %d (%s)", i+1, algorithmPhrase(rule.GetAlgorithm()))
 			}
-			return fmt.Sprintf("%s (%s)", maskingRuleTitle(rule), diff.typePhrase(rule.GetSemanticType()))
+			return fmt.Sprintf("%s (%s)", maskingRuleTitle(rule), algorithmPhrase(rule.GetAlgorithm()))
 		}
 		entry.line = func(moved bool, passed string) string { return diff.keptRuleLine(before, rule, moved, i+1, passed) }
 		kept = append(kept, entry)
@@ -443,7 +454,7 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 	// either one moved, so each rule that traded order is priced as moved and
 	// the common order leaves the cheapest moves. Nothing comes before a
 	// masking form's rule list, so its changes have every row.
-	inPlace, moved, costs := keptRuleLines(kept, descriptionLines, typesPassed)
+	inPlace, moved, costs := keptRuleLines(kept, descriptionLines, algorithmsPassed)
 	inOrder := longestCommonOrder(storedKept, requestedKept, costs)
 	next := 0
 	for i, rule := range requested {
@@ -457,12 +468,12 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 			if title := rule.GetCondition().GetTitle(); title != "" {
 				line += fmt.Sprintf(" %q", title)
 			}
-			line += fmt.Sprintf(", %s: %s", diff.typePhrase(rule.GetSemanticType()), diff.conditionText(condition))
-			diff.changes = append(diff.changes, formChange{text: line, effect: !diff.masksEveryValue(rule.GetSemanticType())})
+			line += fmt.Sprintf(", %s: %s", algorithmPhrase(rule.GetAlgorithm()), diff.conditionText(condition))
+			diff.changes = append(diff.changes, formChange{text: line, effect: !masksEveryValue(rule.GetAlgorithm())})
 			diff.marks = append(diff.marks, "new")
 			continue
 		}
-		change := formChange{text: inPlace[next], effect: rule.GetSemanticType() != before.GetSemanticType() && !diff.masksEveryValue(rule.GetSemanticType())}
+		change := formChange{text: inPlace[next], effect: !proto.Equal(rule.GetAlgorithm(), before.GetAlgorithm()) && !masksEveryValue(rule.GetAlgorithm())}
 		if !inOrder[next] {
 			change = formChange{text: moved[next], effect: true}
 			diff.moves++
@@ -478,26 +489,26 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 	return diff, nil
 }
 
-// typesPassed counts the rules a masking rule's move passes. Only a full mask
-// hides every value, so a rule of another type with none is counted apart.
-var typesPassed = passedWords{same: "with the same type", weak: "with no full mask", other: "with other types"}
+// algorithmsPassed counts the rules a masking rule's move passes. Only a full
+// mask hides every value, so a rule with another algorithm is counted apart.
+var algorithmsPassed = passedWords{same: "with the same algorithm", weak: "with no full mask", other: "with other algorithms"}
 
 // keptRuleLine states how a kept rule changes, one clause per field the form
-// shows: the type, the place and the title. It is empty for a rule that does
-// not change. A move gives the rule's type, unless the line states a change of
-// it, and passed, what rulesPassed says of the rules it traded order with: the
-// first matching rule decides a column's mask, and the rule list under the
-// choice can be cut.
+// shows: the algorithm, the place and the title. It is empty for a rule that
+// does not change. A move gives the rule's algorithm, unless the line states a
+// change of it, and passed, what rulesPassed says of the rules it traded order
+// with: the first matching rule decides a column's mask, and the rule list
+// under the choice can be cut.
 func (d *maskingRulesDiff) keptRuleLine(before, rule *v1pb.MaskingRulePolicy_MaskingRule, moved bool, position int, passed string) string {
 	var clauses []string
-	typeChanged := rule.GetSemanticType() != before.GetSemanticType()
-	if typeChanged {
-		clauses = append(clauses, fmt.Sprintf("change type, %s to %s", d.typePhrase(before.GetSemanticType()), d.typePhrase(rule.GetSemanticType())))
+	algorithmChanged := !proto.Equal(rule.GetAlgorithm(), before.GetAlgorithm())
+	if algorithmChanged {
+		clauses = append(clauses, fmt.Sprintf("change algorithm, %s to %s", algorithmPhrase(before.GetAlgorithm()), algorithmPhrase(rule.GetAlgorithm())))
 	}
 	if moved {
 		clause := fmt.Sprintf("move to rule %d", position)
-		if !typeChanged {
-			clause += ", " + d.typePhrase(rule.GetSemanticType())
+		if !algorithmChanged {
+			clause += ", " + algorithmPhrase(rule.GetAlgorithm())
 		}
 		clauses = append(clauses, clause+passed)
 	}
@@ -511,67 +522,76 @@ func (d *maskingRulesDiff) keptRuleLine(before, rule *v1pb.MaskingRulePolicy_Mas
 	return fmt.Sprintf("%s%s: %s", strings.ToUpper(line[:1]), line[1:], d.conditionText(rule.GetCondition().GetExpression()))
 }
 
-// typePhrase names a rule's semantic type and what masking does with it. A
-// rule with no type still matches, and leaves each column it matches to the
-// column's own type.
-func (d *maskingRulesDiff) typePhrase(id string) string {
-	if id == "" {
-		return "no type (each column's own type)"
+// algorithmPhrase states a rule's algorithm with every setting an MCP session
+// reads, so two algorithms that mask differently read apart. A SHA-256 salt is
+// never read, and never shown. An algorithm that would leave values as they
+// are says so, except Reveal, whose name says it.
+func algorithmPhrase(algorithm *v1pb.MaskingAlgorithm) string {
+	var phrase string
+	switch m := algorithm.GetMask().(type) {
+	case *v1pb.MaskingAlgorithm_FullMask_:
+		phrase = "Full mask"
+		if substitution := m.FullMask.GetSubstitution(); substitution != "" {
+			phrase += fmt.Sprintf(" as %q", substitution)
+		}
+	case *v1pb.MaskingAlgorithm_RangeMask_:
+		var slices []string
+		for _, slice := range m.RangeMask.GetSlices() {
+			characters := fmt.Sprintf("characters %d-%d", slice.GetStart()+1, slice.GetEnd())
+			if slice.GetEnd() == slice.GetStart()+1 {
+				characters = fmt.Sprintf("character %d", slice.GetEnd())
+			}
+			slices = append(slices, fmt.Sprintf("%s as %q", characters, slice.GetSubstitution()))
+		}
+		phrase = "Range mask of no characters"
+		if len(slices) > 0 {
+			phrase = "Range mask of " + strings.Join(slices, " and ")
+		}
+	case *v1pb.MaskingAlgorithm_Sha256Mask:
+		phrase = "Hash (SHA-256)"
+	case *v1pb.MaskingAlgorithm_InnerOuterMask_:
+		io := m.InnerOuterMask
+		switch io.GetType() {
+		case v1pb.MaskingAlgorithm_InnerOuterMask_INNER:
+			phrase = fmt.Sprintf("Inner mask between the first %d and last %d characters as %q", io.GetPrefixLen(), io.GetSuffixLen(), io.GetSubstitution())
+		case v1pb.MaskingAlgorithm_InnerOuterMask_OUTER:
+			phrase = fmt.Sprintf("Outer mask of the first %d and last %d characters as %q", io.GetPrefixLen(), io.GetSuffixLen(), io.GetSubstitution())
+		default:
+			phrase = fmt.Sprintf("Inner/Outer mask of no type, %d and %d characters as %q", io.GetPrefixLen(), io.GetSuffixLen(), io.GetSubstitution())
+		}
+	case *v1pb.MaskingAlgorithm_DefaultPartialMask_:
+		phrase = "Partial mask"
+	case *v1pb.MaskingAlgorithm_Reveal_:
+		return "Reveal"
+	default:
+		phrase = "no algorithm"
 	}
-	semanticType, ok := d.types[id]
-	if !ok {
-		return fmt.Sprintf("%q (no such type, masks nothing)", id)
+	if m := algorithmMasker(algorithm); m == nil || !masker.MasksValues(m) {
+		phrase += " (masks nothing)"
 	}
-	// A stored type cannot take a built-in ID (masker.WithBuiltinSemanticTypes
-	// drops it), so the algorithm alone names a built-in type.
-	if id == masker.DefaultSemanticTypeID || id == masker.DefaultPartialSemanticTypeID {
-		return masker.AlgorithmName(semanticType.GetAlgorithm())
-	}
-	if d.typeLabels == nil {
-		d.typeLabels = d.customTypeLabels()
-	}
-	return d.typeLabels[id]
+	return phrase
 }
 
-// customTypeLabels names each stored type by its title and what masking does
-// with it. Two types can share both, and a rule can be given either, so each
-// of them is named with its ID as well.
-func (d *maskingRulesDiff) customTypeLabels() map[string]string {
-	labels, shared := make(map[string]string, len(d.types)), map[string]int{}
-	for id, semanticType := range d.types {
-		if id == masker.DefaultSemanticTypeID || id == masker.DefaultPartialSemanticTypeID {
-			continue
-		}
-		does := "masks nothing"
-		if m := d.typeMasker(id); m != nil && masker.MasksValues(m) {
-			does = masker.AlgorithmName(semanticType.GetAlgorithm())
-		}
-		labels[id] = fmt.Sprintf("%q (%s", semanticType.GetTitle(), does)
-		shared[labels[id]]++
-	}
-	for id, label := range labels {
-		if shared[label] > 1 {
-			label += fmt.Sprintf(", ID %q", id)
-		}
-		labels[id] = label + ")"
-	}
-	return labels
+// algorithmKey is the same for two algorithms that mask alike.
+func algorithmKey(algorithm *v1pb.MaskingAlgorithm) string {
+	encoded, _ := proto.MarshalOptions{Deterministic: true}.Marshal(algorithm)
+	return string(encoded)
 }
 
-// masksEveryValue reports whether the semantic type id hides every value of
-// the columns a rule gives it.
-func (d *maskingRulesDiff) masksEveryValue(id string) bool {
-	return masker.MasksEveryValue(d.typeMasker(id))
+// masksEveryValue reports whether algorithm hides every value of the columns
+// a rule masks with it.
+func masksEveryValue(algorithm *v1pb.MaskingAlgorithm) bool {
+	return masker.MasksEveryValue(algorithmMasker(algorithm))
 }
 
-// typeMasker returns the masker the semantic type id applies, or nil for no
-// type, an unknown one, or one whose algorithm masking cannot build.
-func (d *maskingRulesDiff) typeMasker(id string) masker.Masker {
-	semanticType, ok := d.types[id]
-	if id == "" || !ok {
+// algorithmMasker returns the masker algorithm applies, or nil for none or
+// one masking cannot build.
+func algorithmMasker(algorithm *v1pb.MaskingAlgorithm) masker.Masker {
+	stored, err := storeAlgorithm(algorithm)
+	if err != nil {
 		return nil
 	}
-	m, err := masker.ForSemanticType(semanticType)
+	m, err := masker.ForAlgorithm(stored)
 	if err != nil {
 		return nil
 	}
@@ -615,17 +635,17 @@ func maskingRulesForm(ctx context.Context, diff *maskingRulesDiff, link string) 
 }
 
 // maskingRuleSection is what the description says of the rules a change leaves.
-// Every line names its rule's type: the order decides which rule masks a
+// Every line names its rule's algorithm: the order decides which rule masks a
 // column. A kept rule, which no change line shows, gives its scope. A new or
 // changed one gives the CEL it stores, unless the description lists the
 // changes itself, right above it.
 func maskingRuleSection(diff *maskingRulesDiff) ruleSection {
 	if len(diff.requested) == 0 {
-		return ruleSection{empty: "No masking rule is left, so each column keeps its own semantic type."}
+		return ruleSection{empty: "No masking rule is left, so no column is masked."}
 	}
 	return ruleSection{name: "Masking rules", header: "The masking rules, in the order masking tries them:", total: len(diff.requested), rule: func(i int, listed bool) string {
 		rule := diff.requested[i]
-		line := fmt.Sprintf("%d. %s (%s), %s", i+1, maskingRuleTitle(rule), diff.marks[i], diff.typePhrase(rule.GetSemanticType()))
+		line := fmt.Sprintf("%d. %s (%s), %s", i+1, maskingRuleTitle(rule), diff.marks[i], algorithmPhrase(rule.GetAlgorithm()))
 		switch {
 		case diff.marks[i] == "kept":
 			line += ": " + diff.conditionText(rule.GetCondition().GetExpression())
@@ -638,14 +658,11 @@ func maskingRuleSection(diff *maskingRulesDiff) ruleSection {
 }
 
 // maskingFormDigest binds an answer to the form, the request, and the stored
-// rules and semantic types the form was built from, as an MCP session reads
-// them: SettingService.GetSetting returns it no MD5 salt. A type's other
-// settings show only as its algorithm's name, so the form alone does not
-// cover them.
-func maskingFormDigest(form *adminForm, request *v1pb.UpdatePolicyRequest, stored []*v1pb.MaskingRulePolicy_MaskingRule, types []*v1pb.SemanticTypeSetting_SemanticType) []byte {
+// rules the form was built from, as an MCP session reads them:
+// OrgPolicyService.GetPolicy returns it no SHA-256 salt.
+func maskingFormDigest(form *adminForm, request *v1pb.UpdatePolicyRequest, stored []*v1pb.MaskingRulePolicy_MaskingRule) []byte {
 	h := sha256.New()
 	_, _ = h.Write(adminFormDigest(form, request))
 	_, _ = h.Write(auth.MCPValueDigest(&v1pb.MaskingRulePolicy{Rules: stored}))
-	_, _ = h.Write(auth.MCPValueDigest(&v1pb.SemanticTypeSetting{Types: types}))
 	return h.Sum(nil)
 }

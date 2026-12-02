@@ -12,10 +12,13 @@ export interface MaskData {
   schema: string;
   table: string;
   column: string;
+  // Tables carry no semantic type.
   disableSemanticType?: boolean;
   semanticTypeId: string;
-  disableClassification?: boolean;
-  classificationId: string;
+  // Document fields (ObjectSchema nodes) carry no level.
+  disableLevel?: boolean;
+  // The bb.level attached to the target itself; 0 when none is.
+  level: number;
   target: MaskDataTarget;
 }
 

@@ -10,7 +10,7 @@ import "v1/annotation.proto";
 
 option go_package = "github.com/bytebase/bytebase/backend/generated-go/v1";
 
-// DatabaseCatalogService manages database schema metadata and classification.
+// DatabaseCatalogService manages the tags and labels attached to database objects.
 service DatabaseCatalogService {
   // Gets the catalog metadata for a database.
   // Permissions required: bb.databaseCatalogs.get
@@ -25,7 +25,7 @@ service DatabaseCatalogService {
     option (bytebase.v1.mcp_method_class) = READ;
   }
 
-  // Updates catalog metadata such as classifications and labels.
+  // Updates catalog metadata such as tags and labels.
   // Permissions required: bb.databaseCatalogs.update
   rpc UpdateDatabaseCatalog(UpdateDatabaseCatalogRequest) returns (DatabaseCatalog) {
     option (google.api.http) = {
@@ -65,8 +65,8 @@ message UpdateDatabaseCatalogRequest {
   // and AIP-161 forbids addressing one element of one.
   DatabaseCatalog catalog = 1 [(google.api.field_behavior) = REQUIRED];
 
-  // No allow_missing. A catalog is not independently creatable — it exists once
-  // its database is synced — so there is nothing for the flag to create.
+  // No allow_missing. Every database has a catalog, empty until updated, so
+  // there is nothing for the flag to create.
   reserved 2;
   reserved "allow_missing";
 }
@@ -85,6 +85,19 @@ message DatabaseCatalog {
 
   // The schemas in the database.
   repeated SchemaCatalog schemas = 2;
+
+  // The tags attached to the database, keyed by tag key. See ColumnCatalog.tags.
+  map<string, TagValue> tags = 3;
+}
+
+// The value of a catalog tag.
+message TagValue {
+  oneof value {
+    // The value of a "bb.semantic_type" or custom tag.
+    string string_value = 1;
+    // The value of a "bb.level" tag.
+    int32 int_value = 2;
+  }
 }
 
 // Schema metadata within a database.
@@ -94,6 +107,9 @@ message SchemaCatalog {
 
   // The tables in the schema.
   repeated TableCatalog tables = 2;
+
+  // The tags attached to the schema, keyed by tag key. See ColumnCatalog.tags.
+  map<string, TagValue> tags = 3;
 }
 
 // Table metadata within a schema.
@@ -113,23 +129,31 @@ message TableCatalog {
     ObjectSchema object_schema = 3;
   }
 
-  // The data classification level for this table.
-  string classification = 4;
+  reserved 4;
+  reserved "classification";
+
+  // The tags attached to the table, keyed by tag key. See ColumnCatalog.tags.
+  map<string, TagValue> tags = 5;
 }
 
 // Column metadata within a table.
 message ColumnCatalog {
+  reserved 2, 4;
+  reserved "semantic_type", "classification";
+
   // The column name.
   string name = 1;
-
-  // The semantic type describing the data purpose.
-  string semantic_type = 2;
 
   // User-defined labels for this column.
   map<string, string> labels = 3;
 
-  // The data classification level for this column.
-  string classification = 4;
+  // The tags attached to the column, keyed by tag key. Every key must be
+  // defined in settings/CATALOG_TAGS:
+  // - "bb.semantic_type": string_value, a semantic type ID. Columns only.
+  // - "bb.level": int_value, a sensitivity level. A column's effective level is
+  //   the highest level attached to it, its table, its schema, or its database.
+  // - "<custom_key>": string_value, one of the custom tag's allowed values.
+  map<string, TagValue> tags = 6;
 
   // Object schema for complex column types like JSON.
   optional ObjectSchema object_schema = 5;

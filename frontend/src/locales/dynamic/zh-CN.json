@@ -3,21 +3,45 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
-          "bb-default": {
-            "algorithm": {
-              "description": "所有值都将被屏蔽为“******”",
-              "title": "全遮掩"
-            },
-            "description": "遮掩全部数据",
-            "title": "全遮掩"
+          "bb-address": {
+            "description": "邮寄地址",
+            "title": "地址"
           },
-          "bb-default-partial": {
-            "algorithm": {
-              "description": "只保留中间的原始数据，并用“**”覆盖开头和结尾。\n例如，“address”将被屏蔽为“**dre**”。",
-              "title": "范围遮掩"
-            },
-            "description": "遮掩部分数据",
-            "title": "半遮掩"
+          "bb-birth_date": {
+            "description": "出生日期",
+            "title": "出生日期"
+          },
+          "bb-credit_card": {
+            "description": "支付卡号",
+            "title": "银行卡"
+          },
+          "bb-email": {
+            "description": "电子邮箱地址",
+            "title": "电子邮箱"
+          },
+          "bb-full_name": {
+            "description": "个人姓名",
+            "title": "姓名"
+          },
+          "bb-ip_address": {
+            "description": "IPv4 或 IPv6 地址",
+            "title": "IP 地址"
+          },
+          "bb-phone": {
+            "description": "电话号码",
+            "title": "电话"
+          },
+          "bb-secret": {
+            "description": "密码、令牌或密钥",
+            "title": "密钥"
+          },
+          "bb-sensitive": {
+            "description": "其他敏感数据",
+            "title": "敏感数据"
+          },
+          "bb-ssn": {
+            "description": "社会保障号或身份证号码",
+            "title": "身份证号"
           }
         }
       }

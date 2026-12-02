@@ -1,3 +1,4 @@
+import { create } from "@bufbuild/protobuf";
 import { renderHook } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import {
@@ -7,15 +8,18 @@ import {
   wrapAsGroup,
 } from "@/modules/cel";
 import { buildSelectorCapabilities } from "@/modules/cel/logic/agentPrompt";
+import { useAppStore } from "@/stores/app";
 import type { DatabaseResource } from "@/types";
+import { SettingSchema } from "@/types/proto-es/v1/setting_service_pb";
 import {
-  CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
   CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
   CEL_ATTRIBUTE_RESOURCE_DATABASE,
   CEL_ATTRIBUTE_RESOURCE_DATABASE_NAME,
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID,
   CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
+  CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL,
+  CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
 } from "@/utils/cel-attributes";
 import {
   buildMaskingExemption,
@@ -34,7 +38,8 @@ describe("getMaskingExemptionSelectorConfig", () => {
       CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
       CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
       CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
-      CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
+      CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
+      CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL,
     ]);
     expect([...config.factorOperatorOverrideMap]).toEqual([
       [CEL_ATTRIBUTE_RESOURCE_DATABASE, ["_==_", "@in"]],
@@ -49,10 +54,39 @@ describe("getMaskingExemptionSelectorConfig", () => {
       CEL_ATTRIBUTE_RESOURCE_DATABASE
     )!.length = 0;
     first.factorOperatorOverrideMap.clear();
-    expect(second.factorList).toHaveLength(5);
+    expect(second.factorList).toHaveLength(6);
     expect(
       second.factorOperatorOverrideMap.get(CEL_ATTRIBUTE_RESOURCE_DATABASE)
     ).toEqual(["_==_", "@in"]);
+  });
+});
+
+describe("useMaskingExemptionExprConfig", () => {
+  test("offers workspace semantic types and levels as tag values", () => {
+    useAppStore.getState().setSettingByName(
+      create(SettingSchema, {
+        name: "settings/CATALOG_TAGS",
+        value: {
+          value: {
+            case: "catalogTags",
+            value: {
+              semanticTypes: [{ id: "bb.email", title: "Email" }],
+              levels: [{ level: 1, title: "Public" }],
+            },
+          },
+        },
+      })
+    );
+    const { result } = renderHook(() =>
+      useMaskingExemptionExprConfig("projects/example")
+    );
+    const options = result.current.factorOptionConfigMap;
+    expect(
+      options.get(CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE)?.options
+    ).toEqual([{ label: "Email (bb.email)", value: "bb.email" }]);
+    expect(options.get(CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL)?.options).toEqual([
+      { label: "1 (Public)", value: "1" },
+    ]);
   });
 });
 

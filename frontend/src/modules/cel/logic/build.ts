@@ -21,6 +21,7 @@ import {
   isConditionGroupExpr,
   isEqualityExpr,
   isListMembershipExpr,
+  isPresenceExpr,
   isRawStringExpr,
   isStringExpr,
 } from "../types";
@@ -54,6 +55,12 @@ export const buildCELExpr = async (
     throw new Error(`unexpected type "${String(expr)}"`);
   };
   const convertCondition = (condition: ConditionExpr): CELExpr => {
+    if (isPresenceExpr(condition)) {
+      return wrapCallExpr("_!=_", [
+        wrapIdentExpr(condition.args[0]),
+        wrapConstExpr(""),
+      ]);
+    }
     if (isEqualityExpr(condition)) {
       const { operator, args } = condition;
       const [factor, value] = args;

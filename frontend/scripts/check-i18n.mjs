@@ -39,6 +39,10 @@ const DYNAMIC_PREFIXES = [
   "subscription.plan.",
   "subscription.purchase.cancel-dialog.reason.",
   "settings.sensitive-data.algorithms.",
+  // Validation messages returned as key literals by
+  // frontend/src/routes/workspace/catalog-tags/catalogTagsDraft.ts.
+  "settings.catalog-tags.error.",
+  "settings.sensitive-data.semantic-types.error.title-required",
   // SQL Editor theme anchor labels, rendered via t(`…anchor.${key}`) over a
   // key list in ThemeAnchorEditor.tsx, not as literal t("…") calls.
   "settings.general.workspace.sql-editor-theme.anchor.",

@@ -53,7 +53,9 @@
 - [store/database.proto](#store_database-proto)
     - [ColumnCatalog](#bytebase-store-ColumnCatalog)
     - [ColumnCatalog.LabelsEntry](#bytebase-store-ColumnCatalog-LabelsEntry)
+    - [ColumnCatalog.TagsEntry](#bytebase-store-ColumnCatalog-TagsEntry)
     - [DatabaseConfig](#bytebase-store-DatabaseConfig)
+    - [DatabaseConfig.TagsEntry](#bytebase-store-DatabaseConfig-TagsEntry)
     - [DatabaseMetadata](#bytebase-store-DatabaseMetadata)
     - [DatabaseMetadata.LabelsEntry](#bytebase-store-DatabaseMetadata-LabelsEntry)
     - [InstanceRoleMetadata](#bytebase-store-InstanceRoleMetadata)
@@ -62,7 +64,10 @@
     - [ObjectSchema.StructKind](#bytebase-store-ObjectSchema-StructKind)
     - [ObjectSchema.StructKind.PropertiesEntry](#bytebase-store-ObjectSchema-StructKind-PropertiesEntry)
     - [SchemaCatalog](#bytebase-store-SchemaCatalog)
+    - [SchemaCatalog.TagsEntry](#bytebase-store-SchemaCatalog-TagsEntry)
     - [TableCatalog](#bytebase-store-TableCatalog)
+    - [TableCatalog.TagsEntry](#bytebase-store-TableCatalog-TagsEntry)
+    - [TagValue](#bytebase-store-TagValue)
   
     - [ObjectSchema.Type](#bytebase-store-ObjectSchema-Type)
     - [SyncStatus](#bytebase-store-SyncStatus)
@@ -159,6 +164,14 @@
 - [store/policy.proto](#store_policy-proto)
     - [Binding](#bytebase-store-Binding)
     - [IamPolicy](#bytebase-store-IamPolicy)
+    - [MaskingAlgorithm](#bytebase-store-MaskingAlgorithm)
+    - [MaskingAlgorithm.DefaultPartialMask](#bytebase-store-MaskingAlgorithm-DefaultPartialMask)
+    - [MaskingAlgorithm.FullMask](#bytebase-store-MaskingAlgorithm-FullMask)
+    - [MaskingAlgorithm.InnerOuterMask](#bytebase-store-MaskingAlgorithm-InnerOuterMask)
+    - [MaskingAlgorithm.RangeMask](#bytebase-store-MaskingAlgorithm-RangeMask)
+    - [MaskingAlgorithm.RangeMask.Slice](#bytebase-store-MaskingAlgorithm-RangeMask-Slice)
+    - [MaskingAlgorithm.Reveal](#bytebase-store-MaskingAlgorithm-Reveal)
+    - [MaskingAlgorithm.SHA256Mask](#bytebase-store-MaskingAlgorithm-SHA256Mask)
     - [MaskingExemptionPolicy](#bytebase-store-MaskingExemptionPolicy)
     - [MaskingExemptionPolicy.Exemption](#bytebase-store-MaskingExemptionPolicy-Exemption)
     - [MaskingRulePolicy](#bytebase-store-MaskingRulePolicy)
@@ -171,6 +184,7 @@
     - [TagPolicy](#bytebase-store-TagPolicy)
     - [TagPolicy.TagsEntry](#bytebase-store-TagPolicy-TagsEntry)
   
+    - [MaskingAlgorithm.InnerOuterMask.MaskType](#bytebase-store-MaskingAlgorithm-InnerOuterMask-MaskType)
     - [Policy.Resource](#bytebase-store-Policy-Resource)
     - [Policy.Type](#bytebase-store-Policy-Type)
   
@@ -238,12 +252,6 @@
   
 - [store/setting.proto](#store_setting-proto)
     - [AISetting](#bytebase-store-AISetting)
-    - [Algorithm](#bytebase-store-Algorithm)
-    - [Algorithm.FullMask](#bytebase-store-Algorithm-FullMask)
-    - [Algorithm.InnerOuterMask](#bytebase-store-Algorithm-InnerOuterMask)
-    - [Algorithm.MD5Mask](#bytebase-store-Algorithm-MD5Mask)
-    - [Algorithm.RangeMask](#bytebase-store-Algorithm-RangeMask)
-    - [Algorithm.RangeMask.Slice](#bytebase-store-Algorithm-RangeMask-Slice)
     - [AppIMSetting](#bytebase-store-AppIMSetting)
     - [AppIMSetting.DingTalk](#bytebase-store-AppIMSetting-DingTalk)
     - [AppIMSetting.Feishu](#bytebase-store-AppIMSetting-Feishu)
@@ -252,11 +260,10 @@
     - [AppIMSetting.Slack](#bytebase-store-AppIMSetting-Slack)
     - [AppIMSetting.Teams](#bytebase-store-AppIMSetting-Teams)
     - [AppIMSetting.Wecom](#bytebase-store-AppIMSetting-Wecom)
-    - [DataClassificationSetting](#bytebase-store-DataClassificationSetting)
-    - [DataClassificationSetting.DataClassificationConfig](#bytebase-store-DataClassificationSetting-DataClassificationConfig)
-    - [DataClassificationSetting.DataClassificationConfig.ClassificationEntry](#bytebase-store-DataClassificationSetting-DataClassificationConfig-ClassificationEntry)
-    - [DataClassificationSetting.DataClassificationConfig.DataClassification](#bytebase-store-DataClassificationSetting-DataClassificationConfig-DataClassification)
-    - [DataClassificationSetting.DataClassificationConfig.Level](#bytebase-store-DataClassificationSetting-DataClassificationConfig-Level)
+    - [CatalogTagSetting](#bytebase-store-CatalogTagSetting)
+    - [CatalogTagSetting.CustomTag](#bytebase-store-CatalogTagSetting-CustomTag)
+    - [CatalogTagSetting.Level](#bytebase-store-CatalogTagSetting-Level)
+    - [CatalogTagSetting.SemanticType](#bytebase-store-CatalogTagSetting-SemanticType)
     - [EmailSetting](#bytebase-store-EmailSetting)
     - [EmailSetting.SMTPConfig](#bytebase-store-EmailSetting-SMTPConfig)
     - [EnvironmentSetting](#bytebase-store-EnvironmentSetting)
@@ -266,8 +273,6 @@
     - [MCPSetting](#bytebase-store-MCPSetting)
     - [SQLEditorThemeSetting](#bytebase-store-SQLEditorThemeSetting)
     - [SQLEditorThemeSetting.TokensEntry](#bytebase-store-SQLEditorThemeSetting-TokensEntry)
-    - [SemanticTypeSetting](#bytebase-store-SemanticTypeSetting)
-    - [SemanticTypeSetting.SemanticType](#bytebase-store-SemanticTypeSetting-SemanticType)
     - [SharePointSetting](#bytebase-store-SharePointSetting)
     - [SystemSetting](#bytebase-store-SystemSetting)
     - [WorkspaceApprovalSetting](#bytebase-store-WorkspaceApprovalSetting)
@@ -278,7 +283,6 @@
     - [WorkspaceProfileSetting.PasswordRestriction](#bytebase-store-WorkspaceProfileSetting-PasswordRestriction)
   
     - [AISetting.Provider](#bytebase-store-AISetting-Provider)
-    - [Algorithm.InnerOuterMask.MaskType](#bytebase-store-Algorithm-InnerOuterMask-MaskType)
     - [EmailSetting.SMTPConfig.Authentication](#bytebase-store-EmailSetting-SMTPConfig-Authentication)
     - [EmailSetting.SMTPConfig.Encryption](#bytebase-store-EmailSetting-SMTPConfig-Encryption)
     - [EmailSetting.Type](#bytebase-store-EmailSetting-Type)
@@ -1031,9 +1035,8 @@ It also reads last_attempt_at differently: for this kind the column is the windo
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name of the column. |
-| semantic_type | [string](#string) |  |  |
 | labels | [ColumnCatalog.LabelsEntry](#bytebase-store-ColumnCatalog-LabelsEntry) | repeated | The user labels for a column. |
-| classification | [string](#string) |  |  |
+| tags | [ColumnCatalog.TagsEntry](#bytebase-store-ColumnCatalog-TagsEntry) | repeated | The tags attached to the column, keyed by tag key: - &#34;bb.semantic_type&#34;: string_value, a semantic type ID (columns only). - &#34;bb.level&#34;: int_value, a sensitivity level. - &#34;&lt;custom_key&gt;&#34;: string_value, one of the custom tag&#39;s allowed values. |
 | object_schema | [ObjectSchema](#bytebase-store-ObjectSchema) | optional |  |
 
 
@@ -1057,6 +1060,22 @@ It also reads last_attempt_at differently: for this kind the column is the windo
 
 
 
+<a name="bytebase-store-ColumnCatalog-TagsEntry"></a>
+
+### ColumnCatalog.TagsEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [TagValue](#bytebase-store-TagValue) |  |  |
+
+
+
+
+
+
 <a name="bytebase-store-DatabaseConfig"></a>
 
 ### DatabaseConfig
@@ -1067,6 +1086,23 @@ It also reads last_attempt_at differently: for this kind the column is the windo
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  |  |
 | schemas | [SchemaCatalog](#bytebase-store-SchemaCatalog) | repeated | The schema_configs is the list of configs for schemas in a database. |
+| tags | [DatabaseConfig.TagsEntry](#bytebase-store-DatabaseConfig-TagsEntry) | repeated | The tags attached to the database, keyed by tag key. |
+
+
+
+
+
+
+<a name="bytebase-store-DatabaseConfig-TagsEntry"></a>
+
+### DatabaseConfig.TagsEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [TagValue](#bytebase-store-TagValue) |  |  |
 
 
 
@@ -1200,6 +1236,23 @@ InstanceRoleMetadata is the message for instance role.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The schema name. It is an empty string for databases without such concept such as MySQL. |
 | tables | [TableCatalog](#bytebase-store-TableCatalog) | repeated | The table_configs is the list of configs for tables in a schema. |
+| tags | [SchemaCatalog.TagsEntry](#bytebase-store-SchemaCatalog-TagsEntry) | repeated | The tags attached to the schema, keyed by tag key. |
+
+
+
+
+
+
+<a name="bytebase-store-SchemaCatalog-TagsEntry"></a>
+
+### SchemaCatalog.TagsEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [TagValue](#bytebase-store-TagValue) |  |  |
 
 
 
@@ -1217,7 +1270,39 @@ InstanceRoleMetadata is the message for instance role.
 | name | [string](#string) |  | The name of the table. |
 | columns | [ColumnCatalog](#bytebase-store-ColumnCatalog) | repeated | The column_configs is the ordered list of configs for columns in a table. |
 | object_schema | [ObjectSchema](#bytebase-store-ObjectSchema) | optional |  |
-| classification | [string](#string) |  |  |
+| tags | [TableCatalog.TagsEntry](#bytebase-store-TableCatalog-TagsEntry) | repeated | The tags attached to the table, keyed by tag key. |
+
+
+
+
+
+
+<a name="bytebase-store-TableCatalog-TagsEntry"></a>
+
+### TableCatalog.TagsEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [TagValue](#bytebase-store-TagValue) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-TagValue"></a>
+
+### TagValue
+TagValue is the value of a catalog tag.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| string_value | [string](#string) |  |  |
+| int_value | [int32](#int32) |  |  |
 
 
 
@@ -2644,6 +2729,126 @@ grant can gain fields without a schema migration.
 
 
 
+<a name="bytebase-store-MaskingAlgorithm"></a>
+
+### MaskingAlgorithm
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| full_mask | [MaskingAlgorithm.FullMask](#bytebase-store-MaskingAlgorithm-FullMask) |  |  |
+| range_mask | [MaskingAlgorithm.RangeMask](#bytebase-store-MaskingAlgorithm-RangeMask) |  |  |
+| inner_outer_mask | [MaskingAlgorithm.InnerOuterMask](#bytebase-store-MaskingAlgorithm-InnerOuterMask) |  |  |
+| default_partial_mask | [MaskingAlgorithm.DefaultPartialMask](#bytebase-store-MaskingAlgorithm-DefaultPartialMask) |  |  |
+| reveal | [MaskingAlgorithm.Reveal](#bytebase-store-MaskingAlgorithm-Reveal) |  |  |
+| sha256_mask | [MaskingAlgorithm.SHA256Mask](#bytebase-store-MaskingAlgorithm-SHA256Mask) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-MaskingAlgorithm-DefaultPartialMask"></a>
+
+### MaskingAlgorithm.DefaultPartialMask
+DefaultPartialMask masks the value with the built-in partial ranges.
+
+
+
+
+
+
+<a name="bytebase-store-MaskingAlgorithm-FullMask"></a>
+
+### MaskingAlgorithm.FullMask
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| substitution | [string](#string) |  | substitution is the string used to replace the original value, the max length of the string is 16 bytes. |
+
+
+
+
+
+
+<a name="bytebase-store-MaskingAlgorithm-InnerOuterMask"></a>
+
+### MaskingAlgorithm.InnerOuterMask
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| prefix_len | [int32](#int32) |  |  |
+| suffix_len | [int32](#int32) |  |  |
+| type | [MaskingAlgorithm.InnerOuterMask.MaskType](#bytebase-store-MaskingAlgorithm-InnerOuterMask-MaskType) |  |  |
+| substitution | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-MaskingAlgorithm-RangeMask"></a>
+
+### MaskingAlgorithm.RangeMask
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| slices | [MaskingAlgorithm.RangeMask.Slice](#bytebase-store-MaskingAlgorithm-RangeMask-Slice) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-MaskingAlgorithm-RangeMask-Slice"></a>
+
+### MaskingAlgorithm.RangeMask.Slice
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| start | [int32](#int32) |  | start is the start character index (0-based) of the original value, should be less than end. Uses character indices (not byte offsets) for display-oriented masking. Example: For &#34;你好world&#34;, character index 2 refers to &#39;w&#39; (the 3rd character). |
+| end | [int32](#int32) |  | end is the end character index (exclusive) of the original value. Uses character indices (not byte offsets) for display-oriented masking. |
+| substitution | [string](#string) |  | OriginalValue[start:end) would be replaced with substitution. |
+
+
+
+
+
+
+<a name="bytebase-store-MaskingAlgorithm-Reveal"></a>
+
+### MaskingAlgorithm.Reveal
+Reveal leaves the value as it is.
+
+
+
+
+
+
+<a name="bytebase-store-MaskingAlgorithm-SHA256Mask"></a>
+
+### MaskingAlgorithm.SHA256Mask
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| salt | [string](#string) |  | The salt appended to the value before hashing, so equal values do not hash to a guessable digest. |
+
+
+
+
+
+
 <a name="bytebase-store-MaskingExemptionPolicy"></a>
 
 ### MaskingExemptionPolicy
@@ -2706,7 +2911,7 @@ For example: resource.instance_id == &#34;local&#34; &amp;&amp; resource.databas
 | ----- | ---- | ----- | ----------- |
 | id | [string](#string) |  | A unique identifier for a node in UUID format. |
 | condition | [google.type.Expr](#google-type-Expr) |  |  |
-| semantic_type | [string](#string) |  |  |
+| algorithm | [MaskingAlgorithm](#bytebase-store-MaskingAlgorithm) |  |  |
 
 
 
@@ -2826,6 +3031,19 @@ wins: the project&#39;s if it has one, else the workspace&#39;s, else every rule
  
 
 
+<a name="bytebase-store-MaskingAlgorithm-InnerOuterMask-MaskType"></a>
+
+### MaskingAlgorithm.InnerOuterMask.MaskType
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| MASK_TYPE_UNSPECIFIED | 0 |  |
+| INNER | 1 |  |
+| OUTER | 2 |  |
+
+
+
 <a name="bytebase-store-Policy-Resource"></a>
 
 ### Policy.Resource
@@ -2911,7 +3129,6 @@ Project contains settings and configuration for a Bytebase project.
 | require_issue_approval | [bool](#bool) |  | Whether issue approval is required before proceeding with rollout. |
 | require_plan_check_no_error | [bool](#bool) |  | Whether to block rollout when plan check finds errors. |
 | allow_request_role | [bool](#bool) |  |  |
-| data_classification_config_id | [string](#string) |  | The data classification configuration ID for the project. |
 | allow_just_in_time_access | [bool](#bool) |  | Once enabled, users can request and use the just-in-time access in the SQL Editor. |
 | allow_last_plan_editor_approval | [bool](#bool) |  | Whether to allow the last Plan editor to approve a database change issue. |
 | export_setting | [Project.ExportSetting](#bytebase-store-Project-ExportSetting) |  | Destinations offered for this project&#39;s exports. |
@@ -3772,104 +3989,6 @@ All other settings live in per-workspace WORKSPACE_PROFILE.
 
 
 
-<a name="bytebase-store-Algorithm"></a>
-
-### Algorithm
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| full_mask | [Algorithm.FullMask](#bytebase-store-Algorithm-FullMask) |  |  |
-| range_mask | [Algorithm.RangeMask](#bytebase-store-Algorithm-RangeMask) |  |  |
-| md5_mask | [Algorithm.MD5Mask](#bytebase-store-Algorithm-MD5Mask) |  |  |
-| inner_outer_mask | [Algorithm.InnerOuterMask](#bytebase-store-Algorithm-InnerOuterMask) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-Algorithm-FullMask"></a>
-
-### Algorithm.FullMask
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| substitution | [string](#string) |  | substitution is the string used to replace the original value, the max length of the string is 16 bytes. |
-
-
-
-
-
-
-<a name="bytebase-store-Algorithm-InnerOuterMask"></a>
-
-### Algorithm.InnerOuterMask
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| prefix_len | [int32](#int32) |  |  |
-| suffix_len | [int32](#int32) |  |  |
-| type | [Algorithm.InnerOuterMask.MaskType](#bytebase-store-Algorithm-InnerOuterMask-MaskType) |  |  |
-| substitution | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-Algorithm-MD5Mask"></a>
-
-### Algorithm.MD5Mask
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| salt | [string](#string) |  | salt is the salt value to generate a different hash that with the word alone. |
-
-
-
-
-
-
-<a name="bytebase-store-Algorithm-RangeMask"></a>
-
-### Algorithm.RangeMask
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| slices | [Algorithm.RangeMask.Slice](#bytebase-store-Algorithm-RangeMask-Slice) | repeated | We store it as a repeated field to face the fact that the original value may have multiple parts should be masked. But frontend can be started with a single rule easily. |
-
-
-
-
-
-
-<a name="bytebase-store-Algorithm-RangeMask-Slice"></a>
-
-### Algorithm.RangeMask.Slice
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| start | [int32](#int32) |  | start is the start character index (0-based) of the original value, should be less than end. Uses character indices (not byte offsets) for display-oriented masking. Example: For &#34;你好world&#34;, character index 2 refers to &#39;w&#39; (the 3rd character). |
-| end | [int32](#int32) |  | end is the end character index (exclusive) of the original value. Uses character indices (not byte offsets) for display-oriented masking. |
-| substitution | [string](#string) |  | OriginalValue[start:end) would be replaced with substitution. |
-
-
-
-
-
-
 <a name="bytebase-store-AppIMSetting"></a>
 
 ### AppIMSetting
@@ -4004,82 +4123,69 @@ All other settings live in per-workspace WORKSPACE_PROFILE.
 
 
 
-<a name="bytebase-store-DataClassificationSetting"></a>
+<a name="bytebase-store-CatalogTagSetting"></a>
 
-### DataClassificationSetting
+### CatalogTagSetting
+CatalogTagSetting defines the tags that database catalogs attach to their
+databases, schemas, tables, and columns.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| semantic_types | [CatalogTagSetting.SemanticType](#bytebase-store-CatalogTagSetting-SemanticType) | repeated | The custom semantic types. Built-in &#34;bb.&#34; types are not stored. |
+| levels | [CatalogTagSetting.Level](#bytebase-store-CatalogTagSetting-Level) | repeated |  |
+| custom_tags | [CatalogTagSetting.CustomTag](#bytebase-store-CatalogTagSetting-CustomTag) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-CatalogTagSetting-CustomTag"></a>
+
+### CatalogTagSetting.CustomTag
 
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| configs | [DataClassificationSetting.DataClassificationConfig](#bytebase-store-DataClassificationSetting-DataClassificationConfig) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-DataClassificationSetting-DataClassificationConfig"></a>
-
-### DataClassificationSetting.DataClassificationConfig
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| id | [string](#string) |  | id is the uuid for classification. Each project can chose one classification config. |
+| key | [string](#string) |  | The tag key. It is non-empty, contains no &#34;.&#34;, and is not &#34;bb&#34;. |
 | title | [string](#string) |  |  |
-| levels | [DataClassificationSetting.DataClassificationConfig.Level](#bytebase-store-DataClassificationSetting-DataClassificationConfig-Level) | repeated | levels is user defined level list for classification. |
-| classification | [DataClassificationSetting.DataClassificationConfig.ClassificationEntry](#bytebase-store-DataClassificationSetting-DataClassificationConfig-ClassificationEntry) | repeated | classification is the id - DataClassification map. The id should in [0-9]&#43;-[0-9]&#43;-[0-9]&#43; format. |
+| allowed_values | [string](#string) | repeated | The values the tag accepts: non-empty, distinct strings. |
 
 
 
 
 
 
-<a name="bytebase-store-DataClassificationSetting-DataClassificationConfig-ClassificationEntry"></a>
+<a name="bytebase-store-CatalogTagSetting-Level"></a>
 
-### DataClassificationSetting.DataClassificationConfig.ClassificationEntry
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| key | [string](#string) |  |  |
-| value | [DataClassificationSetting.DataClassificationConfig.DataClassification](#bytebase-store-DataClassificationSetting-DataClassificationConfig-DataClassification) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-DataClassificationSetting-DataClassificationConfig-DataClassification"></a>
-
-### DataClassificationSetting.DataClassificationConfig.DataClassification
+### CatalogTagSetting.Level
 
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| id | [string](#string) |  | id is the classification id in [0-9]&#43;-[0-9]&#43;-[0-9]&#43; format. |
+| level | [int32](#int32) |  | The sensitivity rank. Levels are unique and consecutive from 1, and a higher level is more sensitive. |
 | title | [string](#string) |  |  |
-| level | [int32](#int32) | optional | The sensitivity level. Maps to Level.level. |
 
 
 
 
 
 
-<a name="bytebase-store-DataClassificationSetting-DataClassificationConfig-Level"></a>
+<a name="bytebase-store-CatalogTagSetting-SemanticType"></a>
 
-### DataClassificationSetting.DataClassificationConfig.Level
+### CatalogTagSetting.SemanticType
 
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
+| id | [string](#string) |  | The ID that catalogs attach as the &#34;bb.semantic_type&#34; tag value. The &#34;bb.&#34; prefix is reserved for built-in types. |
 | title | [string](#string) |  |  |
-| level | [int32](#int32) |  | The numeric level for ordering. Higher = more sensitive. |
+| description | [string](#string) |  |  |
+| icon | [string](#string) |  | The icon, either an emoji or a base64 encoded image. |
 
 
 
@@ -4236,40 +4342,6 @@ sign-in configuration.
 | ----- | ---- | ----- | ----------- |
 | key | [string](#string) |  |  |
 | value | [google.type.Color](#google-type-Color) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-SemanticTypeSetting"></a>
-
-### SemanticTypeSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| types | [SemanticTypeSetting.SemanticType](#bytebase-store-SemanticTypeSetting-SemanticType) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-SemanticTypeSetting-SemanticType"></a>
-
-### SemanticTypeSetting.SemanticType
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| id | [string](#string) |  | id is the uuid for semantic type. |
-| title | [string](#string) |  | the title of the semantic type, it should not be empty. |
-| description | [string](#string) |  | the description of the semantic type, it can be empty. |
-| algorithm | [Algorithm](#bytebase-store-Algorithm) |  |  |
-| icon | [string](#string) |  | icon is the icon for semantic type, it can be emoji or base64 encoded image. |
 
 
 
@@ -4450,19 +4522,6 @@ SharePoint.
 
 
 
-<a name="bytebase-store-Algorithm-InnerOuterMask-MaskType"></a>
-
-### Algorithm.InnerOuterMask.MaskType
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| MASK_TYPE_UNSPECIFIED | 0 |  |
-| INNER | 1 |  |
-| OUTER | 2 |  |
-
-
-
 <a name="bytebase-store-EmailSetting-SMTPConfig-Authentication"></a>
 
 ### EmailSetting.SMTPConfig.Authentication
@@ -4531,12 +4590,11 @@ Capability is the ceiling: a session runs at this level or lower.
 | WORKSPACE_APPROVAL | 3 |  |
 | APP_IM | 4 |  |
 | AI | 5 |  |
-| DATA_CLASSIFICATION | 6 |  |
-| SEMANTIC_TYPES | 7 |  |
 | ENVIRONMENT | 8 |  |
 | EMAIL | 9 |  |
 | MCP | 10 |  |
 | EXPORT | 11 |  |
+| CATALOG_TAGS | 12 |  |
 
 
 

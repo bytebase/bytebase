@@ -23,9 +23,8 @@ import {
   PROJECT_V1_ROUTE_PLAN_ROLLOUT_TASK,
   PROJECT_V1_ROUTE_PLANS,
   PROJECT_V1_ROUTE_SETTINGS,
-  WORKSPACE_ROUTE_DATA_CLASSIFICATION,
+  WORKSPACE_ROUTE_CATALOG_TAGS,
   WORKSPACE_ROUTE_GLOBAL_MASKING,
-  WORKSPACE_ROUTE_SEMANTIC_TYPES,
 } from "@/app/router/handles";
 import {
   getCurrentAgentPageResource,
@@ -120,8 +119,7 @@ describe("resolveChatContext", () => {
 describe("resolveAgentPageResource", () => {
   test.each([
     [WORKSPACE_ROUTE_GLOBAL_MASKING, "global-masking"],
-    [WORKSPACE_ROUTE_SEMANTIC_TYPES, "semantic-types"],
-    [WORKSPACE_ROUTE_DATA_CLASSIFICATION, "data-classification"],
+    [WORKSPACE_ROUTE_CATALOG_TAGS, "catalog-tags"],
   ])("detects workspace masking context on %s", (name, kind) => {
     expect(resolveAgentPageResource(detailRoute(name, {}))).toEqual({ kind });
   });

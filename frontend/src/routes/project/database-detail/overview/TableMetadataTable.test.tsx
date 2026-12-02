@@ -3,9 +3,17 @@ import type {
   InputHTMLAttributes,
   ReactNode,
 } from "react";
-import { act, createElement } from "react";
+import {
+  act,
+  Children,
+  createContext,
+  createElement,
+  isValidElement,
+  useContext,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { getLevelTag, withLevelTag } from "@/lib/sensitive-data/catalogTags";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
@@ -18,6 +26,7 @@ import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 const mocks = vi.hoisted(() => ({
   useTranslation: vi.fn(() => ({
     t: (key: string) => key,
+    i18n: { exists: () => false },
   })),
   useDatabaseCatalog: vi.fn(),
   getTableCatalog: vi.fn(),
@@ -26,7 +35,6 @@ const mocks = vi.hoisted(() => ({
   getDatabaseEngine: vi.fn(() => Engine.POSTGRES),
   getDatabaseProject: vi.fn(() => ({
     name: "projects/proj1",
-    dataClassificationConfigId: "classification-config",
   })),
   bytesToString: vi.fn((value: number) => `${value} B`),
   getInstanceResource: vi.fn(() => ({
@@ -39,9 +47,7 @@ const mocks = vi.hoisted(() => ({
   hasWorkspacePermissionV2: vi.fn(() => true),
   getOrFetchSettingByName: vi.fn(),
   getSettingByName: vi.fn(),
-  getProjectClassification: vi.fn(),
   hasFeature: vi.fn(() => true),
-  instanceMissingLicense: vi.fn(() => false),
   updateDatabaseCatalog: vi.fn(),
 }));
 
@@ -60,10 +66,7 @@ vi.mock("@/stores/app", () => {
   const getState = () => ({
     getOrFetchSettingByName: mocks.getOrFetchSettingByName,
     getSettingByName: mocks.getSettingByName,
-    getProjectClassification: mocks.getProjectClassification,
     hasFeature: mocks.hasFeature,
-    hasInstanceFeature: () => mocks.featureToRef().value,
-    instanceMissingLicense: mocks.instanceMissingLicense,
     updateDatabaseCatalog: mocks.updateDatabaseCatalog,
   });
   return {
@@ -190,6 +193,58 @@ vi.mock("@/components/ui/table", () => ({
   ),
 }));
 
+vi.mock("@/components/ui/select", () => {
+  const textOf = (node: ReactNode): string =>
+    Children.toArray(node)
+      .map((child) =>
+        isValidElement<{ children?: ReactNode }>(child)
+          ? textOf(child.props.children)
+          : String(child)
+      )
+      .join("");
+  const SelectContext = createContext<{
+    value?: string;
+    onValueChange?: (value: string) => void;
+  }>({});
+  return {
+    Select: ({
+      value,
+      onValueChange,
+      children,
+    }: {
+      value?: string;
+      onValueChange?: (value: string) => void;
+      children: ReactNode;
+    }) => (
+      <SelectContext.Provider value={{ value, onValueChange }}>
+        {children}
+      </SelectContext.Provider>
+    ),
+    SelectTrigger: ({ children }: { children: ReactNode }) => (
+      <div>{children}</div>
+    ),
+    SelectValue: () => null,
+    SelectContent: ({ children }: { children: ReactNode }) => {
+      const { value, onValueChange } = useContext(SelectContext);
+      return (
+        <select
+          value={value}
+          onChange={(event) => onValueChange?.(event.target.value)}
+        >
+          {children}
+        </select>
+      );
+    },
+    SelectItem: ({
+      value,
+      children,
+    }: {
+      value: string;
+      children: ReactNode;
+    }) => <option value={value}>{textOf(children)}</option>,
+  };
+});
+
 vi.mock("@/components/FeatureAttention", () => ({
   FeatureAttention: ({ feature }: { feature: PlanFeature }) => (
     <div>{PlanFeature[feature]}</div>
@@ -240,6 +295,26 @@ const press = (element: HTMLElement) => {
   });
 };
 
+const changeSelect = (select: HTMLSelectElement, value: string) => {
+  act(() => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      HTMLSelectElement.prototype,
+      "value"
+    );
+    descriptor?.set?.call(select, value);
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+};
+
+const auditRow = {
+  name: "audit",
+  rowCount: 0,
+  dataSize: 128n,
+  indexSize: 64n,
+  comment: "audit table",
+  partitions: [],
+} as never;
+
 const keydown = (element: HTMLElement, key: string) => {
   act(() => {
     element.dispatchEvent(
@@ -262,12 +337,13 @@ beforeEach(async () => {
   mocks.useTranslation.mockReset();
   mocks.useTranslation.mockReturnValue({
     t: (key: string) => key,
+    i18n: { exists: () => false },
   });
   mocks.useDatabaseCatalog.mockReset();
-  mocks.useDatabaseCatalog.mockReturnValue({ schemas: [] });
+  mocks.useDatabaseCatalog.mockReturnValue({ tags: {}, schemas: [] });
   mocks.getTableCatalog.mockReset();
   mocks.getTableCatalog.mockReturnValue({
-    classification: "PII",
+    tags: withLevelTag({}, 1),
   });
   mocks.featureToRef.mockReset();
   mocks.featureToRef.mockReturnValue({ value: true });
@@ -276,7 +352,6 @@ beforeEach(async () => {
   mocks.getDatabaseProject.mockReset();
   mocks.getDatabaseProject.mockReturnValue({
     name: "projects/proj1",
-    dataClassificationConfigId: "classification-config",
   });
   mocks.bytesToString.mockReset();
   mocks.bytesToString.mockImplementation((value: number) => `${value} B`);
@@ -295,22 +370,28 @@ beforeEach(async () => {
   mocks.hasWorkspacePermissionV2.mockReturnValue(true);
   mocks.getOrFetchSettingByName.mockReset();
   mocks.getSettingByName.mockReset();
-  mocks.getProjectClassification.mockReset();
-  mocks.getProjectClassification.mockReturnValue({
-    id: "classification-config",
-    levels: [
-      { level: 1, title: "Level 1" },
-      { level: 2, title: "Level 2" },
-    ],
-    classification: {
-      PII: { id: "PII", title: "PII", level: 1 },
-      CONFIDENTIAL: {
-        id: "CONFIDENTIAL",
-        title: "Confidential",
-        level: 2,
-      },
-    },
-  });
+  mocks.hasFeature.mockReset();
+  mocks.hasFeature.mockReturnValue(true);
+  mocks.getSettingByName.mockImplementation((name: Setting_SettingName) =>
+    name === Setting_SettingName.CATALOG_TAGS
+      ? {
+          value: {
+            value: {
+              case: "catalogTags",
+              value: {
+                semanticTypes: [],
+                levels: [
+                  { level: 1, title: "Level 1" },
+                  { level: 2, title: "Level 2" },
+                  { level: 3, title: "Level 3" },
+                ],
+                customTags: [],
+              },
+            },
+          },
+        }
+      : undefined
+  );
   mocks.updateTableCatalog.mockReset();
   mocks.updateTableCatalog.mockResolvedValue(undefined);
 
@@ -355,22 +436,13 @@ describe("TableMetadataTable", () => {
     unmount();
   });
 
-  test("clicking the classification icon does not trigger row open", async () => {
+  test("changing the table level does not trigger row open", async () => {
     const onRowClick = vi.fn();
     const { container, render, unmount } = renderIntoContainer(
       createElement(TableMetadataTable, {
         database: makeDatabase(),
         schemaName: "public",
-        rows: [
-          {
-            name: "audit",
-            rowCount: 0,
-            dataSize: 128n,
-            indexSize: 64n,
-            comment: "audit table",
-            partitions: [],
-          } as never,
-        ],
+        rows: [auditRow],
         onRowClick,
       })
     );
@@ -378,18 +450,16 @@ describe("TableMetadataTable", () => {
     render();
     await flush();
 
-    const editButton = container.querySelector(
-      '[data-testid="table-row-classification-audit-edit"]'
-    );
-    expect(editButton).not.toBeNull();
+    expect(container.textContent).toContain("database.catalog-tags.level");
+    const actionRegion = container.querySelector(
+      '[data-testid="table-row-level-audit-action"]'
+    ) as HTMLElement;
+    const select = actionRegion.querySelector("select") as HTMLSelectElement;
+    expect(select.value).toBe("1");
 
-    press(editButton as HTMLElement);
-    await flush();
-    click(
-      container.querySelector(
-        '[data-testid="classification-option-CONFIDENTIAL"]'
-      ) as HTMLElement
-    );
+    press(select);
+    keydown(select, "Enter");
+    changeSelect(select, "2");
     await flush();
 
     expect(mocks.updateTableCatalog).toHaveBeenCalledWith(
@@ -397,86 +467,59 @@ describe("TableMetadataTable", () => {
         database: "instances/inst1/databases/db",
         schema: "public",
         table: "audit",
-        tableCatalog: { classification: "CONFIDENTIAL" },
       })
     );
+    const { tableCatalog } = mocks.updateTableCatalog.mock.calls[0][0] as {
+      tableCatalog: { tags: Parameters<typeof getLevelTag>[0] };
+    };
+    expect(getLevelTag(tableCatalog.tags)).toBe(2);
     expect(onRowClick).not.toHaveBeenCalled();
     expect(mocks.getOrFetchSettingByName).toHaveBeenCalledWith(
-      Setting_SettingName.DATA_CLASSIFICATION,
+      Setting_SettingName.CATALOG_TAGS,
       true
     );
 
     unmount();
   });
 
-  test("clicking the classification action region does not trigger row open", async () => {
-    const onRowClick = vi.fn();
+  test("shows the effective level inherited from the database", async () => {
+    mocks.useDatabaseCatalog.mockReturnValue({
+      tags: withLevelTag({}, 3),
+      schemas: [],
+    });
     const { container, render, unmount } = renderIntoContainer(
       createElement(TableMetadataTable, {
         database: makeDatabase(),
         schemaName: "public",
-        rows: [
-          {
-            name: "audit",
-            rowCount: 0,
-            dataSize: 128n,
-            indexSize: 64n,
-            comment: "audit table",
-            partitions: [],
-          } as never,
-        ],
-        onRowClick,
+        rows: [auditRow],
       })
     );
 
     render();
     await flush();
 
-    const actionRegion = container.querySelector(
-      '[data-testid="table-row-classification-audit-action"]'
+    expect(container.textContent).toContain(
+      "database.catalog-tags.effective-level3 (Level 3)"
     );
-    expect(actionRegion).not.toBeNull();
-
-    press(actionRegion as HTMLElement);
-    await flush();
-
-    expect(onRowClick).not.toHaveBeenCalled();
 
     unmount();
   });
 
-  test("pressing enter on the classification edit button does not trigger row open", async () => {
-    const onRowClick = vi.fn();
+  test("shows the level read-only without the Enterprise feature", async () => {
+    mocks.hasFeature.mockReturnValue(false);
     const { container, render, unmount } = renderIntoContainer(
       createElement(TableMetadataTable, {
         database: makeDatabase(),
         schemaName: "public",
-        rows: [
-          {
-            name: "audit",
-            rowCount: 0,
-            dataSize: 128n,
-            indexSize: 64n,
-            comment: "audit table",
-            partitions: [],
-          } as never,
-        ],
-        onRowClick,
+        rows: [auditRow],
       })
     );
 
     render();
     await flush();
 
-    const editButton = container.querySelector(
-      '[data-testid="table-row-classification-audit-edit"]'
-    );
-    expect(editButton).not.toBeNull();
-
-    keydown(editButton as HTMLElement, "Enter");
-    await flush();
-
-    expect(onRowClick).not.toHaveBeenCalled();
+    expect(container.querySelector("select")).toBeNull();
+    expect(container.textContent).toContain("1 (Level 1)");
 
     unmount();
   });

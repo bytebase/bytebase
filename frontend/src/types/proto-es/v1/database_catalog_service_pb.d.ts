@@ -76,6 +76,13 @@ export declare type DatabaseCatalog = Message<"bytebase.v1.DatabaseCatalog"> & {
    * @generated from field: repeated bytebase.v1.SchemaCatalog schemas = 2;
    */
   schemas: SchemaCatalog[];
+
+  /**
+   * The tags attached to the database, keyed by tag key. See ColumnCatalog.tags.
+   *
+   * @generated from field: map<string, bytebase.v1.TagValue> tags = 3;
+   */
+  tags: { [key: string]: TagValue };
 };
 
 /**
@@ -83,6 +90,40 @@ export declare type DatabaseCatalog = Message<"bytebase.v1.DatabaseCatalog"> & {
  * Use `create(DatabaseCatalogSchema)` to create a new message.
  */
 export declare const DatabaseCatalogSchema: GenMessage<DatabaseCatalog>;
+
+/**
+ * The value of a catalog tag.
+ *
+ * @generated from message bytebase.v1.TagValue
+ */
+export declare type TagValue = Message<"bytebase.v1.TagValue"> & {
+  /**
+   * @generated from oneof bytebase.v1.TagValue.value
+   */
+  value: {
+    /**
+     * The value of a "bb.semantic_type" or custom tag.
+     *
+     * @generated from field: string string_value = 1;
+     */
+    value: string;
+    case: "stringValue";
+  } | {
+    /**
+     * The value of a "bb.level" tag.
+     *
+     * @generated from field: int32 int_value = 2;
+     */
+    value: number;
+    case: "intValue";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message bytebase.v1.TagValue.
+ * Use `create(TagValueSchema)` to create a new message.
+ */
+export declare const TagValueSchema: GenMessage<TagValue>;
 
 /**
  * Schema metadata within a database.
@@ -103,6 +144,13 @@ export declare type SchemaCatalog = Message<"bytebase.v1.SchemaCatalog"> & {
    * @generated from field: repeated bytebase.v1.TableCatalog tables = 2;
    */
   tables: TableCatalog[];
+
+  /**
+   * The tags attached to the schema, keyed by tag key. See ColumnCatalog.tags.
+   *
+   * @generated from field: map<string, bytebase.v1.TagValue> tags = 3;
+   */
+  tags: { [key: string]: TagValue };
 };
 
 /**
@@ -146,11 +194,11 @@ export declare type TableCatalog = Message<"bytebase.v1.TableCatalog"> & {
   } | { case: undefined; value?: undefined };
 
   /**
-   * The data classification level for this table.
+   * The tags attached to the table, keyed by tag key. See ColumnCatalog.tags.
    *
-   * @generated from field: string classification = 4;
+   * @generated from field: map<string, bytebase.v1.TagValue> tags = 5;
    */
-  classification: string;
+  tags: { [key: string]: TagValue };
 };
 
 /**
@@ -193,13 +241,6 @@ export declare type ColumnCatalog = Message<"bytebase.v1.ColumnCatalog"> & {
   name: string;
 
   /**
-   * The semantic type describing the data purpose.
-   *
-   * @generated from field: string semantic_type = 2;
-   */
-  semanticType: string;
-
-  /**
    * User-defined labels for this column.
    *
    * @generated from field: map<string, string> labels = 3;
@@ -207,11 +248,16 @@ export declare type ColumnCatalog = Message<"bytebase.v1.ColumnCatalog"> & {
   labels: { [key: string]: string };
 
   /**
-   * The data classification level for this column.
+   * The tags attached to the column, keyed by tag key. Every key must be
+   * defined in settings/CATALOG_TAGS:
+   * - "bb.semantic_type": string_value, a semantic type ID. Columns only.
+   * - "bb.level": int_value, a sensitivity level. A column's effective level is
+   *   the highest level attached to it, its table, its schema, or its database.
+   * - "<custom_key>": string_value, one of the custom tag's allowed values.
    *
-   * @generated from field: string classification = 4;
+   * @generated from field: map<string, bytebase.v1.TagValue> tags = 6;
    */
-  classification: string;
+  tags: { [key: string]: TagValue };
 
   /**
    * Object schema for complex column types like JSON.
@@ -370,7 +416,7 @@ export enum ObjectSchema_Type {
 export declare const ObjectSchema_TypeSchema: GenEnum<ObjectSchema_Type>;
 
 /**
- * DatabaseCatalogService manages database schema metadata and classification.
+ * DatabaseCatalogService manages the tags and labels attached to database objects.
  *
  * @generated from service bytebase.v1.DatabaseCatalogService
  */
@@ -387,7 +433,7 @@ export declare const DatabaseCatalogService: GenService<{
     output: typeof DatabaseCatalogSchema;
   },
   /**
-   * Updates catalog metadata such as classifications and labels.
+   * Updates catalog metadata such as tags and labels.
    * Permissions required: bb.databaseCatalogs.update
    *
    * @generated from rpc bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog

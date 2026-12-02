@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { cloneDeep } from "lodash-es";
+import type { CatalogTags } from "@/lib/sensitive-data/catalogTags";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import type {
@@ -25,7 +26,11 @@ export const updateColumnCatalog = async ({
   schema: string;
   table: string;
   column: string | string[];
-  columnCatalog: Partial<ColumnCatalog>;
+  // A function receives each column's current catalog, so per-column fields
+  // such as other tags survive the update.
+  columnCatalog:
+    | Partial<ColumnCatalog>
+    | ((current: ColumnCatalog) => Partial<ColumnCatalog>);
   notification: string;
 }) => {
   const dbCatalogStore = useAppStore.getState();
@@ -61,21 +66,19 @@ export const updateColumnCatalog = async ({
   const columns = targetTable.kind.value.columns || [];
   for (const name of Array.isArray(column) ? column : [column]) {
     const columnIndex = columns.findIndex((c) => c.name === name);
+    const current =
+      columnIndex < 0
+        ? create(ColumnCatalogSchema, { name })
+        : columns[columnIndex];
+    const patch =
+      typeof columnCatalog === "function"
+        ? columnCatalog(current)
+        : columnCatalog;
+    const next = { ...current, ...patch, name };
     if (columnIndex < 0) {
-      columns.push(
-        create(ColumnCatalogSchema, {
-          name,
-          semanticType: columnCatalog.semanticType,
-          labels: columnCatalog.labels,
-          classification: columnCatalog.classification,
-          objectSchema: columnCatalog.objectSchema,
-        })
-      );
+      columns.push(next);
     } else {
-      columns[columnIndex] = {
-        ...columns[columnIndex],
-        ...columnCatalog,
-      };
+      columns[columnIndex] = next;
     }
   }
   await dbCatalogStore.updateDatabaseCatalog(pendingUpdateCatalog);
@@ -97,7 +100,9 @@ export const updateTableCatalog = async ({
   database: string;
   schema: string;
   table: string;
-  tableCatalog: Partial<TableCatalog>;
+  tableCatalog:
+    | Partial<TableCatalog>
+    | ((current: TableCatalog) => Partial<TableCatalog>);
   notification: string;
 }) => {
   const dbCatalogStore = useAppStore.getState();
@@ -113,22 +118,49 @@ export const updateTableCatalog = async ({
   }
 
   const tableIndex = targetSchema.tables.findIndex((t) => t.name === table);
+  const current =
+    tableIndex < 0
+      ? create(TableCatalogSchema, {
+          name: table,
+          kind: {
+            case: "columns",
+            value: create(TableCatalog_ColumnsSchema, {}),
+          },
+        })
+      : targetSchema.tables[tableIndex];
+  const patch =
+    typeof tableCatalog === "function" ? tableCatalog(current) : tableCatalog;
+  const next = { ...current, ...patch, name: table };
   if (tableIndex < 0) {
-    targetSchema.tables.push(
-      create(TableCatalogSchema, {
-        name: table,
-        kind: tableCatalog.kind,
-        classification: tableCatalog.classification,
-      })
-    );
+    targetSchema.tables.push(next);
   } else {
-    targetSchema.tables[tableIndex] = {
-      ...targetSchema.tables[tableIndex],
-      ...tableCatalog,
-    };
+    targetSchema.tables[tableIndex] = next;
   }
 
   await dbCatalogStore.updateDatabaseCatalog(pendingUpdateCatalog);
+
+  pushNotification({
+    module: "bytebase",
+    style: "SUCCESS",
+    title: notification,
+  });
+};
+
+// Replaces the tags attached to the database itself.
+export const updateDatabaseTags = async ({
+  database,
+  tags,
+  notification,
+}: {
+  database: string;
+  tags: (current: CatalogTags) => CatalogTags;
+  notification: string;
+}) => {
+  const store = useAppStore.getState();
+  const catalog = await store.getOrFetchDatabaseCatalog({ database });
+  const pendingUpdateCatalog = cloneDeep(catalog);
+  pendingUpdateCatalog.tags = tags(pendingUpdateCatalog.tags);
+  await store.updateDatabaseCatalog(pendingUpdateCatalog);
 
   pushNotification({
     module: "bytebase",

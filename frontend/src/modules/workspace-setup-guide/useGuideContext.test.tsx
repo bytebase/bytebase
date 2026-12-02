@@ -141,16 +141,33 @@ const mockDiscoveredDatabase = () => {
   });
 };
 
-const catalogWithColumn = (column: {
-  semanticType?: string;
-  classification?: string;
-}) =>
+const tag = (value: string | number) => ({
+  value:
+    typeof value === "string"
+      ? { case: "stringValue", value }
+      : { case: "intValue", value },
+});
+const catalogWithColumn = (tags: Record<string, string | number>) =>
   ({
     schemas: [
       {
         tables: [
           {
-            kind: { case: "columns", value: { columns: [column] } },
+            kind: {
+              case: "columns",
+              value: {
+                columns: [
+                  {
+                    tags: Object.fromEntries(
+                      Object.entries(tags).map(([key, value]) => [
+                        key,
+                        tag(value),
+                      ])
+                    ),
+                  },
+                ],
+              },
+            },
           },
         ],
       },
@@ -196,14 +213,17 @@ describe("useGuideContext", () => {
   test("recognizes only a non-empty column semantic type as marked sensitive data", () => {
     expect(
       catalogHasMarkedSensitiveData(
-        catalogWithColumn({ semanticType: "bb.default" })
+        catalogWithColumn({ "bb.semantic_type": "bb.sensitive" })
       )
     ).toBe(true);
-    expect(
-      catalogHasMarkedSensitiveData(
-        catalogWithColumn({ classification: "classification.column" })
-      )
-    ).toBe(false);
+    for (const tags of [
+      { "bb.semantic_type": "" } as Record<string, string | number>,
+      { "bb.level": 3 },
+      { classification: "Contact" },
+    ])
+      expect(catalogHasMarkedSensitiveData(catalogWithColumn(tags))).toBe(
+        false
+      );
   });
 
   test.each([
@@ -275,7 +295,7 @@ describe("useGuideContext", () => {
   test("loads existing sensitive-data completion for its target database", async () => {
     mockDiscoveredDatabase();
     mocks.getOrFetchDatabaseCatalog.mockResolvedValue(
-      catalogWithColumn({ semanticType: "bb.default" })
+      catalogWithColumn({ "bb.semantic_type": "bb.sensitive" })
     );
 
     const { result } = renderGuideContext({
@@ -368,7 +388,12 @@ describe("useGuideContext", () => {
               kind: {
                 case: "columns",
                 value: {
-                  columns: [{ name: "amount", semanticType: "bb.default" }],
+                  columns: [
+                    {
+                      name: "amount",
+                      tags: { "bb.semantic_type": tag("bb.sensitive") },
+                    },
+                  ],
                 },
               },
             },
@@ -414,7 +439,7 @@ describe("useGuideContext", () => {
     expect(result.current.context.databaseName).toBe(database);
     expect(result.current.context.hasMarkedSensitiveData).toBe(false);
     mocks.catalogsByName = {
-      [`${database}/catalog`]: catalogWithColumn({ semanticType: "bb.default" }),
+      [`${database}/catalog`]: catalogWithColumn({ "bb.semantic_type": "bb.sensitive" }),
     };
     rerender(props);
     await waitFor(() => expect(result.current.context.hasMarkedSensitiveData).toBe(true));
@@ -480,7 +505,7 @@ describe("useGuideContext", () => {
 
     mocks.catalogsByName = {
       "instances/sample/databases/employee/catalog": catalogWithColumn({
-        semanticType: "bb.default",
+        "bb.semantic_type": "bb.sensitive",
       }),
     };
     rerender(props);

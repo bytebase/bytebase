@@ -115,21 +115,23 @@ func (s *DatabaseCatalogService) UpdateDatabaseCatalog(ctx context.Context, req 
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	if dbMetadata == nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("database schema metadata not found"))
-	}
 
 	databaseConfig := convertDatabaseCatalog(req.Msg.GetCatalog())
 
-	semanticTypesSetting, err := getSemanticTypesSettingWithBuiltins(ctx, s.store)
+	catalogTags, err := s.store.GetCatalogTagSetting(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get semantic types setting"))
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get catalog tag setting"))
 	}
 
-	if err := validateCatalogSchemaNames(databaseConfig, dbMetadata.GetProto()); err != nil {
+	var metadata *metadatapb.DatabaseSchemaMetadata
+	synced := false
+	if dbMetadata != nil {
+		metadata, synced = dbMetadata.GetProto(), dbMetadata.IsSynced()
+	}
+	if err := validateCatalogSchemaNames(databaseConfig, metadata, synced); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	if err := validateCatalogSemanticTypeIDs(databaseConfig, semanticTypesSetting); err != nil {
+	if err := validateCatalogTags(databaseConfig, catalogTags); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
@@ -143,9 +145,10 @@ func (s *DatabaseCatalogService) UpdateDatabaseCatalog(ctx context.Context, req 
 func convertDatabaseConfig(instance *store.InstanceMessage, database *store.DatabaseMessage, config *storepb.DatabaseConfig) *v1pb.DatabaseCatalog {
 	c := &v1pb.DatabaseCatalog{
 		Name: formatDatabaseResourceName(instance, database) + common.CatalogSuffix,
+		Tags: convertStoreTags(config.GetTags()),
 	}
-	for _, sc := range config.Schemas {
-		s := &v1pb.SchemaCatalog{Name: sc.Name}
+	for _, sc := range config.GetSchemas() {
+		s := &v1pb.SchemaCatalog{Name: sc.Name, Tags: convertStoreTags(sc.GetTags())}
 		for _, tc := range sc.Tables {
 			s.Tables = append(s.Tables, convertTableCatalog(tc))
 		}
@@ -156,8 +159,8 @@ func convertDatabaseConfig(instance *store.InstanceMessage, database *store.Data
 
 func convertTableCatalog(t *storepb.TableCatalog) *v1pb.TableCatalog {
 	tc := &v1pb.TableCatalog{
-		Name:           t.Name,
-		Classification: t.Classification,
+		Name: t.Name,
+		Tags: convertStoreTags(t.GetTags()),
 	}
 	if t.ObjectSchema != nil && len(t.Columns) == 0 {
 		tc.Kind = &v1pb.TableCatalog_ObjectSchema{ObjectSchema: convertStoreObjectSchema(t.ObjectSchema)}
@@ -175,12 +178,47 @@ func convertTableCatalog(t *storepb.TableCatalog) *v1pb.TableCatalog {
 
 func convertColumnCatalog(c *storepb.ColumnCatalog) *v1pb.ColumnCatalog {
 	return &v1pb.ColumnCatalog{
-		Name:           c.Name,
-		SemanticType:   c.SemanticType,
-		Labels:         c.Labels,
-		Classification: c.Classification,
-		ObjectSchema:   convertStoreObjectSchema(c.ObjectSchema),
+		Name:         c.Name,
+		Labels:       c.Labels,
+		Tags:         convertStoreTags(c.GetTags()),
+		ObjectSchema: convertStoreObjectSchema(c.ObjectSchema),
 	}
+}
+
+func convertStoreTags(tags map[string]*storepb.TagValue) map[string]*v1pb.TagValue {
+	if len(tags) == 0 {
+		return nil
+	}
+	result := make(map[string]*v1pb.TagValue, len(tags))
+	for key, value := range tags {
+		switch v := value.GetValue().(type) {
+		case *storepb.TagValue_StringValue:
+			result[key] = &v1pb.TagValue{Value: &v1pb.TagValue_StringValue{StringValue: v.StringValue}}
+		case *storepb.TagValue_IntValue:
+			result[key] = &v1pb.TagValue{Value: &v1pb.TagValue_IntValue{IntValue: v.IntValue}}
+		default:
+		}
+	}
+	return result
+}
+
+func convertV1Tags(tags map[string]*v1pb.TagValue) map[string]*storepb.TagValue {
+	if len(tags) == 0 {
+		return nil
+	}
+	result := make(map[string]*storepb.TagValue, len(tags))
+	for key, value := range tags {
+		switch v := value.GetValue().(type) {
+		case *v1pb.TagValue_StringValue:
+			result[key] = &storepb.TagValue{Value: &storepb.TagValue_StringValue{StringValue: v.StringValue}}
+		case *v1pb.TagValue_IntValue:
+			result[key] = &storepb.TagValue{Value: &storepb.TagValue_IntValue{IntValue: v.IntValue}}
+		default:
+			// An unset value fails validation instead of reading as untagged.
+			result[key] = &storepb.TagValue{}
+		}
+	}
+	return result
 }
 
 func convertStoreObjectSchema(objectSchema *storepb.ObjectSchema) *v1pb.ObjectSchema {
@@ -223,9 +261,9 @@ func convertStoreObjectSchema(objectSchema *storepb.ObjectSchema) *v1pb.ObjectSc
 }
 
 func convertDatabaseCatalog(catalog *v1pb.DatabaseCatalog) *storepb.DatabaseConfig {
-	c := &storepb.DatabaseConfig{}
+	c := &storepb.DatabaseConfig{Tags: convertV1Tags(catalog.GetTags())}
 	for _, sc := range catalog.Schemas {
-		s := &storepb.SchemaCatalog{Name: sc.Name}
+		s := &storepb.SchemaCatalog{Name: sc.Name, Tags: convertV1Tags(sc.GetTags())}
 		for _, tc := range sc.Tables {
 			s.Tables = append(s.Tables, convertV1TableCatalog(tc))
 		}
@@ -235,90 +273,17 @@ func convertDatabaseCatalog(catalog *v1pb.DatabaseCatalog) *storepb.DatabaseConf
 }
 
 // validateCatalogSchemaNames rejects empty schema names for engines that use
-// named schemas. Engines like Cassandra/MySQL where metadata has empty schema
-// names are allowed through.
-func validateCatalogSchemaNames(config *storepb.DatabaseConfig, metadata *metadatapb.DatabaseSchemaMetadata) error {
+// named schemas. Engines like Cassandra/MySQL, whose synced metadata has one
+// schema with an empty name, are allowed through. Before the first sync the
+// engine's convention is unknown, so any name is accepted.
+func validateCatalogSchemaNames(config *storepb.DatabaseConfig, metadata *metadatapb.DatabaseSchemaMetadata, synced bool) error {
 	if !hasEmptySchemaName(config.Schemas) {
 		return nil
 	}
-	// Engines like Cassandra/MySQL legitimately use empty schema names.
-	if metadata != nil && hasEmptySchemaName(metadata.Schemas) {
+	if !synced || hasEmptySchemaName(metadata.GetSchemas()) {
 		return nil
 	}
 	return errors.Errorf("schema name must not be empty for database %v", strings.TrimSuffix(config.Name, common.CatalogSuffix))
-}
-
-func validateCatalogSemanticTypeIDs(config *storepb.DatabaseConfig, setting *storepb.SemanticTypeSetting) error {
-	if config == nil {
-		return nil
-	}
-
-	validSemanticTypeIDs := make(map[string]bool)
-	for _, semanticType := range setting.GetTypes() {
-		validSemanticTypeIDs[semanticType.Id] = true
-	}
-
-	for _, schema := range config.GetSchemas() {
-		for _, table := range schema.GetTables() {
-			if err := validateTableCatalogSemanticTypeIDs(table, validSemanticTypeIDs); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func validateTableCatalogSemanticTypeIDs(table *storepb.TableCatalog, validSemanticTypeIDs map[string]bool) error {
-	if table == nil {
-		return nil
-	}
-	for _, column := range table.GetColumns() {
-		if err := validateColumnCatalogSemanticTypeIDs(column, validSemanticTypeIDs); err != nil {
-			return err
-		}
-	}
-	return validateObjectSchemaSemanticTypeIDs(table.GetObjectSchema(), validSemanticTypeIDs)
-}
-
-func validateColumnCatalogSemanticTypeIDs(column *storepb.ColumnCatalog, validSemanticTypeIDs map[string]bool) error {
-	if column == nil {
-		return nil
-	}
-	if err := validateSemanticTypeID(column.SemanticType, validSemanticTypeIDs); err != nil {
-		return errors.Wrapf(err, "invalid semantic type for column %q", column.Name)
-	}
-	if err := validateObjectSchemaSemanticTypeIDs(column.GetObjectSchema(), validSemanticTypeIDs); err != nil {
-		return errors.Wrapf(err, "invalid object schema for column %q", column.Name)
-	}
-	return nil
-}
-
-func validateObjectSchemaSemanticTypeIDs(objectSchema *storepb.ObjectSchema, validSemanticTypeIDs map[string]bool) error {
-	if objectSchema == nil {
-		return nil
-	}
-	if err := validateSemanticTypeID(objectSchema.SemanticType, validSemanticTypeIDs); err != nil {
-		return err
-	}
-	for name, property := range objectSchema.GetStructKind().GetProperties() {
-		if err := validateObjectSchemaSemanticTypeIDs(property, validSemanticTypeIDs); err != nil {
-			return errors.Wrapf(err, "invalid semantic type for object property %q", name)
-		}
-	}
-	if err := validateObjectSchemaSemanticTypeIDs(objectSchema.GetArrayKind().GetKind(), validSemanticTypeIDs); err != nil {
-		return errors.Wrap(err, "invalid semantic type for array element")
-	}
-	return nil
-}
-
-func validateSemanticTypeID(semanticTypeID string, validSemanticTypeIDs map[string]bool) error {
-	if semanticTypeID == "" {
-		return nil
-	}
-	if validSemanticTypeIDs[semanticTypeID] {
-		return nil
-	}
-	return errors.Errorf("semantic type id %q not found", semanticTypeID)
 }
 
 func hasEmptySchemaName[T interface{ GetName() string }](schemas []T) bool {
@@ -332,8 +297,8 @@ func hasEmptySchemaName[T interface{ GetName() string }](schemas []T) bool {
 
 func convertV1TableCatalog(t *v1pb.TableCatalog) *storepb.TableCatalog {
 	tc := &storepb.TableCatalog{
-		Name:           t.Name,
-		Classification: t.Classification,
+		Name: t.Name,
+		Tags: convertV1Tags(t.GetTags()),
 	}
 	if t.GetObjectSchema() != nil && len(t.GetColumns().GetColumns()) == 0 {
 		tc.ObjectSchema = convertV1ObjectSchema(t.GetObjectSchema())
@@ -347,11 +312,10 @@ func convertV1TableCatalog(t *v1pb.TableCatalog) *storepb.TableCatalog {
 
 func convertV1ColumnCatalog(c *v1pb.ColumnCatalog) *storepb.ColumnCatalog {
 	return &storepb.ColumnCatalog{
-		Name:           c.Name,
-		SemanticType:   c.SemanticType,
-		Labels:         c.Labels,
-		Classification: c.Classification,
-		ObjectSchema:   convertV1ObjectSchema(c.GetObjectSchema()),
+		Name:         c.Name,
+		Labels:       c.Labels,
+		Tags:         convertV1Tags(c.GetTags()),
+		ObjectSchema: convertV1ObjectSchema(c.GetObjectSchema()),
 	}
 }
 

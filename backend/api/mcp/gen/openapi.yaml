@@ -1034,7 +1034,7 @@ paths:
         - bytebase.v1.DatabaseCatalogService
       summary: UpdateDatabaseCatalog
       description: |-
-        Updates catalog metadata such as classifications and labels.
+        Updates catalog metadata such as tags and labels.
          Permissions required: bb.databaseCatalogs.update
       operationId: bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog
       parameters:
@@ -9847,144 +9847,6 @@ components:
         - PARSER_BASED
         - AI_POWERED
       description: RuleType indicates the source of the linting rule.
-    bytebase.v1.Algorithm:
-      type: object
-      anyOf:
-        - type: object
-          properties:
-            fullMask:
-              allOf:
-                - $ref: '#/components/schemas/bytebase.v1.Algorithm.FullMask'
-              title: full_mask
-          title: full_mask
-        - type: object
-          properties:
-            innerOuterMask:
-              allOf:
-                - $ref: '#/components/schemas/bytebase.v1.Algorithm.InnerOuterMask'
-              title: inner_outer_mask
-          title: inner_outer_mask
-        - type: object
-          properties:
-            md5Mask:
-              allOf:
-                - $ref: '#/components/schemas/bytebase.v1.Algorithm.MD5Mask'
-              title: md5_mask
-          title: md5_mask
-        - type: object
-          properties:
-            rangeMask:
-              allOf:
-                - $ref: '#/components/schemas/bytebase.v1.Algorithm.RangeMask'
-              title: range_mask
-          title: range_mask
-      unevaluatedProperties: false
-      not:
-        allOf:
-          - anyOf:
-              - required:
-                  - fullMask
-              - required:
-                  - innerOuterMask
-              - required:
-                  - md5Mask
-              - required:
-                  - rangeMask
-          - not:
-              oneOf:
-                - required:
-                    - fullMask
-                - required:
-                    - innerOuterMask
-                - required:
-                    - md5Mask
-                - required:
-                    - rangeMask
-      title: Algorithm
-    bytebase.v1.Algorithm.FullMask:
-      type: object
-      properties:
-        substitution:
-          type: string
-          title: substitution
-          description: |-
-            substitution is the string used to replace the original value, the
-             max length of the string is 16 bytes.
-      title: FullMask
-      additionalProperties: false
-    bytebase.v1.Algorithm.InnerOuterMask:
-      type: object
-      properties:
-        prefixLen:
-          type: integer
-          title: prefix_len
-          format: int32
-        suffixLen:
-          type: integer
-          title: suffix_len
-          format: int32
-        type:
-          allOf:
-            - $ref: '#/components/schemas/bytebase.v1.Algorithm.InnerOuterMask.MaskType'
-          title: type
-        substitution:
-          type: string
-          title: substitution
-      title: InnerOuterMask
-      additionalProperties: false
-    bytebase.v1.Algorithm.InnerOuterMask.MaskType:
-      type: string
-      title: MaskType
-      enum:
-        - MASK_TYPE_UNSPECIFIED
-        - INNER
-        - OUTER
-    bytebase.v1.Algorithm.MD5Mask:
-      type: object
-      properties:
-        salt:
-          type: string
-          title: salt
-          description: salt is the salt value to generate a different hash that with the word alone.
-      title: MD5Mask
-      additionalProperties: false
-    bytebase.v1.Algorithm.RangeMask:
-      type: object
-      properties:
-        slices:
-          type: array
-          items:
-            $ref: '#/components/schemas/bytebase.v1.Algorithm.RangeMask.Slice'
-          title: slices
-          description: |-
-            We store it as a repeated field to face the fact that the original value may have multiple parts should be masked.
-             But frontend can be started with a single rule easily.
-      title: RangeMask
-      additionalProperties: false
-    bytebase.v1.Algorithm.RangeMask.Slice:
-      type: object
-      properties:
-        start:
-          type: integer
-          title: start
-          format: int32
-          description: |-
-            start is the start character index (0-based) of the original value, should be less than end.
-             Uses character indices (not byte offsets) for display-oriented masking.
-             Example: For "你好world", character index 2 refers to 'w' (the 3rd character).
-        end:
-          type: integer
-          title: end
-          format: int32
-          description: |-
-            end is the end character index (exclusive) of the original value.
-             Uses character indices (not byte offsets) for display-oriented masking.
-        substitution:
-          type: string
-          title: substitution
-          description: substitution is the string used to replace the OriginalValue[start:end).
-      title: Slice
-      additionalProperties: false
     bytebase.v1.Announcement:
       type: object
       properties:
@@ -11097,6 +10959,99 @@ components:
           description: Optional free-form comment. Max 500 chars (Stripe limit).
       title: CancelPurchaseRequest
       additionalProperties: false
+    bytebase.v1.CatalogTagSetting:
+      type: object
+      properties:
+        semanticTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CatalogTagSetting.SemanticType'
+          title: semantic_types
+          description: |-
+            The semantic types, built-in "bb." types first. Updates may include the
+             built-in types unchanged; they are never stored.
+        levels:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CatalogTagSetting.Level'
+          title: levels
+          description: The sensitivity levels, ordered by level.
+        customTags:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CatalogTagSetting.CustomTag'
+          title: custom_tags
+          description: The custom tags.
+      title: CatalogTagSetting
+      additionalProperties: false
+      description: |-
+        CatalogTagSetting defines the tags that database catalogs attach to their
+         databases, schemas, tables, and columns.
+    bytebase.v1.CatalogTagSetting.CustomTag:
+      type: object
+      properties:
+        key:
+          type: string
+          title: key
+          description: |-
+            The tag key, such as "classification". It must not be empty, contain
+             ".", or be "bb".
+        title:
+          type: string
+          title: title
+          description: The title of the tag.
+        allowedValues:
+          type: array
+          items:
+            type: string
+          title: allowed_values
+          description: 'The values the tag accepts: non-empty, distinct strings.'
+      title: CustomTag
+      additionalProperties: false
+      description: A workspace-defined tag whose value is one of a fixed set of strings.
+    bytebase.v1.CatalogTagSetting.Level:
+      type: object
+      properties:
+        level:
+          type: integer
+          title: level
+          format: int32
+          description: |-
+            The sensitivity rank. Levels are unique and consecutive from 1, and a
+             higher level is more sensitive.
+        title:
+          type: string
+          title: title
+          description: The title of the level, such as "Confidential".
+      title: Level
+      additionalProperties: false
+      description: A sensitivity level. Masking rules match it through resource.tags.bb.level.
+    bytebase.v1.CatalogTagSetting.SemanticType:
+      type: object
+      properties:
+        id:
+          type: string
+          title: id
+          description: |-
+            The ID that catalogs attach as the "bb.semantic_type" tag value. IDs
+             starting with "bb." are reserved for the read-only built-in types.
+        title:
+          type: string
+          title: title
+          description: The title of the semantic type. It must not be empty.
+        description:
+          type: string
+          title: description
+          description: The description of the semantic type.
+        icon:
+          type: string
+          title: icon
+          description: The icon, either an emoji or a base64 encoded image.
+      title: SemanticType
+      additionalProperties: false
+      description: |-
+        A semantic type names the kind of data a column holds, such as an email
+         address. Masking rules match it through resource.tags.bb.semantic_type.
     bytebase.v1.ChangePasswordRequest:
       type: object
       properties:
@@ -11366,10 +11321,6 @@ components:
           type: string
           title: name
           description: The column name.
-        semanticType:
-          type: string
-          title: semantic_type
-          description: The semantic type describing the data purpose.
         labels:
           type: object
           title: labels
@@ -11377,10 +11328,20 @@ components:
             type: string
             title: value
           description: User-defined labels for this column.
-        classification:
-          type: string
-          title: classification
-          description: The data classification level for this column.
+        tags:
+          type: object
+          title: tags
+          additionalProperties:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.TagValue'
+            title: value
+          description: |-
+            The tags attached to the column, keyed by tag key. Every key must be
+             defined in settings/CATALOG_TAGS:
+             - "bb.semantic_type": string_value, a semantic type ID. Columns only.
+             - "bb.level": int_value, a sensitivity level. A column's effective level is
+               the highest level attached to it, its table, its schema, or its database.
+             - "<custom_key>": string_value, one of the custom tag's allowed values.
         objectSchema:
           oneOf:
             - $ref: '#/components/schemas/bytebase.v1.ObjectSchema'
@@ -12205,76 +12166,6 @@ components:
       description: |-
         One proof that the caller currently controls a credential on the account.
          Exactly one field must be set; enforced in the handler.
-    bytebase.v1.DataClassificationSetting:
-      type: object
-      properties:
-        configs:
-          type: array
-          items:
-            $ref: '#/components/schemas/bytebase.v1.DataClassificationSetting.DataClassificationConfig'
-          title: configs
-      title: DataClassificationSetting
-      additionalProperties: false
-    bytebase.v1.DataClassificationSetting.DataClassificationConfig:
-      type: object
-      properties:
-        id:
-          type: string
-          title: id
-          description: id is the uuid for classification. Each project can chose one classification config.
-        title:
-          type: string
-          title: title
-        levels:
-          type: array
-          items:
-            $ref: '#/components/schemas/bytebase.v1.DataClassificationSetting.DataClassificationConfig.Level'
-          title: levels
-          description: levels is user defined level list for classification.
-        classification:
-          type: object
-          title: classification
-          additionalProperties:
-            allOf:
-              - $ref: '#/components/schemas/bytebase.v1.DataClassificationSetting.DataClassificationConfig.DataClassification'
-            title: value
-          description: |-
-            classification is the id - DataClassification map.
-             The id should in [0-9]+-[0-9]+-[0-9]+ format.
-      title: DataClassificationConfig
-      additionalProperties: false
-    bytebase.v1.DataClassificationSetting.DataClassificationConfig.DataClassification:
-      type: object
-      properties:
-        id:
-          type: string
-          title: id
-          description: id is the classification id in [0-9]+-[0-9]+-[0-9]+ format.
-        title:
-          type: string
-          title: title
-        level:
-          type:
-            - integer
-            - "null"
-          title: level
-          format: int32
-          description: The sensitivity level. Maps to Level.level.
-      title: DataClassification
-      additionalProperties: false
-    bytebase.v1.DataClassificationSetting.DataClassificationConfig.Level:
-      type: object
-      properties:
-        title:
-          type: string
-          title: title
-        level:
-          type: integer
-          title: level
-          format: int32
-          description: The numeric level for ordering. Higher = more sensitive.
-      title: Level
-      additionalProperties: false
     bytebase.v1.DataSource:
       type: object
       anyOf:
@@ -12905,6 +12796,14 @@ components:
             $ref: '#/components/schemas/bytebase.v1.SchemaCatalog'
           title: schemas
           description: The schemas in the database.
+        tags:
+          type: object
+          title: tags
+          additionalProperties:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.TagValue'
+            title: value
+          description: The tags attached to the database, keyed by tag key. See ColumnCatalog.tags.
       title: DatabaseCatalog
       additionalProperties: false
       description: Catalog metadata for a database including schemas, tables, and columns.
@@ -18301,6 +18200,192 @@ components:
         Capability is the ceiling: a session runs at this level or lower.
          Writing CAPABILITY_UNSPECIFIED, explicitly or by leaving
          value.mcp.capability out of the update mask, is rejected.
+    bytebase.v1.MaskingAlgorithm:
+      type: object
+      anyOf:
+        - type: object
+          properties:
+            defaultPartialMask:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.MaskingAlgorithm.DefaultPartialMask'
+              title: default_partial_mask
+              description: Default partial mask.
+          title: default_partial_mask
+        - type: object
+          properties:
+            fullMask:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.MaskingAlgorithm.FullMask'
+              title: full_mask
+              description: Full mask.
+          title: full_mask
+        - type: object
+          properties:
+            innerOuterMask:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.MaskingAlgorithm.InnerOuterMask'
+              title: inner_outer_mask
+              description: Inner or outer mask.
+          title: inner_outer_mask
+        - type: object
+          properties:
+            rangeMask:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.MaskingAlgorithm.RangeMask'
+              title: range_mask
+              description: Range mask.
+          title: range_mask
+        - type: object
+          properties:
+            reveal:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.MaskingAlgorithm.Reveal'
+              title: reveal
+              description: Reveal.
+          title: reveal
+        - type: object
+          properties:
+            sha256Mask:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.MaskingAlgorithm.SHA256Mask'
+              title: sha256_mask
+              description: SHA-256 mask.
+          title: sha256_mask
+      unevaluatedProperties: false
+      not:
+        allOf:
+          - anyOf:
+              - required:
+                  - defaultPartialMask
+              - required:
+                  - fullMask
+              - required:
+                  - innerOuterMask
+              - required:
+                  - rangeMask
+              - required:
+                  - reveal
+              - required:
+                  - sha256Mask
+          - not:
+              oneOf:
+                - required:
+                    - defaultPartialMask
+                - required:
+                    - fullMask
+                - required:
+                    - innerOuterMask
+                - required:
+                    - rangeMask
+                - required:
+                    - reveal
+                - required:
+                    - sha256Mask
+      title: MaskingAlgorithm
+      description: The algorithm a masking rule applies.
+    bytebase.v1.MaskingAlgorithm.DefaultPartialMask:
+      type: object
+      title: DefaultPartialMask
+      additionalProperties: false
+      description: Masks the value with the built-in partial ranges.
+    bytebase.v1.MaskingAlgorithm.FullMask:
+      type: object
+      properties:
+        substitution:
+          type: string
+          title: substitution
+          description: The string that replaces the value, at most 16 bytes. Empty uses "******".
+      title: FullMask
+      additionalProperties: false
+      description: Replaces the whole value.
+    bytebase.v1.MaskingAlgorithm.InnerOuterMask:
+      type: object
+      properties:
+        prefixLen:
+          type: integer
+          title: prefix_len
+          format: int32
+          description: The number of leading characters.
+        suffixLen:
+          type: integer
+          title: suffix_len
+          format: int32
+          description: The number of trailing characters.
+        type:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.MaskingAlgorithm.InnerOuterMask.MaskType'
+          title: type
+          description: Which part of the value is masked.
+        substitution:
+          type: string
+          title: substitution
+          description: The string that replaces each masked character.
+      title: InnerOuterMask
+      additionalProperties: false
+      description: Masks the inside or the outside of the value.
+    bytebase.v1.MaskingAlgorithm.InnerOuterMask.MaskType:
+      type: string
+      title: MaskType
+      enum:
+        - MASK_TYPE_UNSPECIFIED
+        - INNER
+        - OUTER
+      description: Which part of the value is masked.
+    bytebase.v1.MaskingAlgorithm.RangeMask:
+      type: object
+      properties:
+        slices:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.MaskingAlgorithm.RangeMask.Slice'
+          title: slices
+          description: The ranges to replace. It must not be empty.
+      title: RangeMask
+      additionalProperties: false
+      description: Replaces character ranges of the value.
+    bytebase.v1.MaskingAlgorithm.RangeMask.Slice:
+      type: object
+      properties:
+        start:
+          type: integer
+          title: start
+          format: int32
+          description: |-
+            start is the start character index (0-based) of the original value, should be less than end.
+             Uses character indices (not byte offsets) for display-oriented masking.
+             Example: For "你好world", character index 2 refers to 'w' (the 3rd character).
+        end:
+          type: integer
+          title: end
+          format: int32
+          description: |-
+            end is the end character index (exclusive) of the original value.
+             Uses character indices (not byte offsets) for display-oriented masking.
+        substitution:
+          type: string
+          title: substitution
+          description: substitution is the string used to replace the OriginalValue[start:end).
+      title: Slice
+      additionalProperties: false
+      description: A character range and its replacement.
+    bytebase.v1.MaskingAlgorithm.Reveal:
+      type: object
+      title: Reveal
+      additionalProperties: false
+      description: Leaves the value unmasked.
+    bytebase.v1.MaskingAlgorithm.SHA256Mask:
+      type: object
+      properties:
+        salt:
+          type: string
+          title: salt
+          description: |-
+            The salt appended to the value before hashing, so equal values do not
+             hash to a guessable digest. MCP sessions read it as empty. An update that
+             sends an empty salt for an existing rule keeps the rule's stored salt.
+      title: SHA256Mask
+      additionalProperties: false
+      description: Replaces the value with the hex-encoded SHA-256 hash of the value and salt.
     bytebase.v1.MaskingExemptionPolicy:
       type: object
       properties:
@@ -18372,11 +18457,11 @@ components:
           type: string
           title: context
           description: 'Additional context (e.g., "Matched global rule: PII Protection").'
-        classificationLevel:
+        level:
           type: integer
-          title: classification_level
+          title: level
           format: int32
-          description: The classification level that triggered masking.
+          description: The column's effective sensitivity level (resource.tags.bb.level).
         semanticTypeIcon:
           type: string
           title: semantic_type_icon
@@ -18391,7 +18476,10 @@ components:
           items:
             $ref: '#/components/schemas/bytebase.v1.MaskingRulePolicy.MaskingRule'
           title: rules
-          description: The list of masking rules.
+          description: |-
+            The masking rules, evaluated in order. The first rule whose condition
+             matches a column decides how it is masked, and a column no rule matches is
+             not masked.
       title: MaskingRulePolicy
       additionalProperties: false
       description: Policy for configuring data masking rules.
@@ -18415,26 +18503,24 @@ components:
              resource.project_id: the project resource id.
              resource.instance_id: the instance resource id.
              resource.database_name: the database name.
+             resource.schema_name: the schema name, empty for engines without schemas.
              resource.table_name: the table name.
              resource.column_name: the column name.
-             resource.classification_level: the classification level (integer).
-
-             Each variable support following operations:
-             ==: the value equals the target.
-             !=: the value not equals the target.
-             in: the value matches one of the targets.
-             !(in): the value not matches any of the targets.
-             <, <=, >, >=: numeric comparison (classification_level only).
+             resource.tags.bb.semantic_type: the column's semantic type ID, empty when unset.
+             resource.tags.bb.level: the highest sensitivity level attached to the
+             column, its table, schema, or database; 0 when none is attached.
 
              For example:
-             resource.environment_id == "test" && resource.project_id == "sample-project"
-             resource.instance_id == "sample-instance" && resource.database_name == "employee" && resource.table_name in ["table1", "table2"]
-             resource.environment_id != "test" || !(resource.project_id in ["poject1", "prject2"])
-             resource.instance_id == "sample-instance" && (resource.database_name == "db1" || resource.database_name == "db2")
-        semanticType:
-          type: string
-          title: semantic_type
-          description: The semantic type of data to mask (e.g., "SSN", "EMAIL").
+             resource.environment_id != "prod"
+             resource.tags.bb.semantic_type == "bb.email"
+             resource.tags.bb.level >= 3 || resource.tags.bb.semantic_type != ""
+        algorithm:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.MaskingAlgorithm'
+          title: algorithm
+          description: |-
+            The algorithm that masks the columns the condition matches. It is
+             required; use Reveal to leave the matched columns unmasked.
       title: MaskingRule
       additionalProperties: false
       description: A rule that defines when and how to mask data.
@@ -19805,10 +19891,6 @@ components:
             $ref: '#/components/schemas/bytebase.v1.Webhook'
           title: webhooks
           description: The list of webhooks configured for the project.
-        dataClassificationConfigId:
-          type: string
-          title: data_classification_config_id
-          description: The data classification configuration ID for the project.
         issueLabels:
           type: array
           items:
@@ -22091,6 +22173,14 @@ components:
             $ref: '#/components/schemas/bytebase.v1.TableCatalog'
           title: tables
           description: The tables in the schema.
+        tags:
+          type: object
+          title: tags
+          additionalProperties:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.TagValue'
+            title: value
+          description: The tags attached to the schema, keyed by tag key. See ColumnCatalog.tags.
       title: SchemaCatalog
       additionalProperties: false
       description: Schema metadata within a database.
@@ -22778,41 +22868,6 @@ components:
              on saved queries ("a/b/c"), so empty folders cannot exist.
       title: SearchSavedQueryFoldersResponse
       additionalProperties: false
-    bytebase.v1.SemanticTypeSetting:
-      type: object
-      properties:
-        types:
-          type: array
-          items:
-            $ref: '#/components/schemas/bytebase.v1.SemanticTypeSetting.SemanticType'
-          title: types
-      title: SemanticTypeSetting
-      additionalProperties: false
-    bytebase.v1.SemanticTypeSetting.SemanticType:
-      type: object
-      properties:
-        id:
-          type: string
-          title: id
-          description: id is the uuid for semantic type.
-        title:
-          type: string
-          title: title
-          description: the title of the semantic type, it should not be empty.
-        description:
-          type: string
-          title: description
-          description: the description of the semantic type, it can be empty.
-        algorithm:
-          allOf:
-            - $ref: '#/components/schemas/bytebase.v1.Algorithm'
-          title: algorithm
-        icon:
-          type: string
-          title: icon
-          description: icon is the icon for semantic type, it can be emoji or base64 encoded image.
-      title: SemanticType
-      additionalProperties: false
     bytebase.v1.SendEmailLoginCodeRequest:
       type: object
       properties:
@@ -23026,7 +23081,7 @@ components:
           description: |-
             (IDENTIFIER) The resource name of the setting.
              Format: settings/{setting}
-             Example: "settings/SEMANTIC_TYPES"
+             Example: "settings/CATALOG_TAGS"
         value:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.SettingValue'
@@ -23046,12 +23101,11 @@ components:
         - WORKSPACE_APPROVAL
         - APP_IM
         - AI
-        - DATA_CLASSIFICATION
-        - SEMANTIC_TYPES
         - ENVIRONMENT
         - EMAIL
         - MCP
         - EXPORT
+        - CATALOG_TAGS
     bytebase.v1.SettingValue:
       type: object
       anyOf:
@@ -23071,11 +23125,11 @@ components:
           title: app_im
         - type: object
           properties:
-            dataClassification:
+            catalogTags:
               allOf:
-                - $ref: '#/components/schemas/bytebase.v1.DataClassificationSetting'
-              title: data_classification
-          title: data_classification
+                - $ref: '#/components/schemas/bytebase.v1.CatalogTagSetting'
+              title: catalog_tags
+          title: catalog_tags
         - type: object
           properties:
             email:
@@ -23106,13 +23160,6 @@ components:
           title: mcp
         - type: object
           properties:
-            semanticType:
-              allOf:
-                - $ref: '#/components/schemas/bytebase.v1.SemanticTypeSetting'
-              title: semantic_type
-          title: semantic_type
-        - type: object
-          properties:
             workspaceApproval:
               allOf:
                 - $ref: '#/components/schemas/bytebase.v1.WorkspaceApprovalSetting'
@@ -23134,7 +23181,7 @@ components:
               - required:
                   - appIm
               - required:
-                  - dataClassification
+                  - catalogTags
               - required:
                   - email
               - required:
@@ -23143,8 +23190,6 @@ components:
                   - export
               - required:
                   - mcp
-              - required:
-                  - semanticType
               - required:
                   - workspaceApproval
               - required:
@@ -23156,7 +23201,7 @@ components:
                 - required:
                     - appIm
                 - required:
-                    - dataClassification
+                    - catalogTags
                 - required:
                     - email
                 - required:
@@ -23165,8 +23210,6 @@ components:
                     - export
                 - required:
                     - mcp
-                - required:
-                    - semanticType
                 - required:
                     - workspaceApproval
                 - required:
@@ -23831,10 +23874,14 @@ components:
           type: string
           title: name
           description: The table name.
-        classification:
-          type: string
-          title: classification
-          description: The data classification level for this table.
+        tags:
+          type: object
+          title: tags
+          additionalProperties:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.TagValue'
+            title: value
+          description: The tags attached to the table, keyed by tag key. See ColumnCatalog.tags.
       title: TableCatalog
       description: Table metadata within a schema.
     bytebase.v1.TableCatalog.Columns:
@@ -24287,6 +24334,40 @@ components:
       title: TagPolicy
       additionalProperties: false
       description: Policy for tagging resources with metadata.
+    bytebase.v1.TagValue:
+      type: object
+      anyOf:
+        - type: object
+          properties:
+            intValue:
+              type: integer
+              title: int_value
+              format: int32
+              description: The value of a "bb.level" tag.
+          title: int_value
+        - type: object
+          properties:
+            stringValue:
+              type: string
+              title: string_value
+              description: The value of a "bb.semantic_type" or custom tag.
+          title: string_value
+      unevaluatedProperties: false
+      not:
+        allOf:
+          - anyOf:
+              - required:
+                  - intValue
+              - required:
+                  - stringValue
+          - not:
+              oneOf:
+                - required:
+                    - intValue
+                - required:
+                    - stringValue
+      title: TagValue
+      description: The value of a catalog tag.
     bytebase.v1.Task:
       type: object
       anyOf:
@@ -27426,10 +27507,15 @@ components:
       enum:
         - NULL_VALUE
       description: |-
-        `NullValue` is a singleton enumeration to represent the null value for the
-         `Value` type union.
+        Represents a JSON `null`.
 
-         The JSON representation for `NullValue` is JSON `null`.
+         `NullValue` is a sentinel, using an enum with only one value to represent
+         the null value for the `Value` type union.
+
+         A field of type `NullValue` with any value other than `0` is considered
+         invalid. Most ProtoJSON serializers will emit a `Value` with a `null_value`
+         set as a JSON `null` regardless of the integer value, and so will round trip
+         to a `0` value.
     google.protobuf.Struct:
       type: object
       additionalProperties:
@@ -27744,7 +27830,7 @@ tags:
   - name: bytebase.v1.ChangelogService
     description: ChangelogService manages database migration history.
   - name: bytebase.v1.DatabaseCatalogService
-    description: DatabaseCatalogService manages database schema metadata and classification.
+    description: DatabaseCatalogService manages the tags and labels attached to database objects.
   - name: bytebase.v1.DatabaseGroupService
     description: DatabaseGroupService manages database groups for organizing databases by criteria.
   - name: bytebase.v1.InstanceRoleService

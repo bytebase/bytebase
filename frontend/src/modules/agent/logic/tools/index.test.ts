@@ -335,12 +335,10 @@ const policyApi = vi.hoisted(() => ({ getPolicy: vi.fn() }));
 const semanticApi = vi.hoisted(() => ({
   setting: vi.fn(),
   prepare: vi.fn(),
-  summary: vi.fn(),
   setup: vi.fn(),
 }));
 vi.mock("../semanticTypeDraft", () => ({
   prepareSemanticTypeDraft: semanticApi.prepare,
-  getSafeSemanticTypeDraftSummary: semanticApi.summary,
 }));
 vi.mock("./maskingSetup", () => ({ getMaskingSetup: semanticApi.setup }));
 const celApi = vi.hoisted(() => ({ batchParse: vi.fn() }));
@@ -364,7 +362,12 @@ const maskingDraftApi = vi.hoisted(() => ({
   ),
 }));
 
-vi.mock("../maskingRuleDraft", () => ({
+vi.mock("../maskingRuleDraft", async () => ({
+  getSafeMaskingRuleDraftSummary: (
+    await vi.importActual<typeof import("../maskingRuleDraft")>(
+      "../maskingRuleDraft"
+    )
+  ).getSafeMaskingRuleDraftSummary,
   prepareMaskingRuleDraft: maskingDraftApi.prepare,
   prepareMaskingRuleDrafts: maskingDraftApi.prepareMany,
 }));
@@ -1230,8 +1233,8 @@ test("builds semantic type choices from current settings rather than model optio
   expect(result.kind).toBe("ask_user");
   if (result.kind !== "ask_user") return;
   expect(result.ask.options?.map((option) => option.value)).toEqual([
-    "semantic-type:bb.default",
-    "semantic-type:bb.default-partial",
+    "semantic-type:bb.email",
+    "semantic-type:bb.phone",
     "action:create-semantic-type",
   ]);
   expect(result.ask.defaultValue).toBeUndefined();
@@ -1240,24 +1243,20 @@ test("builds semantic type choices from current settings rather than model optio
   ).toBe("tool_result");
 });
 
-test("prepares semantic type drafts without exposing private algorithm fields", async () => {
+test("prepares semantic type definitions without an algorithm", async () => {
   const execute = createToolExecutor({} as AppRouterInstance, {
     workspaceName: "workspaces/example",
     userName: "users/member@example.com",
     chatId: "chat",
   });
-  const args = { title: "New type", algorithm: { kind: "md5-mask" } };
+  const args = { title: "New type" };
   expect(
     await execute("prepare_semantic_type_draft", args, "prepare-type")
   ).toEqual({
     kind: "tool_result",
     result: JSON.stringify({
       draftId: "semantic-draft-1",
-      draft: {
-        id: "new-type",
-        title: "New type",
-        algorithm: { kind: "md5-mask" },
-      },
+      draft: { id: "new-type", title: "New type", description: "" },
     }),
   });
   expect(semanticApi.prepare).toHaveBeenCalledWith(args, {
@@ -1266,6 +1265,46 @@ test("prepares semantic type drafts without exposing private algorithm fields", 
     chatId: "chat",
   });
 });
+
+test.each([
+  "prepare_masking_rule_draft",
+  "prepare_masking_rule_drafts",
+] as const)(
+  "returns %s algorithms without the generated salt",
+  async (name) => {
+    const draft = {
+      title: "Hash email",
+      condition: 'resource.column_name == "email"',
+      algorithm: {
+        mask: { case: "sha256Mask", value: { salt: "never-leak" } },
+      },
+      scope: { kind: "workspace" },
+    };
+    if (name === "prepare_masking_rule_drafts")
+      maskingDraftApi.prepareMany.mockResolvedValueOnce({
+        draftId: "batch-1",
+        drafts: [draft, draft],
+      });
+    else
+      maskingDraftApi.prepare.mockResolvedValueOnce({
+        draftId: "draft-1",
+        draft,
+      });
+    const execute = createToolExecutor({} as AppRouterInstance, {
+      workspaceName: "workspaces/example",
+      userName: "users/member@example.com",
+      chatId: "chat",
+    });
+    const result = await execute(name, {}, "prepare-rule");
+    if (result.kind !== "tool_result") throw new Error("Expected tool result");
+    expect(result.result).not.toContain("never-leak");
+    const content = JSON.parse(result.result);
+    const drafts =
+      name === "prepare_masking_rule_drafts" ? content.drafts : [content.draft];
+    for (const summary of drafts)
+      expect(summary).toEqual({ ...draft, algorithm: { kind: "sha256-mask" } });
+  }
+);
 
 describe("typed skill read failures", () => {
   test.each([
@@ -1403,23 +1442,31 @@ beforeEach(() => {
     scope: "workspaces/example",
   };
   semanticApi.setup.mockResolvedValue({
-    features: { masking: "available" },
+    features: { masking: "available", classification: "available" },
     scopeAccess: { project: access, databasePicker: access, projects: access },
-    steps: ["semantic-types", "global-masking", "masking-exemptions"].map(
+    steps: ["catalog-tags", "global-masking", "masking-exemptions"].map(
       (id) => ({ id, readAccess: access, configure: access })
     ),
   });
   semanticApi.setting.mockResolvedValue({
-    value: { value: { case: "semanticType", value: { types: [] } } },
+    name: "settings/CATALOG_TAGS",
+    value: {
+      value: {
+        case: "catalogTags",
+        value: {
+          semanticTypes: [
+            { id: "bb.email", title: "Email", description: "" },
+            { id: "bb.phone", title: "Phone", description: "" },
+          ],
+          levels: [],
+          customTags: [],
+        },
+      },
+    },
   });
   semanticApi.prepare.mockResolvedValue({
     draftId: "semantic-draft-1",
-    draft: { id: "new-type", algorithm: { salt: "never-leak" } },
-  });
-  semanticApi.summary.mockReturnValue({
-    id: "new-type",
-    title: "New type",
-    algorithm: { kind: "md5-mask" },
+    draft: { id: "new-type", title: "New type", description: "" },
   });
   maskingOverviewApi.create.mockClear();
   resourceChoiceApi.validate.mockReset();
@@ -1492,7 +1539,7 @@ describe.each(["prepare_masking_rule_draft", "prepare_masking_rule_drafts"])(
     const rule = (scope: Record<string, unknown>) => ({
       title: "Mask email",
       condition: 'resource.column_name == "email"',
-      semanticType: "bb.default",
+      algorithm: { kind: "full-mask", substitution: "" },
       scope,
     });
     const args = (scope: Record<string, unknown>) =>
@@ -1663,7 +1710,7 @@ test.each([0, 1])(
         rules: [0, 1].map((index) => ({
           title: "Mask email",
           condition: 'resource.column_name == "email"',
-          semanticType: "bb.default",
+          algorithm: { kind: "full-mask", substitution: "" },
           scope: {
             kind: "project",
             project:
@@ -1802,7 +1849,7 @@ describe("done tool", () => {
       mode: "edit" as const,
       title: "Email",
       condition: 'resource.column_name == "email"',
-      semanticType: "bb.default",
+      algorithm: { kind: "full-mask" as const, substitution: "" },
     };
     maskingDraftApi.snapshot.mockResolvedValueOnce(snapshot);
     const executor = createToolExecutor({} as AppRouterInstance, {
@@ -1851,7 +1898,7 @@ describe("done tool", () => {
       revision: "2",
       title: "Email",
       condition: 'resource.column_name == "email"',
-      semanticType: "bb.default",
+      algorithm: { kind: "full-mask" as const, substitution: "" },
       chatId: "chat-1",
     };
     maskingDraftApi.snapshot.mockResolvedValueOnce(snapshot);
@@ -1961,7 +2008,7 @@ describe("done tool", () => {
     const args = {
       title: "Mask email",
       condition: 'resource.column_name == "email"',
-      semanticType: "bb.default",
+      algorithm: { kind: "full-mask", substitution: "" },
       scope: { kind: "workspace" },
     };
     const result = await executor("prepare_masking_rule_draft", args, "1");
@@ -5324,7 +5371,7 @@ describe("agent tools ask_user", () => {
           "prepare_masking_rule_draft",
           {
             title: "Mask email",
-            semanticType: "bb.default",
+            algorithm: { kind: "full-mask", substitution: "" },
             condition: 'resource.column_name == "email"',
             scope: { kind: "workspace" },
           },

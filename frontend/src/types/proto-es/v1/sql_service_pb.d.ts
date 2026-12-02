@@ -729,11 +729,11 @@ export declare type MaskingReason = Message<"bytebase.v1.MaskingReason"> & {
   context: string;
 
   /**
-   * The classification level that triggered masking.
+   * The column's effective sensitivity level (resource.tags.bb.level).
    *
-   * @generated from field: int32 classification_level = 6;
+   * @generated from field: int32 level = 6;
    */
-  classificationLevel: number;
+  level: number;
 
   /**
    * Icon associated with the semantic type (if any).

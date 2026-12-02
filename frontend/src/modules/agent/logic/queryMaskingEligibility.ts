@@ -10,14 +10,12 @@ export async function resolveQueryMaskingEligibility(
   try {
     const setup = await getMaskingSetup({ workspaceName });
     const global = setup.steps.find((step) => step.id === "global-masking");
-    const types = setup.steps.find((step) => step.id === "semantic-types");
     return {
       database,
       allowed:
         setup.features.masking === "available" &&
         global?.configure.status === "allowed" &&
-        global.readAccess.status === "allowed" &&
-        types?.readAccess.status === "allowed",
+        global.readAccess.status === "allowed",
     };
   } catch {
     return { database, allowed: false };

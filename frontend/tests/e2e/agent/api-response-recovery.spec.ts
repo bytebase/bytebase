@@ -616,7 +616,7 @@ test("typed skill errors retain paid-feature guidance without leaking diagnostic
         ["content-type"]?.startsWith("application/proto")
         ? fromBinary(GetSettingRequestSchema, body)
         : fromJsonString(GetSettingRequestSchema, body.toString());
-      if (request.name !== "settings/SEMANTIC_TYPES") return route.continue();
+      if (request.name !== "settings/CATALOG_TAGS") return route.continue();
       ++rejectedReads;
       await route.fulfill({
         status: 403,

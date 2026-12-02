@@ -33,6 +33,15 @@ describe("masking draft CEL shape", () => {
     ).toEqual(expected);
   });
 
+  it("names multi-dot tag factors the same as their dotted ident", () => {
+    expect(
+      getMaskingDraftCELShape(
+        select(select(select(ident("resource"), "tags"), "bb"), "level"),
+        "rule"
+      )
+    ).toEqual(getMaskingDraftCELShape(ident("resource.tags.bb.level"), "rule"));
+  });
+
   it.each<[string, Constant["constantKind"], string]>([
     ["stringValue", { case: "stringValue", value: "1" }, "1"],
     ["int64Value", { case: "int64Value", value: 1n }, "1"],
@@ -157,7 +166,7 @@ describe("masking draft CEL shape", () => {
 
   it.each<[string, Expr]>([
     ["empty expression", create(ExprSchema)],
-    ["nested selection", select(select(ident("resource"), "nested"), "field")],
+    ["selection on a call", select(call("f", []), "field")],
     ["test-only selection", select(ident("resource"), "column_name", true)],
     [
       "struct",

@@ -41,8 +41,7 @@ interface FeatureRequirement {
     | "feature-unavailable";
 }
 type SetupStepId =
-  | "semantic-types"
-  | "data-classification"
+  | "catalog-tags"
   | "global-masking"
   | "database-catalog"
   | "masking-exemptions";
@@ -58,14 +57,11 @@ interface SetupStep {
   id: SetupStepId;
   readAccess: PermissionEvidence;
   configure: PermissionEvidence;
-  additionalRequirements?: (
-    | { source: "console-ui"; permission: Permission }
-    | (PermissionEvidence & {
-        source: "backend";
-        permission: Permission;
-        condition: "when-policy-missing";
-      })
-  )[];
+  additionalRequirements?: (PermissionEvidence & {
+    source: "backend";
+    permission: Permission;
+    condition: "when-policy-missing";
+  })[];
 }
 
 function permissionEvidence(
@@ -416,18 +412,7 @@ export async function getMaskingSetup({
     },
     steps: [
       {
-        id: "semantic-types",
-        readAccess: workspacePermission(["bb.settings.get"]),
-        configure: workspacePermission([
-          "bb.settings.set",
-          "bb.policies.update",
-        ]),
-        additionalRequirements: [
-          { source: "console-ui", permission: "bb.policies.update" },
-        ],
-      },
-      {
-        id: "data-classification",
+        id: "catalog-tags",
         readAccess: workspacePermission(["bb.settings.get"]),
         configure: workspacePermission(["bb.settings.set"]),
       },

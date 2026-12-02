@@ -39,7 +39,6 @@ const mocks = vi.hoisted(() => ({
   upsertPolicy: vi.fn(),
   getOrFetchPolicyByParentAndType: vi.fn(),
   getOrFetchSettingByName: vi.fn(),
-  classification: vi.fn(() => []),
   buildCELExpr: vi.fn(),
   batchConvertParsedExprToCELString: vi.fn(),
   getExpressionsForDatabaseResource: vi.fn(
@@ -180,8 +179,8 @@ vi.mock("@/hooks/useProjectByName", () => ({
   useProjectByName: () => ({ name: "projects/proj1" }),
 }));
 
-vi.mock("@/lib/sensitive-data/components-utils", () => ({
-  getClassificationLevelOptions: () => [],
+vi.mock("@/hooks/useCatalogTags", () => ({
+  useCatalogTags: () => ({ semanticTypes: [], levels: [] }),
 }));
 
 vi.mock("@/lib/sensitive-data/exemptionDataUtils", () => ({
@@ -230,7 +229,6 @@ vi.mock("@/stores/app", () => ({
         getOrFetchSettingByName: mocks.getOrFetchSettingByName,
         getOrFetchPolicyByParentAndType: mocks.getOrFetchPolicyByParentAndType,
         upsertPolicy: mocks.upsertPolicy,
-        classification: mocks.classification,
         currentUser: { name: mocks.identity.userName, email: mocks.identity.userName.slice("users/".length), workspace: mocks.identity.workspaceName },
         workspace: { name: mocks.identity.workspaceName },
         workspaceResourceName: () => mocks.identity.workspaceName,
@@ -255,7 +253,8 @@ vi.mock("@/utils/cel-attributes", () => ({
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID: "resource.instance_id",
   CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME: "resource.schema_name",
   CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME: "resource.column_name",
-  CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL: "resource.classification_level",
+  CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE: "resource.tags.bb.semantic_type",
+  CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL: "resource.tags.bb.level",
 }));
 
 import { ProjectMaskingExemptionCreatePage } from "./ProjectMaskingExemptionCreatePage";

@@ -38,6 +38,7 @@ const normalizeOpenTarget = (raw: unknown): AgentHandoff | undefined => {
   }
   const fieldsByKind: Record<string, readonly string[]> = {
     "open-global-masking": [],
+    "open-catalog-tags": [],
     "open-semantic-types": [],
     "open-data-classification": [],
     "open-project-masking-exemptions": ["project"],

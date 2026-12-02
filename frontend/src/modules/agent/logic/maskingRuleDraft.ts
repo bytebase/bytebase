@@ -28,23 +28,33 @@ import {
 } from "@/types/proto-es/v1/database_service_pb";
 import {
   GetPolicyRequestSchema,
+  type MaskingAlgorithm,
   PolicyType,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import { GetProjectRequestSchema } from "@/types/proto-es/v1/project_service_pb";
-import { getSemanticTypeListWithBuiltins } from "@/types/semanticTypes";
 import {
-  CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
   CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
   CEL_ATTRIBUTE_RESOURCE_DATABASE_NAME,
   CEL_ATTRIBUTE_RESOURCE_ENVIRONMENT_ID,
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID,
   CEL_ATTRIBUTE_RESOURCE_PROJECT_ID,
+  CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
+  CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL,
+  CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
 } from "@/utils/cel-attributes";
 import {
   batchConvertCELStringToParsedExpr,
   batchConvertParsedExprToCELString,
 } from "@/utils/v1/cel";
+import { readCatalogTagSetting } from "./catalogTagSetting";
+import {
+  assertValidMaskingAlgorithm,
+  buildMaskingAlgorithm,
+  type MaskingDraftAlgorithm,
+  parseMaskingDraftAlgorithm,
+  summarizeMaskingAlgorithm,
+} from "./maskingAlgorithm";
 import { getMaskingDraftCELShape } from "./maskingDraftCEL";
 import {
   getMaskingRuleEditorSnapshot,
@@ -56,7 +66,6 @@ import {
   MaskingRuleTargetClarificationError,
   type MaskingRuleTargetEvidence,
 } from "./maskingRuleTarget";
-import { readSemanticTypeSetting } from "./semanticTypeSetting";
 import { getMaskingSetup } from "./tools/maskingSetup";
 
 export type MaskingRuleDraftScope =
@@ -67,8 +76,25 @@ export type MaskingRuleDraftScope =
 export interface MaskingRuleDraft {
   title: string;
   condition: string;
-  semanticType: string;
+  // Carries a locally generated SHA-256 salt; expose it through
+  // summarizeMaskingAlgorithm, never directly.
+  algorithm: MaskingAlgorithm;
   scope: MaskingRuleDraftScope;
+}
+
+// The model-facing form of a draft, without the SHA-256 salt.
+export function getSafeMaskingRuleDraftSummary(draft: MaskingRuleDraft): Omit<
+  MaskingRuleDraft,
+  "algorithm"
+> & {
+  algorithm: MaskingDraftAlgorithm | undefined;
+} {
+  return {
+    title: draft.title,
+    condition: draft.condition,
+    algorithm: summarizeMaskingAlgorithm(draft.algorithm),
+    scope: structuredClone(draft.scope),
+  };
 }
 
 export interface MaskingRuleDraftContext {
@@ -98,9 +124,11 @@ const factors: Factor[] = [
   CEL_ATTRIBUTE_RESOURCE_PROJECT_ID,
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID,
   CEL_ATTRIBUTE_RESOURCE_DATABASE_NAME,
+  CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
   CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
-  CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
+  CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
+  CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL,
 ];
 const projectPattern = /^projects\/(?!-$)[A-Za-z0-9_-]+$/;
 const databasePattern =
@@ -125,7 +153,7 @@ function parseProposal(raw: unknown): MaskingRuleDraft {
         ![
           "title",
           "condition",
-          "semanticType",
+          "algorithm",
           "scope",
           "allowUnmatchedTarget",
         ].includes(key)
@@ -140,7 +168,6 @@ function parseProposal(raw: unknown): MaskingRuleDraft {
   if (
     !boundedText(value.title, 200) ||
     !boundedText(value.condition, MAX_CONDITION_LENGTH) ||
-    !boundedText(value.semanticType, 200) ||
     !value.scope ||
     typeof value.scope !== "object" ||
     Array.isArray(value.scope)
@@ -188,7 +215,9 @@ function parseProposal(raw: unknown): MaskingRuleDraft {
   return {
     title: value.title.trim(),
     condition: value.condition.trim(),
-    semanticType: value.semanticType.trim(),
+    algorithm: buildMaskingAlgorithm(
+      parseMaskingDraftAlgorithm(value.algorithm)
+    ),
     scope: validatedScope,
   };
 }
@@ -249,6 +278,85 @@ async function resolveCondition(condition: string) {
   return { group: wrapAsGroup(resolved), built };
 }
 
+const isLevelFloor = (expr: SimpleExpr) =>
+  expr.type === ExprType.Condition &&
+  expr.args[0] === CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL &&
+  ((expr.operator === "_>_" && expr.args[1] === 0) ||
+    (expr.operator === "_>=_" && expr.args[1] === 1));
+
+// Untagged columns have level 0, so an upper bound alone would match them.
+// Masking rules bound such comparisons below by level > 0 unless an enclosing
+// conjunction already does.
+export function excludeUntaggedLevels(
+  expr: SimpleExpr,
+  floored = false
+): SimpleExpr {
+  if (expr.type === ExprType.ConditionGroup) {
+    const guarded =
+      floored || (expr.operator === "_&&_" && expr.args.some(isLevelFloor));
+    return {
+      ...expr,
+      args: expr.args.map(
+        (arg) =>
+          excludeUntaggedLevels(
+            arg,
+            guarded
+          ) as ConditionGroupExpr["args"][number]
+      ),
+    };
+  }
+  if (
+    floored ||
+    expr.type !== ExprType.Condition ||
+    expr.args[0] !== CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL ||
+    (expr.operator !== "_<_" && expr.operator !== "_<=_")
+  )
+    return expr;
+  return {
+    type: ExprType.ConditionGroup,
+    operator: "_&&_",
+    args: [
+      {
+        type: ExprType.Condition,
+        operator: "_>_",
+        args: [CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL, 0],
+      },
+      expr,
+    ],
+  };
+}
+
+function referencedTagValues(expr: SimpleExpr): {
+  semanticTypes: string[];
+  levels: number[];
+} {
+  const semanticTypes: string[] = [];
+  const levels: number[] = [];
+  const visit = (node: SimpleExpr) => {
+    if (node.type === ExprType.ConditionGroup) {
+      node.args.forEach(visit);
+      return;
+    }
+    if (node.type !== ExprType.Condition) return;
+    const [factor, value] = node.args;
+    const values = Array.isArray(value) ? value : [value];
+    if (
+      factor === CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE &&
+      ["_==_", "_!=_", "@in", "@not_in"].includes(node.operator)
+    )
+      for (const id of values)
+        if (typeof id === "string" && id) semanticTypes.push(id);
+    if (
+      factor === CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL &&
+      ["_==_", "_!=_", "@in", "@not_in"].includes(node.operator)
+    )
+      for (const level of values)
+        if (typeof level === "number" && level !== 0) levels.push(level);
+  };
+  visit(expr);
+  return { semanticTypes, levels };
+}
+
 export async function parseMaskingRuleDraftCondition(
   condition: string
 ): Promise<ConditionGroupExpr> {
@@ -296,11 +404,6 @@ async function validateMaskingRuleDraftWithTarget(
     ["bb.policies.updateMaskingRulePolicy"],
     context.workspaceName
   );
-  assertPermissionEvidence(
-    setup.steps.find((step) => step.id === "semantic-types")?.readAccess,
-    ["bb.settings.get"],
-    context.workspaceName
-  );
   const options = {
     contextValues: createContextValues().set(silentContextKey, true),
   };
@@ -326,17 +429,39 @@ async function validateMaskingRuleDraftWithTarget(
       context.workspaceName
     );
   }
-  const { setting } = await readSemanticTypeSetting();
-  const semanticTypes = setting.value?.value;
-  // Review can retain an unavailable type for repair; preparation and save cannot.
+  assertValidMaskingAlgorithm(proposal.algorithm);
+  const proposed = excludeUntaggedLevels(
+    await parseMaskingRuleDraftCondition(proposal.condition)
+  );
+  const referenced = referencedTagValues(proposed);
+  // Review can retain an unavailable tag value for repair; preparation and
+  // save cannot.
   if (
-    semanticTypes?.case !== "semanticType" ||
-    (validation?.purpose !== "review" &&
-      !getSemanticTypeListWithBuiltins(semanticTypes.value.types).some(
-        (type) => type.id === proposal.semanticType
-      ))
-  )
-    throw new Error("The semantic type is not available in current settings.");
+    validation?.purpose !== "review" &&
+    (referenced.semanticTypes.length || referenced.levels.length)
+  ) {
+    assertPermissionEvidence(
+      setup.steps.find((step) => step.id === "catalog-tags")?.readAccess,
+      ["bb.settings.get"],
+      context.workspaceName
+    );
+    const catalogTags = await readCatalogTagSetting();
+    assertContext(context);
+    const missingType = referenced.semanticTypes.find(
+      (id) => !catalogTags.semanticTypes.some((type) => type.id === id)
+    );
+    if (missingType !== undefined)
+      throw new Error(
+        `The semantic type ${JSON.stringify(missingType)} is not available in current settings.`
+      );
+    const missingLevel = referenced.levels.find(
+      (level) => !catalogTags.levels.some((defined) => defined.level === level)
+    );
+    if (missingLevel !== undefined)
+      throw new Error(
+        `The level ${missingLevel} is not defined in current settings.`
+      );
+  }
 
   const constraints: SimpleExpr[] = [];
   const equals = (factor: StringFactor, value: string): SimpleExpr => ({
@@ -379,7 +504,6 @@ async function validateMaskingRuleDraftWithTarget(
       equals(CEL_ATTRIBUTE_RESOURCE_DATABASE_NAME, match[2])
     );
   }
-  const proposed = await parseMaskingRuleDraftCondition(proposal.condition);
   // An equality inside OR cannot replace an independent scope restriction.
   const conjuncts = (expr: SimpleExpr): SimpleExpr[] =>
     expr.type === ExprType.ConditionGroup && expr.operator === "_&&_"

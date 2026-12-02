@@ -15,7 +15,6 @@ import {
 } from "../logic/pageHandoff";
 import {
   consumeSemanticTypeDraft,
-  getSafeSemanticTypeDraftSummary,
   getSemanticTypeDraft,
   getSemanticTypeDraftSource,
   revalidateSemanticTypeDraft,
@@ -65,14 +64,6 @@ export function SemanticTypeDraftButton({
       ? { workspaceName, userName, chatId }
       : undefined;
   const draft = context && getSemanticTypeDraft(draftId, context);
-  const summary = draft && getSafeSemanticTypeDraftSummary(draft);
-  const algorithmLabel = summary
-    ? summary.algorithm.kind === "inner-outer-mask"
-      ? t(
-          `settings.sensitive-data.algorithms.inner-outer-mask.${summary.algorithm.type}-mask`
-        )
-      : t(`settings.sensitive-data.algorithms.${summary.algorithm.kind}.self`)
-    : undefined;
   const label =
     completed === "created"
       ? t("agent.semantic-type-draft.created")
@@ -93,7 +84,7 @@ export function SemanticTypeDraftButton({
       const expected = getSemanticTypeDraftSource(draftId, context);
       const validated = await revalidateSemanticTypeDraft(draftId, context);
       assertCurrentContext(context);
-      const target = resolveAgentHandoffRoute({ kind: "open-semantic-types" });
+      const target = resolveAgentHandoffRoute({ kind: "open-catalog-tags" });
       if (!target) throw new Error("The semantic type editor is unavailable.");
       const targetPath = router.resolve(target).fullPath;
       if (expected) {
@@ -127,30 +118,18 @@ export function SemanticTypeDraftButton({
 
   return (
     <div className="flex w-full min-w-0 flex-col items-start gap-2">
-      {summary && (
+      {draft && (
         <dl className="flex max-w-full min-w-0 flex-col gap-1 text-xs">
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <dt className="text-control-light">
-              {t("settings.sensitive-data.semantic-types.table.title")}
-            </dt>
-            <dd className="min-w-0 wrap-anywhere">{summary.title}</dd>
+            <dt className="text-control-light">{t("common.title")}</dt>
+            <dd className="min-w-0 wrap-anywhere">{draft.title}</dd>
           </div>
-          {summary.description && (
+          {draft.description && (
             <div className="flex flex-wrap items-baseline gap-x-2">
-              <dt className="text-control-light">
-                {t("settings.sensitive-data.semantic-types.table.description")}
-              </dt>
-              <dd className="min-w-0 wrap-anywhere">{summary.description}</dd>
+              <dt className="text-control-light">{t("common.description")}</dt>
+              <dd className="min-w-0 wrap-anywhere">{draft.description}</dd>
             </div>
           )}
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <dt className="text-control-light">
-              {t(
-                "settings.sensitive-data.semantic-types.table.masking-algorithm"
-              )}
-            </dt>
-            <dd className="min-w-0 wrap-anywhere">{algorithmLabel}</dd>
-          </div>
         </dl>
       )}
       <p className="text-xs text-control-light">

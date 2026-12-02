@@ -369,29 +369,112 @@ message MaskingRulePolicy {
     // resource.project_id: the project resource id.
     // resource.instance_id: the instance resource id.
     // resource.database_name: the database name.
+    // resource.schema_name: the schema name, empty for engines without schemas.
     // resource.table_name: the table name.
     // resource.column_name: the column name.
-    // resource.classification_level: the classification level (integer).
-    //
-    // Each variable support following operations:
-    // ==: the value equals the target.
-    // !=: the value not equals the target.
-    // in: the value matches one of the targets.
-    // !(in): the value not matches any of the targets.
-    // <, <=, >, >=: numeric comparison (classification_level only).
+    // resource.tags.bb.semantic_type: the column's semantic type ID, empty when unset.
+    // resource.tags.bb.level: the highest sensitivity level attached to the
+    // column, its table, schema, or database; 0 when none is attached.
     //
     // For example:
-    // resource.environment_id == "test" && resource.project_id == "sample-project"
-    // resource.instance_id == "sample-instance" && resource.database_name == "employee" && resource.table_name in ["table1", "table2"]
-    // resource.environment_id != "test" || !(resource.project_id in ["poject1", "prject2"])
-    // resource.instance_id == "sample-instance" && (resource.database_name == "db1" || resource.database_name == "db2")
+    // resource.environment_id != "prod"
+    // resource.tags.bb.semantic_type == "bb.email"
+    // resource.tags.bb.level >= 3 || resource.tags.bb.semantic_type != ""
     google.type.Expr condition = 2;
 
-    // The semantic type of data to mask (e.g., "SSN", "EMAIL").
-    string semantic_type = 3;
+    reserved 3;
+    reserved "semantic_type";
+
+    // The algorithm that masks the columns the condition matches. It is
+    // required; use Reveal to leave the matched columns unmasked.
+    MaskingAlgorithm algorithm = 4;
   }
-  // The list of masking rules.
+  // The masking rules, evaluated in order. The first rule whose condition
+  // matches a column decides how it is masked, and a column no rule matches is
+  // not masked.
   repeated MaskingRule rules = 1;
+}
+
+// The algorithm a masking rule applies.
+message MaskingAlgorithm {
+  // Replaces the whole value.
+  message FullMask {
+    // The string that replaces the value, at most 16 bytes. Empty uses "******".
+    string substitution = 1;
+  }
+
+  // Replaces character ranges of the value.
+  message RangeMask {
+    // A character range and its replacement.
+    message Slice {
+      // start is the start character index (0-based) of the original value, should be less than end.
+      // Uses character indices (not byte offsets) for display-oriented masking.
+      // Example: For "你好world", character index 2 refers to 'w' (the 3rd character).
+      int32 start = 1;
+      // end is the end character index (exclusive) of the original value.
+      // Uses character indices (not byte offsets) for display-oriented masking.
+      int32 end = 2;
+      // substitution is the string used to replace the OriginalValue[start:end).
+      string substitution = 3;
+    }
+    // The ranges to replace. It must not be empty.
+    repeated Slice slices = 1;
+  }
+
+  // Replaces the value with the hex-encoded SHA-256 hash of the value and salt.
+  message SHA256Mask {
+    // The salt appended to the value before hashing, so equal values do not
+    // hash to a guessable digest. MCP sessions read it as empty. An update that
+    // sends an empty salt for an existing rule keeps the rule's stored salt.
+    string salt = 1 [(bytebase.v1.audit_behavior) = SENSITIVE];
+  }
+
+  // Masks the inside or the outside of the value.
+  message InnerOuterMask {
+    // The number of leading characters.
+    int32 prefix_len = 1;
+    // The number of trailing characters.
+    int32 suffix_len = 2;
+
+    // Which part of the value is masked.
+    enum MaskType {
+      // Unspecified.
+      MASK_TYPE_UNSPECIFIED = 0;
+      // Masks the characters between the prefix and the suffix.
+      INNER = 1;
+      // Masks the prefix and the suffix.
+      OUTER = 2;
+    }
+
+    // Which part of the value is masked.
+    MaskType type = 3;
+
+    // The string that replaces each masked character.
+    string substitution = 4;
+  }
+
+  // Masks the value with the built-in partial ranges.
+  message DefaultPartialMask {}
+
+  // Leaves the value unmasked.
+  message Reveal {}
+
+  oneof mask {
+    // Full mask.
+    FullMask full_mask = 1;
+    // Range mask.
+    RangeMask range_mask = 2;
+    // Inner or outer mask.
+    InnerOuterMask inner_outer_mask = 4;
+    // Default partial mask.
+    DefaultPartialMask default_partial_mask = 5;
+    // Reveal.
+    Reveal reveal = 6;
+    // SHA-256 mask.
+    SHA256Mask sha256_mask = 7;
+  }
+  reserved 3;
+  reserved "md5_mask";
 }
 
 // Policy for tagging resources with metadata.

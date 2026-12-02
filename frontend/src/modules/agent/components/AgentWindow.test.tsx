@@ -2335,11 +2335,11 @@ describe("AgentWindow", () => {
         act(() => store.toggle());
         act(() => store.open());
       } else {
-        act(() => { revoke = openAgentPageHelp({ page: { kind: "semantic-types" } }); });
+        act(() => { revoke = openAgentPageHelp({ page: { kind: "catalog-tags" } }); });
       }
 
       expect(screen.queryByRole("region", { name: "agent.preferences.title" })).toBeNull();
-      expect(document.body.querySelector(`[data-agent-contextual-start="${action === "reopen" ? "global-masking" : "semantic-types"}"]`)).toBeVisible();
+      expect(document.body.querySelector(`[data-agent-contextual-start="${action === "reopen" ? "global-masking" : "catalog-tags"}"]`)).toBeVisible();
       expect(getCurrentQueuedUserMessage()).toBeUndefined();
     } finally {
       act(() => revoke());
@@ -3397,9 +3397,9 @@ describe("AgentWindow", () => {
         act(() => { revoke = openAgentPageHelp({ page: { kind: "global-masking" } }); });
         expect(getPrompt()).toHaveValue("");
         typePrompt("Unsent masking question");
-        act(() => { revoke = openAgentPageHelp({ page: { kind: "semantic-types" } }); });
+        act(() => { revoke = openAgentPageHelp({ page: { kind: "catalog-tags" } }); });
         expect(getPrompt()).toHaveValue("");
-        expect(document.body.querySelector('[data-agent-contextual-start="semantic-types"]')).toBeVisible();
+        expect(document.body.querySelector('[data-agent-contextual-start="catalog-tags"]')).toBeVisible();
         expect(useAgentStore.getState().queuedUserMessagesByChatId).toEqual({});
       } finally {
         act(() => revoke());

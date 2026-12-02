@@ -16,33 +16,18 @@ import (
 )
 
 // TestSQLExportMatchesQueryMasking checks that an export masks a column the
-// same way a query does. MD5 masking is not idempotent, so masking a result
+// same way a query does. SHA-256 masking is not idempotent, so masking a result
 // twice changes the exported value.
 func TestSQLExportMatchesQueryMasking(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
 	ctl, ctx := startWorkspace(context.Background(), t)
 
-	_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
-		AllowMissing: true,
-		Setting: &v1pb.Setting{
-			Name: "settings/" + v1pb.Setting_SEMANTIC_TYPES.String(),
-			Value: &v1pb.SettingValue{
-				Value: &v1pb.SettingValue_SemanticType{
-					SemanticType: &v1pb.SemanticTypeSetting{
-						Types: []*v1pb.SemanticTypeSetting_SemanticType{{
-							Id:    "hashed",
-							Title: "Hashed",
-							Algorithm: &v1pb.Algorithm{
-								Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{Salt: "salt"}},
-							},
-						}},
-					},
-				},
-			},
-		},
-	}))
-	a.NoError(err)
+	a.NoError(ctl.addCustomSemanticTypes(ctx, &v1pb.CatalogTagSetting_SemanticType{Id: "hashed", Title: "Hashed"}))
+	a.NoError(ctl.setMaskingRules(ctx, newMaskingRule(
+		"5d0c3b1e-8a8f-4b52-9a51-1f3a7c0d2e11", "Hashed", `resource.tags.bb.semantic_type == "hashed"`,
+		&v1pb.MaskingAlgorithm{Mask: &v1pb.MaskingAlgorithm_Sha256Mask{Sha256Mask: &v1pb.MaskingAlgorithm_SHA256Mask{Salt: "salt"}}},
+	)))
 
 	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("export-masking"),
@@ -78,7 +63,7 @@ func TestSQLExportMatchesQueryMasking(t *testing.T) {
 				Tables: []*v1pb.TableCatalog{{
 					Name: "employee",
 					Kind: &v1pb.TableCatalog_Columns_{Columns: &v1pb.TableCatalog_Columns{
-						Columns: []*v1pb.ColumnCatalog{{Name: "secret", SemanticType: "hashed"}},
+						Columns: []*v1pb.ColumnCatalog{{Name: "secret", Tags: semanticTypeTag("hashed")}},
 					}},
 				}},
 			}},

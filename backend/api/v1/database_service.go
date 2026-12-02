@@ -700,7 +700,8 @@ func (s *DatabaseService) GetDatabaseMetadata(ctx context.Context, req *connect.
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("%v", err.Error()))
 	}
-	if dbMetadata == nil {
+	// A catalog can be stored before the first sync, so a row is not proof of one.
+	if dbMetadata == nil || !dbMetadata.IsSynced() {
 		if err := s.schemaSyncer.SyncDatabaseSchema(ctx, database); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to sync database schema for database %q, error %v", req.Msg.Name, err))
 		}
@@ -749,7 +750,8 @@ func (s *DatabaseService) GetDatabaseSchema(ctx context.Context, req *connect.Re
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("%v", err.Error()))
 	}
-	if dbMetadata == nil {
+	// A catalog can be stored before the first sync, so a row is not proof of one.
+	if dbMetadata == nil || !dbMetadata.IsSynced() {
 		if err := s.schemaSyncer.SyncDatabaseSchema(ctx, database); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to sync database schema for database %q, error %v", databaseID, err))
 		}
@@ -792,7 +794,8 @@ func (s *DatabaseService) GetDatabaseSDLSchema(ctx context.Context, req *connect
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("%v", err.Error()))
 	}
-	if dbMetadata == nil {
+	// A catalog can be stored before the first sync, so a row is not proof of one.
+	if dbMetadata == nil || !dbMetadata.IsSynced() {
 		if err := s.schemaSyncer.SyncDatabaseSchema(ctx, database); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to sync database schema for database %q, error %v", databaseID, err))
 		}

@@ -82,32 +82,23 @@ func writesOf[R proto.Message](stored, added []R, changes []func(rule R) bool) m
 }
 
 func TestMaskingFormTellsEveryTwoWritesApart(t *testing.T) {
-	rangeMask := func(end int32) *v1pb.Algorithm {
-		return &v1pb.Algorithm{Mask: &v1pb.Algorithm_RangeMask_{RangeMask: &v1pb.Algorithm_RangeMask{Slices: []*v1pb.Algorithm_RangeMask_Slice{{Start: 0, End: end, Substitution: "*"}}}}}
-	}
-	// Two of the types read the same, and a rule can have a type the setting
-	// does not hold.
-	types, err := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{
-		semanticType("card-4", "Card", rangeMask(4)),
-		semanticType("card-12", "Card", rangeMask(12)),
-		semanticType("email", "Email", &v1pb.Algorithm{Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{}}}),
-	})
-	require.NoError(t, err)
-	typeIDs := []string{"bb.default", "bb.default-partial", "", "card-4", "card-12", "email", "gone"}
+	// Two of the algorithms differ in one setting, and a rule can have none.
+	firstFour, firstTwelve := rangeMask(maskSlice(0, 4, "*")), rangeMask(maskSlice(0, 12, "*"))
+	algorithms := []*v1pb.MaskingAlgorithm{fullMask(), partialMask(), nil, firstFour, firstTwelve, sha256Mask(), revealAlgorithm()}
 	// Twelve rules: more than the description lists. Two pairs read as one
 	// scope, two rules share a title, and one condition has no scope.
 	var stored []*v1pb.MaskingRulePolicy_MaskingRule
 	for i := range 5 {
-		stored = append(stored, maskingRule(fmt.Sprintf("f%d", i), "", fmt.Sprintf(`resource.table_name == "a_table_with_a_long_name_%02d" && resource.column_name == "a_column_with_a_long_name_%02d"`, i, i), "bb.default"))
+		stored = append(stored, maskingRule(fmt.Sprintf("f%d", i), "", fmt.Sprintf(`resource.table_name == "a_table_with_a_long_name_%02d" && resource.column_name == "a_column_with_a_long_name_%02d"`, i, i), fullMask()))
 	}
 	stored = append(stored,
-		maskingRule("r5", "", `resource.table_name == "pay" && resource.column_name == "amount"`, "bb.default"),
-		maskingRule("r6", "Pay", `resource.table_name == "pay"`, "bb.default-partial"),
-		maskingRule("r7", "", `resource.column_name in ['amount'] && resource.table_name == "pay"`, "bb.default"),
-		maskingRule("r8", "Pay", `resource.table_name.startsWith("tmp_")`, "email"),
-		maskingRule("r9", "Cards", `resource.column_name == "pan"`, "card-4"),
-		maskingRule("r10", "Cards", `resource.column_name in ["pan"]`, "card-12"),
-		maskingRule("r11", "", `resource.column_name == "ssn"`, ""))
+		maskingRule("r5", "", `resource.table_name == "pay" && resource.column_name == "amount"`, fullMask()),
+		maskingRule("r6", "Pay", `resource.table_name == "pay"`, partialMask()),
+		maskingRule("r7", "", `resource.column_name in ['amount'] && resource.table_name == "pay"`, fullMask()),
+		maskingRule("r8", "Pay", `resource.table_name.startsWith("tmp_")`, sha256Mask()),
+		maskingRule("r9", "Cards", `resource.column_name == "pan"`, firstFour),
+		maskingRule("r10", "Cards", `resource.column_name in ["pan"]`, firstTwelve),
+		maskingRule("r11", "", `resource.column_name == "ssn"`, nil))
 	var changes []func(rule *v1pb.MaskingRulePolicy_MaskingRule) bool
 	for _, title := range []string{"", "Pay", "Renamed"} {
 		changes = append(changes, func(rule *v1pb.MaskingRulePolicy_MaskingRule) bool {
@@ -116,10 +107,10 @@ func TestMaskingFormTellsEveryTwoWritesApart(t *testing.T) {
 			return changed
 		})
 	}
-	for _, id := range typeIDs {
+	for _, algorithm := range algorithms {
 		changes = append(changes, func(rule *v1pb.MaskingRulePolicy_MaskingRule) bool {
-			changed := rule.GetSemanticType() != id
-			rule.SemanticType = id
+			changed := !proto.Equal(rule.GetAlgorithm(), algorithm)
+			rule.Algorithm = proto.CloneOf(algorithm)
 			return changed
 		})
 	}
@@ -129,15 +120,15 @@ func TestMaskingFormTellsEveryTwoWritesApart(t *testing.T) {
 	var added []*v1pb.MaskingRulePolicy_MaskingRule
 	for _, condition := range []string{`resource.column_name == "new"`, `resource.table_name == "new"`, `resource.column_name == "ssn" // as r11`, `resource.column_name.endsWith("_id")`} {
 		for _, title := range []string{"", "New"} {
-			for _, id := range []string{"bb.default", "card-4", "card-12"} {
-				added = append(added, maskingRule("r-new", title, condition, id))
+			for _, algorithm := range []*v1pb.MaskingAlgorithm{fullMask(), firstFour, firstTwelve} {
+				added = append(added, maskingRule("r-new", title, condition, algorithm))
 			}
 		}
 	}
 	alice := withUserEmail(context.Background(), "alice@example.com")
 	requests := writesOf(stored, added, changes)
 	forms := formsOf(t, requests, func(requested []*v1pb.MaskingRulePolicy_MaskingRule) (string, bool) {
-		diff, err := diffMaskingRules(stored, requested, types, "LINK")
+		diff, err := diffMaskingRules(stored, requested, "LINK")
 		require.NoError(t, err)
 		form, err := maskingRulesForm(alice, diff, "LINK")
 		if err != nil {
@@ -146,7 +137,7 @@ func TestMaskingFormTellsEveryTwoWritesApart(t *testing.T) {
 		return form.message + "\n--\n" + form.description, true
 	})
 	// 12 removals, 132 moves less the 11 that two neighbors share, 26 new
-	// titles, 72 new types and 72 added rules.
+	// titles, 72 new algorithms and 72 added rules.
 	require.Len(t, requests, 303)
 	require.Greater(t, len(forms), 250, "most of them get a form")
 	cut := 0

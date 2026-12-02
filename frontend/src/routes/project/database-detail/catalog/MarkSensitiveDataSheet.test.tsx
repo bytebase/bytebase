@@ -2,27 +2,37 @@ import { create } from "@bufbuild/protobuf";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
+  getLevelTag,
+  getSemanticTypeTag,
+  withLevelTag,
+} from "@/lib/sensitive-data/catalogTags";
+import {
+  type ColumnCatalog,
+  ColumnCatalogSchema,
+} from "@/types/proto-es/v1/database_catalog_service_pb";
+import {
   DatabaseMetadataSchema,
   DatabaseSchema$,
 } from "@/types/proto-es/v1/database_service_pb";
 import {
-  AlgorithmSchema,
-  SemanticTypeSetting_SemanticTypeSchema,
+  CatalogTagSetting_LevelSchema,
+  CatalogTagSetting_SemanticTypeSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
-import { getSemanticTemplateList } from "@/types/semanticTypes";
 import { MarkSensitiveDataSheet } from "./MarkSensitiveDataSheet";
 
 const mocks = vi.hoisted(() => ({
   metadata: { schemas: [] } as unknown,
-  updateColumnCatalog: vi.fn(async () => {}),
+  updateColumnCatalog: vi.fn(
+    async (_: {
+      columnCatalog: (current: ColumnCatalog) => Partial<ColumnCatalog>;
+    }) => {}
+  ),
+  levels: [] as unknown[],
 }));
 
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
-  useTranslation: () => ({
-    t: (key: string, options?: { effect?: string }) =>
-      options?.effect ? `${key}: ${options.effect}` : key,
-  }),
+  useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 vi.mock("@/hooks/useAppDatabaseMetadata", () => ({
@@ -31,6 +41,10 @@ vi.mock("@/hooks/useAppDatabaseMetadata", () => ({
 
 vi.mock("@/lib/column-data-table/utils", () => ({
   updateColumnCatalog: mocks.updateColumnCatalog,
+}));
+
+vi.mock("@/hooks/useCatalogTags", () => ({
+  useCatalogTags: () => ({ levels: mocks.levels, semanticTypes: [] }),
 }));
 
 const props = {
@@ -44,6 +58,10 @@ const props = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.levels = [
+    create(CatalogTagSetting_LevelSchema, { level: 1, title: "Public" }),
+    create(CatalogTagSetting_LevelSchema, { level: 2, title: "Internal" }),
+  ];
   mocks.metadata = create(DatabaseMetadataSchema, {
     schemas: [{ name: "public" }, { name: "private" }],
   });
@@ -94,9 +112,47 @@ test("applies the semantic type to multiple selected columns in one save", async
     schema: "public",
     table: "customers",
     column: ["email", "phone"],
-    columnCatalog: { semanticType: "bb.default" },
+    columnCatalog: expect.any(Function),
     notification: "common.updated",
   });
+  const { columnCatalog } = mocks.updateColumnCatalog.mock.calls[0][0];
+  const updated = columnCatalog(
+    create(ColumnCatalogSchema, { name: "email", tags: withLevelTag({}, 2) })
+  );
+  expect(getSemanticTypeTag(updated.tags)).toBe("bb.sensitive");
+  expect(getLevelTag(updated.tags)).toBe(2);
+});
+
+test("attaches a level without a semantic type", async () => {
+  mocks.metadata = create(DatabaseMetadataSchema, {
+    schemas: [
+      {
+        name: "public",
+        tables: [{ name: "customers", columns: [{ name: "email" }] }],
+      },
+    ],
+  });
+  render(<MarkSensitiveDataSheet {...props} />);
+  await selectOption("common.table", "customers");
+  await selectOption("settings.sensitive-data.columns-to-mask", "email");
+  fireEvent.keyDown(screen.getByRole("option", { name: "email" }), {
+    key: "Escape",
+  });
+  await selectOption(
+    "settings.sensitive-data.semantic-types.table.semantic-type",
+    "database.catalog-tags.none"
+  );
+  const apply = screen.getByRole("button", {
+    name: "settings.sensitive-data.apply-masking",
+  });
+  expect(apply).toBeDisabled();
+  await selectOption("database.catalog-tags.level", "2 (Internal)");
+  fireEvent.click(apply);
+
+  const { columnCatalog } = mocks.updateColumnCatalog.mock.calls[0][0];
+  const updated = columnCatalog(create(ColumnCatalogSchema, { name: "email" }));
+  expect(getSemanticTypeTag(updated.tags)).toBe("");
+  expect(getLevelTag(updated.tags)).toBe(2);
 });
 
 test("clears selected columns when switching tables", async () => {
@@ -162,23 +218,20 @@ test("describes the masking task with outcome-specific labels", () => {
   ).toBeTruthy();
 });
 
-test("renders the semantic type title and explains a custom masking effect", async () => {
-  const semanticType = create(SemanticTypeSetting_SemanticTypeSchema, {
-    id: "email",
-    title: "Email",
-    algorithm: create(AlgorithmSchema, {
-      mask: {
-        case: "fullMask",
-        value: { substitution: "*" },
-      },
-    }),
-  });
+test("lists the semantic types with their titles", async () => {
   render(
     <MarkSensitiveDataSheet
       {...props}
       semanticTypeList={[
-        ...getSemanticTemplateList(((key: string) => key) as never),
-        semanticType,
+        create(CatalogTagSetting_SemanticTypeSchema, {
+          id: "bb.sensitive",
+          title: "Sensitive",
+        }),
+        create(CatalogTagSetting_SemanticTypeSchema, {
+          id: "employee_id",
+          title: "Employee ID",
+          description: "Internal employee number",
+        }),
       ]}
     />
   );
@@ -186,51 +239,12 @@ test("renders the semantic type title and explains a custom masking effect", asy
   const select = screen.getByLabelText(
     "settings.sensitive-data.semantic-types.table.semantic-type"
   );
-  expect(select.textContent).toContain(
-    "dynamic.settings.sensitive-data.semantic-types.template.bb-default.title"
-  );
-  expect(select.textContent).not.toContain("bb.default");
+  expect(select.textContent).toContain("Sensitive");
+  expect(select.textContent).not.toContain("bb.sensitive");
 
   fireEvent.click(select);
-  const option = await screen.findByRole("option", { name: /Email/ });
-  expect(option.textContent).toContain(
-    "settings.sensitive-data.semantic-types.masking-effect"
-  );
-  expect(option.textContent).toContain(
-    "settings.sensitive-data.algorithms.full-mask.self"
-  );
-});
-
-test("explains the masking effect for built-in semantic types", async () => {
-  const semanticTypeList = getSemanticTemplateList(
-    ((key: string) => key) as never
-  );
-  render(
-    <MarkSensitiveDataSheet
-      {...props}
-      semanticTypeList={semanticTypeList}
-    />
-  );
-
-  const select = screen.getByLabelText(
-    "settings.sensitive-data.semantic-types.table.semantic-type"
-  );
-  fireEvent.click(select);
-
-  const defaultOption = await screen.findByRole("option", {
-    name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-default\.title/,
-  });
-  expect(defaultOption.textContent).toContain(
-    "dynamic.settings.sensitive-data.semantic-types.template.bb-default.algorithm.description"
-  );
-  const partialOption = await screen.findByRole("option", {
-    name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-default-partial\.title/,
-  });
-  const partialDescription = screen.getByText(
-    "dynamic.settings.sensitive-data.semantic-types.template.bb-default-partial.algorithm.description"
-  );
-  expect(partialDescription).toHaveClass("whitespace-normal");
-  expect(partialOption).toContainElement(partialDescription);
+  const option = await screen.findByRole("option", { name: /Employee ID/ });
+  expect(option.textContent).toContain("Internal employee number");
 });
 
 test("defaults when metadata arrives and preserves a manual selection until reopened", async () => {

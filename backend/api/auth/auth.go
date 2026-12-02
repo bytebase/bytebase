@@ -584,13 +584,10 @@ func MCPAnnotationsOfProcedure(procedure string) (v1pb.MCPMethodClass, v1pb.MCPD
 // MCPClassIsRefused, so the two cannot disagree.
 //
 // A setting joins only when its read returns nothing an agent must not hold.
-// SEMANTIC_TYPES qualifies because GetSetting strips the MD5 masking salt for MCP
-// sessions.
 var mcpReadableSettings = []v1pb.Setting_SettingName{
 	v1pb.Setting_WORKSPACE_APPROVAL,
 	v1pb.Setting_ENVIRONMENT,
-	v1pb.Setting_SEMANTIC_TYPES,
-	v1pb.Setting_DATA_CLASSIFICATION,
+	v1pb.Setting_CATALOG_TAGS,
 }
 
 // MCPReadableSettingNames returns the settings an MCP session may read as

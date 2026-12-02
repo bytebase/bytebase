@@ -30,7 +30,7 @@ export function getMaskingSectionsForPage(
       return ["overview", "rule"];
     case "masking-exemption":
       return ["overview", "exemption"];
-    case "semantic-types":
+    case "catalog-tags":
       return ["overview", "semantic-type"];
     default:
       return ["overview"];

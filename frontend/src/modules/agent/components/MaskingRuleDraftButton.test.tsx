@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { buildMaskingAlgorithm } from "../logic/maskingAlgorithm";
 import { MaskingRuleDraftButton } from "./MaskingRuleDraftButton";
 
 (
@@ -118,7 +119,7 @@ const action = { draftId: "draft-1", messageId: "message-1" };
 const draft = {
   title: "Mask sensitive columns",
   condition: 'resource.column_name == "sensitive"',
-  semanticType: "semanticTypes/default",
+  algorithm: buildMaskingAlgorithm({ kind: "full-mask", substitution: "" }),
   scope: { kind: "workspace" as const },
 };
 const source = {
@@ -126,7 +127,7 @@ const source = {
   revision: "revision-1",
   title: "Existing draft",
   condition: "true",
-  semanticType: "semanticTypes/default",
+  algorithm: { kind: "full-mask" as const, substitution: "" },
   chatId: "chat-1",
 };
 const roots: Root[] = [];
@@ -206,7 +207,7 @@ describe("MaskingRuleDraftButton", () => {
   });
 
   test("reviews every batch summary and opens all drafts in one member handoff", async () => {
-    const second = { ...draft, title: "Mask email", condition: 'resource.column_name == "email"', semanticType: "semanticTypes/email" };
+    const second = { ...draft, title: "Mask email", condition: 'resource.column_name == "email"', algorithm: buildMaskingAlgorithm({ kind: "inner-outer-mask", type: "inner", prefixLen: 1, suffixLen: 1, substitution: "*" }) };
     const drafts = [draft, second];
     mocks.getDraft.mockReturnValue(undefined);
     mocks.getDrafts.mockReturnValue(drafts);
@@ -217,6 +218,9 @@ describe("MaskingRuleDraftButton", () => {
     expect(container.textContent).toContain(draft.title);
     expect(container.textContent).toContain(second.title);
     expect(container.querySelectorAll("code")).toHaveLength(2);
+    expect(container.textContent).toContain(
+      "settings.sensitive-data.algorithms.inner-outer-mask.inner-mask"
+    );
     expect(mocks.openMany).not.toHaveBeenCalled();
     await act(async () => button.click());
 
@@ -327,7 +331,7 @@ describe("MaskingRuleDraftButton", () => {
     expect(mocks.updatePolicy).not.toHaveBeenCalled();
   });
 
-  test("shows the actual validated scope, semantic type, and condition", () => {
+  test("shows the actual validated scope, algorithm, and condition", () => {
     mocks.getDraft.mockReturnValue({
       ...draft,
       scope: { kind: "project", project: "projects/reviewed" },
@@ -337,9 +341,12 @@ describe("MaskingRuleDraftButton", () => {
     expect(container.textContent).toContain("agent.masking-rule-draft.scope");
     expect(container.textContent).toContain("projects/reviewed");
     expect(container.textContent).toContain(
-      "agent.masking-rule-draft.semantic-type"
+      "agent.masking-rule-draft.algorithm"
     );
-    expect(container.textContent).toContain(draft.semanticType);
+    expect(container.textContent).toContain(
+      "settings.sensitive-data.algorithms.full-mask.self"
+    );
+    expect(container.textContent).not.toContain("semantic-type");
     expect(container.querySelector("code")?.textContent).toBe(draft.condition);
   });
 

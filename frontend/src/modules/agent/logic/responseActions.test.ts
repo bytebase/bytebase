@@ -284,8 +284,7 @@ describe("response actions", () => {
   test("accepts masking settings destinations only when observed in this turn", () => {
     const targets = [
       { kind: "open-global-masking" },
-      { kind: "open-semantic-types" },
-      { kind: "open-data-classification" },
+      { kind: "open-catalog-tags" },
       {
         kind: "open-project-masking-exemptions",
         project: "projects/sample",

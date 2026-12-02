@@ -8,7 +8,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
 
-	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
@@ -43,25 +43,10 @@ func sensitivePredicateRefusal(ctx context.Context, stores *store.Store, spans [
 func (s *QueryResultMasker) ExtractSensitivePredicateColumns(ctx context.Context, spans []*base.QuerySpan, instance *store.InstanceMessage, user *store.UserMessage) ([][]base.ColumnResource, error) {
 	var result [][]base.ColumnResource
 
-	classificationSetting, err := s.store.GetDataClassificationSetting(ctx, common.GetWorkspaceIDFromContext(ctx))
+	m, err := loadMaskingEvaluator(ctx, s.store)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to find classification setting")
+		return nil, err
 	}
-
-	maskingRulePolicy, err := s.store.GetMaskingRulePolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to find masking rule policy")
-	}
-
-	semanticTypesSetting, err := getSemanticTypesSettingWithBuiltins(ctx, s.store)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to find semantic types setting")
-	}
-
-	m := newEmptyMaskingLevelEvaluator().
-		withMaskingRulePolicy(maskingRulePolicy).
-		withDataClassificationSetting(classificationSetting).
-		withSemanticTypeSetting(semanticTypesSetting)
 
 	// Collect all predicate columns from all spans for batch fetching.
 	allColumns := make(base.SourceColumnSet)
@@ -96,7 +81,7 @@ func (s *QueryResultMasker) ExtractSensitivePredicateColumns(ctx context.Context
 
 func (s *QueryResultMasker) getSensitiveColumnsForPredicate(
 	ctx context.Context,
-	m *maskingLevelEvaluator,
+	m *maskingEvaluator,
 	instance *store.InstanceMessage,
 	predicateColumns base.SourceColumnSet,
 	data *maskingDataProvider,
@@ -109,41 +94,16 @@ func (s *QueryResultMasker) getSensitiveColumnsForPredicate(
 	var result []base.ColumnResource
 
 	for column := range predicateColumns {
-		database := data.getDatabase(column.Database)
-		if database == nil {
-			continue
-		}
-
-		project := data.getProject(database.ProjectID)
-		if project == nil {
-			continue
-		}
-
-		columnMeta, config := data.getColumn(&column)
-		if columnMeta == nil {
-			continue
-		}
-
-		exemptions := s.exemptionsForPrincipal(ctx, data, database.ProjectID, currentPrincipal)
-
-		isSensitive, err := m.isSensitiveColumn(database, column, project.Setting.DataClassificationConfigId, config, exemptions)
+		mk, _, err := s.getMaskerForColumnResource(ctx, m, instance, column, data, currentPrincipal)
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to check if column is sensitive")
 		}
-		if isSensitive {
+		if masker.MasksValues(mk) {
 			result = append(result, column)
 		}
 	}
 
 	return result, nil
-}
-
-func (m *maskingLevelEvaluator) isSensitiveColumn(database *store.DatabaseMessage, column base.ColumnResource, classificationConfigID string, columnConfig *storepb.ColumnCatalog, exception []*storepb.MaskingExemptionPolicy_Exemption) (bool, error) {
-	evaluation, err := m.evaluateSemanticTypeOfColumn(database, column.Schema, column.Table, column.Column, classificationConfigID, columnConfig, exception)
-	if err != nil {
-		return false, errors.Wrapf(err, "failed to evaluate semantic type of column")
-	}
-	return evaluation != nil && evaluation.SemanticTypeID != "", nil
 }
 
 func isPredicateColumnsCheckEnabled(engine storepb.Engine) bool {

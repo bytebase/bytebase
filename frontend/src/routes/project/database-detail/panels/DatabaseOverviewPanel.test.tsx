@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => {
     },
     useTranslation: vi.fn(() => ({
       t: (key: string) => key,
+      i18n: { exists: () => false },
     })),
     schemaList: [{ name: "public" }, { name: "sales" }],
     currentRoute,
@@ -35,19 +36,16 @@ const mocks = vi.hoisted(() => {
     useDatabaseCatalog: vi.fn(),
     updateDatabaseCatalog: vi.fn(),
     getColumnCatalog: vi.fn(() => ({
-      semanticType: "",
-      classification: "",
+      tags: {},
     })),
     getTableCatalog: vi.fn(),
     getOrFetchSettingByName: vi.fn(),
     getSettingByName: vi.fn(() => undefined),
-    getProjectClassification: vi.fn(() => undefined),
     hasFeature: vi.fn(() => true),
     instanceMissingLicense: vi.fn(() => false),
     featureToRef: vi.fn(() => ({ value: true })),
     getDatabaseProject: vi.fn((database: { project: string }) => ({
       name: database.project,
-      dataClassificationConfigId: "classification-config",
     })),
     getInstanceResource: vi.fn(
       (database: Database) => database.instanceResource
@@ -110,9 +108,7 @@ vi.mock("@/stores/app", () => {
     updateDatabaseCatalog: mocks.updateDatabaseCatalog,
     getOrFetchSettingByName: mocks.getOrFetchSettingByName,
     getSettingByName: mocks.getSettingByName,
-    getProjectClassification: mocks.getProjectClassification,
     hasFeature: mocks.hasFeature,
-    hasInstanceFeature: () => mocks.featureToRef().value,
     instanceMissingLicense: mocks.instanceMissingLicense,
     ...((mocks.dbSchemaStore() ?? {}) as Record<string, unknown>),
   });
@@ -366,6 +362,7 @@ beforeEach(async () => {
   mocks.useTranslation.mockReset();
   mocks.useTranslation.mockReturnValue({
     t: (key: string) => key,
+    i18n: { exists: () => false },
   });
   mocks.currentRoute.value.query = {};
   mocks.routerReplace.mockReset();
@@ -374,7 +371,6 @@ beforeEach(async () => {
   mocks.getDatabaseProject.mockImplementation(
     (database: { project: string }) => ({
       name: database.project,
-      dataClassificationConfigId: "classification-config",
     })
   );
   mocks.getInstanceResource.mockReset();
@@ -425,18 +421,15 @@ beforeEach(async () => {
   mocks.updateDatabaseCatalog.mockResolvedValue(undefined);
   mocks.getColumnCatalog.mockReset();
   mocks.getColumnCatalog.mockReturnValue({
-    semanticType: "",
-    classification: "",
+    tags: {},
   });
   mocks.getTableCatalog.mockReset();
   mocks.getTableCatalog.mockReturnValue({
-    classification: "",
+    tags: {},
   });
   mocks.getOrFetchSettingByName.mockReset();
   mocks.getSettingByName.mockReset();
   mocks.getSettingByName.mockReturnValue(undefined);
-  mocks.getProjectClassification.mockReset();
-  mocks.getProjectClassification.mockReturnValue(undefined);
   mocks.hasFeature.mockReset();
   mocks.hasFeature.mockReturnValue(true);
   mocks.instanceMissingLicense.mockReset();
@@ -503,7 +496,7 @@ describe("DatabaseOverviewPanel", () => {
       expect.arrayContaining([
         "common.schema",
         "common.name",
-        "database.classification.self",
+        "database.catalog-tags.level",
         "database.partitioned",
         "database.row-count-est",
         "database.data-size",

@@ -8,6 +8,7 @@ import {
   normalizeRunBindings,
   normalizeRunBudget,
   normalizeRunCheckpoint,
+  normalizeRunMaskingPage,
   projectChatUsage,
   projectRunBudget,
   reserveRunAttempt,
@@ -316,5 +317,24 @@ describe("run token budget", () => {
         { ...attempt(1), outcome: "aborted", usage: undefined },
       ]).hasUnreportedUsage
     ).toBe(true);
+  });
+});
+
+describe("normalizeRunMaskingPage", () => {
+  test.each(["global-masking", "catalog-tags"])("keeps the %s page", (kind) => {
+    expect(normalizeRunMaskingPage({ kind })).toEqual({ kind });
+  });
+
+  test.each(["semantic-types", "data-classification"])(
+    "maps a run recorded on the replaced %s page to catalog tags",
+    (kind) => {
+      expect(normalizeRunMaskingPage({ kind })).toEqual({
+        kind: "catalog-tags",
+      });
+    }
+  );
+
+  test("drops an unknown page", () => {
+    expect(normalizeRunMaskingPage({ kind: "other" })).toBeUndefined();
   });
 });

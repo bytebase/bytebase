@@ -6,8 +6,9 @@ import type {
   ExemptionMember,
 } from "./types";
 
+// Matches resource.tags.bb.level and its deprecated alias.
 const classificationLevelRegex =
-  /resource\.classification_level\s*(\S+)\s*(\d+)/;
+  /resource\.(?:tags\.bb\.level|classification_level)\s*(\S+)\s*(\d+)/;
 
 export function parseClassificationLevel(
   conditionExpression: string

@@ -3,392 +3,130 @@ package v1
 import (
 	"testing"
 
+	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/masker"
-	"github.com/bytebase/bytebase/backend/store"
-
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/store"
+	"github.com/bytebase/bytebase/backend/store/model"
 )
 
-func TestEvalMaskingLevelOfColumn(t *testing.T) {
-	t.Parallel()
-	environment := "prod"
-	defaultDatabaseMessage := &store.DatabaseMessage{
-		EffectiveEnvironmentID: &environment,
-		ProjectID:              "bytebase",
-		InstanceID:             "neon-host",
-		DatabaseName:           "bb",
-	}
+func maskingRule(id, expression string, algorithm *storepb.MaskingAlgorithm) *storepb.MaskingRulePolicy_MaskingRule {
+	return &storepb.MaskingRulePolicy_MaskingRule{Id: id, Condition: &expr.Expr{Expression: expression}, Algorithm: algorithm}
+}
 
-	defaultProjectDatabaseDataClassificationID := "2b599739-41da-4c35-a9ff-4a73c6cfe32c"
+func sha256Algorithm(salt string) *storepb.MaskingAlgorithm {
+	return &storepb.MaskingAlgorithm{Mask: &storepb.MaskingAlgorithm_Sha256Mask{Sha256Mask: &storepb.MaskingAlgorithm_SHA256Mask{Salt: salt}}}
+}
 
-	defaultClassification := &storepb.DataClassificationSetting{
-		Configs: []*storepb.DataClassificationSetting_DataClassificationConfig{
-			{
-				Id: defaultProjectDatabaseDataClassificationID,
-				Levels: []*storepb.DataClassificationSetting_DataClassificationConfig_Level{
-					{
-						Level: 1,
-					},
-					{
-						Level: 2,
-					},
-				},
-				Classification: map[string]*storepb.DataClassificationSetting_DataClassificationConfig_DataClassification{
-					"1-1-1": {
-						Id:    "1-1-1",
-						Title: "personal",
-						Level: new(int32(2)),
-					},
-				},
-			},
-		},
-	}
-	fullAlgorithm := &storepb.Algorithm{
-		Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{Substitution: "******"}},
-	}
-	hashAlgorithm := &storepb.Algorithm{
-		Mask: &storepb.Algorithm_Md5Mask{
-			Md5Mask: &storepb.Algorithm_MD5Mask{Salt: "123"},
-		},
-	}
-	defaultSemanticType := &storepb.SemanticTypeSetting{
-		Types: []*storepb.SemanticTypeSetting_SemanticType{
-			{
-				Id:    masker.DefaultSemanticTypeID,
-				Title: "Default",
-				Algorithm: &storepb.Algorithm{
-					Mask: &storepb.Algorithm_FullMask_{
-						FullMask: &storepb.Algorithm_FullMask{},
-					},
-				},
-			},
-			{
-				Id:    masker.DefaultPartialSemanticTypeID,
-				Title: "Default Partial",
-				Algorithm: &storepb.Algorithm{
-					Mask: &storepb.Algorithm_RangeMask_{
-						RangeMask: &storepb.Algorithm_RangeMask{},
-					},
-				},
-			},
-			{
-				Id:        "default",
-				Algorithm: fullAlgorithm,
-			},
-			{
-				Id:        "salary-amount",
-				Algorithm: hashAlgorithm,
-			},
-		},
-	}
-
-	testCases := []struct {
-		description                             string
-		databaseMessage                         *store.DatabaseMessage
-		databaseProjectDatabaseClassificationID string
-		schemaName                              string
-		tableName                               string
-		columnName                              string
-		columnCatalog                           *storepb.ColumnCatalog
-		maskingRulePolicy                       *storepb.MaskingRulePolicy
-		filteredMaskingExemptions               []*storepb.MaskingExemptionPolicy_Exemption
-		dataClassification                      *storepb.DataClassificationSetting
-
-		want           string
-		wantTitle      string
-		wantAlgorithm  string
-		wantContext    string
-		wantClassLevel int32
-	}{
-		{
-			description:     "Follow The Global Masking Rule",
-			databaseMessage: defaultDatabaseMessage,
-			schemaName:      "hiring",
-			tableName:       "employees",
-			columnName:      "salary",
-			columnCatalog: &storepb.ColumnCatalog{
-				Classification: "1-1-1",
-			},
-			maskingRulePolicy: &storepb.MaskingRulePolicy{
-				Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-					{
-						// Classification hit.
-						Condition:    &expr.Expr{Expression: `(resource.table_name == "no_table") || (resource.classification_level == 2)`},
-						SemanticType: "default",
-					},
-				},
-			},
-			filteredMaskingExemptions:               []*storepb.MaskingExemptionPolicy_Exemption{},
-			dataClassification:                      defaultClassification,
-			databaseProjectDatabaseClassificationID: defaultProjectDatabaseDataClassificationID,
-
-			want:           "default",
-			wantAlgorithm:  "Full mask",
-			wantClassLevel: 2,
-		},
-		{
-			description:     "Follow The Global Masking Rule With Built-in Semantic Type",
-			databaseMessage: defaultDatabaseMessage,
-			schemaName:      "hiring",
-			tableName:       "employees",
-			columnName:      "salary",
-			columnCatalog:   &storepb.ColumnCatalog{},
-			maskingRulePolicy: &storepb.MaskingRulePolicy{
-				Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-					{
-						Condition:    &expr.Expr{Expression: "true"},
-						SemanticType: masker.DefaultSemanticTypeID,
-					},
-				},
-			},
-			filteredMaskingExemptions:               []*storepb.MaskingExemptionPolicy_Exemption{},
-			dataClassification:                      defaultClassification,
-			databaseProjectDatabaseClassificationID: defaultProjectDatabaseDataClassificationID,
-
-			want:          masker.DefaultSemanticTypeID,
-			wantTitle:     "Default",
-			wantAlgorithm: "Full mask",
-		},
-		{
-			description:     "Respect The Exception",
-			databaseMessage: defaultDatabaseMessage,
-			schemaName:      "hiring",
-			tableName:       "employees",
-			columnName:      "salary",
-			columnCatalog: &storepb.ColumnCatalog{
-				Classification: "1-1-1",
-			},
-			maskingRulePolicy: &storepb.MaskingRulePolicy{
-				Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-					{
-						// Classification hit.
-						Condition:    &expr.Expr{Expression: `(resource.table_name == "no_table") || (resource.classification_level == 2)`},
-						SemanticType: "default",
-					},
-				},
-			},
-			filteredMaskingExemptions: []*storepb.MaskingExemptionPolicy_Exemption{
-				{
-					Condition: &expr.Expr{
-						Expression: `(resource.instance_id == "neon-host") && (resource.database_name == "bb") && (resource.schema_name == "hiring") && (resource.table_name == "employees") && (resource.column_name == "salary")`,
-					},
-					Members: []string{"users/1234"},
-				},
-			},
-			dataClassification:                      defaultClassification,
-			databaseProjectDatabaseClassificationID: defaultProjectDatabaseDataClassificationID,
-
-			want: "",
-		},
-		{
-			description:     "Respect An Exception That Lists The Column",
-			databaseMessage: defaultDatabaseMessage,
-			schemaName:      "hiring",
-			tableName:       "employees",
-			columnName:      "salary",
-			columnCatalog: &storepb.ColumnCatalog{
-				Classification: "1-1-1",
-			},
-			maskingRulePolicy: &storepb.MaskingRulePolicy{
-				Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-					{
-						Condition:    &expr.Expr{Expression: `resource.classification_level == 2`},
-						SemanticType: "default",
-					},
-				},
-			},
-			filteredMaskingExemptions: []*storepb.MaskingExemptionPolicy_Exemption{
-				{
-					Condition: &expr.Expr{
-						Expression: `(resource.instance_id == "neon-host" && resource.database_name == "bb" && resource.schema_name == "hiring" && resource.table_name == "employees" && resource.column_name in ["bonus", "salary"])`,
-					},
-					Members: []string{"users/1234"},
-				},
-			},
-			dataClassification:                      defaultClassification,
-			databaseProjectDatabaseClassificationID: defaultProjectDatabaseDataClassificationID,
-
-			want: "",
-		},
-		{
-			description:     "An Exception That Lists Other Columns",
-			databaseMessage: defaultDatabaseMessage,
-			schemaName:      "hiring",
-			tableName:       "employees",
-			columnName:      "salary",
-			columnCatalog: &storepb.ColumnCatalog{
-				Classification: "1-1-1",
-			},
-			maskingRulePolicy: &storepb.MaskingRulePolicy{
-				Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-					{
-						Condition:    &expr.Expr{Expression: `resource.classification_level == 2`},
-						SemanticType: "default",
-					},
-				},
-			},
-			filteredMaskingExemptions: []*storepb.MaskingExemptionPolicy_Exemption{
-				{
-					Condition: &expr.Expr{
-						Expression: `(resource.instance_id == "neon-host" && resource.database_name == "bb" && resource.schema_name == "hiring" && resource.table_name == "employees" && resource.column_name in ["bonus", "commission"])`,
-					},
-					Members: []string{"users/1234"},
-				},
-			},
-			dataClassification:                      defaultClassification,
-			databaseProjectDatabaseClassificationID: defaultProjectDatabaseDataClassificationID,
-
-			want:           "default",
-			wantAlgorithm:  "Full mask",
-			wantClassLevel: 2,
-		},
-		{
-			description:     "Exemption By Classification Level",
-			databaseMessage: defaultDatabaseMessage,
-			schemaName:      "hiring",
-			tableName:       "employees",
-			columnName:      "salary",
-			columnCatalog: &storepb.ColumnCatalog{
-				Classification: "1-1-1",
-			},
-			maskingRulePolicy: &storepb.MaskingRulePolicy{
-				Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-					{
-						Condition:    &expr.Expr{Expression: `resource.classification_level == 2`},
-						SemanticType: "default",
-					},
-				},
-			},
-			filteredMaskingExemptions: []*storepb.MaskingExemptionPolicy_Exemption{
-				{
-					Condition: &expr.Expr{
-						Expression: `resource.classification_level <= 3`,
-					},
-					Members: []string{"users/1234"},
-				},
-			},
-			dataClassification:                      defaultClassification,
-			databaseProjectDatabaseClassificationID: defaultProjectDatabaseDataClassificationID,
-
-			want: "",
-		},
-		{
-			description:     "Exemption By Classification Level Not Matched",
-			databaseMessage: defaultDatabaseMessage,
-			schemaName:      "hiring",
-			tableName:       "employees",
-			columnName:      "salary",
-			columnCatalog: &storepb.ColumnCatalog{
-				Classification: "1-1-1",
-			},
-			maskingRulePolicy: &storepb.MaskingRulePolicy{
-				Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-					{
-						Condition:    &expr.Expr{Expression: `resource.classification_level == 2`},
-						SemanticType: "default",
-					},
-				},
-			},
-			filteredMaskingExemptions: []*storepb.MaskingExemptionPolicy_Exemption{
-				{
-					Condition: &expr.Expr{
-						Expression: `resource.classification_level <= 1`,
-					},
-					Members: []string{"users/1234"},
-				},
-			},
-			dataClassification:                      defaultClassification,
-			databaseProjectDatabaseClassificationID: defaultProjectDatabaseDataClassificationID,
-
-			want:           "default",
-			wantAlgorithm:  "Full mask",
-			wantClassLevel: 2,
-		},
-		{
-			description:     "Column Catalog",
-			databaseMessage: defaultDatabaseMessage,
-			schemaName:      "hiring",
-			tableName:       "employees",
-			columnName:      "salary",
-			columnCatalog: &storepb.ColumnCatalog{
-				SemanticType: "salary-amount",
-			},
-			maskingRulePolicy:                       &storepb.MaskingRulePolicy{},
-			dataClassification:                      defaultClassification,
-			databaseProjectDatabaseClassificationID: defaultProjectDatabaseDataClassificationID,
-
-			want:          "salary-amount",
-			wantAlgorithm: "Hash (MD5)",
-		},
-		{
-			description:     "Built-in Full Mask Column Catalog",
-			databaseMessage: defaultDatabaseMessage,
-			schemaName:      "hiring",
-			tableName:       "employees",
-			columnName:      "salary",
-			columnCatalog: &storepb.ColumnCatalog{
-				SemanticType: masker.DefaultSemanticTypeID,
-			},
-			maskingRulePolicy:                       &storepb.MaskingRulePolicy{},
-			dataClassification:                      defaultClassification,
-			databaseProjectDatabaseClassificationID: defaultProjectDatabaseDataClassificationID,
-
-			want:          masker.DefaultSemanticTypeID,
-			wantTitle:     "Default",
-			wantAlgorithm: "Full mask",
-		},
-		{
-			description:     "Built-in Partial Mask Column Catalog",
-			databaseMessage: defaultDatabaseMessage,
-			schemaName:      "hiring",
-			tableName:       "employees",
-			columnName:      "salary",
-			columnCatalog: &storepb.ColumnCatalog{
-				SemanticType: masker.DefaultPartialSemanticTypeID,
-			},
-			maskingRulePolicy:                       &storepb.MaskingRulePolicy{},
-			dataClassification:                      defaultClassification,
-			databaseProjectDatabaseClassificationID: defaultProjectDatabaseDataClassificationID,
-
-			want:          masker.DefaultPartialSemanticTypeID,
-			wantTitle:     "Default Partial",
-			wantAlgorithm: "Partial mask",
-		},
-	}
-
-	a := require.New(t)
-
-	for _, tc := range testCases {
-		m := newEmptyMaskingLevelEvaluator().withMaskingRulePolicy(tc.maskingRulePolicy).withDataClassificationSetting(tc.dataClassification).withSemanticTypeSetting(defaultSemanticType)
-		result, err := m.evaluateSemanticTypeOfColumn(tc.databaseMessage, tc.schemaName, tc.tableName, tc.columnName, tc.databaseProjectDatabaseClassificationID, tc.columnCatalog, tc.filteredMaskingExemptions)
-		a.NoError(err, tc.description)
-		if tc.want == "" {
-			a.Nil(result, tc.description)
-		} else {
-			a.NotNil(result, tc.description)
-			a.Equal(tc.want, result.SemanticTypeID, tc.description)
-			if tc.wantTitle != "" {
-				a.Equal(tc.wantTitle, result.SemanticTypeTitle, tc.description)
-			}
-			if tc.wantAlgorithm != "" {
-				a.Equal(tc.wantAlgorithm, result.Algorithm, tc.description)
-			}
-			if tc.wantContext != "" {
-				a.Equal(tc.wantContext, result.Context, tc.description)
-			}
-			if tc.wantClassLevel != 0 {
-				a.Equal(tc.wantClassLevel, result.ClassificationLevel, tc.description)
-			}
-		}
+func prodDatabase() *store.DatabaseMessage {
+	return &store.DatabaseMessage{
+		EffectiveEnvironmentID: new("prod"),
+		ProjectID:              "example-project",
+		InstanceID:             "example-instance",
+		DatabaseName:           "example-database",
 	}
 }
 
-func TestEvaluateExemptionOfColumnStringOperators(t *testing.T) {
+func TestMaskingEvaluatorFirstMatchWins(t *testing.T) {
 	t.Parallel()
+	policy := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+		maskingRule("non-prod", `resource.environment_id != "prod"`, masker.RevealAlgorithm()),
+		maskingRule("email", `resource.tags.bb.semantic_type == "bb.email"`, sha256Algorithm("salt")),
+		maskingRule("sensitive", `resource.tags.bb.level >= 3 || resource.tags.bb.semantic_type != ""`, masker.FullMaskAlgorithm()),
+	}}
+	m, err := newMaskingEvaluator(policy, &storepb.CatalogTagSetting{})
+	require.NoError(t, err)
+
+	evaluate := func(database *store.DatabaseMessage, semanticType string, level int32) (masker.Masker, *MaskingEvaluation) {
+		mk, evaluation, err := m.evaluate(maskingTarget{database: database, schema: "public", table: "users", column: "c", semanticType: semanticType, level: level}, nil)
+		require.NoError(t, err)
+		return mk, evaluation
+	}
+
+	mk, evaluation := evaluate(prodDatabase(), masker.EmailSemanticTypeID, 0)
+	require.IsType(t, &masker.SHA256Masker{}, mk)
+	require.Equal(t, "email", evaluation.MaskingRuleID)
+	require.Equal(t, "Email", evaluation.SemanticTypeTitle)
+	require.Equal(t, "Hash (SHA-256)", evaluation.Algorithm)
+
+	mk, evaluation = evaluate(prodDatabase(), "", 3)
+	require.True(t, masker.MasksEveryValue(mk))
+	require.Equal(t, "sensitive", evaluation.MaskingRuleID)
+	require.Equal(t, int32(3), evaluation.Level, "the reason names the level when no semantic type is attached")
+
+	mk, evaluation = evaluate(prodDatabase(), "", 2)
+	require.False(t, masker.MasksValues(mk), "no rule matches")
+	require.Nil(t, evaluation)
+
+	dev := prodDatabase()
+	dev.EffectiveEnvironmentID = new("dev")
+	mk, evaluation = evaluate(dev, masker.EmailSemanticTypeID, 4)
+	require.False(t, masker.MasksValues(mk), "an earlier Reveal rule stops later rules")
+	require.Nil(t, evaluation)
+}
+
+func TestMaskingEvaluatorDeprecatedLevelAlias(t *testing.T) {
+	t.Parallel()
+	m, err := newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+		maskingRule("legacy", `resource.classification_level >= 2 && resource.schema_name == "public"`, masker.FullMaskAlgorithm()),
+	}}, &storepb.CatalogTagSetting{})
+	require.NoError(t, err)
+	masked, err := m.masks(maskingTarget{database: prodDatabase(), schema: "public", level: 2}, nil)
+	require.NoError(t, err)
+	require.True(t, masked)
+}
+
+func TestMaskingEvaluatorFailsClosedOnAStoredRuleWithoutAlgorithm(t *testing.T) {
+	t.Parallel()
+	m, err := newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+		maskingRule("broken", "true", nil),
+	}}, &storepb.CatalogTagSetting{})
+	require.NoError(t, err)
+	mk, _, err := m.evaluate(maskingTarget{database: prodDatabase()}, nil)
+	require.NoError(t, err)
+	require.True(t, masker.MasksEveryValue(mk))
+}
+
+func TestMaskingEvaluatorExemptions(t *testing.T) {
+	t.Parallel()
+	m, err := newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+		maskingRule("all", "", masker.FullMaskAlgorithm()),
+	}}, &storepb.CatalogTagSetting{})
+	require.NoError(t, err)
+	target := maskingTarget{database: prodDatabase(), schema: "public", table: "users", column: "email", semanticType: masker.EmailSemanticTypeID, level: 2}
+
+	for name, tc := range map[string]struct {
+		expression string
+		exempted   bool
+	}{
+		"semantic type":       {`resource.tags.bb.semantic_type == "bb.email"`, true},
+		"other semantic type": {`resource.tags.bb.semantic_type == "bb.phone"`, false},
+		"level at most":       {`resource.tags.bb.level <= 2`, true},
+		"deprecated alias":    {`resource.classification_level <= 1`, false},
+		"expired":             {`resource.table_name == "users" && request.time < timestamp("2020-01-01T00:00:00Z")`, false},
+		"no condition":        {"", true},
+	} {
+		exemption := &storepb.MaskingExemptionPolicy_Exemption{Condition: &expr.Expr{Expression: tc.expression}}
+		if tc.expression != "" {
+			_, err := common.ValidateMaskingExemptionCELExpr(exemption.Condition)
+			require.NoError(t, err, name)
+		}
+		masked, err := m.masks(target, []*storepb.MaskingExemptionPolicy_Exemption{exemption})
+		require.NoError(t, err, name)
+		require.Equal(t, !tc.exempted, masked, name)
+	}
+}
+
+func TestMaskingExemptionStringOperators(t *testing.T) {
+	t.Parallel()
+	m, err := newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+		maskingRule("all", "", masker.FullMaskAlgorithm()),
+	}}, &storepb.CatalogTagSetting{})
+	require.NoError(t, err)
 
 	operators := []struct {
 		name       string
@@ -406,24 +144,85 @@ func TestEvaluateExemptionOfColumnStringOperators(t *testing.T) {
 		{"matches", `resource.table_name.matches("^orders_[a-z]+$")`, true},
 	}
 	for _, operator := range operators {
-		t.Run(operator.name, func(t *testing.T) {
-			t.Parallel()
-			condition := &expr.Expr{Expression: operator.expression}
-			_, err := common.ValidateMaskingExemptionCELExpr(condition)
-			require.NoError(t, err)
-			exemptions := []*storepb.MaskingExemptionPolicy_Exemption{{Condition: condition}}
-			database := &store.DatabaseMessage{InstanceID: "example-instance", DatabaseName: "example-database"}
-			for _, input := range []struct {
-				table string
-				want  bool
-			}{
-				{"orders_archive", operator.wantMatch},
-				{"customers", !operator.wantMatch},
-			} {
-				allowed, err := evaluateExemptionOfColumn(database, "public", input.table, "email", 0, exemptions)
-				require.NoError(t, err, input.table)
-				require.Equal(t, input.want, allowed, input.table)
-			}
-		})
+		exemptions := []*storepb.MaskingExemptionPolicy_Exemption{{Condition: &expr.Expr{Expression: operator.expression}}}
+		for _, input := range []struct {
+			table string
+			want  bool
+		}{
+			{"orders_archive", operator.wantMatch},
+			{"customers", !operator.wantMatch},
+		} {
+			masked, err := m.masks(maskingTarget{database: prodDatabase(), schema: "public", table: input.table, column: "email"}, exemptions)
+			require.NoError(t, err, operator.name)
+			require.Equal(t, !input.want, masked, "%s on %s", operator.name, input.table)
+		}
 	}
+}
+
+func TestDocumentMaskersKeepOnlyActiveMasks(t *testing.T) {
+	t.Parallel()
+	m, err := newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+		maskingRule("notes", `resource.table_name == "orders" && resource.tags.bb.semantic_type == "bb.sensitive"`, masker.RevealAlgorithm()),
+		maskingRule("any", `resource.tags.bb.semantic_type != "" && resource.tags.bb.level == 0 && resource.column_name == ""`, masker.FullMaskAlgorithm()),
+	}}, &storepb.CatalogTagSetting{})
+	require.NoError(t, err)
+	objectSchema := &storepb.ObjectSchema{Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+		"email": {SemanticType: masker.EmailSemanticTypeID},
+		"tags":  {Kind: &storepb.ObjectSchema_ArrayKind_{ArrayKind: &storepb.ObjectSchema_ArrayKind{Kind: &storepb.ObjectSchema{SemanticType: masker.SensitiveSemanticTypeID}}}},
+	}}}}
+
+	maskers, err := m.documentMaskers(prodDatabase(), "orders", objectSchema, nil)
+	require.NoError(t, err)
+	require.Contains(t, maskers, masker.EmailSemanticTypeID)
+	require.NotContains(t, maskers, masker.SensitiveSemanticTypeID)
+
+	maskers, err = m.documentMaskers(prodDatabase(), "customers", objectSchema, nil)
+	require.NoError(t, err)
+	require.Len(t, maskers, 2)
+}
+
+func TestColumnTagsTakeTheHighestLevel(t *testing.T) {
+	t.Parallel()
+	metadata := &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
+		Name: "public",
+		Tables: []*metadatapb.TableMetadata{{
+			Name:       "orders",
+			Columns:    []*metadatapb.ColumnMetadata{{Name: "id"}, {Name: "email"}},
+			Partitions: []*metadatapb.TablePartitionMetadata{{Name: "orders_2026"}},
+		}},
+	}}}
+	level := func(level int32) map[string]*storepb.TagValue {
+		return map[string]*storepb.TagValue{masker.LevelTagKey: {Value: &storepb.TagValue_IntValue{IntValue: level}}}
+	}
+	config := &storepb.DatabaseConfig{
+		Tags: level(1),
+		Schemas: []*storepb.SchemaCatalog{{
+			Name: "public",
+			Tags: level(2),
+			Tables: []*storepb.TableCatalog{{
+				Name: "orders",
+				Tags: level(3),
+				Columns: []*storepb.ColumnCatalog{{Name: "email", Tags: map[string]*storepb.TagValue{
+					masker.LevelTagKey:        {Value: &storepb.TagValue_IntValue{IntValue: 2}},
+					masker.SemanticTypeTagKey: {Value: &storepb.TagValue_StringValue{StringValue: masker.EmailSemanticTypeID}},
+				}}},
+			}},
+		}},
+	}
+	dbSchema := model.NewDatabaseMetadata(metadata, nil, config, storepb.Engine_POSTGRES, true)
+
+	semanticType, got := columnTags(dbSchema, "public", "orders", "email")
+	require.Equal(t, masker.EmailSemanticTypeID, semanticType)
+	require.Equal(t, int32(3), got, "the table's level is a floor for its columns")
+
+	semanticType, got = columnTags(dbSchema, "public", "orders", "id")
+	require.Empty(t, semanticType)
+	require.Equal(t, int32(3), got)
+
+	semanticType, got = columnTags(dbSchema, "public", "orders_2026", "email")
+	require.Equal(t, masker.EmailSemanticTypeID, semanticType, "a partition carries its root table's catalog")
+	require.Equal(t, int32(3), got)
+
+	_, got = columnTags(dbSchema, "public", "missing", "id")
+	require.Equal(t, int32(2), got)
 }

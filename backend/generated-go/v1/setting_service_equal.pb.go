@@ -122,12 +122,6 @@ func (x *SettingValue) Equal(y *SettingValue) bool {
 	if !x.GetWorkspaceApproval().Equal(y.GetWorkspaceApproval()) {
 		return false
 	}
-	if !x.GetDataClassification().Equal(y.GetDataClassification()) {
-		return false
-	}
-	if !x.GetSemanticType().Equal(y.GetSemanticType()) {
-		return false
-	}
 	if !x.GetAi().Equal(y.GetAi()) {
 		return false
 	}
@@ -141,6 +135,9 @@ func (x *SettingValue) Equal(y *SettingValue) bool {
 		return false
 	}
 	if !x.GetExport().Equal(y.GetExport()) {
+		return false
+	}
+	if !x.GetCatalogTags().Equal(y.GetCatalogTags()) {
 		return false
 	}
 	return true
@@ -574,96 +571,7 @@ func (x *WorkspaceApprovalSetting) Equal(y *WorkspaceApprovalSetting) bool {
 	return true
 }
 
-func (x *DataClassificationSetting_DataClassificationConfig_Level) Equal(y *DataClassificationSetting_DataClassificationConfig_Level) bool {
-	if x == y {
-		return true
-	}
-	if x == nil || y == nil {
-		return x == nil && y == nil
-	}
-	if x.Title != y.Title {
-		return false
-	}
-	if x.Level != y.Level {
-		return false
-	}
-	return true
-}
-
-func (x *DataClassificationSetting_DataClassificationConfig_DataClassification) Equal(y *DataClassificationSetting_DataClassificationConfig_DataClassification) bool {
-	if x == y {
-		return true
-	}
-	if x == nil || y == nil {
-		return x == nil && y == nil
-	}
-	if x.Id != y.Id {
-		return false
-	}
-	if x.Title != y.Title {
-		return false
-	}
-	if p, q := x.Level, y.Level; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
-		return false
-	}
-	return true
-}
-
-func (x *DataClassificationSetting_DataClassificationConfig) Equal(y *DataClassificationSetting_DataClassificationConfig) bool {
-	if x == y {
-		return true
-	}
-	if x == nil || y == nil {
-		return x == nil && y == nil
-	}
-	if x.Id != y.Id {
-		return false
-	}
-	if x.Title != y.Title {
-		return false
-	}
-	if len(x.Levels) != len(y.Levels) {
-		return false
-	}
-	for i := 0; i < len(x.Levels); i++ {
-		if !x.Levels[i].Equal(y.Levels[i]) {
-			return false
-		}
-	}
-	if len(x.Classification) != len(y.Classification) {
-		return false
-	}
-	for k := range x.Classification {
-		_, ok := y.Classification[k]
-		if !ok {
-			return false
-		}
-		if !x.Classification[k].Equal(y.Classification[k]) {
-			return false
-		}
-	}
-	return true
-}
-
-func (x *DataClassificationSetting) Equal(y *DataClassificationSetting) bool {
-	if x == y {
-		return true
-	}
-	if x == nil || y == nil {
-		return x == nil && y == nil
-	}
-	if len(x.Configs) != len(y.Configs) {
-		return false
-	}
-	for i := 0; i < len(x.Configs); i++ {
-		if !x.Configs[i].Equal(y.Configs[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-func (x *SemanticTypeSetting_SemanticType) Equal(y *SemanticTypeSetting_SemanticType) bool {
+func (x *CatalogTagSetting_SemanticType) Equal(y *CatalogTagSetting_SemanticType) bool {
 	if x == y {
 		return true
 	}
@@ -679,136 +587,82 @@ func (x *SemanticTypeSetting_SemanticType) Equal(y *SemanticTypeSetting_Semantic
 	if x.Description != y.Description {
 		return false
 	}
-	if !x.Algorithm.Equal(y.Algorithm) {
-		return false
-	}
 	if x.Icon != y.Icon {
 		return false
 	}
 	return true
 }
 
-func (x *SemanticTypeSetting) Equal(y *SemanticTypeSetting) bool {
+func (x *CatalogTagSetting_Level) Equal(y *CatalogTagSetting_Level) bool {
 	if x == y {
 		return true
 	}
 	if x == nil || y == nil {
 		return x == nil && y == nil
 	}
-	if len(x.Types) != len(y.Types) {
+	if x.Level != y.Level {
 		return false
 	}
-	for i := 0; i < len(x.Types); i++ {
-		if !x.Types[i].Equal(y.Types[i]) {
+	if x.Title != y.Title {
+		return false
+	}
+	return true
+}
+
+func (x *CatalogTagSetting_CustomTag) Equal(y *CatalogTagSetting_CustomTag) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Key != y.Key {
+		return false
+	}
+	if x.Title != y.Title {
+		return false
+	}
+	if len(x.AllowedValues) != len(y.AllowedValues) {
+		return false
+	}
+	for i := 0; i < len(x.AllowedValues); i++ {
+		if x.AllowedValues[i] != y.AllowedValues[i] {
 			return false
 		}
 	}
 	return true
 }
 
-func (x *Algorithm_FullMask) Equal(y *Algorithm_FullMask) bool {
+func (x *CatalogTagSetting) Equal(y *CatalogTagSetting) bool {
 	if x == y {
 		return true
 	}
 	if x == nil || y == nil {
 		return x == nil && y == nil
 	}
-	if x.Substitution != y.Substitution {
+	if len(x.SemanticTypes) != len(y.SemanticTypes) {
 		return false
 	}
-	return true
-}
-
-func (x *Algorithm_RangeMask_Slice) Equal(y *Algorithm_RangeMask_Slice) bool {
-	if x == y {
-		return true
-	}
-	if x == nil || y == nil {
-		return x == nil && y == nil
-	}
-	if x.Start != y.Start {
-		return false
-	}
-	if x.End != y.End {
-		return false
-	}
-	if x.Substitution != y.Substitution {
-		return false
-	}
-	return true
-}
-
-func (x *Algorithm_RangeMask) Equal(y *Algorithm_RangeMask) bool {
-	if x == y {
-		return true
-	}
-	if x == nil || y == nil {
-		return x == nil && y == nil
-	}
-	if len(x.Slices) != len(y.Slices) {
-		return false
-	}
-	for i := 0; i < len(x.Slices); i++ {
-		if !x.Slices[i].Equal(y.Slices[i]) {
+	for i := 0; i < len(x.SemanticTypes); i++ {
+		if !x.SemanticTypes[i].Equal(y.SemanticTypes[i]) {
 			return false
 		}
 	}
-	return true
-}
-
-func (x *Algorithm_MD5Mask) Equal(y *Algorithm_MD5Mask) bool {
-	if x == y {
-		return true
-	}
-	if x == nil || y == nil {
-		return x == nil && y == nil
-	}
-	if x.Salt != y.Salt {
+	if len(x.Levels) != len(y.Levels) {
 		return false
 	}
-	return true
-}
-
-func (x *Algorithm_InnerOuterMask) Equal(y *Algorithm_InnerOuterMask) bool {
-	if x == y {
-		return true
+	for i := 0; i < len(x.Levels); i++ {
+		if !x.Levels[i].Equal(y.Levels[i]) {
+			return false
+		}
 	}
-	if x == nil || y == nil {
-		return x == nil && y == nil
-	}
-	if x.PrefixLen != y.PrefixLen {
+	if len(x.CustomTags) != len(y.CustomTags) {
 		return false
 	}
-	if x.SuffixLen != y.SuffixLen {
-		return false
-	}
-	if x.Type != y.Type {
-		return false
-	}
-	if x.Substitution != y.Substitution {
-		return false
-	}
-	return true
-}
-
-func (x *Algorithm) Equal(y *Algorithm) bool {
-	if x == y {
-		return true
-	}
-	if x == nil || y == nil {
-		return x == nil && y == nil
-	}
-	if !x.GetFullMask().Equal(y.GetFullMask()) {
-		return false
-	}
-	if !x.GetRangeMask().Equal(y.GetRangeMask()) {
-		return false
-	}
-	if !x.GetMd5Mask().Equal(y.GetMd5Mask()) {
-		return false
-	}
-	if !x.GetInnerOuterMask().Equal(y.GetInnerOuterMask()) {
-		return false
+	for i := 0; i < len(x.CustomTags); i++ {
+		if !x.CustomTags[i].Equal(y.CustomTags[i]) {
+			return false
+		}
 	}
 	return true
 }

@@ -504,7 +504,7 @@ describe("getAgentRunClarificationBindings", () => {
         ...checkpoint.bindings,
         runMode: "default",
         instanceName: "instances/previous",
-        maskingPage: { kind: "semantic-types" },
+        maskingPage: { kind: "catalog-tags" },
       },
     },
   };
@@ -526,7 +526,7 @@ describe("getAgentRunClarificationBindings", () => {
       references: [resource],
       runMode: "read-only",
       instanceName: undefined,
-      maskingPage: { kind: "semantic-types" },
+      maskingPage: { kind: "catalog-tags" },
     });
     expect(awaiting.runCheckpoint?.bindings.references).toEqual([]);
   });

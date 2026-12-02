@@ -3,21 +3,45 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
-          "bb-default": {
-            "algorithm": {
-              "description": "Tất cả các giá trị sẽ được che giấu thành \"******\"",
-              "title": "Che giấu toàn bộ"
-            },
-            "description": "Loại mặc định với che giấu toàn bộ",
-            "title": "Mặc định"
+          "bb-address": {
+            "description": "Địa chỉ bưu chính",
+            "title": "Địa chỉ"
           },
-          "bb-default-partial": {
-            "algorithm": {
-              "description": "Chỉ giữ lại dữ liệu thô ở giữa và che phần đầu và phần cuối bằng \"**\".\nVí dụ: \"address\" sẽ được che giấu thành \"**dre**\".",
-              "title": "Che giấu phạm vi"
-            },
-            "description": "Loại mặc định một phần với che giấu một phần",
-            "title": "Mặc định một phần"
+          "bb-birth_date": {
+            "description": "Ngày tháng năm sinh",
+            "title": "Ngày sinh"
+          },
+          "bb-credit_card": {
+            "description": "Số thẻ thanh toán",
+            "title": "Thẻ tín dụng"
+          },
+          "bb-email": {
+            "description": "Địa chỉ email",
+            "title": "Email"
+          },
+          "bb-full_name": {
+            "description": "Tên người",
+            "title": "Họ tên"
+          },
+          "bb-ip_address": {
+            "description": "Địa chỉ IPv4 hoặc IPv6",
+            "title": "Địa chỉ IP"
+          },
+          "bb-phone": {
+            "description": "Số điện thoại",
+            "title": "Điện thoại"
+          },
+          "bb-secret": {
+            "description": "Mật khẩu, token hoặc khóa",
+            "title": "Bí mật"
+          },
+          "bb-sensitive": {
+            "description": "Dữ liệu nhạy cảm khác",
+            "title": "Nhạy cảm"
+          },
+          "bb-ssn": {
+            "description": "Số an sinh xã hội hoặc số định danh quốc gia",
+            "title": "Số định danh"
           }
         }
       }

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/masker"
@@ -26,7 +25,7 @@ func cosmosDBTestSchema() *storepb.ObjectSchema {
 			StructKind: &storepb.ObjectSchema_StructKind{
 				Properties: map[string]*storepb.ObjectSchema{
 					"name":       {Type: storepb.ObjectSchema_STRING},
-					"email":      {Type: storepb.ObjectSchema_STRING, SemanticType: masker.DefaultSemanticTypeID},
+					"email":      {Type: storepb.ObjectSchema_STRING, SemanticType: masker.SensitiveSemanticTypeID},
 					"country":    {Type: storepb.ObjectSchema_STRING},
 					"population": {Type: storepb.ObjectSchema_NUMBER},
 					"status":     {Type: storepb.ObjectSchema_STRING},
@@ -36,7 +35,7 @@ func cosmosDBTestSchema() *storepb.ObjectSchema {
 					"_etag":      {Type: storepb.ObjectSchema_STRING},
 					"location": {
 						Type:         storepb.ObjectSchema_OBJECT,
-						SemanticType: masker.DefaultSemanticTypeID,
+						SemanticType: masker.SensitiveSemanticTypeID,
 						Kind: &storepb.ObjectSchema_StructKind_{
 							StructKind: &storepb.ObjectSchema_StructKind{
 								Properties: map[string]*storepb.ObjectSchema{
@@ -51,7 +50,7 @@ func cosmosDBTestSchema() *storepb.ObjectSchema {
 						Kind: &storepb.ObjectSchema_StructKind_{
 							StructKind: &storepb.ObjectSchema_StructKind{
 								Properties: map[string]*storepb.ObjectSchema{
-									"phone": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.DefaultSemanticTypeID},
+									"phone": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.SensitiveSemanticTypeID},
 									"city":  {Type: storepb.ObjectSchema_STRING},
 								},
 							},
@@ -65,7 +64,7 @@ func cosmosDBTestSchema() *storepb.ObjectSchema {
 
 func cosmosDBMaskers() map[string]masker.Masker {
 	return map[string]masker.Masker{
-		masker.DefaultSemanticTypeID: masker.NewDefaultFullMasker(),
+		masker.SensitiveSemanticTypeID: masker.NewDefaultFullMasker(),
 	}
 }
 
@@ -75,50 +74,6 @@ func getCosmosDBQuerySpan(t *testing.T, query string) *base.QuerySpan {
 	span, err := cosmosdbparser.GetQuerySpan(context.TODO(), base.GetQuerySpanContext{}, base.Statement{Text: query}, "", "", false)
 	require.NoError(t, err)
 	return span
-}
-
-// maskCosmosDBResultsForTest replicates the maskResults logic without store/database dependencies.
-// It handles both object and scalar (VALUE query) results.
-func maskCosmosDBResultsForTest(span *base.QuerySpan, results []*v1pb.QueryResult, schema *storepb.ObjectSchema, maskers map[string]masker.Masker) error {
-	if len(span.Results) != 1 {
-		return errors.Errorf("expected 1 span result, got %d", len(span.Results))
-	}
-	for _, result := range results {
-		for _, row := range result.Rows {
-			if len(row.Values) != 1 {
-				continue
-			}
-			value := row.Values[0].GetStringValue()
-			if value == "" {
-				continue
-			}
-			doc := make(map[string]any)
-			if err := json.Unmarshal([]byte(value), &doc); err != nil {
-				// VALUE query: the result is a scalar, not an object.
-				// Check if any source field path is sensitive and mask the scalar directly.
-				masked, maskErr := maskCosmosDBScalarValue(span, value, schema, maskers)
-				if maskErr != nil {
-					return maskErr
-				}
-				row.Values[0] = &v1pb.RowValue{
-					Kind: &v1pb.RowValue_StringValue{StringValue: masked},
-				}
-				continue
-			}
-			maskedDoc, err := maskCosmosDB(span, doc, schema, maskers)
-			if err != nil {
-				return err
-			}
-			maskedValue, err := json.Marshal(maskedDoc)
-			if err != nil {
-				return err
-			}
-			row.Values[0] = &v1pb.RowValue{
-				Kind: &v1pb.RowValue_StringValue{StringValue: string(maskedValue)},
-			}
-		}
-	}
-	return nil
 }
 
 // maskCosmosDBDoc parses the query, gets span, and masks the document.
@@ -315,7 +270,7 @@ func TestCosmosDBMaskingDistinctValueSensitive(t *testing.T) {
 func TestCosmosDBMaskingGeospatial(t *testing.T) {
 	t.Parallel()
 	// Geospatial function with JSON object literal where source field IS sensitive.
-	// ST_DISTANCE(c.location, ...) -- c.location is tagged with bb.default.
+	// ST_DISTANCE(c.location, ...) -- c.location is tagged with bb.sensitive.
 	// The distance result must be masked because it derives from sensitive location data.
 	query := `SELECT c.name, ST_DISTANCE(c.location, {"type": "Point", "coordinates": [55.2708, 25.2048]}) AS dist FROM c`
 	input := `{"name":"Alice","dist":1234.5}`
@@ -347,7 +302,7 @@ func TestCosmosDBMaskingValueSensitive(t *testing.T) {
 		Rows:            []*v1pb.QueryRow{row},
 	}
 
-	err := maskCosmosDBResultsForTest(span, []*v1pb.QueryResult{result}, schema, maskers)
+	err := maskCosmosDBResults(span, []*v1pb.QueryResult{result}, schema, maskers)
 	require.NoError(t, err)
 	require.Equal(t, `"******"`, row.Values[0].GetStringValue())
 }
@@ -371,7 +326,7 @@ func TestCosmosDBMaskingValueNonSensitive(t *testing.T) {
 		Rows:            []*v1pb.QueryRow{row},
 	}
 
-	err := maskCosmosDBResultsForTest(span, []*v1pb.QueryResult{result}, schema, maskers)
+	err := maskCosmosDBResults(span, []*v1pb.QueryResult{result}, schema, maskers)
 	require.NoError(t, err)
 	require.Equal(t, `"Alice"`, row.Values[0].GetStringValue())
 }
@@ -395,7 +350,7 @@ func TestCosmosDBMaskingValueCount(t *testing.T) {
 		Rows:            []*v1pb.QueryRow{row},
 	}
 
-	err := maskCosmosDBResultsForTest(span, []*v1pb.QueryResult{result}, schema, maskers)
+	err := maskCosmosDBResults(span, []*v1pb.QueryResult{result}, schema, maskers)
 	require.NoError(t, err)
 	require.Equal(t, `42`, row.Values[0].GetStringValue())
 }
@@ -421,7 +376,7 @@ func TestCosmosDBMaskingValueConcatSensitive(t *testing.T) {
 		Rows:            []*v1pb.QueryRow{row},
 	}
 
-	err := maskCosmosDBResultsForTest(span, []*v1pb.QueryResult{result}, schema, maskers)
+	err := maskCosmosDBResults(span, []*v1pb.QueryResult{result}, schema, maskers)
 	require.NoError(t, err)
 	require.Equal(t, `"******"`, row.Values[0].GetStringValue())
 }
@@ -445,7 +400,7 @@ func TestCosmosDBMaskingValueConcatNonSensitive(t *testing.T) {
 		Rows:            []*v1pb.QueryRow{row},
 	}
 
-	err := maskCosmosDBResultsForTest(span, []*v1pb.QueryResult{result}, schema, maskers)
+	err := maskCosmosDBResults(span, []*v1pb.QueryResult{result}, schema, maskers)
 	require.NoError(t, err)
 	require.Equal(t, `"Alice - US"`, row.Values[0].GetStringValue())
 }
@@ -585,7 +540,7 @@ func TestCosmosDBPredicateNotEqual(t *testing.T) {
 	require.True(t, ok, "expected c.email in predicate paths")
 
 	semanticType := getFirstSemanticTypeInPath(span.PredicatePaths["c.email"], schema)
-	require.Equal(t, masker.DefaultSemanticTypeID, semanticType, "email should be sensitive in predicate")
+	require.Equal(t, masker.SensitiveSemanticTypeID, semanticType, "email should be sensitive in predicate")
 }
 
 func TestCosmosDBPredicateIn(t *testing.T) {
@@ -599,7 +554,7 @@ func TestCosmosDBPredicateIn(t *testing.T) {
 	require.True(t, ok, "expected c.email in predicate paths")
 
 	semanticType := getFirstSemanticTypeInPath(span.PredicatePaths["c.email"], schema)
-	require.Equal(t, masker.DefaultSemanticTypeID, semanticType, "email should be sensitive in predicate")
+	require.Equal(t, masker.SensitiveSemanticTypeID, semanticType, "email should be sensitive in predicate")
 }
 
 func TestCosmosDBPredicateBetween(t *testing.T) {
@@ -655,7 +610,7 @@ func TestCosmosDBPredicateNestedSensitive(t *testing.T) {
 	require.True(t, ok, "expected c.contact.phone in predicate paths")
 
 	semanticType := getFirstSemanticTypeInPath(span.PredicatePaths["c.contact.phone"], schema)
-	require.Equal(t, masker.DefaultSemanticTypeID, semanticType, "contact.phone should be sensitive")
+	require.Equal(t, masker.SensitiveSemanticTypeID, semanticType, "contact.phone should be sensitive")
 }
 
 func TestCosmosDBPredicateFunctionInWhere(t *testing.T) {
@@ -669,7 +624,7 @@ func TestCosmosDBPredicateFunctionInWhere(t *testing.T) {
 	require.True(t, ok, "expected c.email in predicate paths from function argument")
 
 	semanticType := getFirstSemanticTypeInPath(span.PredicatePaths["c.email"], schema)
-	require.Equal(t, masker.DefaultSemanticTypeID, semanticType, "email should be sensitive even in function")
+	require.Equal(t, masker.SensitiveSemanticTypeID, semanticType, "email should be sensitive even in function")
 }
 
 func TestCosmosDBPredicateCompoundWhere(t *testing.T) {
@@ -683,4 +638,75 @@ func TestCosmosDBPredicateCompoundWhere(t *testing.T) {
 
 	_, ok = span.PredicatePaths["c._ts"]
 	require.True(t, ok, "expected c._ts in predicate paths")
+}
+
+func TestCosmosDBMaskingFollowsRules(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		description string
+		policy      *documentMaskingPolicy
+		environment string
+		query       string
+		wantRefusal string
+		want        string
+	}{
+		{
+			description: "predicate in prod",
+			policy:      testDefaultDocumentMaskingPolicy(t),
+			environment: "prod",
+			query:       `SELECT * FROM c WHERE c.email = "alice@example.com"`,
+			wantRefusal: `using path "c.email" tagged by semantic type "bb.sensitive"`,
+		},
+		{
+			description: "predicate where a Reveal rule applies",
+			policy:      testDefaultDocumentMaskingPolicy(t),
+			environment: "test",
+			query:       `SELECT * FROM c WHERE c.email = "alice@example.com"`,
+			want:        `{"name":"Alice","email":"alice@example.com","contact":{"phone":"123"}}`,
+		},
+		{
+			description: "an exemption on the container",
+			policy:      testDefaultDocumentMaskingPolicy(t, documentExemption(`resource.table_name == "c"`)),
+			environment: "prod",
+			query:       `SELECT * FROM c WHERE c.email = "alice@example.com"`,
+			want:        `{"name":"Alice","email":"alice@example.com","contact":{"phone":"123"}}`,
+		},
+		{
+			description: "a rule by container name",
+			policy: testDocumentMaskingPolicy(t, []*storepb.MaskingRulePolicy_MaskingRule{
+				documentMaskingRule(`resource.table_name == "c"`, hashMask()),
+			}),
+			environment: "test",
+			query:       `SELECT * FROM c`,
+			want:        `{"name":"Alice","email":"#","contact":{"phone":"#"}}`,
+		},
+		{
+			description: "a rule by another container name",
+			policy: testDocumentMaskingPolicy(t, []*storepb.MaskingRulePolicy_MaskingRule{
+				documentMaskingRule(`resource.table_name == "other"`, hashMask()),
+			}),
+			environment: "prod",
+			query:       `SELECT * FROM c`,
+			want:        `{"name":"Alice","email":"alice@example.com","contact":{"phone":"123"}}`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.description, func(t *testing.T) {
+			t.Parallel()
+			schema, maskers, err := tc.policy.maskedSchema(documentDatabase(tc.environment), "c", cosmosDBTestSchema())
+			require.NoError(t, err)
+			result := &v1pb.QueryResult{
+				Rows:      []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: `{"name":"Alice","email":"alice@example.com","contact":{"phone":"123"}}`}}}}},
+				RowsCount: 1,
+			}
+			require.NoError(t, maskCosmosDBResults(getCosmosDBQuerySpan(t, tc.query), []*v1pb.QueryResult{result}, schema, maskers))
+			if tc.wantRefusal != "" {
+				require.Contains(t, result.Error, tc.wantRefusal)
+				require.Empty(t, result.Rows)
+				return
+			}
+			require.Empty(t, result.Error)
+			requireJSONEqual(t, tc.want, result.Rows[0].Values[0].GetStringValue())
+		})
+	}
 }

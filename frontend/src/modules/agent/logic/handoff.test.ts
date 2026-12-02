@@ -11,10 +11,9 @@ import {
   PROJECT_V1_ROUTE_PLAN_DETAIL,
   PROJECT_V1_ROUTE_PLAN_ROLLOUT,
   PROJECT_V1_ROUTE_PLAN_ROLLOUT_TASK,
-  WORKSPACE_ROUTE_DATA_CLASSIFICATION,
+  WORKSPACE_ROUTE_CATALOG_TAGS,
   WORKSPACE_ROUTE_GLOBAL_MASKING,
   WORKSPACE_ROUTE_MY_ISSUES,
-  WORKSPACE_ROUTE_SEMANTIC_TYPES,
 } from "@/app/router/handles";
 import {
   PREPARE_DATABASE_PRODUCT_INTRO,
@@ -26,6 +25,7 @@ import { buildSearchParamsBySearchText } from "@/utils";
 import {
   acceptAgentHandoff,
   collectAgentHandoffs,
+  normalizeAgentHandoff,
   resolveAgentHandoffRoute,
 } from "./handoff";
 
@@ -67,8 +67,7 @@ describe("collectAgentHandoffs", () => {
         project,
         openTargets: [
           { kind: "open-global-masking" },
-          { kind: "open-semantic-types" },
-          { kind: "open-data-classification" },
+          { kind: "open-catalog-tags" },
           { kind: "open-project-masking-exemptions", project },
           { kind: "open-database-catalog", project, database: projectDatabase },
           {
@@ -88,8 +87,7 @@ describe("collectAgentHandoffs", () => {
 
     expect(result).toEqual([
       { kind: "open-global-masking" },
-      { kind: "open-semantic-types" },
-      { kind: "open-data-classification" },
+      { kind: "open-catalog-tags" },
       { kind: "open-project-masking-exemptions", project },
       { kind: "open-database-catalog", project, database: projectDatabase },
     ]);
@@ -690,17 +688,31 @@ describe("acceptAgentHandoff", () => {
   });
 });
 
+describe("normalizeAgentHandoff", () => {
+  test.each(["open-semantic-types", "open-data-classification"])(
+    "maps the stored %s target to the catalog tag settings",
+    (kind) => {
+      expect(normalizeAgentHandoff({ kind })).toEqual({
+        kind: "open-catalog-tags",
+      });
+      expect(resolveAgentHandoffRoute({ kind })).toEqual({
+        name: WORKSPACE_ROUTE_CATALOG_TAGS,
+      });
+      expect(normalizeAgentHandoff({ kind, project: "projects/x" })).toBe(
+        undefined
+      );
+    }
+  );
+});
+
 describe("resolveAgentHandoffRoute", () => {
   test("maps masking settings targets to their exact registered routes", () => {
     expect(resolveAgentHandoffRoute({ kind: "open-global-masking" })).toEqual({
       name: WORKSPACE_ROUTE_GLOBAL_MASKING,
     });
-    expect(resolveAgentHandoffRoute({ kind: "open-semantic-types" })).toEqual({
-      name: WORKSPACE_ROUTE_SEMANTIC_TYPES,
+    expect(resolveAgentHandoffRoute({ kind: "open-catalog-tags" })).toEqual({
+      name: WORKSPACE_ROUTE_CATALOG_TAGS,
     });
-    expect(
-      resolveAgentHandoffRoute({ kind: "open-data-classification" })
-    ).toEqual({ name: WORKSPACE_ROUTE_DATA_CLASSIFICATION });
     expect(
       resolveAgentHandoffRoute({
         kind: "open-project-masking-exemptions",

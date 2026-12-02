@@ -484,7 +484,9 @@ export declare const MaskingExemptionPolicy_ExemptionSchema: GenMessage<MaskingE
  */
 export declare type MaskingRulePolicy = Message<"bytebase.v1.MaskingRulePolicy"> & {
   /**
-   * The list of masking rules.
+   * The masking rules, evaluated in order. The first rule whose condition
+   * matches a column decides how it is masked, and a column no rule matches is
+   * not masked.
    *
    * @generated from field: repeated bytebase.v1.MaskingRulePolicy.MaskingRule rules = 1;
    */
@@ -519,33 +521,29 @@ export declare type MaskingRulePolicy_MaskingRule = Message<"bytebase.v1.Masking
    * resource.project_id: the project resource id.
    * resource.instance_id: the instance resource id.
    * resource.database_name: the database name.
+   * resource.schema_name: the schema name, empty for engines without schemas.
    * resource.table_name: the table name.
    * resource.column_name: the column name.
-   * resource.classification_level: the classification level (integer).
-   *
-   * Each variable support following operations:
-   * ==: the value equals the target.
-   * !=: the value not equals the target.
-   * in: the value matches one of the targets.
-   * !(in): the value not matches any of the targets.
-   * <, <=, >, >=: numeric comparison (classification_level only).
+   * resource.tags.bb.semantic_type: the column's semantic type ID, empty when unset.
+   * resource.tags.bb.level: the highest sensitivity level attached to the
+   * column, its table, schema, or database; 0 when none is attached.
    *
    * For example:
-   * resource.environment_id == "test" && resource.project_id == "sample-project"
-   * resource.instance_id == "sample-instance" && resource.database_name == "employee" && resource.table_name in ["table1", "table2"]
-   * resource.environment_id != "test" || !(resource.project_id in ["poject1", "prject2"])
-   * resource.instance_id == "sample-instance" && (resource.database_name == "db1" || resource.database_name == "db2")
+   * resource.environment_id != "prod"
+   * resource.tags.bb.semantic_type == "bb.email"
+   * resource.tags.bb.level >= 3 || resource.tags.bb.semantic_type != ""
    *
    * @generated from field: google.type.Expr condition = 2;
    */
   condition?: Expr | undefined;
 
   /**
-   * The semantic type of data to mask (e.g., "SSN", "EMAIL").
+   * The algorithm that masks the columns the condition matches. It is
+   * required; use Reveal to leave the matched columns unmasked.
    *
-   * @generated from field: string semantic_type = 3;
+   * @generated from field: bytebase.v1.MaskingAlgorithm algorithm = 4;
    */
-  semanticType: string;
+  algorithm?: MaskingAlgorithm | undefined;
 };
 
 /**
@@ -553,6 +551,273 @@ export declare type MaskingRulePolicy_MaskingRule = Message<"bytebase.v1.Masking
  * Use `create(MaskingRulePolicy_MaskingRuleSchema)` to create a new message.
  */
 export declare const MaskingRulePolicy_MaskingRuleSchema: GenMessage<MaskingRulePolicy_MaskingRule>;
+
+/**
+ * The algorithm a masking rule applies.
+ *
+ * @generated from message bytebase.v1.MaskingAlgorithm
+ */
+export declare type MaskingAlgorithm = Message<"bytebase.v1.MaskingAlgorithm"> & {
+  /**
+   * @generated from oneof bytebase.v1.MaskingAlgorithm.mask
+   */
+  mask: {
+    /**
+     * Full mask.
+     *
+     * @generated from field: bytebase.v1.MaskingAlgorithm.FullMask full_mask = 1;
+     */
+    value: MaskingAlgorithm_FullMask;
+    case: "fullMask";
+  } | {
+    /**
+     * Range mask.
+     *
+     * @generated from field: bytebase.v1.MaskingAlgorithm.RangeMask range_mask = 2;
+     */
+    value: MaskingAlgorithm_RangeMask;
+    case: "rangeMask";
+  } | {
+    /**
+     * Inner or outer mask.
+     *
+     * @generated from field: bytebase.v1.MaskingAlgorithm.InnerOuterMask inner_outer_mask = 4;
+     */
+    value: MaskingAlgorithm_InnerOuterMask;
+    case: "innerOuterMask";
+  } | {
+    /**
+     * Default partial mask.
+     *
+     * @generated from field: bytebase.v1.MaskingAlgorithm.DefaultPartialMask default_partial_mask = 5;
+     */
+    value: MaskingAlgorithm_DefaultPartialMask;
+    case: "defaultPartialMask";
+  } | {
+    /**
+     * Reveal.
+     *
+     * @generated from field: bytebase.v1.MaskingAlgorithm.Reveal reveal = 6;
+     */
+    value: MaskingAlgorithm_Reveal;
+    case: "reveal";
+  } | {
+    /**
+     * SHA-256 mask.
+     *
+     * @generated from field: bytebase.v1.MaskingAlgorithm.SHA256Mask sha256_mask = 7;
+     */
+    value: MaskingAlgorithm_SHA256Mask;
+    case: "sha256Mask";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message bytebase.v1.MaskingAlgorithm.
+ * Use `create(MaskingAlgorithmSchema)` to create a new message.
+ */
+export declare const MaskingAlgorithmSchema: GenMessage<MaskingAlgorithm>;
+
+/**
+ * Replaces the whole value.
+ *
+ * @generated from message bytebase.v1.MaskingAlgorithm.FullMask
+ */
+export declare type MaskingAlgorithm_FullMask = Message<"bytebase.v1.MaskingAlgorithm.FullMask"> & {
+  /**
+   * The string that replaces the value, at most 16 bytes. Empty uses "******".
+   *
+   * @generated from field: string substitution = 1;
+   */
+  substitution: string;
+};
+
+/**
+ * Describes the message bytebase.v1.MaskingAlgorithm.FullMask.
+ * Use `create(MaskingAlgorithm_FullMaskSchema)` to create a new message.
+ */
+export declare const MaskingAlgorithm_FullMaskSchema: GenMessage<MaskingAlgorithm_FullMask>;
+
+/**
+ * Replaces character ranges of the value.
+ *
+ * @generated from message bytebase.v1.MaskingAlgorithm.RangeMask
+ */
+export declare type MaskingAlgorithm_RangeMask = Message<"bytebase.v1.MaskingAlgorithm.RangeMask"> & {
+  /**
+   * The ranges to replace. It must not be empty.
+   *
+   * @generated from field: repeated bytebase.v1.MaskingAlgorithm.RangeMask.Slice slices = 1;
+   */
+  slices: MaskingAlgorithm_RangeMask_Slice[];
+};
+
+/**
+ * Describes the message bytebase.v1.MaskingAlgorithm.RangeMask.
+ * Use `create(MaskingAlgorithm_RangeMaskSchema)` to create a new message.
+ */
+export declare const MaskingAlgorithm_RangeMaskSchema: GenMessage<MaskingAlgorithm_RangeMask>;
+
+/**
+ * A character range and its replacement.
+ *
+ * @generated from message bytebase.v1.MaskingAlgorithm.RangeMask.Slice
+ */
+export declare type MaskingAlgorithm_RangeMask_Slice = Message<"bytebase.v1.MaskingAlgorithm.RangeMask.Slice"> & {
+  /**
+   * start is the start character index (0-based) of the original value, should be less than end.
+   * Uses character indices (not byte offsets) for display-oriented masking.
+   * Example: For "你好world", character index 2 refers to 'w' (the 3rd character).
+   *
+   * @generated from field: int32 start = 1;
+   */
+  start: number;
+
+  /**
+   * end is the end character index (exclusive) of the original value.
+   * Uses character indices (not byte offsets) for display-oriented masking.
+   *
+   * @generated from field: int32 end = 2;
+   */
+  end: number;
+
+  /**
+   * substitution is the string used to replace the OriginalValue[start:end).
+   *
+   * @generated from field: string substitution = 3;
+   */
+  substitution: string;
+};
+
+/**
+ * Describes the message bytebase.v1.MaskingAlgorithm.RangeMask.Slice.
+ * Use `create(MaskingAlgorithm_RangeMask_SliceSchema)` to create a new message.
+ */
+export declare const MaskingAlgorithm_RangeMask_SliceSchema: GenMessage<MaskingAlgorithm_RangeMask_Slice>;
+
+/**
+ * Replaces the value with the hex-encoded SHA-256 hash of the value and salt.
+ *
+ * @generated from message bytebase.v1.MaskingAlgorithm.SHA256Mask
+ */
+export declare type MaskingAlgorithm_SHA256Mask = Message<"bytebase.v1.MaskingAlgorithm.SHA256Mask"> & {
+  /**
+   * The salt appended to the value before hashing, so equal values do not
+   * hash to a guessable digest. MCP sessions read it as empty. An update that
+   * sends an empty salt for an existing rule keeps the rule's stored salt.
+   *
+   * @generated from field: string salt = 1;
+   */
+  salt: string;
+};
+
+/**
+ * Describes the message bytebase.v1.MaskingAlgorithm.SHA256Mask.
+ * Use `create(MaskingAlgorithm_SHA256MaskSchema)` to create a new message.
+ */
+export declare const MaskingAlgorithm_SHA256MaskSchema: GenMessage<MaskingAlgorithm_SHA256Mask>;
+
+/**
+ * Masks the inside or the outside of the value.
+ *
+ * @generated from message bytebase.v1.MaskingAlgorithm.InnerOuterMask
+ */
+export declare type MaskingAlgorithm_InnerOuterMask = Message<"bytebase.v1.MaskingAlgorithm.InnerOuterMask"> & {
+  /**
+   * The number of leading characters.
+   *
+   * @generated from field: int32 prefix_len = 1;
+   */
+  prefixLen: number;
+
+  /**
+   * The number of trailing characters.
+   *
+   * @generated from field: int32 suffix_len = 2;
+   */
+  suffixLen: number;
+
+  /**
+   * Which part of the value is masked.
+   *
+   * @generated from field: bytebase.v1.MaskingAlgorithm.InnerOuterMask.MaskType type = 3;
+   */
+  type: MaskingAlgorithm_InnerOuterMask_MaskType;
+
+  /**
+   * The string that replaces each masked character.
+   *
+   * @generated from field: string substitution = 4;
+   */
+  substitution: string;
+};
+
+/**
+ * Describes the message bytebase.v1.MaskingAlgorithm.InnerOuterMask.
+ * Use `create(MaskingAlgorithm_InnerOuterMaskSchema)` to create a new message.
+ */
+export declare const MaskingAlgorithm_InnerOuterMaskSchema: GenMessage<MaskingAlgorithm_InnerOuterMask>;
+
+/**
+ * Which part of the value is masked.
+ *
+ * @generated from enum bytebase.v1.MaskingAlgorithm.InnerOuterMask.MaskType
+ */
+export enum MaskingAlgorithm_InnerOuterMask_MaskType {
+  /**
+   * Unspecified.
+   *
+   * @generated from enum value: MASK_TYPE_UNSPECIFIED = 0;
+   */
+  MASK_TYPE_UNSPECIFIED = 0,
+
+  /**
+   * Masks the characters between the prefix and the suffix.
+   *
+   * @generated from enum value: INNER = 1;
+   */
+  INNER = 1,
+
+  /**
+   * Masks the prefix and the suffix.
+   *
+   * @generated from enum value: OUTER = 2;
+   */
+  OUTER = 2,
+}
+
+/**
+ * Describes the enum bytebase.v1.MaskingAlgorithm.InnerOuterMask.MaskType.
+ */
+export declare const MaskingAlgorithm_InnerOuterMask_MaskTypeSchema: GenEnum<MaskingAlgorithm_InnerOuterMask_MaskType>;
+
+/**
+ * Masks the value with the built-in partial ranges.
+ *
+ * @generated from message bytebase.v1.MaskingAlgorithm.DefaultPartialMask
+ */
+export declare type MaskingAlgorithm_DefaultPartialMask = Message<"bytebase.v1.MaskingAlgorithm.DefaultPartialMask"> & {
+};
+
+/**
+ * Describes the message bytebase.v1.MaskingAlgorithm.DefaultPartialMask.
+ * Use `create(MaskingAlgorithm_DefaultPartialMaskSchema)` to create a new message.
+ */
+export declare const MaskingAlgorithm_DefaultPartialMaskSchema: GenMessage<MaskingAlgorithm_DefaultPartialMask>;
+
+/**
+ * Leaves the value unmasked.
+ *
+ * @generated from message bytebase.v1.MaskingAlgorithm.Reveal
+ */
+export declare type MaskingAlgorithm_Reveal = Message<"bytebase.v1.MaskingAlgorithm.Reveal"> & {
+};
+
+/**
+ * Describes the message bytebase.v1.MaskingAlgorithm.Reveal.
+ * Use `create(MaskingAlgorithm_RevealSchema)` to create a new message.
+ */
+export declare const MaskingAlgorithm_RevealSchema: GenMessage<MaskingAlgorithm_Reveal>;
 
 /**
  * Policy for tagging resources with metadata.

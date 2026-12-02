@@ -27,6 +27,10 @@ type DatabaseMetadata struct {
 	// own collation.
 	isDatabaseNameCaseSensitive bool
 
+	// synced reports whether a schema sync has written proto. A catalog can be
+	// stored before the first sync, leaving proto empty.
+	synced bool
+
 	// Metadata fields (formerly in DatabaseMetadata)
 	searchPath []PGSearchPathItem
 	internal   map[string]*SchemaMetadata
@@ -204,6 +208,16 @@ func (d *DatabaseMetadata) GetProto() *metadatapb.DatabaseSchemaMetadata {
 	return d.proto
 }
 
+// IsSynced reports whether a schema sync has written the metadata.
+func (d *DatabaseMetadata) IsSynced() bool {
+	return d.synced
+}
+
+// SetSynced records whether a schema sync has written the metadata.
+func (d *DatabaseMetadata) SetSynced(synced bool) {
+	d.synced = synced
+}
+
 // ReplaceFrom replaces the internal state of this DatabaseMetadata with that
 // of another, keeping the receiver's database-name rule, which is the
 // instance's. The receiver pointer remains stable so callers that hold a
@@ -216,6 +230,7 @@ func (d *DatabaseMetadata) ReplaceFrom(other *DatabaseMetadata) {
 	d.isDetailCaseSensitive = other.isDetailCaseSensitive
 	d.searchPath = other.searchPath
 	d.internal = other.internal
+	d.synced = other.synced
 }
 
 func (d *DatabaseMetadata) GetRawDump() []byte {
@@ -932,6 +947,9 @@ func buildTablesMetadataRecursive(originalColumn []*metadatapb.ColumnMetadata, c
 			internalColumn:        make(map[string]*ColumnMetadata),
 			internalIndexes:       make(map[string]*IndexMetadata),
 			proto:                 proto,
+			// A partition is queried by name, so it carries its root table's
+			// tags for masking.
+			config: root.config,
 		}
 		for _, column := range originalColumn {
 			columnCatalog := columnCatalogMap[column.Name]

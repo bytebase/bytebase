@@ -132,10 +132,6 @@
       "masking-catalog-heading": "Preguntar sobre la visibilidad de la columna",
       "masking-catalog-rule": "¿Qué regla de enmascaramiento se aplica a esta columna?",
       "masking-catalog-visibility": "¿Qué vería un desarrollador en esta columna?",
-      "masking-classification-effect": "¿Esta clasificación enmascara los valores de una columna?",
-      "masking-classification-exemptions": "¿Cómo puede una excepción cambiar lo que ve un usuario?",
-      "masking-classification-heading": "Preguntar sobre la clasificación de datos",
-      "masking-classification-rules": "¿Qué reglas de enmascaramiento se aplican a datos confidenciales?",
       "masking-exemption-effect": "¿Quién podría ver valores sin enmascarar con esta excepción?",
       "masking-exemption-heading": "Preguntar sobre excepciones del proyecto",
       "masking-exemption-review": "¿Qué debo comprobar antes de conceder esta excepción?",
@@ -147,10 +143,10 @@
       "masking-rule-configure": "Ayúdame a configurar esta regla.",
       "masking-rule-effect": "Explica el efecto de enmascaramiento de esta regla.",
       "masking-rule-review": "Revisa esta regla.",
-      "masking-semantic-algorithm": "¿Qué conserva este algoritmo de enmascaramiento?",
-      "masking-semantic-heading": "Preguntar sobre tipos semánticos",
-      "masking-semantic-rules": "¿Qué reglas de enmascaramiento usan este tipo semántico?",
-      "masking-semantic-short-values": "¿Qué ocurre con los valores muy cortos?",
+      "masking-tags-heading": "Preguntar sobre etiquetas del catálogo",
+      "masking-tags-level": "¿Cómo afectan los niveles al enmascaramiento?",
+      "masking-tags-mask": "¿Cómo enmascaro las columnas con un tipo semántico?",
+      "masking-tags-rules": "¿Qué reglas de enmascaramiento usan estas etiquetas?",
       "plan-changes": "¿Qué cambios de base de datos propone este plan?",
       "plan-create-heading": "Redactar un Plan de cambio de base de datos",
       "plan-create-sql": "Ayúdame a redactar un cambio de base de datos para este Plan.",
@@ -269,10 +265,10 @@
         "workspace": "Todas las bases de datos del espacio de trabajo"
       },
       "semantic-type-choice": {
-        "create": "Crear un tipo de enmascaramiento personalizado…",
-        "create-description": "Preparar un nuevo tipo semántico con su configuración de enmascaramiento.",
-        "create-placeholder": "Describe cómo deben enmascararse los valores",
-        "question": "¿Qué tipo semántico debe enmascarar estas columnas?"
+        "create": "Crear un tipo semántico…",
+        "create-description": "Preparar un nuevo tipo semántico para un tipo de datos.",
+        "create-placeholder": "Indica el tipo de datos",
+        "question": "¿Qué tipo semántico debe coincidir con esta regla?"
       },
       "unmask-method": {
         "exemption": "Exención de enmascaramiento",
@@ -301,6 +297,7 @@
       "unsaved": "Solo rellena el formulario sin guardar. Revísalo antes de seleccionar Conceder Exención."
     },
     "masking-rule-draft": {
+      "algorithm": "Algoritmo de enmascaramiento",
       "all-databases": "Todas las bases de datos del espacio de trabajo",
       "applied": "Aplicado al borrador",
       "apply": "Aplicar al borrador",
@@ -318,7 +315,6 @@
       },
       "review-many": "Revisar {{count}} borradores de reglas",
       "scope": "Alcance de bases de datos",
-      "semantic-type": "Tipo semántico",
       "unavailable": "No se pudo aplicar el borrador. El editor, los permisos o la configuración pueden haber cambiado. Revisa el formulario actual y pide al agente que lo prepare de nuevo.",
       "unsaved": "Solo rellena el formulario sin guardar. Revísalo antes de seleccionar Crear regla."
     },
@@ -1235,12 +1231,17 @@
   "database": {
     "access-denied": "No tiene permiso para acceder a esta base de datos.",
     "all": "Todas las bases de datos",
+    "catalog-tags": {
+      "database-tags": "Etiquetas de la base de datos",
+      "database-tags-description": "Las etiquetas de la base de datos se aplican a cada esquema, tabla y columna que contiene.",
+      "effective-level": "Efectivo",
+      "effective-level-description": "El nivel más alto asignado a este objeto o a cualquier objeto que lo contenga. Las reglas de enmascaramiento usan este nivel.",
+      "level": "Nivel",
+      "level-description": "El nivel de sensibilidad que se asigna a las columnas seleccionadas. Cuanto más alto, más sensible.",
+      "none": "Ninguno"
+    },
     "change-database": "Modificar base de datos",
     "checks": "Verificaciones",
-    "classification": {
-      "description": "Defina niveles de clasificación para aplicar políticas de enmascaramiento coherentes en columnas y bases de datos.",
-      "self": "Clasificación"
-    },
     "column": "Columna",
     "columns": "Columnas",
     "comment": "Comentario",
@@ -2813,8 +2814,8 @@
   "masking": {
     "reason": {
       "algorithm": "Método de enmascaramiento",
-      "classification": "Nivel de clasificación",
       "context": "Regla",
+      "level": "Nivel de sensibilidad",
       "semantic-type": "Tipo semántico",
       "title": "¿Por qué están enmascarados estos datos?"
     }
@@ -3868,11 +3869,6 @@
     },
     "template-database": "Base de datos plantilla"
   },
-  "schema-template": {
-    "classification": {
-      "search": "Clasificación de búsqueda"
-    }
-  },
   "sensitive-data": {
     "self": "Datos Sensibles"
   },
@@ -3890,6 +3886,50 @@
       "security": "Seguridad",
       "self": "Configuración de la cuenta",
       "update-password": "Actualizar contraseña"
+    },
+    "catalog-tags": {
+      "built-in": "Integrado",
+      "custom-tags": {
+        "add": "Añadir etiqueta personalizada",
+        "allowed-values": "Valores permitidos",
+        "allowed-values-description": "Pulse Intro o escriba una coma para añadir un valor.",
+        "description": "Etiquetas del espacio de trabajo con un conjunto fijo de valores, como una clasificación de datos. Las reglas de enmascaramiento no las leen.",
+        "edit": "Editar etiqueta personalizada",
+        "key-description": "Los catálogos guardan los valores con esta clave. No se puede cambiar después de crear la etiqueta.",
+        "remove-value": "Quitar {{value}}",
+        "title": "Etiquetas personalizadas"
+      },
+      "delete-description": "No se puede eliminar una definición que sigue asignada a una base de datos, esquema, tabla o columna. Quítela primero del catálogo.",
+      "delete-item": "Eliminar {{name}}",
+      "description": "Las etiquetas describen el contenido de las bases de datos, esquemas, tablas y columnas. Las reglas de enmascaramiento usan las etiquetas de tipo semántico y de nivel; las etiquetas personalizadas organizan el catálogo.",
+      "edit-item": "Editar {{name}}",
+      "error": {
+        "id-duplicate": "Otro tipo semántico ya usa este ID",
+        "id-required": "El ID es obligatorio",
+        "id-reserved": "Los ID que empiezan por \"bb.\" están reservados para los tipos integrados",
+        "image-too-large": "La imagen debe ocupar 2 MiB como máximo",
+        "key-duplicate": "Otra etiqueta personalizada ya usa esta clave",
+        "key-invalid": "Una clave no puede contener \".\" ni ser \"bb\"",
+        "key-required": "La clave es obligatoria",
+        "values-required": "Añada al menos un valor"
+      },
+      "levels": {
+        "add": "Añadir nivel",
+        "default-title": "Nivel {{level}}",
+        "description": "Los niveles se numeran desde 1, y un nivel más alto es más sensible. El nivel de una columna es el más alto asignado a la columna, su tabla, su esquema o su base de datos.",
+        "level": "Nivel",
+        "remove": "Quitar el nivel {{level}}",
+        "title": "Niveles de sensibilidad",
+        "title-of": "Título del nivel {{level}}"
+      },
+      "semantic-types": {
+        "add": "Añadir tipo semántico",
+        "description": "El tipo de dato que contiene una columna, como una dirección de correo electrónico. Los tipos integrados son de solo lectura.",
+        "edit": "Editar tipo semántico",
+        "icon-description": "Un emoji o una imagen de 2 MiB como máximo.",
+        "id-description": "Las columnas y las reglas de enmascaramiento hacen referencia al tipo por este ID. No se puede cambiar después de crear el tipo, y los ID que empiezan por \"bb.\" están reservados."
+      },
+      "upload-image": "Subir imagen"
     },
     "export-destinations": {
       "configured": "Configurado",
@@ -4404,8 +4444,14 @@
     "sensitive-data": {
       "algorithms": {
         "add": "Agregar algoritmo",
+        "default-partial-mask": {
+          "description": "Conserva la parte central del valor y enmascara el inicio y el final. Por ejemplo, \"address\" se convierte en \"**dre**\".",
+          "self": "Enmascaramiento parcial"
+        },
         "edit": "Editar algoritmo",
         "error": {
+          "algorithm-required": "Elige un algoritmo de enmascaramiento",
+          "length-invalid": "Las longitudes de prefijo y sufijo deben ser números enteros de 0 o más",
           "salt-required": "Se requiere sal",
           "slice-invalid-number": "El inicio o el final del segmento no es un número válido",
           "slice-overlap": "El rango de corte no puede superponerse",
@@ -4428,11 +4474,6 @@
           "suffix-length": "Longitud del sufijo",
           "type": "Tipo de máscara"
         },
-        "md5-mask": {
-          "salt": "Sal (Salt)",
-          "salt-label": "La sal (Salt) se utiliza para generar un hash a partir del valor original.",
-          "self": "Máscara MD5"
-        },
         "range-mask": {
           "label": "La máscara de rango reemplazará el valor original desde el índice inicial hasta el índice final (final no incluido) con la sustitución. El índice comienza desde 0.",
           "self": "Máscara de rango",
@@ -4440,34 +4481,34 @@
           "slice-start": "Inicio de corte",
           "substitution": "Sustitución"
         },
+        "reveal": {
+          "description": "Deja sin enmascarar las columnas coincidentes. Las reglas posteriores no se les aplican.",
+          "self": "Revelar"
+        },
+        "select": "Seleccionar algoritmo",
+        "sha256-mask": {
+          "salt": "Sal (Salt)",
+          "salt-label": "La sal (Salt) se utiliza para generar un hash a partir del valor original.",
+          "self": "Máscara SHA-256"
+        },
         "table": {
           "masking-type": "Tipo De Enmascaramiento"
         }
       },
       "apply-masking": "Aplicar enmascaramiento",
-      "classification": {
-        "empty-classification": "El campo \"classification\" está vacío",
-        "guide-classification": "\"classification\" asigna cada categoría por ID. Las categorías hoja deben referenciar un número de nivel; las categorías padre omiten el nivel.",
-        "guide-hierarchy": "Los ID utilizan una jerarquía separada por guiones (por ejemplo, \"1\" es un padre, \"1-1\" y \"1-2\" son sus hijos).",
-        "guide-intro": "Edite el JSON de clasificación a continuación. Se proporciona una plantilla de ejemplo cuando no hay ninguna clasificación configurada.",
-        "guide-levels": "\"levels\" define niveles de sensibilidad con números consecutivos a partir de 1 (por ejemplo, 1 = Público, 2 = Interno, 3 = Confidencial).",
-        "invalid-json": "Formato JSON no válido",
-        "missing-classification": "Falta el campo \"classification\"",
-        "missing-levels": "Falta el campo \"levels\""
-      },
       "columns-to-mask": "Columnas que se enmascararán",
       "global-rules": {
+        "algorithm": "Algoritmo de enmascaramiento",
         "condition": "Condición de la regla",
         "condition-order": "Orden de condición",
         "create-rule": "Crear regla",
         "delete-rule": "Eliminar regla",
         "delete-rule-tip": "¿Eliminar esta regla?",
-        "description": "Utilice una regla global para aplicar el enmascaramiento en lote, por ejemplo, todas las columnas denominadas \"correo electrónico\" se enmascararán con el tipo semántico específico y se aplicará el algoritmo de enmascaramiento.",
+        "description": "Cada regla combina una condición con un algoritmo de enmascaramiento. Por ejemplo, enmascara en producción todas las columnas etiquetadas con el tipo semántico Correo electrónico o deja sin enmascarar los entornos de desarrollo.",
         "edit-rule": "Editar {{name}}",
         "edit-rule-tooltip": "Editar regla",
         "error": {
           "invalid-condition": "La condición no es válida.",
-          "missing-semantic-type": "Se requiere el tipo semántico.",
           "save-failed": "No se pudieron guardar los cambios. El borrador se conserva; inténtelo de nuevo."
         },
         "move-down": "Bajar regla",
@@ -4476,8 +4517,7 @@
         "re-order": "Reordenar",
         "rule-count": "Reglas ({{count}})",
         "save-order": "Guardar orden",
-        "save-rule": "Guardar regla",
-        "semantic-type": "Tipo semántico"
+        "save-rule": "Guardar regla"
       },
       "grant-access": "Conceder acceso",
       "mark-sensitive-data": "Marcar datos confidenciales",
@@ -4487,18 +4527,13 @@
       "semantic-type-description": "Los tipos semánticos agrupan columnas que representan la misma clase de datos para que Bytebase aplique un enmascaramiento coherente.",
       "semantic-types": {
         "error": {
-          "no-changes-to-save": "No hay cambios para guardar",
           "title-required": "El título es obligatorio"
         },
-        "label": "Las columnas que tengan el mismo tipo semántico utilizarán los mismos algoritmos de enmascaramiento.",
-        "masking-effect": "Efecto de enmascaramiento: {{effect}}",
         "select": "Seleccionar tipo semántico",
         "self": "Tipos Semánticos",
         "table": {
-          "delete": "¿Eliminar este tipo semántico?",
           "description": "Descripción",
           "icon": "Icono",
-          "masking-algorithm": "Algoritmo de enmascaramiento",
           "semantic-type": "Tipo Semántico",
           "title": "Título"
         }
@@ -4524,6 +4559,7 @@
     },
     "sidebar": {
       "audit-log": "Registros de auditoría",
+      "catalog-tags": "Etiquetas del catálogo",
       "custom-roles": "Roles personalizados",
       "data-access": "Acceso a datos",
       "data-classification": "Clasificación de datos",

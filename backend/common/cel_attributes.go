@@ -21,8 +21,14 @@ const (
 	CELAttributeResourceDBEngine = "resource.db_engine"
 	// CELAttributeResourceDatabase is the full database name of the resource (used in IAM policy conditions).
 	CELAttributeResourceDatabase = "resource.database"
-	// CELAttributeResourceClassificationLevel is the classification level of the resource.
+	// CELAttributeResourceClassificationLevel is the deprecated alias of
+	// CELAttributeResourceTagLevel, kept so stored v0 expressions still compile.
 	CELAttributeResourceClassificationLevel = "resource.classification_level"
+	// CELAttributeResourceTagSemanticType is the column's "bb.semantic_type" tag, "" when unset.
+	CELAttributeResourceTagSemanticType = "resource.tags.bb.semantic_type"
+	// CELAttributeResourceTagLevel is the column's effective "bb.level" tag: the
+	// highest level on the column, its table, schema, or database; 0 when none.
+	CELAttributeResourceTagLevel = "resource.tags.bb.level"
 	// CELAttributeResourceDatabaseLabels is the database labels of the resource.
 	CELAttributeResourceDatabaseLabels = "resource.database_labels"
 )

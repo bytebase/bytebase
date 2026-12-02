@@ -1,4 +1,4 @@
-import { create } from "@bufbuild/protobuf";
+import { cloneDeep } from "lodash-es";
 import { Plus, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,35 +14,35 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { FeatureModal } from "@/components/ui/feature-modal";
+import { FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { useCatalogTags } from "@/hooks/useCatalogTags";
 import { useDatabaseCatalog } from "@/hooks/useDatabaseCatalog";
-import { useSemanticTypes } from "@/hooks/useSemanticTypes";
+import { updateDatabaseTags } from "@/lib/column-data-table/utils";
 import {
   MARK_SENSITIVE_DATA_PRODUCT_INTRO,
   useProductIntro,
 } from "@/lib/productIntro";
-import type { MaskData, MaskDataTarget } from "@/lib/sensitive-data/types";
 import {
-  getMaskDataIdentifier,
-  isCurrentColumnException,
-} from "@/lib/sensitive-data/utils";
+  type CatalogTags,
+  getEffectiveLevel,
+  getLevelTag,
+  getSemanticTypeTag,
+  withLevelTag,
+  withSemanticTypeTag,
+} from "@/lib/sensitive-data/catalogTags";
+import type { MaskData } from "@/lib/sensitive-data/types";
+import { getMaskDataIdentifier } from "@/lib/sensitive-data/utils";
 import { AgentPageHelpButton } from "@/modules/agent/components/AgentPageHelpButton";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import type { Permission } from "@/types";
 import type {
-  ColumnCatalog,
   DatabaseCatalog,
   ObjectSchema,
-  TableCatalog,
 } from "@/types/proto-es/v1/database_catalog_service_pb";
 import { ObjectSchema_Type } from "@/types/proto-es/v1/database_catalog_service_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
-import {
-  MaskingExemptionPolicySchema,
-  PolicyType,
-} from "@/types/proto-es/v1/org_policy_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   getDatabaseProject,
@@ -50,6 +50,11 @@ import {
   hasProjectPermissionV2,
   instanceV1MaskingForNoSQL,
 } from "@/utils";
+import {
+  CustomTagSelect,
+  LevelTagSelect,
+  useCatalogTagFeature,
+} from "../catalog/CatalogTagControls";
 import { GrantAccessDialog } from "../catalog/GrantAccessDialog";
 import { MarkSensitiveDataSheet } from "../catalog/MarkSensitiveDataSheet";
 import { SensitiveColumnTable } from "../catalog/SensitiveColumnTable";
@@ -108,6 +113,8 @@ const flattenObjectSchema = (
   }
 };
 
+// Lists the catalog objects that carry a semantic type or a level: tagged
+// columns, tagged tables, and the leaf fields of document schemas.
 const flattenSensitiveColumnList = (catalog?: DatabaseCatalog): MaskData[] => {
   if (!catalog) {
     return [];
@@ -119,15 +126,17 @@ const flattenSensitiveColumnList = (catalog?: DatabaseCatalog): MaskData[] => {
     for (const table of schema.tables) {
       if (table.kind?.case === "columns") {
         for (const column of table.kind.value.columns ?? []) {
-          if (!column.semanticType && !column.classification) {
+          const semanticTypeId = getSemanticTypeTag(column.tags);
+          const level = getLevelTag(column.tags);
+          if (!semanticTypeId && !level) {
             continue;
           }
           result.push({
             schema: schema.name,
             table: table.name,
             column: column.name,
-            semanticTypeId: column.semanticType,
-            classificationId: column.classification,
+            semanticTypeId,
+            level,
             target: column,
           });
         }
@@ -140,20 +149,21 @@ const flattenSensitiveColumnList = (catalog?: DatabaseCatalog): MaskData[] => {
             ...item,
             schema: schema.name,
             table: table.name,
-            classificationId: "",
-            disableClassification: true,
+            level: 0,
+            disableLevel: true,
           }))
         );
       }
 
-      if (table.classification) {
+      const tableLevel = getLevelTag(table.tags);
+      if (tableLevel) {
         result.push({
           schema: schema.name,
           table: table.name,
           column: "",
           semanticTypeId: "",
           disableSemanticType: true,
-          classificationId: table.classification,
+          level: tableLevel,
           target: table,
         });
       }
@@ -163,20 +173,40 @@ const flattenSensitiveColumnList = (catalog?: DatabaseCatalog): MaskData[] => {
   return result;
 };
 
-const hasSemanticType = (
-  target: MaskDataTarget
-): target is ColumnCatalog | ObjectSchema => {
-  return "semanticType" in target;
-};
-
-const hasClassificationType = (
-  target: MaskDataTarget
-): target is ColumnCatalog | TableCatalog => {
-  return "classification" in target;
-};
-
 const itemKey = (item: MaskData) => {
   return getMaskDataIdentifier(item);
+};
+
+// Applies change to the item's target inside a copy of the catalog, so the
+// cached catalog stays untouched until the server accepts the update.
+const updateItemTarget = async (
+  catalog: DatabaseCatalog,
+  item: MaskData,
+  change: {
+    semanticTypeId?: string;
+    level?: number;
+  }
+) => {
+  const pending = cloneDeep(catalog);
+  const target = flattenSensitiveColumnList(pending).find(
+    (candidate) => itemKey(candidate) === itemKey(item)
+  )?.target;
+  if (!target) {
+    return;
+  }
+  if ("tags" in target) {
+    let tags: CatalogTags = target.tags;
+    if (change.semanticTypeId !== undefined && !item.disableSemanticType) {
+      tags = withSemanticTypeTag(tags, change.semanticTypeId);
+    }
+    if (change.level !== undefined) {
+      tags = withLevelTag(tags, change.level);
+    }
+    target.tags = tags;
+  } else if (change.semanticTypeId !== undefined) {
+    target.semanticType = change.semanticTypeId;
+  }
+  await useAppStore.getState().updateDatabaseCatalog(pending);
 };
 
 export function DatabaseCatalogPanel({ database }: { database: Database }) {
@@ -202,13 +232,12 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
     disabled: !hasUpdateCatalogPermission || isMaskingForNoSQL,
   });
 
-  const { semanticTypes } = useSemanticTypes();
-  const classificationConfig = useAppStore((s) =>
-    s.getProjectClassification(project.dataClassificationConfigId ?? "")
+  const { semanticTypes, customTags } = useCatalogTags();
+  const hasTagFeature = useCatalogTagFeature();
+  const hasMaskingFeature = useAppStore((s) =>
+    s.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
   );
-  const hasSensitiveDataFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING, instance)
-  );
+  const canEditTags = hasUpdateCatalogPermission && hasTagFeature;
 
   const [searchText, setSearchText] = useState("");
   const [checkedColumnList, setCheckedColumnList] = useState<MaskData[]>([]);
@@ -223,18 +252,6 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
   );
 
   useEffect(() => {
-    const store = useAppStore.getState();
-    void store.getOrFetchSettingByName(
-      Setting_SettingName.SEMANTIC_TYPES,
-      true
-    );
-    void store.getOrFetchSettingByName(
-      Setting_SettingName.DATA_CLASSIFICATION,
-      true
-    );
-  }, []);
-
-  useEffect(() => {
     setSearchText("");
     setCheckedColumnList([]);
     setPendingFeatureAction(undefined);
@@ -243,16 +260,6 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
     setPendingDeleteItem(null);
   }, [database.name]);
 
-  const classificationOptions = useMemo(
-    () =>
-      Object.values(classificationConfig?.classification ?? {}).map(
-        (classification) => ({
-          label: classification.title || classification.id,
-          value: classification.id,
-        })
-      ),
-    [classificationConfig]
-  );
   const columnList = useMemo(
     () => flattenSensitiveColumnList(catalog),
     [catalog]
@@ -281,40 +288,16 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
   const openGrantAccessDialog =
     showGrantAccessDialog && checkedColumnList.length > 0;
 
-  const removeMaskingExceptions = async (sensitiveColumn: MaskData) => {
-    const policy = await useAppStore
-      .getState()
-      .getOrFetchPolicyByParentAndType({
-        parentPath: database.project,
-        policyType: PolicyType.MASKING_EXEMPTION,
-      });
-    if (!policy) {
-      return;
+  const getItemEffectiveLevel = (item: MaskData) => {
+    if (!catalog || item.disableLevel) {
+      return 0;
     }
-
-    const exemptions = (
-      policy.policy?.case === "maskingExemptionPolicy"
-        ? policy.policy.value.exemptions
-        : []
-    ).filter(
-      (exception) =>
-        !isCurrentColumnException(exception, {
-          database,
-          maskData: sensitiveColumn,
-        })
+    const schema = catalog.schemas.find((s) => s.name === item.schema);
+    const table = schema?.tables.find((t) => t.name === item.table);
+    return Math.max(
+      item.level,
+      getEffectiveLevel(catalog.tags, schema?.tags, table?.tags)
     );
-
-    policy.policy = {
-      case: "maskingExemptionPolicy",
-      value: create(MaskingExemptionPolicySchema, {
-        exemptions,
-      }),
-    };
-
-    await useAppStore.getState().upsertPolicy({
-      parentPath: database.project,
-      policy,
-    });
   };
 
   const handleDelete = async (item: MaskData) => {
@@ -323,33 +306,19 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
         (selectedColumn) => itemKey(selectedColumn) !== itemKey(item)
       )
     );
-    if (hasSemanticType(item.target)) {
-      item.target.semanticType = "";
-      item.semanticTypeId = "";
-    }
-    if (hasClassificationType(item.target)) {
-      item.target.classification = "";
-      item.classificationId = "";
-    }
-    await useAppStore.getState().updateDatabaseCatalog(catalog);
+    await updateItemTarget(catalog, item, { semanticTypeId: "", level: 0 });
     pushNotification({
       module: "bytebase",
       style: "SUCCESS",
       title: t("common.removed"),
     });
-    await removeMaskingExceptions(item);
   };
 
   const handleSemanticTypeChange = async (
     item: MaskData,
     semanticTypeId: string
   ) => {
-    if (!hasSemanticType(item.target)) {
-      return;
-    }
-    item.target.semanticType = semanticTypeId;
-    item.semanticTypeId = semanticTypeId;
-    await useAppStore.getState().updateDatabaseCatalog(catalog);
+    await updateItemTarget(catalog, item, { semanticTypeId });
     pushNotification({
       module: "bytebase",
       style: "SUCCESS",
@@ -357,25 +326,25 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
     });
   };
 
-  const handleClassificationChange = async (
-    item: MaskData,
-    classificationId: string
-  ) => {
-    if (!hasClassificationType(item.target)) {
-      return;
-    }
-    item.target.classification = classificationId;
-    item.classificationId = classificationId;
-    await useAppStore.getState().updateDatabaseCatalog(catalog);
+  const handleLevelChange = async (item: MaskData, level: number) => {
+    await updateItemTarget(catalog, item, { level });
     pushNotification({
       module: "bytebase",
       style: "SUCCESS",
       title: t("common.updated"),
+    });
+  };
+
+  const handleDatabaseTagsChange = async (tags: CatalogTags) => {
+    await updateDatabaseTags({
+      database: database.name,
+      tags: () => tags,
+      notification: t("common.updated"),
     });
   };
 
   const handleGrantAccessClick = () => {
-    if (!hasSensitiveDataFeature) {
+    if (!hasMaskingFeature) {
       setPendingFeatureAction("grant-access");
       return;
     }
@@ -383,7 +352,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
   };
 
   const handleMarkSensitiveDataClick = () => {
-    if (!hasSensitiveDataFeature) {
+    if (!hasTagFeature) {
       setPendingFeatureAction("mark-sensitive-data");
       return;
     }
@@ -416,10 +385,43 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
 
   return (
     <div className="flex flex-col gap-y-4">
-      <FeatureAttention
-        feature={PlanFeature.FEATURE_DATA_MASKING}
-        instance={instance}
-      />
+      <FeatureAttention feature={PlanFeature.FEATURE_DATA_CLASSIFICATION} />
+
+      <section
+        aria-labelledby="database-catalog-tags-title"
+        className="flex flex-col gap-y-2"
+      >
+        <div className="flex flex-col">
+          <h3
+            id="database-catalog-tags-title"
+            className="text-base font-medium text-main"
+          >
+            {t("database.catalog-tags.database-tags")}
+          </h3>
+          <p className="text-sm text-control-light">
+            {t("database.catalog-tags.database-tags-description")}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-start gap-4">
+          <FormField title={t("database.catalog-tags.level")}>
+            <LevelTagSelect
+              tags={catalog?.tags}
+              readonly={!canEditTags}
+              onChange={handleDatabaseTagsChange}
+            />
+          </FormField>
+          {customTags.map((tag) => (
+            <FormField key={tag.key} title={tag.title || tag.key}>
+              <CustomTagSelect
+                tag={tag}
+                tags={catalog?.tags}
+                readonly={!canEditTags}
+                onChange={handleDatabaseTagsChange}
+              />
+            </FormField>
+          ))}
+        </div>
+      </section>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
@@ -440,12 +442,11 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
               data-product-intro-target={MARK_SENSITIVE_DATA_PRODUCT_INTRO}
               onClick={handleMarkSensitiveDataClick}
             >
-              {hasSensitiveDataFeature ? (
+              {hasTagFeature ? (
                 <Plus className="size-4" />
               ) : (
                 <FeatureBadge
-                  feature={PlanFeature.FEATURE_DATA_MASKING}
-                  instance={instance}
+                  feature={PlanFeature.FEATURE_DATA_CLASSIFICATION}
                   clickable={false}
                   className="inline-flex text-accent-text"
                 />
@@ -471,12 +472,11 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
                   }
                   onClick={handleGrantAccessClick}
                 >
-                  {hasSensitiveDataFeature ? (
+                  {hasMaskingFeature ? (
                     <ShieldCheck className="size-4" />
                   ) : (
                     <FeatureBadge
                       feature={PlanFeature.FEATURE_DATA_MASKING}
-                      instance={instance}
                       clickable={false}
                     />
                   )}
@@ -493,21 +493,24 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
         columnList={filteredColumnList}
         checkedColumnList={checkedColumnList}
         showSelection={!isMaskingForNoSQL}
-        canEdit={hasUpdateCatalogPermission && hasSensitiveDataFeature}
-        showOperation={hasUpdateCatalogPermission && hasSensitiveDataFeature}
-        classificationOptions={classificationOptions}
+        canEdit={canEditTags}
+        showOperation={canEditTags}
+        getEffectiveLevel={getItemEffectiveLevel}
         onCheckedColumnListChange={(columnList) =>
           setCheckedColumnList(columnList)
         }
         onSemanticTypeChange={handleSemanticTypeChange}
-        onClassificationChange={handleClassificationChange}
+        onLevelChange={handleLevelChange}
         onDelete={(item) => setPendingDeleteItem(item)}
       />
 
       <FeatureModal
         open={!!pendingFeatureAction}
-        feature={PlanFeature.FEATURE_DATA_MASKING}
-        instance={instance}
+        feature={
+          pendingFeatureAction === "grant-access"
+            ? PlanFeature.FEATURE_DATA_MASKING
+            : PlanFeature.FEATURE_DATA_CLASSIFICATION
+        }
         onOpenChange={(open) => {
           if (!open) setPendingFeatureAction(undefined);
         }}
@@ -525,7 +528,6 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
         open={openGrantAccessDialog}
         projectName={database.project}
         columnList={grantAccessColumnList}
-        instance={instance}
         onDismiss={closeGrantAccessDialog}
       />
 

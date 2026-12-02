@@ -34,10 +34,6 @@ import {
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import type { DatabaseResource } from "@/types";
-import type {
-  Instance,
-  InstanceResource,
-} from "@/types/proto-es/v1/instance_service_pb";
 import {
   MaskingExemptionPolicySchema,
   PolicyResourceType,
@@ -56,7 +52,6 @@ interface GrantAccessDialogProps {
   open: boolean;
   projectName: string;
   columnList: SensitiveColumn[];
-  instance?: Instance | InstanceResource;
   onDismiss: () => void;
 }
 
@@ -68,7 +63,6 @@ export function GrantAccessDialog({
   open,
   projectName,
   columnList,
-  instance,
   onDismiss,
 }: GrantAccessDialogProps) {
   const { t } = useTranslation();
@@ -79,7 +73,7 @@ export function GrantAccessDialog({
   );
 
   const hasRequiredFeature = useAppStore((s) =>
-    s.hasInstanceFeature(PlanFeature.FEATURE_DATA_MASKING, instance)
+    s.hasFeature(PlanFeature.FEATURE_DATA_MASKING)
   );
 
   const initialDatabaseResources = useMemo<DatabaseResource[]>(
@@ -414,10 +408,7 @@ export function GrantAccessDialog({
         <DialogContent className="p-6">
           <DialogTitle>{t("settings.sensitive-data.grant-access")}</DialogTitle>
           <div className="mt-4 flex flex-col gap-y-8">
-            <FeatureAttention
-              feature={PlanFeature.FEATURE_DATA_MASKING}
-              instance={instance}
-            />
+            <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
 
             <div className="w-full">
               <div className="flex items-center gap-x-1 mb-2">
@@ -444,7 +435,6 @@ export function GrantAccessDialog({
                     <div className="flex items-center gap-x-1">
                       <FeatureBadge
                         feature={PlanFeature.FEATURE_DATA_MASKING}
-                        instance={instance}
                         clickable={false}
                       />
                       <span>{t("issue.role-grant.use-cel")}</span>
@@ -458,7 +448,6 @@ export function GrantAccessDialog({
                     <div className="flex items-center gap-x-1">
                       <FeatureBadge
                         feature={PlanFeature.FEATURE_DATA_MASKING}
-                        instance={instance}
                         clickable={false}
                       />
                       <span>{t("issue.role-grant.manually-select")}</span>
@@ -543,12 +532,10 @@ export function GrantAccessDialog({
       </Dialog>
 
       {/* Feature paywall — shared FeatureModal so the dialog content is
-          driven by the subscription dynamic feature copy + plan info, and
-          honors the instance-missing-license path via the `instance` prop. */}
+          driven by the subscription dynamic feature copy + plan info. */}
       <FeatureModal
         open={showFeatureModal}
         feature={PlanFeature.FEATURE_DATA_MASKING}
-        instance={instance}
         onOpenChange={setShowFeatureModal}
       />
     </>

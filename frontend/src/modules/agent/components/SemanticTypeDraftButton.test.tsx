@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   chat: { id: "chat-1", workspaceName: "workspaces/sample" },
   path: "/initial",
   resolve: vi.fn(), push: vi.fn(), resolveHandoff: vi.fn(),
-  getDraft: vi.fn(), getSource: vi.fn(), getSummary: vi.fn(),
+  getDraft: vi.fn(), getSource: vi.fn(),
   revalidate: vi.fn(), consume: vi.fn(), ready: vi.fn(), open: vi.fn(),
   minimize: vi.fn(), recordHandoff: vi.fn(),
   handoff: undefined as { draftId: string; outcome: "opened"; created?: true } | undefined,
@@ -52,7 +52,6 @@ vi.mock("../logic/handoff", () => ({ resolveAgentHandoffRoute: mocks.resolveHand
 vi.mock("../logic/semanticTypeDraft", () => ({
   getSemanticTypeDraft: mocks.getDraft,
   getSemanticTypeDraftSource: mocks.getSource,
-  getSafeSemanticTypeDraftSummary: mocks.getSummary,
   revalidateSemanticTypeDraft: mocks.revalidate,
   consumeSemanticTypeDraft: mocks.consume,
 }));
@@ -62,12 +61,12 @@ vi.mock("../logic/semanticTypeDraftTarget", () => ({
 }));
 
 const context = { workspaceName: "workspaces/sample", userName: "users/member@example.com", chatId: "chat-1" };
-const target = { name: "setting.semantic-types" };
-const targetPath = "/semantic-types";
+const target = { name: "workspace.catalog-tags" };
+const targetPath = "/catalog-tags";
 const draft = {
-  title: "Email protection",
-  description: "Synthetic masking configuration",
-  algorithm: { kind: "md5", salt: "private-test-salt" },
+  id: "9abb13f9-ad01-4b64-8d1d-b8197f984c6d",
+  title: "Employee ID",
+  description: "Synthetic identifier",
 };
 const source = { sessionId: "editor-1", revision: "revision-1", busy: false };
 const roots: Root[] = [];
@@ -98,7 +97,6 @@ beforeEach(() => {
   mocks.handoff = undefined;
   mocks.getDraft.mockReturnValue(draft);
   mocks.getSource.mockReturnValue(undefined);
-  mocks.getSummary.mockReturnValue({ title: draft.title, description: draft.description, algorithm: { kind: "md5-mask" } });
   mocks.revalidate.mockResolvedValue(draft);
   mocks.ready.mockReturnValue(true);
   mocks.resolveHandoff.mockReturnValue(target);
@@ -137,35 +135,31 @@ describe("SemanticTypeDraftButton", () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
-  test.each([
-    [{ kind: "full-mask", substitution: "[hidden]" }, "Full mask"],
-    [{ kind: "range-mask", slices: [] }, "Range mask"],
-    [{ kind: "md5-mask" }, "MD5 mask"],
-    [{ kind: "inner-outer-mask", type: "inner" }, "Inner Mask"],
-    [{ kind: "inner-outer-mask", type: "outer" }, "Outer Mask"],
-  ])("reuses the localized semantic algorithm label for %o", (algorithm, label) => {
-    mocks.getSummary.mockReturnValue({ title: draft.title, description: draft.description, algorithm });
+  test("summarizes the title and description without a masking algorithm", () => {
     const { container } = renderButton();
     expect(Array.from(container.querySelectorAll("dt"), element => element.textContent)).toEqual([
-      "Title", "Description", "Masking Algorithm",
+      "Title", "Description",
     ]);
-    expect(container.textContent).toContain(label);
-    expect(container.textContent).not.toContain("settings.sensitive-data.");
+    expect(container.textContent).not.toMatch(/algorithm|mask:/i);
   });
 
-  test("opens only after a member click and summarizes without a salt", async () => {
+  test("omits an empty description row", () => {
+    mocks.getDraft.mockReturnValue({ ...draft, description: "" });
+    const { container } = renderButton();
+    expect(Array.from(container.querySelectorAll("dt"), element => element.textContent)).toEqual(["Title"]);
+  });
+
+  test("opens the catalog tag settings only after a member click", async () => {
     const { button, container } = renderButton();
     expect(button).toHaveClass("text-accent", "bg-transparent", "h-auto", "min-h-7");
     expect(button.querySelector("svg")).toHaveClass("lucide-arrow-up-right");
     expect(container.textContent).toContain(draft.title);
     expect(container.textContent).toContain(draft.description);
-    expect(container.textContent).toContain("MD5");
-    expect(container.textContent).not.toContain("private-test-salt");
     expect(mocks.revalidate).not.toHaveBeenCalled();
     expect(mocks.open).not.toHaveBeenCalled();
     expect(mocks.minimize).not.toHaveBeenCalled();
     await act(async () => button.click());
-    expect(mocks.resolveHandoff).toHaveBeenCalledWith({ kind: "open-semantic-types" });
+    expect(mocks.resolveHandoff).toHaveBeenCalledWith({ kind: "open-catalog-tags" });
     expect(mocks.push).toHaveBeenCalledWith(target);
     expect(mocks.open).toHaveBeenCalledWith(draft, context, { draftId: "draft-1", messageId: "message-1" }, undefined);
     expect(mocks.recordHandoff).toHaveBeenCalledWith("chat-1", "message-1", "draft-1", "opened");

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildMaskingAlgorithm } from "./maskingAlgorithm";
 import type { MaskingRuleDraft } from "./maskingRuleDraft";
 import {
   applyMaskingRuleDraftInEditor,
@@ -17,7 +18,7 @@ const context = {
 const draft: MaskingRuleDraft = {
   title: "Mask email",
   condition: 'resource.column_name == "email"',
-  semanticType: "DEFAULT",
+  algorithm: buildMaskingAlgorithm({ kind: "full-mask", substitution: "" }),
   scope: { kind: "workspace" },
 };
 const snapshot = {
@@ -25,7 +26,7 @@ const snapshot = {
   revision: "1",
   title: "Mask email",
   condition: draft.condition,
-  semanticType: "DEFAULT",
+  algorithm: { kind: "full-mask" as const, substitution: "" },
 };
 const cleanups: (() => void)[] = [];
 

@@ -17,35 +17,10 @@ import {
 } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useSemanticTypes } from "@/hooks/useSemanticTypes";
-import { getMaskingType } from "@/lib/sensitive-data/components-utils";
 import { cn } from "@/lib/utils";
-import type { SemanticTypeSetting_SemanticType } from "@/types/proto-es/v1/setting_service_pb";
-import {
-  getSemanticTypeListWithBuiltins,
-  isBuiltinSemanticTypeId,
-} from "@/types/semanticTypes";
+import type { CatalogTagSetting_SemanticType } from "@/types/proto-es/v1/setting_service_pb";
 
 const EMPTY_SELECT_VALUE = "__EMPTY__";
-
-function getSemanticTypeDescription(
-  semanticType: SemanticTypeSetting_SemanticType,
-  t: ReturnType<typeof useTranslation>["t"]
-) {
-  if (isBuiltinSemanticTypeId(semanticType.id)) {
-    return t(
-      `dynamic.settings.sensitive-data.semantic-types.template.${semanticType.id.split(".").join("-")}.algorithm.description`
-    );
-  }
-
-  const maskingType = getMaskingType(semanticType.algorithm);
-  if (maskingType) {
-    return t("settings.sensitive-data.semantic-types.masking-effect", {
-      effect: t(`settings.sensitive-data.algorithms.${maskingType}.self`),
-    });
-  }
-
-  return semanticType.description;
-}
 
 export function SemanticTypeOption({
   className,
@@ -55,11 +30,11 @@ export function SemanticTypeOption({
 }: {
   className?: string;
   descriptionAsTooltip?: boolean;
-  semanticType: SemanticTypeSetting_SemanticType;
+  semanticType: CatalogTagSetting_SemanticType;
   showId?: boolean;
 }) {
   const { t } = useTranslation();
-  const description = getSemanticTypeDescription(semanticType, t);
+  const { description } = semanticType;
 
   return (
     <div className={cn("flex min-w-0 flex-col", className)}>
@@ -124,14 +99,12 @@ export function SemanticTypeSelect({
   id?: string;
   onValueChange: (value: string) => void;
   placeholder?: string;
-  semanticTypeList?: SemanticTypeSetting_SemanticType[];
+  semanticTypeList?: CatalogTagSetting_SemanticType[];
   value: string;
 }) {
   const { t } = useTranslation();
   const { semanticTypes: workspaceSemanticTypes } = useSemanticTypes();
-  const semanticTypes = semanticTypeList
-    ? getSemanticTypeListWithBuiltins(semanticTypeList, t)
-    : workspaceSemanticTypes;
+  const semanticTypes = semanticTypeList ?? workspaceSemanticTypes;
   const selectedSemanticType = semanticTypes.find(
     (semanticType) => semanticType.id === value
   );

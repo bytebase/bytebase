@@ -15,7 +15,7 @@ const sensitiveColumn: SensitiveColumn = {
     table: "employee",
     column: "email",
     semanticTypeId: "",
-    classificationId: "",
+    level: 0,
     target: {} as SensitiveColumn["maskData"]["target"],
   },
 };

@@ -315,13 +315,13 @@ for (const width of [320, 390, 1440]) {
       {
         section: "semantic-type",
         tool: "prepare_semantic_type_draft",
-        args: { title: "Layout test full masking", description: "Synthetic masking proposal for visual verification.", algorithm: { kind: "full-mask", substitution: "[hidden]" } },
+        args: { title: "Layout test semantic type", description: "Synthetic semantic type proposal for visual verification." },
         selector: "[data-agent-action-draft-semantic-type]",
       },
       {
         section: "rule",
         tool: "prepare_masking_rule_draft",
-        args: { title: "Layout test masking rule", condition: 'resource.column_name == "email"', semanticType: "bb.default", scope: { kind: "workspace" } },
+        args: { title: "Layout test masking rule", condition: 'resource.column_name == "email"', algorithm: { kind: "full-mask" }, scope: { kind: "workspace" } },
         selector: "[data-agent-action-draft-masking-rule]",
       },
       {

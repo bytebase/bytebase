@@ -128,9 +128,6 @@ func (x *Project) Equal(y *Project) bool {
 	if x.AllowRequestRole != y.AllowRequestRole {
 		return false
 	}
-	if x.DataClassificationConfigId != y.DataClassificationConfigId {
-		return false
-	}
 	if x.AllowJustInTimeAccess != y.AllowJustInTimeAccess {
 		return false
 	}

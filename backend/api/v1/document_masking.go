@@ -14,6 +14,7 @@ import (
 	metadatapb "github.com/bytebase/omni/metadata"
 	mongoanalysis "github.com/bytebase/omni/mongo/analysis"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/masker"
@@ -31,9 +32,9 @@ type documentMasker interface {
 		ctx context.Context,
 		stores *store.Store,
 		database *store.DatabaseMessage,
+		user *store.UserMessage,
 		spans []*parserbase.QuerySpan,
 		results []*v1pb.QueryResult,
-		semanticTypeToMaskerMap map[string]masker.Masker,
 		queryContext db.QueryContext,
 	) error
 }
@@ -57,6 +58,124 @@ func getDocumentMasker(engine storepb.Engine) documentMasker {
 // Shared helpers
 // ---------------------------------------------------------------------------
 
+// documentMaskingPolicy decides, for one user's query, which semantic types
+// of a collection's (or index's or container's) object schema mask, and how.
+type documentMaskingPolicy struct {
+	evaluator *maskingEvaluator
+	// exemptions returns the querying user's masking exemptions in a project.
+	exemptions func(projectID string) ([]*storepb.MaskingExemptionPolicy_Exemption, error)
+}
+
+func loadDocumentMaskingPolicy(ctx context.Context, stores *store.Store, user *store.UserMessage) (*documentMaskingPolicy, error) {
+	evaluator, err := loadMaskingEvaluator(ctx, stores)
+	if err != nil {
+		return nil, err
+	}
+	byProject := map[string][]*storepb.MaskingExemptionPolicy_Exemption{}
+	return &documentMaskingPolicy{
+		evaluator: evaluator,
+		exemptions: func(projectID string) ([]*storepb.MaskingExemptionPolicy_Exemption, error) {
+			if exemptions, ok := byProject[projectID]; ok {
+				return exemptions, nil
+			}
+			policy, err := stores.GetMaskingExemptionPolicyByProject(ctx, common.GetWorkspaceIDFromContext(ctx), projectID)
+			if err != nil {
+				return nil, errors.Wrapf(err, "failed to get masking exemption policy for project %q", projectID)
+			}
+			exemptions := exemptionsForUser(ctx, stores, policy, user)
+			byProject[projectID] = exemptions
+			return exemptions, nil
+		},
+	}, nil
+}
+
+// maskedSchema returns a copy of a table's object schema that keeps a node's
+// semantic type only where it masks, and the masker of each type it keeps. The
+// schema is nil when nothing in it masks, so masking, guards and predicate
+// refusals all treat a semantic type the policy leaves unmasked as untagged.
+func (p *documentMaskingPolicy) maskedSchema(database *store.DatabaseMessage, table string, objectSchema *storepb.ObjectSchema) (*storepb.ObjectSchema, map[string]masker.Masker, error) {
+	if len(objectSchemaSemanticTypes(objectSchema)) == 0 {
+		return nil, nil, nil
+	}
+	exemptions, err := p.exemptions(database.ProjectID)
+	if err != nil {
+		return nil, nil, err
+	}
+	maskers, err := p.evaluator.documentMaskers(database, table, objectSchema, exemptions)
+	if err != nil {
+		return nil, nil, errors.Wrapf(err, "failed to evaluate masking of %q", table)
+	}
+	if len(maskers) == 0 {
+		return nil, nil, nil
+	}
+	masked := proto.CloneOf(objectSchema)
+	renameSemanticTypes(masked, func(semanticType string) string {
+		if _, ok := maskers[semanticType]; ok {
+			return semanticType
+		}
+		return ""
+	})
+	return masked, maskers, nil
+}
+
+// tableSchema reads a table's object schema and returns it as maskedSchema does.
+func (p *documentMaskingPolicy) tableSchema(ctx context.Context, stores *store.Store, database *store.DatabaseMessage, table string) (*storepb.ObjectSchema, map[string]masker.Masker, error) {
+	objectSchema, err := getTableObjectSchema(ctx, stores, database.InstanceID, database.DatabaseName, table)
+	if err != nil {
+		return nil, nil, errors.Wrapf(err, "failed to get object schema for %q", table)
+	}
+	return p.maskedSchema(database, table, objectSchema)
+}
+
+func renameSemanticTypes(objectSchema *storepb.ObjectSchema, rename func(string) string) {
+	if objectSchema == nil {
+		return
+	}
+	if objectSchema.SemanticType != "" {
+		objectSchema.SemanticType = rename(objectSchema.SemanticType)
+	}
+	for _, child := range objectSchema.GetStructKind().GetProperties() {
+		renameSemanticTypes(child, rename)
+	}
+	renameSemanticTypes(objectSchema.GetArrayKind().GetKind(), rename)
+}
+
+// documentMaskerSet gathers under one masker map the masked schemas of the
+// tables one result holds. Rules can mask a semantic type differently per
+// table, so a type a later table masks differently is renamed in its schema.
+type documentMaskerSet struct {
+	maskers map[string]masker.Masker
+}
+
+func newDocumentMaskerSet() *documentMaskerSet {
+	return &documentMaskerSet{maskers: map[string]masker.Masker{}}
+}
+
+// add takes a schema and maskers from maskedSchema, and may rename the schema's
+// semantic types in place.
+func (s *documentMaskerSet) add(table string, maskedSchema *storepb.ObjectSchema, maskers map[string]masker.Masker) {
+	renamed := map[string]string{}
+	for semanticType, m := range maskers {
+		key := semanticType
+		for n := 1; ; n++ {
+			existing, ok := s.maskers[key]
+			if !ok || existing.Equal(m) {
+				break
+			}
+			if n == 1 {
+				key = fmt.Sprintf("%s (%s)", semanticType, table)
+			} else {
+				key = fmt.Sprintf("%s (%s %d)", semanticType, table, n)
+			}
+		}
+		renamed[semanticType] = key
+	}
+	for semanticType, key := range renamed {
+		s.maskers[key] = maskers[semanticType]
+	}
+	renameSemanticTypes(maskedSchema, func(semanticType string) string { return renamed[semanticType] })
+}
+
 // preExecuteMaskingCheck runs engine-specific pre-execution checks that block
 // queries with unsupported APIs. Sensitive predicate checks are handled
 // post-execution on a per-statement basis by checkSensitivePredicates.
@@ -65,25 +184,32 @@ func preExecuteMaskingCheck(
 	stores *store.Store,
 	engine storepb.Engine,
 	database *store.DatabaseMessage,
+	user *store.UserMessage,
 	spans []*parserbase.QuerySpan,
 ) error {
 	switch engine {
-	case storepb.Engine_MONGODB:
-		return preExecuteMaskingCheckMongoDB(ctx, stores, database, spans)
-	case storepb.Engine_ELASTICSEARCH:
-		return preExecuteMaskingCheckElasticsearch(ctx, stores, database, spans)
+	case storepb.Engine_MONGODB, storepb.Engine_ELASTICSEARCH:
 	default:
 		return nil
 	}
+	policy, err := loadDocumentMaskingPolicy(ctx, stores, user)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err)
+	}
+	if engine == storepb.Engine_MONGODB {
+		return preExecuteMaskingCheckMongoDB(ctx, stores, policy, database, spans)
+	}
+	return preExecuteMaskingCheckElasticsearch(ctx, stores, policy, database, spans)
 }
 
 func preExecuteMaskingCheckMongoDB(
 	ctx context.Context,
 	stores *store.Store,
+	policy *documentMaskingPolicy,
 	database *store.DatabaseMessage,
 	spans []*parserbase.QuerySpan,
 ) error {
-	databases := newMongoDBDatabases(ctx, stores, database)
+	databases := newMongoDBDatabases(ctx, stores, policy, database)
 	for _, span := range spans {
 		if span.MongoDBAnalysis == nil {
 			continue
@@ -99,28 +225,26 @@ func preExecuteMaskingCheckMongoDB(
 		if analysis.Collection == "" {
 			continue
 		}
-
-		objectSchema, err := getTableObjectSchema(ctx, stores, database.InstanceID, database.DatabaseName, analysis.Collection)
-		if err != nil {
-			return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get object schema for collection %q", analysis.Collection))
-		}
-		if objectSchema == nil {
-			continue
-		}
-
-		if err := checkMongoDBRequestBlocked(analysis); err != nil {
-			return connect.NewError(connect.CodeInvalidArgument, err)
+		if err := databases.checkBlocked(analysis); err != nil {
+			var blocked *errMongoDBBlocked
+			if errors.As(err, &blocked) {
+				return connect.NewError(connect.CodeInvalidArgument, err)
+			}
+			return connect.NewError(connect.CodeInternal, err)
 		}
 	}
 	return nil
 }
 
 // mongoDBDatabases reads, per database of the instance, the views a sync
-// stored and the collections that have masking, for the reads of a statement.
+// stored and the collections that mask for the querying user, for the reads of
+// a statement.
 type mongoDBDatabases struct {
 	current string
-	load    func(database string) (*metadatapb.DatabaseSchemaMetadata, *storepb.DatabaseConfig, error)
-	loaded  map[string]*mongoDBDatabase
+	policy  *documentMaskingPolicy
+	// load returns nil for a database that does not exist.
+	load   func(database string) (*store.DatabaseMessage, *metadatapb.DatabaseSchemaMetadata, *storepb.DatabaseConfig, error)
+	loaded map[string]*mongoDBDatabase
 }
 
 type mongoDBDatabase struct {
@@ -128,22 +252,39 @@ type mongoDBDatabase struct {
 	masked map[string]bool
 }
 
-func newMongoDBDatabases(ctx context.Context, stores *store.Store, database *store.DatabaseMessage) *mongoDBDatabases {
+func newMongoDBDatabases(ctx context.Context, stores *store.Store, policy *documentMaskingPolicy, database *store.DatabaseMessage) *mongoDBDatabases {
 	return &mongoDBDatabases{
 		current: database.DatabaseName,
-		load: func(name string) (*metadatapb.DatabaseSchemaMetadata, *storepb.DatabaseConfig, error) {
+		policy:  policy,
+		load: func(name string) (*store.DatabaseMessage, *metadatapb.DatabaseSchemaMetadata, *storepb.DatabaseConfig, error) {
+			db := database
+			if name != database.DatabaseName {
+				var err error
+				db, err = stores.GetDatabase(ctx, &store.FindDatabaseMessage{
+					Workspace:    common.GetWorkspaceIDFromContext(ctx),
+					InstanceID:   &database.InstanceID,
+					DatabaseName: &name,
+					ShowDeleted:  true,
+				})
+				if err != nil {
+					return nil, nil, nil, errors.Wrapf(err, "failed to get database %q", name)
+				}
+				if db == nil {
+					return nil, nil, nil, nil
+				}
+			}
 			dbSchema, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
 				Workspace:    common.GetWorkspaceIDFromContext(ctx),
 				InstanceID:   database.InstanceID,
 				DatabaseName: name,
 			})
 			if err != nil {
-				return nil, nil, errors.Wrapf(err, "failed to get database schema: %q", name)
+				return nil, nil, nil, errors.Wrapf(err, "failed to get database schema: %q", name)
 			}
 			if dbSchema == nil {
-				return nil, nil, nil
+				return db, nil, nil, nil
 			}
-			return dbSchema.GetProto(), dbSchema.GetConfig(), nil
+			return db, dbSchema.GetProto(), dbSchema.GetConfig(), nil
 		},
 		loaded: map[string]*mongoDBDatabase{},
 	}
@@ -153,7 +294,7 @@ func (d *mongoDBDatabases) get(name string) (*mongoDBDatabase, error) {
 	if db, ok := d.loaded[name]; ok {
 		return db, nil
 	}
-	metadata, config, err := d.load(name)
+	database, metadata, config, err := d.load(name)
 	if err != nil {
 		return nil, err
 	}
@@ -163,15 +304,47 @@ func (d *mongoDBDatabases) get(name string) (*mongoDBDatabase, error) {
 			db.views[view.GetName()] = view.GetDefinition()
 		}
 	}
-	for _, schema := range config.GetSchemas() {
-		for _, table := range schema.GetTables() {
-			if objectSchemaHasSemanticTypes(table.GetObjectSchema()) {
-				db.masked[table.GetName()] = true
+	if database != nil {
+		for _, schema := range config.GetSchemas() {
+			for _, table := range schema.GetTables() {
+				masked, _, err := d.policy.maskedSchema(database, table.GetName(), table.GetObjectSchema())
+				if err != nil {
+					return nil, err
+				}
+				if masked != nil {
+					db.masked[table.GetName()] = true
+				}
 			}
 		}
 	}
 	d.loaded[name] = db
 	return db, nil
+}
+
+// errMongoDBBlocked reports an operation masking does not cover on a
+// collection that masks.
+type errMongoDBBlocked struct {
+	err error
+}
+
+func (e *errMongoDBBlocked) Error() string {
+	return e.err.Error()
+}
+
+// checkBlocked refuses an operation masking does not cover on the statement's
+// collection when that collection masks.
+func (d *mongoDBDatabases) checkBlocked(analysis *parserbase.MongoDBAnalysis) error {
+	db, err := d.get(d.current)
+	if err != nil {
+		return err
+	}
+	if !db.masked[analysis.Collection] {
+		return nil
+	}
+	if err := checkMongoDBRequestBlocked(analysis); err != nil {
+		return &errMongoDBBlocked{err: err}
+	}
+	return nil
 }
 
 // namespace names ns by its database, the one the statement runs in for "".
@@ -252,10 +425,11 @@ func (d *mongoDBDatabases) checkReads(analysis *parserbase.MongoDBAnalysis) erro
 func preExecuteMaskingCheckElasticsearch(
 	ctx context.Context,
 	stores *store.Store,
+	policy *documentMaskingPolicy,
 	database *store.DatabaseMessage,
 	spans []*parserbase.QuerySpan,
 ) error {
-	tables, err := loadElasticsearchTables(ctx, stores, database)
+	tables, err := loadElasticsearchTables(ctx, stores, policy, database)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err)
 	}
@@ -265,13 +439,14 @@ func preExecuteMaskingCheckElasticsearch(
 	return nil
 }
 
-// checkSensitivePredicates checks whether a span uses sensitive fields in
+// checkSensitivePredicates checks whether a span uses masked fields in
 // predicates. Returns an error message if so, or "" if clean. This is used
 // post-execution to blank individual statement results (matching SQL/CosmosDB
 // behavior) rather than blocking the entire request.
 func checkSensitivePredicates(
 	ctx context.Context,
 	stores *store.Store,
+	policy *documentMaskingPolicy,
 	database *store.DatabaseMessage,
 	span *parserbase.QuerySpan,
 ) (string, error) {
@@ -280,11 +455,11 @@ func checkSensitivePredicates(
 	}
 
 	if analysis := span.MongoDBAnalysis; analysis != nil && analysis.Collection != "" {
-		source, err := getTableObjectSchema(ctx, stores, database.InstanceID, database.DatabaseName, analysis.Collection)
+		source, _, err := policy.tableSchema(ctx, stores, database, analysis.Collection)
 		if err != nil {
-			return "", errors.Wrapf(err, "failed to get object schema for collection %q", analysis.Collection)
+			return "", err
 		}
-		result, err := getMongoDBResultSchema(ctx, stores, database, analysis)
+		result, _, err := getMongoDBResultSchema(ctx, stores, policy, database, analysis)
 		if err != nil {
 			return "", err
 		}
@@ -294,9 +469,9 @@ func checkSensitivePredicates(
 }
 
 // mongoDBPredicateRefusal checks a read's predicates against its collection's
-// schema and against its result's: a $match before a $lookup reads the source
-// fields, which the join's "as" may then overwrite, and one after it reads the
-// joined fields.
+// masked schema and against its result's: a $match before a $lookup reads the
+// source fields, which the join's "as" may then overwrite, and one after it
+// reads the joined fields.
 func mongoDBPredicateRefusal(span *parserbase.QuerySpan, source, result *storepb.ObjectSchema) string {
 	if refusal := predicateRefusal(span, source); refusal != "" {
 		return refusal
@@ -305,7 +480,7 @@ func mongoDBPredicateRefusal(span *parserbase.QuerySpan, source, result *storepb
 }
 
 // predicateRefusal returns the refusal for a span whose predicates use a field
-// the schema tags with a semantic type, or "" if none does.
+// the masked schema tags with a semantic type, or "" if none does.
 func predicateRefusal(span *parserbase.QuerySpan, objectSchema *storepb.ObjectSchema) string {
 	if objectSchema == nil {
 		return ""
@@ -744,19 +919,29 @@ func (*cosmosDBMasker) maskResults(
 	ctx context.Context,
 	stores *store.Store,
 	database *store.DatabaseMessage,
+	user *store.UserMessage,
 	spans []*parserbase.QuerySpan,
 	results []*v1pb.QueryResult,
-	semanticTypeToMaskerMap map[string]masker.Masker,
 	queryContext db.QueryContext,
 ) error {
 	if len(spans) != 1 {
 		return connect.NewError(connect.CodeInternal, errors.New("expected one span for CosmosDB"))
 	}
-	objectSchema, err := getTableObjectSchema(ctx, stores, database.InstanceID, database.DatabaseName, queryContext.Container)
+	policy, err := loadDocumentMaskingPolicy(ctx, stores, user)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+		return connect.NewError(connect.CodeInternal, err)
 	}
-	for pathStr, predicatePath := range spans[0].PredicatePaths {
+	objectSchema, maskers, err := policy.tableSchema(ctx, stores, database, queryContext.Container)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err)
+	}
+	return maskCosmosDBResults(spans[0], results, objectSchema, maskers)
+}
+
+// maskCosmosDBResults masks a query's results by its container's masked schema,
+// or refuses them when its WHERE clause uses a masked path.
+func maskCosmosDBResults(span *parserbase.QuerySpan, results []*v1pb.QueryResult, objectSchema *storepb.ObjectSchema, semanticTypeToMaskerMap map[string]masker.Masker) error {
+	for pathStr, predicatePath := range span.PredicatePaths {
 		semanticType := getFirstSemanticTypeInPath(predicatePath, objectSchema)
 		if semanticType != "" {
 			for _, result := range results {
@@ -782,7 +967,7 @@ func (*cosmosDBMasker) maskResults(
 			doc := make(map[string]any)
 			if err := json.Unmarshal([]byte(value), &doc); err != nil {
 				// VALUE query: result is a scalar, not a JSON object.
-				masked, maskErr := maskCosmosDBScalarValue(spans[0], value, objectSchema, semanticTypeToMaskerMap)
+				masked, maskErr := maskCosmosDBScalarValue(span, value, objectSchema, semanticTypeToMaskerMap)
 				if maskErr != nil {
 					return connect.NewError(connect.CodeInternal, errors.Errorf("failed to mask scalar value: %v", maskErr))
 				}
@@ -791,7 +976,7 @@ func (*cosmosDBMasker) maskResults(
 				}
 				continue
 			}
-			maskedDoc, err := maskCosmosDB(spans[0], doc, objectSchema, semanticTypeToMaskerMap)
+			maskedDoc, err := maskCosmosDB(span, doc, objectSchema, semanticTypeToMaskerMap)
 			if err != nil {
 				return connect.NewError(connect.CodeInternal, errors.Errorf("failed to mask document: %v", err))
 			}
@@ -876,14 +1061,18 @@ func (*mongoDBMasker) maskResults(
 	ctx context.Context,
 	stores *store.Store,
 	database *store.DatabaseMessage,
+	user *store.UserMessage,
 	spans []*parserbase.QuerySpan,
 	results []*v1pb.QueryResult,
-	semanticTypeToMaskerMap map[string]masker.Masker,
 	_ db.QueryContext,
 ) error {
+	policy, err := loadDocumentMaskingPolicy(ctx, stores, user)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err)
+	}
 	for i, result := range results {
 		if i < len(spans) {
-			if errMsg, err := checkSensitivePredicates(ctx, stores, database, spans[i]); err != nil {
+			if errMsg, err := checkSensitivePredicates(ctx, stores, policy, database, spans[i]); err != nil {
 				return connect.NewError(connect.CodeInternal, err)
 			} else if errMsg != "" {
 				result.Error = errMsg
@@ -904,7 +1093,7 @@ func (*mongoDBMasker) maskResults(
 			continue
 		}
 
-		objectSchema, err := getMongoDBResultSchema(ctx, stores, database, analysis)
+		objectSchema, semanticTypeToMaskerMap, err := getMongoDBResultSchema(ctx, stores, policy, database, analysis)
 		if err != nil {
 			return connect.NewError(connect.CodeInternal, err)
 		}
@@ -953,34 +1142,37 @@ func checkMongoDBRequestBlocked(analysis *parserbase.MongoDBAnalysis) error {
 	return nil
 }
 
-// getMongoDBResultSchema returns the schema a read's result documents are
-// masked by: its collection's, with each joined collection's schema at the
-// field its $lookup or $graphLookup writes. It is nil when none of them has a
-// schema.
-func getMongoDBResultSchema(ctx context.Context, stores *store.Store, database *store.DatabaseMessage, analysis *parserbase.MongoDBAnalysis) (*storepb.ObjectSchema, error) {
-	objectSchema, err := getTableObjectSchema(ctx, stores, database.InstanceID, database.DatabaseName, analysis.Collection)
+// getMongoDBResultSchema returns the masked schema a read's result documents
+// are masked by, and its maskers: its collection's, with each joined
+// collection's at the field its $lookup or $graphLookup writes, each masked by
+// its own collection's rules. It is nil when none of them masks.
+func getMongoDBResultSchema(ctx context.Context, stores *store.Store, policy *documentMaskingPolicy, database *store.DatabaseMessage, analysis *parserbase.MongoDBAnalysis) (*storepb.ObjectSchema, map[string]masker.Masker, error) {
+	set := newDocumentMaskerSet()
+	objectSchema, maskers, err := policy.tableSchema(ctx, stores, database, analysis.Collection)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get object schema for collection %q", analysis.Collection)
+		return nil, nil, err
 	}
+	set.add(analysis.Collection, objectSchema, maskers)
 	var joined []joinedSchema
 	for _, jc := range analysis.JoinedCollections {
-		js, err := getTableObjectSchema(ctx, stores, database.InstanceID, database.DatabaseName, jc.Collection)
+		js, jm, err := policy.tableSchema(ctx, stores, database, jc.Collection)
 		if err != nil {
-			return nil, errors.Wrapf(err, "failed to get object schema for joined collection %q", jc.Collection)
+			return nil, nil, err
 		}
 		if js != nil {
+			set.add(jc.Collection, js, jm)
 			joined = append(joined, joinedSchema{asField: jc.AsField, schema: js})
 		}
 	}
-	return injectJoinedSchemas(objectSchema, joined), nil
+	return injectJoinedSchemas(objectSchema, joined), set.maskers, nil
 }
 
 // injectJoinedSchemas adds array-of-objects schemas for each $lookup/$graphLookup join
 // into the source objectSchema so masking covers the joined field.
 // The as field holds an array of joined documents, so the injected schema is ARRAY{item: joinedSchema}.
-// A source collection with no schema starts from an empty one, so its joins are
-// still masked; one whose whole document has a semantic type is masked whole.
-// A joined collection with no schema is skipped.
+// A source collection with no masked schema starts from an empty one, so its
+// joins are still masked; one whose whole document masks is masked whole.
+// A joined collection with no masked schema is skipped.
 func injectJoinedSchemas(objectSchema *storepb.ObjectSchema, joins []joinedSchema) *storepb.ObjectSchema {
 	if len(joins) == 0 || objectSchema.GetSemanticType() != "" {
 		return objectSchema
@@ -1028,14 +1220,16 @@ type elasticsearchMasker struct{}
 
 // elasticsearchTables is what a sync stored about an Elasticsearch database:
 // the indices, data streams and aliases a request's targets resolve against,
-// and the masking schema of each table that has one.
+// and the masked schema of each table that masks for the querying user, with
+// the maskers of them all.
 type elasticsearchTables struct {
 	metadata *metadatapb.DatabaseSchemaMetadata
 	known    map[string]bool
 	masked   map[string]*storepb.ObjectSchema
+	maskers  map[string]masker.Masker
 }
 
-func loadElasticsearchTables(ctx context.Context, stores *store.Store, database *store.DatabaseMessage) (*elasticsearchTables, error) {
+func loadElasticsearchTables(ctx context.Context, stores *store.Store, policy *documentMaskingPolicy, database *store.DatabaseMessage) (*elasticsearchTables, error) {
 	dbSchema, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
 		Workspace:    common.GetWorkspaceIDFromContext(ctx),
 		InstanceID:   database.InstanceID,
@@ -1045,12 +1239,12 @@ func loadElasticsearchTables(ctx context.Context, stores *store.Store, database 
 		return nil, errors.Wrapf(err, "failed to get database schema: %q", database.DatabaseName)
 	}
 	if dbSchema == nil {
-		return newElasticsearchTables(nil, nil), nil
+		return newElasticsearchTables(policy, database, nil, nil)
 	}
-	return newElasticsearchTables(dbSchema.GetProto(), dbSchema.GetConfig()), nil
+	return newElasticsearchTables(policy, database, dbSchema.GetProto(), dbSchema.GetConfig())
 }
 
-func newElasticsearchTables(metadata *metadatapb.DatabaseSchemaMetadata, config *storepb.DatabaseConfig) *elasticsearchTables {
+func newElasticsearchTables(policy *documentMaskingPolicy, database *store.DatabaseMessage, metadata *metadatapb.DatabaseSchemaMetadata, config *storepb.DatabaseConfig) (*elasticsearchTables, error) {
 	t := &elasticsearchTables{
 		metadata: metadata,
 		known:    map[string]bool{},
@@ -1061,14 +1255,21 @@ func newElasticsearchTables(metadata *metadatapb.DatabaseSchemaMetadata, config 
 			t.known[table.GetName()] = true
 		}
 	}
+	set := newDocumentMaskerSet()
 	for _, schema := range config.GetSchemas() {
 		for _, table := range schema.GetTables() {
-			if objectSchemaHasSemanticTypes(table.GetObjectSchema()) {
-				t.masked[table.GetName()] = table.GetObjectSchema()
+			masked, maskers, err := policy.maskedSchema(database, table.GetName(), table.GetObjectSchema())
+			if err != nil {
+				return nil, err
+			}
+			if masked != nil {
+				set.add(table.GetName(), masked, maskers)
+				t.masked[table.GetName()] = masked
 			}
 		}
 	}
-	return t
+	t.maskers = set.maskers
+	return t, nil
 }
 
 // table returns the synced table an index name reads: the name itself, or the
@@ -1114,7 +1315,7 @@ func isDigits(s string) bool {
 	return true
 }
 
-// schemaOf returns the masking schema of the table an index name reads, nil
+// schemaOf returns the masked schema of the table an index name reads, nil
 // when that table has none, and false when the name reads no synced table.
 func (t *elasticsearchTables) schemaOf(index string) (*storepb.ObjectSchema, bool) {
 	table, ok := t.table(index)
@@ -1154,7 +1355,7 @@ func (t *elasticsearchTables) resolve(analysis *parserbase.ElasticsearchAnalysis
 	return slices.Compact(tables), slices.Compact(unresolved)
 }
 
-// maskedSchemas returns the masking schemas of the tables given.
+// maskedSchemas returns the masked schemas of the tables given.
 func (t *elasticsearchTables) maskedSchemas(tables []string) []*storepb.ObjectSchema {
 	var schemas []*storepb.ObjectSchema
 	for _, table := range tables {
@@ -1166,9 +1367,9 @@ func (t *elasticsearchTables) maskedSchemas(tables []string) []*storepb.ObjectSc
 }
 
 // checkRequests refuses, before execution, a request masking cannot cover: one
-// whose targets name something the sync did not store while any table has
-// masking, since nothing tells what it reads, and a blocked API or feature, or
-// a _source read of more than one table, on a masked table.
+// whose targets name something the sync did not store while any table masks,
+// since nothing tells what it reads, and a blocked API or feature, or a _source
+// read of more than one table, on a table that masks.
 func (t *elasticsearchTables) checkRequests(spans []*parserbase.QuerySpan) error {
 	if len(t.masked) == 0 {
 		return nil
@@ -1203,7 +1404,7 @@ func quoteNames(names []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// elasticsearchIndexLookup returns the masking schema for the index a hit or
+// elasticsearchIndexLookup returns the masked schema for the index a hit or
 // document names (nil when it has none), and false when it reads no synced table.
 type elasticsearchIndexLookup func(index string) (*storepb.ObjectSchema, bool)
 
@@ -1235,19 +1436,23 @@ func (*elasticsearchMasker) maskResults(
 	ctx context.Context,
 	stores *store.Store,
 	database *store.DatabaseMessage,
+	user *store.UserMessage,
 	spans []*parserbase.QuerySpan,
 	results []*v1pb.QueryResult,
-	semanticTypeToMaskerMap map[string]masker.Masker,
 	_ db.QueryContext,
 ) error {
-	tables, err := loadElasticsearchTables(ctx, stores, database)
+	policy, err := loadDocumentMaskingPolicy(ctx, stores, user)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err)
 	}
-	return tables.maskResults(spans, results, semanticTypeToMaskerMap)
+	tables, err := loadElasticsearchTables(ctx, stores, policy, database)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err)
+	}
+	return tables.maskResults(spans, results)
 }
 
-func (t *elasticsearchTables) maskResults(spans []*parserbase.QuerySpan, results []*v1pb.QueryResult, semanticTypeToMaskerMap map[string]masker.Masker) error {
+func (t *elasticsearchTables) maskResults(spans []*parserbase.QuerySpan, results []*v1pb.QueryResult) error {
 	if len(t.masked) == 0 {
 		return nil
 	}
@@ -1267,7 +1472,7 @@ func (t *elasticsearchTables) maskResults(spans []*parserbase.QuerySpan, results
 			}
 		}
 		if refusal == "" {
-			err := maskElasticsearchResult(result, analysis, tables, t, semanticTypeToMaskerMap)
+			err := maskElasticsearchResult(result, analysis, tables, t)
 			var unresolved *errElasticsearchUnresolvedIndex
 			if errors.As(err, &unresolved) {
 				refusal = unresolved.Error()
@@ -1287,8 +1492,9 @@ func (t *elasticsearchTables) maskResults(spans []*parserbase.QuerySpan, results
 // maskElasticsearchResult masks one request's result. A hit or document is
 // masked by the schema of the index it names in _index; a _source read names
 // none, so it takes the one table its target resolves to.
-func maskElasticsearchResult(result *v1pb.QueryResult, analysis *parserbase.ElasticsearchAnalysis, tables []string, t *elasticsearchTables, semanticTypeToMaskerMap map[string]masker.Masker) error {
+func maskElasticsearchResult(result *v1pb.QueryResult, analysis *parserbase.ElasticsearchAnalysis, tables []string, t *elasticsearchTables) error {
 	lookup := t.schemaOf
+	semanticTypeToMaskerMap := t.maskers
 	for _, row := range result.Rows {
 		docIndex := ""
 		for colIdx, colName := range result.ColumnNames {
@@ -1777,27 +1983,4 @@ func getTableObjectSchema(ctx context.Context, stores *store.Store, instanceID, 
 	}
 
 	return nil, nil
-}
-
-// objectSchemaHasSemanticTypes recursively checks if any node in the ObjectSchema has a semantic type set.
-func objectSchemaHasSemanticTypes(os *storepb.ObjectSchema) bool {
-	if os == nil {
-		return false
-	}
-	if os.SemanticType != "" {
-		return true
-	}
-	if sk := os.GetStructKind(); sk != nil {
-		for _, prop := range sk.GetProperties() {
-			if objectSchemaHasSemanticTypes(prop) {
-				return true
-			}
-		}
-	}
-	if ak := os.GetArrayKind(); ak != nil {
-		if objectSchemaHasSemanticTypes(ak.GetKind()) {
-			return true
-		}
-	}
-	return false
 }

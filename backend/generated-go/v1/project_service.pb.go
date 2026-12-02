@@ -919,8 +919,6 @@ type Project struct {
 	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	// The list of webhooks configured for the project.
 	Webhooks []*Webhook `protobuf:"bytes,4,rep,name=webhooks,proto3" json:"webhooks,omitempty"`
-	// The data classification configuration ID for the project.
-	DataClassificationConfigId string `protobuf:"bytes,5,opt,name=data_classification_config_id,json=dataClassificationConfigId,proto3" json:"data_classification_config_id,omitempty"`
 	// Labels available for tagging issues in this project.
 	IssueLabels []*Label `protobuf:"bytes,6,rep,name=issue_labels,json=issueLabels,proto3" json:"issue_labels,omitempty"`
 	// Force issue labels to be used when creating an issue.
@@ -1017,13 +1015,6 @@ func (x *Project) GetWebhooks() []*Webhook {
 		return x.Webhooks
 	}
 	return nil
-}
-
-func (x *Project) GetDataClassificationConfigId() string {
-	if x != nil {
-		return x.DataClassificationConfigId
-	}
-	return ""
 }
 
 func (x *Project) GetIssueLabels() []*Label {
@@ -1765,13 +1756,13 @@ const file_v1_project_service_proto_rawDesc = "" +
 	"\x05Label\x12\x14\n" +
 	"\x05value\x18\x01 \x01(\tR\x05value\x12(\n" +
 	"\x05color\x18\x02 \x01(\v2\x12.google.type.ColorR\x05color\x12\x14\n" +
-	"\x05group\x18\x03 \x01(\tR\x05group\"\x8d\v\n" +
+	"\x05group\x18\x03 \x01(\tR\x05group\"\xef\n" +
+	"\n" +
 	"\aProject\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12(\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x12.bytebase.v1.StateR\x05state\x12\x1e\n" +
 	"\x05title\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\xc8\x01R\x05title\x120\n" +
-	"\bwebhooks\x18\x04 \x03(\v2\x14.bytebase.v1.WebhookR\bwebhooks\x12A\n" +
-	"\x1ddata_classification_config_id\x18\x05 \x01(\tR\x1adataClassificationConfigId\x125\n" +
+	"\bwebhooks\x18\x04 \x03(\v2\x14.bytebase.v1.WebhookR\bwebhooks\x125\n" +
 	"\fissue_labels\x18\x06 \x03(\v2\x12.bytebase.v1.LabelR\vissueLabels\x12,\n" +
 	"\x12force_issue_labels\x18\a \x01(\bR\x10forceIssueLabels\x12.\n" +
 	"\x13enforce_issue_title\x18\n" +
@@ -1799,7 +1790,7 @@ const file_v1_project_service_proto_rawDesc = "" +
 	"sharepoint\x18\x01 \x01(\v2\".bytebase.v1.SharePointDestinationR\n" +
 	"sharepoint:-\xeaA*\n" +
 	"\x14bytebase.com/Project\x12\x12projects/{project}J\x04\b\b\x10\n" +
-	"J\x04\b\v\x10\r\"\x82\x01\n" +
+	"J\x04\b\v\x10\rJ\x04\b\x05\x10\x06R\x1ddata_classification_config_id\"\x82\x01\n" +
 	"\x11AddWebhookRequest\x127\n" +
 	"\aproject\x18\x01 \x01(\tB\x1d\xe2A\x01\x02\xfaA\x16\n" +
 	"\x14bytebase.com/ProjectR\aproject\x124\n" +

@@ -16,6 +16,8 @@ import {
   CEL_ATTRIBUTE_RESOURCE_PROJECT_ID,
   CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
+  CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL,
+  CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
   CEL_ATTRIBUTE_RISK_LEVEL,
   CEL_ATTRIBUTE_STATEMENT_AFFECTED_ROWS,
   CEL_ATTRIBUTE_STATEMENT_SQL_TYPE,
@@ -55,7 +57,13 @@ export const StringOperatorList = [
 ] as const;
 export type StringOperator = (typeof StringOperatorList)[number];
 
+// "@is_set" is an editor-only operator: it builds `factor != ""` and resolves
+// back from it, for string factors where "" means unset.
+export const PresenceOperatorList = ["@is_set"] as const;
+export type PresenceOperator = (typeof PresenceOperatorList)[number];
+
 export type ConditionOperator =
+  | PresenceOperator
   | EqualityOperator
   | CompareOperator
   | CollectionOperator
@@ -83,6 +91,9 @@ export const isCollectionOperator = (
 export const isStringOperator = (op: Operator): op is StringOperator => {
   return StringOperatorList.includes(op as StringOperator);
 };
+export const isPresenceOperator = (op: Operator): op is PresenceOperator => {
+  return PresenceOperatorList.includes(op as PresenceOperator);
+};
 export const isListMembershipOperator = (
   op: Operator
 ): op is ListMembershipOperator => {
@@ -99,6 +110,7 @@ const OPERATOR_DISPLAY: Record<string, string> = {
   "@not_in": "not in",
   "@contains": "contains",
   "@not_contains": "not contains",
+  "@is_set": "is set",
 };
 
 // Returns a human-readable label for any operator form:
@@ -179,6 +191,16 @@ const OperatorList: Record<Factor, Operator[]> = {
     ...EqualityOperatorList,
     ...CompareOperatorList,
     ...CollectionOperatorList,
+  ]),
+  [CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL]: uniq([
+    ...EqualityOperatorList,
+    ...CompareOperatorList,
+    ...CollectionOperatorList,
+  ]),
+  [CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE]: uniq([
+    ...EqualityOperatorList,
+    ...CollectionOperatorList,
+    ...PresenceOperatorList,
   ]),
 
   // Request query/export factors

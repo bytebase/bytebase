@@ -20,7 +20,6 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
@@ -239,14 +238,6 @@ func (s *ProjectService) CreateProject(ctx context.Context, req *connect.Request
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	projectMessage.Workspace = workspaceID
 
-	setting, err := s.store.GetDataClassificationSetting(ctx, workspaceID)
-	if err != nil {
-		slog.Error("failed to find classification setting", log.BBError(err))
-	}
-	if setting != nil && len(setting.Configs) != 0 {
-		projectMessage.Setting.DataClassificationConfigId = setting.Configs[0].Id
-	}
-
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
@@ -306,23 +297,6 @@ func (s *ProjectService) UpdateProject(ctx context.Context, req *connect.Request
 		switch path {
 		case "title":
 			patch.Title = &req.Msg.Project.Title
-		case "data_classification_config_id":
-			setting, err := s.store.GetDataClassificationSetting(ctx, common.GetWorkspaceIDFromContext(ctx))
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get data classification setting"))
-			}
-			existConfig := false
-			for _, config := range setting.Configs {
-				if config.Id == req.Msg.Project.DataClassificationConfigId {
-					existConfig = true
-					break
-				}
-			}
-			if !existConfig {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("data classification %s not exists", req.Msg.Project.DataClassificationConfigId))
-			}
-			projectSettings.DataClassificationConfigId = req.Msg.Project.DataClassificationConfigId
-			patch.Setting = projectSettings
 		case "issue_labels":
 			if err := validateIssueLabels(req.Msg.Project.IssueLabels); err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, err)

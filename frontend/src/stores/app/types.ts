@@ -75,7 +75,7 @@ import type {
 } from "@/types/proto-es/v1/saved_query_service_pb";
 import type { ServiceAccount } from "@/types/proto-es/v1/service_account_service_pb";
 import type {
-  DataClassificationSetting_DataClassificationConfig,
+  CatalogTagSetting,
   Setting,
   Setting_SettingName,
   SettingValue,
@@ -328,11 +328,8 @@ export type WorkspaceSlice = {
   // Always returns a profile (never undefined) so consumers read fields
   // without null checks.
   getWorkspaceProfile: () => WorkspaceProfileSetting;
-  // Data-classification config from the DATA_CLASSIFICATION setting cache.
-  classification: () => DataClassificationSetting_DataClassificationConfig[];
-  getProjectClassification: (
-    classificationId: string
-  ) => DataClassificationSetting_DataClassificationConfig | undefined;
+  // The cached settings/CATALOG_TAGS value; empty until fetched.
+  getCatalogTagSetting: () => CatalogTagSetting;
   updateWorkspaceProfile: (params: {
     payload: Partial<WorkspaceProfileSetting>;
     updateMask: FieldMask;

@@ -14,6 +14,8 @@ export const WORKSPACE_ROUTE_SQL_REVIEW_DETAIL = `${WORKSPACE_ROUTE_SQL_REVIEW}.
 export const WORKSPACE_ROUTE_RISK_ASSESSMENT = "workspace.risk-assessment";
 export const WORKSPACE_ROUTE_CUSTOM_APPROVAL = "workspace.custom-approval";
 export const WORKSPACE_ROUTE_GLOBAL_MASKING = "workspace.global-masking";
+export const WORKSPACE_ROUTE_CATALOG_TAGS = "workspace.catalog-tags";
+// Redirect-only routes to WORKSPACE_ROUTE_CATALOG_TAGS, kept for old links.
 export const WORKSPACE_ROUTE_SEMANTIC_TYPES = "workspace.semantic-types";
 export const WORKSPACE_ROUTE_DATA_CLASSIFICATION =
   "workspace.data-classification";

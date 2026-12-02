@@ -868,7 +868,7 @@ func queryRetry(
 		if refusal != "" {
 			return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
 		}
-		if err := preExecuteMaskingCheck(ctx, stores, instance.Metadata.GetEngine(), database, spans); err != nil {
+		if err := preExecuteMaskingCheck(ctx, stores, instance.Metadata.GetEngine(), database, user, spans); err != nil {
 			return nil, nil, time.Duration(0), err
 		}
 	}
@@ -942,11 +942,7 @@ func queryRetry(
 	if maskingEnabled {
 		slog.Debug("mask query results", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 		if dm := getDocumentMasker(instance.Metadata.GetEngine()); dm != nil {
-			semanticTypeToMaskerMap, err := buildSemanticTypeToMaskerMap(ctx, stores)
-			if err != nil {
-				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
-			}
-			if err := dm.maskResults(ctx, stores, database, spans, results, semanticTypeToMaskerMap, queryContext); err != nil {
+			if err := dm.maskResults(ctx, stores, database, user, spans, results, queryContext); err != nil {
 				return nil, nil, duration, err
 			}
 		} else {

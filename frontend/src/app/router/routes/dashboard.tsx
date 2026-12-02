@@ -56,6 +56,7 @@ import {
   WORKSPACE_ROUTE_403,
   WORKSPACE_ROUTE_404,
   WORKSPACE_ROUTE_AUDIT_LOG,
+  WORKSPACE_ROUTE_CATALOG_TAGS,
   WORKSPACE_ROUTE_CUSTOM_APPROVAL,
   WORKSPACE_ROUTE_DATA_CLASSIFICATION,
   WORKSPACE_ROUTE_EXPORT_DESTINATIONS,
@@ -303,15 +304,23 @@ const workspaceLevelRoutes: RouteObject[] = [
         ),
       },
       {
+        path: "catalog-tags",
+        handle: {
+          name: WORKSPACE_ROUTE_CATALOG_TAGS,
+          requiredPermissionList: (): Permission[] => ["bb.settings.get"],
+        },
+        lazy: lazyPage(
+          () => import("@/routes/workspace/catalog-tags/CatalogTagsPage"),
+          (m) => m.CatalogTagsPage
+        ),
+      },
+      {
         path: "semantic-types",
         handle: {
           name: WORKSPACE_ROUTE_SEMANTIC_TYPES,
           requiredPermissionList: (): Permission[] => ["bb.settings.get"],
         },
-        lazy: lazyPage(
-          () => import("@/routes/workspace/SemanticTypesPage"),
-          (m) => m.SemanticTypesPage
-        ),
+        loader: () => redirect("/catalog-tags"),
       },
       {
         path: "data-classification",
@@ -319,10 +328,7 @@ const workspaceLevelRoutes: RouteObject[] = [
           name: WORKSPACE_ROUTE_DATA_CLASSIFICATION,
           requiredPermissionList: (): Permission[] => ["bb.settings.get"],
         },
-        lazy: lazyPage(
-          () => import("@/routes/workspace/DataClassificationPage"),
-          (m) => m.DataClassificationPage
-        ),
+        loader: () => redirect("/catalog-tags"),
       },
       {
         path: "audit-log",

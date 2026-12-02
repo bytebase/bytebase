@@ -5,15 +5,15 @@ import {
   databaseServiceClientConnect,
   orgPolicyServiceClientConnect,
   projectServiceClientConnect,
-  settingServiceClientConnect,
 } from "@/api";
 import { silentContextKey } from "@/api/context-key";
-import { settingNamePrefix } from "@/lib/resourceName";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
   GetDatabaseCatalogRequestSchema,
   type ObjectSchema,
   ObjectSchema_Type,
+  type TagValue,
+  TagValueSchema,
 } from "@/types/proto-es/v1/database_catalog_service_pb";
 import {
   type Database,
@@ -21,18 +21,14 @@ import {
 } from "@/types/proto-es/v1/database_service_pb";
 import {
   GetPolicyRequestSchema,
+  type MaskingAlgorithm,
   PolicyType,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import { GetProjectRequestSchema } from "@/types/proto-es/v1/project_service_pb";
-import {
-  type Algorithm,
-  Algorithm_InnerOuterMask_MaskType,
-  GetSettingRequestSchema,
-  Setting_SettingName,
-} from "@/types/proto-es/v1/setting_service_pb";
-import { getSemanticTypeListWithBuiltins } from "@/types/semanticTypes";
+import type { CatalogTagSetting } from "@/types/proto-es/v1/setting_service_pb";
+import { readCatalogTagSetting } from "../catalogTagSetting";
 import type { AgentPageResource } from "../chatContext";
-import { readSemanticTypeSetting } from "../semanticTypeSetting";
+import { summarizeMaskingAlgorithm } from "../maskingAlgorithm";
 import type { AgentHandoff } from "../types";
 import { getMaskingSetup } from "./maskingSetup";
 
@@ -50,8 +46,7 @@ const boundedText = (value: string | undefined) => {
 };
 const isMaskingPage = (page: AgentPageResource | undefined) =>
   page?.kind === "global-masking" ||
-  page?.kind === "semantic-types" ||
-  page?.kind === "data-classification" ||
+  page?.kind === "catalog-tags" ||
   page?.kind === "masking-exemption" ||
   page?.kind === "database-catalog";
 const isProjectName = (name: string | undefined): name is string =>
@@ -63,45 +58,47 @@ export interface MaskingOverviewArgs {
   semanticTypeId?: string;
 }
 
-function summarizeAlgorithm(algorithm?: Algorithm) {
-  switch (algorithm?.mask?.case) {
-    case "fullMask":
+const SEMANTIC_TYPE_TAG = "bb.semantic_type";
+const LEVEL_TAG = "bb.level";
+
+function summarizeAlgorithm(algorithm?: MaskingAlgorithm) {
+  const summary = summarizeMaskingAlgorithm(algorithm);
+  switch (summary?.kind) {
+    case "full-mask":
       return {
-        kind: "full-mask",
-        substitution: boundedText(algorithm.mask.value.substitution),
+        kind: summary.kind,
+        substitution: boundedText(summary.substitution || "******"),
       };
-    case "rangeMask":
+    case "range-mask":
       return {
-        kind: "range-mask",
-        slices: algorithm.mask.value.slices
-          .slice(0, MAX_ALGORITHM_SLICES)
-          .map((slice) => ({
-            start: slice.start,
-            end: slice.end,
-            substitution: boundedText(slice.substitution),
-          })),
-        totalSlices: algorithm.mask.value.slices.length,
-        truncated: algorithm.mask.value.slices.length > MAX_ALGORITHM_SLICES,
+        kind: summary.kind,
+        slices: summary.slices.slice(0, MAX_ALGORITHM_SLICES).map((slice) => ({
+          ...slice,
+          substitution: boundedText(slice.substitution),
+        })),
+        totalSlices: summary.slices.length,
+        truncated: summary.slices.length > MAX_ALGORITHM_SLICES,
       };
-    case "md5Mask":
+    case "sha256-mask":
       return {
-        kind: "md5-mask",
-        saltConfigured: Boolean(algorithm.mask.value.salt),
+        kind: summary.kind,
+        saltConfigured:
+          algorithm?.mask.case === "sha256Mask" &&
+          Boolean(algorithm.mask.value.salt),
       };
-    case "innerOuterMask":
+    case "inner-outer-mask":
+      return { ...summary, substitution: boundedText(summary.substitution) };
+    case "default-partial-mask":
       return {
-        kind: "inner-outer-mask",
-        type:
-          algorithm.mask.value.type === Algorithm_InnerOuterMask_MaskType.INNER
-            ? "inner"
-            : algorithm.mask.value.type ===
-                Algorithm_InnerOuterMask_MaskType.OUTER
-              ? "outer"
-              : "unspecified",
-        prefixLen: algorithm.mask.value.prefixLen,
-        suffixLen: algorithm.mask.value.suffixLen,
-        substitution: boundedText(algorithm.mask.value.substitution),
+        kind: summary.kind,
+        stringAndBytes: {
+          visiblePortion: "length-dependent middle portion",
+          prefix: "**",
+          suffix: "**",
+        },
       };
+    case "reveal":
+      return summary;
     default:
       return { kind: "unspecified" };
   }
@@ -117,19 +114,6 @@ async function getPolicy(parent: string, type: PolicyType) {
   } catch (error) {
     if (ConnectError.from(error).code === Code.NotFound)
       return { missing: true } as const;
-    return undefined;
-  }
-}
-
-async function getSetting(settingName: Setting_SettingName) {
-  try {
-    return await settingServiceClientConnect.getSetting(
-      create(GetSettingRequestSchema, {
-        name: `${settingNamePrefix}${Setting_SettingName[settingName]}`,
-      }),
-      { contextValues: createContextValues().set(silentContextKey, true) }
-    );
-  } catch {
     return undefined;
   }
 }
@@ -153,8 +137,9 @@ function summarizeMaskingPolicy(policy: Awaited<ReturnType<typeof getPolicy>>) {
     enforced: policy.enforce,
     inheritsFromParent: policy.inheritFromParent,
     rules: rules.slice(0, MAX_POLICY_ITEMS).map((rule) => ({
-      semanticType: boundedText(rule.semanticType),
+      id: boundedText(rule.id),
       condition: boundedText(rule.condition?.expression ?? ""),
+      algorithm: summarizeAlgorithm(rule.algorithm),
     })),
     totalRules: rules.length,
     truncated: rules.length > MAX_POLICY_ITEMS,
@@ -187,91 +172,72 @@ function summarizeExemptionPolicy(
   };
 }
 
-function summarizeSemanticTypeAlgorithm(id: string, algorithm?: Algorithm) {
-  // Built-in IDs use dedicated runtime maskers, not their stored algorithm.
-  if (id === "bb.default") {
-    return { kind: "default-full-mask", substitution: "******" };
-  }
-  if (id === "bb.default-partial") {
-    return {
-      kind: "default-partial-mask",
-      stringAndBytes: {
-        visiblePortion: "length-dependent middle portion",
-        prefix: "**",
-        suffix: "**",
-      },
-    };
-  }
-  return summarizeAlgorithm(algorithm);
-}
-
-function summarizeSemanticTypes(
-  result: Awaited<ReturnType<typeof readSemanticTypeSetting>> | undefined,
+function summarizeCatalogTags(
+  setting: CatalogTagSetting | undefined,
   semanticTypeId?: string
 ) {
-  const value = result?.setting?.value?.value;
-  if (value?.case !== "semanticType") return unavailable;
-  const types = getSemanticTypeListWithBuiltins(value.value.types);
+  if (!setting) return unavailable;
+  const types = setting.semanticTypes;
   const selected =
     semanticTypeId === undefined
       ? types.slice(0, MAX_POLICY_ITEMS)
       : types.filter((type) => type.id === semanticTypeId);
   return {
     status: "available" as const,
-    ...(result?.configured === false ? { configured: false } : {}),
     ...(semanticTypeId === undefined
       ? {}
       : {
           requestedTypeId: semanticTypeId,
           requestedTypeFound: selected.length > 0,
         }),
-    types: selected.map((type) => ({
+    semanticTypes: selected.map((type) => ({
       id: boundedText(type.id),
       title: boundedText(type.title),
       description: boundedText(type.description),
-      algorithm: summarizeSemanticTypeAlgorithm(type.id, type.algorithm),
+      builtIn: type.id.startsWith("bb."),
     })),
-    totalTypes: types.length,
-    truncated: semanticTypeId === undefined && types.length > MAX_POLICY_ITEMS,
+    totalSemanticTypes: types.length,
+    semanticTypesTruncated:
+      semanticTypeId === undefined && types.length > MAX_POLICY_ITEMS,
+    levels: setting.levels.slice(0, MAX_POLICY_ITEMS).map((level) => ({
+      level: level.level,
+      title: boundedText(level.title),
+    })),
+    totalLevels: setting.levels.length,
+    customTags: setting.customTags.slice(0, MAX_POLICY_ITEMS).map((tag) => ({
+      key: boundedText(tag.key),
+      title: boundedText(tag.title),
+      allowedValues: tag.allowedValues
+        .slice(0, MAX_POLICY_ITEMS)
+        .map(boundedText),
+      totalAllowedValues: tag.allowedValues.length,
+    })),
+    totalCustomTags: setting.customTags.length,
   };
 }
 
-function summarizeClassification(
-  setting: Awaited<ReturnType<typeof getSetting>>
-) {
-  const value = setting?.value?.value;
-  if (value?.case !== "dataClassification") return unavailable;
-  const configs = value.value.configs;
-  return {
-    status: "available" as const,
-    configs: configs.slice(0, MAX_POLICY_ITEMS).map((config) => ({
-      title: boundedText(config.title),
-      levels: config.levels.slice(0, MAX_POLICY_ITEMS).map((level) => ({
-        title: boundedText(level.title),
-        level: level.level,
-      })),
-      totalLevels: config.levels.length,
-      levelsTruncated: config.levels.length > MAX_POLICY_ITEMS,
-      classifications: Object.values(config.classification)
-        .slice(0, MAX_POLICY_ITEMS)
-        .map((classification) => ({
-          id: boundedText(classification.id),
-          title: boundedText(classification.title),
-          level: classification.level,
-        })),
-      totalClassifications: Object.keys(config.classification).length,
-      classificationsTruncated:
-        Object.keys(config.classification).length > MAX_POLICY_ITEMS,
-    })),
-    totalConfigs: configs.length,
-    truncated: configs.length > MAX_POLICY_ITEMS,
-  };
+type CatalogTags = { [key: string]: TagValue };
+
+function summarizeTags(tags: CatalogTags) {
+  const result: Record<string, string | number> = {};
+  for (const [key, tag] of Object.entries(tags).slice(0, MAX_POLICY_ITEMS)) {
+    if (tag.value.case === "stringValue")
+      result[boundedText(key)] = boundedText(tag.value.value);
+    else if (tag.value.case === "intValue")
+      result[boundedText(key)] = tag.value.value;
+  }
+  return result;
 }
+
+const levelOf = (tags: CatalogTags) => {
+  const tag = tags[LEVEL_TAG]?.value;
+  return tag?.case === "intValue" ? tag.value : 0;
+};
 
 function* flattenObjectSchema(
   parentPath: string,
   objectSchema: ObjectSchema
-): Generator<{ name: string; semanticType: string; classification: string }> {
+): Generator<{ name: string; tags: CatalogTags }> {
   switch (objectSchema.type) {
     case ObjectSchema_Type.OBJECT:
       if (objectSchema.kind.case === "structKind") {
@@ -296,8 +262,16 @@ function* flattenObjectSchema(
     default:
       yield {
         name: parentPath,
-        semanticType: objectSchema.semanticType,
-        classification: "",
+        tags: objectSchema.semanticType
+          ? {
+              [SEMANTIC_TYPE_TAG]: create(TagValueSchema, {
+                value: {
+                  case: "stringValue",
+                  value: objectSchema.semanticType,
+                },
+              }),
+            }
+          : {},
       };
   }
 }
@@ -321,12 +295,40 @@ async function summarizeCatalog(
         schema: string;
         table: string;
         column: string;
-        semanticType: string;
-        classification: string;
+        tags: Record<string, string | number>;
+        effectiveLevel: number;
+      }[] = [];
+      const containers: {
+        schema: string;
+        table?: string;
+        tags: Record<string, string | number>;
       }[] = [];
       let totalColumns = 0;
+      const databaseLevel = levelOf(catalog.tags);
       for (const schema of catalog.schemas) {
+        if (
+          Object.keys(schema.tags).length &&
+          containers.length < MAX_CATALOG_COLUMNS
+        )
+          containers.push({
+            schema: boundedText(schema.name),
+            tags: summarizeTags(schema.tags),
+          });
         for (const table of schema.tables) {
+          if (
+            Object.keys(table.tags).length &&
+            containers.length < MAX_CATALOG_COLUMNS
+          )
+            containers.push({
+              schema: boundedText(schema.name),
+              table: boundedText(table.name),
+              tags: summarizeTags(table.tags),
+            });
+          const containerLevel = Math.max(
+            databaseLevel,
+            levelOf(schema.tags),
+            levelOf(table.tags)
+          );
           const fields =
             table.kind?.case === "columns"
               ? table.kind.value.columns
@@ -340,8 +342,8 @@ async function summarizeCatalog(
                 schema: boundedText(schema.name),
                 table: boundedText(table.name),
                 column: boundedText(column.name),
-                semanticType: boundedText(column.semanticType),
-                classification: boundedText(column.classification),
+                tags: summarizeTags(column.tags),
+                effectiveLevel: Math.max(containerLevel, levelOf(column.tags)),
               });
             }
           }
@@ -350,6 +352,8 @@ async function summarizeCatalog(
       return {
         status: "available" as const,
         database: name,
+        databaseTags: summarizeTags(catalog.tags),
+        containers,
         columns,
         totalColumns,
         truncated: totalColumns > MAX_CATALOG_COLUMNS,
@@ -504,16 +508,13 @@ export function createMaskingOverviewTool({
       }
       return summary;
     };
-    const [maskingPolicy, semanticTypes, classification, exemptions, catalog] =
-      await Promise.all([
+    const [maskingPolicy, catalogTags, exemptions, catalog] = await Promise.all(
+      [
         canRead("global-masking")
           ? getPolicy(validWorkspaceName, PolicyType.MASKING_RULE)
           : undefined,
-        canRead("semantic-types")
-          ? readSemanticTypeSetting().catch(() => undefined)
-          : undefined,
-        canRead("data-classification")
-          ? getSetting(Setting_SettingName.DATA_CLASSIFICATION)
+        canRead("catalog-tags")
+          ? readCatalogTagSetting().catch(() => undefined)
           : undefined,
         project && canRead("masking-exemptions")
           ? getPolicy(project, PolicyType.MASKING_EXEMPTION)
@@ -527,7 +528,8 @@ export function createMaskingOverviewTool({
           : Promise.resolve(
               database ? unavailable : { status: "not-applicable" as const }
             ),
-      ]);
+      ]
+    );
 
     if (
       maskingPolicy &&
@@ -566,16 +568,8 @@ export function createMaskingOverviewTool({
       policy && readCheck(id)?.status === "allowed";
     if (canOpenPolicy("global-masking", maskingPolicy))
       openTargets.push({ kind: "open-global-masking" });
-    if (
-      semanticTypes?.setting &&
-      readCheck("semantic-types")?.status === "allowed"
-    )
-      openTargets.push({ kind: "open-semantic-types" });
-    if (
-      classification &&
-      readCheck("data-classification")?.status === "allowed"
-    )
-      openTargets.push({ kind: "open-data-classification" });
+    if (catalogTags && readCheck("catalog-tags")?.status === "allowed")
+      openTargets.push({ kind: "open-catalog-tags" });
     if (project && canOpenPolicy("masking-exemptions", exemptions)) {
       openTargets.push({ kind: "open-project-masking-exemptions", project });
     }
@@ -616,13 +610,9 @@ export function createMaskingOverviewTool({
         "global-masking",
         summarizeMaskingPolicy(maskingPolicy)
       ),
-      semanticTypes: facet(
-        "semantic-types",
-        summarizeSemanticTypes(semanticTypes, args.semanticTypeId)
-      ),
-      classification: facet(
-        "data-classification",
-        summarizeClassification(classification)
+      catalogTags: facet(
+        "catalog-tags",
+        summarizeCatalogTags(catalogTags, args.semanticTypeId)
       ),
       exemptions: project
         ? facet("masking-exemptions", summarizeExemptionPolicy(exemptions))

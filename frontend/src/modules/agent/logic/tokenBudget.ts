@@ -220,12 +220,11 @@ export function normalizeRunMaskingPage(
   value: unknown
 ): AgentRunBindings["maskingPage"] {
   if (!record(value)) return undefined;
-  if (
-    value.kind === "global-masking" ||
-    value.kind === "semantic-types" ||
-    value.kind === "data-classification"
-  )
+  if (value.kind === "global-masking" || value.kind === "catalog-tags")
     return { kind: value.kind };
+  // Runs recorded before CATALOG_TAGS replaced these two pages.
+  if (value.kind === "semantic-types" || value.kind === "data-classification")
+    return { kind: "catalog-tags" };
   if (
     value.kind === "masking-exemption" &&
     typeof value.project === "string" &&

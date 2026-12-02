@@ -21,13 +21,22 @@ import {
 } from "@/components/ui/sheet";
 import { useAppDatabaseMetadata } from "@/hooks/useAppDatabaseMetadata";
 import { updateColumnCatalog } from "@/lib/column-data-table/utils";
+import {
+  type CatalogTags,
+  getLevelTag,
+  withLevelTag,
+  withSemanticTypeTag,
+} from "@/lib/sensitive-data/catalogTags";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
-import type { SemanticTypeSetting_SemanticType } from "@/types/proto-es/v1/setting_service_pb";
+import type { CatalogTagSetting_SemanticType } from "@/types/proto-es/v1/setting_service_pb";
+import { LevelTagSelect } from "./CatalogTagControls";
+
+const DEFAULT_SEMANTIC_TYPE_ID = "bb.sensitive";
 
 interface MarkSensitiveDataSheetProps {
   database: Database;
   open: boolean;
-  semanticTypeList: SemanticTypeSetting_SemanticType[];
+  semanticTypeList: CatalogTagSetting_SemanticType[];
   onOpenChange: (open: boolean) => void;
 }
 
@@ -42,7 +51,12 @@ export function MarkSensitiveDataSheet({
   const [schemaIndex, setSchemaIndex] = useState("0");
   const [tableIndex, setTableIndex] = useState("");
   const [columnNames, setColumnNames] = useState<string[]>([]);
-  const [semanticTypeId, setSemanticTypeId] = useState("bb.default");
+  const [semanticTypeId, setSemanticTypeId] = useState(
+    DEFAULT_SEMANTIC_TYPE_ID
+  );
+  // Only bb.level is read from these tags.
+  const [levelTags, setLevelTags] = useState<CatalogTags>({});
+  const level = getLevelTag(levelTags);
   const [saving, setSaving] = useState(false);
 
   const selectedSchema =
@@ -53,7 +67,7 @@ export function MarkSensitiveDataSheet({
     !!selectedSchema &&
     !!selectedTable &&
     columnNames.length > 0 &&
-    !!semanticTypeId &&
+    (!!semanticTypeId || level > 0) &&
     !saving;
 
   useEffect(() => {
@@ -63,7 +77,8 @@ export function MarkSensitiveDataSheet({
     setSchemaIndex("0");
     setTableIndex("");
     setColumnNames([]);
-    setSemanticTypeId("bb.default");
+    setSemanticTypeId(DEFAULT_SEMANTIC_TYPE_ID);
+    setLevelTags({});
     setSaving(false);
   }, [database.name, open]);
 
@@ -79,8 +94,11 @@ export function MarkSensitiveDataSheet({
         schema: selectedSchema.name,
         table: selectedTable.name,
         column: columnNames,
-        columnCatalog: {
-          semanticType: semanticTypeId,
+        columnCatalog: (current) => {
+          let tags = current.tags;
+          if (semanticTypeId) tags = withSemanticTypeTag(tags, semanticTypeId);
+          if (level > 0) tags = withLevelTag(tags, level);
+          return { tags };
         },
         notification: t("common.updated"),
       });
@@ -220,8 +238,20 @@ export function MarkSensitiveDataSheet({
                 aria-label={t(
                   "settings.sensitive-data.semantic-types.table.semantic-type"
                 )}
+                emptyLabel={t("database.catalog-tags.none")}
                 className="w-full"
                 semanticTypeList={semanticTypeList}
+              />
+            </FormField>
+
+            <FormField
+              title={t("database.catalog-tags.level")}
+              description={t("database.catalog-tags.level-description")}
+            >
+              <LevelTagSelect
+                tags={levelTags}
+                className="max-w-none"
+                onChange={setLevelTags}
               />
             </FormField>
           </FormFieldGroup>

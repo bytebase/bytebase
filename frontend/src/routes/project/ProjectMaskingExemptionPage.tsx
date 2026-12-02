@@ -11,7 +11,7 @@ import {
   type SearchParams,
   type ValueOption,
 } from "@/components/AdvancedSearch";
-import { classificationLevelBackgroundClasses } from "@/components/classification-level";
+import { levelBackgroundClass } from "@/components/classification-level";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import { HumanizeTs } from "@/components/HumanizeTs";
@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCurrentUser } from "@/hooks/useAppState";
+import { useCatalogTags } from "@/hooks/useCatalogTags";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { useTimeReading } from "@/hooks/useTimeReading";
 import {
@@ -63,7 +64,6 @@ import {
   MaskingExemptionPolicySchema,
   PolicyType,
 } from "@/types/proto-es/v1/org_policy_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { getDefaultPagination, hasProjectPermissionV2 } from "@/utils";
 import { daysLeftReading } from "@/utils/datetime";
@@ -599,13 +599,6 @@ function useExemptionData(projectName: string) {
   const batchGetOrFetchGroups = useAppStore(
     (state) => state.batchGetOrFetchGroups
   );
-
-  // Ensure classification config is loaded
-  useEffect(() => {
-    useAppStore
-      .getState()
-      .getOrFetchSettingByName(Setting_SettingName.DATA_CLASSIFICATION, true);
-  }, []);
 
   const [rawAccessList, setRawAccessList] = useState<AccessUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1355,15 +1348,15 @@ function LevelBadge({
   noLimit?: boolean;
 }) {
   const { t } = useTranslation();
-  const settingsByName = useAppStore((s) => s.settingsByName);
+  const { levels } = useCatalogTags();
 
-  const levelTitle = useMemo(() => {
-    if (level === undefined) return undefined;
-    void settingsByName;
-    const config = useAppStore.getState().classification()[0];
-    return config?.levels?.find((l: { level: number }) => l.level === level)
-      ?.title;
-  }, [level, settingsByName]);
+  const levelTitle = useMemo(
+    () =>
+      level === undefined
+        ? undefined
+        : levels.find((item) => item.level === level)?.title,
+    [level, levels]
+  );
 
   const label = useMemo(() => {
     if (noLimit || level === undefined)
@@ -1376,13 +1369,7 @@ function LevelBadge({
     if (noLimit || level === undefined) {
       return "bg-control-bg-hover text-control-light";
     }
-    const idx = Math.min(
-      level - 1,
-      classificationLevelBackgroundClasses.length - 1
-    );
-    const bg =
-      classificationLevelBackgroundClasses[Math.max(0, idx)] ??
-      "bg-control-bg-hover";
+    const bg = levelBackgroundClass(level);
     return level >= 4 ? `${bg} text-accent-text` : bg;
   }, [noLimit, level]);
 

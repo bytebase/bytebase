@@ -9,11 +9,13 @@ import (
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -109,6 +111,7 @@ func (s *OrgPolicyService) GetPolicy(ctx context.Context, req *connect.Request[v
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	stripMaskingSaltsForMCP(ctx, response)
 
 	return connect.NewResponse(response), nil
 }
@@ -153,6 +156,7 @@ func (s *OrgPolicyService) ListPolicies(ctx context.Context, req *connect.Reques
 			// skip unknown type policy and environment tier policy
 			continue
 		}
+		stripMaskingSaltsForMCP(ctx, p)
 		response.Policies = append(response.Policies, p)
 	}
 	return connect.NewResponse(response), nil
@@ -168,11 +172,11 @@ func (s *OrgPolicyService) CreatePolicy(ctx context.Context, req *connect.Reques
 		return nil, err
 	}
 
-	// TODO(d): validate policy.
 	response, err := s.createPolicyMessage(ctx, req)
 	if err != nil {
 		return nil, err
 	}
+	stripMaskingSaltsForMCP(ctx, response)
 	return connect.NewResponse(response), nil
 }
 
@@ -253,7 +257,14 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *connect.Reques
 			if err := validatePolicyPayload(policy.Type, req.Msg.Policy); err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid policy"))
 			}
-			payloadStr, err := s.convertPolicyPayloadToString(ctx, req.Msg.Policy)
+			update := req.Msg.Policy
+			if policy.Type == storepb.Policy_MASKING_RULE {
+				update, err = keepStoredMaskingSalts(policy.Payload, update)
+				if err != nil {
+					return nil, connect.NewError(connect.CodeInternal, err)
+				}
+			}
+			payloadStr, err := s.convertPolicyPayloadToString(ctx, update)
 			if err != nil {
 				return nil, err
 			}
@@ -274,8 +285,46 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *connect.Reques
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	stripMaskingSaltsForMCP(ctx, response)
 
 	return connect.NewResponse(response), nil
+}
+
+// stripMaskingSaltsForMCP blanks every SHA-256 salt in a masking rule policy
+// read by an MCP session. The salt keeps hashed values from being enumerated
+// offline, so an agent never receives it.
+func stripMaskingSaltsForMCP(ctx context.Context, policy *v1pb.Policy) {
+	if !mcpSession(ctx) {
+		return
+	}
+	for _, rule := range policy.GetMaskingRulePolicy().GetRules() {
+		if hash := rule.GetAlgorithm().GetSha256Mask(); hash != nil {
+			hash.Salt = ""
+		}
+	}
+}
+
+// keepStoredMaskingSalts returns update with each empty SHA-256 salt replaced by
+// the stored salt of the rule with the same ID, so a client that never sees
+// salts (an MCP session) can write the rules it read back without wiping them.
+func keepStoredMaskingSalts(storedPayload string, update *v1pb.Policy) (*v1pb.Policy, error) {
+	stored := &storepb.MaskingRulePolicy{}
+	if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(storedPayload), stored); err != nil {
+		return nil, errors.Wrap(err, "failed to unmarshal masking rule policy")
+	}
+	salts := make(map[string]string)
+	for _, rule := range stored.GetRules() {
+		if hash := rule.GetAlgorithm().GetSha256Mask(); hash != nil {
+			salts[rule.GetId()] = hash.GetSalt()
+		}
+	}
+	update = proto.CloneOf(update)
+	for _, rule := range update.GetMaskingRulePolicy().GetRules() {
+		if hash := rule.GetAlgorithm().GetSha256Mask(); hash != nil && hash.GetSalt() == "" {
+			hash.Salt = salts[rule.GetId()]
+		}
+	}
+	return update, nil
 }
 
 func pathMatchType(path string, policyType storepb.Policy_Type) bool {
@@ -580,12 +629,20 @@ func validatePolicyPayload(policyType storepb.Policy_Type, policy *v1pb.Policy) 
 		if maskingRulePolicy.MaskingRulePolicy == nil {
 			return connect.NewError(connect.CodeInvalidArgument, errors.New("masking rule policy must be set"))
 		}
+		ruleIDs := make(map[string]bool)
 		for _, rule := range maskingRulePolicy.MaskingRulePolicy.Rules {
 			if rule.Id == "" {
 				return connect.NewError(connect.CodeInvalidArgument, errors.New("masking rule must have ID set"))
 			}
-			if _, err := common.ValidateMaskingRuleCELExpr(rule.Condition.Expression); err != nil {
+			if ruleIDs[rule.Id] {
+				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("duplicate masking rule ID %q", rule.Id))
+			}
+			ruleIDs[rule.Id] = true
+			if _, err := common.ValidateMaskingRuleCELExpr(rule.GetCondition().GetExpression()); err != nil {
 				return connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid masking rule expression"))
+			}
+			if err := masker.ValidateAlgorithm(convertToStoreMaskingAlgorithm(rule.GetAlgorithm())); err != nil {
+				return connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid algorithm for masking rule %q", rule.Id))
 			}
 		}
 	case storepb.Policy_MASKING_EXEMPTION:

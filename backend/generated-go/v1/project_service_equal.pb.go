@@ -310,9 +310,6 @@ func (x *Project) Equal(y *Project) bool {
 			return false
 		}
 	}
-	if x.DataClassificationConfigId != y.DataClassificationConfigId {
-		return false
-	}
 	if len(x.IssueLabels) != len(y.IssueLabels) {
 		return false
 	}

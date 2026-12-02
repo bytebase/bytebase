@@ -1,8 +1,9 @@
 package masker
 
 import (
-	"crypto/md5"
+	"crypto/sha256"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -286,7 +287,7 @@ func TestInnerOuterMask(t *testing.T) {
 				substitution: "*",
 			},
 			want: &v1pb.RowValue{
-				Kind: &v1pb.RowValue_StringValue{StringValue: "1"},
+				Kind: &v1pb.RowValue_StringValue{StringValue: "******"},
 			},
 		},
 		{
@@ -376,7 +377,7 @@ func TestInnerOuterMask(t *testing.T) {
 				substitution: "*",
 			},
 			want: &v1pb.RowValue{
-				Kind: &v1pb.RowValue_StringValue{StringValue: "1234"},
+				Kind: &v1pb.RowValue_StringValue{StringValue: "******"},
 			},
 		},
 		{
@@ -394,7 +395,7 @@ func TestInnerOuterMask(t *testing.T) {
 				substitution: "*",
 			},
 			want: &v1pb.RowValue{
-				Kind: &v1pb.RowValue_NullValue{},
+				Kind: &v1pb.RowValue_StringValue{StringValue: "******"},
 			},
 		},
 	}
@@ -406,20 +407,44 @@ func TestInnerOuterMask(t *testing.T) {
 	}
 }
 
-func TestMD5MaskHashesTimestamps(t *testing.T) {
+func TestInnerOuterMaskNeverReturnsAShortValue(t *testing.T) {
+	str := func(s string) *MaskData {
+		return &MaskData{Data: &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: s}}}
+	}
+	for name, tc := range map[string]struct {
+		masker *InnerOuterMasker
+		input  string
+		want   string
+	}{
+		"inner margins cover the value":    {&InnerOuterMasker{maskerType: InnerOuterMaskerTypeInner, prefixLen: 2, suffixLen: 2, substitution: "*"}, "1234", "******"},
+		"outer margins cover the value":    {&InnerOuterMasker{maskerType: InnerOuterMaskerTypeOuter, prefixLen: 2, suffixLen: 2, substitution: "#"}, "1234", "######"},
+		"empty value":                      {&InnerOuterMasker{maskerType: InnerOuterMaskerTypeInner, substitution: "*"}, "", "******"},
+		"empty substitution":               {&InnerOuterMasker{maskerType: InnerOuterMaskerTypeInner, prefixLen: 4, substitution: ""}, "1234", DefaultFullMaskSubstitution},
+		"margins overflow int32":           {&InnerOuterMasker{maskerType: InnerOuterMaskerTypeInner, prefixLen: math.MaxInt32, suffixLen: math.MaxInt32, substitution: "*"}, "1234", "******"},
+		"unknown type":                     {&InnerOuterMasker{prefixLen: 1, suffixLen: 1, substitution: "*"}, "123456", "******"},
+		"one character left to mask inner": {&InnerOuterMasker{maskerType: InnerOuterMaskerTypeInner, prefixLen: 2, suffixLen: 1, substitution: "*"}, "1234", "12*4"},
+		"one character left to keep outer": {&InnerOuterMasker{maskerType: InnerOuterMaskerTypeOuter, prefixLen: 2, suffixLen: 1, substitution: "*"}, "1234", "**3*"},
+	} {
+		require.Equal(t, tc.want, tc.masker.Mask(str(tc.input)).GetStringValue(), name)
+	}
+	nullValue := &MaskData{Data: &v1pb.RowValue{Kind: &v1pb.RowValue_NullValue{NullValue: structpb.NullValue_NULL_VALUE}}}
+	require.Equal(t, DefaultFullMaskSubstitution, (&InnerOuterMasker{maskerType: InnerOuterMaskerTypeInner}).Mask(nullValue).GetStringValue())
+}
+
+func TestSHA256MaskHashesTimestamps(t *testing.T) {
 	instant := time.Date(2024, 1, 2, 3, 4, 5, 123000000, time.UTC)
-	md5Of := func(s string) string { return fmt.Sprintf("%x", md5.Sum([]byte(s+"salt"))) }
-	masker := NewMD5Masker("salt")
+	sha256Of := func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s+"salt"))) }
+	masker := NewSHA256Masker("salt")
 
 	got := masker.Mask(&MaskData{Data: &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampValue{TimestampValue: &v1pb.RowValue_Timestamp{
 		GoogleTimestamp: timestamppb.New(instant),
 	}}}})
-	require.Equal(t, md5Of("2024-01-02 03:04:05.123000"), got.GetStringValue())
+	require.Equal(t, sha256Of("2024-01-02 03:04:05.123000"), got.GetStringValue())
 
 	got = masker.Mask(&MaskData{Data: &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampTzValue{TimestampTzValue: &v1pb.RowValue_TimestampTZ{
 		GoogleTimestamp: timestamppb.New(instant),
 		Zone:            "IST",
 		Offset:          19800,
 	}}}})
-	require.Equal(t, md5Of("2024-01-02T08:34:05.123+05:30"), got.GetStringValue())
+	require.Equal(t, sha256Of("2024-01-02T08:34:05.123+05:30"), got.GetStringValue())
 }

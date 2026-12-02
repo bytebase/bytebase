@@ -1,6 +1,5 @@
 import {
   ArrowUpRight,
-  BadgeCheck,
   CircleDot,
   ClipboardList,
   Database,
@@ -145,13 +144,11 @@ export function AgentContextualStart({
               ? CircleDot
               : page.kind === "global-masking"
                 ? Shield
-                : page.kind === "semantic-types"
+                : page.kind === "catalog-tags"
                   ? Tags
-                  : page.kind === "data-classification"
-                    ? BadgeCheck
-                    : page.kind === "masking-exemption"
-                      ? Users
-                      : Server;
+                  : page.kind === "masking-exemption"
+                    ? Users
+                    : Server;
   let heading = "";
   let suggestions: string[] = [];
   switch (page.kind) {
@@ -227,20 +224,12 @@ export function AgentContextualStart({
             t("agent.contextual-start.masking-global-exemptions"),
           ];
       break;
-    case "semantic-types":
-      heading = t("agent.contextual-start.masking-semantic-heading");
+    case "catalog-tags":
+      heading = t("agent.contextual-start.masking-tags-heading");
       suggestions = [
-        t("agent.contextual-start.masking-semantic-algorithm"),
-        t("agent.contextual-start.masking-semantic-rules"),
-        t("agent.contextual-start.masking-semantic-short-values"),
-      ];
-      break;
-    case "data-classification":
-      heading = t("agent.contextual-start.masking-classification-heading");
-      suggestions = [
-        t("agent.contextual-start.masking-classification-effect"),
-        t("agent.contextual-start.masking-classification-rules"),
-        t("agent.contextual-start.masking-classification-exemptions"),
+        t("agent.contextual-start.masking-tags-mask"),
+        t("agent.contextual-start.masking-tags-level"),
+        t("agent.contextual-start.masking-tags-rules"),
       ];
       break;
     case "masking-exemption":

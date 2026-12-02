@@ -42,6 +42,13 @@ import {
 import type { AccessUser, ExemptionGrant } from "./types";
 
 describe("parseClassificationLevel", () => {
+  test("parses the resource.tags.bb.level attribute", () => {
+    expect(parseClassificationLevel("resource.tags.bb.level <= 3")).toEqual({
+      operator: "<=",
+      value: 3,
+    });
+  });
+
   test("parses <= operator", () => {
     const result = parseClassificationLevel(
       "resource.classification_level <= 3"

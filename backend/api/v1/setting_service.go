@@ -99,6 +99,19 @@ func (s *SettingService) GetSetting(ctx context.Context, request *connect.Reques
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("setting is not available"))
 	}
 
+	// Tag definitions hold no secrets, and everyone who reads or tags a
+	// database catalog needs them, so any workspace user may read them.
+	if storeSettingName == storepb.SettingName_CATALOG_TAGS {
+		catalogTags, err := s.store.GetCatalogTagSetting(ctx, common.GetWorkspaceIDFromContext(ctx))
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get setting: %v", err))
+		}
+		return connect.NewResponse(&v1pb.Setting{
+			Name:  common.SettingNamePrefix + v1pb.Setting_CATALOG_TAGS.String(),
+			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_CatalogTags{CatalogTags: convertToV1CatalogTagSetting(catalogTags)}},
+		}), nil
+	}
+
 	var perm permission.Permission
 	switch storeSettingName {
 	case storepb.SettingName_ENVIRONMENT:
@@ -124,23 +137,7 @@ func (s *SettingService) GetSetting(ctx context.Context, request *connect.Reques
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to convert setting message: %v", err))
 	}
-	if mcpSession(ctx) {
-		stripMaskingSalts(settingMessage)
-	}
 	return connect.NewResponse(settingMessage), nil
-}
-
-// stripMaskingSalts blanks the MD5 salt of every semantic type in the setting.
-// The salt keeps MD5-masked values from being enumerated offline, so an MCP
-// session never receives it. The console still does: its semantic-type editor
-// writes the whole setting back, and the read stays as it is until updates carry
-// the stored salt forward (BOT-78).
-func stripMaskingSalts(setting *v1pb.Setting) {
-	for _, semanticType := range setting.GetValue().GetSemanticType().GetTypes() {
-		if md5 := semanticType.GetAlgorithm().GetMd5Mask(); md5 != nil {
-			md5.Salt = ""
-		}
-	}
 }
 
 // SetSetting set the setting by name.
@@ -204,7 +201,6 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 	}
 
 	var storeSettingValue proto.Message
-	var resetClassification bool
 
 	switch storeSettingName {
 	case storepb.SettingName_MCP:
@@ -280,64 +276,26 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		storeSettingValue = payload
 	case storepb.SettingName_APP_IM:
 		return s.updateAppIMSetting(ctx, request, workspaceID, user)
-	case storepb.SettingName_DATA_CLASSIFICATION:
+	case storepb.SettingName_CATALOG_TAGS:
 		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DATA_CLASSIFICATION); err != nil {
 			return nil, connect.NewError(connect.CodePermissionDenied, err)
 		}
-		payload := convertDataClassificationSetting(request.Msg.Setting.Value.GetDataClassification())
-		// it's a temporary solution to limit only 1 classification config before we support manage it in the UX.
-		if len(payload.Configs) > 1 {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("only support define 1 classification config for now"))
+		payload, err := catalogTagSettingFromRequest(request.Msg.Setting.Value.GetCatalogTags())
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		}
-		if len(payload.Configs) == 1 {
-			config := payload.Configs[0]
-			if len(config.Classification) == 0 {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("missing classification map"))
-			}
-			if len(config.Levels) == 0 {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("levels must not be empty"))
-			}
-			// Validate that level numbers are unique and consecutive starting from 1.
-			seen := make(map[int32]bool, len(config.Levels))
-			for _, level := range config.Levels {
-				if seen[level.Level] {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("duplicate level number: %d", level.Level))
-				}
-				seen[level.Level] = true
-			}
-			for i := 1; i <= len(config.Levels); i++ {
-				if !seen[int32(i)] {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("levels must be consecutive integers starting from 1, missing level %d", i))
-				}
-			}
-			// Validate that classification level references are valid.
-			for id, c := range config.Classification {
-				if c.Level != nil && (*c.Level < 1 || *c.Level > int32(len(config.Levels))) {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("classification %q references invalid level %d", id, *c.Level))
-				}
-			}
+		prev, err := s.store.GetCatalogTagSetting(ctx, workspaceID)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get catalog tag setting: %v", err))
 		}
-		resetClassification = true
+		if err := checkCatalogTagsNotInUse(ctx, s.store, workspaceID, prev, payload); err != nil {
+			var inUse *catalogTagInUseError
+			if errors.As(err, &inUse) {
+				return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+			}
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
 		storeSettingValue = payload
-	case storepb.SettingName_SEMANTIC_TYPES:
-		storeSemanticTypeSetting := convertSemanticTypeSetting(request.Msg.Setting.Value.GetSemanticType())
-		idMap := make(map[string]bool)
-		for _, tp := range storeSemanticTypeSetting.Types {
-			if tp.Title == "" {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("category title cannot be empty: %s", tp.Id))
-			}
-			if idMap[tp.Id] {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("duplicate semantic type id: %s", tp.Id))
-			}
-			m, ok := tp.GetAlgorithm().GetMask().(*storepb.Algorithm_InnerOuterMask_)
-			if ok && m.InnerOuterMask != nil {
-				if m.InnerOuterMask.Type == storepb.Algorithm_InnerOuterMask_MASK_TYPE_UNSPECIFIED {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("inner outer mask type has to be specified"))
-				}
-			}
-			idMap[tp.Id] = true
-		}
-		storeSettingValue = storeSemanticTypeSetting
 	case storepb.SettingName_AI:
 		return s.updateAISetting(ctx, request, workspaceID)
 	case storepb.SettingName_EXPORT:
@@ -446,37 +404,6 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 	})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to set setting: %v", err))
-	}
-
-	// It's a temporary solution to map the classification to all projects before we support it in the UX.
-	if resetClassification {
-		classification, err := s.store.GetDataClassificationSetting(ctx, workspaceID)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get classification setting message: %v", err))
-		}
-		var classificationID string
-		if len(classification.Configs) > 0 {
-			classificationID = classification.Configs[0].Id
-		}
-
-		projects, err := s.store.ListProjects(ctx, &store.FindProjectMessage{Workspace: workspaceID, ShowDeleted: false})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list projects with error: %v", err))
-		}
-
-		batchUpdate := []*store.UpdateProjectMessage{}
-		for _, project := range projects {
-			setting := proto.CloneOf(project.Setting)
-			setting.DataClassificationConfigId = classificationID
-			batchUpdate = append(batchUpdate, &store.UpdateProjectMessage{
-				ResourceID: project.ResourceID,
-				Workspace:  project.Workspace,
-				Setting:    setting,
-			})
-		}
-		if err = s.store.UpdateProjects(ctx, batchUpdate...); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to patch project classification with error: %v", err))
-		}
 	}
 
 	settingMessage, err := convertToSettingMessage(setting)

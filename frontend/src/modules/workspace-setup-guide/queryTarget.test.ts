@@ -45,7 +45,16 @@ describe("findGuideQueryTarget", () => {
               kind: {
                 case: "columns",
                 value: create(TableCatalog_ColumnsSchema, {
-                  columns: [{ name: "payload", semanticType: "bb.default" }],
+                  columns: [
+                    {
+                      name: "payload",
+                      tags: {
+                        "bb.semantic_type": {
+                          value: { case: "stringValue", value: "bb.sensitive" },
+                        },
+                      },
+                    },
+                  ],
                 }),
               },
             }),
@@ -106,7 +115,16 @@ describe("findGuideQueryTarget", () => {
               kind: {
                 case: "columns",
                 value: create(TableCatalog_ColumnsSchema, {
-                  columns: [{ name: "secret", semanticType: "bb.default" }],
+                  columns: [
+                    {
+                      name: "secret",
+                      tags: {
+                        "bb.semantic_type": {
+                          value: { case: "stringValue", value: "bb.sensitive" },
+                        },
+                      },
+                    },
+                  ],
                 }),
               },
             }),

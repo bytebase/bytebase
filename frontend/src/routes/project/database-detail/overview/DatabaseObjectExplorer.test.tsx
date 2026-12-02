@@ -20,17 +20,14 @@ const mocks = vi.hoisted(() => {
     routerReplace: vi.fn(() => Promise.resolve()),
     useDatabaseCatalog: vi.fn(),
     getColumnCatalog: vi.fn(() => ({
-      semanticType: "",
-      classification: "",
+      tags: {},
     })),
     getTableCatalog: vi.fn(),
     featureToRef: vi.fn(() => ({ value: true })),
     dbSchemaStore: vi.fn(),
     getOrFetchSettingByName: vi.fn(),
-    getProjectClassification: vi.fn(() => undefined),
     getDatabaseProject: vi.fn((database: { project: string }) => ({
       name: database.project,
-      dataClassificationConfigId: "classification-config",
     })),
     getDatabaseEngine: vi.fn(() => Engine.POSTGRES),
     hasIndexSizeProperty: vi.fn(() => true),
@@ -48,6 +45,7 @@ const mocks = vi.hoisted(() => {
     useProductIntro: vi.fn(),
     useTranslation: vi.fn(() => ({
       t: (key: string) => key,
+      i18n: { exists: () => false },
     })),
   };
 });
@@ -77,16 +75,15 @@ vi.mock("@/app/router", async (importOriginal) => ({
   }),
 }));
 
-// The component now reads dbSchema getters plus the former setting-store
-// methods (getProjectClassification / getOrFetchSettingByName) via the app
-// store. Merge the setting mocks into the `mocks.dbSchemaStore` shape so the
+// The component now reads dbSchema getters plus the setting-store methods
+// (getSettingByName / getOrFetchSettingByName) via the app store. Merge the setting mocks into the `mocks.dbSchemaStore` shape so the
 // test bodies' per-scenario `.mockReturnValue({ getSchemaList, ... })` calls
 // keep working without further changes.
 vi.mock("@/stores/app", () => {
   const getState = () => ({
     getOrFetchSettingByName: mocks.getOrFetchSettingByName,
-    getProjectClassification: mocks.getProjectClassification,
-    hasInstanceFeature: () => mocks.featureToRef().value,
+    hasFeature: () => mocks.featureToRef().value,
+    getSettingByName: () => undefined,
     ...((mocks.dbSchemaStore() ?? {}) as Record<string, unknown>),
   });
   return {
@@ -145,7 +142,6 @@ vi.mock("@/components/ui/input", () => ({
 }));
 
 vi.mock("./TableDetailSheet", () => ({
-  EditableClassificationCell: () => null,
   TableDetailSheet: (props: unknown) => {
     mocks.sheetProps.push(props);
     return null;
@@ -233,6 +229,7 @@ beforeEach(async () => {
   mocks.useTranslation.mockReset();
   mocks.useTranslation.mockReturnValue({
     t: (key: string) => key,
+    i18n: { exists: () => false },
   });
   mocks.getDatabaseEngine.mockReset();
   mocks.getDatabaseEngine.mockReturnValue(Engine.POSTGRES);
@@ -266,23 +263,19 @@ beforeEach(async () => {
   });
   mocks.getColumnCatalog.mockReset();
   mocks.getColumnCatalog.mockReturnValue({
-    semanticType: "",
-    classification: "",
+    tags: {},
   });
   mocks.getTableCatalog.mockReset();
   mocks.getTableCatalog.mockReturnValue({
-    classification: "",
+    tags: {},
   });
   mocks.featureToRef.mockReset();
   mocks.featureToRef.mockReturnValue({ value: true });
   mocks.getOrFetchSettingByName.mockReset();
-  mocks.getProjectClassification.mockReset();
-  mocks.getProjectClassification.mockReturnValue(undefined);
   mocks.getDatabaseProject.mockReset();
   mocks.getDatabaseProject.mockImplementation(
     (database: { project: string }) => ({
       name: database.project,
-      dataClassificationConfigId: "classification-config",
     })
   );
   mocks.hasIndexSizeProperty.mockReset();

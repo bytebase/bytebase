@@ -4,9 +4,10 @@ import {
   CEL_ATTRIBUTE_ISSUE_LABELS,
   CEL_ATTRIBUTE_REQUEST_TIME,
   CEL_ATTRIBUTE_REQUEST_UNMASK,
-  CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
   CEL_ATTRIBUTE_RESOURCE_DATABASE,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
+  CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL,
+  CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
 } from "@/utils/cel-attributes";
 import type { Factor } from "../types/factor";
 import type { Operator } from "../types/operator";
@@ -47,7 +48,8 @@ describe("buildSelectorCapabilities", () => {
   test("uses the field value types and literal shapes supported by the selector", () => {
     const capabilities = JSON.parse(
       buildSelectorCapabilities([
-        CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
+        CEL_ATTRIBUTE_RESOURCE_TAG_LEVEL,
+        CEL_ATTRIBUTE_RESOURCE_TAG_SEMANTIC_TYPE,
         CEL_ATTRIBUTE_REQUEST_UNMASK,
         CEL_ATTRIBUTE_REQUEST_TIME,
       ])
@@ -55,17 +57,28 @@ describe("buildSelectorCapabilities", () => {
 
     expect(capabilities.fields).toEqual([
       {
-        name: "resource.classification_level",
+        name: "resource.tags.bb.level",
         valueType: "integer",
         templates: [
-          "resource.classification_level == 0",
-          "resource.classification_level != 0",
-          "resource.classification_level < 0",
-          "resource.classification_level <= 0",
-          "resource.classification_level >= 0",
-          "resource.classification_level > 0",
-          "resource.classification_level in [0]",
-          "!(resource.classification_level in [0])",
+          "resource.tags.bb.level == 0",
+          "resource.tags.bb.level != 0",
+          "resource.tags.bb.level < 0",
+          "resource.tags.bb.level <= 0",
+          "resource.tags.bb.level >= 0",
+          "resource.tags.bb.level > 0",
+          "resource.tags.bb.level in [0]",
+          "!(resource.tags.bb.level in [0])",
+        ],
+      },
+      {
+        name: "resource.tags.bb.semantic_type",
+        valueType: "string",
+        templates: [
+          'resource.tags.bb.semantic_type == "value"',
+          'resource.tags.bb.semantic_type != "value"',
+          'resource.tags.bb.semantic_type in ["value"]',
+          '!(resource.tags.bb.semantic_type in ["value"])',
+          'resource.tags.bb.semantic_type != ""',
         ],
       },
       {

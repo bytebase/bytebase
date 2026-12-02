@@ -8,10 +8,9 @@ import {
   PROJECT_V1_ROUTE_PLAN_DETAIL,
   PROJECT_V1_ROUTE_PLAN_ROLLOUT,
   PROJECT_V1_ROUTE_PLAN_ROLLOUT_TASK,
-  WORKSPACE_ROUTE_DATA_CLASSIFICATION,
+  WORKSPACE_ROUTE_CATALOG_TAGS,
   WORKSPACE_ROUTE_GLOBAL_MASKING,
   WORKSPACE_ROUTE_MY_ISSUES,
-  WORKSPACE_ROUTE_SEMANTIC_TYPES,
 } from "@/app/router/handles";
 import {
   getProjectSetupSteps,
@@ -346,11 +345,17 @@ export function normalizeAgentHandoff(raw: unknown): AgentHandoff | undefined {
   if (!isRecord(raw)) return undefined;
   if (
     Object.keys(raw).length === 1 &&
-    (raw.kind === "open-global-masking" ||
-      raw.kind === "open-semantic-types" ||
-      raw.kind === "open-data-classification")
+    (raw.kind === "open-global-masking" || raw.kind === "open-catalog-tags")
   ) {
     return { kind: raw.kind };
+  }
+  // Stored chats keep the targets of the two pages CATALOG_TAGS replaced.
+  if (
+    Object.keys(raw).length === 1 &&
+    (raw.kind === "open-semantic-types" ||
+      raw.kind === "open-data-classification")
+  ) {
+    return { kind: "open-catalog-tags" };
   }
   if (raw.kind === "open-project-masking-exemptions") {
     return Object.keys(raw).length === 2 && resourceId(raw.project, "projects")
@@ -433,11 +438,8 @@ export function resolveAgentHandoffRoute(
   if (handoff.kind === "open-global-masking") {
     return { name: WORKSPACE_ROUTE_GLOBAL_MASKING };
   }
-  if (handoff.kind === "open-semantic-types") {
-    return { name: WORKSPACE_ROUTE_SEMANTIC_TYPES };
-  }
-  if (handoff.kind === "open-data-classification") {
-    return { name: WORKSPACE_ROUTE_DATA_CLASSIFICATION };
+  if (handoff.kind === "open-catalog-tags") {
+    return { name: WORKSPACE_ROUTE_CATALOG_TAGS };
   }
   if (handoff.kind === "open-project-masking-exemptions") {
     return {

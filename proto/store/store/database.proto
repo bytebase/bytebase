@@ -50,6 +50,17 @@ message DatabaseConfig {
 
   // The schema_configs is the list of configs for schemas in a database.
   repeated SchemaCatalog schemas = 2;
+
+  // The tags attached to the database, keyed by tag key.
+  map<string, TagValue> tags = 4;
+}
+
+// TagValue is the value of a catalog tag.
+message TagValue {
+  oneof value {
+    string string_value = 1;
+    int32 int_value = 2;
+  }
 }
 
 message SchemaCatalog {
@@ -59,10 +70,14 @@ message SchemaCatalog {
 
   // The table_configs is the list of configs for tables in a schema.
   repeated TableCatalog tables = 2;
+
+  // The tags attached to the schema, keyed by tag key.
+  map<string, TagValue> tags = 3;
 }
 
 message TableCatalog {
-  reserved 4 to 6;
+  reserved 3 to 6;
+  reserved "classification";
   // The name of the table.
   string name = 1;
 
@@ -71,19 +86,25 @@ message TableCatalog {
 
   optional ObjectSchema object_schema = 7;
 
-  string classification = 3;
+  // The tags attached to the table, keyed by tag key.
+  map<string, TagValue> tags = 8;
 }
 
 message ColumnCatalog {
+  reserved 2, 4;
+  reserved "semantic_type", "classification";
+
   // The name of the column.
   string name = 1;
-
-  string semantic_type = 2;
 
   // The user labels for a column.
   map<string, string> labels = 3;
 
-  string classification = 4;
+  // The tags attached to the column, keyed by tag key:
+  // - "bb.semantic_type": string_value, a semantic type ID (columns only).
+  // - "bb.level": int_value, a sensitivity level.
+  // - "<custom_key>": string_value, one of the custom tag's allowed values.
+  map<string, TagValue> tags = 6;
 
   optional ObjectSchema object_schema = 5;
 }

@@ -28,16 +28,16 @@ test("does not instruct SQL turns to inspect live editor or DOM state", () => {
 
 test("composes permission-aware masking choices and custom type draft guidance", () => {
   const prompt = buildPromptWithMaskingGuidance(
-    { path: "/semantic-types", title: "Semantic Types" },
+    { path: "/catalog-tags", title: "Catalog Tags" },
     ["rule", "semantic-type"]
   );
   expect(prompt).toContain("ask_masking_semantic_type()");
   expect(prompt).toContain("ask_masking_rule_scope");
   expect(prompt).toContain("prepare_semantic_type_draft");
   expect(prompt).toContain("draft-semantic-type");
-  expect(prompt).toContain(
-    "Duplicate titles and equivalent masking configurations are allowed"
-  );
+  expect(prompt).toContain("Duplicate titles are allowed");
+  expect(prompt).toContain("it never selects an algorithm");
+  expect(prompt).toContain("When the masking algorithm is unresolved");
   expect(prompt).toContain("verify its actual saved ID");
   expect(prompt).not.toContain("ordinary choices such as full/partial masking");
   expect(prompt).not.toContain(
@@ -522,9 +522,11 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain("synthetic values only");
     expect(prompt).toMatch(/never read or query real row values/i);
     expect(prompt).toContain(
-      "Never change saved masking rules, semantic types, classifications, catalog metadata, or exemptions via APIs or DOM actions"
+      "Never change saved masking rules, catalog tags, or exemptions via APIs or DOM actions"
     );
-    expect(prompt).toContain("prefix and suffix cover the whole value");
+    expect(prompt).toContain(
+      "A value no longer than prefix plus suffix is replaced whole"
+    );
     expect(prompt).toContain("Inner Mask masks the interior");
     expect(prompt).toContain("Outer Mask masks prefix/suffix");
     expect(prompt).toContain("target user or role");
@@ -545,7 +547,7 @@ describe("buildSystemPrompt", () => {
       expect(prompt).toMatch(/call get_masking_overview/i);
       expect(prompt).toContain("even from a workspace or project chat");
       expect(prompt).toContain(
-        "before settings/access claims, selecting an existing semantic type, or setup"
+        "before settings/access claims, selecting an existing semantic type or level, or setup"
       );
       expect(prompt).toContain("exact missing permissions and resource scope");
       expect(prompt).toContain("Block only that step and its dependent steps");
@@ -574,7 +576,7 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain('get_skill(name="data-masking", section="rule")');
     expect(prompt).toMatch(/call get_masking_overview/i);
     expect(prompt).toContain("Never change saved masking rules");
-    expect(prompt).toContain("catalog metadata");
+    expect(prompt).toContain("database catalog tags");
   });
 
   test("keeps project guidance when the selected project differs from the workspace chat", () => {

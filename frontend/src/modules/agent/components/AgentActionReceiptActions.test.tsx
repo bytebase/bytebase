@@ -19,7 +19,7 @@ vi.mock("@/stores/app", () => {
   useAppStore.getState = () => mocks.app;
   return {useAppStore};
 });
-const receipt = createMaskingRuleActionReceipt("workspaces/demo/policies/MASKING_RULE", create(MaskingRulePolicy_MaskingRuleSchema, {id: "rule-1", semanticType: "ssn", condition: {title: "Saved title", expression: "true"}}), "draft-1", 100)!;
+const receipt = createMaskingRuleActionReceipt("workspaces/demo/policies/MASKING_RULE", create(MaskingRulePolicy_MaskingRuleSchema, {id: "rule-1", algorithm: {mask: {case: "fullMask", value: {substitution: "*"}}}, condition: {title: "Saved title", expression: "true"}}), "draft-1", 100)!;
 beforeEach(() => {
   vi.clearAllMocks();
   const message = {id: "message-1", metadata: {actions: [{kind: "draft-masking-rule", draftId: "draft-1"}], actionReceipts: [receipt]}};

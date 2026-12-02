@@ -202,7 +202,7 @@ func TestUpsertDBSchemaKeepsCatalogConfig(t *testing.T) {
 	require.True(t, stored)
 
 	config := &storepb.DatabaseConfig{
-		Schemas: []*storepb.SchemaCatalog{{Name: "public", Tables: []*storepb.TableCatalog{{Name: "t", Classification: "1-1"}}}},
+		Schemas: []*storepb.SchemaCatalog{{Name: "public", Tables: []*storepb.TableCatalog{{Name: "t", Tags: levelTag(2)}}}},
 	}
 	require.NoError(t, s.UpdateDBSchema(ctx, "instance-a", "db", &store.UpdateDBSchemaMessage{Config: config}))
 
@@ -212,7 +212,45 @@ func TestUpsertDBSchemaKeepsCatalogConfig(t *testing.T) {
 
 	schema, err := s.GetDBSchema(ctx, &store.FindDBSchemaMessage{Workspace: "default", InstanceID: "instance-a", DatabaseName: "db"})
 	require.NoError(t, err)
-	require.Equal(t, "1-1", schema.GetConfig().GetSchemas()[0].GetTables()[0].GetClassification())
+	require.Equal(t, int32(2), schema.GetConfig().GetSchemas()[0].GetTables()[0].GetTags()["bb.level"].GetIntValue())
+}
+
+func TestUpdateDBSchemaBeforeFirstSync(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, `
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default');
+	`)
+	ctx, s := fixture.ctx, fixture.store
+	_, err := s.UpsertDatabase(ctx, &store.DatabaseMessage{
+		ProjectID:    "default",
+		InstanceID:   "instance-a",
+		DatabaseName: "db",
+		Metadata:     &storepb.DatabaseMetadata{},
+	})
+	require.NoError(t, err)
+
+	config := &storepb.DatabaseConfig{Tags: levelTag(3)}
+	require.NoError(t, s.UpdateDBSchema(ctx, "instance-a", "db", &store.UpdateDBSchemaMessage{Config: config}))
+
+	schema, err := s.GetDBSchema(ctx, &store.FindDBSchemaMessage{Workspace: "default", InstanceID: "instance-a", DatabaseName: "db"})
+	require.NoError(t, err)
+	require.NotNil(t, schema)
+	require.False(t, schema.IsSynced())
+	require.Equal(t, int32(3), schema.GetConfig().GetTags()["bb.level"].GetIntValue())
+
+	stored, err := s.UpsertDBSchema(ctx, "instance-a", "db", schemaWithTable("t"), []byte("t"), time.Now())
+	require.NoError(t, err)
+	require.True(t, stored)
+
+	schema, err = s.GetDBSchema(ctx, &store.FindDBSchemaMessage{Workspace: "default", InstanceID: "instance-a", DatabaseName: "db"})
+	require.NoError(t, err)
+	require.True(t, schema.IsSynced())
+	require.Equal(t, int32(3), schema.GetConfig().GetTags()["bb.level"].GetIntValue())
+	require.NotNil(t, schema.GetSchemaMetadata("public").GetTable("t"))
+}
+
+func levelTag(level int32) map[string]*storepb.TagValue {
+	return map[string]*storepb.TagValue{"bb.level": {Value: &storepb.TagValue_IntValue{IntValue: level}}}
 }
 
 func schemaWithTable(table string) *metadatapb.DatabaseSchemaMetadata {

@@ -1,4 +1,6 @@
+import { fromJson } from "@bufbuild/protobuf";
 import i18n from "@/lib/i18n";
+import { MaskingRulePolicy_MaskingRuleSchema } from "@/types/proto-es/v1/org_policy_service_pb";
 import {
   decodeAccessGrantActionReceipt,
   getActionReceiptStatus,
@@ -6,6 +8,7 @@ import {
 } from "./actionReceipt";
 import { type AgentApiAttempt, isAgentApiAttemptUncertain } from "./apiAttempt";
 import { parseCallApiResult } from "./callApiResult";
+import { summarizeMaskingAlgorithm } from "./maskingAlgorithm";
 import { isCanonicalQueryMaskingQuestion } from "./queryFollowUpQuestions";
 import {
   formatOutboundResourceReference,
@@ -96,7 +99,9 @@ const summarizeActionReceipt = (
     summary.policy = text(receipt.policy);
     if (receipt.kind === "masking-rule") {
       summary.ruleId = text(receipt.rule.id as string);
-      summary.semanticType = text(receipt.rule.semanticType as string);
+      summary.algorithm = summarizeMaskingAlgorithm(
+        fromJson(MaskingRulePolicy_MaskingRuleSchema, receipt.rule).algorithm
+      )?.kind;
     } else {
       summary.memberCount = (receipt.exemption.members as unknown[]).length;
       summary.configurationMatchOnly = true;

@@ -1,8 +1,7 @@
 import i18n from "@/lib/i18n";
 import { useAppStore } from "@/stores/app";
 import { State } from "@/types/proto-es/v1/common_pb";
-import { getSemanticTypeListWithBuiltins } from "@/types/semanticTypes";
-import { readSemanticTypeSetting } from "../semanticTypeSetting";
+import { readCatalogTagSetting } from "../catalogTagSetting";
 import type { AgentAskUserOption } from "../types";
 import { getMaskingSetup } from "./maskingSetup";
 import { validateResourceChoices } from "./resourceChoices";
@@ -177,17 +176,12 @@ export async function getMaskingSemanticTypeChoices(
   const check = contextGuard(context);
   const setup = await getMaskingSetup({ workspaceName: context.workspaceName });
   check();
-  const step = setup.steps.find((item) => item.id === "semantic-types");
-  requireAccess(step?.readAccess, "semantic-types");
+  const step = setup.steps.find((item) => item.id === "catalog-tags");
+  requireAccess(step?.readAccess, "catalog-tags");
   if (setup.features.masking !== "available")
     throw new Error("The masking feature is unavailable or unverified.");
-  const { setting } = await readSemanticTypeSetting();
+  const types = (await readCatalogTagSetting()).semanticTypes;
   check();
-  if (setting.value?.value.case !== "semanticType")
-    throw new Error("The semantic types setting is unavailable.");
-  const types = getSemanticTypeListWithBuiltins(
-    setting.value.value.value.types
-  );
   const seen = new Set<string>();
   const choices: AgentAskUserOption[] = types.map((type) => {
     if (!type.id || seen.has(type.id))
@@ -199,7 +193,10 @@ export async function getMaskingSemanticTypeChoices(
       ...(type.description ? { description: type.description } : {}),
     };
   });
-  if (step?.configure.status === "allowed")
+  if (
+    step?.configure.status === "allowed" &&
+    setup.features.classification === "available"
+  )
     choices.push({
       label: i18n.t("agent.masking.semantic-type-choice.create"),
       value: "action:create-semantic-type",

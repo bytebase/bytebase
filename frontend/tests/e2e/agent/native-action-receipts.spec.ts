@@ -51,7 +51,7 @@ for (const kind of ["masking-rule", "masking-exemption"] as const) {
       provider.respond(tool("masking-guide", "get_skill", { name: "data-masking", section: isRule ? "rule" : "exemption" }));
       provider.respond(tool("masking-draft", isRule ? "prepare_masking_rule_draft" : "prepare_masking_exemption_draft", isRule ? {
         title: "Receipt E2E masking rule",
-        semanticType: "bb.default",
+        algorithm: { kind: "full-mask" },
         condition: 'resource.column_name == "email"',
         scope: { kind: "workspace" },
       } : {

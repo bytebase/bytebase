@@ -370,6 +370,50 @@ export class BytebaseApiClient {
     );
   }
 
+  // Puts rules ahead of the workspace masking rules (first match wins) and
+  // returns a function that restores the rules that were there before.
+  async prependMaskingRules(rules: unknown[]): Promise<() => Promise<void>> {
+    const { workspace } = await this.getActuatorInfo();
+    const existing = (await this.getPolicy(`${workspace}/policies/masking_rule`)) as {
+      maskingRulePolicy?: { rules?: unknown[] };
+    } | null;
+    const previous = existing?.maskingRulePolicy?.rules ?? [];
+    const write = (next: unknown[]) =>
+      this.upsertPolicy(workspace, "masking_rule", {
+        type: "MASKING_RULE",
+        enforce: true,
+        maskingRulePolicy: { rules: next },
+      });
+    await write([...rules, ...previous]);
+    return async () => {
+      await write(previous);
+    };
+  }
+
+  // Adds a custom semantic type to settings/CATALOG_TAGS and returns a function
+  // that restores the previous definitions. The server refuses the restore while
+  // a catalog still attaches the type, so clear those tags first.
+  async addSemanticType(semanticType: {
+    id: string;
+    title: string;
+    description?: string;
+  }): Promise<() => Promise<void>> {
+    const current = (await this.getSetting("CATALOG_TAGS"))?.value as {
+      catalogTags?: Record<string, unknown>;
+    } | undefined;
+    const previous = current?.catalogTags ?? {};
+    const types = (previous.semanticTypes as { id: string }[] | undefined) ?? [];
+    const write = (catalogTags: Record<string, unknown>) =>
+      this.upsertSetting("CATALOG_TAGS", { catalogTags }, "value.catalog_tags");
+    await write({
+      ...previous,
+      semanticTypes: [...types.filter(({ id }) => id !== semanticType.id), semanticType],
+    });
+    return async () => {
+      await write(previous);
+    };
+  }
+
   async deletePolicy(parent: string, policyType: string) {
     try { await this.request<unknown>("DELETE", `/v1/${parent}/policies/${policyType}`); } catch { /* ignore */ }
   }
@@ -965,10 +1009,6 @@ export class BytebaseApiClient {
       // who creates and approves a plan-backed issue needs both.
       allowSelfApproval?: boolean;
       allowLastPlanEditorApproval?: boolean;
-      // DATA_CLASSIFICATION config id the project uses. Must reference a config
-      // already defined in the DATA_CLASSIFICATION setting (UpdateProject
-      // validates it exists).
-      dataClassificationConfigId?: string;
       // How many times the driver re-runs the sheet's execution after a
       // lock-timeout failure, inside the same task run (0 disables retries).
       executionRetryPolicy?: { maximumRetries?: number };
@@ -1011,10 +1051,6 @@ export class BytebaseApiClient {
     if (settings.allowLastPlanEditorApproval !== undefined) {
       fields.push("allow_last_plan_editor_approval");
       body.allowLastPlanEditorApproval = settings.allowLastPlanEditorApproval;
-    }
-    if (settings.dataClassificationConfigId !== undefined) {
-      fields.push("data_classification_config_id");
-      body.dataClassificationConfigId = settings.dataClassificationConfigId;
     }
     if (settings.executionRetryPolicy !== undefined) {
       fields.push("execution_retry_policy");
