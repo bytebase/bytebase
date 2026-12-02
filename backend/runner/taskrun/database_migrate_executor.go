@@ -832,6 +832,7 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		ListDatabaseNamesFunc:        buildListDatabaseNamesFunc(exec.store),
 		ListReferencingDatabasesFunc: exec.store.ListDatabasesWithCrossDatabaseForeignKeys,
 		IsCaseSensitive:              store.IsObjectCaseSensitive(instance),
+		CaseSensitiveDatabaseNames:   store.IsDatabaseNameCaseSensitive(instance),
 		DatabaseName:                 database.DatabaseName,
 	}
 	if database.Engine == storepb.Engine_ORACLE {

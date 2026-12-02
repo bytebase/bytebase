@@ -66,6 +66,35 @@ func TestCountAffectedTableRows(t *testing.T) {
 	}
 }
 
+func TestCountAffectedTableRowsMSSQLDatabaseNameCase(t *testing.T) {
+	// A SQL Server matches database names by the server collation, whatever
+	// the reviewed database's own collation is.
+	for _, tc := range []struct {
+		name                             string
+		databaseCaseSensitive            bool
+		serverDatabaseNamesCaseSensitive bool
+		want                             int64
+	}{
+		{"case_insensitive_server_case_sensitive_database", true, false, 1_000_000},
+		{"case_sensitive_server_case_insensitive_database", false, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			metadata := NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+				Name:               "db",
+				CaseSensitiveNames: tc.databaseCaseSensitive,
+				Schemas: []*metadatapb.SchemaMetadata{{
+					Name:   "dbo",
+					Tables: []*metadatapb.TableMetadata{{Name: "t", RowCount: 1_000_000}},
+				}},
+			}, nil, nil, storepb.Engine_MSSQL, false)
+			metadata.SetDatabaseNameCaseSensitive(tc.serverDatabaseNamesCaseSensitive)
+			changedResources := NewChangedResources(metadata)
+			changedResources.AddTable("DB", "dbo", &storepb.ChangedResourceTable{Name: "t"}, true)
+			require.Equal(t, tc.want, changedResources.CountAffectedTableRows())
+		})
+	}
+}
+
 func TestBuildTableRows(t *testing.T) {
 	changedResources := NewChangedResources(newChangedResourcesTestMetadata(storepb.Engine_POSTGRES))
 	changedResources.AddTable("db", "public", &storepb.ChangedResourceTable{Name: "t"}, false)
