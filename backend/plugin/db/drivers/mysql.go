@@ -2,85 +2,99 @@ package drivers
 
 import (
 	"context"
+	"crypto/tls"
 
-	"github.com/pkg/errors"
-
+	dorisdriver "github.com/bytebase/omni/doris/driver"
 	odriver "github.com/bytebase/omni/driver"
-	mysqld "github.com/bytebase/omni/mysql/driver"
+	mariadbdriver "github.com/bytebase/omni/mariadb/driver"
+	mysqldriver "github.com/bytebase/omni/mysql/driver"
+	oceanbasedriver "github.com/bytebase/omni/oceanbase/driver"
+	starrocksdriver "github.com/bytebase/omni/starrocks/driver"
+	tidbdriver "github.com/bytebase/omni/tidb/driver"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
 
-var mysqlSpec = mysqlFamilySpec(func(ctx context.Context, cfg odriver.Config) (odriver.Driver, error) {
-	return mysqld.Open(ctx, cfg)
-}, mysqld.ExplainFormats())
+var (
+	mysqlSpec = spec{
+		explainFormats: mysqldriver.ExplainFormats(),
+		config:         mysqlConfig,
+		open:           opener(mysqldriver.Open),
+		passIsolation:  true,
+		noRetries:      true,
+	}
+	mariadbSpec = spec{
+		explainFormats: mariadbdriver.ExplainFormats(),
+		config:         mysqlConfig,
+		open:           opener(mariadbdriver.Open),
+		passIsolation:  true,
+	}
+	oceanbaseSpec = spec{
+		explainFormats: oceanbasedriver.ExplainFormats(),
+		config:         mysqlConfig,
+		open:           opener(oceanbasedriver.Open),
+		passIsolation:  true,
+	}
+	tidbSpec = spec{
+		explainFormats: tidbdriver.ExplainFormats(),
+		config:         tidbConfig,
+		open:           opener(tidbdriver.Open),
+	}
+	dorisSpec = spec{
+		explainFormats: dorisdriver.ExplainFormats(),
+		config:         mysqlProtocolConfig,
+		open:           opener(dorisdriver.Open),
+	}
+	starrocksSpec = spec{
+		explainFormats: starrocksdriver.ExplainFormats(),
+		config:         mysqlProtocolConfig,
+		open:           opener(starrocksdriver.Open),
+	}
+)
 
-// mysqlFamilySpec is the spec MySQL and MariaDB share: the same data source
-// paths (Cloud SQL IAM, RDS IAM, SSH and TLS).
-func mysqlFamilySpec(open func(context.Context, odriver.Config) (odriver.Driver, error), explainFormats []string) spec {
-	return spec{
-		explainFormats: explainFormats,
-		open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
-			cfg, err := mysqlFamilyConfig(ctx, d, config)
-			if err != nil {
-				return nil, err
-			}
-			return open(ctx, cfg)
-		},
-		adapter: util.AdapterOptions{WithInstanceMetadata: true},
-		// CreateDatabase and MaximumRetries are not passed: mapping them would
-		// change a create-database script's transaction shape and retry a script
-		// the product does not retry.
-		execute: util.ExecuteConfig{
-			ParseTransactionDirective: true,
-			PassIsolation:             true,
-		},
-		query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-			queryOpts := util.OmniQueryOptions(queryContext, false)
-			// The product reads a zero cap as "no rows", and the contract reads
-			// it as "no cap".
-			queryOpts.MaxResultBytes = util.PositiveMaxResultBytes(queryContext.MaximumSQLResultSize)
-			return d.QueryHeldConn(ctx, statement, queryOpts, util.SessionQueryOptions{}, util.QueryResultOptions{})
-		},
+// mysqlConfig adds the cloud IAM logins to tidbConfig.
+func mysqlConfig(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Config, error) {
+	cfg := baseConfig(config)
+	cfg.ApplicationName = "bytebase"
+	cfg.Params = extraParams(config)
+	switch config.DataSource.GetAuthenticationType() {
+	case storepb.DataSource_GOOGLE_CLOUD_SQL_IAM:
+		err := d.cloudSQLDial(ctx, config, &cfg)
+		return cfg, err
+	case storepb.DataSource_AWS_RDS_IAM:
+		token, err := util.RDSAuthToken(ctx, config)
+		if err != nil {
+			return cfg, err
+		}
+		tlsConfig, err := util.RDSTLSConfig(ctx, config.DataSource)
+		if err != nil {
+			return cfg, err
+		}
+		cfg.Password = token
+		cfg.TLS = func(string) (*tls.Config, error) { return tlsConfig, nil }
+		cfg.Params["allowCleartextPasswords"] = "true"
+		return cfg, nil
+	default:
+		return tidbConfig(ctx, d, config)
 	}
 }
 
-func mysqlFamilyConfig(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Config, error) {
-	dataSource := config.DataSource
-	if dataSource == nil {
-		return odriver.Config{}, errors.New("a data source is required")
+// tidbConfig is mysqlProtocolConfig with the data source's extra parameters.
+func tidbConfig(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Config, error) {
+	cfg, err := mysqlProtocolConfig(ctx, d, config)
+	cfg.Params = extraParams(config)
+	return cfg, err
+}
+
+func mysqlProtocolConfig(_ context.Context, d *Driver, config db.ConnectionConfig) (odriver.Config, error) {
+	cfg := baseConfig(config)
+	cfg.ApplicationName = "bytebase"
+	if err := d.tunnel(config.DataSource, &cfg, false); err != nil {
+		return cfg, err
 	}
-	cfg := odriver.Config{
-		Host:            dataSource.Host,
-		Port:            dataSource.Port,
-		Database:        config.ConnectionContext.DatabaseName,
-		User:            dataSource.Username,
-		Password:        config.Password,
-		ApplicationName: "bytebase",
-		EngineVersion:   config.ConnectionContext.EngineVersion,
-		Params:          dataSource.GetExtraConnectionParameters(),
-	}
-	switch dataSource.GetAuthenticationType() {
-	case storepb.DataSource_GOOGLE_CLOUD_SQL_IAM:
-		if _, err := util.SetupCloudSQLDial(ctx, config, &cfg, &d.OmniAdapter); err != nil {
-			return odriver.Config{}, err
-		}
-	case storepb.DataSource_AWS_RDS_IAM:
-		if err := util.ConfigureRDSMySQLIAM(ctx, config, &cfg); err != nil {
-			return odriver.Config{}, err
-		}
-	default:
-		if err := util.SetupSSHDial(dataSource, &cfg, &d.OmniAdapter, false); err != nil {
-			return odriver.Config{}, err
-		}
-		tlsFn, err := util.SQLStaticTLSFunc(dataSource)
-		if err != nil {
-			return odriver.Config{}, err
-		}
-		cfg.TLS = tlsFn
-	}
-	return cfg, nil
+	var err error
+	cfg.TLS, err = staticTLS(config.DataSource)
+	return cfg, err
 }

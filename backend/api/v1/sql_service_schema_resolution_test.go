@@ -20,6 +20,9 @@ import (
 func TestSchemaForWriteTargetResolution(t *testing.T) {
 	t.Parallel()
 	const dbName = "ORADB"
+	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+		Schemas: []*metadatapb.SchemaMetadata{{Name: "other_schema"}},
+	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true /* caseSensitive */)
 	tests := []struct {
 		name          string
 		engine        storepb.Engine
@@ -27,6 +30,7 @@ func TestSchemaForWriteTargetResolution(t *testing.T) {
 		want          string
 	}{
 		{"postgres with request schema resolves to it", storepb.Engine_POSTGRES, "other_schema", "other_schema"},
+		{"postgres with a request schema that is missing is unknowable → sentinel", storepb.Engine_POSTGRES, "missing", unresolvedSchemaSentinel},
 		{"postgres without request schema is unknowable ($user/public) → sentinel", storepb.Engine_POSTGRES, "", unresolvedSchemaSentinel},
 		{"mssql is always sentinel (login default_schema; never trust a request schema)", storepb.Engine_MSSQL, "ignored", unresolvedSchemaSentinel},
 		{"oracle pins CURRENT_SCHEMA to the database name", storepb.Engine_ORACLE, "", dbName},
@@ -43,32 +47,7 @@ func TestSchemaForWriteTargetResolution(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, tc.want, schemaForWriteTargetResolution(tc.engine, dbName, tc.requestSchema))
-		})
-	}
-}
-
-func TestPostgresWriteTargetSchemaForRequest(t *testing.T) {
-	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
-		Schemas: []*metadatapb.SchemaMetadata{
-			{Name: "app"},
-			{Name: "public"},
-		},
-	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true /* caseSensitive */)
-
-	tests := []struct {
-		name          string
-		requestSchema string
-		want          string
-	}{
-		{"selected schema exists", "app", "app"},
-		{"selected public schema exists", "public", "public"},
-		{"selected schema is missing", "missing", unresolvedSchemaSentinel},
-		{"empty selected schema is unknowable", "", unresolvedSchemaSentinel},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, postgresWriteTargetSchemaForRequest(tc.requestSchema, dbMeta))
+			require.Equal(t, tc.want, schemaForWriteTargetResolution(tc.engine, dbName, tc.requestSchema, dbMeta))
 		})
 	}
 }
@@ -137,7 +116,7 @@ func TestMSSQLDMLWriteTargetGrantConditions(t *testing.T) {
 		stmts, err := parserbase.ParseStatements(storepb.Engine_MSSQL, statement)
 		require.NoError(t, err, statement)
 		changeSummary, err := parserbase.ExtractChangedResources(storepb.Engine_MSSQL, "db",
-			schemaForWriteTargetResolution(storepb.Engine_MSSQL, "db", ""), dbMeta, parserbase.ExtractASTs(stmts), statement)
+			schemaForWriteTargetResolution(storepb.Engine_MSSQL, "db", "", dbMeta), dbMeta, parserbase.ExtractASTs(stmts), statement)
 		require.NoError(t, err, statement)
 		return writeTargetsFromChangeSummary(changeSummary)
 	}

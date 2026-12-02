@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	omnicassandra "github.com/bytebase/omni/cassandra/driver"
+	cassandradriver "github.com/bytebase/omni/cassandra/driver"
 	odriver "github.com/bytebase/omni/driver"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -14,55 +14,27 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
-
-	// Registers the Cassandra splitter cassandraQuery splits through.
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/cassandra"
 )
 
 var cassandraSpec = spec{
-	explainFormats: omnicassandra.ExplainFormats(),
-	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
-		dataSource := config.DataSource
-		addrs := []string{cassandraAddress(dataSource.Host, dataSource.Port)}
-		for _, addr := range dataSource.AdditionalAddresses {
-			addrs = append(addrs, cassandraAddress(addr.Host, addr.Port))
-		}
-		cfg := odriver.Config{
-			Host:          strings.Join(addrs, ","),
-			Port:          dataSource.Port,
-			Database:      config.ConnectionContext.DatabaseName,
-			User:          dataSource.Username,
-			Password:      config.Password,
-			TLS:           util.HostTLSFunc(dataSource),
-			EngineVersion: config.ConnectionContext.EngineVersion,
-		}
-		if err := util.SetupSSHDial(dataSource, &cfg, &d.OmniAdapter, true); err != nil {
-			return nil, err
-		}
-		return omnicassandra.Open(ctx, cfg)
-	},
-	query: cassandraQuery,
+	explainFormats: cassandradriver.ExplainFormats(),
+	config:         cassandraConfig,
+	open:           opener(cassandradriver.Open),
+	query:          cassandraQuery,
 }
 
-var cassandraQueryResultOptions = util.QueryResultOptions{
-	SkipPlan:      true,
-	TruncatedWins: true,
-	ConvertValue: func(value odriver.Value) *v1pb.RowValue {
-		switch value.Kind {
-		case odriver.Null:
-			return util.NullRowValue
-		case odriver.Structured:
-			return jsonValue(value)
-		case odriver.Bool, odriver.Bytes, odriver.Float32, odriver.Float64,
-			odriver.Int32, odriver.Int64, odriver.Uint32, odriver.Uint64,
-			odriver.String, odriver.Timestamp, odriver.TimestampTZ:
-			return util.OmniRowValue(value)
-		default:
-			return printedValue(value)
-		}
-	},
+func cassandraConfig(_ context.Context, d *Driver, config db.ConnectionConfig) (odriver.Config, error) {
+	ds := config.DataSource
+	cfg := baseConfig(config)
+	addresses := []string{cassandraAddress(ds.GetHost(), ds.GetPort())}
+	for _, addr := range ds.GetAdditionalAddresses() {
+		addresses = append(addresses, cassandraAddress(addr.Host, addr.Port))
+	}
+	cfg.Host = strings.Join(addresses, ",")
+	cfg.TLS = hostTLS(ds)
+	err := d.tunnel(ds, &cfg, true)
+	return cfg, err
 }
 
 // cassandraQuery runs a read-only script, one result per statement, and stops
@@ -73,46 +45,32 @@ func cassandraQuery(ctx context.Context, d *Driver, rawStatement string, queryCo
 		return nil, errors.Wrapf(err, "failed to split sql")
 	}
 	var results []*v1pb.QueryResult
-	err = d.QueryEphemeral(ctx, func(session odriver.Session) error {
-		queryOpts := odriver.QueryOptions{
-			Limit:          queryContext.Limit,
-			MaxResultBytes: queryContext.MaximumSQLResultSize,
+	for _, stmt := range stmts {
+		if stmt.Empty {
+			continue
 		}
-	statements:
-		for _, stmt := range stmts {
-			if stmt.Empty {
-				continue
-			}
-			startTime := time.Now()
-			if _, _, err := base.ValidateSQLForEditor(storepb.Engine_CASSANDRA, stmt.Text); err != nil {
-				results = append(results, &v1pb.QueryResult{
-					Statement: stmt.Text,
-					Latency:   durationpb.New(time.Since(startTime)),
-					Error:     connect.NewError(connect.CodeInvalidArgument, errors.Errorf("support Cassandra SELECT statement only, err: %s", err.Error())).Error(),
-				})
-				break statements
-			}
-			stmtResults, err := session.Query(ctx, stmt.Text, queryOpts)
-			if err != nil {
-				results = append(results, &v1pb.QueryResult{
-					Statement: stmt.Text,
-					Latency:   durationpb.New(time.Since(startTime)),
-					Error:     err.Error(),
-				})
-				break statements
-			}
-			for _, stmtResult := range stmtResults {
-				result := util.OmniResultToQueryResultWith(stmtResult, queryContext.MaximumSQLResultSize, cassandraQueryResultOptions)
-				results = append(results, result)
-				if result.Error != "" {
-					break statements
-				}
+		startTime := time.Now()
+		var stmtResults []*odriver.Result
+		_, _, err := base.ValidateSQLForEditor(storepb.Engine_CASSANDRA, stmt.Text)
+		if err != nil {
+			err = connect.NewError(connect.CodeInvalidArgument, errors.Errorf("support Cassandra SELECT statement only, err: %s", err.Error()))
+		} else {
+			stmtResults, err = d.querySession(ctx, stmt.Text, queryOptions(queryContext))
+		}
+		if err != nil {
+			results = append(results, &v1pb.QueryResult{
+				Statement: stmt.Text,
+				Latency:   durationpb.New(time.Since(startTime)),
+				Error:     err.Error(),
+			})
+			break
+		}
+		for _, result := range d.spec.queryResults(stmtResults, queryContext.MaximumSQLResultSize) {
+			results = append(results, result)
+			if result.Error != "" {
+				return results, nil
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
 	return results, nil
 }

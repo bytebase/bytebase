@@ -4,9 +4,7 @@ package advisor
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
-	"sync"
 
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
@@ -69,104 +67,20 @@ type Context struct {
 	// Used for test only.
 	NoAppendBuiltin bool
 
-	// memo is a per-review key/value cache shared across rules in one
-	// SQLReviewCheck invocation. Initialized once by SQLReviewCheck before the
-	// rule loop; the map header propagates by value across rule invocations
-	// (advisors run sequentially, no synchronization needed).
-	//
-	// Engine-specific helpers use this to amortize work that would otherwise
-	// repeat per advisor, such as memoized AST extraction in v1Adapter.
-	//
-	// Callers that bypass SQLReviewCheck and construct Context directly
-	// without initializing memo will see Memo/SetMemo silently no-op (cache
-	// disabled, work repeats). Test fixtures and ad-hoc callers should
-	// initialize memo if they want caching behavior.
-	memo map[string]any
+	// memo holds the statements v1Statements extracted, for the rules of one
+	// SQLReviewCheck, which run in sequence. Nil memoizes nothing.
+	memo *any
 }
 
-// Memo returns the value previously stored under key.
-// Returns (nil, false) on cache miss or uninitialized cache.
-func (c Context) Memo(key string) (any, bool) {
-	if c.memo == nil {
-		return nil, false
-	}
-	v, ok := c.memo[key]
-	return v, ok
-}
-
-// SetMemo stores a value under key for retrieval by Memo.
-// No-op if the cache is uninitialized.
-func (c Context) SetMemo(key string, value any) {
-	if c.memo == nil {
-		return
-	}
-	c.memo[key] = value
-}
-
-// InitMemo initializes the per-review memo cache if not already initialized.
-// Called by SQLReviewCheck before its rule loop. Tests that bypass
-// SQLReviewCheck and want caching behavior should call this on the Context
-// they construct (Context is passed by value through the rule loop, so the
-// init must happen on the original before any copies are made).
-func (c *Context) InitMemo() {
-	if c.memo == nil {
-		c.memo = make(map[string]any)
-	}
-}
-
-// Advisor is the interface for advisor.
-type Advisor interface {
-	Check(ctx context.Context, checkCtx Context) ([]*storepb.Advice, error)
-}
-
-// Func is an adapter to allow the use of ordinary functions as Advisors.
+// Func is a rule's check.
 type Func func(ctx context.Context, checkCtx Context) ([]*storepb.Advice, error)
 
-// Check calls f(ctx, checkCtx).
-func (f Func) Check(ctx context.Context, checkCtx Context) ([]*storepb.Advice, error) {
-	return f(ctx, checkCtx)
-}
-
-// RegisterRules registers every rule in rules for dbType.
-func RegisterRules(dbType storepb.Engine, rules map[storepb.SQLReviewRule_Type]Advisor) {
-	for ruleType, a := range rules {
-		Register(dbType, ruleType, a)
-	}
-}
-
-var (
-	advisorMu sync.RWMutex
-	advisors  = make(map[storepb.Engine]map[storepb.SQLReviewRule_Type]Advisor)
-)
-
-// Register makes a advisor available by the provided id.
-// If Register is called twice with the same name or if advisor is nil,
-// it panics.
-func Register(dbType storepb.Engine, ruleType storepb.SQLReviewRule_Type, f Advisor) {
-	advisorMu.Lock()
-	defer advisorMu.Unlock()
-	if f == nil {
-		panic("advisor: Register advisor is nil")
-	}
-	dbAdvisors, ok := advisors[dbType]
-	if !ok {
-		advisors[dbType] = map[storepb.SQLReviewRule_Type]Advisor{
-			ruleType: f,
-		}
-	} else {
-		if _, dup := dbAdvisors[ruleType]; dup {
-			panic(fmt.Sprintf("advisor: Register called twice for advisor %v for %v", ruleType, dbType))
-		}
-		dbAdvisors[ruleType] = f
-	}
-}
+// advisors holds each engine's rules, set on init.
+var advisors = make(map[storepb.Engine]map[storepb.SQLReviewRule_Type]Func)
 
 // IsRegistered reports whether an advisor is registered for dbType and ruleType.
 func IsRegistered(dbType storepb.Engine, ruleType storepb.SQLReviewRule_Type) bool {
-	advisorMu.RLock()
-	defer advisorMu.RUnlock()
-	_, ok := advisors[dbType][ruleType]
-	return ok
+	return advisors[dbType][ruleType] != nil
 }
 
 // Check runs the advisor and returns the advices.
@@ -183,9 +97,7 @@ func Check(ctx context.Context, dbType storepb.Engine, ruleType storepb.SQLRevie
 		}
 	}()
 
-	advisorMu.RLock()
 	dbAdvisors, ok := advisors[dbType]
-	defer advisorMu.RUnlock()
 	if !ok {
 		return nil, errors.Errorf("advisor: unknown db advisor type %v", dbType)
 	}
@@ -195,5 +107,5 @@ func Check(ctx context.Context, dbType storepb.Engine, ruleType storepb.SQLRevie
 		return nil, errors.Errorf("advisor: unknown advisor %v for %v", ruleType, dbType)
 	}
 
-	return f.Check(ctx, checkCtx)
+	return f(ctx, checkCtx)
 }

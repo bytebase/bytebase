@@ -16,7 +16,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
-	elasticsearchparser "github.com/bytebase/bytebase/backend/plugin/parser/elasticsearch"
 )
 
 // testElasticsearchObjectSchema creates a schema where "email" and "contact.phone" are masked.
@@ -142,10 +141,10 @@ func testElasticsearchTables() *elasticsearchTables {
 
 func testElasticsearchSpan(t *testing.T, request string) *parserbase.QuerySpan {
 	t.Helper()
-	span, err := elasticsearchparser.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, parserbase.Statement{Text: request}, "", "", false)
+	spans, err := parserbase.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, storepb.Engine_ELASTICSEARCH, []parserbase.Statement{{Text: request}}, "", "", false)
 	require.NoError(t, err)
-	require.NotNil(t, span.ElasticsearchAnalysis, request)
-	return span
+	require.NotNil(t, spans[0].ElasticsearchAnalysis, request)
+	return spans[0]
 }
 
 func TestElasticsearchCheckRequests(t *testing.T) {

@@ -42,10 +42,6 @@ func ParseTransactionConfig(script string) (transaction.Config, string) {
 
 	body := strings.TrimPrefix(script, ByteOrderMark)
 	lines := strings.Split(body, "\n")
-	if len(lines) == 0 {
-		return config, script
-	}
-
 	directiveLines := make(map[int]bool)
 
 	// Scan lines from the top, stopping at first non-comment/non-empty line
@@ -104,10 +100,6 @@ func ParseTransactionConfig(script string) (transaction.Config, string) {
 // It also drops a leading byte order mark.
 func CleanDirectives(script string) string {
 	lines := strings.Split(strings.TrimPrefix(script, ByteOrderMark), "\n")
-	if len(lines) == 0 {
-		return script
-	}
-
 	var remainingLines []string
 	for _, line := range lines {
 		// Check if this line is a directive

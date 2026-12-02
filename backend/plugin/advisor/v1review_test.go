@@ -14,11 +14,7 @@ import (
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
-type fakeAST struct{ node int }
-
-func (fakeAST) ASTStartPosition() *storepb.Position { return nil }
-
-func TestV1Adapter(t *testing.T) {
+func TestV1Rule(t *testing.T) {
 	var got *v1review.Input[int]
 	rule := func(in *v1review.Input[int]) ([]v1review.Advice, error) {
 		got = in
@@ -27,16 +23,11 @@ func TestV1Adapter(t *testing.T) {
 			{Code: code.Internal, Title: "Internal", Content: "b", Warning: true},
 		}, nil
 	}
-	extracts := 0
-	v := &v1Adapter[int]{memoKey: "test", getNode: func(a base.AST) (int, bool) {
-		extracts++
-		return a.(fakeAST).node, true
-	}}
-	check := v.advisor(rule)
+	check := v1Rule(rule)
 	checkCtx := Context{
 		DBType: storepb.Engine_POSTGRES,
 		ParsedStatements: []base.ParsedStatement{
-			{Statement: base.Statement{Text: "DROP TABLE t;", Start: &storepb.Position{Line: 2, Column: 3}}, AST: fakeAST{node: 7}},
+			{Statement: base.Statement{Text: "DROP TABLE t;", Start: &storepb.Position{Line: 2, Column: 3}}, AST: &base.NodeAST{Node: 7}},
 			{Statement: base.Statement{Text: ";"}},
 		},
 		Rule: &storepb.SQLReviewRule{
@@ -45,7 +36,7 @@ func TestV1Adapter(t *testing.T) {
 			Payload: &storepb.SQLReviewRule_NamingPayload{NamingPayload: &storepb.SQLReviewRule_NamingRulePayload{Format: "^idx_{{table}}$", MaxLength: 5}},
 		},
 	}
-	checkCtx.InitMemo()
+	checkCtx.memo = new(any)
 
 	advices, err := check(context.Background(), checkCtx)
 	require.NoError(t, err)
@@ -59,13 +50,11 @@ func TestV1Adapter(t *testing.T) {
 	require.Equal(t, &v1review.NamingPayload{Format: "^idx_{{table}}$", MaxLength: 5}, got.Payload.Naming)
 	require.Nil(t, got.PriorBackup)
 
+	// Statements are extracted once per review.
+	checkCtx.ParsedStatements = nil
 	_, err = check(context.Background(), checkCtx)
 	require.NoError(t, err)
-	require.Equal(t, 1, extracts, "statements are extracted once per review")
-
-	checkCtx.Rule.Payload = &storepb.SQLReviewRule_NamingPayload{NamingPayload: &storepb.SQLReviewRule_NamingRulePayload{Format: "{{referenced_table}}"}}
-	_, err = check(context.Background(), checkCtx)
-	require.EqualError(t, err, "invalid template {{referenced_table}} for rule NAMING_INDEX_IDX")
+	require.Equal(t, []int{7}, got.Nodes)
 
 	checkCtx.Rule.Level = storepb.SQLReviewRule_LEVEL_UNSPECIFIED
 	_, err = check(context.Background(), checkCtx)

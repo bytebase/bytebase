@@ -158,10 +158,10 @@ func GetTLSConfig(ds *storepb.DataSource) (*tls.Config, error) {
 	return cfg, nil
 }
 
-// getTLSConfigForHost returns the TLS config for ds with SNI and certificate
+// GetTLSConfigForHost returns the TLS config for ds with SNI and certificate
 // hostname verification bound to host when non-empty, so SRV and multi-host
 // drivers verify each dialed server against its own hostname rather than ds.GetHost().
-func getTLSConfigForHost(ds *storepb.DataSource, host string) (*tls.Config, error) {
+func GetTLSConfigForHost(ds *storepb.DataSource, host string) (*tls.Config, error) {
 	cfg, err := GetTLSConfig(ds)
 	if err != nil || cfg == nil {
 		return nil, err
@@ -211,6 +211,15 @@ func createCertificateVerifier(rootCertPool *x509.CertPool, hostname string) fun
 	}
 }
 
+// ValidateTLSCertKeyPair verifies that client certificate and key are either
+// both set or both unset.
+func ValidateTLSCertKeyPair(ds *storepb.DataSource) error {
+	if (ds.GetSslCert() == "") != (ds.GetSslKey() == "") {
+		return errors.New("ssl-cert and ssl-key must be both set or unset")
+	}
+	return nil
+}
+
 // configureClientCertificates sets up client certificates for mutual TLS authentication
 func configureClientCertificates(ds *storepb.DataSource, cfg *tls.Config) error {
 	// Validate that both cert and key are provided together
@@ -228,24 +237,6 @@ func configureClientCertificates(ds *storepb.DataSource, cfg *tls.Config) error 
 	}
 
 	return nil
-}
-
-// getPGTLSConfigForHost returns Bytebase's TLS settings for one host the pg
-// driver dials: the client certificate and CA from the data source, the
-// verification mode it chose, and a server name and hostname verifier bound to
-// host rather than to the data source's first host.
-func getPGTLSConfigForHost(ds *storepb.DataSource, host string) (*tls.Config, error) {
-	tlscfg, err := GetTLSConfig(ds)
-	if err != nil || tlscfg == nil {
-		return nil, err
-	}
-	// PostgreSQL proxies use SNI for routing even when certificate verification
-	// is handled by our custom verifier or disabled by the user.
-	tlscfg.ServerName = host
-	if tlscfg.VerifyPeerCertificate != nil {
-		tlscfg.VerifyPeerCertificate = createCertificateVerifier(tlscfg.RootCAs, host)
-	}
-	return tlscfg, nil
 }
 
 // rdsCertBundleURL is a variable so tests can point it at a local server.

@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	mysqlcatalog "github.com/bytebase/omni/mysql/catalog"
 	"github.com/bytebase/omni/v1review/code"
@@ -22,9 +24,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	advisorpg "github.com/bytebase/bytebase/backend/plugin/advisor/pg"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
@@ -599,46 +599,13 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 			}
 		}
 
-		// Perform SDL gating checks for engines with declarative support.
-		// PostgreSQL additionally runs style + integrity checks (no MySQL analog exists,
-		// so those stay PG-only rather than inventing MySQL rules); the DROP-operation
-		// data-loss check runs for every supported engine via the schema registry.
-		var sdlStyleAdvices map[string][]*storepb.Advice
-		var sdlIntegrityAdvices map[string][]*storepb.Advice
+		var sdlFiles []omnianalysis.SDLFile
+		for _, file := range files {
+			sdlFiles = append(sdlFiles, omnianalysis.SDLFile{Path: file.Path, Text: string(file.Statement)})
+		}
+		sdlAdvices := schema.CheckSDL(engine, sdlFiles)
 		var sdlDropAdvices []*storepb.Advice
-		if engineSupportsDeclarativeRelease(engine) {
-			// Style + integrity checks are PostgreSQL-specific.
-			if engine == storepb.Engine_POSTGRES {
-				fileContents := make(map[string]string)
-				for _, file := range files {
-					fileContents[file.Path] = string(file.Statement)
-				}
-
-				// Run SDL style checks (schema name requirements, index naming, etc.)
-				sdlStyleAdvices = make(map[string][]*storepb.Advice)
-				for filePath, content := range fileContents {
-					advices, err := advisorpg.CheckSDLStyle(content)
-					if err != nil {
-						// Continue with other checks even if style check fails
-						sdlStyleAdvices[filePath] = []*storepb.Advice{{
-							Status:  storepb.Advice_ERROR,
-							Code:    int32(code.Internal),
-							Title:   "Failed to check SDL style",
-							Content: err.Error(),
-						}}
-					} else {
-						sdlStyleAdvices[filePath] = advices
-					}
-				}
-
-				// Run SDL integrity checks (handles cross-file validation)
-				var err error
-				sdlIntegrityAdvices, err = advisorpg.CheckSDLIntegrity(fileContents)
-				if err != nil {
-					return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check SDL integrity"))
-				}
-			}
-
+		if sdlAdvices != nil {
 			// Run SDL DROP operation checks (all supported engines).
 			// This checks for data loss risks from DROP operations by analyzing the schema diff
 			dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
@@ -679,91 +646,30 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 		}
 
 		// Perform syntax check and statement type check for declarative files
-		for _, file := range files {
+		for i, file := range files {
 			checkResult := &v1pb.CheckReleaseResponse_CheckResult{
 				File:   file.Path,
 				Target: target.name,
 			}
 
 			// statement is guaranteed to be populated by loadReleaseFileStatements
-			statement := sdlCheckText(engine, string(file.Statement))
+			statement := string(file.Statement)
+			if engine == storepb.Engine_MYSQL {
+				statement = mysqlcatalog.SDLParseText(statement)
+			}
 
 			// Check if any syntax error in the statement.
 			if common.EngineSupportSyntaxCheck(engine) {
-				stmts, syntaxAdvices := s.sheetManager.GetStatementsForChecks(engine, statement)
-				if len(syntaxAdvices) > 0 {
-					for _, advice := range syntaxAdvices {
-						checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
+				_, advices := s.sheetManager.GetStatementsForChecks(engine, statement)
+				if len(advices) == 0 && sdlAdvices != nil {
+					advices = sdlAdvices[i]
+					// The DROP warnings are about the whole migration, so they go to the first file.
+					if file.Path == files[0].Path && !slices.ContainsFunc(advices, func(a *storepb.Advice) bool { return a.Code == int32(code.StatementDisallowedInSDL) }) {
+						advices = append(advices, sdlDropAdvices...)
 					}
-				} else {
-					// Only check statement types if there are no syntax errors
-					asts := base.ExtractASTs(stmts)
-					statementsWithPos, err := getStatementTypesWithPositionsForEngine(engine, asts)
-					if err != nil {
-						checkResult.Advices = append(checkResult.Advices, &v1pb.Advice{
-							Status:  v1pb.Advice_ERROR,
-							Code:    int32(code.Internal),
-							Title:   "Failed to parse statement types",
-							Content: err.Error(),
-						})
-					} else {
-						// Check all statement types against whitelist and collect disallowed ones with positions
-						for _, stmt := range statementsWithPos {
-							if !isAllowedInSDL(engine, stmt.Type) {
-								// Create a separate advice for each disallowed statement with position
-								advice := &v1pb.Advice{
-									Status: v1pb.Advice_ERROR,
-									Code:   int32(code.StatementDisallowedInSDL),
-									Title:  "Disallowed statement in SDL file",
-									Content: fmt.Sprintf(
-										"Statement type '%s' is not allowed in SDL files.\n\n"+
-											"SDL files should only contain CREATE and COMMENT statements to declare the desired schema.\n\n"+
-											"Common fixes:\n"+
-											"- To modify an object: Update its CREATE statement in the SDL file\n"+
-											"- To rename an object: Change the name in its CREATE statement\n"+
-											"- To remove an object: Delete its CREATE statement from the SDL file\n"+
-											"- Do not use ALTER, RENAME, DROP, or DML statements (INSERT/UPDATE/DELETE)\n\n"+
-											"Statement text:\n%s",
-										stmt.Type,
-										stmt.Text,
-									),
-								}
-								// Set position information if available
-								if stmt.Line > 0 {
-									advice.StartPosition = &v1pb.Position{
-										Line: int32(stmt.Line),
-									}
-								}
-								checkResult.Advices = append(checkResult.Advices, advice)
-							}
-						}
-					}
-
-					// Add SDL style/integrity/DROP check results for this file.
-					if engineSupportsDeclarativeRelease(engine) && len(checkResult.Advices) == 0 {
-						// Style + integrity are PostgreSQL-only (no MySQL analog).
-						if engine == storepb.Engine_POSTGRES {
-							// Add SDL style check results
-							if advices, exists := sdlStyleAdvices[file.Path]; exists {
-								for _, advice := range advices {
-									checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
-								}
-							}
-							// Add SDL integrity check results
-							if advices, exists := sdlIntegrityAdvices[file.Path]; exists {
-								for _, advice := range advices {
-									checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
-								}
-							}
-						}
-						// Add SDL DROP operation warnings (all supported engines; only to the
-						// first file since they apply to the entire migration)
-						if file.Path == files[0].Path && len(sdlDropAdvices) > 0 {
-							for _, advice := range sdlDropAdvices {
-								checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
-							}
-						}
-					}
+				}
+				for _, advice := range advices {
+					checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
 				}
 			}
 
@@ -906,77 +812,4 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 		advices = append(advices, convertToV1Advice(advice))
 	}
 	return adviceLevel, advices, nil
-}
-
-// commonAllowedSDLStatementTypes is the whitelist of statement types allowed in SDL
-// files for every declarative-capable engine. SDL files should only contain CREATE and
-// COMMENT statements to declare the desired schema. ALTER SEQUENCE is allowed for
-// setting ownership (OWNED BY). CREATE TRIGGER is deliberately shared: both SDL
-// pipelines fully manage triggers — the PostgreSQL dump emits CREATE TRIGGER and the pg
-// omni differ handles OpDropTrigger with a drop advice (pg/sdl_migration.go), the
-// same as MySQL — so a declared trigger is legal SDL on both engines.
-// STATEMENT_TYPE_UNSPECIFIED is (and must stay) absent from every allowlist so that a
-// parsed-but-unclassified statement fails CLOSED as disallowed.
-var commonAllowedSDLStatementTypes = map[storepb.StatementType]bool{
-	// CREATE statements - declare new objects
-	storepb.StatementType_CREATE_TABLE:     true,
-	storepb.StatementType_CREATE_INDEX:     true,
-	storepb.StatementType_CREATE_VIEW:      true,
-	storepb.StatementType_CREATE_SEQUENCE:  true,
-	storepb.StatementType_CREATE_FUNCTION:  true,
-	storepb.StatementType_CREATE_PROCEDURE: true,
-	storepb.StatementType_CREATE_SCHEMA:    true,
-	storepb.StatementType_CREATE_TRIGGER:   true,
-
-	// ALTER statements - limited to specific cases
-	storepb.StatementType_ALTER_SEQUENCE: true, // Allowed for OWNED BY and sequence options
-
-	// COMMENT - metadata annotations
-	storepb.StatementType_COMMENT: true,
-}
-
-// extraAllowedSDLStatementTypesByEngine holds engine-specific additions to the common
-// SDL allowlist. MySQL declarative dumps also emit scheduled events as CREATE EVENT —
-// a MySQL-only object with no PostgreSQL analog (the pg parser can never classify one,
-// but keying it per engine documents the intent and keeps other engines' gates exact).
-// PostgreSQL SDL dumps declare enum types as CREATE TYPE and the pg
-// classifier names them CREATE_TYPE, so without the entry a database with an enum
-// fails the SDL check its own dump feeds.
-var extraAllowedSDLStatementTypesByEngine = map[storepb.Engine]map[storepb.StatementType]bool{
-	storepb.Engine_MYSQL: {
-		storepb.StatementType_CREATE_EVENT: true,
-	},
-	storepb.Engine_POSTGRES: {
-		storepb.StatementType_CREATE_TYPE: true,
-	},
-}
-
-// isAllowedInSDL checks if a statement type is allowed in SDL files for the engine.
-func isAllowedInSDL(engine storepb.Engine, stmtType storepb.StatementType) bool {
-	return commonAllowedSDLStatementTypes[stmtType] || extraAllowedSDLStatementTypesByEngine[engine][stmtType]
-}
-
-// sdlCheckText returns an SDL file as its syntax and statement-type checks read it.
-// A MySQL SDL frames each stored program of an sql_mode such as ANSI_QUOTES in SET
-// sql_mode statements, which an SDL may not hold, and omni blanks out both.
-func sdlCheckText(engine storepb.Engine, statement string) string {
-	if engine == storepb.Engine_MYSQL {
-		return mysqlcatalog.SDLParseText(statement)
-	}
-	return statement
-}
-
-// getStatementTypesWithPositionsForEngine returns the type of each statement
-// with its one-based end line, or none for an engine without declarative release.
-func getStatementTypesWithPositionsForEngine(engine storepb.Engine, asts []base.AST) ([]base.StatementTypeWithPosition, error) {
-	if !engineSupportsDeclarativeRelease(engine) {
-		return []base.StatementTypeWithPosition{}, nil
-	}
-	return base.GetStatementTypesWithPosition(engine, asts)
-}
-
-// engineSupportsDeclarativeRelease reports whether the engine participates in the
-// declarative-release SDL gating (drop-advice / statement-type / style checks).
-func engineSupportsDeclarativeRelease(engine storepb.Engine) bool {
-	return engine == storepb.Engine_POSTGRES || engine == storepb.Engine_MYSQL
 }

@@ -17,27 +17,21 @@ import (
 )
 
 func getAWSConnectionConfig(ctx context.Context, connCfg db.ConnectionConfig) (aws.Config, error) {
-	region := connCfg.DataSource.GetRegion()
-
-	// Only use static credentials if access key is provided
-	// If awsCredential exists but AccessKeyId is empty, fall back to default credential chain
-	// (EC2 instance role, env vars, etc.) for cross-account role assumption
-	if awsCredential := connCfg.DataSource.GetAwsCredential(); awsCredential != nil && awsCredential.AccessKeyId != "" {
-		return config.LoadDefaultConfig(ctx,
-			config.WithRegion(region),
-			config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
-				awsCredential.AccessKeyId,
-				awsCredential.SecretAccessKey,
-				awsCredential.SessionToken,
-			)),
-		)
+	opts := []func(*config.LoadOptions) error{config.WithRegion(connCfg.DataSource.GetRegion())}
+	// Without an access key the default credential chain (EC2 instance role, env
+	// vars, etc.) signs, also as the base of a cross-account role.
+	if awsCredential := connCfg.DataSource.GetAwsCredential(); awsCredential.GetAccessKeyId() != "" {
+		opts = append(opts, config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
+			awsCredential.AccessKeyId,
+			awsCredential.SecretAccessKey,
+			awsCredential.SessionToken,
+		)))
 	}
-
-	// Use default credential chain when no static credentials provided
-	return config.LoadDefaultConfig(ctx, config.WithRegion(region))
+	return config.LoadDefaultConfig(ctx, opts...)
 }
 
-func getGCPConnectionConfig(ctx context.Context, connCfg db.ConnectionConfig) (*cloudsqlconn.Dialer, error) {
+// GetGCPConnectionConfig returns a Cloud SQL dialer with IAM authentication.
+func GetGCPConnectionConfig(ctx context.Context, connCfg db.ConnectionConfig) (*cloudsqlconn.Dialer, error) {
 	// WithIAMAuthN enables IAM database authentication.
 	opts := []cloudsqlconn.Option{
 		cloudsqlconn.WithIAMAuthN(),

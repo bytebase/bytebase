@@ -2,6 +2,7 @@ package ghost
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	secretcomp "github.com/bytebase/bytebase/backend/component/secret"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -530,6 +532,15 @@ func writeTLSMaterialTempFiles(dataSource *storepb.DataSource, migrationContext 
 	}
 
 	return cleanup, nil
+}
+
+// DropTempTables drops the tables gh-ost leaves in the ghost database.
+func DropTempTables(ctx context.Context, driver db.Driver, migrationContext *ghostbase.MigrationContext) error {
+	_, err := driver.Execute(ctx, fmt.Sprintf("DROP TABLE IF EXISTS `%s`.`%s`; DROP TABLE IF EXISTS `%s`.`%s`;",
+		migrationContext.GhostDatabaseName, migrationContext.GetGhostTableName(),
+		migrationContext.GhostDatabaseName, migrationContext.GetChangelogTableName(),
+	), db.ExecuteOptions{})
+	return err
 }
 
 // GetTableNameFromStatement gets the table name from statement for gh-ost.

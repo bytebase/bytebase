@@ -7,7 +7,6 @@ import (
 	odriver "github.com/bytebase/omni/driver"
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
 
 func TestMain(m *testing.M) { testcontainer.Main(m) }
@@ -80,6 +79,6 @@ func (s *fakeSession) Close() error {
 }
 
 // fakeOmni is a Driver over the fake with the spec under test.
-func fakeOmni(s spec, f *fakeDriver) *Driver {
-	return &Driver{spec: s, OmniAdapter: util.OmniAdapter{Driver: f}}
+func fakeOmni(s spec, f odriver.Driver) *Driver {
+	return &Driver{spec: s, Driver: f}
 }

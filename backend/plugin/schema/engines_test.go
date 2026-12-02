@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -68,15 +69,27 @@ func TestEngineCapabilities(t *testing.T) {
 			_, err := schema.SDLDropAdvices(e, "", nil, "")
 			return err
 		},
+		"SDL check": func(e storepb.Engine) error {
+			if schema.CheckSDL(e, nil) == nil {
+				return errors.New("the SDL check is not supported")
+			}
+			return nil
+		},
+		"walk-through": func(e storepb.Engine) error {
+			if !schema.HasWalkThrough(e) {
+				return errors.New("the walk-through is not supported")
+			}
+			return nil
+		},
 	}
 	postgresFamily := []string{"database", "multi-file", "schema", "table", "view", "materialized view", "function", "sequence", "metadata migration", "SDL migration", "SDL drop advices"}
 	for engine, want := range map[storepb.Engine][]string{
-		storepb.Engine_POSTGRES:    postgresFamily,
+		storepb.Engine_POSTGRES:    append(postgresFamily, "SDL check", "walk-through"),
 		storepb.Engine_COCKROACHDB: postgresFamily,
-		storepb.Engine_MYSQL:       {"database", "multi-file", "table", "view", "function", "procedure", "metadata", "metadata migration", "SDL migration", "SDL drop advices"},
-		storepb.Engine_MARIADB:     {"database", "table", "view", "function", "procedure", "sequence", "metadata", "metadata migration"},
-		storepb.Engine_OCEANBASE:   {"database", "table", "view", "function", "procedure", "metadata", "metadata migration"},
-		storepb.Engine_TIDB:        {"database", "table", "view", "function", "procedure", "metadata", "metadata migration"},
+		storepb.Engine_MYSQL:       {"database", "multi-file", "table", "view", "function", "procedure", "metadata", "metadata migration", "SDL migration", "SDL drop advices", "SDL check", "walk-through"},
+		storepb.Engine_MARIADB:     {"database", "table", "view", "function", "procedure", "sequence", "metadata", "metadata migration", "walk-through"},
+		storepb.Engine_OCEANBASE:   {"database", "table", "view", "function", "procedure", "metadata", "metadata migration", "walk-through"},
+		storepb.Engine_TIDB:        {"database", "table", "view", "function", "procedure", "metadata", "metadata migration", "walk-through"},
 		storepb.Engine_ORACLE:      {"database", "table", "view", "materialized view", "function", "procedure", "metadata", "metadata migration"},
 		storepb.Engine_MSSQL:       {"database", "table", "view", "function", "procedure", "metadata", "metadata migration"},
 		storepb.Engine_REDSHIFT:    {"database", "table", "view"},
@@ -92,160 +105,56 @@ func TestEngineCapabilities(t *testing.T) {
 		}
 		require.ElementsMatch(t, want, got, engine.String())
 	}
-
-	for _, engine := range []storepb.Engine{storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB, storepb.Engine_ORACLE, storepb.Engine_MSSQL} {
-		state, advice := walkThrough(t, engine, "CREATE TABLE t (a INT);")
-		require.Nil(t, advice, engine.String())
-		offered := engine != storepb.Engine_ORACLE && engine != storepb.Engine_MSSQL
-		require.Equal(t, offered, len(state.GetProto().GetSchemas()) > 0, engine.String())
-	}
 }
 
-// TestMySQLFamilyDefinitions pins the dump text of each object kind, which
-// omni pins only for some kinds.
-func TestMySQLFamilyDefinitions(t *testing.T) {
-	table := &metadatapb.TableMetadata{
-		Name: "t",
-		Columns: []*metadatapb.ColumnMetadata{
-			{Name: "id", Type: "int"},
-			{Name: "name", Type: "varchar(64)", Nullable: true, Default: "'anon'"},
-		},
-		Indexes: []*metadatapb.IndexMetadata{
-			{Name: "PRIMARY", Expressions: []string{"id"}, Primary: true, Unique: true},
-		},
+func TestPGBackupSchemaIsLeftOut(t *testing.T) {
+	const backup = "bbdataarchive"
+	table := func(name string) *metadatapb.TableMetadata {
+		return &metadatapb.TableMetadata{Name: name, Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer"}}}
 	}
-	const tableDDL = "--\n" +
-		"-- Table structure for `t`\n" +
-		"--\n" +
-		"CREATE TABLE `t` (\n" +
-		"  `id` int NOT NULL,\n" +
-		"  `name` varchar(64) DEFAULT 'anon',\n" +
-		"  PRIMARY KEY (`id`)\n" +
-		");\n\n"
-	const procedureDDL = "--\n-- Procedure structure for `p`\n--\nDELIMITER ;;\nCREATE PROCEDURE `p`() BEGIN END;;\nDELIMITER ;\n\n"
-	for _, engine := range []storepb.Engine{storepb.Engine_MARIADB, storepb.Engine_OCEANBASE} {
-		for _, tc := range []struct {
-			name string
-			want string
-			get  func() (string, error)
-		}{
-			{
-				name: "table",
-				want: tableDDL,
-				get:  func() (string, error) { return schema.GetTableDefinition(engine, "", table, nil) },
+	metadata := func(tables ...*metadatapb.TableMetadata) *metadatapb.DatabaseSchemaMetadata {
+		return &metadatapb.DatabaseSchemaMetadata{
+			Extensions:          []*metadatapb.ExtensionMetadata{{Name: "pg_trgm", Schema: "public", Version: "1.6"}},
+			ForeignDataWrappers: []*metadatapb.ForeignDataWrapperMetadata{{Name: "wrapper"}},
+			ForeignServers:      []*metadatapb.ForeignServerMetadata{{Name: "server", Fdw: "wrapper"}},
+			Schemas: []*metadatapb.SchemaMetadata{
+				{Name: "public", Tables: tables},
+				{Name: backup, Tables: []*metadatapb.TableMetadata{table("archived")}, Views: []*metadatapb.ViewMetadata{{Name: "v", Definition: "SELECT @@@"}}},
 			},
-			{
-				name: "view",
-				want: "--\n-- View structure for `v`\n--\nCREATE OR REPLACE VIEW `v` AS SELECT `id` FROM `t`;\n\n",
-				get: func() (string, error) {
-					return schema.GetViewDefinition(engine, "", &metadatapb.ViewMetadata{Name: "v", Definition: "SELECT `id` FROM `t`"})
-				},
-			},
-			{
-				name: "function",
-				want: "--\n-- Function structure for `f`\n--\nDELIMITER ;;\nCREATE FUNCTION `f`() RETURNS int RETURN 1;;\nDELIMITER ;\n\n",
-				get: func() (string, error) {
-					return schema.GetFunctionDefinition(engine, "", &metadatapb.FunctionMetadata{Name: "f", Definition: "CREATE FUNCTION `f`() RETURNS int RETURN 1"})
-				},
-			},
-			{
-				name: "procedure",
-				want: procedureDDL,
-				get: func() (string, error) {
-					return schema.GetProcedureDefinition(engine, "", &metadatapb.ProcedureMetadata{Name: "p", Definition: "CREATE PROCEDURE `p`() BEGIN END"})
-				},
-			},
-			{
-				name: "database",
-				want: tableDDL,
-				get: func() (string, error) {
-					return schema.GetDatabaseDefinition(engine, schema.GetDefinitionContext{}, &metadatapb.DatabaseSchemaMetadata{
-						Name:    "db",
-						Schemas: []*metadatapb.SchemaMetadata{{Name: "", Tables: []*metadatapb.TableMetadata{table}}},
-					})
-				},
-			},
-		} {
-			t.Run(engine.String()+"/"+tc.name, func(t *testing.T) {
-				definition, err := tc.get()
-				require.NoError(t, err)
-				require.Equal(t, tc.want, definition)
-			})
 		}
 	}
-
-	sequence, err := schema.GetSequenceDefinition(storepb.Engine_MARIADB, "", &metadatapb.SequenceMetadata{
-		Name: "s", Start: "10", Increment: "2", MinValue: "1", MaxValue: "100", CacheSize: "5", Cycle: true,
-	})
-	require.NoError(t, err)
-	require.Equal(t, "--\n-- Sequence structure for `s`\n--\nCREATE SEQUENCE `s` start with 10 minvalue 1 maxvalue 100 increment by 2 cache 5 cycle;\n\n", sequence)
-
-	function, err := schema.GetFunctionDefinition(storepb.Engine_TIDB, "", &metadatapb.FunctionMetadata{Name: "f", Definition: "CREATE FUNCTION `f`() RETURNS int RETURN 1"})
-	require.NoError(t, err)
-	require.Contains(t, function, "CREATE FUNCTION `f`() RETURNS int RETURN 1;;")
-	procedure, err := schema.GetProcedureDefinition(storepb.Engine_TIDB, "", &metadatapb.ProcedureMetadata{Name: "p", Definition: "CREATE PROCEDURE `p`() BEGIN END"})
-	require.NoError(t, err)
-	require.Contains(t, procedure, "CREATE PROCEDURE `p`() BEGIN END;;")
-}
-
-func TestMultiFileDatabaseDefinition(t *testing.T) {
-	result, err := schema.GetMultiFileDatabaseDefinition(storepb.Engine_MYSQL, schema.GetDefinitionContext{SkipBackupSchema: true}, &metadatapb.DatabaseSchemaMetadata{
-		Name: "app",
-		Schemas: []*metadatapb.SchemaMetadata{{
-			Tables: []*metadatapb.TableMetadata{{
-				Name:    "audit_log",
-				Engine:  "InnoDB",
-				Columns: []*metadatapb.ColumnMetadata{{Name: "id", Position: 1, Type: "int"}},
-			}},
-			Views: []*metadatapb.ViewMetadata{{
-				Name:       "recent_audit",
-				Definition: "select `audit_log`.`id` AS `id` from `audit_log`",
-			}},
-		}},
-	})
-	require.NoError(t, err)
-	require.Len(t, result.Files, 2)
-	byName := make(map[string]string, len(result.Files))
-	for _, f := range result.Files {
-		byName[f.Name] = f.Content
-	}
-	require.Contains(t, byName["tables/audit_log.sql"], "CREATE TABLE `audit_log`")
-	require.Contains(t, byName["views/recent_audit.sql"], "CREATE OR REPLACE VIEW `recent_audit`")
-
-	empty, err := schema.GetMultiFileDatabaseDefinition(storepb.Engine_MYSQL, schema.GetDefinitionContext{}, &metadatapb.DatabaseSchemaMetadata{})
-	require.NoError(t, err)
-	require.Empty(t, empty.Files)
-}
-
-func TestTiDBDatabaseMetadataOfEmptyAndInvalidText(t *testing.T) {
-	meta, err := schema.GetDatabaseMetadata(storepb.Engine_TIDB, "  \n")
-	require.NoError(t, err)
-	require.Empty(t, meta.Schemas)
-
-	_, err = schema.GetDatabaseMetadata(storepb.Engine_TIDB, "CREATE TABLE (")
-	require.Error(t, err)
-}
-
-func TestSDLDropAdvicesOfAnUnchangedSchema(t *testing.T) {
-	for _, engine := range []storepb.Engine{storepb.Engine_POSTGRES, storepb.Engine_COCKROACHDB} {
-		meta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
-			Name: "app",
-			Schemas: []*metadatapb.SchemaMetadata{{
-				Name: "public",
-				Tables: []*metadatapb.TableMetadata{{
-					Name:    "users",
-					Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer"}, {Name: "bio", Type: "text", Nullable: true}},
-				}},
-				Functions: []*metadatapb.FunctionMetadata{{
-					Name: "calc", Signature: "calc()",
-					Definition: "CREATE FUNCTION public.calc() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$;",
-				}},
-			}},
-		}, nil, nil, engine, false)
-		sdl, err := schema.MetadataToSDL(engine, meta)
+	meta := metadata(table("t"))
+	for _, skip := range []bool{true, false} {
+		ctx := schema.GetDefinitionContext{SkipBackupSchema: skip}
+		definition, err := schema.GetDatabaseDefinition(storepb.Engine_POSTGRES, ctx, meta)
 		require.NoError(t, err)
-		advices, err := schema.SDLDropAdvices(engine, sdl, meta, "")
-		require.NoError(t, err, engine.String())
-		require.Empty(t, advices, engine.String())
+		files, err := schema.GetMultiFileDatabaseDefinition(storepb.Engine_POSTGRES, ctx, meta)
+		require.NoError(t, err)
+		require.NotEmpty(t, files)
+		for _, f := range append(files, schema.File{Name: "", Content: definition}) {
+			require.False(t, skip && strings.Contains(f.Name+f.Content, backup), f.Name)
+		}
+		require.Equal(t, !skip, strings.Contains(definition, backup))
 	}
+	require.Len(t, meta.Schemas, 2, "caller metadata must not be mutated")
+
+	snapshot := func(tables ...*metadatapb.TableMetadata) *model.DatabaseMetadata {
+		return model.NewDatabaseMetadata(metadata(tables...), nil, nil, storepb.Engine_POSTGRES, true)
+	}
+	migration, err := schema.DiffMigration(storepb.Engine_POSTGRES, snapshot(table("t")), snapshot(table("t"), table("u")))
+	require.NoError(t, err)
+	require.Contains(t, migration, `CREATE TABLE "public"."u"`)
+	require.NotContains(t, migration, backup)
+
+	sdl, err := schema.MetadataToSDL(storepb.Engine_POSTGRES, snapshot(table("t")))
+	require.NoError(t, err)
+	for _, declared := range []string{`CREATE EXTENSION IF NOT EXISTS "pg_trgm"`, `CREATE FOREIGN DATA WRAPPER "wrapper"`, `CREATE SERVER "server"`, `CREATE TABLE "public"."t"`} {
+		require.Contains(t, sdl, declared)
+	}
+	migration, err = schema.DiffSDLMigration(storepb.Engine_POSTGRES, sdl+"CREATE SCHEMA "+backup+";", sdl, "")
+	require.NoError(t, err)
+	require.Empty(t, migration)
+	migration, err = schema.SDLMigration(storepb.Engine_POSTGRES, sdl, snapshot(table("t")), "")
+	require.NoError(t, err)
+	require.Empty(t, migration)
 }

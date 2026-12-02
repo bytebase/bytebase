@@ -146,10 +146,10 @@ func resourceExists(dbMetadata *model.DatabaseMetadata, resource base.SchemaReso
 	if schema.GetTable(resource.Table) != nil {
 		return true
 	}
-	if schema.GetView(resource.Table) != nil {
+	if schema.View(resource.Table) != nil {
 		return true
 	}
-	if schema.GetMaterializedView(resource.Table) != nil {
+	if schema.MaterializedView(resource.Table) != nil {
 		return true
 	}
 	return false

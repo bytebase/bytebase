@@ -13,7 +13,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
-	mongodbparser "github.com/bytebase/bytebase/backend/plugin/parser/mongodb"
 )
 
 func TestMongoDBCheckSpans(t *testing.T) {
@@ -33,9 +32,9 @@ func TestMongoDBCheckSpans(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.statement, func(t *testing.T) {
 			t.Parallel()
-			span, err := mongodbparser.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, parserbase.Statement{Text: tc.statement}, "mydb", "", false)
+			spans, err := parserbase.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, storepb.Engine_MONGODB, []parserbase.Statement{{Text: tc.statement}}, "mydb", "", false)
 			require.NoError(t, err)
-			err = testMongoDBDatabases().checkSpans([]*parserbase.QuerySpan{span})
+			err = testMongoDBDatabases().checkSpans(spans)
 			if tc.wantError == "" {
 				require.NoError(t, err)
 				return
@@ -120,10 +119,10 @@ func TestMongoDBCheckReads(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.statement, func(t *testing.T) {
 			t.Parallel()
-			span, err := mongodbparser.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, parserbase.Statement{Text: tc.statement}, "mydb", "", false)
+			spans, err := parserbase.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, storepb.Engine_MONGODB, []parserbase.Statement{{Text: tc.statement}}, "mydb", "", false)
 			require.NoError(t, err)
-			require.NotNil(t, span.MongoDBAnalysis)
-			err = testMongoDBDatabases().checkReads(span.MongoDBAnalysis)
+			require.NotNil(t, spans[0].MongoDBAnalysis)
+			err = testMongoDBDatabases().checkReads(spans[0].MongoDBAnalysis)
 			if tc.wantError == "" {
 				require.NoError(t, err)
 				return
@@ -151,9 +150,9 @@ func TestMongoDBPredicateRefusal(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.statement, func(t *testing.T) {
 			t.Parallel()
-			span, err := mongodbparser.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, parserbase.Statement{Text: tc.statement}, "mydb", "", false)
+			spans, err := parserbase.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, storepb.Engine_MONGODB, []parserbase.Statement{{Text: tc.statement}}, "mydb", "", false)
 			require.NoError(t, err)
-			err = testMongoDBDatabases().checkSpans([]*parserbase.QuerySpan{span})
+			err = testMongoDBDatabases().checkSpans(spans)
 			if tc.want == "" {
 				require.NoError(t, err)
 				return
@@ -193,10 +192,10 @@ func TestMaskMongoDBResult(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.statement, func(t *testing.T) {
 			t.Parallel()
-			span, err := mongodbparser.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, parserbase.Statement{Text: tc.statement}, "mydb", "", false)
+			spans, err := parserbase.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, storepb.Engine_MONGODB, []parserbase.Statement{{Text: tc.statement}}, "mydb", "", false)
 			require.NoError(t, err)
 			result := &v1pb.QueryResult{Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: tc.document}}}}}}
-			require.NoError(t, maskMongoDBResult(span.MongoDBAnalysis, result, schemaOf, maskers))
+			require.NoError(t, maskMongoDBResult(spans[0].MongoDBAnalysis, result, schemaOf, maskers))
 			require.Equal(t, tc.want, result.Rows[0].Values[0].GetStringValue())
 		})
 	}

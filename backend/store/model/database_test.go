@@ -1,7 +1,6 @@
 package model
 
 import (
-	"sort"
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
@@ -9,92 +8,6 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
-
-func TestBuildTablesMetadata(t *testing.T) {
-	testCases := []struct {
-		input       *metadatapb.TableMetadata
-		wantNames   []string
-		wantColumns []*metadatapb.ColumnMetadata
-	}{
-		// No partitions.
-		{
-			input: &metadatapb.TableMetadata{
-				Name: "orders",
-				Columns: []*metadatapb.ColumnMetadata{
-					{
-						Name: "id",
-					},
-				},
-			},
-			wantNames: []string{"orders"},
-			wantColumns: []*metadatapb.ColumnMetadata{
-				{
-					Name: "id",
-				},
-			},
-		},
-		// Nested partitions.
-		{
-			input: &metadatapb.TableMetadata{
-				Name: "orders",
-				Columns: []*metadatapb.ColumnMetadata{
-					{
-						Name: "id",
-					},
-				},
-				Partitions: []*metadatapb.TablePartitionMetadata{
-					{
-						Name: "orders_0_100",
-						Subpartitions: []*metadatapb.TablePartitionMetadata{
-							{
-								Name: "orders_0_50",
-							},
-							{
-								Name: "orders_50_100",
-							},
-						},
-					},
-					{
-						Name: "orders_100_200",
-						Subpartitions: []*metadatapb.TablePartitionMetadata{
-							{
-								Name: "orders_100_150",
-							},
-							{
-								Name: "orders_150_200",
-							},
-						},
-					},
-				},
-			},
-			wantNames: []string{"orders", "orders_0_100", "orders_0_50", "orders_50_100", "orders_100_200", "orders_100_150", "orders_150_200"},
-			wantColumns: []*metadatapb.ColumnMetadata{
-				{
-					Name: "id",
-				},
-			},
-		},
-	}
-
-	a := require.New(t)
-	for _, tc := range testCases {
-		tables, names := buildTablesMetadata(tc.input, nil /* tableCatalog */, true /* isDetailCaseSensitive */)
-
-		// The length of the tables should be the same as the length of the names.
-		a.Equal(len(tables), len(names))
-
-		// The names should be the same as the expected names.
-		a.Equal(sort.StringSlice(names), sort.StringSlice(tc.wantNames))
-
-		// Each table should have the same columns as the input.
-		for _, table := range tables {
-			a.Equal(len(table.GetProto().GetColumns()), len(tc.wantColumns))
-			for _, column := range tc.wantColumns {
-				a.NotNil(table.GetColumn(column.Name))
-			}
-		}
-	}
-}
 
 // A partition of one table may share the name of a different root table; resolving that name
 // has to return the root table's own proto, not the partition owner's.
@@ -128,6 +41,36 @@ func TestGetTable_PartitionAliasDoesNotShadowRootTable(t *testing.T) {
 
 	// A partition name that is not also a root table still resolves to its owner.
 	a.Equal("events", schemaMetadata.GetTable("recent").GetProto().GetName())
+}
+
+// The catalog of a column is the one under its table's and its own exact names, whatever
+// name and case reached the column.
+func TestGetColumnCatalog(t *testing.T) {
+	database := NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+		Schemas: []*metadatapb.SchemaMetadata{{Tables: []*metadatapb.TableMetadata{{
+			Name:    "T",
+			Columns: []*metadatapb.ColumnMetadata{{Name: "Ssn"}, {Name: "note"}},
+			Partitions: []*metadatapb.TablePartitionMetadata{
+				{Name: "p", Subpartitions: []*metadatapb.TablePartitionMetadata{{Name: "sub"}}},
+			},
+		}}}},
+	}, nil, &storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{
+		{Tables: []*storepb.TableCatalog{
+			{Name: "t", Columns: []*storepb.ColumnCatalog{{Name: "Ssn", SemanticType: "other"}}},
+			{Name: "T", Columns: []*storepb.ColumnCatalog{{Name: "ssn", SemanticType: "other"}, {Name: "Ssn", SemanticType: "ssn"}}},
+		}},
+		{Name: "s"},
+	}}, storepb.Engine_MYSQL, false)
+	schema := database.GetSchemaMetadata("")
+	for _, table := range []string{"T", "t", "p", "SUB"} {
+		for _, column := range []string{"Ssn", "SSN"} {
+			require.Equal(t, "ssn", schema.GetTable(table).GetColumn(column).GetCatalog().GetSemanticType(), table)
+		}
+		require.Nil(t, schema.GetTable(table).GetColumn("note").GetCatalog())
+		require.Nil(t, schema.GetTable(table).GetColumn("none"))
+	}
+	require.Nil(t, schema.GetTable("none").GetColumn("Ssn"))
+	require.Nil(t, database.GetSchemaMetadata("none"))
 }
 
 func TestNewDatabaseMetadataFollowsSQLServerNameCase(t *testing.T) {

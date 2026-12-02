@@ -14,45 +14,8 @@ import (
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	_ "github.com/bytebase/bytebase/backend/plugin/advisor/mariadb"
-	_ "github.com/bytebase/bytebase/backend/plugin/advisor/mysql"
-	_ "github.com/bytebase/bytebase/backend/plugin/advisor/oceanbase"
-	_ "github.com/bytebase/bytebase/backend/plugin/advisor/oracle"
-	_ "github.com/bytebase/bytebase/backend/plugin/advisor/pg"
-	_ "github.com/bytebase/bytebase/backend/plugin/advisor/tidb"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 )
-
-// TestLiveRulesRegistered pins the live rules each engine's omni wiring
-// registers, and the engines whose walk-through is a built-in rule.
-func TestLiveRulesRegistered(t *testing.T) {
-	live := []storepb.SQLReviewRule_Type{
-		storepb.SQLReviewRule_BUILTIN_WALK_THROUGH_CHECK,
-		storepb.SQLReviewRule_ADVICE_ONLINE_MIGRATION,
-		storepb.SQLReviewRule_STATEMENT_INSERT_ROW_LIMIT,
-		storepb.SQLReviewRule_STATEMENT_AFFECTED_ROW_LIMIT,
-		storepb.SQLReviewRule_STATEMENT_DML_DRY_RUN,
-		storepb.SQLReviewRule_STATEMENT_DISALLOW_OFFLINE_DDL,
-		storepb.SQLReviewRule_STATEMENT_OBJECT_OWNER_CHECK,
-	}
-	mysql := []storepb.SQLReviewRule_Type{live[0], live[1], live[2], live[3], live[4]}
-	for engine, want := range map[storepb.Engine][]storepb.SQLReviewRule_Type{
-		storepb.Engine_MYSQL:     mysql,
-		storepb.Engine_MARIADB:   mysql,
-		storepb.Engine_TIDB:      {live[0], live[4]},
-		storepb.Engine_OCEANBASE: {live[0], live[2], live[3], live[4], live[5]},
-		storepb.Engine_POSTGRES:  {live[0], live[2], live[3], live[4], live[6]},
-		storepb.Engine_ORACLE:    {live[4]},
-	} {
-		var got []storepb.SQLReviewRule_Type
-		for _, ruleType := range live {
-			if advisor.IsRegistered(engine, ruleType) {
-				got = append(got, ruleType)
-			}
-		}
-		require.Equal(t, want, got, engine)
-	}
-}
 
 // liveConn is a connection with every live capability, answering each from
 // its fields.

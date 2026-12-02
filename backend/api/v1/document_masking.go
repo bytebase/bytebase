@@ -26,28 +26,26 @@ import (
 
 // documentMasker masks query results for document-oriented databases
 // (CosmosDB, MongoDB, Elasticsearch) that require per-engine masking logic.
-type documentMasker interface {
-	maskResults(
-		ctx context.Context,
-		stores *store.Store,
-		database *store.DatabaseMessage,
-		spans []*parserbase.QuerySpan,
-		results []*v1pb.QueryResult,
-		semanticTypeToMaskerMap map[string]masker.Masker,
-		queryContext db.QueryContext,
-	) error
-}
+type documentMasker func(
+	ctx context.Context,
+	stores *store.Store,
+	database *store.DatabaseMessage,
+	spans []*parserbase.QuerySpan,
+	results []*v1pb.QueryResult,
+	semanticTypeToMaskerMap map[string]masker.Masker,
+	queryContext db.QueryContext,
+) error
 
 // getDocumentMasker returns the appropriate documentMasker for the given engine,
 // or nil if the engine does not use document-based masking.
 func getDocumentMasker(engine storepb.Engine) documentMasker {
 	switch engine {
 	case storepb.Engine_COSMOSDB:
-		return &cosmosDBMasker{}
+		return maskCosmosDB
 	case storepb.Engine_MONGODB:
-		return &mongoDBMasker{}
+		return maskMongoDB
 	case storepb.Engine_ELASTICSEARCH:
-		return &elasticsearchMasker{}
+		return maskElasticsearch
 	default:
 		return nil
 	}
@@ -56,6 +54,23 @@ func getDocumentMasker(engine storepb.Engine) documentMasker {
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
+
+// loadDocumentDatabase returns the synced metadata and the configuration of a
+// database, or nils for one that is not synced.
+func loadDocumentDatabase(ctx context.Context, stores *store.Store, instanceID, databaseName string) (*metadatapb.DatabaseSchemaMetadata, *storepb.DatabaseConfig, error) {
+	dbSchema, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
+		Workspace:    common.GetWorkspaceIDFromContext(ctx),
+		InstanceID:   instanceID,
+		DatabaseName: databaseName,
+	})
+	if err != nil {
+		return nil, nil, errors.Wrapf(err, "failed to get database schema: %q", databaseName)
+	}
+	if dbSchema == nil {
+		return nil, nil, nil
+	}
+	return dbSchema.GetProto(), dbSchema.GetConfig(), nil
+}
 
 // preExecuteMaskingCheck runs engine-specific pre-execution checks that block
 // queries masking cannot cover. A MongoDB or Elasticsearch condition on a
@@ -71,7 +86,14 @@ func preExecuteMaskingCheck(
 	case storepb.Engine_MONGODB:
 		return newMongoDBDatabases(ctx, stores, database).checkSpans(spans)
 	case storepb.Engine_ELASTICSEARCH:
-		return preExecuteMaskingCheckElasticsearch(ctx, stores, database, spans)
+		tables, err := loadElasticsearchTables(ctx, stores, database)
+		if err != nil {
+			return connect.NewError(connect.CodeInternal, err)
+		}
+		if err := tables.checkRequests(spans); err != nil {
+			return connect.NewError(connect.CodeInvalidArgument, err)
+		}
+		return nil
 	default:
 		return nil
 	}
@@ -94,18 +116,7 @@ func newMongoDBDatabases(ctx context.Context, stores *store.Store, database *sto
 	return &mongoDBDatabases{
 		current: database.DatabaseName,
 		load: func(name string) (*metadatapb.DatabaseSchemaMetadata, *storepb.DatabaseConfig, error) {
-			dbSchema, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-				Workspace:    common.GetWorkspaceIDFromContext(ctx),
-				InstanceID:   database.InstanceID,
-				DatabaseName: name,
-			})
-			if err != nil {
-				return nil, nil, errors.Wrapf(err, "failed to get database schema: %q", name)
-			}
-			if dbSchema == nil {
-				return nil, nil, nil
-			}
-			return dbSchema.GetProto(), dbSchema.GetConfig(), nil
+			return loadDocumentDatabase(ctx, stores, database.InstanceID, name)
 		},
 		loaded: map[string]*mongoDBDatabase{},
 	}
@@ -261,22 +272,6 @@ func (d *mongoDBDatabases) checkReads(analysis *mongoanalysis.StatementAnalysis)
 	return nil
 }
 
-func preExecuteMaskingCheckElasticsearch(
-	ctx context.Context,
-	stores *store.Store,
-	database *store.DatabaseMessage,
-	spans []*parserbase.QuerySpan,
-) error {
-	tables, err := loadElasticsearchTables(ctx, stores, database)
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
-	}
-	if err := tables.checkRequests(spans); err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, err)
-	}
-	return nil
-}
-
 // mongoDBPredicateRefusal returns the refusal of a condition on a masked
 // field.
 func mongoDBPredicateRefusal(condition *mongoanalysis.MaskedCondition) string {
@@ -344,28 +339,19 @@ func documentMask(semanticTypeToMasker map[string]masker.Masker) document.MaskFu
 	}
 }
 
+// getJSONMemberFromRowValue returns a masked member. A masker returns its
+// input's kind, one of those getRowValueFromJSONAtomicMember gives, or a string.
 func getJSONMemberFromRowValue(rowValue *v1pb.RowValue) any {
 	switch rowValue := rowValue.Kind.(type) {
-	case *v1pb.RowValue_NullValue:
-		return nil
 	case *v1pb.RowValue_BoolValue:
 		return rowValue.BoolValue
-	case *v1pb.RowValue_BytesValue:
-		return string(rowValue.BytesValue)
 	case *v1pb.RowValue_DoubleValue:
 		return rowValue.DoubleValue
-	case *v1pb.RowValue_FloatValue:
-		return rowValue.FloatValue
-	case *v1pb.RowValue_Int32Value:
-		return rowValue.Int32Value
 	case *v1pb.RowValue_StringValue:
 		return rowValue.StringValue
-	case *v1pb.RowValue_Uint32Value:
-		return rowValue.Uint32Value
-	case *v1pb.RowValue_Uint64Value:
-		return rowValue.Uint64Value
+	default:
+		return nil
 	}
-	return nil
 }
 
 func getRowValueFromJSONAtomicMember(data any) (result *v1pb.RowValue, ok bool) {
@@ -406,10 +392,7 @@ func getRowValueFromJSONAtomicMember(data any) (result *v1pb.RowValue, ok bool) 
 // CosmosDB
 // ---------------------------------------------------------------------------
 
-// cosmosDBMasker implements documentMasker for CosmosDB.
-type cosmosDBMasker struct{}
-
-func (*cosmosDBMasker) maskResults(
+func maskCosmosDB(
 	ctx context.Context,
 	stores *store.Store,
 	database *store.DatabaseMessage,
@@ -460,10 +443,7 @@ func maskCosmosDBResults(analysis *cosmosanalysis.QueryAnalysis, results []*v1pb
 // MongoDB
 // ---------------------------------------------------------------------------
 
-// mongoDBMasker implements documentMasker for MongoDB.
-type mongoDBMasker struct{}
-
-func (*mongoDBMasker) maskResults(
+func maskMongoDB(
 	ctx context.Context,
 	stores *store.Store,
 	database *store.DatabaseMessage,
@@ -557,9 +537,6 @@ func checkMongoDBRequestBlocked(analysis *mongoanalysis.StatementAnalysis) error
 // Elasticsearch
 // ---------------------------------------------------------------------------
 
-// elasticsearchMasker implements documentMasker for Elasticsearch.
-type elasticsearchMasker struct{}
-
 // elasticsearchTables is what a sync stored about an Elasticsearch database:
 // the indices, data streams and aliases a request's targets resolve against,
 // and the masking schema of each table that has one.
@@ -570,18 +547,11 @@ type elasticsearchTables struct {
 }
 
 func loadElasticsearchTables(ctx context.Context, stores *store.Store, database *store.DatabaseMessage) (*elasticsearchTables, error) {
-	dbSchema, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    common.GetWorkspaceIDFromContext(ctx),
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-	})
+	metadata, config, err := loadDocumentDatabase(ctx, stores, database.InstanceID, database.DatabaseName)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get database schema: %q", database.DatabaseName)
+		return nil, err
 	}
-	if dbSchema == nil {
-		return newElasticsearchTables(nil, nil), nil
-	}
-	return newElasticsearchTables(dbSchema.GetProto(), dbSchema.GetConfig()), nil
+	return newElasticsearchTables(metadata, config), nil
 }
 
 func newElasticsearchTables(metadata *metadatapb.DatabaseSchemaMetadata, config *storepb.DatabaseConfig) *elasticsearchTables {
@@ -685,7 +655,7 @@ func (e *errElasticsearchUnresolvedIndex) Error() string {
 	return fmt.Sprintf("the result holds documents of index %q, which is not synced, and data masking is configured; sync the database and run the query again", e.index)
 }
 
-func (*elasticsearchMasker) maskResults(
+func maskElasticsearch(
 	ctx context.Context,
 	stores *store.Store,
 	database *store.DatabaseMessage,
@@ -807,24 +777,14 @@ func checkElasticsearchRequestBlocked(analysis *esanalysis.RequestAnalysis) erro
 	return nil
 }
 
-// getTableObjectSchema retrieves the ObjectSchema for a table/collection/index/container
-// by name from the database config. This is the shared implementation for all document
-// databases (CosmosDB containers, MongoDB collections, Elasticsearch indices).
+// getTableObjectSchema returns the ObjectSchema of a CosmosDB container, nil
+// when it has none.
 func getTableObjectSchema(ctx context.Context, stores *store.Store, instanceID, databaseName, tableName string) (*storepb.ObjectSchema, error) {
-	dbMetadata, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    common.GetWorkspaceIDFromContext(ctx),
-		InstanceID:   instanceID,
-		DatabaseName: databaseName,
-	})
+	_, config, err := loadDocumentDatabase(ctx, stores, instanceID, databaseName)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get database schema: %q", databaseName)
+		return nil, err
 	}
-
-	if dbMetadata == nil {
-		return nil, nil
-	}
-
-	for _, schema := range dbMetadata.GetConfig().GetSchemas() {
+	for _, schema := range config.GetSchemas() {
 		for _, table := range schema.GetTables() {
 			if table.GetName() == tableName {
 				return table.GetObjectSchema(), nil

@@ -2,56 +2,30 @@ package drivers
 
 import (
 	"context"
+	"time"
 
 	odriver "github.com/bytebase/omni/driver"
 	snowflakedriver "github.com/bytebase/omni/snowflake/driver"
 
-	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
 
 var snowflakeSpec = spec{
-	explainFormats: snowflakedriver.ExplainFormats(),
-	open: func(ctx context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
-		return snowflakedriver.Open(ctx, snowflakeConfig(config))
-	},
-	adapter: util.AdapterOptions{WithInstanceMetadata: true, NotFoundResource: "database"},
-	execute: util.ExecuteConfig{
-		ParseTransactionDirective: true,
-		PassCreateDatabase:        true,
-		PassMaxRetries:            true,
-	},
-	query: func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-		queryOpts := util.OmniQueryOptions(queryContext, true)
-		// The product reads a zero cap as "no rows", and the contract reads it as
-		// "no cap".
-		queryOpts.MaxResultBytes = util.PositiveMaxResultBytes(queryContext.MaximumSQLResultSize)
-		return d.QueryHeldConn(
-			ctx,
-			statement,
-			queryOpts,
-			util.SessionQueryOptions{KeepOnError: snowflakedriver.IsRecoverableQueryError},
-			util.QueryResultOptions{
-				ClearExplainPlanOnError:   true,
-				TypedExplainPlan:          true,
-				IncludePlanContent:        true,
-				FillZeroAffectedRows:      true,
-				FormatOutOfRangeTimestamp: util.FormatDefaultTimestamp,
-			},
-		)
+	explainFormats:       snowflakedriver.ExplainFormats(),
+	config:               snowflakeConfig,
+	open:                 opener(snowflakedriver.Open),
+	fillZeroAffectedRows: true,
+	formatTimestamp: func(t time.Time, withTZ bool) string {
+		if withTZ {
+			return t.Format(time.RFC3339Nano)
+		}
+		return t.UTC().Format("2006-01-02 15:04:05.999999999")
 	},
 }
 
-func snowflakeConfig(config db.ConnectionConfig) odriver.Config {
+func snowflakeConfig(_ context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Config, error) {
 	ds := config.DataSource
-	cfg := odriver.Config{
-		Host:     ds.GetHost(),
-		Port:     ds.GetPort(),
-		Database: config.ConnectionContext.DatabaseName,
-		User:     ds.GetUsername(),
-		Password: config.Password,
-	}
+	cfg := baseConfig(config)
 	if key := ds.GetAuthenticationPrivateKey(); key != "" {
 		cfg.Params = map[string]string{
 			snowflakedriver.ParamPrivateKey: key,
@@ -60,5 +34,5 @@ func snowflakeConfig(config db.ConnectionConfig) odriver.Config {
 			cfg.Params[snowflakedriver.ParamPrivateKeyPassphrase] = passphrase
 		}
 	}
-	return cfg
+	return cfg, nil
 }

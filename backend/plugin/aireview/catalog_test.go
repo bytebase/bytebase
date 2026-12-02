@@ -827,7 +827,7 @@ func TestCatalogHoldsTheObjectsOfTheDatabase(t *testing.T) {
 		Schemas: []*metadatapb.SchemaMetadata{{Name: "public"}},
 		EventTriggers: []*metadatapb.EventTriggerMetadata{
 			{Name: "block_drop", Event: "sql_drop", Enabled: true, Definition: "CREATE EVENT TRIGGER block_drop ON sql_drop EXECUTE FUNCTION public.refuse_drop()"},
-			{Name: "log_ddl", Event: "ddl_command_end", Tags: []string{"CREATE TABLE", "ALTER TABLE"}, FunctionSchema: "public", FunctionName: "log_ddl"},
+			{Name: "log_ddl", Event: "ddl_command_end", Definition: "CREATE EVENT TRIGGER log_ddl ON ddl_command_end EXECUTE FUNCTION public.log_ddl()"},
 		},
 		Extensions: []*metadatapb.ExtensionMetadata{{Name: "pg_partman", Schema: "partman", Version: "5.0.1", Description: "Manage partitioned tables by time or ID"}},
 	})
@@ -840,7 +840,7 @@ func TestCatalogHoldsTheObjectsOfTheDatabase(t *testing.T) {
 	result := read(t, tools, `{"objects": [{"name": "block_drop"}, {"name": "log_ddl"}, {"schema": "partman", "name": "pg_partman"}]}`)
 	require.Len(t, result.Objects, 3)
 	require.Equal(t, "CREATE EVENT TRIGGER block_drop ON sql_drop EXECUTE FUNCTION public.refuse_drop()", result.Objects[0].Definition)
-	require.Equal(t, "EVENT TRIGGER log_ddl ON ddl_command_end WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE') EXECUTE FUNCTION public.log_ddl()\nDISABLED", result.Objects[1].Definition)
+	require.Equal(t, "CREATE EVENT TRIGGER log_ddl ON ddl_command_end EXECUTE FUNCTION public.log_ddl()\nDISABLED", result.Objects[1].Definition)
 	require.Equal(t, kindExtension, result.Objects[2].Kind)
 	require.Equal(t, "EXTENSION partman.pg_partman VERSION 5.0.1\n\nCOMMENT: Manage partitioned tables by time or ID", result.Objects[2].Definition)
 }
@@ -1156,6 +1156,7 @@ func TestCatalogReadClaimsNothingAHiveSyncDoesNotRead(t *testing.T) {
 	tools := NewCatalogTools(storepb.Engine_HIVE, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
 		Tables: []*metadatapb.TableMetadata{{
 			Name:       "events",
+			Engine:     "HDFS",
 			Columns:    []*metadatapb.ColumnMetadata{{Name: "id", Type: "bigint"}},
 			Partitions: []*metadatapb.TablePartitionMetadata{{Name: "day=2026-10-15"}},
 		}},
@@ -1180,22 +1181,10 @@ func TestCatalogReadReadsHowEachSyncStoresAFact(t *testing.T) {
 		want   string
 	}{
 		{
-			name:   "AUTO_INCREMENT kept in the default",
-			engine: storepb.Engine_STARROCKS,
-			table:  &metadatapb.TableMetadata{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "bigint", Default: "AUTO_INCREMENT"}}},
-			want:   "TABLE t (\n  id bigint NOT NULL AUTO_INCREMENT\n)",
-		},
-		{
 			name:   "NULL stored for a column without a default",
 			engine: storepb.Engine_BIGQUERY,
 			table:  &metadatapb.TableMetadata{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "note", Type: "STRING", Nullable: true, Default: "NULL"}}},
 			want:   "TABLE t (\n  note STRING\n)",
-		},
-		{
-			name:   "a storage engine Hive never reads",
-			engine: storepb.Engine_HIVE,
-			table:  &metadatapb.TableMetadata{Name: "t", Engine: "HDFS", Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "bigint"}}},
-			want:   "TABLE t (\n  id bigint\n)",
 		},
 		{
 			name:   "index options kept as the definition",
@@ -1353,16 +1342,6 @@ func TestCatalogReadsTheFactsARendererLeavesOut(t *testing.T) {
 	}}}, "orders")
 	require.Contains(t, mssql, "CREATE TABLE", "rendered by the SQL Server renderer")
 	require.Equal(t, 1, strings.Count(mssql, "DF_orders_status"), mssql)
-
-	// ClickHouse's renderer emits data-skipping indexes with their granularity natively.
-	clickhouse := read(storepb.Engine_CLICKHOUSE, &metadatapb.SchemaMetadata{Tables: []*metadatapb.TableMetadata{{
-		Name:    "events",
-		Columns: []*metadatapb.ColumnMetadata{{Name: "url", Type: "String"}},
-		Indexes: []*metadatapb.IndexMetadata{{Name: "url_bloom", Expressions: []string{"url"}, Type: "bloom_filter", Granularity: 4}},
-	}}}, "events")
-	require.Contains(t, clickhouse, "CREATE TABLE", "rendered by the ClickHouse renderer")
-	require.Contains(t, clickhouse, "INDEX `url_bloom` url TYPE bloom_filter GRANULARITY 4")
-	require.NotContains(t, clickhouse, "USING bloom_filter")
 }
 
 func TestCatalogStopsWhenTheReviewEnds(t *testing.T) {

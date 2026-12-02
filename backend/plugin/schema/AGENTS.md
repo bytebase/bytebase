@@ -9,18 +9,17 @@ database metadata and DDL that Bytebase offers per engine. Follow
 `engines.go` maps each engine to the omni functions behind each capability:
 `GetDatabaseDefinition` and the per-object definitions (metadata to DDL),
 `GetDatabaseMetadata` (schema text to metadata), the metadata and SDL
-migrations, their drop warnings, and the DDL walk-through. Every one of them runs
+migrations, the SDL check and drop warnings, and the DDL walk-through. Every one runs
 in omni (`<engine>/catalog`, `<engine>/analysis`, `clickhouse/deparse`,
 `trino/deparse`), and their golden corpora and record process live beside those
 packages in omni.
 
 What stays here is Bytebase's own decisions:
 
-- which capabilities each engine is offered, and with which options;
-- PostgreSQL's backup-schema filter (`pg.go`);
-- SQL Server's stored module text (`mssql.go`);
-- the advice a walk-through or SDL finding becomes (`walk_through.go`,
-  `sdl_migration.go`).
+- which definitions each engine is offered, and with which options;
+- PostgreSQL's backup-schema filter and SQL Server's stored module text
+  (`engines.go`);
+- the advice a walk-through or SDL finding becomes (`schema.go`).
 
 ## What the tests here cover
 

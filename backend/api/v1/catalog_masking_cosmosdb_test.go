@@ -10,7 +10,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
-	cosmosdbparser "github.com/bytebase/bytebase/backend/plugin/parser/cosmosdb"
 )
 
 // cosmosDBTestSchema returns a schema for a container with:
@@ -69,9 +68,9 @@ func cosmosDBMaskers() map[string]masker.Masker {
 
 func getCosmosDBQuerySpan(t *testing.T, query string) *base.QuerySpan {
 	t.Helper()
-	span, err := cosmosdbparser.GetQuerySpan(context.TODO(), base.GetQuerySpanContext{}, base.Statement{Text: query}, "", "", false)
+	spans, err := base.GetQuerySpan(context.TODO(), base.GetQuerySpanContext{}, storepb.Engine_COSMOSDB, []base.Statement{{Text: query}}, "", "", false)
 	require.NoError(t, err)
-	return span
+	return spans[0]
 }
 
 func TestCosmosDBMaskResults(t *testing.T) {

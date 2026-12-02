@@ -12,7 +12,7 @@ transaction configuration and SQL isolation conversion to `plugin/db/transaction
 stdout formatting, and HTTP metadata helpers to `component/audit`.
 The latest migration moves query/export factors and risk classification to
 `component/review`, external-URL normalization to `component/config`, and the SQL
-result-size message to `plugin/db/util`. The unused protobuf sanitization and
+result-size message to `plugin/db/drivers`. The unused protobuf sanitization and
 ANTLR position helpers are removed. The remaining entries are proposals.
 
 The root package mixes unrelated ownership: resource names, identity, request
@@ -41,7 +41,7 @@ necessarily existing files or packages.
 | `HasPrefixes` | Private helper in `server` | Only `server_frontend_routes.go` calls it. |
 | Live position conversions in `common/position.go` | `plugin/parser/base/position.go`; TiDB-only conversion local to `plugin/parser/tidb` | Parser base already owns position mapping. Advisor implementations consume the ANTLR line conversion. |
 | Transaction types and default mode in `common/engine.go` | `plugin/db/transaction` (implemented) | Execution settings and SQL isolation conversion are driver-owned. The directive parser imports this leaf package without depending on the full driver package. |
-| `ConvertToParserEngine` (completed) | Private helper in `api/v1` | Only v1 calls it, and it returns a Connect error. The move preserves the mapping and error behavior. |
+| `ConvertToParserEngine` (removed) | None | Schema diffs use each instance's own engine. |
 | Audit callback keys, setters, getters, `PermissionDeniedError` | Private helpers in `api/v1` | These coordinate v1 interceptors and handlers; no production callers outside v1 were found. |
 | Query/export factors and their traversal (implemented) | Private helpers in `component/review/query_export_factors.go` | The only production caller is review evaluation. It should consume the shared IAM expression definitions described below. |
 | `GetPostgresSocketDir` | `resources/postgres` | Callers are embedded PostgreSQL setup, server startup, and the self-hosted sample manager. |
@@ -84,7 +84,7 @@ not imply shared ownership. Split their tests along the same lines.
 | `Uniq` | A focused collection helper if retained; preserve order. `slices.Compact` is not an equivalent replacement. |
 | `IsNil` | Inspect its v1 and T-SQL callers for typed nil checks before retaining a shared reflection helper. |
 | Default SQL result size | `plugin/db`, which owns the execution interface and is already consumed by the relevant drivers. |
-| Result-size message (implemented) | `plugin/db/util`, shared by database drivers. |
+| Result-size message (implemented) | `plugin/db/drivers`, shared by every engine. |
 | `MaximumAdvicePerStatus`, `MaximumLintExplainSize` | `plugin/advisor`, alongside review and EXPLAIN-budget enforcement. |
 | `MaxSheetSize`, `MaxSheetCheckSize` | A leaf `component/sheet/limits` package; the current sheet component and driver dependencies need to remain separate. Revisit whether display, parsing, and prior-backup limits truly share one policy in a separate behavior change. |
 

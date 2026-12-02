@@ -71,14 +71,18 @@ func BuildGetLinkedDatabaseMetadataFunc(storeInstance *store.Store, engine store
 		return nil
 	}
 	return func(ctx context.Context, instanceID string, linkName string, schemaName string) (string, string, *model.DatabaseMetadata, error) {
-		resolution, err := resolveOracleLink(ctx, storeInstance, common.GetWorkspaceIDFromContext(ctx), engine, instanceID, linkName, schemaName)
+		database, reason, err := resolveOracleLink(ctx, storeInstance, instanceID, linkName, schemaName)
 		if err != nil {
 			return "", "", nil, err
 		}
-		if resolution.Meta == nil {
-			slog.Debug("database link not resolved", slog.String("instance", instanceID), slog.String("link", linkName), slog.String("reason", resolution.Reason))
+		if database == nil {
+			slog.Debug("database link not resolved", slog.String("instance", instanceID), slog.String("link", linkName), slog.String("reason", reason))
 			return "", "", nil, nil
 		}
-		return resolution.InstanceID, resolution.DatabaseName, resolution.Meta, nil
+		name, meta, err := BuildGetDatabaseMetadataFunc(storeInstance)(ctx, database.InstanceID, database.DatabaseName)
+		if err != nil || meta == nil {
+			return "", "", nil, err
+		}
+		return database.InstanceID, name, meta, nil
 	}
 }

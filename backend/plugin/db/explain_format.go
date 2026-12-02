@@ -1,8 +1,6 @@
 package db
 
 import (
-	"strings"
-
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
@@ -48,22 +46,4 @@ func SupportedExplainFormats(engine storepb.Engine) []v1pb.QueryOption_ExplainFo
 		}
 	}
 	return formats
-}
-
-// TypedExplainPlan describes the plan a result carries because the caller's own
-// statement asked for one, from the engine parser's DescribeExplain:
-//
-//	r.QueryPlan = db.TypedExplainPlan(mysqlparser.DescribeExplain(statement))
-//
-// A format the enum does not name is left unspecified, which is the answer for
-// MySQL's omitted FORMAT: it follows the session's explain_format, so the
-// statement does not settle it, and the viewer reads unknown as text.
-func TypedExplainPlan(format string, executed, isExplain bool) *v1pb.QueryResult_QueryPlan {
-	if !isExplain {
-		return nil
-	}
-	return &v1pb.QueryResult_QueryPlan{
-		Format:   v1pb.QueryOption_ExplainFormat(v1pb.QueryOption_ExplainFormat_value[strings.ToUpper(format)]),
-		Executed: executed,
-	}
 }

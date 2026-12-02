@@ -1,8 +1,0 @@
-- statement: CREATE UNIQUE INDEX uk_x ON `bo(ok`(id)
-  want:
-    - status: 2
-      code: 1
-      title: Internal error for unique key naming convention rule
-      content: '"CREATE UNIQUE INDEX uk_x ON `bo(ok`(id)" meet internal error "error parsing regexp: missing closing ): `^$|^uk_bo(ok_id$`"'
-      startposition: null
-      endposition: null

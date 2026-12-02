@@ -15,7 +15,7 @@ entry points, and keep the engine-specific deviations.
 | Metadata contract | `github.com/bytebase/omni/metadata` (`proto/omni/metadata/database.proto` in omni) | `DatabaseSchemaMetadata`, `SchemaMetadata`, and the nested object messages. Bytebase persists this as protojson and discards unknown fields, so a field that is not here is dropped before any engine sees it. |
 | Engine driver | `github.com/bytebase/omni/<engine>/driver` and `backend/plugin/db/drivers/<engine>.go` | `SyncDatabase` queries the live server and populates `DatabaseSchemaMetadata`; the Bytebase driver adapter's `SyncDBSchema` delegates to it (`backend/plugin/db/drivers/mysql.go` for MySQL, `backend/plugin/db/drivers/mariadb.go` for MariaDB). |
 | Engine catalog | `github.com/bytebase/omni/<engine>/catalog` | Loads SDL, SQL, or synced metadata; renders database and per-object definitions; diffs two catalogs and emits a migration plan. |
-| Engine table | `backend/plugin/schema/engines.go` | Maps each engine to its omni catalog and analysis functions. The PostgreSQL and MSSQL deviations (backup schema, stored text) live in `pg.go` and `mssql.go` beside it. |
+| Engine table | `backend/plugin/schema/engines.go` | Maps each engine to its omni catalog and analysis functions, with the PostgreSQL and MSSQL deviations (backup schema, stored text) in their entries. |
 | Dispatch | `backend/plugin/schema/schema.go` | Looks the engine up in the table. The main entry points are `GetDatabaseDefinition`, `GetDatabaseMetadata`, `SDLMigration`, `DiffSDLMigration`, and `DiffMigration`. |
 | MySQL-family metadata migration | `github.com/bytebase/omni/analysis` (`mysql_metadata_migration.go` in omni) | `MySQLMetadataMigration` shares the metadata-diff flow across MySQL, MariaDB, OceanBase, and TiDB. |
 
@@ -52,29 +52,26 @@ entry points, and keep the engine-specific deviations.
 Each engine's entry in the `engines` table in `backend/plugin/schema/engines.go`
 names its catalog entry points. For an object that is only
 part of the whole-database definition, there is usually no new registration:
-the existing `Definitions.Database` handler already delegates to the catalog's
+the existing `Database` handler already delegates to the catalog's
 `DatabaseDefinition`, which now renders the object.
 
-The `capabilities` fields used by the schema path are:
+The `capabilities` fields that render definitions are:
 
-- `definitions.Database` (`GetDatabaseDefinition`) for dump and definition output.
-- `definitions.MultiFileDatabase` (`GetMultiFileDatabaseDefinition`) for engines
+- `Database` (`GetDatabaseDefinition`) for dump and definition output.
+- `MultiFileDatabase` (`GetMultiFileDatabaseDefinition`) for engines
   that support a multi-file definition.
-- `definitions.{Schema,Table,View,MaterializedView,Function,Procedure,Sequence}`
-  for the per-object definition endpoints.
-- `DatabaseMetadata` (`GetDatabaseMetadata`) for parsing schema text back into
-  metadata.
-- `DiffMetadataMigration` (`DiffMigration`) for metadata-to-metadata migration,
-  with the engine's catalog loaded through `LoadMetadata` or `LoadMetadataInto`.
-- `DiffSDLMigration` (`DiffSDLMigration` and `SDLMigration`) for the declarative
-  path. `SDLMigration` converts the current metadata to SDL with `MetadataToSDL`,
-  then diffs it against the user's SDL.
-- `SDLDropAdvices` for destructive-operation warnings that the engine emits from
-  the migration plan.
-- `WalkThrough` (`WalkThroughWithContext`) for DDL simulation against the catalog.
+- `Schema`, `Table`, `View`, `MaterializedView`, `Function`, `Procedure` and
+  `Sequence` for the per-object definition endpoints.
+
+The `omni` field is the engine's omni value. Which interfaces of
+`github.com/bytebase/omni/analysis` it implements decides its other capabilities:
+metadata from schema text (`GetDatabaseMetadata`), metadata migration
+(`DiffMigration`), SDL migration (`SDLMigration`, `DiffSDLMigration`), SDL checks
+(`CheckSDL`), drop warnings (`SDLDropAdvices`) and the DDL walk-through
+(`WalkThrough`).
 
 If the new object needs a new per-object definition endpoint, add the field to
-`definitions`, add a `Get...` entry point to
+`capabilities`, add a `Get...` entry point to
 `backend/plugin/schema/schema.go`, then set it in the engine's entry in
 `engines.go`. Do not add a Bytebase-side differ, chunk extractor, or generator;
 those responsibilities are in the catalog.
@@ -85,7 +82,7 @@ the catalog reports it as unloadable. Add the new kind to
 PostgreSQL handles unloadable-object refusal inside `omni/pg/catalog.MetadataMigration`.
 
 If the object's DDL needs policy checks or destructive-operation advice, extend
-the engine's walk-through or its `SDLDropAdvices` implementation. That is a
+the engine's walk-through or SDL checks in omni. That is a
 separate concern from making the object round-trip through metadata and DDL.
 
 ## 3. Test the dump, definition, and diff paths
@@ -94,9 +91,8 @@ Use the existing test files as the template:
 
 - Definition, metadata extraction, metadata diff and SDL diff: the engine's
   omni catalog and analysis tests. Bytebase keeps one seam test per capability
-  in `backend/plugin/schema/engines_test.go`, and tests a deviation beside it
-  (`pg_test.go`, `mssql_test.go`, `oracle_test.go`,
-  `metadata_migration_test.go`, `sdl_migration_test.go`). Add a test here only
+  in `backend/plugin/schema/engines_test.go` and `schema_test.go`, and tests a
+  deviation beside it (`mssql_test.go`). Add a test here only
   when the object changes what Bytebase decides.
 - Driver sync and dump: object-level sync coverage belongs in omni's
   `<engine>/driver/sync_test.go`, because `SyncDBSchema` in
@@ -117,8 +113,7 @@ not start a database container in `backend/plugin/schema/`.
    tests so `SyncDBSchema` populates the new metadata field.
 4. Bump `github.com/bytebase/omni` in `go.mod` and run `go mod tidy` once the
    omni proto, catalog, driver sync, and tests have landed.
-5. Update the engine table (`backend/plugin/schema/engines.go`, or the
-   deviation in `pg.go` or `mssql.go`) only where the wiring or a
+5. Update the engine table (`backend/plugin/schema/engines.go`) only where the wiring or a
    documented deviation requires it.
 6. Add the refusal lookup for an unloadable object if the catalog reports one.
 7. Add definition, metadata, metadata-diff, and SDL-diff coverage in omni; add

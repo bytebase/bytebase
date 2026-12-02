@@ -57,28 +57,3 @@ func TestSupportedExplainFormats(t *testing.T) {
 		[]v1pb.QueryOption_ExplainFormat{v1pb.QueryOption_TEXT},
 		db.SupportedExplainFormats(storepb.Engine_DATABRICKS))
 }
-
-// TestTypedExplainPlan pins how an engine parser's answer about the caller's own
-// EXPLAIN reaches the result. A format the parser cannot name is the answer for
-// MySQL's omitted FORMAT, and it has to stay unspecified rather than becoming
-// text, which the viewer would take as a promise about what came back.
-func TestTypedExplainPlan(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		format    string
-		executed  bool
-		isExplain bool
-		want      *v1pb.QueryResult_QueryPlan
-	}{
-		{name: "not an explain at all"},
-		{name: "json", format: "json", isExplain: true, want: &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_JSON}},
-		{name: "text", format: "text", isExplain: true, want: &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_TEXT}},
-		{name: "an executed plan", format: "xml", executed: true, isExplain: true, want: &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_XML, Executed: true}},
-		{name: "a format the parser could not name", isExplain: true, want: &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED}},
-		{name: "a format the enum does not have", format: "tree", isExplain: true, want: &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, db.TypedExplainPlan(tc.format, tc.executed, tc.isExplain))
-		})
-	}
-}

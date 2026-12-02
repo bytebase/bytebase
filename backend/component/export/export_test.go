@@ -12,11 +12,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/clickhouse"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/mariadb"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/mysql"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/pg"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/tidb"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
 )

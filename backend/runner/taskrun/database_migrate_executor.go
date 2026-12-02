@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	omnipg "github.com/bytebase/omni/pg"
-	pganalysis "github.com/bytebase/omni/pg/analysis"
 	ghostbase "github.com/github/gh-ost/go/base"
 	"github.com/github/gh-ost/go/logic"
 	gomysql "github.com/go-sql-driver/mysql"
@@ -367,18 +365,7 @@ func executeGhostMigration(ctx context.Context, driverCtx context.Context, task 
 	opts.LogGhostMigrationStart()
 
 	defer func() {
-		cleanupCtx := context.Background()
-
-		// Use the backup database name of MySQL as the ghost database name.
-		ghostDBName := common.BackupDatabaseNameOfEngine(storepb.Engine_MYSQL)
-		sql := fmt.Sprintf("DROP TABLE IF EXISTS `%s`.`%s`; DROP TABLE IF EXISTS `%s`.`%s`;",
-			ghostDBName,
-			migrationContext.GetGhostTableName(),
-			ghostDBName,
-			migrationContext.GetChangelogTableName(),
-		)
-
-		if _, err := driver.Execute(cleanupCtx, sql, db.ExecuteOptions{}); err != nil {
+		if err := ghost.DropTempTables(context.Background(), driver, migrationContext); err != nil {
 			slog.WarnContext(ctx, "failed to cleanup gh-ost temp tables", log.BBError(err))
 		}
 	}()
@@ -789,22 +776,21 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		return nil, nil
 	}
 
-	sourceDatabaseName := common.FormatDatabase(database.InstanceID, database.DatabaseName)
-	backupDBName := common.BackupDatabaseNameOfEngine(database.Engine)
-	targetDatabaseName := common.FormatDatabase(database.InstanceID, backupDBName)
-	if instance.ProjectID != nil {
-		sourceDatabaseName = common.FormatProjectDatabase(*instance.ProjectID, database.InstanceID, database.DatabaseName)
-		targetDatabaseName = common.FormatProjectDatabase(*instance.ProjectID, database.InstanceID, backupDBName)
+	formatDatabase := func(databaseName string) string {
+		if instance.ProjectID != nil {
+			return common.FormatProjectDatabase(*instance.ProjectID, database.InstanceID, databaseName)
+		}
+		return common.FormatDatabase(database.InstanceID, databaseName)
 	}
-	var backupDatabase *store.DatabaseMessage
-
-	_, backupInstanceID, backupDatabaseName, err := common.GetDatabaseResourceName(targetDatabaseName)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to parse backup database")
-	}
-
+	sourceDatabaseName := formatDatabase(database.DatabaseName)
+	backupDatabaseName := common.BackupDatabaseNameOfEngine(database.Engine)
+	// PostgreSQL keeps backup tables in a schema of the database.
+	backupDatabase, backupSchema := database, backupDatabaseName
+	targetDatabaseName := sourceDatabaseName
 	if database.Engine != storepb.Engine_POSTGRES {
-		backupDatabase, err = exec.store.GetDatabase(ctx, &store.FindDatabaseMessage{InstanceID: &backupInstanceID, DatabaseName: &backupDatabaseName})
+		backupSchema, targetDatabaseName = "", formatDatabase(backupDatabaseName)
+		var err error
+		backupDatabase, err = exec.store.GetDatabase(ctx, &store.FindDatabaseMessage{InstanceID: &database.InstanceID, DatabaseName: &backupDatabaseName})
 		if err != nil {
 			return nil, errors.Wrap(err, "failed to get backup database")
 		}
@@ -849,20 +835,11 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		return &storepb.PriorBackupDetail{}, nil
 	}
 
-	prependStatements, err := getPrependStatements(database.Engine, originStatement)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to get prepend statements")
-	}
-
 	priorBackupDetail := &storepb.PriorBackupDetail{}
 	bbSource := fmt.Sprintf("task %d", task.ID)
 	for _, statement := range statements {
-		backupStatement := statement.Statement
-		if prependStatements != "" {
-			backupStatement = prependStatements + backupStatement
-		}
-		if _, err := driver.Execute(driverCtx, backupStatement, db.ExecuteOptions{}); err != nil {
-			return nil, errors.Wrapf(err, "failed to execute backup statement %q", backupStatement)
+		if _, err := driver.Execute(driverCtx, statement.Statement, db.ExecuteOptions{}); err != nil {
+			return nil, errors.Wrapf(err, "failed to execute backup statement %q", statement.Statement)
 		}
 		commentStatement, err := parserbase.BackupCommentStatement(database.Engine, parserbase.BackupCommentRequest{
 			BackupDatabase: backupDatabaseName,
@@ -881,7 +858,7 @@ func (exec *DatabaseMigrateExecutor) backupData(
 			}
 		}
 
-		item := &storepb.PriorBackupDetail_Item{
+		priorBackupDetail.Items = append(priorBackupDetail.Items, &storepb.PriorBackupDetail_Item{
 			SourceTable: &storepb.PriorBackupDetail_Item_Table{
 				Database: sourceDatabaseName,
 				Schema:   statement.SourceSchema,
@@ -889,28 +866,15 @@ func (exec *DatabaseMigrateExecutor) backupData(
 			},
 			TargetTable: &storepb.PriorBackupDetail_Item_Table{
 				Database: targetDatabaseName,
-				Schema:   "",
+				Schema:   backupSchema,
 				Table:    statement.TargetTableName,
 			},
 			StartPosition: statement.StartPosition,
 			EndPosition:   statement.EndPosition,
-		}
-		if database.Engine == storepb.Engine_POSTGRES {
-			item.TargetTable = &storepb.PriorBackupDetail_Item_Table{
-				Database: sourceDatabaseName,
-				// postgres uses schema as the backup database name currently.
-				Schema: backupDatabaseName,
-				Table:  statement.TargetTableName,
-			}
-		}
-		priorBackupDetail.Items = append(priorBackupDetail.Items, item)
+		})
 	}
 
-	if database.Engine != storepb.Engine_POSTGRES {
-		exec.schemaSyncer.SyncDatabaseAsync(backupDatabase)
-	} else {
-		exec.schemaSyncer.SyncDatabaseAsync(database)
-	}
+	exec.schemaSyncer.SyncDatabaseAsync(backupDatabase)
 
 	return priorBackupDetail, nil
 }
@@ -956,23 +920,6 @@ func buildListDatabaseNamesFunc(storeInstance *store.Store) parserbase.ListDatab
 		}
 		return names, nil
 	}
-}
-
-// getPrependStatements returns the script's first SET role or SET search_path,
-// ending in a semicolon, or "" if it has none or is not PostgreSQL.
-func getPrependStatements(engine storepb.Engine, statement string) (string, error) {
-	if engine != storepb.Engine_POSTGRES {
-		return "", nil
-	}
-	stmts, err := omnipg.Parse(statement)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to parse statement")
-	}
-	prepend := pganalysis.PrependStatements(stmts)
-	if prepend == "" {
-		return "", nil
-	}
-	return prepend + ";", nil
 }
 
 func diff(ctx context.Context, s *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, sheetContent string) (string, error) {

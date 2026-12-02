@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -87,12 +88,7 @@ func (d *ChangedDatabase) build() *storepb.ChangedResourceDatabase {
 		changedResourceDatabase.Schemas = append(changedResourceDatabase.Schemas, s)
 	}
 	slices.SortFunc(changedResourceDatabase.Schemas, func(a, b *storepb.ChangedResourceSchema) int {
-		if a.GetName() < b.GetName() {
-			return -1
-		} else if a.GetName() > b.GetName() {
-			return 1
-		}
-		return 0
+		return cmp.Compare(a.GetName(), b.GetName())
 	})
 	return changedResourceDatabase
 }
@@ -103,12 +99,7 @@ func (s *ChangedSchema) build() *storepb.ChangedResourceSchema {
 		changedResourceSchema.Tables = append(changedResourceSchema.Tables, table.table)
 	}
 	slices.SortFunc(changedResourceSchema.Tables, func(a, b *storepb.ChangedResourceTable) int {
-		if a.GetName() < b.GetName() {
-			return -1
-		} else if a.GetName() > b.GetName() {
-			return 1
-		}
-		return 0
+		return cmp.Compare(a.GetName(), b.GetName())
 	})
 
 	return changedResourceSchema
