@@ -1,5 +1,9 @@
 import { describe, expect, test, vi } from "vitest";
 import type { AppRouterInstance } from "@/app/router";
+import { WORKSPACE_ROUTE_CUSTOM_APPROVAL } from "@/app/router/handles";
+import { ExprType } from "@/modules/cel/types";
+import { WorkspaceApprovalSetting_Rule_Source as Source } from "@/types/proto-es/v1/setting_service_pb";
+import { registerApprovalRuleEditor } from "../approvalPageContext";
 
 vi.mock("../../dom", () => ({
   lazyExtractDomTree: vi.fn(async () => ({
@@ -33,6 +37,50 @@ const context: AgentDomContext = {
 };
 
 describe("createPageStateTool", () => {
+  test("includes read-only local approval context only on the approval settings route", async () => {
+    const router = {
+      currentRoute: {
+        value: {
+          fullPath: "/setting/custom-approval",
+          name: WORKSPACE_ROUTE_CUSTOM_APPROVAL,
+          params: {},
+          query: {},
+        },
+      },
+    } as unknown as AppRouterInstance;
+    const unregister = registerApprovalRuleEditor(
+      { userName: context.actor, workspaceName: context.workspace },
+      () => ({
+        mode: "create",
+        source: Source.REQUEST_ACCESS,
+        title: "Local access rule",
+        description: "",
+        condition: {
+          type: ExprType.ConditionGroup,
+          operator: "_&&_",
+          args: [],
+        },
+        conditionComplete: false,
+        roles: [],
+        noApprovalRequired: false,
+      })
+    );
+    try {
+      const tool = createPageStateTool(router, () => ({
+        ...context,
+        pageKey: router.currentRoute.value.fullPath,
+      }));
+      const approval = JSON.parse(await tool()).approval;
+      expect(approval).toMatchObject({
+        kind: "approval-settings",
+        editor: { title: "Local access rule", provenance: "local-unsaved" },
+      });
+      router.currentRoute.value.name = "other";
+      expect(JSON.parse(await tool())).not.toHaveProperty("approval");
+    } finally {
+      unregister();
+    }
+  });
   test("returns semantic state by default", async () => {
     const router = {
       currentRoute: {

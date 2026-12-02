@@ -1,9 +1,11 @@
 import type { AppRouterInstance } from "@/app/router";
+import { WORKSPACE_ROUTE_CUSTOM_APPROVAL } from "@/app/router/handles";
 import { lazyExtractDomTree } from "../../dom";
 import {
   type AgentDomContext,
   isDomContextCurrent,
 } from "../../dom/interactionRegistry";
+import { getApprovalRuleEditorContext } from "../approvalPageContext";
 import { extractRouteContext } from "../context";
 
 export interface PageStateArgs {
@@ -39,6 +41,14 @@ export function createPageStateTool(
     if (!current()) return stale;
     if (Object.keys(ctx).length > 0) {
       base.context = ctx;
+    }
+    if (route.name === WORKSPACE_ROUTE_CUSTOM_APPROVAL && context) {
+      const editor = await getApprovalRuleEditorContext({
+        userName: context.actor,
+        workspaceName: context.workspace,
+      });
+      if (!current()) return stale;
+      base.approval = { kind: "approval-settings", editor };
     }
 
     if (args?.mode === "dom") {

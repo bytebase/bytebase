@@ -1891,6 +1891,12 @@ export function AgentInput({
             fingerprint
           ),
         isApiScopeCurrent: store.captureApiScope(),
+        approvalScope: {
+          workspaceName:
+            store.getChat(chatId)?.workspaceName ?? store.workspaceName ?? "",
+          userEmail: store.userEmail ?? "",
+        },
+        approvalProjectReference: projectReference?.name,
         signal: controller.signal,
         userName: useAppStore.getState().currentUser?.name,
         context: runContext,

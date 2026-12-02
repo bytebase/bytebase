@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { cloneDeep } from "lodash-es";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ExprEditor } from "@/components/ExprEditor";
 import { Alert } from "@/components/ui/alert";
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { registerApprovalRuleEditor } from "@/modules/agent/logic/approvalPageContext";
 import type { ConditionGroupExpr } from "@/modules/cel";
 import {
   buildCELExpr,
@@ -25,6 +26,7 @@ import {
   validateSimpleExpr,
   wrapAsGroup,
 } from "@/modules/cel";
+import { useAppStore } from "@/stores/app";
 import type { LocalApprovalRule } from "@/types";
 import { ApprovalFlowSchema } from "@/types/proto-es/v1/issue_service_pb";
 import type { WorkspaceApprovalSetting_Rule_Source } from "@/types/proto-es/v1/setting_service_pb";
@@ -75,6 +77,48 @@ export function RuleEditSheet({
   );
   const [flow, setFlow] = useState<{ roles: string[] }>({ roles: [] });
   const [noApprovalRequired, setNoApprovalRequired] = useState(false);
+  const userName = useAppStore((state) => state.currentUser?.name);
+  const workspaceName = useAppStore((state) => state.workspaceResourceName());
+  const editorScope = useRef<
+    { userName: string; workspaceName: string } | undefined
+  >(undefined);
+  const snapshot = useRef({
+    mode,
+    source,
+    title,
+    description,
+    condition: conditionExpr,
+    conditionComplete: validateSimpleExpr(conditionExpr) === true,
+    roles: flow.roles,
+    noApprovalRequired,
+  });
+  snapshot.current = {
+    mode,
+    source,
+    title,
+    description,
+    condition: conditionExpr,
+    conditionComplete: validateSimpleExpr(conditionExpr) === true,
+    roles: flow.roles,
+    noApprovalRequired,
+  };
+  useEffect(() => {
+    if (!open) {
+      editorScope.current = undefined;
+      return;
+    }
+    if (!userName || !workspaceName) return;
+    editorScope.current ??= { userName, workspaceName };
+    if (
+      editorScope.current.userName !== userName ||
+      editorScope.current.workspaceName !== workspaceName
+    )
+      return;
+    return registerApprovalRuleEditor(
+      { userName, workspaceName },
+      () => snapshot.current
+    );
+  }, [open, userName, workspaceName]);
 
   const templates = useMemo(
     () => filterTemplatesBySource(approvalRuleTemplates, source),
