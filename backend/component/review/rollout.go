@@ -31,6 +31,26 @@ type CreateRolloutResult struct {
 	Events  []Event
 }
 
+// IssueRequiredForRollout reports whether a rollout for plan needs a linked
+// issue. A project that requires issue approval accepts an issueless rollout
+// only for a release-backed (GitOps) Plan, which the GitOps Service Agent role
+// deploys without any issue permission. Anyone who can create a release can
+// therefore take that path.
+func IssueRequiredForRollout(project *store.ProjectMessage, plan *store.PlanMessage) bool {
+	return project.Setting.GetRequireIssueApproval() && !IsReleaseBackedPlan(plan.Config)
+}
+
+// IsReleaseBackedPlan reports whether the Plan deploys a release instead of
+// sheets. Plan validation keeps a Plan from mixing the two.
+func IsReleaseBackedPlan(config *storepb.PlanConfig) bool {
+	for _, spec := range config.GetSpecs() {
+		if spec.GetChangeDatabaseConfig().GetRelease() != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // CreateRollout validates current review state and atomically marks the Plan and creates tasks.
 func (w *Workflow) CreateRollout(ctx context.Context, input CreateRolloutInput) (*CreateRolloutResult, error) {
 	var project *store.ProjectMessage
@@ -70,6 +90,9 @@ func (w *Workflow) CreateRollout(ctx context.Context, input CreateRolloutInput) 
 	}
 	if issue != nil && issue.Payload.GetDraft() {
 		return nil, workflowReasonError(ErrorFailedPrecondition, ReasonDraftIssue, "draft issue must be submitted before rollout creation")
+	}
+	if issue == nil && IssueRequiredForRollout(project, plan) {
+		return nil, issueRequiredError()
 	}
 	if project.Setting.GetRequireIssueApproval() && issue != nil {
 		approved, err := utils.CheckIssueApprovedForPlan(issue, plan)
@@ -118,6 +141,9 @@ func (w *Workflow) CreateRollout(ctx context.Context, input CreateRolloutInput) 
 	if lockedIssue != nil && lockedIssue.Payload.GetDraft() {
 		return nil, workflowReasonError(ErrorFailedPrecondition, ReasonDraftIssue, "draft issue must be submitted before rollout creation")
 	}
+	if lockedIssue == nil && IssueRequiredForRollout(project, lockedPlan) {
+		return nil, issueRequiredError()
+	}
 	if project.Setting.GetRequireIssueApproval() && lockedIssue != nil {
 		if issue != nil && (lockedIssue.UID != issue.UID || !approvalsEqual(lockedIssue.Payload.GetApproval(), observedApproval)) {
 			return nil, workflowReasonError(ErrorConflict, ReasonStaleInput, "issue approval is stale")
@@ -154,4 +180,8 @@ func (w *Workflow) CreateRollout(ctx context.Context, input CreateRolloutInput) 
 		result.Events = []Event{CompleteRolloutIssueEvent{}}
 	}
 	return result, nil
+}
+
+func issueRequiredError() error {
+	return workflowReasonError(ErrorFailedPrecondition, ReasonIssueRequired, "cannot create rollout because the project requires issue approval and the plan has no issue")
 }
