@@ -77,3 +77,20 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	err = querySpanError(errCtx, "SELECT 1", "db")
 	require.ErrorContains(t, err, "boom")
 }
+
+// Masking follows a view's column to the table column a rule names.
+func TestGetQuerySpanThroughView(t *testing.T) {
+	meta := &metadatapb.DatabaseSchemaMetadata{
+		Name: "db",
+		Schemas: []*metadatapb.SchemaMetadata{{
+			Name:   "public",
+			Tables: []*metadatapb.TableMetadata{{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "ssn", Type: "text"}}}},
+			Views:  []*metadatapb.ViewMetadata{{Name: "v", Definition: "SELECT ssn AS s FROM public.t", Columns: []*metadatapb.ColumnMetadata{{Name: "s", Type: "text"}}}},
+		}},
+	}
+	spans, err := base.GetQuerySpan(context.Background(), base.GetQuerySpanContext{InstanceID: "inst", GetDatabaseMetadataFunc: buildSeamMetadataGetter(meta)}, storepb.Engine_POSTGRES, []base.Statement{{Text: "SELECT s FROM v WHERE s = 'a'"}}, "db", "", false)
+	require.NoError(t, err)
+	want := base.SourceColumnSet{{Database: "db", Schema: "public", Table: "v", Column: "s"}: true, {Database: "db", Schema: "public", Table: "t", Column: "ssn"}: true}
+	require.Equal(t, want, spans[0].Results[0].SourceColumns)
+	require.Equal(t, want, spans[0].PredicateColumns)
+}
