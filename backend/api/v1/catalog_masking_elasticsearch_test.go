@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -44,11 +45,6 @@ func testElasticsearchObjectSchema() *storepb.ObjectSchema {
 	}
 }
 
-// anyIndex masks a hit of any index by the schema given.
-func anyIndex(schema *storepb.ObjectSchema) elasticsearchIndexLookup {
-	return func(string) (*storepb.ObjectSchema, bool) { return schema, true }
-}
-
 func testElasticsearchMaskerMap() map[string]masker.Masker {
 	return map[string]masker.Masker{
 		masker.DefaultSemanticTypeID: masker.NewDefaultFullMasker(),
@@ -56,14 +52,10 @@ func testElasticsearchMaskerMap() map[string]masker.Masker {
 }
 
 type elasticsearchTestData struct {
-	LookupSemanticType   []lookupSemanticTypeCase `yaml:"lookupSemanticType"`
-	MaskHitsColumn       []maskJSONCase           `yaml:"maskHitsColumn"`
-	MaskDocSource        []maskJSONCase           `yaml:"maskDocSource"`
-	MaskGetSourceColumn  []maskGetSourceCase      `yaml:"maskGetSourceColumn"`
-	MaskMGetSource       []maskJSONCase           `yaml:"maskMGetSource"`
-	MaskMSearchResponses []maskJSONCase           `yaml:"maskMSearchResponses"`
-	MaskInnerHits        []maskJSONCase           `yaml:"maskInnerHits"`
-	CheckBlocked         []checkBlockedCase       `yaml:"checkBlocked"`
+	LookupSemanticType  []lookupSemanticTypeCase `yaml:"lookupSemanticType"`
+	MaskDocSource       []maskJSONCase           `yaml:"maskDocSource"`
+	MaskGetSourceColumn []maskGetSourceCase      `yaml:"maskGetSourceColumn"`
+	CheckBlocked        []checkBlockedCase       `yaml:"checkBlocked"`
 }
 
 type lookupSemanticTypeCase struct {
@@ -73,10 +65,9 @@ type lookupSemanticTypeCase struct {
 }
 
 type maskJSONCase struct {
-	Description string   `yaml:"description"`
-	Input       string   `yaml:"input"`
-	Want        string   `yaml:"want"`
-	SortFields  []string `yaml:"sortFields"`
+	Description string `yaml:"description"`
+	Input       string `yaml:"input"`
+	Want        string `yaml:"want"`
 }
 
 type maskGetSourceCase struct {
@@ -87,12 +78,12 @@ type maskGetSourceCase struct {
 }
 
 type checkBlockedCase struct {
-	Description       string                                   `yaml:"description"`
-	API               parserbase.ElasticsearchMaskableAPI      `yaml:"api"`
-	Index             string                                   `yaml:"index"`
-	BlockedFeatures   []parserbase.ElasticsearchBlockedFeature `yaml:"blockedFeatures"`
-	WantError         bool                                     `yaml:"wantError"`
-	WantErrorContains string                                   `yaml:"wantErrorContains"`
+	Description       string                      `yaml:"description"`
+	API               esanalysis.MaskableAPI      `yaml:"api"`
+	Index             string                      `yaml:"index"`
+	BlockedFeatures   []esanalysis.BlockedFeature `yaml:"blockedFeatures"`
+	WantError         bool                        `yaml:"wantError"`
+	WantErrorContains string                      `yaml:"wantErrorContains"`
 }
 
 func loadElasticsearchTestData(t *testing.T) *elasticsearchTestData {
@@ -134,22 +125,6 @@ func TestLookupSemanticTypeByDotPath(t *testing.T) {
 	})
 }
 
-func TestMaskElasticsearchHitsColumn(t *testing.T) {
-	t.Parallel()
-	td := loadElasticsearchTestData(t)
-	schema := testElasticsearchObjectSchema()
-	maskers := testElasticsearchMaskerMap()
-
-	for _, tc := range td.MaskHitsColumn {
-		t.Run(tc.Description, func(t *testing.T) {
-			t.Parallel()
-			result, err := maskElasticsearchHitsColumn(tc.Input, tc.SortFields, anyIndex(schema), maskers)
-			require.NoError(t, err)
-			requireJSONEqual(t, tc.Want, result)
-		})
-	}
-}
-
 func TestMaskElasticsearchDocSource(t *testing.T) {
 	t.Parallel()
 	td := loadElasticsearchTestData(t)
@@ -176,54 +151,6 @@ func TestMaskElasticsearchGetSourceColumn(t *testing.T) {
 		t.Run(tc.Description, func(t *testing.T) {
 			t.Parallel()
 			result, err := maskElasticsearchGetSourceColumn(tc.FieldName, tc.Input, schema, maskers)
-			require.NoError(t, err)
-			requireJSONEqual(t, tc.Want, result)
-		})
-	}
-}
-
-func TestMaskElasticsearchMGetSource(t *testing.T) {
-	t.Parallel()
-	td := loadElasticsearchTestData(t)
-	schema := testElasticsearchObjectSchema()
-	maskers := testElasticsearchMaskerMap()
-
-	for _, tc := range td.MaskMGetSource {
-		t.Run(tc.Description, func(t *testing.T) {
-			t.Parallel()
-			result, err := maskElasticsearchMGetSource(tc.Input, anyIndex(schema), maskers)
-			require.NoError(t, err)
-			requireJSONEqual(t, tc.Want, result)
-		})
-	}
-}
-
-func TestMaskElasticsearchInnerHits(t *testing.T) {
-	t.Parallel()
-	td := loadElasticsearchTestData(t)
-	schema := testElasticsearchObjectSchema()
-	maskers := testElasticsearchMaskerMap()
-
-	for _, tc := range td.MaskInnerHits {
-		t.Run(tc.Description, func(t *testing.T) {
-			t.Parallel()
-			result, err := maskElasticsearchHitsColumn(tc.Input, tc.SortFields, anyIndex(schema), maskers)
-			require.NoError(t, err)
-			requireJSONEqual(t, tc.Want, result)
-		})
-	}
-}
-
-func TestMaskElasticsearchMSearchResponses(t *testing.T) {
-	t.Parallel()
-	td := loadElasticsearchTestData(t)
-	schema := testElasticsearchObjectSchema()
-	maskers := testElasticsearchMaskerMap()
-
-	for _, tc := range td.MaskMSearchResponses {
-		t.Run(tc.Description, func(t *testing.T) {
-			t.Parallel()
-			result, err := maskElasticsearchMSearchResponses(tc.Input, tc.SortFields, anyIndex(schema), maskers)
 			require.NoError(t, err)
 			requireJSONEqual(t, tc.Want, result)
 		})
@@ -322,7 +249,7 @@ func TestCheckElasticsearchRequestBlocked(t *testing.T) {
 	for _, tc := range td.CheckBlocked {
 		t.Run(tc.Description, func(t *testing.T) {
 			t.Parallel()
-			analysis := &parserbase.ElasticsearchAnalysis{
+			analysis := &esanalysis.RequestAnalysis{
 				API:             tc.API,
 				Index:           tc.Index,
 				BlockedFeatures: tc.BlockedFeatures,
@@ -375,56 +302,6 @@ func testElasticsearchSpan(t *testing.T, request string) *parserbase.QuerySpan {
 	require.NoError(t, err)
 	require.NotNil(t, span.ElasticsearchAnalysis, request)
 	return span
-}
-
-func TestElasticsearchResolveTargets(t *testing.T) {
-	t.Parallel()
-	tables := testElasticsearchTables()
-	tests := []struct {
-		request        string
-		wantTables     []string
-		wantUnresolved []string
-	}{
-		{request: "GET users/_search", wantTables: []string{"users"}},
-		{request: "GET user*/_search", wantTables: []string{"users"}},
-		{request: "GET people/_search", wantTables: []string{"users"}},
-		{request: "GET everything/_search", wantTables: []string{"orders", "users"}},
-		{request: "GET orders,people/_search", wantTables: []string{"orders", "users"}},
-		{request: "GET orders%2Cusers/_search", wantTables: []string{"orders", "users"}},
-		{request: "GET _all/_search", wantTables: []string{"logs-app", "orders", "users"}},
-		{request: "GET */_search", wantTables: []string{"logs-app", "orders", "users"}},
-		{request: "GET _search", wantTables: []string{"logs-app", "orders", "users"}},
-		{request: "GET logs-app/_search", wantTables: []string{"logs-app"}},
-		{request: "GET .ds-logs-app-2026.11.26-000001/_search", wantTables: []string{"logs-app"}},
-		{request: "GET .ds-logs-app-000001/_doc/1", wantTables: []string{"logs-app"}},
-		{request: "GET .fs-logs-app-2026.11.26-000002/_search", wantTables: []string{"logs-app"}},
-		{request: "GET newindex/_search", wantUnresolved: []string{"newindex"}},
-		{request: "GET remote:users/_search", wantUnresolved: []string{"remote:users"}},
-		{request: "GET .ds-*/_search", wantUnresolved: []string{".ds-*"}},
-		{request: "GET orders*/_search?expand_wildcards=all", wantTables: []string{"orders"}, wantUnresolved: []string{"orders*"}},
-		{request: "GET _search?expand_wildcards=open,hidden", wantTables: []string{"logs-app", "orders", "users"}, wantUnresolved: []string{"_all"}},
-		{
-			request:    "GET orders/_mget\n{\"docs\":[{\"_id\":\"1\"},{\"_index\":\"people\",\"_id\":\"2\"}]}",
-			wantTables: []string{"orders", "users"},
-		},
-		{
-			request:    "GET _msearch\n{\"index\":\"orders\"}\n{}\n{\"index\":\"people\"}\n{}",
-			wantTables: []string{"orders", "users"},
-		},
-		{
-			request:        "GET orders/_msearch\n{\"index\":\"orders\",\"expand_wildcards\":\"all\"}\n{}\n{\"index\":\"o*\"}\n{}",
-			wantTables:     []string{"orders"},
-			wantUnresolved: []string{"o*"},
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.request, func(t *testing.T) {
-			t.Parallel()
-			gotTables, gotUnresolved := tables.resolve(testElasticsearchSpan(t, tc.request).ElasticsearchAnalysis)
-			require.Equal(t, tc.wantTables, gotTables)
-			require.Equal(t, tc.wantUnresolved, gotUnresolved)
-		})
-	}
 }
 
 func TestElasticsearchCheckRequests(t *testing.T) {
@@ -543,6 +420,20 @@ func TestElasticsearchMaskResultsByIndex(t *testing.T) {
 			values:      []string{`{"total":{"value":2},"hits":[{"_index":"orders","_source":{"id":9007199254740993}},{"_index":"users","_source":{"id":9007199254740993,"age":30,"email":12345}}]}`},
 			want:        []string{`{"total":{"value":2},"hits":[{"_index":"orders","_source":{"id":9007199254740993}},{"_index":"users","_source":{"id":9007199254740993,"age":30,"email":"******"}}]}`},
 			wantDigits:  `"orders","_source":{"id":9007199254740993}`,
+		},
+		{
+			description: "fields, highlight and sort of a hit",
+			request:     "GET users/_search\n{\"sort\":[\"age\",\"email\"]}",
+			columns:     []string{"hits"},
+			values:      []string{`{"hits":[{"_index":"users","fields":{"email":["u@x"],"contact.phone":["1"],"name":["u"]},"highlight":{"email":["<em>u</em>@x"]},"sort":[30,"u@x"]}]}`},
+			want:        []string{`{"hits":[{"_index":"users","fields":{"email":["******"],"contact.phone":["******"],"name":["u"]},"highlight":{"email":["******"]},"sort":[30,"******"]}]}`},
+		},
+		{
+			description: "a script sort refuses the result",
+			request:     "GET users/_search\n{\"sort\":{\"_script\":{\"type\":\"string\",\"script\":\"doc['email'].value\"}}}",
+			columns:     []string{"hits"},
+			values:      []string{`{"hits":[{"_index":"users","sort":["u@x"]}]}`},
+			wantError:   "the values of a script sort cannot be masked",
 		},
 		{
 			description: "a hit that names no index refuses the result",

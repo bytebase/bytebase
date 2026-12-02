@@ -2,14 +2,11 @@
 package bigquery
 
 import (
-	"strings"
-
 	omniast "github.com/bytebase/omni/bigquery/ast"
 	bigqueryv1review "github.com/bytebase/omni/bigquery/v1review"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 
 	// Registers the BigQuery parser so ParseStatements resolves the engine.
@@ -17,26 +14,8 @@ import (
 )
 
 func init() {
-	extract := advisor.NodeExtractor(func(a base.AST) (omniast.Node, bool) {
+	advisor.RegisterV1(storepb.Engine_BIGQUERY, func(a base.AST) (omniast.Node, bool) {
 		node, ok := base.ExtractNode[omniast.Node](a)
 		return node, ok && node != nil
-	})
-	byteOffsetLine := func(sql string, offset int) int32 {
-		if offset <= 0 {
-			return 1
-		}
-		if offset > len(sql) {
-			offset = len(sql)
-		}
-		return int32(1 + strings.Count(sql[:offset], "\n"))
-	}
-	e := advisor.NewV1Engine(extract, byteOffsetLine, advisor.V1PosFindingOrFirstLine)
-
-	advisor.RegisterRules(storepb.Engine_BIGQUERY, map[storepb.SQLReviewRule_Type]advisor.Advisor{
-		storepb.SQLReviewRule_STATEMENT_WHERE_REQUIRE_UPDATE_DELETE: e.SimpleStmt(
-			bigqueryv1review.StatementWhereRequireUpdateDelete,
-			code.StatementNoWhere,
-			e.FmtName("WHERE clause is required for %s statement."),
-		),
-	})
+	}, bigqueryv1review.Engine)
 }

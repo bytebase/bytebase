@@ -4,13 +4,13 @@ import (
 	"context"
 	"testing"
 
+	odriver "github.com/bytebase/omni/driver"
 	oceanbaseanalysis "github.com/bytebase/omni/oceanbase/analysis"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
 // checkTestRowLimitRule runs one OceanBase row limit rule with a limit of 5
@@ -18,10 +18,7 @@ import (
 func checkTestRowLimitRule(t *testing.T, ruleType storepb.SQLReviewRule_Type, level storepb.SQLReviewRule_Level, plan, statement string) ([]*storepb.Advice, *advisor.ProbeRecorder) {
 	t.Helper()
 	prober := &advisor.ProbeRecorder{
-		Result: db.ProbeResult{
-			Columns: []string{"Query Plan"},
-			Rows:    [][]any{{plan}},
-		},
+		Result: advisor.TextRows(plan),
 	}
 
 	adviceList, err := advisor.SQLReviewCheck(context.Background(), sheet.NewManager(), statement, []*storepb.SQLReviewRule{
@@ -42,7 +39,7 @@ func checkTestRowLimitRule(t *testing.T, ruleType storepb.SQLReviewRule_Type, le
 
 func TestEstimatedRowsFromPlan(t *testing.T) {
 	// OceanBase splits the JSON plan across rows, and EST.ROWS may be fractional.
-	explain := func(res db.ProbeResult) (int64, string) {
+	explain := func(res *odriver.Result) (int64, string) {
 		probe, err := advisor.ExplainPlanRows(
 			context.Background(),
 			advisor.Context{DBType: storepb.Engine_OCEANBASE, Prober: &advisor.ProbeRecorder{Result: res}},
@@ -54,24 +51,16 @@ func TestEstimatedRowsFromPlan(t *testing.T) {
 		return probe.Rows, probe.CountError
 	}
 
-	rows, countErr := explain(db.ProbeResult{
-		Columns:     []string{"Query Plan"},
-		ColumnTypes: []string{"VARCHAR"},
-		Rows: [][]any{
-			{`{"ID":0,"OPERATOR":"DISTRIBUTED UPDATE",`},
-			{`"NAME":"","EST.ROWS":41.6,"output":""}`},
-		},
-	})
+	rows, countErr := explain(advisor.TextRows(
+		`{"ID":0,"OPERATOR":"DISTRIBUTED UPDATE",`,
+		`"NAME":"","EST.ROWS":41.6,"output":""}`,
+	))
 	require.Empty(t, countErr)
 	require.Equal(t, int64(42), rows)
 
-	_, countErr = explain(db.ProbeResult{
-		Columns:     []string{"Query Plan"},
-		ColumnTypes: []string{"VARCHAR"},
-		Rows:        [][]any{{`{"ID":0,"OPERATOR":"DISTRIBUTED UPDATE","NAME":""}`}},
-	})
+	_, countErr = explain(advisor.TextRows(`{"ID":0,"OPERATOR":"DISTRIBUTED UPDATE","NAME":""}`))
 	require.Contains(t, countErr, `operator "DISTRIBUTED UPDATE" has no EST.ROWS`)
 
-	_, countErr = explain(db.ProbeResult{})
+	_, countErr = explain(&odriver.Result{})
 	require.NotEmpty(t, countErr)
 }

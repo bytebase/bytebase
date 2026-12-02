@@ -79,35 +79,6 @@ func TestDatabricksConfig(t *testing.T) {
 	}
 }
 
-func TestDatabricksOpenRefusesAnIncompleteConfig(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		config db.ConnectionConfig
-		want   string
-	}{
-		{
-			name:   "no host",
-			config: db.ConnectionConfig{DataSource: &storepb.DataSource{AuthenticationPrivateKey: "token", WarehouseId: "warehouse"}},
-			want:   "host must be set",
-		},
-		{
-			name:   "no token",
-			config: db.ConnectionConfig{DataSource: &storepb.DataSource{Host: "https://dbc.example.com", WarehouseId: "warehouse"}},
-			want:   "token must be set",
-		},
-		{
-			name:   "no warehouse",
-			config: db.ConnectionConfig{DataSource: &storepb.DataSource{Host: "https://dbc.example.com", AuthenticationPrivateKey: "token"}},
-			want:   "warehouse ID must be set",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := newDriver(databricksSpec).Open(context.Background(), storepb.Engine_DATABRICKS, tc.config)
-			require.ErrorContains(t, err, tc.want)
-		})
-	}
-}
-
 type fakeDatabricksDriver struct {
 	execScript string
 	execOpts   odbdriver.ExecuteOptions

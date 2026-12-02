@@ -1,8 +1,10 @@
 package base
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	lsp "github.com/bytebase/lsp-protocol"
@@ -51,13 +53,16 @@ func OmniEngine(engines ...any) Engine {
 		if validator, ok := engine.(omnianalysis.QueryValidator); ok {
 			e.ValidateQuery = func(script string) (bool, bool, error) {
 				readOnly, returnsData, err := validator.ValidateQuery(script)
-				return readOnly, returnsData, OmniError(err)
+				return readOnly, returnsData, omniError(err)
 			}
 		}
 		if explainer, ok := engine.(omnianalysis.Explainer); ok {
 			e.Explain = func(statement string, format ExplainFormat) (string, error) {
-				explain, err := explainer.Explain(statement, omnianalysis.ExplainFormat(format))
-				return ExplainStatementResult(explain, err, OmniError)
+				explain, err := explainer.Explain(statement, format)
+				if err != nil {
+					return "", omniError(err)
+				}
+				return explain, nil
 			}
 		}
 		if resolver, ok := engine.(omnianalysis.QuerySpanResolver); ok {
@@ -95,9 +100,9 @@ func OmniEngine(engines ...any) Engine {
 	return e
 }
 
-// OmniError converts an omni *SyntaxError into the registry's, keeping the
+// omniError converts an omni *SyntaxError into the registry's, keeping the
 // message of any error that wraps it; any other error is returned as is.
-func OmniError(err error) error {
+func omniError(err error) error {
 	var syntaxErr *omnianalysis.SyntaxError
 	if !errors.As(err, &syntaxErr) {
 		return err
@@ -126,31 +131,37 @@ func (e *wrappedError) Unwrap() error { return e.err }
 // line it ends on and its text. A STATEMENT_TYPE_UNSPECIFIED entry is kept so
 // that a statement the engine does not name fails closed.
 func omniStatementTypesWithPosition(classifier omnianalysis.StatementClassifier, asts []AST) ([]StatementTypeWithPosition, error) {
-	return collectStatementTypesWithPosition(asts, func(a AST) ([]storepb.StatementType, string, bool, error) {
+	if len(asts) == 0 {
+		return []StatementTypeWithPosition{}, nil
+	}
+	var results []StatementTypeWithPosition
+	for _, a := range asts {
 		parsed, ok := a.(interface{ ASTNode() any })
 		if !ok {
-			return nil, "", false, errors.New("expected an AST from an omni engine")
+			return nil, errors.New("expected an AST from an omni engine")
 		}
 		text := ASTSource(a)
-		types := classifier.StatementTypes(omnianalysis.ParsedStatement{
+		endLine := strings.Count(text, "\n")
+		if start := a.ASTStartPosition(); start != nil {
+			endLine += int(start.Line)
+		}
+		for _, t := range classifier.StatementTypes(omnianalysis.ParsedStatement{
 			Statement: omnianalysis.Statement{Text: text},
 			Node:      parsed.ASTNode(),
-		})
-		if len(types) == 0 {
-			return nil, "", false, nil
+		}) {
+			// omni names its statement types after storepb's.
+			results = append(results, StatementTypeWithPosition{
+				Type: storepb.StatementType(storepb.StatementType_value[t.String()]),
+				Line: endLine,
+				Text: text,
+			})
 		}
-		converted := make([]storepb.StatementType, 0, len(types))
-		for _, t := range types {
-			converted = append(converted, OmniStatementType(t))
-		}
-		return converted, text, true, nil
-	})
+	}
+	return results, nil
 }
 
 func omniSplit(script string, splitter omnianalysis.Splitter) []Statement {
-	return BuildStatements(script, splitter.Split(script), func(s omnianalysis.Statement) (int, int, bool) {
-		return s.Start, s.End, s.Empty
-	}, false)
+	return omniStatements(script, splitter.Split(script))
 }
 
 // omniStrictSplit returns a script that is not blank but holds no statement, such
@@ -158,7 +169,7 @@ func omniSplit(script string, splitter omnianalysis.Splitter) []Statement {
 func omniStrictSplit(script string, splitter omnianalysis.StrictSplitter) ([]Statement, error) {
 	statements, err := splitter.SplitStrict(script)
 	if err != nil {
-		return nil, OmniError(err)
+		return nil, omniError(err)
 	}
 	if len(statements) == 0 {
 		if strings.TrimSpace(script) == "" {
@@ -166,26 +177,36 @@ func omniStrictSplit(script string, splitter omnianalysis.StrictSplitter) ([]Sta
 		}
 		return []Statement{{Text: script}}, nil
 	}
-	return BuildStatements(script, statements, func(s omnianalysis.Statement) (int, int, bool) {
-		return s.Start, s.End, s.Empty
-	}, false), nil
+	return omniStatements(script, statements), nil
+}
+
+func omniStatements(script string, statements []omnianalysis.Statement) []Statement {
+	if len(statements) == 0 {
+		return nil
+	}
+	positions := omnianalysis.NewPositions(script)
+	result := make([]Statement, 0, len(statements))
+	for _, s := range statements {
+		result = append(result, newStatement(script, positions, s.Start, s.End, s.Empty))
+	}
+	return result
 }
 
 func omniParse(script string, parser omnianalysis.Parser) ([]ParsedStatement, error) {
 	parsed, err := parser.Parse(script)
 	if err != nil {
-		return nil, OmniError(err)
+		return nil, omniError(err)
 	}
 	if parsed == nil {
 		return nil, nil
 	}
-	mapper := NewByteOffsetPositionMapper(script)
+	positions := omnianalysis.NewPositions(script)
 	result := make([]ParsedStatement, 0, len(parsed))
 	for _, p := range parsed {
-		stmt := NewExactStatement(script, mapper, p.Start, p.End, p.Empty)
+		stmt := newStatement(script, positions, p.Start, p.End, p.Empty)
 		ps := ParsedStatement{Statement: stmt}
 		if !p.Empty {
-			ps.AST = &NodeAST[any]{Node: p.Node, Text: stmt.Text, StartPosition: stmt.Start}
+			ps.AST = &NodeAST{Node: p.Node, Text: stmt.Text, StartPosition: stmt.Start}
 		}
 		result = append(result, ps)
 	}
@@ -228,10 +249,6 @@ func omniDiagnostics(script string, diagnostics []omnianalysis.Diagnostic) []Dia
 	return result
 }
 
-func omniPosition(p omnianalysis.Position) *storepb.Position {
-	return &storepb.Position{Line: safeIntToInt32(p.Line), Column: safeIntToInt32(p.Column)}
-}
-
 func omniComplete(ctx context.Context, completer omnianalysis.Completer, cCtx CompletionContext, statement string, caretLine, caretOffset int) []Candidate {
 	candidates := completer.Complete(ctx, omnianalysis.CompletionRequest{
 		ReadOnly:        cCtx.Scene == SceneTypeQuery,
@@ -239,9 +256,26 @@ func omniComplete(ctx context.Context, completer omnianalysis.Completer, cCtx Co
 		DefaultSchema:   cCtx.DefaultSchema,
 		Catalog:         omniCatalog(cCtx.InstanceID, cCtx.Metadata, cCtx.ListDatabaseNames),
 	}, statement, caretLine, caretOffset)
-	return ConvertOmniCandidates(candidates, func(c omnianalysis.Candidate) (string, omnianalysis.CandidateType, string, string) {
-		return c.Text, c.Type, c.Definition, c.Comment
-	}, CompareCandidate)
+	// Candidates of a type the editor does not show are dropped, and duplicates keep their first.
+	result := make([]Candidate, 0, len(candidates))
+	seen := make(map[string]bool, len(candidates))
+	for _, c := range candidates {
+		candidate := Candidate{Text: c.Text, Type: omniCandidateType(c.Type), Definition: c.Definition, Comment: c.Comment}
+		if candidate.Type == CandidateTypeNone || seen[candidate.String()] {
+			continue
+		}
+		seen[candidate.String()] = true
+		result = append(result, candidate)
+	}
+	slices.SortFunc(result, func(a, b Candidate) int {
+		return cmp.Or(
+			cmp.Compare(a.Type, b.Type),
+			cmp.Compare(a.Text, b.Text),
+			cmp.Compare(a.Definition, b.Definition),
+			cmp.Compare(a.Comment, b.Comment),
+		)
+	})
+	return result
 }
 
 // omniCatalog gives omni the instance's synced databases.
@@ -255,17 +289,25 @@ func omniCatalog(instanceID string, getDatabase GetDatabaseMetadataFunc, listDat
 	if getDatabase != nil {
 		catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
 			resolved, database, err := getDatabase(ctx, instanceID, name)
-			if err != nil || database == nil {
+			if err != nil {
 				return nil, err
 			}
-			return &omnianalysis.Database{
-				Name:                resolved,
-				Metadata:            database.GetProto(),
-				ObjectCaseSensitive: database.GetIsObjectCaseSensitive(),
-			}, nil
+			return omniDatabase(resolved, database), nil
 		}
 	}
 	return catalog
+}
+
+// omniDatabase is a synced database as omni reads it, nil when it is not synced.
+func omniDatabase(name string, database *model.DatabaseMetadata) *omnianalysis.Database {
+	if database == nil {
+		return nil
+	}
+	return &omnianalysis.Database{
+		Name:                name,
+		Metadata:            database.GetProto(),
+		ObjectCaseSensitive: database.GetIsObjectCaseSensitive(),
+	}
 }
 
 func omniQuerySpans(ctx context.Context, resolver omnianalysis.QuerySpanResolver, gCtx GetQuerySpanContext, statements []Statement, database, schema string, ignoreCaseSensitive bool) ([]*QuerySpan, error) {
@@ -293,21 +335,15 @@ func omniQuerySpans(ctx context.Context, resolver omnianalysis.QuerySpanResolver
 	}
 	result := make([]*QuerySpan, 0, len(spans))
 	for _, span := range spans {
-		result = append(result, OmniResolvedSpan(span))
+		result = append(result, omniResolvedSpan(span))
 	}
 	return result, nil
 }
 
 // omniSpanCatalog gives omni the instance's synced databases for one script,
-// each read once. A Bytebase not-found error reaches omni as its own.
+// each read once.
 func omniSpanCatalog(gCtx GetQuerySpanContext) omnianalysis.Catalog {
 	catalog := omniCatalog(gCtx.InstanceID, gCtx.GetDatabaseMetadataFunc, gCtx.ListDatabaseNamesFunc)
-	if list := catalog.ListDatabaseNames; list != nil {
-		catalog.ListDatabaseNames = func(ctx context.Context) ([]string, error) {
-			names, err := list(ctx)
-			return names, ToOmniNotFoundError(err)
-		}
-	}
 	if get := catalog.GetDatabase; get != nil {
 		databases := map[string]*omnianalysis.Database{}
 		catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
@@ -316,7 +352,7 @@ func omniSpanCatalog(gCtx GetQuerySpanContext) omnianalysis.Catalog {
 			}
 			database, err := get(ctx, name)
 			if err != nil {
-				return nil, ToOmniNotFoundError(err)
+				return nil, err
 			}
 			databases[name] = database
 			return database, nil
@@ -325,48 +361,76 @@ func omniSpanCatalog(gCtx GetQuerySpanContext) omnianalysis.Catalog {
 	if getDatabase := gCtx.GetDatabaseMetadataFunc; getDatabase != nil {
 		catalog.GetInstanceDatabase = func(ctx context.Context, instance, name string) (*omnianalysis.Database, error) {
 			resolved, database, err := getDatabase(ctx, instance, name)
-			if err != nil || database == nil {
-				return nil, ToOmniNotFoundError(err)
+			if err != nil {
+				return nil, err
 			}
-			return &omnianalysis.Database{
-				Name:                resolved,
-				Metadata:            database.GetProto(),
-				ObjectCaseSensitive: database.GetIsObjectCaseSensitive(),
-			}, nil
+			return omniDatabase(resolved, database), nil
 		}
 	}
 	if getLinked := gCtx.GetLinkedDatabaseMetadataFunc; getLinked != nil {
 		catalog.GetLinkedDatabase = func(ctx context.Context, instance, link, schema string) (*omnianalysis.Database, error) {
 			linkedInstance, name, database, err := getLinked(ctx, instance, link, schema)
 			if err != nil || database == nil {
-				return nil, ToOmniNotFoundError(err)
+				return nil, err
 			}
-			return &omnianalysis.Database{
-				Name:                name,
-				Metadata:            database.GetProto(),
-				ObjectCaseSensitive: database.GetIsObjectCaseSensitive(),
-				Instance:            linkedInstance,
-			}, nil
+			linked := omniDatabase(name, database)
+			linked.Instance = linkedInstance
+			return linked, nil
 		}
 	}
 	return catalog
 }
 
-// omniSpanError converts the errors an omni span resolution returns into the
-// registry's.
+// omniSpanError keeps a mixed-tables error as it is and narrows to a not-found
+// or unsupported-type error before converting a syntax error.
 func omniSpanError(err error) error {
-	if mixErr := ConvertOmniMixTablesError(err); mixErr != nil {
-		return mixErr
+	var notFound *ResourceNotFoundError
+	var typeNotSupported *TypeNotSupportedError
+	switch {
+	case errors.Is(err, MixUserSystemTablesError):
+		return err
+	case errors.As(err, &notFound):
+		return notFound
+	case errors.As(err, &typeNotSupported):
+		return typeNotSupported
+	default:
+		return omniError(err)
 	}
-	var notFound *omnianalysis.ResourceNotFoundError
-	if errors.As(err, &notFound) {
-		return OmniResourceNotFoundError(notFound)
+}
+
+// omniResolvedSpan is an omni span as the registry returns it.
+func omniResolvedSpan(span *omnianalysis.ResolvedSpan) *QuerySpan {
+	if span == nil {
+		return nil
 	}
-	var typeNotSupported *omnianalysis.TypeNotSupportedError
-	if errors.As(err, &typeNotSupported) {
-		return OmniTypeNotSupportedError(typeNotSupported)
+	out := &QuerySpan{
+		Type:                   span.Type,
+		ExplainAnalyze:         span.ExplainAnalyze,
+		SourceColumns:          span.SourceColumns,
+		PredicateColumns:       span.PredicateColumns,
+		UnresolvedColumnsError: span.UnresolvedColumnsError,
 	}
-	return OmniError(err)
+	if span.Results != nil {
+		out.Results = make([]QuerySpanResult, 0, len(span.Results))
+	}
+	for _, r := range span.Results {
+		out.Results = append(out.Results, QuerySpanResult{
+			Name:           r.Name,
+			SourceColumns:  r.SourceColumns,
+			IsPlainField:   r.IsPlainField,
+			SelectAsterisk: r.SelectAsterisk,
+			Invisible:      r.Invisible,
+		})
+	}
+	if span.NotFoundError != nil {
+		out.NotFoundError = span.NotFoundError
+	} else if span.LookupError != nil {
+		out.NotFoundError = span.LookupError
+	}
+	if span.FunctionNotSupportedError != nil {
+		out.FunctionNotSupportedError = span.FunctionNotSupportedError
+	}
+	return out
 }
 
 // OmniParsedStatements converts parsed ASTs into the statements an omni engine
@@ -411,12 +475,8 @@ func omniChanges(extractor omnianalysis.ChangeExtractor, database, schema string
 		summary.ChangedResources.AddTable(resource.Database, resource.Schema, &storepb.ChangedResourceTable{Name: resource.Table}, resource.AffectsData)
 	}
 	for _, dml := range changes.DMLStatements {
-		text, shape := dml.Text, dml.Shape
-		if dml.SearchPath != nil {
-			text, shape = WithSearchPath(text, dml.SearchPath), WithSearchPath(shape, dml.SearchPath)
-		}
-		summary.DMLStatements = append(summary.DMLStatements, text)
-		summary.DMLShapes = append(summary.DMLShapes, shape)
+		summary.DMLStatements = append(summary.DMLStatements, dml.Text)
+		summary.DMLShapes = append(summary.DMLShapes, dml.Shape)
 	}
 	return summary, nil
 }
@@ -460,10 +520,7 @@ func omniBackupPosition(p omnianalysis.Position) *storepb.Position {
 }
 
 func omniRestoreSQL(ctx context.Context, generator omnianalysis.RestoreGenerator, rCtx RestoreContext, statement string, backupItem *storepb.PriorBackupDetail_Item) (string, error) {
-	if err := ValidateBackupItem(backupItem); err != nil {
-		return "", err
-	}
-	sourceDatabase, backupDatabase, err := ParseBackupItemDatabases(backupItem)
+	sourceDatabase, backupDatabase, err := backupItemDatabases(backupItem)
 	if err != nil {
 		return "", err
 	}

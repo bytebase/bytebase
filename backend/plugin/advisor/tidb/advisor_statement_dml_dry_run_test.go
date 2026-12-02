@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
-	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
 func TestStatementDMLDryRun(t *testing.T) {
@@ -88,11 +88,11 @@ func TestStatementDMLDryRun(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			prober := &advisor.ProbeRecorder{}
 			if tc.failOn != "" {
-				prober.ProbeFunc = func(_ db.ProbeContext, statement string) (db.ProbeResult, error) {
+				prober.ProbeFunc = func(_ odriver.ProbeOptions, statement string) (*odriver.Result, error) {
 					if strings.Contains(statement, tc.failOn) {
-						return db.ProbeResult{}, errors.New("rejected: " + statement)
+						return nil, errors.New("rejected: " + statement)
 					}
-					return db.ProbeResult{}, nil
+					return &odriver.Result{}, nil
 				}
 			}
 

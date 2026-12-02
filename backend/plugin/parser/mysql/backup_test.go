@@ -38,7 +38,6 @@ func TestTransformDMLToSelectSeam(t *testing.T) {
 	getter, lister := buildFixedMockDatabaseMetadataGetterAndLister()
 	stmt := "SELECT 1;\nUPDATE test SET b = 2 WHERE c = 1;"
 
-	// Registry dispatch and 1-based StartPosition/EndPosition mapping from SplitSQL.
 	result, err := base.TransformDMLToSelect(context.Background(), store.Engine_MYSQL, base.TransformContext{
 		GetDatabaseMetadataFunc: getter,
 		ListDatabaseNamesFunc:   lister,
@@ -50,9 +49,6 @@ func TestTransformDMLToSelectSeam(t *testing.T) {
 	require.Equal(t, &store.Position{Line: 1, Column: 10}, result[0].StartPosition)
 	require.Equal(t, &store.Position{Line: 2, Column: 35}, result[0].EndPosition)
 	require.Contains(t, result[0].Statement, "CREATE TABLE `backupDB`.`_rollback_test_db` LIKE `db`.`test`;")
-
-	_, err = base.TransformDMLToSelect(context.Background(), store.Engine_MYSQL, base.TransformContext{}, "DELETE FROM test WHERE c = 1;", "db", "backupDB", "_rollback")
-	require.ErrorContains(t, err, "the catalog has no GetDatabase")
 }
 
 func TestBackupReadsReferencingDatabases(t *testing.T) {

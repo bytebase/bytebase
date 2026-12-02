@@ -972,10 +972,5 @@ func getStatementTypesWithPositionsForEngine(engine storepb.Engine, asts []base.
 // engineSupportsDeclarativeRelease reports whether the engine participates in the
 // declarative-release SDL gating (drop-advice / statement-type / style checks).
 func engineSupportsDeclarativeRelease(engine storepb.Engine) bool {
-	switch engine {
-	case storepb.Engine_POSTGRES, storepb.Engine_MYSQL:
-		return true
-	default:
-		return false
-	}
+	return engine == storepb.Engine_POSTGRES || engine == storepb.Engine_MYSQL
 }

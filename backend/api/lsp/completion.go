@@ -51,7 +51,7 @@ func (h *Handler) handleTextDocumentCompletion(ctx context.Context, _ *jsonrpc2.
 
 	defaultDatabase := h.getDefaultDatabase()
 	engine := h.getEngineType(ctx)
-	if !common.EngineSupportAutoComplete(engine) {
+	if !parserbase.HasCompleter(engine) {
 		slog.Debug("Engine is not supported", slog.String("engine", engine.String()))
 		return newEmptyCompletionList(), nil
 	}

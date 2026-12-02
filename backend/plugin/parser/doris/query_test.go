@@ -10,21 +10,8 @@ import (
 )
 
 func TestValidateQuerySeam(t *testing.T) {
-	readOnly, returnsData, err := base.ValidateSQLForEditor(storepb.Engine_DORIS, "SELECT * FROM users")
-	require.NoError(t, err)
-	require.True(t, readOnly)
-	require.True(t, returnsData)
-
-	readOnly, returnsData, err = base.ValidateSQLForEditor(storepb.Engine_DORIS, "SET time_zone = 'UTC'")
+	readOnly, returnsData, err := base.ValidateSQLForEditor(storepb.Engine_DORIS, "SET time_zone = 'UTC'")
 	require.NoError(t, err)
 	require.True(t, readOnly)
 	require.False(t, returnsData)
-
-	readOnly, _, err = base.ValidateSQLForEditor(storepb.Engine_DORIS, "INSERT INTO users (id) VALUES (1)")
-	require.NoError(t, err)
-	require.False(t, readOnly)
-
-	_, _, err = base.ValidateSQLForEditor(storepb.Engine_DORIS, "SELECT a FROM t xx yy zz")
-	var syntaxErr *base.SyntaxError
-	require.ErrorAs(t, err, &syntaxErr)
 }

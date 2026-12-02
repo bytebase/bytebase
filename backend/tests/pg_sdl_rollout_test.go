@@ -22,7 +22,7 @@ type sdlRolloutResult struct {
 
 // TestPgSDLRollout tests PostgreSQL SDL rollout workflow end-to-end.
 // This test focuses on verifying the overall SDL rollout workflow works correctly.
-// Detailed logic tests for specific SDL operations should be in backend/plugin/schema/pg tests.
+// Detailed SDL operation tests belong in omni's pg/catalog.
 //
 //nolint:tparallel // Subtests share one server lifecycle.
 func TestPgSDLRollout(t *testing.T) {

@@ -34,15 +34,18 @@ func TestDriverCapabilities(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(3), rows)
 
-	probing := &Driver{
-		spec:        spec{probe: func(*Driver) util.OmniProbeOptions { return util.OmniProbeOptions{} }},
-		OmniAdapter: util.OmniAdapter{Driver: estimatingTestDriver{}},
-	}
+	probing := &Driver{OmniAdapter: util.OmniAdapter{Driver: probingTestDriver{}}}
 	prober := db.ProberOf(probing)
 	require.NotNil(t, prober)
 	// The advisor asks the probe it holds for the driver's other capabilities.
 	_, ok = db.As[db.RowEstimator](prober)
 	require.True(t, ok)
+}
+
+type probingTestDriver struct{ estimatingTestDriver }
+
+func (probingTestDriver) Probe(context.Context, string, odriver.ProbeOptions) (*odriver.Result, error) {
+	return &odriver.Result{}, nil
 }
 
 // locatingExecutor reports each of its statements at the byte range where it

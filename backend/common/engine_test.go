@@ -9,8 +9,10 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
-func TestEngineSupportPriorBackupMariaDB(t *testing.T) {
-	require.True(t, EngineSupportPriorBackup(storepb.Engine_MARIADB))
+// A new engine needs a decision in each feature list in engine.go; raise the
+// count once they are made.
+func TestEngineListsDecideEveryEngine(t *testing.T) {
+	require.Len(t, storepb.Engine_name, 25)
 }
 
 func TestBackupDatabaseNameOfEngineMariaDB(t *testing.T) {

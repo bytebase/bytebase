@@ -54,20 +54,6 @@ var oracleSpec = spec{
 			util.QueryResultOptions{},
 		)
 	},
-	// A probe must pass Autocommit: BEGIN opens a PL/SQL block, so EXPLAIN PLAN
-	// FOR cannot be wrapped in a transaction, and the session has no other
-	// transaction control to roll a probe back with.
-	probe: func(*Driver) util.OmniProbeOptions {
-		return util.OmniProbeOptions{
-			AutocommitOnly: true,
-			FormatCell: func(value odriver.Value) any {
-				if value.Kind == odriver.Structured {
-					return nil
-				}
-				return util.DefaultProbeCell(value)
-			},
-		}
-	},
 }
 
 // oracleParams is the data source's extra parameters in their own spelling,
@@ -89,12 +75,6 @@ func oracleParams(dataSource *storepb.DataSource) map[string]string {
 			continue
 		}
 		params[option] = value
-	}
-	// An unset dial timeout leaves go-ora to the transport's own, which behind an
-	// unreachable primary can outlast the whole connect check before the next
-	// address in a SERVER list is tried.
-	if !named["CONNECTION TIMEOUT"] && !named["CONNECT TIMEOUT"] {
-		params["CONNECTION TIMEOUT"] = "10"
 	}
 	return params
 }

@@ -47,7 +47,7 @@ func GetQuerySpan(_ context.Context, _ base.GetQuerySpanContext, stmt base.State
 // getQueryType parses a MongoDB shell statement and returns its query type.
 func getQueryType(statement string) base.QueryType {
 	qt, _ := analysis.ClassifyStatement(statement)
-	return base.OmniQueryType(qt)
+	return qt
 }
 
 // dotPathToPathAST converts a dot-delimited field path (e.g. "contact.phone")

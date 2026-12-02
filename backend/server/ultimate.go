@@ -41,19 +41,6 @@ import (
 	_ "github.com/bytebase/bytebase/backend/plugin/advisor/snowflake"
 	_ "github.com/bytebase/bytebase/backend/plugin/advisor/tidb"
 
-	// Schema designer.
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/clickhouse"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/cockroachdb"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/mariadb"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/mssql"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/mysql"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/oceanbase"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/oracle"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/pg"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/redshift"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/tidb"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/trino"
-
 	// IM webhooks.
 	_ "github.com/bytebase/bytebase/backend/plugin/webhook/dingtalk"
 	_ "github.com/bytebase/bytebase/backend/plugin/webhook/discord"

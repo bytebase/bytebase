@@ -16,18 +16,18 @@ type AST interface {
 	ASTStartPosition() *storepb.Position
 }
 
-// NodeAST wraps an engine-specific AST node with its original SQL text and
-// 1-based start position, implementing AST and the schema walk-through's
-// ASTSource accessor.
-type NodeAST[N any] struct {
-	Node          N
+// NodeAST wraps an engine's AST node with its original SQL text and 1-based
+// start position, implementing AST and the schema walk-through's ASTSource
+// accessor.
+type NodeAST struct {
+	Node          any
 	Text          string
 	StartPosition *storepb.Position
 }
 
 // ASTSource returns the statement's original SQL text, or "" for a nil
 // wrapper.
-func (a *NodeAST[N]) ASTSource() string {
+func (a *NodeAST) ASTSource() string {
 	if a == nil {
 		return ""
 	}
@@ -35,7 +35,7 @@ func (a *NodeAST[N]) ASTSource() string {
 }
 
 // ASTNode returns the wrapped node, or nil for a nil wrapper.
-func (a *NodeAST[N]) ASTNode() any {
+func (a *NodeAST) ASTNode() any {
 	if a == nil {
 		return nil
 	}
@@ -43,32 +43,23 @@ func (a *NodeAST[N]) ASTNode() any {
 }
 
 // ASTStartPosition implements AST.
-func (a *NodeAST[N]) ASTStartPosition() *storepb.Position {
+func (a *NodeAST) ASTStartPosition() *storepb.Position {
 	return a.StartPosition
 }
 
-// ExtractNode unwraps the engine-specific AST node from a *NodeAST[N], or from
-// the *NodeAST[any] an omni engine's parse produces.
+// ExtractNode unwraps the engine's AST node from a *NodeAST. A nil node
+// unwraps to N's zero value.
 func ExtractNode[N any](a AST) (N, bool) {
 	var zero N
-	switch wrapped := a.(type) {
-	case *NodeAST[N]:
-		if wrapped == nil {
-			return zero, false
-		}
-		return wrapped.Node, true
-	case *NodeAST[any]:
-		if wrapped == nil {
-			return zero, false
-		}
-		if wrapped.Node == nil {
-			return zero, true
-		}
-		node, ok := wrapped.Node.(N)
-		return node, ok
-	default:
+	wrapped, ok := a.(*NodeAST)
+	if !ok || wrapped == nil {
 		return zero, false
 	}
+	if wrapped.Node == nil {
+		return zero, true
+	}
+	node, ok := wrapped.Node.(N)
+	return node, ok
 }
 
 // ASTSource returns the statement text a *NodeAST carries, or "".
@@ -107,52 +98,18 @@ func (s *Statement) BaseLine() int {
 	return int(s.Start.Line) - 1
 }
 
-// NewStatementFromRange builds a Statement from a split segment range, including an immediately following semicolon.
-func NewStatementFromRange(sql string, mapper *ByteOffsetPositionMapper, byteStart, byteEnd int, empty bool) Statement {
-	if byteEnd < len(sql) && sql[byteEnd] == ';' {
-		byteEnd++
-	}
-	return NewExactStatement(sql, mapper, byteStart, byteEnd, empty)
-}
-
-// NewExactStatement builds a Statement from an exact [byteStart, byteEnd) slice of sql.
-func NewExactStatement(sql string, mapper *ByteOffsetPositionMapper, byteStart, byteEnd int, empty bool) Statement {
+// newStatement builds a Statement from the [byteStart, byteEnd) slice of sql.
+func newStatement(sql string, positions *omnianalysis.Positions, byteStart, byteEnd int, empty bool) Statement {
 	return Statement{
 		Text:  sql[byteStart:byteEnd],
 		Empty: empty,
-		Start: mapper.Position(byteStart),
-		End:   mapper.Position(byteEnd),
+		Start: omniPosition(positions.At(byteStart)),
+		End:   omniPosition(positions.At(byteEnd)),
 		Range: &storepb.Range{
 			Start: int32(byteStart),
 			End:   int32(byteEnd),
 		},
 	}
-}
-
-// BuildStatements converts split segments into []Statement using a single linear pass for positions.
-// When includeTrailingSemi is true, segments ending right before ';' extend by one byte to include it.
-func BuildStatements[T any](sql string, segs []T, bounds func(T) (start, end int, empty bool), includeTrailingSemi bool) []Statement {
-	if len(segs) == 0 {
-		return nil
-	}
-	result := make([]Statement, 0, len(segs))
-	mapper := NewByteOffsetPositionMapper(sql)
-	for _, seg := range segs {
-		start, end, empty := bounds(seg)
-		if includeTrailingSemi {
-			result = append(result, NewStatementFromRange(sql, mapper, start, end, empty))
-		} else {
-			result = append(result, NewExactStatement(sql, mapper, start, end, empty))
-		}
-	}
-	return result
-}
-
-// OmniStatements converts omni split statements into []Statement with 1-based line and rune column positions.
-func OmniStatements(sql string, stmts []omnianalysis.Statement) []Statement {
-	return BuildStatements(sql, stmts, func(s omnianalysis.Statement) (int, int, bool) {
-		return s.Start, s.End, s.Empty
-	}, false)
 }
 
 // ParsedStatement is the result of parsing SQL (Statement + AST).

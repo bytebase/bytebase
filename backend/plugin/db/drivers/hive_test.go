@@ -1,15 +1,12 @@
 package drivers
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"io"
 	"testing"
 	"time"
 
 	odriver "github.com/bytebase/omni/driver"
-	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -121,7 +118,7 @@ func hiveQueryResult(t *testing.T, result *odriver.Result, queryContext db.Query
 func TestHiveToQueryResult(t *testing.T) {
 	result := &odriver.Result{
 		Statement: "SELECT 1",
-		Columns:   []odriver.Column{{Name: "id", TypeName: "int"}, {Name: "note", TypeName: "string"}},
+		Columns:   []odriver.Column{{Name: "id", TypeName: "INT"}, {Name: "note", TypeName: "STRING"}},
 		Rows:      [][]odriver.Value{{{Kind: odriver.Int32, Int64: 1}, {Kind: odriver.String, String: "a"}}},
 	}
 	converted := hiveQueryResult(t, result, db.QueryContext{})
@@ -169,16 +166,6 @@ func TestHiveToQueryResultRowLimit(t *testing.T) {
 	require.Len(t, plan.Rows, 3)
 }
 
-// TestHiveSSHDataSourceIsRefused proves the refusal reaches the product's contract
-// rather than a direct dial.
-func TestHiveSSHDataSourceIsRefused(t *testing.T) {
-	_, err := newDriver(hiveSpec).Open(t.Context(), storepb.Engine_HIVE, db.ConnectionConfig{
-		DataSource: &storepb.DataSource{Host: "hive.example.com", SshHost: "jump.example.com"},
-	})
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "forward a local port")
-}
-
 type fakeHiveSession struct {
 	gotScript string
 	gotOpts   odriver.QueryOptions
@@ -202,9 +189,6 @@ type fakeHiveDriver struct {
 	executeScript string
 	executeOpts   odriver.ExecuteOptions
 	executeFn     func(script string, opts odriver.ExecuteOptions) (int64, error)
-	instance      *odriver.Instance
-	schema        *metadatapb.DatabaseSchemaMetadata
-	dumpDDL       string
 }
 
 func (*fakeHiveDriver) Ping(context.Context) error { return nil }
@@ -222,25 +206,12 @@ func (f *fakeHiveDriver) Execute(_ context.Context, script string, opts odriver.
 	return 0, nil
 }
 
-func (f *fakeHiveDriver) SyncInstance(context.Context) (*odriver.Instance, error) {
-	return f.instance, nil
-}
-
-func (f *fakeHiveDriver) SyncDatabase(context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
-	return f.schema, nil
-}
-
-func (f *fakeHiveDriver) Dump(_ context.Context, w io.Writer, _ *metadatapb.DatabaseSchemaMetadata) error {
-	_, err := io.WriteString(w, f.dumpDDL)
-	return err
-}
-
 func TestHiveAdapterSeam(t *testing.T) {
 	ctx := context.Background()
 	sess := &fakeHiveSession{
 		results: []*odriver.Result{{
 			Statement: "SELECT id FROM orders",
-			Columns:   []odriver.Column{{Name: "id", TypeName: "int"}},
+			Columns:   []odriver.Column{{Name: "id", TypeName: "INT"}},
 			Rows: [][]odriver.Value{
 				{{Kind: odriver.Int32, Int64: 1}},
 				{{Kind: odriver.Int32, Int64: 2}},
@@ -255,12 +226,6 @@ func TestHiveAdapterSeam(t *testing.T) {
 			opts.Log.CommandResponse(0, nil, nil)
 			return 0, nil
 		},
-		instance: &odriver.Instance{
-			Version:   "4.0.1",
-			Databases: []*metadatapb.DatabaseSchemaMetadata{{Name: "app"}},
-		},
-		schema:  &metadatapb.DatabaseSchemaMetadata{Name: "app"},
-		dumpDDL: "CREATE TABLE `app`.`orders` (`id` INT);\n",
 	}
 	d := &Driver{spec: hiveSpec, OmniAdapter: util.OmniAdapter{Driver: impl}}
 
@@ -297,16 +262,4 @@ func TestHiveAdapterSeam(t *testing.T) {
 	require.Len(t, logs, 2)
 	require.Equal(t, storepb.TaskRunLog_COMMAND_EXECUTE, logs[0].Type)
 	require.Equal(t, storepb.TaskRunLog_COMMAND_RESPONSE, logs[1].Type)
-
-	inst, err := d.SyncInstance(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "4.0.1", inst.Version)
-
-	schema, err := d.SyncDBSchema(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "app", schema.GetName())
-
-	var out bytes.Buffer
-	require.NoError(t, d.Dump(ctx, &out, schema))
-	require.Contains(t, out.String(), "CREATE TABLE `app`.`orders`")
 }

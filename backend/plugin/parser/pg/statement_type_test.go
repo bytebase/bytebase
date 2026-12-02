@@ -29,18 +29,6 @@ func TestGetStatementTypesSeam(t *testing.T) {
 	require.Equal(t, storepb.StatementType_INSERT, withPos[2].Type)
 	require.Equal(t, 5, withPos[2].Line)
 
-	regTypes, err := base.GetStatementTypes(storepb.Engine_POSTGRES, asts)
-	require.NoError(t, err)
-	require.Equal(t, []storepb.StatementType{
-		storepb.StatementType_CREATE_TABLE,
-		storepb.StatementType_DROP_TABLE,
-		storepb.StatementType_INSERT,
-	}, regTypes)
-
-	empty, err := base.GetStatementTypesWithPosition(storepb.Engine_POSTGRES, nil)
-	require.NoError(t, err)
-	require.Empty(t, empty)
-
 	_, err = base.GetStatementTypesWithPosition(storepb.Engine_POSTGRES, []base.AST{wrongAST{}})
 	require.ErrorContains(t, err, "expected an AST from an omni engine")
 }

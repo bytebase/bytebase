@@ -22,13 +22,12 @@ var trinoSpec = spec{
 			return nil, errors.New("trino: a data source is required")
 		}
 		return omnitrino.Open(ctx, odriver.Config{
-			Host:            dataSource.Host,
-			Port:            dataSource.Port,
-			Database:        util.ResolveDatabaseName(config),
-			User:            dataSource.Username,
-			Password:        config.Password,
-			ApplicationName: "bytebase",
-			TLS:             util.LazyTLSFunc(dataSource),
+			Host:     dataSource.Host,
+			Port:     dataSource.Port,
+			Database: util.ResolveDatabaseName(config),
+			User:     dataSource.Username,
+			Password: config.Password,
+			TLS:      util.LazyTLSFunc(dataSource),
 		})
 	},
 	adapter: util.AdapterOptions{WithInstanceMetadata: true},

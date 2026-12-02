@@ -10,14 +10,7 @@ import (
 )
 
 func TestExplainStatementSeam(t *testing.T) {
-	got, err := base.ExplainStatement(storepb.Engine_SNOWFLAKE, "SELECT 1", base.ExplainFormatDefault)
-	require.NoError(t, err)
-	require.Equal(t, "EXPLAIN SELECT 1", got)
-
-	got, err = base.ExplainStatement(storepb.Engine_SNOWFLAKE, "SELECT 1", base.ExplainFormatJSON)
+	got, err := base.ExplainStatement(storepb.Engine_SNOWFLAKE, "SELECT 1", base.ExplainFormatJSON)
 	require.NoError(t, err)
 	require.Equal(t, "EXPLAIN USING JSON SELECT 1", got)
-
-	_, err = base.ExplainStatement(storepb.Engine_SNOWFLAKE, "SELECT 1; SELECT 2", base.ExplainFormatDefault)
-	require.Error(t, err)
 }

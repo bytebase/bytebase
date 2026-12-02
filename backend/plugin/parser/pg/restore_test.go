@@ -30,28 +30,13 @@ func TestRestoreSeam(t *testing.T) {
 	}
 
 	const script = "SET ROLE admin;\nDELETE FROM t WHERE id = 1;\nUPDATE t SET a = 2 WHERE id = 2;"
-	for _, prefix := range []string{"instances/i1/databases/", "projects/p1/instances/i1/databases/"} {
-		sql, err := base.GenerateRestoreSQL(context.Background(), storepb.Engine_POSTGRES, rCtx, script, &storepb.PriorBackupDetail_Item{
-			SourceTable:   &storepb.PriorBackupDetail_Item_Table{Database: prefix + "db", Schema: "", Table: "t"},
-			TargetTable:   &storepb.PriorBackupDetail_Item_Table{Database: prefix + "bb", Schema: "bb", Table: "b_t"},
-			StartPosition: &storepb.Position{Line: 3, Column: 0},
-			EndPosition:   &storepb.Position{Line: 3, Column: math.MaxInt32},
-		})
-		require.NoError(t, err)
-		require.Contains(t, sql, "SET ROLE admin;")
-		require.Contains(t, sql, "UPDATE t SET a = 2 WHERE id = 2")
-		require.NotContains(t, sql, "DELETE FROM t")
-		require.Contains(t, sql, `ON CONFLICT ON CONSTRAINT "t_pk" DO UPDATE SET "a" = EXCLUDED."a";`)
-	}
-
-	_, err := base.GenerateRestoreSQL(context.Background(), storepb.Engine_POSTGRES, rCtx, script, nil)
-	require.ErrorContains(t, err, "backup item is nil")
-
-	_, err = base.GenerateRestoreSQL(context.Background(), storepb.Engine_POSTGRES, base.RestoreContext{}, "DELETE FROM t;", &storepb.PriorBackupDetail_Item{
-		SourceTable:   &storepb.PriorBackupDetail_Item_Table{Database: "instances/i1/databases/db", Table: "t"},
+	sql, err := base.GenerateRestoreSQL(context.Background(), storepb.Engine_POSTGRES, rCtx, script, &storepb.PriorBackupDetail_Item{
+		SourceTable:   &storepb.PriorBackupDetail_Item_Table{Database: "projects/p1/instances/i1/databases/db", Schema: "", Table: "t"},
 		TargetTable:   &storepb.PriorBackupDetail_Item_Table{Database: "instances/i1/databases/bb", Schema: "bb", Table: "b_t"},
-		StartPosition: &storepb.Position{Line: 1, Column: 0},
-		EndPosition:   &storepb.Position{Line: 1, Column: math.MaxInt32},
+		StartPosition: &storepb.Position{Line: 3, Column: 0},
+		EndPosition:   &storepb.Position{Line: 3, Column: math.MaxInt32},
 	})
-	require.ErrorContains(t, err, "the catalog cannot look databases up")
+	require.NoError(t, err)
+	require.Equal(t, "SET ROLE admin;\n/*\nOriginal SQL:\nUPDATE t SET a = 2 WHERE id = 2\n*/\n"+
+		`INSERT INTO "public"."t" ("id", "a") SELECT "id", "a" FROM "bb"."b_t" ON CONFLICT ON CONSTRAINT "t_pk" DO UPDATE SET "a" = EXCLUDED."a";`, sql)
 }

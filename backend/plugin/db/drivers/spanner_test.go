@@ -1,10 +1,7 @@
 package drivers
 
 import (
-	"bytes"
 	"context"
-	"errors"
-	"io"
 	"testing"
 	"time"
 
@@ -12,10 +9,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	odriver "github.com/bytebase/omni/driver"
-	metadatapb "github.com/bytebase/omni/metadata"
 	spannerdriver "github.com/bytebase/omni/spanner/driver"
 
-	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
@@ -93,13 +88,6 @@ func TestSpannerConfig(t *testing.T) {
 	require.Equal(t, "x", got.Params["unknown"])
 	require.Nil(t, got.TLS, "TLS stays the client's unless the caller asks for it")
 
-	// The Google client refuses a credential together with the emulator.
-	config.DataSource.ExtraConnectionParameters["emulator"] = "1"
-	got, err = spannerConfig(config)
-	require.NoError(t, err)
-	require.Empty(t, got.Password)
-	delete(config.DataSource.ExtraConnectionParameters, "emulator")
-
 	config.Password = `{"type":"service_account"}`
 	got, err = spannerConfig(config)
 	require.NoError(t, err)
@@ -115,132 +103,13 @@ func TestSpannerConfig(t *testing.T) {
 	require.Equal(t, "10.0.0.1", tlsConfig.ServerName)
 }
 
-func TestSpannerOpenRejectsInvalidCredentialJSON(t *testing.T) {
-	_, err := db.Open(context.Background(), storepb.Engine_SPANNER, db.ConnectionConfig{
-		DataSource: &storepb.DataSource{
-			ProjectId:  "default",
-			InstanceId: "default",
-			Host:       "127.0.0.1",
-			Port:       "9010",
-		},
-		ConnectionContext: db.ConnectionContext{DatabaseName: "adapter"},
-		Password:          "not a document",
-	})
-	require.ErrorContains(t, err, "failed to parse GCP credential JSON")
-}
-
-// The spec's open is replaced so the resolved config is captured instead of
-// dialing Spanner.
-func TestSpannerOpenPassesConfig(t *testing.T) {
-	var gotCfg odriver.Config
-	fake := &fakeSpannerDriver{
-		instance: &odriver.Instance{
-			Databases: []*metadatapb.DatabaseSchemaMetadata{{Name: "gsql_db"}},
-		},
-	}
-	s := spannerSpec
-	s.open = func(_ context.Context, _ *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
-		cfg, err := spannerConfig(config)
-		if err != nil {
-			return nil, err
-		}
-		gotCfg = cfg
-		return fake, nil
-	}
-
-	ctx := context.Background()
-	opened, err := newDriver(s).Open(ctx, storepb.Engine_SPANNER, db.ConnectionConfig{
-		DataSource: &storepb.DataSource{
-			ProjectId:  "p",
-			InstanceId: "i",
-			Host:       "127.0.0.1",
-			Port:       "9010",
-			ExtraConnectionParameters: map[string]string{
-				spannerdriver.ParamEmulator: "1",
-			},
-		},
-		ConnectionContext: db.ConnectionContext{DatabaseName: "gsql_db"},
-		Password:          `{"type":"service_account"}`,
-	})
-	require.NoError(t, err)
-	require.Equal(t, "p", gotCfg.Params[spannerdriver.ParamProject])
-	require.Equal(t, "i", gotCfg.Params[spannerdriver.ParamInstance])
-	require.Equal(t, "gsql_db", gotCfg.Database)
-	require.Empty(t, gotCfg.Password)
-
-	inst, err := opened.SyncInstance(ctx)
-	require.NoError(t, err)
-	require.Nil(t, inst.Metadata)
-	require.Len(t, inst.Databases, 1)
-	require.Equal(t, "gsql_db", inst.Databases[0].Name)
-}
-
-func spannerQueryResult(t *testing.T, result *odriver.Result, maxResultBytes int64) *v1pb.QueryResult {
-	t.Helper()
-	d := &Driver{spec: spannerSpec, OmniAdapter: util.OmniAdapter{Driver: &fakeSpannerDriver{
-		session: &fakeSpannerSession{results: []*odriver.Result{result}},
-	}}}
-	got, err := d.QueryConn(context.Background(), result.Statement, db.QueryContext{MaximumSQLResultSize: maxResultBytes})
-	require.NoError(t, err)
-	require.Len(t, got, 1)
-	return got[0]
-}
-
-func TestSpannerToQueryResult(t *testing.T) {
-	maxBytes := int64(1024 * 1024)
-	latency := time.Millisecond
-
-	query := spannerQueryResult(t, &odriver.Result{
-		Statement: "SELECT 1 AS n",
-		Columns:   []odriver.Column{{Name: "n", TypeName: "INT64"}},
-		Rows:      [][]odriver.Value{{{Kind: odriver.Int64, Int64: 1}}},
-		Latency:   latency,
-	}, maxBytes)
-	require.Equal(t, "SELECT 1 AS n", query.Statement)
-	require.Equal(t, []string{"n"}, query.ColumnNames)
-	require.Equal(t, []string{"INT64"}, query.ColumnTypeNames)
-	require.Equal(t, int64(1), query.RowsCount)
-	require.Equal(t, int64(1), query.Rows[0].Values[0].GetInt64Value())
-
-	affected := spannerQueryResult(t, &odriver.Result{
-		Statement:    "UPDATE Singers SET Rating = 5 WHERE Id = 1",
-		AffectedRows: func() *int64 { value := int64(1); return &value }(),
-		Latency:      latency,
-	}, maxBytes)
-	require.Equal(t, []string{"Affected Rows"}, affected.ColumnNames)
-	require.Equal(t, []string{"INT"}, affected.ColumnTypeNames)
-	require.Equal(t, int64(1), affected.RowsCount)
-	require.Equal(t, int64(1), affected.Rows[0].Values[0].GetInt64Value())
-
-	ddl := spannerQueryResult(t, &odriver.Result{Statement: "CREATE TABLE T (Id INT64) PRIMARY KEY (Id)", Latency: latency}, maxBytes)
-	require.Empty(t, ddl.ColumnNames)
-	require.Empty(t, ddl.Rows)
-	require.Equal(t, int64(0), ddl.RowsCount)
-
-	failed := spannerQueryResult(t, &odriver.Result{Statement: "SELECT * FROM Missing", Err: errors.New("Table not found"), Latency: latency}, maxBytes)
-	require.Equal(t, "Table not found", failed.Error)
-	require.Empty(t, failed.Rows)
-	require.Equal(t, int64(0), failed.RowsCount)
-
-	truncated := spannerQueryResult(t, &odriver.Result{
-		Statement: "SELECT Id FROM Singers",
-		Columns:   []odriver.Column{{Name: "Id", TypeName: "INT64"}},
-		Rows:      [][]odriver.Value{{{Kind: odriver.Int64, Int64: 1}}},
-		Truncated: true,
-	}, 300)
-	require.Equal(t, util.FormatMaximumSQLResultSizeMessage(300), truncated.Error)
-	require.Equal(t, int64(1), truncated.RowsCount)
-}
-
 type fakeSpannerSession struct {
-	gotScript string
-	gotOpts   odriver.QueryOptions
-	results   []*odriver.Result
-	closed    bool
+	gotOpts odriver.QueryOptions
+	results []*odriver.Result
+	closed  bool
 }
 
-func (s *fakeSpannerSession) Query(_ context.Context, script string, opts odriver.QueryOptions) ([]*odriver.Result, error) {
-	s.gotScript = script
+func (s *fakeSpannerSession) Query(_ context.Context, _ string, opts odriver.QueryOptions) ([]*odriver.Result, error) {
 	s.gotOpts = opts
 	return s.results, nil
 }
@@ -251,15 +120,8 @@ func (s *fakeSpannerSession) Close() error {
 }
 
 type fakeSpannerDriver struct {
-	session       *fakeSpannerSession
-	executeScript string
-	executeOpts   odriver.ExecuteOptions
-	executeFn     func(script string, opts odriver.ExecuteOptions) (int64, error)
-	instance      *odriver.Instance
-	instanceErr   error
-	schema        *metadatapb.DatabaseSchemaMetadata
-	schemaErr     error
-	dumpDDL       string
+	session     *fakeSpannerSession
+	executeOpts odriver.ExecuteOptions
 }
 
 func (*fakeSpannerDriver) Ping(context.Context) error { return nil }
@@ -269,86 +131,39 @@ func (f *fakeSpannerDriver) Session(context.Context) (odriver.Session, error) {
 }
 
 func (f *fakeSpannerDriver) Execute(_ context.Context, script string, opts odriver.ExecuteOptions) (int64, error) {
-	f.executeScript = script
 	f.executeOpts = opts
-	if f.executeFn != nil {
-		return f.executeFn(script, opts)
-	}
-	return 0, nil
-}
-
-func (f *fakeSpannerDriver) SyncInstance(context.Context) (*odriver.Instance, error) {
-	if f.instanceErr != nil {
-		return nil, f.instanceErr
-	}
-	if f.instance != nil {
-		return f.instance, nil
-	}
-	return &odriver.Instance{}, nil
-}
-
-func (f *fakeSpannerDriver) SyncDatabase(context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
-	return f.schema, f.schemaErr
-}
-
-func (f *fakeSpannerDriver) Dump(_ context.Context, w io.Writer, _ *metadatapb.DatabaseSchemaMetadata) error {
-	_, err := io.WriteString(w, f.dumpDDL)
-	return err
+	opts.Log.TransactionControl(odriver.Begin, nil)
+	opts.Log.CommandExecute(odriver.Command{Text: script, ByteStart: 0, ByteEnd: len(script)})
+	opts.Log.CommandResponse(1, []int64{1}, nil)
+	opts.Log.TransactionControl(odriver.Commit, nil)
+	return 1, nil
 }
 
 func TestSpannerAdapterSeam(t *testing.T) {
 	ctx := context.Background()
 	sess := &fakeSpannerSession{
-		results: []*odriver.Result{{
-			Statement: "SELECT 1",
-			Columns:   []odriver.Column{{Name: "n", TypeName: "INT64"}},
-			Rows:      [][]odriver.Value{{{Kind: odriver.Int64, Int64: 1}}},
-			Plan:      &odriver.Plan{Format: "JSON"},
-		}},
-	}
-	var logs []*storepb.TaskRunLog
-	impl := &fakeSpannerDriver{
-		session: sess,
-		executeFn: func(script string, opts odriver.ExecuteOptions) (int64, error) {
-			opts.Log.TransactionControl(odriver.Begin, nil)
-			opts.Log.CommandExecute(odriver.Command{Text: script, ByteStart: 0, ByteEnd: len(script)})
-			opts.Log.CommandResponse(1, []int64{1}, nil)
-			opts.Log.TransactionControl(odriver.Commit, nil)
-			return 1, nil
-		},
-		instance: &odriver.Instance{
-			Databases: []*metadatapb.DatabaseSchemaMetadata{{Name: "app"}},
-		},
-		schema:  &metadatapb.DatabaseSchemaMetadata{Name: "app"},
-		dumpDDL: "CREATE TABLE Singers (SingerId INT64 NOT NULL) PRIMARY KEY (SingerId);\n",
-	}
-	d := &Driver{
-		spec: spannerSpec,
-		OmniAdapter: util.OmniAdapter{
-			Driver:           impl,
-			NotFoundResource: "database",
-			DatabaseName:     "app",
+		results: []*odriver.Result{
+			{
+				Statement: "SELECT 1",
+				Columns:   []odriver.Column{{Name: "n", TypeName: "INT64"}},
+				Rows:      [][]odriver.Value{{{Kind: odriver.Int64, Int64: 1}}},
+				Plan:      &odriver.Plan{Format: "JSON"},
+			},
+			{Statement: "CREATE TABLE T (Id INT64) PRIMARY KEY (Id)"},
 		},
 	}
-
-	inst, err := d.SyncInstance(ctx)
-	require.NoError(t, err)
-	require.Nil(t, inst.Metadata)
-	require.Len(t, inst.Databases, 1)
-	require.Equal(t, "app", inst.Databases[0].Name)
-
-	impl.instanceErr = errors.New("permission denied")
-	_, err = d.SyncInstance(ctx)
-	require.ErrorContains(t, err, "permission denied")
-	impl.instanceErr = nil
+	impl := &fakeSpannerDriver{session: sess}
+	d := &Driver{spec: spannerSpec, OmniAdapter: util.OmniAdapter{Driver: impl}}
 
 	got, err := d.QueryConn(ctx, "SELECT 1", db.QueryContext{Limit: 2, Explain: true, MaximumSQLResultSize: 2048})
 	require.NoError(t, err)
-	require.True(t, sess.closed)
+	require.True(t, sess.closed, "each query runs on a session of its own")
 	require.Equal(t, odriver.QueryOptions{Limit: 2, Explain: true, MaxResultBytes: 2048}, sess.gotOpts)
-	require.Len(t, got, 1)
+	require.Len(t, got, 2)
 	require.Equal(t, &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_JSON}, got[0].QueryPlan)
+	require.Empty(t, got[1].ColumnNames, "a statement without a count reports no affected rows")
 
+	var logs []*storepb.TaskRunLog
 	affected, err := d.Execute(ctx, "-- txn-mode=off\nUPDATE Singers SET FirstName = 'a' WHERE SingerId = 1", db.ExecuteOptions{
 		CreateDatabase: true,
 		MaximumRetries: 2,
@@ -365,19 +180,4 @@ func TestSpannerAdapterSeam(t *testing.T) {
 	require.Len(t, logs, 2, "Spanner logs transaction control entries only")
 	require.Equal(t, storepb.TaskRunLog_TransactionControl_BEGIN, logs[0].GetTransactionControl().GetType())
 	require.Equal(t, storepb.TaskRunLog_TransactionControl_COMMIT, logs[1].GetTransactionControl().GetType())
-
-	schema, err := d.SyncDBSchema(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "app", schema.GetName())
-
-	var out bytes.Buffer
-	require.NoError(t, d.Dump(ctx, &out, schema))
-	require.Contains(t, out.String(), "CREATE TABLE Singers")
-
-	impl.schemaErr = odriver.ErrNotFound
-	_, err = d.SyncDBSchema(ctx)
-	var bbErr *common.Error
-	require.ErrorAs(t, err, &bbErr)
-	require.Equal(t, common.NotFound, bbErr.Code)
-	require.Contains(t, err.Error(), `database "app" not found`)
 }

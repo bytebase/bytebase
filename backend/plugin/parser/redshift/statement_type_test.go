@@ -9,10 +9,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
-type foreignAST struct{}
-
-func (*foreignAST) ASTStartPosition() *storepb.Position { return nil }
-
 func TestGetStatementTypesSeam(t *testing.T) {
 	statement := "CREATE TABLE t1 (id INT);\nDROP TABLE t2;\nINSERT INTO t1 VALUES (1);\nCALL archive_orders(30);"
 	stmts, err := base.ParseStatements(storepb.Engine_REDSHIFT, statement)
@@ -26,7 +22,4 @@ func TestGetStatementTypesSeam(t *testing.T) {
 		storepb.StatementType_INSERT,
 		storepb.StatementType_EXECUTE,
 	}, got)
-
-	_, err = base.GetStatementTypes(storepb.Engine_REDSHIFT, []base.AST{&foreignAST{}})
-	require.ErrorContains(t, err, "expected an AST from an omni engine")
 }

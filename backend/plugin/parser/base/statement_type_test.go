@@ -9,22 +9,15 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
-func TestOmniStatementTypeCoversAllStorepbValues(t *testing.T) {
-	require.Equal(t, storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED, OmniStatementType(omnianalysis.StatementTypeUnspecified))
-	require.Equal(t, storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED, OmniStatementType(omnianalysis.StatementType(999)))
-
-	mapped := make(map[storepb.StatementType]bool, len(omniStatementTypeMap))
-	for omniType, pbType := range omniStatementTypeMap {
-		require.Equal(t, pbType, OmniStatementType(omniType))
-		require.Equal(t, pbType.String(), omniType.String(), "omni %v and storepb %v names should match", omniType, pbType)
-		mapped[pbType] = true
+// omniStatementTypesWithPosition maps omni's statement types onto storepb's by name.
+func TestOmniStatementTypeNamesMatchStorepb(t *testing.T) {
+	named := map[string]bool{}
+	for t0 := omnianalysis.StatementTypeUnspecified; t0.String() != "STATEMENT_TYPE_UNSPECIFIED" || t0 == omnianalysis.StatementTypeUnspecified; t0++ {
+		_, ok := storepb.StatementType_value[t0.String()]
+		require.True(t, ok, "omni statement type %d is named %q, which storepb lacks", t0, t0.String())
+		named[t0.String()] = true
 	}
-
-	for num, name := range storepb.StatementType_name {
-		pbType := storepb.StatementType(num)
-		if pbType == storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED {
-			continue
-		}
-		require.True(t, mapped[pbType], "storepb.StatementType_%s is not mapped in omniStatementTypeMap", name)
+	for name := range storepb.StatementType_value {
+		require.True(t, named[name], "omni has no statement type named %s", name)
 	}
 }

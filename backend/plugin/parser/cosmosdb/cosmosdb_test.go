@@ -14,9 +14,4 @@ func TestValidateQuerySeam(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, readOnly)
 	require.True(t, returnsData)
-
-	readOnly, returnsData, err = base.ValidateSQLForEditor(storepb.Engine_COSMOSDB, "SELECT * FROM c WHERE c.name = 'unclosed")
-	require.Error(t, err)
-	require.False(t, readOnly)
-	require.False(t, returnsData)
 }

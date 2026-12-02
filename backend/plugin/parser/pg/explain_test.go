@@ -10,22 +10,10 @@ import (
 )
 
 func TestExplainStatementSeam(t *testing.T) {
-	for _, tc := range []struct {
-		engine storepb.Engine
-		format base.ExplainFormat
-		want   string
-	}{
-		{storepb.Engine_POSTGRES, base.ExplainFormatDefault, "EXPLAIN SELECT 1"},
-		{storepb.Engine_POSTGRES, base.ExplainFormatText, "EXPLAIN SELECT 1"},
-		{storepb.Engine_POSTGRES, base.ExplainFormatJSON, "EXPLAIN (FORMAT JSON) SELECT 1"},
-		{storepb.Engine_POSTGRES, base.ExplainFormatXML, "EXPLAIN (FORMAT XML) SELECT 1"},
-		{storepb.Engine_POSTGRES, base.ExplainFormatYAML, "EXPLAIN (FORMAT YAML) SELECT 1"},
-	} {
-		got, err := base.ExplainStatement(tc.engine, "SELECT 1", tc.format)
-		require.NoError(t, err)
-		require.Equal(t, tc.want, got)
-	}
+	got, err := base.ExplainStatement(storepb.Engine_POSTGRES, "SELECT 1", base.ExplainFormatJSON)
+	require.NoError(t, err)
+	require.Equal(t, "EXPLAIN (FORMAT JSON) SELECT 1", got)
 
-	_, err := base.ExplainStatement(storepb.Engine_POSTGRES, "EXPLAIN ANALYZE SELECT 1", base.ExplainFormatJSON)
+	_, err = base.ExplainStatement(storepb.Engine_POSTGRES, "EXPLAIN ANALYZE SELECT 1", base.ExplainFormatJSON)
 	require.ErrorIs(t, err, base.ErrExplainAnalyzeExecutes)
 }

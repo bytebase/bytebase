@@ -11,6 +11,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
@@ -197,7 +198,7 @@ func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.P
 // database on the instance.
 func (e *RuleExecutor) backupDatabaseExists(ctx context.Context, instance *store.InstanceMessage, schema *metadatapb.DatabaseSchemaMetadata) (bool, error) {
 	engine := instance.Metadata.GetEngine()
-	if !common.EngineSupportPriorBackup(engine) {
+	if !parserbase.HasBackupGenerator(engine) {
 		return false, nil
 	}
 	name := common.BackupDatabaseNameOfEngine(engine)

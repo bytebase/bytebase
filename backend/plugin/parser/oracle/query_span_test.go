@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/bytebase/omni/oracle/analysis"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -19,42 +18,16 @@ func strPtr(s string) *string { return &s }
 func TestGetQuerySpanSeam(t *testing.T) {
 	localDB := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name: "APP",
-		Schemas: []*metadatapb.SchemaMetadata{
-			{
-				Name: "",
-				Tables: []*metadatapb.TableMetadata{
-					{
-						Name: "EMP",
-						Columns: []*metadatapb.ColumnMetadata{
-							{Name: "ID", Type: "NUMBER"},
-							{Name: "SECRET", Type: "VARCHAR2", IsInvisible: true},
-						},
-					},
-				},
-				Views: []*metadatapb.ViewMetadata{
-					{Name: "V_EMP", Definition: "SELECT id FROM emp"},
-					{Name: "V_MIX", Definition: "SELECT e.id, u.username FROM emp e JOIN sys.all_users u ON 1=1"},
-				},
-			},
-		},
-		LinkedDatabases: []*metadatapb.LinkedDatabaseMetadata{
-			{Name: "REMOTE_LINK", Username: "REMOTE_APP"},
-		},
+		Schemas: []*metadatapb.SchemaMetadata{{
+			Tables: []*metadatapb.TableMetadata{{Name: "EMP", Columns: []*metadatapb.ColumnMetadata{{Name: "ID", Type: "NUMBER"}}}},
+		}},
+		LinkedDatabases: []*metadatapb.LinkedDatabaseMetadata{{Name: "REMOTE_LINK", Username: "REMOTE_APP"}},
 	}, nil, nil, storepb.Engine_ORACLE, false)
-
 	remoteDB := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name: "REMOTE_APP",
-		Schemas: []*metadatapb.SchemaMetadata{
-			{
-				Name: "",
-				Tables: []*metadatapb.TableMetadata{
-					{
-						Name:    "DEPT",
-						Columns: []*metadatapb.ColumnMetadata{{Name: "NAME", Type: "VARCHAR2"}},
-					},
-				},
-			},
-		},
+		Schemas: []*metadatapb.SchemaMetadata{{
+			Tables: []*metadatapb.TableMetadata{{Name: "DEPT", Columns: []*metadatapb.ColumnMetadata{{Name: "NAME", Type: "VARCHAR2"}}}},
+		}},
 	}, nil, nil, storepb.Engine_ORACLE, false)
 
 	gCtx := base.GetQuerySpanContext{
@@ -73,65 +46,27 @@ func TestGetQuerySpanSeam(t *testing.T) {
 			if link == "REMOTE_LINK" {
 				return "inst-remote", "REMOTE_APP", remoteDB, nil
 			}
-			return "", "", nil, &base.ResourceNotFoundError{Err: errors.New("link missing"), DatabaseLink: strPtr(link)}
+			return "", "", nil, nil
 		},
 	}
-
-	querySpan := func(text string) (*base.QuerySpan, error) {
+	querySpan := func(text string) *base.QuerySpan {
 		spans, err := base.GetQuerySpan(context.Background(), gCtx, storepb.Engine_ORACLE, []base.Statement{{Text: text}}, "APP", "", false)
-		if err != nil {
-			return nil, err
-		}
+		require.NoError(t, err)
 		require.Len(t, spans, 1)
-		return spans[0], nil
+		return spans[0]
 	}
 
-	// Local table + invisible column skipping + QueryType mapping via registry.
-	span, err := querySpan("SELECT * FROM emp")
-	require.NoError(t, err)
+	span := querySpan("SELECT id FROM emp")
 	require.Equal(t, base.Select, span.Type)
-	require.Len(t, span.Results, 1)
-	require.Equal(t, "ID", span.Results[0].Name)
-	require.False(t, span.Results[0].Invisible)
-	require.True(t, span.Results[0].SourceColumns[base.ColumnResource{Database: "APP", Table: "EMP", Column: "ID"}])
+	require.Equal(t, base.SourceColumnSet{{Database: "APP", Table: "EMP", Column: "ID"}: true}, span.Results[0].SourceColumns)
 
-	// OmniQuerySpanResults preserves Invisible and IsPlainField flags across the seam.
-	converted := base.OmniQuerySpanResults([]analysis.QuerySpanResult{{Name: "SECRET", IsPlainField: true, Invisible: true}})
-	require.Len(t, converted, 1)
-	require.True(t, converted[0].IsPlainField)
-	require.True(t, converted[0].Invisible)
+	// A database link resolves through the linked-database getter.
+	span = querySpan("SELECT name FROM dept@remote_link")
+	require.Equal(t, base.SourceColumnSet{{Instance: "inst-remote", Server: "REMOTE_LINK", Database: "REMOTE_APP", Table: "DEPT"}: true}, span.SourceColumns)
 
-	// Linked database callback resolves @remote_link through GetLinkedDatabaseMetadataFunc.
-	span, err = querySpan("SELECT name FROM dept@remote_link")
-	require.NoError(t, err)
-	require.Len(t, span.Results, 1)
-	require.True(t, span.Results[0].SourceColumns[base.ColumnResource{Instance: "inst-remote", Server: "REMOTE_LINK", Database: "REMOTE_APP", Table: "DEPT", Column: "NAME"}] ||
-		span.Results[0].SourceColumns[base.ColumnResource{Database: "REMOTE_APP", Table: "DEPT", Column: "NAME"}])
-
-	// ResourceNotFoundError returned from metadata callback round-trips onto QuerySpan.NotFoundError.
-	span, err = querySpan("SELECT id FROM missing.t")
-	require.NoError(t, err)
+	// The getter's ResourceNotFoundError comes back as the span's own.
+	span = querySpan("SELECT id FROM missing.t")
 	var notFoundErr *base.ResourceNotFoundError
 	require.ErrorAs(t, span.NotFoundError, &notFoundErr)
 	require.Equal(t, strPtr("MISSING"), notFoundErr.Database)
-
-	// Mixing user and system tables directly maps to base.MixUserSystemTablesError.
-	_, err = querySpan("SELECT e.id, u.username FROM emp e JOIN sys.all_users u ON 1=1")
-	require.ErrorIs(t, err, base.MixUserSystemTablesError)
-
-	// Mixing user and system tables inside a view wraps ErrMixUserSystemTables via mixedTablesError.
-	_, err = querySpan("SELECT id FROM v_mix")
-	require.ErrorIs(t, err, base.MixUserSystemTablesError)
-
-	// Syntax error wraps with statement context.
-	_, err = querySpan("SELECT FROM ;")
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "failed to get query span from statement")
-
-	// QueryType conversions.
-	require.Equal(t, base.SelectInfoSchema, base.OmniQueryType(analysis.SelectInfoSchema))
-	require.Equal(t, base.DDL, base.OmniQueryType(analysis.DDL))
-	require.Equal(t, base.DML, base.OmniQueryType(analysis.DML))
-	require.Equal(t, base.Explain, base.OmniQueryType(analysis.Explain))
-	require.Equal(t, base.QueryTypeUnknown, base.OmniQueryType(analysis.QueryType(999)))
 }

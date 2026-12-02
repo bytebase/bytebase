@@ -1,20 +1,13 @@
 package drivers
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/hex"
-	"io"
-	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	sigv4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	odriver "github.com/bytebase/omni/driver"
 	esdriver "github.com/bytebase/omni/elasticsearch/driver"
 	"github.com/pkg/errors"
@@ -47,10 +40,8 @@ func elasticsearchOpen(ctx context.Context, d *Driver, config db.ConnectionConfi
 		Host: elasticsearchHost(dataSource),
 		Port: dataSource.GetPort(),
 	}
-	var tlsConfig *tls.Config
 	if elasticsearchSecure(dataSource) {
-		var err error
-		tlsConfig, err = elasticsearchTLSConfig(dataSource)
+		tlsConfig, err := elasticsearchTLSConfig(dataSource)
 		if err != nil {
 			return nil, err
 		}
@@ -64,14 +55,11 @@ func elasticsearchOpen(ctx context.Context, d *Driver, config db.ConnectionConfi
 		}
 		return esdriver.Open(ctx, cfg, esdriver.Options{})
 	}
-	// A managed domain signs each request through a transport of the caller's,
-	// which then owns its own connections, so this login path cannot also take
-	// the tunnel.
-	transport, err := signedTransport(ctx, config, tlsConfig)
+	sigV4, err := openSearchSigV4(ctx, config)
 	if err != nil {
 		return nil, err
 	}
-	return esdriver.Open(ctx, cfg, esdriver.Options{OpenSearch: true, Transport: transport})
+	return esdriver.Open(ctx, cfg, esdriver.Options{OpenSearch: true, SigV4: sigV4})
 }
 
 // isOpenSearchIAM reports whether the endpoint is a managed OpenSearch domain
@@ -132,14 +120,9 @@ func elasticsearchTLSConfig(dataSource *storepb.DataSource) (*tls.Config, error)
 	return tlsConfig, nil
 }
 
-const (
-	openSearchService = "es"
-	emptyStringSHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-)
-
-// signedTransport resolves the AWS credentials and signs every request the
-// driver sends with them.
-func signedTransport(ctx context.Context, config db.ConnectionConfig, tlsConfig *tls.Config) (http.RoundTripper, error) {
+// openSearchSigV4 resolves the AWS credentials a managed OpenSearch domain's
+// requests are signed with, failing here rather than on the first request.
+func openSearchSigV4(ctx context.Context, config db.ConnectionConfig) (*esdriver.SigV4, error) {
 	if config.DataSource.GetRegion() == "" {
 		return nil, errors.New("region is required for AWS IAM authentication")
 	}
@@ -153,76 +136,7 @@ func signedTransport(ctx context.Context, config db.ConnectionConfig, tlsConfig 
 	if _, err := awsCfg.Credentials.Retrieve(ctx); err != nil {
 		return nil, errors.Wrap(err, "failed to retrieve AWS credentials")
 	}
-	return &signedHTTP{
-		base: &http.Transport{
-			MaxIdleConnsPerHost:   10,
-			ResponseHeaderTimeout: 5 * time.Second,
-			TLSClientConfig:       tlsConfig,
-		},
-		signer:      sigv4.NewSigner(),
-		credentials: awsCfg.Credentials,
-		region:      awsCfg.Region,
-	}, nil
-}
-
-// signedHTTP signs each request with AWS SigV4 before the transport under it
-// sends it, which a managed OpenSearch domain requires.
-type signedHTTP struct {
-	base        http.RoundTripper
-	signer      *sigv4.Signer
-	credentials aws.CredentialsProvider
-	region      string
-}
-
-func (t *signedHTTP) RoundTrip(req *http.Request) (*http.Response, error) {
-	ctx := req.Context()
-	if t.region == "" {
-		closeRequestBody(req.Body)
-		return nil, errors.New("region is required for AWS IAM authentication")
-	}
-	if t.credentials == nil {
-		closeRequestBody(req.Body)
-		return nil, errors.New("AWS credentials provider is not configured")
-	}
-	creds, err := t.credentials.Retrieve(ctx)
-	if err != nil {
-		closeRequestBody(req.Body)
-		return nil, err
-	}
-	cloned := req.Clone(ctx)
-	payloadHash, err := hashAndRestoreBody(req, cloned)
-	if err != nil {
-		return nil, err
-	}
-	cloned.Header.Set("X-Amz-Content-Sha256", payloadHash)
-	if err := t.signer.SignHTTP(ctx, creds, cloned, payloadHash, openSearchService, t.region, time.Now().UTC()); err != nil {
-		return nil, err
-	}
-	return t.base.RoundTrip(cloned)
-}
-
-func hashAndRestoreBody(orig, cloned *http.Request) (string, error) {
-	if orig.Body == nil || orig.Body == http.NoBody {
-		return emptyStringSHA256, nil
-	}
-	bodyBytes, readErr := io.ReadAll(orig.Body)
-	closeErr := orig.Body.Close()
-	if readErr != nil {
-		return "", readErr
-	}
-	if closeErr != nil {
-		return "", closeErr
-	}
-	sum := sha256.Sum256(bodyBytes)
-	cloned.Body = io.NopCloser(bytes.NewReader(bodyBytes))
-	cloned.ContentLength = int64(len(bodyBytes))
-	return hex.EncodeToString(sum[:]), nil
-}
-
-func closeRequestBody(body io.ReadCloser) {
-	if body != nil {
-		_ = body.Close()
-	}
+	return &esdriver.SigV4{Region: awsCfg.Region, Credentials: awsCfg.Credentials}, nil
 }
 
 // openSearchConnectionError names what a managed OpenSearch domain's refusal
@@ -262,7 +176,6 @@ func elasticsearchQuery(ctx context.Context, d *Driver, statement string, queryC
 		}
 		results = append(results, util.OmniResultToQueryResultWith(stmtResult, queryContext.MaximumSQLResultSize, util.QueryResultOptions{
 			SkipColumnTypes:    true,
-			SkipMessages:       true,
 			TypedExplainPlan:   true,
 			IncludePlanContent: true,
 			TruncatedWins:      true,

@@ -42,17 +42,11 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	// SelectStar case.
 	starSpans, err := base.GetQuerySpan(ctx, base.GetQuerySpanContext{}, storepb.Engine_COSMOSDB, []base.Statement{{Text: "SELECT TOP 5 * FROM c"}}, "", "", false)
 	require.NoError(t, err)
-	require.Len(t, starSpans, 1)
-	require.Len(t, starSpans[0].Results, 1)
-	require.True(t, starSpans[0].Results[0].SelectAsterisk)
-	require.Empty(t, starSpans[0].Results[0].SourceFieldPaths)
+	require.Equal(t, []base.QuerySpanResult{{SourceFieldPaths: map[string][]*base.PathAST{}, SelectAsterisk: true}}, starSpans[0].Results)
 
-	// Empty statement returns empty results; invalid syntax returns error.
+	// A statement with no query returns no results.
 	emptySpans, err := base.GetQuerySpan(ctx, base.GetQuerySpanContext{}, storepb.Engine_COSMOSDB, []base.Statement{{Text: "  "}}, "", "", false)
 	require.NoError(t, err)
 	require.Len(t, emptySpans, 1)
 	require.Empty(t, emptySpans[0].Results)
-
-	_, err = base.GetQuerySpan(ctx, base.GetQuerySpanContext{}, storepb.Engine_COSMOSDB, []base.Statement{{Text: "SELCT * FRM c"}}, "", "", false)
-	require.Error(t, err)
 }

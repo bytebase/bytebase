@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/stretchr/testify/require"
 )
 
@@ -30,4 +31,19 @@ func TestAs(t *testing.T) {
 	_, ok = As[Prober](testAdapter{inner: []any{testEstimator{}}})
 	require.False(t, ok)
 	require.Nil(t, ProberOf(nil))
+}
+
+func TestProbePlan(t *testing.T) {
+	// OceanBase splits its plan across rows; PostgreSQL prints it as one cell.
+	plan, err := ProbePlan(&odriver.Result{Rows: [][]odriver.Value{
+		{{Kind: odriver.String, String: `{"ID":0,`}, {Kind: odriver.Null}},
+		{{Kind: odriver.Bytes, Bytes: []byte(`"OPERATOR":"X"}`)}},
+	}})
+	require.NoError(t, err)
+	require.Equal(t, `{"ID":0,"OPERATOR":"X"}`, plan)
+
+	_, err = ProbePlan(&odriver.Result{Rows: [][]odriver.Value{{{Kind: odriver.Int64, Int64: 1}}}})
+	require.Error(t, err)
+	_, err = ProbePlan(nil)
+	require.Error(t, err)
 }

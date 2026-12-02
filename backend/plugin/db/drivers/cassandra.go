@@ -2,8 +2,6 @@ package drivers
 
 import (
 	"context"
-	"net"
-	"strconv"
 	"strings"
 	"time"
 
@@ -40,9 +38,7 @@ var cassandraSpec = spec{
 			TLS:           util.HostTLSFunc(dataSource),
 			EngineVersion: config.ConnectionContext.EngineVersion,
 		}
-		if err := util.SetupSSHDialWithWrap(dataSource, &cfg, &d.OmniAdapter, true, func(conn net.Conn, address string) net.Conn {
-			return &tcpAddrConn{Conn: conn, remote: tcpAddr(address)}
-		}); err != nil {
+		if err := util.SetupSSHDial(dataSource, &cfg, &d.OmniAdapter, true); err != nil {
 			return nil, err
 		}
 		return omnicassandra.Open(ctx, cfg)
@@ -52,7 +48,6 @@ var cassandraSpec = spec{
 
 var cassandraQueryResultOptions = util.QueryResultOptions{
 	SkipPlan:      true,
-	SkipMessages:  true,
 	TruncatedWins: true,
 	ConvertValue: func(value odriver.Value) *v1pb.RowValue {
 		switch value.Kind {
@@ -120,26 +115,6 @@ func cassandraQuery(ctx context.Context, d *Driver, rawStatement string, queryCo
 		return nil, err
 	}
 	return results, nil
-}
-
-// tcpAddrConn satisfies gocql's *net.TCPAddr type assertion on RemoteAddr.
-type tcpAddrConn struct {
-	net.Conn
-	remote *net.TCPAddr
-}
-
-func (c *tcpAddrConn) RemoteAddr() net.Addr { return c.remote }
-
-func tcpAddr(address string) *net.TCPAddr {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return &net.TCPAddr{}
-	}
-	number, err := strconv.Atoi(port)
-	if err != nil {
-		return &net.TCPAddr{}
-	}
-	return &net.TCPAddr{IP: net.ParseIP(host), Port: number}
 }
 
 func cassandraAddress(host, port string) string {

@@ -14,59 +14,24 @@ import (
 
 func TestCompletionSeam(t *testing.T) {
 	meta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
-		Name: "xx-ap-east-1",
-		Schemas: []*metadatapb.SchemaMetadata{
-			{
-				Tables: []*metadatapb.TableMetadata{
-					{
-						Name: "Music",
-						Columns: []*metadatapb.ColumnMetadata{
-							{Name: "Artist"},
-							{Name: "SongTitle"},
-						},
-					},
-				},
-			},
-		},
+		Name:    "xx-ap-east-1",
+		Schemas: []*metadatapb.SchemaMetadata{{Tables: []*metadatapb.TableMetadata{{Name: "Music"}}}},
 	}, nil, nil, storepb.Engine_DYNAMODB, true)
-
-	getter := func(_ context.Context, _, db string) (string, *model.DatabaseMetadata, error) {
-		if db == "xx-ap-east-1" {
+	cCtx := base.CompletionContext{
+		Scene:           base.SceneTypeAll,
+		DefaultDatabase: "xx-ap-east-1",
+		Metadata: func(context.Context, string, string) (string, *model.DatabaseMetadata, error) {
 			return "", meta, nil
-		}
-		return "", nil, nil
+		},
 	}
 
-	// Table completion through base.Completion registry + Metadata callback.
-	fromCands, err := base.Completion(context.Background(), storepb.Engine_DYNAMODB, base.CompletionContext{
-		Scene:           base.SceneTypeAll,
-		DefaultDatabase: "xx-ap-east-1",
-		Metadata:        getter,
-	}, "SELECT * FROM ", 1, len("SELECT * FROM "))
+	got, err := base.Completion(context.Background(), storepb.Engine_DYNAMODB, cCtx, "SELECT * FROM ", 1, len("SELECT * FROM "))
 	require.NoError(t, err)
-	require.Contains(t, fromCands, base.Candidate{Type: base.CandidateTypeTable, Text: "Music"})
+	require.Contains(t, got, base.Candidate{Type: base.CandidateTypeTable, Text: "Music"})
 
-	// Column completion on a line after multi-byte UTF-8.
-	colStmt := "-- 音乐\nSELECT  FROM Music"
-	colCands, err := base.Completion(context.Background(), storepb.Engine_DYNAMODB, base.CompletionContext{
-		Scene:           base.SceneTypeAll,
-		DefaultDatabase: "xx-ap-east-1",
-		Metadata:        getter,
-	}, colStmt, 2, len("SELECT "))
+	// The query scene completes read-only: no change keywords.
+	cCtx.Scene = base.SceneTypeQuery
+	got, err = base.Completion(context.Background(), storepb.Engine_DYNAMODB, cCtx, "INS", 1, 3)
 	require.NoError(t, err)
-	require.Contains(t, colCands, base.Candidate{Type: base.CandidateTypeColumn, Text: "Artist"})
-	require.Contains(t, colCands, base.Candidate{Type: base.CandidateTypeColumn, Text: "SongTitle"})
-
-	// SceneTypeQuery filters out DML/DDL keywords while SceneTypeAll retains them.
-	allCands, err := base.Completion(context.Background(), storepb.Engine_DYNAMODB, base.CompletionContext{
-		Scene: base.SceneTypeAll,
-	}, "INS", 1, 3)
-	require.NoError(t, err)
-	require.Contains(t, allCands, base.Candidate{Type: base.CandidateTypeKeyword, Text: "INSERT"})
-
-	queryCands, err := base.Completion(context.Background(), storepb.Engine_DYNAMODB, base.CompletionContext{
-		Scene: base.SceneTypeQuery,
-	}, "INS", 1, 3)
-	require.NoError(t, err)
-	require.NotContains(t, queryCands, base.Candidate{Type: base.CandidateTypeKeyword, Text: "INSERT"})
+	require.NotContains(t, got, base.Candidate{Type: base.CandidateTypeKeyword, Text: "INSERT"})
 }

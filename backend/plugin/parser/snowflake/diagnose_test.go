@@ -11,11 +11,8 @@ import (
 )
 
 func TestDiagnoseSeam(t *testing.T) {
-	diags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_SNOWFLAKE, "SELECT * FROM users")
+	diags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_SNOWFLAKE, "SELECT 1;\nSELECT FROM users")
 	require.NoError(t, err)
-	require.Empty(t, diags)
-
-	diags, err = base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_SNOWFLAKE, "SELECT FROM users")
-	require.NoError(t, err)
-	require.NotEmpty(t, diags)
+	require.Len(t, diags, 1)
+	require.Equal(t, uint32(1), diags[0].Range.Start.Line)
 }

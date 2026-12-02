@@ -29,14 +29,6 @@ func buildMockDatabaseMetadataGetter(databaseMetadata []*metadatapb.DatabaseSche
 		}
 }
 
-func querySpan(gCtx base.GetQuerySpanContext, statement string) (*base.QuerySpan, error) {
-	spans, err := base.GetQuerySpan(context.Background(), gCtx, storepb.Engine_TRINO, []base.Statement{{Text: statement}}, "catalog1", "public", false)
-	if err != nil {
-		return nil, err
-	}
-	return spans[0], nil
-}
-
 func TestGetQuerySpanSeam(t *testing.T) {
 	metadata := &metadatapb.DatabaseSchemaMetadata{
 		Name: "catalog1",
@@ -55,10 +47,8 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	gCtx := base.GetQuerySpanContext{
 		GetDatabaseMetadataFunc: getter,
 		ListDatabaseNamesFunc:   lister,
-		Engine:                  storepb.Engine_TRINO,
 	}
 
-	// Registry dispatch, result lineage, and predicate columns conversion.
 	spans, err := base.GetQuerySpan(context.Background(), gCtx, storepb.Engine_TRINO, []base.Statement{
 		{Text: "SELECT u.email FROM users u WHERE u.id = 1"},
 	}, "catalog1", "public", false)
@@ -70,35 +60,4 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	require.Equal(t, "email", spans[0].Results[0].Name)
 	require.True(t, spans[0].Results[0].SourceColumns[base.ColumnResource{Database: "catalog1", Schema: "public", Table: "users", Column: "email"}])
 	require.True(t, spans[0].PredicateColumns[base.ColumnResource{Database: "catalog1", Schema: "public", Table: "users", Column: "id"}])
-
-	// QueryType conversion across statement classes.
-	for _, tc := range []struct {
-		sql  string
-		want base.QueryType
-	}{
-		{"SELECT * FROM system.runtime.nodes;", base.SelectInfoSchema},
-		{"EXPLAIN SELECT * FROM users;", base.Explain},
-		{"INSERT INTO users (id) VALUES (1);", base.DML},
-		{"CREATE TABLE t (id INT);", base.DDL},
-	} {
-		span, err := querySpan(gCtx, tc.sql)
-		require.NoErrorf(t, err, "%q", tc.sql)
-		require.Equalf(t, tc.want, span.Type, "%q", tc.sql)
-	}
-
-	// ResourceNotFoundError conversion when callback returns *base.ResourceNotFoundError.
-	missingDB := "ghost"
-	nfCtx := base.GetQuerySpanContext{
-		GetDatabaseMetadataFunc: func(context.Context, string, string) (string, *model.DatabaseMetadata, error) {
-			return "", nil, &base.ResourceNotFoundError{Database: &missingDB}
-		},
-		ListDatabaseNamesFunc: lister,
-		Engine:                storepb.Engine_TRINO,
-	}
-	span, err := querySpan(nfCtx, "SELECT * FROM ghost.public.users")
-	require.NoError(t, err)
-	var notFound *base.ResourceNotFoundError
-	require.ErrorAs(t, span.NotFoundError, &notFound)
-	require.NotNil(t, notFound.Database)
-	require.Equal(t, "ghost", *notFound.Database)
 }

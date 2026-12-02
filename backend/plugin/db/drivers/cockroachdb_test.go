@@ -200,48 +200,6 @@ func TestCockroachDBExecuteOptions(t *testing.T) {
 	}
 }
 
-// TestCockroachDBExecuteLogger verifies ExecuteLogger bridges the contract's steps onto the
-// task run log in the shape the product reads.
-func TestCockroachDBExecuteLogger(t *testing.T) {
-	var logs []*storepb.TaskRunLog
-	opts := db.ExecuteOptions{
-		LogCommandStatement: true,
-		CreateTaskRunLog: func(_ time.Time, entry *storepb.TaskRunLog) error {
-			logs = append(logs, entry)
-			return nil
-		},
-	}
-	logger := util.NewExecuteLogger(opts)
-	logger.CommandExecute(odriver.Command{Text: "SELECT 1;", ByteStart: 14, ByteEnd: 23})
-	logger.CommandResponse(2, []int64{1, 1}, nil)
-	logger.TransactionControl(odriver.Begin, nil)
-	logger.TransactionControl(odriver.Rollback, context.DeadlineExceeded)
-	logger.Retry(context.DeadlineExceeded, 2, 3)
-
-	require.Len(t, logs, 5)
-	require.Equal(t, "SELECT 1;", logs[0].GetCommandExecute().GetStatement())
-	require.Equal(t, int64(2), logs[1].GetCommandResponse().GetAffectedRows())
-	require.Equal(t, []int64{1, 1}, logs[1].GetCommandResponse().GetAllAffectedRows())
-	require.Empty(t, logs[1].GetCommandResponse().GetError())
-	require.Equal(t, storepb.TaskRunLog_TransactionControl_BEGIN, logs[2].GetTransactionControl().GetType())
-	require.Equal(t, storepb.TaskRunLog_TransactionControl_ROLLBACK, logs[3].GetTransactionControl().GetType())
-	require.Equal(t, context.DeadlineExceeded.Error(), logs[3].GetTransactionControl().GetError())
-	require.Equal(t, int32(2), logs[4].GetRetryInfo().GetRetryCount())
-
-	// Without the statement flag the log carries the command's range instead,
-	// which is what the task run view highlights.
-	logs = nil
-	logger = util.NewExecuteLogger(db.ExecuteOptions{CreateTaskRunLog: func(_ time.Time, entry *storepb.TaskRunLog) error {
-		logs = append(logs, entry)
-		return nil
-	}})
-	logger.CommandExecute(odriver.Command{Text: "SELECT 1;", ByteStart: 14, ByteEnd: 23})
-	require.Len(t, logs, 1)
-	require.Empty(t, logs[0].GetCommandExecute().GetStatement())
-	require.Equal(t, int32(14), logs[0].GetCommandExecute().GetRange().GetStart())
-	require.Equal(t, int32(23), logs[0].GetCommandExecute().GetRange().GetEnd())
-}
-
 func TestCockroachDBPingThroughSSHTunnelReturnsWhenContextEnds(t *testing.T) {
 	t.Parallel()
 	sshServer := testcontainer.NewSSHServer(t)

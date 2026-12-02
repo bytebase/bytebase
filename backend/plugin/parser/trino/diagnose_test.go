@@ -11,16 +11,13 @@ import (
 )
 
 func TestDiagnoseSeam(t *testing.T) {
-	diags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_TRINO, "SELECT * FROM users")
-	require.NoError(t, err)
-	require.Empty(t, diags)
-
-	diags, err = base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_TRINO, "SELECT * FFROM users")
+	diags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_TRINO, "SELECT 1;\nSELECT * FFROM users")
 	require.NoError(t, err)
 	require.NotEmpty(t, diags)
+	require.Equal(t, uint32(1), diags[0].Range.Start.Line)
 
-	_, err = base.ParseStatements(storepb.Engine_TRINO, "SELECT * FFROM users")
+	_, err = base.ParseStatements(storepb.Engine_TRINO, "SELECT 1;\nSELECT * FFROM users")
 	var syntaxErr *base.SyntaxError
 	require.ErrorAs(t, err, &syntaxErr)
-	require.NotNil(t, syntaxErr.Position)
+	require.Equal(t, &storepb.Position{Line: 2, Column: 10}, syntaxErr.Position)
 }

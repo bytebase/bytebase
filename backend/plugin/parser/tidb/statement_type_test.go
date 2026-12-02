@@ -10,17 +10,13 @@ import (
 )
 
 func TestGetStatementTypesSeam(t *testing.T) {
-	stmts, err := base.ParseStatements(storepb.Engine_TIDB, "CREATE TABLE t (a INT);\nINSERT INTO t VALUES (1);\nSET @x = 1;")
+	stmts, err := base.ParseStatements(storepb.Engine_TIDB, "CREATE TABLE t (\n  a INT\n);\nSET @x = 1;")
 	require.NoError(t, err)
-
-	got, err := base.GetStatementTypes(storepb.Engine_TIDB, base.ExtractASTs(stmts))
+	withPos, err := base.GetStatementTypesWithPosition(storepb.Engine_TIDB, base.ExtractASTs(stmts))
 	require.NoError(t, err)
-	require.Equal(t, []storepb.StatementType{
-		storepb.StatementType_CREATE_TABLE,
-		storepb.StatementType_INSERT,
-		storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED,
-	}, got)
-
-	_, err = base.GetStatementTypes(storepb.Engine_TIDB, []base.AST{stubAST{}})
-	require.ErrorContains(t, err, "expected an AST from an omni engine")
+	require.Len(t, withPos, 2)
+	require.Equal(t, storepb.StatementType_CREATE_TABLE, withPos[0].Type)
+	require.Equal(t, 3, withPos[0].Line)
+	require.Equal(t, storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED, withPos[1].Type)
+	require.Equal(t, 4, withPos[1].Line)
 }

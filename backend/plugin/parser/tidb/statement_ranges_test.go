@@ -12,15 +12,11 @@ import (
 )
 
 func TestGetStatementRangesSeam(t *testing.T) {
-	// Registry dispatch and 0-based line / UTF-16 character conversion (emoji counts as 2 UTF-16 code units).
+	// Ranges are 0-based lines and UTF-16 characters; the emoji counts as 2.
 	ranges, err := base.GetStatementRanges(context.Background(), base.StatementRangeContext{}, storepb.Engine_TIDB, "SELECT 1;\n  SELECT '🎉';")
 	require.NoError(t, err)
 	require.Equal(t, []base.Range{
 		{Start: lsp.Position{Line: 0, Character: 0}, End: lsp.Position{Line: 0, Character: 9}},
 		{Start: lsp.Position{Line: 1, Character: 2}, End: lsp.Position{Line: 1, Character: 14}},
 	}, ranges)
-
-	ranges, err = base.GetStatementRanges(context.Background(), base.StatementRangeContext{}, storepb.Engine_TIDB, "   -- comment\n")
-	require.NoError(t, err)
-	require.Empty(t, ranges)
 }

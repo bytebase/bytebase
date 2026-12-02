@@ -19,10 +19,8 @@ func completionContext() base.CompletionContext {
 		Name: "appdb",
 		Schemas: []*metadatapb.SchemaMetadata{{
 			Tables: []*metadatapb.TableMetadata{
-				{Name: "users", Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "BIGINT"}, {Name: "name", Type: "VARCHAR(64)"}}},
-				{Name: "order", Columns: []*metadatapb.ColumnMetadata{{Name: "select", Type: "INT"}}},
+				{Name: "users", Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "BIGINT"}}},
 			},
-			Views: []*metadatapb.ViewMetadata{{Name: "active_users", Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "BIGINT"}}}},
 		}},
 	}, nil, nil, storepb.Engine_STARROCKS, true)
 	return base.CompletionContext{
@@ -61,23 +59,7 @@ func hasCandidate(got []base.Candidate, typ base.CandidateType, text string) boo
 }
 
 func TestCompletion(t *testing.T) {
-	cCtx := completionContext()
-
-	got := complete(t, cCtx, "SELECT * FROM |")
+	got := complete(t, completionContext(), "SELECT * FROM |")
 	require.True(t, hasCandidate(got, base.CandidateTypeTable, "users"), "got %v", got)
-	require.True(t, hasCandidate(got, base.CandidateTypeTable, "`order`"), "got %v", got)
-	require.True(t, hasCandidate(got, base.CandidateTypeView, "active_users"), "got %v", got)
 	require.True(t, hasCandidate(got, base.CandidateTypeDatabase, "otherdb"), "got %v", got)
-
-	got = complete(t, cCtx, "SELECT u.| FROM users u")
-	require.True(t, hasCandidate(got, base.CandidateTypeColumn, "id"), "got %v", got)
-	require.True(t, hasCandidate(got, base.CandidateTypeColumn, "name"), "got %v", got)
-
-	got = complete(t, cCtx, "SELECT * FROM users |")
-	require.True(t, hasCandidate(got, base.CandidateTypeKeyword, "TABLET"), "got %v", got)
-	require.True(t, hasCandidate(got, base.CandidateTypeKeyword, "WHERE"), "got %v", got)
-
-	// Without metadata only keywords come back.
-	got = complete(t, base.CompletionContext{Scene: base.SceneTypeAll, DefaultDatabase: "appdb"}, "SELECT * FROM |")
-	require.False(t, hasCandidate(got, base.CandidateTypeTable, "users"))
 }

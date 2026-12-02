@@ -40,7 +40,7 @@ func TestOmniResultsToQueryResultsWith(t *testing.T) {
 	typedWithContent := OmniResultsToQueryResultsWith([]*omnidriver.Result{
 		{
 			Statement: "EXPLAIN SELECT 1",
-			Columns:   []omnidriver.Column{{Name: "col", TypeName: "int"}},
+			Columns:   []omnidriver.Column{{Name: "col", TypeName: "INT"}},
 			Rows: [][]omnidriver.Value{
 				{{Kind: omnidriver.Int64, Int64: 1}},
 				{{Kind: omnidriver.Int64, Int64: 2}},
@@ -50,11 +50,10 @@ func TestOmniResultsToQueryResultsWith(t *testing.T) {
 			Err:       errors.New("query failed"),
 		},
 	}, 512, QueryResultOptions{
-		TypedExplainPlan:     true,
-		IncludePlanContent:   true,
-		UppercaseColumnTypes: true,
-		TruncatedWins:        true,
-		Limit:                1,
+		TypedExplainPlan:   true,
+		IncludePlanContent: true,
+		TruncatedWins:      true,
+		Limit:              1,
 	})
 	require.Len(t, typedWithContent, 1)
 	require.Equal(t, []string{"INT"}, typedWithContent[0].ColumnTypeNames)
@@ -145,7 +144,6 @@ func TestQueryResultOptionsExtensionsAndMySQLForkHelpers(t *testing.T) {
 		resOpts := MySQLForkQueryResultOptions(db.QueryContext{})
 		require.True(t, resOpts.SkipPlan)
 		require.False(t, MySQLForkQueryResultOptions(db.QueryContext{Explain: true}).SkipPlan, "an explain request keeps the driver's plan")
-		require.True(t, resOpts.SkipMessages)
 		require.NotNil(t, resOpts.ConvertValue)
 
 		require.Equal(t, NullRowValue, MySQLForkRowValue(omnidriver.Value{Kind: omnidriver.Bytes, Bytes: []byte{}}))
@@ -236,6 +234,8 @@ func TestExecuteLoggerOptions(t *testing.T) {
 	skipLogger.CommandExecute(omnidriver.Command{Text: "SELECT 1"})
 	skipLogger.CommandResponse(1, []int64{1}, nil)
 	skipLogger.TransactionControl(omnidriver.Commit, nil)
+	skipLogger.TransactionControl("SAVEPOINT", nil)
+	skipLogger.TransactionControl("TYPE_UNSPECIFIED", nil)
 	require.Len(t, logs, 1)
 	require.Equal(t, storepb.TaskRunLog_TransactionControl_COMMIT, logs[0].GetTransactionControl().GetType())
 }

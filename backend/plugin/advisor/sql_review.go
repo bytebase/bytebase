@@ -12,13 +12,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
-
-	// Register walk-through implementations
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/mariadb"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/mysql"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/oceanbase"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/pg"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/tidb"
 )
 
 // How to add a SQL review rule:
@@ -39,12 +32,6 @@ const (
 	ReferencedTableNameTemplateToken = "{{referenced_table}}"
 	// ReferencedColumnNameTemplateToken is the token for referenced column name.
 	ReferencedColumnNameTemplateToken = "{{referenced_column}}"
-
-	// DefaultNameLengthLimit is the default length limit for naming rules.
-	// PostgreSQL has it's own naming length limit, will auto slice the name to make sure its length <= 63
-	// https://www.postgresql.org/docs/current/limits.html.
-	// While MySQL does not enforce the limit, thus we use PostgreSQL's 63 as the default limit.
-	DefaultNameLengthLimit = 63
 )
 
 var (

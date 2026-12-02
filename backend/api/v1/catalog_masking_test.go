@@ -228,6 +228,36 @@ func TestWalkAndMaskJSON(t *testing.T) {
 			want: `{"name": "John", "information": {"ssn": "******"}}`,
 		},
 		{
+			description: "an object field holding an array masks each item",
+			input:       `{"name": "John", "information": [{"ssn": "123-45-6789"}, [{"ssn": "987-65-4321"}]]}`,
+			objectSchema: &storepb.ObjectSchema{
+				Type: storepb.ObjectSchema_OBJECT,
+				Kind: &storepb.ObjectSchema_StructKind_{
+					StructKind: &storepb.ObjectSchema_StructKind{
+						Properties: map[string]*storepb.ObjectSchema{
+							"information": {
+								Type: storepb.ObjectSchema_OBJECT,
+								Kind: &storepb.ObjectSchema_StructKind_{
+									StructKind: &storepb.ObjectSchema_StructKind{
+										Properties: map[string]*storepb.ObjectSchema{
+											"ssn": {
+												Type:         storepb.ObjectSchema_STRING,
+												SemanticType: "PII-SSN",
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			semanticTypeToMasker: map[string]masker.Masker{
+				"PII-SSN": masker.NewFullMasker("******"),
+			},
+			want: `{"name": "John", "information": [{"ssn": "******"}, [{"ssn": "******"}]]}`,
+		},
+		{
 			description: "tagged root replaces each field value directly",
 			input:       `{"name": "John", "information": {"ssn": "123-45-6789"}}`,
 			objectSchema: &storepb.ObjectSchema{

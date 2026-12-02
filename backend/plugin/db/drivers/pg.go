@@ -61,7 +61,6 @@ var pgSpec = spec{
 		PassMaxRetries:                true,
 	},
 	query:          pgQuery,
-	probe:          pgProbeOptions,
 	taskRunSession: pgTaskRunSession,
 	// A dump restores the user's database, so it leaves out the backup schema
 	// the product keeps archived rows in.
@@ -165,51 +164,6 @@ func withoutSchema(metadata *metadatapb.DatabaseSchemaMetadata, name string) *me
 	}
 	filtered.Schemas = schemas
 	return filtered
-}
-
-// pgProbeOptions runs the transaction, the tenant-mode prelude, the
-// pre-executions, the statement and the rollback on one session, so the owner
-// the prelude switches to is the one the statement plans as.
-func pgProbeOptions(d *Driver) util.OmniProbeOptions {
-	var prepareTx func(context.Context, odriver.Session) ([]string, error)
-	if d.config.ConnectionContext.TenantMode {
-		prepareTx = func(ctx context.Context, session odriver.Session) ([]string, error) {
-			statement, err := pgdriver.OwnerRoleStatement(ctx, session)
-			if err != nil {
-				return nil, err
-			}
-			return []string{statement}, nil
-		}
-	}
-	return util.OmniProbeOptions{
-		BeginStatement:           "BEGIN;",
-		RollbackStatement:        "ROLLBACK;",
-		PrepareTx:                prepareTx,
-		CheckPreExecutionResults: true,
-		RequireResult:            true,
-		FormatCell:               pgProbeCell,
-	}
-}
-
-// pgProbeCell converts one cell for a rule. A binary or temporal cell is text,
-// as a rule reads it.
-func pgProbeCell(value odriver.Value) any {
-	switch value.Kind {
-	case odriver.Null:
-		return nil
-	case odriver.Bool:
-		return value.Bool
-	case odriver.Int64, odriver.Int32, odriver.Uint64, odriver.Uint32:
-		return value.Int64
-	case odriver.Float64, odriver.Float32:
-		return value.Float64
-	case odriver.Bytes:
-		return string(value.Bytes)
-	case odriver.Timestamp, odriver.TimestampTZ:
-		return pgdriver.FormatTimestamp(value.Time, value.Kind == odriver.TimestampTZ)
-	default:
-		return value.String
-	}
 }
 
 // pgTaskRunSession reads the session that carries applicationName with the

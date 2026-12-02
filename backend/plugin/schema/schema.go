@@ -2,8 +2,6 @@ package schema
 
 import (
 	"context"
-	"fmt"
-	"sync"
 
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
@@ -11,11 +9,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store/model"
-)
-
-var (
-	registryMu sync.Mutex
-	engines    = make(map[storepb.Engine]Engine)
 )
 
 // WalkThroughContext carries optional session state into schema walk-through implementations.
@@ -46,9 +39,8 @@ type MultiFileSchemaResult struct {
 	Files []File
 }
 
-// Definitions groups the schema definition renderers an engine registers.
-// Any nil field is skipped.
-type Definitions struct {
+// definitions groups the schema definition renderers of an engine.
+type definitions struct {
 	Database          func(GetDefinitionContext, *metadatapb.DatabaseSchemaMetadata) (string, error)
 	MultiFileDatabase func(GetDefinitionContext, *metadatapb.DatabaseSchemaMetadata) (*MultiFileSchemaResult, error)
 	Schema            func(*metadatapb.SchemaMetadata) (string, error)
@@ -60,12 +52,10 @@ type Definitions struct {
 	Sequence          func(string, *metadatapb.SequenceMetadata) (string, error)
 }
 
-// Engine defines the schema capabilities an engine plugin registers.
-// Any nil field is omitted. Separate Register calls may supply disjoint
-// capabilities for the same engine (for example, omnicatalog registers shared
-// definitions while engine packages add walkthrough or metadata extraction).
-type Engine struct {
-	Definitions
+// capabilities holds the schema capabilities of one engine. A nil field is a
+// capability the engine does not have.
+type capabilities struct {
+	definitions
 	DatabaseMetadata func(string) (*metadatapb.DatabaseSchemaMetadata, error)
 	SDLDropAdvices   func(userSDLText string, currentSchema *model.DatabaseMetadata, engineVersion string) ([]*storepb.Advice, error)
 	// DiffSDLMigration computes migration SQL between two SDL texts.
@@ -74,82 +64,6 @@ type Engine struct {
 	DiffSDLMigration      func(sourceSDL, targetSDL, engineVersion string, current *model.DatabaseMetadata) (string, error)
 	DiffMetadataMigration func(oldSchema, newSchema *model.DatabaseMetadata) (string, error)
 	WalkThrough           func(context.Context, WalkThroughContext, *model.DatabaseMetadata, []base.AST) *storepb.Advice
-}
-
-// Register registers every non-nil capability in spec for each target engine.
-// It panics if any capability is already registered for a target engine.
-func Register(spec Engine, targetEngines ...storepb.Engine) {
-	registryMu.Lock()
-	defer registryMu.Unlock()
-	for _, engine := range targetEngines {
-		cur := engines[engine]
-		mergeEngine(&cur, spec, engine)
-		engines[engine] = cur
-	}
-}
-
-func mergeEngine(cur *Engine, spec Engine, engine storepb.Engine) {
-	checkDup := func(alreadySet bool, name string) {
-		if alreadySet {
-			panic(fmt.Sprintf("schema: %s registered twice for %s", name, engine))
-		}
-	}
-	if spec.Database != nil {
-		checkDup(cur.Database != nil, "Database")
-		cur.Database = spec.Database
-	}
-	if spec.MultiFileDatabase != nil {
-		checkDup(cur.MultiFileDatabase != nil, "MultiFileDatabase")
-		cur.MultiFileDatabase = spec.MultiFileDatabase
-	}
-	if spec.Schema != nil {
-		checkDup(cur.Schema != nil, "Schema")
-		cur.Schema = spec.Schema
-	}
-	if spec.Table != nil {
-		checkDup(cur.Table != nil, "Table")
-		cur.Table = spec.Table
-	}
-	if spec.View != nil {
-		checkDup(cur.View != nil, "View")
-		cur.View = spec.View
-	}
-	if spec.MaterializedView != nil {
-		checkDup(cur.MaterializedView != nil, "MaterializedView")
-		cur.MaterializedView = spec.MaterializedView
-	}
-	if spec.Function != nil {
-		checkDup(cur.Function != nil, "Function")
-		cur.Function = spec.Function
-	}
-	if spec.Procedure != nil {
-		checkDup(cur.Procedure != nil, "Procedure")
-		cur.Procedure = spec.Procedure
-	}
-	if spec.Sequence != nil {
-		checkDup(cur.Sequence != nil, "Sequence")
-		cur.Sequence = spec.Sequence
-	}
-	if spec.DatabaseMetadata != nil {
-		checkDup(cur.DatabaseMetadata != nil, "DatabaseMetadata")
-		cur.DatabaseMetadata = spec.DatabaseMetadata
-	}
-	if spec.SDLDropAdvices != nil {
-		checkDup(cur.SDLDropAdvices != nil, "SDLDropAdvices")
-		cur.SDLDropAdvices = spec.SDLDropAdvices
-	}
-	if spec.DiffSDLMigration != nil {
-		checkDup(cur.DiffSDLMigration != nil, "DiffSDLMigration")
-		cur.DiffSDLMigration = spec.DiffSDLMigration
-	}
-	if spec.DiffMetadataMigration != nil {
-		checkDup(cur.DiffMetadataMigration != nil, "DiffMetadataMigration")
-		cur.DiffMetadataMigration = spec.DiffMetadataMigration
-	}
-	if spec.WalkThrough != nil {
-		checkDup(cur.WalkThrough != nil, "WalkThrough")
-		cur.WalkThrough = spec.WalkThrough
-	}
 }
 
 func notSupportedError(engine storepb.Engine, feature string) error {

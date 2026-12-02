@@ -3,7 +3,6 @@ package drivers
 import (
 	"context"
 	"net"
-	"strconv"
 	"strings"
 
 	odriver "github.com/bytebase/omni/driver"
@@ -39,11 +38,6 @@ func redisConfig(config db.ConnectionConfig) (odriver.Config, omniredis.Options,
 	tlsFunc, err := util.StaticTLSFunc(dataSource)
 	if err != nil {
 		return odriver.Config{}, omniredis.Options{}, errors.Wrap(err, "redis: failed to get tls config")
-	}
-	if name := config.ConnectionContext.DatabaseName; name != "" {
-		if _, err := strconv.Atoi(name); err != nil {
-			return odriver.Config{}, omniredis.Options{}, errors.Wrapf(err, "failed to convert database %s to int", name)
-		}
 	}
 	cfg := odriver.Config{
 		Host:     dataSource.Host,
@@ -86,7 +80,6 @@ func redisAddresses(dataSource *storepb.DataSource) string {
 
 var redisQueryResultOptions = util.QueryResultOptions{
 	SkipPlan:      true,
-	SkipMessages:  true,
 	TruncatedWins: true,
 	ConvertValue: func(value odriver.Value) *v1pb.RowValue {
 		switch value.Kind {
@@ -101,18 +94,15 @@ var redisQueryResultOptions = util.QueryResultOptions{
 }
 
 // redisQuery runs a script on an ephemeral session, on every node of a cluster
-// when the request asks for it, and refuses EXPLAIN.
+// when the request asks for it.
 func redisQuery(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-	if queryContext.Explain {
-		return nil, errors.New("Redis does not support EXPLAIN")
-	}
 	runOn := queryContext.Option.GetRedisRunCommandsOn()
 	switch runOn {
 	case v1pb.QueryOption_REDIS_RUN_COMMANDS_ON_UNSPECIFIED, v1pb.QueryOption_SINGLE_NODE, v1pb.QueryOption_ALL_NODES:
 	default:
 		return nil, errors.Errorf("unknown RedisRunCommandOn enum %v", runOn)
 	}
-	queryOpts := odriver.QueryOptions{MaxResultBytes: queryContext.MaximumSQLResultSize}
+	queryOpts := odriver.QueryOptions{Explain: queryContext.Explain, MaxResultBytes: queryContext.MaximumSQLResultSize}
 	if runOn != v1pb.QueryOption_ALL_NODES {
 		return d.QueryEphemeralConn(ctx, statement, queryOpts, redisQueryResultOptions)
 	}

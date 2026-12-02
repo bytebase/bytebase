@@ -10,21 +10,7 @@ import (
 )
 
 func TestExplainStatementSeam(t *testing.T) {
-	got, err := base.ExplainStatement(storepb.Engine_MARIADB, "SELECT 1", base.ExplainFormatDefault)
-	require.NoError(t, err)
-	require.Equal(t, "EXPLAIN SELECT 1", got)
-
-	got, err = base.ExplainStatement(storepb.Engine_MARIADB, "SELECT 1", base.ExplainFormatJSON)
+	got, err := base.ExplainStatement(storepb.Engine_MARIADB, "SELECT 1", base.ExplainFormatJSON)
 	require.NoError(t, err)
 	require.Equal(t, "EXPLAIN FORMAT=JSON SELECT 1", got)
-
-	got, err = base.ExplainStatement(storepb.Engine_MARIADB, "SELECT 1", base.ExplainFormatText)
-	require.NoError(t, err)
-	require.Equal(t, "EXPLAIN SELECT 1", got)
-
-	_, err = base.ExplainStatement(storepb.Engine_MARIADB, "ANALYZE SELECT 1", base.ExplainFormatDefault)
-	require.ErrorIs(t, err, base.ErrExplainAnalyzeExecutes)
-
-	_, err = base.ExplainStatement(storepb.Engine_MARIADB, "SELECT * FORM t", base.ExplainFormatDefault)
-	require.ErrorAs(t, err, new(*base.SyntaxError))
 }

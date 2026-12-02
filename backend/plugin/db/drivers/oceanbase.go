@@ -2,12 +2,9 @@ package drivers
 
 import (
 	"context"
-	"strings"
-	"time"
 
 	odriver "github.com/bytebase/omni/driver"
 	oceanbasedriver "github.com/bytebase/omni/oceanbase/driver"
-	"github.com/pkg/errors"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -39,19 +36,6 @@ var oceanbaseSpec = spec{
 			util.QueryResultOptions{},
 		)
 	},
-	// Autocommit runs the statement alone, for a rule whose statement OceanBase
-	// refuses inside a transaction.
-	probe: func(*Driver) util.OmniProbeOptions {
-		return util.OmniProbeOptions{
-			BeginStatement:           "START TRANSACTION",
-			RollbackStatement:        "ROLLBACK",
-			RollbackWithoutCancel:    true,
-			RollbackTimeout:          5 * time.Second,
-			SkipEmptyPreExecutions:   true,
-			CheckPreExecutionResults: true,
-			FormatCell:               oceanbaseProbeCell,
-		}
-	},
 }
 
 // oceanbaseConfig resolves one OceanBase tenant's data source into the plain
@@ -78,45 +62,11 @@ func oceanbaseConfig(ctx context.Context, d *Driver, config db.ConnectionConfig)
 			return odriver.Config{}, err
 		}
 	default:
-		params, err := oceanbaseParams(ds.GetExtraConnectionParameters())
-		if err != nil {
-			return odriver.Config{}, err
-		}
-		cfg.Params = params
+		cfg.Params = util.CloneParams(ds.GetExtraConnectionParameters())
 		if err := util.SetupSSHDial(ds, &cfg, &d.OmniAdapter, false); err != nil {
 			return odriver.Config{}, err
 		}
 		cfg.TLS = util.LazyTLSFunc(ds)
 	}
 	return cfg, nil
-}
-
-// oceanbaseParams passes the data source's own parameters through, refusing
-// the one that disables go-sql-driver's local-infile allowlist.
-func oceanbaseParams(extra map[string]string) (map[string]string, error) {
-	params := make(map[string]string, len(extra))
-	for key, value := range extra {
-		if strings.EqualFold(strings.TrimSpace(key), "allowallfiles") {
-			return nil, errors.Errorf("connection parameter %q is not allowed for security reasons", key)
-		}
-		params[key] = value
-	}
-	return params, nil
-}
-
-func oceanbaseProbeCell(value odriver.Value) any {
-	switch value.Kind {
-	case odriver.Bytes:
-		return string(value.Bytes)
-	case odriver.Int32:
-		return int32(value.Int64)
-	case odriver.Uint32:
-		return uint32(value.Uint64)
-	case odriver.Structured:
-		return nil
-	case odriver.Timestamp, odriver.TimestampTZ:
-		return value.Time.Format(time.RFC3339Nano)
-	default:
-		return util.DefaultProbeCell(value)
-	}
 }

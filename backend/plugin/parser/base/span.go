@@ -3,40 +3,30 @@ package base
 import (
 	"context"
 	"fmt"
-	"slices"
-	"strings"
 
-	"github.com/pkg/errors"
+	omnianalysis "github.com/bytebase/omni/analysis"
+	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
 
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
-// QueryType is the type of a query.
-// The query type determines the permission to use.
-type QueryType int
+// QueryType is the permission class of a query.
+type QueryType = omnianalysis.QueryType
 
 const (
-	// Type can not be recognized for now.
-	QueryTypeUnknown QueryType = iota
-	// The read-only select query.
-	Select
-	// The explain query.
-	Explain
-	// The read-only select query for reading information schema and system objects.
-	SelectInfoSchema
-	// The DDL query that changes schema.
-	DDL
-	// The DML query that changes table data.
-	DML
+	QueryTypeUnknown = omnianalysis.QueryTypeUnknown
+	Select           = omnianalysis.Select
+	Explain          = omnianalysis.Explain
+	SelectInfoSchema = omnianalysis.SelectInfoSchema
+	DDL              = omnianalysis.DDL
+	DML              = omnianalysis.DML
 )
 
-var (
-	MixUserSystemTablesError = errors.Errorf("cannot access user and system tables at the same time")
-)
+// MixUserSystemTablesError reports a query that reads user and system tables together.
+var MixUserSystemTablesError = omnianalysis.ErrMixUserSystemTables
 
 // SourceColumnSet is the set of source columns contributing to a query span.
-type SourceColumnSet map[ColumnResource]bool
+type SourceColumnSet = omnianalysis.ColumnSet
 
 // QuerySpan is the span for a query.
 type QuerySpan struct {
@@ -62,7 +52,7 @@ type QuerySpan struct {
 	// MongoDBAnalysis caches the masking analysis for MongoDB statements, populated by GetQuerySpan.
 	MongoDBAnalysis *MongoDBAnalysis
 	// ElasticsearchAnalysis caches the masking analysis for Elasticsearch statements, populated by GetQuerySpan.
-	ElasticsearchAnalysis     *ElasticsearchAnalysis
+	ElasticsearchAnalysis     *esanalysis.RequestAnalysis
 	NotFoundError             error
 	FunctionNotSupportedError error
 	// UnresolvedColumnsError prevents masking consumers from treating missing
@@ -71,34 +61,7 @@ type QuerySpan struct {
 }
 
 // UnresolvedColumnsError identifies relations whose synced metadata has no columns.
-type UnresolvedColumnsError struct {
-	// Relations each carry an empty Column field.
-	Relations []ColumnResource
-}
-
-func (e *UnresolvedColumnsError) Error() string {
-	names := make([]string, 0, len(e.Relations))
-	for _, r := range e.Relations {
-		names = append(names, r.String())
-	}
-	slices.Sort(names)
-	return fmt.Sprintf("the synced schema describes no columns for %s", strings.Join(names, ", "))
-}
-
-// Databases returns the sorted, distinct database names that need re-syncing.
-func (e *UnresolvedColumnsError) Databases() []string {
-	seen := make(map[string]bool, len(e.Relations))
-	var out []string
-	for _, r := range e.Relations {
-		if r.Database == "" || seen[r.Database] {
-			continue
-		}
-		seen[r.Database] = true
-		out = append(out, r.Database)
-	}
-	slices.Sort(out)
-	return out
-}
+type UnresolvedColumnsError = omnianalysis.UnresolvedColumnsError
 
 // QuerySpanResult is the result column of a query span.
 type QuerySpanResult struct {
@@ -118,46 +81,8 @@ type QuerySpanResult struct {
 	Invisible bool
 }
 
-// ColumnResource is the resource key for a column.
-type ColumnResource struct {
-	// Instance is the resource ID of the Bytebase instance that owns Database when the column
-	// was reached through an Oracle database link; empty means the connected instance. A column
-	// with Server set and Instance empty was reached through a remote reference Bytebase could
-	// not resolve.
-	Instance string `yaml:"instance,omitempty"`
-	// Server is the normalized server name as the statement wrote it (an MSSQL linked server or
-	// an Oracle database link); it's empty if the column comes from the connected server.
-	Server string
-	// Database is the normalized database name, it should not be empty.
-	Database string
-	// Schema is the normalized schema name, it should not be empty for the engines that support schema, and should be empty for the engines that don't support schema.
-	Schema string
-	// Table is the normalized table name, it should not be empty.
-	Table string
-	// Column is the normalized column name, it should not be empty.
-	Column string
-}
-
-// String returns the string format of the column resource.
-func (c ColumnResource) String() string {
-	var list []string
-	if c.Server != "" {
-		list = append(list, c.Server)
-	}
-	if c.Database != "" {
-		list = append(list, c.Database)
-	}
-	if c.Schema != "" {
-		list = append(list, c.Schema)
-	}
-	if c.Table != "" {
-		list = append(list, c.Table)
-	}
-	if c.Column != "" {
-		list = append(list, c.Column)
-	}
-	return strings.Join(list, ".")
-}
+// ColumnResource is the resource key for a column, or a whole table when Column is empty.
+type ColumnResource = omnianalysis.ColumnResource
 
 type GetQuerySpanContext struct {
 	InstanceID                    string
@@ -167,14 +92,6 @@ type GetQuerySpanContext struct {
 	// CaseSensitiveDatabaseNames matches database names as written even when
 	// the span ignores case.
 	CaseSensitiveDatabaseNames bool
-
-	// Adding the engine information here is a trade-off between the copy-pasted and shared code.
-	// For engines with more different, we implement the getQuerySpan separately.
-	// For some similar engines, we can share the same getQuerySpan implementation.
-	// But they may have some differences, so we need to pass the engine information here.
-	// No need to set this field when call GetQuerySpan, because the base.GetQuerySpan already has the engine information.
-	// We'll deal this field in the base.GetQuerySpan.
-	Engine storepb.Engine
 }
 
 // GetDatabaseMetadataFunc is the function to get database metadata.

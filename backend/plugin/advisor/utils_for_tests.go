@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -17,7 +18,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common/yamltest"
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -480,11 +480,11 @@ type ProbeRecorder struct {
 	Lookups   []ColumnLookupCall
 
 	// ProbeFunc, when set, answers each probe instead of ProbeErr and Result.
-	ProbeFunc func(pCtx db.ProbeContext, statement string) (db.ProbeResult, error)
+	ProbeFunc func(opts odriver.ProbeOptions, statement string) (*odriver.Result, error)
 	// ProbeErr makes every probe fail, as a refused statement does.
 	ProbeErr error
-	// Result is what a probe answers. Empty means no rows.
-	Result db.ProbeResult
+	// Result is what a probe answers. Nil means no rows.
+	Result *odriver.Result
 	// Rows is the row count an estimate answers.
 	Rows int64
 	// EstimateErr makes every estimate fail.
@@ -496,13 +496,16 @@ type ProbeRecorder struct {
 }
 
 // Probe runs the probe and records it.
-func (r *ProbeRecorder) Probe(_ context.Context, pCtx db.ProbeContext, statement string) (db.ProbeResult, error) {
-	r.Probes = append(r.Probes, ProbeCall{PreExecutions: pCtx.PreExecutions, Autocommit: pCtx.Autocommit, Statement: statement})
+func (r *ProbeRecorder) Probe(_ context.Context, statement string, opts odriver.ProbeOptions) (*odriver.Result, error) {
+	r.Probes = append(r.Probes, ProbeCall{PreExecutions: opts.PreExecutions, Autocommit: opts.Autocommit, Statement: statement})
 	if r.ProbeFunc != nil {
-		return r.ProbeFunc(pCtx, statement)
+		return r.ProbeFunc(opts, statement)
 	}
 	if r.ProbeErr != nil {
-		return db.ProbeResult{}, r.ProbeErr
+		return nil, r.ProbeErr
+	}
+	if r.Result == nil {
+		return &odriver.Result{}, nil
 	}
 	return r.Result, nil
 }
@@ -525,6 +528,16 @@ func (r *ProbeRecorder) ColumnExtra(_ context.Context, database, table, column s
 	return r.Extras[database+"."+table+"."+column], nil
 }
 
+// TextRows is a probe's answer of one text cell per row, as a plan or a scalar
+// comes back.
+func TextRows(cells ...string) *odriver.Result {
+	result := &odriver.Result{}
+	for _, cell := range cells {
+		result.Rows = append(result.Rows, []odriver.Value{{Kind: odriver.String, String: cell}})
+	}
+	return result
+}
+
 // ProbeOnly is the seam with neither capability: a connection that can run a
 // statement but cannot answer what a driver must answer itself.
 type ProbeOnly struct {
@@ -532,6 +545,6 @@ type ProbeOnly struct {
 }
 
 // Probe runs the probe and records it.
-func (p ProbeOnly) Probe(ctx context.Context, pCtx db.ProbeContext, statement string) (db.ProbeResult, error) {
-	return p.Recorder.Probe(ctx, pCtx, statement)
+func (p ProbeOnly) Probe(ctx context.Context, statement string, opts odriver.ProbeOptions) (*odriver.Result, error) {
+	return p.Recorder.Probe(ctx, statement, opts)
 }

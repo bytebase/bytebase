@@ -9,18 +9,15 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
-	"strings"
 	"testing"
 	"time"
 
 	omnidriver "github.com/bytebase/omni/driver"
-	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
 
 // TestMongoDBConnectionConfig pins the mapping from a data source onto the driver
@@ -213,86 +210,10 @@ func TestMongoDBConnectionConfig(t *testing.T) {
 	a.ErrorContains(err, "a data source is required")
 }
 
-// TestMongoDBExecuteLogsParseFailure pins BYT-9950: when the statement fails to
-// split/parse, Execute must still emit a COMMAND_EXECUTE / COMMAND_RESPONSE
-// pair carrying the parse error so the failure is visible in task run logs,
-// and must report failure.
-func TestMongoDBExecuteLogsParseFailure(t *testing.T) {
-	const statement = "db.users.find();\nthis is not mongosh"
-
-	run := func(t *testing.T, logStatement bool) []*storepb.TaskRunLog {
-		var logs []*storepb.TaskRunLog
-		opts := db.ExecuteOptions{
-			CreateTaskRunLog: func(_ time.Time, l *storepb.TaskRunLog) error {
-				logs = append(logs, l)
-				return nil
-			},
-			LogCommandStatement: logStatement,
-		}
-
-		// Open does not reach the server, and the parse fails before a
-		// statement is sent, so this test needs none.
-		opened, err := newDriver(mongodbSpec).Open(context.Background(), storepb.Engine_MONGODB, db.ConnectionConfig{
-			DataSource: &storepb.DataSource{Host: "localhost", Port: "27017"},
-		})
-		require.NoError(t, err)
-		_, err = opened.Execute(context.Background(), statement, opts)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "syntax error")
-
-		require.Len(t, logs, 2)
-		require.Equal(t, storepb.TaskRunLog_COMMAND_EXECUTE, logs[0].Type)
-		require.Equal(t, storepb.TaskRunLog_COMMAND_RESPONSE, logs[1].Type)
-		require.Contains(t, logs[1].CommandResponse.Error, "syntax error")
-		return logs
-	}
-
-	t.Run("range logging", func(t *testing.T) {
-		logs := run(t, false)
-		require.Empty(t, logs[0].CommandExecute.Statement)
-		require.Equal(t, int32(0), logs[0].CommandExecute.Range.GetStart())
-		require.Equal(t, int32(len(statement)), logs[0].CommandExecute.Range.GetEnd())
-	})
-
-	t.Run("statement logging", func(t *testing.T) {
-		logs := run(t, true)
-		require.Nil(t, logs[0].CommandExecute.Range)
-		require.Equal(t, statement, logs[0].CommandExecute.GetStatement())
-	})
-}
-
-type stubMongoDBDriver struct {
-	session *stubMongoDBSession
-}
-
-func (*stubMongoDBDriver) Ping(context.Context) error { return nil }
-func (*stubMongoDBDriver) Close() error               { return nil }
-func (d *stubMongoDBDriver) Session(context.Context) (omnidriver.Session, error) {
-	return d.session, nil
-}
-
-type stubMongoDBSession struct {
-	gotStatement string
-	gotOpts      omnidriver.QueryOptions
-	results      []*omnidriver.Result
-	closed       bool
-}
-
-func (s *stubMongoDBSession) Query(_ context.Context, statement string, opts omnidriver.QueryOptions) ([]*omnidriver.Result, error) {
-	s.gotStatement = statement
-	s.gotOpts = opts
-	return s.results, nil
-}
-
-func (s *stubMongoDBSession) Close() error {
-	s.closed = true
-	return nil
-}
-
 // TestMongoDBQueryConnAdapterSeam pins QueryConn's ephemeral session lifecycle, option
 // forwarding, and conversion of omni Results (including typed QueryPlan).
 func TestMongoDBQueryConnAdapterSeam(t *testing.T) {
-	sess := &stubMongoDBSession{
+	sess := &fakeSession{
 		results: []*omnidriver.Result{{
 			Statement: `db.orders.find({total: {$gt: 500}}).explain("queryPlanner")`,
 			Columns:   []omnidriver.Column{{Name: "result", TypeName: "TEXT"}},
@@ -300,9 +221,7 @@ func TestMongoDBQueryConnAdapterSeam(t *testing.T) {
 			Plan:      &omnidriver.Plan{Format: "JSON", Executed: false},
 		}},
 	}
-	driver := &Driver{spec: mongodbSpec, OmniAdapter: util.OmniAdapter{Driver: &stubMongoDBDriver{session: sess}}}
-
-	results, err := driver.QueryConn(context.Background(), `db.orders.find({total: {$gt: 500}})`, db.QueryContext{
+	results, err := fakeOmni(mongodbSpec, &fakeDriver{sessions: []*fakeSession{sess}}).QueryConn(context.Background(), `db.orders.find({total: {$gt: 500}})`, db.QueryContext{
 		Schema:               "app",
 		Limit:                50,
 		Explain:              true,
@@ -317,7 +236,7 @@ func TestMongoDBQueryConnAdapterSeam(t *testing.T) {
 		Explain:        true,
 		MaxResultBytes: 10 * 1024 * 1024,
 		MaskingEnabled: true,
-	}, sess.gotOpts)
+	}, sess.opts)
 	require.Len(t, results, 1)
 	require.Equal(t, []string{"result"}, results[0].GetColumnNames())
 	require.Equal(t, []string{"TEXT"}, results[0].GetColumnTypeNames())
@@ -378,49 +297,4 @@ func TestMongoDBConfigTLSVerifiesDialedHost(t *testing.T) {
 	require.Equal(t, "shard-01.cluster.example.com", tlsCfg.ServerName)
 	require.NoError(t, tlsCfg.VerifyPeerCertificate([][]byte{shardCert}, nil))
 	require.Error(t, tlsCfg.VerifyPeerCertificate([][]byte{seedCert}, nil))
-}
-
-// TestMongoDBDump pins what the adapter hands the driver: the metadata Bytebase synced,
-// rendered as a mongosh script. It holds the fields SyncDBSchema records for the
-// script to read (a collection's create options, an index's options and a view's
-// definition); recreating a database from the script is the driver's, covered by
-// omni's mongo/driver tests.
-func TestMongoDBDump(t *testing.T) {
-	// Open does not reach the server, and a dump reads no connection, so this
-	// test needs none.
-	opened, err := newDriver(mongodbSpec).Open(context.Background(), storepb.Engine_MONGODB, db.ConnectionConfig{
-		DataSource: &storepb.DataSource{Host: "localhost", Port: "27017"},
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = opened.Close(context.Background()) })
-
-	metadata := &metadatapb.DatabaseSchemaMetadata{
-		Name: "app",
-		Schemas: []*metadatapb.SchemaMetadata{{
-			Tables: []*metadatapb.TableMetadata{
-				{
-					Name:          "users",
-					CreateOptions: `{"capped":true,"size":{"$numberInt":"4096"}}`,
-					Indexes: []*metadatapb.IndexMetadata{
-						{Name: "_id_", Expressions: []string{`{"_id":1}`}, Definition: `{"v":{"$numberInt":"2"}}`},
-						{Name: "name_1", Unique: true, Expressions: []string{`{"name":1}`}, Definition: `{"v":{"$numberInt":"2"}}`},
-						{Name: "created_at_1", Expressions: []string{`{"created_at":1}`}, Definition: `{"expireAfterSeconds":{"$numberInt":"3600"},"v":{"$numberInt":"2"}}`},
-					},
-				},
-			},
-			Views: []*metadatapb.ViewMetadata{{
-				Name:       "v_adults",
-				Definition: `{"viewOn":"users","pipeline":[{"$match":{"age":{"$gte":{"$numberInt":"18"}}}}]}`,
-			}},
-		}},
-	}
-
-	var out strings.Builder
-	require.NoError(t, opened.Dump(context.Background(), &out, metadata))
-	script := out.String()
-	require.Contains(t, script, `// MongoDB schema dump of database "app"`)
-	require.Contains(t, script, `db.runCommand({"create": "users", "capped": true, "size": 4096});`)
-	require.Contains(t, script, `"unique": true, "v": 2`)
-	require.Contains(t, script, `"expireAfterSeconds": 3600`)
-	require.Contains(t, script, `db.runCommand({"create": "v_adults", "viewOn": "users", "pipeline": [{"$match": {"age": {"$gte": 18}}}]});`)
 }

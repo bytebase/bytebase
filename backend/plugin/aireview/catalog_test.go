@@ -14,16 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	// The tools render definitions with the engines' renderers.
-	// The renderers the server registers, so every case runs on what production uses.
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/clickhouse"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/mssql"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/mysql"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/oracle"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/pg"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/redshift"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/tidb"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/trino"
 )
 
 // shopSchema is a database with a large table, the objects that depend on it,
@@ -1057,13 +1047,14 @@ func TestCatalogReadWritesTheTableFactsSyncedWithoutARenderer(t *testing.T) {
 	}, "\n"), text[".orders"])
 }
 
-func TestCatalogReadsAMariaDBTableAsItsSyncStoresIt(t *testing.T) {
+func TestCatalogReadsAMySQLFamilyTableWithoutARenderer(t *testing.T) {
 	t.Parallel()
 
-	// The shape the MySQL-family sync gives a MariaDB table: AUTO_INCREMENT
-	// and a NULL default kept in the default, FULLTEXT and SPATIAL as the
-	// index type, -1 for a part with no prefix, and NONE for the match type.
-	tools := NewCatalogTools(storepb.Engine_MARIADB, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
+	// The shape the MySQL-family sync gives a table: AUTO_INCREMENT and a NULL
+	// default kept in the default, FULLTEXT and SPATIAL as the index type, -1
+	// for a part with no prefix, and NONE for the match type. StarRocks has no
+	// renderer, so the listing writes it, as it does when a renderer fails.
+	tools := NewCatalogTools(storepb.Engine_STARROCKS, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
 		Tables: []*metadatapb.TableMetadata{{
 			Name:      "orders",
 			Engine:    "InnoDB",
@@ -1511,7 +1502,7 @@ func TestCatalogKeepsEachNameInAListWhole(t *testing.T) {
 func TestCatalogQuotesAnIndexedColumnButNotAnExpression(t *testing.T) {
 	t.Parallel()
 
-	tools := NewCatalogTools(storepb.Engine_MARIADB, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
+	tools := NewCatalogTools(storepb.Engine_STARROCKS, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
 		Tables: []*metadatapb.TableMetadata{{
 			Name:    "t",
 			Columns: []*metadatapb.ColumnMetadata{{Name: "a, b", Type: "int"}, {Name: "email", Type: "varchar(64)"}},

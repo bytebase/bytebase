@@ -11,10 +11,6 @@ import (
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
-type foreignAST struct{}
-
-func (*foreignAST) ASTStartPosition() *storepb.Position { return nil }
-
 func TestExtractChangedResourcesSeam(t *testing.T) {
 	dbMetadata := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name:    "db",
@@ -31,7 +27,4 @@ func TestExtractChangedResourcesSeam(t *testing.T) {
 	require.Equal(t, 1, summary.DMLCount)
 	require.Equal(t, []string{"UPDATE t SET a = 1;"}, summary.DMLStatements)
 	require.Equal(t, []string{"other"}, summary.ChangedResources.GetDatabaseOnlyTargets())
-
-	_, err = base.ExtractChangedResources(storepb.Engine_DORIS, "db", "", nil, []base.AST{&foreignAST{}}, "")
-	require.ErrorContains(t, err, "expected astNode for Doris")
 }

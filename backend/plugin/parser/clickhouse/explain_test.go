@@ -10,34 +10,7 @@ import (
 )
 
 func TestExplainStatementSeam(t *testing.T) {
-	cases := []struct {
-		name      string
-		engine    storepb.Engine
-		statement string
-		format    base.ExplainFormat
-		want      string
-	}{
-		{
-			name:      "clickhouse json",
-			engine:    storepb.Engine_CLICKHOUSE,
-			statement: "SELECT 1",
-			format:    base.ExplainFormatJSON,
-			want:      "EXPLAIN json = 1, indexes = 1 SELECT 1",
-		},
-		{
-			name:      "clickhouse default",
-			engine:    storepb.Engine_CLICKHOUSE,
-			statement: "SELECT 1",
-			format:    base.ExplainFormatDefault,
-			want:      "EXPLAIN SELECT 1",
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := base.ExplainStatement(tc.engine, tc.statement, tc.format)
-			require.NoError(t, err)
-			require.Equal(t, tc.want, got)
-		})
-	}
+	got, err := base.ExplainStatement(storepb.Engine_CLICKHOUSE, "SELECT 1", base.ExplainFormatJSON)
+	require.NoError(t, err)
+	require.Equal(t, "EXPLAIN json = 1, indexes = 1 SELECT 1", got)
 }

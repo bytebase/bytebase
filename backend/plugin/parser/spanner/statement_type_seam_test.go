@@ -19,10 +19,8 @@ func TestStatementTypeSeam(t *testing.T) {
 }
 
 func TestDiagnoseSeam(t *testing.T) {
-	diags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_SPANNER, "SELECT 1;")
-	require.NoError(t, err)
-	require.Empty(t, diags)
-	diags, err = base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_SPANNER, "SELECT FROM")
+	diags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_SPANNER, "SELECT 1;\nSELECT FROM")
 	require.NoError(t, err)
 	require.NotEmpty(t, diags)
+	require.Equal(t, uint32(1), diags[0].Range.Start.Line)
 }

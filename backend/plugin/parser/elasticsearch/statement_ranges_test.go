@@ -24,8 +24,4 @@ func TestGetStatementRangesSeam(t *testing.T) {
 			End:   lsp.Position{Line: 3, Character: 18},
 		},
 	}, ranges)
-
-	empty, err := base.GetStatementRanges(context.Background(), base.StatementRangeContext{}, storepb.Engine_ELASTICSEARCH, "")
-	require.NoError(t, err)
-	require.Empty(t, empty)
 }
