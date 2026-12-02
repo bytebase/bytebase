@@ -951,8 +951,8 @@ func isAllowedInSDL(engine storepb.Engine, stmtType storepb.StatementType) bool 
 }
 
 // sdlCheckText returns an SDL file as its syntax and statement-type checks read it.
-// A MySQL SDL frames each stored program of an sql_mode such as ANSI_QUOTES, which
-// the parser does not read, in SET sql_mode statements, and omni blanks out both.
+// A MySQL SDL frames each stored program of an sql_mode such as ANSI_QUOTES in SET
+// sql_mode statements, which an SDL may not hold, and omni blanks out both.
 func sdlCheckText(engine storepb.Engine, statement string) string {
 	if engine == storepb.Engine_MYSQL {
 		return mysqlcatalog.SDLParseText(statement)

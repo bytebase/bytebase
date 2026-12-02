@@ -3636,6 +3636,12 @@ paths:
           schema:
             type: string
             title: expression
+        - name: metadata.schemas.tables.partitions.excludeConstraints.comment
+          in: query
+          description: The comment is the comment of an EXCLUDE constraint.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.tables.partitions.schema
           in: query
           description: |-
@@ -3911,6 +3917,12 @@ paths:
           schema:
             type: string
             title: expression
+        - name: metadata.schemas.tables.excludeConstraints.comment
+          in: query
+          description: The comment is the comment of an EXCLUDE constraint.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.tables.columnGroups
           in: query
           description: |-
@@ -4600,6 +4612,12 @@ paths:
           schema:
             type: string
             title: auto_refresh
+        - name: metadata.schemas.externalTables.comment
+          in: query
+          description: The comment is the comment of a foreign table.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.views.name
           in: query
           description: The name is the name of a view.
@@ -7120,6 +7138,12 @@ paths:
           schema:
             type: string
             title: expression
+        - name: metadata.schemas.materializedViews.partitions.excludeConstraints.comment
+          in: query
+          description: The comment is the comment of an EXCLUDE constraint.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.materializedViews.partitions.schema
           in: query
           description: |-
@@ -13686,6 +13710,12 @@ paths:
           schema:
             type: string
             title: expression
+        - name: metadata.schemas.tables.partitions.excludeConstraints.comment
+          in: query
+          description: The comment is the comment of an EXCLUDE constraint.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.tables.partitions.schema
           in: query
           description: |-
@@ -13961,6 +13991,12 @@ paths:
           schema:
             type: string
             title: expression
+        - name: metadata.schemas.tables.excludeConstraints.comment
+          in: query
+          description: The comment is the comment of an EXCLUDE constraint.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.tables.columnGroups
           in: query
           description: |-
@@ -14650,6 +14686,12 @@ paths:
           schema:
             type: string
             title: auto_refresh
+        - name: metadata.schemas.externalTables.comment
+          in: query
+          description: The comment is the comment of a foreign table.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.views.name
           in: query
           description: The name is the name of a view.
@@ -17170,6 +17212,12 @@ paths:
           schema:
             type: string
             title: expression
+        - name: metadata.schemas.materializedViews.partitions.excludeConstraints.comment
+          in: query
+          description: The comment is the comment of an EXCLUDE constraint.
+          schema:
+            type: string
+            title: comment
         - name: metadata.schemas.materializedViews.partitions.schema
           in: query
           description: |-
@@ -30915,6 +30963,10 @@ components:
           description: |-
             The expression is the full constraint definition including the EXCLUDE
              keyword, e.g. "EXCLUDE USING gist (room_id WITH =, during WITH &&)".
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of an EXCLUDE constraint.
       title: ExcludeConstraintMetadata
       additionalProperties: false
       description: |-
@@ -31216,6 +31268,10 @@ components:
           description: |-
             The auto_refresh is the AUTO_REFRESH policy of an external table, e.g.
              "IMMEDIATE". OceanBase specific field.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a foreign table.
       title: ExternalTableMetadata
       additionalProperties: false
     bytebase.v1.FederatedIdentity:

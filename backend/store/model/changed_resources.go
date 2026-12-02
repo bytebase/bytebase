@@ -68,7 +68,7 @@ func (r *ChangedResources) getTableMetadata(database, schema, table string) *Tab
 		return nil
 	}
 	if name := r.dbMetadata.DatabaseName(); name != "" {
-		if r.dbMetadata.GetIsObjectCaseSensitive() {
+		if r.dbMetadata.isDatabaseNameCaseSensitive {
 			if database != name {
 				return nil
 			}

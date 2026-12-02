@@ -783,6 +783,7 @@ func convertStoreExternalTableMetadata(externalTable *metadatapb.ExternalTableMe
 		CheckConstraints:     convertStoreCheckConstraints(externalTable.CheckConstraints),
 		Pattern:              externalTable.Pattern,
 		AutoRefresh:          externalTable.AutoRefresh,
+		Comment:              externalTable.Comment,
 	}
 	for _, trigger := range externalTable.Triggers {
 		if trigger == nil {
@@ -812,6 +813,7 @@ func convertV1ExternalTableMetadata(externalTable *v1pb.ExternalTableMetadata) *
 		CheckConstraints:     convertV1CheckConstraints(externalTable.CheckConstraints),
 		Pattern:              externalTable.Pattern,
 		AutoRefresh:          externalTable.AutoRefresh,
+		Comment:              externalTable.Comment,
 	}
 	for _, column := range externalTable.Columns {
 		if column == nil {
@@ -917,6 +919,7 @@ func convertStoreExcludeConstraints(excludes []*metadatapb.ExcludeConstraintMeta
 		result = append(result, &v1pb.ExcludeConstraintMetadata{
 			Name:       exclude.Name,
 			Expression: exclude.Expression,
+			Comment:    exclude.Comment,
 		})
 	}
 	return result
@@ -1899,6 +1902,7 @@ func convertV1ExcludeConstraints(excludes []*v1pb.ExcludeConstraintMetadata) []*
 		result = append(result, &metadatapb.ExcludeConstraintMetadata{
 			Name:       exclude.Name,
 			Expression: exclude.Expression,
+			Comment:    exclude.Comment,
 		})
 	}
 	return result

@@ -28,11 +28,11 @@ func TestTransformDMLToSelectSeam(t *testing.T) {
 	require.Equal(t, &storepb.Position{Line: 3, Column: 0}, ciStmts[0].StartPosition)
 	require.Equal(t, int32(3), ciStmts[0].EndPosition.Line)
 
-	// IsCaseSensitive=true rejects USE APP when sourceDatabase is "app".
+	// A case-sensitive server collation rejects USE APP when sourceDatabase is "app".
 	_, err = base.TransformDMLToSelect(
 		context.Background(),
 		storepb.Engine_MSSQL,
-		base.TransformContext{IsCaseSensitive: true},
+		base.TransformContext{CaseSensitiveDatabaseNames: true},
 		sql,
 		"app",
 		"backup_db",

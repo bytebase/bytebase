@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"slices"
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
@@ -121,8 +122,8 @@ func TestMySQLSDLGateFailsClosedOnUnclassifiedStatement(t *testing.T) {
 	require.Contains(t, got[1].Text, "GRANT")
 }
 
-// A MySQL SDL that Bytebase exports frames a stored program of an ANSI_QUOTES sql_mode,
-// whose '"' identifiers the parser reads as strings, in SET sql_mode statements.
+// A MySQL SDL that Bytebase exports frames a stored program of an ANSI_QUOTES sql_mode in
+// SET sql_mode statements, which an SDL may not hold.
 func TestMySQLSDLCheckTextAdmitsTextHeldPrograms(t *testing.T) {
 	t.Parallel()
 	meta := &metadatapb.DatabaseSchemaMetadata{
@@ -143,8 +144,13 @@ func TestMySQLSDLCheckTextAdmitsTextHeldPrograms(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, sdl, "SET sql_mode = 'ANSI_QUOTES'")
 
-	_, err = base.ParseStatements(storepb.Engine_MYSQL, sdl)
-	require.Error(t, err, "the program does not parse in the default sql_mode")
+	raw, err := base.ParseStatements(storepb.Engine_MYSQL, sdl)
+	require.NoError(t, err)
+	rawTypes, err := getStatementTypesWithPositionsForEngine(storepb.Engine_MYSQL, base.ExtractASTs(raw))
+	require.NoError(t, err)
+	require.True(t, slices.ContainsFunc(rawTypes, func(s base.StatementTypeWithPosition) bool {
+		return !isAllowedInSDL(storepb.Engine_MYSQL, s.Type)
+	}), "the SET sql_mode statements are no SDL statement")
 
 	stmts, err := base.ParseStatements(storepb.Engine_MYSQL, sdlCheckText(storepb.Engine_MYSQL, sdl))
 	require.NoError(t, err)

@@ -2191,6 +2191,13 @@ export declare type ExternalTableMetadata = Message<"bytebase.v1.ExternalTableMe
    * @generated from field: string auto_refresh = 12;
    */
   autoRefresh: string;
+
+  /**
+   * The comment is the comment of a foreign table.
+   *
+   * @generated from field: string comment = 13;
+   */
+  comment: string;
 };
 
 /**
@@ -2891,6 +2898,13 @@ export declare type ExcludeConstraintMetadata = Message<"bytebase.v1.ExcludeCons
    * @generated from field: string expression = 2;
    */
   expression: string;
+
+  /**
+   * The comment is the comment of an EXCLUDE constraint.
+   *
+   * @generated from field: string comment = 3;
+   */
+  comment: string;
 };
 
 /**

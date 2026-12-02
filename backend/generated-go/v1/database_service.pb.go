@@ -4014,7 +4014,9 @@ type ExternalTableMetadata struct {
 	Triggers []*TriggerMetadata `protobuf:"bytes,11,rep,name=triggers,proto3" json:"triggers,omitempty"`
 	// The auto_refresh is the AUTO_REFRESH policy of an external table, e.g.
 	// "IMMEDIATE". OceanBase specific field.
-	AutoRefresh   string `protobuf:"bytes,12,opt,name=auto_refresh,json=autoRefresh,proto3" json:"auto_refresh,omitempty"`
+	AutoRefresh string `protobuf:"bytes,12,opt,name=auto_refresh,json=autoRefresh,proto3" json:"auto_refresh,omitempty"`
+	// The comment is the comment of a foreign table.
+	Comment       string `protobuf:"bytes,13,opt,name=comment,proto3" json:"comment,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4129,6 +4131,13 @@ func (x *ExternalTableMetadata) GetTriggers() []*TriggerMetadata {
 func (x *ExternalTableMetadata) GetAutoRefresh() string {
 	if x != nil {
 		return x.AutoRefresh
+	}
+	return ""
+}
+
+func (x *ExternalTableMetadata) GetComment() string {
+	if x != nil {
+		return x.Comment
 	}
 	return ""
 }
@@ -5138,7 +5147,9 @@ type ExcludeConstraintMetadata struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The expression is the full constraint definition including the EXCLUDE
 	// keyword, e.g. "EXCLUDE USING gist (room_id WITH =, during WITH &&)".
-	Expression    string `protobuf:"bytes,2,opt,name=expression,proto3" json:"expression,omitempty"`
+	Expression string `protobuf:"bytes,2,opt,name=expression,proto3" json:"expression,omitempty"`
+	// The comment is the comment of an EXCLUDE constraint.
+	Comment       string `protobuf:"bytes,3,opt,name=comment,proto3" json:"comment,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5183,6 +5194,13 @@ func (x *ExcludeConstraintMetadata) GetName() string {
 func (x *ExcludeConstraintMetadata) GetExpression() string {
 	if x != nil {
 		return x.Expression
+	}
+	return ""
+}
+
+func (x *ExcludeConstraintMetadata) GetComment() string {
+	if x != nil {
+		return x.Comment
 	}
 	return ""
 }
@@ -8645,7 +8663,7 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\acomment\x18\b \x01(\tR\acomment\x12\x1b\n" +
 	"\tskip_dump\x18\t \x01(\bR\bskipDump\x12\x1a\n" +
 	"\bdisabled\x18\n" +
-	" \x01(\bR\bdisabled\"\xff\x03\n" +
+	" \x01(\bR\bdisabled\"\x99\x04\n" +
 	"\x15ExternalTableMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x120\n" +
 	"\x14external_server_name\x18\x02 \x01(\tR\x12externalServerName\x124\n" +
@@ -8659,7 +8677,8 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\apattern\x18\n" +
 	" \x01(\tR\apattern\x128\n" +
 	"\btriggers\x18\v \x03(\v2\x1c.bytebase.v1.TriggerMetadataR\btriggers\x12!\n" +
-	"\fauto_refresh\x18\f \x01(\tR\vautoRefresh\"\xe5\x10\n" +
+	"\fauto_refresh\x18\f \x01(\tR\vautoRefresh\x12\x18\n" +
+	"\acomment\x18\r \x01(\tR\acomment\"\xe5\x10\n" +
 	"\rTableMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x125\n" +
 	"\acolumns\x18\x02 \x03(\v2\x1b.bytebase.v1.ColumnMetadataR\acolumns\x124\n" +
@@ -8761,12 +8780,13 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\aenabled\x18\x06 \x01(\bR\aenabled\x12\x1e\n" +
 	"\n" +
 	"definition\x18\a \x01(\tR\n" +
-	"definition\"O\n" +
+	"definition\"i\n" +
 	"\x19ExcludeConstraintMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
 	"\n" +
 	"expression\x18\x02 \x01(\tR\n" +
-	"expression\"\xab\b\n" +
+	"expression\x12\x18\n" +
+	"\acomment\x18\x03 \x01(\tR\acomment\"\xab\b\n" +
 	"\x16TablePartitionMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12<\n" +
 	"\x04type\x18\x02 \x01(\x0e2(.bytebase.v1.TablePartitionMetadata.TypeR\x04type\x12\x1e\n" +

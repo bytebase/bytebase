@@ -16,7 +16,9 @@ type TransformContext struct {
 	// for keys that cascade into its tables; nil makes it read every database.
 	ListReferencingDatabasesFunc ListDatabaseNamesFunc
 	IsCaseSensitive              bool
-	DatabaseName                 string
+	// CaseSensitiveDatabaseNames matches a database name only as written.
+	CaseSensitiveDatabaseNames bool
+	DatabaseName               string
 }
 
 // ReferencingDatabases is ListReferencingDatabasesFunc as omni's
