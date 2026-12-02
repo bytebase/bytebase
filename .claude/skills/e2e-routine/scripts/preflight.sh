@@ -21,7 +21,7 @@ elif [ -n "$want" ] && [ "$v" != "$want" ]; then bad pnpm "$v inside frontend/, 
 else ok pnpm "$v inside frontend/ (packageManager pins ${want:-?})"; fi
 
 v=$(go version 2>/dev/null | awk '{print $3}')
-[ -n "$v" ] && ok go "$v (go.mod 1.27.1; GOTOOLCHAIN=$GOTOOLCHAIN)" || bad go "missing"
+[ -n "$v" ] && ok go "$v (go.mod 1.27.4; GOTOOLCHAIN=$GOTOOLCHAIN)" || bad go "missing"
 
 command -v psql >/dev/null && ok psql "$(psql --version)" || bad psql "missing (apt install postgresql-client)"
 if command -v pg_ctl >/dev/null && command -v initdb >/dev/null; then
