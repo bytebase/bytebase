@@ -4,11 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 )
 
 func TestInsertRowLimitAdvisorKeepsCountingValuesBeyondExplainLimit(t *testing.T) {
@@ -24,7 +24,7 @@ func TestInsertRowLimitAdvisorKeepsCountingValuesBeyondExplainLimit(t *testing.T
 	require.Contains(t, adviceList[common.MaximumLintExplainSize].Content, "inserts 6 rows. The count exceeds 5.")
 	warning := adviceList[common.MaximumLintExplainSize+1]
 	require.Equal(t, storepb.Advice_WARNING, warning.Status)
-	require.Equal(t, code.InsertTooManyRows.Int32(), warning.Code)
+	require.Equal(t, int32(code.InsertTooManyRows), warning.Code)
 	require.Equal(t, storepb.SQLReviewRule_STATEMENT_INSERT_ROW_LIMIT.String(), warning.Title)
 	require.Equal(t, "Only the first 10 statements were estimated; 1 more were not checked against the row limit.", warning.Content)
 	require.Equal(t, int32(common.MaximumLintExplainSize+1), warning.StartPosition.GetLine())

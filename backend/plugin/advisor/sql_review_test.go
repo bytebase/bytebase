@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 )
 
 func TestSQLReviewCheckMaximumSQLSizeDoesNotParseExceededStatement(t *testing.T) {
@@ -36,7 +36,7 @@ func TestSQLReviewCheckMaximumSQLSizeDoesNotParseExceededStatement(t *testing.T)
 	require.NoError(t, err)
 	require.Len(t, adviceList, 1)
 	require.Equal(t, storepb.Advice_ERROR, adviceList[0].Status)
-	require.Equal(t, code.StatementExceedMaximumSQLSize.Int32(), adviceList[0].Code)
+	require.Equal(t, int32(code.StatementExceedMaximumSQLSize), adviceList[0].Code)
 	require.Equal(t, storepb.SQLReviewRule_BUILTIN_STATEMENT_MAXIMUM_SQL_SIZE.String(), adviceList[0].Title)
 	require.Contains(t, adviceList[0].Content, "exceeds the maximum SQL size")
 }
@@ -52,7 +52,7 @@ func TestSQLReviewCheckMaximumSQLSizeBuiltinDoesNotParseLargeStatement(t *testin
 	require.NoError(t, err)
 	require.Len(t, adviceList, 1)
 	require.Equal(t, storepb.Advice_WARNING, adviceList[0].Status)
-	require.Equal(t, code.StatementExceedMaximumSQLSize.Int32(), adviceList[0].Code)
+	require.Equal(t, int32(code.StatementExceedMaximumSQLSize), adviceList[0].Code)
 	require.Equal(t, storepb.SQLReviewRule_BUILTIN_STATEMENT_MAXIMUM_SQL_SIZE.String(), adviceList[0].Title)
 }
 
@@ -78,7 +78,7 @@ func TestSQLReviewCheckMaximumSQLSizeBuiltinIsEngineAware(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, adviceList, 1)
 	require.Equal(t, storepb.Advice_WARNING, adviceList[0].Status)
-	require.Equal(t, code.StatementExceedMaximumSQLSize.Int32(), adviceList[0].Code)
+	require.Equal(t, int32(code.StatementExceedMaximumSQLSize), adviceList[0].Code)
 	require.Equal(t, storepb.SQLReviewRule_BUILTIN_STATEMENT_MAXIMUM_SQL_SIZE.String(), adviceList[0].Title)
 }
 
@@ -99,7 +99,7 @@ func TestSQLReviewCheckMaximumSQLSizeBuiltinRunsWhenConfigHasOnlyOtherEngineRule
 	require.NoError(t, err)
 	require.Len(t, adviceList, 1)
 	require.Equal(t, storepb.Advice_WARNING, adviceList[0].Status)
-	require.Equal(t, code.StatementExceedMaximumSQLSize.Int32(), adviceList[0].Code)
+	require.Equal(t, int32(code.StatementExceedMaximumSQLSize), adviceList[0].Code)
 	require.Equal(t, storepb.SQLReviewRule_BUILTIN_STATEMENT_MAXIMUM_SQL_SIZE.String(), adviceList[0].Title)
 }
 
@@ -165,7 +165,7 @@ func TestSQLReviewCheckMaximumSQLSizeBuiltinRunsWithMySQLOnlyConfigForPostgres(t
 	require.NoError(t, err)
 	require.Len(t, adviceList, 1)
 	require.Equal(t, storepb.Advice_WARNING, adviceList[0].Status)
-	require.Equal(t, code.StatementExceedMaximumSQLSize.Int32(), adviceList[0].Code)
+	require.Equal(t, int32(code.StatementExceedMaximumSQLSize), adviceList[0].Code)
 	require.Equal(t, storepb.SQLReviewRule_BUILTIN_STATEMENT_MAXIMUM_SQL_SIZE.String(), adviceList[0].Title)
 }
 
@@ -202,7 +202,7 @@ func TestSQLReviewCheckMaximumSQLSizeUsesExactEngineRule(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, adviceList, 1)
 	require.Equal(t, storepb.Advice_ERROR, adviceList[0].Status)
-	require.Equal(t, code.StatementExceedMaximumSQLSize.Int32(), adviceList[0].Code)
+	require.Equal(t, int32(code.StatementExceedMaximumSQLSize), adviceList[0].Code)
 	require.Equal(t, storepb.SQLReviewRule_BUILTIN_STATEMENT_MAXIMUM_SQL_SIZE.String(), adviceList[0].Title)
 }
 
@@ -246,7 +246,7 @@ func TestSQLReviewCheckMaximumSQLSizeUsesConfiguredMaximum(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NotEmpty(t, adviceList)
-	require.NotEqual(t, code.StatementExceedMaximumSQLSize.Int32(), adviceList[0].Code)
+	require.NotEqual(t, int32(code.StatementExceedMaximumSQLSize), adviceList[0].Code)
 }
 
 func TestMaximumSQLSizeBuiltinRule(t *testing.T) {

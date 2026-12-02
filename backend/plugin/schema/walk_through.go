@@ -4,9 +4,9 @@ import (
 	"context"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
+	"github.com/bytebase/omni/v1review/code"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
@@ -82,7 +82,7 @@ func walkThroughAdvice(finding *omnianalysis.WalkThroughFinding, asts []base.AST
 	}
 	return &storepb.Advice{
 		Status:        status,
-		Code:          c.Int32(),
+		Code:          int32(c),
 		Title:         finding.Title,
 		Content:       finding.Content,
 		StartPosition: start,

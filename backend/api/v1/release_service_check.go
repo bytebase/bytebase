@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 	metadatapb "github.com/bytebase/omni/metadata"
 	mysqlcatalog "github.com/bytebase/omni/mysql/catalog"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 
 	"google.golang.org/protobuf/proto"
@@ -21,7 +22,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	advisorpg "github.com/bytebase/bytebase/backend/plugin/advisor/pg"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
@@ -414,7 +414,7 @@ loop:
 						Advices: []*v1pb.Advice{
 							{
 								Status:  v1pb.Advice_WARNING,
-								Code:    code.Internal.Int32(),
+								Code:    int32(code.Internal),
 								Title:   "Applied file has been modified",
 								Content: fmt.Sprintf("The file %q with version %q has already been applied to the database, but its content has been modified. Applied SHA256: %s, Release SHA256: %s", file.Path, file.Version, appliedRevision.Payload.SheetSha256, file.SheetSha256),
 							},
@@ -462,7 +462,7 @@ loop:
 				if estimateWarning != "" {
 					checkResult.Advices = append(checkResult.Advices, &v1pb.Advice{
 						Status:  v1pb.Advice_WARNING,
-						Code:    code.StatementExplainQueryFailed.Int32(),
+						Code:    int32(code.StatementExplainQueryFailed),
 						Title:   plancheck.AffectedRowsEstimateIncompleteTitle,
 						Content: estimateWarning,
 					})
@@ -500,7 +500,7 @@ loop:
 					Advices: []*v1pb.Advice{
 						{
 							Status:  v1pb.Advice_ERROR,
-							Code:    code.Internal.Int32(),
+							Code:    int32(code.Internal),
 							Title:   "Failed to check",
 							Content: err.Error(),
 						},
@@ -587,7 +587,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 						Advices: []*v1pb.Advice{
 							{
 								Status:  v1pb.Advice_WARNING,
-								Code:    code.Internal.Int32(),
+								Code:    int32(code.Internal),
 								Title:   "Applied file has been modified",
 								Content: fmt.Sprintf("The file %q has version %q, but there is an equal or higher version %q applied", file.Path, file.Version, revisions[0].Version),
 							},
@@ -622,7 +622,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 						// Continue with other checks even if style check fails
 						sdlStyleAdvices[filePath] = []*storepb.Advice{{
 							Status:  storepb.Advice_ERROR,
-							Code:    code.Internal.Int32(),
+							Code:    int32(code.Internal),
 							Title:   "Failed to check SDL style",
 							Content: err.Error(),
 						}}
@@ -702,7 +702,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 					if err != nil {
 						checkResult.Advices = append(checkResult.Advices, &v1pb.Advice{
 							Status:  v1pb.Advice_ERROR,
-							Code:    code.Internal.Int32(),
+							Code:    int32(code.Internal),
 							Title:   "Failed to parse statement types",
 							Content: err.Error(),
 						})
@@ -713,7 +713,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 								// Create a separate advice for each disallowed statement with position
 								advice := &v1pb.Advice{
 									Status: v1pb.Advice_ERROR,
-									Code:   code.StatementDisallowedInSDL.Int32(),
+									Code:   int32(code.StatementDisallowedInSDL),
 									Title:  "Disallowed statement in SDL file",
 									Content: fmt.Sprintf(
 										"Statement type '%s' is not allowed in SDL files.\n\n"+

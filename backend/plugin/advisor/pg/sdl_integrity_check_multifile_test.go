@@ -3,10 +3,10 @@ package pg
 import (
 	"testing"
 
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 )
 
 func TestCheckSDLIntegrity_MultiFileMapRouting(t *testing.T) {
@@ -37,7 +37,7 @@ func TestCheckSDLIntegrity_MultiFileMapRouting(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, results["valid.sql"])
 		require.Len(t, results["invalid.sql"], 1)
-		require.Equal(t, code.StatementSyntaxError.Int32(), results["invalid.sql"][0].Code)
+		require.Equal(t, int32(code.StatementSyntaxError), results["invalid.sql"][0].Code)
 		require.Contains(t, results["invalid.sql"][0].Content, "file 'invalid.sql'")
 		require.Nil(t, results["invalid.sql"][0].StartPosition)
 	})

@@ -6,7 +6,7 @@ import (
 
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/v1review"
-	omnicode "github.com/bytebase/omni/v1review/code"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -23,8 +23,8 @@ func TestV1Adapter(t *testing.T) {
 	rule := func(in *v1review.Input[int]) ([]v1review.Advice, error) {
 		got = in
 		return []v1review.Advice{
-			{Code: omnicode.CompatibilityDropTable, Content: "a", Start: &v1review.Position{Line: 3}},
-			{Code: omnicode.Internal, Title: "Internal", Content: "b", Warning: true},
+			{Code: code.CompatibilityDropTable, Content: "a", Start: &v1review.Position{Line: 3}},
+			{Code: code.Internal, Title: "Internal", Content: "b", Warning: true},
 		}, nil
 	}
 	extracts := 0

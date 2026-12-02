@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 )
 
 func TestStatementAffectedRowLimit(t *testing.T) {
@@ -27,7 +27,7 @@ func TestStatementAffectedRowLimit(t *testing.T) {
 			wantExplained: []string{"UPDATE big SET v = 1 WHERE s_id = 1"},
 			want: []*storepb.Advice{{
 				Status:        storepb.Advice_WARNING,
-				Code:          code.StatementAffectedRowExceedsLimit.Int32(),
+				Code:          int32(code.StatementAffectedRowExceedsLimit),
 				Title:         title,
 				Content:       `The statement "UPDATE big SET v = 1 WHERE s_id = 1" affected 3333 rows (estimated). The count exceeds 1000.`,
 				StartPosition: &storepb.Position{Line: 1},
@@ -46,7 +46,7 @@ func TestStatementAffectedRowLimit(t *testing.T) {
 			wantExplained: []string{"DELETE FROM big WHERE s_id <= 50"},
 			want: []*storepb.Advice{{
 				Status:        storepb.Advice_WARNING,
-				Code:          code.StatementAffectedRowExceedsLimit.Int32(),
+				Code:          int32(code.StatementAffectedRowExceedsLimit),
 				Title:         title,
 				Content:       `The statement "DELETE FROM big WHERE s_id <= 50" affected 5000 rows (estimated). The count exceeds 1000.`,
 				StartPosition: &storepb.Position{Line: 1},
@@ -58,7 +58,7 @@ func TestStatementAffectedRowLimit(t *testing.T) {
 			wantExplained: []string{"DELETE FROM missing"},
 			want: []*storepb.Advice{{
 				Status:        storepb.Advice_WARNING,
-				Code:          code.StatementAffectedRowExceedsLimit.Int32(),
+				Code:          int32(code.StatementAffectedRowExceedsLimit),
 				Title:         title,
 				Content:       `"DELETE FROM missing" dry runs failed: relation in "DELETE FROM missing" does not exist`,
 				StartPosition: &storepb.Position{Line: 1},
@@ -71,7 +71,7 @@ func TestStatementAffectedRowLimit(t *testing.T) {
 			wantExplained: []string{"DELETE FROM big"},
 			want: []*storepb.Advice{{
 				Status:        storepb.Advice_WARNING,
-				Code:          code.Internal.Int32(),
+				Code:          int32(code.Internal),
 				Title:         title,
 				Content:       `failed to get row count for "DELETE FROM big": the plan has no ModifyTable node`,
 				StartPosition: &storepb.Position{Line: 1},
@@ -101,7 +101,7 @@ func TestStatementAffectedRowLimitReportsStatementsBeyondExplainLimit(t *testing
 	require.Len(t, explainedStatements(prober), 10)
 	require.Equal(t, []*storepb.Advice{{
 		Status:        storepb.Advice_WARNING,
-		Code:          code.StatementAffectedRowExceedsLimit.Int32(),
+		Code:          int32(code.StatementAffectedRowExceedsLimit),
 		Title:         "STATEMENT_AFFECTED_ROW_LIMIT",
 		Content:       "Only the first 10 statements were estimated; 2 more were not checked against the row limit.",
 		StartPosition: &storepb.Position{Line: 11},

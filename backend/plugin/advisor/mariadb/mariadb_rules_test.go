@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
@@ -13,7 +14,6 @@ import (
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -155,7 +155,7 @@ func TestMariaDBRowLimitAdvisorSeam(t *testing.T) {
 				return
 			}
 			require.Len(t, adviceList, 1)
-			require.Equal(t, tc.wantCode.Int32(), adviceList[0].Code)
+			require.Equal(t, int32(tc.wantCode), adviceList[0].Code)
 			require.Equal(t, tc.wantContent, adviceList[0].Content)
 		})
 	}
@@ -167,7 +167,7 @@ func TestMariaDBRowLimitAdvisorSeam(t *testing.T) {
 		require.Len(t, adviceList, common.MaximumLintExplainSize+1)
 		warning := adviceList[common.MaximumLintExplainSize]
 		require.Equal(t, storepb.Advice_WARNING, warning.Status)
-		require.Equal(t, code.StatementAffectedRowExceedsLimit.Int32(), warning.Code)
+		require.Equal(t, int32(code.StatementAffectedRowExceedsLimit), warning.Code)
 		require.Equal(t, "Only the first 10 statements were estimated; 2 more were not checked against the row limit.", warning.Content)
 		require.Len(t, prober.Estimates, common.MaximumLintExplainSize)
 	})
@@ -239,7 +239,7 @@ func TestMariaDBSQLReviewReviewsMariaDBOnlyStatements(t *testing.T) {
 	require.Len(t, adviceList, 2)
 	var flagged []string
 	for _, advice := range adviceList {
-		require.Equal(t, code.TableNoPK.Int32(), advice.Code)
+		require.Equal(t, int32(code.TableNoPK), advice.Code)
 		flagged = append(flagged, advice.Content)
 	}
 	require.ElementsMatch(t, []string{"Table `t` requires PRIMARY KEY", "Table `u` requires PRIMARY KEY"}, flagged)

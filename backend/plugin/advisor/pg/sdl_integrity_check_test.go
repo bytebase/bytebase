@@ -3,10 +3,10 @@ package pg
 import (
 	"testing"
 
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 )
 
 func TestCheckSDLIntegrity(t *testing.T) {
@@ -31,7 +31,7 @@ func TestCheckSDLIntegrity(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, advices, 1)
 			require.Equal(t, storepb.Advice_ERROR, advices[0].Status)
-			require.Equal(t, code.StatementSyntaxError.Int32(), advices[0].Code)
+			require.Equal(t, int32(code.StatementSyntaxError), advices[0].Code)
 			require.Equal(t, "SQL syntax error", advices[0].Title)
 			require.Contains(t, advices[0].Content, "Failed to parse SQL in file 'statement.sql':")
 			require.Nil(t, advices[0].StartPosition)
@@ -84,7 +84,7 @@ func TestCheckSDLIntegrity(t *testing.T) {
 		for i, w := range expected {
 			a := advices[i]
 			require.Equal(t, storepb.Advice_ERROR, a.Status, "advice %d", i)
-			require.Equal(t, w.code.Int32(), a.Code, "advice %d", i)
+			require.Equal(t, int32(w.code), a.Code, "advice %d", i)
 			require.Equal(t, w.title, a.Title, "advice %d", i)
 			require.Equal(t, &storepb.Position{Line: w.line}, a.StartPosition, "advice %d", i)
 			for _, sub := range w.contain {

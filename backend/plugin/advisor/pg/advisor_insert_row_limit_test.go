@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 )
 
 func TestInsertRowLimit(t *testing.T) {
@@ -27,7 +27,7 @@ func TestInsertRowLimit(t *testing.T) {
 			wantExplained: []string{"INSERT INTO t2 SELECT * FROM t"},
 			want: []*storepb.Advice{{
 				Status:        storepb.Advice_WARNING,
-				Code:          code.InsertTooManyRows.Int32(),
+				Code:          int32(code.InsertTooManyRows),
 				Title:         title,
 				Content:       `The statement "INSERT INTO t2 SELECT * FROM t" inserts 1000 rows. The count exceeds 100.`,
 				StartPosition: &storepb.Position{Line: 1},
@@ -45,7 +45,7 @@ func TestInsertRowLimit(t *testing.T) {
 			wantExplained: []string{"INSERT INTO missing SELECT * FROM t"},
 			want: []*storepb.Advice{{
 				Status:        storepb.Advice_WARNING,
-				Code:          code.InsertTooManyRows.Int32(),
+				Code:          int32(code.InsertTooManyRows),
 				Title:         title,
 				Content:       `"INSERT INTO missing SELECT * FROM t" dry runs failed: relation in "INSERT INTO missing SELECT * FROM t" does not exist`,
 				StartPosition: &storepb.Position{Line: 1},
@@ -58,7 +58,7 @@ func TestInsertRowLimit(t *testing.T) {
 			wantExplained: []string{"INSERT INTO t2 SELECT * FROM t"},
 			want: []*storepb.Advice{{
 				Status:        storepb.Advice_WARNING,
-				Code:          code.Internal.Int32(),
+				Code:          int32(code.Internal),
 				Title:         title,
 				Content:       `failed to get row count for "INSERT INTO t2 SELECT * FROM t": failed to parse the EXPLAIN (FORMAT JSON) output: invalid character 'I' looking for beginning of value`,
 				StartPosition: &storepb.Position{Line: 1},
@@ -90,14 +90,14 @@ func TestInsertRowLimitReportsStatementsBeyondExplainLimit(t *testing.T) {
 	require.Equal(t, []*storepb.Advice{
 		{
 			Status:        storepb.Advice_ERROR,
-			Code:          code.InsertTooManyRows.Int32(),
+			Code:          int32(code.InsertTooManyRows),
 			Title:         "STATEMENT_INSERT_ROW_LIMIT",
 			Content:       `The statement "INSERT INTO t2 VALUES (1), (2), (3)" inserts 3 rows. The count exceeds 2.`,
 			StartPosition: &storepb.Position{Line: 12},
 		},
 		{
 			Status:        storepb.Advice_WARNING,
-			Code:          code.InsertTooManyRows.Int32(),
+			Code:          int32(code.InsertTooManyRows),
 			Title:         "STATEMENT_INSERT_ROW_LIMIT",
 			Content:       "Only the first 10 statements were estimated; 2 more were not checked against the row limit.",
 			StartPosition: &storepb.Position{Line: 11},

@@ -4,8 +4,7 @@ import (
 	"errors"
 
 	pganalysis "github.com/bytebase/omni/pg/analysis"
-
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
+	"github.com/bytebase/omni/v1review/code"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
@@ -44,7 +43,7 @@ func sdlStyleCode(c pganalysis.SDLCode) code.Code {
 func sdlAdvice(c code.Code, f pganalysis.SDLFinding) *storepb.Advice {
 	advice := &storepb.Advice{
 		Status:  storepb.Advice_ERROR,
-		Code:    c.Int32(),
+		Code:    int32(c),
 		Title:   f.Title,
 		Content: f.Content,
 	}

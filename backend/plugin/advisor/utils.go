@@ -6,10 +6,11 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/bytebase/omni/v1review/code"
+
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
@@ -43,7 +44,7 @@ func (b *explainBudget) appendSkippedAdvice(adviceList []*storepb.Advice, title 
 	}
 	return append(adviceList, &storepb.Advice{
 		Status:        storepb.Advice_WARNING,
-		Code:          adviceCode.Int32(),
+		Code:          int32(adviceCode),
 		Title:         title,
 		Content:       fmt.Sprintf("Only the first %d statements were estimated; %d more were not checked against the row limit.", common.MaximumLintExplainSize, b.skipped),
 		StartPosition: b.firstSkipped,
