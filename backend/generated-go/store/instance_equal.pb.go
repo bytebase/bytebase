@@ -86,6 +86,9 @@ func (x *Instance) Equal(y *Instance) bool {
 	if x.Vendor != y.Vendor {
 		return false
 	}
+	if x.CaseSensitiveDatabaseNames != y.CaseSensitiveDatabaseNames {
+		return false
+	}
 	return true
 }
 

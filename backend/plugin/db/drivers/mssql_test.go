@@ -535,10 +535,10 @@ func TestMSSQLExecuteParsesTxnModeAndIgnoresIsolation(t *testing.T) {
 			opts.Log.CommandResponse(1, []int64{1}, nil)
 			return 1, nil
 		},
-		instance: &odriver.Instance{Version: "16.0.4150.1 (2022)", Databases: []*metadatapb.DatabaseSchemaMetadata{{Name: "appdb"}}},
+		instance: &odriver.Instance{Version: "16.0.4150.1 (2022)", Databases: []*metadatapb.DatabaseSchemaMetadata{{Name: "appdb"}}, CaseSensitiveDatabaseNames: true},
 		dumpDDL:  "CREATE TABLE [dbo].[t] ([id] INT);",
 	}
-	d := &Driver{spec: mssqlSpec, OmniAdapter: util.OmniAdapter{Driver: fake}}
+	d := &Driver{spec: mssqlSpec, OmniAdapter: util.OmniAdapter{Driver: fake, WithInstanceMetadata: mssqlSpec.adapter.WithInstanceMetadata}}
 
 	var logTypes []storepb.TaskRunLog_Type
 	rows, err := d.Execute(context.Background(), "-- txn-mode = off\n-- txn-isolation = READ COMMITTED\nINSERT INTO dbo.t VALUES (1);", db.ExecuteOptions{
@@ -564,6 +564,7 @@ func TestMSSQLExecuteParsesTxnModeAndIgnoresIsolation(t *testing.T) {
 	inst, err := d.SyncInstance(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, "16.0.4150.1 (2022)", inst.Version)
+	require.True(t, inst.Metadata.GetCaseSensitiveDatabaseNames())
 	var dump bytes.Buffer
 	require.NoError(t, d.Dump(context.Background(), &dump, &metadatapb.DatabaseSchemaMetadata{Name: "appdb"}))
 	require.Contains(t, dump.String(), "CREATE TABLE [dbo].[t]")

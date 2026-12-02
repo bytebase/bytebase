@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 	metadatapb "github.com/bytebase/omni/metadata"
+	mysqlcatalog "github.com/bytebase/omni/mysql/catalog"
 	"github.com/pkg/errors"
 
 	"google.golang.org/protobuf/proto"
@@ -685,7 +686,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 			}
 
 			// statement is guaranteed to be populated by loadReleaseFileStatements
-			statement := string(file.Statement)
+			statement := sdlCheckText(engine, string(file.Statement))
 
 			// Check if any syntax error in the statement.
 			if common.EngineSupportSyntaxCheck(engine) {
@@ -947,6 +948,16 @@ var extraAllowedSDLStatementTypesByEngine = map[storepb.Engine]map[storepb.State
 // isAllowedInSDL checks if a statement type is allowed in SDL files for the engine.
 func isAllowedInSDL(engine storepb.Engine, stmtType storepb.StatementType) bool {
 	return commonAllowedSDLStatementTypes[stmtType] || extraAllowedSDLStatementTypesByEngine[engine][stmtType]
+}
+
+// sdlCheckText returns an SDL file as its syntax and statement-type checks read it.
+// A MySQL SDL frames each stored program of an sql_mode such as ANSI_QUOTES, which
+// the parser does not read, in SET sql_mode statements, and omni blanks out both.
+func sdlCheckText(engine storepb.Engine, statement string) string {
+	if engine == storepb.Engine_MYSQL {
+		return mysqlcatalog.SDLParseText(statement)
+	}
+	return statement
 }
 
 // getStatementTypesWithPositionsForEngine returns the type of each statement

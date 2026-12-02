@@ -49,6 +49,10 @@ message Instance {
   map<string, string> labels = 13;
 
   Vendor vendor = 14;
+
+  // Whether the server compares database names as written, as SQL Server does
+  // under a case-sensitive server collation.
+  bool case_sensitive_database_names = 15;
 }
 
 // InstanceRole is the API message for instance role.

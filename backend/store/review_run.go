@@ -194,6 +194,41 @@ func (s *Store) ClaimAvailableReviewRuns(ctx context.Context, replicaID string) 
 	return claimed, nil
 }
 
+// ListRunningReviewRuns returns the claims the replica still holds: its
+// RUNNING runs, each at the attempt it was claimed at. A claim it made that is
+// missing here was reset or reaped, and its completion will match zero rows.
+func (s *Store) ListRunningReviewRuns(ctx context.Context, replicaID string) ([]*ClaimedReviewRun, error) {
+	q := qb.Q().Space(`
+		SELECT project, issue_id, attempt
+		FROM review_run
+		WHERE status = ? AND replica_id = ?
+	`, storepb.ReviewRun_RUNNING.String(), replicaID)
+
+	query, args, err := q.ToSQL()
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to build sql")
+	}
+
+	rows, err := s.GetDB().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to list running review runs")
+	}
+	defer rows.Close()
+
+	var running []*ClaimedReviewRun
+	for rows.Next() {
+		var c ClaimedReviewRun
+		if err := rows.Scan(&c.ProjectID, &c.IssueUID, &c.Attempt); err != nil {
+			return nil, errors.Wrapf(err, "failed to scan running review run")
+		}
+		running = append(running, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.Wrapf(err, "failed to iterate running review runs")
+	}
+	return running, nil
+}
+
 // CompleteReviewRun moves a RUNNING run this replica owns to a terminal
 // status, fenced on the claim's attempt. On DONE it posts the run's results in
 // the same transaction. A current review result on the issue (a root no run
@@ -209,10 +244,11 @@ func (s *Store) ClaimAvailableReviewRuns(ctx context.Context, replicaID string) 
 //
 // Lock order: the issue's review comments, then the run slot, then the issue
 // (the insert's foreign key), the order the project purge deletes them in.
-// The fence therefore runs before the inserts. A re-run does not stop the
-// execution it supersedes, so two completions of one slot can overlap and
-// split the review results differently; each locks every root it may update,
-// in primary-key order, before updating any.
+// The fence therefore runs before the inserts. A re-run stops the execution
+// it supersedes only at that replica's next scheduler pass, so two
+// completions of one slot can overlap and split the review results
+// differently; each locks every root it may update, in primary-key order,
+// before updating any.
 func (s *Store) CompleteReviewRun(ctx context.Context, claimed *ClaimedReviewRun, replicaID string, status storepb.ReviewRun_Status, payload *storepb.ReviewRunPayload, results []*IssueCommentMessage) (bool, error) {
 	switch status {
 	case storepb.ReviewRun_DONE:

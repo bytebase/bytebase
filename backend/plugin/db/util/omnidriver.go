@@ -93,8 +93,8 @@ func OmniExplainFormat(format v1pb.QueryOption_ExplainFormat) string {
 }
 
 // omniInstanceToMetadata converts an omni/driver.Instance into db.InstanceMetadata.
-// When withInstanceMetadata is true, Metadata is populated with LowerCaseTableNames
-// and Roles.
+// When withInstanceMetadata is true, Metadata is populated with LowerCaseTableNames,
+// CaseSensitiveDatabaseNames and Roles.
 func omniInstanceToMetadata(instance *omnidriver.Instance, withInstanceMetadata bool) *db.InstanceMetadata {
 	if instance == nil {
 		return nil
@@ -119,8 +119,9 @@ func omniInstanceToMetadata(instance *omnidriver.Instance, withInstanceMetadata 
 		}
 	}
 	meta.Metadata = &storepb.Instance{
-		MysqlLowerCaseTableNames: instance.LowerCaseTableNames,
-		Roles:                    roles,
+		MysqlLowerCaseTableNames:   instance.LowerCaseTableNames,
+		CaseSensitiveDatabaseNames: instance.CaseSensitiveDatabaseNames,
+		Roles:                      roles,
 	}
 	return meta
 }

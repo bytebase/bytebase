@@ -164,6 +164,9 @@ type GetQuerySpanContext struct {
 	GetDatabaseMetadataFunc       GetDatabaseMetadataFunc
 	ListDatabaseNamesFunc         ListDatabaseNamesFunc
 	GetLinkedDatabaseMetadataFunc GetLinkedDatabaseMetadataFunc
+	// CaseSensitiveDatabaseNames matches database names as written even when
+	// the span ignores case.
+	CaseSensitiveDatabaseNames bool
 
 	// Adding the engine information here is a trade-off between the copy-pasted and shared code.
 	// For engines with more different, we implement the getQuerySpan separately.
