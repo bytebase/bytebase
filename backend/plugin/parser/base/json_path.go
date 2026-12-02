@@ -1,15 +1,13 @@
 package base
 
-import (
-	"strconv"
-	"strings"
-)
+import "fmt"
 
 var (
 	_ SelectorNode = (*ItemSelector)(nil)
 	_ SelectorNode = (*ArraySelector)(nil)
 )
 
+// PathAST is a document field path, such as a.b[1].c.
 type PathAST struct {
 	Root SelectorNode
 }
@@ -38,8 +36,27 @@ func NewPathAST(selectorNode SelectorNode) *PathAST {
 	}
 }
 
+// BuildPathAST links nodes in order into a PathAST, returning nil when nodes is empty.
+func BuildPathAST(nodes []SelectorNode) *PathAST {
+	if len(nodes) == 0 {
+		return nil
+	}
+	for i := 1; i < len(nodes); i++ {
+		nodes[i-1].SetNext(nodes[i])
+	}
+	return NewPathAST(nodes[0])
+}
+
 func (p *PathAST) String() (string, error) {
 	return p.Root.toString(), nil
+}
+
+// withNext appends the rest of the path after s.
+func withNext(s string, next SelectorNode) string {
+	if next == nil {
+		return s
+	}
+	return s + "." + next.toString()
 }
 
 func NewItemSelector(identifier string) *ItemSelector {
@@ -49,20 +66,7 @@ func NewItemSelector(identifier string) *ItemSelector {
 }
 
 func (n *ItemSelector) toString() string {
-	sb := new(strings.Builder)
-	if _, err := sb.WriteString(n.Identifier); err != nil {
-		return ""
-	}
-	if v := n.Next; v != nil {
-		if _, err := sb.WriteString("."); err != nil {
-			return ""
-		}
-		if _, err := sb.WriteString(v.toString()); err != nil {
-			return ""
-		}
-	}
-
-	return sb.String()
+	return withNext(n.Identifier, n.Next)
 }
 
 func (n *ItemSelector) GetNext() SelectorNode {
@@ -83,30 +87,9 @@ func NewArraySelector(identifier string, index int) *ArraySelector {
 		Index:      index,
 	}
 }
-func (n *ArraySelector) toString() string {
-	sb := new(strings.Builder)
-	if _, err := sb.WriteString(n.Identifier); err != nil {
-		return ""
-	}
-	if _, err := sb.WriteString("["); err != nil {
-		return ""
-	}
-	if _, err := sb.WriteString(strconv.Itoa(n.Index)); err != nil {
-		return ""
-	}
-	if _, err := sb.WriteString("]"); err != nil {
-		return ""
-	}
-	if v := n.Next; v != nil {
-		if _, err := sb.WriteString("."); err != nil {
-			return ""
-		}
-		if _, err := sb.WriteString(v.toString()); err != nil {
-			return ""
-		}
-	}
 
-	return sb.String()
+func (n *ArraySelector) toString() string {
+	return withNext(fmt.Sprintf("%s[%d]", n.Identifier, n.Index), n.Next)
 }
 
 func (n *ArraySelector) GetNext() SelectorNode {

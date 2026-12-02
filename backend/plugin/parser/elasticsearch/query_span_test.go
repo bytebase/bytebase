@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -29,9 +30,9 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	require.NotNil(t, span)
 	require.Equal(t, base.Select, span.Type)
 	require.NotNil(t, span.ElasticsearchAnalysis)
-	require.Equal(t, base.ElasticsearchAPIMaskSearch, span.ElasticsearchAnalysis.API)
+	require.Equal(t, esanalysis.APIMaskSearch, span.ElasticsearchAnalysis.API)
 	require.Equal(t, "users", span.ElasticsearchAnalysis.Index)
-	require.Equal(t, []base.ElasticsearchBlockedFeature{base.ElasticsearchBlockedFeatureAggs}, span.ElasticsearchAnalysis.BlockedFeatures)
+	require.Equal(t, []esanalysis.BlockedFeature{esanalysis.BlockedFeatureAggs}, span.ElasticsearchAnalysis.BlockedFeatures)
 	require.Contains(t, span.PredicatePaths, "contact.email")
 	pathStr, err := span.PredicatePaths["contact.email"].String()
 	require.NoError(t, err)
@@ -41,12 +42,12 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	for _, tc := range []struct {
 		stmt    string
 		want    base.QueryType
-		wantAPI base.ElasticsearchMaskableAPI
+		wantAPI esanalysis.MaskableAPI
 	}{
-		{"POST /users/_doc/1\n{\"name\":\"alice\"}", base.DML, base.ElasticsearchAPIUnsupported},
-		{"DELETE /users", base.DDL, base.ElasticsearchAPIUnsupported},
-		{"GET /users/_doc/1", base.Select, base.ElasticsearchAPIMaskGetDoc},
-		{"GET /_cat/indices", base.SelectInfoSchema, base.ElasticsearchAPIUnsupported},
+		{"POST /users/_doc/1\n{\"name\":\"alice\"}", base.DML, esanalysis.APIUnsupported},
+		{"DELETE /users", base.DDL, esanalysis.APIUnsupported},
+		{"GET /users/_doc/1", base.Select, esanalysis.APIMaskGetDoc},
+		{"GET /_cat/indices", base.SelectInfoSchema, esanalysis.APIUnsupported},
 	} {
 		got, err := base.GetQuerySpan(ctx, base.GetQuerySpanContext{}, storepb.Engine_ELASTICSEARCH, []base.Statement{{Text: tc.stmt}}, "", "", false)
 		require.NoError(t, err, tc.stmt)

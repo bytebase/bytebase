@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -87,12 +88,12 @@ type maskGetSourceCase struct {
 }
 
 type checkBlockedCase struct {
-	Description       string                                   `yaml:"description"`
-	API               parserbase.ElasticsearchMaskableAPI      `yaml:"api"`
-	Index             string                                   `yaml:"index"`
-	BlockedFeatures   []parserbase.ElasticsearchBlockedFeature `yaml:"blockedFeatures"`
-	WantError         bool                                     `yaml:"wantError"`
-	WantErrorContains string                                   `yaml:"wantErrorContains"`
+	Description       string                      `yaml:"description"`
+	API               esanalysis.MaskableAPI      `yaml:"api"`
+	Index             string                      `yaml:"index"`
+	BlockedFeatures   []esanalysis.BlockedFeature `yaml:"blockedFeatures"`
+	WantError         bool                        `yaml:"wantError"`
+	WantErrorContains string                      `yaml:"wantErrorContains"`
 }
 
 func loadElasticsearchTestData(t *testing.T) *elasticsearchTestData {
@@ -322,7 +323,7 @@ func TestCheckElasticsearchRequestBlocked(t *testing.T) {
 	for _, tc := range td.CheckBlocked {
 		t.Run(tc.Description, func(t *testing.T) {
 			t.Parallel()
-			analysis := &parserbase.ElasticsearchAnalysis{
+			analysis := &esanalysis.RequestAnalysis{
 				API:             tc.API,
 				Index:           tc.Index,
 				BlockedFeatures: tc.BlockedFeatures,

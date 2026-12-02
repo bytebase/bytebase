@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/bytebase/omni/oracle/analysis"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -95,12 +94,6 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	require.False(t, span.Results[0].Invisible)
 	require.True(t, span.Results[0].SourceColumns[base.ColumnResource{Database: "APP", Table: "EMP", Column: "ID"}])
 
-	// OmniQuerySpanResults preserves Invisible and IsPlainField flags across the seam.
-	converted := base.OmniQuerySpanResults([]analysis.QuerySpanResult{{Name: "SECRET", IsPlainField: true, Invisible: true}})
-	require.Len(t, converted, 1)
-	require.True(t, converted[0].IsPlainField)
-	require.True(t, converted[0].Invisible)
-
 	// Linked database callback resolves @remote_link through GetLinkedDatabaseMetadataFunc.
 	span, err = querySpan("SELECT name FROM dept@remote_link")
 	require.NoError(t, err)
@@ -119,7 +112,7 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	_, err = querySpan("SELECT e.id, u.username FROM emp e JOIN sys.all_users u ON 1=1")
 	require.ErrorIs(t, err, base.MixUserSystemTablesError)
 
-	// Mixing user and system tables inside a view wraps ErrMixUserSystemTables via mixedTablesError.
+	// Mixing user and system tables inside a view wraps ErrMixUserSystemTables.
 	_, err = querySpan("SELECT id FROM v_mix")
 	require.ErrorIs(t, err, base.MixUserSystemTablesError)
 
@@ -127,11 +120,4 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	_, err = querySpan("SELECT FROM ;")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "failed to get query span from statement")
-
-	// QueryType conversions.
-	require.Equal(t, base.SelectInfoSchema, base.OmniQueryType(analysis.SelectInfoSchema))
-	require.Equal(t, base.DDL, base.OmniQueryType(analysis.DDL))
-	require.Equal(t, base.DML, base.OmniQueryType(analysis.DML))
-	require.Equal(t, base.Explain, base.OmniQueryType(analysis.Explain))
-	require.Equal(t, base.QueryTypeUnknown, base.OmniQueryType(analysis.QueryType(999)))
 }

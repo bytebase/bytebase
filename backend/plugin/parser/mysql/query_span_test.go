@@ -58,7 +58,6 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	gCtx := base.GetQuerySpanContext{
 		GetDatabaseMetadataFunc: getter,
 		ListDatabaseNamesFunc:   lister,
-		Engine:                  storepb.Engine_MYSQL,
 	}
 
 	// Registry dispatch, result lineage, predicate columns, and case-insensitive toggle.
@@ -96,7 +95,6 @@ func TestGetQuerySpanSeam(t *testing.T) {
 			return "", nil, &base.ResourceNotFoundError{Database: &missingDB}
 		},
 		ListDatabaseNamesFunc: func(context.Context, string) ([]string, error) { return []string{"db"}, nil },
-		Engine:                storepb.Engine_MYSQL,
 	}
 	span, err = querySpan(nfCtx, base.Statement{Text: "SELECT a FROM ghost.t1"})
 	require.NoError(t, err)

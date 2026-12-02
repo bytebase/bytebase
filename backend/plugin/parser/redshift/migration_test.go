@@ -16,7 +16,7 @@ func TestParseStatementsUsesAST(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, stmts, 1)
 
-	_, ok := stmts[0].AST.(*base.NodeAST[any])
+	_, ok := stmts[0].AST.(*base.NodeAST)
 	require.True(t, ok)
 }
 
@@ -55,7 +55,7 @@ func TestParseStatementsErrorUsesOriginalColumn(t *testing.T) {
 func TestRedshiftASTWrapper(t *testing.T) {
 	node := &redshiftast.SelectStmt{}
 	start := &storepb.Position{Line: 2, Column: 3}
-	wrapped := &base.NodeAST[any]{
+	wrapped := &base.NodeAST{
 		Node:          node,
 		Text:          "SELECT 1",
 		StartPosition: start,

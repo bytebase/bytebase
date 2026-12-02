@@ -55,7 +55,6 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	gCtx := base.GetQuerySpanContext{
 		GetDatabaseMetadataFunc: getter,
 		ListDatabaseNamesFunc:   lister,
-		Engine:                  storepb.Engine_TRINO,
 	}
 
 	// Registry dispatch, result lineage, and predicate columns conversion.
@@ -93,7 +92,6 @@ func TestGetQuerySpanSeam(t *testing.T) {
 			return "", nil, &base.ResourceNotFoundError{Database: &missingDB}
 		},
 		ListDatabaseNamesFunc: lister,
-		Engine:                storepb.Engine_TRINO,
 	}
 	span, err := querySpan(nfCtx, "SELECT * FROM ghost.public.users")
 	require.NoError(t, err)

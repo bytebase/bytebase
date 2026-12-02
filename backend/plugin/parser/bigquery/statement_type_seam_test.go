@@ -47,7 +47,7 @@ func TestStatementTypeSeam(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []storepb.StatementType{storepb.StatementType_INSERT}, got)
 
-	got, err = base.GetStatementTypes(storepb.Engine_BIGQUERY, []base.AST{&base.NodeAST[any]{}})
+	got, err = base.GetStatementTypes(storepb.Engine_BIGQUERY, []base.AST{&base.NodeAST{}})
 	require.NoError(t, err)
 	require.Equal(t, []storepb.StatementType{storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED}, got)
 

@@ -3,7 +3,6 @@ package oracle
 import (
 	"testing"
 
-	"github.com/bytebase/omni/oracle/analysis"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -30,10 +29,4 @@ func TestGetStatementTypesSeam(t *testing.T) {
 
 	_, err = base.GetStatementTypes(storepb.Engine_ORACLE, []base.AST{&fakeAST{}})
 	require.ErrorContains(t, err, "expected an AST from an omni engine")
-
-	require.Equal(t, storepb.StatementType_CREATE_DATABASE, base.OmniStatementType(analysis.CreateDatabase))
-	require.Equal(t, storepb.StatementType_DROP_INDEX, base.OmniStatementType(analysis.DropIndex))
-	require.Equal(t, storepb.StatementType_ALTER_TABLE, base.OmniStatementType(analysis.AlterTable))
-	require.Equal(t, storepb.StatementType_EXECUTE, base.OmniStatementType(analysis.Execute))
-	require.Equal(t, storepb.StatementType_STATEMENT_TYPE_UNSPECIFIED, base.OmniStatementType(analysis.StatementType(999)))
 }

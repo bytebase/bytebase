@@ -34,7 +34,6 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	gCtx := base.GetQuerySpanContext{
 		GetDatabaseMetadataFunc: getter,
 		ListDatabaseNamesFunc:   lister,
-		Engine:                  storepb.Engine_BIGQUERY,
 	}
 
 	// Registry dispatch, dataset-as-database metadata lookup, and lineage conversion.
@@ -55,7 +54,7 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, base.Select, span.Type)
 
-	// Non-SELECT query types map through base.OmniQueryType.
+	// Non-SELECT query types keep omni's type.
 	span, err = querySpan(gCtx, "INSERT INTO users (id) VALUES (1)")
 	require.NoError(t, err)
 	require.Equal(t, base.DML, span.Type)
@@ -76,7 +75,6 @@ func TestGetQuerySpanSeam(t *testing.T) {
 			return "", nil, &base.ResourceNotFoundError{Database: &missingDB}
 		},
 		ListDatabaseNamesFunc: lister,
-		Engine:                storepb.Engine_BIGQUERY,
 	}
 	span, err = querySpan(nfCtx, "SELECT id FROM ghost.users")
 	require.NoError(t, err)
@@ -112,7 +110,6 @@ func TestGetQuerySpanThroughView(t *testing.T) {
 	gCtx := base.GetQuerySpanContext{
 		GetDatabaseMetadataFunc: getter,
 		ListDatabaseNamesFunc:   lister,
-		Engine:                  storepb.Engine_BIGQUERY,
 	}
 
 	span, err := querySpan(gCtx, "SELECT mail FROM contacts")

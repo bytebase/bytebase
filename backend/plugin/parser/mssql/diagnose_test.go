@@ -23,8 +23,4 @@ func TestDiagnoseSeam(t *testing.T) {
 	require.Equal(t, lsp.SeverityError, diags[0].Severity)
 	require.Equal(t, uint32(1), diags[0].Range.Start.Line)
 	require.Equal(t, uint32(17), diags[0].Range.Start.Character)
-
-	fallback := base.SyntaxErrorAtOffset("", -1, "unexpected")
-	require.Equal(t, &storepb.Position{Line: 1, Column: 1}, fallback.Position)
-	require.Equal(t, "unexpected", fallback.Message)
 }

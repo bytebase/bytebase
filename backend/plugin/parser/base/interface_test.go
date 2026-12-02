@@ -8,11 +8,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
-func TestWithSearchPath(t *testing.T) {
-	statement := WithSearchPath("DELETE FROM t;", []string{"app", `we"ird`})
-	require.Equal(t, "SET LOCAL search_path TO \"app\", \"we\"\"ird\";\nDELETE FROM t;", statement)
-}
-
 func TestRegister(t *testing.T) {
 	const (
 		engineA = storepb.Engine(999901)

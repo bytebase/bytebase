@@ -40,7 +40,6 @@ func TestGetQuerySpanSeam(t *testing.T) {
 			}
 			return "", nil, nil
 		},
-		Engine: storepb.Engine_CASSANDRA,
 	}
 
 	// Registry dispatch, star expansion via GetDatabaseMetadataFunc, table SourceColumns, and PredicateColumns.

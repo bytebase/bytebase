@@ -41,7 +41,6 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	gCtx := base.GetQuerySpanContext{
 		GetDatabaseMetadataFunc: getter,
 		ListDatabaseNamesFunc:   lister,
-		Engine:                  storepb.Engine_SPANNER,
 	}
 
 	// Plain SELECT 1 must report Type=Select for new-ACL access checks (BYT-9627).
@@ -104,7 +103,6 @@ func TestGetQuerySpanThroughView(t *testing.T) {
 	gCtx := base.GetQuerySpanContext{
 		GetDatabaseMetadataFunc: getter,
 		ListDatabaseNamesFunc:   lister,
-		Engine:                  storepb.Engine_SPANNER,
 	}
 
 	span, err := querySpan(gCtx, "SELECT mail FROM contacts")

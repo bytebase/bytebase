@@ -20,7 +20,7 @@ func TestSplitSQLSeam(t *testing.T) {
 	require.Equal(t, "\n\tINSERT INTO Music VALUE {'Artist': 'Pink Floyd'};", stmts[1].Text)
 	require.Equal(t, int32(2), stmts[1].End.Line)
 
-	// Leading whitespace preserves 1-based start/end coordinates via base.BuildStatements.
+	// Leading whitespace preserves 1-based start/end coordinates.
 	posStmts, err := base.SplitMultiSQL(storepb.Engine_DYNAMODB, "SELECT 1;\n\n  SELECT 2;")
 	require.NoError(t, err)
 	require.Len(t, posStmts, 2)

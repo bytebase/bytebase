@@ -9,7 +9,7 @@ import (
 )
 
 func TestGetQueryTypeSeam(t *testing.T) {
-	// Exercises omni mongo/analysis.ClassifyStatement -> base.OmniQueryType mapping and safety fallbacks.
+	// Exercises omni mongo/analysis.ClassifyStatement and its safety fallbacks.
 	tests := []struct {
 		statement string
 		want      base.QueryType

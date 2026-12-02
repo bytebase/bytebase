@@ -20,7 +20,7 @@ func TestParseSeam(t *testing.T) {
 	asts := base.ExtractASTs(stmts)
 	require.Len(t, asts, 2)
 	for _, a := range asts {
-		parsed, ok := a.(*base.NodeAST[any])
+		parsed, ok := a.(*base.NodeAST)
 		require.True(t, ok)
 		require.IsType(t, analysis.ParsedStatement{}, parsed.Node)
 	}

@@ -3,7 +3,7 @@ package base
 import (
 	"context"
 	"fmt"
-	"strings"
+	"reflect"
 	"sync"
 
 	lru "github.com/hashicorp/golang-lru/v2"
@@ -44,50 +44,27 @@ var (
 	engines    = make(map[storepb.Engine]Engine)
 )
 
-type ValidateSQLForEditorFunc func(string) (bool, bool, error)
-type ExtractChangedResourcesFunc func(string, string, *model.DatabaseMetadata, []AST, string) (*ChangeSummary, error)
-type SplitMultiSQLFunc func(string) ([]Statement, error)
-type CompletionFunc func(ctx context.Context, cCtx CompletionContext, statement string, caretLine int, caretOffset int) ([]Candidate, error)
-type DiagnoseFunc func(ctx context.Context, dCtx DiagnoseContext, statement string) ([]Diagnostic, error)
-type StatementRangeFunc func(ctx context.Context, sCtx StatementRangeContext, statement string) ([]Range, error)
-
-// GetQuerySpansFunc resolves the spans of a script's non-empty statements.
-type GetQuerySpansFunc func(ctx context.Context, gCtx GetQuerySpanContext, statements []Statement, database, schema string, ignoreCaseSensitive bool) ([]*QuerySpan, error)
-
-// GetQuerySpanFunc is the interface of getting the query span for a single statement.
-// It accepts a pre-split Statement instead of raw string to avoid redundant splitting.
-type GetQuerySpanFunc func(ctx context.Context, gCtx GetQuerySpanContext, stmt Statement, database, schema string, ignoreCaseSensitive bool) (*QuerySpan, error)
-
-// TransformDMLToSelectFunc is the interface of transforming DML statements to SELECT statements.
-type TransformDMLToSelectFunc func(ctx context.Context, tCtx TransformContext, statement string, sourceDatabase string, targetDatabase string, tablePrefix string) ([]BackupStatement, error)
-
-type GenerateRestoreSQLFunc func(ctx context.Context, rCtx RestoreContext, statement string, backupItem *storepb.PriorBackupDetail_Item) (string, error)
-
-// ParseStatementsFunc is the interface for parsing SQL statements and returning []ParsedStatement.
-type ParseStatementsFunc func(statement string) ([]ParsedStatement, error)
-
-// GetStatementTypesFunc returns the type of each statement in the ASTs, in
-// order, with the line it ends on and its text.
-type GetStatementTypesFunc func([]AST) ([]StatementTypeWithPosition, error)
-
 // Engine defines the parser capabilities an engine plugin registers.
 // Any nil field is omitted.
 type Engine struct {
-	Split           SplitMultiSQLFunc
-	Parse           ParseStatementsFunc
-	StatementTypes  GetStatementTypesFunc
-	StatementRanges StatementRangeFunc
-	Diagnose        DiagnoseFunc
-	Complete        CompletionFunc
-	ValidateQuery   ValidateSQLForEditorFunc
-	QuerySpan       GetQuerySpanFunc
-	// QuerySpans resolves a whole script's spans in one call and takes
-	// precedence over QuerySpan.
-	QuerySpans           GetQuerySpansFunc
-	Explain              ExplainStatementFunc
-	ExtractChanged       ExtractChangedResourcesFunc
-	TransformDMLToSelect TransformDMLToSelectFunc
-	GenerateRestoreSQL   GenerateRestoreSQLFunc
+	Split          func(statement string) ([]Statement, error)
+	Parse          func(statement string) ([]ParsedStatement, error)
+	StatementTypes func(asts []AST) ([]StatementTypeWithPosition, error)
+	// StatementRanges returns the ranges of the statements an editor highlights.
+	StatementRanges func(ctx context.Context, sCtx StatementRangeContext, statement string) ([]Range, error)
+	Diagnose        func(ctx context.Context, dCtx DiagnoseContext, statement string) ([]Diagnostic, error)
+	Complete        func(ctx context.Context, cCtx CompletionContext, statement string, caretLine int, caretOffset int) ([]Candidate, error)
+	ValidateQuery   func(statement string) (bool, bool, error)
+	// QuerySpan resolves a single pre-split statement's span.
+	QuerySpan func(ctx context.Context, gCtx GetQuerySpanContext, stmt Statement, database, schema string, ignoreCaseSensitive bool) (*QuerySpan, error)
+	// QuerySpans resolves a whole script's non-empty statements in one call and
+	// takes precedence over QuerySpan.
+	QuerySpans func(ctx context.Context, gCtx GetQuerySpanContext, statements []Statement, database, schema string, ignoreCaseSensitive bool) ([]*QuerySpan, error)
+	// Explain returns the statement that plans a single statement; see ExplainStatement.
+	Explain              func(statement string, format ExplainFormat) (string, error)
+	ExtractChanged       func(database, schema string, dbMetadata *model.DatabaseMetadata, asts []AST, statement string) (*ChangeSummary, error)
+	TransformDMLToSelect func(ctx context.Context, tCtx TransformContext, statement string, sourceDatabase string, targetDatabase string, tablePrefix string) ([]BackupStatement, error)
+	GenerateRestoreSQL   func(ctx context.Context, rCtx RestoreContext, statement string, backupItem *storepb.PriorBackupDetail_Item) (string, error)
 	DatabaseCreator      omnianalysis.DatabaseCreator
 	BackupCommenter      omnianalysis.BackupCommenter
 }
@@ -104,71 +81,18 @@ func Register(spec Engine, targetEngines ...storepb.Engine) {
 	}
 }
 
+// mergeEngine copies spec's non-nil capabilities onto cur. Every Engine field is
+// a func or an interface, so reflect's IsNil applies to each.
 func mergeEngine(cur *Engine, spec Engine, engine storepb.Engine) {
-	checkDup := func(alreadySet bool, name string) {
-		if alreadySet {
-			panic(fmt.Sprintf("parser/base: %s registered twice for %s", name, engine))
+	target, source := reflect.ValueOf(cur).Elem(), reflect.ValueOf(spec)
+	for i := range source.NumField() {
+		if source.Field(i).IsNil() {
+			continue
 		}
-	}
-	if spec.Split != nil {
-		checkDup(cur.Split != nil, "Split")
-		cur.Split = spec.Split
-	}
-	if spec.Parse != nil {
-		checkDup(cur.Parse != nil, "Parse")
-		cur.Parse = spec.Parse
-	}
-	if spec.StatementTypes != nil {
-		checkDup(cur.StatementTypes != nil, "StatementTypes")
-		cur.StatementTypes = spec.StatementTypes
-	}
-	if spec.StatementRanges != nil {
-		checkDup(cur.StatementRanges != nil, "StatementRanges")
-		cur.StatementRanges = spec.StatementRanges
-	}
-	if spec.Diagnose != nil {
-		checkDup(cur.Diagnose != nil, "Diagnose")
-		cur.Diagnose = spec.Diagnose
-	}
-	if spec.Complete != nil {
-		checkDup(cur.Complete != nil, "Complete")
-		cur.Complete = spec.Complete
-	}
-	if spec.ValidateQuery != nil {
-		checkDup(cur.ValidateQuery != nil, "ValidateQuery")
-		cur.ValidateQuery = spec.ValidateQuery
-	}
-	if spec.QuerySpan != nil {
-		checkDup(cur.QuerySpan != nil, "QuerySpan")
-		cur.QuerySpan = spec.QuerySpan
-	}
-	if spec.QuerySpans != nil {
-		checkDup(cur.QuerySpans != nil, "QuerySpans")
-		cur.QuerySpans = spec.QuerySpans
-	}
-	if spec.Explain != nil {
-		checkDup(cur.Explain != nil, "Explain")
-		cur.Explain = spec.Explain
-	}
-	if spec.ExtractChanged != nil {
-		checkDup(cur.ExtractChanged != nil, "ExtractChanged")
-		cur.ExtractChanged = spec.ExtractChanged
-	}
-	if spec.TransformDMLToSelect != nil {
-		checkDup(cur.TransformDMLToSelect != nil, "TransformDMLToSelect")
-		cur.TransformDMLToSelect = spec.TransformDMLToSelect
-	}
-	if spec.GenerateRestoreSQL != nil {
-		checkDup(cur.GenerateRestoreSQL != nil, "GenerateRestoreSQL")
-		cur.GenerateRestoreSQL = spec.GenerateRestoreSQL
-	}
-	if spec.DatabaseCreator != nil {
-		checkDup(cur.DatabaseCreator != nil, "DatabaseCreator")
-		cur.DatabaseCreator = spec.DatabaseCreator
-	}
-	if spec.BackupCommenter != nil {
-		checkDup(cur.BackupCommenter != nil, "BackupCommenter")
-		cur.BackupCommenter = spec.BackupCommenter
+		if !target.Field(i).IsNil() {
+			panic(fmt.Sprintf("parser/base: %s registered twice for %s", source.Type().Field(i).Name, engine))
+		}
+		target.Field(i).Set(source.Field(i))
 	}
 }
 
@@ -295,7 +219,6 @@ func GetStatementRanges(ctx context.Context, sCtx StatementRangeContext, engine 
 // The interface will return the query spans with non-critical errors, or return an error if the query is invalid.
 // Callers should split the SQL first using SplitMultiSQL and pass the resulting []Statement.
 func GetQuerySpan(ctx context.Context, gCtx GetQuerySpanContext, engine storepb.Engine, statements []Statement, database, schema string, ignoreCaseSensitive bool) ([]*QuerySpan, error) {
-	gCtx.Engine = engine
 	var nonEmpty []Statement
 	for _, stmt := range statements {
 		if !stmt.Empty {
@@ -441,8 +364,8 @@ func isAllDMLImpl(engine storepb.Engine, statement string) bool {
 type ChangeSummary struct {
 	ChangedResources *model.ChangedResources
 	// DMLStatements holds the text of every DML statement whose rows can be estimated, in order.
-	// A statement that runs after the sheet changes the search path starts with WithSearchPath's
-	// prefix, which the driver splits off and runs before the EXPLAIN.
+	// A statement that runs after the sheet changes the search path starts with the statement
+	// that restores it, which the driver splits off and runs before the EXPLAIN.
 	DMLStatements []string
 	// DMLShapes holds the shape of each DMLStatements entry: statements of one
 	// shape differ only in literals, spacing, and comments.
@@ -454,18 +377,6 @@ type ChangeSummary struct {
 	// SkippedStatements counts the statements the extractor could not read, whose
 	// changes ChangedResources misses.
 	SkippedStatements int
-}
-
-// searchPathPrefix starts the statement WithSearchPath puts before a DML statement.
-const searchPathPrefix = "SET LOCAL search_path TO "
-
-// WithSearchPath returns statement preceded by a SET LOCAL search_path statement for schemas.
-func WithSearchPath(statement string, schemas []string) string {
-	quoted := make([]string, len(schemas))
-	for i, schema := range schemas {
-		quoted[i] = `"` + strings.ReplaceAll(schema, `"`, `""`) + `"`
-	}
-	return searchPathPrefix + strings.Join(quoted, ", ") + ";\n" + statement
 }
 
 type StatementRangeContext struct{}

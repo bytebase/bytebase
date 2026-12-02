@@ -33,7 +33,6 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
 func TestPGConfigKeepsEachValueWhole(t *testing.T) {
@@ -1027,7 +1026,7 @@ func TestPGCountAffectedRows(t *testing.T) {
 	*queries = nil
 	mu.Unlock()
 
-	rows, err = estimator.CountAffectedRows(ctx, base.WithSearchPath("DELETE FROM only_in_app;", []string{"app"}))
+	rows, err = estimator.CountAffectedRows(ctx, "SET LOCAL search_path TO \"app\";\nDELETE FROM only_in_app;")
 	require.NoError(t, err)
 	require.Equal(t, int64(100), rows)
 

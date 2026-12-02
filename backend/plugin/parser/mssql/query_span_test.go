@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/bytebase/omni/mssql/analysis"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -108,9 +107,4 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorAs(t, spans[0].NotFoundError, &nfErr)
 	require.Equal(t, strPtr("ghost"), nfErr.Table)
-
-	require.Equal(t, base.SelectInfoSchema, base.OmniQueryType(analysis.SelectInfoSchema))
-	require.Equal(t, base.DDL, base.OmniQueryType(analysis.DDL))
-	require.Equal(t, base.DML, base.OmniQueryType(analysis.DML))
-	require.Equal(t, base.QueryTypeUnknown, base.OmniQueryType(analysis.QueryType(999)))
 }

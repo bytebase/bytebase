@@ -32,7 +32,7 @@ func TestGetNode(t *testing.T) {
 	list, err := omniparser.Parse("SELECT 1")
 	a.NoError(err)
 	a.NotEmpty(list.Items)
-	node, ok = GetNode(&base.NodeAST[any]{Node: list.Items[0]})
+	node, ok = GetNode(&base.NodeAST{Node: list.Items[0]})
 	a.True(ok)
 	a.Equal(list.Items[0], node)
 }

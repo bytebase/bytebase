@@ -1127,7 +1127,7 @@ func (t *elasticsearchTables) schemaOf(index string) (*storepb.ObjectSchema, boo
 // resolve returns the synced tables a request reads and the target names it
 // cannot place: an index, alias or data stream created since the last sync, a
 // remote or date-math name, or a wildcard that may reach hidden indices.
-func (t *elasticsearchTables) resolve(analysis *parserbase.ElasticsearchAnalysis) (tables, unresolved []string) {
+func (t *elasticsearchTables) resolve(analysis *esanalysis.RequestAnalysis) (tables, unresolved []string) {
 	for _, names := range analysis.Targets {
 		if len(names) == 0 && analysis.ExpandsHidden {
 			unresolved = append(unresolved, "_all")
@@ -1175,7 +1175,7 @@ func (t *elasticsearchTables) checkRequests(spans []*parserbase.QuerySpan) error
 	}
 	for _, span := range spans {
 		analysis := span.ElasticsearchAnalysis
-		if analysis == nil || analysis.API == parserbase.ElasticsearchAPIUnsupported {
+		if analysis == nil || analysis.API == esanalysis.APIUnsupported {
 			continue
 		}
 		tables, unresolved := t.resolve(analysis)
@@ -1188,7 +1188,7 @@ func (t *elasticsearchTables) checkRequests(spans []*parserbase.QuerySpan) error
 		if err := checkElasticsearchRequestBlocked(analysis); err != nil {
 			return err
 		}
-		if analysis.API == parserbase.ElasticsearchAPIMaskGetSource && len(tables) > 1 {
+		if analysis.API == esanalysis.APIMaskGetSource && len(tables) > 1 {
 			return errors.Errorf("a _source read of %s is not supported when data masking is configured; name one index", quoteNames(tables))
 		}
 	}
@@ -1256,7 +1256,7 @@ func (t *elasticsearchTables) maskResults(spans []*parserbase.QuerySpan, results
 			continue
 		}
 		analysis := spans[i].ElasticsearchAnalysis
-		if analysis == nil || analysis.API == parserbase.ElasticsearchAPIUnsupported || analysis.API == parserbase.ElasticsearchAPIBlocked {
+		if analysis == nil || analysis.API == esanalysis.APIUnsupported || analysis.API == esanalysis.APIBlocked {
 			continue
 		}
 		tables, _ := t.resolve(analysis)
@@ -1287,7 +1287,7 @@ func (t *elasticsearchTables) maskResults(spans []*parserbase.QuerySpan, results
 // maskElasticsearchResult masks one request's result. A hit or document is
 // masked by the schema of the index it names in _index; a _source read names
 // none, so it takes the one table its target resolves to.
-func maskElasticsearchResult(result *v1pb.QueryResult, analysis *parserbase.ElasticsearchAnalysis, tables []string, t *elasticsearchTables, semanticTypeToMaskerMap map[string]masker.Masker) error {
+func maskElasticsearchResult(result *v1pb.QueryResult, analysis *esanalysis.RequestAnalysis, tables []string, t *elasticsearchTables, semanticTypeToMaskerMap map[string]masker.Masker) error {
 	lookup := t.schemaOf
 	for _, row := range result.Rows {
 		docIndex := ""
@@ -1308,7 +1308,7 @@ func maskElasticsearchResult(result *v1pb.QueryResult, analysis *parserbase.Elas
 			var maskedValue string
 			var err error
 			switch analysis.API {
-			case parserbase.ElasticsearchAPIMaskSearch:
+			case esanalysis.APIMaskSearch:
 				switch colName {
 				case "hits":
 					maskedValue, err = maskElasticsearchHitsColumn(value, analysis.SortFields, lookup, semanticTypeToMaskerMap)
@@ -1317,7 +1317,7 @@ func maskElasticsearchResult(result *v1pb.QueryResult, analysis *parserbase.Elas
 				default:
 					continue
 				}
-			case parserbase.ElasticsearchAPIMaskGetDoc, parserbase.ElasticsearchAPIMaskExplain:
+			case esanalysis.APIMaskGetDoc, esanalysis.APIMaskExplain:
 				if colName != "_source" {
 					continue
 				}
@@ -1326,7 +1326,7 @@ func maskElasticsearchResult(result *v1pb.QueryResult, analysis *parserbase.Elas
 					return &errElasticsearchUnresolvedIndex{index: docIndex}
 				}
 				maskedValue, err = maskDocumentString(value, schema, semanticTypeToMaskerMap)
-			case parserbase.ElasticsearchAPIMaskGetSource:
+			case esanalysis.APIMaskGetSource:
 				schemas := t.maskedSchemas(tables)
 				if len(schemas) == 0 {
 					continue
@@ -1335,7 +1335,7 @@ func maskElasticsearchResult(result *v1pb.QueryResult, analysis *parserbase.Elas
 					return errors.Errorf("a _source read of %s cannot be masked", quoteNames(tables))
 				}
 				maskedValue, err = maskElasticsearchGetSourceColumn(colName, value, schemas[0], semanticTypeToMaskerMap)
-			case parserbase.ElasticsearchAPIMaskMGet:
+			case esanalysis.APIMaskMGet:
 				if colName != "docs" {
 					continue
 				}
@@ -1737,14 +1737,14 @@ func maskElasticsearchHits(hitsArray []any, sortFields []string, lookup elastics
 
 // checkElasticsearchRequestBlocked returns an error if the request must be blocked
 // because masking policies exist on the target index.
-func checkElasticsearchRequestBlocked(analysis *parserbase.ElasticsearchAnalysis) error {
-	if analysis.API == parserbase.ElasticsearchAPIBlocked {
+func checkElasticsearchRequestBlocked(analysis *esanalysis.RequestAnalysis) error {
+	if analysis.API == esanalysis.APIBlocked {
 		return errors.New("this Elasticsearch API is not supported when data masking is configured on the target index")
 	}
 	if len(analysis.BlockedFeatures) > 0 {
 		names := make([]string, 0, len(analysis.BlockedFeatures))
 		for _, f := range analysis.BlockedFeatures {
-			names = append(names, parserbase.ElasticsearchBlockedFeatureNames[f])
+			names = append(names, esanalysis.BlockedFeatureNames[f])
 		}
 		return errors.Errorf("the following features are not supported when data masking is configured: %s", strings.Join(names, ", "))
 	}

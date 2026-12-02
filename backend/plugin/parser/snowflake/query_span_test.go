@@ -45,7 +45,6 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	gCtx := base.GetQuerySpanContext{
 		GetDatabaseMetadataFunc: getter,
 		ListDatabaseNamesFunc:   lister,
-		Engine:                  storepb.Engine_SNOWFLAKE,
 	}
 
 	// Registry dispatch, resolveTable metadata lookup, and lineage conversion.
@@ -78,7 +77,6 @@ func TestGetQuerySpanSeam(t *testing.T) {
 			return "", nil, &base.ResourceNotFoundError{Database: &missingDB}
 		},
 		ListDatabaseNamesFunc: func(context.Context, string) ([]string, error) { return []string{"DB1"}, nil },
-		Engine:                storepb.Engine_SNOWFLAKE,
 	}
 	spans, err = base.GetQuerySpan(context.Background(), nfCtx, storepb.Engine_SNOWFLAKE, []base.Statement{{Text: "SELECT A FROM T1"}}, "DB1", "PUBLIC", false)
 	require.NoError(t, err)

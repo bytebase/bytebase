@@ -25,8 +25,8 @@ func TestParseSnowflakeStatementsAST(t *testing.T) {
 	require.Len(t, parsed, 2)
 
 	for i, ps := range parsed {
-		wrapper, ok := ps.AST.(*base.NodeAST[any])
-		require.True(t, ok, "stmt %d: AST must be *base.NodeAST[any]", i)
+		wrapper, ok := ps.AST.(*base.NodeAST)
+		require.True(t, ok, "stmt %d: AST must be *base.NodeAST", i)
 		require.Equal(t, ps.Text, wrapper.Text, "stmt %d", i)
 
 		// The omni node must be reachable through GetNode.

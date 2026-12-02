@@ -69,7 +69,6 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	gCtx := base.GetQuerySpanContext{
 		GetDatabaseMetadataFunc: getter,
 		ListDatabaseNamesFunc:   lister,
-		Engine:                  storepb.Engine_REDSHIFT,
 	}
 
 	// Registry dispatch, SearchPath from metadata, result lineage, and predicate columns.

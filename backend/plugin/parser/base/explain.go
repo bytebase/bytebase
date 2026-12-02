@@ -10,21 +10,17 @@ import (
 // ExplainFormat is the plan output an explain request asks for. The API's own
 // format enum maps onto it where the request enters, so the parsers stay free of
 // the API protos.
-type ExplainFormat int
+type ExplainFormat = omnianalysis.ExplainFormat
 
 const (
 	// ExplainFormatDefault is whatever plan the engine returns when the caller
 	// asks for no particular format.
-	ExplainFormatDefault ExplainFormat = iota
-	ExplainFormatText
-	ExplainFormatJSON
-	ExplainFormatXML
-	ExplainFormatYAML
+	ExplainFormatDefault = omnianalysis.ExplainFormatDefault
+	ExplainFormatText    = omnianalysis.ExplainFormatText
+	ExplainFormatJSON    = omnianalysis.ExplainFormatJSON
+	ExplainFormatXML     = omnianalysis.ExplainFormatXML
+	ExplainFormatYAML    = omnianalysis.ExplainFormatYAML
 )
-
-// ExplainStatementFunc returns the statement that plans the single statement
-// statement. See ExplainStatement for the contract every engine implements.
-type ExplainStatementFunc func(statement string, format ExplainFormat) (string, error)
 
 // ExplainStatement returns the statement that produces a query plan for
 // statement, which must be a single statement. It is the single source of that
@@ -63,20 +59,4 @@ func HasExplainStatement(engine storepb.Engine) bool {
 // ANALYZE. That statement plans by executing what it plans, which an explain
 // request never does, and planning it without the ANALYZE would quietly answer a
 // question the caller did not ask.
-var ErrExplainAnalyzeExecutes = errors.New("EXPLAIN ANALYZE executes the statement it plans, which an explain request never does: run it as a query, or drop ANALYZE to plan the statement")
-
-// ExplainStatementResult adapts an omni ExplainStatement (explain, err) pair,
-// translating ErrExplainAnalyzeExecutes and passing other errors through
-// convertErr when non-nil.
-func ExplainStatementResult(explain string, err error, convertErr func(error) error) (string, error) {
-	if err == nil {
-		return explain, nil
-	}
-	if errors.Is(err, omnianalysis.ErrExplainAnalyzeExecutes) {
-		return "", ErrExplainAnalyzeExecutes
-	}
-	if convertErr != nil {
-		return "", convertErr(err)
-	}
-	return "", err
-}
+var ErrExplainAnalyzeExecutes = omnianalysis.ErrExplainAnalyzeExecutes

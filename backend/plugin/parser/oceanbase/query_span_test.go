@@ -58,7 +58,6 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	gCtx := base.GetQuerySpanContext{
 		GetDatabaseMetadataFunc: getter,
 		ListDatabaseNamesFunc:   lister,
-		Engine:                  storepb.Engine_OCEANBASE,
 	}
 
 	// Registry dispatch, result lineage, and case-insensitive toggle.
