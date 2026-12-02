@@ -6,19 +6,20 @@ import (
 	"os"
 	"testing"
 
+	"connectrpc.com/connect"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	mongodbparser "github.com/bytebase/bytebase/backend/plugin/parser/mongodb"
 )
 
 type mongodbMaskingTestData struct {
 	MaskDocument []mongodbMaskDocumentCase `yaml:"maskDocument"`
-	CheckBlocked []mongodbCheckBlockedCase `yaml:"checkBlocked"`
 }
 
 type mongodbMaskDocumentCase struct {
@@ -26,17 +27,6 @@ type mongodbMaskDocumentCase struct {
 	Schema      string `yaml:"schema"`
 	Input       string `yaml:"input"`
 	Want        string `yaml:"want"`
-}
-
-type mongodbCheckBlockedCase struct {
-	Description       string `yaml:"description"`
-	AnalysisNil       bool   `yaml:"analysisNil"`
-	API               string `yaml:"api"`
-	Operation         string `yaml:"operation"`
-	Collection        string `yaml:"collection"`
-	UnsupportedStage  string `yaml:"unsupportedStage"`
-	WantError         bool   `yaml:"wantError"`
-	WantErrorContains string `yaml:"wantErrorContains"`
 }
 
 func loadMongoDBMaskingTestData(t *testing.T) *mongodbMaskingTestData {
@@ -243,25 +233,6 @@ func mustMongoSchema(t *testing.T, schemaName string) *storepb.ObjectSchema {
 	}
 }
 
-func mustMaskableAPI(t *testing.T, api string) parserbase.MongoDBMaskableAPI {
-	t.Helper()
-	switch api {
-	case "unsupported":
-		return parserbase.MongoDBMaskableAPIUnsupported
-	case "find":
-		return parserbase.MongoDBMaskableAPIFind
-	case "findOne":
-		return parserbase.MongoDBMaskableAPIFindOne
-	case "unsupportedRead":
-		return parserbase.MongoDBMaskableAPIUnsupportedRead
-	case "aggregate":
-		return parserbase.MongoDBMaskableAPIAggregate
-	default:
-		require.Failf(t, "unknown api", "api %q not found", api)
-		return parserbase.MongoDBMaskableAPIUnsupported
-	}
-}
-
 func TestMaskMongoDBDocumentString(t *testing.T) {
 	t.Parallel()
 	td := loadMongoDBMaskingTestData(t)
@@ -280,31 +251,32 @@ func TestMaskMongoDBDocumentString(t *testing.T) {
 	}
 }
 
-func TestCheckMongoDBRequestBlocked(t *testing.T) {
+func TestMongoDBCheckSpans(t *testing.T) {
 	t.Parallel()
-	td := loadMongoDBMaskingTestData(t)
-
-	for _, tc := range td.CheckBlocked {
-		t.Run(tc.Description, func(t *testing.T) {
+	tests := []struct {
+		statement string
+		wantError string
+	}{
+		{statement: `db.users.find({name: "a"}, {name: 1})`},
+		{statement: `db.users.aggregate([{$match: {name: "a"}}, {$set: {tier: 1}}])`},
+		{statement: `db.users.aggregate([{$group: {_id: "$email"}}])`, wantError: `MongoDB aggregate() with stage "$group" on collection "users" is not supported`},
+		{statement: `db.users.aggregate([{$set: {leak: "$email"}}])`, wantError: `MongoDB aggregate() with stage "$set" on collection "users" is not supported`},
+		{statement: `db.users.find({}, {leak: "$email"})`, wantError: `MongoDB find() with a projection that computes a field on collection "users" is not supported`},
+		{statement: `db.users.countDocuments({})`, wantError: `MongoDB operation "countDocuments()" on collection "users" is not supported`},
+		{statement: `db.orders.aggregate([{$lookup: {from: "users", localField: "u", foreignField: "_id", as: "u"}}, {$set: {leak: "$u.email"}}])`, wantError: `the query reads collection "users" of database "mydb"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.statement, func(t *testing.T) {
 			t.Parallel()
-			var analysis *parserbase.MongoDBAnalysis
-			if !tc.AnalysisNil {
-				analysis = &parserbase.MongoDBAnalysis{
-					API:              mustMaskableAPI(t, tc.API),
-					Operation:        tc.Operation,
-					Collection:       tc.Collection,
-					UnsupportedStage: tc.UnsupportedStage,
-				}
-			}
-			err := checkMongoDBRequestBlocked(analysis)
-			if tc.WantError {
-				require.Error(t, err)
-				if tc.WantErrorContains != "" {
-					require.Contains(t, err.Error(), tc.WantErrorContains)
-				}
+			span, err := mongodbparser.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, parserbase.Statement{Text: tc.statement}, "mydb", "", false)
+			require.NoError(t, err)
+			err = testMongoDBDatabases().checkSpans([]*parserbase.QuerySpan{span})
+			if tc.wantError == "" {
+				require.NoError(t, err)
 				return
 			}
-			require.NoError(t, err)
+			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+			require.ErrorContains(t, err, tc.wantError)
 		})
 	}
 }
@@ -442,12 +414,54 @@ func TestMongoDBPredicateRefusal(t *testing.T) {
 			t.Parallel()
 			span, err := mongodbparser.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, parserbase.Statement{Text: tc.statement}, "mydb", "", false)
 			require.NoError(t, err)
-			got := mongoDBPredicateRefusal(span, tc.source, tc.result)
+			got := mongoDBPredicateRefusal(span.MongoDBAnalysis.PredicateFields, tc.source, tc.result)
 			if tc.want == "" {
 				require.Empty(t, got)
 				return
 			}
 			require.Contains(t, got, tc.want)
+		})
+	}
+}
+
+func TestMaskMongoDBResult(t *testing.T) {
+	t.Parallel()
+	maskers := map[string]masker.Masker{masker.DefaultSemanticTypeID: masker.NewDefaultFullMasker()}
+	schemaOf := func(collection string) (*storepb.ObjectSchema, error) {
+		if collection == "users" {
+			return testMongoDBUsersSchema(), nil
+		}
+		return nil, nil
+	}
+	tests := []struct {
+		statement string
+		document  string
+		want      string
+		wantError string
+	}{
+		{statement: `db.users.find()`, document: `{"name":"n","email":"e@x"}`, want: `{"email":"******","name":"n"}`},
+		{
+			statement: `db.orders.aggregate([{$lookup: {from: "users", localField: "u", foreignField: "_id", as: "u"}}])`,
+			document:  `{"item":"x","u":[{"email":"e@x"}]}`,
+			want:      `{"item":"x","u":[{"email":"******"}]}`,
+		},
+		{statement: `db.orders.find()`, document: `{"email":"e@x"}`, want: `{"email":"e@x"}`},
+		{statement: `db.users.countDocuments({})`, document: `{"email":"e@x"}`, want: `{"email":"e@x"}`},
+		{statement: `db.users.find({email: "e@x"})`, document: `{"email":"e@x"}`, wantError: `using field "email"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.statement, func(t *testing.T) {
+			t.Parallel()
+			span, err := mongodbparser.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, parserbase.Statement{Text: tc.statement}, "mydb", "", false)
+			require.NoError(t, err)
+			result := &v1pb.QueryResult{Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: tc.document}}}}}}
+			require.NoError(t, maskMongoDBResult(span.MongoDBAnalysis, result, schemaOf, maskers))
+			if tc.wantError != "" {
+				require.Contains(t, result.Error, tc.wantError)
+				require.Empty(t, result.Rows)
+				return
+			}
+			require.Equal(t, tc.want, result.Rows[0].Values[0].GetStringValue())
 		})
 	}
 }

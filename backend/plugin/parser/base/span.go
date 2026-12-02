@@ -5,7 +5,9 @@ import (
 	"fmt"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
+	cosmosanalysis "github.com/bytebase/omni/cosmosdb/analysis"
 	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
+	mongoanalysis "github.com/bytebase/omni/mongo/analysis"
 
 	"github.com/bytebase/bytebase/backend/store/model"
 )
@@ -45,12 +47,10 @@ type QuerySpan struct {
 	// PredicateColumns are the source columns contributing to the span.
 	// PredicateColumns here are the source columns for the where conditions.
 	PredicateColumns SourceColumnSet
-	// PredicatePaths stores the paths of fields used in query predicates for document databases
-	// (CosmosDB, MongoDB, Elasticsearch). For CosmosDB, paths begin with the container name.
-	// For MongoDB and Elasticsearch, paths are dot-delimited field names (e.g. "contact.phone").
-	PredicatePaths map[string]*PathAST
-	// MongoDBAnalysis caches the masking analysis for MongoDB statements, populated by GetQuerySpan.
-	MongoDBAnalysis *MongoDBAnalysis
+	// CosmosDBAnalysis is a Cosmos DB query's analysis, nil for a blank statement.
+	CosmosDBAnalysis *cosmosanalysis.QueryAnalysis
+	// MongoDBAnalysis is a MongoDB read's analysis, nil for any other statement.
+	MongoDBAnalysis *mongoanalysis.StatementAnalysis
 	// ElasticsearchAnalysis caches the masking analysis for Elasticsearch statements, populated by GetQuerySpan.
 	ElasticsearchAnalysis     *esanalysis.RequestAnalysis
 	NotFoundError             error
@@ -71,10 +71,7 @@ type QuerySpanResult struct {
 	SourceColumns SourceColumnSet
 	// IsPlainField indicates whether the field is a plain column reference (true) or an expression (false).
 	IsPlainField bool
-	// SourceFieldPaths is used for Cosmos DB only, to store the source field paths for each projected output name.
-	// Multiple paths per key support expression projections (e.g., CONCAT(c.name, c.email) references two fields).
-	SourceFieldPaths map[string][]*PathAST
-	// SelectAsterisk indicates whether the field is selected by asterisk, used by Cosmos DB.
+	// SelectAsterisk indicates whether the field is selected by asterisk.
 	SelectAsterisk bool
 	// Invisible marks a table column that SELECT * leaves out, such as an
 	// Oracle INVISIBLE column. A reference by name still resolves it.
