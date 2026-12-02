@@ -9355,6 +9355,7 @@ constraint.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name is the name of an EXCLUDE constraint. |
 | expression | [string](#string) |  | The expression is the full constraint definition including the EXCLUDE keyword, e.g. &#34;EXCLUDE USING gist (room_id WITH =, during WITH &amp;&amp;)&#34;. |
+| comment | [string](#string) |  | The comment is the comment of an EXCLUDE constraint. |
 
 
 
@@ -9399,6 +9400,7 @@ ExtensionMetadata is the metadata for extensions.
 | pattern | [string](#string) |  | The pattern is the PATTERN file filter of an external table. OceanBase specific field. |
 | triggers | [TriggerMetadata](#bytebase-v1-TriggerMetadata) | repeated | The triggers is the list of triggers on a foreign table. |
 | auto_refresh | [string](#string) |  | The auto_refresh is the AUTO_REFRESH policy of an external table, e.g. &#34;IMMEDIATE&#34;. OceanBase specific field. |
+| comment | [string](#string) |  | The comment is the comment of a foreign table. |
 
 
 

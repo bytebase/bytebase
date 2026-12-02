@@ -1298,6 +1298,9 @@ func (x *ExternalTableMetadata) Equal(y *ExternalTableMetadata) bool {
 	if x.AutoRefresh != y.AutoRefresh {
 		return false
 	}
+	if x.Comment != y.Comment {
+		return false
+	}
 	return true
 }
 
@@ -1699,6 +1702,9 @@ func (x *ExcludeConstraintMetadata) Equal(y *ExcludeConstraintMetadata) bool {
 		return false
 	}
 	if x.Expression != y.Expression {
+		return false
+	}
+	if x.Comment != y.Comment {
 		return false
 	}
 	return true

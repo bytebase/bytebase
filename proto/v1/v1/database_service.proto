@@ -1218,6 +1218,9 @@ message ExternalTableMetadata {
   // The auto_refresh is the AUTO_REFRESH policy of an external table, e.g.
   // "IMMEDIATE". OceanBase specific field.
   string auto_refresh = 12;
+
+  // The comment is the comment of a foreign table.
+  string comment = 13;
 }
 
 // TableMetadata is the metadata for tables.
@@ -1514,6 +1517,9 @@ message ExcludeConstraintMetadata {
   // The expression is the full constraint definition including the EXCLUDE
   // keyword, e.g. "EXCLUDE USING gist (room_id WITH =, during WITH &&)".
   string expression = 2;
+
+  // The comment is the comment of an EXCLUDE constraint.
+  string comment = 3;
 }
 
 // TablePartitionMetadata is the metadata for table partitions.
