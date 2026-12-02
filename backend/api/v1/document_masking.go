@@ -333,7 +333,7 @@ func documentMask(semanticTypeToMasker map[string]masker.Masker) document.MaskFu
 		}
 		rowValue, ok := getRowValueFromJSONAtomicMember(value)
 		if !ok {
-			return value, true, nil
+			return nil, true, errors.Errorf("cannot mask JSON member of type %T", value)
 		}
 		return getJSONMemberFromRowValue(m.Mask(&masker.MaskData{Data: rowValue})), true, nil
 	}
@@ -372,10 +372,12 @@ func getRowValueFromJSONAtomicMember(data any) (result *v1pb.RowValue, ok bool) 
 		}, true
 	case json.Number:
 		// A number about to be masked is masked as a double, as one decoded
-		// without UseNumber is.
+		// without UseNumber is; one a double cannot hold, such as 1e400, by its text.
 		f, err := data.Float64()
 		if err != nil {
-			return nil, false
+			return &v1pb.RowValue{
+				Kind: &v1pb.RowValue_StringValue{StringValue: data.String()},
+			}, true
 		}
 		return &v1pb.RowValue{
 			Kind: &v1pb.RowValue_DoubleValue{DoubleValue: f},

@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/bytebase/omni/document"
@@ -66,6 +67,9 @@ func TestDocumentMask(t *testing.T) {
 		{semanticType: "PII", value: map[string]any{"street": "123 Main St", "city": "NYC"}, want: "{***********************************}", masked: true},
 		{semanticType: "PII", value: []any{"tag1", "tag2"}, want: "[*************]", masked: true},
 		{semanticType: "full", value: 42.0, want: "******", masked: true},
+		{semanticType: "full", value: json.Number("42"), want: "******", masked: true},
+		{semanticType: "full", value: json.Number("1e400"), want: "******", masked: true},
+		{semanticType: "PII", value: json.Number("1e400"), want: "1***0", masked: true},
 		{semanticType: "none", value: true, want: true, masked: true},
 		{semanticType: "unknown", value: "Alice", want: "Alice"},
 	}
@@ -75,4 +79,7 @@ func TestDocumentMask(t *testing.T) {
 		require.Equal(t, tc.want, got)
 		require.Equal(t, tc.masked, masked)
 	}
+
+	_, _, err = mask("full", struct{}{})
+	require.Error(t, err)
 }
