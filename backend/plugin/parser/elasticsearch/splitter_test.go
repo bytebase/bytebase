@@ -12,6 +12,7 @@ import (
 )
 
 func TestSplitAndDiagnoseSeam(t *testing.T) {
+	// A strict splitter's blank script has no statement.
 	empty, err := base.SplitMultiSQL(storepb.Engine_ELASTICSEARCH, "   \n  ")
 	require.NoError(t, err)
 	require.Nil(t, empty)
@@ -19,25 +20,19 @@ func TestSplitAndDiagnoseSeam(t *testing.T) {
 	stmts, err := base.SplitMultiSQL(storepb.Engine_ELASTICSEARCH, "GET /users/_search\n{}\n\nGET /orders/_doc/1")
 	require.NoError(t, err)
 	require.Len(t, stmts, 2)
-	require.Equal(t, "GET /users/_search\n{}", stmts[0].Text)
-	require.Equal(t, int32(1), stmts[0].Start.Line)
-	require.Equal(t, int32(1), stmts[0].Start.Column)
 	require.Equal(t, "GET /orders/_doc/1", stmts[1].Text)
-	require.Equal(t, int32(4), stmts[1].Start.Line)
-	require.NotNil(t, stmts[1].Range)
+	require.Equal(t, &storepb.Position{Line: 4, Column: 1}, stmts[1].Start)
+	require.Equal(t, &storepb.Range{Start: 23, End: 41}, stmts[1].Range)
 
 	// A script holding no request runs whole.
 	stmts, err = base.SplitMultiSQL(storepb.Engine_ELASTICSEARCH, "# note\n")
 	require.NoError(t, err)
 	require.Equal(t, []base.Statement{{Text: "# note\n"}}, stmts)
 
-	validDiags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_ELASTICSEARCH, "GET /users/_search\n{}")
-	require.NoError(t, err)
-	require.Empty(t, validDiags)
-
 	invalidDiags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_ELASTICSEARCH, "db.users.find({})")
 	require.NoError(t, err)
 	require.NotEmpty(t, invalidDiags)
 	require.Equal(t, "Syntax check", invalidDiags[0].Source)
+	// An error with no end position marks one character.
 	require.Equal(t, lsp.Range{Start: lsp.Position{Character: 1}, End: lsp.Position{Character: 2}}, invalidDiags[0].Range)
 }

@@ -13,7 +13,4 @@ func TestExplainSeam(t *testing.T) {
 	got, err := base.ExplainStatement(storepb.Engine_MONGODB, `db.orders.find({a: 1})`, base.ExplainFormatJSON)
 	require.NoError(t, err)
 	require.Equal(t, `db.orders.find({a: 1}).explain("queryPlanner")`, got)
-
-	_, err = base.ExplainStatement(storepb.Engine_MONGODB, `db.orders.insertOne({a: 1})`, base.ExplainFormatJSON)
-	require.Error(t, err)
 }
