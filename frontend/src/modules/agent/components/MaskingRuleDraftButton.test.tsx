@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { buildMaskingAlgorithm } from "../logic/maskingAlgorithm";
+import { buildMaskingAlgorithm } from "@/lib/sensitive-data/maskingAlgorithm";
 import { MaskingRuleDraftButton } from "./MaskingRuleDraftButton";
 
 (

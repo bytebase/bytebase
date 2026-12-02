@@ -289,6 +289,48 @@ func TestMigration3_25_4_ResumesAfterAMigratedWorkspace(t *testing.T) {
 	]}`, pending)
 }
 
+// TestMigration3_25_4_DefaultPartialRuleWithoutCatalog keeps a rule on the v0
+// default-partial type from adding the migrated type no catalog attaches.
+func TestMigration3_25_4_DefaultPartialRuleWithoutCatalog(t *testing.T) {
+	ctx := context.Background()
+	db, _, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('ws');
+		INSERT INTO policy (workspace, resource_type, resource, type, payload, inherit_from_parent, enforce) VALUES
+			('ws', 'WORKSPACE', 'workspaces/ws', 'MASKING_RULE', '{"rules":[
+				{"id":"r1","condition":{"expression":"resource.column_name == \"p\""},"semanticType":"bb.default-partial"}
+			]}', FALSE, FALSE);
+	`)
+	require.NoError(t, err)
+
+	runMigration3_25_4(ctx, t, db)
+
+	var catalogTags string
+	require.NoError(t, db.QueryRowContext(ctx,
+		`SELECT value::text FROM setting WHERE workspace = 'ws' AND name = 'CATALOG_TAGS'`).Scan(&catalogTags))
+	require.JSONEq(t, `{"levels":[
+		{"level":1,"title":"Level 1"},{"level":2,"title":"Level 2"},{"level":3,"title":"Level 3"},{"level":4,"title":"Level 4"}
+	]}`, catalogTags)
+
+	var payload string
+	require.NoError(t, db.QueryRowContext(ctx,
+		`SELECT payload::text FROM policy WHERE workspace = 'ws' AND type = 'MASKING_RULE'`).Scan(&payload))
+	policy := &storepb.MaskingRulePolicy{}
+	require.NoError(t, common.ProtojsonUnmarshaler.Unmarshal([]byte(payload), policy))
+	var got []string
+	for _, rule := range policy.Rules {
+		got = append(got, rule.GetCondition().GetExpression()+" -> "+describeMaskingAlgorithm(rule.GetAlgorithm()))
+	}
+	require.Equal(t, []string{
+		`resource.column_name == "p" -> partial`,
+		`resource.tags.bb.semantic_type == "bb.sensitive" -> full()`,
+		`resource.tags.bb.semantic_type == "bb.email" -> innerOuter(INNER,1,4,*)`,
+		`resource.tags.bb.semantic_type == "bb.phone" -> innerOuter(INNER,0,4,*)`,
+		`resource.tags.bb.semantic_type == "bb.credit_card" -> innerOuter(INNER,0,4,*)`,
+		`resource.tags.bb.semantic_type != "" -> full()`,
+	}, got)
+}
+
 func runMigration3_25_4(ctx context.Context, t *testing.T, db *sql.DB) {
 	t.Helper()
 	conn, err := db.Conn(ctx)

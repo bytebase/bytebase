@@ -258,6 +258,9 @@ func (d *DatabaseMetadata) hasSchema(name string) bool {
 }
 
 func (d *DatabaseMetadata) GetSchemaMetadata(name string) *SchemaMetadata {
+	if d == nil {
+		return nil
+	}
 	schemaID := normalizeNameByCaseSensitivity(name, d.isObjectCaseSensitive)
 	return d.internal[schemaID]
 }

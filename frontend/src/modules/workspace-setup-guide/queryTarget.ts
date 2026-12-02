@@ -1,3 +1,4 @@
+import { getSemanticTypeTag } from "@/lib/sensitive-data/catalogTags";
 import type {
   DatabaseCatalog,
   ObjectSchema,
@@ -5,8 +6,6 @@ import type {
 } from "@/types/proto-es/v1/database_catalog_service_pb";
 import type { DatabaseMetadata } from "@/types/proto-es/v1/database_service_pb";
 import type { GuideQueryTarget } from "./types";
-
-const SEMANTIC_TYPE_TAG = "bb.semantic_type";
 
 const objectSchemaHasSemanticType = (
   schema: ObjectSchema | undefined
@@ -28,10 +27,9 @@ export const tableHasMarkedSensitiveData = (
   table: TableCatalog | undefined
 ): boolean => {
   if (table?.kind.case === "columns") {
-    return table.kind.value.columns.some((column) => {
-      const tag = column.tags[SEMANTIC_TYPE_TAG]?.value;
-      return tag?.case === "stringValue" && !!tag.value;
-    });
+    return table.kind.value.columns.some(
+      (column) => !!getSemanticTypeTag(column.tags)
+    );
   }
   if (table?.kind.case === "objectSchema") {
     return objectSchemaHasSemanticType(table.kind.value);

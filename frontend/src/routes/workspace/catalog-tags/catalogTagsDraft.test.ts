@@ -9,6 +9,7 @@ import {
   settingFromDraft,
   validateCustomTag,
   validateSemanticType,
+  withPendingValue,
 } from "./catalogTagsDraft";
 
 const setting = create(CatalogTagSettingSchema, {
@@ -130,5 +131,13 @@ describe("validateCustomTag", () => {
     expect(
       validateCustomTag({ key: "domain", title: "", allowedValues: [] }, [])
     ).toEqual({ allowedValues: "settings.catalog-tags.error.values-required" });
+  });
+});
+
+describe("withPendingValue", () => {
+  test("adds trimmed pending text once", () => {
+    expect(withPendingValue(["HR"], " Finance ")).toEqual(["HR", "Finance"]);
+    expect(withPendingValue(["HR"], "HR")).toEqual(["HR"]);
+    expect(withPendingValue(["HR"], "  ")).toEqual(["HR"]);
   });
 });

@@ -1,5 +1,6 @@
 import { fromJson } from "@bufbuild/protobuf";
 import i18n from "@/lib/i18n";
+import { summarizeMaskingAlgorithm } from "@/lib/sensitive-data/maskingAlgorithm";
 import { MaskingRulePolicy_MaskingRuleSchema } from "@/types/proto-es/v1/org_policy_service_pb";
 import {
   decodeAccessGrantActionReceipt,
@@ -8,7 +9,6 @@ import {
 } from "./actionReceipt";
 import { type AgentApiAttempt, isAgentApiAttemptUncertain } from "./apiAttempt";
 import { parseCallApiResult } from "./callApiResult";
-import { summarizeMaskingAlgorithm } from "./maskingAlgorithm";
 import { isCanonicalQueryMaskingQuestion } from "./queryFollowUpQuestions";
 import {
   formatOutboundResourceReference,

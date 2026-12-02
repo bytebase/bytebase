@@ -432,13 +432,15 @@ vi.mock("@/hooks/useAppDatabaseMetadata", () => ({
   useAppDatabaseMetadata: () => mocks.useAppDatabaseMetadata(),
 }));
 
-vi.mock("@/lib/column-data-table/utils", () => ({
+vi.mock("@/lib/column-data-table/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/column-data-table/utils")>()),
   updateColumnCatalog: mocks.updateColumnCatalog,
   updateDatabaseTags: mocks.updateDatabaseTags,
 }));
 
 vi.mock("@/stores/app", () => {
   const getState = () => ({
+    getOrFetchDatabaseCatalog: async () => mocks.useDatabaseCatalog(),
     updateDatabaseCatalog: mocks.updateDatabaseCatalog,
     getOrFetchPolicyByParentAndType: mocks.getOrFetchPolicyByParentAndType,
     upsertPolicy: mocks.upsertPolicy,
@@ -592,6 +594,7 @@ vi.mock("@/components/ui/select", () => {
 
 vi.mock("@/components/ui/tooltip", () => ({
   Tooltip: mocks.Tooltip,
+  BlockTooltip: mocks.Tooltip,
 }));
 
 vi.mock("../catalog/GrantAccessDialog", () => ({
@@ -1033,7 +1036,7 @@ describe("DatabaseCatalogPanel", () => {
 
     const enabledGrantAccessButton = getButton(
       container,
-      "settings.sensitive-data.grant-access"
+      "settings.sensitive-data.grant-access-count"
     );
     expect(enabledGrantAccessButton?.hasAttribute("disabled")).toBe(false);
 
@@ -1060,7 +1063,7 @@ describe("DatabaseCatalogPanel", () => {
     click(
       getButton(
         container,
-        "settings.sensitive-data.grant-access"
+        "settings.sensitive-data.grant-access-count"
       ) as HTMLElement
     );
     await flush();
@@ -1138,7 +1141,7 @@ describe("DatabaseCatalogPanel", () => {
     expect(
       getButton(
         container,
-        "settings.sensitive-data.grant-access"
+        "settings.sensitive-data.grant-access-count"
       )?.hasAttribute("disabled")
     ).toBe(false);
 
@@ -1161,6 +1164,92 @@ describe("DatabaseCatalogPanel", () => {
         "settings.sensitive-data.grant-access"
       )?.hasAttribute("disabled")
     ).toBe(true);
+
+    unmount();
+  });
+
+  test("keeps the delete dialog open with the error when removal fails", async () => {
+    mocks.useDatabaseCatalog.mockReturnValue(makeSimpleCatalog());
+    let rejectUpdate: (error: Error) => void = () => {};
+    mocks.updateDatabaseCatalog.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectUpdate = reject;
+        })
+    );
+
+    const { container, render, unmount } = renderIntoContainer(
+      createElement(DatabaseCatalogPanel, {
+        database: makeDatabase(),
+      })
+    );
+
+    render();
+    await flush();
+
+    click(
+      container.querySelector(
+        'button[aria-label="settings.sensitive-data.remove-sensitive-column-tips"]'
+      ) as HTMLElement
+    );
+    await flush();
+    click(getButton(container, "common.delete") as HTMLElement);
+    await flush();
+
+    const dialog = container.querySelector(
+      '[data-testid="alert-dialog-root"]'
+    ) as HTMLElement;
+    expect(getButton(dialog, "common.delete")?.disabled).toBe(true);
+    expect(getButton(dialog, "common.cancel")?.disabled).toBe(true);
+
+    await act(async () => {
+      rejectUpdate(new Error("permission denied"));
+    });
+    await flush();
+
+    expect(
+      container.querySelector('[data-testid="alert-dialog-root"]')
+    ).not.toBeNull();
+    expect(container.textContent).toContain("permission denied");
+    expect(getButton(dialog, "common.delete")?.disabled).toBe(false);
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+
+    click(getButton(dialog, "common.cancel") as HTMLElement);
+    await flush();
+    expect(
+      container.querySelector('[data-testid="alert-dialog-root"]')
+    ).toBeNull();
+
+    unmount();
+  });
+
+  test("labels the selection checkboxes and search input", async () => {
+    mocks.useDatabaseCatalog.mockReturnValue(makeSimpleCatalog());
+
+    const { container, render, unmount } = renderIntoContainer(
+      createElement(DatabaseCatalogPanel, {
+        database: makeDatabase(),
+      })
+    );
+
+    render();
+    await flush();
+
+    expect(
+      Array.from(container.querySelectorAll('[role="checkbox"]')).map(
+        (checkbox) => checkbox.getAttribute("aria-label")
+      )
+    ).toEqual(["common.select-all", "settings.sensitive-data.select-item"]);
+    expect(
+      container
+        .querySelector('input[placeholder="common.search"]')
+        ?.getAttribute("aria-label")
+    ).toBe("common.search");
+    expect(
+      container
+        .querySelector('label[for="database-catalog-level"]')
+        ?.textContent
+    ).toBe("database.catalog-tags.level");
 
     unmount();
   });
@@ -1278,7 +1367,7 @@ describe("DatabaseCatalogPanel", () => {
     click(
       getButton(
         container,
-        "settings.sensitive-data.grant-access"
+        "settings.sensitive-data.grant-access-count"
       ) as HTMLElement
     );
     await flush();

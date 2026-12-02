@@ -16,7 +16,7 @@ import {
 
 // The server returns built-in titles in English; show them in the UI locale
 // when a translation exists.
-export const localizeSemanticType = (
+const localizeSemanticType = (
   semanticType: CatalogTagSetting_SemanticType,
   t: TFunction,
   exists: (key: string) => boolean

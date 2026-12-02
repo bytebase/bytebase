@@ -104,7 +104,6 @@ type legacyMaskingRulePolicy struct {
 		ID           string          `json:"id"`
 		Condition    json.RawMessage `json:"condition"`
 		SemanticType string          `json:"semanticType"`
-		Algorithm    json.RawMessage `json:"algorithm"`
 	} `json:"rules"`
 }
 
@@ -143,6 +142,8 @@ type migration3_25_4State struct {
 	levels          []*storepb.CatalogTagSetting_Level
 	allowedValues   []string
 
+	// usesDefaultPartial is set when a migrated catalog attaches the v0
+	// default-partial semantic type.
 	usesDefaultPartial bool
 }
 
@@ -184,13 +185,6 @@ func migrate3_25_4Workspace(ctx context.Context, conn *sql.Conn, workspace strin
 	maskingRules, err := listLegacyMaskingRules(ctx, tx, workspace)
 	if err != nil {
 		return err
-	}
-	for _, row := range maskingRules {
-		for _, rule := range row.policy.Rules {
-			if rule.SemanticType == legacyDefaultPartialSemanticTypeID {
-				state.usesDefaultPartial = true
-			}
-		}
 	}
 
 	if err := migrateDatabaseCatalogs(ctx, tx, workspace, projectConfigs, state); err != nil {
@@ -776,17 +770,6 @@ func (s *migration3_25_4State) migrateMaskingRulePolicy(legacy legacyMaskingRule
 		id := legacyRule.ID
 		if id == "" {
 			id = uuid.NewString()
-		}
-
-		if len(legacyRule.Algorithm) > 0 {
-			algorithm, err := decodeLegacyAlgorithm(legacyRule.Algorithm)
-			if err != nil {
-				return nil, errors.Wrapf(err, "failed to decode algorithm of rule %q", legacyRule.ID)
-			}
-			if algorithm.GetMask() != nil {
-				policy.Rules = append(policy.Rules, &storepb.MaskingRulePolicy_MaskingRule{Id: id, Condition: condition, Algorithm: algorithm})
-				continue
-			}
 		}
 
 		switch legacyRule.SemanticType {

@@ -1,10 +1,11 @@
-import { cloneDeep } from "lodash-es";
-import { Plus, ShieldCheck } from "lucide-react";
+import { ConnectError } from "@connectrpc/connect";
+import { Loader2, Plus, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import { PermissionGuard } from "@/components/PermissionGuard";
+import { Alert } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -14,11 +15,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { FeatureModal } from "@/components/ui/feature-modal";
-import { FormField } from "@/components/ui/form";
+import { FormField, FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { useCatalogTags } from "@/hooks/useCatalogTags";
 import { useDatabaseCatalog } from "@/hooks/useDatabaseCatalog";
-import { updateDatabaseTags } from "@/lib/column-data-table/utils";
+import {
+  mutateDatabaseCatalog,
+  updateDatabaseTags,
+} from "@/lib/column-data-table/utils";
 import {
   MARK_SENSITIVE_DATA_PRODUCT_INTRO,
   useProductIntro,
@@ -51,6 +55,7 @@ import {
   instanceV1MaskingForNoSQL,
 } from "@/utils";
 import {
+  type CatalogTagsUpdate,
   CustomTagSelect,
   LevelTagSelect,
   useCatalogTagFeature,
@@ -177,37 +182,35 @@ const itemKey = (item: MaskData) => {
   return getMaskDataIdentifier(item);
 };
 
-// Applies change to the item's target inside a copy of the catalog, so the
-// cached catalog stays untouched until the server accepts the update.
-const updateItemTarget = async (
-  catalog: DatabaseCatalog,
+// Applies change to the item's target in the latest stored catalog.
+const updateItemTarget = (
+  database: string,
   item: MaskData,
   change: {
     semanticTypeId?: string;
     level?: number;
   }
-) => {
-  const pending = cloneDeep(catalog);
-  const target = flattenSensitiveColumnList(pending).find(
-    (candidate) => itemKey(candidate) === itemKey(item)
-  )?.target;
-  if (!target) {
-    return;
-  }
-  if ("tags" in target) {
-    let tags: CatalogTags = target.tags;
-    if (change.semanticTypeId !== undefined && !item.disableSemanticType) {
-      tags = withSemanticTypeTag(tags, change.semanticTypeId);
+) =>
+  mutateDatabaseCatalog(database, (pending) => {
+    const target = flattenSensitiveColumnList(pending).find(
+      (candidate) => itemKey(candidate) === itemKey(item)
+    )?.target;
+    if (!target) {
+      return false;
     }
-    if (change.level !== undefined) {
-      tags = withLevelTag(tags, change.level);
+    if ("tags" in target) {
+      let tags: CatalogTags = target.tags;
+      if (change.semanticTypeId !== undefined && !item.disableSemanticType) {
+        tags = withSemanticTypeTag(tags, change.semanticTypeId);
+      }
+      if (change.level !== undefined) {
+        tags = withLevelTag(tags, change.level);
+      }
+      target.tags = tags;
+    } else if (change.semanticTypeId !== undefined) {
+      target.semanticType = change.semanticTypeId;
     }
-    target.tags = tags;
-  } else if (change.semanticTypeId !== undefined) {
-    target.semanticType = change.semanticTypeId;
-  }
-  await useAppStore.getState().updateDatabaseCatalog(pending);
-};
+  });
 
 export function DatabaseCatalogPanel({ database }: { database: Database }) {
   const { t } = useTranslation();
@@ -250,6 +253,8 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
   const [pendingDeleteItem, setPendingDeleteItem] = useState<MaskData | null>(
     null
   );
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   useEffect(() => {
     setSearchText("");
@@ -258,6 +263,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
     setShowMarkSensitiveDataSheet(false);
     setShowGrantAccessDialog(false);
     setPendingDeleteItem(null);
+    setDeleteError("");
   }, [database.name]);
 
   const columnList = useMemo(
@@ -301,12 +307,15 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
   };
 
   const handleDelete = async (item: MaskData) => {
+    await updateItemTarget(database.name, item, {
+      semanticTypeId: "",
+      level: 0,
+    });
     setCheckedColumnList((current) =>
       current.filter(
         (selectedColumn) => itemKey(selectedColumn) !== itemKey(item)
       )
     );
-    await updateItemTarget(catalog, item, { semanticTypeId: "", level: 0 });
     pushNotification({
       module: "bytebase",
       style: "SUCCESS",
@@ -318,7 +327,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
     item: MaskData,
     semanticTypeId: string
   ) => {
-    await updateItemTarget(catalog, item, { semanticTypeId });
+    await updateItemTarget(database.name, item, { semanticTypeId });
     pushNotification({
       module: "bytebase",
       style: "SUCCESS",
@@ -327,7 +336,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
   };
 
   const handleLevelChange = async (item: MaskData, level: number) => {
-    await updateItemTarget(catalog, item, { level });
+    await updateItemTarget(database.name, item, { level });
     pushNotification({
       module: "bytebase",
       style: "SUCCESS",
@@ -335,10 +344,10 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
     });
   };
 
-  const handleDatabaseTagsChange = async (tags: CatalogTags) => {
+  const handleDatabaseTagsChange = async (update: CatalogTagsUpdate) => {
     await updateDatabaseTags({
       database: database.name,
-      tags: () => tags,
+      tags: update,
       notification: t("common.updated"),
     });
   };
@@ -374,13 +383,28 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
     }
   };
 
-  const handleDeleteConfirmed = async () => {
-    if (!pendingDeleteItem) {
+  const closeDeleteDialog = () => {
+    if (deleting) {
       return;
     }
-    const item = pendingDeleteItem;
     setPendingDeleteItem(null);
-    await handleDelete(item);
+    setDeleteError("");
+  };
+
+  const handleDeleteConfirmed = async () => {
+    if (!pendingDeleteItem || deleting) {
+      return;
+    }
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await handleDelete(pendingDeleteItem);
+      setPendingDeleteItem(null);
+    } catch (error) {
+      setDeleteError(ConnectError.from(error).rawMessage);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -389,12 +413,12 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
 
       <section
         aria-labelledby="database-catalog-tags-title"
-        className="flex flex-col gap-y-2"
+        className="flex flex-col gap-y-4"
       >
-        <div className="flex flex-col">
+        <div className="flex flex-col gap-y-2">
           <h3
             id="database-catalog-tags-title"
-            className="text-base font-medium text-main"
+            className="text-base font-semibold text-main"
           >
             {t("database.catalog-tags.database-tags")}
           </h3>
@@ -403,23 +427,34 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
           </p>
         </div>
         <div className="flex flex-wrap items-start gap-4">
-          <FormField title={t("database.catalog-tags.level")}>
+          <FormField>
+            <FormLabel htmlFor="database-catalog-level">
+              {t("database.catalog-tags.level")}
+            </FormLabel>
             <LevelTagSelect
+              id="database-catalog-level"
+              size="md"
               tags={catalog?.tags}
               readonly={!canEditTags}
               onChange={handleDatabaseTagsChange}
             />
           </FormField>
-          {customTags.map((tag) => (
-            <FormField key={tag.key} title={tag.title || tag.key}>
-              <CustomTagSelect
-                tag={tag}
-                tags={catalog?.tags}
-                readonly={!canEditTags}
-                onChange={handleDatabaseTagsChange}
-              />
-            </FormField>
-          ))}
+          {customTags.map((tag) => {
+            const id = `database-catalog-tag-${tag.key}`;
+            return (
+              <FormField key={tag.key}>
+                <FormLabel htmlFor={id}>{tag.title || tag.key}</FormLabel>
+                <CustomTagSelect
+                  id={id}
+                  size="md"
+                  tag={tag}
+                  tags={catalog?.tags}
+                  readonly={!canEditTags}
+                  onChange={handleDatabaseTagsChange}
+                />
+              </FormField>
+            );
+          })}
         </div>
       </section>
 
@@ -428,6 +463,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
           <Input
             value={searchText}
             onChange={(event) => setSearchText(event.target.value)}
+            aria-label={t("common.search")}
             placeholder={t("common.search")}
             className="w-full max-w-sm"
           />
@@ -480,7 +516,11 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
                       clickable={false}
                     />
                   )}
-                  {t("settings.sensitive-data.grant-access")}
+                  {checkedColumnList.length > 0
+                    ? t("settings.sensitive-data.grant-access-count", {
+                        count: checkedColumnList.length,
+                      })
+                    : t("settings.sensitive-data.grant-access")}
                 </Button>
               )}
             </PermissionGuard>
@@ -535,7 +575,7 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
         open={pendingDeleteItem !== null}
         onOpenChange={(open) => {
           if (!open) {
-            setPendingDeleteItem(null);
+            closeDeleteDialog();
           }
         }}
       >
@@ -554,19 +594,27 @@ export function DatabaseCatalogPanel({ database }: { database: Database }) {
               </div>
             ) : null}
           </div>
+          {deleteError && (
+            <Alert variant="error" className="mt-4">
+              {deleteError}
+            </Alert>
+          )}
           <AlertDialogFooter>
             <Button
               type="button"
               appearance="outline"
-              onClick={() => setPendingDeleteItem(null)}
+              disabled={deleting}
+              onClick={closeDeleteDialog}
             >
               {t("common.cancel")}
             </Button>
             <Button
               type="button"
               variant="destructive"
+              disabled={deleting}
               onClick={() => void handleDeleteConfirmed()}
             >
+              {deleting && <Loader2 className="size-4 animate-spin" />}
               {t("common.delete")}
             </Button>
           </AlertDialogFooter>

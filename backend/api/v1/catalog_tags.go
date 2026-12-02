@@ -161,15 +161,15 @@ func (r *removedCatalogTags) empty() bool {
 	return len(r.semanticTypes) == 0 && len(r.levels) == 0 && len(r.customValues) == 0
 }
 
-// inUse returns a description of each removed definition that config still
-// attaches.
+// inUse adds to used a description of each removed definition that config
+// still attaches.
 func (r *removedCatalogTags) inUse(config *storepb.DatabaseConfig, used map[string]bool) {
 	checkTags := func(tags map[string]*storepb.TagValue) {
 		for key, value := range tags {
 			switch key {
 			case masker.SemanticTypeTagKey:
 				if r.semanticTypes[value.GetStringValue()] {
-					used["semantic type "+value.GetStringValue()] = true
+					used[fmt.Sprintf("semantic type %q", value.GetStringValue())] = true
 				}
 			case masker.LevelTagKey:
 				if r.levels[value.GetIntValue()] {
@@ -181,9 +181,9 @@ func (r *removedCatalogTags) inUse(config *storepb.DatabaseConfig, used map[stri
 					continue
 				}
 				if values == nil {
-					used["custom tag "+key] = true
+					used[fmt.Sprintf("custom tag %q", key)] = true
 				} else if values[value.GetStringValue()] {
-					used["custom tag "+key+" value "+value.GetStringValue()] = true
+					used[fmt.Sprintf("custom tag %q value %q", key, value.GetStringValue())] = true
 				}
 			}
 		}
@@ -194,7 +194,7 @@ func (r *removedCatalogTags) inUse(config *storepb.DatabaseConfig, used map[stri
 			return
 		}
 		if r.semanticTypes[objectSchema.GetSemanticType()] {
-			used["semantic type "+objectSchema.GetSemanticType()] = true
+			used[fmt.Sprintf("semantic type %q", objectSchema.GetSemanticType())] = true
 		}
 		for _, child := range objectSchema.GetStructKind().GetProperties() {
 			checkObjectSchema(child)
@@ -274,6 +274,9 @@ func validateCatalogTags(config *storepb.DatabaseConfig, setting *storepb.Catalo
 					return errors.Errorf("%s: tag %q must be a defined semantic type ID", scope, key)
 				}
 			case masker.LevelTagKey:
+				if maxLevel == 0 {
+					return errors.Errorf("%s: tag %q cannot be set because no sensitivity levels are defined", scope, key)
+				}
 				level, ok := value.GetValue().(*storepb.TagValue_IntValue)
 				if !ok || level.IntValue < 1 || level.IntValue > maxLevel {
 					return errors.Errorf("%s: tag %q must be an integer level between 1 and %d", scope, key, maxLevel)

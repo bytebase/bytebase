@@ -2,6 +2,10 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { Alert } from "@/components/ui/alert";
+import {
+  maskingAlgorithmLabelKey,
+  summarizeMaskingAlgorithm,
+} from "@/lib/sensitive-data/maskingAlgorithm";
 import { useAppStore } from "@/stores/app";
 import {
   assertCurrentContext,
@@ -9,10 +13,6 @@ import {
   waitForTarget,
 } from "../logic/draftHandoff";
 import { resolveAgentHandoffRoute } from "../logic/handoff";
-import {
-  maskingAlgorithmLabelKey,
-  summarizeMaskingAlgorithm,
-} from "../logic/maskingAlgorithm";
 import {
   consumeMaskingRuleDraft,
   getMaskingRuleDraftSource,

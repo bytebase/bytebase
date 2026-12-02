@@ -280,7 +280,11 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DATA_CLASSIFICATION); err != nil {
 			return nil, connect.NewError(connect.CodePermissionDenied, err)
 		}
-		payload, err := catalogTagSettingFromRequest(request.Msg.Setting.Value.GetCatalogTags())
+		catalogTags := request.Msg.Setting.Value.GetCatalogTags()
+		if catalogTags == nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("catalog tags setting is required"))
+		}
+		payload, err := catalogTagSettingFromRequest(catalogTags)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		}

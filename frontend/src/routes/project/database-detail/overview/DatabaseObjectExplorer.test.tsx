@@ -386,12 +386,12 @@ describe("DatabaseObjectExplorer", () => {
     render();
     await flush();
 
-    const ordersRow = Array.from(container.querySelectorAll("td"))
+    const ordersButton = Array.from(container.querySelectorAll("td"))
       .find((cell) => cell.textContent === "orders")
-      ?.closest("tr");
-    expect(ordersRow).toBeTruthy();
+      ?.querySelector("button");
+    expect(ordersButton).toBeTruthy();
 
-    clickElement(ordersRow as HTMLTableRowElement);
+    clickElement(ordersButton as HTMLButtonElement);
     await flush();
 
     const latestSheetProps = mocks.sheetProps.at(-1);

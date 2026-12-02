@@ -15,7 +15,6 @@ export * from "./oauth";
 export * from "./plan";
 export * from "./release";
 export * from "./rollout";
-export * from "./semanticTypes";
 export * from "./setting";
 export * from "./sqlEditor";
 export * from "./sqlReview";

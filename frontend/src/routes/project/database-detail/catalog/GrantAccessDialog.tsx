@@ -531,8 +531,6 @@ export function GrantAccessDialog({
         </DialogContent>
       </Dialog>
 
-      {/* Feature paywall — shared FeatureModal so the dialog content is
-          driven by the subscription dynamic feature copy + plan info. */}
       <FeatureModal
         open={showFeatureModal}
         feature={PlanFeature.FEATURE_DATA_MASKING}

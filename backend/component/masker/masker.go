@@ -695,7 +695,10 @@ type InnerOuterMasker struct {
 
 func (m *InnerOuterMasker) Equal(other Masker) bool {
 	if otherInnerOuterMasker, ok := other.(*InnerOuterMasker); ok {
-		return otherInnerOuterMasker.maskerType == m.maskerType && otherInnerOuterMasker.prefixLen == m.prefixLen && otherInnerOuterMasker.suffixLen == m.suffixLen
+		return otherInnerOuterMasker.maskerType == m.maskerType &&
+			otherInnerOuterMasker.prefixLen == m.prefixLen &&
+			otherInnerOuterMasker.suffixLen == m.suffixLen &&
+			otherInnerOuterMasker.substitution == m.substitution
 	}
 	return false
 }

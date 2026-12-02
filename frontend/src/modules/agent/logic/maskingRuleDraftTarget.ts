@@ -1,4 +1,4 @@
-import type { MaskingDraftAlgorithm } from "./maskingAlgorithm";
+import type { MaskingDraftAlgorithm } from "@/lib/sensitive-data/maskingAlgorithm";
 import type {
   MaskingRuleDraft,
   MaskingRuleDraftContext,

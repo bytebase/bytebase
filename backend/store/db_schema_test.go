@@ -249,6 +249,43 @@ func TestUpdateDBSchemaBeforeFirstSync(t *testing.T) {
 	require.NotNil(t, schema.GetSchemaMetadata("public").GetTable("t"))
 }
 
+// TestForEachDatabaseConfigSkipsDeleted keeps soft-deleted databases and
+// instances from blocking the removal of a tag definition they still attach.
+func TestForEachDatabaseConfigSkipsDeleted(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, `
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default'), ('instance-b', 'default');
+	`)
+	ctx, s := fixture.ctx, fixture.store
+
+	levels := map[[2]string]int32{
+		{"instance-a", "live"}:    1,
+		{"instance-a", "deleted"}: 2,
+		{"instance-b", "live"}:    3,
+	}
+	for key, level := range levels {
+		_, err := s.UpsertDatabase(ctx, &store.DatabaseMessage{
+			ProjectID:    "default",
+			InstanceID:   key[0],
+			DatabaseName: key[1],
+			Metadata:     &storepb.DatabaseMetadata{},
+		})
+		require.NoError(t, err)
+		require.NoError(t, s.UpdateDBSchema(ctx, key[0], key[1], &store.UpdateDBSchemaMessage{Config: &storepb.DatabaseConfig{Tags: levelTag(level)}}))
+	}
+	_, err := fixture.db.ExecContext(ctx, `
+		UPDATE db SET deleted = TRUE WHERE instance = 'instance-a' AND name = 'deleted';
+		UPDATE instance SET deleted = TRUE WHERE resource_id = 'instance-b';
+	`)
+	require.NoError(t, err)
+
+	var visited []int32
+	require.NoError(t, s.ForEachDatabaseConfig(ctx, "default", func(config *storepb.DatabaseConfig) {
+		visited = append(visited, config.GetTags()["bb.level"].GetIntValue())
+	}))
+	require.Equal(t, []int32{1}, visited)
+}
+
 func levelTag(level int32) map[string]*storepb.TagValue {
 	return map[string]*storepb.TagValue{"bb.level": {Value: &storepb.TagValue_IntValue{IntValue: level}}}
 }

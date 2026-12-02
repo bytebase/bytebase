@@ -203,13 +203,12 @@
       "resume": "Resume queue"
     },
     "handoff": {
-      "open-data-classification": "Open data classification settings",
+      "open-catalog-tags": "Open catalog tag settings",
       "open-database-catalog": "Open column settings",
       "open-global-masking": "Open masking settings",
       "open-issue": "Open issue",
       "open-project-instances": "Open project instances",
       "open-project-masking-exemptions": "Open project masking exemptions",
-      "open-semantic-types": "Open semantic type settings",
       "review-database-changes": "Review database changes",
       "review-issue-plan": "Review plan",
       "review-project-issues": "Review project issues",
@@ -1233,7 +1232,7 @@
     "all": "All databases",
     "catalog-tags": {
       "database-tags": "Database tags",
-      "database-tags-description": "Tags attached to the database apply to every schema, table, and column in it.",
+      "database-tags-description": "A level set on the database counts toward the effective level of every schema, table, and column in it.",
       "effective-level": "Effective",
       "effective-level-description": "The highest level attached to this object or to any object that contains it. Masking rules match this level.",
       "level": "Level",
@@ -3896,6 +3895,7 @@
         "description": "Workspace labels with a fixed set of values, such as a data classification. Masking rules don't read them.",
         "edit": "Edit custom tag",
         "key-description": "Catalogs store values under this key. It can't be changed after the tag is created.",
+        "key-placeholder": "classification",
         "remove-value": "Remove {{value}}",
         "title": "Custom Tags"
       },
@@ -3906,10 +3906,10 @@
       "error": {
         "id-duplicate": "Another semantic type uses this ID",
         "id-required": "ID is required",
-        "id-reserved": "IDs starting with \"bb.\" are reserved for built-in types",
+        "id-reserved": "IDs starting with “bb.” are reserved for built-in types",
         "image-too-large": "The image must be at most 2 MiB",
         "key-duplicate": "Another custom tag uses this key",
-        "key-invalid": "A key can't contain \".\" or be \"bb\"",
+        "key-invalid": "A key can't contain “.” or be “bb”",
         "key-required": "Key is required",
         "values-required": "Add at least one value"
       },
@@ -3927,7 +3927,9 @@
         "description": "The kind of data a column holds, such as an email address. Built-in types are read-only.",
         "edit": "Edit semantic type",
         "icon-description": "An emoji, or an image of at most 2 MiB.",
-        "id-description": "Columns and masking rules refer to the type by this ID. It can't be changed after the type is created, and IDs starting with \"bb.\" are reserved."
+        "id-description": "Columns and masking rules refer to the type by this ID. It can't be changed after the type is created, and IDs starting with “bb.” are reserved.",
+        "id-placeholder": "employee_id",
+        "sheet-description": "The kind of data a column holds, such as an email address."
       },
       "upload-image": "Upload image"
     },
@@ -4443,20 +4445,17 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "Add algorithm",
         "default-partial-mask": {
-          "description": "Keeps the middle of the value and masks the start and end. For example, \"address\" becomes \"**dre**\".",
+          "description": "Keeps the middle of the value and masks the start and end. For example, “address” becomes “**dre**”.",
           "self": "Partial mask"
         },
-        "edit": "Edit algorithm",
         "error": {
           "algorithm-required": "Choose a masking algorithm",
           "length-invalid": "Prefix and suffix lengths must be whole numbers of 0 or more",
-          "salt-required": "Salt is required",
           "slice-invalid-number": "Slice start or end is not a valid number",
           "slice-overlap": "The slice range cannot overlap",
           "slice-required": "Slice is required",
-          "substitution-length": "Substitution should be less than 16 bytes",
+          "substitution-length": "Substitution must be at most 16 bytes",
           "substitution-required": "Substitution is required"
         },
         "full-mask": {
@@ -4466,16 +4465,17 @@
         },
         "inner-outer-mask": {
           "inner-label": "Inner mask masks the interior part of a string. The prefix and suffix represent the unmasked parts of the data.",
-          "inner-mask": "Inner Mask",
+          "inner-mask": "Inner mask",
           "outer-label": "Outer mask masks the left and right ends of a string. The prefix and suffix represent the masked parts of the data.",
-          "outer-mask": "Outer Mask",
-          "prefix-length": "Prefix Length",
+          "outer-mask": "Outer mask",
+          "prefix-length": "Prefix length",
           "self": "Inner / Outer mask",
-          "suffix-length": "Suffix Length",
-          "type": "Mask Type"
+          "suffix-length": "Suffix length",
+          "type": "Mask type"
         },
         "range-mask": {
           "label": "Range mask will replace the original value from start index to end index (end not included) with the substitution. The index starts from 0.",
+          "remove-slice": "Remove slice {{index}}",
           "self": "Range mask",
           "slice-end": "Slice end",
           "slice-start": "Slice start",
@@ -4488,11 +4488,8 @@
         "select": "Select algorithm",
         "sha256-mask": {
           "salt": "Salt",
-          "salt-label": "Salt is used to generate a hash from the original value.",
+          "salt-label": "Bytebase hashes each value with this salt.",
           "self": "SHA-256 mask"
-        },
-        "table": {
-          "masking-type": "Masking Type"
         }
       },
       "apply-masking": "Apply masking",
@@ -4520,11 +4517,14 @@
         "save-rule": "Save rule"
       },
       "grant-access": "Grant Access",
+      "grant-access-count": "Grant Access ({{count}})",
       "mark-sensitive-data": "Mark sensitive data",
-      "mark-sensitive-data-description": "Choose columns whose values should be hidden in query results.",
+      "mark-sensitive-data-description": "Attach a semantic type or sensitivity level to columns. Masking rules decide whether matching columns are masked.",
       "never-expires": "Never expires",
-      "remove-sensitive-column-tips": "Expose this column?",
+      "remove-sensitive-column-tips": "Remove sensitive tags from this column?",
+      "select-item": "Select {{name}}",
       "semantic-type-description": "Semantic types group columns representing the same kind of data so Bytebase can apply consistent masking.",
+      "semantic-type-or-level-required": "Choose a semantic type or a level.",
       "semantic-types": {
         "error": {
           "title-required": "Title is required"
@@ -4562,7 +4562,6 @@
       "catalog-tags": "Catalog Tags",
       "custom-roles": "Custom Roles",
       "data-access": "Data Access",
-      "data-classification": "Data Classification",
       "export-destinations": "Export Destinations",
       "general": "General",
       "global-masking": "Global Masking",

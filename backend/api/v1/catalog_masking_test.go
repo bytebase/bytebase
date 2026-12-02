@@ -85,7 +85,8 @@ func TestGetFirstSemanticTypeInPath(t *testing.T) {
 					},
 				},
 			},
-			want: "st-c",
+			// The tag on the array masks its items whole, as masking does.
+			want: "st-b",
 		},
 		{
 			nodes: []base.SelectorNode{

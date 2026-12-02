@@ -228,9 +228,7 @@ func parseMaskingRulesChange(body map[string]any, workspace, link string) (*mask
 }
 
 // checkMaskingRules refuses what the handler would refuse or fail on, so the
-// user is never asked about a write that cannot happen. It also refuses two
-// rules with one id, which the handler stores but the console cannot edit: it
-// finds a rule by its id.
+// user is never asked about a write that cannot happen.
 func checkMaskingRules(rules []*v1pb.MaskingRulePolicy_MaskingRule) error {
 	ids := make(map[string]bool, len(rules))
 	for i, rule := range rules {

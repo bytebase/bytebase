@@ -1577,6 +1577,8 @@ describe("ExprEditor", () => {
     ).toBeNull();
     expect(container.textContent).toContain("@is_set");
     expect(container.querySelector("svg.lucide-trash-2")).not.toBeNull();
+    // The delete action sits beside the operator, not after an empty slot.
+    expect(container.querySelector(".basis-48")).toBeNull();
     expect(onUpdate).not.toHaveBeenCalled();
 
     unmount();

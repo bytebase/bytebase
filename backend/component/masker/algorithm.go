@@ -43,7 +43,7 @@ func ForAlgorithm(algorithm *storepb.MaskingAlgorithm) (Masker, error) {
 func ValidateAlgorithm(algorithm *storepb.MaskingAlgorithm) error {
 	switch m := algorithm.GetMask().(type) {
 	case nil:
-		return errors.New("algorithm is required; use unmasked to leave matched columns unmasked")
+		return errors.New("algorithm is required; use reveal to leave matched columns unmasked")
 	case *storepb.MaskingAlgorithm_FullMask_:
 		if len(m.FullMask.GetSubstitution()) > maxFullMaskSubstitutionBytes {
 			return errors.Errorf("full mask substitution must be at most %d bytes", maxFullMaskSubstitutionBytes)

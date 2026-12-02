@@ -1271,10 +1271,6 @@ function ConditionRow({
       <Trash2 className="size-4" />
     </Button>
   );
-  const valueInput = !isPresenceOperator(expr.operator) && (
-    <ValueInput expr={expr} groupPath={groupPath} operandIndex={operandIndex} />
-  );
-
   return (
     <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
       <FactorSelect
@@ -1287,10 +1283,20 @@ function ConditionRow({
         groupPath={groupPath}
         operandIndex={operandIndex}
       />
-      <div className="flex min-w-0 max-w-sm flex-1 basis-48 items-center gap-2">
-        <div className="min-w-0 flex-1">{valueInput}</div>
-        {deleteButton}
-      </div>
+      {isPresenceOperator(expr.operator) ? (
+        deleteButton
+      ) : (
+        <div className="flex min-w-0 max-w-sm flex-1 basis-48 items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <ValueInput
+              expr={expr}
+              groupPath={groupPath}
+              operandIndex={operandIndex}
+            />
+          </div>
+          {deleteButton}
+        </div>
+      )}
     </div>
   );
 }

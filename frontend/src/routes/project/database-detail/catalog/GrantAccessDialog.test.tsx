@@ -60,10 +60,6 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
-vi.mock("@/lib/sensitive-data/components-utils", () => ({
-  getLevelOptions: () => [],
-}));
-
 vi.mock("@/lib/sensitive-data/exemptionDataUtils", () => ({
   rewriteResourceDatabase: vi.fn((expression: string) => expression),
 }));
@@ -278,7 +274,6 @@ vi.mock("@/stores/app", () => ({
       getState: () => ({
         getOrFetchPolicyByParentAndType: mocks.getOrFetchPolicyByParentAndType,
         upsertPolicy: mocks.upsertPolicy,
-        getCatalogTagSetting: () => ({ levels: [], semanticTypes: [] }),
         getOrFetchSettingByName: async () => undefined,
         hasFeature: () => mocks.featureToRef().value,
       }),

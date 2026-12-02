@@ -400,7 +400,7 @@ beforeEach(async () => {
 });
 
 describe("TableMetadataTable", () => {
-  test("opens table detail when clicking a row", async () => {
+  test("opens table detail from the table name button", async () => {
     const onRowClick = vi.fn();
     const { container, render, unmount } = renderIntoContainer(
       createElement(TableMetadataTable, {
@@ -423,12 +423,13 @@ describe("TableMetadataTable", () => {
     render();
     await flush();
 
-    const row = Array.from(container.querySelectorAll("tr")).find((row) =>
-      row.textContent?.includes("audit")
+    const nameButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "audit"
     );
-    expect(row).not.toBeNull();
+    expect(nameButton?.getAttribute("type")).toBe("button");
+    expect(nameButton?.closest("tr")?.getAttribute("role")).toBeNull();
 
-    click(row as HTMLElement);
+    click(nameButton as HTMLElement);
     await flush();
 
     expect(onRowClick).toHaveBeenCalledTimes(1);
@@ -470,9 +471,11 @@ describe("TableMetadataTable", () => {
       })
     );
     const { tableCatalog } = mocks.updateTableCatalog.mock.calls[0][0] as {
-      tableCatalog: { tags: Parameters<typeof getLevelTag>[0] };
+      tableCatalog: (current: { tags: Parameters<typeof getLevelTag>[0] }) => {
+        tags: Parameters<typeof getLevelTag>[0];
+      };
     };
-    expect(getLevelTag(tableCatalog.tags)).toBe(2);
+    expect(getLevelTag(tableCatalog({ tags: {} }).tags)).toBe(2);
     expect(onRowClick).not.toHaveBeenCalled();
     expect(mocks.getOrFetchSettingByName).toHaveBeenCalledWith(
       Setting_SettingName.CATALOG_TAGS,

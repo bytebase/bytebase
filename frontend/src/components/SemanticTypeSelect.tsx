@@ -15,8 +15,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { ControlSize } from "@/components/ui/styles.stylex";
 import { Tooltip } from "@/components/ui/tooltip";
-import { useSemanticTypes } from "@/hooks/useSemanticTypes";
+import { useCatalogTags } from "@/hooks/useCatalogTags";
 import { cn } from "@/lib/utils";
 import type { CatalogTagSetting_SemanticType } from "@/types/proto-es/v1/setting_service_pb";
 
@@ -88,6 +89,7 @@ export function SemanticTypeSelect({
   onValueChange,
   placeholder,
   semanticTypeList,
+  size,
   value,
 }: {
   "aria-describedby"?: string;
@@ -100,10 +102,11 @@ export function SemanticTypeSelect({
   onValueChange: (value: string) => void;
   placeholder?: string;
   semanticTypeList?: CatalogTagSetting_SemanticType[];
+  size?: ControlSize;
   value: string;
 }) {
   const { t } = useTranslation();
-  const { semanticTypes: workspaceSemanticTypes } = useSemanticTypes();
+  const { semanticTypes: workspaceSemanticTypes } = useCatalogTags();
   const semanticTypes = semanticTypeList ?? workspaceSemanticTypes;
   const selectedSemanticType = semanticTypes.find(
     (semanticType) => semanticType.id === value
@@ -129,6 +132,7 @@ export function SemanticTypeSelect({
         aria-describedby={ariaDescribedBy}
         aria-invalid={ariaInvalid}
         aria-label={ariaLabel}
+        size={size}
         className={className}
       >
         <SelectValue placeholder={selectPlaceholder}>
@@ -161,7 +165,7 @@ export function SemanticTypePicker({
   testId: string;
 }) {
   const { t } = useTranslation();
-  const { semanticTypes } = useSemanticTypes();
+  const { semanticTypes } = useCatalogTags();
   const [open, setOpen] = useState(false);
   const [searchText, setSearchText] = useState("");
 

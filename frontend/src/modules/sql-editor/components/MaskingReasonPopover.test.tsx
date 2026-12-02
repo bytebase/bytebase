@@ -47,16 +47,9 @@ vi.mock("@/types/proto-es/v1/subscription_service_pb", () => ({
 vi.mock("@/components/ui/button", () => ({
   Button: ({
     children,
-    onClick,
-    disabled,
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    disabled?: boolean;
-  }) => (
-    <button disabled={disabled} onClick={onClick} data-testid="jit-button">
-      {children}
-    </button>
+    ...props
+  }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+    <button {...props}>{children}</button>
   ),
 }));
 
@@ -171,16 +164,28 @@ afterEach(() => {
 });
 
 describe("MaskingReasonPopover", () => {
-  test("renders popover trigger with eye-off icon", () => {
+  test("renders a labeled button trigger that reports clicks without bubbling", () => {
+    const onClick = vi.fn();
+    const onTableClick = vi.fn();
     const { container, render, unmount } = renderIntoContainer(
-      <MaskingReasonPopover reason={makeReason()} />
+      <div onClick={onTableClick}>
+        <MaskingReasonPopover reason={makeReason()} onClick={onClick} />
+      </div>
     );
     render();
 
-    // Trigger should be present
-    expect(
-      container.querySelector("[data-testid='popover-trigger']")
-    ).not.toBeNull();
+    const button = container.querySelector(
+      "[data-testid='popover-trigger'] button"
+    ) as HTMLButtonElement;
+    expect(button.type).toBe("button");
+    expect(button.getAttribute("aria-label")).toBe("masking.reason.title");
+    expect(button.className).toContain("before:-inset-1.5");
+
+    act(() => {
+      button.click();
+    });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onTableClick).not.toHaveBeenCalled();
     unmount();
   });
 
@@ -239,7 +244,10 @@ describe("MaskingReasonPopover", () => {
     render();
 
     expect(container.textContent).toContain("Email");
-    expect(container.textContent).toContain("masking.reason.semantic-type");
+    const label = Array.from(container.querySelectorAll("span")).find(
+      (element) => element.textContent === "masking.reason.semantic-type:"
+    );
+    expect(label?.className).toBe("text-control-light");
     unmount();
   });
 
@@ -298,7 +306,7 @@ describe("MaskingReasonPopover", () => {
     );
     render();
 
-    const buttons = container.querySelectorAll("[data-testid='jit-button']");
+    const buttons = container.querySelectorAll("button");
     const jitBtn = Array.from(buttons).find((b) =>
       b.textContent?.includes("sql-editor.request-unmask")
     );
@@ -321,9 +329,9 @@ describe("MaskingReasonPopover", () => {
       container.querySelector("[data-testid='access-grant-drawer']")
     ).toBeNull();
 
-    const jitBtn = container.querySelector(
-      "[data-testid='jit-button']"
-    ) as HTMLButtonElement;
+    const jitBtn = Array.from(
+      container.querySelectorAll("[data-testid='popover-content'] button")
+    )[0] as HTMLButtonElement;
     expect(jitBtn).not.toBeNull();
     expect(jitBtn.textContent).toContain("sql-editor.request-unmask");
 

@@ -22,13 +22,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tooltip } from "@/components/ui/tooltip";
 import {
   createMaskingAlgorithm,
+  findMaskingAlgorithmProblem,
   getMaskingAlgorithmKind,
   MASKING_ALGORITHM_KINDS,
   type MaskingAlgorithmKind,
   maskingAlgorithmTitleKey,
-  validateMaskingAlgorithm,
 } from "@/lib/sensitive-data/maskingAlgorithm";
 import {
   type MaskingAlgorithm,
@@ -70,24 +71,45 @@ export function describeMaskingAlgorithm(
   }
 }
 
+// A cleared number input holds NaN until it is filled again, so the field
+// stays empty and the algorithm stays invalid instead of snapping to 0.
+const numberValue = (value: number) => (Number.isNaN(value) ? null : value);
+const parsedNumber = (value: number | null) => value ?? Number.NaN;
+
+// Identifier-like inputs: no spellcheck, autofill, or password-manager overlay.
+const literalInputProps = {
+  spellCheck: false,
+  autoComplete: "off",
+} as const;
+
 export function MaskingAlgorithmField({
+  id,
   algorithm,
   disabled,
   showError,
   onChange,
 }: {
+  // The ID of the algorithm select, for the caller's label.
+  id: string;
   algorithm: MaskingAlgorithm | undefined;
   disabled: boolean;
-  // Hides the validation message until the form has loaded.
+  // Hides validation until the caller decides the field has been visited.
   showError: boolean;
   onChange: (algorithm: MaskingAlgorithm) => void;
 }) {
   const { t } = useTranslation();
-  const kindId = useId();
-  const errorId = useId();
+  const fieldId = useId();
+  const errorId = `${fieldId}-error`;
+  const typeTitleId = `${fieldId}-type-title`;
   const kind = getMaskingAlgorithmKind(algorithm);
-  const error = validateMaskingAlgorithm(algorithm);
+  const problem = findMaskingAlgorithmProblem(algorithm);
   const mask = algorithm?.mask;
+  const invalid = (field: string) =>
+    showError && problem?.fields.includes(field) === true;
+  const invalidProps = (field: string) =>
+    invalid(field)
+      ? { "aria-invalid": true, "aria-describedby": errorId }
+      : { "aria-invalid": undefined, "aria-describedby": undefined };
 
   const update = (
     next: MessageInitShape<typeof MaskingAlgorithmSchema>["mask"]
@@ -98,9 +120,6 @@ export function MaskingAlgorithmField({
   return (
     <FormFieldGroup density="compact">
       <FormField>
-        <FormLabel htmlFor={kindId}>
-          {t("settings.sensitive-data.algorithms.table.masking-type")}
-        </FormLabel>
         <Select
           value={kind ?? ""}
           disabled={disabled}
@@ -111,10 +130,9 @@ export function MaskingAlgorithmField({
           }}
         >
           <SelectTrigger
-            id={kindId}
+            id={id}
             className="w-full max-w-sm"
-            aria-invalid={(showError && !kind) || undefined}
-            aria-describedby={showError && error ? errorId : undefined}
+            {...invalidProps("kind")}
           >
             <SelectValue
               placeholder={t("settings.sensitive-data.algorithms.select")}
@@ -150,19 +168,23 @@ export function MaskingAlgorithmField({
 
       {mask?.case === "fullMask" && (
         <FormField
-          title={t("settings.sensitive-data.algorithms.full-mask.substitution")}
+          title={
+            <FormLabel htmlFor={`${fieldId}-full-substitution`}>
+              {t("settings.sensitive-data.algorithms.full-mask.substitution")}
+            </FormLabel>
+          }
           description={t(
             "settings.sensitive-data.algorithms.full-mask.substitution-label"
           )}
         >
           <Input
+            id={`${fieldId}-full-substitution`}
             className="max-w-sm"
-            aria-label={t(
-              "settings.sensitive-data.algorithms.full-mask.substitution"
-            )}
             value={mask.value.substitution}
             disabled={disabled}
             placeholder="******"
+            {...literalInputProps}
+            {...invalidProps("substitution")}
             onChange={(event) =>
               update({
                 case: "fullMask",
@@ -179,84 +201,103 @@ export function MaskingAlgorithmField({
           description={t("settings.sensitive-data.algorithms.range-mask.label")}
         >
           <FormControlGroup>
-            {mask.value.slices.map((slice, index) => (
-              <FormControlRow key={index} className="flex-wrap">
-                <NumberInput
-                  className="w-24"
-                  aria-label={t(
-                    "settings.sensitive-data.algorithms.range-mask.slice-start"
-                  )}
-                  placeholder={t(
-                    "settings.sensitive-data.algorithms.range-mask.slice-start"
-                  )}
-                  value={slice.start}
-                  min={0}
-                  step={1}
-                  disabled={disabled}
-                  onValueChange={(value) =>
-                    updateSlices(
-                      mask.value.slices.map((item, i) =>
-                        i === index ? { ...item, start: value ?? 0 } : item
-                      )
-                    )
-                  }
-                />
-                <NumberInput
-                  className="w-24"
-                  aria-label={t(
-                    "settings.sensitive-data.algorithms.range-mask.slice-end"
-                  )}
-                  placeholder={t(
-                    "settings.sensitive-data.algorithms.range-mask.slice-end"
-                  )}
-                  value={slice.end}
-                  min={1}
-                  step={1}
-                  disabled={disabled}
-                  onValueChange={(value) =>
-                    updateSlices(
-                      mask.value.slices.map((item, i) =>
-                        i === index ? { ...item, end: value ?? 0 } : item
-                      )
-                    )
-                  }
-                />
-                <Input
-                  className="min-w-0 flex-1 basis-32"
-                  aria-label={t(
-                    "settings.sensitive-data.algorithms.range-mask.substitution"
-                  )}
-                  placeholder={t(
-                    "settings.sensitive-data.algorithms.range-mask.substitution"
-                  )}
-                  value={slice.substitution}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    updateSlices(
-                      mask.value.slices.map((item, i) =>
-                        i === index
-                          ? { ...item, substitution: event.target.value }
-                          : item
-                      )
-                    )
-                  }
-                />
-                <Button
-                  type="button"
-                  appearance="secondary"
-                  size="sm"
-                  aria-label={t("common.delete")}
-                  disabled={disabled || mask.value.slices.length === 1}
-                  onClick={() =>
-                    updateSlices(
-                      mask.value.slices.filter((_, i) => i !== index)
-                    )
-                  }
+            {mask.value.slices.map((slice, index) => {
+              const sliceId = `${fieldId}-slice-${index}`;
+              const field = (name: string) => `slices.${index}.${name}`;
+              const removeLabel = t(
+                "settings.sensitive-data.algorithms.range-mask.remove-slice",
+                { index: index + 1 }
+              );
+              const setSlice = (
+                patch: Partial<MaskingAlgorithm_RangeMask_Slice>
+              ) =>
+                updateSlices(
+                  mask.value.slices.map((item, i) =>
+                    i === index ? { ...item, ...patch } : item
+                  )
+                );
+              return (
+                <FormControlRow
+                  key={index}
+                  className="flex-wrap items-end gap-y-2"
                 >
-                  <Trash2 className="size-4" />
-                </Button>
-              </FormControlRow>
-            ))}
+                  <FormField>
+                    <FormLabel htmlFor={`${sliceId}-start`}>
+                      {t(
+                        "settings.sensitive-data.algorithms.range-mask.slice-start"
+                      )}
+                    </FormLabel>
+                    <NumberInput
+                      id={`${sliceId}-start`}
+                      className="w-24"
+                      value={numberValue(slice.start)}
+                      min={0}
+                      step={1}
+                      disabled={disabled}
+                      {...invalidProps(field("start"))}
+                      onValueChange={(value) =>
+                        setSlice({ start: parsedNumber(value) })
+                      }
+                    />
+                  </FormField>
+                  <FormField>
+                    <FormLabel htmlFor={`${sliceId}-end`}>
+                      {t(
+                        "settings.sensitive-data.algorithms.range-mask.slice-end"
+                      )}
+                    </FormLabel>
+                    <NumberInput
+                      id={`${sliceId}-end`}
+                      className="w-24"
+                      value={numberValue(slice.end)}
+                      min={1}
+                      step={1}
+                      disabled={disabled}
+                      {...invalidProps(field("end"))}
+                      onValueChange={(value) =>
+                        setSlice({ end: parsedNumber(value) })
+                      }
+                    />
+                  </FormField>
+                  <FormField className="min-w-0 flex-1 basis-32">
+                    <FormLabel htmlFor={`${sliceId}-substitution`}>
+                      {t(
+                        "settings.sensitive-data.algorithms.range-mask.substitution"
+                      )}
+                    </FormLabel>
+                    <Input
+                      id={`${sliceId}-substitution`}
+                      value={slice.substitution}
+                      disabled={disabled}
+                      {...literalInputProps}
+                      {...invalidProps(field("substitution"))}
+                      onChange={(event) =>
+                        setSlice({ substitution: event.target.value })
+                      }
+                    />
+                  </FormField>
+                  <Tooltip
+                    content={removeLabel}
+                    render={
+                      <Button
+                        appearance="secondary"
+                        size="sm"
+                        className="relative after:absolute after:-inset-1"
+                        aria-label={removeLabel}
+                        disabled={disabled || mask.value.slices.length === 1}
+                        onClick={() =>
+                          updateSlices(
+                            mask.value.slices.filter((_, i) => i !== index)
+                          )
+                        }
+                      />
+                    }
+                  >
+                    <Trash2 className="size-4" />
+                  </Tooltip>
+                </FormControlRow>
+              );
+            })}
             <Button
               type="button"
               appearance="outline"
@@ -265,7 +306,7 @@ export function MaskingAlgorithmField({
               disabled={disabled}
               onClick={() => {
                 const last = mask.value.slices.at(-1);
-                const start = last?.end ?? 0;
+                const start = last && Number.isInteger(last.end) ? last.end : 0;
                 updateSlices([
                   ...mask.value.slices,
                   create(MaskingAlgorithm_RangeMask_SliceSchema, {
@@ -285,19 +326,23 @@ export function MaskingAlgorithmField({
 
       {mask?.case === "sha256Mask" && (
         <FormField
-          title={t("settings.sensitive-data.algorithms.sha256-mask.salt")}
+          title={
+            <FormLabel htmlFor={`${fieldId}-salt`}>
+              {t("settings.sensitive-data.algorithms.sha256-mask.salt")}
+            </FormLabel>
+          }
           description={t(
             "settings.sensitive-data.algorithms.sha256-mask.salt-label"
           )}
         >
           <Input
+            id={`${fieldId}-salt`}
             data-agent-sensitive
+            data-1p-ignore
             className="max-w-sm"
-            aria-label={t(
-              "settings.sensitive-data.algorithms.sha256-mask.salt"
-            )}
             value={mask.value.salt}
             disabled={disabled}
+            {...literalInputProps}
             onChange={(event) =>
               update({
                 case: "sha256Mask",
@@ -311,9 +356,11 @@ export function MaskingAlgorithmField({
       {mask?.case === "innerOuterMask" && (
         <>
           <FormField
-            title={t(
-              "settings.sensitive-data.algorithms.inner-outer-mask.type"
-            )}
+            title={
+              <span id={typeTitleId}>
+                {t("settings.sensitive-data.algorithms.inner-outer-mask.type")}
+              </span>
+            }
             description={t(
               mask.value.type === MaskingAlgorithm_InnerOuterMask_MaskType.OUTER
                 ? "settings.sensitive-data.algorithms.inner-outer-mask.outer-label"
@@ -322,6 +369,7 @@ export function MaskingAlgorithmField({
           >
             <RadioGroup
               className="gap-x-4"
+              aria-labelledby={typeTitleId}
               value={String(mask.value.type)}
               disabled={disabled}
               onValueChange={(value) =>
@@ -352,56 +400,63 @@ export function MaskingAlgorithmField({
               </RadioGroupItem>
             </RadioGroup>
           </FormField>
-          <FormField>
-            <FormControlRow className="flex-wrap">
+          <FormControlRow className="flex-wrap items-start gap-y-2">
+            <FormField>
+              <FormLabel htmlFor={`${fieldId}-prefix`}>
+                {t(
+                  "settings.sensitive-data.algorithms.inner-outer-mask.prefix-length"
+                )}
+              </FormLabel>
               <NumberInput
+                id={`${fieldId}-prefix`}
                 className="w-32"
-                aria-label={t(
-                  "settings.sensitive-data.algorithms.inner-outer-mask.prefix-length"
-                )}
-                placeholder={t(
-                  "settings.sensitive-data.algorithms.inner-outer-mask.prefix-length"
-                )}
-                value={mask.value.prefixLen}
+                value={numberValue(mask.value.prefixLen)}
                 min={0}
                 step={1}
                 disabled={disabled}
+                {...invalidProps("prefixLen")}
                 onValueChange={(value) =>
                   update({
                     case: "innerOuterMask",
-                    value: { ...mask.value, prefixLen: value ?? 0 },
+                    value: { ...mask.value, prefixLen: parsedNumber(value) },
                   })
                 }
               />
+            </FormField>
+            <FormField>
+              <FormLabel htmlFor={`${fieldId}-suffix`}>
+                {t(
+                  "settings.sensitive-data.algorithms.inner-outer-mask.suffix-length"
+                )}
+              </FormLabel>
               <NumberInput
+                id={`${fieldId}-suffix`}
                 className="w-32"
-                aria-label={t(
-                  "settings.sensitive-data.algorithms.inner-outer-mask.suffix-length"
-                )}
-                placeholder={t(
-                  "settings.sensitive-data.algorithms.inner-outer-mask.suffix-length"
-                )}
-                value={mask.value.suffixLen}
+                value={numberValue(mask.value.suffixLen)}
                 min={0}
                 step={1}
                 disabled={disabled}
+                {...invalidProps("suffixLen")}
                 onValueChange={(value) =>
                   update({
                     case: "innerOuterMask",
-                    value: { ...mask.value, suffixLen: value ?? 0 },
+                    value: { ...mask.value, suffixLen: parsedNumber(value) },
                   })
                 }
               />
+            </FormField>
+            <FormField className="min-w-0 flex-1 basis-32">
+              <FormLabel htmlFor={`${fieldId}-substitution`}>
+                {t(
+                  "settings.sensitive-data.algorithms.range-mask.substitution"
+                )}
+              </FormLabel>
               <Input
-                className="min-w-0 flex-1 basis-32"
-                aria-label={t(
-                  "settings.sensitive-data.algorithms.range-mask.substitution"
-                )}
-                placeholder={t(
-                  "settings.sensitive-data.algorithms.range-mask.substitution"
-                )}
+                id={`${fieldId}-substitution`}
                 value={mask.value.substitution}
                 disabled={disabled}
+                {...literalInputProps}
+                {...invalidProps("substitution")}
                 onChange={(event) =>
                   update({
                     case: "innerOuterMask",
@@ -409,12 +464,14 @@ export function MaskingAlgorithmField({
                   })
                 }
               />
-            </FormControlRow>
-          </FormField>
+            </FormField>
+          </FormControlRow>
         </>
       )}
 
-      {showError && error && <FormError id={errorId}>{t(error)}</FormError>}
+      {showError && problem && (
+        <FormError id={errorId}>{t(problem.message)}</FormError>
+      )}
     </FormFieldGroup>
   );
 }

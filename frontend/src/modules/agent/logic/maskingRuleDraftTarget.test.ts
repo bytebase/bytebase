@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildMaskingAlgorithm } from "./maskingAlgorithm";
+import { buildMaskingAlgorithm } from "@/lib/sensitive-data/maskingAlgorithm";
 import type { MaskingRuleDraft } from "./maskingRuleDraft";
 import {
   applyMaskingRuleDraftInEditor,

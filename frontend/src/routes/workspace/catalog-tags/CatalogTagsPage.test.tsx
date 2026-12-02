@@ -183,9 +183,16 @@ describe("CatalogTagsPage", () => {
     const createButton = screen.getByRole("button", { name: "common.create" });
 
     fireEvent.change(id, { target: { value: "bb.mine" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.blur(id);
+    expect(id).toHaveAccessibleDescription(
+      "settings.catalog-tags.error.id-reserved"
+    );
     expect(
-      screen.getByText("settings.catalog-tags.error.id-reserved")
-    ).toBeInTheDocument();
+      screen.queryByText(
+        "settings.sensitive-data.semantic-types.error.title-required"
+      )
+    ).not.toBeInTheDocument();
     fireEvent.change(id, { target: { value: "employee_id" } });
     expect(
       screen.getByText("settings.catalog-tags.error.id-duplicate")
@@ -230,7 +237,11 @@ describe("CatalogTagsPage", () => {
 
     fireEvent.change(third, { target: { value: " " } });
     expect(screen.getByRole("button", { name: "common.save" })).toBeDisabled();
+    expect(third).toHaveAccessibleDescription(
+      "settings.sensitive-data.semantic-types.error.title-required"
+    );
     fireEvent.change(third, { target: { value: "Confidential" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "common.save" }));
     await waitFor(() => expect(mocks.upsertSetting).toHaveBeenCalledOnce());
     expect(
@@ -240,6 +251,31 @@ describe("CatalogTagsPage", () => {
       [2, "Internal"],
       [3, "Confidential"],
     ]);
+  });
+
+  test("disables level edits while the levels save", async () => {
+    let finish = () => {};
+    mocks.upsertSetting.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+    );
+    render(<CatalogTagsPage />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.catalog-tags.levels.add" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    expect(
+      screen.getByRole("button", {
+        name: "settings.catalog-tags.levels.remove 3",
+      })
+    ).toBeDisabled();
+    finish();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "common.save" })
+      ).not.toBeInTheDocument()
+    );
   });
 
   test("reverts a removed level", () => {
@@ -267,16 +303,19 @@ describe("CatalogTagsPage", () => {
     );
     const key = await screen.findByLabelText("common.key");
     fireEvent.change(key, { target: { value: "cost.center" } });
-    expect(
-      screen.getByText("settings.catalog-tags.error.key-invalid")
-    ).toBeInTheDocument();
+    fireEvent.blur(key);
+    expect(key).toHaveAccessibleDescription(
+      "settings.catalog-tags.error.key-invalid"
+    );
     fireEvent.change(key, { target: { value: "domain" } });
-    expect(
-      screen.getByText("settings.catalog-tags.error.values-required")
-    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     const values = screen.getByLabelText(
       "settings.catalog-tags.custom-tags.allowed-values"
+    );
+    fireEvent.blur(values);
+    expect(values).toHaveAccessibleDescription(
+      "settings.catalog-tags.error.values-required"
     );
     fireEvent.change(values, { target: { value: "HR" } });
     fireEvent.keyDown(values, { key: "Enter" });
@@ -351,6 +390,31 @@ describe("CatalogTagsPage", () => {
       "draft-1",
       "created"
     );
+  });
+
+  test("saves an Agent draft onto the setting it was validated against", async () => {
+    const fresh = create(CatalogTagSettingSchema, {
+      semanticTypes: [{ id: "employee_id", title: "Employee ID" }],
+      levels: [{ level: 1, title: "Restricted" }],
+      customTags: [],
+    });
+    mocks.validateForSave.mockImplementation(async (draft) => ({
+      draft,
+      catalogTags: fresh,
+    }));
+    render(<CatalogTagsPage />);
+    await openSemanticTypeDraftInEditor(agentDraft, agentContext, action);
+    await screen.findByDisplayValue(agentDraft.id);
+
+    fireEvent.click(screen.getByRole("button", { name: "common.create" }));
+    await waitFor(() => expect(mocks.upsertSetting).toHaveBeenCalled());
+    const sent = sentSetting();
+    expect(sent.levels.map(({ title }) => title)).toEqual(["Restricted"]);
+    expect(sent.customTags).toEqual([]);
+    expect(sent.semanticTypes.map(({ id }) => id)).toEqual([
+      "employee_id",
+      agentDraft.id,
+    ]);
   });
 
   test("keeps an Agent draft open when its save validation fails", async () => {

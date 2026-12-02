@@ -169,7 +169,7 @@ func TestDocumentMaskingPolicyMaskedSchema(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.description, func(t *testing.T) {
 			t.Parallel()
-			masked, maskers, err := tc.policy.maskedSchema(documentDatabase(tc.environment), tc.table, objectSchema)
+			masked, maskers, err := tc.policy.maskedSchema(documentDatabase(tc.environment), tc.table, 0, objectSchema)
 			require.NoError(t, err)
 			if len(tc.want) == 0 {
 				require.Nil(t, masked)
@@ -219,4 +219,168 @@ func TestDocumentMaskerSetRenamesATypeMaskedDifferently(t *testing.T) {
 		masker.EmailSemanticTypeID: masker.NewFullMasker("xxxx"),
 		"bb.email (orders)":        masker.NewDefaultFullMasker(),
 	}, set.maskers)
+}
+
+func TestDocumentMaskerSetRenamesATypeMaskedWithAnotherSubstitution(t *testing.T) {
+	t.Parallel()
+	innerMasker := func(substitution string) masker.Masker {
+		m, err := masker.NewInnerOuterMasker(storepb.MaskingAlgorithm_InnerOuterMask_INNER, 1, 1, substitution)
+		require.NoError(t, err)
+		return m
+	}
+	users := documentObjectSchema(map[string]*storepb.ObjectSchema{"email": {SemanticType: masker.EmailSemanticTypeID}})
+	orders := documentObjectSchema(map[string]*storepb.ObjectSchema{"email": {SemanticType: masker.EmailSemanticTypeID}})
+	set := newDocumentMaskerSet()
+	set.add("users", users, map[string]masker.Masker{masker.EmailSemanticTypeID: innerMasker("*")})
+	set.add("orders", orders, map[string]masker.Masker{masker.EmailSemanticTypeID: innerMasker("#")})
+
+	require.Equal(t, "bb.email (orders)", orders.GetStructKind().GetProperties()["email"].GetSemanticType())
+	require.Len(t, set.maskers, 2)
+}
+
+func TestDocumentMaskingPolicyMaskedSchemaByLevel(t *testing.T) {
+	t.Parallel()
+	objectSchema := documentObjectSchema(map[string]*storepb.ObjectSchema{
+		"name":  {Type: storepb.ObjectSchema_STRING},
+		"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
+		"profile": {
+			Type:         storepb.ObjectSchema_OBJECT,
+			SemanticType: masker.AddressSemanticTypeID,
+			Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+				"city": {Type: storepb.ObjectSchema_STRING},
+				"ssn":  {Type: storepb.ObjectSchema_STRING, SemanticType: masker.SSNSemanticTypeID},
+			}}},
+		},
+	})
+	const document = `{"_id": 1, "name": "n", "email": "e@x", "profile": {"city": "c", "ssn": "s", "zip": "z"}, "unsampled": {"a": ["b", true]}}`
+	level3 := levelSemanticType(3)
+	levelRule := documentMaskingRule(`resource.tags.bb.level >= 3`, hashMask())
+	nameRule := documentMaskingRule(`resource.table_name == "users"`, masker.FullMaskAlgorithm())
+	rules := func(rules ...*storepb.MaskingRulePolicy_MaskingRule) []*storepb.MaskingRulePolicy_MaskingRule {
+		return rules
+	}
+	tests := []struct {
+		description string
+		policy      *documentMaskingPolicy
+		level       int32
+		// want maps the paths of the masked schema's tagged nodes, "" for the
+		// root, to their semantic types.
+		want         map[string]string
+		wantDocument string
+	}{
+		{
+			description:  "a level rule at its level",
+			policy:       testDocumentMaskingPolicy(t, rules(levelRule)),
+			level:        3,
+			want:         map[string]string{"": level3, "name": level3, "email": masker.EmailSemanticTypeID, "profile": masker.AddressSemanticTypeID, "profile.ssn": masker.SSNSemanticTypeID},
+			wantDocument: `{"_id": "#", "name": "#", "email": "#", "profile": "#", "unsampled": {"a": ["#", "#"]}}`,
+		},
+		{description: "a level rule above the level", policy: testDocumentMaskingPolicy(t, rules(levelRule)), level: 2},
+		{description: "a level rule without a level", policy: testDocumentMaskingPolicy(t, rules(levelRule))},
+		{description: "an exemption on the level", policy: testDocumentMaskingPolicy(t, rules(levelRule), documentExemption(`resource.tags.bb.level <= 3`)), level: 3},
+		{
+			description:  "an exemption on a leaf's semantic type",
+			policy:       testDocumentMaskingPolicy(t, rules(levelRule), documentExemption(`resource.tags.bb.semantic_type == "bb.email"`)),
+			level:        3,
+			want:         map[string]string{"": level3, "name": level3, "profile": masker.AddressSemanticTypeID, "profile.ssn": masker.SSNSemanticTypeID},
+			wantDocument: `{"_id": "#", "name": "#", "email": "e@x", "profile": "#", "unsampled": {"a": ["#", "#"]}}`,
+		},
+		{
+			description:  "an exemption on an object's semantic type",
+			policy:       testDocumentMaskingPolicy(t, rules(levelRule), documentExemption(`resource.tags.bb.semantic_type == "bb.address"`)),
+			level:        3,
+			want:         map[string]string{"": level3, "name": level3, "email": masker.EmailSemanticTypeID, "profile.ssn": masker.SSNSemanticTypeID},
+			wantDocument: `{"_id": "#", "name": "#", "email": "#", "profile": {"city": "c", "ssn": "#", "zip": "z"}, "unsampled": {"a": ["#", "#"]}}`,
+		},
+		{
+			description: "a semantic type rule before the level rule",
+			policy: testDocumentMaskingPolicy(t, rules(
+				documentMaskingRule(`resource.tags.bb.semantic_type == "bb.email"`, masker.FullMaskAlgorithm()),
+				levelRule,
+			)),
+			level:        3,
+			want:         map[string]string{"": level3, "name": level3, "email": masker.EmailSemanticTypeID, "profile": masker.AddressSemanticTypeID, "profile.ssn": masker.SSNSemanticTypeID},
+			wantDocument: `{"_id": "#", "name": "#", "email": "******", "profile": "#", "unsampled": {"a": ["#", "#"]}}`,
+		},
+		{
+			description: "a rule untagged values match without a level masks tagged nodes",
+			policy:      testDocumentMaskingPolicy(t, rules(nameRule, levelRule)),
+			level:       3,
+			want:        map[string]string{"email": masker.EmailSemanticTypeID, "profile": masker.AddressSemanticTypeID, "profile.ssn": masker.SSNSemanticTypeID},
+		},
+		{
+			description: "a level rule before it",
+			policy:      testDocumentMaskingPolicy(t, rules(levelRule, nameRule)),
+			level:       3,
+			want:        map[string]string{"": level3, "name": level3, "email": masker.EmailSemanticTypeID, "profile": masker.AddressSemanticTypeID, "profile.ssn": masker.SSNSemanticTypeID},
+		},
+		{
+			description: "a semantic type rule at the level",
+			policy: testDocumentMaskingPolicy(t, rules(
+				documentMaskingRule(`resource.tags.bb.semantic_type == "bb.email" && resource.tags.bb.level >= 3`, hashMask()),
+			)),
+			level: 3,
+			want:  map[string]string{"email": masker.EmailSemanticTypeID},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.description, func(t *testing.T) {
+			t.Parallel()
+			masked, maskers, err := tc.policy.maskedSchema(documentDatabase("prod"), "users", tc.level, objectSchema)
+			require.NoError(t, err)
+			if len(tc.want) == 0 {
+				require.Nil(t, masked)
+				require.Empty(t, maskers)
+				return
+			}
+			got := map[string]string{}
+			var walk func(path string, node *storepb.ObjectSchema)
+			walk = func(path string, node *storepb.ObjectSchema) {
+				if node.GetSemanticType() != "" {
+					got[path] = node.GetSemanticType()
+				}
+				for name, child := range node.GetStructKind().GetProperties() {
+					walk(strings.TrimPrefix(path+"."+name, "."), child)
+				}
+			}
+			walk("", masked)
+			require.Equal(t, tc.want, got)
+			for _, semanticType := range tc.want {
+				require.True(t, masker.MasksValues(maskers[semanticType]), semanticType)
+			}
+			if tc.wantDocument != "" {
+				got, err := maskDocumentString(document, masked, maskers)
+				require.NoError(t, err)
+				requireJSONEqual(t, tc.wantDocument, got)
+			}
+		})
+	}
+}
+
+func TestDocumentTableCatalogTakesTheHighestLevel(t *testing.T) {
+	t.Parallel()
+	level := func(level int32) map[string]*storepb.TagValue {
+		return map[string]*storepb.TagValue{masker.LevelTagKey: {Value: &storepb.TagValue_IntValue{IntValue: level}}}
+	}
+	users := documentObjectSchema(nil)
+	config := &storepb.DatabaseConfig{
+		Tags: level(1),
+		Schemas: []*storepb.SchemaCatalog{{
+			Tags: level(2),
+			Tables: []*storepb.TableCatalog{
+				{Name: "users", ObjectSchema: users, Tags: level(4)},
+				{Name: "orders"},
+			},
+		}},
+	}
+	objectSchema, got := documentTableCatalog(config, "users")
+	require.Same(t, users, objectSchema)
+	require.Equal(t, int32(4), got)
+	_, got = documentTableCatalog(config, "orders")
+	require.Equal(t, int32(2), got)
+	objectSchema, got = documentTableCatalog(config, "unlisted")
+	require.Nil(t, objectSchema)
+	require.Equal(t, int32(2), got)
+	_, got = documentTableCatalog(nil, "users")
+	require.Zero(t, got)
 }

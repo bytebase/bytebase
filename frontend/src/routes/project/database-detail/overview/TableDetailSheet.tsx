@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { SemanticTypePicker } from "@/components/SemanticTypeSelect";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -26,7 +27,6 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useCatalogTags } from "@/hooks/useCatalogTags";
 import { useDatabaseCatalog } from "@/hooks/useDatabaseCatalog";
-import { useSemanticTypes } from "@/hooks/useSemanticTypes";
 import {
   updateColumnCatalog,
   updateTableCatalog,
@@ -53,6 +53,7 @@ import {
   instanceV1MaskingForNoSQL,
 } from "@/utils";
 import {
+  type CatalogTagsUpdate,
   CustomTagSelect,
   EffectiveLevelHint,
   LevelTagSelect,
@@ -203,6 +204,34 @@ function DetailSection({
   );
 }
 
+function SummaryItem({
+  children,
+  htmlFor,
+  label,
+  valueClassName,
+}: {
+  children: ReactNode;
+  htmlFor?: string;
+  label: string;
+  valueClassName?: string;
+}) {
+  const labelClassName = "text-sm font-medium text-control-light";
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      {htmlFor ? (
+        <FormLabel htmlFor={htmlFor} className={labelClassName}>
+          {label}
+        </FormLabel>
+      ) : (
+        <div className={labelClassName}>{label}</div>
+      )}
+      <div className={cn("min-w-0 text-sm text-main", valueClassName)}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function NoSQLCatalogEditor({
   database,
   readonly,
@@ -340,7 +369,7 @@ function EditableSemanticTypeCell({
   testIdPrefix: string;
 }) {
   const { t } = useTranslation();
-  const { semanticTypes: semanticTypeList } = useSemanticTypes();
+  const { semanticTypes: semanticTypeList } = useCatalogTags();
   const semanticTypeTitle = getSemanticTypeTitle(
     semanticTypeId,
     semanticTypeList
@@ -350,7 +379,7 @@ function EditableSemanticTypeCell({
     <div className="flex min-w-0 items-center gap-x-1">
       <span className="min-w-0 truncate">
         {semanticTypeTitle || (
-          <span className="text-control-placeholder italic">N/A</span>
+          <span className="text-control-placeholder">-</span>
         )}
       </span>
       {!readonly && semanticTypeId && (
@@ -386,6 +415,8 @@ export function TableDetailSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  // Keep the last table while closing so the body stays put during the close
+  // animation; the key remounts the body when another table opens.
   const stableTableRef = useRef(table);
   if (table) {
     stableTableRef.current = table;
@@ -397,32 +428,22 @@ export function TableDetailSheet({
   }
 
   return (
-    <TableDetailSheetContent
-      key={`${stableTable.database?.name ?? ""}.${stableTable.schema ?? ""}.${stableTable.tableName ?? stableTable.name}`}
-      table={stableTable}
-      open={open}
-      onOpenChange={onOpenChange}
-    />
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent width="huge">
+        <TableDetailSheetBody
+          key={`${stableTable.database?.name ?? ""}.${stableTable.schema ?? ""}.${stableTable.tableName ?? stableTable.name}`}
+          table={stableTable}
+        />
+      </SheetContent>
+    </Sheet>
   );
 }
 
-function TableDetailSheetContent({
-  table,
-  open,
-  onOpenChange,
-}: {
-  table: TableDetailSheetData;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+function TableDetailSheetBody({ table }: { table: TableDetailSheetData }) {
   const { t } = useTranslation();
   const [columnSearchKeyword, setColumnSearchKeyword] = useState("");
 
   const filteredColumns = useMemo(() => {
-    if (!table) {
-      return [];
-    }
-
     const keyword = columnSearchKeyword.trim().toLowerCase();
     if (!keyword) {
       return table.columns;
@@ -431,11 +452,7 @@ function TableDetailSheetContent({
     return table.columns.filter((column) =>
       column.name.toLowerCase().includes(keyword)
     );
-  }, [columnSearchKeyword, table?.columns]);
-
-  useEffect(() => {
-    setColumnSearchKeyword("");
-  }, [table?.name]);
+  }, [columnSearchKeyword, table.columns]);
 
   const { customTags } = useCatalogTags();
 
@@ -454,7 +471,8 @@ function TableDetailSheetContent({
   const showSummaryCollation = table.showCollation;
   const showTriggers = table.showTriggers && (table.triggers?.length ?? 0) > 0;
   const readonly = !table.editable;
-  const tagsReadonly = !table.tagsEditable;
+  const tagsReadonly =
+    !table.tagsEditable || !table.database || !table.tableName;
   // The level every column inherits: the table's own or its containers'.
   const tableEffectiveLevel = Math.max(
     table.containerLevel ?? 0,
@@ -462,7 +480,7 @@ function TableDetailSheetContent({
   );
   const partitionRows = flattenPartitionRows(table.partitions ?? []);
 
-  const handleTableTagsApply = async (tags: CatalogTags) => {
+  const handleTableTagsApply = async (update: CatalogTagsUpdate) => {
     if (!table.database || !table.tableName) {
       return;
     }
@@ -471,14 +489,14 @@ function TableDetailSheetContent({
       database: table.database.name,
       schema: table.schema ?? "",
       table: table.tableName,
-      tableCatalog: { tags },
+      tableCatalog: (current) => ({ tags: update(current.tags) }),
       notification: t("common.updated"),
     });
   };
 
   const handleColumnTagsApply = async (
     columnName: string,
-    tags: (current: CatalogTags) => CatalogTags,
+    update: CatalogTagsUpdate,
     notification: string
   ) => {
     if (!table.database || !table.tableName) {
@@ -490,402 +508,357 @@ function TableDetailSheetContent({
       schema: table.schema ?? "",
       table: table.tableName,
       column: columnName,
-      columnCatalog: (current) => ({ tags: tags(current.tags) }),
+      columnCatalog: (current) => ({ tags: update(current.tags) }),
       notification,
     });
   };
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent width="huge">
-        <SheetHeader>
-          <SheetTitle>{table.name}</SheetTitle>
-        </SheetHeader>
-        <SheetBody>
-          <div className="grid gap-4 sm:grid-cols-3">
-            {showTags && (
-              <div>
-                <div className="text-sm font-medium text-control-light">
-                  {t("database.catalog-tags.level")}
-                </div>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-main">
-                  <LevelTagSelect
+    <>
+      <SheetHeader>
+        <SheetTitle>{table.name}</SheetTitle>
+      </SheetHeader>
+      <SheetBody>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {showTags && (
+            <SummaryItem
+              label={t("database.catalog-tags.level")}
+              htmlFor={tagsReadonly ? undefined : "table-detail-level"}
+              valueClassName="flex flex-wrap items-center gap-2"
+            >
+              <LevelTagSelect
+                id="table-detail-level"
+                size="md"
+                tags={table.tableTags}
+                readonly={tagsReadonly}
+                onChange={handleTableTagsApply}
+              />
+              <EffectiveLevelHint
+                tags={table.tableTags}
+                effectiveLevel={tableEffectiveLevel}
+              />
+            </SummaryItem>
+          )}
+          {showTags &&
+            customTags.map((tag) => {
+              const id = `table-detail-tag-${toTestId(tag.key)}`;
+              return (
+                <SummaryItem
+                  key={tag.key}
+                  label={tag.title || tag.key}
+                  htmlFor={tagsReadonly ? undefined : id}
+                >
+                  <CustomTagSelect
+                    id={id}
+                    size="md"
+                    tag={tag}
                     tags={table.tableTags}
                     readonly={tagsReadonly}
                     onChange={handleTableTagsApply}
                   />
-                  <EffectiveLevelHint
-                    tags={table.tableTags}
-                    effectiveLevel={tableEffectiveLevel}
-                  />
-                </div>
-              </div>
-            )}
-            {showTags &&
-              customTags.map((tag) => (
-                <div key={tag.key}>
-                  <div className="text-sm font-medium text-control-light">
-                    {tag.title || tag.key}
-                  </div>
-                  <div className="mt-1 text-sm text-main">
-                    <CustomTagSelect
-                      tag={tag}
-                      tags={table.tableTags}
-                      readonly={tagsReadonly}
-                      onChange={handleTableTagsApply}
-                    />
-                  </div>
-                </div>
-              ))}
-            {table.showEngine && (
-              <div>
-                <div className="text-sm font-medium text-control-light">
-                  {t("database.engine")}
-                </div>
-                <div className="mt-1 text-sm text-main">
-                  {table.engine || "-"}
-                </div>
-              </div>
-            )}
-            <div>
-              <div className="text-sm font-medium text-control-light">
-                {t("database.row-count-estimate")}
-              </div>
-              <div className="mt-1 text-sm text-main">{table.rowCount}</div>
-            </div>
-            <div>
-              <div className="text-sm font-medium text-control-light">
-                {t("database.data-size")}
-              </div>
-              <div className="mt-1 text-sm text-main">{table.dataSize}</div>
-            </div>
-            {table.showIndexSize && (
-              <div>
-                <div className="text-sm font-medium text-control-light">
-                  {t("database.index-size")}
-                </div>
-                <div className="mt-1 text-sm text-main">{table.indexSize}</div>
-              </div>
-            )}
-            {showSummaryCollation && (
-              <div>
-                <div className="text-sm font-medium text-control-light">
-                  {t("db.collation")}
-                </div>
-                <div className="mt-1 text-sm text-main">
-                  {table.collation || "-"}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {showPartitionTables && (
-            <DetailSection title={t("database.partition-tables")}>
-              <div className="rounded-sm border border-block-border">
-                <Table className="min-w-full">
-                  <TableHeader className="bg-control-bg">
-                    <TableRow className="hover:bg-control-bg">
-                      <TableHead>{t("common.name")}</TableHead>
-                      <TableHead>{t("common.type")}</TableHead>
-                      <TableHead>{t("database.expression")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody className="bg-background">
-                    {partitionRows.map(({ depth, partition }) => (
-                      <TableRow key={`${partition.name}-${depth}`}>
-                        <TableCell className="text-main">
-                          <span style={{ paddingLeft: `${depth * 16}px` }}>
-                            {partition.name}
-                          </span>
-                        </TableCell>
-                        <TableCell>{partition.type}</TableCell>
-                        <TableCell>{partition.expression || "-"}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </DetailSection>
+                </SummaryItem>
+              );
+            })}
+          {table.showEngine && (
+            <SummaryItem label={t("database.engine")}>
+              {table.engine || "-"}
+            </SummaryItem>
           )}
+          <SummaryItem
+            label={t("database.row-count-estimate")}
+            valueClassName="tabular-nums"
+          >
+            {table.rowCount || "-"}
+          </SummaryItem>
+          <SummaryItem
+            label={t("database.data-size")}
+            valueClassName="tabular-nums"
+          >
+            {table.dataSize || "-"}
+          </SummaryItem>
+          {table.showIndexSize && (
+            <SummaryItem
+              label={t("database.index-size")}
+              valueClassName="tabular-nums"
+            >
+              {table.indexSize || "-"}
+            </SummaryItem>
+          )}
+          {showSummaryCollation && (
+            <SummaryItem label={t("db.collation")}>
+              {table.collation || "-"}
+            </SummaryItem>
+          )}
+        </div>
 
-          {showColumns && (
-            <DetailSection title={t("database.columns")}>
-              <div className="flex items-center justify-between gap-3">
-                <Input
-                  className="w-full max-w-sm"
-                  placeholder={t("common.filter-by-name")}
-                  value={columnSearchKeyword}
-                  onChange={(event) =>
-                    setColumnSearchKeyword(event.target.value)
-                  }
-                />
-              </div>
-              <div className="rounded-sm border border-block-border">
-                <Table className="min-w-full divide-y divide-block-border">
-                  <thead className="bg-control-bg">
-                    <tr className="text-left text-sm text-control-light">
-                      <th className="px-4 py-2 font-medium">
-                        {t("common.name")}
-                      </th>
+        {showPartitionTables && (
+          <DetailSection title={t("database.partition-tables")}>
+            <div className="overflow-x-auto rounded-sm border border-block-border">
+              <Table className="min-w-full">
+                <TableHeader className="bg-control-bg">
+                  <TableRow className="hover:bg-control-bg">
+                    <TableHead>{t("common.name")}</TableHead>
+                    <TableHead>{t("common.type")}</TableHead>
+                    <TableHead>{t("database.expression")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody className="bg-background">
+                  {partitionRows.map(({ depth, partition }) => (
+                    <TableRow key={`${partition.name}-${depth}`}>
+                      <TableCell className="text-main">
+                        <span style={{ paddingLeft: `${depth * 16}px` }}>
+                          {partition.name}
+                        </span>
+                      </TableCell>
+                      <TableCell>{partition.type || "-"}</TableCell>
+                      <TableCell>{partition.expression || "-"}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </DetailSection>
+        )}
+
+        {showColumns && (
+          <DetailSection title={t("database.columns")}>
+            <div className="flex items-center justify-between gap-3">
+              <Input
+                className="w-full max-w-sm"
+                aria-label={t("common.filter-by-name")}
+                placeholder={t("common.filter-by-name")}
+                value={columnSearchKeyword}
+                onChange={(event) => setColumnSearchKeyword(event.target.value)}
+              />
+            </div>
+            <div className="overflow-x-auto rounded-sm border border-block-border">
+              <Table className="min-w-full">
+                <TableHeader className="bg-control-bg">
+                  <TableRow className="hover:bg-control-bg">
+                    <TableHead>{t("common.name")}</TableHead>
+                    {showSemanticTypeColumn && (
+                      <TableHead>
+                        {t(
+                          "settings.sensitive-data.semantic-types.table.semantic-type"
+                        )}
+                      </TableHead>
+                    )}
+                    {showTags && (
+                      <TableHead>{t("database.catalog-tags.level")}</TableHead>
+                    )}
+                    {showTags &&
+                      customTags.map((tag) => (
+                        <TableHead key={tag.key}>
+                          {tag.title || tag.key}
+                        </TableHead>
+                      ))}
+                    <TableHead>{t("common.type")}</TableHead>
+                    <TableHead>{t("common.default")}</TableHead>
+                    <TableHead>{t("database.nullable")}</TableHead>
+                    {showCharacterSetColumn && (
+                      <TableHead>{t("db.character-set")}</TableHead>
+                    )}
+                    {showColumnCollation && (
+                      <TableHead>{t("db.collation")}</TableHead>
+                    )}
+                    <TableHead>{t("common.comment")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody className="bg-background">
+                  {filteredColumns.map((column) => (
+                    <TableRow key={column.name}>
+                      <TableCell className="text-main">{column.name}</TableCell>
                       {showSemanticTypeColumn && (
-                        <th className="px-4 py-2 font-medium">
-                          {t(
-                            "settings.sensitive-data.semantic-types.table.semantic-type"
+                        <TableCell>
+                          {table.database ? (
+                            <EditableSemanticTypeCell
+                              readonly={tagsReadonly}
+                              semanticTypeId={getSemanticTypeTag(column.tags)}
+                              testIdPrefix={`column-semantic-type-${toTestId(column.name)}`}
+                              onApply={(semanticTypeId) =>
+                                handleColumnTagsApply(
+                                  column.name,
+                                  (tags) =>
+                                    withSemanticTypeTag(tags, semanticTypeId),
+                                  !semanticTypeId
+                                    ? t("common.removed")
+                                    : t("common.updated")
+                                )
+                              }
+                            />
+                          ) : (
+                            getSemanticTypeTag(column.tags) || "-"
                           )}
-                        </th>
+                        </TableCell>
                       )}
                       {showTags && (
-                        <th className="px-4 py-2 font-medium">
-                          {t("database.catalog-tags.level")}
-                        </th>
+                        <TableCell>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <LevelTagSelect
+                              tags={column.tags}
+                              readonly={tagsReadonly}
+                              onChange={(update) =>
+                                handleColumnTagsApply(
+                                  column.name,
+                                  update,
+                                  t("common.updated")
+                                )
+                              }
+                            />
+                            <EffectiveLevelHint
+                              tags={column.tags}
+                              effectiveLevel={Math.max(
+                                tableEffectiveLevel,
+                                getEffectiveLevel(column.tags)
+                              )}
+                            />
+                          </div>
+                        </TableCell>
                       )}
                       {showTags &&
                         customTags.map((tag) => (
-                          <th key={tag.key} className="px-4 py-2 font-medium">
-                            {tag.title || tag.key}
-                          </th>
+                          <TableCell key={tag.key}>
+                            <CustomTagSelect
+                              tag={tag}
+                              tags={column.tags}
+                              readonly={tagsReadonly}
+                              onChange={(update) =>
+                                handleColumnTagsApply(
+                                  column.name,
+                                  update,
+                                  t("common.updated")
+                                )
+                              }
+                            />
+                          </TableCell>
                         ))}
-                      <th className="px-4 py-2 font-medium">
-                        {t("common.type")}
-                      </th>
-                      <th className="px-4 py-2 font-medium">
-                        {t("common.default")}
-                      </th>
-                      <th className="px-4 py-2 font-medium">
-                        {t("database.nullable")}
-                      </th>
+                      <TableCell>{column.type || "-"}</TableCell>
+                      <TableCell>{column.defaultValue || "-"}</TableCell>
+                      <TableCell>
+                        <Checkbox
+                          checked={column.nullable}
+                          disabled
+                          aria-label={t("database.nullable")}
+                        />
+                      </TableCell>
                       {showCharacterSetColumn && (
-                        <th className="px-4 py-2 font-medium">
-                          {t("db.character-set")}
-                        </th>
+                        <TableCell>{column.characterSet || "-"}</TableCell>
                       )}
                       {showColumnCollation && (
-                        <th className="px-4 py-2 font-medium">
-                          {t("db.collation")}
-                        </th>
+                        <TableCell>{column.collation || "-"}</TableCell>
                       )}
-                      <th className="px-4 py-2 font-medium">
-                        {t("common.comment")}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-block-border bg-background">
-                    {filteredColumns.map((column) => (
-                      <tr key={column.name}>
-                        <td className="px-4 py-3 text-sm text-main">
-                          {column.name}
-                        </td>
-                        {showSemanticTypeColumn && (
-                          <td className="px-4 py-3 text-sm text-control">
-                            {table.database ? (
-                              <EditableSemanticTypeCell
-                                readonly={tagsReadonly}
-                                semanticTypeId={getSemanticTypeTag(column.tags)}
-                                testIdPrefix={`column-semantic-type-${toTestId(column.name)}`}
-                                onApply={(semanticTypeId) =>
-                                  handleColumnTagsApply(
-                                    column.name,
-                                    (tags) =>
-                                      withSemanticTypeTag(tags, semanticTypeId),
-                                    !semanticTypeId
-                                      ? t("common.removed")
-                                      : t("common.updated")
-                                  )
-                                }
-                              />
-                            ) : (
-                              getSemanticTypeTag(column.tags) || "-"
-                            )}
-                          </td>
-                        )}
-                        {showTags && (
-                          <td className="px-4 py-3 text-sm text-control">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <LevelTagSelect
-                                tags={column.tags}
-                                readonly={tagsReadonly}
-                                onChange={(tags) =>
-                                  handleColumnTagsApply(
-                                    column.name,
-                                    () => tags,
-                                    t("common.updated")
-                                  )
-                                }
-                              />
-                              <EffectiveLevelHint
-                                tags={column.tags}
-                                effectiveLevel={Math.max(
-                                  tableEffectiveLevel,
-                                  getEffectiveLevel(column.tags)
-                                )}
-                              />
-                            </div>
-                          </td>
-                        )}
-                        {showTags &&
-                          customTags.map((tag) => (
-                            <td
-                              key={tag.key}
-                              className="px-4 py-3 text-sm text-control"
-                            >
-                              <CustomTagSelect
-                                tag={tag}
-                                tags={column.tags}
-                                readonly={tagsReadonly}
-                                onChange={(tags) =>
-                                  handleColumnTagsApply(
-                                    column.name,
-                                    () => tags,
-                                    t("common.updated")
-                                  )
-                                }
-                              />
-                            </td>
-                          ))}
-                        <td className="px-4 py-3 text-sm text-control">
-                          {column.type}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-control">
-                          {column.defaultValue}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-control">
-                          <Checkbox checked={column.nullable} disabled />
-                        </td>
-                        {showCharacterSetColumn && (
-                          <td className="px-4 py-3 text-sm text-control">
-                            {column.characterSet || "-"}
-                          </td>
-                        )}
-                        {showColumnCollation && (
-                          <td className="px-4 py-3 text-sm text-control">
-                            {column.collation || "-"}
-                          </td>
-                        )}
-                        <td className="px-4 py-3 text-sm text-control">
-                          {column.comment || "-"}
-                        </td>
-                      </tr>
-                    ))}
-                    {filteredColumns.length === 0 && (
-                      <tr>
-                        <td
-                          className="px-4 py-6 text-center text-sm text-control-light"
-                          colSpan={
-                            5 +
-                            (showSemanticTypeColumn ? 1 : 0) +
-                            (showTags ? 1 + customTags.length : 0) +
-                            (showCharacterSetColumn ? 1 : 0) +
-                            (showColumnCollation ? 1 : 0)
-                          }
-                        >
-                          {t("common.no-data")}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </Table>
-              </div>
-            </DetailSection>
-          )}
+                      <TableCell>{column.comment || "-"}</TableCell>
+                    </TableRow>
+                  ))}
+                  {filteredColumns.length === 0 && (
+                    <TableRow>
+                      <TableCell
+                        className="py-6 text-center text-control-light"
+                        colSpan={
+                          5 +
+                          (showSemanticTypeColumn ? 1 : 0) +
+                          (showTags ? 1 + customTags.length : 0) +
+                          (showCharacterSetColumn ? 1 : 0) +
+                          (showColumnCollation ? 1 : 0)
+                        }
+                      >
+                        {t("common.no-data")}
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </DetailSection>
+        )}
 
-          {table.showIndexes && table.indexes.length > 0 && (
-            <DetailSection title={t("database.indexes")}>
-              {table.indexes.map((index) => (
-                <div
-                  key={index.name}
-                  className="rounded-sm border border-block-border"
-                >
-                  <div className="border-b border-block-border px-4 py-3 text-base font-medium text-main">
-                    {index.name}
-                  </div>
-                  <Table className="min-w-full divide-y divide-block-border">
-                    <thead className="bg-control-bg">
-                      <tr className="text-left text-sm text-control-light">
-                        <th className="px-4 py-2 font-medium">
-                          {t("database.expression")}
-                        </th>
-                        <th className="px-4 py-2 font-medium">
-                          {t("database.unique")}
-                        </th>
-                        {showIndexVisibleColumn && (
-                          <th className="px-4 py-2 font-medium">
-                            {t("database.visible")}
-                          </th>
-                        )}
-                        {showIndexCommentColumn && (
-                          <th className="px-4 py-2 font-medium">
-                            {t("common.comment")}
-                          </th>
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-block-border bg-background">
-                      <tr>
-                        <td className="px-4 py-3 text-sm text-control">
-                          {index.expressions.join(", ") || "-"}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-control">
-                          {String(index.unique)}
-                        </td>
-                        {showIndexVisibleColumn && (
-                          <td className="px-4 py-3 text-sm text-control">
-                            {String(index.visible)}
-                          </td>
-                        )}
-                        {showIndexCommentColumn && (
-                          <td className="px-4 py-3 text-sm text-control">
-                            {index.comment || "-"}
-                          </td>
-                        )}
-                      </tr>
-                    </tbody>
-                  </Table>
+        {table.showIndexes && table.indexes.length > 0 && (
+          <DetailSection title={t("database.indexes")}>
+            {table.indexes.map((index) => (
+              <div
+                key={index.name}
+                className="overflow-x-auto rounded-sm border border-block-border"
+              >
+                <div className="border-b border-block-border px-4 py-3 text-base font-medium text-main">
+                  {index.name}
                 </div>
-              ))}
-            </DetailSection>
-          )}
-
-          {showTriggers && (
-            <DetailSection title={t("db.triggers")}>
-              <div className="rounded-sm border border-block-border">
                 <Table className="min-w-full">
                   <TableHeader className="bg-control-bg">
                     <TableRow className="hover:bg-control-bg">
-                      <TableHead>{t("common.name")}</TableHead>
-                      <TableHead>{t("db.trigger.event")}</TableHead>
-                      <TableHead>{t("db.trigger.timing")}</TableHead>
-                      <TableHead>{t("db.trigger.body")}</TableHead>
+                      <TableHead>{t("database.expression")}</TableHead>
+                      <TableHead>{t("database.unique")}</TableHead>
+                      {showIndexVisibleColumn && (
+                        <TableHead>{t("database.visible")}</TableHead>
+                      )}
+                      {showIndexCommentColumn && (
+                        <TableHead>{t("common.comment")}</TableHead>
+                      )}
                     </TableRow>
                   </TableHeader>
                   <TableBody className="bg-background">
-                    {table.triggers?.map((trigger) => (
-                      <TableRow key={trigger.name}>
-                        <TableCell className="text-main">
-                          {trigger.name}
+                    <TableRow>
+                      <TableCell>
+                        {index.expressions.join(", ") || "-"}
+                      </TableCell>
+                      <TableCell>{String(index.unique)}</TableCell>
+                      {showIndexVisibleColumn && (
+                        <TableCell>
+                          {index.visible === undefined
+                            ? "-"
+                            : String(index.visible)}
                         </TableCell>
-                        <TableCell>{trigger.event || "-"}</TableCell>
-                        <TableCell>{trigger.timing || "-"}</TableCell>
-                        <TableCell className="max-w-xl whitespace-pre-wrap break-all">
-                          {trigger.body || trigger.sqlMode || "-"}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                      )}
+                      {showIndexCommentColumn && (
+                        <TableCell>{index.comment || "-"}</TableCell>
+                      )}
+                    </TableRow>
                   </TableBody>
                 </Table>
               </div>
-            </DetailSection>
-          )}
+            ))}
+          </DetailSection>
+        )}
 
-          {showNoSQLCatalog && table.database && table.tableName && (
-            <NoSQLCatalogEditor
-              database={table.database}
-              readonly={readonly}
-              schema={table.schema ?? ""}
-              tableName={table.tableName}
-            />
-          )}
-        </SheetBody>
-      </SheetContent>
-    </Sheet>
+        {showTriggers && (
+          <DetailSection title={t("db.triggers")}>
+            <div className="overflow-x-auto rounded-sm border border-block-border">
+              <Table className="min-w-full">
+                <TableHeader className="bg-control-bg">
+                  <TableRow className="hover:bg-control-bg">
+                    <TableHead>{t("common.name")}</TableHead>
+                    <TableHead>{t("db.trigger.event")}</TableHead>
+                    <TableHead>{t("db.trigger.timing")}</TableHead>
+                    <TableHead>{t("db.trigger.body")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody className="bg-background">
+                  {table.triggers?.map((trigger) => (
+                    <TableRow key={trigger.name}>
+                      <TableCell className="text-main">
+                        {trigger.name}
+                      </TableCell>
+                      <TableCell>{trigger.event || "-"}</TableCell>
+                      <TableCell>{trigger.timing || "-"}</TableCell>
+                      <TableCell className="max-w-xl whitespace-pre-wrap break-all">
+                        {trigger.body || trigger.sqlMode || "-"}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </DetailSection>
+        )}
+
+        {showNoSQLCatalog && table.database && table.tableName && (
+          <NoSQLCatalogEditor
+            database={table.database}
+            readonly={readonly}
+            schema={table.schema ?? ""}
+            tableName={table.tableName}
+          />
+        )}
+      </SheetBody>
+    </>
   );
 }

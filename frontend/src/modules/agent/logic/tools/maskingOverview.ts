@@ -7,13 +7,19 @@ import {
   projectServiceClientConnect,
 } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import {
+  type CatalogTags,
+  getEffectiveLevel,
+  getLevelTag,
+  isBuiltinSemanticTypeId,
+  withSemanticTypeTag,
+} from "@/lib/sensitive-data/catalogTags";
+import { summarizeMaskingAlgorithm } from "@/lib/sensitive-data/maskingAlgorithm";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
   GetDatabaseCatalogRequestSchema,
   type ObjectSchema,
   ObjectSchema_Type,
-  type TagValue,
-  TagValueSchema,
 } from "@/types/proto-es/v1/database_catalog_service_pb";
 import {
   type Database,
@@ -28,7 +34,6 @@ import { GetProjectRequestSchema } from "@/types/proto-es/v1/project_service_pb"
 import type { CatalogTagSetting } from "@/types/proto-es/v1/setting_service_pb";
 import { readCatalogTagSetting } from "../catalogTagSetting";
 import type { AgentPageResource } from "../chatContext";
-import { summarizeMaskingAlgorithm } from "../maskingAlgorithm";
 import type { AgentHandoff } from "../types";
 import { getMaskingSetup } from "./maskingSetup";
 
@@ -57,9 +62,6 @@ export interface MaskingOverviewArgs {
   database?: string;
   semanticTypeId?: string;
 }
-
-const SEMANTIC_TYPE_TAG = "bb.semantic_type";
-const LEVEL_TAG = "bb.level";
 
 function summarizeAlgorithm(algorithm?: MaskingAlgorithm) {
   const summary = summarizeMaskingAlgorithm(algorithm);
@@ -194,7 +196,7 @@ function summarizeCatalogTags(
       id: boundedText(type.id),
       title: boundedText(type.title),
       description: boundedText(type.description),
-      builtIn: type.id.startsWith("bb."),
+      builtIn: isBuiltinSemanticTypeId(type.id),
     })),
     totalSemanticTypes: types.length,
     semanticTypesTruncated:
@@ -216,8 +218,6 @@ function summarizeCatalogTags(
   };
 }
 
-type CatalogTags = { [key: string]: TagValue };
-
 function summarizeTags(tags: CatalogTags) {
   const result: Record<string, string | number> = {};
   for (const [key, tag] of Object.entries(tags).slice(0, MAX_POLICY_ITEMS)) {
@@ -228,11 +228,6 @@ function summarizeTags(tags: CatalogTags) {
   }
   return result;
 }
-
-const levelOf = (tags: CatalogTags) => {
-  const tag = tags[LEVEL_TAG]?.value;
-  return tag?.case === "intValue" ? tag.value : 0;
-};
 
 function* flattenObjectSchema(
   parentPath: string,
@@ -262,16 +257,7 @@ function* flattenObjectSchema(
     default:
       yield {
         name: parentPath,
-        tags: objectSchema.semanticType
-          ? {
-              [SEMANTIC_TYPE_TAG]: create(TagValueSchema, {
-                value: {
-                  case: "stringValue",
-                  value: objectSchema.semanticType,
-                },
-              }),
-            }
-          : {},
+        tags: withSemanticTypeTag(undefined, objectSchema.semanticType),
       };
   }
 }
@@ -304,7 +290,6 @@ async function summarizeCatalog(
         tags: Record<string, string | number>;
       }[] = [];
       let totalColumns = 0;
-      const databaseLevel = levelOf(catalog.tags);
       for (const schema of catalog.schemas) {
         if (
           Object.keys(schema.tags).length &&
@@ -324,10 +309,10 @@ async function summarizeCatalog(
               table: boundedText(table.name),
               tags: summarizeTags(table.tags),
             });
-          const containerLevel = Math.max(
-            databaseLevel,
-            levelOf(schema.tags),
-            levelOf(table.tags)
+          const containerLevel = getEffectiveLevel(
+            catalog.tags,
+            schema.tags,
+            table.tags
           );
           const fields =
             table.kind?.case === "columns"
@@ -343,7 +328,10 @@ async function summarizeCatalog(
                 table: boundedText(table.name),
                 column: boundedText(column.name),
                 tags: summarizeTags(column.tags),
-                effectiveLevel: Math.max(containerLevel, levelOf(column.tags)),
+                effectiveLevel: Math.max(
+                  containerLevel,
+                  getLevelTag(column.tags)
+                ),
               });
             }
           }

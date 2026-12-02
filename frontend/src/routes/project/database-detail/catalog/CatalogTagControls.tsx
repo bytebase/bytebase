@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { LevelBadge } from "@/components/LevelBadge";
+import { EllipsisText } from "@/components/ui/ellipsis-text";
 import {
   Select,
   SelectContent,
@@ -7,6 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { ControlSize } from "@/components/ui/styles.stylex";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useCatalogTags } from "@/hooks/useCatalogTags";
 import {
@@ -24,6 +26,19 @@ import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 
 const NONE_VALUE = "__NONE__";
 
+// Receives the target's tags as stored when the save runs, not as rendered, so
+// concurrent edits to different tags compose instead of overwriting each other.
+export type CatalogTagsUpdate = (current: CatalogTags) => CatalogTags;
+
+interface TagControlProps {
+  id?: string;
+  tags: CatalogTags | undefined;
+  readonly?: boolean;
+  size?: ControlSize;
+  className?: string;
+  onChange: (update: CatalogTagsUpdate) => void | Promise<void>;
+}
+
 // Catalog tag editing is licensed per workspace (Enterprise), not per
 // instance, so dev and staging catalogs can be tagged without instance seats.
 export function useCatalogTagFeature(): boolean {
@@ -32,17 +47,23 @@ export function useCatalogTagFeature(): boolean {
   );
 }
 
+function EmptyTagValue() {
+  return <span className="text-control-placeholder">-</span>;
+}
+
 function TagSelect({
+  id,
   ariaLabel,
   className,
-  disabled,
+  size = "sm",
   options,
   value,
   onValueChange,
 }: {
+  id?: string;
   ariaLabel: string;
   className?: string;
-  disabled?: boolean;
+  size?: ControlSize;
   options: { label: string; value: string }[];
   value: string;
   onValueChange: (value: string) => void;
@@ -50,36 +71,38 @@ function TagSelect({
   const { t } = useTranslation();
   const noneLabel = t("database.catalog-tags.none");
   // Keep a value that is no longer defined visible instead of showing "None".
-  const knownValue =
+  const selectOptions =
     !value || options.some((option) => option.value === value)
       ? options
       : [...options, { label: value, value }];
   return (
     <Select
       value={value || NONE_VALUE}
-      disabled={disabled}
       onValueChange={(next) =>
         onValueChange(!next || next === NONE_VALUE ? "" : String(next))
       }
     >
       <SelectTrigger
-        size="sm"
+        id={id}
+        size={size}
         aria-label={ariaLabel}
         className={cn("w-full min-w-28 max-w-56", className)}
         onClick={(event) => event.stopPropagation()}
       >
-        <SelectValue>
-          {(current: string | null) =>
-            !current || current === NONE_VALUE
-              ? noneLabel
-              : (knownValue.find((option) => option.value === current)?.label ??
-                current)
-          }
+        <SelectValue className="min-w-0 flex-1 text-left">
+          {(current: string | null) => {
+            const label =
+              !current || current === NONE_VALUE
+                ? noneLabel
+                : (selectOptions.find((option) => option.value === current)
+                    ?.label ?? current);
+            return <EllipsisText text={label} />;
+          }}
         </SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value={NONE_VALUE}>{noneLabel}</SelectItem>
-        {knownValue.map((option) => (
+        {selectOptions.map((option) => (
           <SelectItem key={option.value} value={option.value}>
             {option.label}
           </SelectItem>
@@ -92,75 +115,71 @@ function TagSelect({
 // Edits the bb.level attached to one catalog object. Read-only mode shows the
 // attached level, or "-" when none is.
 export function LevelTagSelect({
+  id,
   tags,
   readonly,
+  size,
   className,
   onChange,
-}: {
-  tags: CatalogTags | undefined;
-  readonly?: boolean;
-  className?: string;
-  onChange: (tags: CatalogTags) => void | Promise<void>;
-}) {
+}: TagControlProps) {
   const { t } = useTranslation();
   const { levels } = useCatalogTags();
   const level = getLevelTag(tags);
   if (readonly) {
-    return level > 0 ? (
-      <LevelBadge level={level} />
-    ) : (
-      <span className="text-control-placeholder">-</span>
-    );
+    return level > 0 ? <LevelBadge level={level} /> : <EmptyTagValue />;
   }
   return (
     <TagSelect
+      id={id}
       ariaLabel={t("database.catalog-tags.level")}
       className={className}
+      size={size}
       value={level > 0 ? String(level) : ""}
       options={levels.map((item) => ({
         label: getLevelLabel(levels, item.level),
         value: String(item.level),
       }))}
-      onValueChange={(value) =>
-        void onChange(withLevelTag(tags, value ? Number(value) : 0))
-      }
+      onValueChange={(value) => {
+        const next = value ? Number(value) : 0;
+        void onChange((current) => withLevelTag(current, next));
+      }}
     />
   );
 }
 
-// Edits one custom tag attached to a catalog object.
 export function CustomTagSelect({
+  id,
   tag,
   tags,
   readonly,
+  size,
   className,
   onChange,
-}: {
-  tag: CatalogTagSetting_CustomTag;
-  tags: CatalogTags | undefined;
-  readonly?: boolean;
-  className?: string;
-  onChange: (tags: CatalogTags) => void | Promise<void>;
-}) {
+}: TagControlProps & { tag: CatalogTagSetting_CustomTag }) {
   const value = getStringTag(tags, tag.key);
   if (readonly) {
     return value ? (
-      <span className="truncate text-main">{value}</span>
+      <EllipsisText
+        text={value}
+        className={cn("max-w-56 text-main", className)}
+      />
     ) : (
-      <span className="text-control-placeholder">-</span>
+      <EmptyTagValue />
     );
   }
   return (
     <TagSelect
+      id={id}
       ariaLabel={tag.title || tag.key}
       className={className}
+      size={size}
       value={value}
       options={tag.allowedValues.map((allowed) => ({
         label: allowed,
         value: allowed,
       }))}
       onValueChange={(next) =>
-        void onChange(withStringTag(tags, tag.key, next))
+        void onChange((current) => withStringTag(current, tag.key, next))
       }
     />
   );
@@ -179,7 +198,12 @@ export function EffectiveLevelHint({
   return (
     <Tooltip
       content={t("database.catalog-tags.effective-level-description")}
-      render={<span className="inline-flex shrink-0 items-center gap-1" />}
+      render={
+        <span
+          className="inline-flex shrink-0 items-center gap-1 rounded-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+          tabIndex={0}
+        />
+      }
     >
       <span className="text-xs text-control-light">
         {t("database.catalog-tags.effective-level")}

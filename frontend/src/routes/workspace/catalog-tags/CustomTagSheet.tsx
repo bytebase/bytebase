@@ -24,6 +24,7 @@ import {
   type CustomTagDraft,
   hasErrors,
   validateCustomTag,
+  withPendingValue,
 } from "./catalogTagsDraft";
 
 const emptyCustomTag = (): CustomTagDraft => ({
@@ -54,13 +55,16 @@ export function CustomTagSheet({
   const openRef = useRef({ customTag, otherKeys });
   if (open) openRef.current = { customTag, otherKeys };
   const stable = openRef.current;
+  const [saving, setSaving] = useState(false);
   return (
-    <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
+    <Sheet open={open} onOpenChange={(next) => !next && !saving && onClose()}>
       <SheetContent width="standard">
         <CustomTagForm
           key={stable.customTag?.key ?? "new"}
           customTag={stable.customTag}
           otherKeys={stable.otherKeys}
+          saving={saving}
+          setSaving={setSaving}
           onClose={onClose}
           onSave={onSave}
         />
@@ -72,36 +76,60 @@ export function CustomTagSheet({
 function CustomTagForm({
   customTag,
   otherKeys,
+  saving,
+  setSaving,
   onClose,
   onSave,
-}: Omit<Props, "open">) {
+}: Omit<Props, "open"> & {
+  saving: boolean;
+  setSaving: (saving: boolean) => void;
+}) {
   const { t } = useTranslation();
   const isCreate = customTag === undefined;
   const [initial] = useState(() => customTag ?? emptyCustomTag());
   const [draft, setDraft] = useState(initial);
-  const [saving, setSaving] = useState(false);
+  const [pendingValue, setPendingValue] = useState("");
+  const [touched, setTouched] = useState({ key: false, allowedValues: false });
   const [saveError, setSaveError] = useState<string>();
 
-  const errors = validateCustomTag(draft, otherKeys);
-  const dirty = !isEqual(draft, initial);
+  const submitted = {
+    ...draft,
+    allowedValues: withPendingValue(draft.allowedValues, pendingValue),
+  };
+  const errors = validateCustomTag(submitted, otherKeys);
+  const dirty = !isEqual(submitted, initial);
+  const keyError = isCreate && touched.key ? errors.key : undefined;
+  const valuesError = touched.allowedValues ? errors.allowedValues : undefined;
   const update = (patch: Partial<CustomTagDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
 
   const save = async () => {
-    if (hasErrors(errors)) return;
+    if (saving) return;
+    if (hasErrors(errors)) {
+      setTouched({ key: true, allowedValues: true });
+      return;
+    }
     setSaving(true);
     setSaveError(undefined);
     try {
-      await onSave(draft);
+      await onSave(submitted);
       onClose();
     } catch (error) {
       setSaveError(String(error instanceof Error ? error.message : error));
+    } finally {
       setSaving(false);
     }
   };
 
   return (
-    <>
+    <form
+      className="flex min-h-0 flex-1 flex-col"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
       <SheetHeader>
         <SheetTitle>
           {isCreate
@@ -125,12 +153,20 @@ function CustomTagForm({
               id="custom-tag-key"
               value={draft.key}
               disabled={!isCreate || saving}
-              placeholder="classification"
-              aria-invalid={dirty && !!errors.key}
+              placeholder={t(
+                "settings.catalog-tags.custom-tags.key-placeholder"
+              )}
+              spellCheck={false}
+              autoComplete="off"
+              aria-invalid={!!keyError}
+              aria-describedby={keyError ? "custom-tag-key-error" : undefined}
               onChange={(event) => update({ key: event.target.value })}
+              onBlur={() =>
+                setTouched((current) => ({ ...current, key: true }))
+              }
             />
-            {isCreate && dirty && errors.key && (
-              <FormError>{t(errors.key)}</FormError>
+            {keyError && (
+              <FormError id="custom-tag-key-error">{t(keyError)}</FormError>
             )}
           </FormField>
           <FormField
@@ -160,15 +196,25 @@ function CustomTagForm({
             <TagInput
               id="custom-tag-values"
               value={draft.allowedValues}
+              inputValue={pendingValue}
+              onInputValueChange={setPendingValue}
               disabled={saving}
-              aria-invalid={dirty && !!errors.allowedValues}
+              aria-invalid={!!valuesError}
+              aria-describedby={
+                valuesError ? "custom-tag-values-error" : undefined
+              }
               removeLabel={(value) =>
                 t("settings.catalog-tags.custom-tags.remove-value", { value })
               }
               onChange={(allowedValues) => update({ allowedValues })}
+              onBlur={() =>
+                setTouched((current) => ({ ...current, allowedValues: true }))
+              }
             />
-            {dirty && errors.allowedValues && (
-              <FormError>{t(errors.allowedValues)}</FormError>
+            {valuesError && (
+              <FormError id="custom-tag-values-error">
+                {t(valuesError)}
+              </FormError>
             )}
           </FormField>
         </FormFieldGroup>
@@ -178,12 +224,15 @@ function CustomTagForm({
           {t("common.cancel")}
         </Button>
         <Button
+          type="submit"
+          aria-busy={saving}
           disabled={saving || hasErrors(errors) || !dirty}
-          onClick={() => void save()}
         >
-          {isCreate ? t("common.create") : t("common.update")}
+          {saving
+            ? t(isCreate ? "common.creating" : "common.updating")
+            : t(isCreate ? "common.create" : "common.update")}
         </Button>
       </SheetFooter>
-    </>
+    </form>
   );
 }

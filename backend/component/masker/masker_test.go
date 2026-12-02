@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
@@ -429,6 +430,23 @@ func TestInnerOuterMaskNeverReturnsAShortValue(t *testing.T) {
 	}
 	nullValue := &MaskData{Data: &v1pb.RowValue{Kind: &v1pb.RowValue_NullValue{NullValue: structpb.NullValue_NULL_VALUE}}}
 	require.Equal(t, DefaultFullMaskSubstitution, (&InnerOuterMasker{maskerType: InnerOuterMaskerTypeInner}).Mask(nullValue).GetStringValue())
+}
+
+func TestInnerOuterMaskerEqual(t *testing.T) {
+	inner := func(prefixLen, suffixLen int32, substitution string) *InnerOuterMasker {
+		m, err := NewInnerOuterMasker(storepb.MaskingAlgorithm_InnerOuterMask_INNER, prefixLen, suffixLen, substitution)
+		require.NoError(t, err)
+		return m
+	}
+	outer, err := NewInnerOuterMasker(storepb.MaskingAlgorithm_InnerOuterMask_OUTER, 1, 1, "*")
+	require.NoError(t, err)
+
+	require.True(t, inner(1, 1, "*").Equal(inner(1, 1, "*")))
+	require.False(t, inner(1, 1, "*").Equal(inner(1, 1, "#")))
+	require.False(t, inner(1, 1, "*").Equal(inner(2, 1, "*")))
+	require.False(t, inner(1, 1, "*").Equal(inner(1, 2, "*")))
+	require.False(t, inner(1, 1, "*").Equal(outer))
+	require.False(t, inner(1, 1, "*").Equal(NewFullMasker("*")))
 }
 
 func TestSHA256MaskHashesTimestamps(t *testing.T) {

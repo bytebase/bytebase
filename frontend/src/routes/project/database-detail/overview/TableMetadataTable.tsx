@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -105,7 +106,7 @@ export function TableMetadataTable({
   }
 
   return (
-    <div className="overflow-hidden rounded-sm border border-block-border">
+    <div className="overflow-x-auto rounded-sm border border-block-border">
       <Table className="min-w-full">
         <TableHeader className="bg-control-bg">
           <TableRow className="hover:bg-control-bg">
@@ -122,50 +123,42 @@ export function TableMetadataTable({
             const tableTags = tableCatalog?.tags;
 
             return (
-              <TableRow
-                key={`${database.name}.${schemaName}.${table.name}`}
-                className={onRowClick ? "cursor-pointer" : undefined}
-                role={onRowClick ? "button" : undefined}
-                tabIndex={onRowClick ? 0 : undefined}
-                onClick={onRowClick ? () => onRowClick(table) : undefined}
-                onKeyDown={
-                  onRowClick
-                    ? (event) => {
-                        if (event.target !== event.currentTarget) {
-                          return;
-                        }
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          onRowClick(table);
-                        }
-                      }
-                    : undefined
-                }
-              >
+              <TableRow key={`${database.name}.${schemaName}.${table.name}`}>
                 {showSchemaColumn && (
                   <TableCell className="text-main">
                     {schemaName || t("db.schema.default")}
                   </TableCell>
                 )}
-                <TableCell className="text-main">{table.name}</TableCell>
+                <TableCell className="text-main">
+                  {onRowClick ? (
+                    <Button
+                      type="button"
+                      appearance="link"
+                      className="h-auto px-0 text-left font-normal whitespace-normal"
+                      onClick={() => onRowClick(table)}
+                    >
+                      {table.name}
+                    </Button>
+                  ) : (
+                    table.name
+                  )}
+                </TableCell>
                 <TableCell>
                   <div
                     data-testid={`table-row-level-${table.name}-action`}
                     className="inline-flex flex-wrap items-center gap-2"
-                    onClick={(event) => event.stopPropagation()}
-                    onMouseDown={(event) => event.stopPropagation()}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onKeyDown={(event) => event.stopPropagation()}
                   >
                     <LevelTagSelect
                       tags={tableTags}
                       readonly={!editable}
-                      onChange={async (tags) => {
+                      onChange={async (update) => {
                         await updateTableCatalog({
                           database: database.name,
                           schema: schemaName,
                           table: table.name,
-                          tableCatalog: { tags },
+                          tableCatalog: (current) => ({
+                            tags: update(current.tags),
+                          }),
                           notification: t("common.updated"),
                         });
                       }}
@@ -184,12 +177,18 @@ export function TableMetadataTable({
                 )}
                 {showPartitionedColumn && (
                   <TableCell>
-                    {(table.partitions?.length ?? 0) > 0 ? "True" : ""}
+                    {(table.partitions?.length ?? 0) > 0 ? "True" : "-"}
                   </TableCell>
                 )}
-                <TableCell>{String(table.rowCount)}</TableCell>
-                <TableCell>{bytesToString(Number(table.dataSize))}</TableCell>
-                <TableCell>{bytesToString(Number(table.indexSize))}</TableCell>
+                <TableCell className="tabular-nums">
+                  {String(table.rowCount)}
+                </TableCell>
+                <TableCell className="tabular-nums">
+                  {bytesToString(Number(table.dataSize))}
+                </TableCell>
+                <TableCell className="tabular-nums">
+                  {bytesToString(Number(table.indexSize))}
+                </TableCell>
                 <TableCell>{table.comment || "-"}</TableCell>
               </TableRow>
             );

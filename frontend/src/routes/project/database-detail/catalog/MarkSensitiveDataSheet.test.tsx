@@ -1,5 +1,11 @@
 import { create } from "@bufbuild/protobuf";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   getLevelTag,
@@ -146,7 +152,11 @@ test("attaches a level without a semantic type", async () => {
     name: "settings.sensitive-data.apply-masking",
   });
   expect(apply).toBeDisabled();
+  expect(screen.getByRole("alert").textContent).toBe(
+    "settings.sensitive-data.semantic-type-or-level-required"
+  );
   await selectOption("database.catalog-tags.level", "2 (Internal)");
+  expect(screen.queryByRole("alert")).toBeNull();
   fireEvent.click(apply);
 
   const { columnCatalog } = mocks.updateColumnCatalog.mock.calls[0][0];
@@ -270,4 +280,55 @@ test("defaults when metadata arrives and preserves a manual selection until reop
   view.rerender(<MarkSensitiveDataSheet {...props} open={false} />);
   view.rerender(<MarkSensitiveDataSheet {...props} />);
   expect(screen.getByLabelText("common.schema").textContent).toBe("public");
+});
+
+function setCustomersEmailMetadata() {
+  mocks.metadata = create(DatabaseMetadataSchema, {
+    schemas: [
+      {
+        name: "public",
+        tables: [{ name: "customers", columns: [{ name: "email" }] }],
+      },
+    ],
+  });
+}
+
+test("keeps the sheet open with the error when saving fails", async () => {
+  setCustomersEmailMetadata();
+  let rejectSave: (error: Error) => void = () => {};
+  mocks.updateColumnCatalog.mockImplementationOnce(
+    () =>
+      new Promise<void>((_, reject) => {
+        rejectSave = reject;
+      })
+  );
+  const onOpenChange = vi.fn();
+  render(<MarkSensitiveDataSheet {...props} onOpenChange={onOpenChange} />);
+  await selectOption("common.table", "customers");
+  await selectOption("settings.sensitive-data.columns-to-mask", "email");
+  fireEvent.keyDown(screen.getByRole("option", { name: "email" }), {
+    key: "Escape",
+  });
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "settings.sensitive-data.apply-masking",
+    })
+  );
+
+  expect(screen.getByRole("button", { name: "common.cancel" })).toBeDisabled();
+  expect(
+    screen.getByRole("button", {
+      name: "settings.sensitive-data.apply-masking",
+    })
+  ).toBeDisabled();
+
+  await act(async () => {
+    rejectSave(new Error("permission denied"));
+  });
+
+  expect(screen.getByText("permission denied")).toBeInTheDocument();
+  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(
+    screen.getByRole("button", { name: "common.cancel" })
+  ).not.toBeDisabled();
 });

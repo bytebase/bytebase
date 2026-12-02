@@ -646,6 +646,8 @@ func TestCosmosDBMaskingFollowsRules(t *testing.T) {
 		description string
 		policy      *documentMaskingPolicy
 		environment string
+		// level is the container's effective "bb.level".
+		level       int32
 		query       string
 		wantRefusal string
 		want        string
@@ -689,11 +691,85 @@ func TestCosmosDBMaskingFollowsRules(t *testing.T) {
 			query:       `SELECT * FROM c`,
 			want:        `{"name":"Alice","email":"alice@example.com","contact":{"phone":"123"}}`,
 		},
+		{
+			description: "a level rule masks every value of the container",
+			policy:      testDocumentMaskingPolicy(t, []*storepb.MaskingRulePolicy_MaskingRule{documentMaskingRule(`resource.tags.bb.level >= 3`, hashMask())}),
+			environment: "prod",
+			level:       3,
+			query:       `SELECT * FROM c`,
+			want:        `{"name":"#","email":"#","contact":{"phone":"#"}}`,
+		},
+		{
+			description: "a level rule refuses a predicate on an untagged path",
+			policy:      testDocumentMaskingPolicy(t, []*storepb.MaskingRulePolicy_MaskingRule{documentMaskingRule(`resource.tags.bb.level >= 3`, hashMask())}),
+			environment: "prod",
+			level:       3,
+			query:       `SELECT * FROM c WHERE c.name = "Alice"`,
+			wantRefusal: `using path "c.name" tagged by sensitivity level 3`,
+		},
+		{
+			description: "a level rule on a container below its level",
+			policy:      testDocumentMaskingPolicy(t, []*storepb.MaskingRulePolicy_MaskingRule{documentMaskingRule(`resource.tags.bb.level >= 3`, hashMask())}),
+			environment: "prod",
+			level:       2,
+			query:       `SELECT * FROM c WHERE c.name = "Alice"`,
+			want:        `{"name":"Alice","email":"alice@example.com","contact":{"phone":"123"}}`,
+		},
+		{
+			description: "a level rule with an exemption on the level",
+			policy: testDocumentMaskingPolicy(t,
+				[]*storepb.MaskingRulePolicy_MaskingRule{documentMaskingRule(`resource.tags.bb.level >= 3`, hashMask())},
+				documentExemption(`resource.tags.bb.level <= 3`)),
+			environment: "prod",
+			level:       3,
+			query:       `SELECT * FROM c WHERE c.name = "Alice"`,
+			want:        `{"name":"Alice","email":"alice@example.com","contact":{"phone":"123"}}`,
+		},
+		{
+			description: "a level rule with an exemption on a tagged path's semantic type",
+			policy: testDocumentMaskingPolicy(t,
+				[]*storepb.MaskingRulePolicy_MaskingRule{documentMaskingRule(`resource.tags.bb.level >= 3`, hashMask())},
+				documentExemption(`resource.tags.bb.semantic_type == "bb.sensitive"`)),
+			environment: "prod",
+			level:       3,
+			query:       `SELECT * FROM c WHERE c.email = "alice@example.com"`,
+			want:        `{"name":"#","email":"alice@example.com","contact":{"phone":"123"}}`,
+		},
+		{
+			description: "a level rule with an exemption on a tagged path's semantic type refuses a predicate on an untagged path",
+			policy: testDocumentMaskingPolicy(t,
+				[]*storepb.MaskingRulePolicy_MaskingRule{documentMaskingRule(`resource.tags.bb.level >= 3`, hashMask())},
+				documentExemption(`resource.tags.bb.semantic_type == "bb.sensitive"`)),
+			environment: "prod",
+			level:       3,
+			query:       `SELECT * FROM c WHERE c.unsampled = 1`,
+			wantRefusal: `using path "c.unsampled" tagged by sensitivity level 3`,
+		},
+		{
+			description: "a level rule on semantic types masks only tagged paths",
+			policy: testDocumentMaskingPolicy(t, []*storepb.MaskingRulePolicy_MaskingRule{
+				documentMaskingRule(`resource.tags.bb.semantic_type != "" && resource.tags.bb.level >= 3`, hashMask()),
+			}),
+			environment: "prod",
+			level:       3,
+			query:       `SELECT * FROM c`,
+			want:        `{"name":"Alice","email":"#","contact":{"phone":"#"}}`,
+		},
+		{
+			description: "a rule by container name on a container with a level masks only tagged paths",
+			policy: testDocumentMaskingPolicy(t, []*storepb.MaskingRulePolicy_MaskingRule{
+				documentMaskingRule(`resource.table_name == "c"`, hashMask()),
+			}),
+			environment: "prod",
+			level:       3,
+			query:       `SELECT * FROM c`,
+			want:        `{"name":"Alice","email":"#","contact":{"phone":"#"}}`,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.description, func(t *testing.T) {
 			t.Parallel()
-			schema, maskers, err := tc.policy.maskedSchema(documentDatabase(tc.environment), "c", cosmosDBTestSchema())
+			schema, maskers, err := tc.policy.maskedSchema(documentDatabase(tc.environment), "c", tc.level, cosmosDBTestSchema())
 			require.NoError(t, err)
 			result := &v1pb.QueryResult{
 				Rows:      []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: `{"name":"Alice","email":"alice@example.com","contact":{"phone":"123"}}`}}}}},

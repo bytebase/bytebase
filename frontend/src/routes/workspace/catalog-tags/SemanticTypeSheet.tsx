@@ -61,8 +61,9 @@ export function SemanticTypeSheet({
   const openRef = useRef({ semanticType, proposal, otherIds });
   if (open) openRef.current = { semanticType, proposal, otherIds };
   const stable = openRef.current;
+  const [saving, setSaving] = useState(false);
   return (
-    <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
+    <Sheet open={open} onOpenChange={(next) => !next && !saving && onClose()}>
       <SheetContent width="standard">
         <SemanticTypeForm
           key={
@@ -72,6 +73,8 @@ export function SemanticTypeSheet({
           semanticType={stable.semanticType}
           proposal={stable.proposal}
           otherIds={stable.otherIds}
+          saving={saving}
+          setSaving={setSaving}
           onClose={onClose}
           onSave={onSave}
         />
@@ -84,24 +87,35 @@ function SemanticTypeForm({
   semanticType,
   proposal,
   otherIds,
+  saving,
+  setSaving,
   onClose,
   onSave,
-}: Omit<Props, "open">) {
+}: Omit<Props, "open"> & {
+  saving: boolean;
+  setSaving: (saving: boolean) => void;
+}) {
   const { t } = useTranslation();
   const isCreate = semanticType === undefined;
   const [initial] = useState(
     () => semanticType ?? proposal ?? emptySemanticType()
   );
   const [draft, setDraft] = useState(initial);
-  const [saving, setSaving] = useState(false);
+  const [touched, setTouched] = useState({ id: false, title: false });
   const [saveError, setSaveError] = useState<string>();
   const [iconError, setIconError] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const errors = validateSemanticType(draft, otherIds);
   const dirty = !isEqual(draft, initial) || !!proposal;
+  const idError = isCreate && touched.id ? errors.id : undefined;
+  const titleError = touched.title ? errors.title : undefined;
   const update = (patch: Partial<SemanticTypeDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
+  const updateIcon = (icon: string) => {
+    setIconError(false);
+    update({ icon });
+  };
 
   const onFileSelect = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -118,7 +132,11 @@ function SemanticTypeForm({
   };
 
   const save = async () => {
-    if (hasErrors(errors)) return;
+    if (saving) return;
+    if (hasErrors(errors)) {
+      setTouched({ id: true, title: true });
+      return;
+    }
     setSaving(true);
     setSaveError(undefined);
     try {
@@ -126,16 +144,22 @@ function SemanticTypeForm({
       onClose();
     } catch (error) {
       setSaveError(String(error instanceof Error ? error.message : error));
+    } finally {
       setSaving(false);
     }
   };
 
-  const showError = (message?: string) =>
-    dirty && message && <FormError>{t(message)}</FormError>;
   const isImageIcon = draft.icon.startsWith("data:");
 
   return (
-    <>
+    <form
+      className="flex min-h-0 flex-1 flex-col"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
       <SheetHeader>
         <SheetTitle>
           {isCreate
@@ -143,7 +167,7 @@ function SemanticTypeForm({
             : t("settings.catalog-tags.semantic-types.edit")}
         </SheetTitle>
         <SheetDescription>
-          {t("settings.catalog-tags.semantic-types.description")}
+          {t("settings.catalog-tags.semantic-types.sheet-description")}
         </SheetDescription>
       </SheetHeader>
       <SheetBody className="gap-y-6">
@@ -161,11 +185,19 @@ function SemanticTypeForm({
               id="semantic-type-id"
               value={draft.id}
               disabled={!isCreate || !!proposal || saving}
-              placeholder="employee_id"
-              aria-invalid={dirty && !!errors.id}
+              placeholder={t(
+                "settings.catalog-tags.semantic-types.id-placeholder"
+              )}
+              spellCheck={false}
+              autoComplete="off"
+              aria-invalid={!!idError}
+              aria-describedby={idError ? "semantic-type-id-error" : undefined}
               onChange={(event) => update({ id: event.target.value })}
+              onBlur={() => setTouched((current) => ({ ...current, id: true }))}
             />
-            {isCreate && showError(errors.id)}
+            {idError && (
+              <FormError id="semantic-type-id-error">{t(idError)}</FormError>
+            )}
           </FormField>
           <FormField
             title={
@@ -178,10 +210,20 @@ function SemanticTypeForm({
               id="semantic-type-title"
               value={draft.title}
               disabled={saving}
-              aria-invalid={dirty && !!errors.title}
+              aria-invalid={!!titleError}
+              aria-describedby={
+                titleError ? "semantic-type-title-error" : undefined
+              }
               onChange={(event) => update({ title: event.target.value })}
+              onBlur={() =>
+                setTouched((current) => ({ ...current, title: true }))
+              }
             />
-            {showError(errors.title)}
+            {titleError && (
+              <FormError id="semantic-type-title-error">
+                {t(titleError)}
+              </FormError>
+            )}
           </FormField>
           <FormField
             title={
@@ -214,7 +256,13 @@ function SemanticTypeForm({
                 className="w-40"
                 value={isImageIcon ? "" : draft.icon}
                 disabled={saving || isImageIcon}
-                onChange={(event) => update({ icon: event.target.value })}
+                spellCheck={false}
+                autoComplete="off"
+                aria-invalid={iconError}
+                aria-describedby={
+                  iconError ? "semantic-type-icon-error" : undefined
+                }
+                onChange={(event) => updateIcon(event.target.value)}
               />
               <Button
                 appearance="outline"
@@ -227,7 +275,7 @@ function SemanticTypeForm({
                 <Button
                   appearance="outline"
                   disabled={saving}
-                  onClick={() => update({ icon: "" })}
+                  onClick={() => updateIcon("")}
                 >
                   {t("common.clear")}
                 </Button>
@@ -242,7 +290,7 @@ function SemanticTypeForm({
               />
             </div>
             {iconError && (
-              <FormError>
+              <FormError id="semantic-type-icon-error">
                 {t("settings.catalog-tags.error.image-too-large")}
               </FormError>
             )}
@@ -254,12 +302,15 @@ function SemanticTypeForm({
           {t("common.cancel")}
         </Button>
         <Button
+          type="submit"
+          aria-busy={saving}
           disabled={saving || hasErrors(errors) || (!isCreate && !dirty)}
-          onClick={() => void save()}
         >
-          {isCreate ? t("common.create") : t("common.update")}
+          {saving
+            ? t(isCreate ? "common.creating" : "common.updating")
+            : t(isCreate ? "common.create" : "common.update")}
         </Button>
       </SheetFooter>
-    </>
+    </form>
   );
 }

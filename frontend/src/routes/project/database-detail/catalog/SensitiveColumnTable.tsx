@@ -110,6 +110,7 @@ export function SensitiveColumnTable({
             {showSelectionColumn && (
               <TableHead className="w-12">
                 <Checkbox
+                  aria-label={t("common.select-all")}
                   checked={someSelected ? "indeterminate" : allSelected}
                   onCheckedChange={toggleSelectAll}
                   onClick={(event) => event.stopPropagation()}
@@ -147,6 +148,9 @@ export function SensitiveColumnTable({
               const semanticTypeDisabled =
                 !canEdit || !!item.disableSemanticType;
               const levelTags = withLevelTag({}, item.level);
+              const itemName = [item.schema, item.table, item.column]
+                .filter(Boolean)
+                .join(".");
 
               return (
                 <TableRow
@@ -156,6 +160,9 @@ export function SensitiveColumnTable({
                   {showSelectionColumn && (
                     <TableCell className="w-12">
                       <Checkbox
+                        aria-label={t("settings.sensitive-data.select-item", {
+                          name: itemName,
+                        })}
                         checked={isChecked}
                         onCheckedChange={() => toggleSelection(item)}
                         onClick={(event) => event.stopPropagation()}
@@ -185,6 +192,10 @@ export function SensitiveColumnTable({
                   </TableCell>
                   <TableCell>
                     <SemanticTypeSelect
+                      aria-label={t(
+                        "settings.sensitive-data.semantic-types.table.semantic-type"
+                      )}
+                      size="sm"
                       value={item.semanticTypeId}
                       disabled={semanticTypeDisabled}
                       emptyLabel={t("common.empty")}
@@ -202,8 +213,8 @@ export function SensitiveColumnTable({
                         <LevelTagSelect
                           tags={levelTags}
                           readonly={!canEdit}
-                          onChange={(tags) =>
-                            onLevelChange(item, getLevelTag(tags))
+                          onChange={(update) =>
+                            onLevelChange(item, getLevelTag(update(levelTags)))
                           }
                         />
                         <EffectiveLevelHint
@@ -227,7 +238,7 @@ export function SensitiveColumnTable({
                           "settings.sensitive-data.remove-sensitive-column-tips"
                         )}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="size-4" />
                       </Button>
                     </TableCell>
                   )}

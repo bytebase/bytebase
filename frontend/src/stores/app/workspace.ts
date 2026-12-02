@@ -14,7 +14,6 @@ import { silentContextKey } from "@/api/context-key";
 import { WORKSPACE_ROUTE_LANDING } from "@/app/router";
 import { resolvePath } from "@/app/router/navigation";
 import { settingNamePrefix, workspaceNamePrefix } from "@/lib/resourceName";
-import { catalogTagSettingOf } from "@/lib/sensitive-data/catalogTags";
 import { getEnvironmentId } from "@/stores/modules/v1/common";
 import {
   broadcastWorkspaceSwitch,
@@ -746,11 +745,6 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     // without null checks. Reactive via Zustand's selector re-run.
     getWorkspaceProfile: () =>
       get().workspaceProfile ?? EMPTY_WORKSPACE_PROFILE,
-
-    getCatalogTagSetting: () =>
-      catalogTagSettingOf(
-        get().getSettingByName(Setting_SettingName.CATALOG_TAGS)
-      ),
 
     updateWorkspaceProfile: async ({ payload, updateMask }) => {
       const base =

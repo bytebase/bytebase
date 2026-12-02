@@ -713,3 +713,116 @@ func TestElasticsearchMaskingFollowsRules(t *testing.T) {
 		})
 	}
 }
+
+func TestElasticsearchMaskingByLevel(t *testing.T) {
+	t.Parallel()
+	levelPolicy := func(exemptions ...*storepb.MaskingExemptionPolicy_Exemption) *documentMaskingPolicy {
+		return testDocumentMaskingPolicy(t, []*storepb.MaskingRulePolicy_MaskingRule{documentMaskingRule(`resource.tags.bb.level >= 3`, hashMask())}, exemptions...)
+	}
+	const (
+		aggregation = "GET users/_search\n{\"aggs\":{\"a\":{\"terms\":{\"field\":\"name\"}}}}"
+		predicate   = "GET users/_search\n{\"query\":{\"term\":{\"name\":\"n\"}}}"
+		search      = "GET users,orders/_search"
+	)
+	hits := `{"hits":[{"_index":"users","_source":{"name":"n","email":"u@x","unsampled":{"a":1}},"fields":{"name":["n"]}},{"_index":"orders","_source":{"item":"i"}}]}`
+	tests := []struct {
+		description   string
+		policy        *documentMaskingPolicy
+		databaseLevel int32
+		usersLevel    int32
+		request       string
+		wantCheck     string
+		wantRefusal   string
+		want          string
+	}{
+		{description: "unsupported feature on an index at the level", policy: levelPolicy(), usersLevel: 3, request: aggregation, wantCheck: "not supported when data masking"},
+		{description: "unsupported feature on an index below the level", policy: levelPolicy(), usersLevel: 2, request: aggregation},
+		{description: "predicate on an untagged field at the level", policy: levelPolicy(), usersLevel: 3, request: predicate, wantRefusal: `using field "name" tagged by sensitivity level 3`},
+		{description: "predicate with an exemption on the level", policy: levelPolicy(documentExemption(`resource.tags.bb.level <= 3`)), usersLevel: 3, request: predicate},
+		{
+			description: "hits of an index at the level",
+			policy:      levelPolicy(),
+			usersLevel:  3,
+			request:     search,
+			want:        `{"hits":[{"_index":"users","_source":{"name":"#","email":"#","unsampled":{"a":"#"}},"fields":{"name":["#"]}},{"_index":"orders","_source":{"item":"i"}}]}`,
+		},
+		{
+			description:   "hits of a database at the level, an index the catalog does not list included",
+			policy:        levelPolicy(),
+			databaseLevel: 3,
+			request:       search,
+			want:          `{"hits":[{"_index":"users","_source":{"name":"#","email":"#","unsampled":{"a":"#"}},"fields":{"name":["#"]}},{"_index":"orders","_source":{"item":"#"}}]}`,
+		},
+		{
+			description: "hits with an exemption on a tagged field's semantic type",
+			policy:      levelPolicy(documentExemption(`resource.tags.bb.semantic_type == "bb.sensitive"`)),
+			usersLevel:  3,
+			request:     search,
+			want:        `{"hits":[{"_index":"users","_source":{"name":"#","email":"u@x","unsampled":{"a":"#"}},"fields":{"name":["#"]}},{"_index":"orders","_source":{"item":"i"}}]}`,
+		},
+		{
+			description: "predicate on a field whose semantic type is exempted",
+			policy:      levelPolicy(documentExemption(`resource.tags.bb.semantic_type == "bb.sensitive"`)),
+			usersLevel:  3,
+			request:     "GET users/_search\n{\"query\":{\"term\":{\"email\":\"u@x\"}}}",
+		},
+		{
+			description: "predicate on an unsampled field with an exemption on a tagged field's semantic type",
+			policy:      levelPolicy(documentExemption(`resource.tags.bb.semantic_type == "bb.sensitive"`)),
+			usersLevel:  3,
+			request:     "GET users/_search\n{\"query\":{\"term\":{\"unsampled.a\":1}}}",
+			wantRefusal: `using field "unsampled.a" tagged by sensitivity level 3`,
+		},
+		{description: "hits below the level", policy: levelPolicy(), databaseLevel: 2, usersLevel: 2, request: search, want: hits},
+		{description: "hits with an exemption on the level", policy: levelPolicy(documentExemption(`resource.tags.bb.level <= 3`)), databaseLevel: 3, request: search, want: hits},
+	}
+	for _, tc := range tests {
+		t.Run(tc.description, func(t *testing.T) {
+			t.Parallel()
+			tables, err := newElasticsearchTables(
+				tc.policy,
+				documentDatabase("prod"),
+				&metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
+					Tables: []*metadatapb.TableMetadata{{Name: "orders"}, {Name: "users"}},
+				}}},
+				&storepb.DatabaseConfig{Tags: testLevelTags(tc.databaseLevel), Schemas: []*storepb.SchemaCatalog{{
+					Tables: []*storepb.TableCatalog{{Name: "users", ObjectSchema: testElasticsearchObjectSchema(), Tags: testLevelTags(tc.usersLevel)}},
+				}}},
+			)
+			require.NoError(t, err)
+			spans := []*parserbase.QuerySpan{testElasticsearchSpan(t, tc.request)}
+			err = tables.checkRequests(spans)
+			if tc.wantCheck != "" {
+				require.ErrorContains(t, err, tc.wantCheck)
+				return
+			}
+			require.NoError(t, err)
+
+			result := &v1pb.QueryResult{
+				ColumnNames: []string{"hits"},
+				Rows:        []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: hits}}}}},
+				RowsCount:   1,
+			}
+			require.NoError(t, tables.maskResults(spans, []*v1pb.QueryResult{result}))
+			if tc.wantRefusal != "" {
+				require.Contains(t, result.Error, tc.wantRefusal)
+				require.Empty(t, result.Rows)
+				return
+			}
+			require.Empty(t, result.Error)
+			if tc.want != "" {
+				requireJSONEqual(t, tc.want, result.Rows[0].Values[0].GetStringValue())
+			}
+		})
+	}
+}
+
+func TestMaskElasticsearchGetSourceColumnOfAWholeMaskedDocument(t *testing.T) {
+	t.Parallel()
+	policy := testDocumentMaskingPolicy(t, []*storepb.MaskingRulePolicy_MaskingRule{documentMaskingRule(`resource.tags.bb.level >= 3`, hashMask())})
+	schema, maskers, err := policy.maskedSchema(documentDatabase("prod"), "users", 3, testElasticsearchObjectSchema())
+	require.NoError(t, err)
+	got, err := maskElasticsearchGetSourceColumn("unsampled", `{"a": ["b"]}`, schema, maskers)
+	require.NoError(t, err)
+	requireJSONEqual(t, `{"a": ["#"]}`, got)
+}

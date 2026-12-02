@@ -12,6 +12,7 @@ const numberInputClasses = cva(
     "flex w-full rounded-xs border border-control-border bg-transparent text-main transition-colors",
     "placeholder:text-control-placeholder",
     "focus:outline-hidden",
+    "aria-invalid:border-error aria-invalid:focus:border-error aria-invalid:focus:ring-1 aria-invalid:focus:ring-error/30 aria-invalid:focus:ring-inset",
     "disabled:cursor-not-allowed disabled:bg-control-bg disabled:opacity-50",
     "read-only:cursor-default read-only:bg-control-bg read-only:focus:ring-0 read-only:focus:border-control-border"
   )
@@ -45,6 +46,8 @@ interface NumberInputProps
   suffix?: ReactNode;
   /** Content rendered inside the field to the left of the input. */
   prefix?: ReactNode;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
 }
 
 function NumberInput({
@@ -54,6 +57,8 @@ function NumberInput({
   suffix,
   prefix,
   placeholder,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
   ...rootProps
 }: NumberInputProps) {
   const hasAffix = Boolean(prefix || suffix);
@@ -74,6 +79,8 @@ function NumberInput({
       <NumberField.Root {...rootProps} className={className}>
         <NumberField.Input
           placeholder={placeholder}
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedBy}
           className={inputClasses}
           style={stylexProps.style}
         />
@@ -91,6 +98,8 @@ function NumberInput({
         )}
         <NumberField.Input
           placeholder={placeholder}
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedBy}
           className={inputClasses}
           style={stylexProps.style}
         />

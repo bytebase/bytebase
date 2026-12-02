@@ -327,9 +327,14 @@ func testMongoDBDatabases(t *testing.T) *mongoDBDatabases {
 }
 
 func testMongoDBDatabasesOf(policy *documentMaskingPolicy, environment string) *mongoDBDatabases {
-	masked := &storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{
+	return testMongoDBDatabasesWithCatalog(policy, environment, &storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{
 		Tables: []*storepb.TableCatalog{{Name: "users", ObjectSchema: testMongoDBUsersSchema()}},
-	}}}
+	}}})
+}
+
+// testMongoDBDatabasesWithCatalog is testMongoDBDatabases with catalog as each
+// database's catalog.
+func testMongoDBDatabasesWithCatalog(policy *documentMaskingPolicy, environment string, catalog *storepb.DatabaseConfig) *mongoDBDatabases {
 	databases := map[string]*metadatapb.DatabaseSchemaMetadata{
 		"mydb": {Schemas: []*metadatapb.SchemaMetadata{{
 			Tables: []*metadatapb.TableMetadata{{Name: "orders"}, {Name: "users"}},
@@ -346,7 +351,7 @@ func testMongoDBDatabasesOf(policy *documentMaskingPolicy, environment string) *
 			}
 			database := documentDatabase(environment)
 			database.DatabaseName = name
-			return database, databases[name], masked, nil
+			return database, databases[name], catalog, nil
 		},
 		loaded: map[string]*mongoDBDatabase{},
 	}
@@ -545,7 +550,7 @@ func TestMongoDBPredicateRefusalFollowsRules(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.description, func(t *testing.T) {
 			t.Parallel()
-			source, _, err := tc.policy.maskedSchema(documentDatabase(tc.environment), "users", testMongoDBUsersSchema())
+			source, _, err := tc.policy.maskedSchema(documentDatabase(tc.environment), "users", 0, testMongoDBUsersSchema())
 			require.NoError(t, err)
 			got := mongoDBPredicateRefusal(span, source, source)
 			if tc.want == "" {
@@ -557,9 +562,118 @@ func TestMongoDBPredicateRefusalFollowsRules(t *testing.T) {
 	}
 }
 
+func testLevelTags(level int32) map[string]*storepb.TagValue {
+	return map[string]*storepb.TagValue{masker.LevelTagKey: {Value: &storepb.TagValue_IntValue{IntValue: level}}}
+}
+
+func TestMongoDBMaskingByLevel(t *testing.T) {
+	t.Parallel()
+	levelPolicy := func(exemptions ...*storepb.MaskingExemptionPolicy_Exemption) *documentMaskingPolicy {
+		return testDocumentMaskingPolicy(t, []*storepb.MaskingRulePolicy_MaskingRule{documentMaskingRule(`resource.tags.bb.level >= 3`, hashMask())}, exemptions...)
+	}
+	tests := []struct {
+		description   string
+		policy        *documentMaskingPolicy
+		databaseLevel int32
+		usersLevel    int32
+		// wantUsers and wantOrders are whether users, which the catalog lists,
+		// and orders, which it does not, mask.
+		wantUsers  bool
+		wantOrders bool
+	}{
+		{description: "a collection at the level", policy: levelPolicy(), usersLevel: 3, wantUsers: true},
+		{description: "a collection below the level", policy: levelPolicy(), usersLevel: 2},
+		{description: "a database at the level", policy: levelPolicy(), databaseLevel: 3, wantUsers: true, wantOrders: true},
+		{description: "an exemption on the level", policy: levelPolicy(documentExemption(`resource.tags.bb.level <= 3`)), databaseLevel: 3, usersLevel: 3},
+		{description: "an exemption on another collection", policy: levelPolicy(documentExemption(`resource.table_name == "orders"`)), databaseLevel: 3, wantUsers: true},
+	}
+	const document = `{"_id": "u1", "name": "n", "email": "e@x", "unsampled": ["v"]}`
+	for _, tc := range tests {
+		t.Run(tc.description, func(t *testing.T) {
+			t.Parallel()
+			catalog := &storepb.DatabaseConfig{Tags: testLevelTags(tc.databaseLevel), Schemas: []*storepb.SchemaCatalog{{
+				Tables: []*storepb.TableCatalog{{Name: "users", ObjectSchema: testMongoDBUsersSchema(), Tags: testLevelTags(tc.usersLevel)}},
+			}}}
+			for _, collection := range []string{"users", "orders"} {
+				want := tc.wantUsers
+				if collection == "orders" {
+					want = tc.wantOrders
+				}
+				databases := testMongoDBDatabasesWithCatalog(tc.policy, "prod", catalog)
+				analysis := testMongoDBSpan(t, `db.`+collection+`.distinct("name")`).MongoDBAnalysis
+				err := databases.checkReads(analysis)
+				if err == nil {
+					err = databases.checkBlocked(analysis)
+				}
+				if want {
+					var uncovered *errMongoDBUncoveredRead
+					var blocked *errMongoDBBlocked
+					require.True(t, errors.As(err, &uncovered) || errors.As(err, &blocked), "%s: %v", collection, err)
+				} else {
+					require.NoError(t, err, collection)
+				}
+			}
+
+			objectSchema, level := documentTableCatalog(catalog, "users")
+			source, maskers, err := tc.policy.maskedSchema(documentDatabase("prod"), "users", level, objectSchema)
+			require.NoError(t, err)
+			refusal := mongoDBPredicateRefusal(testMongoDBSpan(t, `db.users.find({name: "n"})`), source, source)
+			got, err := maskDocumentString(document, source, maskers)
+			require.NoError(t, err)
+			if !tc.wantUsers {
+				require.Empty(t, refusal)
+				requireJSONEqual(t, document, got)
+				return
+			}
+			require.Contains(t, refusal, `using field "name" tagged by sensitivity level 3`)
+			requireJSONEqual(t, `{"_id": "#", "name": "#", "email": "#", "unsampled": ["#"]}`, got)
+		})
+	}
+}
+
+// TestMongoDBLevelKeepsATaggedFieldsOwnMasking holds a tagged field of a
+// collection its level masks to its own rules and exemptions.
+func TestMongoDBLevelKeepsATaggedFieldsOwnMasking(t *testing.T) {
+	t.Parallel()
+	policy := testDocumentMaskingPolicy(t,
+		[]*storepb.MaskingRulePolicy_MaskingRule{documentMaskingRule(`resource.tags.bb.level >= 3`, hashMask())},
+		documentExemption(`resource.tags.bb.semantic_type == "bb.sensitive"`))
+	catalog := &storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{
+		Tables: []*storepb.TableCatalog{{Name: "users", ObjectSchema: testMongoDBUsersSchema(), Tags: testLevelTags(3)}},
+	}}}
+
+	analysis := testMongoDBSpan(t, `db.users.distinct("email")`).MongoDBAnalysis
+	var blocked *errMongoDBBlocked
+	require.ErrorAs(t, testMongoDBDatabasesWithCatalog(policy, "prod", catalog).checkBlocked(analysis), &blocked)
+
+	objectSchema, level := documentTableCatalog(catalog, "users")
+	source, maskers, err := policy.maskedSchema(documentDatabase("prod"), "users", level, objectSchema)
+	require.NoError(t, err)
+	require.Empty(t, mongoDBPredicateRefusal(testMongoDBSpan(t, `db.users.find({email: "e@x"})`), source, source))
+	require.Contains(t, mongoDBPredicateRefusal(testMongoDBSpan(t, `db.users.find({name: "n"})`), source, source), `using field "name" tagged by sensitivity level 3`)
+	require.Contains(t, mongoDBPredicateRefusal(testMongoDBSpan(t, `db.users.find({unsampled: "u"})`), source, source), `using field "unsampled"`)
+
+	got, err := maskDocumentString(`{"_id": "u1", "name": "n", "email": "e@x", "unsampled": ["v"]}`, source, maskers)
+	require.NoError(t, err)
+	requireJSONEqual(t, `{"_id": "#", "name": "#", "email": "e@x", "unsampled": ["#"]}`, got)
+
+	// The joined documents of an unmasked collection stay unmasked, and those
+	// of a masked one take their own collection's masking.
+	ordersMaskers := map[string]masker.Masker{masker.SensitiveSemanticTypeID: masker.NewDefaultFullMasker()}
+	set := newDocumentMaskerSet()
+	set.add("users", source, maskers)
+	orders := documentObjectSchema(map[string]*storepb.ObjectSchema{"email": {SemanticType: masker.SensitiveSemanticTypeID}})
+	set.add("orders", orders, ordersMaskers)
+	joined := injectJoinedSchemas(source, []joinedSchema{{asField: "logs"}, {asField: "orders", schema: orders}})
+	got, err = maskDocumentString(`{"name": "n", "logs": [{"line": "l"}], "orders": [{"item": "i", "email": "o@x"}]}`, joined, set.maskers)
+	require.NoError(t, err)
+	requireJSONEqual(t, `{"name": "#", "logs": [{"line": "l"}], "orders": [{"item": "i", "email": "******"}]}`, got)
+}
+
 // TestMongoDBMaskingFromStore reads the rules, the exemptions and the catalog
 // from the store: a $lookup's joined documents are masked by their own
-// collection's rule, and a user's exemption unmasks only the collection it names.
+// collection's rule, a user's exemption unmasks only the collection it names,
+// and a collection's level masks all of it.
 func TestMongoDBMaskingFromStore(t *testing.T) {
 	t.Parallel()
 	sqlDB, stores, _ := testcontainer.NewMetadataDB(t)
@@ -577,6 +691,7 @@ func TestMongoDBMaskingFromStore(t *testing.T) {
 			{Name: "orders", ObjectSchema: documentObjectSchema(map[string]*storepb.ObjectSchema{
 				"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.SensitiveSemanticTypeID},
 			})},
+			{Name: "audit", Tags: testLevelTags(3)},
 		}}},
 	}}))
 	createPolicy := func(resourceType storepb.Policy_Resource, resource string, policyType storepb.Policy_Type, payload proto.Message) {
@@ -590,6 +705,7 @@ func TestMongoDBMaskingFromStore(t *testing.T) {
 	createPolicy(storepb.Policy_WORKSPACE, common.FormatWorkspace("default"), storepb.Policy_MASKING_RULE, &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
 		documentMaskingRule(`resource.table_name == "orders"`, hashMask()),
 		documentMaskingRule(`resource.environment_id == "prod" && resource.tags.bb.semantic_type != ""`, masker.FullMaskAlgorithm()),
+		documentMaskingRule(`resource.tags.bb.level >= 3`, hashMask()),
 	}})
 	createPolicy(storepb.Policy_PROJECT, common.FormatProject("project-a"), storepb.Policy_MASKING_EXEMPTION, &storepb.MaskingExemptionPolicy{Exemptions: []*storepb.MaskingExemptionPolicy_Exemption{
 		documentExemption(`resource.table_name == "users"`),
@@ -619,8 +735,15 @@ func TestMongoDBMaskingFromStore(t *testing.T) {
 	require.Empty(t, refused.Error)
 	requireJSONEqual(t, `{"email": "u@x"}`, refused.Rows[0].Values[0].GetStringValue())
 
+	audit := `db.audit.find()`
+	requireJSONEqual(t, `{"note": "#", "at": {"by": "#"}}`, query(exempted, audit, `{"note": "n", "at": {"by": "b"}}`).Rows[0].Values[0].GetStringValue())
+	require.Contains(t, query(exempted, `db.audit.find({note: "n"})`, `{"note": "n"}`).Error, `using field "note"`)
+
 	distinct := []*parserbase.QuerySpan{testMongoDBSpan(t, `db.users.distinct("email")`)}
 	err = preExecuteMaskingCheck(ctx, stores, storepb.Engine_MONGODB, database, other, distinct)
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "%v", err)
 	require.NoError(t, preExecuteMaskingCheck(ctx, stores, storepb.Engine_MONGODB, database, exempted, distinct))
+	auditDistinct := []*parserbase.QuerySpan{testMongoDBSpan(t, `db.audit.distinct("note")`)}
+	err = preExecuteMaskingCheck(ctx, stores, storepb.Engine_MONGODB, database, exempted, auditDistinct)
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "%v", err)
 }

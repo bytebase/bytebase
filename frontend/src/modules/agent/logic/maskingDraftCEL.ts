@@ -1,14 +1,5 @@
+import { factorNameOf } from "@/modules/cel";
 import type { Expr } from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
-
-// `resource.tags.bb.level` parses as a select chain; the selector builds it as
-// one dotted ident.
-function factorName(expr: Expr | undefined): string | undefined {
-  const kind = expr?.exprKind;
-  if (kind?.case === "identExpr") return kind.value.name;
-  if (kind?.case !== "selectExpr" || kind.value.testOnly) return undefined;
-  const operand = factorName(kind.value.operand);
-  return operand && `${operand}.${kind.value.field}`;
-}
 
 // Selector resolution can coerce constants; ignore only IDs, direct factor
 // notation, and binary AND/OR associativity when comparing roundtrips.
@@ -23,7 +14,7 @@ export function getMaskingDraftCELShape(
     case "identExpr":
       return ["factor", kind.value.name];
     case "selectExpr": {
-      const name = factorName(expr);
+      const name = factorNameOf(expr);
       if (name) return ["factor", name];
       break;
     }

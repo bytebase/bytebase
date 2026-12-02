@@ -130,7 +130,7 @@ func (s *QueryResultMasker) spanTouchesMaskedColumns(ctx context.Context, m *mas
 		return false
 	}
 
-	data, err := newMaskingDataProvider(ctx, s.store, instance, span)
+	data, err := newMaskingDataProviderFromColumns(ctx, s.store, instance, allColumns)
 	if err != nil {
 		// Hiding the error is the safe answer when masking cannot be decided.
 		return true
@@ -145,11 +145,10 @@ func (s *QueryResultMasker) spanTouchesMaskedColumns(ctx context.Context, m *mas
 	return false
 }
 
-// maskingDataProvider provides cached access to databases, projects, schemas, and policies.
+// maskingDataProvider provides cached access to databases, schemas, and policies.
 // It pre-fetches data in batch to avoid N+1 queries when evaluating masking for multiple columns.
 type maskingDataProvider struct {
 	databases map[string]*store.DatabaseMessage
-	projects  map[string]*store.ProjectMessage
 	schemas   map[string]*model.DatabaseMetadata
 	policies  map[string]*storepb.MaskingExemptionPolicy
 }
@@ -189,7 +188,6 @@ func newMaskingDataProviderFromColumns(ctx context.Context, s *store.Store, inst
 func newEmptyMaskingDataProvider() *maskingDataProvider {
 	return &maskingDataProvider{
 		databases: make(map[string]*store.DatabaseMessage),
-		projects:  make(map[string]*store.ProjectMessage),
 		schemas:   make(map[string]*model.DatabaseMetadata),
 		policies:  make(map[string]*storepb.MaskingExemptionPolicy),
 	}
@@ -221,24 +219,6 @@ func newMaskingDataProviderFromDBNames(ctx context.Context, s *store.Store, inst
 		projectIDSet[db.ProjectID] = struct{}{}
 	}
 
-	if len(projectIDSet) > 0 {
-		projectIDs := make([]string, 0, len(projectIDSet))
-		for id := range projectIDSet {
-			projectIDs = append(projectIDs, id)
-		}
-		projects, err := s.ListProjects(ctx, &store.FindProjectMessage{
-			Workspace:   common.GetWorkspaceIDFromContext(ctx),
-			ResourceIDs: projectIDs,
-			ShowDeleted: true,
-		})
-		if err != nil {
-			return nil, errors.Wrap(err, "failed to list projects")
-		}
-		for _, proj := range projects {
-			p.projects[proj.ResourceID] = proj
-		}
-	}
-
 	for dbName := range p.databases {
 		schema, err := s.GetDBSchema(ctx, &store.FindDBSchemaMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), InstanceID: instance.ResourceID, DatabaseName: dbName})
 		if err != nil {
@@ -264,13 +244,13 @@ func (p *maskingDataProvider) getDatabase(dbName string) *store.DatabaseMessage 
 	return p.databases[dbName]
 }
 
-func (p *maskingDataProvider) getProject(projectID string) *store.ProjectMessage {
-	return p.projects[projectID]
-}
-
 // hasColumn reports whether the synced schema has the column.
 func (p *maskingDataProvider) hasColumn(col *parserbase.ColumnResource) bool {
-	return p.schemas[col.Database].GetSchemaMetadata(col.Schema).GetTable(col.Table).GetColumn(col.Column) != nil
+	schema := p.schemas[col.Database]
+	if schema == nil {
+		return false
+	}
+	return schema.GetSchemaMetadata(col.Schema).GetTable(col.Table).GetColumn(col.Column) != nil
 }
 
 // getColumnTags returns the column's semantic type and effective level.
@@ -373,14 +353,6 @@ func (s *QueryResultMasker) getMaskersForQuerySpan(ctx context.Context, m *maski
 	return maskers, masked, nil
 }
 
-// exemptionsForPrincipal is the one seam the caller's own masking provisioning
-// enters through: getMaskerForColumnResource and getSensitiveColumnsForPredicate
-// both reach maskingEvaluator.evaluate with exactly this slice. Filtering only the output path would mask the value and
-// still answer whether a WHERE on it matched.
-func (s *QueryResultMasker) exemptionsForPrincipal(ctx context.Context, data *maskingDataProvider, projectID string, currentPrincipal *store.UserMessage) []*storepb.MaskingExemptionPolicy_Exemption {
-	return exemptionsForUser(ctx, s.store, data.getMaskingExemptionPolicy(projectID), currentPrincipal)
-}
-
 // exemptionsForUser returns the exemptions in policy whose members include user.
 func exemptionsForUser(ctx context.Context, stores *store.Store, policy *storepb.MaskingExemptionPolicy, user *store.UserMessage) []*storepb.MaskingExemptionPolicy_Exemption {
 	var exemptions []*storepb.MaskingExemptionPolicy_Exemption
@@ -412,16 +384,12 @@ func (s *QueryResultMasker) getMaskerForColumnResource(
 		return masker.NewNoneMasker(), nil, nil
 	}
 
-	if data.getProject(database.ProjectID) == nil {
-		return masker.NewNoneMasker(), nil, nil
-	}
-
 	if !data.hasColumn(&sourceColumn) {
 		return masker.NewNoneMasker(), nil, nil
 	}
 
 	semanticType, level := data.getColumnTags(&sourceColumn)
-	exemptions := s.exemptionsForPrincipal(ctx, data, database.ProjectID, currentPrincipal)
+	exemptions := exemptionsForUser(ctx, s.store, data.getMaskingExemptionPolicy(database.ProjectID), currentPrincipal)
 	mk, evaluation, err := m.evaluate(maskingTarget{
 		database:     database,
 		schema:       sourceColumn.Schema,

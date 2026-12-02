@@ -26,8 +26,8 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-vi.mock("@/hooks/useSemanticTypes", () => ({
-  useSemanticTypes: () => ({ configuredSemanticTypes: [], semanticTypes }),
+vi.mock("@/hooks/useCatalogTags", () => ({
+  useCatalogTags: () => ({ semanticTypes }),
 }));
 
 afterEach(cleanup);

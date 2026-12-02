@@ -203,13 +203,12 @@
       "resume": "继续处理队列"
     },
     "handoff": {
-      "open-data-classification": "打开数据分类设置",
+      "open-catalog-tags": "打开目录标签设置",
       "open-database-catalog": "打开列设置",
       "open-global-masking": "打开脱敏设置",
       "open-issue": "打开工单",
       "open-project-instances": "打开项目实例",
       "open-project-masking-exemptions": "打开项目脱敏例外",
-      "open-semantic-types": "打开语义类型设置",
       "review-database-changes": "查看数据库变更",
       "review-issue-plan": "审核计划",
       "review-project-issues": "查看项目工单",
@@ -1233,7 +1232,7 @@
     "all": "所有数据库",
     "catalog-tags": {
       "database-tags": "数据库标签",
-      "database-tags-description": "附加到数据库的标签适用于其中的每个 schema、表和列。",
+      "database-tags-description": "为数据库设置的级别会计入其中每个 schema、表和列的生效级别。",
       "effective-level": "生效级别",
       "effective-level-description": "附加到此对象或包含它的任一对象上的最高级别。脱敏规则按此级别匹配。",
       "level": "级别",
@@ -3896,6 +3895,7 @@
         "description": "具有固定取值集合的工作空间标签，例如数据分类。脱敏规则不会读取它们。",
         "edit": "编辑自定义标签",
         "key-description": "目录以此键存储取值。创建标签后无法更改。",
+        "key-placeholder": "classification",
         "remove-value": "移除 {{value}}",
         "title": "自定义标签"
       },
@@ -3906,10 +3906,10 @@
       "error": {
         "id-duplicate": "其他语义类型已使用此 ID",
         "id-required": "ID 为必填项",
-        "id-reserved": "以 \"bb.\" 开头的 ID 保留给内置类型",
+        "id-reserved": "以“bb.”开头的 ID 保留给内置类型",
         "image-too-large": "图片不能超过 2 MiB",
         "key-duplicate": "其他自定义标签已使用此键",
-        "key-invalid": "键不能包含 \".\"，也不能为 \"bb\"",
+        "key-invalid": "键不能包含“.”，也不能为“bb”",
         "key-required": "键为必填项",
         "values-required": "请至少添加一个取值"
       },
@@ -3927,7 +3927,9 @@
         "description": "列所存储数据的种类，例如电子邮件地址。内置类型为只读。",
         "edit": "编辑语义类型",
         "icon-description": "一个表情符号，或不超过 2 MiB 的图片。",
-        "id-description": "列和脱敏规则通过此 ID 引用该类型。创建后无法更改，以 \"bb.\" 开头的 ID 为保留 ID。"
+        "id-description": "列和脱敏规则通过此 ID 引用该类型。创建后无法更改，以“bb.”开头的 ID 为保留 ID。",
+        "id-placeholder": "employee_id",
+        "sheet-description": "列所存储数据的种类，例如电子邮件地址。"
       },
       "upload-image": "上传图片"
     },
@@ -4443,20 +4445,17 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "添加算法",
         "default-partial-mask": {
-          "description": "保留值的中间部分，遮掩开头和结尾。例如，\"address\" 会变为 \"**dre**\"。",
+          "description": "保留值的中间部分，遮掩开头和结尾。例如，“address”会变为“**dre**”。",
           "self": "部分遮掩"
         },
-        "edit": "编辑算法",
         "error": {
           "algorithm-required": "请选择遮掩算法",
           "length-invalid": "前缀和后缀长度必须是大于或等于 0 的整数",
-          "salt-required": "请填写盐值",
           "slice-invalid-number": "遮掩范围起始值和结束值必须是数字",
           "slice-overlap": "遮掩范围不能有重叠",
           "slice-required": "遮掩范围不能为空",
-          "substitution-length": "遮掩字符串长度不能超过 16 个字符",
+          "substitution-length": "遮掩字符串不能超过 16 字节",
           "substitution-required": "请填写遮掩字符串"
         },
         "full-mask": {
@@ -4476,6 +4475,7 @@
         },
         "range-mask": {
           "label": "范围遮掩使用遮掩字符串来替换从起始索引到结束索引（不包含结束索引）的原始值，索引从 0 开始。",
+          "remove-slice": "移除范围 {{index}}",
           "self": "范围遮掩",
           "slice-end": "结束位置",
           "slice-start": "起始位置",
@@ -4490,9 +4490,6 @@
           "salt": "盐值 (Salt)",
           "salt-label": "盐值 (Salt) 用于通过原始值生成哈希值。",
           "self": "SHA-256 哈希"
-        },
-        "table": {
-          "masking-type": "算法类型"
         }
       },
       "apply-masking": "应用脱敏",
@@ -4520,11 +4517,14 @@
         "save-rule": "保存规则"
       },
       "grant-access": "授予访问权限",
+      "grant-access-count": "授予访问权限（{{count}}）",
       "mark-sensitive-data": "标记敏感数据",
-      "mark-sensitive-data-description": "选择要在查询结果中隐藏其值的列。",
+      "mark-sensitive-data-description": "为列添加语义类型或敏感级别。是否脱敏匹配的列由脱敏规则决定。",
       "never-expires": "无过期时间",
-      "remove-sensitive-column-tips": "不再对此列数据脱敏？",
+      "remove-sensitive-column-tips": "从此列移除敏感标签？",
+      "select-item": "选择 {{name}}",
       "semantic-type-description": "语义类型对含义相同的列进行分组，以便 Bytebase 应用一致的脱敏方式。",
+      "semantic-type-or-level-required": "请选择语义类型或级别。",
       "semantic-types": {
         "error": {
           "title-required": "标题为必填项"
@@ -4562,7 +4562,6 @@
       "catalog-tags": "目录标签",
       "custom-roles": "自定义角色",
       "data-access": "数据访问",
-      "data-classification": "数据分类",
       "export-destinations": "导出目标",
       "general": "通用",
       "global-masking": "全局数据脱敏",

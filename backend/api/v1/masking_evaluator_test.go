@@ -22,6 +22,15 @@ func sha256Algorithm(salt string) *storepb.MaskingAlgorithm {
 	return &storepb.MaskingAlgorithm{Mask: &storepb.MaskingAlgorithm_Sha256Mask{Sha256Mask: &storepb.MaskingAlgorithm_SHA256Mask{Salt: salt}}}
 }
 
+// evaluateMasks reports whether target is masked for the holder of exemptions.
+func evaluateMasks(m *maskingEvaluator, target maskingTarget, exemptions []*storepb.MaskingExemptionPolicy_Exemption) (bool, error) {
+	mk, _, err := m.evaluate(target, exemptions)
+	if err != nil {
+		return false, err
+	}
+	return masker.MasksValues(mk), nil
+}
+
 func prodDatabase() *store.DatabaseMessage {
 	return &store.DatabaseMessage{
 		EffectiveEnvironmentID: new("prod"),
@@ -75,7 +84,7 @@ func TestMaskingEvaluatorDeprecatedLevelAlias(t *testing.T) {
 		maskingRule("legacy", `resource.classification_level >= 2 && resource.schema_name == "public"`, masker.FullMaskAlgorithm()),
 	}}, &storepb.CatalogTagSetting{})
 	require.NoError(t, err)
-	masked, err := m.masks(maskingTarget{database: prodDatabase(), schema: "public", level: 2}, nil)
+	masked, err := evaluateMasks(m, maskingTarget{database: prodDatabase(), schema: "public", level: 2}, nil)
 	require.NoError(t, err)
 	require.True(t, masked)
 }
@@ -115,7 +124,7 @@ func TestMaskingEvaluatorExemptions(t *testing.T) {
 			_, err := common.ValidateMaskingExemptionCELExpr(exemption.Condition)
 			require.NoError(t, err, name)
 		}
-		masked, err := m.masks(target, []*storepb.MaskingExemptionPolicy_Exemption{exemption})
+		masked, err := evaluateMasks(m, target, []*storepb.MaskingExemptionPolicy_Exemption{exemption})
 		require.NoError(t, err, name)
 		require.Equal(t, !tc.exempted, masked, name)
 	}
@@ -152,7 +161,7 @@ func TestMaskingExemptionStringOperators(t *testing.T) {
 			{"orders_archive", operator.wantMatch},
 			{"customers", !operator.wantMatch},
 		} {
-			masked, err := m.masks(maskingTarget{database: prodDatabase(), schema: "public", table: input.table, column: "email"}, exemptions)
+			masked, err := evaluateMasks(m, maskingTarget{database: prodDatabase(), schema: "public", table: input.table, column: "email"}, exemptions)
 			require.NoError(t, err, operator.name)
 			require.Equal(t, !input.want, masked, "%s on %s", operator.name, input.table)
 		}
@@ -171,12 +180,12 @@ func TestDocumentMaskersKeepOnlyActiveMasks(t *testing.T) {
 		"tags":  {Kind: &storepb.ObjectSchema_ArrayKind_{ArrayKind: &storepb.ObjectSchema_ArrayKind{Kind: &storepb.ObjectSchema{SemanticType: masker.SensitiveSemanticTypeID}}}},
 	}}}}
 
-	maskers, err := m.documentMaskers(prodDatabase(), "orders", objectSchema, nil)
+	maskers, err := m.documentMaskers(prodDatabase(), "orders", 0, objectSchema, nil)
 	require.NoError(t, err)
 	require.Contains(t, maskers, masker.EmailSemanticTypeID)
 	require.NotContains(t, maskers, masker.SensitiveSemanticTypeID)
 
-	maskers, err = m.documentMaskers(prodDatabase(), "customers", objectSchema, nil)
+	maskers, err = m.documentMaskers(prodDatabase(), "customers", 0, objectSchema, nil)
 	require.NoError(t, err)
 	require.Len(t, maskers, 2)
 }

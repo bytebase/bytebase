@@ -675,8 +675,8 @@ describe("DatabaseOverviewPanel", () => {
     const ordersCell = Array.from(container.querySelectorAll("td")).find(
       (cell) => cell.textContent === "orders"
     );
-    expect(ordersCell?.closest("tr")).toBeTruthy();
-    clickElement(ordersCell?.closest("tr") as HTMLTableRowElement);
+    expect(ordersCell?.querySelector("button")).toBeTruthy();
+    clickElement(ordersCell?.querySelector("button") as HTMLButtonElement);
     await flush();
 
     expect(mocks.routerReplace).toHaveBeenCalledWith(

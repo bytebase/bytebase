@@ -67,7 +67,8 @@ export function MaskingReasonPopover({
     return kind ? t(maskingAlgorithmTitleKey(kind)) : algorithm;
   };
 
-  const handleTriggerClick = () => {
+  const handleTriggerClick = (event: SyntheticEvent) => {
+    event.stopPropagation();
     onClick?.();
   };
 
@@ -81,13 +82,14 @@ export function MaskingReasonPopover({
         <PopoverTrigger
           openOnHover
           delay={100}
-          // The trigger renders a <div>, not a native <button>; tell Base
-          // UI so it doesn't warn about missing native button semantics.
-          nativeButton={false}
           render={
-            <div
-              className="inline-flex items-center gap-1 cursor-pointer"
-              onClick={stopResultTableEvent}
+            <Button
+              type="button"
+              appearance="secondary"
+              size="xs"
+              aria-label={t("masking.reason.title")}
+              className="relative h-auto gap-1 px-0 text-control-light hover:bg-transparent hover:text-control before:absolute before:-inset-1.5"
+              onClick={handleTriggerClick}
               onPointerDown={stopResultTableEvent}
             >
               {reason.semanticTypeIcon && (
@@ -97,11 +99,8 @@ export function MaskingReasonPopover({
                   alt=""
                 />
               )}
-              <EyeOff
-                className="size-3 text-control-placeholder hover:text-control"
-                onClick={handleTriggerClick}
-              />
-            </div>
+              <EyeOff className="size-3" />
+            </Button>
           }
         />
         <PopoverContent
@@ -125,7 +124,7 @@ export function MaskingReasonPopover({
 
             {reason.semanticTypeTitle && (
               <div className="text-sm">
-                <span className="text-control-placeholder">
+                <span className="text-control-light">
                   {t("masking.reason.semantic-type")}:
                 </span>
                 <span className="ml-1">{reason.semanticTypeTitle}</span>
@@ -134,7 +133,7 @@ export function MaskingReasonPopover({
 
             {reason.algorithm && (
               <div className="text-sm">
-                <span className="text-control-placeholder">
+                <span className="text-control-light">
                   {t("masking.reason.algorithm")}:
                 </span>
                 <span className="ml-1">
@@ -145,7 +144,7 @@ export function MaskingReasonPopover({
 
             {reason.context && (
               <div className="text-sm">
-                <span className="text-control-placeholder">
+                <span className="text-control-light">
                   {t("masking.reason.context")}:
                 </span>
                 <span className="ml-1 wrap-anywhere">{reason.context}</span>
@@ -154,7 +153,7 @@ export function MaskingReasonPopover({
 
             {reason.level > 0 && (
               <div className="text-sm">
-                <span className="text-control-placeholder">
+                <span className="text-control-light">
                   {t("masking.reason.level")}:
                 </span>
                 <span className="ml-1">

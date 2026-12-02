@@ -152,15 +152,6 @@ func (m *maskingEvaluator) evaluate(target maskingTarget, exemptions []*storepb.
 	return rule.masker, evaluation, nil
 }
 
-// masks reports whether target is masked for the holder of exemptions.
-func (m *maskingEvaluator) masks(target maskingTarget, exemptions []*storepb.MaskingExemptionPolicy_Exemption) (bool, error) {
-	mk, _, err := m.evaluate(target, exemptions)
-	if err != nil {
-		return false, err
-	}
-	return masker.MasksValues(mk), nil
-}
-
 func (m *maskingEvaluator) matchRule(target maskingTarget) (*compiledMaskingRule, error) {
 	environmentID := ""
 	if target.database.EffectiveEnvironmentID != nil {
@@ -268,15 +259,17 @@ func evalBool(program cel.Program, attributes map[string]any) (bool, error) {
 
 // documentMaskers returns the masker of each semantic type in a document
 // collection's (or index's) object schema that masks for the holder of
-// exemptions. A semantic type the rules leave unmasked is absent, so callers
-// treat the map's keys as the collection's masked semantic types.
-func (m *maskingEvaluator) documentMaskers(database *store.DatabaseMessage, table string, objectSchema *storepb.ObjectSchema, exemptions []*storepb.MaskingExemptionPolicy_Exemption) (map[string]masker.Masker, error) {
+// exemptions, at the collection's effective level. A semantic type the rules
+// leave unmasked is absent, so callers treat the map's keys as the
+// collection's masked semantic types.
+func (m *maskingEvaluator) documentMaskers(database *store.DatabaseMessage, table string, level int32, objectSchema *storepb.ObjectSchema, exemptions []*storepb.MaskingExemptionPolicy_Exemption) (map[string]masker.Masker, error) {
 	result := make(map[string]masker.Masker)
 	for semanticType := range objectSchemaSemanticTypes(objectSchema) {
 		mk, _, err := m.evaluate(maskingTarget{
 			database:     database,
 			table:        table,
 			semanticType: semanticType,
+			level:        level,
 		}, exemptions)
 		if err != nil {
 			return nil, err
@@ -286,6 +279,31 @@ func (m *maskingEvaluator) documentMaskers(database *store.DatabaseMessage, tabl
 		}
 	}
 	return result, nil
+}
+
+// documentLevelMasker returns the masker of a document collection's untagged
+// values when its effective level selects a rule that masks them for the
+// holder of exemptions, or nil. A rule that untagged values match at level 0
+// too, such as one on the collection name alone, masks only tagged nodes, as
+// it does without a level.
+func (m *maskingEvaluator) documentLevelMasker(database *store.DatabaseMessage, table string, level int32, exemptions []*storepb.MaskingExemptionPolicy_Exemption) (masker.Masker, error) {
+	if level <= 0 {
+		return nil, nil
+	}
+	target := maskingTarget{database: database, table: table, level: level}
+	rule, err := m.matchRule(target)
+	if err != nil || rule == nil || !masker.MasksValues(rule.masker) {
+		return nil, err
+	}
+	unleveled, err := m.matchRule(maskingTarget{database: database, table: table})
+	if err != nil || unleveled == rule {
+		return nil, err
+	}
+	exempted, err := m.matchExemption(target, exemptions)
+	if err != nil || exempted {
+		return nil, err
+	}
+	return rule.masker, nil
 }
 
 // objectSchemaSemanticTypes returns the distinct semantic types tagged in an

@@ -2,6 +2,10 @@ import { fromJson, type JsonObject, toJson } from "@bufbuild/protobuf";
 import { isEqual } from "lodash-es";
 import { v4 as uuidv4 } from "uuid";
 import {
+  redactMaskingAlgorithmSalt,
+  summarizeMaskingAlgorithm,
+} from "@/lib/sensitive-data/maskingAlgorithm";
+import {
   type AccessGrant,
   AccessGrantSchema,
 } from "@/types/proto-es/v1/access_grant_service_pb";
@@ -17,10 +21,6 @@ import {
   getAccessGrantDisplayStatus,
 } from "@/utils/accessGrant";
 import type { TimeReading } from "@/utils/datetime";
-import {
-  redactMaskingAlgorithmSalt,
-  summarizeMaskingAlgorithm,
-} from "./maskingAlgorithm";
 import {
   createSubmittedAccessGrant,
   decodeSubmittedAccessGrant,

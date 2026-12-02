@@ -7,7 +7,7 @@ import {
   GetSettingRequestSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
 
-export const CATALOG_TAG_SETTING_NAME = "settings/CATALOG_TAGS";
+const CATALOG_TAG_SETTING_NAME = "settings/CATALOG_TAGS";
 
 // The server returns the built-in "bb." semantic types first and the default
 // levels even before any custom definition is stored.

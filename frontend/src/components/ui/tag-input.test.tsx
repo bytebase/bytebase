@@ -82,6 +82,51 @@ describe("TagInput", () => {
     act(() => root.unmount());
   });
 
+  test("reports uncommitted text when its input value is controlled", () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    let pending = "";
+    function Controlled() {
+      const [value, setValue] = useState<string[]>([]);
+      const [text, setText] = useState("");
+      latest = value;
+      pending = text;
+      return (
+        <TagInput
+          value={value}
+          onChange={setValue}
+          inputValue={text}
+          onInputValueChange={setText}
+          removeLabel={(item) => `Remove ${item}`}
+        />
+      );
+    }
+    act(() => root.render(<Controlled />));
+    const input = container.querySelector("input") as HTMLInputElement;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(input, "HR");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(pending).toBe("HR");
+    expect(latest).toEqual([]);
+    act(() => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    expect(pending).toBe("");
+    expect(latest).toEqual(["HR"]);
+    act(() => root.unmount());
+  });
+
   test("removes a value with its button or Backspace", () => {
     const { container, root, press } = render(["a", "b", "c"]);
     act(() => {

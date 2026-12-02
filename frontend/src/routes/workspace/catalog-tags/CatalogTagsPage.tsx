@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FormSection } from "@/components/ui/form";
+import { FormError, FormSection } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import {
@@ -127,6 +127,10 @@ export function CatalogTagsPage() {
   const [pendingDelete, setPendingDelete] = useState<PendingDelete>();
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string>();
+  // Keeps the dialog title while it animates closed.
+  const deleteTargetRef = useRef(pendingDelete);
+  if (pendingDelete) deleteTargetRef.current = pendingDelete;
+  const deleteTarget = deleteTargetRef.current;
   // Undefined while the levels match the saved setting.
   const [levelDraft, setLevelDraft] = useState<LevelDraft[]>();
   const [savingLevels, setSavingLevels] = useState(false);
@@ -237,16 +241,19 @@ export function CatalogTagsPage() {
     };
   }, [loaded, canEdit, workspaceName, userName, sessionId, hasCurrentOwner]);
 
-  // Saves the stored setting with one area replaced, so a pending level edit
-  // is not saved by a semantic type or custom tag change.
-  const save = async (patch: Partial<CatalogTagsDraft>, notice: string) => {
+  const persist = async (draft: CatalogTagsDraft, notice: string) => {
     try {
-      await saveCatalogTags({ ...baseline, ...patch });
+      await saveCatalogTags(draft);
     } catch (error) {
       throw new Error(errorMessage(error));
     }
     pushNotification({ module: "bytebase", style: "SUCCESS", title: notice });
   };
+
+  // Saves the stored setting with one area replaced, so a pending level edit
+  // is not saved by a semantic type or custom tag change.
+  const save = (patch: Partial<CatalogTagsDraft>, notice: string) =>
+    persist({ ...baseline, ...patch }, notice);
 
   const openSheet = (next: SheetState) => {
     setSheet(next);
@@ -259,7 +266,7 @@ export function CatalogTagsPage() {
     proposal: AgentProposal,
     item: SemanticTypeDraft
   ) => {
-    let semanticTypes: SemanticTypeDraft[];
+    let next: CatalogTagsDraft;
     try {
       const { draft, catalogTags } = await validateSemanticTypeDraftForSave(
         { id: item.id, title: item.title, description: item.description },
@@ -268,14 +275,18 @@ export function CatalogTagsPage() {
       if (!hasCurrentOwner()) {
         throw new Error("The semantic type draft is no longer current.");
       }
-      semanticTypes = [
-        ...draftFromSetting(catalogTags).semanticTypes,
-        { ...draft, icon: item.icon },
-      ];
+      const current = draftFromSetting(catalogTags);
+      next = {
+        ...current,
+        semanticTypes: [
+          ...current.semanticTypes,
+          { ...draft, icon: item.icon },
+        ],
+      };
     } catch {
       throw new Error(t("agent.semantic-type-draft.save-failed"));
     }
-    await save({ semanticTypes }, t("common.created"));
+    await persist(next, t("common.created"));
     const { origin } = proposal;
     if (origin) {
       try {
@@ -369,14 +380,21 @@ export function CatalogTagsPage() {
     setLevelDraft(next);
   };
 
-  const rowAction = (label: string, icon: ReactNode, onClick: () => void) => (
+  const rowAction = (
+    label: string,
+    icon: ReactNode,
+    onClick: () => void,
+    disabled?: boolean
+  ) => (
     <Tooltip
       content={label}
       render={
         <Button
           appearance="secondary"
           size="sm"
+          className="relative after:absolute after:-inset-1"
           aria-label={label}
+          disabled={disabled}
           onClick={onClick}
         />
       }
@@ -397,302 +415,323 @@ export function CatalogTagsPage() {
         <AgentPageHelpButton />
       </WorkspacePageToolbar>
 
-      <FormSection
-        layout="single-column"
-        padding="none"
-        title={t("settings.sensitive-data.semantic-types.self")}
-        description={t("settings.catalog-tags.semantic-types.description")}
-        action={
-          canEdit && (
-            <Button
-              size="sm"
-              disabled={!loaded}
-              onClick={() => openSheet({ kind: "semantic-type" })}
-            >
-              <Plus />
-              {t("settings.catalog-tags.semantic-types.add")}
-            </Button>
-          )
-        }
-      >
-        <div className="overflow-x-auto rounded-sm border border-block-border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-16">
-                  {t("settings.sensitive-data.semantic-types.table.icon")}
-                </TableHead>
-                <TableHead>{t("common.id")}</TableHead>
-                <TableHead>
-                  {t("settings.sensitive-data.semantic-types.table.title")}
-                </TableHead>
-                <TableHead>
-                  {t(
-                    "settings.sensitive-data.semantic-types.table.description"
-                  )}
-                </TableHead>
-                {canEdit && <TableHead className="w-24" />}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {!loaded
-                ? loading(canEdit ? 5 : 4)
-                : semanticTypes.map((semanticType) => {
-                    const builtin = isBuiltinSemanticTypeId(semanticType.id);
-                    const name = semanticType.title || semanticType.id;
-                    return (
-                      <TableRow key={semanticType.id}>
-                        <TableCell>
-                          <SemanticTypeIcon icon={semanticType.icon} />
-                        </TableCell>
-                        <TableCell className="font-mono text-xs">
-                          {semanticType.id}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span className="min-w-0 wrap-anywhere">
-                              {semanticType.title}
-                            </span>
-                            {builtin && (
-                              <Badge>
-                                {t("settings.catalog-tags.built-in")}
-                              </Badge>
+      <div className="flex flex-col gap-y-8">
+        <FormSection
+          layout="single-column"
+          padding="none"
+          title={t("settings.sensitive-data.semantic-types.self")}
+          description={t("settings.catalog-tags.semantic-types.description")}
+          action={
+            canEdit && (
+              <Button
+                size="sm"
+                disabled={!loaded}
+                onClick={() => openSheet({ kind: "semantic-type" })}
+              >
+                <Plus className="size-4" />
+                {t("settings.catalog-tags.semantic-types.add")}
+              </Button>
+            )
+          }
+        >
+          <div className="overflow-x-auto rounded-sm border border-block-border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-16">
+                    {t("settings.sensitive-data.semantic-types.table.icon")}
+                  </TableHead>
+                  <TableHead>{t("common.id")}</TableHead>
+                  <TableHead>
+                    {t("settings.sensitive-data.semantic-types.table.title")}
+                  </TableHead>
+                  <TableHead>
+                    {t(
+                      "settings.sensitive-data.semantic-types.table.description"
+                    )}
+                  </TableHead>
+                  {canEdit && <TableHead className="w-24" />}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {!loaded
+                  ? loading(canEdit ? 5 : 4)
+                  : semanticTypes.map((semanticType) => {
+                      const builtin = isBuiltinSemanticTypeId(semanticType.id);
+                      const name = semanticType.title || semanticType.id;
+                      return (
+                        <TableRow key={semanticType.id}>
+                          <TableCell>
+                            <SemanticTypeIcon icon={semanticType.icon} />
+                          </TableCell>
+                          <TableCell className="font-mono text-xs">
+                            {semanticType.id}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="min-w-0 wrap-anywhere">
+                                {semanticType.title}
+                              </span>
+                              {builtin && (
+                                <Badge>
+                                  {t("settings.catalog-tags.built-in")}
+                                </Badge>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-control-light">
+                            {semanticType.description}
+                          </TableCell>
+                          {canEdit && (
+                            <TableCell>
+                              {!builtin && (
+                                <div className="flex justify-end gap-2">
+                                  {rowAction(
+                                    t("settings.catalog-tags.edit-item", {
+                                      name,
+                                    }),
+                                    <Pencil className="size-4" />,
+                                    () =>
+                                      openSheet({
+                                        kind: "semantic-type",
+                                        item: baseline.semanticTypes.find(
+                                          ({ id }) => id === semanticType.id
+                                        ),
+                                      })
+                                  )}
+                                  {rowAction(
+                                    t("settings.catalog-tags.delete-item", {
+                                      name,
+                                    }),
+                                    <Trash2 className="size-4" />,
+                                    () => {
+                                      setDeleteError(undefined);
+                                      setPendingDelete({
+                                        kind: "semantic-type",
+                                        id: semanticType.id,
+                                        name,
+                                      });
+                                    }
+                                  )}
+                                </div>
+                              )}
+                            </TableCell>
+                          )}
+                        </TableRow>
+                      );
+                    })}
+              </TableBody>
+            </Table>
+          </div>
+        </FormSection>
+
+        <FormSection
+          layout="single-column"
+          padding="none"
+          title={t("settings.catalog-tags.levels.title")}
+          description={t("settings.catalog-tags.levels.description")}
+          action={
+            canEdit && (
+              <Button
+                size="sm"
+                disabled={!loaded || savingLevels}
+                onClick={() =>
+                  editLevels(
+                    appendLevel(
+                      levels,
+                      t("settings.catalog-tags.levels.default-title", {
+                        level: levels.length + 1,
+                      })
+                    )
+                  )
+                }
+              >
+                <Plus className="size-4" />
+                {t("settings.catalog-tags.levels.add")}
+              </Button>
+            )
+          }
+        >
+          {levelError && <Alert variant="error" description={levelError} />}
+          <div className="overflow-x-auto rounded-sm border border-block-border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-24">
+                    {t("settings.catalog-tags.levels.level")}
+                  </TableHead>
+                  <TableHead>{t("common.title")}</TableHead>
+                  {canEdit && <TableHead className="w-16" />}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {!loaded ? (
+                  loading(canEdit ? 3 : 2)
+                ) : levels.length === 0 ? (
+                  <TableEmptyView colSpan={canEdit ? 3 : 2}>
+                    {t("common.no-data")}
+                  </TableEmptyView>
+                ) : (
+                  levels.map((level, index) => (
+                    <TableRow key={level.level}>
+                      <TableCell className="tabular-nums">
+                        {level.level}
+                      </TableCell>
+                      <TableCell>
+                        {canEdit ? (
+                          <div className="flex max-w-sm flex-col gap-1">
+                            <Input
+                              size="sm"
+                              aria-label={t(
+                                "settings.catalog-tags.levels.title-of",
+                                {
+                                  level: level.level,
+                                }
+                              )}
+                              aria-invalid={!level.title.trim()}
+                              aria-describedby={
+                                level.title.trim()
+                                  ? undefined
+                                  : `level-title-error-${level.level}`
+                              }
+                              value={level.title}
+                              disabled={savingLevels}
+                              onChange={(event) =>
+                                editLevels(
+                                  levels.map((item, i) =>
+                                    i === index
+                                      ? { ...item, title: event.target.value }
+                                      : item
+                                  )
+                                )
+                              }
+                            />
+                            {!level.title.trim() && (
+                              <FormError
+                                id={`level-title-error-${level.level}`}
+                              >
+                                {t(
+                                  "settings.sensitive-data.semantic-types.error.title-required"
+                                )}
+                              </FormError>
                             )}
                           </div>
+                        ) : (
+                          level.title
+                        )}
+                      </TableCell>
+                      {canEdit && (
+                        <TableCell>
+                          {index === levels.length - 1 && (
+                            <div className="flex justify-end">
+                              {rowAction(
+                                t("settings.catalog-tags.levels.remove", {
+                                  level: level.level,
+                                }),
+                                <Trash2 className="size-4" />,
+                                () => editLevels(removeLastLevel(levels)),
+                                savingLevels
+                              )}
+                            </div>
+                          )}
                         </TableCell>
-                        <TableCell className="text-control-light">
-                          {semanticType.description}
+                      )}
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </FormSection>
+
+        <FormSection
+          layout="single-column"
+          padding="none"
+          title={t("settings.catalog-tags.custom-tags.title")}
+          description={t("settings.catalog-tags.custom-tags.description")}
+          action={
+            canEdit && (
+              <Button
+                size="sm"
+                disabled={!loaded}
+                onClick={() => openSheet({ kind: "custom-tag" })}
+              >
+                <Plus className="size-4" />
+                {t("settings.catalog-tags.custom-tags.add")}
+              </Button>
+            )
+          }
+        >
+          <div className="overflow-x-auto rounded-sm border border-block-border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("common.key")}</TableHead>
+                  <TableHead>{t("common.title")}</TableHead>
+                  <TableHead>
+                    {t("settings.catalog-tags.custom-tags.allowed-values")}
+                  </TableHead>
+                  {canEdit && <TableHead className="w-24" />}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {!loaded ? (
+                  loading(canEdit ? 4 : 3)
+                ) : baseline.customTags.length === 0 ? (
+                  <TableEmptyView colSpan={canEdit ? 4 : 3}>
+                    {t("common.no-data")}
+                  </TableEmptyView>
+                ) : (
+                  baseline.customTags.map((tag) => {
+                    const name = tag.title || tag.key;
+                    return (
+                      <TableRow key={tag.key}>
+                        <TableCell className="font-mono text-xs">
+                          {tag.key}
+                        </TableCell>
+                        <TableCell>{tag.title}</TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {tag.allowedValues.map((value) => (
+                              <Badge key={value}>{value}</Badge>
+                            ))}
+                          </div>
                         </TableCell>
                         {canEdit && (
                           <TableCell>
-                            {!builtin && (
-                              <div className="flex justify-end gap-2">
-                                {rowAction(
-                                  t("settings.catalog-tags.edit-item", {
+                            <div className="flex justify-end gap-2">
+                              {rowAction(
+                                t("settings.catalog-tags.edit-item", { name }),
+                                <Pencil className="size-4" />,
+                                () =>
+                                  openSheet({ kind: "custom-tag", item: tag })
+                              )}
+                              {rowAction(
+                                t("settings.catalog-tags.delete-item", {
+                                  name,
+                                }),
+                                <Trash2 className="size-4" />,
+                                () => {
+                                  setDeleteError(undefined);
+                                  setPendingDelete({
+                                    kind: "custom-tag",
+                                    key: tag.key,
                                     name,
-                                  }),
-                                  <Pencil className="size-4" />,
-                                  () =>
-                                    openSheet({
-                                      kind: "semantic-type",
-                                      item: baseline.semanticTypes.find(
-                                        ({ id }) => id === semanticType.id
-                                      ),
-                                    })
-                                )}
-                                {rowAction(
-                                  t("settings.catalog-tags.delete-item", {
-                                    name,
-                                  }),
-                                  <Trash2 className="size-4" />,
-                                  () => {
-                                    setDeleteError(undefined);
-                                    setPendingDelete({
-                                      kind: "semantic-type",
-                                      id: semanticType.id,
-                                      name,
-                                    });
-                                  }
-                                )}
-                              </div>
-                            )}
+                                  });
+                                }
+                              )}
+                            </div>
                           </TableCell>
                         )}
                       </TableRow>
                     );
-                  })}
-            </TableBody>
-          </Table>
-        </div>
-      </FormSection>
-
-      <FormSection
-        layout="single-column"
-        padding="none"
-        title={t("settings.catalog-tags.levels.title")}
-        description={t("settings.catalog-tags.levels.description")}
-        action={
-          canEdit && (
-            <Button
-              size="sm"
-              disabled={!loaded || savingLevels}
-              onClick={() =>
-                editLevels(
-                  appendLevel(
-                    levels,
-                    t("settings.catalog-tags.levels.default-title", {
-                      level: levels.length + 1,
-                    })
-                  )
-                )
-              }
-            >
-              <Plus />
-              {t("settings.catalog-tags.levels.add")}
-            </Button>
-          )
-        }
-      >
-        {levelError && <Alert variant="error" description={levelError} />}
-        <div className="overflow-x-auto rounded-sm border border-block-border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-24">
-                  {t("settings.catalog-tags.levels.level")}
-                </TableHead>
-                <TableHead>{t("common.title")}</TableHead>
-                {canEdit && <TableHead className="w-16" />}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {!loaded ? (
-                loading(canEdit ? 3 : 2)
-              ) : levels.length === 0 ? (
-                <TableEmptyView colSpan={canEdit ? 3 : 2}>
-                  {t("common.no-data")}
-                </TableEmptyView>
-              ) : (
-                levels.map((level, index) => (
-                  <TableRow key={level.level}>
-                    <TableCell className="tabular-nums">
-                      {level.level}
-                    </TableCell>
-                    <TableCell>
-                      {canEdit ? (
-                        <Input
-                          size="sm"
-                          className="max-w-sm"
-                          aria-label={t(
-                            "settings.catalog-tags.levels.title-of",
-                            {
-                              level: level.level,
-                            }
-                          )}
-                          aria-invalid={!level.title.trim()}
-                          value={level.title}
-                          disabled={savingLevels}
-                          onChange={(event) =>
-                            editLevels(
-                              levels.map((item, i) =>
-                                i === index
-                                  ? { ...item, title: event.target.value }
-                                  : item
-                              )
-                            )
-                          }
-                        />
-                      ) : (
-                        level.title
-                      )}
-                    </TableCell>
-                    {canEdit && (
-                      <TableCell>
-                        {index === levels.length - 1 && (
-                          <div className="flex justify-end">
-                            {rowAction(
-                              t("settings.catalog-tags.levels.remove", {
-                                level: level.level,
-                              }),
-                              <Trash2 className="size-4" />,
-                              () => editLevels(removeLastLevel(levels))
-                            )}
-                          </div>
-                        )}
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      </FormSection>
-
-      <FormSection
-        layout="single-column"
-        padding="none"
-        title={t("settings.catalog-tags.custom-tags.title")}
-        description={t("settings.catalog-tags.custom-tags.description")}
-        action={
-          canEdit && (
-            <Button
-              size="sm"
-              disabled={!loaded}
-              onClick={() => openSheet({ kind: "custom-tag" })}
-            >
-              <Plus />
-              {t("settings.catalog-tags.custom-tags.add")}
-            </Button>
-          )
-        }
-      >
-        <div className="overflow-x-auto rounded-sm border border-block-border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("common.key")}</TableHead>
-                <TableHead>{t("common.title")}</TableHead>
-                <TableHead>
-                  {t("settings.catalog-tags.custom-tags.allowed-values")}
-                </TableHead>
-                {canEdit && <TableHead className="w-24" />}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {!loaded ? (
-                loading(canEdit ? 4 : 3)
-              ) : baseline.customTags.length === 0 ? (
-                <TableEmptyView colSpan={canEdit ? 4 : 3}>
-                  {t("common.no-data")}
-                </TableEmptyView>
-              ) : (
-                baseline.customTags.map((tag) => {
-                  const name = tag.title || tag.key;
-                  return (
-                    <TableRow key={tag.key}>
-                      <TableCell className="font-mono text-xs">
-                        {tag.key}
-                      </TableCell>
-                      <TableCell>{tag.title}</TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {tag.allowedValues.map((value) => (
-                            <Badge key={value}>{value}</Badge>
-                          ))}
-                        </div>
-                      </TableCell>
-                      {canEdit && (
-                        <TableCell>
-                          <div className="flex justify-end gap-2">
-                            {rowAction(
-                              t("settings.catalog-tags.edit-item", { name }),
-                              <Pencil className="size-4" />,
-                              () => openSheet({ kind: "custom-tag", item: tag })
-                            )}
-                            {rowAction(
-                              t("settings.catalog-tags.delete-item", { name }),
-                              <Trash2 className="size-4" />,
-                              () => {
-                                setDeleteError(undefined);
-                                setPendingDelete({
-                                  kind: "custom-tag",
-                                  key: tag.key,
-                                  name,
-                                });
-                              }
-                            )}
-                          </div>
-                        </TableCell>
-                      )}
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      </FormSection>
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </FormSection>
+      </div>
 
       {levelsDirty && (
         <StickyActionFooter
@@ -754,13 +793,15 @@ export function CatalogTagsPage() {
         <AlertDialogContent>
           <AlertDialogTitle>
             {t("settings.catalog-tags.delete-item", {
-              name: pendingDelete?.name ?? "",
+              name: deleteTarget?.name ?? "",
             })}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {t("settings.catalog-tags.delete-description")}
           </AlertDialogDescription>
-          {deleteError && <Alert variant="error" description={deleteError} />}
+          {deleteError && (
+            <Alert className="mt-4" variant="error" description={deleteError} />
+          )}
           <AlertDialogFooter>
             <Button
               appearance="outline"

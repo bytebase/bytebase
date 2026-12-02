@@ -203,13 +203,12 @@
       "resume": "Tiếp tục hàng đợi"
     },
     "handoff": {
-      "open-data-classification": "Mở cài đặt phân loại dữ liệu",
+      "open-catalog-tags": "Mở cài đặt thẻ danh mục",
       "open-database-catalog": "Mở cài đặt cột",
       "open-global-masking": "Mở cài đặt che dữ liệu",
       "open-issue": "Mở vấn đề",
       "open-project-instances": "Mở các phiên bản của dự án",
       "open-project-masking-exemptions": "Mở ngoại lệ che dữ liệu của dự án",
-      "open-semantic-types": "Mở cài đặt kiểu ngữ nghĩa",
       "review-database-changes": "Xem các thay đổi cơ sở dữ liệu",
       "review-issue-plan": "Xem xét kế hoạch",
       "review-project-issues": "Xem các vấn đề của dự án",
@@ -1233,7 +1232,7 @@
     "all": "Tất cả cơ sở dữ liệu",
     "catalog-tags": {
       "database-tags": "Thẻ của cơ sở dữ liệu",
-      "database-tags-description": "Thẻ gắn với cơ sở dữ liệu áp dụng cho mọi schema, bảng và cột bên trong.",
+      "database-tags-description": "Mức gắn cho cơ sở dữ liệu được tính vào mức hiệu lực của mọi schema, bảng và cột bên trong.",
       "effective-level": "Hiệu lực",
       "effective-level-description": "Mức cao nhất được gắn cho đối tượng này hoặc bất kỳ đối tượng nào chứa nó. Quy tắc che dữ liệu so khớp theo mức này.",
       "level": "Mức",
@@ -3896,6 +3895,7 @@
         "description": "Nhãn của không gian làm việc với một tập giá trị cố định, chẳng hạn phân loại dữ liệu. Quy tắc che dữ liệu không đọc chúng.",
         "edit": "Chỉnh sửa thẻ tùy chỉnh",
         "key-description": "Danh mục lưu giá trị theo khóa này. Không thể thay đổi sau khi tạo thẻ.",
+        "key-placeholder": "phan_loai",
         "remove-value": "Xóa {{value}}",
         "title": "Thẻ tùy chỉnh"
       },
@@ -3906,10 +3906,10 @@
       "error": {
         "id-duplicate": "Một loại ngữ nghĩa khác đã dùng ID này",
         "id-required": "ID là bắt buộc",
-        "id-reserved": "ID bắt đầu bằng \"bb.\" được dành riêng cho các loại tích hợp sẵn",
+        "id-reserved": "ID bắt đầu bằng “bb.” được dành riêng cho các loại tích hợp sẵn",
         "image-too-large": "Ảnh phải có dung lượng tối đa 2 MiB",
         "key-duplicate": "Một thẻ tùy chỉnh khác đã dùng khóa này",
-        "key-invalid": "Khóa không được chứa \".\" hoặc là \"bb\"",
+        "key-invalid": "Khóa không được chứa “.” hoặc là “bb”",
         "key-required": "Khóa là bắt buộc",
         "values-required": "Thêm ít nhất một giá trị"
       },
@@ -3927,7 +3927,9 @@
         "description": "Loại dữ liệu mà một cột chứa, chẳng hạn địa chỉ email. Các loại tích hợp sẵn chỉ đọc.",
         "edit": "Chỉnh sửa loại ngữ nghĩa",
         "icon-description": "Một biểu tượng cảm xúc, hoặc một ảnh tối đa 2 MiB.",
-        "id-description": "Cột và quy tắc che dữ liệu tham chiếu loại bằng ID này. Không thể thay đổi sau khi tạo, và ID bắt đầu bằng \"bb.\" được dành riêng."
+        "id-description": "Cột và quy tắc che dữ liệu tham chiếu loại bằng ID này. Không thể thay đổi sau khi tạo, và ID bắt đầu bằng “bb.” được dành riêng.",
+        "id-placeholder": "ma_nhan_vien",
+        "sheet-description": "Loại dữ liệu mà một cột chứa, chẳng hạn địa chỉ email."
       },
       "upload-image": "Tải ảnh lên"
     },
@@ -4443,20 +4445,17 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "Thêm thuật toán",
         "default-partial-mask": {
-          "description": "Giữ phần giữa của giá trị và che phần đầu và cuối. Ví dụ, \"address\" trở thành \"**dre**\".",
+          "description": "Giữ phần giữa của giá trị và che phần đầu và cuối. Ví dụ, “address” trở thành “**dre**”.",
           "self": "Che một phần"
         },
-        "edit": "Chỉnh sửa thuật toán",
         "error": {
           "algorithm-required": "Hãy chọn thuật toán che",
           "length-invalid": "Độ dài tiền tố và hậu tố phải là số nguyên từ 0 trở lên",
-          "salt-required": "Yêu cầu muối",
           "slice-invalid-number": "Lát cắt bắt đầu hoặc kết thúc không phải là một số hợp lệ",
           "slice-overlap": "Phạm vi lát cắt không được chồng chéo",
           "slice-required": "Yêu cầu lát cắt",
-          "substitution-length": "Thay thế phải nhỏ hơn 16 byte",
+          "substitution-length": "Chuỗi thay thế tối đa 16 byte",
           "substitution-required": "Yêu cầu thay thế"
         },
         "full-mask": {
@@ -4476,6 +4475,7 @@
         },
         "range-mask": {
           "label": "Che phạm vi sẽ thay thế giá trị ban đầu từ chỉ số bắt đầu đến chỉ số kết thúc (không bao gồm kết thúc) bằng chuỗi thay thế. Chỉ số bắt đầu từ 0.",
+          "remove-slice": "Xóa lát cắt {{index}}",
           "self": "Che phạm vi",
           "slice-end": "Kết thúc lát cắt",
           "slice-start": "Bắt đầu lát cắt",
@@ -4490,9 +4490,6 @@
           "salt": "Muối",
           "salt-label": "Muối được sử dụng để tạo một hàm băm từ giá trị ban đầu.",
           "self": "Che SHA-256"
-        },
-        "table": {
-          "masking-type": "Loại che"
         }
       },
       "apply-masking": "Áp dụng che dữ liệu",
@@ -4520,11 +4517,14 @@
         "save-rule": "Lưu quy tắc"
       },
       "grant-access": "Cấp Quyền truy cập",
+      "grant-access-count": "Cấp Quyền truy cập ({{count}})",
       "mark-sensitive-data": "Đánh dấu dữ liệu nhạy cảm",
-      "mark-sensitive-data-description": "Chọn các cột có giá trị cần được ẩn trong kết quả truy vấn.",
+      "mark-sensitive-data-description": "Gắn loại ngữ nghĩa hoặc cấp độ nhạy cảm cho các cột. Quy tắc che dữ liệu quyết định có che các cột khớp hay không.",
       "never-expires": "Không bao giờ hết hạn",
-      "remove-sensitive-column-tips": "Hiển thị cột này?",
+      "remove-sensitive-column-tips": "Gỡ các thẻ nhạy cảm khỏi cột này?",
+      "select-item": "Chọn {{name}}",
       "semantic-type-description": "Kiểu ngữ nghĩa nhóm các cột biểu thị cùng một loại dữ liệu để Bytebase áp dụng cách che nhất quán.",
+      "semantic-type-or-level-required": "Chọn một kiểu ngữ nghĩa hoặc một cấp độ.",
       "semantic-types": {
         "error": {
           "title-required": "Tiêu đề là bắt buộc"
@@ -4562,7 +4562,6 @@
       "catalog-tags": "Thẻ danh mục",
       "custom-roles": "Vai trò tùy chỉnh",
       "data-access": "Truy cập dữ liệu",
-      "data-classification": "Phân loại dữ liệu",
       "export-destinations": "Đích xuất",
       "general": "Chung",
       "global-masking": "Che giấu toàn cục",

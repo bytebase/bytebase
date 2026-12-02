@@ -223,14 +223,18 @@ func (s *Store) UpdateDBSchema(ctx context.Context, instanceID, databaseName str
 	return nil
 }
 
-// ForEachDatabaseConfig calls visit with the catalog of every database in the
-// workspace that has one.
+// ForEachDatabaseConfig calls visit with the catalog of every live database in
+// the workspace that has one. Soft-deleted databases and instances are skipped.
 func (s *Store) ForEachDatabaseConfig(ctx context.Context, workspaceID string, visit func(*storepb.DatabaseConfig)) error {
 	rows, err := s.GetDB().QueryContext(ctx, `
 		SELECT db_schema.config
 		FROM db_schema
+		JOIN db ON db.instance = db_schema.instance AND db.name = db_schema.db_name
 		JOIN instance ON instance.resource_id = db_schema.instance
-		WHERE instance.workspace = $1 AND db_schema.config <> '{}'::jsonb`, workspaceID)
+		WHERE instance.workspace = $1
+			AND NOT instance.deleted
+			AND NOT db.deleted
+			AND db_schema.config <> '{}'::jsonb`, workspaceID)
 	if err != nil {
 		return errors.Wrap(err, "failed to list database catalogs")
 	}

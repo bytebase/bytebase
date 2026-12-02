@@ -9,6 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  type FocusEvent,
   type Ref,
   useCallback,
   useEffect,
@@ -29,8 +30,14 @@ import { ProjectLabel } from "@/components/ProjectLabel";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FormError, FormField, FormFieldGroup } from "@/components/ui/form";
+import {
+  FormError,
+  FormField,
+  FormFieldGroup,
+  FormLabel,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { getLayerRoot } from "@/components/ui/layer";
 import {
   Popover,
   PopoverContent,
@@ -47,16 +54,18 @@ import {
 import { useCatalogTags } from "@/hooks/useCatalogTags";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { getLevelLabel } from "@/lib/sensitive-data/catalogTags";
-import { validateMaskingAlgorithm } from "@/lib/sensitive-data/maskingAlgorithm";
+import { excludeUntaggedLevels } from "@/lib/sensitive-data/levelCondition";
+import {
+  summarizeMaskingAlgorithm,
+  validateMaskingAlgorithm,
+} from "@/lib/sensitive-data/maskingAlgorithm";
 import { cn } from "@/lib/utils";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
 import { createMaskingRuleActionReceipt } from "@/modules/agent/logic/actionReceipt";
 import { readCatalogTagSetting } from "@/modules/agent/logic/catalogTagSetting";
 import { openAgentPageHelp } from "@/modules/agent/logic/contextualHelp";
 import { openAgentWithPrompt } from "@/modules/agent/logic/instanceConnectionHelp";
-import { summarizeMaskingAlgorithm } from "@/modules/agent/logic/maskingAlgorithm";
 import {
-  excludeUntaggedLevels,
   type MaskingRuleDraft,
   parseMaskingRuleDraftCondition,
   validateMaskingRuleDraft,
@@ -292,6 +301,25 @@ function MaskingRuleEditor({
   const [conversionError, setConversionError] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const conditionErrorId = useId();
+  const algorithmId = useId();
+  // A new rule shows a field's problems only after the field is left or a
+  // save is attempted; a stored or Agent-drafted rule shows them at once.
+  const [touched, setTouched] = useState(() => {
+    const shown = mode === "EDIT" || !!initialDraft;
+    return { condition: shown, algorithm: shown };
+  });
+  const touchOnLeave =
+    (field: keyof typeof touched) => (event: FocusEvent<HTMLElement>) => {
+      const next = event.relatedTarget;
+      // Focus moving into the field's own popup does not leave it.
+      if (
+        next instanceof Node &&
+        (event.currentTarget.contains(next) ||
+          getLayerRoot("overlay").contains(next))
+      )
+        return;
+      setTouched((current) => ({ ...current, [field]: true }));
+    };
   const locked = disabled || parsing || preparing;
 
   useEffect(() => {
@@ -497,8 +525,10 @@ function MaskingRuleEditor({
     }),
     [helpOwner, maskingRule, mode, sessionId, t]
   );
-  const showConditionError = !parsing && (invalidCondition || conversionError);
+  const showConditionError =
+    !parsing && ((touched.condition && invalidCondition) || conversionError);
   const handleConfirm = async () => {
+    if (invalidFields) setTouched({ condition: true, algorithm: true });
     if (locked || !dirty || invalidFields) return;
     setPreparing(true);
     setConversionError(false);
@@ -534,12 +564,15 @@ function MaskingRuleEditor({
   );
   const saveButton = (
     <Button
+      type="submit"
+      aria-busy={preparing}
       disabled={locked || !dirty || invalidFields}
-      onClick={handleConfirm}
     >
-      {mode === "CREATE"
-        ? t("settings.sensitive-data.global-rules.create-rule")
-        : t("settings.sensitive-data.global-rules.save-rule")}
+      {preparing
+        ? t(mode === "CREATE" ? "common.creating" : "common.updating")
+        : mode === "CREATE"
+          ? t("settings.sensitive-data.global-rules.create-rule")
+          : t("settings.sensitive-data.global-rules.save-rule")}
     </Button>
   );
   const deleteButton = mode === "EDIT" && (
@@ -586,7 +619,14 @@ function MaskingRuleEditor({
   );
 
   return (
-    <div className="w-full min-w-0">
+    <form
+      className="w-full min-w-0"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        void handleConfirm();
+      }}
+    >
       <FormFieldGroup>
         <FormField title={t("settings.sensitive-data.global-rules.name")}>
           <Input
@@ -604,6 +644,7 @@ function MaskingRuleEditor({
           aria-label={t("settings.sensitive-data.global-rules.condition")}
           aria-invalid={showConditionError || undefined}
           aria-describedby={showConditionError ? conditionErrorId : undefined}
+          onBlur={touchOnLeave("condition")}
         >
           <ExprEditor
             expr={expr}
@@ -621,14 +662,20 @@ function MaskingRuleEditor({
           )}
         </FormField>
         <FormField
-          title={t("settings.sensitive-data.global-rules.algorithm")}
+          title={
+            <FormLabel htmlFor={algorithmId}>
+              {t("settings.sensitive-data.global-rules.algorithm")}
+            </FormLabel>
+          }
           role="group"
           aria-label={t("settings.sensitive-data.global-rules.algorithm")}
+          onBlur={touchOnLeave("algorithm")}
         >
           <MaskingAlgorithmField
+            id={algorithmId}
             algorithm={algorithm}
             disabled={locked}
-            showError={!parsing}
+            showError={!parsing && touched.algorithm}
             onChange={setAlgorithm}
           />
         </FormField>
@@ -648,7 +695,7 @@ function MaskingRuleEditor({
           {saveActions}
         </div>
       )}
-    </div>
+    </form>
   );
 }
 

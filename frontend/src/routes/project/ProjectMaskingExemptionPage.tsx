@@ -11,12 +11,13 @@ import {
   type SearchParams,
   type ValueOption,
 } from "@/components/AdvancedSearch";
-import { levelBackgroundClass } from "@/components/classification-level";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import { HumanizeTs } from "@/components/HumanizeTs";
+import { LevelBadge } from "@/components/LevelBadge";
 import { RouterLink } from "@/components/RouterLink";
 import { UserHoverCard } from "@/components/UserHoverCard";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FeatureModal } from "@/components/ui/feature-modal";
@@ -1284,7 +1285,7 @@ function ExemptionResourceTable({
                     : "-"}
                 </TableCell>
                 <TableCell>
-                  <LevelBadge
+                  <ExemptionLevelBadge
                     level={classificationLevel?.value}
                     operator={classificationLevel?.operator}
                     noLimit={!classificationLevel}
@@ -1324,7 +1325,7 @@ function ExemptionLevelCard({
         <span className="textinfolabel font-medium uppercase text-xs">
           {t("common.classification-level")}
         </span>
-        <LevelBadge
+        <ExemptionLevelBadge
           level={classificationLevel?.value}
           operator={classificationLevel?.operator}
           noLimit={!classificationLevel}
@@ -1335,10 +1336,10 @@ function ExemptionLevelCard({
 }
 
 // ============================================================
-// LevelBadge
+// ExemptionLevelBadge
 // ============================================================
 
-function LevelBadge({
+function ExemptionLevelBadge({
   level,
   operator = "<=",
   noLimit = false,
@@ -1350,38 +1351,19 @@ function LevelBadge({
   const { t } = useTranslation();
   const { levels } = useCatalogTags();
 
-  const levelTitle = useMemo(
-    () =>
-      level === undefined
-        ? undefined
-        : levels.find((item) => item.level === level)?.title,
-    [level, levels]
-  );
-
-  const label = useMemo(() => {
-    if (noLimit || level === undefined)
-      return t("project.masking-exemption.all-levels");
-    const op = operatorDisplayLabel(operator);
-    return levelTitle ? `${op} ${level} (${levelTitle})` : `${op} ${level}`;
-  }, [noLimit, level, operator, levelTitle, t]);
-
-  const colorClass = useMemo(() => {
-    if (noLimit || level === undefined) {
-      return "bg-control-bg-hover text-control-light";
-    }
-    const bg = levelBackgroundClass(level);
-    return level >= 4 ? `${bg} text-accent-text` : bg;
-  }, [noLimit, level]);
-
+  if (noLimit || level === undefined) {
+    return (
+      <Badge className="whitespace-nowrap bg-control-bg-hover text-control">
+        {t("project.masking-exemption.all-levels")}
+      </Badge>
+    );
+  }
+  const levelTitle = levels.find((item) => item.level === level)?.title;
+  const op = operatorDisplayLabel(operator);
   return (
-    <span
-      className={cn(
-        "px-1 py-0.5 rounded-xs text-xs whitespace-nowrap",
-        colorClass
-      )}
-    >
-      {label}
-    </span>
+    <LevelBadge level={level}>
+      {levelTitle ? `${op} ${level} (${levelTitle})` : `${op} ${level}`}
+    </LevelBadge>
   );
 }
 

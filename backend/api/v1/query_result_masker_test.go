@@ -3,10 +3,15 @@ package v1
 import (
 	"context"
 	"testing"
+	"time"
 
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
@@ -160,4 +165,69 @@ func TestReturnsPlan(t *testing.T) {
 			require.Equal(t, tc.want, returnsPlan(spans[0]))
 		})
 	}
+}
+
+func TestMaskingDataProviderHasColumnWithoutSchema(t *testing.T) {
+	t.Parallel()
+	p := newEmptyMaskingDataProvider()
+	p.databases["db"] = &store.DatabaseMessage{DatabaseName: "db"}
+	column := &parserbase.ColumnResource{Database: "db", Schema: "public", Table: "t", Column: "c"}
+	require.False(t, p.hasColumn(column))
+	p.schemas["db"] = nil
+	require.False(t, p.hasColumn(column))
+}
+
+// TestSpanTouchesMaskedColumnsReadsPredicateOnlyDatabases covers a masked
+// column that only a condition reads, in a database no result column comes
+// from, and a database that has never synced.
+func TestSpanTouchesMaskedColumnsReadsPredicateOnlyDatabases(t *testing.T) {
+	t.Parallel()
+	sqlDB, stores, _ := testcontainer.NewMetadataDB(t)
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	_, err := sqlDB.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'Project A');
+	`)
+	require.NoError(t, err)
+	instance, err := stores.CreateInstance(ctx, &store.InstanceMessage{
+		ResourceID: "pg", Workspace: "default",
+		Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES, Activation: true, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+	})
+	require.NoError(t, err)
+	for _, name := range []string{"db_a", "db_b", "unsynced"} {
+		_, err := stores.UpsertDatabase(ctx, &store.DatabaseMessage{InstanceID: "pg", DatabaseName: name, ProjectID: "project-a", Metadata: &storepb.DatabaseMetadata{}})
+		require.NoError(t, err)
+	}
+	for _, name := range []string{"db_a", "db_b"} {
+		_, err := stores.UpsertDBSchema(ctx, "pg", name, &metadatapb.DatabaseSchemaMetadata{
+			Name:    name,
+			Schemas: []*metadatapb.SchemaMetadata{{Name: "public", Tables: []*metadatapb.TableMetadata{{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "id"}, {Name: "secret"}}}}}},
+		}, nil, time.Now())
+		require.NoError(t, err)
+	}
+	payload, err := protojson.Marshal(&storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+		maskingRule("secret", `resource.column_name == "secret"`, masker.FullMaskAlgorithm()),
+	}})
+	require.NoError(t, err)
+	_, err = stores.CreatePolicy(ctx, &store.PolicyMessage{
+		Workspace: "default", ResourceType: storepb.Policy_WORKSPACE, Resource: common.FormatWorkspace("default"),
+		Type: storepb.Policy_MASKING_RULE, Payload: string(payload), Enforce: true,
+	})
+	require.NoError(t, err)
+
+	s := NewQueryResultMasker(stores)
+	m, err := loadMaskingEvaluator(ctx, stores)
+	require.NoError(t, err)
+	user := &store.UserMessage{Email: "dev@example.com"}
+	span := func(predicate parserbase.ColumnResource) *parserbase.QuerySpan {
+		return &parserbase.QuerySpan{
+			Type:             parserbase.Select,
+			Results:          []parserbase.QuerySpanResult{{SourceColumns: parserbase.SourceColumnSet{{Database: "db_a", Schema: "public", Table: "t", Column: "id"}: true}}},
+			PredicateColumns: parserbase.SourceColumnSet{predicate: true},
+		}
+	}
+
+	require.True(t, s.spanTouchesMaskedColumns(ctx, m, instance, user, span(parserbase.ColumnResource{Database: "db_b", Schema: "public", Table: "t", Column: "secret"})))
+	require.False(t, s.spanTouchesMaskedColumns(ctx, m, instance, user, span(parserbase.ColumnResource{Database: "db_b", Schema: "public", Table: "t", Column: "id"})))
+	require.False(t, s.spanTouchesMaskedColumns(ctx, m, instance, user, span(parserbase.ColumnResource{Database: "unsynced", Schema: "public", Table: "t", Column: "secret"})))
 }

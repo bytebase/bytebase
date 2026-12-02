@@ -674,9 +674,9 @@ describe("TableDetailSheet", () => {
       })
     );
     const tableUpdate = mocks.updateTableCatalog.mock.calls[0][0] as {
-      tableCatalog: { tags: CatalogTags };
+      tableCatalog: (current: { tags: CatalogTags }) => { tags: CatalogTags };
     };
-    expect(getLevelTag(tableUpdate.tableCatalog.tags)).toBe(2);
+    expect(getLevelTag(tableUpdate.tableCatalog({ tags: {} }).tags)).toBe(2);
 
     press(
       container.querySelector(
@@ -713,6 +713,95 @@ describe("TableDetailSheet", () => {
       value: "Health",
     });
     expect(getSemanticTypeTag(second)).toBe("bb.email");
+
+    unmount();
+  });
+
+  test("rapid level and custom tag edits on a column compose", async () => {
+    const columnTags = withSemanticTypeTag(withLevelTag({}, 1), "bb.email");
+    const { container, render, unmount } = renderIntoContainer(
+      createElement(TableDetailSheet, {
+        open: true,
+        onOpenChange: vi.fn(),
+        table: {
+          database: makeDatabase(),
+          tagsEditable: true,
+          name: '"public"."audit"',
+          schema: "public",
+          tableName: "audit",
+          columns: [
+            {
+              name: "query",
+              tags: columnTags,
+              type: "text",
+              defaultValue: "",
+              nullable: true,
+            },
+          ],
+          rowCount: "0",
+          dataSize: "8 KB",
+          indexSize: "32 KB",
+          indexes: [],
+          showIndexes: false,
+          showTags: true,
+        },
+      })
+    );
+
+    render();
+    await flush();
+
+    // Both edits fire before either save resolves, against the same render.
+    const row = container.querySelector("tbody tr") as HTMLElement;
+    changeSelect(selectIn(row, "database.catalog-tags.level"), "3");
+    changeSelect(selectIn(row, "Classification"), "Health");
+    await flush();
+
+    expect(mocks.updateColumnCatalog).toHaveBeenCalledTimes(2);
+    // The store applies each update to the tags the previous one saved.
+    const stored = mocks.updateColumnCatalog.mock.calls.reduce(
+      (tags: CatalogTags, [call]) =>
+        (
+          call as {
+            columnCatalog: (current: ColumnCatalog) => { tags: CatalogTags };
+          }
+        ).columnCatalog({ tags } as ColumnCatalog).tags,
+      columnTags
+    );
+    expect(getLevelTag(stored)).toBe(3);
+    expect(stored.classification?.value).toEqual({
+      case: "stringValue",
+      value: "Health",
+    });
+    expect(getSemanticTypeTag(stored)).toBe("bb.email");
+
+    unmount();
+  });
+
+  test("keeps tags read-only for a table without a catalog target", async () => {
+    const { container, render, unmount } = renderIntoContainer(
+      createElement(TableDetailSheet, {
+        open: true,
+        onOpenChange: vi.fn(),
+        table: {
+          tagsEditable: true,
+          name: "audit",
+          tableTags: withLevelTag({}, 2),
+          columns: [],
+          rowCount: "0",
+          dataSize: "8 KB",
+          indexSize: "32 KB",
+          indexes: [],
+          showTags: true,
+        },
+      })
+    );
+
+    render();
+    await flush();
+
+    expect(container.querySelector("select")).toBeNull();
+    expect(container.textContent).toContain("2 (L2)");
 
     unmount();
   });

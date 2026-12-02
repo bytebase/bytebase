@@ -30,6 +30,20 @@ describe("NumberInput", () => {
     document.body.innerHTML = "";
   });
 
+  test("marks the input invalid and points at its error", () => {
+    const { container } = mount(
+      <NumberInput
+        value={1}
+        aria-invalid
+        aria-describedby="error"
+        onValueChange={() => {}}
+      />
+    );
+    const input = container.querySelector("input");
+    expect(input?.getAttribute("aria-invalid")).toBe("true");
+    expect(input?.getAttribute("aria-describedby")).toBe("error");
+  });
+
   test("renders empty when value is null", () => {
     const { container } = mount(
       <NumberInput value={null} onValueChange={() => {}} />

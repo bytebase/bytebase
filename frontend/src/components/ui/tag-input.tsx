@@ -13,8 +13,14 @@ interface TagInputProps {
   readonly readOnly?: boolean;
   readonly maxLength?: number;
   readonly "aria-invalid"?: boolean;
+  readonly "aria-describedby"?: string;
   // Names each value's remove button, e.g. `Remove ${value}`.
   readonly removeLabel: (value: string) => string;
+  // Controls the text typed but not yet added, so a form can include it on
+  // submit. Uncontrolled when omitted.
+  readonly inputValue?: string;
+  readonly onInputValueChange?: (inputValue: string) => void;
+  readonly onBlur?: () => void;
 }
 
 // A free-text list: Enter or a comma adds what was typed, × removes a value,
@@ -29,11 +35,16 @@ function TagInput({
   readOnly,
   maxLength,
   removeLabel,
+  inputValue,
+  onInputValueChange,
+  onBlur,
   ...aria
 }: TagInputProps) {
   const fallbackId = useId();
   const inputId = id ?? fallbackId;
-  const [draft, setDraft] = useState("");
+  const [localDraft, setLocalDraft] = useState("");
+  const draft = inputValue ?? localDraft;
+  const setDraft = onInputValueChange ?? setLocalDraft;
 
   const commit = () => {
     const next = draft.trim();
@@ -91,7 +102,10 @@ function TagInput({
           autoComplete="off"
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={handleKeyDown}
-          onBlur={commit}
+          onBlur={() => {
+            commit();
+            onBlur?.();
+          }}
           className={cn(
             "h-6 min-w-24 flex-1 border-0 bg-transparent px-1 text-sm text-main outline-hidden",
             "placeholder:text-control-placeholder disabled:cursor-not-allowed"

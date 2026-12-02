@@ -203,13 +203,12 @@
       "resume": "Reanudar cola"
     },
     "handoff": {
-      "open-data-classification": "Abrir la configuración de clasificación de datos",
+      "open-catalog-tags": "Abrir la configuración de etiquetas del catálogo",
       "open-database-catalog": "Abrir la configuración de la columna",
       "open-global-masking": "Abrir la configuración de enmascaramiento",
       "open-issue": "Abrir incidencia",
       "open-project-instances": "Abrir instancias del proyecto",
       "open-project-masking-exemptions": "Abrir excepciones de enmascaramiento del proyecto",
-      "open-semantic-types": "Abrir la configuración de tipos semánticos",
       "review-database-changes": "Revisar cambios de base de datos",
       "review-issue-plan": "Revisar plan",
       "review-project-issues": "Revisar incidencias del proyecto",
@@ -1233,7 +1232,7 @@
     "all": "Todas las bases de datos",
     "catalog-tags": {
       "database-tags": "Etiquetas de la base de datos",
-      "database-tags-description": "Las etiquetas de la base de datos se aplican a cada esquema, tabla y columna que contiene.",
+      "database-tags-description": "Un nivel asignado a la base de datos cuenta para el nivel efectivo de cada esquema, tabla y columna que contiene.",
       "effective-level": "Efectivo",
       "effective-level-description": "El nivel más alto asignado a este objeto o a cualquier objeto que lo contenga. Las reglas de enmascaramiento usan este nivel.",
       "level": "Nivel",
@@ -3896,6 +3895,7 @@
         "description": "Etiquetas del espacio de trabajo con un conjunto fijo de valores, como una clasificación de datos. Las reglas de enmascaramiento no las leen.",
         "edit": "Editar etiqueta personalizada",
         "key-description": "Los catálogos guardan los valores con esta clave. No se puede cambiar después de crear la etiqueta.",
+        "key-placeholder": "clasificacion",
         "remove-value": "Quitar {{value}}",
         "title": "Etiquetas personalizadas"
       },
@@ -3906,10 +3906,10 @@
       "error": {
         "id-duplicate": "Otro tipo semántico ya usa este ID",
         "id-required": "El ID es obligatorio",
-        "id-reserved": "Los ID que empiezan por \"bb.\" están reservados para los tipos integrados",
+        "id-reserved": "Los ID que empiezan por “bb.” están reservados para los tipos integrados",
         "image-too-large": "La imagen debe ocupar 2 MiB como máximo",
         "key-duplicate": "Otra etiqueta personalizada ya usa esta clave",
-        "key-invalid": "Una clave no puede contener \".\" ni ser \"bb\"",
+        "key-invalid": "Una clave no puede contener “.” ni ser “bb”",
         "key-required": "La clave es obligatoria",
         "values-required": "Añada al menos un valor"
       },
@@ -3927,7 +3927,9 @@
         "description": "El tipo de dato que contiene una columna, como una dirección de correo electrónico. Los tipos integrados son de solo lectura.",
         "edit": "Editar tipo semántico",
         "icon-description": "Un emoji o una imagen de 2 MiB como máximo.",
-        "id-description": "Las columnas y las reglas de enmascaramiento hacen referencia al tipo por este ID. No se puede cambiar después de crear el tipo, y los ID que empiezan por \"bb.\" están reservados."
+        "id-description": "Las columnas y las reglas de enmascaramiento hacen referencia al tipo por este ID. No se puede cambiar después de crear el tipo, y los ID que empiezan por “bb.” están reservados.",
+        "id-placeholder": "id_empleado",
+        "sheet-description": "El tipo de dato que contiene una columna, como una dirección de correo electrónico."
       },
       "upload-image": "Subir imagen"
     },
@@ -4443,20 +4445,17 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "Agregar algoritmo",
         "default-partial-mask": {
-          "description": "Conserva la parte central del valor y enmascara el inicio y el final. Por ejemplo, \"address\" se convierte en \"**dre**\".",
+          "description": "Conserva la parte central del valor y enmascara el inicio y el final. Por ejemplo, “address” se convierte en “**dre**”.",
           "self": "Enmascaramiento parcial"
         },
-        "edit": "Editar algoritmo",
         "error": {
           "algorithm-required": "Elige un algoritmo de enmascaramiento",
           "length-invalid": "Las longitudes de prefijo y sufijo deben ser números enteros de 0 o más",
-          "salt-required": "Se requiere sal",
           "slice-invalid-number": "El inicio o el final del segmento no es un número válido",
           "slice-overlap": "El rango de corte no puede superponerse",
           "slice-required": "Se requiere rebanada",
-          "substitution-length": "La sustitución debe ser inferior a 16 bytes",
+          "substitution-length": "La sustitución debe tener como máximo 16 bytes",
           "substitution-required": "Se requiere sustitución"
         },
         "full-mask": {
@@ -4466,9 +4465,9 @@
         },
         "inner-outer-mask": {
           "inner-label": "La máscara interna enmascara la parte interior de una cadena. El prefijo y el sufijo representan las partes no enmascaradas de los datos.",
-          "inner-mask": "Mascarilla interior",
+          "inner-mask": "Máscara interna",
           "outer-label": "La máscara externa enmascara los extremos izquierdo y derecho de una cadena. El prefijo y el sufijo representan las partes enmascaradas de los datos.",
-          "outer-mask": "Mascarilla exterior",
+          "outer-mask": "Máscara externa",
           "prefix-length": "Longitud del prefijo",
           "self": "Máscara interna / externa",
           "suffix-length": "Longitud del sufijo",
@@ -4476,6 +4475,7 @@
         },
         "range-mask": {
           "label": "La máscara de rango reemplazará el valor original desde el índice inicial hasta el índice final (final no incluido) con la sustitución. El índice comienza desde 0.",
+          "remove-slice": "Quitar el segmento {{index}}",
           "self": "Máscara de rango",
           "slice-end": "Fin del corte",
           "slice-start": "Inicio de corte",
@@ -4490,9 +4490,6 @@
           "salt": "Sal (Salt)",
           "salt-label": "La sal (Salt) se utiliza para generar un hash a partir del valor original.",
           "self": "Máscara SHA-256"
-        },
-        "table": {
-          "masking-type": "Tipo De Enmascaramiento"
         }
       },
       "apply-masking": "Aplicar enmascaramiento",
@@ -4520,11 +4517,14 @@
         "save-rule": "Guardar regla"
       },
       "grant-access": "Conceder acceso",
+      "grant-access-count": "Conceder acceso ({{count}})",
       "mark-sensitive-data": "Marcar datos confidenciales",
-      "mark-sensitive-data-description": "Selecciona las columnas cuyos valores deben ocultarse en los resultados de las consultas.",
+      "mark-sensitive-data-description": "Asigna un tipo semántico o un nivel de sensibilidad a las columnas. Las reglas de enmascaramiento deciden si las columnas coincidentes se enmascaran.",
       "never-expires": "Nunca expira",
-      "remove-sensitive-column-tips": "¿Exponer esta columna?",
+      "remove-sensitive-column-tips": "¿Quitar las etiquetas sensibles de esta columna?",
+      "select-item": "Seleccionar {{name}}",
       "semantic-type-description": "Los tipos semánticos agrupan columnas que representan la misma clase de datos para que Bytebase aplique un enmascaramiento coherente.",
+      "semantic-type-or-level-required": "Elige un tipo semántico o un nivel.",
       "semantic-types": {
         "error": {
           "title-required": "El título es obligatorio"
@@ -4562,7 +4562,6 @@
       "catalog-tags": "Etiquetas del catálogo",
       "custom-roles": "Roles personalizados",
       "data-access": "Acceso a datos",
-      "data-classification": "Clasificación de datos",
       "export-destinations": "Destinos de exportación",
       "general": "General",
       "global-masking": "Enmascaramiento Global",

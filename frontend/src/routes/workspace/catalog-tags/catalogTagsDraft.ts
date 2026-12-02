@@ -1,5 +1,4 @@
 import { create } from "@bufbuild/protobuf";
-import { isEqual } from "lodash-es";
 import {
   isBuiltinSemanticTypeId,
   isValidCustomTagKey,
@@ -77,9 +76,6 @@ export const settingFromDraft = (draft: CatalogTagsDraft): CatalogTagSetting =>
     })),
   });
 
-export const isDraftEqual = (a: CatalogTagsDraft, b: CatalogTagsDraft) =>
-  isEqual(a, b);
-
 export const appendLevel = (levels: LevelDraft[], title: string) => [
   ...levels,
   { level: levels.length + 1, title },
@@ -136,6 +132,13 @@ export const validateCustomTag = (
     errors.allowedValues = "settings.catalog-tags.error.values-required";
   }
   return errors;
+};
+
+// Adds the text typed into the values input but not yet committed, as the
+// input itself would on Enter or blur.
+export const withPendingValue = (values: string[], pending: string) => {
+  const value = pending.trim();
+  return value && !values.includes(value) ? [...values, value] : values;
 };
 
 export const hasErrors = (errors: object) => Object.keys(errors).length > 0;

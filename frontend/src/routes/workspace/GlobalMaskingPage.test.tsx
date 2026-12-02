@@ -142,12 +142,17 @@ vi.mock("@/modules/cel", () => ({
   validateSimpleExpr: validateCondition,
   wrapAsGroup: (expr: unknown) => expr,
 }));
-vi.mock("@/modules/agent/logic/maskingRuleDraft", () => ({
+vi.mock("@/lib/sensitive-data/levelCondition", () => ({
   excludeUntaggedLevels: excludeLevels,
+}));
+vi.mock("@/modules/agent/logic/maskingRuleDraft", () => ({
   parseMaskingRuleDraftCondition: parseDraftCondition,
   validateMaskingRuleDraft: validateDraft,
 }));
-vi.mock("@/modules/agent/logic/maskingAlgorithm", () => ({
+vi.mock("@/lib/sensitive-data/maskingAlgorithm", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/sensitive-data/maskingAlgorithm")
+  >()),
   summarizeMaskingAlgorithm: (algorithm: { mask: { case: string } }) => ({
     kind: algorithm.mask.case,
   }),
@@ -258,11 +263,13 @@ vi.mock("./MaskingAlgorithmField", () => {
     describeMaskingAlgorithm: (algorithm: unknown) =>
       titles[keyOf(algorithm)] ?? "",
     MaskingAlgorithmField: ({
+      id,
       algorithm,
       disabled,
       showError,
       onChange,
     }: {
+      id: string;
       algorithm: unknown;
       disabled: boolean;
       showError: boolean;
@@ -272,8 +279,8 @@ vi.mock("./MaskingAlgorithmField", () => {
       return (
         <>
           <select
+            id={id}
             className="w-full max-w-sm"
-            aria-label="settings.sensitive-data.algorithms.table.masking-type"
             aria-invalid={invalid || undefined}
             aria-describedby={invalid ? "algorithm-error" : undefined}
             value={keyOf(algorithm)}
@@ -487,9 +494,7 @@ async function createManualDraft() {
   return createDraftForm();
 }
 function algorithmSelect() {
-  return screen.getByRole("combobox", {
-    name: "settings.sensitive-data.algorithms.table.masking-type",
-  });
+  return screen.getByRole("combobox", { name: prefix + "algorithm" });
 }
 function savedRules() {
   const request = state.upsertPolicy.mock.calls.at(-1)?.[0] as {
@@ -1838,11 +1843,16 @@ describe("GlobalMaskingPage", () => {
       screen.getByRole("button", { name: prefix + "create-rule" })
     );
     const selector = await screen.findByRole("combobox", {
-      name: "settings.sensitive-data.algorithms.table.masking-type",
+      name: prefix + "algorithm",
     });
     await waitFor(() => expect(selector).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Change conditions" }));
     const field = screen.getByRole("group", { name: prefix + "algorithm" });
+    expect(within(field).queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(prefix + "error.invalid-condition")
+    ).not.toBeInTheDocument();
+    fireEvent.blur(selector, { relatedTarget: null });
     expect(within(field).getByRole("alert")).toHaveTextContent(
       "settings.sensitive-data.algorithms.error.algorithm-required"
     );
@@ -1854,6 +1864,7 @@ describe("GlobalMaskingPage", () => {
     fireEvent.change(selector, { target: { value: "PARTIAL" } });
     expect(within(field).queryByRole("alert")).not.toBeInTheDocument();
     expect(create).toBeEnabled();
+    expect(create).toHaveAttribute("type", "submit");
   });
   it("allows one editor and cancels without changing the saved rule", async () => {
     const name = await editFirstRule();

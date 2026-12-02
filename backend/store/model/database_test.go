@@ -547,3 +547,8 @@ func TestNewDatabaseMetadataFoldsColumnNames(t *testing.T) {
 		require.Equal(t, !c.isObjectCaseSensitive, database.GetSchemaMetadata("").GetTable("T") != nil, c.engine)
 	}
 }
+
+func TestNilDatabaseMetadataHasNoSchema(t *testing.T) {
+	var d *DatabaseMetadata
+	require.Nil(t, d.GetSchemaMetadata("public"))
+}

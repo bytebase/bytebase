@@ -203,13 +203,12 @@
       "resume": "キューを再開"
     },
     "handoff": {
-      "open-data-classification": "データ分類の設定を開く",
+      "open-catalog-tags": "カタログタグの設定を開く",
       "open-database-catalog": "カラム設定を開く",
       "open-global-masking": "マスキング設定を開く",
       "open-issue": "課題を開く",
       "open-project-instances": "プロジェクトのインスタンスを開く",
       "open-project-masking-exemptions": "プロジェクトのマスキング例外を開く",
-      "open-semantic-types": "セマンティックタイプの設定を開く",
       "review-database-changes": "データベース変更を確認",
       "review-issue-plan": "プランを確認",
       "review-project-issues": "プロジェクトの課題を確認",
@@ -1233,7 +1232,7 @@
     "all": "すべてのデータベース",
     "catalog-tags": {
       "database-tags": "データベースのタグ",
-      "database-tags-description": "データベースに付けたタグは、その中のすべてのスキーマ、テーブル、列に適用されます。",
+      "database-tags-description": "データベースに設定したレベルは、その中のすべてのスキーマ、テーブル、列の有効レベルに反映されます。",
       "effective-level": "有効レベル",
       "effective-level-description": "このオブジェクト、またはこれを含むオブジェクトに付けられた最も高いレベルです。マスキングルールはこのレベルで照合します。",
       "level": "レベル",
@@ -3896,6 +3895,7 @@
         "description": "データ分類など、決まった値の集合を持つワークスペースのラベルです。マスキングルールはこれを参照しません。",
         "edit": "カスタムタグを編集",
         "key-description": "カタログはこのキーで値を保存します。タグの作成後は変更できません。",
+        "key-placeholder": "classification",
         "remove-value": "{{value}} を削除",
         "title": "カスタムタグ"
       },
@@ -3906,10 +3906,10 @@
       "error": {
         "id-duplicate": "この ID は別のセマンティックタイプで使われています",
         "id-required": "ID は必須です",
-        "id-reserved": "\"bb.\" で始まる ID は組み込みタイプ用に予約されています",
+        "id-reserved": "「bb.」で始まる ID は組み込みタイプ用に予約されています",
         "image-too-large": "画像は 2 MiB 以下にしてください",
         "key-duplicate": "このキーは別のカスタムタグで使われています",
-        "key-invalid": "キーに \".\" を含めることはできず、\"bb\" にすることもできません",
+        "key-invalid": "キーに「.」を含めることはできず、「bb」にすることもできません",
         "key-required": "キーは必須です",
         "values-required": "値を 1 つ以上追加してください"
       },
@@ -3927,7 +3927,9 @@
         "description": "メールアドレスなど、列が保持するデータの種類です。組み込みタイプは読み取り専用です。",
         "edit": "セマンティックタイプを編集",
         "icon-description": "絵文字、または 2 MiB 以下の画像です。",
-        "id-description": "列とマスキングルールはこの ID でタイプを参照します。作成後は変更できず、\"bb.\" で始まる ID は予約されています。"
+        "id-description": "列とマスキングルールはこの ID でタイプを参照します。作成後は変更できず、「bb.」で始まる ID は予約されています。",
+        "id-placeholder": "employee_id",
+        "sheet-description": "メールアドレスなど、列が保持するデータの種類です。"
       },
       "upload-image": "画像をアップロード"
     },
@@ -4443,20 +4445,17 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "アルゴリズムを追加",
         "default-partial-mask": {
-          "description": "値の中央部分を残し、先頭と末尾をマスクします。例えば \"address\" は \"**dre**\" になります。",
+          "description": "値の中央部分を残し、先頭と末尾をマスクします。例えば「address」は「**dre**」になります。",
           "self": "部分マスク"
         },
-        "edit": "アルゴリズムを編集",
         "error": {
           "algorithm-required": "マスキングアルゴリズムを選択してください",
           "length-invalid": "プレフィックスとサフィックスの長さは 0 以上の整数にしてください",
-          "salt-required": "塩分値を入力してください",
           "slice-invalid-number": "マスク範囲の開始値と終了値は数値である必要があります",
           "slice-overlap": "マスキング範囲は重複できません",
           "slice-required": "マスク範囲を空にすることはできません",
-          "substitution-length": "マスク文字列の長さは 16 文字を超えることはできません",
+          "substitution-length": "マスク文字列は 16 バイト以下にしてください",
           "substitution-required": "マスク文字列を入力してください"
         },
         "full-mask": {
@@ -4476,6 +4475,7 @@
         },
         "range-mask": {
           "label": "範囲マスキングでは、マスクされた文字列を使用して、開始インデックスから終了インデックスまでの元の値を置き換えます (排他的)。インデックスは 0 から始まります。",
+          "remove-slice": "範囲 {{index}} を削除",
           "self": "範囲マスキング",
           "slice-end": "終了位置",
           "slice-start": "出発点",
@@ -4490,9 +4490,6 @@
           "salt": "ソルト値",
           "salt-label": "ソルト値は、元の値からハッシュ値を生成するために使用されます。",
           "self": "SHA-256ハッシュ"
-        },
-        "table": {
-          "masking-type": "アルゴリズムの種類"
         }
       },
       "apply-masking": "マスキングを適用",
@@ -4520,11 +4517,14 @@
         "save-rule": "ルールを保存"
       },
       "grant-access": "アクセスを許可する",
+      "grant-access-count": "アクセスを許可する（{{count}}）",
       "mark-sensitive-data": "機密データをマークする",
-      "mark-sensitive-data-description": "クエリ結果で値を非表示にするカラムを選択します。",
+      "mark-sensitive-data-description": "カラムにセマンティックタイプまたは機密レベルを付けます。一致するカラムをマスクするかどうかはマスキングルールが決めます。",
       "never-expires": "有効期限なし",
-      "remove-sensitive-column-tips": "このデータ列を表示しますか？",
+      "remove-sensitive-column-tips": "このカラムから機密タグを外しますか？",
+      "select-item": "{{name}} を選択",
       "semantic-type-description": "セマンティックタイプは同じ種類のデータを表すカラムをグループ化し、Bytebase が一貫したマスキングを適用できるようにします。",
+      "semantic-type-or-level-required": "セマンティックタイプまたはレベルを選択してください。",
       "semantic-types": {
         "error": {
           "title-required": "タイトルは必須です"
@@ -4562,7 +4562,6 @@
       "catalog-tags": "カタログタグ",
       "custom-roles": "カスタムロール",
       "data-access": "データアクセス",
-      "data-classification": "データ分類",
       "export-destinations": "エクスポート先",
       "general": "全般",
       "global-masking": "グローバルマスキング",
