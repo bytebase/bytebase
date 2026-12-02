@@ -84,7 +84,7 @@ func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	procedure := r.URL.Path
 	body, _ := io.ReadAll(r.Body)
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	class, err := auth.MCPMethodClassOfProcedure(procedure)
+	class, _, err := auth.MCPAnnotationsOfProcedure(procedure)
 	message, decodeErr := decodeRequest(procedure, body)
 	if err != nil || decodeErr != nil {
 		g.t.Errorf("the gate cannot read %s: %v %v", procedure, err, decodeErr)

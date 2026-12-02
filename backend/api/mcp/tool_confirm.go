@@ -91,7 +91,7 @@ func (s *Server) refuseWithoutForm(ctx context.Context, req *mcp.CallToolRequest
 // the gate's is.
 func (s *Server) checkWriteCeiling(ctx context.Context, w confirmableWrite, unasked unaskedWrite) error {
 	procedure, workspace := w.confirmedProcedure(), getWorkspaceID(ctx)
-	class, err := auth.MCPMethodClassOfProcedure(procedure)
+	class, _, err := auth.MCPAnnotationsOfProcedure(procedure)
 	if err != nil {
 		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling, so %s", procedure, unasked.notDone)
 	}
