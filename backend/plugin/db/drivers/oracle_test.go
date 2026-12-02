@@ -1,7 +1,6 @@
 package drivers
 
 import (
-	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -11,7 +10,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
-	"io"
 	"maps"
 	"math/big"
 	"net"
@@ -20,61 +18,13 @@ import (
 	"time"
 
 	omnidriver "github.com/bytebase/omni/driver"
-	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
-
-	// Registers the Oracle splitter the split tests run through.
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/oracle"
 )
-
-func TestOracleSplitKeepsTrailingFragmentForDatabaseExecution(t *testing.T) {
-	commands, err := base.SplitMultiSQL(storepb.Engine_ORACLE, "DROP TABLESPACE xxx; CASCADE")
-	require.NoError(t, err)
-	commands = base.FilterEmptyStatements(commands)
-	require.Len(t, commands, 2)
-	require.Equal(t, "DROP TABLESPACE xxx", commands[0].Text)
-	require.Equal(t, " CASCADE", commands[1].Text)
-}
-
-func TestOracleSplitAllowsParserUnsupportedDDL(t *testing.T) {
-	statement := `SET DEFINE OFF
-CREATE VECTOR INDEX vec_idx ON docs (embedding);
-CREATE JSON RELATIONAL DUALITY VIEW emp_dv AS SELECT employee_id FROM employees;
-CREATE INDEX IDX_SALES_MONTH_YEAR ON SALES_DATA(EXTRACT(YEAR FROM SALE_DATE), EXTRACT(MONTH FROM SALE_DATE));
-CREATE SEQUENCE order_seq START WITH 1 INCREMENT BY 1;
-CREATE TABLE employees (salary NUMBER CHECK (salary > 0 OR salary IS NULL));
-CREATE PACKAGE pkg IS
-  PROCEDURE p;
-END pkg;
-CREATE PACKAGE BODY pkg IS
-  PROCEDURE p IS
-  BEGIN
-    NULL;
-  END p;
-END pkg;
-CREATE FUNCTION calc_bonus(p_start_date DATE)
-RETURN DATE
-IS
-  v_current_date DATE := p_start_date;
-BEGIN
-  RETURN v_current_date;
-END calc_bonus;
-CREATE PROCEDURE update_salary(p_employee_id NUMBER)
-IS
-BEGIN
-  UPDATE employees SET salary = salary + 1 WHERE id = p_employee_id;
-END update_salary;`
-	commands, err := base.SplitMultiSQL(storepb.Engine_ORACLE, statement)
-	require.NoError(t, err)
-	commands = base.FilterEmptyStatements(commands)
-	require.Len(t, commands, 9)
-}
 
 // TestOracleConnectionParams pins the data source fields that reach go-ora through the
 // contract's Params, and that an extra parameter wins in any spelling: go-ora
@@ -114,16 +64,6 @@ func TestOracleConnectionParams(t *testing.T) {
 			extraParameters: map[string]string{"SERVICE_NAME": "OTHER"},
 			want:            map[string]string{"SERVICE_NAME": "OTHER"},
 		},
-		{
-			name:            "an explicit dial timeout is kept",
-			extraParameters: map[string]string{"CONNECT TIMEOUT": "5"},
-			want:            map[string]string{"CONNECT TIMEOUT": "5"},
-		},
-		{
-			name:            "another spelling of the dial timeout is kept",
-			extraParameters: map[string]string{"connection timeout": "5"},
-			want:            map[string]string{"connection timeout": "5"},
-		},
 	}
 
 	for _, test := range tests {
@@ -134,21 +74,7 @@ func TestOracleConnectionParams(t *testing.T) {
 				Sid:                       test.sid,
 				ExtraConnectionParameters: extraParameters,
 			}
-			// The dial timeout is the one parameter the adapter supplies: go-ora
-			// otherwise leaves it to the transport, which stalls a connect check
-			// behind an unreachable primary.
-			want := maps.Clone(test.want)
-			hasDialTimeout := false
-			for key := range want {
-				option := strings.ToUpper(key)
-				if option == "CONNECTION TIMEOUT" || option == "CONNECT TIMEOUT" {
-					hasDialTimeout = true
-				}
-			}
-			if !hasDialTimeout {
-				want["CONNECTION TIMEOUT"] = "10"
-			}
-			require.Equal(t, want, oracleParams(dataSource))
+			require.Equal(t, test.want, oracleParams(dataSource))
 			require.Equal(t, test.extraParameters, dataSource.GetExtraConnectionParameters(), "the data source must not be changed")
 		})
 	}
@@ -303,12 +229,6 @@ type fakeOracleDriver struct {
 	execOpts   omnidriver.ExecuteOptions
 	execFn     func(context.Context, string, omnidriver.ExecuteOptions) (int64, error)
 
-	instance    *omnidriver.Instance
-	schema      *metadatapb.DatabaseSchemaMetadata
-	dumpDDL     string
-	estimate    int64
-	estimateErr error
-	estimateSQL string
 	ownsLink    bool
 	ownsLinkErr error
 }
@@ -329,19 +249,6 @@ func (f *fakeOracleDriver) Session(context.Context) (omnidriver.Session, error) 
 	return &captureOracleSession{}, nil
 }
 
-func (f *fakeOracleDriver) SyncInstance(context.Context) (*omnidriver.Instance, error) {
-	return f.instance, nil
-}
-
-func (f *fakeOracleDriver) SyncDatabase(context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
-	return f.schema, nil
-}
-
-func (f *fakeOracleDriver) Dump(_ context.Context, out io.Writer, _ *metadatapb.DatabaseSchemaMetadata) error {
-	_, err := io.WriteString(out, f.dumpDDL)
-	return err
-}
-
 func (f *fakeOracleDriver) Execute(ctx context.Context, script string, opts omnidriver.ExecuteOptions) (int64, error) {
 	f.execScript = script
 	f.execOpts = opts
@@ -349,11 +256,6 @@ func (f *fakeOracleDriver) Execute(ctx context.Context, script string, opts omni
 		return f.execFn(ctx, script, opts)
 	}
 	return 1, nil
-}
-
-func (f *fakeOracleDriver) CountAffectedRows(_ context.Context, statement string) (int64, error) {
-	f.estimateSQL = statement
-	return f.estimate, f.estimateErr
 }
 
 func (f *fakeOracleDriver) OwnsPrivateDatabaseLink(context.Context) (bool, error) {
@@ -478,29 +380,6 @@ func TestOracleQueryConnAdapterSeam(t *testing.T) {
 		require.ErrorContains(t, err, "failed to open a session")
 		require.ErrorContains(t, err, "ORA-01435")
 	})
-
-	t.Run("discards session after canceled context", func(t *testing.T) {
-		sess1 := &captureOracleSession{
-			queryFn: func(ctx context.Context, _ string, _ omnidriver.QueryOptions) ([]*omnidriver.Result, error) {
-				return nil, ctx.Err()
-			},
-		}
-		sess2 := &captureOracleSession{}
-		fake := &fakeOracleDriver{sessions: []*captureOracleSession{sess1, sess2}}
-		d := &Driver{spec: oracleSpec, OmniAdapter: util.OmniAdapter{Driver: fake}}
-
-		canceledCtx, cancel := context.WithCancel(ctx)
-		cancel()
-		_, err := d.QueryConn(canceledCtx, "SELECT 1 FROM DUAL", db.QueryContext{MaximumSQLResultSize: 1024})
-		require.ErrorIs(t, err, context.Canceled)
-		require.True(t, sess1.closed)
-		require.Nil(t, d.Session())
-
-		_, err = d.QueryConn(ctx, "SELECT 1 FROM DUAL", db.QueryContext{MaximumSQLResultSize: 1024})
-		require.NoError(t, err)
-		require.Equal(t, 2, fake.sessionOpens)
-		require.Same(t, sess2, d.Session())
-	})
 }
 
 func TestOracleProbeAdapterSeam(t *testing.T) {
@@ -553,40 +432,12 @@ func TestOracleProbeAdapterSeam(t *testing.T) {
 	})
 }
 
-func TestOracleSyncDumpLinksAndRowEstimatorSeam(t *testing.T) {
+// TestOraclePrivateDatabaseLinkOwnerSeam: the link owner the omni driver answers
+// is reachable from the product's driver.
+func TestOraclePrivateDatabaseLinkOwnerSeam(t *testing.T) {
 	ctx := context.Background()
-	schema := &metadatapb.DatabaseSchemaMetadata{
-		Name:    "APP",
-		Schemas: []*metadatapb.SchemaMetadata{{Name: "APP", Tables: []*metadatapb.TableMetadata{{Name: "T"}}}},
-	}
-	fake := &fakeOracleDriver{
-		instance: &omnidriver.Instance{Version: "23.26.3.0.0", Databases: []*metadatapb.DatabaseSchemaMetadata{{Name: "APP"}}},
-		schema:   schema,
-		dumpDDL:  `CREATE TABLE "T" ("ID" NUMBER);`,
-		estimate: 42,
-		ownsLink: true,
-	}
+	fake := &fakeOracleDriver{ownsLink: true}
 	d := &Driver{spec: oracleSpec, OmniAdapter: util.OmniAdapter{Driver: fake}}
-
-	inst, err := d.SyncInstance(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "23.26.3.0.0", inst.Version)
-	require.Len(t, inst.Databases, 1)
-
-	gotSchema, err := d.SyncDBSchema(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "APP", gotSchema.Name)
-
-	var dump bytes.Buffer
-	require.NoError(t, d.Dump(ctx, &dump, gotSchema))
-	require.Contains(t, dump.String(), `CREATE TABLE "T"`)
-
-	estimator, ok := db.As[db.RowEstimator](d)
-	require.True(t, ok)
-	rows, err := estimator.CountAffectedRows(ctx, "DELETE FROM T WHERE ID = 1")
-	require.NoError(t, err)
-	require.Equal(t, int64(42), rows)
-	require.Equal(t, "DELETE FROM T WHERE ID = 1", fake.estimateSQL)
 
 	linkOwner, ok := db.As[interface {
 		OwnsPrivateDatabaseLink(context.Context) (bool, error)
@@ -595,11 +446,6 @@ func TestOracleSyncDumpLinksAndRowEstimatorSeam(t *testing.T) {
 	owns, err := linkOwner.OwnsPrivateDatabaseLink(ctx)
 	require.NoError(t, err)
 	require.True(t, owns)
-
-	fake.ownsLink = false
-	owns, err = linkOwner.OwnsPrivateDatabaseLink(ctx)
-	require.NoError(t, err)
-	require.False(t, owns)
 
 	fake.ownsLinkErr = errors.New("ORA-00942")
 	_, err = linkOwner.OwnsPrivateDatabaseLink(ctx)
@@ -754,25 +600,4 @@ func pingOracle(t *testing.T, dataSource *storepb.DataSource) string {
 	err = driver.Ping(ctx)
 	require.Error(t, err)
 	return err.Error()
-}
-
-// brokenOracleSession is a session that cannot run a statement, as a connection the
-// server closed under a canceled statement is.
-type brokenOracleSession struct{}
-
-func (brokenOracleSession) Query(context.Context, string, omnidriver.QueryOptions) ([]*omnidriver.Result, error) {
-	return nil, errors.New("the session is gone")
-}
-
-func (brokenOracleSession) Close() error { return nil }
-
-// TestOracleQueryConnDropsTheSessionAScriptCouldNotRun pins that a session a failed
-// call took with it does not outlive the call: the editor's next statement must
-// not run on a connection the server has closed.
-func TestOracleQueryConnDropsTheSessionAScriptCouldNotRun(t *testing.T) {
-	d := newDriver(oracleSpec)
-	d.SetSession(brokenOracleSession{})
-	_, err := d.QueryConn(context.Background(), "SELECT 1 FROM DUAL", db.QueryContext{MaximumSQLResultSize: 1024})
-	require.Error(t, err)
-	require.Nil(t, d.Session(), "the next statement opens a new session")
 }

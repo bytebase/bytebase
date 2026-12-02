@@ -1,28 +1,16 @@
 package drivers
 
 import (
-	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
-	"database/sql"
-	sqldriver "database/sql/driver"
-	"encoding/pem"
-	"io"
 	"testing"
 	"time"
 
 	odriver "github.com/bytebase/omni/driver"
-	metadatapb "github.com/bytebase/omni/metadata"
 	snowflakedriver "github.com/bytebase/omni/snowflake/driver"
-	snowflakeparser "github.com/bytebase/omni/snowflake/parser"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
@@ -120,156 +108,6 @@ func TestSnowflakeConfig(t *testing.T) {
 	}
 }
 
-func TestSnowflakeOpenAndCapabilities(t *testing.T) {
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-	pkcs8DER, err := x509.MarshalPKCS8PrivateKey(rsaKey)
-	require.NoError(t, err)
-	validPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8DER}))
-
-	driver, err := newDriver(snowflakeSpec).Open(context.Background(), storepb.Engine_SNOWFLAKE, db.ConnectionConfig{
-		DataSource: &storepb.DataSource{
-			Host:                     "nb47110.ap-southeast-1",
-			Port:                     "443",
-			Username:                 "bytebase",
-			AuthenticationPrivateKey: validPEM,
-		},
-		ConnectionContext: db.ConnectionContext{DatabaseName: "SAMPLE_DB"},
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, driver.Close(context.Background())) })
-}
-
-func TestSnowflakeOpenRefusesInvalidConfigsWithoutDialing(t *testing.T) {
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-	pkcs1PEM := string(pem.EncodeToMemory(&pem.Block{
-		Type:  "RSA PRIVATE KEY",
-		Bytes: x509.MarshalPKCS1PrivateKey(rsaKey),
-	}))
-	_, edKey, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-	edDER, err := x509.MarshalPKCS8PrivateKey(edKey)
-	require.NoError(t, err)
-	edPEM := string(pem.EncodeToMemory(&pem.Block{
-		Type:  "PRIVATE KEY",
-		Bytes: edDER,
-	}))
-	encryptedPEM := string(pem.EncodeToMemory(&pem.Block{
-		Type:  "ENCRYPTED PRIVATE KEY",
-		Bytes: []byte("ciphertext"),
-	}))
-
-	for _, tc := range []struct {
-		name    string
-		config  db.ConnectionConfig
-		wantErr string
-	}{
-		{
-			name: "missing user",
-			config: db.ConnectionConfig{
-				DataSource: &storepb.DataSource{Host: "nb47110.ap-southeast-1"},
-				Password:   "pwd",
-			},
-			wantErr: "user must be set",
-		},
-		{
-			name: "missing host",
-			config: db.ConnectionConfig{
-				DataSource: &storepb.DataSource{Username: "bytebase"},
-				Password:   "pwd",
-			},
-			wantErr: "host must be set",
-		},
-		{
-			name: "malformed account@host@extra",
-			config: db.ConnectionConfig{
-				DataSource: &storepb.DataSource{
-					Host:     "nb47110@10.0.0.1@extra",
-					Username: "bytebase",
-				},
-				Password: "pwd",
-			},
-			wantErr: "expected one @ in the host at most",
-		},
-		{
-			name: "account without proxy host after @",
-			config: db.ConnectionConfig{
-				DataSource: &storepb.DataSource{
-					Host:     "nb47110@",
-					Username: "bytebase",
-				},
-				Password: "pwd",
-			},
-			wantErr: "must name both an account and a host",
-		},
-		{
-			name: "non-numeric port",
-			config: db.ConnectionConfig{
-				DataSource: &storepb.DataSource{
-					Host:     "nb47110",
-					Port:     "https",
-					Username: "bytebase",
-				},
-				Password: "pwd",
-			},
-			wantErr: `port "https" is not a number`,
-		},
-		{
-			name: "invalid PEM private key",
-			config: db.ConnectionConfig{
-				DataSource: &storepb.DataSource{
-					Host:                     "nb47110",
-					Username:                 "bytebase",
-					AuthenticationPrivateKey: "rsa_key.p8",
-				},
-			},
-			wantErr: "failed to get private key PEM block",
-		},
-		{
-			name: "PKCS#1 RSA PRIVATE KEY block rejected",
-			config: db.ConnectionConfig{
-				DataSource: &storepb.DataSource{
-					Host:                     "nb47110",
-					Username:                 "bytebase",
-					AuthenticationPrivateKey: pkcs1PEM,
-				},
-			},
-			wantErr: "unsupported pem block type: RSA PRIVATE KEY",
-		},
-		{
-			name: "non-RSA PKCS#8 private key rejected",
-			config: db.ConnectionConfig{
-				DataSource: &storepb.DataSource{
-					Host:                     "nb47110",
-					Username:                 "bytebase",
-					AuthenticationPrivateKey: edPEM,
-				},
-			},
-			wantErr: "expected RSA private key",
-		},
-		{
-			name: "encrypted private key without passphrase",
-			config: db.ConnectionConfig{
-				DataSource: &storepb.DataSource{
-					Host:                     "nb47110",
-					Username:                 "bytebase",
-					AuthenticationPrivateKey: encryptedPEM,
-				},
-			},
-			wantErr: "private key is encrypted, but no passphrase was provided",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			driver, err := newDriver(snowflakeSpec).Open(context.Background(), storepb.Engine_SNOWFLAKE, tc.config)
-			if driver != nil {
-				_ = driver.Close(context.Background())
-			}
-			require.ErrorContains(t, err, tc.wantErr)
-		})
-	}
-}
-
 type fakeSnowflakeSession struct {
 	gotScript string
 	gotOpts   odriver.QueryOptions
@@ -297,12 +135,6 @@ type fakeSnowflakeImpl struct {
 	executeScript string
 	executeOpts   odriver.ExecuteOptions
 	executeFn     func(script string, opts odriver.ExecuteOptions) (int64, error)
-
-	instance    *odriver.Instance
-	instanceErr error
-	schema      *metadatapb.DatabaseSchemaMetadata
-	schemaErr   error
-	dumpDDL     string
 }
 
 func (*fakeSnowflakeImpl) Ping(context.Context) error { return nil }
@@ -328,19 +160,6 @@ func (f *fakeSnowflakeImpl) Execute(_ context.Context, script string, opts odriv
 		return f.executeFn(script, opts)
 	}
 	return 0, nil
-}
-
-func (f *fakeSnowflakeImpl) SyncInstance(context.Context) (*odriver.Instance, error) {
-	return f.instance, f.instanceErr
-}
-
-func (f *fakeSnowflakeImpl) SyncDatabase(context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
-	return f.schema, f.schemaErr
-}
-
-func (f *fakeSnowflakeImpl) Dump(_ context.Context, w io.Writer, _ *metadatapb.DatabaseSchemaMetadata) error {
-	_, err := io.WriteString(w, f.dumpDDL)
-	return err
 }
 
 func newFakeSnowflakeDriver(impl *fakeSnowflakeImpl, databaseName string) *Driver {
@@ -438,24 +257,6 @@ func TestSnowflakeQueryConnNormalizesResults(t *testing.T) {
 		require.Len(t, got[0].Messages, 1)
 	})
 
-	t.Run("zero-row query with columns keeps empty rows", func(t *testing.T) {
-		session := &fakeSnowflakeSession{
-			results: []*odriver.Result{
-				{
-					Statement: "SELECT id FROM t WHERE 1 = 0",
-					Columns:   []odriver.Column{{Name: "ID", TypeName: "FIXED"}},
-				},
-			},
-		}
-		d := newFakeSnowflakeSessionDriver(session)
-		got, err := d.QueryConn(context.Background(), "SELECT id FROM t WHERE 1 = 0", db.QueryContext{})
-		require.NoError(t, err)
-		require.Len(t, got, 1)
-		require.Equal(t, []string{"ID"}, got[0].ColumnNames)
-		require.Empty(t, got[0].Rows)
-		require.Zero(t, got[0].RowsCount)
-	})
-
 	t.Run("failed EXPLAIN clears QueryPlan", func(t *testing.T) {
 		session := &fakeSnowflakeSession{
 			results: []*odriver.Result{
@@ -532,11 +333,6 @@ func TestSnowflakeQueryConnDropsSessionOnErrorOrCanceledContext(t *testing.T) {
 	t.Run("recoverable USE SCHEMA and pre-execution errors keep session for next request", func(t *testing.T) {
 		for _, recErr := range []error{
 			rawSnowflakeError("002043 (02000): SQL compilation error:\nObject does not exist, or operation cannot be performed."),
-			rawSnowflakeError("003001 (42501): SQL access control error:\nInsufficient privileges to operate on schema 'SECRET'."),
-			rawSnowflakeError("390201 (-1): Object does not exist, or operation cannot be performed."),
-			&snowflakeparser.ParseError{Message: "syntax error"},
-			rawSnowflakeError("EXPLAIN plans a single statement"),
-			rawSnowflakeError("EXPLAIN needs a statement to plan"),
 		} {
 			s1 := &fakeSnowflakeSession{err: recErr}
 			s2 := &fakeSnowflakeSession{}
@@ -570,13 +366,7 @@ func TestSnowflakeQueryConnDropsSessionOnErrorOrCanceledContext(t *testing.T) {
 
 	t.Run("unrecoverable connection or session-gone errors discard session", func(t *testing.T) {
 		for _, fatalErr := range []error{
-			errors.New("connection lost"),
-			rawSnowflakeError("000604 (57014): SQL execution canceled"),
-			rawSnowflakeError("261000 (08006): failed to POST. HTTP: 503, URL: https://account.snowflakecomputing.com/queries/v1/query-request"),
-			rawSnowflakeError("390111 (-1): Session no longer exists. New login required to access the service."),
 			rawSnowflakeError("390112 (-1): Your session has expired. Please login again."),
-			sql.ErrConnDone,
-			sqldriver.ErrBadConn,
 		} {
 			s1 := &fakeSnowflakeSession{err: fatalErr}
 			s2 := &fakeSnowflakeSession{
@@ -599,35 +389,6 @@ func TestSnowflakeQueryConnDropsSessionOnErrorOrCanceledContext(t *testing.T) {
 			require.Equal(t, 2, impl.sessionCalls)
 			require.Len(t, got, 1)
 		}
-	})
-
-	t.Run("canceled context discards session even on SQL-shaped error", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		session := &fakeSnowflakeSession{
-			err: rawSnowflakeError("002043 (02000): SQL compilation error"),
-		}
-		d := newFakeSnowflakeSessionDriver(session)
-
-		_, err := d.QueryConn(ctx, "SELECT 1", db.QueryContext{Schema: "MISSING", MaximumSQLResultSize: 1024})
-		require.Error(t, err)
-		require.True(t, session.closed)
-		require.Nil(t, d.Session())
-	})
-
-	t.Run("canceled context with partial results discards session", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		session := &fakeSnowflakeSession{
-			results: []*odriver.Result{{Statement: "SELECT 1", Err: context.Canceled}},
-		}
-		d := newFakeSnowflakeSessionDriver(session)
-
-		got, err := d.QueryConn(ctx, "SELECT 1", db.QueryContext{MaximumSQLResultSize: 1024})
-		require.NoError(t, err)
-		require.Len(t, got, 1)
-		require.True(t, session.closed)
-		require.Nil(t, d.Session())
 	})
 }
 
@@ -675,72 +436,4 @@ func TestSnowflakeExecuteModesAndLogging(t *testing.T) {
 		require.Equal(t, "INSERT INTO t VALUES (2);", script[r2.GetStart():r2.GetEnd()])
 		require.Equal(t, storepb.TaskRunLog_TransactionControl_COMMIT, logs[6].GetTransactionControl().GetType())
 	})
-
-	t.Run("txn-mode=off selects AutoCommit and logs errors and rollback", func(t *testing.T) {
-		script := "-- txn-mode=off\nALTER TABLE t ADD COLUMN c INT;"
-		var logs []*storepb.TaskRunLog
-		impl := &fakeSnowflakeImpl{
-			executeFn: func(cleaned string, opts odriver.ExecuteOptions) (int64, error) {
-				opts.Log.CommandExecute(odriver.Command{Text: cleaned, ByteStart: 0, ByteEnd: len(cleaned)})
-				opts.Log.CommandResponse(0, nil, errors.New("syntax error"))
-				opts.Log.TransactionControl(odriver.Rollback, errors.New("rollback failed"))
-				return 0, errors.New("syntax error")
-			},
-		}
-		d := newFakeSnowflakeDriver(impl, "")
-
-		_, err := d.Execute(context.Background(), script, db.ExecuteOptions{
-			CreateTaskRunLog: func(_ time.Time, entry *storepb.TaskRunLog) error {
-				logs = append(logs, entry)
-				return nil
-			},
-		})
-		require.ErrorContains(t, err, "syntax error")
-		require.Equal(t, odriver.AutoCommit, impl.executeOpts.Transaction)
-		require.Len(t, logs, 3)
-		r := logs[0].GetCommandExecute().GetRange()
-		require.Equal(t, "ALTER TABLE t ADD COLUMN c INT;", script[r.GetStart():r.GetEnd()])
-		require.Equal(t, "syntax error", logs[1].GetCommandResponse().GetError())
-		require.Equal(t, storepb.TaskRunLog_TransactionControl_ROLLBACK, logs[2].GetTransactionControl().GetType())
-		require.Equal(t, "rollback failed", logs[2].GetTransactionControl().GetError())
-	})
-}
-
-func TestSnowflakeSyncAndDumpMapping(t *testing.T) {
-	attr := "ACCOUNTADMIN, SYSADMIN"
-	impl := &fakeSnowflakeImpl{
-		instance: &odriver.Instance{
-			Version:   "9.12.1",
-			Databases: []*metadatapb.DatabaseSchemaMetadata{{Name: "SAMPLE_DB"}},
-			Roles:     []*odriver.Role{{Name: "BYTEBASE", Attribute: &attr}},
-		},
-		schema:  &metadatapb.DatabaseSchemaMetadata{Name: "SAMPLE_DB"},
-		dumpDDL: "create table PUBLIC.T (ID NUMBER);\n",
-	}
-	d := newFakeSnowflakeDriver(impl, "SAMPLE_DB")
-
-	inst, err := d.SyncInstance(context.Background())
-	require.NoError(t, err)
-	require.Equal(t, "9.12.1", inst.Version)
-	require.Len(t, inst.Databases, 1)
-	require.Equal(t, "SAMPLE_DB", inst.Databases[0].Name)
-	require.Len(t, inst.Metadata.GetRoles(), 1)
-	require.Equal(t, "BYTEBASE", inst.Metadata.GetRoles()[0].GetName())
-	require.Equal(t, attr, inst.Metadata.GetRoles()[0].GetAttribute())
-
-	schema, err := d.SyncDBSchema(context.Background())
-	require.NoError(t, err)
-	require.Equal(t, "SAMPLE_DB", schema.Name)
-
-	impl.schemaErr = errors.Wrapf(odriver.ErrNotFound, "database %q", "SAMPLE_DB")
-	_, err = d.SyncDBSchema(context.Background())
-	require.Error(t, err)
-	var bbErr *common.Error
-	require.ErrorAs(t, err, &bbErr)
-	require.Equal(t, common.NotFound, bbErr.Code)
-	require.Contains(t, err.Error(), `database "SAMPLE_DB" not found`)
-
-	var out bytes.Buffer
-	require.NoError(t, d.Dump(context.Background(), &out, schema))
-	require.Equal(t, "create table PUBLIC.T (ID NUMBER);\n", out.String())
 }

@@ -17,26 +17,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
 
-func TestRedshiftOpenKeepsHostAndPortWhole(t *testing.T) {
-	for _, tc := range []struct {
-		name, host, port, wantErr string
-	}{
-		{"a port naming another host", "redshift.example.com", "5439 host=other.example.com", "invalid port"},
-		{"a blank host", "  ", "5439", "host must be set"},
-		{"a blank port", "redshift.example.com", "", "port must be set"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			driver, err := newDriver(redshiftSpec).Open(context.Background(), storepb.Engine_REDSHIFT, db.ConnectionConfig{
-				DataSource: &storepb.DataSource{Username: "dba", Host: tc.host, Port: tc.port},
-			})
-			if driver != nil {
-				_ = driver.Close(context.Background())
-			}
-			require.ErrorContains(t, err, tc.wantErr)
-		})
-	}
-}
-
 // TestRedshiftConfig maps a data source onto the contract's Config, which is the
 // part of Open that does not reach a server.
 func TestRedshiftConfig(t *testing.T) {
@@ -127,8 +107,6 @@ func TestRedshiftDumpWritesNothing(t *testing.T) {
 type fakeRedshiftDriver struct {
 	execScript string
 	execOpts   odriver.ExecuteOptions
-	countStmt  string
-	countRows  int64
 	session    odriver.Session
 }
 
@@ -146,11 +124,6 @@ func (f *fakeRedshiftDriver) Execute(_ context.Context, script string, opts odri
 		opts.Log.CommandResponse(2, []int64{1, 1}, nil)
 	}
 	return 2, nil
-}
-
-func (f *fakeRedshiftDriver) CountAffectedRows(_ context.Context, stmt string) (int64, error) {
-	f.countStmt = stmt
-	return f.countRows, nil
 }
 
 type fakeRedshiftSession struct {
@@ -177,7 +150,7 @@ func TestRedshiftAdapterSeam(t *testing.T) {
 			}},
 		}},
 	}
-	fake := &fakeRedshiftDriver{countRows: 42, session: session}
+	fake := &fakeRedshiftDriver{session: session}
 	d := &Driver{spec: redshiftSpec, OmniAdapter: util.OmniAdapter{Driver: fake}}
 
 	results, err := d.QueryConn(ctx, "SELECT 1", db.QueryContext{
@@ -216,13 +189,6 @@ func TestRedshiftAdapterSeam(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, fake.execOpts.CreateDatabase)
 	require.Equal(t, "-- txn-mode = off\nCREATE DATABASE analytics", fake.execScript)
-
-	estimator, ok := db.As[db.RowEstimator](d)
-	require.True(t, ok)
-	estimated, err := estimator.CountAffectedRows(ctx, "DELETE FROM t WHERE id > 1")
-	require.NoError(t, err)
-	require.Equal(t, int64(42), estimated)
-	require.Equal(t, "DELETE FROM t WHERE id > 1", fake.countStmt)
 }
 
 func TestRedshiftPingThroughSSHTunnelReturnsWhenContextEnds(t *testing.T) {

@@ -92,10 +92,7 @@ func mssqlConfig(config db.ConnectionConfig) (odriver.Config, string, error) {
 	}
 	delete(params, "user id")
 	delete(params, "password")
-	appName := "bytebase"
-	if value, ok := params["app name"]; ok {
-		appName = value
-	}
+	appName := params["app name"]
 	delete(params, "app name")
 
 	caFile, err := writeCAFile(ds)
@@ -116,8 +113,6 @@ func mssqlConfig(config db.ConnectionConfig) (odriver.Config, string, error) {
 		if caFile != "" {
 			params["certificate"] = caFile
 		}
-	} else if _, ok := params["trustservercertificate"]; !ok {
-		params["trustservercertificate"] = "true"
 	}
 	// tlsmin stays unset: mssql/driver defaults it to 1.0 for a server that
 	// offers only TLS 1.0, and an Extra Connection Parameter replaces it.

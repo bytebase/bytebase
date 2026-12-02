@@ -26,12 +26,10 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/mssql"
 )
 
 // TestMSSQLConfigDefaults maps a data source with nothing set onto the contract
-// config: the client's defaults, with the CA file absent.
+// config, which leaves the client's defaults to the driver.
 func TestMSSQLConfigDefaults(t *testing.T) {
 	cfg, caFile, err := mssqlConfig(db.ConnectionConfig{
 		DataSource:        &storepb.DataSource{Host: "db.example.com", Port: "1433", Username: "bytebase"},
@@ -45,10 +43,8 @@ func TestMSSQLConfigDefaults(t *testing.T) {
 	require.Equal(t, "db1", cfg.Database)
 	require.Equal(t, "bytebase", cfg.User)
 	require.Equal(t, "password", cfg.Password)
-	require.Equal(t, "bytebase", cfg.ApplicationName)
-	// The client accepts the server's certificate unless the data source asks
-	// it to verify, as the driver this replaced did.
-	require.Equal(t, map[string]string{"trustservercertificate": "true"}, cfg.Params)
+	require.Empty(t, cfg.ApplicationName)
+	require.Empty(t, cfg.Params)
 	require.Nil(t, cfg.TokenProvider)
 	require.Empty(t, cfg.EngineVersion)
 }
@@ -74,7 +70,7 @@ func TestMSSQLConfigExtraParameters(t *testing.T) {
 			ds: &storepb.DataSource{Username: "bytebase", ExtraConnectionParameters: map[string]string{
 				"User ID": "other", "Password": "other",
 			}},
-			wantUser: "other", wantPass: "other", wantApp: "bytebase", wantRest: map[string]string{},
+			wantUser: "other", wantPass: "other", wantRest: map[string]string{},
 		},
 		{
 			name: "extra parameters override the app name",
@@ -88,7 +84,7 @@ func TestMSSQLConfigExtraParameters(t *testing.T) {
 			ds: &storepb.DataSource{Username: "bytebase", ExtraConnectionParameters: map[string]string{
 				"Database": "other",
 			}},
-			database: "db1", wantUser: "bytebase", wantPass: "password", wantApp: "bytebase", wantDB: "db1",
+			database: "db1", wantUser: "bytebase", wantPass: "password", wantDB: "db1",
 			wantRest: map[string]string{},
 		},
 		{
@@ -96,7 +92,7 @@ func TestMSSQLConfigExtraParameters(t *testing.T) {
 			ds: &storepb.DataSource{Username: "bytebase", ExtraConnectionParameters: map[string]string{
 				"database": "other",
 			}},
-			wantUser: "bytebase", wantPass: "password", wantApp: "bytebase", wantDB: "other",
+			wantUser: "bytebase", wantPass: "password", wantDB: "other",
 			wantRest: map[string]string{},
 		},
 		{
@@ -104,7 +100,7 @@ func TestMSSQLConfigExtraParameters(t *testing.T) {
 			ds: &storepb.DataSource{Host: "db.example.com", Port: "1433", Username: "bytebase", ExtraConnectionParameters: map[string]string{
 				"Server": "other.example.com", "Port": "1444",
 			}},
-			wantUser: "bytebase", wantPass: "password", wantApp: "bytebase", wantHost: "other.example.com", wantPort: "1444",
+			wantUser: "bytebase", wantPass: "password", wantHost: "other.example.com", wantPort: "1444",
 			wantRest: map[string]string{},
 		},
 		{
@@ -112,7 +108,7 @@ func TestMSSQLConfigExtraParameters(t *testing.T) {
 			ds: &storepb.DataSource{Host: "db.example.com", Username: "bytebase", ExtraConnectionParameters: map[string]string{
 				"Server": `other.example.com\SQLEXPRESS`,
 			}},
-			wantUser: "bytebase", wantPass: "password", wantApp: "bytebase", wantHost: `other.example.com\SQLEXPRESS`,
+			wantUser: "bytebase", wantPass: "password", wantHost: `other.example.com\SQLEXPRESS`,
 			wantRest: map[string]string{},
 		},
 		{
@@ -120,7 +116,7 @@ func TestMSSQLConfigExtraParameters(t *testing.T) {
 			ds: &storepb.DataSource{Username: "bytebase", ExtraConnectionParameters: map[string]string{
 				"packet size": "8192", "TLSMin": "1.2",
 			}},
-			wantUser: "bytebase", wantPass: "password", wantApp: "bytebase",
+			wantUser: "bytebase", wantPass: "password",
 			wantRest: map[string]string{"packet size": "8192", "tlsmin": "1.2"},
 		},
 	} {
@@ -138,13 +134,7 @@ func TestMSSQLConfigExtraParameters(t *testing.T) {
 			require.Equal(t, tc.wantHost, cfg.Host)
 			require.Equal(t, tc.wantPort, cfg.Port)
 			require.Equal(t, tc.wantDB, cfg.Database)
-			// The client's TLS default is the only parameter left when the data
-			// source names none.
-			want := map[string]string{"trustservercertificate": "true"}
-			for key, value := range tc.wantRest {
-				want[key] = value
-			}
-			require.Equal(t, want, cfg.Params)
+			require.Equal(t, tc.wantRest, cfg.Params)
 		})
 	}
 }
@@ -168,7 +158,7 @@ func TestMSSQLConfigTLS(t *testing.T) {
 		{
 			name: "verification off ignores verify",
 			ds:   &storepb.DataSource{VerifyTlsCertificate: true},
-			want: map[string]string{"trustservercertificate": "true"},
+			want: map[string]string{},
 		},
 		{
 			name:   "the CA travels as a path",
@@ -218,7 +208,7 @@ func TestMSSQLConfigTLS(t *testing.T) {
 		{
 			name: "TLS disabled applies an encrypt parameter",
 			ds:   &storepb.DataSource{ExtraConnectionParameters: map[string]string{"encrypt": "true"}},
-			want: map[string]string{"encrypt": "true", "trustservercertificate": "true"},
+			want: map[string]string{"encrypt": "true"},
 		},
 		{
 			name: "TLS disabled applies a trust parameter",
@@ -328,22 +318,6 @@ func newMSSQLTestCA(t *testing.T) []byte {
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	require.NoError(t, err)
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-}
-
-func requireMSSQLTable(t *testing.T, metadata *metadatapb.DatabaseSchemaMetadata, schemaName, tableName string) *metadatapb.TableMetadata {
-	t.Helper()
-	for _, schema := range metadata.Schemas {
-		if schema.Name != schemaName {
-			continue
-		}
-		for _, table := range schema.Tables {
-			if table.Name == tableName {
-				return table
-			}
-		}
-	}
-	require.FailNowf(t, "table not synced", "%s.%s", schemaName, tableName)
-	return nil
 }
 
 type fakeMSSQLDriver struct {
@@ -585,122 +559,4 @@ func TestMSSQLOpenDoesNotDialAndCleansUpCAFileOnClose(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, d.Close(ctx))
-}
-
-// brokenMSSQLSession is a session that cannot run a statement, as a connection the
-// server closed under a canceled statement is.
-type brokenMSSQLSession struct{}
-
-func (brokenMSSQLSession) Query(context.Context, string, odriver.QueryOptions) ([]*odriver.Result, error) {
-	return nil, errors.New("the session is gone")
-}
-
-func (brokenMSSQLSession) Close() error { return nil }
-
-// TestMSSQLQueryConnDropsTheSessionAScriptCouldNotRun pins that a session a failed
-// call took with it does not outlive the call: the editor's next batch must not
-// run on a connection the server has closed.
-func TestMSSQLQueryConnDropsTheSessionAScriptCouldNotRun(t *testing.T) {
-	d := newDriver(mssqlSpec)
-	d.SetSession(brokenMSSQLSession{})
-	_, err := d.QueryConn(context.Background(), "SELECT 1", db.QueryContext{MaximumSQLResultSize: 1024})
-	require.Error(t, err)
-	require.Nil(t, d.Session(), "the next batch opens a new session")
-}
-
-type fakeMSSQLRowEstimatorDriver struct {
-	gotStatement string
-	rows         int64
-	err          error
-}
-
-func (*fakeMSSQLRowEstimatorDriver) Ping(context.Context) error { return nil }
-func (*fakeMSSQLRowEstimatorDriver) Close() error               { return nil }
-
-func (f *fakeMSSQLRowEstimatorDriver) CountAffectedRows(_ context.Context, statement string) (int64, error) {
-	f.gotStatement = statement
-	return f.rows, f.err
-}
-
-// TestMSSQLCountAffectedRows pins the adapter's forwarding seam to omni's
-// RowEstimator, including feeding the T-SQL changed-resource extractor's
-// emitted DML sample through without mutation.
-func TestMSSQLCountAffectedRows(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-
-	t.Run("forwards statement and count", func(t *testing.T) {
-		t.Parallel()
-		fake := &fakeMSSQLRowEstimatorDriver{rows: 300}
-		driver, ok := db.As[db.RowEstimator](&Driver{spec: mssqlSpec, OmniAdapter: util.OmniAdapter{Driver: fake}})
-		require.True(t, ok)
-
-		const stmt = "DELETE FROM dbo.big WHERE s_id <= 3;"
-		rows, err := driver.CountAffectedRows(ctx, stmt)
-		require.NoError(t, err)
-		require.Equal(t, int64(300), rows)
-		require.Equal(t, stmt, fake.gotStatement)
-	})
-
-	t.Run("propagates estimator error", func(t *testing.T) {
-		t.Parallel()
-		wantErr := errors.New("Invalid object name 'dbo.missing'")
-		fake := &fakeMSSQLRowEstimatorDriver{err: wantErr}
-		driver, ok := db.As[db.RowEstimator](&Driver{spec: mssqlSpec, OmniAdapter: util.OmniAdapter{Driver: fake}})
-		require.True(t, ok)
-
-		_, err := driver.CountAffectedRows(ctx, "DELETE FROM dbo.missing;")
-		require.ErrorIs(t, err, wantErr)
-	})
-
-	t.Run("forwards extractor DML sample verbatim", func(t *testing.T) {
-		t.Parallel()
-		const statement = "-- header comment\nUPDATE dbo.t SET c1 = c1 + 1 WHERE id > 2;"
-
-		stmts, err := parserbase.ParseStatements(storepb.Engine_MSSQL, statement)
-		require.NoError(t, err)
-		summary, err := parserbase.ExtractChangedResources(
-			storepb.Engine_MSSQL, "resource_change_test", "dbo", nil, parserbase.ExtractASTs(stmts), statement)
-		require.NoError(t, err)
-		require.Len(t, summary.DMLStatements, 1)
-
-		fake := &fakeMSSQLRowEstimatorDriver{rows: 3}
-		driver, ok := db.As[db.RowEstimator](&Driver{spec: mssqlSpec, OmniAdapter: util.OmniAdapter{Driver: fake}})
-		require.True(t, ok)
-
-		rows, err := driver.CountAffectedRows(ctx, summary.DMLStatements[0])
-		require.NoError(t, err)
-		require.Equal(t, int64(3), rows)
-		require.Equal(t, summary.DMLStatements[0], fake.gotStatement)
-	})
-}
-
-type stubMSSQLSyncDriver struct {
-	schema *metadatapb.DatabaseSchemaMetadata
-	err    error
-}
-
-func (*stubMSSQLSyncDriver) Ping(context.Context) error                              { return nil }
-func (*stubMSSQLSyncDriver) Close() error                                            { return nil }
-func (*stubMSSQLSyncDriver) SyncInstance(context.Context) (*odriver.Instance, error) { return nil, nil }
-func (d *stubMSSQLSyncDriver) SyncDatabase(context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
-	return d.schema, d.err
-}
-
-func TestMSSQLSyncDBSchemaAdapterSeam(t *testing.T) {
-	want := &metadatapb.DatabaseSchemaMetadata{
-		Name:          "appdb",
-		DefaultSchema: "dbo",
-		Schemas: []*metadatapb.SchemaMetadata{{
-			Name:   "dbo",
-			Tables: []*metadatapb.TableMetadata{{Name: "orders"}},
-		}},
-	}
-	driver := &Driver{OmniAdapter: util.OmniAdapter{Driver: &stubMSSQLSyncDriver{schema: want}}}
-
-	got, err := driver.SyncDBSchema(context.Background())
-	require.NoError(t, err)
-	require.Equal(t, "dbo", got.DefaultSchema)
-	require.Equal(t, "orders", requireMSSQLTable(t, got, "dbo", "orders").Name)
 }

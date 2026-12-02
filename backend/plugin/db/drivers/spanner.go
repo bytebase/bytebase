@@ -2,7 +2,6 @@ package drivers
 
 import (
 	"context"
-	"strings"
 
 	odriver "github.com/bytebase/omni/driver"
 	spannerdriver "github.com/bytebase/omni/spanner/driver"
@@ -52,12 +51,6 @@ func spannerConfig(config db.ConnectionConfig) (odriver.Config, error) {
 	password := config.Password
 	if password == "" {
 		password = ds.GetGcpCredential().GetContent()
-	}
-	// Google's client refuses to combine a credential with WithoutAuthentication.
-	switch strings.ToLower(params[spannerdriver.ParamEmulator]) {
-	case "1", "true", "yes":
-		password = ""
-	default:
 	}
 	tlsFunc, err := util.StaticHostTLSFunc(ds)
 	if err != nil {

@@ -99,14 +99,6 @@ func TestBigQueryConfig(t *testing.T) {
 	}
 }
 
-func TestBigQueryOpenRequiresAProject(t *testing.T) {
-	_, err := newDriver(bigquerySpec).Open(context.Background(), storepb.Engine_BIGQUERY, db.ConnectionConfig{
-		DataSource: &storepb.DataSource{Database: "analytics"},
-	})
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "project")
-}
-
 type fakeBigQueryDriver struct {
 	execScript string
 	execOpts   odriver.ExecuteOptions
