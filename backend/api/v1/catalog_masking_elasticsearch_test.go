@@ -323,6 +323,7 @@ func TestElasticsearchCheckRequests(t *testing.T) {
 		{request: "GET newindex/_search", wantContains: `cannot tell which indices "newindex" read`},
 		{request: "GET .ds-*/_search", wantContains: `cannot tell which indices ".ds-*" read`},
 		{request: "GET everything/_source/1", wantContains: "name one index"},
+		{request: "GET users/_search\n{\"collapse\":{\"field\":\"name\",\"inner_hits\":{\"name\":\"i\",\"script_fields\":{\"x\":{\"script\":\"doc['email'].value\"}}}}}", wantContains: "not supported when data masking is configured: script_fields"},
 		{request: "GET people/_source/1"},
 		{request: "PUT newindex/_doc/1\n{}"},
 		{request: "GET orders/_search\n{\"query\":{\"term\":{\"email\":\"guess@example.com\"}},\"sort\":{\"_script\":{\"type\":\"number\",\"script\":\"0\"}}}"},
