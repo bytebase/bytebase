@@ -2,12 +2,10 @@ package drivers
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	odriver "github.com/bytebase/omni/driver"
 	oceanbasedriver "github.com/bytebase/omni/oceanbase/driver"
-	"github.com/pkg/errors"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -78,30 +76,13 @@ func oceanbaseConfig(ctx context.Context, d *Driver, config db.ConnectionConfig)
 			return odriver.Config{}, err
 		}
 	default:
-		params, err := oceanbaseParams(ds.GetExtraConnectionParameters())
-		if err != nil {
-			return odriver.Config{}, err
-		}
-		cfg.Params = params
+		cfg.Params = util.CloneParams(ds.GetExtraConnectionParameters())
 		if err := util.SetupSSHDial(ds, &cfg, &d.OmniAdapter, false); err != nil {
 			return odriver.Config{}, err
 		}
 		cfg.TLS = util.LazyTLSFunc(ds)
 	}
 	return cfg, nil
-}
-
-// oceanbaseParams passes the data source's own parameters through, refusing
-// the one that disables go-sql-driver's local-infile allowlist.
-func oceanbaseParams(extra map[string]string) (map[string]string, error) {
-	params := make(map[string]string, len(extra))
-	for key, value := range extra {
-		if strings.EqualFold(strings.TrimSpace(key), "allowallfiles") {
-			return nil, errors.Errorf("connection parameter %q is not allowed for security reasons", key)
-		}
-		params[key] = value
-	}
-	return params, nil
 }
 
 func oceanbaseProbeCell(value odriver.Value) any {

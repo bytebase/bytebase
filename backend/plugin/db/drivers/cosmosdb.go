@@ -2,7 +2,6 @@ package drivers
 
 import (
 	"context"
-	"crypto/tls"
 	"net/url"
 
 	"connectrpc.com/connect"
@@ -17,10 +16,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
-
-// cosmosDBEmulatorKey is the well-known master key for the Cosmos DB emulator.
-// https://learn.microsoft.com/en-us/azure/cosmos-db/emulator
-const cosmosDBEmulatorKey = "C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw=="
 
 // cosmosdbSpec has no execute: the query language has no statement that
 // changes data, and the omni driver has no Executor.
@@ -49,17 +44,9 @@ func cosmosdbConfig(dataSource *storepb.DataSource, database string) (odriver.Co
 	}
 	switch credential := dataSource.GetAzureCredential(); {
 	case common.IsDev() && isLocalhostEndpoint(dataSource.Host):
-		// The emulator path wins over an app registration, and the emulator's
-		// metadata listings go over its REST API.
-		cfg.Params[omnicosmosdb.ParamAuth] = omnicosmosdb.AuthMasterKey
+		// The emulator path wins over an app registration; the driver supplies
+		// the emulator's well-known key and certificate check.
 		cfg.Params[omnicosmosdb.ParamEmulator] = "true"
-		cfg.Password = cosmosDBEmulatorKey
-		cfg.TLS = func(string) (*tls.Config, error) {
-			return &tls.Config{
-				MinVersion:         tls.VersionTLS12,
-				InsecureSkipVerify: true, //nolint:gosec // the emulator signs its certificate itself
-			}, nil
-		}
 	case credential != nil:
 		cfg.Params[omnicosmosdb.ParamAuth] = omnicosmosdb.AuthClientSecret
 		cfg.Params[omnicosmosdb.ParamTenantID] = credential.TenantId
