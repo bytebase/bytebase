@@ -72,6 +72,9 @@ func TestIsAllowedInSDL(t *testing.T) {
 	require.True(t, isAllowedInSDL(storepb.Engine_MYSQL, storepb.StatementType_CREATE_EVENT), "CREATE EVENT should be allowed in MySQL SDL")
 	require.False(t, isAllowedInSDL(storepb.Engine_POSTGRES, storepb.StatementType_CREATE_EVENT), "CREATE EVENT should be disallowed in PostgreSQL SDL")
 
+	// CREATE TYPE: PostgreSQL-only overlay — the pg classifier names enums
+	require.True(t, isAllowedInSDL(storepb.Engine_POSTGRES, storepb.StatementType_CREATE_TYPE), "CREATE TYPE should be allowed in PostgreSQL SDL")
+
 	// PostgreSQL keeps its sequence/schema statement types; they are common (harmless
 	// for MySQL, whose parser never emits them).
 	require.True(t, isAllowedInSDL(storepb.Engine_POSTGRES, storepb.StatementType_CREATE_SEQUENCE))
