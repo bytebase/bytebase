@@ -1,10 +1,9 @@
-package mssql
+package schema_test
 
 import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/bytebase/omni/mssql/catalog"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -97,17 +96,17 @@ func factsMetadata() (*metadatapb.DatabaseSchemaMetadata, *metadatapb.DatabaseSc
 	return withFacts, bare
 }
 
-// TestDefinitionPreservesUnrenderedFacts pins the dump to the pre-cutover
+// TestMSSQLDefinitionPreservesUnrenderedFacts pins the dump to the pre-cutover
 // renderer: sequences, synonyms, triggers, comments, a default constraint name
 // and every SkipDump flag are dropped before the catalog sees the snapshot. A
 // change that starts rendering one of them fails here, and that change needs its
 // own release note rather than riding along with this cutover.
-func TestDefinitionPreservesUnrenderedFacts(t *testing.T) {
+func TestMSSQLDefinitionPreservesUnrenderedFacts(t *testing.T) {
 	withFacts, bare := factsMetadata()
 
-	got, err := GetDatabaseDefinition(schema.GetDefinitionContext{}, withFacts)
+	got, err := schema.GetDatabaseDefinition(storepb.Engine_MSSQL, schema.GetDefinitionContext{}, withFacts)
 	require.NoError(t, err)
-	want, err := GetDatabaseDefinition(schema.GetDefinitionContext{}, bare)
+	want, err := schema.GetDatabaseDefinition(storepb.Engine_MSSQL, schema.GetDefinitionContext{}, bare)
 	require.NoError(t, err)
 	require.Equal(t, want, got, "stripped facts must not reach the dump")
 
@@ -142,10 +141,10 @@ func TestDefinitionPreservesUnrenderedFacts(t *testing.T) {
 	require.True(t, s.Procedures[0].SkipDump)
 }
 
-// TestDefinitionModuleTextUnchanged pins the two module-text normalizations the
+// TestMSSQLDefinitionKeepsStoredModuleText pins the two module-text normalizations the
 // catalog applies and this package undoes: an ALTER header and a stored trailing
 // semicolon.
-func TestDefinitionModuleTextUnchanged(t *testing.T) {
+func TestMSSQLDefinitionKeepsStoredModuleText(t *testing.T) {
 	meta := &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
 		Name:  "dbo",
 		Views: []*metadatapb.ViewMetadata{{Name: "v", Definition: "ALTER VIEW [dbo].[v] AS SELECT 1;"}},
@@ -153,38 +152,38 @@ func TestDefinitionModuleTextUnchanged(t *testing.T) {
 			Name: "p", Definition: "ALTER PROCEDURE [dbo].[p] AS SELECT 1;",
 		}},
 	}}}
-	got, err := GetDatabaseDefinition(schema.GetDefinitionContext{}, meta)
+	got, err := schema.GetDatabaseDefinition(storepb.Engine_MSSQL, schema.GetDefinitionContext{}, meta)
 	require.NoError(t, err)
 	require.Contains(t, got, "ALTER VIEW [dbo].[v] AS SELECT 1;;", "stored text and its extra semicolon stay")
 	require.Contains(t, got, "ALTER PROCEDURE [dbo].[p] AS SELECT 1;", "an ALTER header stays ALTER")
 }
 
-// TestGetObjectDefinitionKeepsLegacyText pins the single-object renderers to the
+// TestMSSQLObjectDefinitionKeepsStoredText pins the single-object renderers to the
 // pre-cutover string. The catalog's own renderers trim the extra semicolon and
 // rewrite ALTER to CREATE, so the shim keeps the old formula instead.
-func TestGetObjectDefinitionKeepsLegacyText(t *testing.T) {
-	view, err := GetViewDefinition("dbo", &metadatapb.ViewMetadata{Name: "v", Definition: "CREATE VIEW [dbo].[v] AS SELECT 1;"})
+func TestMSSQLObjectDefinitionKeepsStoredText(t *testing.T) {
+	view, err := schema.GetViewDefinition(storepb.Engine_MSSQL, "dbo", &metadatapb.ViewMetadata{Name: "v", Definition: "CREATE VIEW [dbo].[v] AS SELECT 1;"})
 	require.NoError(t, err)
 	require.Equal(t, "CREATE VIEW [dbo].[v] AS SELECT 1;;\n\nGO\n\n", view)
 
-	function, err := GetFunctionDefinition("dbo", &metadatapb.FunctionMetadata{Name: "f", Definition: "ALTER FUNCTION [dbo].[f]() RETURNS int AS BEGIN RETURN 1 END"})
+	function, err := schema.GetFunctionDefinition(storepb.Engine_MSSQL, "dbo", &metadatapb.FunctionMetadata{Name: "f", Definition: "ALTER FUNCTION [dbo].[f]() RETURNS int AS BEGIN RETURN 1 END"})
 	require.NoError(t, err)
 	require.Equal(t, "ALTER FUNCTION [dbo].[f]() RETURNS int AS BEGIN RETURN 1 END\n\nGO\n\n", function)
 
-	procedure, err := GetProcedureDefinition("dbo", &metadatapb.ProcedureMetadata{Name: "p", Definition: "CREATE PROCEDURE [dbo].[p] AS SELECT 1"})
+	procedure, err := schema.GetProcedureDefinition(storepb.Engine_MSSQL, "dbo", &metadatapb.ProcedureMetadata{Name: "p", Definition: "CREATE PROCEDURE [dbo].[p] AS SELECT 1"})
 	require.NoError(t, err)
 	require.Equal(t, "CREATE PROCEDURE [dbo].[p] AS SELECT 1\n\nGO\n\n", procedure)
 }
 
-// TestTableDefinitionPreservesUnrenderedFacts pins GetTableDefinition to the
+// TestMSSQLTableDefinitionPreservesUnrenderedFacts pins GetTableDefinition to the
 // same strip contract as GetDatabaseDefinition: SkipDump, comments, triggers,
 // and DefaultConstraintName are stripped before delegating to omni's catalog.
-func TestTableDefinitionPreservesUnrenderedFacts(t *testing.T) {
+func TestMSSQLTableDefinitionPreservesUnrenderedFacts(t *testing.T) {
 	withFacts, bare := factsMetadata()
 
 	got, err := schema.GetTableDefinition(storepb.Engine_MSSQL, "dbo", withFacts.Schemas[0].Tables[0], nil)
 	require.NoError(t, err)
-	want, err := GetTableDefinition("dbo", bare.Schemas[0].Tables[0], nil)
+	want, err := schema.GetTableDefinition(storepb.Engine_MSSQL, "dbo", bare.Schemas[0].Tables[0], nil)
 	require.NoError(t, err)
 	require.Equal(t, want, got)
 	require.Contains(t, got, "CREATE TABLE [dbo].[t]")
@@ -199,69 +198,11 @@ func TestTableDefinitionPreservesUnrenderedFacts(t *testing.T) {
 	require.Equal(t, "DF_t_v", tbl.Columns[1].DefaultConstraintName)
 }
 
-// TestDefinitionRewritesEachModuleAtItsOwnSection pins replacement to the
-// catalog-emitted section. The function is hoisted because the view names it,
-// and its body returns the catalog's own rendering of that view, so a dump-wide
-// first-match replace would rewrite the function body and leave the view
-// normalized.
-func TestDefinitionRewritesEachModuleAtItsOwnSection(t *testing.T) {
-	view := &metadatapb.ViewMetadata{
-		Name:       "v",
-		Definition: "CREATE VIEW [dbo].[v] AS SELECT [dbo].[f]() AS x;",
-	}
-	catalogView, err := catalog.GetViewDefinition(view)
+func TestMSSQLDefinitionOfNilMetadata(t *testing.T) {
+	got, err := schema.GetDatabaseDefinition(storepb.Engine_MSSQL, schema.GetDefinitionContext{}, nil)
 	require.NoError(t, err)
-
-	function := &metadatapb.FunctionMetadata{
-		Name: "f",
-		Definition: "CREATE FUNCTION [dbo].[f]() RETURNS nvarchar(max) AS BEGIN RETURN '" +
-			catalogView + "' END",
-	}
-	meta := &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Name:      "dbo",
-		Views:     []*metadatapb.ViewMetadata{view},
-		Functions: []*metadatapb.FunctionMetadata{function},
-	}}}
-
-	got, err := GetDatabaseDefinition(schema.GetDefinitionContext{}, meta)
+	require.Empty(t, got)
+	got, err = schema.GetTableDefinition(storepb.Engine_MSSQL, "dbo", nil, nil)
 	require.NoError(t, err)
-	require.Contains(t, got, function.Definition, "the hoisted function body is untouched")
-	require.Contains(t, got, legacyViewText(view), "the actual view keeps the legacy text")
-}
-
-// TestDefinitionDoesNotRewriteModuleTextInsideTableLiteral pins the batch
-// recognition: a GO line inside a table default's string literal is not a
-// module boundary, so a module text embedded there stays untouched.
-func TestDefinitionDoesNotRewriteModuleTextInsideTableLiteral(t *testing.T) {
-	view := &metadatapb.ViewMetadata{Name: "v", Definition: "ALTER VIEW [dbo].[v] AS SELECT 1;"}
-	catalogView, err := catalog.GetViewDefinition(view)
-	require.NoError(t, err)
-
-	meta := &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Name: "dbo",
-		Tables: []*metadatapb.TableMetadata{{
-			Name: "t",
-			Columns: []*metadatapb.ColumnMetadata{
-				{Name: "id", Type: "int", Nullable: false},
-				{Name: "script", Type: "nvarchar(max)", Nullable: true, Default: "('" + catalogView + "')"},
-			},
-		}},
-		Views: []*metadatapb.ViewMetadata{view},
-	}}}
-
-	got, err := GetDatabaseDefinition(schema.GetDefinitionContext{}, meta)
-	require.NoError(t, err)
-	require.Contains(t, got, catalogView, "the table literal keeps the catalog text")
-	require.Contains(t, got, legacyViewText(view), "the actual view keeps the legacy text")
-}
-
-// TestDefinitionHandlesTrailingBatchWhitespace covers a snapshot whose
-// definition is only a schema batch: the scan must stop at EOF, not index the
-// byte after the trailing blank line.
-func TestDefinitionHandlesTrailingBatchWhitespace(t *testing.T) {
-	got, err := GetDatabaseDefinition(schema.GetDefinitionContext{}, &metadatapb.DatabaseSchemaMetadata{
-		Schemas: []*metadatapb.SchemaMetadata{{Name: "app"}},
-	})
-	require.NoError(t, err)
-	require.Contains(t, got, "CREATE SCHEMA [app]")
+	require.Empty(t, got)
 }

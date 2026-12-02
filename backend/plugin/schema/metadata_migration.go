@@ -9,10 +9,10 @@ import (
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
-// OmniMetadataMigration returns a DiffMetadataMigration capability backed by
+// omniMetadataMigration returns a DiffMetadataMigration capability backed by
 // an omni engine's metadata migrator. skipSchemas are left out of the
 // migration.
-func OmniMetadataMigration(migrator omnianalysis.MetadataMigrator, skipSchemas ...string) func(oldSchema, newSchema *model.DatabaseMetadata) (string, error) {
+func omniMetadataMigration(migrator omnianalysis.MetadataMigrator, skipSchemas ...string) func(oldSchema, newSchema *model.DatabaseMetadata) (string, error) {
 	return func(oldSchema, newSchema *model.DatabaseMetadata) (string, error) {
 		return migrator.MetadataMigration(context.Background(), omnianalysis.MetadataMigrationRequest{
 			From:        omniDatabase(oldSchema),
@@ -22,9 +22,9 @@ func OmniMetadataMigration(migrator omnianalysis.MetadataMigrator, skipSchemas .
 	}
 }
 
-// OmniDatabaseMetadata returns a DatabaseMetadata capability backed by an omni
+// omniDatabaseMetadata returns a DatabaseMetadata capability backed by an omni
 // engine's metadata extractor.
-func OmniDatabaseMetadata(extractor omnianalysis.MetadataExtractor) func(string) (*metadatapb.DatabaseSchemaMetadata, error) {
+func omniDatabaseMetadata(extractor omnianalysis.MetadataExtractor) func(string) (*metadatapb.DatabaseSchemaMetadata, error) {
 	return func(schemaText string) (*metadatapb.DatabaseSchemaMetadata, error) {
 		return extractor.ExtractMetadata(context.Background(), schemaText)
 	}

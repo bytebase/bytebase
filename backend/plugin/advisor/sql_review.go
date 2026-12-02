@@ -12,13 +12,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
-
-	// Register walk-through implementations
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/mariadb"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/mysql"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/oceanbase"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/pg"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/tidb"
 )
 
 // How to add a SQL review rule:

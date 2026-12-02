@@ -16,9 +16,9 @@ var sdlFindingCodes = map[omnianalysis.SDLFindingCode]code.Code{
 	omnianalysis.SDLUnsupportedVersion: code.Unsupported,
 }
 
-// OmniSDLMigration returns a DiffSDLMigration capability backed by an omni
+// omniSDLMigration returns a DiffSDLMigration capability backed by an omni
 // engine's SDL migrator. skipSchemas are left out of the migration.
-func OmniSDLMigration(migrator omnianalysis.SDLMigrator, skipSchemas ...string) func(sourceSDL, targetSDL, engineVersion string, current *model.DatabaseMetadata) (string, error) {
+func omniSDLMigration(migrator omnianalysis.SDLMigrator, skipSchemas ...string) func(sourceSDL, targetSDL, engineVersion string, current *model.DatabaseMetadata) (string, error) {
 	return func(sourceSDL, targetSDL, engineVersion string, current *model.DatabaseMetadata) (string, error) {
 		return migrator.SDLMigration(context.Background(), omnianalysis.SDLMigrationRequest{
 			Source:        sourceSDL,
@@ -30,9 +30,9 @@ func OmniSDLMigration(migrator omnianalysis.SDLMigrator, skipSchemas ...string) 
 	}
 }
 
-// OmniSDLDropAdvices returns an SDLDropAdvices capability backed by an omni
+// omniSDLDropAdvices returns an SDLDropAdvices capability backed by an omni
 // engine's SDL migrator, diffing the current schema's SDL against the user's.
-func OmniSDLDropAdvices(engine storepb.Engine, migrator omnianalysis.SDLMigrator, skipSchemas ...string) func(userSDLText string, currentSchema *model.DatabaseMetadata, engineVersion string) ([]*storepb.Advice, error) {
+func omniSDLDropAdvices(engine storepb.Engine, migrator omnianalysis.SDLMigrator, skipSchemas ...string) func(userSDLText string, currentSchema *model.DatabaseMetadata, engineVersion string) ([]*storepb.Advice, error) {
 	return func(userSDLText string, currentSchema *model.DatabaseMetadata, engineVersion string) ([]*storepb.Advice, error) {
 		sourceSDL, err := MetadataToSDL(engine, currentSchema)
 		if err != nil {

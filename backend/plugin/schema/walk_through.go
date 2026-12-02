@@ -36,10 +36,10 @@ var walkThroughCodes = map[omnianalysis.WalkThroughCode]code.Code{
 	omnianalysis.WalkThroughNameIsKeywordIdentifier:              code.NameIsKeywordIdentifier,
 }
 
-// OmniWalkThrough returns the registry's WalkThrough for an omni engine's
+// omniWalkThrough returns the registry's WalkThrough for an omni engine's
 // walk-through. It replaces d with the schema after the script when the
 // walk-through returns one.
-func OmniWalkThrough(engine storepb.Engine, walker omnianalysis.WalkThrougher) func(context.Context, WalkThroughContext, *model.DatabaseMetadata, []base.AST) *storepb.Advice {
+func omniWalkThrough(engine storepb.Engine, walker omnianalysis.WalkThrougher) func(context.Context, WalkThroughContext, *model.DatabaseMetadata, []base.AST) *storepb.Advice {
 	return func(ctx context.Context, wtCtx WalkThroughContext, d *model.DatabaseMetadata, asts []base.AST) *storepb.Advice {
 		result := walker.WalkThrough(ctx, omnianalysis.WalkThroughRequest{
 			Database: &omnianalysis.Database{
@@ -49,7 +49,7 @@ func OmniWalkThrough(engine storepb.Engine, walker omnianalysis.WalkThrougher) f
 			},
 			Script:      wtCtx.RawSQL,
 			SessionUser: wtCtx.SessionUser,
-			SearchPath:  FormatSearchPath(d.GetConfiguredSearchPath()),
+			SearchPath:  formatSearchPath(d.GetConfiguredSearchPath()),
 		}, base.OmniParsedStatements(asts))
 		if result.Database != nil {
 			d.ReplaceFrom(model.NewDatabaseMetadata(result.Database.Metadata, nil, d.GetConfig(), engine, result.Database.ObjectCaseSensitive))
@@ -90,9 +90,9 @@ func walkThroughAdvice(finding *omnianalysis.WalkThroughFinding, asts []base.AST
 	}
 }
 
-// FormatSearchPath writes a configured PostgreSQL search path as omni's
+// formatSearchPath writes a configured PostgreSQL search path as omni's
 // catalog takes it: "$user" for the current user, skipping an empty schema.
-func FormatSearchPath(configured []model.PGSearchPathItem) []string {
+func formatSearchPath(configured []model.PGSearchPathItem) []string {
 	if len(configured) == 0 {
 		return nil
 	}

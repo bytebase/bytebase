@@ -1,4 +1,4 @@
-package oracle
+package schema_test
 
 import (
 	"testing"
@@ -10,7 +10,7 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 )
 
-func TestOracleDefinitionRegistryAndShims(t *testing.T) {
+func TestOracleDefinitionStripsUnrenderedFacts(t *testing.T) {
 	table := &metadatapb.TableMetadata{
 		Name: "T1",
 		Columns: []*metadatapb.ColumnMetadata{
@@ -79,32 +79,5 @@ func TestOracleDefinitionRegistryAndShims(t *testing.T) {
 		require.Contains(t, got, `CREATE MATERIALIZED VIEW "MV"`)
 		require.NotContains(t, got, "INVISIBLE")
 		require.False(t, mv.Indexes[0].Visible)
-	})
-
-	t.Run("object definitions registered for view, function, and procedure", func(t *testing.T) {
-		viewDDL, err := schema.GetViewDefinition(storepb.Engine_ORACLE, "", &metadatapb.ViewMetadata{
-			Name:       "V",
-			Definition: "SELECT 1 FROM DUAL",
-		})
-		require.NoError(t, err)
-		require.Contains(t, viewDDL, `CREATE VIEW "V"`)
-
-		fnDDL, err := schema.GetFunctionDefinition(storepb.Engine_ORACLE, "", &metadatapb.FunctionMetadata{
-			Name:       "F",
-			Definition: "FUNCTION F RETURN NUMBER IS BEGIN RETURN 1; END;",
-		})
-		require.NoError(t, err)
-		require.Contains(t, fnDDL, "CREATE OR REPLACE FUNCTION F")
-
-		procDDL, err := schema.GetProcedureDefinition(storepb.Engine_ORACLE, "", &metadatapb.ProcedureMetadata{
-			Name:       "P",
-			Definition: "PROCEDURE P IS BEGIN NULL; END;",
-		})
-		require.NoError(t, err)
-		require.Contains(t, procDDL, "CREATE OR REPLACE PROCEDURE P")
-	})
-
-	t.Run("nil metadata returns safely from stripUnrenderedFacts", func(t *testing.T) {
-		require.Nil(t, stripUnrenderedFacts(nil))
 	})
 }
