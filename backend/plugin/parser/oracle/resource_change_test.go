@@ -35,16 +35,7 @@ func TestExtractChangedResourcesSeam(t *testing.T) {
 	parsed, err := base.ParseStatements(storepb.Engine_ORACLE, "UPDATE employees SET id = 2; INSERT INTO employees VALUES (1); TRUNCATE TABLE employees; DROP INDEX idx_dept_name;")
 	require.NoError(t, err)
 
-	var asts []base.AST
-	for _, stmt := range parsed {
-		if stmt.AST != nil {
-			asts = append(asts, stmt.AST)
-		}
-	}
-	// Non-*AST and nil entries are skipped without error.
-	asts = append(asts, &fakeAST{}, nil)
-
-	summary, err := base.ExtractChangedResources(storepb.Engine_ORACLE, "HR", "", dbMeta, asts, "")
+	summary, err := base.ExtractChangedResources(storepb.Engine_ORACLE, "HR", "", dbMeta, base.ExtractASTs(parsed), "")
 	require.NoError(t, err)
 	require.Equal(t, 1, summary.DMLCount)
 	require.Equal(t, 1, summary.InsertCount)

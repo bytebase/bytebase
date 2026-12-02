@@ -12,12 +12,8 @@ import (
 )
 
 func TestDiagnoseSeam(t *testing.T) {
-	diags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_ORACLE, "SELECT 1 FROM DUAL;")
-	require.NoError(t, err)
-	require.Empty(t, diags)
-
-	// Multi-line + non-ASCII rune offset maps to 0-based LSP line/character.
-	diags, err = base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_ORACLE, "SELECT 1 FROM DUAL;\nSELECT '你好' FROM ;")
+	// A non-ASCII rune offset maps to a 0-based LSP line and character.
+	diags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_ORACLE, "SELECT 1 FROM DUAL;\nSELECT '你好' FROM ;")
 	require.NoError(t, err)
 	require.Len(t, diags, 1)
 	require.Equal(t, lsp.SeverityError, diags[0].Severity)

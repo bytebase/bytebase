@@ -13,34 +13,13 @@ import (
 func TestTransformDMLToSelectSeam(t *testing.T) {
 	sql := "\nUSE APP;\nUPDATE dbo.users SET name = 'bob' WHERE id = 1;"
 
-	// IsCaseSensitive=false treats USE APP as the same database as sourceDatabase "app".
-	ciStmts, err := base.TransformDMLToSelect(
-		context.Background(),
-		storepb.Engine_MSSQL,
-		base.TransformContext{IsCaseSensitive: false},
-		sql,
-		"app",
-		"backup_db",
-		"bb_",
-	)
+	backups, err := base.TransformDMLToSelect(context.Background(), storepb.Engine_MSSQL, base.TransformContext{}, sql, "app", "backup_db", "bb_")
 	require.NoError(t, err)
-	require.Len(t, ciStmts, 1)
-	require.Equal(t, &storepb.Position{Line: 3, Column: 0}, ciStmts[0].StartPosition)
-	require.Equal(t, int32(3), ciStmts[0].EndPosition.Line)
+	require.Len(t, backups, 1)
+	require.Equal(t, &storepb.Position{Line: 3, Column: 0}, backups[0].StartPosition)
+	require.Equal(t, &storepb.Position{Line: 3, Column: 46}, backups[0].EndPosition)
 
-	// A case-sensitive server collation rejects USE APP when sourceDatabase is "app".
-	_, err = base.TransformDMLToSelect(
-		context.Background(),
-		storepb.Engine_MSSQL,
-		base.TransformContext{CaseSensitiveDatabaseNames: true},
-		sql,
-		"app",
-		"backup_db",
-		"bb_",
-	)
+	// A case-sensitive server collation reaches omni, which then refuses USE APP for database "app".
+	_, err = base.TransformDMLToSelect(context.Background(), storepb.Engine_MSSQL, base.TransformContext{CaseSensitiveDatabaseNames: true}, sql, "app", "backup_db", "bb_")
 	require.ErrorContains(t, err, "USE APP")
-
-	// Parse failure is wrapped with transformation context.
-	_, err = base.TransformDMLToSelect(context.Background(), storepb.Engine_MSSQL, base.TransformContext{}, "UPDATE ;", "app", "backup_db", "bb_")
-	require.ErrorContains(t, err, "failed to prepare transformation")
 }

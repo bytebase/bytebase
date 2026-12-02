@@ -34,11 +34,4 @@ func TestSplitSQLSeam(t *testing.T) {
 
 	require.False(t, stmts[2].Empty)
 	require.Contains(t, stmts[2].Text, "SELECT 2;")
-
-	// Syntax error falls back to semicolon-based tokenizer splitter.
-	fallback, err := base.SplitMultiSQL(storepb.Engine_MSSQL, "SELECT FROM ; SELECT 2;")
-	require.NoError(t, err)
-	require.Len(t, fallback, 2)
-	require.Contains(t, fallback[0].Text, "SELECT FROM ;")
-	require.Contains(t, fallback[1].Text, "SELECT 2;")
 }

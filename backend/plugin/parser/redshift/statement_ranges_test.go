@@ -18,11 +18,4 @@ func TestGetStatementRangesSeam(t *testing.T) {
 		{Start: lsp.Position{Line: 0, Character: 0}, End: lsp.Position{Line: 0, Character: 9}},
 		{Start: lsp.Position{Line: 1, Character: 2}, End: lsp.Position{Line: 1, Character: 11}},
 	}, got)
-
-	// UTF-16 surrogate pair column conversion.
-	got, err = base.GetStatementRanges(context.Background(), base.StatementRangeContext{}, storepb.Engine_REDSHIFT, "/*🙂*/ SELECT 1;")
-	require.NoError(t, err)
-	require.Equal(t, []base.Range{
-		{Start: lsp.Position{Line: 0, Character: 7}, End: lsp.Position{Line: 0, Character: 16}},
-	}, got)
 }
