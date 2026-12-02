@@ -1,0 +1,114 @@
+import { afterEach, describe, expect, test } from "vitest";
+import { ExprType } from "@/modules/cel/types";
+import { WorkspaceApprovalSetting_Rule_Source as Source } from "@/types/proto-es/v1/setting_service_pb";
+import {
+  type ApprovalRuleEditorSnapshot,
+  getApprovalRuleEditorContext,
+  registerApprovalRuleEditor,
+} from "./approvalPageContext";
+
+const scope = {
+  workspaceName: "workspaces/example",
+  userName: "users/member@example.com",
+};
+const fields = (): ApprovalRuleEditorSnapshot => ({
+  mode: "create",
+  source: Source.CHANGE_DATABASE,
+  title: "Production review",
+  description: "Owner review",
+  condition: { type: ExprType.ConditionGroup, operator: "_&&_", args: [] },
+  conditionComplete: false,
+  roles: ["roles/projectOwner"],
+  noApprovalRequired: false,
+});
+const cleanups: (() => void)[] = [];
+const register = (
+  getSnapshot: () =>
+    | ApprovalRuleEditorSnapshot
+    | Promise<ApprovalRuleEditorSnapshot | undefined>
+    | undefined
+) => {
+  const cleanup = registerApprovalRuleEditor(scope, getSnapshot);
+  cleanups.push(cleanup);
+  return cleanup;
+};
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+});
+
+describe("approvalPageContext", () => {
+  test("exposes current local fields as unsaved evidence without sharing mutable values", async () => {
+    const current = fields();
+    register(() => current);
+    const result = await getApprovalRuleEditorContext(scope);
+    expect(result).toMatchObject({
+      status: "available",
+      provenance: "local-unsaved",
+      title: "Production review",
+      source: "CHANGE_DATABASE",
+      conditionComplete: false,
+    });
+    if (result.status !== "available")
+      throw new Error("Expected a local editor");
+    result.roles.push("roles/other");
+    expect(current.roles).toEqual(["roles/projectOwner"]);
+    current.title = "Updated locally";
+    expect(await getApprovalRuleEditorContext(scope)).toMatchObject({
+      title: "Updated locally",
+    });
+  });
+
+  test.each([
+    { ...scope, workspaceName: "workspaces/other" },
+    { ...scope, userName: "users/other@example.com" },
+  ])(
+    "does not expose another editor scope: $workspaceName $userName",
+    async (other) => {
+      register(fields);
+      expect(await getApprovalRuleEditorContext(other)).toEqual({
+        status: "not_open",
+      });
+    }
+  );
+
+  test("unregisters only the matching owner", async () => {
+    const old = register(fields);
+    register(() => ({ ...fields(), title: "New editor", mode: "edit" }));
+    old();
+    expect(await getApprovalRuleEditorContext(scope)).toMatchObject({
+      title: "New editor",
+      mode: "edit",
+    });
+    cleanups.at(-1)!();
+    expect(await getApprovalRuleEditorContext(scope)).toEqual({
+      status: "not_open",
+    });
+  });
+
+  test("discards snapshots from a replaced owner while an asynchronous read is pending", async () => {
+    let resolve!: (value: ApprovalRuleEditorSnapshot) => void;
+    register(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        })
+    );
+    const pending = getApprovalRuleEditorContext(scope);
+    register(fields);
+    resolve(fields());
+    expect(await pending).toEqual({ status: "unavailable" });
+  });
+
+  test("reports oversized or failed snapshots as unavailable, not a truncated valid condition", async () => {
+    register(() => ({ ...fields(), description: "x".repeat(30000) }));
+    expect(await getApprovalRuleEditorContext(scope)).toEqual({
+      status: "unavailable",
+    });
+    register(() => {
+      throw new Error("editor unavailable");
+    });
+    expect(await getApprovalRuleEditorContext(scope)).toEqual({
+      status: "unavailable",
+    });
+  });
+});
