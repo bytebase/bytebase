@@ -17,125 +17,69 @@ import (
 )
 
 func init() {
-	e := advisor.RegisterMySQLFamily(storepb.Engine_OCEANBASE, advisor.MySQLFamilyOptions[ast.Node]{
-		Extract:         advisor.NodeExtractor(oceanbaseparser.GetNode),
-		DefinesColumn:   oceanbasev1review.DefinesColumn,
-		ReadsColumnType: oceanbasev1review.ReadsColumnType,
-		DropsColumn:     oceanbasev1review.DropsColumn,
-	}, advisor.MySQLFamilyRuleSet[ast.Node]{
-		DMLDryRunProbes:                     oceanbasev1review.StatementDMLDryRunProbes,
-		DMLDryRun:                           oceanbasev1review.StatementDMLDryRun,
-		ColumnAutoIncrementInitialValue:     oceanbasev1review.ColumnAutoIncrementInitialValue,
-		ColumnAutoIncrementMustInteger:      oceanbasev1review.ColumnAutoIncrementMustInteger,
-		ColumnAutoIncrementMustUnsigned:     oceanbasev1review.ColumnAutoIncrementMustUnsigned,
-		ColumnComment:                       oceanbasev1review.ColumnComment,
-		ColumnCurrentTimeCountLimit:         oceanbasev1review.ColumnCurrentTimeCountLimit,
-		ColumnDisallowChange:                oceanbasev1review.ColumnDisallowChange,
-		ColumnDisallowChangeType:            oceanbasev1review.ColumnDisallowChangeType,
-		ColumnDisallowChangingOrder:         oceanbasev1review.ColumnDisallowChangingOrder,
-		ColumnDisallowDrop:                  oceanbasev1review.ColumnDisallowDrop,
-		ColumnDisallowDropInIndex:           oceanbasev1review.ColumnDisallowDropInIndex,
-		ColumnDisallowSetCharset:            oceanbasev1review.ColumnDisallowSetCharset,
-		ColumnMaximumCharacterLength:        oceanbasev1review.ColumnMaximumCharacterLength,
-		ColumnMaximumVarcharLength:          oceanbasev1review.ColumnMaximumVarcharLength,
-		ColumnNoNull:                        oceanbasev1review.ColumnNoNull,
-		ColumnRequireDefault:                oceanbasev1review.ColumnRequireDefault,
-		ColumnRequired:                      oceanbasev1review.ColumnRequired,
-		ColumnSetDefaultForNotNull:          oceanbasev1review.ColumnSetDefaultForNotNull,
-		ColumnTypeDisallowList:              oceanbasev1review.ColumnTypeDisallowList,
-		DatabaseDropEmptyDatabase:           oceanbasev1review.DatabaseDropEmptyDatabase,
-		IndexKeyNumberLimit:                 oceanbasev1review.IndexKeyNumberLimit,
-		IndexNoDuplicateColumn:              oceanbasev1review.IndexNoDuplicateColumn,
-		IndexPKTypeLimit:                    oceanbasev1review.IndexPKTypeLimit,
-		IndexPrimaryKeyTypeAllowlist:        oceanbasev1review.IndexPrimaryKeyTypeAllowlist,
-		IndexTotalNumberLimit:               oceanbasev1review.IndexTotalNumberLimit,
-		IndexTypeNoBlob:                     oceanbasev1review.IndexTypeNoBlob,
-		NamingAutoIncrementColumn:           oceanbasev1review.NamingAutoIncrementColumn,
-		NamingColumn:                        oceanbasev1review.NamingColumn,
-		NamingForeignKey:                    oceanbasev1review.NamingForeignKey,
-		NamingIndex:                         oceanbasev1review.NamingIndex,
-		NamingTable:                         oceanbasev1review.NamingTable,
-		NamingUniqueKey:                     oceanbasev1review.NamingUniqueKey,
-		SchemaBackwardCompatibility:         oceanbasev1review.SchemaBackwardCompatibility,
-		StatementAddColumnWithoutPosition:   oceanbasev1review.StatementAddColumnWithoutPosition,
-		StatementDisallowCommit:             oceanbasev1review.StatementDisallowCommit,
-		StatementDisallowLimit:              oceanbasev1review.StatementDisallowLimit,
-		StatementDisallowOrderBy:            oceanbasev1review.StatementDisallowOrderBy,
-		StatementDisallowTruncate:           oceanbasev1review.StatementDisallowTruncate,
-		StatementInsertDisallowOrderByRand:  oceanbasev1review.StatementInsertDisallowOrderByRand,
-		StatementInsertMustSpecifyColumn:    oceanbasev1review.StatementInsertMustSpecifyColumn,
-		StatementMergeAlterTable:            oceanbasev1review.StatementMergeAlterTable,
-		StatementSelectNoSelectAll:          oceanbasev1review.StatementSelectNoSelectAll,
-		StatementWhereNoLeadingWildcardLike: oceanbasev1review.StatementWhereNoLeadingWildcardLike,
-		StatementWhereRequireSelect:         oceanbasev1review.StatementWhereRequireSelect,
-		StatementWhereRequireUpdateDelete:   oceanbasev1review.StatementWhereRequireUpdateDelete,
-		SystemCharsetAllowlist:              oceanbasev1review.SystemCharsetAllowlist,
-		SystemCollationAllowlist:            oceanbasev1review.SystemCollationAllowlist,
-		TableComment:                        oceanbasev1review.TableComment,
-		TableDisallowPartition:              oceanbasev1review.TableDisallowPartition,
-		TableDropNaming:                     oceanbasev1review.TableDropNaming,
-		TableNoForeignKey:                   oceanbasev1review.TableNoForeignKey,
-		TableRequirePK:                      oceanbasev1review.TableRequirePK,
+	v := advisor.RegisterV1(storepb.Engine_OCEANBASE, oceanbaseparser.GetNode, oceanbasev1review.Engine)
+	v.RegisterMySQLLive(storepb.Engine_OCEANBASE, advisor.MySQLLiveRules[ast.Node]{
+		DMLDryRunProbes: oceanbasev1review.StatementDMLDryRunProbes,
+		DMLDryRun:       oceanbasev1review.StatementDMLDryRun,
 	})
-
 	advisor.RegisterRules(storepb.Engine_OCEANBASE, map[storepb.SQLReviewRule_Type]advisor.Advisor{
-		storepb.SQLReviewRule_STATEMENT_INSERT_ROW_LIMIT:     oceanbaseRowLimitAdvisor(e, oceanbasev1review.StatementInsertRowLimitProbes, oceanbasev1review.StatementInsertRowLimit, code.InsertTooManyRows, "inserts"),
-		storepb.SQLReviewRule_STATEMENT_AFFECTED_ROW_LIMIT:   oceanbaseRowLimitAdvisor(e, oceanbasev1review.StatementAffectedRowLimitProbes, oceanbasev1review.StatementAffectedRowLimit, code.StatementAffectedRowExceedsLimit, "affected"),
-		storepb.SQLReviewRule_STATEMENT_DISALLOW_OFFLINE_DDL: disallowOfflineDDL(e),
+		storepb.SQLReviewRule_STATEMENT_INSERT_ROW_LIMIT:     oceanbaseRowLimitAdvisor(v, oceanbasev1review.StatementInsertRowLimitProbes, oceanbasev1review.StatementInsertRowLimit, code.InsertTooManyRows, "inserts"),
+		storepb.SQLReviewRule_STATEMENT_AFFECTED_ROW_LIMIT:   oceanbaseRowLimitAdvisor(v, oceanbasev1review.StatementAffectedRowLimitProbes, oceanbasev1review.StatementAffectedRowLimit, code.StatementAffectedRowExceedsLimit, "affected"),
+		storepb.SQLReviewRule_STATEMENT_DISALLOW_OFFLINE_DDL: disallowOfflineDDL(v),
 	})
 }
 
-func disallowOfflineDDL(e *advisor.V1Engine[ast.Node]) advisor.Func {
-	return e.StmtCtx(
-		func(ctx context.Context, checkCtx advisor.Context, _ []ast.Node) (func([]ast.Node) []v1review.Finding, error) {
-			lookup, err := advisor.ColumnExtraOf(checkCtx)
-			if err != nil {
-				return nil, err
-			}
-			currentDB := checkCtx.CurrentDatabase
-			return func(stmtNodes []ast.Node) []v1review.Finding {
-				extras := make(map[v1review.ColumnRef]string)
-				for _, ref := range oceanbasev1review.StatementDisallowOfflineDDLLookups(stmtNodes, currentDB) {
-					if extra, err := lookup.ColumnExtra(ctx, ref.Database, ref.Table, ref.Column); err == nil {
-						extras[ref] = extra
-					}
+func disallowOfflineDDL(v *advisor.V1[ast.Node]) advisor.Func {
+	return func(ctx context.Context, checkCtx advisor.Context) ([]*storepb.Advice, error) {
+		level, err := advisor.NewStatusBySQLReviewRuleLevel(checkCtx.Rule.Level)
+		if err != nil {
+			return nil, err
+		}
+		stmts, nodes := v.Nodes(checkCtx)
+		lookup, err := advisor.ColumnExtraOf(checkCtx)
+		if err != nil {
+			return nil, err
+		}
+		currentDB := checkCtx.CurrentDatabase
+		var adviceList []*storepb.Advice
+		for i, stmt := range stmts {
+			stmtNodes := nodes[i : i+1 : i+1]
+			extras := make(map[v1review.ColumnRef]string)
+			for _, ref := range oceanbasev1review.StatementDisallowOfflineDDLLookups(stmtNodes, currentDB) {
+				if extra, err := lookup.ColumnExtra(ctx, ref.Database, ref.Table, ref.Column); err == nil {
+					extras[ref] = extra
 				}
-				return oceanbasev1review.StatementDisallowOfflineDDL(stmtNodes, currentDB, extras)
-			}, nil
-		},
-		func(_ advisor.Context, _ advisor.V1Stmt[ast.Node], f v1review.Finding) (code.Code, string, bool) {
-			return code.StatementOfflineDDL, fmt.Sprintf("%s is an offline DDL operation.", f.Name), true
-		},
-		e.PosFindingOrFirstLine,
-	)
+			}
+			for _, f := range oceanbasev1review.StatementDisallowOfflineDDL(stmtNodes, currentDB, extras) {
+				adviceList = append(adviceList, advisor.NewAdvice(level, code.StatementOfflineDDL, checkCtx.Rule.Type.String(), fmt.Sprintf("%s is an offline DDL operation.", f.Name), v.Engine.PosFindingOrFirstLine(stmt, f)))
+			}
+		}
+		return adviceList, nil
+	}
 }
 
 func oceanbaseRowLimitAdvisor(
-	e *advisor.V1Engine[ast.Node],
+	v *advisor.V1[ast.Node],
 	probesFn func([]ast.Node) []int,
 	judgeFn func([]ast.Node, map[int]v1review.Probe, int) []v1review.Finding,
 	exceededCode code.Code,
 	verb string,
 ) advisor.Func {
-	return e.RowLimit(advisor.V1RowLimitConfig[ast.Node]{
+	return v.RowLimit(advisor.V1RowLimitConfig[ast.Node]{
 		Probes:       probesFn,
 		Judge:        judgeFn,
 		ExceededCode: exceededCode,
 		ExceededVerb: verb,
-		StatementText: func(stmt advisor.V1Stmt[ast.Node], _ ast.Node) string {
+		StatementText: func(stmt v1review.Statement[ast.Node], _ ast.Node) string {
 			return stmt.Text
 		},
-		Estimate: func(ctx context.Context, checkCtx advisor.Context, stmt advisor.V1Stmt[ast.Node], _ ast.Node, _ []string) (v1review.Probe, error) {
+		Estimate: func(ctx context.Context, checkCtx advisor.Context, stmt v1review.Statement[ast.Node], _ ast.Node, _ []string) (v1review.Probe, error) {
 			return advisor.ExplainPlanRows(ctx, checkCtx, nil, fmt.Sprintf("EXPLAIN format=json %s", stmt.Text), oceanbaseanalysis.EstimateAffectedRowsFromExplainJSON)
 		},
-		BudgetPos: func(stmt advisor.V1Stmt[ast.Node], node ast.Node) *storepb.Position {
-			return nodePosition(e, stmt, node)
+		BudgetPos: func(stmt v1review.Statement[ast.Node], node ast.Node) *v1review.Position {
+			start := oceanbasev1review.DMLStart(node)
+			return v.Engine.PosFindingOrFirstLine(stmt, v1review.Finding{Start: start, End: start})
 		},
-		Pos: e.PosFindingOrFirstLine,
+		Pos: v.Engine.PosFindingOrFirstLine,
 	})
-}
-
-func nodePosition(e *advisor.V1Engine[ast.Node], stmt advisor.V1Stmt[ast.Node], node ast.Node) *storepb.Position {
-	start := oceanbasev1review.DMLStart(node)
-	return e.PosFindingOrFirstLine(stmt, v1review.Finding{Start: start, End: start})
 }
