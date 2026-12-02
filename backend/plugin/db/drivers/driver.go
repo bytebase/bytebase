@@ -3,7 +3,7 @@
 //
 // An engine's file holds what Bytebase owns about it: how a data source maps
 // onto the contract's Config (credentials, IAM, tunnels, TLS), and how the
-// product's execute, query and probe calls map onto the engine's driver.
+// product's execute and query calls map onto the engine's driver.
 // Everything after the dial is the omni driver's.
 package drivers
 
@@ -64,8 +64,6 @@ type spec struct {
 	adapter util.AdapterOptions
 	execute util.ExecuteConfig
 	query   func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error)
-	// probe makes the driver a db.Prober with these options.
-	probe func(d *Driver) util.OmniProbeOptions
 	// taskRunSession makes the driver a db.TaskRunSessionReader.
 	taskRunSession func(ctx context.Context, d *Driver, applicationName string) (*v1pb.TaskRunSession, error)
 	// explainFormats are the plan formats the engine's omni driver states.
@@ -99,18 +97,14 @@ func (d *Driver) Open(ctx context.Context, _ storepb.Engine, config db.Connectio
 	return opened, nil
 }
 
-// Unwrap lists the capabilities db.As finds: the probe and session reader the
-// engine's spec states, then whatever the omni driver implements itself
-// (db.RowEstimator, db.ColumnExtraLookup, a private-link owner).
+// Unwrap lists the capabilities db.As finds: the session reader the engine's
+// spec states, then whatever the omni driver implements itself (db.Prober,
+// db.RowEstimator, db.ColumnExtraLookup, a private-link owner).
 func (d *Driver) Unwrap() []any {
-	var capabilities []any
-	if d.spec.probe != nil {
-		capabilities = append(capabilities, prober{d})
-	}
 	if d.spec.taskRunSession != nil {
-		capabilities = append(capabilities, taskRunSessionReader{d})
+		return []any{taskRunSessionReader{d}, d.Driver}
 	}
-	return append(capabilities, d.Driver)
+	return []any{d.Driver}
 }
 
 // ExplainFormats lists the plan formats an explain request may ask for; none
@@ -143,18 +137,6 @@ func (d *Driver) Dump(ctx context.Context, out io.Writer, metadata *metadatapb.D
 		return d.spec.dump(ctx, d, out, metadata)
 	}
 	return d.OmniAdapter.Dump(ctx, out, metadata)
-}
-
-type prober struct{ d *Driver }
-
-func (p prober) Probe(ctx context.Context, pCtx db.ProbeContext, statement string) (db.ProbeResult, error) {
-	return p.d.ProbeOmni(ctx, pCtx, statement, p.d.spec.probe(p.d))
-}
-
-// Unwrap keeps the driver's other capabilities reachable from the probe the
-// advisor holds.
-func (p prober) Unwrap() []any {
-	return p.d.Unwrap()
 }
 
 type taskRunSessionReader struct{ d *Driver }

@@ -2,9 +2,7 @@ package drivers
 
 import (
 	"context"
-	"errors"
 	"testing"
-	"time"
 
 	odriver "github.com/bytebase/omni/driver"
 	"github.com/stretchr/testify/require"
@@ -152,54 +150,4 @@ func TestOceanBaseQueryConnAndExecute(t *testing.T) {
 	require.Equal(t, odriver.ReadCommitted, fake.execOpts.Isolation)
 	require.False(t, fake.execOpts.CreateDatabase)
 	require.Zero(t, fake.execOpts.MaxRetries)
-}
-
-func TestOceanBaseProbe(t *testing.T) {
-	ctx := context.Background()
-	boom := errors.New("table doesn't exist")
-	answer := func(_ context.Context, statement string) ([]*odriver.Result, error) {
-		switch statement {
-		case "START TRANSACTION", "ROLLBACK", "SET @probe_value = 7":
-			return []*odriver.Result{{}}, nil
-		case "EXPLAIN UPDATE missing SET a = 1":
-			return []*odriver.Result{{Err: boom}}, nil
-		default:
-			return []*odriver.Result{{
-				Columns: []odriver.Column{{Name: "Query Plan", TypeName: "VARCHAR"}},
-				Rows:    [][]odriver.Value{{{Kind: odriver.String, String: `{"EST.ROWS":2}`}}},
-			}}, nil
-		}
-	}
-	planned, failed, autocommit := &fakeSession{queryFn: answer}, &fakeSession{queryFn: answer}, &fakeSession{queryFn: answer}
-	prober := db.ProberOf(fakeOmni(oceanbaseSpec, &fakeDriver{sessions: []*fakeSession{planned, failed, autocommit}}))
-
-	res, err := prober.Probe(ctx, db.ProbeContext{PreExecutions: []string{"", "SET @probe_value = 7"}}, "EXPLAIN format=json UPDATE t SET name = 'x'")
-	require.NoError(t, err)
-	require.Equal(t, []string{"START TRANSACTION", "SET @probe_value = 7", "EXPLAIN format=json UPDATE t SET name = 'x'", "ROLLBACK"}, planned.statements)
-	plan, err := res.Plan()
-	require.NoError(t, err)
-	require.Equal(t, `{"EST.ROWS":2}`, plan)
-
-	_, err = prober.Probe(ctx, db.ProbeContext{}, "EXPLAIN UPDATE missing SET a = 1")
-	require.ErrorIs(t, err, boom)
-	require.Equal(t, []string{"START TRANSACTION", "EXPLAIN UPDATE missing SET a = 1", "ROLLBACK"}, failed.statements, "a failed probe still rolls back")
-
-	_, err = prober.Probe(ctx, db.ProbeContext{Autocommit: true}, "EXPLAIN SELECT 1")
-	require.NoError(t, err)
-	require.Equal(t, []string{"EXPLAIN SELECT 1"}, autocommit.statements)
-
-	// Autocommit exists for a statement the engine refuses inside a
-	// transaction, so pre-executions, which need one, are refused.
-	_, err = prober.Probe(ctx, db.ProbeContext{Autocommit: true, PreExecutions: []string{"SET NAMES utf8mb4"}}, "SELECT 1")
-	require.ErrorContains(t, err, "cannot run outside a transaction")
-}
-
-func TestOceanBaseProbeCell(t *testing.T) {
-	ts := time.Date(2026, 3, 4, 5, 6, 7, 123000000, time.UTC)
-	require.Equal(t, "raw", oceanbaseProbeCell(odriver.Value{Kind: odriver.Bytes, Bytes: []byte("raw")}))
-	require.Equal(t, int32(7), oceanbaseProbeCell(odriver.Value{Kind: odriver.Int32, Int64: 7}))
-	require.Equal(t, uint32(9), oceanbaseProbeCell(odriver.Value{Kind: odriver.Uint32, Uint64: 9}))
-	require.Nil(t, oceanbaseProbeCell(odriver.Value{Kind: odriver.Structured, Structured: map[string]any{"a": 1}}))
-	require.Equal(t, ts.Format(time.RFC3339Nano), oceanbaseProbeCell(odriver.Value{Kind: odriver.Timestamp, Time: ts}))
-	require.Equal(t, int64(42), oceanbaseProbeCell(odriver.Value{Kind: odriver.Int64, Int64: 42}))
 }

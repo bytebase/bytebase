@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/bytebase/omni/v1review"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -34,8 +35,8 @@ func ProbeFor(checkCtx Context) (db.Prober, error) {
 
 // ExplainProbe runs query through prober, returning an empty Probe on success
 // or Probe{Error: err.Error()} on failure.
-func ExplainProbe(ctx context.Context, prober db.Prober, probeCtx db.ProbeContext, query string) v1review.Probe {
-	if _, err := prober.Probe(ctx, probeCtx, query); err != nil {
+func ExplainProbe(ctx context.Context, prober db.Prober, opts odriver.ProbeOptions, query string) v1review.Probe {
+	if _, err := prober.Probe(ctx, query, opts); err != nil {
 		return v1review.Probe{Error: err.Error()}
 	}
 	return v1review.Probe{}
@@ -72,12 +73,12 @@ func ExplainPlanRows(
 	if err != nil {
 		return v1review.Probe{}, err
 	}
-	res, err := prober.Probe(ctx, db.ProbeContext{PreExecutions: preExecutions}, query)
+	res, err := prober.Probe(ctx, query, odriver.ProbeOptions{PreExecutions: preExecutions})
 	if err != nil {
 		//nolint:nilerr // a refused statement is the probe finding, reported as advice.
 		return v1review.Probe{Error: err.Error()}, nil
 	}
-	plan, err := res.Plan()
+	plan, err := db.ProbePlan(res)
 	if err != nil {
 		//nolint:nilerr // an unreadable plan is the probe finding, reported as advice.
 		return v1review.Probe{CountError: err.Error()}, nil

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
@@ -20,19 +21,16 @@ import (
 // any other statement.
 func newExplainProber(plans map[string]string) *advisor.ProbeRecorder {
 	return &advisor.ProbeRecorder{
-		ProbeFunc: func(_ db.ProbeContext, query string) (db.ProbeResult, error) {
+		ProbeFunc: func(_ odriver.ProbeOptions, query string) (*odriver.Result, error) {
 			statement, ok := stripExplainPrefix(query)
 			if !ok {
-				return db.ProbeResult{}, errors.Errorf("unexpected query %q", query)
+				return nil, errors.Errorf("unexpected query %q", query)
 			}
 			plan, ok := plans[statement]
 			if !ok {
-				return db.ProbeResult{}, errors.Errorf("relation in %q does not exist", statement)
+				return nil, errors.Errorf("relation in %q does not exist", statement)
 			}
-			return db.ProbeResult{
-				Columns: []string{"QUERY PLAN"},
-				Rows:    [][]any{{plan}},
-			}, nil
+			return advisor.TextRows(plan), nil
 		},
 	}
 }

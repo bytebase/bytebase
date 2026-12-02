@@ -2,8 +2,6 @@ package drivers
 
 import (
 	"context"
-	"fmt"
-	"time"
 
 	odriver "github.com/bytebase/omni/driver"
 	tidbdriver "github.com/bytebase/omni/tidb/driver"
@@ -43,18 +41,6 @@ var tidbSpec = spec{
 			util.QueryResultOptions{},
 		)
 	},
-	// A BATCH ... DRY RUN probe passes Autocommit, because TiDB refuses it
-	// inside a transaction.
-	probe: func(*Driver) util.OmniProbeOptions {
-		return util.OmniProbeOptions{
-			BeginStatement:           "START TRANSACTION",
-			RollbackStatement:        "ROLLBACK",
-			RollbackWithoutCancel:    true,
-			SkipEmptyPreExecutions:   true,
-			CheckPreExecutionResults: true,
-			FormatCell:               tidbProbeCell,
-		}
-	},
 }
 
 func tidbConfig(d *Driver, config db.ConnectionConfig) (odriver.Config, error) {
@@ -77,21 +63,4 @@ func tidbConfig(d *Driver, config db.ConnectionConfig) (odriver.Config, error) {
 		return odriver.Config{}, err
 	}
 	return cfg, nil
-}
-
-// tidbProbeCell renders a timestamp the way the session spells it, so a probe's
-// cell reads as the server's text did.
-func tidbProbeCell(value odriver.Value) any {
-	if value.Kind != odriver.Timestamp && value.Kind != odriver.TimestampTZ {
-		return util.DefaultProbeCell(value)
-	}
-	text := value.Time.Format(time.DateTime)
-	if value.Precision > 0 {
-		fraction := fmt.Sprintf("%09d", value.Time.Nanosecond())
-		if int(value.Precision) < len(fraction) {
-			fraction = fraction[:value.Precision]
-		}
-		text += "." + fraction
-	}
-	return text
 }

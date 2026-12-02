@@ -19,7 +19,7 @@ var mysqlSpec = mysqlFamilySpec(func(ctx context.Context, cfg odriver.Config) (o
 }, mysqld.ExplainFormats())
 
 // mysqlFamilySpec is the spec MySQL and MariaDB share: the same data source
-// paths (Cloud SQL IAM, RDS IAM, SSH and TLS) and the same probe.
+// paths (Cloud SQL IAM, RDS IAM, SSH and TLS).
 func mysqlFamilySpec(open func(context.Context, odriver.Config) (odriver.Driver, error), explainFormats []string) spec {
 	return spec{
 		explainFormats: explainFormats,
@@ -44,17 +44,6 @@ func mysqlFamilySpec(open func(context.Context, odriver.Config) (odriver.Driver,
 			// it as "no cap".
 			queryOpts.MaxResultBytes = util.PositiveMaxResultBytes(queryContext.MaximumSQLResultSize)
 			return d.QueryHeldConn(ctx, statement, queryOpts, util.SessionQueryOptions{}, util.QueryResultOptions{})
-		},
-		// A MySQL-family probe is an EXPLAIN, so the autocommit and transaction
-		// shapes answer the same.
-		probe: func(*Driver) util.OmniProbeOptions {
-			return util.OmniProbeOptions{
-				BeginStatement:               "START TRANSACTION",
-				RollbackStatement:            "ROLLBACK",
-				AllowAutocommitPreExecutions: true,
-				SkipEmptyPreExecutions:       true,
-				TakeLastResult:               true,
-			}
 		},
 	}
 }

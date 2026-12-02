@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/bytebase/omni/tidb/ast"
 	tidbv1review "github.com/bytebase/omni/tidb/v1review"
 	"github.com/bytebase/omni/v1review"
@@ -100,7 +101,7 @@ func init() {
 
 func probeTiDBDML(ctx context.Context, prober db.Prober, e *advisor.V1Engine[ast.Node], stmt advisor.V1Stmt[ast.Node]) v1review.Probe {
 	explain := func(sql string) v1review.Probe {
-		return advisor.ExplainProbe(ctx, prober, db.ProbeContext{}, fmt.Sprintf("EXPLAIN %s", sql))
+		return advisor.ExplainProbe(ctx, prober, odriver.ProbeOptions{}, fmt.Sprintf("EXPLAIN %s", sql))
 	}
 	node, ok := stmt.Node.(*ast.BatchStmt)
 	if !ok {
@@ -110,7 +111,7 @@ func probeTiDBDML(ctx context.Context, prober db.Prober, e *advisor.V1Engine[ast
 	if !ok {
 		return v1review.Probe{Error: "failed to extract inner DML"}
 	}
-	if p := advisor.ExplainProbe(ctx, prober, db.ProbeContext{Autocommit: true}, dryRunSQL); p.Error != "" {
+	if p := advisor.ExplainProbe(ctx, prober, odriver.ProbeOptions{Autocommit: true}, dryRunSQL); p.Error != "" {
 		return p
 	}
 	return explain(e.TrimmedText(inner))

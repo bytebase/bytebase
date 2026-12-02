@@ -302,20 +302,6 @@ func (a *OmniAdapter) OpenSession(ctx context.Context) (omnidriver.Session, erro
 	return querier.Session(ctx)
 }
 
-// ProbeOmni validates pCtx against opts, opens a fresh session via OpenSession,
-// runs the probe, and closes the session before returning.
-func (a *OmniAdapter) ProbeOmni(ctx context.Context, pCtx db.ProbeContext, statement string, opts OmniProbeOptions) (db.ProbeResult, error) {
-	if err := validateOmniProbeContext(pCtx, opts); err != nil {
-		return db.ProbeResult{}, err
-	}
-	session, err := a.OpenSession(ctx)
-	if err != nil {
-		return db.ProbeResult{}, err
-	}
-	defer func() { _ = session.Close() }()
-	return ProbeOmniSession(ctx, session, pCtx, statement, opts)
-}
-
 // QueryHeldSession runs statement on the adapter's held session, opening it
 // lazily on first call and serializing concurrent callers.
 func (a *OmniAdapter) QueryHeldSession(

@@ -2,7 +2,6 @@ package drivers
 
 import (
 	"context"
-	"time"
 
 	odriver "github.com/bytebase/omni/driver"
 	oceanbasedriver "github.com/bytebase/omni/oceanbase/driver"
@@ -37,19 +36,6 @@ var oceanbaseSpec = spec{
 			util.QueryResultOptions{},
 		)
 	},
-	// Autocommit runs the statement alone, for a rule whose statement OceanBase
-	// refuses inside a transaction.
-	probe: func(*Driver) util.OmniProbeOptions {
-		return util.OmniProbeOptions{
-			BeginStatement:           "START TRANSACTION",
-			RollbackStatement:        "ROLLBACK",
-			RollbackWithoutCancel:    true,
-			RollbackTimeout:          5 * time.Second,
-			SkipEmptyPreExecutions:   true,
-			CheckPreExecutionResults: true,
-			FormatCell:               oceanbaseProbeCell,
-		}
-	},
 }
 
 // oceanbaseConfig resolves one OceanBase tenant's data source into the plain
@@ -83,21 +69,4 @@ func oceanbaseConfig(ctx context.Context, d *Driver, config db.ConnectionConfig)
 		cfg.TLS = util.LazyTLSFunc(ds)
 	}
 	return cfg, nil
-}
-
-func oceanbaseProbeCell(value odriver.Value) any {
-	switch value.Kind {
-	case odriver.Bytes:
-		return string(value.Bytes)
-	case odriver.Int32:
-		return int32(value.Int64)
-	case odriver.Uint32:
-		return uint32(value.Uint64)
-	case odriver.Structured:
-		return nil
-	case odriver.Timestamp, odriver.TimestampTZ:
-		return value.Time.Format(time.RFC3339Nano)
-	default:
-		return util.DefaultProbeCell(value)
-	}
 }

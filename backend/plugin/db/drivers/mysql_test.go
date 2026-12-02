@@ -81,30 +81,3 @@ func TestMySQLFamilyExecute(t *testing.T) {
 	require.False(t, fake.execOpts.CreateDatabase)
 	require.Zero(t, fake.execOpts.MaxRetries)
 }
-
-func TestMySQLFamilyProbe(t *testing.T) {
-	ctx := context.Background()
-	sess := &fakeSession{queryFn: func(_ context.Context, statement string) ([]*odriver.Result, error) {
-		if statement != "EXPLAIN SELECT @probe_marker" {
-			return []*odriver.Result{{Statement: statement}}, nil
-		}
-		return []*odriver.Result{{Statement: "ignored"}, {
-			Statement: statement,
-			Columns:   []odriver.Column{{Name: "id", TypeName: "INT"}},
-			Rows:      [][]odriver.Value{{{Kind: odriver.Int64, Int64: 1}}},
-		}}, nil
-	}}
-	d := fakeOmni(mysqlSpec, &fakeDriver{sessions: []*fakeSession{sess}})
-	res, err := db.ProberOf(d).Probe(ctx, db.ProbeContext{PreExecutions: []string{"", "SET @probe_marker = 1"}}, "EXPLAIN SELECT @probe_marker")
-	require.NoError(t, err)
-	require.Equal(t, []string{"START TRANSACTION", "SET @probe_marker = 1", "EXPLAIN SELECT @probe_marker", "ROLLBACK"}, sess.statements)
-	require.True(t, sess.closed)
-	require.Equal(t, [][]any{{int64(1)}}, res.Rows, "the last result is the probe's")
-
-	// Autocommit takes pre-executions and runs no transaction control.
-	sess = &fakeSession{}
-	d = fakeOmni(mysqlSpec, &fakeDriver{sessions: []*fakeSession{sess}})
-	_, err = db.ProberOf(d).Probe(ctx, db.ProbeContext{Autocommit: true, PreExecutions: []string{"SET @a = 1"}}, "EXPLAIN SELECT @a")
-	require.NoError(t, err)
-	require.Equal(t, []string{"SET @a = 1", "EXPLAIN SELECT @a"}, sess.statements)
-}

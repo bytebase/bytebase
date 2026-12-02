@@ -5,12 +5,12 @@ import (
 	"errors"
 	"testing"
 
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/bytebase/omni/v1review"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
-	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
 func TestV1EnginePrepareMemoizesStmtsAndNodes(t *testing.T) {
@@ -160,11 +160,11 @@ func TestV1EngineNilPayloads(t *testing.T) {
 }
 
 type stubPlanProber struct {
-	res db.ProbeResult
+	res *odriver.Result
 	err error
 }
 
-func (p stubPlanProber) Probe(context.Context, db.ProbeContext, string) (db.ProbeResult, error) {
+func (p stubPlanProber) Probe(context.Context, string, odriver.ProbeOptions) (*odriver.Result, error) {
 	return p.res, p.err
 }
 
@@ -287,7 +287,7 @@ func TestV1EngineSharedBuilders(t *testing.T) {
 
 		p, err = ExplainPlanRows(context.Background(), Context{
 			DBType: storepb.Engine_POSTGRES,
-			Prober: stubPlanProber{res: db.ProbeResult{Columns: []string{"QUERY PLAN"}, Rows: [][]any{{"ok"}}}},
+			Prober: stubPlanProber{res: TextRows("ok")},
 		}, nil, "EXPLAIN SELECT 1", func(plan string) (int64, error) {
 			require.Equal(t, "ok", plan)
 			return 42, nil
@@ -297,10 +297,10 @@ func TestV1EngineSharedBuilders(t *testing.T) {
 	})
 
 	t.Run("ExplainProbe", func(t *testing.T) {
-		okProbe := ExplainProbe(context.Background(), stubPlanProber{}, db.ProbeContext{}, "EXPLAIN SELECT 1")
+		okProbe := ExplainProbe(context.Background(), stubPlanProber{}, odriver.ProbeOptions{}, "EXPLAIN SELECT 1")
 		require.Empty(t, okProbe.Error)
 
-		errProbe := ExplainProbe(context.Background(), stubPlanProber{err: errors.New("boom")}, db.ProbeContext{Autocommit: true}, "EXPLAIN PLAN FOR SELECT 1")
+		errProbe := ExplainProbe(context.Background(), stubPlanProber{err: errors.New("boom")}, odriver.ProbeOptions{Autocommit: true}, "EXPLAIN PLAN FOR SELECT 1")
 		require.Equal(t, "boom", errProbe.Error)
 	})
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/bytebase/omni/oracle/ast"
 	oraclev1review "github.com/bytebase/omni/oracle/v1review"
 	"github.com/bytebase/omni/v1review"
@@ -96,7 +97,7 @@ func init() {
 			Judge:  oraclev1review.StatementDMLDryRun,
 			Probe: func(ctx context.Context, prober db.Prober, stmt advisor.V1Stmt[ast.Node], _ []string) v1review.Probe {
 				// BEGIN opens a PL/SQL block in Oracle, so the dry run runs alone.
-				return advisor.ExplainProbe(ctx, prober, db.ProbeContext{Autocommit: true}, fmt.Sprintf("EXPLAIN PLAN FOR %s", stmt.Text))
+				return advisor.ExplainProbe(ctx, prober, odriver.ProbeOptions{Autocommit: true}, fmt.Sprintf("EXPLAIN PLAN FOR %s", stmt.Text))
 			},
 			FormatContent: func(stmt advisor.V1Stmt[ast.Node], f v1review.Finding) string {
 				return fmt.Sprintf("Failed to dry run statement at line %d: %v", stmt.BaseLine+1, f.Value)

@@ -382,56 +382,6 @@ func TestOracleQueryConnAdapterSeam(t *testing.T) {
 	})
 }
 
-func TestOracleProbeAdapterSeam(t *testing.T) {
-	ctx := context.Background()
-
-	t.Run("runs autocommit probe on fresh session and maps cells", func(t *testing.T) {
-		probeSess := &captureOracleSession{
-			queryFn: func(_ context.Context, stmt string, _ omnidriver.QueryOptions) ([]*omnidriver.Result, error) {
-				return []*omnidriver.Result{{
-					Statement: stmt,
-					Columns:   []omnidriver.Column{{Name: "OP", TypeName: "VARCHAR2"}, {Name: "META", TypeName: "JSON"}},
-					Rows: [][]omnidriver.Value{{
-						{Kind: omnidriver.String, String: "SELECT STATEMENT"},
-						{Kind: omnidriver.Structured, String: `{"k":"v"}`},
-					}},
-				}}, nil
-			},
-		}
-		fake := &fakeOracleDriver{sessions: []*captureOracleSession{probeSess}}
-		d := &Driver{spec: oracleSpec, OmniAdapter: util.OmniAdapter{Driver: fake}}
-
-		res, err := db.ProberOf(d).Probe(ctx, db.ProbeContext{Autocommit: true}, "EXPLAIN PLAN FOR SELECT 1 FROM DUAL")
-		require.NoError(t, err)
-		require.Equal(t, []string{"EXPLAIN PLAN FOR SELECT 1 FROM DUAL"}, probeSess.gotStatements)
-		require.True(t, probeSess.closed)
-		require.Equal(t, []string{"OP", "META"}, res.Columns)
-		require.Equal(t, [][]any{{"SELECT STATEMENT", nil}}, res.Rows)
-	})
-
-	t.Run("propagates statement error from probe", func(t *testing.T) {
-		probeSess := &captureOracleSession{
-			queryFn: func(_ context.Context, stmt string, _ omnidriver.QueryOptions) ([]*omnidriver.Result, error) {
-				return []*omnidriver.Result{{Statement: stmt, Err: errors.New("ORA-00942: table or view does not exist")}}, nil
-			},
-		}
-		d := &Driver{spec: oracleSpec, OmniAdapter: util.OmniAdapter{Driver: &fakeOracleDriver{sessions: []*captureOracleSession{probeSess}}}}
-
-		_, err := db.ProberOf(d).Probe(ctx, db.ProbeContext{Autocommit: true}, "EXPLAIN PLAN FOR SELECT * FROM NO_SUCH_TABLE")
-		require.ErrorContains(t, err, "ORA-00942")
-		require.True(t, probeSess.closed)
-	})
-
-	t.Run("refuses non-autocommit probes without opening a session", func(t *testing.T) {
-		fake := &fakeOracleDriver{}
-		d := &Driver{spec: oracleSpec, OmniAdapter: util.OmniAdapter{Driver: fake}}
-
-		_, err := db.ProberOf(d).Probe(ctx, db.ProbeContext{PreExecutions: []string{"ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY'"}}, "SELECT 1 FROM DUAL")
-		require.ErrorContains(t, err, "runs alone")
-		require.Zero(t, fake.sessionOpens)
-	})
-}
-
 // TestOraclePrivateDatabaseLinkOwnerSeam: the link owner the omni driver answers
 // is reachable from the product's driver.
 func TestOraclePrivateDatabaseLinkOwnerSeam(t *testing.T) {

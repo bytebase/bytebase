@@ -10,7 +10,6 @@ import (
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
 // TestLiveRulesIssueTheSameStatements proves each live PostgreSQL rule asks the
@@ -34,7 +33,7 @@ func TestLiveRulesIssueTheSameStatements(t *testing.T) {
 			ruleType:  storepb.SQLReviewRule_STATEMENT_AFFECTED_ROW_LIMIT,
 			number:    5,
 			statement: "SET search_path = app;\n" + update,
-			prober:    &advisor.ProbeRecorder{Result: db.ProbeResult{Rows: [][]any{{modifyTablePlan(1)}}}},
+			prober:    &advisor.ProbeRecorder{Result: advisor.TextRows(modifyTablePlan(1))},
 			wantProbes: []advisor.ProbeCall{{
 				PreExecutions: []string{"SET search_path = app"},
 				Statement:     "EXPLAIN (FORMAT JSON) UPDATE tech_book SET name = 'xz' WHERE id = 1",
@@ -45,7 +44,7 @@ func TestLiveRulesIssueTheSameStatements(t *testing.T) {
 			ruleType:  storepb.SQLReviewRule_STATEMENT_INSERT_ROW_LIMIT,
 			number:    5,
 			statement: insert,
-			prober:    &advisor.ProbeRecorder{Result: db.ProbeResult{Rows: [][]any{{modifyTablePlan(1)}}}},
+			prober:    &advisor.ProbeRecorder{Result: advisor.TextRows(modifyTablePlan(1))},
 			wantProbes: []advisor.ProbeCall{{
 				Statement: "EXPLAIN (FORMAT JSON) INSERT INTO tech_book SELECT * FROM tech_book",
 			}},
@@ -63,7 +62,7 @@ func TestLiveRulesIssueTheSameStatements(t *testing.T) {
 			name:      "object owner check",
 			ruleType:  storepb.SQLReviewRule_STATEMENT_OBJECT_OWNER_CHECK,
 			statement: update,
-			prober:    &advisor.ProbeRecorder{Result: db.ProbeResult{Rows: [][]any{{"alice"}}}},
+			prober:    &advisor.ProbeRecorder{Result: advisor.TextRows("alice")},
 			wantProbes: []advisor.ProbeCall{{
 				Statement: "SELECT CURRENT_USER",
 			}},

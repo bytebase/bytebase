@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/bytebase/omni/v1review"
 	"github.com/pkg/errors"
 
@@ -1270,7 +1271,7 @@ func (e *V1Engine[N]) DMLDryRun(cfg V1DMLDryRunConfig[N]) Func {
 	probeFn := cfg.Probe
 	if probeFn == nil {
 		probeFn = func(ctx context.Context, prober db.Prober, stmt V1Stmt[N], settings []string) v1review.Probe {
-			return ExplainProbe(ctx, prober, db.ProbeContext{PreExecutions: settings}, fmt.Sprintf("EXPLAIN %s", stmtText(stmt)))
+			return ExplainProbe(ctx, prober, odriver.ProbeOptions{PreExecutions: settings}, fmt.Sprintf("EXPLAIN %s", stmtText(stmt)))
 		}
 	}
 	formatContent := cfg.FormatContent

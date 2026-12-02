@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
+	odriver "github.com/bytebase/omni/driver"
 	pganalysis "github.com/bytebase/omni/pg/analysis"
 	"github.com/bytebase/omni/pg/ast"
 	pgv1review "github.com/bytebase/omni/pg/v1review"
@@ -104,18 +105,17 @@ func pgObjectOwnerCheck(e *advisor.V1Engine[ast.Node]) advisor.Func {
 }
 
 func getCurrentUser(ctx context.Context, prober db.Prober) (string, error) {
-	res, err := prober.Probe(ctx, db.ProbeContext{}, "SELECT CURRENT_USER")
+	res, err := prober.Probe(ctx, "SELECT CURRENT_USER", odriver.ProbeOptions{})
 	if err != nil {
 		return "", err
 	}
 	if len(res.Rows) != 1 || len(res.Rows[0]) != 1 {
 		return "", errors.Errorf("expected one row with one column but got %d rows", len(res.Rows))
 	}
-	user, ok := res.Rows[0][0].(string)
-	if !ok {
-		return "", errors.Errorf("expected a string but got %T", res.Rows[0][0])
+	if cell := res.Rows[0][0]; cell.Kind != odriver.String {
+		return "", errors.Errorf("expected a string but got %s", cell.Kind)
 	}
-	return user, nil
+	return res.Rows[0][0].String, nil
 }
 
 func probeText(e *advisor.V1Engine[ast.Node], stmt advisor.V1Stmt[ast.Node], node ast.Node) string {
