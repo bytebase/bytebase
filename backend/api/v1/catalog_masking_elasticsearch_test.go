@@ -325,6 +325,7 @@ func TestElasticsearchCheckRequests(t *testing.T) {
 		{request: "GET everything/_source/1", wantContains: "name one index"},
 		{request: "GET people/_source/1"},
 		{request: "PUT newindex/_doc/1\n{}"},
+		{request: "GET orders/_search\n{\"query\":{\"term\":{\"email\":\"guess@example.com\"}},\"sort\":{\"_script\":{\"type\":\"number\",\"script\":\"0\"}}}"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.request, func(t *testing.T) {
@@ -335,6 +336,27 @@ func TestElasticsearchCheckRequests(t *testing.T) {
 				return
 			}
 			require.ErrorContains(t, err, tc.wantContains)
+		})
+	}
+
+	// A refused condition or script that ran could still answer through an
+	// error or the time it took, so these are refused before execution.
+	refusals := []struct {
+		request string
+		want    string
+	}{
+		{request: "GET people/_search\n{\"query\":{\"term\":{\"email\":\"guess@example.com\"}}}", want: `using field "email" tagged by semantic type "bb.default" in query predicate is not allowed`},
+		{request: "GET users/_explain/1\n{\"query\":{\"range\":{\"contact.phone\":{\"gte\":\"5\"}}}}", want: `using field "contact.phone" tagged by semantic type "bb.default" in query predicate is not allowed`},
+		{request: "GET orders/_msearch\n{}\n{}\n{\"index\":\"users\"}\n{\"post_filter\":{\"term\":{\"email\":\"g\"}}}", want: `using field "email" tagged by semantic type "bb.default" in query predicate is not allowed`},
+		{request: "GET users/_search\n{\"sort\":{\"_script\":{\"type\":\"number\",\"script\":\"doc['email'].value == 'g' ? 1 : 0\"}}}", want: "the values of a script sort cannot be masked; sort by fields"},
+	}
+	for _, tc := range refusals {
+		t.Run(tc.request, func(t *testing.T) {
+			t.Parallel()
+			err := tables.checkRequests([]*parserbase.QuerySpan{testElasticsearchSpan(t, tc.request)})
+			var refusal *errPredicateRefusal
+			require.ErrorAs(t, err, &refusal)
+			require.Equal(t, tc.want, refusal.message)
 		})
 	}
 

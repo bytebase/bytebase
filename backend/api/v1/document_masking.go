@@ -59,8 +59,8 @@ func getDocumentMasker(engine storepb.Engine) documentMasker {
 // ---------------------------------------------------------------------------
 
 // preExecuteMaskingCheck runs engine-specific pre-execution checks that block
-// queries masking cannot cover. A MongoDB condition on a masked field returns
-// *errPredicateRefusal.
+// queries masking cannot cover. A MongoDB or Elasticsearch condition on a
+// masked field returns *errPredicateRefusal.
 func preExecuteMaskingCheck(
 	ctx context.Context,
 	stores *store.Store,
@@ -188,7 +188,8 @@ func (d *mongoDBDatabases) checkSpans(spans []*parserbase.QuerySpan) error {
 }
 
 // errPredicateRefusal refuses, before execution, a statement whose conditions
-// test a masked field; the caller reports it as the statement's error.
+// or scripts test a masked field; the caller reports it as the statement's
+// error.
 type errPredicateRefusal struct {
 	message string
 }
@@ -1103,8 +1104,10 @@ func (t *elasticsearchTables) maskedSchemas(tables []string) []*storepb.ObjectSc
 
 // checkRequests refuses, before execution, a request masking cannot cover: one
 // whose targets name something the sync did not store while any table has
-// masking, since nothing tells what it reads, and a blocked API or feature, or
-// a _source read of more than one table, on a masked table.
+// masking, since nothing tells what it reads, and a blocked API or feature, a
+// _source read of more than one table, a query on a masked field or a script
+// sort, on a masked table. A refused query or script that ran could still
+// answer through an error or the time it took.
 func (t *elasticsearchTables) checkRequests(spans []*parserbase.QuerySpan) error {
 	if len(t.masked) == 0 {
 		return nil
@@ -1118,7 +1121,8 @@ func (t *elasticsearchTables) checkRequests(spans []*parserbase.QuerySpan) error
 		if len(unresolved) > 0 {
 			return errors.Errorf("cannot tell which indices %s read when data masking is configured; name synced indices, aliases or data streams, or sync the database", quoteNames(unresolved))
 		}
-		if len(t.maskedSchemas(tables)) == 0 {
+		schemas := t.maskedSchemas(tables)
+		if len(schemas) == 0 {
 			continue
 		}
 		if err := checkElasticsearchRequestBlocked(analysis); err != nil {
@@ -1126,6 +1130,14 @@ func (t *elasticsearchTables) checkRequests(spans []*parserbase.QuerySpan) error
 		}
 		if analysis.API == esanalysis.APIMaskGetSource && len(tables) > 1 {
 			return errors.Errorf("a _source read of %s is not supported when data masking is configured; name one index", quoteNames(tables))
+		}
+		for _, schema := range schemas {
+			if refusal := predicateRefusal(analysis.PredicateFields, schema); refusal != "" {
+				return &errPredicateRefusal{message: refusal}
+			}
+		}
+		if slices.ContainsFunc(analysis.SortFields, func(keys []string) bool { return slices.Contains(keys, "_script") }) {
+			return &errPredicateRefusal{message: fmt.Sprintf("the values of a script sort %v; sort by fields", esanalysis.ErrUnmaskable)}
 		}
 	}
 	return nil
@@ -1178,25 +1190,14 @@ func (t *elasticsearchTables) maskResults(spans []*parserbase.QuerySpan, results
 			continue
 		}
 		tables, _ := esanalysis.ResolveTables(analysis.Targets, analysis.ExpandsHidden, t.metadata)
-		refusal := ""
-		for _, schema := range t.maskedSchemas(tables) {
-			if refusal = predicateRefusal(analysis.PredicateFields, schema); refusal != "" {
-				break
-			}
-		}
-		if refusal == "" {
-			err := maskElasticsearchResult(result, analysis, tables, t, semanticTypeToMaskerMap)
-			var unresolved *errElasticsearchUnresolvedIndex
-			if errors.As(err, &unresolved) || errors.Is(err, esanalysis.ErrUnmaskable) {
-				refusal = err.Error()
-			} else if err != nil {
-				return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to mask ES response"))
-			}
-		}
-		if refusal != "" {
-			result.Error = refusal
+		err := maskElasticsearchResult(result, analysis, tables, t, semanticTypeToMaskerMap)
+		var unresolved *errElasticsearchUnresolvedIndex
+		if errors.As(err, &unresolved) || errors.Is(err, esanalysis.ErrUnmaskable) {
+			result.Error = err.Error()
 			result.Rows = nil
 			result.RowsCount = 0
+		} else if err != nil {
+			return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to mask ES response"))
 		}
 	}
 	return nil
