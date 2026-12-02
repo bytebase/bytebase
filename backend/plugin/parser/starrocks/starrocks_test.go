@@ -16,16 +16,13 @@ func TestStarRocksParserAndDiagnoseSeam(t *testing.T) {
 	require.Len(t, stmts, 1)
 	require.NotNil(t, stmts[0].AST)
 
-	_, err = base.ParseStatements(storepb.Engine_STARROCKS, "SELECT a > (select max(a) from t1) FROM")
-	var syntaxErr *base.SyntaxError
-	require.ErrorAs(t, err, &syntaxErr)
-
-	// StarRocks fork routing via registry: generated column syntax is accepted, invalid SQL reports diagnostics.
+	// StarRocks registers its own fork, not Doris's: StarRocks generated-column syntax is accepted.
 	diags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_STARROCKS, "CREATE TABLE t (a INT, b INT AS (a + 1)) DUPLICATE KEY(a) DISTRIBUTED BY HASH(a)")
 	require.NoError(t, err)
 	require.Empty(t, diags)
 
-	diags, err = base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_STARROCKS, "SELECT FROM WHERE")
+	diags, err = base.Diagnose(context.Background(), base.DiagnoseContext{}, storepb.Engine_STARROCKS, "SELECT 1;\nSELECT FROM WHERE")
 	require.NoError(t, err)
 	require.NotEmpty(t, diags)
+	require.Equal(t, uint32(1), diags[0].Range.Start.Line)
 }

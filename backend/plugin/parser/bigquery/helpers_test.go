@@ -35,11 +35,6 @@ func buildMockDatabaseMetadataGetter(engine storepb.Engine, databaseMetadata []*
 		}
 }
 
-// defaultSchemaTables wraps tables into a single default ("") schema.
-func defaultSchemaTables(tables ...*metadatapb.TableMetadata) []*metadatapb.SchemaMetadata {
-	return []*metadatapb.SchemaMetadata{{Name: "", Tables: tables}}
-}
-
 // sourcesOf renders a result's source columns as sorted "[schema.]table.column"
 // strings for compact assertions.
 func sourcesOf(r base.QuerySpanResult) []string {

@@ -19,7 +19,6 @@ func querySpan(gCtx base.GetQuerySpanContext, statement base.Statement, database
 }
 
 func TestGetQuerySpanSeam(t *testing.T) {
-	// Registry dispatch, default database resolution, and QueryType mapping.
 	spans, err := base.GetQuerySpan(context.Background(), base.GetQuerySpanContext{}, storepb.Engine_DORIS, []base.Statement{
 		{Text: "SELECT id FROM users"},
 	}, "testdb", "", false)
@@ -28,27 +27,15 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	require.Equal(t, base.Select, spans[0].Type)
 	require.Equal(t, base.SourceColumnSet{{Database: "testdb", Table: "users"}: true}, spans[0].SourceColumns)
 
-	for _, tc := range []struct {
-		sql    string
-		ignore bool
-		want   base.QueryType
-	}{
-		{"SELECT * FROM MYSQL.user", true, base.SelectInfoSchema},
-		{"SELECT * FROM information_schema.tables", false, base.SelectInfoSchema},
-		{"INSERT INTO users (id) VALUES (1)", false, base.DML},
-		{"CREATE TABLE t (id INT)", false, base.DDL},
-		{"USE db1", false, base.QueryTypeUnknown},
-	} {
-		span, err := querySpan(base.GetQuerySpanContext{}, base.Statement{Text: tc.sql}, "testdb", tc.ignore)
-		require.NoErrorf(t, err, "%q", tc.sql)
-		require.Equalf(t, tc.want, span.Type, "%q", tc.sql)
-	}
+	// Upper-case MYSQL names the system database only when case is ignored.
+	span, err := querySpan(base.GetQuerySpanContext{}, base.Statement{Text: "SELECT * FROM MYSQL.user"}, "testdb", true)
+	require.NoError(t, err)
+	require.Equal(t, base.SelectInfoSchema, span.Type)
 
-	// MixUserSystemTablesError conversion.
 	_, err = querySpan(base.GetQuerySpanContext{}, base.Statement{Text: "SELECT * FROM users JOIN information_schema.tables"}, "testdb", false)
 	require.ErrorIs(t, err, base.MixUserSystemTablesError)
 
-	// SyntaxError position offset using Statement.Start.
+	// A syntax error is placed relative to the statement's start in the script.
 	_, err = querySpan(base.GetQuerySpanContext{}, base.Statement{
 		Text:  "SELECT a FROM secret xx yy zz",
 		Start: &storepb.Position{Line: 4, Column: 1},

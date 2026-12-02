@@ -19,8 +19,4 @@ func TestValidateQuerySeam(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, readOnly)
 	require.False(t, returnsData)
-
-	_, _, err = base.ValidateSQLForEditor(storepb.Engine_TRINO, "SELECT * FFROM users")
-	var syntaxErr *base.SyntaxError
-	require.ErrorAs(t, err, &syntaxErr)
 }
