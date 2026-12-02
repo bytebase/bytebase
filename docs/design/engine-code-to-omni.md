@@ -1,12 +1,12 @@
 # Engine code moves to omni
 
-2026-11-12 · Implemented (updated 2026-11-24)
+2026-11-12 · Implemented (updated 2026-12-02)
 
 Defines which code under `backend/plugin` belongs in omni, the contracts that keep the two
 repositories apart, and the boundary established across all four migration phases. Originally
 proposed on `main` at `fb411c9453` (~195k non-test Go lines under `backend/plugin`); "today" in
-this document reflects the completed migration (omni pin `8dc5a3627452`, ~10.9k non-test Go lines
-across 108 files).
+this document reflects the completed migration (omni pin `1e258859b3df`, ~10.4k non-test Go lines
+across 107 files).
 
 ## Problem
 
@@ -37,19 +37,19 @@ lines of engine-specific code under `backend/plugin` (advisor 58k, parser 63k, s
   defaults) slip past Bytebase CI.
 
 All four phases of this migration have now landed, shrinking `backend/plugin/{advisor,parser,schema,db}`
-from ~195k to ~10.9k non-test Go lines of thin adapters and product glue. This document records
+from ~195k to ~10.4k non-test Go lines of thin adapters and product glue. This document records
 the boundary as implemented and the conventions that keep it clean.
 
 ## Where the boundary stands today
 
 Non-test Go footprint under `backend/plugin`:
 
-- `backend/plugin/advisor`: 22 files, 2,563 lines (down from ~58k)
-- `backend/plugin/parser`: 40 files, 2,529 lines (down from ~63k; includes `parser/base` at
-  1,890 lines across 15 files plus the engine adapter packages)
-- `backend/plugin/schema`: 8 files, 878 lines (down from ~35k; one package, with the
+- `backend/plugin/advisor`: 21 files, 2,097 lines (down from ~58k)
+- `backend/plugin/parser`: 40 files, 2,539 lines (down from ~63k; includes `parser/base` at
+  1,900 lines across 15 files plus the engine adapter packages)
+- `backend/plugin/schema`: 8 files, 857 lines (down from ~35k; one package, with the
   engine table in `engines.go`)
-- `backend/plugin/db`: 38 files, 4,942 lines (down from ~38k; includes `db/util` at 2,109 lines
+- `backend/plugin/db`: 38 files, 4,879 lines (down from ~38k; includes `db/util` at 2,046 lines
   across 8 files, `db/drivers` at 2,397 lines across 26 files, `db/transaction` at 35 lines, and
   root files)
 
@@ -77,8 +77,9 @@ and the engine table drive omni catalogs (`New`, `Exec`, `LoadMetadata`) using
   (`v1review.go`), the live rules (`v1review_live.go`), payload decoding,
   live-connection probing (`prober.go` over omni's `driver.Prober`), PostgreSQL SDL style/integrity wrappers
   (`advisor/pg/sdl_check.go`, `advisor/pg/sdl_integrity_check.go` delegating to
-  `omni/pg/analysis`), advice rendering, and 362 YAML parity fixtures under
-  `backend/plugin/advisor/*/test/*.yaml`. Callers remain
+  `omni/pg/analysis`), advice rendering, and 63 YAML seam fixtures under
+  `backend/plugin/advisor/*/test/*.yaml` that pin the adapter's wiring; the rule corpora run in omni's
+  `v1review` harness. Callers remain
   `backend/runner/plancheck/statement_advise_executor.go` and
   `backend/api/v1/release_service_check.go`.
 - V2: `omni/review` is the declared contract between Bytebase SQL Review V2 and omni's 8 engine
@@ -233,7 +234,7 @@ The contract style is the one `omni/review` already states:
 
 | before (`fb411c9453`, ~195k lines) | current state (~24.5k lines) |
 |---|---|
-| `advisor/<engine>` (~380 rule files, 58k lines) | one generic adapter over each engine's omni `v1review` `Engine` (10 engines, 2.6k lines total); judgment lives in `omni/<engine>/v1review` behind `omni/v1review` |
+| `advisor/<engine>` (~380 rule files, 58k lines) | one generic adapter over each engine's omni `v1review` `Engine` (10 engines, 2.1k lines total); judgment lives in `omni/<engine>/v1review` behind `omni/v1review` |
 | `advisor` root (registry, `sql_review.go`) | stays as V1's product shell (`v1review.go`, `v1review_live.go`, `prober.go`); deleted only if the review V2 track retires V1 |
 | `parser/<engine>` capability implementations (63k lines) | 24 engine packages (0.6k lines) that register their omni analysis `Engine` through `base.OmniEngine` for split, parse, statement types, statement ranges, diagnostics, read-only validation, explain and result limit (`omni/analysis/engine.go`), and still adapt completion, query span, changed resources and backup/restore themselves; a capability the contract cannot yet express (statement types aggregated as a unique set, a few engines' parse) stays registered from the package |
 | `parser/base` | stays: unified `Engine` capability registry (`base.Register`), `base.OmniEngine` (the one conversion of the omni analysis contract's types), generic `NodeAST[N]` wrapper, dispatch, product/LSP conversions; shared semantic types (`QueryType`, `StatementType`, `CandidateType`, `WalkThroughStatement`, `ResolvedSpan`, `ColumnResource`, span errors, `ExplainFormat`, etc.) live in `omni/analysis` and are used directly; `common/engine.go` derives autocomplete and prior-backup support from the registry (`HasCompleter`, `HasBackupGenerator`) |
@@ -241,7 +242,7 @@ The contract style is the one `omni/review` already states:
 | `schema` comparers, `differ.go` | deleted; replaced by omni catalog diff via the `schema/engines.go` table |
 | `db/<engine>`, `db/transaction`, `db/util` engine helpers (38k lines) | one package, `db/drivers` (4.5k lines total including `db/util`): a single `Driver` over `omni/<engine>/driver`, configured by one `spec` value per engine that maps the data source onto `omni/driver.Config` and states the engine's execute, query, and probe options; capabilities pass through to the omni driver via `db.As` |
 | `db` root, `db/util/aws.go`, `db/util/ssh.go`, `db/util/ssl.go` | stay: registry dispatch, `storepb.DataSource` → `omni/driver.Config` translation, IAM/RDS auth, Cloud SQL dialers, SSH tunnels, TLS material resolution, proto result and task-run log conversion |
-| YAML corpora, golden fixtures for the above | analysis, completion, schema, and driver corpora live in omni under its gates; advisor YAML parity fixtures (362 files) remain in `backend/plugin/advisor/*/test/*.yaml` |
+| YAML corpora, golden fixtures for the above | analysis, completion, schema, and driver corpora live in omni under its gates; advisor rule corpora run in omni's `v1review` harness, and 63 YAML seam fixtures remain in `backend/plugin/advisor/*/test/*.yaml` |
 
 Shared omni contract surface (all five packages now in production):
 
@@ -277,8 +278,8 @@ matching omni's own fork rule.
 
 All 10 engines' V1 review rules (`bigquery`/`googlesql`, `mariadb`, `mssql`, `mysql`, `oceanbase`,
 `oracle`, `pg`, `redshift`, `snowflake`, `tidb`) now delegate judgment to `omni/<engine>/v1review`
-behind `omni/v1review`, shrinking `backend/plugin/advisor` from ~58k to 2.6k non-test Go lines
-across 22 files:
+behind `omni/v1review`, shrinking `backend/plugin/advisor` from ~58k to 2.1k non-test Go lines
+across 21 files:
 
 - Shared adapter plumbing is the one generic adapter in `backend/plugin/advisor/v1review.go`, with
   live rules in `v1review_live.go` and live-connection fact gathering behind
@@ -286,9 +287,9 @@ across 22 files:
   never cross the `omni/v1review` contract. Finding positions, messages, and codes come from each
   `omni/<engine>/v1review` `Engine`.
 - Each engine keeps a thin `rules.go` registration file (plus PostgreSQL's live-rule and SDL
-  rendering wrappers in `advisor/pg/{live_rules,sdl_check,sdl_integrity_check}.go`), while the 362
-  YAML parity fixtures remain under `backend/plugin/advisor/*/test/*.yaml` as the adapter parity
-  gate alongside omni's `<engine>/v1review` judgment tests.
+  rendering wrappers in `advisor/pg/{live_rules,sdl_check,sdl_integrity_check}.go`), while the rule
+  corpora run in omni's `v1review` harness and 63 YAML seam fixtures remain under
+  `backend/plugin/advisor/*/test/*.yaml` to pin the adapter's payload, metadata and live wiring.
 
 ### Phase 2 — query analysis (parser/`<engine>` → omni `<engine>/analysis`)
 
@@ -375,7 +376,7 @@ shrinking `backend/plugin/db` from ~38k to 4.9k non-test Go lines:
 - Driver behavior runs in omni's engine × version container matrix for sync goldens,
   result/type-mapping corpora, and driver-dependency bumps — catching the regression class where a
   bumped driver silently changes type names, per-request connection counts, or security defaults.
-- Bytebase keeps product tests at the seam: advisor YAML parity fixtures
+- Bytebase keeps product tests at the seam: advisor YAML seam fixtures
   (`backend/plugin/advisor/*/test/*.yaml`), registry dispatch / conversion / auth / TLS / SSH seam
   tests in `backend/plugin/{parser,schema,db}`, and workflow E2E tests (`backend/tests`, plancheck,
   reviewrun) against PostgreSQL and MySQL testcontainers (`backend/common/testcontainer/`).
