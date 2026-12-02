@@ -46,6 +46,9 @@ maskDocSource:
   - description: "masks _source column"
     input: '{"name":"Alice","email":"alice@example.com","contact":{"phone":"555-1234","city":"NYC"}}'
     want: '{"name":"Alice","email":"******","contact":{"phone":"******","city":"NYC"}}'
+  - description: "masks each object of an array an object field holds"
+    input: '{"name":"Alice","contact":[{"phone":"555-0001","city":"NYC"},{"phone":"555-0002"}]}'
+    want: '{"name":"Alice","contact":[{"phone":"******","city":"NYC"},{"phone":"******"}]}'
 
 maskGetSourceColumn:
   - description: "masks sensitive field"

@@ -582,12 +582,13 @@ func walkAndMaskJSONRecursive(data any, objectSchema *storepb.ObjectSchema, sema
 				return applyMaskerToJSONMember(data, m)
 			}
 		} else {
-			arrayKind := objectSchema.GetArrayKind()
-			// Quick return if there is no array kind in object schema.
-			if arrayKind == nil {
-				return data, nil
+			// A schema that is not an array's describes each item: an
+			// Elasticsearch field of any type, and a MongoDB or Cosmos DB field,
+			// may hold a list of its values.
+			childObjectSchema := objectSchema
+			if arrayKind := objectSchema.GetArrayKind(); arrayKind != nil {
+				childObjectSchema = arrayKind.GetKind()
 			}
-			childObjectSchema := arrayKind.GetKind()
 			if childObjectSchema == nil {
 				return data, nil
 			}
