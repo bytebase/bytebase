@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"regexp"
-	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -690,15 +688,6 @@ func getJSONMemberFromRowValue(rowValue *v1pb.RowValue) any {
 	return nil
 }
 
-// unmarshalKeepingNumbers decodes a response whose documents may be returned
-// unmasked, keeping each number's digits as a json.Number: a long past 2^53
-// read as a float64 would come back rounded.
-func unmarshalKeepingNumbers(text string, v any) error {
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.UseNumber()
-	return decoder.Decode(v)
-}
-
 func getRowValueFromJSONAtomicMember(data any) (result *v1pb.RowValue, ok bool) {
 	if data == nil {
 		return &v1pb.RowValue{
@@ -1071,87 +1060,14 @@ func newElasticsearchTables(metadata *metadatapb.DatabaseSchemaMetadata, config 
 	return t
 }
 
-// table returns the synced table an index name reads: the name itself, or the
-// data stream whose backing or failure-store index it is.
-func (t *elasticsearchTables) table(index string) (string, bool) {
-	if t.known[index] {
-		return index, true
-	}
-	rest, ok := strings.CutPrefix(index, ".ds-")
-	if !ok {
-		rest, ok = strings.CutPrefix(index, ".fs-")
-	}
-	if !ok {
-		return "", false
-	}
-	// .ds-<stream>-<yyyy.MM.dd>-<generation>, or .ds-<stream>-<generation>
-	// before Elasticsearch 7.11.
-	i := strings.LastIndexByte(rest, '-')
-	if i < 0 || !isDigits(rest[i+1:]) {
-		return "", false
-	}
-	rest = rest[:i]
-	if j := strings.LastIndexByte(rest, '-'); j >= 0 && backingIndexDate.MatchString(rest[j+1:]) && t.known[rest[:j]] {
-		return rest[:j], true
-	}
-	if t.known[rest] {
-		return rest, true
-	}
-	return "", false
-}
-
-var backingIndexDate = regexp.MustCompile(`^\d{4}\.\d{2}\.\d{2}$`)
-
-func isDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 // schemaOf returns the masking schema of the table an index name reads, nil
 // when that table has none, and false when the name reads no synced table.
 func (t *elasticsearchTables) schemaOf(index string) (*storepb.ObjectSchema, bool) {
-	table, ok := t.table(index)
+	table, ok := esanalysis.IndexTable(index, func(name string) bool { return t.known[name] })
 	if !ok {
 		return nil, false
 	}
 	return t.masked[table], true
-}
-
-// resolve returns the synced tables a request reads and the target names it
-// cannot place: an index, alias or data stream created since the last sync, a
-// remote or date-math name, or a wildcard that may reach hidden indices.
-func (t *elasticsearchTables) resolve(analysis *esanalysis.RequestAnalysis) (tables, unresolved []string) {
-	for _, names := range analysis.Targets {
-		if len(names) == 0 && analysis.ExpandsHidden {
-			unresolved = append(unresolved, "_all")
-		}
-		for i, name := range names {
-			if i > 0 && strings.HasPrefix(name, "-") {
-				continue
-			}
-			wildcard := name == "_all" || strings.Contains(name, "*")
-			if wildcard && (analysis.ExpandsHidden || strings.HasPrefix(name, ".")) {
-				unresolved = append(unresolved, name)
-			}
-		}
-	}
-	for _, name := range esanalysis.ExpandIndices(analysis.Targets, t.metadata) {
-		if table, ok := t.table(name); ok {
-			tables = append(tables, table)
-		} else {
-			unresolved = append(unresolved, name)
-		}
-	}
-	slices.Sort(tables)
-	slices.Sort(unresolved)
-	return slices.Compact(tables), slices.Compact(unresolved)
 }
 
 // maskedSchemas returns the masking schemas of the tables given.
@@ -1178,7 +1094,7 @@ func (t *elasticsearchTables) checkRequests(spans []*parserbase.QuerySpan) error
 		if analysis == nil || analysis.API == esanalysis.APIUnsupported {
 			continue
 		}
-		tables, unresolved := t.resolve(analysis)
+		tables, unresolved := esanalysis.ResolveTables(analysis.Targets, analysis.ExpandsHidden, t.metadata)
 		if len(unresolved) > 0 {
 			return errors.Errorf("cannot tell which indices %s read when data masking is configured; name synced indices, aliases or data streams, or sync the database", quoteNames(unresolved))
 		}
@@ -1203,10 +1119,6 @@ func quoteNames(names []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// elasticsearchIndexLookup returns the masking schema for the index a hit or
-// document names (nil when it has none), and false when it reads no synced table.
-type elasticsearchIndexLookup func(index string) (*storepb.ObjectSchema, bool)
-
 // errElasticsearchUnresolvedIndex reports a hit or document from an index the
 // sync did not store; its result is refused rather than returned unmasked.
 type errElasticsearchUnresolvedIndex struct {
@@ -1215,20 +1127,6 @@ type errElasticsearchUnresolvedIndex struct {
 
 func (e *errElasticsearchUnresolvedIndex) Error() string {
 	return fmt.Sprintf("the result holds documents of index %q, which is not synced, and data masking is configured; sync the database and run the query again", e.index)
-}
-
-func hitSchema(doc map[string]any, lookup elasticsearchIndexLookup) (*storepb.ObjectSchema, error) {
-	// Elasticsearch names the index of every hit and document; one that names
-	// none looks up "", which no synced table is.
-	index, isString := doc["_index"].(string)
-	if !isString {
-		index = ""
-	}
-	schema, ok := lookup(index)
-	if !ok {
-		return nil, &errElasticsearchUnresolvedIndex{index: index}
-	}
-	return schema, nil
 }
 
 func (*elasticsearchMasker) maskResults(
@@ -1259,7 +1157,7 @@ func (t *elasticsearchTables) maskResults(spans []*parserbase.QuerySpan, results
 		if analysis == nil || analysis.API == esanalysis.APIUnsupported || analysis.API == esanalysis.APIBlocked {
 			continue
 		}
-		tables, _ := t.resolve(analysis)
+		tables, _ := esanalysis.ResolveTables(analysis.Targets, analysis.ExpandsHidden, t.metadata)
 		refusal := ""
 		for _, schema := range t.maskedSchemas(tables) {
 			if refusal = predicateRefusal(spans[i], schema); refusal != "" {
@@ -1288,14 +1186,62 @@ func (t *elasticsearchTables) maskResults(spans []*parserbase.QuerySpan, results
 // masked by the schema of the index it names in _index; a _source read names
 // none, so it takes the one table its target resolves to.
 func maskElasticsearchResult(result *v1pb.QueryResult, analysis *esanalysis.RequestAnalysis, tables []string, t *elasticsearchTables, semanticTypeToMaskerMap map[string]masker.Masker) error {
-	lookup := t.schemaOf
+	if analysis.API == esanalysis.APIMaskGetSource {
+		return maskElasticsearchGetSource(result, tables, t, semanticTypeToMaskerMap)
+	}
+	maskers := func(index string) (esanalysis.DocumentMasker, error) {
+		schema, ok := t.schemaOf(index)
+		if !ok {
+			return nil, &errElasticsearchUnresolvedIndex{index: index}
+		}
+		if schema == nil {
+			return nil, nil
+		}
+		return &elasticsearchDocument{schema: schema, maskers: semanticTypeToMaskerMap}, nil
+	}
 	for _, row := range result.Rows {
-		docIndex := ""
-		for colIdx, colName := range result.ColumnNames {
-			if colName == "_index" && colIdx < len(row.Values) {
-				_ = json.Unmarshal([]byte(row.Values[colIdx].GetStringValue()), &docIndex)
+		values := make([]string, len(row.Values))
+		for i, value := range row.Values {
+			values[i] = value.GetStringValue()
+		}
+		if err := esanalysis.MaskResponse(analysis.API, result.ColumnNames, values, analysis.SortFields, maskers); err != nil {
+			return err
+		}
+		for i, value := range values {
+			if value != row.Values[i].GetStringValue() {
+				row.Values[i] = &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: value}}
 			}
 		}
+	}
+	return nil
+}
+
+// elasticsearchDocument masks the documents of one index by its schema.
+type elasticsearchDocument struct {
+	schema  *storepb.ObjectSchema
+	maskers map[string]masker.Masker
+}
+
+func (d *elasticsearchDocument) Source(source any) (any, error) {
+	return walkAndMaskJSONRecursive(source, d.schema, d.maskers)
+}
+
+func (d *elasticsearchDocument) Field(path string, value any) (any, error) {
+	semanticType := lookupSemanticTypeByDotPath(path, d.schema)
+	if semanticType == "" {
+		return value, nil
+	}
+	m, ok := d.maskers[semanticType]
+	if !ok {
+		return value, nil
+	}
+	return applyMaskerToData(value, m)
+}
+
+// maskElasticsearchGetSource masks a _source read, whose columns are the
+// document's top-level fields.
+func maskElasticsearchGetSource(result *v1pb.QueryResult, tables []string, t *elasticsearchTables, semanticTypeToMaskerMap map[string]masker.Masker) error {
+	for _, row := range result.Rows {
 		for colIdx, colName := range result.ColumnNames {
 			if colIdx >= len(row.Values) {
 				break
@@ -1304,53 +1250,18 @@ func maskElasticsearchResult(result *v1pb.QueryResult, analysis *esanalysis.Requ
 			if value == "" {
 				continue
 			}
-
-			var maskedValue string
-			var err error
-			switch analysis.API {
-			case esanalysis.APIMaskSearch:
-				switch colName {
-				case "hits":
-					maskedValue, err = maskElasticsearchHitsColumn(value, analysis.SortFields, lookup, semanticTypeToMaskerMap)
-				case "responses":
-					maskedValue, err = maskElasticsearchMSearchResponses(value, analysis.SortFields, lookup, semanticTypeToMaskerMap)
-				default:
-					continue
-				}
-			case esanalysis.APIMaskGetDoc, esanalysis.APIMaskExplain:
-				if colName != "_source" {
-					continue
-				}
-				schema, ok := lookup(docIndex)
-				if !ok {
-					return &errElasticsearchUnresolvedIndex{index: docIndex}
-				}
-				maskedValue, err = maskDocumentString(value, schema, semanticTypeToMaskerMap)
-			case esanalysis.APIMaskGetSource:
-				schemas := t.maskedSchemas(tables)
-				if len(schemas) == 0 {
-					continue
-				}
-				if len(tables) != 1 {
-					return errors.Errorf("a _source read of %s cannot be masked", quoteNames(tables))
-				}
-				maskedValue, err = maskElasticsearchGetSourceColumn(colName, value, schemas[0], semanticTypeToMaskerMap)
-			case esanalysis.APIMaskMGet:
-				if colName != "docs" {
-					continue
-				}
-				maskedValue, err = maskElasticsearchMGetSource(value, lookup, semanticTypeToMaskerMap)
-			default:
+			schemas := t.maskedSchemas(tables)
+			if len(schemas) == 0 {
 				continue
 			}
+			if len(tables) != 1 {
+				return errors.Errorf("a _source read of %s cannot be masked", quoteNames(tables))
+			}
+			maskedValue, err := maskElasticsearchGetSourceColumn(colName, value, schemas[0], semanticTypeToMaskerMap)
 			if err != nil {
 				return err
 			}
-			row.Values[colIdx] = &v1pb.RowValue{
-				Kind: &v1pb.RowValue_StringValue{
-					StringValue: maskedValue,
-				},
-			}
+			row.Values[colIdx] = &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: maskedValue}}
 		}
 	}
 	return nil
@@ -1397,216 +1308,6 @@ func lookupSemanticTypeByDotPath(dotPath string, objectSchema *storepb.ObjectSch
 	return ""
 }
 
-// maskElasticsearchHitFields masks the "fields" section of a hit.
-// Fields use dot-path keys with array values.
-func maskElasticsearchHitFields(hitMap map[string]any, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) error {
-	fieldsVal, ok := hitMap["fields"]
-	if !ok {
-		return nil
-	}
-	fieldsMap, ok := fieldsVal.(map[string]any)
-	if !ok {
-		return nil
-	}
-	for dotPath, values := range fieldsMap {
-		semanticType := lookupSemanticTypeByDotPath(dotPath, objectSchema)
-		if semanticType == "" {
-			continue
-		}
-		m, ok := semanticTypeToMasker[semanticType]
-		if !ok {
-			continue
-		}
-		arr, ok := values.([]any)
-		if !ok {
-			continue
-		}
-		for i, val := range arr {
-			masked, err := applyMaskerToData(val, m)
-			if err != nil {
-				return err
-			}
-			arr[i] = masked
-		}
-		fieldsMap[dotPath] = arr
-	}
-	hitMap["fields"] = fieldsMap
-	return nil
-}
-
-// maskElasticsearchHitHighlight masks the "highlight" section of a hit.
-// Highlight uses dot-path keys with array values (HTML fragment strings).
-func maskElasticsearchHitHighlight(hitMap map[string]any, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) error {
-	highlightVal, ok := hitMap["highlight"]
-	if !ok {
-		return nil
-	}
-	highlightMap, ok := highlightVal.(map[string]any)
-	if !ok {
-		return nil
-	}
-	for dotPath, values := range highlightMap {
-		semanticType := lookupSemanticTypeByDotPath(dotPath, objectSchema)
-		if semanticType == "" {
-			continue
-		}
-		m, ok := semanticTypeToMasker[semanticType]
-		if !ok {
-			continue
-		}
-		arr, ok := values.([]any)
-		if !ok {
-			continue
-		}
-		for i, val := range arr {
-			masked, err := applyMaskerToData(val, m)
-			if err != nil {
-				return err
-			}
-			arr[i] = masked
-		}
-		highlightMap[dotPath] = arr
-	}
-	hitMap["highlight"] = highlightMap
-	return nil
-}
-
-// maskElasticsearchHitSort masks the "sort" array of a hit based on the sort fields from the request.
-// sortFields is the ordered list of field names used in the sort clause (from request analysis).
-func maskElasticsearchHitSort(hitMap map[string]any, sortFields []string, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) error {
-	sortVal, ok := hitMap["sort"]
-	if !ok {
-		return nil
-	}
-	sortArr, ok := sortVal.([]any)
-	if !ok {
-		return nil
-	}
-	for i, val := range sortArr {
-		if i >= len(sortFields) {
-			break
-		}
-		fieldName := sortFields[i]
-		if fieldName == "" {
-			continue
-		}
-		semanticType := lookupSemanticTypeByDotPath(fieldName, objectSchema)
-		if semanticType == "" {
-			continue
-		}
-		m, ok := semanticTypeToMasker[semanticType]
-		if !ok {
-			continue
-		}
-		masked, err := applyMaskerToData(val, m)
-		if err != nil {
-			return err
-		}
-		sortArr[i] = masked
-	}
-	hitMap["sort"] = sortArr
-	return nil
-}
-
-// maskElasticsearchSingleHit masks _source, fields, highlight, sort, and inner_hits for a single hit.
-func maskElasticsearchSingleHit(hitMap map[string]any, sortFields []string, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) error {
-	if source, ok := hitMap["_source"].(map[string]any); ok {
-		masked, err := walkAndMaskJSONRecursive(source, objectSchema, semanticTypeToMasker)
-		if err != nil {
-			return err
-		}
-		hitMap["_source"] = masked
-	}
-	if err := maskElasticsearchHitFields(hitMap, objectSchema, semanticTypeToMasker); err != nil {
-		return err
-	}
-	if err := maskElasticsearchHitHighlight(hitMap, objectSchema, semanticTypeToMasker); err != nil {
-		return err
-	}
-	if err := maskElasticsearchHitSort(hitMap, sortFields, objectSchema, semanticTypeToMasker); err != nil {
-		return err
-	}
-	return maskElasticsearchHitInnerHits(hitMap, sortFields, objectSchema, semanticTypeToMasker)
-}
-
-// maskElasticsearchHitInnerHits masks the inner_hits section of a hit.
-// inner_hits.<name>.hits.hits[] has the same structure as outer hits,
-// so masking is applied recursively using the same ObjectSchema.
-func maskElasticsearchHitInnerHits(hitMap map[string]any, sortFields []string, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) error {
-	innerHitsVal, ok := hitMap["inner_hits"]
-	if !ok {
-		return nil
-	}
-	innerHitsMap, ok := innerHitsVal.(map[string]any)
-	if !ok {
-		return nil
-	}
-	for name, ihVal := range innerHitsMap {
-		if err := maskElasticsearchInnerHitGroup(name, ihVal, sortFields, objectSchema, semanticTypeToMasker); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// maskElasticsearchInnerHitGroup masks a single named inner_hits group (e.g. inner_hits.comments).
-func maskElasticsearchInnerHitGroup(name string, ihVal any, sortFields []string, objectSchema *storepb.ObjectSchema, semanticTypeToMasker map[string]masker.Masker) error {
-	ihObj, ok := ihVal.(map[string]any)
-	if !ok {
-		return nil
-	}
-	hitsVal, ok := ihObj["hits"]
-	if !ok {
-		return nil
-	}
-	hitsObj, ok := hitsVal.(map[string]any)
-	if !ok {
-		return nil
-	}
-	hitsArray, ok := hitsObj["hits"].([]any)
-	if !ok {
-		return nil
-	}
-	for i, innerHit := range hitsArray {
-		innerHitMap, ok := innerHit.(map[string]any)
-		if !ok {
-			continue
-		}
-		if err := maskElasticsearchSingleHit(innerHitMap, sortFields, objectSchema, semanticTypeToMasker); err != nil {
-			return errors.Wrapf(err, "failed to mask inner_hits.%s hit %d", name, i)
-		}
-		hitsArray[i] = innerHitMap
-	}
-	return nil
-}
-
-// maskElasticsearchHitsColumn masks _source, fields, highlight, sort, and inner_hits in each hit
-// within a hits column value. The hitsColumnJSON is the JSON string from the "hits" column,
-// e.g. {"total":{"value":1},"hits":[{"_source":{...},"fields":{...},"highlight":{...},"sort":[...]}]}.
-// sortFields is the ordered list of field names from the request's sort clause.
-func maskElasticsearchHitsColumn(hitsColumnJSON string, sortFields []string, lookup elasticsearchIndexLookup, semanticTypeToMasker map[string]masker.Masker) (string, error) {
-	var hitsObj map[string]any
-	if err := unmarshalKeepingNumbers(hitsColumnJSON, &hitsObj); err != nil {
-		return "", errors.Wrap(err, "failed to unmarshal hits column")
-	}
-
-	hitsArray, ok := hitsObj["hits"].([]any)
-	if !ok {
-		return hitsColumnJSON, nil
-	}
-
-	if err := maskElasticsearchHits(hitsArray, sortFields, lookup, semanticTypeToMasker); err != nil {
-		return "", err
-	}
-	hitsObj["hits"] = hitsArray
-
-	out, err := json.Marshal(hitsObj)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to marshal masked hits column")
-	}
-	return string(out), nil
-}
-
 // maskElasticsearchGetSourceColumn masks a single field value from a GET _source response.
 // In _source responses, each top-level document field becomes a separate column.
 // fieldName is the column name (= field name), valueJSON is the marshaled value.
@@ -1636,103 +1337,6 @@ func maskElasticsearchGetSourceColumn(fieldName, valueJSON string, objectSchema 
 		return "", errors.Wrapf(err, "failed to marshal masked field %q", fieldName)
 	}
 	return string(out), nil
-}
-
-// maskElasticsearchMGetSource masks _source in each doc within a _mget response.
-// The docsColumnJSON is the JSON string from the "docs" column.
-func maskElasticsearchMGetSource(docsColumnJSON string, lookup elasticsearchIndexLookup, semanticTypeToMasker map[string]masker.Masker) (string, error) {
-	var docs []any
-	if err := unmarshalKeepingNumbers(docsColumnJSON, &docs); err != nil {
-		return "", errors.Wrap(err, "failed to unmarshal docs column")
-	}
-
-	for i, doc := range docs {
-		docMap, ok := doc.(map[string]any)
-		if !ok {
-			continue
-		}
-		source, ok := docMap["_source"].(map[string]any)
-		if !ok {
-			continue
-		}
-		objectSchema, err := hitSchema(docMap, lookup)
-		if err != nil {
-			return "", err
-		}
-		masked, err := walkAndMaskJSONRecursive(source, objectSchema, semanticTypeToMasker)
-		if err != nil {
-			return "", errors.Wrapf(err, "failed to mask _source in doc %d", i)
-		}
-		docMap["_source"] = masked
-	}
-
-	out, err := json.Marshal(docs)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to marshal masked docs column")
-	}
-	return string(out), nil
-}
-
-// maskElasticsearchMSearchResponses masks the "responses" column from a _msearch response.
-// Each element in the responses array is a full search response with hits.
-func maskElasticsearchMSearchResponses(responsesColumnJSON string, sortFields []string, lookup elasticsearchIndexLookup, semanticTypeToMasker map[string]masker.Masker) (string, error) {
-	var responses []any
-	if err := unmarshalKeepingNumbers(responsesColumnJSON, &responses); err != nil {
-		return "", errors.Wrap(err, "failed to unmarshal responses column")
-	}
-
-	for _, resp := range responses {
-		respMap, ok := resp.(map[string]any)
-		if !ok {
-			continue
-		}
-		if err := maskElasticsearchMSearchSingleResponse(respMap, sortFields, lookup, semanticTypeToMasker); err != nil {
-			return "", err
-		}
-	}
-
-	out, err := json.Marshal(responses)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to marshal masked responses column")
-	}
-	return string(out), nil
-}
-
-// maskElasticsearchMSearchSingleResponse masks the hits in a single _msearch response element.
-func maskElasticsearchMSearchSingleResponse(respMap map[string]any, sortFields []string, lookup elasticsearchIndexLookup, semanticTypeToMasker map[string]masker.Masker) error {
-	hitsObj, ok := respMap["hits"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	hitsArray, ok := hitsObj["hits"].([]any)
-	if !ok {
-		return nil
-	}
-	return maskElasticsearchHits(hitsArray, sortFields, lookup, semanticTypeToMasker)
-}
-
-// maskElasticsearchHits masks each hit by the schema of the index it names in
-// _index, so a search over several indices, an alias or a data stream masks
-// every hit by its own table.
-func maskElasticsearchHits(hitsArray []any, sortFields []string, lookup elasticsearchIndexLookup, semanticTypeToMasker map[string]masker.Masker) error {
-	for i, hit := range hitsArray {
-		hitMap, ok := hit.(map[string]any)
-		if !ok {
-			continue
-		}
-		objectSchema, err := hitSchema(hitMap, lookup)
-		if err != nil {
-			return err
-		}
-		if objectSchema == nil {
-			continue
-		}
-		if err := maskElasticsearchSingleHit(hitMap, sortFields, objectSchema, semanticTypeToMasker); err != nil {
-			return errors.Wrapf(err, "failed to mask hit %d", i)
-		}
-		hitsArray[i] = hitMap
-	}
-	return nil
 }
 
 // checkElasticsearchRequestBlocked returns an error if the request must be blocked
