@@ -95,9 +95,7 @@ func (v *V1[N]) advisor(rule v1review.Rule[N]) Func {
 			DBSchema:            checkCtx.DBSchema,
 			ObjectCaseSensitive: checkCtx.IsObjectCaseSensitive,
 			CurrentDatabase:     checkCtx.CurrentDatabase,
-			SearchPath: func() []string {
-				return model.NewDatabaseMetadata(checkCtx.DBSchema, nil, nil, checkCtx.DBType, checkCtx.IsObjectCaseSensitive).GetSearchPathForCurrentUser(checkCtx.SessionUser)
-			},
+			SessionUser:         checkCtx.SessionUser,
 		}
 		if priorBackup {
 			in.PriorBackup = priorBackupFacts(ctx, checkCtx)
