@@ -17,6 +17,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
 // testIdleTimeout is long enough that a request sent right after another one
@@ -213,7 +214,7 @@ func (h *holdTool) waitStarted(t *testing.T) {
 // formTestWrite is the write the form tool asks the user to confirm.
 type formTestWrite struct{}
 
-func (formTestWrite) confirmedProcedure() string { return "/bytebase.v1.TestService/Write" }
+func (formTestWrite) confirmedProcedure() string { return v1connect.IssueServiceApproveIssueProcedure }
 func (formTestWrite) confirmedResource() string  { return "test" }
 
 // addFormTool adds a tool that asks to confirm a write the way the write tools
@@ -223,7 +224,7 @@ func addFormTool(t *testing.T, s *Server) {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{Name: formToolName, Description: "Asks to confirm a write."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			return s.askToConfirm(ctx, formTestWrite{}, []byte("digest"), "Make the test write?",
-				confirmChoice{action: "Make it"}), nil, nil
+				confirmChoice{action: "Make it"}, unaskedWrite{}), nil, nil
 		})
 }
 

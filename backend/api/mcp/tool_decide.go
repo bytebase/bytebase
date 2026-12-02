@@ -13,13 +13,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
-	spb "google.golang.org/genproto/googleapis/rpc/status"
-	"google.golang.org/grpc/codes"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/audit"
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -106,13 +103,13 @@ func (s *Server) handleDecideIssue(ctx context.Context, req *mcp.CallToolRequest
 	}
 	link := s.issueLink(ctx, decision.issue)
 
-	if !canShowConfirmation(req) {
-		return formatToolError(&toolError{
-			Code: "CONFIRMATION_UNAVAILABLE",
-			Message: fmt.Sprintf("this MCP client cannot show the confirmation form decide_issue needs, so %s was not %s and nothing changed",
-				decision.issue, decision.pastTense()),
-			Suggestion: "decide the issue signed in to the Bytebase console: " + link,
-		}), nil, nil
+	unasked := unaskedWrite{
+		tool:      "decide_issue",
+		notDone:   fmt.Sprintf("%s was not %s and nothing changed", decision.issue, decision.pastTense()),
+		inConsole: "decide the issue signed in to the Bytebase console: " + link,
+	}
+	if refused := s.refuseWithoutForm(ctx, req, decision, unasked); refused != nil {
+		return refused, nil, nil
 	}
 
 	// Read on both rounds, so a type this tool does not decide is refused before
@@ -149,7 +146,7 @@ func (s *Server) handleDecideIssue(ctx context.Context, req *mcp.CallToolRequest
 	if view.Comment != "" {
 		choice.description = fmt.Sprintf("Comment: %q", view.Comment)
 	}
-	return s.askToConfirm(ctx, decision, digest, message, choice), nil, nil
+	return s.askToConfirm(ctx, decision, digest, message, choice, unasked), nil, nil
 }
 
 func parseIssueDecision(input DecideIssueInput) (*issueDecision, error) {
@@ -205,21 +202,8 @@ func refuseIssueType(issue issueView, decision *issueDecision, link string) *too
 // itself. The refusal comes before any decision request, so no connect
 // interceptor sees it.
 func (s *Server) recordRefusedDecision(ctx context.Context, decision *issueDecision, reason string) {
-	delegated, _ := getDelegatedIdentity(ctx)
-	row := &storepb.AuditLog{
-		Parent:          common.FormatProject(decision.project),
-		Method:          decision.procedure,
-		Resource:        decision.issue,
-		User:            common.FormatUserEmail(getUserEmail(ctx)),
-		Status:          &spb.Status{Code: int32(codes.PermissionDenied), Message: reason},
-		RequestMetadata: &storepb.RequestMetadata{CallerIp: getCallerIP(ctx)},
-		McpDelegation: &storepb.MCPDelegation{
-			Scope:         delegated.Scope,
-			Resource:      delegated.Resource,
-			ClientId:      delegated.ClientID,
-			CorrelationId: delegated.CorrelationID,
-		},
-	}
+	row := s.refusedWriteRow(ctx, decision, reason)
+	row.Parent = common.FormatProject(decision.project)
 	audit.RecordOutOfBandAudit(ctx, s.store, s.profile.RuntimeEnableAuditLogStdout.Load(), getWorkspaceID(ctx), row)
 }
 

@@ -75,6 +75,9 @@ func (c *identityCreation) confirmedResource() string {
 	return common.FormatWorkloadIdentityEmail(c.email)
 }
 
+// auditedResource is the create's parent, as the audit interceptor names it.
+func (c *identityCreation) auditedResource() string { return common.FormatProject(c.projectID) }
+
 func (c *identityCreation) config() *v1pb.WorkloadIdentityConfig {
 	return c.request.GetWorkloadIdentity().GetWorkloadIdentityConfig()
 }
@@ -112,12 +115,13 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 		return formatToolError(err), nil, nil
 	}
 	change.fill()
-	if !canShowConfirmation(req) {
-		return formatToolError(&toolError{
-			Code:       "CONFIRMATION_UNAVAILABLE",
-			Message:    "this MCP client cannot show the confirmation form administer_workspace needs, so no workload identity was created",
-			Suggestion: "create it signed in to the Bytebase console: " + link,
-		}), nil, nil
+	unasked := unaskedWrite{
+		tool:      "administer_workspace",
+		notDone:   "no workload identity was created",
+		inConsole: "create it signed in to the Bytebase console: " + link,
+	}
+	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
+		return refused, nil, nil
 	}
 	// Read on both rounds: an answer is acted on only while the grant the form
 	// promises can be made.
@@ -129,7 +133,7 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 		return formatToolError(err), nil, nil
 	}
 	digest := adminFormDigest(form, change.request)
-	if result := s.confirmAdminChange(ctx, req, change, digest, form, creationSubject{nothing: "no workload identity was created", verb: "Create identity"}, "this request and its form"); result != nil {
+	if result := s.confirmAdminChange(ctx, req, change, digest, form, creationSubject{nothing: "no workload identity was created", verb: "Create identity"}, unasked, "this request and its form"); result != nil {
 		return result, nil, nil
 	}
 

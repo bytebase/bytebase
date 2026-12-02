@@ -1,12 +1,20 @@
 package auth
 
-import storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+)
 
 // MCPCeilingVerdict is what a read of a workspace's MCP capability ceiling
 // means to a caller deciding whether to proceed. Every reader of the setting
 // decides from it — the consent, the token endpoint, the /mcp connection gate,
-// the per-request gate, and the MCP info read — so no two can disagree about a
-// workspace. Every door but the info read says so with Refusal; that one
+// the per-request gate, the tools that ask the user to confirm a write, and the
+// MCP info read — so no two can disagree about a workspace. Every door but the info read says so with Refusal; that one
 // answers the policy verdicts in its response body and keeps Refusal for the
 // outage (BOT-106).
 type MCPCeilingVerdict int
@@ -102,4 +110,92 @@ func (v MCPCeilingVerdict) Heading() string {
 	default:
 		return ""
 	}
+}
+
+// mcpServingClasses is the ceiling: which method classes each stored capability
+// serves. RefuseMCPMethodByCeiling evaluates it, and the lint in
+// backend/api/v1/mcp_gate_test.go holds the annotations against it: a second
+// table would let the lint stay green while the runtime rules drifted away.
+//
+// It is keyed on the STORE enum because that is what a workspace's setting row
+// holds and what the gate reads back; TestMCPCapabilityEnumsAgree pins the v1
+// enum the settings API writes against it, so the two cannot drift apart.
+//
+// DISABLED serves nothing. It is here rather than omitted because a missing key
+// and an empty list mean different things to the gate: an empty list is a mode
+// that decided to serve nothing, a missing key is a mode nobody decided about,
+// and only the first may reach a caller as an ordinary denial.
+var mcpServingClasses = map[storepb.MCPSetting_Capability][]v1pb.MCPMethodClass{
+	storepb.MCPSetting_DISABLED:   {},
+	storepb.MCPSetting_READ_ONLY:  {v1pb.MCPMethodClass_READ},
+	storepb.MCPSetting_READ_WRITE: {v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE},
+}
+
+// MCPServingClasses returns the serving table, for the lint that holds every
+// annotated class against it.
+func MCPServingClasses() map[storepb.MCPSetting_Capability][]v1pb.MCPMethodClass {
+	return maps.Clone(mcpServingClasses)
+}
+
+// MCPCeilingRefusal is why a workspace's ceiling does not serve a method.
+type MCPCeilingRefusal struct {
+	// Verdict is what the read of the ceiling meant. It is MCPCeilingServes when
+	// the ceiling serves other classes than the method's.
+	Verdict MCPCeilingVerdict
+	// Reason is the sentence the caller is told, lowercase past the procedure
+	// and unterminated.
+	Reason string
+}
+
+// IsPolicy reports whether the refusal is a decision about the workspace, which
+// is what makes it an audited outcome. The other kind is an outage a retry may
+// fix.
+func (r *MCPCeilingRefusal) IsPolicy() bool {
+	return r.Verdict != MCPCeilingUnavailable
+}
+
+// RefuseMCPMethodByCeiling holds a method's class against a read of the
+// workspace's ceiling, and returns nil when the ceiling serves it. The
+// per-request gate enforces it; a tool that asks the user to confirm a write
+// reads it first, so both give one answer in one wording.
+//
+// DISABLED reaches the serving table, which holds an explicit empty list for it,
+// so a mode that serves nothing reads as an ordinary per-method denial naming
+// the class — the more useful answer at a per-method door than a
+// workspace-level sentence.
+func RefuseMCPMethodByCeiling(settings *storepb.MCPSetting, readErr error, procedure string, class v1pb.MCPMethodClass) *MCPCeilingRefusal {
+	verdict := ClassifyMCPCeiling(settings, readErr)
+	switch verdict {
+	case MCPCeilingServes, MCPCeilingDisabled:
+	default:
+		return &MCPCeilingRefusal{Verdict: verdict, Reason: fmt.Sprintf("%s is refused: %s", procedure, verdict.Refusal())}
+	}
+	served, known := mcpServingClasses[settings.Capability]
+	if !known {
+		// Unreachable: a capability no mode serves is MCPCeilingUnserved, which
+		// the switch above already refused. Kept because the serving table and
+		// the classifier are two statements of one rule, and this is what a
+		// caller gets if they ever part company.
+		return &MCPCeilingRefusal{Verdict: MCPCeilingUnserved, Reason: fmt.Sprintf("%s is refused: %s", procedure, MCPCeilingUnserved.Refusal())}
+	}
+	if slices.Contains(served, class) {
+		return nil
+	}
+	return &MCPCeilingRefusal{Verdict: verdict, Reason: fmt.Sprintf(
+		"%s is a %v method and this workspace's MCP capability ceiling is %v, which serves %s. "+
+			"Ask a workspace admin to raise the MCP ceiling under %s, "+
+			"or perform this action signed in to the Bytebase console instead",
+		procedure, class, settings.Capability, describeServedClasses(served), MCPCeilingLocation)}
+}
+
+// describeServedClasses renders a mode's serving list for a denial message.
+func describeServedClasses(served []v1pb.MCPMethodClass) string {
+	if len(served) == 0 {
+		return "no method"
+	}
+	names := make([]string, 0, len(served))
+	for _, class := range served {
+		names = append(names, class.String())
+	}
+	return strings.Join(names, " and ") + " methods"
 }

@@ -514,9 +514,8 @@ func getAuthContext(fullMethod string) (*common.AuthContext, error) {
 // and the MCP OpenAPI index declines to advertise on it — and they must not
 // disagree about which methods an agent is offered.
 //
-// It is a predicate rather than a copy of the serving table: the table lives in
-// backend/api/v1 with the code that evaluates it, and
-// TestLintRefusedClassesMatchTheServingTable holds this function against it, so
+// It is a predicate rather than a copy of the serving table, mcpServingClasses,
+// and TestLintRefusedClassesMatchTheServingTable holds it against that table, so
 // adding a ceiling mode that serves a class cannot leave this stale.
 //
 // UNSPECIFIED counts as refused. The gate refuses an unclassified method, and

@@ -87,12 +87,13 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 	if err := change.check(link); err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if !canShowConfirmation(req) {
-		return formatToolError(&toolError{
-			Code:       "CONFIRMATION_UNAVAILABLE",
-			Message:    "this MCP client cannot show the confirmation form administer_workspace needs, so no instance was added",
-			Suggestion: "add it signed in to the Bytebase console: " + link,
-		}), nil, nil
+	unasked := unaskedWrite{
+		tool:      "administer_workspace",
+		notDone:   "no instance was added",
+		inConsole: "add it signed in to the Bytebase console: " + link,
+	}
+	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
+		return refused, nil, nil
 	}
 
 	// Read on both rounds: an answer is acted on only while the environment the
@@ -106,7 +107,7 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 		return formatToolError(err), nil, nil
 	}
 	digest := adminFormDigest(form, change.request)
-	if result := s.confirmAdminChange(ctx, req, change, digest, form, creationSubject{nothing: "no instance was added", verb: "Add instance"}, "this request and its form"); result != nil {
+	if result := s.confirmAdminChange(ctx, req, change, digest, form, creationSubject{nothing: "no instance was added", verb: "Add instance"}, unasked, "this request and its form"); result != nil {
 		return result, nil, nil
 	}
 
