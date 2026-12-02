@@ -162,7 +162,7 @@ type OmniAdapter struct {
 	sessionHolder
 
 	// WithInstanceMetadata controls whether SyncInstance populates Metadata
-	// (LowerCaseTableNames and Roles).
+	// (LowerCaseTableNames, CaseSensitiveDatabaseNames and Roles).
 	WithInstanceMetadata bool
 	// NotFoundResource, when non-empty (e.g. "database" or "dataset"), maps
 	// omnidriver.ErrNotFound from SyncDBSchema to common.NotFound.

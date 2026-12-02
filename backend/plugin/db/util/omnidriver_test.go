@@ -183,9 +183,10 @@ func TestOmniInstanceToMetadata(t *testing.T) {
 	validUntil := "2030-01-01"
 	attr := "SUPERUSER"
 	instance := &omnidriver.Instance{
-		Version:             "8.0.0",
-		LowerCaseTableNames: 1,
-		Databases:           []*metadatapb.DatabaseSchemaMetadata{{Name: "app"}},
+		Version:                    "8.0.0",
+		LowerCaseTableNames:        1,
+		CaseSensitiveDatabaseNames: true,
+		Databases:                  []*metadatapb.DatabaseSchemaMetadata{{Name: "app"}},
 		Roles: []*omnidriver.Role{
 			{Name: "admin", ConnectionLimit: &limit, ValidUntil: &validUntil, Attribute: &attr},
 		},
@@ -198,6 +199,7 @@ func TestOmniInstanceToMetadata(t *testing.T) {
 
 	withMeta := omniInstanceToMetadata(instance, true)
 	require.Equal(t, int32(1), withMeta.Metadata.GetMysqlLowerCaseTableNames())
+	require.True(t, withMeta.Metadata.GetCaseSensitiveDatabaseNames())
 	require.Len(t, withMeta.Metadata.GetRoles(), 1)
 	require.Equal(t, "admin", withMeta.Metadata.GetRoles()[0].GetName())
 	require.Equal(t, int32(10), withMeta.Metadata.GetRoles()[0].GetConnectionLimit())

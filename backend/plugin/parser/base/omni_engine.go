@@ -281,11 +281,12 @@ func omniQuerySpans(ctx context.Context, resolver omnianalysis.QuerySpanResolver
 		omniStatements = append(omniStatements, omnianalysis.QuerySpanStatement{Text: stmt.Text, Start: start})
 	}
 	spans, err := resolver.QuerySpans(ctx, omnianalysis.QuerySpanRequest{
-		Instance:            gCtx.InstanceID,
-		DefaultDatabase:     database,
-		DefaultSchema:       schema,
-		IgnoreCaseSensitive: ignoreCaseSensitive,
-		Catalog:             omniSpanCatalog(gCtx),
+		Instance:                   gCtx.InstanceID,
+		DefaultDatabase:            database,
+		DefaultSchema:              schema,
+		IgnoreCaseSensitive:        ignoreCaseSensitive,
+		CaseSensitiveDatabaseNames: gCtx.CaseSensitiveDatabaseNames,
+		Catalog:                    omniSpanCatalog(gCtx),
 	}, omniStatements)
 	if err != nil {
 		return nil, omniSpanError(err)
