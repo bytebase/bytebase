@@ -21,9 +21,11 @@ import {
 import { useTranslation } from "react-i18next";
 import { v4 as uuidv4 } from "uuid";
 import { router } from "@/app/router";
+import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
 import { ExprEditor, type OptionConfig } from "@/components/ExprEditor";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
+import { ProjectLabel } from "@/components/ProjectLabel";
 import {
   SemanticTypeOption,
   SemanticTypeSelect,
@@ -692,6 +694,9 @@ export function GlobalMaskingPage() {
     if (queue.current) replaceQueue({ ...queue.current, drafts });
   };
   const ruleDrafts = draftQueue?.drafts ?? [];
+  const unfinishedDrafts = ruleDrafts.filter(
+    (draft) => draft.status !== "created"
+  );
   const queueNeedsRecheck = draftQueue?.needsRecheck ?? false;
   const draftOperation = useRef(false);
   const pageActive = useRef(true);
@@ -719,9 +724,7 @@ export function GlobalMaskingPage() {
     setItems(next);
   };
   const activeEditor = items.some((item) => item.mode !== "NORMAL");
-  const hasPendingQueue = ruleDrafts.some(
-    (draft) => draft.status !== "created"
-  );
+  const hasPendingQueue = unfinishedDrafts.length > 0;
   const reorderDirty =
     reorderRules &&
     !isEqual(
@@ -1552,13 +1555,17 @@ export function GlobalMaskingPage() {
             )}
           />
         )}
-        {ruleDrafts.length > 0 && (
+        {hasPendingQueue && (
           <section
-            aria-label={t("agent.masking-rule-draft.queue.title")}
+            aria-label={t("agent.masking-rule-draft.queue.title", {
+              count: unfinishedDrafts.length,
+            })}
             className="flex min-w-0 flex-col gap-2"
           >
             <h2 className="text-base font-semibold">
-              {t("agent.masking-rule-draft.queue.title")}
+              {t("agent.masking-rule-draft.queue.title", {
+                count: unfinishedDrafts.length,
+              })}
             </h2>
             {queueNeedsRecheck && (
               <Alert
@@ -1592,7 +1599,7 @@ export function GlobalMaskingPage() {
               </Button>
             )}
             <ul className="flex min-w-0 flex-col gap-2">
-              {ruleDrafts.map((entry) => (
+              {unfinishedDrafts.map((entry) => (
                 <li
                   key={entry.id}
                   className="flex min-w-0 flex-wrap items-center gap-2"
@@ -1601,38 +1608,45 @@ export function GlobalMaskingPage() {
                     <span className="wrap-anywhere text-sm">
                       {entry.draft.title}
                     </span>
-                    <dl className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs">
-                      <dt className="text-control-light">
+                    <dl className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-control-light">
+                      <dt className="sr-only">
                         {t("agent.masking-rule-draft.scope")}
                       </dt>
-                      <dd className="min-w-0 wrap-anywhere">
-                        {entry.draft.scope.kind === "workspace"
-                          ? t("agent.masking-rule-draft.all-databases")
-                          : entry.draft.scope.kind === "project"
-                            ? entry.draft.scope.project
-                            : entry.draft.scope.database}
+                      <dd className="min-w-0 max-w-full">
+                        {entry.draft.scope.kind === "workspace" ? (
+                          t("agent.masking-rule-draft.all-databases")
+                        ) : entry.draft.scope.kind === "project" ? (
+                          <ProjectLabel
+                            projectName={entry.draft.scope.project}
+                            className="inline-flex min-w-0 max-w-full"
+                          />
+                        ) : (
+                          <DatabaseTargetDisplay
+                            target={entry.draft.scope.database}
+                            showEngine={false}
+                            className="text-xs"
+                          />
+                        )}
+                      </dd>
+                      <dt className="sr-only">
+                        {t("agent.masking-rule-draft.semantic-type")}
+                      </dt>
+                      <dd className="flex min-w-0 items-baseline gap-2 wrap-anywhere">
+                        <span aria-hidden="true">&middot;</span>
+                        {semanticTypes.find(
+                          (type) => type.id === entry.draft.semanticType
+                        )?.title ?? entry.draft.semanticType}
                       </dd>
                     </dl>
                   </div>
-                  <span className="text-xs text-control-light wrap-anywhere">
-                    {semanticTypes.find(
-                      (type) => type.id === entry.draft.semanticType
-                    )?.title ?? entry.draft.semanticType}
-                  </span>
                   <Badge
                     variant={
-                      entry.status === "created"
-                        ? "success"
-                        : entry.status === "editing"
-                          ? "secondary"
-                          : "default"
+                      entry.status === "editing" ? "secondary" : "default"
                     }
                   >
-                    {entry.status === "created"
-                      ? t("agent.masking-rule-draft.queue.created")
-                      : entry.status === "editing"
-                        ? t("agent.masking-rule-draft.queue.editing")
-                        : t("agent.masking-rule-draft.queue.pending")}
+                    {entry.status === "editing"
+                      ? t("agent.masking-rule-draft.queue.editing")
+                      : t("agent.masking-rule-draft.queue.pending")}
                   </Badge>
                   {entry.status === "pending" && (
                     <Button

@@ -511,6 +511,28 @@ async function expectBottomActions(
   ).toBeLessThanOrEqual(1);
 }
 
+async function expectGroupedConfirmation(agent: Locator, actions: Locator) {
+  const request = agent.locator("[data-agent-pending-request]");
+  const preview = request.locator("[data-agent-pending-preview]");
+  const footer = agent.locator("[data-agent-input-footer]");
+  await expectContained(actions, request);
+  await expectContained(preview, request);
+  await expect(preview).toHaveCSS("overflow-y", "auto");
+  await expect(preview.locator("[data-agent-confirmation-actions]")).toHaveCount(0);
+  await expect(request.locator("[data-agent-input-footer]")).toHaveCount(0);
+  await expect(footer).toBeVisible();
+  const requestBounds = (await request.boundingBox())!;
+  const previewBounds = (await preview.boundingBox())!;
+  const actionBounds = (await actions.boundingBox())!;
+  const footerBounds = (await footer.boundingBox())!;
+  expect(actionBounds.y).toBeGreaterThanOrEqual(
+    previewBounds.y + previewBounds.height - 1
+  );
+  expect(footerBounds.y).toBeGreaterThanOrEqual(
+    requestBounds.y + requestBounds.height - 1
+  );
+}
+
 async function captureScenario(
   page: Page,
   focus: Locator,
@@ -705,6 +727,7 @@ for (const width of widths) {
       const agent = await openLayoutFixture(page, scenario);
       const actions = agent.locator("[data-agent-confirmation-actions]");
       const container = actions.locator("..");
+      await expectGroupedConfirmation(agent, actions);
       const prompt = container.getByText(
         scenario === "permission-expired"
           ? "Permission request expired"
@@ -1063,72 +1086,97 @@ for (const width of widths) {
     });
   }
 
-  test(`Agent API permission preview actions fit at ${width}px without sending a write`, async ({
-    page,
-    provider,
-  }, testInfo) => {
-    await page.setViewportSize({ width, height: 900 });
-    const env = loadTestEnv();
-    let writes = 0;
-    await page.route(
-      /\/bytebase\.v1\.DatabaseService\/UpdateDatabase(?:\?|$)/,
-      async (route) => {
-        writes++;
-        await route.abort();
-      }
-    );
-    provider.respond({
-      toolCalls: [
-        {
-          id: "layout-protected-api",
-          name: "call_api",
-          arguments: JSON.stringify({
-            operationId: "bytebase.v1.DatabaseService.UpdateDatabase",
-            body: {
-              database: {
-                name: env.database,
-                labels: { "layout-review": "prepared-not-sent" },
-              },
-              updateMask: "labels",
-            },
-          }),
-        },
-      ],
-      usage: { totalTokens: 20, inputTokens: 15, outputTokens: 5 },
-      stopReason: "TURN_COMPLETED",
-    });
-    const agent = await openLayoutFixture(page, "error-retry");
-    await agent
-      .locator("textarea")
-      .last()
-      .fill(
-        "Prepare the fixture database label update for my review, without sending it."
-      );
-    await agent.getByRole("button", { name: "Send", exact: true }).click();
-    const actions = agent.locator("[data-agent-confirmation-actions]");
-    const container = actions.locator("..");
-    const preview = container.locator("pre");
-    await expect(preview).toContainText('"layout-review": "prepared-not-sent"');
-    await expectBottomActions(actions, container, [
-      container.getByText("Request permission", { exact: true }),
-      preview,
-    ]);
-    await expect(
-      actions.getByRole("button", { name: "Allow once", exact: true })
-    ).toBeEnabled();
-    await expect(
-      actions.getByRole("button", { name: "Deny", exact: true })
-    ).toBeEnabled();
-    await captureScenario(
+  for (const previewLength of ["short", "long"] as const) {
+    test(`Agent ${previewLength} API permission preview actions fit at ${width}px without sending a write`, async ({
       page,
-      container,
-      "permission-live-preview",
-      width,
-      testInfo
-    );
-    expect(provider.calls).toBe(1);
-    expect(writes).toBe(0);
-  });
+      provider,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 });
+      const env = loadTestEnv();
+      let writes = 0;
+      await page.route(
+        /\/bytebase\.v1\.DatabaseService\/UpdateDatabase(?:\?|$)/,
+        async (route) => {
+          writes++;
+          await route.abort();
+        }
+      );
+      provider.respond({
+        toolCalls: [
+          {
+            id: "layout-protected-api",
+            name: "call_api",
+            arguments: JSON.stringify({
+              operationId: "bytebase.v1.DatabaseService.UpdateDatabase",
+              body: {
+                database: {
+                  name: env.database,
+                  labels: {
+                    "layout-review": "prepared-not-sent",
+                    ...(previewLength === "long"
+                      ? Object.fromEntries(
+                          Array.from({ length: 24 }, (_, index) => [
+                            `layout-review-${index}`,
+                            `prepared-not-sent-${index}`,
+                          ])
+                        )
+                      : {}),
+                  },
+                },
+                updateMask: "labels",
+              },
+            }),
+          },
+        ],
+        usage: { totalTokens: 20, inputTokens: 15, outputTokens: 5 },
+        stopReason: "TURN_COMPLETED",
+      });
+      const agent = await openLayoutFixture(page, "error-retry");
+      await agent
+        .locator("textarea")
+        .last()
+        .fill(
+          "Prepare the fixture database label update for my review, without sending it."
+        );
+      await agent.getByRole("button", { name: "Send", exact: true }).click();
+      const actions = agent.locator("[data-agent-confirmation-actions]");
+      const container = actions.locator("..");
+      const preview = container.locator("pre");
+      await expect(preview).toContainText('"layout-review": "prepared-not-sent"');
+      await expectGroupedConfirmation(agent, actions);
+      await expectBottomActions(actions, container, [
+        container.getByText("Request permission", { exact: true }),
+        container.locator("[data-agent-pending-preview]"),
+      ]);
+      await expect(
+        actions.getByRole("button", { name: "Allow once", exact: true })
+      ).toBeEnabled();
+      await expect(
+        actions.getByRole("button", { name: "Deny", exact: true })
+      ).toBeEnabled();
+      if (previewLength === "long") {
+        expect(
+          await preview.evaluate((node) => node.scrollHeight - node.clientHeight)
+        ).toBeGreaterThan(0);
+        await preview.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+        await expect(
+          actions.getByRole("button", { name: "Allow once", exact: true })
+        ).toBeInViewport();
+        await expect(
+          actions.getByRole("button", { name: "Deny", exact: true })
+        ).toBeInViewport();
+      }
+      await captureScenario(
+        page,
+        container,
+        `permission-live-${previewLength}-preview`,
+        width,
+        testInfo
+      );
+      expect(provider.calls).toBe(1);
+      expect(writes).toBe(0);
+    });
+  }
 
   test(`long Agent messages stay inside the conversation at ${width}px`, async ({
     page,
