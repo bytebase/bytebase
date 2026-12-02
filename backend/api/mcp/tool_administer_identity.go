@@ -378,9 +378,9 @@ func identityLayouts(c *identityCreation, identityID string, repository identity
 	}
 	signsIn := fmt.Sprintf("Any %s job in %q signs in as it", jobs, repository.path)
 	const unlimited = "the MCP access policy does not limit it"
-	// The role holds no issue permission, so its rollouts carry no issue, and
-	// approval checks apply only to a rollout with an issue
-	// (RolloutService.CreateRollout).
+	// The role holds no issue permission, so its rollouts carry no issue; a
+	// release-backed plan needs none even where the project requires issue
+	// approval (review.IssueRequiredForRollout).
 	const rollsOut = "It can roll out without approval."
 	role := fmt.Sprintf("Role: %s.", identityRoleTitle)
 	question := fmt.Sprintf("Create workload identity %q in %q", identityID, c.projectID)
