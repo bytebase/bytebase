@@ -1788,6 +1788,7 @@ export function AgentInput({
             id: toolCallId,
             name: "get_masking_overview",
             arguments: JSON.stringify(maskingResumeArgs),
+            origin: "runtime" as const,
           };
           let result: string;
           try {
@@ -1895,6 +1896,7 @@ export function AgentInput({
                   id: preflightCallId,
                   name: "get_project_overview",
                   arguments: "{}",
+                  origin: "runtime",
                 },
               ],
             },
@@ -1967,6 +1969,7 @@ export function AgentInput({
                   id: preflightCallId,
                   name: "get_plan_overview",
                   arguments: JSON.stringify(args),
+                  origin: "runtime",
                 },
               ],
             },
@@ -2039,6 +2042,7 @@ export function AgentInput({
                   id: preflightCallId,
                   name: "get_issue_overview",
                   arguments: JSON.stringify(args),
+                  origin: "runtime",
                 },
               ],
             },
@@ -2102,6 +2106,7 @@ export function AgentInput({
                   id: preflightCallId,
                   name: "get_database_overview",
                   arguments: JSON.stringify(args),
+                  origin: "runtime",
                 },
               ],
             },

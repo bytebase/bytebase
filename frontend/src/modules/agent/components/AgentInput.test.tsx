@@ -1963,6 +1963,8 @@ describe("AgentInput", () => {
 
   test("increases and resumes the same logical run without clearing its draft or repeating startup", async () => {
     enableRunRecovery();
+    const { buildOutboundHistory } = await vi.importActual<typeof import("../logic/outboundHistory")>("../logic/outboundHistory");
+    mocks.buildOutboundHistory.mockImplementation(buildOutboundHistory);
     let logicalRunId: string | undefined;
     mocks.runAgentLoop.mockImplementation(async (_history, _tools, _executor, callbacks, _signal, options) => {
       expect(options.reserveProviderAttempt).toBeTypeOf("function");
@@ -2005,6 +2007,19 @@ describe("AgentInput", () => {
     expect(store.getChat(chat.id)?.runBudget?.totalTokensUsed).toBe(120_000);
     expect(store.getChat(chat.id)?.runBudget?.limit).toBe(150_000);
     expect(useAgentStore.getState().preferences.tokenLimitPerRun).toBe(60_000);
+    for (const [history] of mocks.runAgentLoop.mock.calls) {
+      expect(history.flatMap((message: { toolCalls?: unknown[] }) => message.toolCalls ?? [])).toContainEqual(expect.objectContaining({
+        name: "get_project_overview",
+        origin: "runtime",
+      }));
+    }
+    expect(await store.flushRunPersistence()).toBe(true);
+    const reloaded = createAgentStore();
+    reloaded.getState().setWorkspaceName("workspaces/demo", "agent@example.com");
+    expect(reloaded.getState().getMessages(chat.id).flatMap(message => message.toolCalls ?? [])).toContainEqual(expect.objectContaining({
+      name: "get_project_overview",
+      origin: "runtime",
+    }));
     view.unmount();
   });
 
@@ -6363,6 +6378,12 @@ describe("AgentInput", () => {
     expect(mocks.executeTool).toHaveBeenCalledWith("get_masking_overview", args, expect.any(String));
     const history = mocks.runAgentLoop.mock.calls[0][0];
     const refresh = history.find((message: { role: string }) => message.role === "tool");
+    expect(history.find((message: { role: string }) => message.role === "assistant")?.toolCalls).toMatchObject([
+      { name: "get_masking_overview", origin: "runtime" },
+    ]);
+    expect(store.getMessages(chat.id).findLast(message => message.toolCalls?.some(call => call.id === refresh.toolCallId))?.toolCalls).toMatchObject([
+      { name: "get_masking_overview", origin: "runtime" },
+    ]);
     if (fails) expect(JSON.parse(refresh.content)).toMatchObject({ error: expect.any(String) });
     else expect(refresh.content).toBe(freshResult);
     expect(store.getMessages(chat.id).find((message) => message.content === "Open Global Masking, then select Create rule.")?.metadata?.actions).toEqual(openTargets.length ? [{ kind: "open", target }] : undefined);
@@ -11809,7 +11830,7 @@ describe("AgentInput", () => {
     expect(referenceHistory.slice(-2)).toMatchObject([
       {
         role: "assistant",
-        toolCalls: [{ name: "get_project_overview" }],
+        toolCalls: [{ name: "get_project_overview", origin: "runtime" }],
       },
       { role: "tool", toolCallId: referenceHistory.at(-2)?.toolCalls?.[0].id },
     ]);
@@ -12061,7 +12082,7 @@ describe("AgentInput", () => {
       content?: string;
     }[];
     expect(history.slice(-2)).toMatchObject([
-      { role: "assistant", toolCalls: [{ name: "get_issue_overview", arguments: JSON.stringify({ issueName }) }] },
+      { role: "assistant", toolCalls: [{ name: "get_issue_overview", arguments: JSON.stringify({ issueName }), origin: "runtime" }] },
       { role: "tool", content: overview },
     ]);
 
@@ -12155,7 +12176,7 @@ describe("AgentInput", () => {
       content?: string;
     }[];
     expect(history.slice(-2)).toMatchObject([
-      { role: "assistant", toolCalls: [{ name: "get_plan_overview", arguments: JSON.stringify({ planName }) }] },
+      { role: "assistant", toolCalls: [{ name: "get_plan_overview", arguments: JSON.stringify({ planName }), origin: "runtime" }] },
       { role: "tool", content: overview },
     ]);
     expect(
@@ -12666,6 +12687,7 @@ describe("AgentInput", () => {
         toolCalls: [{
           name: "get_database_overview",
           arguments: JSON.stringify({ databaseName }),
+          origin: "runtime",
         }],
       },
       { role: "tool", content: overview },
