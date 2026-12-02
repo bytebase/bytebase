@@ -14,7 +14,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
 
 // TestRedshiftConfig maps a data source onto the contract's Config, which is the
@@ -104,43 +103,9 @@ func TestRedshiftDumpWritesNothing(t *testing.T) {
 	require.Empty(t, out.String())
 }
 
-type fakeRedshiftDriver struct {
-	execScript string
-	execOpts   odriver.ExecuteOptions
-	session    odriver.Session
-}
-
-func (*fakeRedshiftDriver) Ping(context.Context) error { return nil }
-func (*fakeRedshiftDriver) Close() error               { return nil }
-func (f *fakeRedshiftDriver) Session(context.Context) (odriver.Session, error) {
-	return f.session, nil
-}
-
-func (f *fakeRedshiftDriver) Execute(_ context.Context, script string, opts odriver.ExecuteOptions) (int64, error) {
-	f.execScript = script
-	f.execOpts = opts
-	if opts.Log != nil {
-		opts.Log.CommandExecute(odriver.Command{Text: script, ByteStart: 0, ByteEnd: len(script)})
-		opts.Log.CommandResponse(2, []int64{1, 1}, nil)
-	}
-	return 2, nil
-}
-
-type fakeRedshiftSession struct {
-	gotOpts odriver.QueryOptions
-	results []*odriver.Result
-}
-
-func (s *fakeRedshiftSession) Query(_ context.Context, _ string, opts odriver.QueryOptions) ([]*odriver.Result, error) {
-	s.gotOpts = opts
-	return s.results, nil
-}
-
-func (*fakeRedshiftSession) Close() error { return nil }
-
 func TestRedshiftAdapterSeam(t *testing.T) {
 	ctx := context.Background()
-	session := &fakeRedshiftSession{
+	session := &fakeSession{
 		results: []*odriver.Result{{
 			Statement: "SELECT 1",
 			Columns:   []odriver.Column{{Name: "n", TypeName: "int4"}, {Name: "ts", TypeName: "TIMESTAMP"}},
@@ -150,8 +115,12 @@ func TestRedshiftAdapterSeam(t *testing.T) {
 			}},
 		}},
 	}
-	fake := &fakeRedshiftDriver{session: session}
-	d := &Driver{spec: redshiftSpec, OmniAdapter: util.OmniAdapter{Driver: fake}}
+	fake := &fakeDriver{sessions: []*fakeSession{session}, execFn: func(script string, opts odriver.ExecuteOptions) (int64, error) {
+		opts.Log.CommandExecute(odriver.Command{Text: script, ByteStart: 0, ByteEnd: len(script)})
+		opts.Log.CommandResponse(2, []int64{1, 1}, nil)
+		return 2, nil
+	}}
+	d := fakeOmni(redshiftSpec, fake)
 
 	results, err := d.QueryConn(ctx, "SELECT 1", db.QueryContext{
 		Schema:               "analytics",
@@ -161,11 +130,11 @@ func TestRedshiftAdapterSeam(t *testing.T) {
 		MaskingEnabled:       true,
 	})
 	require.NoError(t, err)
-	require.Equal(t, "analytics", session.gotOpts.Schema)
-	require.Equal(t, 10, session.gotOpts.Limit)
-	require.True(t, session.gotOpts.Explain)
-	require.Equal(t, int64(2048), session.gotOpts.MaxResultBytes)
-	require.True(t, session.gotOpts.MaskingEnabled)
+	require.Equal(t, "analytics", session.opts.Schema)
+	require.Equal(t, 10, session.opts.Limit)
+	require.True(t, session.opts.Explain)
+	require.Equal(t, int64(2048), session.opts.MaxResultBytes)
+	require.True(t, session.opts.MaskingEnabled)
 	require.Len(t, results, 1)
 	require.Equal(t, int64(1), results[0].Rows[0].Values[0].GetInt64Value())
 	require.Equal(t, "0044-03-15 12:00:00 BC", results[0].Rows[0].Values[1].GetStringValue())

@@ -103,9 +103,7 @@ func TestHiveRowValue(t *testing.T) {
 
 func hiveQueryResult(t *testing.T, result *odriver.Result, queryContext db.QueryContext) *v1pb.QueryResult {
 	t.Helper()
-	d := &Driver{spec: hiveSpec, OmniAdapter: util.OmniAdapter{Driver: &fakeHiveDriver{
-		session: &fakeHiveSession{results: []*odriver.Result{result}},
-	}}}
+	d := fakeOmni(hiveSpec, &fakeDriver{sessions: []*fakeSession{{results: []*odriver.Result{result}}}})
 	got, err := d.QueryConn(context.Background(), result.Statement, queryContext)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
@@ -166,49 +164,9 @@ func TestHiveToQueryResultRowLimit(t *testing.T) {
 	require.Len(t, plan.Rows, 3)
 }
 
-type fakeHiveSession struct {
-	gotScript string
-	gotOpts   odriver.QueryOptions
-	results   []*odriver.Result
-	closed    bool
-}
-
-func (s *fakeHiveSession) Query(_ context.Context, script string, opts odriver.QueryOptions) ([]*odriver.Result, error) {
-	s.gotScript = script
-	s.gotOpts = opts
-	return s.results, nil
-}
-
-func (s *fakeHiveSession) Close() error {
-	s.closed = true
-	return nil
-}
-
-type fakeHiveDriver struct {
-	session       *fakeHiveSession
-	executeScript string
-	executeOpts   odriver.ExecuteOptions
-	executeFn     func(script string, opts odriver.ExecuteOptions) (int64, error)
-}
-
-func (*fakeHiveDriver) Ping(context.Context) error { return nil }
-func (*fakeHiveDriver) Close() error               { return nil }
-func (f *fakeHiveDriver) Session(context.Context) (odriver.Session, error) {
-	return f.session, nil
-}
-
-func (f *fakeHiveDriver) Execute(_ context.Context, script string, opts odriver.ExecuteOptions) (int64, error) {
-	f.executeScript = script
-	f.executeOpts = opts
-	if f.executeFn != nil {
-		return f.executeFn(script, opts)
-	}
-	return 0, nil
-}
-
 func TestHiveAdapterSeam(t *testing.T) {
 	ctx := context.Background()
-	sess := &fakeHiveSession{
+	sess := &fakeSession{
 		results: []*odriver.Result{{
 			Statement: "SELECT id FROM orders",
 			Columns:   []odriver.Column{{Name: "id", TypeName: "INT"}},
@@ -219,15 +177,15 @@ func TestHiveAdapterSeam(t *testing.T) {
 		}},
 	}
 	var logs []*storepb.TaskRunLog
-	impl := &fakeHiveDriver{
-		session: sess,
-		executeFn: func(script string, opts odriver.ExecuteOptions) (int64, error) {
+	impl := &fakeDriver{
+		sessions: []*fakeSession{sess},
+		execFn: func(script string, opts odriver.ExecuteOptions) (int64, error) {
 			opts.Log.CommandExecute(odriver.Command{Text: script, ByteStart: 0, ByteEnd: len(script)})
 			opts.Log.CommandResponse(0, nil, nil)
 			return 0, nil
 		},
 	}
-	d := &Driver{spec: hiveSpec, OmniAdapter: util.OmniAdapter{Driver: impl}}
+	d := fakeOmni(hiveSpec, impl)
 
 	// QueryConn forwards schema, explain format, and max result bytes, applies Limit client-side, and closes its ephemeral session.
 	got, err := d.QueryConn(ctx, "SELECT id FROM orders", db.QueryContext{
@@ -242,7 +200,7 @@ func TestHiveAdapterSeam(t *testing.T) {
 		Schema:         "app",
 		ExplainFormat:  "JSON",
 		MaxResultBytes: 1024,
-	}, sess.gotOpts)
+	}, sess.opts)
 	require.Len(t, got, 1)
 	require.Equal(t, []string{"INT"}, got[0].ColumnTypeNames)
 	require.Equal(t, int64(1), got[0].RowsCount)
@@ -256,9 +214,9 @@ func TestHiveAdapterSeam(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	require.Equal(t, "-- txn-mode=on\nCREATE TABLE t (id INT);", impl.executeScript)
-	require.Equal(t, odriver.AutoCommit, impl.executeOpts.Transaction)
-	require.Equal(t, 2, impl.executeOpts.MaxRetries)
+	require.Equal(t, "-- txn-mode=on\nCREATE TABLE t (id INT);", impl.execScript)
+	require.Equal(t, odriver.AutoCommit, impl.execOpts.Transaction)
+	require.Equal(t, 2, impl.execOpts.MaxRetries)
 	require.Len(t, logs, 2)
 	require.Equal(t, storepb.TaskRunLog_COMMAND_EXECUTE, logs[0].Type)
 	require.Equal(t, storepb.TaskRunLog_COMMAND_RESPONSE, logs[1].Type)

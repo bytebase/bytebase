@@ -345,38 +345,16 @@ func TestPGCloudSQLIAMDialerClosesWhenOpenFails(t *testing.T) {
 	require.ErrorIs(t, impl.Ping(ctx), cloudsqlconn.ErrDialerClosed)
 }
 
-type stubPGDriver struct {
-	sessionOpens int
-	session      odriver.Session
-	dumpedMeta   *metadatapb.DatabaseSchemaMetadata
+type dumpingPGDriver struct {
+	fakeDriver
+	dumpedMeta *metadatapb.DatabaseSchemaMetadata
 }
 
-func (*stubPGDriver) Ping(context.Context) error { return nil }
-func (*stubPGDriver) Close() error               { return nil }
-func (d *stubPGDriver) Session(context.Context) (odriver.Session, error) {
-	d.sessionOpens++
-	return d.session, nil
-}
-func (*stubPGDriver) SyncInstance(context.Context) (*odriver.Instance, error) {
-	return &odriver.Instance{}, nil
-}
-func (*stubPGDriver) SyncDatabase(context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
-	return nil, nil
-}
-func (d *stubPGDriver) Dump(_ context.Context, w io.Writer, meta *metadatapb.DatabaseSchemaMetadata) error {
+func (d *dumpingPGDriver) Dump(_ context.Context, w io.Writer, meta *metadatapb.DatabaseSchemaMetadata) error {
 	d.dumpedMeta = meta
 	_, err := io.WriteString(w, "dumped")
 	return err
 }
-
-type stubPGSession struct {
-	queryFn func(context.Context, string, odriver.QueryOptions) ([]*odriver.Result, error)
-}
-
-func (s *stubPGSession) Query(ctx context.Context, script string, opts odriver.QueryOptions) ([]*odriver.Result, error) {
-	return s.queryFn(ctx, script, opts)
-}
-func (*stubPGSession) Close() error { return nil }
 
 // TestPGQueryConnAdapterSeam pins PG-specific adapter transformations in
 // QueryConn: held session reuse, ExplainFormat forwarding, zero-affected-rows
@@ -386,18 +364,16 @@ func TestPGQueryConnAdapterSeam(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("reuses held session and forwards options", func(t *testing.T) {
-		var seenOpts []odriver.QueryOptions
-		sess := &stubPGSession{
-			queryFn: func(_ context.Context, script string, opts odriver.QueryOptions) ([]*odriver.Result, error) {
-				seenOpts = append(seenOpts, opts)
+		sess := &fakeSession{
+			queryFn: func(_ context.Context, script string) ([]*odriver.Result, error) {
 				return []*odriver.Result{{
 					Statement: script,
 					Plan:      &odriver.Plan{Format: "JSON"},
 				}}, nil
 			},
 		}
-		stub := &stubPGDriver{session: sess}
-		driver := &Driver{spec: pgSpec, OmniAdapter: util.OmniAdapter{Driver: stub}}
+		stub := &fakeDriver{sessions: []*fakeSession{sess}}
+		driver := fakeOmni(pgSpec, stub)
 
 		explainRes, err := driver.QueryConn(ctx, "SELECT 1", db.QueryContext{
 			Schema:               "app",
@@ -407,6 +383,13 @@ func TestPGQueryConnAdapterSeam(t *testing.T) {
 			Option:               &v1pb.QueryOption{ExplainFormat: v1pb.QueryOption_JSON},
 		})
 		require.NoError(t, err)
+		require.Equal(t, odriver.QueryOptions{
+			Schema:         "app",
+			Limit:          50,
+			Explain:        true,
+			ExplainFormat:  "JSON",
+			MaxResultBytes: 1 << 20,
+		}, sess.opts)
 		require.Equal(t, v1pb.QueryOption_JSON, explainRes[0].GetQueryPlan().GetFormat())
 
 		selfExplainRes, err := driver.QueryConn(ctx, "EXPLAIN (FORMAT JSON) SELECT 1", db.QueryContext{
@@ -414,24 +397,12 @@ func TestPGQueryConnAdapterSeam(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Equal(t, v1pb.QueryOption_JSON, selfExplainRes[0].GetQueryPlan().GetFormat())
-		require.Equal(t, 1, stub.sessionOpens, "QueryConn reuses one held session across calls")
-		require.Equal(t, odriver.QueryOptions{
-			Schema:         "app",
-			Limit:          50,
-			Explain:        true,
-			ExplainFormat:  "JSON",
-			MaxResultBytes: 1 << 20,
-		}, seenOpts[0])
-		require.Empty(t, seenOpts[1].ExplainFormat)
+		require.Equal(t, 1, stub.opened, "QueryConn reuses one held session across calls")
+		require.Empty(t, sess.opts.ExplainFormat)
 	})
 
 	t.Run("fills zero affected rows for statements without a count", func(t *testing.T) {
-		sess := &stubPGSession{
-			queryFn: func(_ context.Context, script string, _ odriver.QueryOptions) ([]*odriver.Result, error) {
-				return []*odriver.Result{{Statement: script}}, nil
-			},
-		}
-		driver := &Driver{spec: pgSpec, OmniAdapter: util.OmniAdapter{Driver: &stubPGDriver{session: sess}}}
+		driver := fakeOmni(pgSpec, &fakeDriver{})
 
 		results, err := driver.QueryConn(ctx, "CREATE TABLE counted (id int);", db.QueryContext{MaximumSQLResultSize: 1 << 20})
 		require.NoError(t, err)
@@ -444,8 +415,8 @@ func TestPGQueryConnAdapterSeam(t *testing.T) {
 	t.Run("rewrites out-of-proto-range timestamps as text", func(t *testing.T) {
 		bcTime := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
 		okTime := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
-		sess := &stubPGSession{
-			queryFn: func(_ context.Context, script string, _ odriver.QueryOptions) ([]*odriver.Result, error) {
+		sess := &fakeSession{
+			queryFn: func(_ context.Context, script string) ([]*odriver.Result, error) {
 				return []*odriver.Result{{
 					Statement: script,
 					Columns:   []odriver.Column{{Name: "ts", TypeName: "TIMESTAMP"}, {Name: "ok", TypeName: "TIMESTAMP"}},
@@ -456,7 +427,7 @@ func TestPGQueryConnAdapterSeam(t *testing.T) {
 				}}, nil
 			},
 		}
-		driver := &Driver{spec: pgSpec, OmniAdapter: util.OmniAdapter{Driver: &stubPGDriver{session: sess}}}
+		driver := fakeOmni(pgSpec, &fakeDriver{sessions: []*fakeSession{sess}})
 
 		results, err := driver.QueryConn(ctx, "SELECT ts, ok", db.QueryContext{MaximumSQLResultSize: 1 << 20})
 		require.NoError(t, err)
@@ -466,8 +437,8 @@ func TestPGQueryConnAdapterSeam(t *testing.T) {
 	})
 
 	t.Run("attaches PostgresError details from *pgconn.PgError", func(t *testing.T) {
-		sess := &stubPGSession{
-			queryFn: func(_ context.Context, script string, _ odriver.QueryOptions) ([]*odriver.Result, error) {
+		sess := &fakeSession{
+			queryFn: func(_ context.Context, script string) ([]*odriver.Result, error) {
 				return []*odriver.Result{{
 					Statement: script,
 					Err: &pgconn.PgError{
@@ -478,7 +449,7 @@ func TestPGQueryConnAdapterSeam(t *testing.T) {
 				}}, nil
 			},
 		}
-		driver := &Driver{spec: pgSpec, OmniAdapter: util.OmniAdapter{Driver: &stubPGDriver{session: sess}}}
+		driver := fakeOmni(pgSpec, &fakeDriver{sessions: []*fakeSession{sess}})
 
 		results, err := driver.QueryConn(ctx, "SELECT * FROM missing_table;", db.QueryContext{MaximumSQLResultSize: 1 << 20})
 		require.NoError(t, err)
@@ -518,7 +489,7 @@ func TestPGSyncInstanceSkipsNeonPostgresDatabase(t *testing.T) {
 
 func TestPGDumpOmitsBackupSchema(t *testing.T) {
 	backupSchema := common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)
-	stub := &stubPGDriver{}
+	stub := &dumpingPGDriver{}
 	driver := &Driver{spec: pgSpec, OmniAdapter: util.OmniAdapter{Driver: stub}}
 
 	input := &metadatapb.DatabaseSchemaMetadata{

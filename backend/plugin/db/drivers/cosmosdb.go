@@ -85,7 +85,7 @@ func cosmosdbQuery(ctx context.Context, d *Driver, statement string, queryContex
 		if result.Err != nil {
 			return nil, connect.NewError(connect.CodeInternal, result.Err)
 		}
-		converted = append(converted, util.OmniResultToQueryResult(result, queryContext.MaximumSQLResultSize))
+		converted = append(converted, util.OmniResultToQueryResultWith(result, queryContext.MaximumSQLResultSize, util.QueryResultOptions{}))
 	}
 	return converted, nil
 }

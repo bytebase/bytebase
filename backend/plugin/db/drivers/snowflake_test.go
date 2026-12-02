@@ -14,7 +14,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
 
 func TestSnowflakeConfig(t *testing.T) {
@@ -108,72 +107,6 @@ func TestSnowflakeConfig(t *testing.T) {
 	}
 }
 
-type fakeSnowflakeSession struct {
-	gotScript string
-	gotOpts   odriver.QueryOptions
-	results   []*odriver.Result
-	err       error
-	closed    bool
-}
-
-func (s *fakeSnowflakeSession) Query(_ context.Context, script string, opts odriver.QueryOptions) ([]*odriver.Result, error) {
-	s.gotScript = script
-	s.gotOpts = opts
-	return s.results, s.err
-}
-
-func (s *fakeSnowflakeSession) Close() error {
-	s.closed = true
-	return nil
-}
-
-type fakeSnowflakeImpl struct {
-	sessions     []*fakeSnowflakeSession
-	sessionCalls int
-	closed       bool
-
-	executeScript string
-	executeOpts   odriver.ExecuteOptions
-	executeFn     func(script string, opts odriver.ExecuteOptions) (int64, error)
-}
-
-func (*fakeSnowflakeImpl) Ping(context.Context) error { return nil }
-
-func (f *fakeSnowflakeImpl) Close() error {
-	f.closed = true
-	return nil
-}
-
-func (f *fakeSnowflakeImpl) Session(context.Context) (odriver.Session, error) {
-	idx := f.sessionCalls
-	f.sessionCalls++
-	if idx < len(f.sessions) {
-		return f.sessions[idx], nil
-	}
-	return &fakeSnowflakeSession{}, nil
-}
-
-func (f *fakeSnowflakeImpl) Execute(_ context.Context, script string, opts odriver.ExecuteOptions) (int64, error) {
-	f.executeScript = script
-	f.executeOpts = opts
-	if f.executeFn != nil {
-		return f.executeFn(script, opts)
-	}
-	return 0, nil
-}
-
-func newFakeSnowflakeDriver(impl *fakeSnowflakeImpl, databaseName string) *Driver {
-	return &Driver{
-		spec: snowflakeSpec,
-		OmniAdapter: util.OmniAdapter{
-			Driver:               impl,
-			WithInstanceMetadata: true,
-			NotFoundResource:     "database",
-			DatabaseName:         databaseName,
-		},
-	}
-}
-
 func newFakeSnowflakeSessionDriver(session odriver.Session) *Driver {
 	d := newDriver(snowflakeSpec)
 	d.SetSession(session)
@@ -181,7 +114,7 @@ func newFakeSnowflakeSessionDriver(session odriver.Session) *Driver {
 }
 
 func TestSnowflakeQueryConnLazySessionAndExplainOptions(t *testing.T) {
-	s1 := &fakeSnowflakeSession{
+	s1 := &fakeSession{
 		results: []*odriver.Result{
 			{
 				Statement: `EXPLAIN USING JSON SELECT 1`,
@@ -192,9 +125,9 @@ func TestSnowflakeQueryConnLazySessionAndExplainOptions(t *testing.T) {
 			},
 		},
 	}
-	impl := &fakeSnowflakeImpl{sessions: []*fakeSnowflakeSession{s1}}
-	d := newFakeSnowflakeDriver(impl, "SAMPLE_DB")
-	require.Equal(t, 0, impl.sessionCalls, "session must not be opened before first QueryConn")
+	impl := &fakeDriver{sessions: []*fakeSession{s1}}
+	d := fakeOmni(snowflakeSpec, impl)
+	require.Equal(t, 0, impl.opened, "session must not be opened before first QueryConn")
 
 	gotExplain, err := d.QueryConn(context.Background(), "SELECT 1", db.QueryContext{
 		Schema:               "ANALYTICS",
@@ -205,7 +138,7 @@ func TestSnowflakeQueryConnLazySessionAndExplainOptions(t *testing.T) {
 		MaximumSQLResultSize: 1 << 20,
 	})
 	require.NoError(t, err)
-	require.Equal(t, 1, impl.sessionCalls)
+	require.Equal(t, 1, impl.opened)
 	require.Equal(t, odriver.QueryOptions{
 		Schema:         "ANALYTICS",
 		Limit:          100,
@@ -213,7 +146,7 @@ func TestSnowflakeQueryConnLazySessionAndExplainOptions(t *testing.T) {
 		ExplainFormat:  "JSON",
 		MaskingEnabled: true,
 		MaxResultBytes: 1 << 20,
-	}, s1.gotOpts)
+	}, s1.opts)
 	require.Len(t, gotExplain, 1)
 	require.Equal(t, &v1pb.QueryResult_QueryPlan{Format: v1pb.QueryOption_JSON}, gotExplain[0].QueryPlan)
 
@@ -223,7 +156,7 @@ func TestSnowflakeQueryConnLazySessionAndExplainOptions(t *testing.T) {
 		MaximumSQLResultSize: 1 << 20,
 	})
 	require.NoError(t, err)
-	require.Equal(t, 1, impl.sessionCalls, "subsequent QueryConn must reuse held session")
+	require.Equal(t, 1, impl.opened, "subsequent QueryConn must reuse held session")
 	require.Len(t, gotUserExplain, 1)
 	require.Equal(t, &v1pb.QueryResult_QueryPlan{
 		Format:   v1pb.QueryOption_JSON,
@@ -237,7 +170,7 @@ func TestSnowflakeQueryConnLazySessionAndExplainOptions(t *testing.T) {
 
 func TestSnowflakeQueryConnNormalizesResults(t *testing.T) {
 	t.Run("columnless command with nil AffectedRows answers Affected Rows 0", func(t *testing.T) {
-		session := &fakeSnowflakeSession{
+		session := &fakeSession{
 			results: []*odriver.Result{
 				{
 					Statement: "CREATE TABLE t (id INT)",
@@ -258,7 +191,7 @@ func TestSnowflakeQueryConnNormalizesResults(t *testing.T) {
 	})
 
 	t.Run("failed EXPLAIN clears QueryPlan", func(t *testing.T) {
-		session := &fakeSnowflakeSession{
+		session := &fakeSession{
 			results: []*odriver.Result{
 				{
 					Statement: "EXPLAIN SELECT * FROM missing",
@@ -277,7 +210,7 @@ func TestSnowflakeQueryConnNormalizesResults(t *testing.T) {
 	})
 
 	t.Run("timestamps outside protobuf range convert to strings", func(t *testing.T) {
-		session := &fakeSnowflakeSession{
+		session := &fakeSession{
 			results: []*odriver.Result{
 				{
 					Statement: "SELECT ts_ntz, ts_tz, valid_ts",
@@ -306,7 +239,7 @@ func TestSnowflakeQueryConnNormalizesResults(t *testing.T) {
 	})
 
 	t.Run("zero MaximumSQLResultSize clamps session cap to 1 byte instead of unbounded", func(t *testing.T) {
-		session := &fakeSnowflakeSession{
+		session := &fakeSession{
 			results: []*odriver.Result{
 				{
 					Statement: "SELECT 1",
@@ -319,7 +252,7 @@ func TestSnowflakeQueryConnNormalizesResults(t *testing.T) {
 		d := newFakeSnowflakeSessionDriver(session)
 		got, err := d.QueryConn(context.Background(), "SELECT 1", db.QueryContext{})
 		require.NoError(t, err)
-		require.EqualValues(t, 1, session.gotOpts.MaxResultBytes)
+		require.EqualValues(t, 1, session.opts.MaxResultBytes)
 		require.Len(t, got, 1)
 		require.Contains(t, got[0].Error, "max allowed output size of 0MB")
 	})
@@ -334,10 +267,10 @@ func TestSnowflakeQueryConnDropsSessionOnErrorOrCanceledContext(t *testing.T) {
 		for _, recErr := range []error{
 			rawSnowflakeError("002043 (02000): SQL compilation error:\nObject does not exist, or operation cannot be performed."),
 		} {
-			s1 := &fakeSnowflakeSession{err: recErr}
-			s2 := &fakeSnowflakeSession{}
-			impl := &fakeSnowflakeImpl{sessions: []*fakeSnowflakeSession{s1, s2}}
-			d := newFakeSnowflakeDriver(impl, "SAMPLE_DB")
+			s1 := &fakeSession{queryFn: func(context.Context, string) ([]*odriver.Result, error) { return nil, recErr }}
+			s2 := &fakeSession{}
+			impl := &fakeDriver{sessions: []*fakeSession{s1, s2}}
+			d := fakeOmni(snowflakeSpec, impl)
 
 			_, err := d.QueryConn(context.Background(), "SELECT * FROM temp_tbl", db.QueryContext{
 				Schema:               "MISSING_SCHEMA",
@@ -347,7 +280,7 @@ func TestSnowflakeQueryConnDropsSessionOnErrorOrCanceledContext(t *testing.T) {
 			require.False(t, s1.closed, "recoverable error %v must not close held session", recErr)
 			require.Same(t, s1, d.Session())
 
-			s1.err = nil
+			s1.queryFn = nil
 			s1.results = []*odriver.Result{{
 				Statement: "SELECT * FROM temp_tbl",
 				Columns:   []odriver.Column{{Name: "ID", TypeName: "FIXED"}},
@@ -358,7 +291,7 @@ func TestSnowflakeQueryConnDropsSessionOnErrorOrCanceledContext(t *testing.T) {
 				MaximumSQLResultSize: 1024,
 			})
 			require.NoError(t, err)
-			require.Equal(t, 1, impl.sessionCalls, "next request must reuse the existing session")
+			require.Equal(t, 1, impl.opened, "next request must reuse the existing session")
 			require.Len(t, got, 1)
 			require.EqualValues(t, 42, got[0].Rows[0].Values[0].GetInt64Value())
 		}
@@ -368,16 +301,16 @@ func TestSnowflakeQueryConnDropsSessionOnErrorOrCanceledContext(t *testing.T) {
 		for _, fatalErr := range []error{
 			rawSnowflakeError("390112 (-1): Your session has expired. Please login again."),
 		} {
-			s1 := &fakeSnowflakeSession{err: fatalErr}
-			s2 := &fakeSnowflakeSession{
+			s1 := &fakeSession{queryFn: func(context.Context, string) ([]*odriver.Result, error) { return nil, fatalErr }}
+			s2 := &fakeSession{
 				results: []*odriver.Result{{
 					Statement: "SELECT 1",
 					Columns:   []odriver.Column{{Name: "1", TypeName: "FIXED"}},
 					Rows:      [][]odriver.Value{{{Kind: odriver.Int64, Int64: 1}}},
 				}},
 			}
-			impl := &fakeSnowflakeImpl{sessions: []*fakeSnowflakeSession{s1, s2}}
-			d := newFakeSnowflakeDriver(impl, "SAMPLE_DB")
+			impl := &fakeDriver{sessions: []*fakeSession{s1, s2}}
+			d := fakeOmni(snowflakeSpec, impl)
 
 			_, err := d.QueryConn(context.Background(), "SELECT 1", db.QueryContext{MaximumSQLResultSize: 1024})
 			require.ErrorIs(t, err, fatalErr)
@@ -386,7 +319,7 @@ func TestSnowflakeQueryConnDropsSessionOnErrorOrCanceledContext(t *testing.T) {
 
 			got, err := d.QueryConn(context.Background(), "SELECT 1", db.QueryContext{MaximumSQLResultSize: 1024})
 			require.NoError(t, err)
-			require.Equal(t, 2, impl.sessionCalls)
+			require.Equal(t, 2, impl.opened)
 			require.Len(t, got, 1)
 		}
 	})
@@ -396,8 +329,8 @@ func TestSnowflakeExecuteModesAndLogging(t *testing.T) {
 	t.Run("default mode runs transactional and maps ranges back to caller script", func(t *testing.T) {
 		script := "-- txn-mode=on\nINSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2);"
 		var logs []*storepb.TaskRunLog
-		impl := &fakeSnowflakeImpl{
-			executeFn: func(cleaned string, opts odriver.ExecuteOptions) (int64, error) {
+		impl := &fakeDriver{
+			execFn: func(cleaned string, opts odriver.ExecuteOptions) (int64, error) {
 				firstEnd := len("INSERT INTO t VALUES (1);")
 				opts.Log.TransactionControl(odriver.Begin, nil)
 				opts.Log.CommandExecute(odriver.Command{Text: cleaned[:firstEnd], ByteStart: 0, ByteEnd: firstEnd})
@@ -409,7 +342,7 @@ func TestSnowflakeExecuteModesAndLogging(t *testing.T) {
 				return 3, nil
 			},
 		}
-		d := newFakeSnowflakeDriver(impl, "")
+		d := fakeOmni(snowflakeSpec, impl)
 
 		affected, err := d.Execute(context.Background(), script, db.ExecuteOptions{
 			CreateDatabase: true,
@@ -421,10 +354,10 @@ func TestSnowflakeExecuteModesAndLogging(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.EqualValues(t, 3, affected)
-		require.Equal(t, "INSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2);", impl.executeScript)
-		require.Equal(t, odriver.Transactional, impl.executeOpts.Transaction)
-		require.True(t, impl.executeOpts.CreateDatabase)
-		require.Equal(t, 3, impl.executeOpts.MaxRetries)
+		require.Equal(t, "INSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2);", impl.execScript)
+		require.Equal(t, odriver.Transactional, impl.execOpts.Transaction)
+		require.True(t, impl.execOpts.CreateDatabase)
+		require.Equal(t, 3, impl.execOpts.MaxRetries)
 		require.Len(t, logs, 7)
 
 		require.Equal(t, storepb.TaskRunLog_TransactionControl_BEGIN, logs[0].GetTransactionControl().GetType())

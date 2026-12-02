@@ -21,13 +21,21 @@ type fakeDriver struct {
 	execOpts   odriver.ExecuteOptions
 	execFn     func(script string, opts odriver.ExecuteOptions) (int64, error)
 	pingErr    error
+	sessionErr error
+	closed     bool
 }
 
 func (f *fakeDriver) Ping(context.Context) error { return f.pingErr }
-func (*fakeDriver) Close() error                 { return nil }
+func (f *fakeDriver) Close() error {
+	f.closed = true
+	return nil
+}
 
 func (f *fakeDriver) Session(context.Context) (odriver.Session, error) {
 	f.opened++
+	if f.sessionErr != nil {
+		return nil, f.sessionErr
+	}
 	if len(f.sessions) == 0 {
 		return &fakeSession{}, nil
 	}

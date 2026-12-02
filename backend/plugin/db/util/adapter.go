@@ -138,8 +138,10 @@ type ExecuteConfig struct {
 	// passing it to Executor.Execute. It must keep every byte offset, since
 	// logged command ranges are mapped back to the caller's script through it.
 	Preprocess func(string) string
-	// LoggerOptions appends additional ExecuteLoggerOption values.
-	LoggerOptions []ExecuteLoggerOption
+	// OmitPerResultAffectedRows logs only a command's total affected rows.
+	OmitPerResultAffectedRows bool
+	// SkipCommandLogs logs only transaction control and retries.
+	SkipCommandLogs bool
 	// RangeIncludesTerminator extends a logged command's range over the
 	// semicolon that ends it, which the contract leaves out of the command.
 	RangeIncludesTerminator bool
@@ -407,20 +409,21 @@ func BuildExecuteOptions(statement string, opts db.ExecuteOptions, cfg ExecuteCo
 	if cfg.Preprocess != nil {
 		cleaned = cfg.Preprocess(cleaned)
 	}
-	loggerOpts := make([]ExecuteLoggerOption, 0, len(cfg.LoggerOptions)+1)
-	loggerOpts = append(loggerOpts, WithCommandRange(func(command omnidriver.Command) *storepb.Range {
-		end := command.ByteEnd
-		if cfg.RangeIncludesTerminator && end < len(cleaned) && cleaned[end] == ';' {
-			end++
-		}
-		start, end := shift(command.ByteStart, end)
-		return &storepb.Range{Start: int32(start), End: int32(end)}
-	}))
-	loggerOpts = append(loggerOpts, cfg.LoggerOptions...)
-
 	execOpts := omnidriver.ExecuteOptions{
 		Transaction: txMode,
-		Log:         NewExecuteLogger(opts, loggerOpts...),
+		Log: &executeLogger{
+			opts:                      opts,
+			omitPerResultAffectedRows: cfg.OmitPerResultAffectedRows,
+			skipCommandLogs:           cfg.SkipCommandLogs,
+			commandRange: func(command omnidriver.Command) *storepb.Range {
+				end := command.ByteEnd
+				if cfg.RangeIncludesTerminator && end < len(cleaned) && cleaned[end] == ';' {
+					end++
+				}
+				start, end := shift(command.ByteStart, end)
+				return &storepb.Range{Start: int32(start), End: int32(end)}
+			},
+		},
 	}
 	if cfg.PassIsolation {
 		execOpts.Isolation = isolation
