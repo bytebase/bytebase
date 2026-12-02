@@ -86,8 +86,13 @@ async function openFixture(
       workspace,
       project: env.project,
       id,
-      answers,
-      extra,
+      answers: answers.map(({ title, content, metadata, toolCalls }) => ({
+        title,
+        content,
+        metadata: metadata as unknown,
+        toolCalls: toolCalls as unknown,
+      })),
+      extra: extra as Record<string, unknown>,
     }
   );
   await page.goto(`${env.baseURL}/landing`);
@@ -115,7 +120,11 @@ async function expectContained(element: Locator, container: Locator) {
   expect(await element.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
 }
 
-async function expectFinalActionRow(action: Locator, answer: Locator) {
+async function expectFinalActionRow(
+  action: Locator,
+  answer: Locator,
+  alignment: "start" | "end" = "start"
+) {
   const group = action.locator("xpath=ancestor::*[@data-agent-action-group][1]");
   await expect(group).toBeVisible();
   await expectContained(group, answer);
@@ -127,6 +136,7 @@ async function expectFinalActionRow(action: Locator, answer: Locator) {
       final: node.parentElement?.lastElementChild === node,
       top: bounds.top,
       precedingBottom: preceding?.bottom,
+      left: bounds.left,
       right: bounds.right,
     };
   });
@@ -135,7 +145,10 @@ async function expectFinalActionRow(action: Locator, answer: Locator) {
     expect(placement.top).toBeGreaterThanOrEqual(placement.precedingBottom - 1);
   }
   const bounds = (await action.boundingBox())!;
-  expect(Math.abs(bounds.x + bounds.width - placement.right)).toBeLessThanOrEqual(1);
+  const offset = alignment === "start"
+    ? bounds.x - placement.left
+    : bounds.x + bounds.width - placement.right;
+  expect(Math.abs(offset)).toBeLessThanOrEqual(1);
 }
 
 function effectfulCalls(page: Page) {
@@ -213,8 +226,8 @@ const savedDrafts: SavedAnswer[] = [
   },
 ];
 
-for (const width of [320, 390]) {
-  test(`saved draft actions remain final and right-aligned at ${width}px`, async ({ page, provider }, testInfo) => {
+for (const width of [320, 390, 1440]) {
+  test(`saved draft actions remain final and left-aligned at ${width}px`, async ({ page, provider }, testInfo) => {
     const capture = captureScreenshots(testInfo, width);
     await page.setViewportSize({ width, height: 900 });
     const calls = effectfulCalls(page);
@@ -285,7 +298,7 @@ for (const width of [320, 390]) {
     await expect(dialog).toBeVisible();
     const apply = dialog.getByRole("button", { name: "Apply to draft", exact: true });
     await expect(apply).toBeDisabled();
-    await expectFinalActionRow(apply, dialog);
+    await expectFinalActionRow(apply, dialog, "end");
     await expectContained(dialog, page.locator("body"));
     await capture(dialog, `sql-fix-unavailable-${width}.png`, "Unavailable restored SQL-fix review");
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();

@@ -423,14 +423,15 @@ func omniChanges(extractor omnianalysis.ChangeExtractor, database, schema string
 
 func omniBackups(ctx context.Context, generator omnianalysis.BackupGenerator, tCtx TransformContext, statement, sourceDatabase, targetDatabase, tablePrefix string) ([]BackupStatement, error) {
 	backups, err := generator.Backups(ctx, omnianalysis.BackupRequest{
-		DefaultDatabase:      tCtx.DatabaseName,
-		SourceDatabase:       sourceDatabase,
-		BackupDatabase:       targetDatabase,
-		TablePrefix:          tablePrefix,
-		CaseSensitive:        tCtx.IsCaseSensitive,
-		Version:              tCtx.Version,
-		Catalog:              omniCatalog(tCtx.InstanceID, tCtx.GetDatabaseMetadataFunc, tCtx.ListDatabaseNamesFunc),
-		ReferencingDatabases: tCtx.ReferencingDatabases(ctx),
+		DefaultDatabase:            tCtx.DatabaseName,
+		SourceDatabase:             sourceDatabase,
+		BackupDatabase:             targetDatabase,
+		TablePrefix:                tablePrefix,
+		CaseSensitive:              tCtx.IsCaseSensitive,
+		CaseSensitiveDatabaseNames: tCtx.CaseSensitiveDatabaseNames,
+		Version:                    tCtx.Version,
+		Catalog:                    omniCatalog(tCtx.InstanceID, tCtx.GetDatabaseMetadataFunc, tCtx.ListDatabaseNamesFunc),
+		ReferencingDatabases:       tCtx.ReferencingDatabases(ctx),
 	}, statement)
 	if err != nil || len(backups) == 0 {
 		return nil, err

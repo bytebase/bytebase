@@ -22,6 +22,10 @@ type DatabaseMetadata struct {
 	// Case sensitivity flags
 	isObjectCaseSensitive bool
 	isDetailCaseSensitive bool
+	// isDatabaseNameCaseSensitive is whether the server compares database
+	// names as written, which a SQL Server decides apart from the database's
+	// own collation.
+	isDatabaseNameCaseSensitive bool
 
 	// Metadata fields (formerly in DatabaseMetadata)
 	searchPath []PGSearchPathItem
@@ -96,15 +100,17 @@ func NewDatabaseMetadata(
 	engine storepb.Engine,
 	isObjectCaseSensitive bool,
 ) *DatabaseMetadata {
+	isDatabaseNameCaseSensitive := isObjectCaseSensitive
 	isObjectCaseSensitive, isDetailCaseSensitive := omnianalysis.DatabaseNameCase(engine.String(), isObjectCaseSensitive, metadata)
 	dbMetadata := &DatabaseMetadata{
-		proto:                 metadata,
-		rawDump:               schema,
-		config:                config,
-		isObjectCaseSensitive: isObjectCaseSensitive,
-		isDetailCaseSensitive: isDetailCaseSensitive,
-		searchPath:            ParsePGConfiguredSearchPath(metadata.SearchPath),
-		internal:              make(map[string]*SchemaMetadata),
+		proto:                       metadata,
+		rawDump:                     schema,
+		config:                      config,
+		isObjectCaseSensitive:       isObjectCaseSensitive,
+		isDetailCaseSensitive:       isDetailCaseSensitive,
+		isDatabaseNameCaseSensitive: isDatabaseNameCaseSensitive,
+		searchPath:                  ParsePGConfiguredSearchPath(metadata.SearchPath),
+		internal:                    make(map[string]*SchemaMetadata),
 	}
 
 	// Build a map of schema catalogs for quick lookup
@@ -199,7 +205,8 @@ func (d *DatabaseMetadata) GetProto() *metadatapb.DatabaseSchemaMetadata {
 }
 
 // ReplaceFrom replaces the internal state of this DatabaseMetadata with that
-// of another. The receiver pointer remains stable so callers that hold a
+// of another, keeping the receiver's database-name rule, which is the
+// instance's. The receiver pointer remains stable so callers that hold a
 // reference to it continue to see the updated state.
 func (d *DatabaseMetadata) ReplaceFrom(other *DatabaseMetadata) {
 	d.proto = other.proto
@@ -266,6 +273,12 @@ func (d *DatabaseMetadata) ListSchemaNames() []string {
 
 func (d *DatabaseMetadata) GetIsObjectCaseSensitive() bool {
 	return d.isObjectCaseSensitive
+}
+
+// SetDatabaseNameCaseSensitive records the instance's database-name rule,
+// which defaults to its object rule.
+func (d *DatabaseMetadata) SetDatabaseNameCaseSensitive(caseSensitive bool) {
+	d.isDatabaseNameCaseSensitive = caseSensitive
 }
 
 func (d *DatabaseMetadata) CreateSchema(schemaName string) *SchemaMetadata {
