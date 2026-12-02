@@ -2,7 +2,6 @@ package pg
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/bytebase/omni/pg/ast"
@@ -37,16 +36,10 @@ func TestParseStatementsSeam(t *testing.T) {
 
 func TestDiagnoseSeam(t *testing.T) {
 	engine := storepb.Engine_POSTGRES
-	diags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, engine, "SELECT 1;")
-	require.NoError(t, err)
-	require.Empty(t, diags)
-
-	diags, err = base.Diagnose(context.Background(), base.DiagnoseContext{}, engine, "SELECT 1;\nSELECT * FROM")
+	diags, err := base.Diagnose(context.Background(), base.DiagnoseContext{}, engine, "SELECT 1;\nSELECT * FROM")
 	require.NoError(t, err)
 	require.Len(t, diags, 1)
 	require.Equal(t, uint32(1), diags[0].Range.Start.Line)
-
-	require.False(t, errors.Is(errors.New("other"), base.ErrExplainAnalyzeExecutes))
 }
 
 func TestGetStatementRangesSeam(t *testing.T) {

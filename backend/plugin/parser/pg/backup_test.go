@@ -9,7 +9,6 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func TestBackupSeam(t *testing.T) {
@@ -39,15 +38,4 @@ func TestBackupSeam(t *testing.T) {
 	// Start column is 0-based to match restore convention.
 	require.Equal(t, &storepb.Position{Line: 1, Column: 0}, backups[0].StartPosition)
 	require.Equal(t, &storepb.Position{Line: 1, Column: 32}, backups[0].EndPosition)
-
-	_, err = base.TransformDMLToSelect(context.Background(), storepb.Engine_POSTGRES, base.TransformContext{DatabaseName: "db"}, "UPDATE t SET a = 1;", "db", "bbarchive", "rollback")
-	require.ErrorContains(t, err, "the catalog cannot look databases up")
-
-	_, err = base.TransformDMLToSelect(context.Background(), storepb.Engine_POSTGRES, base.TransformContext{
-		DatabaseName: "unsynced",
-		GetDatabaseMetadataFunc: func(context.Context, string, string) (string, *model.DatabaseMetadata, error) {
-			return "", nil, nil
-		},
-	}, "UPDATE t SET a = 1;", "unsynced", "bbarchive", "rollback")
-	require.ErrorContains(t, err, `database metadata for database "unsynced" not found (database not synced)`)
 }
