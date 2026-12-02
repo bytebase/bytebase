@@ -51,16 +51,13 @@ func OmniEngine(engines ...any) Engine {
 			}
 		}
 		if validator, ok := engine.(omnianalysis.QueryValidator); ok {
-			e.ValidateQuery = func(script string) (bool, bool, error) {
-				readOnly, returnsData, err := validator.ValidateQuery(script)
-				return readOnly, returnsData, omniError(err)
-			}
+			e.ValidateQuery = validator.ValidateQuery
 		}
 		if explainer, ok := engine.(omnianalysis.Explainer); ok {
 			e.Explain = func(statement string, format ExplainFormat) (string, error) {
 				explain, err := explainer.Explain(statement, format)
 				if err != nil {
-					return "", omniError(err)
+					return "", err
 				}
 				return explain, nil
 			}
@@ -103,33 +100,6 @@ func OmniEngine(engines ...any) Engine {
 	return e
 }
 
-// omniError converts an omni *SyntaxError into the registry's, keeping the
-// message of any error that wraps it; any other error is returned as is.
-func omniError(err error) error {
-	var syntaxErr *omnianalysis.SyntaxError
-	if !errors.As(err, &syntaxErr) {
-		return err
-	}
-	converted := &SyntaxError{
-		Position:   omniPosition(syntaxErr.Position),
-		Message:    syntaxErr.Message,
-		RawMessage: syntaxErr.RawMessage,
-	}
-	if err == error(syntaxErr) {
-		return converted
-	}
-	return &wrappedError{message: err.Error(), err: converted}
-}
-
-// wrappedError is an omni error's message around its converted cause.
-type wrappedError struct {
-	message string
-	err     error
-}
-
-func (e *wrappedError) Error() string { return e.message }
-func (e *wrappedError) Unwrap() error { return e.err }
-
 // omniStatementTypesWithPosition classifies each parsed statement, keeping the
 // line it ends on and its text. A STATEMENT_TYPE_UNSPECIFIED entry is kept so
 // that a statement the engine does not name fails closed.
@@ -139,18 +109,17 @@ func omniStatementTypesWithPosition(classifier omnianalysis.StatementClassifier,
 	}
 	var results []StatementTypeWithPosition
 	for _, a := range asts {
-		parsed, ok := a.(interface{ ASTNode() any })
+		node, text, ok := omniNode(a)
 		if !ok {
 			return nil, errors.New("expected an AST from an omni engine")
 		}
-		text := ASTSource(a)
 		endLine := strings.Count(text, "\n")
 		if start := a.ASTStartPosition(); start != nil {
 			endLine += int(start.Line)
 		}
 		for _, t := range classifier.StatementTypes(omnianalysis.ParsedStatement{
 			Statement: omnianalysis.Statement{Text: text},
-			Node:      parsed.ASTNode(),
+			Node:      node,
 		}) {
 			// omni names its statement types after storepb's.
 			results = append(results, StatementTypeWithPosition{
@@ -172,7 +141,7 @@ func omniSplit(script string, splitter omnianalysis.Splitter) []Statement {
 func omniStrictSplit(script string, splitter omnianalysis.StrictSplitter) ([]Statement, error) {
 	statements, err := splitter.SplitStrict(script)
 	if err != nil {
-		return nil, omniError(err)
+		return nil, err
 	}
 	if len(statements) == 0 {
 		if strings.TrimSpace(script) == "" {
@@ -198,7 +167,7 @@ func omniStatements(script string, statements []omnianalysis.Statement) []Statem
 func omniParse(script string, parser omnianalysis.Parser) ([]ParsedStatement, error) {
 	parsed, err := parser.Parse(script)
 	if err != nil {
-		return nil, omniError(err)
+		return nil, err
 	}
 	if parsed == nil {
 		return nil, nil
@@ -222,12 +191,16 @@ func omniLSPRanges(ranges []omnianalysis.LSPRange) []Range {
 	}
 	result := make([]Range, 0, len(ranges))
 	for _, r := range ranges {
-		result = append(result, lsp.Range{
-			Start: lsp.Position{Line: r.Start.Line, Character: r.Start.Character},
-			End:   lsp.Position{Line: r.End.Line, Character: r.End.Character},
-		})
+		result = append(result, lspRange(r))
 	}
 	return result
+}
+
+func lspRange(r omnianalysis.LSPRange) lsp.Range {
+	return lsp.Range{
+		Start: lsp.Position{Line: r.Start.Line, Character: r.Start.Character},
+		End:   lsp.Position{Line: r.End.Line, Character: r.End.Character},
+	}
 }
 
 func omniDiagnostics(script string, diagnostics []omnianalysis.Diagnostic) []Diagnostic {
@@ -236,14 +209,8 @@ func omniDiagnostics(script string, diagnostics []omnianalysis.Diagnostic) []Dia
 	}
 	result := make([]Diagnostic, 0, len(diagnostics))
 	for _, d := range diagnostics {
-		start := *convertPositionToUTF16Position(omniPosition(d.Start), script)
-		end := start
-		end.Character++
-		if d.End != (omnianalysis.Position{}) {
-			end = *convertPositionToUTF16Position(omniPosition(d.End), script)
-		}
 		result = append(result, Diagnostic{
-			Range:    lsp.Range{Start: start, End: end},
+			Range:    lspRange(d.LSPRange(script)),
 			Severity: lsp.DiagnosticSeverity(d.Severity),
 			Source:   "Syntax check",
 			Message:  d.Message,
@@ -334,7 +301,7 @@ func omniQuerySpans(ctx context.Context, resolver omnianalysis.QuerySpanResolver
 		Catalog:                    omniSpanCatalog(gCtx),
 	}, omniStatements)
 	if err != nil {
-		return nil, omniSpanError(err)
+		return nil, err
 	}
 	result := make([]*QuerySpan, 0, len(spans))
 	for _, span := range spans {
@@ -384,23 +351,6 @@ func omniSpanCatalog(gCtx GetQuerySpanContext) omnianalysis.Catalog {
 	return catalog
 }
 
-// omniSpanError keeps a mixed-tables error as it is and narrows to a not-found
-// or unsupported-type error before converting a syntax error.
-func omniSpanError(err error) error {
-	var notFound *ResourceNotFoundError
-	var typeNotSupported *TypeNotSupportedError
-	switch {
-	case errors.Is(err, MixUserSystemTablesError):
-		return err
-	case errors.As(err, &notFound):
-		return notFound
-	case errors.As(err, &typeNotSupported):
-		return typeNotSupported
-	default:
-		return omniError(err)
-	}
-}
-
 // omniResolvedSpan is an omni span as the registry returns it.
 func omniResolvedSpan(span *omnianalysis.ResolvedSpan) *QuerySpan {
 	if span == nil {
@@ -410,20 +360,9 @@ func omniResolvedSpan(span *omnianalysis.ResolvedSpan) *QuerySpan {
 		Type:                   span.Type,
 		ExplainAnalyze:         span.ExplainAnalyze,
 		SourceColumns:          span.SourceColumns,
+		Results:                span.Results,
 		PredicateColumns:       span.PredicateColumns,
 		UnresolvedColumnsError: span.UnresolvedColumnsError,
-	}
-	if span.Results != nil {
-		out.Results = make([]QuerySpanResult, 0, len(span.Results))
-	}
-	for _, r := range span.Results {
-		out.Results = append(out.Results, QuerySpanResult{
-			Name:           r.Name,
-			SourceColumns:  r.SourceColumns,
-			IsPlainField:   r.IsPlainField,
-			SelectAsterisk: r.SelectAsterisk,
-			Invisible:      r.Invisible,
-		})
 	}
 	if span.NotFoundError != nil {
 		out.NotFoundError = span.NotFoundError
@@ -442,11 +381,11 @@ func omniResolvedSpan(span *omnianalysis.ResolvedSpan) *QuerySpan {
 func OmniParsedStatements(asts []AST) []omnianalysis.ParsedStatement {
 	statements := make([]omnianalysis.ParsedStatement, 0, len(asts))
 	for _, a := range asts {
-		var node any = a
-		if parsed, ok := a.(interface{ ASTNode() any }); ok {
-			node = parsed.ASTNode()
+		node, text, ok := omniNode(a)
+		if !ok {
+			node = a
 		}
-		statements = append(statements, omnianalysis.ParsedStatement{Statement: omnianalysis.Statement{Text: ASTSource(a)}, Node: node})
+		statements = append(statements, omnianalysis.ParsedStatement{Statement: omnianalysis.Statement{Text: text}, Node: node})
 	}
 	return statements
 }
@@ -519,7 +458,7 @@ func omniBackupPosition(p omnianalysis.Position) *storepb.Position {
 	if p == (omnianalysis.Position{}) {
 		return nil
 	}
-	return omniPosition(p)
+	return StorePosition(p)
 }
 
 func omniRestoreSQL(ctx context.Context, generator omnianalysis.RestoreGenerator, rCtx RestoreContext, statement string, backupItem *storepb.PriorBackupDetail_Item) (string, error) {

@@ -1,6 +1,7 @@
 package tidb
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -13,7 +14,7 @@ func TestSplitSQLSeam(t *testing.T) {
 	sql := "\n  SELECT '🎉';\nSELECT '中文';"
 	list, err := base.SplitMultiSQL(storepb.Engine_TIDB, sql)
 	require.NoError(t, err)
-	filtered := base.FilterEmptyStatements(list)
+	filtered := slices.DeleteFunc(list, func(s base.Statement) bool { return s.Empty })
 	require.Len(t, filtered, 2)
 
 	require.Equal(t, "\n  SELECT '🎉';", filtered[0].Text)

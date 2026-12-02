@@ -17,29 +17,11 @@ type AST interface {
 }
 
 // NodeAST wraps an engine's AST node with its original SQL text and 1-based
-// start position, implementing AST and the schema walk-through's ASTSource
-// accessor.
+// start position.
 type NodeAST struct {
 	Node          any
 	Text          string
 	StartPosition *storepb.Position
-}
-
-// ASTSource returns the statement's original SQL text, or "" for a nil
-// wrapper.
-func (a *NodeAST) ASTSource() string {
-	if a == nil {
-		return ""
-	}
-	return a.Text
-}
-
-// ASTNode returns the wrapped node, or nil for a nil wrapper.
-func (a *NodeAST) ASTNode() any {
-	if a == nil {
-		return nil
-	}
-	return a.Node
 }
 
 // ASTStartPosition implements AST.
@@ -62,12 +44,14 @@ func ExtractNode[N any](a AST) (N, bool) {
 	return node, ok
 }
 
-// ASTSource returns the statement text a *NodeAST carries, or "".
-func ASTSource(a AST) string {
-	if source, ok := a.(interface{ ASTSource() string }); ok {
-		return source.ASTSource()
+// omniNode returns the node and text a *NodeAST carries; a nil wrapper carries
+// neither.
+func omniNode(a AST) (any, string, bool) {
+	wrapped, ok := a.(*NodeAST)
+	if !ok || wrapped == nil {
+		return nil, "", ok
 	}
-	return ""
+	return wrapped.Node, wrapped.Text, true
 }
 
 // Statement is the result of splitting SQL (text + positions, no AST).
@@ -103,8 +87,8 @@ func newStatement(sql string, positions *omnianalysis.Positions, byteStart, byte
 	return Statement{
 		Text:  sql[byteStart:byteEnd],
 		Empty: empty,
-		Start: omniPosition(positions.At(byteStart)),
-		End:   omniPosition(positions.At(byteEnd)),
+		Start: StorePosition(positions.At(byteStart)),
+		End:   StorePosition(positions.At(byteEnd)),
 		Range: &storepb.Range{
 			Start: int32(byteStart),
 			End:   int32(byteEnd),
@@ -117,17 +101,6 @@ func newStatement(sql string, positions *omnianalysis.Positions, byteStart, byte
 type ParsedStatement struct {
 	Statement     // embedded - access fields directly like ps.Text, ps.Start
 	AST       AST // always non-nil after parsing
-}
-
-// FilterEmptyStatements removes empty statements from the list.
-func FilterEmptyStatements(list []Statement) []Statement {
-	var result []Statement
-	for _, stmt := range list {
-		if !stmt.Empty {
-			result = append(result, stmt)
-		}
-	}
-	return result
 }
 
 // ExtractASTs extracts non-nil ASTs from a slice of ParsedStatements.

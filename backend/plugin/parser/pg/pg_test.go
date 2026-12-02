@@ -28,8 +28,8 @@ func TestParseStatementsSeam(t *testing.T) {
 	_, err = base.ParseStatements(storepb.Engine_POSTGRES, "SELECT 1;\nSELECT '你好' FROM ;")
 	var syntaxErr *base.SyntaxError
 	require.ErrorAs(t, err, &syntaxErr)
-	require.Equal(t, int32(2), syntaxErr.Position.Line)
-	require.Equal(t, int32(18), syntaxErr.Position.Column)
+	require.Equal(t, 2, syntaxErr.Position.Line)
+	require.Equal(t, 18, syntaxErr.Position.Column)
 	require.Contains(t, syntaxErr.Message, "Syntax error at line 2:")
 	require.Equal(t, `syntax error at or near ";"`, syntaxErr.RawMessage)
 }

@@ -42,5 +42,5 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	}, "testdb", false)
 	var syntaxErr *base.SyntaxError
 	require.ErrorAs(t, err, &syntaxErr)
-	require.Equal(t, int32(4), syntaxErr.Position.Line)
+	require.Equal(t, 4, syntaxErr.Position.Line)
 }

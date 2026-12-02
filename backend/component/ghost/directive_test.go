@@ -133,39 +133,3 @@ func TestIsGhostEnabled(t *testing.T) {
 		})
 	}
 }
-
-func TestRemoveGhostDirective(t *testing.T) {
-	tests := []struct {
-		name    string
-		content string
-		want    string
-	}{
-		{
-			name:    "no directive",
-			content: "ALTER TABLE users ADD COLUMN status VARCHAR(50);",
-			want:    "ALTER TABLE users ADD COLUMN status VARCHAR(50);",
-		},
-		{
-			name:    "with directive",
-			content: "-- gh-ost = {\"max-lag-millis\":\"1500\"}\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
-			want:    "ALTER TABLE users ADD COLUMN status VARCHAR(50);",
-		},
-		{
-			name:    "with other directives",
-			content: "-- txn-mode = on\n-- gh-ost = {\"max-lag-millis\":\"1500\"}\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
-			want:    "-- txn-mode = on\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
-		},
-		{
-			name:    "with comment",
-			content: "-- gh-ost = {} /*default config*/\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
-			want:    "ALTER TABLE users ADD COLUMN status VARCHAR(50);",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := RemoveGhostDirective(tt.content)
-			require.Equal(t, tt.want, got)
-		})
-	}
-}

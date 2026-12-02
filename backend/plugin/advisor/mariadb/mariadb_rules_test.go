@@ -2,15 +2,12 @@ package mariadb
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/v1review/code"
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
-	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
@@ -18,16 +15,13 @@ import (
 )
 
 // TestMariaDBRules is the seam corpus for Bytebase's V1 adapter: a case per
-// payload kind, the original and walked-through schema snapshots, a syntax
-// error and the live rules. Each rule's full corpus is in omni's
+// payload kind, the original and walked-through schema snapshots, and a syntax
+// error. Each rule's full corpus is in omni's
 // mariadb/v1review/testdata.
 func TestMariaDBRules(t *testing.T) {
 	rules := []*storepb.SQLReviewRule{
 		{Type: storepb.SQLReviewRule_NAMING_TABLE, Level: storepb.SQLReviewRule_WARNING, Payload: &storepb.SQLReviewRule_NamingPayload{NamingPayload: &storepb.SQLReviewRule_NamingRulePayload{Format: "^[a-z]+(_[a-z]+)*$", MaxLength: 64}}},
 		{Type: storepb.SQLReviewRule_NAMING_INDEX_IDX, Level: storepb.SQLReviewRule_WARNING, Payload: &storepb.SQLReviewRule_NamingPayload{NamingPayload: &storepb.SQLReviewRule_NamingRulePayload{Format: "^$|^idx_{{table}}_{{column_list}}$", MaxLength: 64}}},
-		{Type: storepb.SQLReviewRule_STATEMENT_INSERT_ROW_LIMIT, Level: storepb.SQLReviewRule_WARNING, Payload: &storepb.SQLReviewRule_NumberPayload{NumberPayload: &storepb.SQLReviewRule_NumberRulePayload{Number: 5}}},
-		{Type: storepb.SQLReviewRule_STATEMENT_AFFECTED_ROW_LIMIT, Level: storepb.SQLReviewRule_WARNING, Payload: &storepb.SQLReviewRule_NumberPayload{NumberPayload: &storepb.SQLReviewRule_NumberRulePayload{Number: 5}}},
-		{Type: storepb.SQLReviewRule_STATEMENT_DML_DRY_RUN, Level: storepb.SQLReviewRule_WARNING},
 		{Type: storepb.SQLReviewRule_TABLE_COMMENT, Level: storepb.SQLReviewRule_WARNING, Payload: &storepb.SQLReviewRule_CommentConventionPayload{CommentConventionPayload: &storepb.SQLReviewRule_CommentConventionRulePayload{Required: true, MaxLength: 10}}},
 		{Type: storepb.SQLReviewRule_COLUMN_TYPE_DISALLOW_LIST, Level: storepb.SQLReviewRule_WARNING, Payload: &storepb.SQLReviewRule_StringArrayPayload{StringArrayPayload: &storepb.SQLReviewRule_StringArrayRulePayload{List: []string{"JSON", "BINARY_FLOAT"}}}},
 		{Type: storepb.SQLReviewRule_COLUMN_MAXIMUM_VARCHAR_LENGTH, Level: storepb.SQLReviewRule_WARNING, Payload: &storepb.SQLReviewRule_NumberPayload{NumberPayload: &storepb.SQLReviewRule_NumberRulePayload{Number: 2560}}},
@@ -37,87 +31,6 @@ func TestMariaDBRules(t *testing.T) {
 	for _, rule := range rules {
 		advisor.RunSQLReviewRuleTest(t, rule, storepb.Engine_MARIADB, false /* record */)
 	}
-}
-
-func checkTestRowLimitRule(t *testing.T, prober *advisor.ProbeRecorder, ruleType storepb.SQLReviewRule_Type, level storepb.SQLReviewRule_Level, statement string) []*storepb.Advice {
-	t.Helper()
-	adviceList, err := advisor.SQLReviewCheck(context.Background(), sheet.NewManager(), statement, []*storepb.SQLReviewRule{{
-		Type:    ruleType,
-		Level:   level,
-		Engine:  storepb.Engine_MARIADB,
-		Payload: &storepb.SQLReviewRule_NumberPayload{NumberPayload: &storepb.SQLReviewRule_NumberRulePayload{Number: 5}},
-	}}, advisor.Context{
-		DBType:          storepb.Engine_MARIADB,
-		Prober:          prober,
-		NoAppendBuiltin: true,
-	})
-	require.NoError(t, err)
-	return adviceList
-}
-
-func TestMariaDBRowLimitAdvisorSeam(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		ruleType    storepb.SQLReviewRule_Type
-		prober      *advisor.ProbeRecorder
-		statement   string
-		wantContent string
-		wantCode    code.Code
-	}{
-		{
-			name:      "affected row limit within limit",
-			ruleType:  storepb.SQLReviewRule_STATEMENT_AFFECTED_ROW_LIMIT,
-			prober:    &advisor.ProbeRecorder{Rows: 3},
-			statement: "DELETE big FROM big JOIN s ON big.s_id = s.id WHERE s.flag = 1 LIMIT 3;",
-		},
-		{
-			name:        "affected row limit exceeded",
-			ruleType:    storepb.SQLReviewRule_STATEMENT_AFFECTED_ROW_LIMIT,
-			prober:      &advisor.ProbeRecorder{Rows: 1000},
-			statement:   "DELETE big FROM big JOIN s ON big.s_id = s.id WHERE s.flag = 1;",
-			wantContent: `"DELETE big FROM big JOIN s ON big.s_id = s.id WHERE s.flag = 1;" affected 1000 rows (estimated). The count exceeds 5.`,
-			wantCode:    code.StatementAffectedRowExceedsLimit,
-		},
-		{
-			name:        "insert row limit exceeded",
-			ruleType:    storepb.SQLReviewRule_STATEMENT_INSERT_ROW_LIMIT,
-			prober:      &advisor.ProbeRecorder{Rows: 100},
-			statement:   "INSERT INTO t2 SELECT * FROM t WHERE d = 3;",
-			wantContent: `"INSERT INTO t2 SELECT * FROM t WHERE d = 3;" inserts 100 rows. The count exceeds 5.`,
-			wantCode:    code.InsertTooManyRows,
-		},
-		{
-			name:        "refused estimate reports internal count error",
-			ruleType:    storepb.SQLReviewRule_STATEMENT_INSERT_ROW_LIMIT,
-			prober:      &advisor.ProbeRecorder{EstimateErr: errors.New(`table "t2" in the plan has no row estimate`)},
-			statement:   "INSERT INTO t2 SELECT id, ROW_NUMBER() OVER () FROM t;",
-			wantContent: `failed to get row count for "INSERT INTO t2 SELECT id, ROW_NUMBER() OVER () FROM t;": table "t2" in the plan has no row estimate`,
-			wantCode:    code.Internal,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			adviceList := checkTestRowLimitRule(t, tc.prober, tc.ruleType, storepb.SQLReviewRule_WARNING, tc.statement)
-			if tc.wantContent == "" {
-				require.Empty(t, adviceList)
-				return
-			}
-			require.Len(t, adviceList, 1)
-			require.Equal(t, int32(tc.wantCode), adviceList[0].Code)
-			require.Equal(t, tc.wantContent, adviceList[0].Content)
-		})
-	}
-
-	t.Run("statements beyond explain limit emit warning", func(t *testing.T) {
-		prober := &advisor.ProbeRecorder{Rows: 1000}
-		statement := strings.Repeat("UPDATE td SET c = 1;\n", common.MaximumLintExplainSize+2)
-		adviceList := checkTestRowLimitRule(t, prober, storepb.SQLReviewRule_STATEMENT_AFFECTED_ROW_LIMIT, storepb.SQLReviewRule_ERROR, statement)
-		require.Len(t, adviceList, common.MaximumLintExplainSize+1)
-		warning := adviceList[common.MaximumLintExplainSize]
-		require.Equal(t, storepb.Advice_WARNING, warning.Status)
-		require.Equal(t, int32(code.StatementAffectedRowExceedsLimit), warning.Code)
-		require.Equal(t, "Only the first 10 statements were estimated; 2 more were not checked against the row limit.", warning.Content)
-		require.Len(t, prober.Estimates, common.MaximumLintExplainSize)
-	})
 }
 
 func TestMariaDBPriorBackupCheckAdvisor(t *testing.T) {

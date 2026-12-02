@@ -135,12 +135,10 @@ func init() {
 		// sequences are not rendered on their own.
 		storepb.Engine_ORACLE: {
 			definitions: definitions{
-				Database: func(_ GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
-					return oraclecatalog.DatabaseDefinition(oracleStripUnrenderedFacts(metadata))
-				},
-				Table:            oracleTableDefinition,
+				Database:         ignoreContext(oraclecatalog.DatabaseDefinition),
+				Table:            oraclecatalog.GetTableDefinition,
 				View:             oraclecatalog.GetViewDefinition,
-				MaterializedView: oracleMaterializedViewDefinition,
+				MaterializedView: oraclecatalog.GetMaterializedViewDefinition,
 				Function:         oraclecatalog.GetFunctionDefinition,
 				Procedure:        oraclecatalog.GetProcedureDefinition,
 			},
@@ -150,7 +148,7 @@ func init() {
 		storepb.Engine_MSSQL: {
 			definitions: definitions{
 				Database:  mssqlDatabaseDefinition,
-				Table:     mssqlTableDefinition,
+				Table:     mssqlcatalog.GetTableDefinition,
 				View:      mssqlViewDefinition,
 				Function:  mssqlFunctionDefinition,
 				Procedure: mssqlProcedureDefinition,

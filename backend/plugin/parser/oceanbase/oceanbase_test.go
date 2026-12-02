@@ -3,6 +3,7 @@ package oceanbase
 import (
 	"testing"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -21,7 +22,7 @@ func TestParseStatementsSeam(t *testing.T) {
 	_, err = base.ParseStatements(storepb.Engine_OCEANBASE, "SELECT 1;\nSELECT 2; CREATE TABLE t (a INT DEFAULT);")
 	var syntaxErr *base.SyntaxError
 	require.ErrorAs(t, err, &syntaxErr)
-	require.Equal(t, &storepb.Position{Line: 2, Column: 40}, syntaxErr.Position)
+	require.Equal(t, omnianalysis.Position{Line: 2, Column: 40}, syntaxErr.Position)
 
 	// OceanBase is registered with its own parser, not MariaDB's.
 	_, err = base.ParseStatements(storepb.Engine_OCEANBASE, "CREATE OR REPLACE TABLE t (a INT);")

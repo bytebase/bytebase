@@ -3,6 +3,7 @@ package mariadb
 import (
 	"testing"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -22,5 +23,5 @@ func TestParseStatementsSeam(t *testing.T) {
 	_, err = base.ParseStatements(storepb.Engine_MARIADB, "SELECT 1;\nCREATE OR REPLACE TABLE t (a INT DEFAULT);")
 	var syntaxErr *base.SyntaxError
 	require.ErrorAs(t, err, &syntaxErr)
-	require.Equal(t, &storepb.Position{Line: 2, Column: 41}, syntaxErr.Position)
+	require.Equal(t, omnianalysis.Position{Line: 2, Column: 41}, syntaxErr.Position)
 }

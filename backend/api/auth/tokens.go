@@ -101,11 +101,6 @@ func GenerateAccessToken(userEmail string, workspaceID string, secret string, to
 	return generateToken(userEmail, workspaceID, AccessTokenAudience, expirationTime, []byte(secret))
 }
 
-// GenerateMFATempToken generates a temporary token for MFA.
-func GenerateMFATempToken(userEmail string, secret string, tokenDuration time.Duration) (string, error) {
-	return GenerateMFATempTokenWithLoginMethod(userEmail, "", secret, tokenDuration)
-}
-
 // GenerateMFATempTokenWithLoginMethod generates a temporary token for MFA with the original login method.
 func GenerateMFATempTokenWithLoginMethod(userEmail string, loginMethod string, secret string, tokenDuration time.Duration) (string, error) {
 	expirationTime := time.Now().Add(tokenDuration)

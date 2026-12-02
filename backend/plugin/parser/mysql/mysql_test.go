@@ -3,6 +3,7 @@ package mysql
 import (
 	"testing"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/bytebase/omni/mysql/ast"
 	"github.com/stretchr/testify/require"
 
@@ -23,7 +24,7 @@ func TestParseStatementsSeam(t *testing.T) {
 	_, err = base.ParseStatements(storepb.Engine_MYSQL, "SELECT 1;\nSELECT 2; CREATE TABLE t (a INT DEFAULT);")
 	var syntaxErr *base.SyntaxError
 	require.ErrorAs(t, err, &syntaxErr)
-	require.Equal(t, &storepb.Position{Line: 2, Column: 40}, syntaxErr.Position)
+	require.Equal(t, omnianalysis.Position{Line: 2, Column: 40}, syntaxErr.Position)
 
 	// MySQL is registered with MySQL's parser, not MariaDB's.
 	_, err = base.ParseStatements(storepb.Engine_MYSQL, "CREATE OR REPLACE TABLE t (a INT);")

@@ -8,7 +8,7 @@ import (
 
 // TestRefusedEndpointsAreNotAdvertised pins the two halves of how the index
 // treats an RPC no MCP ceiling serves: never offered (absent from the served
-// listings and the keyword index, never shown with a schema; discovery names it
+// listings, never shown with a schema; discovery names it
 // as unavailable instead), and still resolvable by operation ID so a call that
 // arrives anyway meets the gate's actionable denial rather than "unknown
 // operation, use search_api".
@@ -78,20 +78,10 @@ func TestRefusedEndpointsAreNotAdvertised(t *testing.T) {
 		require.Contains(t, idx.Services(), "ProjectService")
 	})
 
-	t.Run("absent from search", func(t *testing.T) {
-		for _, query := range []string{"login", "password", "workspace", "project", "user", "instance"} {
-			for _, hit := range idx.Search(query) {
-				require.False(t, refused(hit.Path),
-					"search %q offered %s, which an MCP session can never call", query, hit.Path)
-			}
-		}
-	})
-
 	t.Run("served endpoints are unaffected", func(t *testing.T) {
 		_, ok := idx.GetEndpoint("bytebase.v1.DatabaseService.ListDatabases")
 		require.True(t, ok)
 		require.Contains(t, idx.Services(), "DatabaseService")
-		require.NotEmpty(t, idx.Search("database"))
 	})
 }
 

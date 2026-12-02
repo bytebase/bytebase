@@ -15,7 +15,7 @@ entry points, and keep the engine-specific deviations.
 | Metadata contract | `github.com/bytebase/omni/metadata` (`proto/omni/metadata/database.proto` in omni) | `DatabaseSchemaMetadata`, `SchemaMetadata`, and the nested object messages. Bytebase persists this as protojson and discards unknown fields, so a field that is not here is dropped before any engine sees it. |
 | Engine driver | `github.com/bytebase/omni/<engine>/driver` and `backend/plugin/db/drivers/<engine>.go` | `SyncDatabase` queries the live server and populates `DatabaseSchemaMetadata`; the Bytebase driver adapter's `SyncDBSchema` delegates to it (`backend/plugin/db/drivers/mysql.go` for MySQL, `backend/plugin/db/drivers/mariadb.go` for MariaDB). |
 | Engine catalog | `github.com/bytebase/omni/<engine>/catalog` | Loads SDL, SQL, or synced metadata; renders database and per-object definitions; diffs two catalogs and emits a migration plan. |
-| Engine table | `backend/plugin/schema/engines.go` | Maps each engine to its omni catalog and analysis functions. The PostgreSQL, MSSQL and Oracle deviations (backup schema, stored text, unrendered facts) live in `pg.go`, `mssql.go` and `oracle.go` beside it. |
+| Engine table | `backend/plugin/schema/engines.go` | Maps each engine to its omni catalog and analysis functions. The PostgreSQL and MSSQL deviations (backup schema, stored text) live in `pg.go` and `mssql.go` beside it. |
 | Dispatch | `backend/plugin/schema/schema.go` | Looks the engine up in the table. The main entry points are `GetDatabaseDefinition`, `GetDatabaseMetadata`, `SDLMigration`, `DiffSDLMigration`, and `DiffMigration`. |
 | MySQL-family metadata migration | `github.com/bytebase/omni/analysis` (`mysql_metadata_migration.go` in omni) | `MySQLMetadataMigration` shares the metadata-diff flow across MySQL, MariaDB, OceanBase, and TiDB. |
 
@@ -118,7 +118,7 @@ not start a database container in `backend/plugin/schema/`.
 4. Bump `github.com/bytebase/omni` in `go.mod` and run `go mod tidy` once the
    omni proto, catalog, driver sync, and tests have landed.
 5. Update the engine table (`backend/plugin/schema/engines.go`, or the
-   deviation in `pg.go`, `mssql.go` or `oracle.go`) only where the wiring or a
+   deviation in `pg.go` or `mssql.go`) only where the wiring or a
    documented deviation requires it.
 6. Add the refusal lookup for an unloadable object if the catalog reports one.
 7. Add definition, metadata, metadata-diff, and SDL-diff coverage in omni; add

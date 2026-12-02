@@ -14,13 +14,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
-// SQL exports query results as SQL INSERT statements (legacy wrapper).
-func SQL(engine storepb.Engine, statementPrefix string, result *v1pb.QueryResult) ([]byte, error) {
-	return exportToBytes(result, func(w io.Writer, r *v1pb.QueryResult) error {
-		return SQLToWriter(w, engine, statementPrefix, r)
-	})
-}
-
 // SQLToWriter streams SQL INSERT statements directly to the writer.
 func SQLToWriter(w io.Writer, engine storepb.Engine, statementPrefix string, result *v1pb.QueryResult) error {
 	writer, err := literalWriter(engine)

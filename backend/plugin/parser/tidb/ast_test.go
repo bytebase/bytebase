@@ -23,5 +23,5 @@ func TestParseStatementsSeam(t *testing.T) {
 	_, err = base.ParseStatements(storepb.Engine_TIDB, "SELECT 1;\nSELECT FROM WHERE;")
 	var syntaxErr *base.SyntaxError
 	require.ErrorAs(t, err, &syntaxErr)
-	require.Equal(t, int32(2), syntaxErr.Position.Line)
+	require.Equal(t, 2, syntaxErr.Position.Line)
 }

@@ -1342,8 +1342,8 @@ func TestCatalogReadsTheFactsARendererLeavesOut(t *testing.T) {
 	}
 	oracle := read(storepb.Engine_ORACLE, indexed(), "ORDERS")
 	require.Contains(t, oracle, "CREATE TABLE", "rendered by the Oracle renderer")
-	require.Equal(t, 1, strings.Count(oracle, "INDEX ORDERS_HIDDEN INVISIBLE"), oracle)
-	require.NotContains(t, oracle, "INDEX ORDERS_ID INVISIBLE")
+	require.Contains(t, oracle, `"ORDERS_HIDDEN" ON "ORDERS" ("ID" ASC) INVISIBLE`)
+	require.Equal(t, 1, strings.Count(oracle, "INVISIBLE"), oracle)
 	require.NotContains(t, read(storepb.Engine_POSTGRES, indexed(), "ORDERS"), "INVISIBLE")
 
 	// SQL Server holds a column default in a constraint a change drops by name.

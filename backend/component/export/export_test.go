@@ -1,7 +1,9 @@
 package export
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
@@ -244,16 +246,15 @@ func TestExportSQL(t *testing.T) {
 	a := assert.New(t)
 
 	for _, test := range tests {
-		got, err := SQL(test.engine, test.statementPrefix, test.result)
-		a.NoError(err)
-		a.Equal(test.want, string(got))
+		var got bytes.Buffer
+		a.NoError(SQLToWriter(&got, test.engine, test.statementPrefix, test.result))
+		a.Equal(test.want, got.String())
 	}
 }
 
 func TestExportSQLStringTheEngineCannotHold(t *testing.T) {
 	result := &v1pb.QueryResult{Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: "a\x00b"}}}}}}
-	_, err := SQL(storepb.Engine_POSTGRES, "INSERT INTO \"t\" (\"a\") VALUES (", result)
-	assert.Error(t, err)
+	assert.Error(t, SQLToWriter(io.Discard, storepb.Engine_POSTGRES, "INSERT INTO \"t\" (\"a\") VALUES (", result))
 }
 
 func TestGetExcelColumnName(t *testing.T) {

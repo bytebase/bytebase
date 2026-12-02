@@ -2,21 +2,10 @@ package base
 
 import (
 	omnianalysis "github.com/bytebase/omni/analysis"
-
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
-// SyntaxError is a syntax error.
-type SyntaxError struct {
-	Position   *storepb.Position
-	Message    string
-	RawMessage string
-}
-
-// Error returns the error message.
-func (e *SyntaxError) Error() string {
-	return e.Message
-}
+// SyntaxError is a statement the engine rejects, positioned in the script.
+type SyntaxError = omnianalysis.SyntaxError
 
 // ResourceNotFoundError reports a database object missing from the synced metadata.
 type ResourceNotFoundError = omnianalysis.ResourceNotFoundError

@@ -17,11 +17,8 @@ packages in omni.
 What stays here is Bytebase's own decisions:
 
 - which capabilities each engine is offered, and with which options;
-- PostgreSQL's backup-schema filter and the legacy index-expression repair
-  (`pg.go`);
-- the facts the Oracle and SQL Server dumps leave out until each fix ships with
-  its own release note, and SQL Server's stored module text (`oracle.go`,
-  `mssql.go`);
+- PostgreSQL's backup-schema filter (`pg.go`);
+- SQL Server's stored module text (`mssql.go`);
 - the advice a walk-through or SDL finding becomes (`walk_through.go`,
   `sdl_migration.go`).
 

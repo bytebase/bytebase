@@ -1,7 +1,6 @@
 package schema_test
 
 import (
-	"strings"
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
@@ -65,41 +64,6 @@ func TestPGDefinitionSkipsBackupSchema(t *testing.T) {
 			require.NotContains(t, f.Content, backupSchema)
 		}
 	})
-}
-
-func TestPGDefinitionRepairsLegacyIndexExpressionsOnACopy(t *testing.T) {
-	meta := &metadatapb.DatabaseSchemaMetadata{
-		Name: "db",
-		Schemas: []*metadatapb.SchemaMetadata{{
-			Name: "public",
-			Tables: []*metadatapb.TableMetadata{{
-				Name:    "t",
-				Columns: []*metadatapb.ColumnMetadata{{Name: "payload", Position: 1, Type: "jsonb"}},
-				Indexes: []*metadatapb.IndexMetadata{{
-					Name:        "idx",
-					Type:        "btree",
-					Expressions: []string{"payload ->> 'k'"},
-				}},
-			}},
-		}},
-	}
-
-	ddl, err := schema.GetDatabaseDefinition(storepb.Engine_POSTGRES, schema.GetDefinitionContext{}, meta)
-	require.NoError(t, err)
-	require.Contains(t, ddl, "((payload ->> 'k'))")
-
-	multiFile, err := schema.GetMultiFileDatabaseDefinition(storepb.Engine_POSTGRES, schema.GetDefinitionContext{}, meta)
-	require.NoError(t, err)
-	var sawIndex bool
-	for _, f := range multiFile.Files {
-		if strings.Contains(f.Content, "CREATE INDEX") {
-			sawIndex = true
-			require.Contains(t, f.Content, "((payload ->> 'k'))")
-		}
-	}
-	require.True(t, sawIndex, "multi-file output has no CREATE INDEX")
-
-	require.Equal(t, "payload ->> 'k'", meta.Schemas[0].Tables[0].Indexes[0].Expressions[0], "caller metadata must not be mutated")
 }
 
 func TestPGMigrationSkipsBackupSchema(t *testing.T) {

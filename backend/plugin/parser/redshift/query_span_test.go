@@ -58,5 +58,5 @@ func TestGetQuerySpanSeam(t *testing.T) {
 	_, err = querySpan(base.Statement{Text: "SELECT * FORM orders;", Start: &storepb.Position{Line: 7, Column: 1}})
 	var syntaxErr *base.SyntaxError
 	require.ErrorAs(t, err, &syntaxErr)
-	require.Equal(t, int32(7), syntaxErr.Position.Line)
+	require.Equal(t, 7, syntaxErr.Position.Line)
 }

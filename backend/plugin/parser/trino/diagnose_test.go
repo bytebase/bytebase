@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -19,5 +20,5 @@ func TestDiagnoseSeam(t *testing.T) {
 	_, err = base.ParseStatements(storepb.Engine_TRINO, "SELECT 1;\nSELECT * FFROM users")
 	var syntaxErr *base.SyntaxError
 	require.ErrorAs(t, err, &syntaxErr)
-	require.Equal(t, &storepb.Position{Line: 2, Column: 10}, syntaxErr.Position)
+	require.Equal(t, omnianalysis.Position{Line: 2, Column: 10}, syntaxErr.Position)
 }

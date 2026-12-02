@@ -12,9 +12,8 @@ transaction configuration and SQL isolation conversion to `plugin/db/transaction
 stdout formatting, and HTTP metadata helpers to `component/audit`.
 The latest migration moves query/export factors and risk classification to
 `component/review`, external-URL normalization to `component/config`, and the SQL
-result-size message to `plugin/db/util`. Protobuf sanitization remains shared in
-`common/proto.go`, with its tests in `common/proto_test.go`. The unused ANTLR
-position helpers are removed. The remaining entries are proposals.
+result-size message to `plugin/db/util`. The unused protobuf sanitization and
+ANTLR position helpers are removed. The remaining entries are proposals.
 
 The root package mixes unrelated ownership: resource names, identity, request
 context, audit transport, policy expressions, SQL execution, and generic helpers.
@@ -45,7 +44,6 @@ necessarily existing files or packages.
 | `ConvertToParserEngine` (completed) | Private helper in `api/v1` | Only v1 calls it, and it returns a Connect error. The move preserves the mapping and error behavior. |
 | Audit callback keys, setters, getters, `PermissionDeniedError` | Private helpers in `api/v1` | These coordinate v1 interceptors and handlers; no production callers outside v1 were found. |
 | Query/export factors and their traversal (implemented) | Private helpers in `component/review/query_export_factors.go` | The only production caller is review evaluation. It should consume the shared IAM expression definitions described below. |
-| `SanitizeUTF8Message` and reflection traversal (implemented) | `common/proto.go` | Oracle metadata sync is the current caller, but the implementation handles arbitrary protobuf messages and remains shared. |
 | `GetPostgresSocketDir` | `resources/postgres` | Callers are embedded PostgreSQL setup, server startup, and the self-hosted sample manager. |
 | `ReleaseMode` | `component/config` | `Profile.Mode` is the central configuration field; the package currently imports common only for this type. |
 | Build-tagged `IsDev` | Local build-tagged files in `plugin/db/cosmosdb` | Cosmos DB is its only production consumer. Keep build-time mode distinct from runtime `Profile.Mode`. |
@@ -85,7 +83,7 @@ not imply shared ownership. Split their tests along the same lines.
 | `ProtojsonUnmarshaler` | `common/protoutil`; it is used beyond store. Preserve `DiscardUnknown` for persisted protobuf JSON compatibility. |
 | `Uniq` | A focused collection helper if retained; preserve order. `slices.Compact` is not an equivalent replacement. |
 | `IsNil` | Inspect its v1 and T-SQL callers for typed nil checks before retaining a shared reflection helper. |
-| `MaximumCommands`, default SQL result size | `plugin/db`, which owns the execution interface and is already consumed by the relevant drivers. |
+| Default SQL result size | `plugin/db`, which owns the execution interface and is already consumed by the relevant drivers. |
 | Result-size message (implemented) | `plugin/db/util`, shared by database drivers. |
 | `MaximumAdvicePerStatus`, `MaximumLintExplainSize` | `plugin/advisor`, alongside review and EXPLAIN-budget enforcement. |
 | `MaxSheetSize`, `MaxSheetCheckSize` | A leaf `component/sheet/limits` package; the current sheet component and driver dependencies need to remain separate. Revisit whether display, parsing, and prior-backup limits truly share one policy in a separate behavior change. |
@@ -102,10 +100,11 @@ test infrastructure, not a production foundation.
 The unused ANTLR position helpers and their tests have been removed, and so are
 `TrimSuffixAndGetInstanceDatabaseID`, `GetProjectIDPlanIDPlanCheckRunID`, and
 `FormatSpec`, confirmed unreachable by whole-program analysis.
-Repository-wide Go searches found no production callers for `FormatRevision`
-or `FormatProjectRevision`; they have tests only. The default test/prod
-environment constants also have no production callers. Treat these as deletion candidates, with a final full-repo
-reference check before removing them. Do not confuse internally called exported
+`FormatRevision`, `FormatProjectRevision`, `SanitizeUTF8Message` and
+`MaximumCommands`, confirmed unreachable the same way, are also removed. The
+default test/prod environment constants also have no production callers. Treat
+them as deletion candidates, with a final full-repo reference check before
+removing them. Do not confuse internally called exported
 helpers such as `GetNameParentTokens` with dead code.
 
 ## Migration order and validation

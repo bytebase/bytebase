@@ -64,19 +64,7 @@ type QuerySpan struct {
 type UnresolvedColumnsError = omnianalysis.UnresolvedColumnsError
 
 // QuerySpanResult is the result column of a query span.
-type QuerySpanResult struct {
-	// Name is the result name of a query.
-	Name string
-	// SourceColumns are the source columns contributing to the span result.
-	SourceColumns SourceColumnSet
-	// IsPlainField indicates whether the field is a plain column reference (true) or an expression (false).
-	IsPlainField bool
-	// SelectAsterisk indicates whether the field is selected by asterisk.
-	SelectAsterisk bool
-	// Invisible marks a table column that SELECT * leaves out, such as an
-	// Oracle INVISIBLE column. A reference by name still resolves it.
-	Invisible bool
-}
+type QuerySpanResult = omnianalysis.QuerySpanResult
 
 // ColumnResource is the resource key for a column, or a whole table when Column is empty.
 type ColumnResource = omnianalysis.ColumnResource

@@ -95,7 +95,7 @@ func convertErrorToAdvice(err error) []*storepb.Advice {
 				Code:          StatementSyntaxErrorCode,
 				Title:         SyntaxErrorTitle,
 				Content:       syntaxErr.Message,
-				StartPosition: syntaxErr.Position,
+				StartPosition: base.StorePosition(syntaxErr.Position),
 			},
 		}
 	}

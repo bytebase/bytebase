@@ -16,21 +16,6 @@ func (a *testAST) ASTStartPosition() *storepb.Position {
 	return a.start
 }
 
-func TestFilterEmptyStatements(t *testing.T) {
-	statements := []Statement{
-		{Text: "SELECT 1", Empty: false},
-		{Text: "", Empty: true},
-		{Text: "SELECT 2", Empty: false},
-		{Text: "-- comment", Empty: true},
-	}
-
-	result := FilterEmptyStatements(statements)
-
-	require.Len(t, result, 2)
-	require.Equal(t, "SELECT 1", result[0].Text)
-	require.Equal(t, "SELECT 2", result[1].Text)
-}
-
 func TestExtractASTs(t *testing.T) {
 	ast1 := &testAST{start: &storepb.Position{Line: 1}}
 	ast2 := &testAST{start: &storepb.Position{Line: 2}}

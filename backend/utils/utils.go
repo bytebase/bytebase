@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
-	"unicode"
 
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
@@ -202,14 +201,6 @@ func CheckDatabaseGroupMatch(ctx context.Context, expression string, database *s
 		return true, nil
 	}
 	return false, nil
-}
-
-// IsSpaceOrSemicolon checks if the rune is a space or a semicolon.
-func IsSpaceOrSemicolon(r rune) bool {
-	if ok := unicode.IsSpace(r); ok {
-		return true
-	}
-	return r == ';'
 }
 
 // extractEmailFromUserIdentifier extracts email from user identifier.

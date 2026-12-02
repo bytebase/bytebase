@@ -199,8 +199,9 @@ func (s *WorkspaceService) RotateDirectorySyncToken(ctx context.Context, req *co
 
 	// Validate the name here rather than leaning on the ACL. The interceptor
 	// rejects a well-formed name for another workspace, but an empty or
-	// unparseable one resolves to the workspace fallback (acl.go resolveRawResource),
-	// which matches the caller's own workspace and passes. Rotation is
+	// unparseable one resolves to the workspace fallback (acl.go
+	// resolveRawResourceWithArchivedProject), which matches the caller's own
+	// workspace and passes. Rotation is
 	// destructive — it invalidates a live SCIM credential — so a malformed
 	// request must fail rather than quietly break the caller's integration.
 	requested, err := common.GetWorkspaceID(req.Msg.GetName())

@@ -45,17 +45,14 @@ func TestOmniResolvedSpan(t *testing.T) {
 	require.Equal(t, lookupErr, omniResolvedSpan(&omnianalysis.ResolvedSpan{LookupError: lookupErr}).NotFoundError)
 }
 
-func TestOmniSpanError(t *testing.T) {
+func TestQuerySpanError(t *testing.T) {
 	notFound := &ResourceNotFoundError{Database: new("app")}
-	require.Equal(t, notFound, omniSpanError(errors.Wrap(notFound, "lookup failed")))
+	require.Equal(t, notFound, querySpanError(errors.Wrap(notFound, "lookup failed")))
 	typeErr := &TypeNotSupportedError{Type: "PIVOT"}
-	require.Equal(t, typeErr, omniSpanError(errors.Wrap(typeErr, "in cte")))
-	wrappedMix := errors.Wrap(MixUserSystemTablesError, "in cte")
-	require.Equal(t, wrappedMix, omniSpanError(wrappedMix))
-	var syntaxErr *SyntaxError
-	require.ErrorAs(t, omniSpanError(&omnianalysis.SyntaxError{Message: "bad"}), &syntaxErr)
-	other := errors.New("other")
-	require.Equal(t, other, omniSpanError(other))
+	require.Equal(t, typeErr, querySpanError(errors.Wrap(typeErr, "in cte")))
+	for _, err := range []error{errors.Wrap(MixUserSystemTablesError, "in cte"), &SyntaxError{Message: "bad"}, errors.New("other")} {
+		require.Equal(t, err, querySpanError(err))
+	}
 }
 
 type dummyAST struct{}
@@ -199,7 +196,6 @@ func TestNodeASTAndExtractNode(t *testing.T) {
 	}
 	var a AST = wrapped
 	require.Equal(t, pos, a.ASTStartPosition())
-	require.Equal(t, "SELECT 1;", wrapped.ASTSource())
 
 	node, ok := ExtractNode[string](a)
 	require.True(t, ok)

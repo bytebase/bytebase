@@ -18,11 +18,6 @@ import (
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
-const (
-	// SyntaxErrorTitle is the error title for syntax error.
-	SyntaxErrorTitle string = "Syntax error"
-)
-
 // NewStatusBySQLReviewRuleLevel returns status by SQLReviewRuleLevel.
 func NewStatusBySQLReviewRuleLevel(level storepb.SQLReviewRule_Level) (storepb.Advice_Status, error) {
 	switch level {
@@ -50,7 +45,7 @@ type Context struct {
 	FinalMetadata    *model.DatabaseMetadata
 	// Prober runs the live probes the rules need. Nil means the review has no
 	// live connection; a rule that needs one reports that it was not checked
-	// (see UnsupportedError) rather than returning no advice.
+	// (omni's v1review.UnsupportedError) rather than returning no advice.
 	Prober db.Prober
 	// ParsedStatements contains complete per-statement info including text.
 	ParsedStatements []base.ParsedStatement
@@ -80,7 +75,7 @@ type Context struct {
 	// (advisors run sequentially, no synchronization needed).
 	//
 	// Engine-specific helpers use this to amortize work that would otherwise
-	// repeat per advisor, such as memoized AST extraction in V1Engine.
+	// repeat per advisor, such as memoized AST extraction in v1Adapter.
 	//
 	// Callers that bypass SQLReviewCheck and construct Context directly
 	// without initializing memo will see Memo/SetMemo silently no-op (cache

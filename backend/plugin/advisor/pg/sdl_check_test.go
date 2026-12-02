@@ -107,7 +107,7 @@ func TestSDLStyleLineCalculation(t *testing.T) {
 	require.Len(t, advices, 1)
 	require.Equal(t, int32(2), advices[0].StartPosition.Line)
 
-	// Node-anchored findings (Start >= 0) use ByteOffsetToRunePosition, which counts CR as a line break.
+	// Node-anchored findings (Start >= 0) use omni positions, which count CR as a line break.
 	nodeWithCR := "CREATE TABLE public.a (\rid int PRIMARY KEY\r);"
 	advices, err = CheckSDLStyle(nodeWithCR)
 	require.NoError(t, err)

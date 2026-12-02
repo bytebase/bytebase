@@ -463,7 +463,7 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 		} else if errors.As(queryErr, &pe) {
 			results[len(results)-1].DetailedError = &v1pb.QueryResult_SyntaxError_{
 				SyntaxError: &v1pb.QueryResult_SyntaxError{
-					StartPosition: convertToPosition(pe.Position),
+					StartPosition: convertToPosition(parserbase.StorePosition(pe.Position)),
 				},
 			}
 		}
@@ -2321,7 +2321,7 @@ func validateQueryRequest(instance *store.InstanceMessage, statement string) err
 				Status:  v1pb.Advice_ERROR,
 				Report: &v1pb.PlanCheckRun_Result_SqlReviewReport_{
 					SqlReviewReport: &v1pb.PlanCheckRun_Result_SqlReviewReport{
-						StartPosition: convertToPosition(syntaxErr.Position),
+						StartPosition: convertToPosition(parserbase.StorePosition(syntaxErr.Position)),
 					},
 				},
 			}); detailErr == nil {

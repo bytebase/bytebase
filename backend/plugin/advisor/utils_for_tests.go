@@ -2,14 +2,12 @@ package advisor
 
 import (
 	"cmp"
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -242,96 +240,4 @@ func btoi(b bool) int {
 		return 1
 	}
 	return 0
-}
-
-// ProbeCall records how a rule asked the connection to probe.
-type ProbeCall struct {
-	PreExecutions []string
-	Autocommit    bool
-	Statement     string
-}
-
-// ColumnLookupCall records one catalogue lookup a rule asked for.
-type ColumnLookupCall struct {
-	Database string
-	Table    string
-	Column   string
-}
-
-// ProbeRecorder is a db.Prober for tests. It records the probes, estimates and
-// catalogue lookups a rule asks for, so a rule's statements can be asserted
-// without a server, and answers from the fields a test sets.
-type ProbeRecorder struct {
-	Probes    []ProbeCall
-	Estimates []string
-	Lookups   []ColumnLookupCall
-
-	// ProbeFunc, when set, answers each probe instead of ProbeErr and Result.
-	ProbeFunc func(opts odriver.ProbeOptions, statement string) (*odriver.Result, error)
-	// ProbeErr makes every probe fail, as a refused statement does.
-	ProbeErr error
-	// Result is what a probe answers. Nil means no rows.
-	Result *odriver.Result
-	// Rows is the row count an estimate answers.
-	Rows int64
-	// EstimateErr makes every estimate fail.
-	EstimateErr error
-	// Extras is what a catalogue lookup answers, by "database.table.column".
-	Extras map[string]string
-	// LookupErr makes every catalogue lookup fail.
-	LookupErr error
-}
-
-// Probe runs the probe and records it.
-func (r *ProbeRecorder) Probe(_ context.Context, statement string, opts odriver.ProbeOptions) (*odriver.Result, error) {
-	r.Probes = append(r.Probes, ProbeCall{PreExecutions: opts.PreExecutions, Autocommit: opts.Autocommit, Statement: statement})
-	if r.ProbeFunc != nil {
-		return r.ProbeFunc(opts, statement)
-	}
-	if r.ProbeErr != nil {
-		return nil, r.ProbeErr
-	}
-	if r.Result == nil {
-		return &odriver.Result{}, nil
-	}
-	return r.Result, nil
-}
-
-// CountAffectedRows records the statement and answers Rows.
-func (r *ProbeRecorder) CountAffectedRows(_ context.Context, statement string) (int64, error) {
-	r.Estimates = append(r.Estimates, statement)
-	if r.EstimateErr != nil {
-		return 0, r.EstimateErr
-	}
-	return r.Rows, nil
-}
-
-// ColumnExtra records the lookup and answers Extras.
-func (r *ProbeRecorder) ColumnExtra(_ context.Context, database, table, column string) (string, error) {
-	r.Lookups = append(r.Lookups, ColumnLookupCall{Database: database, Table: table, Column: column})
-	if r.LookupErr != nil {
-		return "", r.LookupErr
-	}
-	return r.Extras[database+"."+table+"."+column], nil
-}
-
-// TextRows is a probe's answer of one text cell per row, as a plan or a scalar
-// comes back.
-func TextRows(cells ...string) *odriver.Result {
-	result := &odriver.Result{}
-	for _, cell := range cells {
-		result.Rows = append(result.Rows, []odriver.Value{{Kind: odriver.String, String: cell}})
-	}
-	return result
-}
-
-// ProbeOnly is the seam with neither capability: a connection that can run a
-// statement but cannot answer what a driver must answer itself.
-type ProbeOnly struct {
-	Recorder *ProbeRecorder
-}
-
-// Probe runs the probe and records it.
-func (p ProbeOnly) Probe(ctx context.Context, statement string, opts odriver.ProbeOptions) (*odriver.Result, error) {
-	return p.Recorder.Probe(ctx, statement, opts)
 }

@@ -28,7 +28,7 @@ func TestV1Adapter(t *testing.T) {
 		}, nil
 	}
 	extracts := 0
-	v := &V1[int]{Engine: v1review.NewEngine(v1review.EngineOptions[int]{}), memoKey: "test", getNode: func(a base.AST) (int, bool) {
+	v := &v1Adapter[int]{memoKey: "test", getNode: func(a base.AST) (int, bool) {
 		extracts++
 		return a.(fakeAST).node, true
 	}}
