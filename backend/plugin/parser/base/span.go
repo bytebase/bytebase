@@ -42,7 +42,14 @@ type QuerySpan struct {
 	// SourceColumns are the source columns contributing to the span.
 	// SourceColumns here are the source columns for the whole query span, containing fields, where conditions, join conditions, etc.
 	// A statement that is not a SELECT carries the tables it touches here, at the table level.
+	// It holds a view the statement names and never what the view reads, so the
+	// access check authorizes a read of a view on the view alone.
 	SourceColumns SourceColumnSet
+	// TablesBehindViews are the tables and views that the views in SourceColumns
+	// read, which the access check never authorizes on. A stale snapshot of their
+	// databases fails the span as a view's definition reads them, so they are
+	// re-synced with the databases of SourceColumns.
+	TablesBehindViews SourceColumnSet
 	// PredicateColumns are the source columns contributing to the span.
 	// PredicateColumns here are the source columns for the where conditions.
 	PredicateColumns SourceColumnSet
@@ -189,6 +196,7 @@ func omniResolvedSpan(span *omnianalysis.ResolvedSpan) *QuerySpan {
 		Type:                   span.Type,
 		ExplainAnalyze:         span.ExplainAnalyze,
 		SourceColumns:          span.SourceColumns,
+		TablesBehindViews:      span.TablesBehindViews,
 		Results:                span.Results,
 		PredicateColumns:       span.PredicateColumns,
 		UnresolvedColumnsError: span.UnresolvedColumnsError,

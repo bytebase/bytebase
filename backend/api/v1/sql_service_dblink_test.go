@@ -119,6 +119,11 @@ func TestLinkedColumns(t *testing.T) {
 		{SourceColumns: parserbase.SourceColumnSet{linkedA: true, unresolved: true}},
 	}
 	require.Equal(t, []parserbase.ColumnResource{linkedA, linkedB}, linkedColumns(spans))
+	behindView := []*parserbase.QuerySpan{{
+		SourceColumns:     parserbase.SourceColumnSet{local: true},
+		TablesBehindViews: parserbase.SourceColumnSet{linkedA: true},
+	}}
+	require.Equal(t, []parserbase.ColumnResource{linkedA}, linkedColumns(behindView), "a link a view reads is read")
 	require.Empty(t, linkedColumns(nil))
 	require.Empty(t, linkedColumns([]*parserbase.QuerySpan{{SourceColumns: parserbase.SourceColumnSet{local: true, unresolved: true}}}))
 }

@@ -635,6 +635,19 @@ func refuseLinkedReadsShadowedByPrivateLinks(ctx context.Context, driver db.Driv
 	return privateLinkRefusal(ctx, linked, owns, err)
 }
 
+// linkReads returns the tables span reads, named or behind a view. A refusal
+// that keeps masking on the instance a link reaches holds wherever the link is
+// read, as a view over a link still returns the rows the link reaches.
+func linkReads(span *parserbase.QuerySpan) parserbase.SourceColumnSet {
+	reads := make(parserbase.SourceColumnSet, len(span.SourceColumns)+len(span.TablesBehindViews))
+	for _, tables := range []parserbase.SourceColumnSet{span.SourceColumns, span.TablesBehindViews} {
+		for column := range tables {
+			reads[column] = true
+		}
+	}
+	return reads
+}
+
 // linkedColumns lists the columns reached through a resolved database link, in a stable order.
 func linkedColumns(spans []*parserbase.QuerySpan) []parserbase.ColumnResource {
 	var linked []parserbase.ColumnResource
@@ -642,7 +655,7 @@ func linkedColumns(spans []*parserbase.QuerySpan) []parserbase.ColumnResource {
 		if span == nil {
 			continue
 		}
-		for column := range span.SourceColumns {
+		for column := range linkReads(span) {
 			if column.Instance != "" {
 				linked = append(linked, column)
 			}
@@ -842,40 +855,35 @@ func queryRetry(
 		return results, nil, duration, nil
 	}
 
-	syncDatabaseMap := make(map[string]bool)
-	for i, r := range results {
-		if i >= len(spans) || r.Error != "" {
-			continue
+	// Each round reaches one more level of views over views, so resolve again
+	// until no span misses metadata or a round finds no database left to sync.
+	synced := make(map[string]bool)
+	for {
+		pending := notFoundSyncDatabases(spans, results, synced)
+		if len(pending) == 0 {
+			break
 		}
-		if spans[i].NotFoundError != nil {
-			for k := range spans[i].SourceColumns {
-				slog.Debug("database metadata need to sync", slog.String("instance", instance.ResourceID), slog.String("database", k.Database), slog.String("schema", k.Schema), slog.String("table", k.Table), slog.String("column", k.Column))
-				syncDatabaseMap[k.Database] = true
-			}
+		if err := syncDatabaseMetadata(ctx, stores, schemaSyncer, instance, pending); err != nil {
+			return nil, nil, duration, err
 		}
-	}
-
-	if err := syncDatabaseMetadata(ctx, stores, schemaSyncer, instance, syncDatabaseMap); err != nil {
-		return nil, nil, duration, err
-	}
-
-	// Retry getting query span.
-	if len(syncDatabaseMap) > 0 {
+		for name := range pending {
+			synced[name] = true
+		}
 		slog.Debug("retry query after sync metadata", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 		spans, err = buildQuerySpans(ctx, stores, instance, database, statements, queryContext.Schema)
 		if err != nil {
 			return nil, nil, time.Duration(0), err
 		}
-		// A table the first span did not find may surface a condition the
-		// pre-execution check could not see.
-		if maskingEnabled {
-			refusal, err := sensitivePredicateRefusal(ctx, stores, spans, instance, user)
-			if err != nil {
-				return nil, nil, duration, err
-			}
-			if refusal != "" {
-				return refusedQueryResults(refusal, originalStatement), nil, duration, nil
-			}
+	}
+	// A table the first span did not find may surface a condition the
+	// pre-execution check could not see.
+	if len(synced) > 0 && maskingEnabled {
+		refusal, err := sensitivePredicateRefusal(ctx, stores, spans, instance, user)
+		if err != nil {
+			return nil, nil, duration, err
+		}
+		if refusal != "" {
+			return refusedQueryResults(refusal, originalStatement), nil, duration, nil
 		}
 	}
 	// The second query span should not tolerate any error, but we should retail the original error from database if possible.
@@ -947,6 +955,34 @@ func buildQuerySpans(
 		slog.Debug("failed to replace backup table with source", log.BBError(err))
 	}
 	return spans, nil
+}
+
+// notFoundSyncDatabases returns the databases not in synced that a span missing
+// metadata reads: those the statement names, those behind the views it reads,
+// and the one the missing resource is in. A statement whose result failed is
+// skipped, since its rows need no masking.
+func notFoundSyncDatabases(spans []*parserbase.QuerySpan, results []*v1pb.QueryResult, synced map[string]bool) map[string]bool {
+	databases := make(map[string]bool)
+	add := func(name string) {
+		if name != "" && !synced[name] {
+			databases[name] = true
+		}
+	}
+	for i, result := range results {
+		if i >= len(spans) || result.Error != "" || spans[i].NotFoundError == nil {
+			continue
+		}
+		for _, tables := range []parserbase.SourceColumnSet{spans[i].SourceColumns, spans[i].TablesBehindViews} {
+			for table := range tables {
+				add(table.Database)
+			}
+		}
+		var notFound *omnianalysis.ResourceNotFoundError
+		if errors.As(spans[i].NotFoundError, &notFound) && notFound.Database != nil {
+			add(*notFound.Database)
+		}
+	}
+	return databases
 }
 
 // unresolvedColumnDatabases returns the databases whose stale metadata keeps
@@ -1627,9 +1663,11 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// database name (ALLOWED_S.T@REMOTE2), which a grant on that database would otherwise
 		// authorize. A SQL Server linked-server reference keeps its pre-existing path (BYT-10235).
 		if instance.Metadata.GetEngine() == storepb.Engine_ORACLE {
-			if qe := remoteColumnRefusal(ctx, span.SourceColumns, instance.ResourceID, perm); qe != nil {
+			if qe := remoteColumnRefusal(ctx, linkReads(span), instance.ResourceID, perm); qe != nil {
 				return qe
 			}
+			// An authorization, so like the grant check below it reads only what the
+			// statement names.
 			if qe, err := s.refuseLinkedTargetsOutsideProject(ctx, span.SourceColumns, instance, database, perm); err != nil {
 				return err
 			} else if qe != nil {
