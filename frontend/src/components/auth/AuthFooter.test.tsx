@@ -108,7 +108,7 @@ afterEach(() => {
 });
 
 describe("AuthFooter", () => {
-  test("renders five language links in order", () => {
+  test("renders six language links in order", () => {
     mocks.language.value = "en-US";
     const { container, render, unmount } = renderIntoContainer(<AuthFooter />);
     render();
@@ -119,6 +119,7 @@ describe("AuthFooter", () => {
       "Español",
       "日本語",
       "Tiếng việt",
+      "العربية",
     ]);
     unmount();
   });
