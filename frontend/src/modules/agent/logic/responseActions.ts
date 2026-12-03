@@ -148,6 +148,7 @@ export function normalizeAgentResponseActions(
     if (
       candidate.kind === "draft-masking-rule" ||
       candidate.kind === "draft-masking-exemption" ||
+      candidate.kind === "draft-approval-rule" ||
       candidate.kind === "draft-semantic-type"
     ) {
       if (
@@ -276,26 +277,32 @@ export function acceptAgentResponseActions(
   },
   observedMaskingDraftIds: readonly string[] = [],
   observedExemptionDraftIds: readonly string[] = [],
-  observedSemanticTypeDraftIds: readonly string[] = []
+  observedSemanticTypeDraftIds: readonly string[] = [],
+  observedApprovalRuleDraftIds: readonly string[] = []
 ): AgentResponseAction[] {
   const normalizedActions = normalizeAgentResponseActions(proposed);
   const preparedMaskingDraft = normalizeAgentResponseActions([
     {
-      kind: observedSemanticTypeDraftIds.length
-        ? "draft-semantic-type"
-        : observedExemptionDraftIds.length
-          ? "draft-masking-exemption"
-          : "draft-masking-rule",
-      draftId: observedSemanticTypeDraftIds.length
-        ? observedSemanticTypeDraftIds.at(-1)
-        : observedExemptionDraftIds.length
-          ? observedExemptionDraftIds.at(-1)
-          : observedMaskingDraftIds.at(-1),
+      kind: observedApprovalRuleDraftIds.length
+        ? "draft-approval-rule"
+        : observedSemanticTypeDraftIds.length
+          ? "draft-semantic-type"
+          : observedExemptionDraftIds.length
+            ? "draft-masking-exemption"
+            : "draft-masking-rule",
+      draftId: observedApprovalRuleDraftIds.length
+        ? observedApprovalRuleDraftIds.at(-1)
+        : observedSemanticTypeDraftIds.length
+          ? observedSemanticTypeDraftIds.at(-1)
+          : observedExemptionDraftIds.length
+            ? observedExemptionDraftIds.at(-1)
+            : observedMaskingDraftIds.at(-1),
     },
   ])[0];
   if (
     preparedMaskingDraft?.kind === "draft-masking-rule" ||
     preparedMaskingDraft?.kind === "draft-masking-exemption" ||
+    preparedMaskingDraft?.kind === "draft-approval-rule" ||
     preparedMaskingDraft?.kind === "draft-semantic-type"
   ) {
     return [
@@ -313,6 +320,7 @@ export function acceptAgentResponseActions(
     if (
       action.kind === "draft-masking-rule" ||
       action.kind === "draft-masking-exemption" ||
+      action.kind === "draft-approval-rule" ||
       action.kind === "draft-semantic-type"
     )
       return false;
@@ -340,6 +348,7 @@ export function acceptAgentResponseActions(
           action.kind === "draft-plan" ||
           action.kind === "draft-masking-rule" ||
           action.kind === "draft-masking-exemption" ||
+          action.kind === "draft-approval-rule" ||
           action.kind === "draft-semantic-type" ||
           action.kind === "draft-issue-comment")
     );

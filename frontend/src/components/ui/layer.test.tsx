@@ -1,9 +1,61 @@
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
-import { getLayerRoot, LAYER_ROOT_ID, LAYER_Z_INDEX } from "./layer";
+import {
+  getLayerRoot,
+  LAYER_ROOT_ID,
+  LAYER_Z_INDEX,
+  usePreserveHigherLayerAccess,
+} from "./layer";
+
+function MountedOverlay() {
+  usePreserveHigherLayerAccess("overlay");
+  return null;
+}
 
 describe("layer roots", () => {
   afterEach(() => {
+    cleanup();
     document.body.innerHTML = "";
+  });
+
+  test("preserves an Agent opened after the overlay component mounted", async () => {
+    render(<MountedOverlay />);
+
+    const agent = getLayerRoot("agent");
+    act(() => {
+      agent.appendChild(document.createElement("div"));
+      agent.setAttribute("aria-hidden", "true");
+      agent.setAttribute("inert", "");
+      agent.setAttribute("data-base-ui-inert", "");
+    });
+
+    await waitFor(() => {
+      expect(agent).not.toHaveAttribute("aria-hidden");
+      expect(agent).not.toHaveAttribute("inert");
+      expect(agent).not.toHaveAttribute("data-base-ui-inert");
+    });
+  });
+
+  test("does not reveal the Agent while a critical dialog is active", async () => {
+    render(<MountedOverlay />);
+
+    const agent = getLayerRoot("agent");
+    const critical = getLayerRoot("critical");
+    await act(async () => {
+      agent.appendChild(document.createElement("div"));
+      critical.appendChild(document.createElement("div"));
+      agent.setAttribute("aria-hidden", "true");
+      agent.setAttribute("inert", "");
+      agent.setAttribute("data-base-ui-inert", "");
+      critical.setAttribute("aria-hidden", "true");
+    });
+
+    expect(agent).toHaveAttribute("aria-hidden", "true");
+    expect(agent).toHaveAttribute("inert");
+    expect(agent).toHaveAttribute("data-base-ui-inert");
+    await waitFor(() => {
+      expect(critical).not.toHaveAttribute("aria-hidden");
+    });
   });
 
   test("creates each layer root once with stable ordering", () => {

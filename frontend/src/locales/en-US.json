@@ -86,6 +86,20 @@
       "unknown": "Outcome unknown",
       "verifying": "Request status unverified"
     },
+    "approval-rule-draft": {
+      "append-warning": "New rules are appended. Earlier matching rules may take precedence.",
+      "applied": "Applied to draft",
+      "apply": "Apply to draft",
+      "handoff-note": "Opening or applying a draft does not save the rule.",
+      "inactive": "This draft is no longer available. Ask Agent to prepare it again.",
+      "no-approval-warning": "This rule requires no approval for matching requests.",
+      "open": "Open approval rule draft",
+      "opened": "Draft opened",
+      "source": "Request type",
+      "steps": "Approval steps",
+      "unavailable": "Couldn't apply this draft. The editor, permissions, or configuration may have changed. Review the current form and ask Agent to prepare it again.",
+      "unsaved": "Not saved. Review the rule before selecting Create."
+    },
     "archive-all-chats": "Archive all chats",
     "archive-all-chats-confirmation": "Archive all chats ({{count}})?",
     "archive-chat": "Archive chat",
@@ -327,7 +341,6 @@
     "other-chats": "Other chats",
     "pending-choose-hint": "Select an option, then click Reply.",
     "pending-confirm-hint": "Please confirm or cancel above",
-    "pending-input-hint": "Please provide input above",
     "permission": {
       "after": "After",
       "before": "Before",
@@ -409,6 +422,7 @@
     "rename-chat": "Rename",
     "rename-chat-placeholder": "Enter chat name",
     "reply": "Reply",
+    "reply-placeholder": "Type your answer",
     "request-failed": "The assistant couldn't complete this request.",
     "request-stopped-by-user": "Request stopped by user",
     "request-stopped-retry-hint": "An action already sent may still complete. Check its status before retrying.",
@@ -1078,6 +1092,17 @@
     "resend-in": "Resend in {{seconds}}s"
   },
   "custom-approval": {
+    "agent-draft": {
+      "changed": "Approval configuration changed. Review the current rules and prepare a fresh draft before saving.",
+      "draft-with-agent": "Draft with Agent",
+      "help-prompt": "Help me set up approval for {{source}}. Explain what this controls, then guide me one step at a time.",
+      "help-unavailable": "Agent help is unavailable for this draft. Try again when the conversation is ready.",
+      "refine-prompt": "Help me improve this unsaved approval rule for {{source}}. Use the current form and our conversation, and ask only about what is still unclear.",
+      "refine-with-agent": "Refine with Agent",
+      "save-failed": "Unable to save this approval rule. Review the draft and try again.",
+      "saving": "Saving...",
+      "uncertain": "The save outcome could not be verified. Refresh approval settings and review a fresh draft before saving again."
+    },
     "approval-flow": {
       "fallback-rules": "Fallback Rules",
       "fallback-rules-hint": "Fallback rules are evaluated from top to bottom only when no source-specific rule matches.",

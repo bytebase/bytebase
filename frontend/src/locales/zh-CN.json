@@ -86,6 +86,20 @@
       "unknown": "结果未知",
       "verifying": "请求状态尚未核实"
     },
+    "approval-rule-draft": {
+      "append-warning": "新规则将追加到末尾。前面匹配的规则可能优先生效。",
+      "applied": "已应用到草稿",
+      "apply": "应用到草稿",
+      "handoff-note": "打开或应用草稿不会保存规则。",
+      "inactive": "此草稿已不可用。请让 Agent 重新准备。",
+      "no-approval-warning": "匹配此规则的请求无需审批。",
+      "open": "打开审批规则草稿",
+      "opened": "已打开草稿",
+      "source": "请求类型",
+      "steps": "审批步骤",
+      "unavailable": "无法应用此草稿。编辑器、权限或配置可能已更改。请检查当前表单并让 Agent 重新准备。",
+      "unsaved": "尚未保存。选择创建之前请检查此规则。"
+    },
     "archive-all-chats": "归档所有对话",
     "archive-all-chats-confirmation": "归档所有对话（{{count}} 个）？",
     "archive-chat": "归档对话",
@@ -327,7 +341,6 @@
     "other-chats": "其他对话",
     "pending-choose-hint": "选择一个选项，然后点击“回复”。",
     "pending-confirm-hint": "请在上方确认或取消",
-    "pending-input-hint": "请在上方提供输入",
     "permission": {
       "after": "变更后",
       "before": "变更前",
@@ -409,6 +422,7 @@
     "rename-chat": "重命名",
     "rename-chat-placeholder": "输入对话名称",
     "reply": "回复",
+    "reply-placeholder": "输入你的回答",
     "request-failed": "助手未能完成此请求。",
     "request-stopped-by-user": "用户已停止请求",
     "request-stopped-retry-hint": "已发送的操作仍可能完成。重试前请先检查其状态。",
@@ -1078,6 +1092,17 @@
     "resend-in": "{{seconds}} 秒后可重新发送"
   },
   "custom-approval": {
+    "agent-draft": {
+      "changed": "审批配置已更改。保存前请检查当前规则并准备新草稿。",
+      "draft-with-agent": "让 Agent 起草",
+      "help-prompt": "请帮我设置{{source}}的审批。先说明它控制什么，再一步步引导我。",
+      "help-unavailable": "此草稿暂时无法使用 Agent 协助。请在对话就绪后重试。",
+      "refine-prompt": "请帮我完善当前未保存的{{source}}审批规则。参考当前表单和我们的对话，只询问仍不明确的内容。",
+      "refine-with-agent": "让 Agent 完善",
+      "save-failed": "无法保存此审批规则。请检查草稿后重试。",
+      "saving": "正在保存...",
+      "uncertain": "无法确认保存结果。再次保存前请刷新审批设置并检查新草稿。"
+    },
     "approval-flow": {
       "fallback-rules": "兜底规则",
       "fallback-rules-hint": "兜底规则仅在没有来源特定规则匹配时，才会按从上到下的顺序评估。",

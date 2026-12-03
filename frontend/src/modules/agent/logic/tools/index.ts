@@ -40,6 +40,12 @@ import { normalizeAgentResponseActions } from "../responseActions";
 import { extractAgentSqlBlocks } from "../sqlResponse";
 import { agentApiErrorResult } from "../apiResponse";
 import { createApprovalReadScope } from "../approvalReadScope";
+import { prepareApprovalRuleDraft } from "../approvalRuleDraft";
+import { getObservedApprovalRuleDraft } from "../approvalRuleDraftObservation";
+import {
+  getApprovalRuleEditorSnapshot,
+  type ApprovalRuleDraftEditorSnapshot,
+} from "../approvalRuleDraftTarget";
 import {
   prepareMaskingRuleDraft,
   prepareMaskingRuleDrafts,
@@ -68,6 +74,7 @@ import type {
   AgentPendingAsk,
   AgentResourceReference,
   AgentRunMode,
+  Message,
   ToolDefinition,
   ToolExecutionResult,
   ToolExecutor,
@@ -294,6 +301,7 @@ const parseAskUserArgs = (
 const READ_ONLY_TOOL_NAMES = new Set([
   "get_approval_overview",
   "get_approval_reviewers",
+  "get_approval_rule_draft",
   "get_page_state",
   "get_project_overview",
   "get_project_governance_overview",
@@ -488,6 +496,49 @@ export function getToolDefinitions(
       parametersSchema: {
         type: "object",
         properties: {},
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "get_approval_rule_draft",
+      description:
+        "Read the active native approval-rule editor as detached local-unsaved evidence, with its session and field revision. Read before preparing or refining a proposal. Saved-rule editors are explanation-only. This does not read saved policy, open a form, apply fields, or save anything.",
+      parametersSchema: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "prepare_approval_rule_draft",
+      description:
+        "Prepare one NEW unsaved approval rule in a Workspace chat without a resource reference. Load approval-configuration guidance and read saved approval overview plus the active editor first. Reuse confirmed request type, scope, and exact reviewer roles in order; ask only one missing policy decision at a time. Preserve an entered title or derive a concise editable title from confirmed intent; description is optional. Use source-supported CEL; noApprovalRequired must be explicit, never inferred from missing roles. Validates fresh configuration access, feature availability, identities, roles, CEL, and the last observed new-rule editor. Existing saved rules cannot be edited, replaced, deleted, or reordered. A new rule appends and may be shadowed by earlier rules. This tool never persists, navigates, opens, or applies a form; done supplies the member-clicked Open/Apply action. Only explicit native Create saves.",
+      parametersSchema: {
+        type: "object",
+        properties: {
+          source: {
+            type: "string",
+            enum: [
+              "CHANGE_DATABASE",
+              "CREATE_DATABASE",
+              "REQUEST_ROLE",
+              "REQUEST_ACCESS",
+              "SOURCE_UNSPECIFIED",
+            ],
+          },
+          title: { type: "string", minLength: 1, maxLength: 200 },
+          description: { type: "string", maxLength: 1000 },
+          condition: { type: "string", minLength: 1, maxLength: 20000 },
+          roles: { type: "array", maxItems: 20, items: { type: "string" } },
+          noApprovalRequired: { type: "boolean" },
+        },
+        required: [
+          "source",
+          "title",
+          "condition",
+          "roles",
+          "noApprovalRequired",
+        ],
         additionalProperties: false,
       },
     },
@@ -964,6 +1015,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
                         "draft-plan",
                         "draft-issue-comment",
                         "draft-masking-rule",
+                        "draft-approval-rule",
                         "draft-masking-exemption",
                         "draft-semantic-type",
                         "continue",
@@ -1437,6 +1489,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
 interface CreateToolExecutorOptions {
   approvalScope?: AgentActionOrigin;
   approvalProjectReference?: string;
+  approvalRuleDraftHistory?: readonly Message[];
   enableSqlEditorBlocks?: boolean;
   runId?: string;
   getDomContext?: () => AgentDomContext | undefined;
@@ -1466,6 +1519,8 @@ interface CreateToolExecutorOptions {
 const PAGE_MUTATION_TOOL_NAMES = new Set(["navigate", "dom_action"]);
 const PAGE_BOUND_TOOL_NAMES = new Set([
   "get_page_state",
+  "get_approval_rule_draft",
+  "prepare_approval_rule_draft",
   "get_instance_overview",
   "get_masking_rule_draft",
   "prepare_masking_rule_draft",
@@ -1663,6 +1718,12 @@ export function createToolExecutor(
       : {}),
   });
   let observedMaskingRuleDraft: MaskingRuleEditorSnapshot | undefined;
+  let observedApprovalRuleDraft = options.chatId
+    ? getObservedApprovalRuleDraft(
+        options.approvalRuleDraftHistory ?? [],
+        options.chatId
+      )
+    : undefined;
   let observedMaskingExemptionDraft: MaskingExemptionEditorSnapshot | undefined;
   let referencedProjectAccess: Promise<boolean> | undefined;
   let referencedDatabaseAccess: Promise<boolean> | undefined;
@@ -1822,7 +1883,10 @@ export function createToolExecutor(
       );
     }
     if (
-      (name === "get_approval_overview" || name === "get_approval_reviewers") &&
+      (name === "get_approval_overview" ||
+        name === "get_approval_reviewers" ||
+        name === "get_approval_rule_draft" ||
+        name === "prepare_approval_rule_draft") &&
       !isApprovalScopeCurrent()
     ) {
       return toToolResult(
@@ -1898,6 +1962,90 @@ export function createToolExecutor(
         return toToolResult(await approvalOverviewTool());
       case "get_approval_reviewers":
         return toToolResult(await approvalReviewersTool(args));
+      case "get_approval_rule_draft":
+      case "prepare_approval_rule_draft": {
+        if (!options.workspaceName || !options.userName || !options.chatId) {
+          return toToolResult(
+            JSON.stringify({ error: "A signed-in Workspace chat is required." })
+          );
+        }
+        const context = {
+          workspaceName: options.workspaceName,
+          userName: options.userName,
+          chatId: options.chatId,
+        };
+        const current = () =>
+          isApprovalScopeCurrent() && options.canUseCurrentPage?.() !== false;
+        if (name === "get_approval_rule_draft") {
+          let snapshot: ApprovalRuleDraftEditorSnapshot | undefined;
+          try {
+            snapshot = await getApprovalRuleEditorSnapshot(context);
+          } catch (error) {
+            observedApprovalRuleDraft = undefined;
+            return toToolResult(
+              skillReadErrorResult(
+                error,
+                "The active approval editor is unavailable."
+              )
+            );
+          }
+          if (!current()) {
+            observedApprovalRuleDraft = undefined;
+            return toToolResult(BACKGROUND_PAGE_TOOL_ERROR);
+          }
+          observedApprovalRuleDraft =
+            snapshot && (!snapshot.chatId || snapshot.chatId === context.chatId)
+              ? structuredClone(snapshot)
+              : undefined;
+          return toToolResult(
+            JSON.stringify(
+              observedApprovalRuleDraft
+                ? {
+                    status: "unsaved",
+                    provenance: "local-unsaved",
+                    draft: observedApprovalRuleDraft,
+                    reviewOnly: observedApprovalRuleDraft.mode === "edit",
+                  }
+                : { status: "unavailable" }
+            )
+          );
+        }
+        if (options.context !== context.workspaceName) {
+          return toToolResult(
+            JSON.stringify({
+              error:
+                "Prepare Workspace approval configuration in a Workspace chat without a Project reference.",
+            })
+          );
+        }
+        try {
+          const prepared = await prepareApprovalRuleDraft(args, context, {
+            requireSourceMatch: true,
+            source: observedApprovalRuleDraft,
+          });
+          if (!current()) return toToolResult(BACKGROUND_PAGE_TOOL_ERROR);
+          const {
+            baseline: _baseline,
+            conditionExpr: _conditionExpr,
+            ...draft
+          } = prepared.draft;
+          return toToolResult(
+            JSON.stringify({
+              draftId: prepared.draftId,
+              draft,
+              persisted: false,
+              placement: "append",
+            })
+          );
+        } catch (error) {
+          return toToolResult(
+            skillReadErrorResult(
+              error,
+              "The approval rule draft could not be verified."
+            )
+          );
+        }
+      }
       case "get_issue_overview":
         return toToolResult(await issueOverviewTool(args));
       case "get_plan_overview":

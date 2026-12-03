@@ -25,6 +25,7 @@ import {
   IssueSchema,
 } from "@/types/proto-es/v1/issue_service_pb";
 import { PolicySchema } from "@/types/proto-es/v1/org_policy_service_pb";
+import { WorkspaceApprovalSetting_Rule_Source as ApprovalSource } from "@/types/proto-es/v1/setting_service_pb";
 import {
   PlanType,
   SubscriptionSchema,
@@ -35,7 +36,7 @@ import type { MaskingRuleEditorSnapshot } from "../maskingRuleDraftTarget";
 import { MaskingRuleTargetClarificationError } from "../maskingRuleTarget";
 import { getHistoricalMaskingDatabase } from "../outboundHistory";
 import { getMaskingSkillGuidance } from "../skills";
-import type { AgentMessage } from "../types";
+import type { AgentMessage, Message } from "../types";
 
 describe.each(["ask_masking_rule_scope", "ask_masking_exemption_scope"])(
   "%s historical query candidates",
@@ -364,6 +365,17 @@ const maskingDraftApi = vi.hoisted(() => ({
   ),
 }));
 
+const approvalDraftApi = vi.hoisted(() => ({
+  prepare: vi.fn(),
+  snapshot: vi.fn<() => Promise<unknown>>(async () => undefined),
+}));
+vi.mock("../approvalRuleDraft", () => ({
+  prepareApprovalRuleDraft: approvalDraftApi.prepare,
+}));
+vi.mock("../approvalRuleDraftTarget", () => ({
+  getApprovalRuleEditorSnapshot: approvalDraftApi.snapshot,
+}));
+
 vi.mock("../maskingRuleDraft", () => ({
   prepareMaskingRuleDraft: maskingDraftApi.prepare,
   prepareMaskingRuleDrafts: maskingDraftApi.prepareMany,
@@ -496,6 +508,8 @@ describe("approval configuration explanations", () => {
   };
   let restoreOwner: () => void;
   beforeEach(() => {
+    approvalDraftApi.prepare.mockReset();
+    approvalDraftApi.snapshot.mockReset().mockResolvedValue(undefined);
     const { workspace, currentUser, workspaceResourceName } =
       useAppStore.getState();
     restoreOwner = () =>
@@ -511,6 +525,269 @@ describe("approval configuration explanations", () => {
     });
   });
   afterEach(() => restoreOwner());
+
+  test("offers new-rule preparation only in unrestricted non-diagnostic turns", () => {
+    const defaults = getToolDefinitions().map((tool) => tool.name);
+    expect(defaults).toContain("get_approval_rule_draft");
+    expect(defaults).toContain("prepare_approval_rule_draft");
+    for (const options of [
+      { runMode: "read-only" as const },
+      { referencedProject: "projects/example" },
+      { capability: { invalid: true } as never },
+    ]) {
+      expect(
+        getToolDefinitions(options).map((tool) => tool.name)
+      ).not.toContain("prepare_approval_rule_draft");
+    }
+  });
+
+  test("approval preparation derives metadata instead of collecting it as policy intent", () => {
+    const tool = getToolDefinitions().find(
+      (candidate) => candidate.name === "prepare_approval_rule_draft"
+    )!;
+    expect(tool.description).toContain("derive a concise editable title");
+    expect(tool.description).toContain("one missing policy decision at a time");
+    expect(tool.description).toContain("noApprovalRequired must be explicit");
+    expect(tool.parametersSchema.required).toContain("title");
+  });
+
+  test("binds preparation to the last inspected editor and hides its private baseline", async () => {
+    const snapshot = {
+      sessionId: "editor-1",
+      revision: "first",
+      mode: "create",
+      source: 5,
+      title: "Current local form",
+      roles: ["roles/projectOwner"],
+    };
+    approvalDraftApi.snapshot.mockResolvedValue(snapshot);
+    approvalDraftApi.prepare.mockResolvedValue({
+      draftId: "approval-draft-1",
+      draft: {
+        title: "Review unmasked requests",
+        description: "",
+        condition: "request.unmask == true",
+        conditionExpr: { private: "parsed" },
+        source: 5,
+        roles: ["roles/projectOwner"],
+        noApprovalRequired: false,
+        baseline: "private canonical setting",
+      },
+    });
+    const context = {
+      workspaceName: approvalScope.workspaceName,
+      userName: "users/member@example.com",
+      chatId: "approval-chat",
+    };
+    const execute = createToolExecutor({} as AppRouterInstance, {
+      ...context,
+      context: approvalScope.workspaceName,
+      approvalScope,
+    });
+    expect(
+      await execute("get_approval_rule_draft", {}, "read-local")
+    ).toMatchObject({ result: expect.stringContaining("Current local form") });
+    const proposal = { title: "Review unmasked requests" };
+    const result = await execute(
+      "prepare_approval_rule_draft",
+      proposal,
+      "prepare"
+    );
+    expect(approvalDraftApi.prepare).toHaveBeenLastCalledWith(
+      proposal,
+      context,
+      {
+        requireSourceMatch: true,
+        source: snapshot,
+      }
+    );
+    expect(result).toMatchObject({
+      result: expect.stringContaining("approval-draft-1"),
+    });
+    if (result.kind !== "tool_result") throw new Error("Expected draft result");
+    const output = JSON.parse(result.result);
+    expect(output.draft).not.toHaveProperty("baseline");
+    expect(output.draft).not.toHaveProperty("conditionExpr");
+    expect(output).toMatchObject({ persisted: false, placement: "append" });
+  });
+
+  test("retains the inspected approval editor across two clarification executors", async () => {
+    const context = {
+      workspaceName: approvalScope.workspaceName,
+      userName: "users/member@example.com",
+      chatId: "approval-chat",
+    };
+    const snapshot = {
+      sessionId: "editor-clarification",
+      revision: "unchanged",
+      chatId: context.chatId,
+      mode: "create",
+      source: ApprovalSource.CHANGE_DATABASE,
+      title: "",
+      description: "",
+      condition: { type: "ConditionGroup", operator: "_&&_", args: [] },
+      conditionComplete: false,
+      roles: [],
+      noApprovalRequired: false,
+    };
+    approvalDraftApi.snapshot.mockResolvedValue(snapshot);
+    const options = {
+      ...context,
+      context: context.workspaceName,
+      runId: "same-logical-run",
+      approvalScope,
+    };
+    const first = createToolExecutor({} as AppRouterInstance, options);
+    const read = await first("get_approval_rule_draft", {}, "initial-read");
+    if (read.kind !== "tool_result") throw new Error("Expected editor read");
+    const history: Message[] = [
+      { role: "user", content: "Help configure approval." },
+      {
+        role: "assistant",
+        toolCalls: [
+          {
+            id: "initial-read",
+            name: "get_approval_rule_draft",
+            arguments: "{}",
+          },
+        ],
+      },
+      { role: "tool", toolCallId: "initial-read", content: read.result },
+    ];
+    for (const [id, prompt, answer] of [
+      ["scope", "Which Database Changes?", "All Database Changes"],
+      ["reviewers", "Who should review?", "Project Owner"],
+    ]) {
+      const resumed = createToolExecutor({} as AppRouterInstance, {
+        ...options,
+        approvalRuleDraftHistory: history,
+      });
+      const args = { kind: "input", prompt };
+      const asked = await resumed("ask_user", args, id);
+      expect(asked.kind).toBe("ask_user");
+      history.push(
+        {
+          role: "assistant",
+          toolCalls: [
+            { id, name: "ask_user", arguments: JSON.stringify(args) },
+          ],
+        },
+        {
+          role: "tool",
+          toolCallId: id,
+          content: JSON.stringify({ kind: "input", answer }),
+        }
+      );
+    }
+    approvalDraftApi.prepare.mockResolvedValue({
+      draftId: "after-clarifications",
+      draft: {},
+    });
+    const resumed = createToolExecutor({} as AppRouterInstance, {
+      ...options,
+      approvalRuleDraftHistory: history,
+    });
+    await resumed(
+      "prepare_approval_rule_draft",
+      { title: "Owner review" },
+      "prepare"
+    );
+    expect(approvalDraftApi.prepare).toHaveBeenLastCalledWith(
+      { title: "Owner review" },
+      context,
+      { requireSourceMatch: true, source: snapshot }
+    );
+    expect(approvalDraftApi.snapshot).toHaveBeenCalledOnce();
+  });
+
+  test.each(["stale-owner", "background", "project-bound", "read-only"])(
+    "does not prepare an approval rule for %s",
+    async (reason) => {
+      approvalDraftApi.prepare.mockClear();
+      const execute = createToolExecutor({} as AppRouterInstance, {
+        context:
+          reason === "project-bound"
+            ? "projects/example"
+            : approvalScope.workspaceName,
+        workspaceName: approvalScope.workspaceName,
+        userName: "users/member@example.com",
+        chatId: "approval-chat",
+        approvalScope: reason === "stale-owner" ? undefined : approvalScope,
+        canUseCurrentPage: () => reason !== "background",
+        runMode: reason === "read-only" ? "read-only" : "default",
+      });
+      const result = await execute(
+        "prepare_approval_rule_draft",
+        {},
+        "blocked"
+      );
+      expect(approvalDraftApi.prepare).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        result: expect.stringContaining("error"),
+      });
+    }
+  );
+
+  test.each([undefined, "", "projects/-", "workspaces/other", "unbound"])(
+    "requires a positive current Workspace binding before preparation: %j",
+    async (binding) => {
+      const execute = createToolExecutor({} as AppRouterInstance, {
+        context: binding,
+        workspaceName: approvalScope.workspaceName,
+        userName: "users/member@example.com",
+        chatId: "approval-chat",
+        approvalScope,
+      });
+      const result = await execute(
+        "prepare_approval_rule_draft",
+        {},
+        "unbound"
+      );
+      expect(approvalDraftApi.prepare).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        result: expect.stringContaining("Workspace chat"),
+      });
+    }
+  );
+
+  test("discards approval preparation results after the current page changes", async () => {
+    let current = true;
+    approvalDraftApi.snapshot.mockResolvedValue(undefined);
+    approvalDraftApi.prepare.mockImplementationOnce(async () => {
+      current = false;
+      return { draftId: "stale-draft", draft: {} };
+    });
+    const execute = createToolExecutor({} as AppRouterInstance, {
+      context: approvalScope.workspaceName,
+      workspaceName: approvalScope.workspaceName,
+      userName: "users/member@example.com",
+      chatId: "approval-chat",
+      approvalScope,
+      canUseCurrentPage: () => current,
+    });
+    const result = await execute("prepare_approval_rule_draft", {}, "stale");
+    expect(result).toMatchObject({
+      result: expect.stringContaining("not selected"),
+    });
+    if (result.kind !== "tool_result") throw new Error("Expected stale result");
+    expect(result.result).not.toContain("stale-draft");
+  });
+
+  test("reports an unreadable active approval editor without treating it as closed", async () => {
+    approvalDraftApi.snapshot.mockRejectedValueOnce(
+      new Error("The active approval editor is unavailable.")
+    );
+    const execute = createToolExecutor({} as AppRouterInstance, {
+      context: approvalScope.workspaceName,
+      workspaceName: approvalScope.workspaceName,
+      userName: "users/member@example.com",
+      chatId: "approval-chat",
+      approvalScope,
+    });
+    const result = await execute("get_approval_rule_draft", {}, "unreadable");
+    expect(result).toMatchObject({ result: expect.stringContaining("error") });
+    expect(approvalDraftApi.prepare).not.toHaveBeenCalled();
+  });
 
   test("offers read-only configuration and membership tools without preparation or mutation tools", () => {
     const names = getToolDefinitions({ runMode: "read-only" }).map(
@@ -4245,6 +4522,7 @@ describe("agent tools read-only mode", () => {
       getToolDefinitions({ runMode: "read-only" }).map((tool) => tool.name)
     ).toEqual([
       "get_approval_overview",
+      "get_approval_rule_draft",
       "get_approval_reviewers",
       "get_page_state",
       "get_project_overview",
@@ -5963,6 +6241,7 @@ describe("agent tools ask_user", () => {
                   "draft-plan",
                   "draft-issue-comment",
                   "draft-masking-rule",
+                  "draft-approval-rule",
                   "draft-masking-exemption",
                   "draft-semantic-type",
                   "continue",

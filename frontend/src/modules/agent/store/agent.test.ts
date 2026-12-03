@@ -7251,6 +7251,161 @@ describe("useAgentStore (Zustand)", () => {
   });
 
   test.each(["opened", "applied"] as const)(
+    "persists an approval draft's %s receipt without treating it as saved configuration",
+    (outcome) => {
+      const store = createAgentStore();
+      s(store).setWorkspaceName("workspaces/alpha", "first@example.com");
+      const chat = s(store).createChat({ workspaceName: "workspaces/alpha" });
+      const message = s(store).addMessage({
+        chatId: chat.id,
+        role: "assistant",
+        metadata: {
+          actions: [{ kind: "draft-approval-rule", draftId: "approval-1" }],
+        },
+      })!;
+      const receipt = { draftId: "approval-1", outcome };
+      expect(
+        s(store).recordApprovalRuleDraftHandoff(
+          chat.id,
+          message.id,
+          "approval-1",
+          outcome
+        )?.metadata?.approvalRuleDraftHandoff
+      ).toEqual(receipt);
+      expect(
+        s(store).recordApprovalRuleDraftHandoff(
+          chat.id,
+          message.id,
+          "approval-1",
+          outcome === "opened" ? "applied" : "opened"
+        )?.metadata?.approvalRuleDraftHandoff
+      ).toEqual(receipt);
+      const reloaded = createAgentStore();
+      s(reloaded).setWorkspaceName("workspaces/alpha", "first@example.com");
+      expect(s(reloaded).getMessages(chat.id)[0].metadata).toEqual({
+        actions: [{ kind: "draft-approval-rule", draftId: "approval-1" }],
+        approvalRuleDraftHandoff: receipt,
+      });
+      s(reloaded).setWorkspaceName("workspaces/alpha", "second@example.com");
+      expect(
+        s(reloaded).recordApprovalRuleDraftHandoff(
+          chat.id,
+          message.id,
+          "approval-1",
+          outcome
+        )
+      ).toBeNull();
+    }
+  );
+  test("refuses approval receipts for other drafts, messages, roles, or workspaces", () => {
+    const store = createAgentStore();
+    s(store).setWorkspaceName("workspaces/alpha");
+    const chat = s(store).createChat({ workspaceName: "workspaces/alpha" });
+    const action = {
+      kind: "draft-approval-rule" as const,
+      draftId: "approval-1",
+    };
+    const assistant = s(store).addMessage({
+      chatId: chat.id,
+      role: "assistant",
+      metadata: { actions: [action] },
+    })!;
+    const user = s(store).addMessage({
+      chatId: chat.id,
+      role: "user",
+      metadata: { actions: [action] },
+    })!;
+    const missingAction = s(store).addMessage({
+      chatId: chat.id,
+      role: "assistant",
+    })!;
+    for (const [chatId, messageId, draftId] of [
+      [chat.id, assistant.id, "other"],
+      [chat.id, user.id, "approval-1"],
+      [chat.id, missingAction.id, "approval-1"],
+      ["other", assistant.id, "approval-1"],
+    ]) {
+      expect(
+        s(store).recordApprovalRuleDraftHandoff(
+          chatId,
+          messageId,
+          draftId,
+          "opened"
+        )
+      ).toBeNull();
+    }
+    store.setState({ workspaceName: "workspaces/beta" });
+    expect(
+      s(store).recordApprovalRuleDraftHandoff(
+        chat.id,
+        assistant.id,
+        "approval-1",
+        "opened"
+      )
+    ).toBeNull();
+  });
+  test("hydrates approval receipts without saved flags or executable authority", () => {
+    const store = createAgentStore();
+    s(store).setWorkspaceName("workspaces/alpha");
+    const chatId = s(store).currentChatId!;
+    s(store).addMessage({
+      chatId,
+      role: "assistant",
+      metadata: {
+        actions: [{ kind: "draft-approval-rule", draftId: "approval-1" }],
+      },
+    });
+    const key = getAgentStateKey("workspaces/alpha");
+    const raw = JSON.parse(localStorage.getItem(key)!);
+    raw.messagesByChatId[chatId][0].metadata.approvalRuleDraftHandoff = {
+      draftId: "approval-1",
+      outcome: "opened",
+      created: true,
+      active: true,
+      apply: "untrusted",
+    };
+    localStorage.setItem(key, JSON.stringify(raw));
+    const reloaded = createAgentStore();
+    s(reloaded).setWorkspaceName("workspaces/alpha");
+    expect(
+      s(reloaded).getMessages(chatId)[0].metadata?.approvalRuleDraftHandoff
+    ).toEqual({ draftId: "approval-1", outcome: "opened" });
+  });
+  test.each([
+    { receipt: { draftId: "other", outcome: "opened" } },
+    { receipt: { draftId: "approval-1", outcome: "saved" } },
+    { receipt: { draftId: "approval-1", outcome: "active" } },
+    { receipt: { outcome: "applied" } },
+    { receipt: { draftId: "approval-1", outcome: "opened" }, role: "user" },
+    { receipt: { draftId: "approval-1", outcome: "opened" }, actions: [] },
+  ])(
+    "drops invalid persisted approval handoff $receipt",
+    ({ receipt, role, actions }) => {
+      const store = createAgentStore();
+      s(store).setWorkspaceName("workspaces/alpha");
+      const chatId = s(store).currentChatId!;
+      s(store).addMessage({
+        chatId,
+        role: "assistant",
+        metadata: {
+          actions: [{ kind: "draft-approval-rule", draftId: "approval-1" }],
+        },
+      });
+      const key = getAgentStateKey("workspaces/alpha");
+      const raw = JSON.parse(localStorage.getItem(key)!);
+      const saved = raw.messagesByChatId[chatId][0];
+      saved.metadata.approvalRuleDraftHandoff = receipt;
+      if (role) saved.role = role;
+      if (actions) saved.metadata.actions = actions;
+      localStorage.setItem(key, JSON.stringify(raw));
+      const reloaded = createAgentStore();
+      s(reloaded).setWorkspaceName("workspaces/alpha");
+      expect(
+        s(reloaded).getMessages(chatId)[0].metadata?.approvalRuleDraftHandoff
+      ).toBeUndefined();
+    }
+  );
+  test.each(["opened", "applied"] as const)(
     "persists a masking rule draft's %s handoff without replacing its first outcome",
     (outcome) => {
       const store = createAgentStore();
@@ -11037,6 +11192,8 @@ describe("cross-tab Agent history", () => {
   });
 
   test.each([
+    ["approval-rule", "approvalRuleDraftHandoff", "opened"],
+    ["approval-rule", "approvalRuleDraftHandoff", "applied"],
     ["masking-rule", "maskingRuleDraftHandoff", "opened"],
     ["masking-rule", "maskingRuleDraftHandoff", "applied"],
     ["masking-exemption", "maskingExemptionDraftHandoff", "opened"],
@@ -11061,26 +11218,33 @@ describe("cross-tab Agent history", () => {
       s(follower).syncState();
 
       const receipt =
-        kind === "masking-rule"
-          ? s(follower).recordMaskingRuleDraftHandoff(
+        kind === "approval-rule"
+          ? s(follower).recordApprovalRuleDraftHandoff(
               chat.id,
               message.id,
               "draft-1",
               outcome
             )
-          : kind === "masking-exemption"
-            ? s(follower).recordMaskingExemptionDraftHandoff(
+          : kind === "masking-rule"
+            ? s(follower).recordMaskingRuleDraftHandoff(
                 chat.id,
                 message.id,
                 "draft-1",
                 outcome
               )
-            : s(follower).recordSemanticTypeDraftHandoff(
-                chat.id,
-                message.id,
-                "draft-1",
-                outcome
-              );
+            : kind === "masking-exemption"
+              ? s(follower).recordMaskingExemptionDraftHandoff(
+                  chat.id,
+                  message.id,
+                  "draft-1",
+                  outcome
+                )
+              : s(follower).recordSemanticTypeDraftHandoff(
+                  chat.id,
+                  message.id,
+                  "draft-1",
+                  outcome
+                );
       expect(receipt?.metadata?.[key]).toEqual({ draftId: "draft-1", outcome });
       s(writer).addMessage({
         chatId: chat.id,

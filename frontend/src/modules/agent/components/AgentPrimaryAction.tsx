@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, FilePenLine, Loader2 } from "lucide-react";
+import { ArrowUpRight, Check, Loader2 } from "lucide-react";
 import type { ComponentProps } from "react";
 import { RouterLink, type RouterLinkProps } from "@/components/RouterLink";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -25,15 +25,17 @@ function ActionContent({
     : completed
       ? Check
       : actionKind === "apply"
-        ? FilePenLine
+        ? undefined
         : ArrowUpRight;
   return (
     <>
       <span className="min-w-0 wrap-anywhere">{children}</span>
-      <Icon
-        className={cn("size-4 shrink-0", loading && "animate-spin")}
-        aria-hidden="true"
-      />
+      {Icon && (
+        <Icon
+          className={cn("size-4 shrink-0", loading && "animate-spin")}
+          aria-hidden="true"
+        />
+      )}
     </>
   );
 }

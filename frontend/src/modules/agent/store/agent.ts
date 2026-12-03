@@ -507,6 +507,7 @@ const restorePromotedFollowUp = (
 };
 
 type DraftHandoffKind =
+  | "draft-approval-rule"
   | "draft-masking-rule"
   | "draft-masking-exemption"
   | "draft-semantic-type";
@@ -528,7 +529,9 @@ const normalizeDraftHandoff = (
     ? {
         draftId: receipt.draftId,
         outcome: receipt.outcome,
-        ...(kind !== "draft-masking-rule" && receipt.created === true
+        ...((kind === "draft-masking-exemption" ||
+          kind === "draft-semantic-type") &&
+        receipt.created === true
           ? { created: true as const }
           : {}),
       }
@@ -660,6 +663,12 @@ const normalizeMessage = (
           maskingRuleDraftHandoff: normalizeDraftHandoff(
             metadata.maskingRuleDraftHandoff,
             "draft-masking-rule",
+            message.role,
+            actions
+          ),
+          approvalRuleDraftHandoff: normalizeDraftHandoff(
+            metadata.approvalRuleDraftHandoff,
+            "draft-approval-rule",
             message.role,
             actions
           ),
@@ -1646,6 +1655,7 @@ export interface AgentState {
     outcome: "opened" | "applied"
   ) => AgentMessage | null;
   recordMaskingExemptionDraftHandoff: AgentState["recordMaskingRuleDraftHandoff"];
+  recordApprovalRuleDraftHandoff: AgentState["recordMaskingRuleDraftHandoff"];
   recordSemanticTypeDraftHandoff: (
     chatId: string,
     messageId: string,
@@ -2373,6 +2383,7 @@ const mergeDraftHandoffs = (
     return message;
   let metadata = message.metadata;
   for (const [key, kind] of [
+    ["approvalRuleDraftHandoff", "draft-approval-rule"],
     ["maskingRuleDraftHandoff", "draft-masking-rule"],
     ["maskingExemptionDraftHandoff", "draft-masking-exemption"],
     ["semanticTypeDraftHandoff", "draft-semantic-type"],
@@ -2474,6 +2485,7 @@ const chatExecution = (state: PersistedAgentState, chat: AgentChat) => {
         if (!message.metadata) return message;
         const {
           maskingRuleDraftHandoff: _ruleReceipt,
+          approvalRuleDraftHandoff: _approvalReceipt,
           maskingExemptionDraftHandoff: _exemptionReceipt,
           semanticTypeDraftHandoff: _typeReceipt,
           submittedAccessGrants: _accessGrantReceipts,
@@ -2841,8 +2853,14 @@ export const createAgentStore = () => {
       };
 
       const recordMaskingDraftHandoff = (
-        kind: "draft-masking-rule" | "draft-masking-exemption",
-        key: "maskingRuleDraftHandoff" | "maskingExemptionDraftHandoff",
+        kind:
+          | "draft-masking-rule"
+          | "draft-masking-exemption"
+          | "draft-approval-rule",
+        key:
+          | "maskingRuleDraftHandoff"
+          | "maskingExemptionDraftHandoff"
+          | "approvalRuleDraftHandoff",
         chatId: string,
         messageId: string,
         draftId: string,
@@ -4170,6 +4188,15 @@ export const createAgentStore = () => {
             ) ?? null
           );
         },
+        recordApprovalRuleDraftHandoff: (chatId, messageId, draftId, outcome) =>
+          recordMaskingDraftHandoff(
+            "draft-approval-rule",
+            "approvalRuleDraftHandoff",
+            chatId,
+            messageId,
+            draftId,
+            outcome
+          ),
         recordMaskingRuleDraftHandoff: (chatId, messageId, draftId, outcome) =>
           recordMaskingDraftHandoff(
             "draft-masking-rule",
