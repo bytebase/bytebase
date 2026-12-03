@@ -32,6 +32,10 @@ import {
 } from "../executionContext";
 import { boundAgentQueryResult } from "../queryResultRetention";
 import { withAgentApiActionLease } from "../runOwnership";
+import {
+  APPROVAL_CONFIGURATION_NATIVE_ONLY,
+  isApprovalConfigurationRequest,
+} from "./approvalConfigurationGuard";
 import type { PropertyInfo, SchemaInfo } from "./gen/openapi-index";
 import { getEndpointPath, getRequestSchema, getSchema } from "./searchApi";
 
@@ -493,6 +497,12 @@ async function sendPreparedApiCall(
   }: ApiDispatchOptions = {}
 ): Promise<string> {
   const checkContext = () => {
+    if (isApprovalConfigurationRequest(call))
+      return notSentApiResult(
+        APPROVAL_CONFIGURATION_NATIVE_ONLY,
+        "preflight-rejected",
+        attemptId
+      );
     if (signal?.aborted) {
       return notSentApiResult(
         "The request was canceled before dispatch.",

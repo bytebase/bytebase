@@ -86,6 +86,20 @@
       "unknown": "Resultado desconocido",
       "verifying": "Estado de la solicitud sin verificar"
     },
+    "approval-rule-draft": {
+      "append-warning": "Las reglas nuevas se agregan al final. Las reglas anteriores que coincidan pueden tener prioridad.",
+      "applied": "Aplicado al borrador",
+      "apply": "Aplicar al borrador",
+      "handoff-note": "Abrir o aplicar un borrador no guarda la regla.",
+      "inactive": "Este borrador ya no está disponible. Pide a Agent que lo prepare de nuevo.",
+      "no-approval-warning": "Esta regla no requiere aprobación para las solicitudes que coincidan.",
+      "open": "Abrir borrador de regla de aprobación",
+      "opened": "Borrador abierto",
+      "source": "Tipo de solicitud",
+      "steps": "Pasos de aprobación",
+      "unavailable": "No se pudo aplicar este borrador. El editor, los permisos o la configuración pueden haber cambiado. Revisa el formulario actual y pide a Agent que lo prepare de nuevo.",
+      "unsaved": "Sin guardar. Revisa la regla antes de seleccionar Crear."
+    },
     "archive-all-chats": "Archivar todos los chats",
     "archive-all-chats-confirmation": "¿Archivar todos los chats ({{count}})?",
     "archive-chat": "Archivar chat",
@@ -327,7 +341,6 @@
     "other-chats": "Otros chats",
     "pending-choose-hint": "Seleccione una opción y luego haga clic en Responder.",
     "pending-confirm-hint": "Confirme o cancele arriba",
-    "pending-input-hint": "Proporcione la entrada arriba",
     "permission": {
       "after": "Después",
       "before": "Antes",
@@ -409,6 +422,7 @@
     "rename-chat": "Renombrar",
     "rename-chat-placeholder": "Ingrese el nombre del chat",
     "reply": "Responder",
+    "reply-placeholder": "Escribe tu respuesta",
     "request-failed": "El asistente no pudo completar esta solicitud.",
     "request-stopped-by-user": "Solicitud detenida por el usuario",
     "request-stopped-retry-hint": "Una acción ya enviada puede completarse igualmente. Compruebe su estado antes de reintentar.",
@@ -1078,6 +1092,17 @@
     "resend-in": "Reenviar en {{seconds}}s"
   },
   "custom-approval": {
+    "agent-draft": {
+      "changed": "La configuración de aprobación ha cambiado. Revisa las reglas actuales y prepara un borrador nuevo antes de guardar.",
+      "draft-with-agent": "Crear con Agent",
+      "help-prompt": "Ayúdame a configurar la aprobación para {{source}}. Explica qué controla y guíame paso a paso.",
+      "help-unavailable": "La ayuda de Agent no está disponible para este borrador. Inténtalo de nuevo cuando la conversación esté lista.",
+      "refine-prompt": "Ayúdame a mejorar esta regla de aprobación sin guardar para {{source}}. Usa el formulario actual y nuestra conversación, y pregunta solo lo que aún no esté claro.",
+      "refine-with-agent": "Ajustar con Agent",
+      "save-failed": "No se pudo guardar esta regla de aprobación. Revisa el borrador e inténtalo de nuevo.",
+      "saving": "Guardando...",
+      "uncertain": "No se pudo verificar el resultado del guardado. Actualiza la configuración de aprobación y revisa un borrador nuevo antes de volver a guardar."
+    },
     "approval-flow": {
       "fallback-rules": "Reglas de respaldo",
       "fallback-rules-hint": "Las reglas de respaldo se evalúan de arriba abajo solo cuando ninguna regla específica de origen coincide.",

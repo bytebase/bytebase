@@ -34,7 +34,8 @@ const seq = {
 
 // Build CEL expr according to simple expr
 export const buildCELExpr = async (
-  expr: SimpleExpr
+  expr: SimpleExpr,
+  parse?: (expressions: string[]) => Promise<CELExpr[]>
 ): Promise<CELExpr | undefined> => {
   const convert = async (expr: SimpleExpr): Promise<CELExpr | undefined> => {
     if (isConditionGroupExpr(expr)) return convertGroup(expr);
@@ -43,6 +44,7 @@ export const buildCELExpr = async (
       if (!expr.content) {
         return undefined;
       }
+      if (parse) return head(await parse([expr.content]));
       const request = create(BatchParseRequestSchema, {
         expressions: [expr.content],
       });
@@ -144,6 +146,7 @@ export const buildCELExpr = async (
   try {
     return await convert(expr);
   } catch (err) {
+    if (parse) throw err;
     console.error(err);
     return undefined;
   }

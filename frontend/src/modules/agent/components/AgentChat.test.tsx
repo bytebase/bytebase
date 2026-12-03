@@ -59,6 +59,9 @@ const mocks = vi.hoisted(() => ({
   wasDeniedQueryRequestDraftDelivered: vi.fn(),
   wasIssueCommentDraftDelivered: vi.fn(),
   getMaskingRuleDraft: vi.fn(),
+  getApprovalRuleDraft: vi.fn(),
+  revalidateApprovalRuleDraft: vi.fn(),
+  consumeApprovalRuleDraft: vi.fn(),
   getSemanticTypeDraft: vi.fn(),
   getMaskingRuleDraftSource: vi.fn(),
   revalidateMaskingRuleDraft: vi.fn(),
@@ -232,6 +235,12 @@ vi.mock("../logic/maskingRuleDraft", () => ({
   revalidateMaskingRuleDraft: mocks.revalidateMaskingRuleDraft,
   consumeMaskingRuleDraft: mocks.consumeMaskingRuleDraft,
 }));
+vi.mock("../logic/approvalRuleDraft", () => ({
+  getApprovalRuleDraft: mocks.getApprovalRuleDraft,
+  getApprovalRuleDraftSource: () => undefined,
+  revalidateApprovalRuleDraft: mocks.revalidateApprovalRuleDraft,
+  consumeApprovalRuleDraft: mocks.consumeApprovalRuleDraft,
+}));
 vi.mock("../logic/maskingExemptionDraft", () => ({
   getMaskingExemptionDraft: mocks.getMaskingExemptionDraft,
   getMaskingExemptionDraftSource: mocks.getMaskingExemptionDraftSource,
@@ -288,14 +297,18 @@ const renderIntoContainer = (element: ReactElement) => {
 const expectCompactPrimaryAction = (
   action: Element | null,
   label: string,
-  icon = "arrow-up-right"
+  icon: string | null = "arrow-up-right"
 ) => {
   expect(action).toHaveClass("min-h-7", "h-auto", "whitespace-normal", "text-xs", "text-accent", "max-w-full");
   expect(action).not.toHaveClass("border", "h-7");
   expect(action).toHaveAttribute("title", label);
   expect(action?.firstElementChild?.textContent).toBe(label);
   expect(action?.firstElementChild).toHaveClass("wrap-anywhere");
-  expect(action?.lastElementChild).toHaveClass(`lucide-${icon}`);
+  if (icon) {
+    expect(action?.lastElementChild).toHaveClass(`lucide-${icon}`);
+  } else {
+    expect(action?.querySelector("svg")).toBeNull();
+  }
 };
 
 beforeEach(async () => {
@@ -350,6 +363,9 @@ beforeEach(async () => {
   mocks.wasIssueCommentDraftDelivered.mockReset();
   mocks.wasIssueCommentDraftDelivered.mockReturnValue(true);
   mocks.getMaskingRuleDraft.mockReset();
+  mocks.getApprovalRuleDraft.mockReset();
+  mocks.revalidateApprovalRuleDraft.mockReset();
+  mocks.consumeApprovalRuleDraft.mockReset();
   mocks.getMaskingRuleDraftSource.mockReset();
   mocks.revalidateMaskingRuleDraft.mockReset();
   mocks.consumeMaskingRuleDraft.mockReset();
@@ -1416,6 +1432,27 @@ describe("AgentChat", () => {
     unmount();
   });
 
+  test("renders a prepared approval draft as an unsaved member-clicked native action", () => {
+    const store = useAgentStore.getState();
+    const chat = store.createChat({ context: "workspaces/demo", workspaceName: "workspaces/demo" });
+    const draft = { source: 1, title: "Production approval", description: "Review before saving", condition: 'resource.environment_id == "prod"', roles: ["roles/workspaceDBA"], noApprovalRequired: false, baseline: "internal baseline" };
+    mocks.getApprovalRuleDraft.mockReturnValue(draft);
+    store.addMessage({ chatId: chat.id, role: "assistant", content: "Review the new approval rule.", metadata: { actions: acceptAgentResponseActions(undefined, [], undefined, [], [], [], ["approval-1"]) } });
+    const { container, render, unmount } = renderIntoContainer(<AgentChat />);
+    render();
+    const button = container.querySelector<HTMLButtonElement>("[data-agent-action-draft-approval-rule]");
+    expect(button?.textContent).toContain("agent.approval-rule-draft.open");
+    expect(button?.disabled).toBe(false);
+    expect(container.textContent).toContain(draft.title);
+    expect(container.textContent).toContain("agent.approval-rule-draft.unsaved");
+    expect(container.textContent).not.toContain(draft.baseline);
+    expect(mocks.getApprovalRuleDraft).toHaveBeenCalledWith("approval-1", { workspaceName: "workspaces/demo", userName: "users/member@example.com", chatId: chat.id });
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    expect(mocks.revalidateApprovalRuleDraft).not.toHaveBeenCalled();
+    expect(mocks.consumeApprovalRuleDraft).not.toHaveBeenCalled();
+    unmount();
+  });
+
   test("renders an actionable prepared masking draft when the model omits its action", () => {
     const store = useAgentStore.getState();
     const chat = store.createChat({ context: "workspaces/demo", workspaceName: "workspaces/demo" });
@@ -1472,12 +1509,12 @@ describe("AgentChat", () => {
     expectCompactPrimaryAction(
       selectorButton,
       "cel.agent-help.apply-selector",
-      "file-pen-line"
+      null
     );
     expectCompactPrimaryAction(
       container.querySelector('[data-agent-expression-draft="raw"]'),
       "cel.agent-help.apply-raw",
-      "file-pen-line"
+      null
     );
     expect(selectorButton?.parentElement).toHaveClass("justify-start", "flex-wrap", "w-full", "gap-2");
     expect(selectorButton).not.toHaveClass("-ml-2");
@@ -2301,7 +2338,7 @@ describe("AgentChat", () => {
     expectCompactPrimaryAction(
       button,
       "agent.plan-draft.apply-to-current-plan",
-      "file-pen-line"
+      null
     );
     await act(async () => button?.click());
 

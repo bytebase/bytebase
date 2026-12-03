@@ -17,7 +17,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   PermissionGuard,
@@ -26,12 +26,22 @@ import {
 import { Button } from "@/components/ui/button";
 import { ColumnResizeHandle } from "@/components/ui/column-resize-handle";
 import { useColumnWidths } from "@/hooks/useColumnWidths";
+import {
+  type ApprovalRuleDraft,
+  assertApprovalRuleDraftContext,
+} from "@/modules/agent/logic/approvalRuleDraft";
+import {
+  type ApprovalRuleDraftOrigin,
+  registerApprovalRuleDraftOpener,
+} from "@/modules/agent/logic/approvalRuleDraftTarget";
 import { pushNotification } from "@/stores";
+import { useAppStore } from "@/stores/app";
 import { useWorkspaceApprovalSettingStore } from "@/stores/workspaceApprovalSetting";
 import type { LocalApprovalRule } from "@/types";
 import type { WorkspaceApprovalSetting_Rule_Source } from "@/types/proto-es/v1/setting_service_pb";
 import { WorkspaceApprovalSetting_Rule_Source as RuleSource } from "@/types/proto-es/v1/setting_service_pb";
-import { RuleEditSheet } from "./RuleEditSheet";
+import { saveApprovalRuleDraft } from "./approvalDraftSave";
+import { type AgentApprovalRuleSave, RuleEditSheet } from "./RuleEditSheet";
 import { approvalSourceText, formatApprovalFlow } from "./utils";
 
 interface RulesSectionProps {
@@ -218,10 +228,48 @@ export function RulesSection({
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const dialogOpenRef = useRef(false);
+  const [initialAgentDraft, setInitialAgentDraft] = useState<{
+    draft: ApprovalRuleDraft;
+    origin: ApprovalRuleDraftOrigin;
+  }>();
   const [dialogMode, setDialogMode] = useState<"create" | "edit">("create");
   const [editingRule, setEditingRule] = useState<
     LocalApprovalRule | undefined
   >();
+  const userName = useAppStore((state) => state.currentUser?.name);
+  const workspaceName = useAppStore((state) => state.workspaceResourceName());
+  const current = useRef({ allowAdmin, hasFeature, canEdit, source });
+  current.current = { allowAdmin, hasFeature, canEdit, source };
+  const handleOpenChange = (open: boolean) => {
+    dialogOpenRef.current = open;
+    setDialogOpen(open);
+    if (!open) setInitialAgentDraft(undefined);
+  };
+  useEffect(() => {
+    if (!userName || !workspaceName || !allowAdmin || !hasFeature || !canEdit)
+      return;
+    return registerApprovalRuleDraftOpener(
+      { userName, workspaceName },
+      source,
+      (draft, origin) => {
+        assertApprovalRuleDraftContext(origin);
+        const latest = current.current;
+        if (
+          dialogOpenRef.current ||
+          draft.source !== latest.source ||
+          !latest.allowAdmin ||
+          !latest.hasFeature ||
+          !latest.canEdit
+        )
+          throw new Error("The approval rule editor is not available.");
+        setInitialAgentDraft({ draft, origin });
+        setDialogMode("create");
+        setEditingRule(undefined);
+        handleOpenChange(true);
+      }
+    );
+  }, [userName, workspaceName, source, allowAdmin, hasFeature, canEdit]);
 
   // Only the title and flow columns are resizable; the other three are
   // fixed (40px gripper, flexible content, 140px actions). The shared hook
@@ -252,15 +300,17 @@ export function RulesSection({
       onShowFeatureModal();
       return;
     }
+    setInitialAgentDraft(undefined);
     setDialogMode("create");
     setEditingRule(undefined);
-    setDialogOpen(true);
+    handleOpenChange(true);
   };
 
   const handleEditRule = (rule: LocalApprovalRule) => {
+    setInitialAgentDraft(undefined);
     setDialogMode("edit");
     setEditingRule(rule);
-    setDialogOpen(true);
+    handleOpenChange(true);
   };
 
   const handleDeleteRule = async (rule: LocalApprovalRule) => {
@@ -313,21 +363,37 @@ export function RulesSection({
   };
 
   const handleSaveRule = async (
-    ruleData: Omit<LocalApprovalRule, "uid"> & { uid?: string }
+    ruleData: Omit<LocalApprovalRule, "uid"> & { uid?: string },
+    agentSave?: AgentApprovalRuleSave
   ) => {
     try {
-      if (dialogMode === "create") {
+      if (agentSave) {
+        if (
+          dialogMode !== "create" ||
+          !dialogOpenRef.current ||
+          !agentSave.isCurrent()
+        )
+          throw new Error("The approval rule editor changed.");
+        await saveApprovalRuleDraft(
+          ruleData,
+          agentSave.draft,
+          agentSave.origin,
+          agentSave.isCurrent,
+          agentSave.noApprovalRequired
+        );
+      } else if (dialogMode === "create") {
         await store.addRule(ruleData as Omit<LocalApprovalRule, "uid">);
       } else if (editingRule && ruleData.uid) {
         await store.updateRule(ruleData.uid, ruleData);
       }
-      setDialogOpen(false);
+      handleOpenChange(false);
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
         title: t("common.updated"),
       });
-    } catch {
+    } catch (error) {
+      if (agentSave) throw error;
       // Error handled by store
     }
   };
@@ -415,7 +481,7 @@ export function RulesSection({
 
       <RuleEditSheet
         open={dialogOpen}
-        onOpenChange={setDialogOpen}
+        onOpenChange={handleOpenChange}
         mode={dialogMode}
         source={source}
         rule={editingRule}
@@ -423,6 +489,7 @@ export function RulesSection({
         allowAdmin={allowAdmin}
         hasFeature={hasFeature}
         onShowFeatureModal={onShowFeatureModal}
+        initialAgentDraft={initialAgentDraft}
         onSave={handleSaveRule}
       />
     </div>

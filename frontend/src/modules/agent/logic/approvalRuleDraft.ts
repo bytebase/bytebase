@@ -1,0 +1,700 @@
+import { create, fromJsonString, toJsonString } from "@bufbuild/protobuf";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
+import { isEqual } from "lodash-es";
+import { v4 as uuidv4 } from "uuid";
+import {
+  celServiceClientConnect,
+  instanceServiceClientConnect,
+  projectServiceClientConnect,
+  roleServiceClientConnect,
+  settingServiceClientConnect,
+  subscriptionServiceClientConnect,
+} from "@/api";
+import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
+import {
+  getApprovalFactorList,
+  getApprovalOptionConfigMap,
+} from "@/components/CustomApproval/utils";
+import { buildCELExpr } from "@/modules/cel/logic/build";
+import { resolveCELExpr, wrapAsGroup } from "@/modules/cel/logic/resolve";
+import { canRenderAsSelector } from "@/modules/cel/logic/selector";
+import { validateSimpleExpr } from "@/modules/cel/logic/validate";
+import {
+  type ConditionGroupExpr,
+  ExprType,
+  type Factor,
+  type SimpleExpr,
+} from "@/modules/cel/types";
+import { useAppStore } from "@/stores/app";
+import { hasFeature } from "@/types/plan";
+import type { Expr } from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
+import {
+  BatchDeparseRequestSchema,
+  BatchParseRequestSchema,
+} from "@/types/proto-es/v1/cel_service_pb";
+import { State } from "@/types/proto-es/v1/common_pb";
+import { GetInstanceRequestSchema } from "@/types/proto-es/v1/instance_service_pb";
+import { GetProjectRequestSchema } from "@/types/proto-es/v1/project_service_pb";
+import { GetRoleRequestSchema } from "@/types/proto-es/v1/role_service_pb";
+import {
+  GetSettingRequestSchema,
+  WorkspaceApprovalSetting_Rule_Source as RuleSource,
+  type Setting,
+  SettingSchema,
+  UpdateSettingRequestSchema,
+  WorkspaceApprovalSetting_RuleSchema,
+  WorkspaceApprovalSettingSchema,
+} from "@/types/proto-es/v1/setting_service_pb";
+import {
+  GetSubscriptionRequestSchema,
+  PlanFeature,
+  type Subscription,
+} from "@/types/proto-es/v1/subscription_service_pb";
+import {
+  CEL_ATTRIBUTE_RESOURCE_DB_ENGINE,
+  CEL_ATTRIBUTE_RESOURCE_PROJECT_ID,
+  CEL_ATTRIBUTE_RISK_LEVEL,
+  CEL_ATTRIBUTE_STATEMENT_SQL_TYPE,
+} from "@/utils/cel-attributes";
+import { useAgentStore } from "../store/agent";
+import {
+  type ApprovalRuleDraftEditorSnapshot,
+  getApprovalRuleEditorSnapshot,
+} from "./approvalRuleDraftTarget";
+import { getMaskingDraftCELShape } from "./maskingDraftCEL";
+
+export interface ApprovalRuleDraftContext {
+  workspaceName: string;
+  userName: string;
+  chatId: string;
+}
+
+export interface ApprovalRuleDraft {
+  source: RuleSource;
+  title: string;
+  description: string;
+  condition: string;
+  conditionExpr: ConditionGroupExpr;
+  roles: string[];
+  noApprovalRequired: boolean;
+  baseline: string;
+}
+
+type Proposal = Omit<ApprovalRuleDraft, "conditionExpr" | "baseline">;
+interface DraftEntry {
+  draft: ApprovalRuleDraft;
+  context: ApprovalRuleDraftContext;
+  source?: ApprovalRuleDraftEditorSnapshot;
+  createdAt: number;
+}
+const SETTING_NAME = "settings/WORKSPACE_APPROVAL";
+const MAX_AGE = 30 * 60 * 1000;
+const MAX_DRAFTS = 100;
+const MAX_IDENTITY_LOOKUPS = 50;
+const rolePattern = /^roles\/[A-Za-z][A-Za-z0-9-]{0,62}$/;
+const drafts = new Map<string, DraftEntry>();
+const sources = [
+  "SOURCE_UNSPECIFIED",
+  "CHANGE_DATABASE",
+  "CREATE_DATABASE",
+  "REQUEST_ROLE",
+  "REQUEST_ACCESS",
+] as const;
+const options = {
+  contextValues: createContextValues()
+    .set(silentContextKey, true)
+    .set(ignoredCodesContextKey, [Code.Unauthenticated]),
+};
+
+function text(value: unknown, limit: number, allowEmpty = false): string {
+  if (
+    typeof value !== "string" ||
+    (!allowEmpty && !value.trim()) ||
+    value.length > limit ||
+    value.includes("\0")
+  )
+    throw new Error("The approval rule draft fields are invalid or too long.");
+  return value;
+}
+
+function parseProposal(raw: unknown): Proposal {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    throw new Error("An approval rule draft is required.");
+  const value = raw as Record<string, unknown>;
+  if (
+    Object.keys(value).some(
+      (key) =>
+        ![
+          "source",
+          "title",
+          "description",
+          "condition",
+          "roles",
+          "noApprovalRequired",
+        ].includes(key)
+    )
+  )
+    throw new Error("Unexpected approval rule draft fields.");
+  if (
+    typeof value.source !== "string" ||
+    !sources.includes(value.source as (typeof sources)[number])
+  )
+    throw new Error("Select a supported approval rule source.");
+  if (
+    typeof value.noApprovalRequired !== "boolean" ||
+    !Array.isArray(value.roles) ||
+    (value.noApprovalRequired
+      ? value.roles.length !== 0
+      : value.roles.length < 1 || value.roles.length > 20) ||
+    !value.roles.every(
+      (role) => typeof role === "string" && rolePattern.test(role)
+    )
+  )
+    throw new Error(
+      "Provide an explicit no-approval choice or between 1 and 20 canonical reviewer roles."
+    );
+  return {
+    source: RuleSource[value.source as (typeof sources)[number]],
+    title: text(value.title, 200).trim(),
+    description: text(
+      value.description === undefined ? "" : value.description,
+      1000,
+      true
+    ),
+    condition: text(value.condition, 20_000).trim(),
+    roles: [...value.roles] as string[],
+    noApprovalRequired: value.noApprovalRequired,
+  };
+}
+
+export function assertApprovalRuleDraftContext(
+  context: ApprovalRuleDraftContext
+): void {
+  const state = useAppStore.getState();
+  const agent = useAgentStore.getState();
+  if (
+    !/^workspaces\/[A-Za-z0-9_-]+$/.test(context.workspaceName) ||
+    !text(context.chatId, 200) ||
+    !text(context.userName, 500) ||
+    state.currentUser?.name !== context.userName ||
+    state.currentUser?.workspace !== context.workspaceName ||
+    state.workspace?.name !== context.workspaceName ||
+    state.workspaceResourceName() !== context.workspaceName ||
+    state.serverInfo?.workspace !== context.workspaceName ||
+    agent.workspaceName !== context.workspaceName ||
+    agent.currentChatId !== context.chatId ||
+    agent.getChat(context.chatId)?.workspaceName !== context.workspaceName
+  )
+    throw new Error("The approval rule draft context is no longer current.");
+}
+
+function assertAccess(
+  context: ApprovalRuleDraftContext,
+  requireFeature = true
+): void {
+  assertApprovalRuleDraftContext(context);
+  const state = useAppStore.getState();
+  if (
+    !state.hasWorkspacePermission("bb.settings.get") ||
+    !state.hasWorkspacePermission("bb.settings.set")
+  )
+    throw new Error(
+      "Approval configuration permission is unavailable. Required permissions: bb.settings.get, bb.settings.set."
+    );
+  if (
+    requireFeature &&
+    !state.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
+  )
+    throw new Error(
+      "The approval workflow feature is unavailable or unverified."
+    );
+}
+
+async function checked<T>(
+  context: ApprovalRuleDraftContext,
+  run: () => Promise<T>
+): Promise<T> {
+  assertAccess(context);
+  const result = await run();
+  assertAccess(context);
+  return result;
+}
+
+export function canonicalApprovalRuleDraftBaseline(setting: Setting): string {
+  if (
+    setting?.name !== SETTING_NAME ||
+    setting.value?.value.case !== "workspaceApproval"
+  )
+    throw new Error(
+      "The saved approval configuration setting could not be verified."
+    );
+  return toJsonString(
+    WorkspaceApprovalSettingSchema,
+    setting.value.value.value
+  );
+}
+
+export function buildApprovalRuleDraftSetting(
+  draft: ApprovalRuleDraft
+): Setting {
+  const approval = fromJsonString(
+    WorkspaceApprovalSettingSchema,
+    draft.baseline
+  );
+  approval.rules.push(
+    create(WorkspaceApprovalSetting_RuleSchema, {
+      source: draft.source,
+      condition: { expression: draft.condition },
+      template: {
+        title: draft.title,
+        description: draft.description,
+        flow: { roles: [...draft.roles] },
+      },
+    })
+  );
+  return create(SettingSchema, {
+    name: SETTING_NAME,
+    value: { value: { case: "workspaceApproval", value: approval } },
+  });
+}
+
+async function parseCondition(
+  condition: string,
+  context: ApprovalRuleDraftContext
+): Promise<Expr> {
+  const response = await checked(context, () =>
+    celServiceClientConnect.batchParse(
+      create(BatchParseRequestSchema, { expressions: [condition] }),
+      options
+    )
+  );
+  if (
+    response.expressions.length !== 1 ||
+    !response.expressions[0]?.exprKind.case
+  )
+    throw new Error("The approval rule condition could not be parsed.");
+  return response.expressions[0];
+}
+
+async function resolveCondition(
+  proposal: Proposal,
+  context: ApprovalRuleDraftContext
+): Promise<{ condition: string; conditionExpr: ConditionGroupExpr }> {
+  const parsed = await parseCondition(proposal.condition, context);
+  if (
+    parsed.exprKind.case === "constExpr" &&
+    parsed.exprKind.value.constantKind.case === "boolValue" &&
+    parsed.exprKind.value.constantKind.value === true
+  ) {
+    return {
+      condition: "true",
+      conditionExpr: wrapAsGroup({ type: ExprType.RawString, content: "true" }),
+    };
+  }
+  const resolved = resolveCELExpr(parsed);
+  if (
+    !canRenderAsSelector(resolved, getApprovalFactorList(proposal.source)) ||
+    !validateSimpleExpr(resolved)
+  )
+    throw new Error(
+      "The condition cannot be represented by the approval rule selector for this source."
+    );
+  validateClosedSetValues(resolved, proposal.source);
+  assertAccess(context);
+  const built = await buildCELExpr(resolved);
+  assertAccess(context);
+  if (
+    !built ||
+    !isEqual(
+      getMaskingDraftCELShape(parsed, "rule"),
+      getMaskingDraftCELShape(built, "rule")
+    )
+  )
+    throw new Error(
+      "The condition cannot be represented losslessly by the approval rule selector."
+    );
+  const response = await checked(context, () =>
+    celServiceClientConnect.batchDeparse(
+      create(BatchDeparseRequestSchema, { expressions: [built] }),
+      options
+    )
+  );
+  if (response.expressions.length !== 1 || !response.expressions[0])
+    throw new Error("The approval rule condition could not be converted.");
+  const condition = text(response.expressions[0], 20_000).trim();
+  const roundtrip = await parseCondition(condition, context);
+  if (
+    !isEqual(
+      getMaskingDraftCELShape(built, "rule"),
+      getMaskingDraftCELShape(roundtrip, "rule")
+    )
+  )
+    throw new Error("The approval rule condition changed during conversion.");
+  return { condition, conditionExpr: wrapAsGroup(resolved) };
+}
+
+function literalIdentities(
+  expr: SimpleExpr
+): { factor: Factor; value: string }[] {
+  if (expr.type === ExprType.ConditionGroup)
+    return expr.args.flatMap(literalIdentities);
+  if (
+    expr.type !== ExprType.Condition ||
+    !["_==_", "_!=_", "@in", "@not_in"].includes(expr.operator)
+  )
+    return [];
+  return [expr.args[1]]
+    .flat()
+    .filter((value): value is string => typeof value === "string")
+    .map((value) => ({ factor: expr.args[0], value }));
+}
+
+function validateClosedSetValues(expr: SimpleExpr, source: RuleSource): void {
+  const closedFactors: Factor[] = [
+    CEL_ATTRIBUTE_RISK_LEVEL,
+    CEL_ATTRIBUTE_RESOURCE_DB_ENGINE,
+    CEL_ATTRIBUTE_STATEMENT_SQL_TYPE,
+  ];
+  const literals = literalIdentities(expr).filter(({ factor }) =>
+    closedFactors.includes(factor)
+  );
+  if (literals.length === 0) return;
+  const options = getApprovalOptionConfigMap(source);
+  for (const { factor, value } of literals) {
+    if (!options.get(factor)?.options.some((option) => option.value === value))
+      throw new Error(
+        `The approval condition has an unsupported value for ${factor}. Choose a current selector value.`
+      );
+  }
+}
+
+function requiredProject(expr: SimpleExpr): string | undefined {
+  if (expr.type === ExprType.ConditionGroup) {
+    if (expr.operator !== "_&&_") return undefined;
+    const projects = new Set(
+      expr.args.map(requiredProject).filter((project) => project !== undefined)
+    );
+    return projects.size === 1 ? [...projects][0] : undefined;
+  }
+  if (
+    expr.type !== ExprType.Condition ||
+    expr.args[0] !== CEL_ATTRIBUTE_RESOURCE_PROJECT_ID
+  )
+    return undefined;
+  if (expr.operator === "_==_" && typeof expr.args[1] === "string")
+    return expr.args[1];
+  if (
+    expr.operator === "@in" &&
+    Array.isArray(expr.args[1]) &&
+    expr.args[1].length === 1 &&
+    typeof expr.args[1][0] === "string"
+  )
+    return expr.args[1][0];
+  return undefined;
+}
+
+async function verifyIdentities(
+  proposal: Proposal,
+  condition: ConditionGroupExpr,
+  context: ApprovalRuleDraftContext
+): Promise<void> {
+  const roles = new Set(proposal.roles);
+  const identities = literalIdentities(condition);
+  const projectIds = new Set<string>();
+  const instanceIds = new Set<string>();
+  const environmentIds = new Set<string>();
+  for (const { factor, value } of identities)
+    if (factor === "request.role") {
+      if (!rolePattern.test(value))
+        throw new Error("The requested role identity is invalid.");
+      roles.add(value);
+    }
+  for (const { factor, value } of identities) {
+    if (
+      ![
+        "resource.project_id",
+        "resource.instance_id",
+        "resource.environment_id",
+      ].includes(factor)
+    )
+      continue;
+    if (!/^(?!-$)[A-Za-z0-9_-]+$/.test(value))
+      throw new Error("The approval rule resource identity is invalid.");
+    if (factor === "resource.project_id") projectIds.add(value);
+    if (factor === "resource.instance_id") instanceIds.add(value);
+    if (factor === "resource.environment_id") environmentIds.add(value);
+  }
+  // Only a globally required positive Project constraint can qualify an instance name.
+  const projectId = requiredProject(condition);
+  const lookupCount =
+    roles.size + projectIds.size + instanceIds.size * (projectId ? 2 : 1);
+  if (lookupCount > MAX_IDENTITY_LOOKUPS)
+    throw new Error(
+      `The approval condition requires more than ${MAX_IDENTITY_LOOKUPS} identity lookups. Narrow the predicate and prepare a new draft.`
+    );
+  for (const name of roles) {
+    const role = await checked(context, () =>
+      roleServiceClientConnect.getRole(
+        create(GetRoleRequestSchema, { name }),
+        options
+      )
+    );
+    if (role?.name !== name)
+      throw new Error("The reviewer role identity could not be verified.");
+  }
+  for (const value of projectIds) {
+    const name = `projects/${value}`;
+    const project = await checked(context, () =>
+      projectServiceClientConnect.getProject(
+        create(GetProjectRequestSchema, { name }),
+        options
+      )
+    );
+    if (project?.name !== name || project.state !== State.ACTIVE)
+      throw new Error("The approval rule project is unavailable or inactive.");
+  }
+  for (const value of instanceIds) {
+    const names = projectId
+      ? [`projects/${projectId}/instances/${value}`, `instances/${value}`]
+      : [`instances/${value}`];
+    for (const [index, name] of names.entries()) {
+      try {
+        const instance = await checked(context, () =>
+          instanceServiceClientConnect.getInstance(
+            create(GetInstanceRequestSchema, { name }),
+            options
+          )
+        );
+        if (instance?.name !== name || instance.state !== State.ACTIVE)
+          throw new Error(
+            "The approval rule instance is unavailable or inactive."
+          );
+        break;
+      } catch (error) {
+        if (
+          !(error instanceof ConnectError) ||
+          error.code !== Code.NotFound ||
+          index === names.length - 1
+        )
+          throw error;
+      }
+    }
+  }
+  if (environmentIds.size > 0) {
+    const setting = await checked(context, () =>
+      settingServiceClientConnect.getSetting(
+        create(GetSettingRequestSchema, { name: "settings/ENVIRONMENT" }),
+        options
+      )
+    );
+    const environmentSetting = setting?.value?.value;
+    if (
+      setting?.name !== "settings/ENVIRONMENT" ||
+      environmentSetting?.case !== "environment" ||
+      ![...environmentIds].every((value) =>
+        environmentSetting.value.environments.some(
+          (environment) =>
+            environment.id === value &&
+            environment.name === `environments/${value}`
+        )
+      )
+    )
+      throw new Error(
+        "The approval rule environment identity could not be verified."
+      );
+  }
+}
+
+export async function validateApprovalRuleDraft(
+  raw: unknown,
+  context: ApprovalRuleDraftContext
+): Promise<ApprovalRuleDraft> {
+  const proposal = parseProposal(raw);
+  assertAccess(context, false);
+  let subscription: Subscription | undefined;
+  try {
+    subscription = await subscriptionServiceClientConnect.getSubscription(
+      create(GetSubscriptionRequestSchema),
+      options
+    );
+  } catch {
+    subscription = undefined;
+  }
+  assertAccess(context, false);
+  if (!subscription)
+    throw new Error(
+      "The approval workflow feature is unverified because its subscription could not be refreshed."
+    );
+  const expiresAt = subscription.expiresTime
+    ? timestampDate(subscription.expiresTime).getTime()
+    : undefined;
+  if (
+    !hasFeature(subscription.plan, PlanFeature.FEATURE_APPROVAL_WORKFLOW) ||
+    (expiresAt !== undefined &&
+      (!Number.isFinite(expiresAt) || expiresAt < Date.now()))
+  )
+    throw new Error(
+      "The approval workflow feature is unavailable in the current subscription."
+    );
+  assertAccess(context);
+  const setting = await checked(context, () =>
+    settingServiceClientConnect.getSetting(
+      create(GetSettingRequestSchema, { name: SETTING_NAME }),
+      options
+    )
+  );
+  const baseline = canonicalApprovalRuleDraftBaseline(setting);
+  const condition = await resolveCondition(proposal, context);
+  await verifyIdentities(proposal, condition.conditionExpr, context);
+  const draft: ApprovalRuleDraft = { ...proposal, ...condition, baseline };
+  const proposedSetting = buildApprovalRuleDraftSetting(draft);
+  const validatedSetting = await checked(context, () =>
+    settingServiceClientConnect.updateSetting(
+      create(UpdateSettingRequestSchema, {
+        setting: proposedSetting,
+        validateOnly: true,
+        allowMissing: true,
+      }),
+      options
+    )
+  );
+  if (
+    canonicalApprovalRuleDraftBaseline(validatedSetting) !==
+    canonicalApprovalRuleDraftBaseline(proposedSetting)
+  )
+    throw new Error(
+      "The approval configuration validation response could not be verified."
+    );
+  return structuredClone(draft);
+}
+
+function purgeExpiredDrafts(): void {
+  for (const [key, entry] of drafts)
+    if (Date.now() - entry.createdAt >= MAX_AGE) drafts.delete(key);
+}
+
+function getEntry(
+  id: string,
+  context: ApprovalRuleDraftContext
+): DraftEntry | undefined {
+  purgeExpiredDrafts();
+  const entry = drafts.get(id);
+  if (!entry || !isEqual(entry.context, context)) return undefined;
+  try {
+    assertApprovalRuleDraftContext(context);
+  } catch {
+    return undefined;
+  }
+  return entry;
+}
+
+function assertSource(
+  source: ApprovalRuleDraftEditorSnapshot | undefined,
+  current: ApprovalRuleDraftEditorSnapshot | undefined,
+  proposal: Pick<ApprovalRuleDraft, "source">,
+  context: ApprovalRuleDraftContext
+): void {
+  if (
+    !isEqual(source, current) ||
+    (current &&
+      (current.mode !== "create" ||
+        current.source !== proposal.source ||
+        (current.chatId && current.chatId !== context.chatId)))
+  )
+    throw new Error(
+      "The approval rule editor changed or an unrelated form is open. Prepare a new draft."
+    );
+}
+
+export async function prepareApprovalRuleDraft(
+  raw: unknown,
+  context: ApprovalRuleDraftContext,
+  options?: {
+    requireSourceMatch: true;
+    source?: ApprovalRuleDraftEditorSnapshot;
+  }
+): Promise<{ draftId: string; draft: ApprovalRuleDraft }> {
+  const proposal = parseProposal(raw);
+  assertAccess(context, false);
+  const source = await getApprovalRuleEditorSnapshot(context);
+  assertAccess(context, false);
+  assertSource(
+    options?.requireSourceMatch ? options.source : source,
+    source,
+    proposal,
+    context
+  );
+  const draft = await validateApprovalRuleDraft(raw, context);
+  assertSource(
+    source,
+    await getApprovalRuleEditorSnapshot(context),
+    draft,
+    context
+  );
+  assertAccess(context);
+  purgeExpiredDrafts();
+  if (drafts.size >= MAX_DRAFTS) drafts.delete(drafts.keys().next().value!);
+  const draftId = uuidv4();
+  drafts.set(draftId, {
+    draft,
+    context: { ...context },
+    source: source ? structuredClone(source) : undefined,
+    createdAt: Date.now(),
+  });
+  return { draftId, draft: structuredClone(draft) };
+}
+
+export function getApprovalRuleDraft(
+  id: string,
+  context: ApprovalRuleDraftContext
+): ApprovalRuleDraft | undefined {
+  const draft = getEntry(id, context)?.draft;
+  return draft ? structuredClone(draft) : undefined;
+}
+
+export function getApprovalRuleDraftSource(
+  id: string,
+  context: ApprovalRuleDraftContext
+): ApprovalRuleDraftEditorSnapshot | undefined {
+  const source = getEntry(id, context)?.source;
+  return source ? structuredClone(source) : undefined;
+}
+
+export async function revalidateApprovalRuleDraft(
+  id: string,
+  context: ApprovalRuleDraftContext
+): Promise<ApprovalRuleDraft> {
+  const entry = getEntry(id, context);
+  if (!entry)
+    throw new Error("The approval rule draft is unavailable or expired.");
+  const source = await getApprovalRuleEditorSnapshot(context);
+  assertSource(entry.source, source, entry.draft, context);
+  const { conditionExpr: _, baseline: __, ...proposal } = entry.draft;
+  const draft = await validateApprovalRuleDraft(
+    { ...proposal, source: RuleSource[proposal.source] },
+    context
+  );
+  if (draft.baseline !== entry.draft.baseline)
+    throw new Error(
+      "The saved approval configuration changed. Prepare a newly reviewed draft."
+    );
+  assertSource(
+    entry.source,
+    await getApprovalRuleEditorSnapshot(context),
+    draft,
+    context
+  );
+  assertAccess(context);
+  if (getEntry(id, context) !== entry)
+    throw new Error("The approval rule draft is unavailable or expired.");
+  entry.draft = draft;
+  return structuredClone(draft);
+}
+
+export function consumeApprovalRuleDraft(
+  id: string,
+  context: ApprovalRuleDraftContext
+): void {
+  if (getEntry(id, context)) drafts.delete(id);
+}

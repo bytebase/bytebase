@@ -174,6 +174,7 @@ export type AgentResponseAction =
   | { kind: "draft-masking-rule"; draftId: string }
   | { kind: "draft-masking-exemption"; draftId: string }
   | { kind: "draft-semantic-type"; draftId: string }
+  | { kind: "draft-approval-rule"; draftId: string }
   | { kind: "review-sql-fix"; draftId: string }
   | { kind: "continue"; prompt: string };
 
@@ -298,6 +299,10 @@ export interface AgentMessageMetadata {
   actions?: AgentResponseAction[];
   queryMaskingEligibility?: AgentQueryMaskingEligibility;
   maskingRuleDraftHandoff?: {
+    draftId: string;
+    outcome: "opened" | "applied";
+  };
+  approvalRuleDraftHandoff?: {
     draftId: string;
     outcome: "opened" | "applied";
   };

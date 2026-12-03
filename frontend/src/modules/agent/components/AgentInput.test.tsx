@@ -8,7 +8,10 @@ import esES from "@/locales/es-ES.json";
 import jaJP from "@/locales/ja-JP.json";
 import viVN from "@/locales/vi-VN.json";
 import zhCN from "@/locales/zh-CN.json";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
+import {
+  Setting_SettingName,
+  WorkspaceApprovalSetting_Rule_Source as ApprovalRuleSource,
+} from "@/types/proto-es/v1/setting_service_pb";
 import {
   type AIChatRequest,
   AIChatResponse_StopReason,
@@ -3107,6 +3110,154 @@ describe("AgentInput", () => {
     view.unmount();
   });
 
+  const approvalRuleReadResult = (chatId: string) => JSON.stringify({
+    status: "unsaved",
+    provenance: "local-unsaved",
+    reviewOnly: false,
+    draft: {
+      sessionId: "approval-editor-session",
+      revision: "approval-editor-revision",
+      chatId,
+      mode: "create",
+      source: ApprovalRuleSource.REQUEST_ACCESS,
+      title: "Review unmasked access",
+      description: "",
+      condition: { type: "ConditionGroup", operator: "_&&_", args: [] },
+      conditionComplete: false,
+      roles: [],
+      noApprovalRequired: false,
+    },
+  });
+
+  test.each([
+    { runtime: "legacy", recovery: false, remount: false },
+    { runtime: "managed", recovery: true, remount: false },
+    { runtime: "recovered", recovery: true, remount: true },
+  ])("retains approval editor read history across two clarifications in $runtime runs", async ({ recovery, remount }) => {
+    if (recovery) enableRunRecovery();
+    const store = useAgentStore.getState();
+    const page = { path: "/demo", title: "Demo" };
+    const chat = store.createChat({ context: "workspaces/demo", page });
+    const readResult = approvalRuleReadResult(chat.id);
+    const asks = [
+      { kind: "input" as const, toolCallId: "approval-intent", prompt: "Which access requests?" },
+      { kind: "input" as const, toolCallId: "approval-reviewers", prompt: "Who should review them?" },
+    ];
+    let segments = 0;
+    mocks.executeTool.mockResolvedValue({ kind: "tool_result", result: readResult });
+    mocks.runAgentLoop.mockImplementation(async (_history, _tools, executor, callbacks, _signal, options) => {
+      const segment = segments++;
+      if (recovery) {
+        const reservation = await options.reserveProviderAttempt();
+        await options.onAttemptSettled({ attemptId: reservation.attemptId, ordinal: reservation.ordinal, runId: options.runId, outcome: "response", usage: { purpose: "agent", toolNames: [], totalTokens: 10 } });
+      }
+      if (segment === 0) {
+        callbacks.onAssistantMessage({ role: "assistant", toolCalls: [{ id: "approval-read", name: "get_approval_rule_draft", arguments: "{}" }] });
+        const result = await executor("get_approval_rule_draft", {}, "approval-read");
+        expect(result.kind).toBe("tool_result");
+        await callbacks.onToolResult("approval-read", result.result);
+      }
+      const ask = asks[segment];
+      if (ask) {
+        callbacks.onAssistantMessage({ role: "assistant", toolCalls: [{ id: ask.toolCallId, name: "ask_user", arguments: JSON.stringify({ kind: ask.kind, prompt: ask.prompt }) }] });
+        await options.onCheckpoint?.({ phase: "working" });
+        return { kind: "awaiting_user", ask, totalTokensUsed: 10 };
+      }
+      callbacks.onText("The approval draft is ready to review.");
+      return { kind: "completed", success: true, totalTokensUsed: 10 };
+    });
+    store.queueUserMessage({ chatId: chat.id, text: "Prepare an approval rule.", page });
+    let view = renderIntoContainer(<AgentInput />);
+    view.render();
+    try {
+      await act(async () => {
+        await vi.waitFor(() => {
+          expect(store.getPendingAsk(chat.id)?.toolCallId).toBe(asks[0].toolCallId);
+          expect(store.getAbortController(chat.id)).toBeNull();
+        });
+      });
+      const firstCall = mocks.createToolExecutor.mock.calls[0] as unknown as Parameters<typeof createToolExecutor>;
+      expect(firstCall[1]?.approvalRuleDraftHistory).toBeUndefined();
+      if (remount) {
+        expect(await store.flushRunPersistence()).toBe(true);
+        view.unmount();
+        view = renderIntoContainer(<AgentInput />);
+        view.render();
+      }
+      for (const [index, answer] of ["Unmasked requests", "Project owners"].entries()) {
+        const textarea = view.container.querySelector("textarea") as HTMLTextAreaElement;
+        await act(async () => {
+          setTextareaValue(textarea, answer);
+          textarea.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        await act(async () => {
+          view.container.querySelector<HTMLButtonElement>("[data-agent-send]")?.click();
+          await vi.waitFor(() => {
+            expect(mocks.runAgentLoop).toHaveBeenCalledTimes(index + 2);
+            expect(store.getAbortController(chat.id)).toBeNull();
+            expect(store.getChat(chat.id)?.status).toBe(index === 0 ? "awaiting_user" : "idle");
+          });
+        });
+        const calls = mocks.createToolExecutor.mock.calls as unknown as Parameters<typeof createToolExecutor>[];
+        const history = calls[index + 1][1]?.approvalRuleDraftHistory;
+        expect(history?.[0]).toMatchObject({ role: "user", content: "Prepare an approval rule." });
+        expect(history).toEqual(expect.arrayContaining([
+          expect.objectContaining({ role: "tool", toolCallId: "approval-read", content: readResult }),
+          ...asks.slice(0, index + 1).map((ask) => expect.objectContaining({ role: "tool", toolCallId: ask.toolCallId })),
+        ]));
+      }
+      expect(mocks.executeTool).toHaveBeenCalledExactlyOnceWith("get_approval_rule_draft", {}, "approval-read");
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test.each([false, true])("does not restore approval editor read history for a new request in the same chat with recovery=%s", async (recovery) => {
+    if (recovery) enableRunRecovery();
+    const store = useAgentStore.getState();
+    const page = { path: "/demo", title: "Demo" };
+    const chat = store.createChat({ context: "workspaces/demo", page });
+    let segments = 0;
+    mocks.runAgentLoop.mockImplementation(async (_history, _tools, _executor, callbacks) => {
+      if (segments++ === 0) {
+        callbacks.onAssistantMessage({ role: "assistant", toolCalls: [{ id: "old-approval-read", name: "get_approval_rule_draft", arguments: "{}" }] });
+        await callbacks.onToolResult("old-approval-read", approvalRuleReadResult(chat.id));
+      }
+      return { kind: "completed", success: true, totalTokensUsed: 0 };
+    });
+    store.queueUserMessage({ chatId: chat.id, text: "Inspect this approval rule.", page });
+    const view = renderIntoContainer(<AgentInput />);
+    view.render();
+    try {
+      await act(async () => {
+        await vi.waitFor(() => {
+          expect(mocks.runAgentLoop).toHaveBeenCalledOnce();
+          expect(store.getChat(chat.id)?.status).toBe("idle");
+          expect(store.getAbortController(chat.id)).toBeNull();
+        });
+      });
+      const textarea = view.container.querySelector("textarea") as HTMLTextAreaElement;
+      await act(async () => {
+        setTextareaValue(textarea, "Prepare a different approval rule.");
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        view.container.querySelector<HTMLButtonElement>("[data-agent-send]")?.click();
+        await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalledTimes(2));
+      });
+      const calls = mocks.createToolExecutor.mock.calls as unknown as Parameters<typeof createToolExecutor>[];
+      expect(calls).toHaveLength(2);
+      expect(calls[0][1]?.approvalRuleDraftHistory).toBeUndefined();
+      expect(calls[1][1]?.approvalRuleDraftHistory).toBeUndefined();
+      expect(store.getMessages(chat.id).filter((message) => message.role === "user").map((message) => message.content)).toEqual([
+        "Inspect this approval rule.",
+        "Prepare a different approval rule.",
+      ]);
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("refines a recovered clarification with its explicit database without rebinding to navigation", async () => {
     enableRunRecovery();
     const database = { kind: "database" as const, name: "instances/prod/databases/orders", project: "projects/orders", label: "orders" };
@@ -3799,7 +3950,10 @@ describe("AgentInput", () => {
     }
   });
 
-  test("retains the prepared masking draft action across budget Resume without preparing it again", async () => {
+  test.each([
+    { tool: "prepare_masking_rule_draft", kind: "draft-masking-rule" },
+    { tool: "prepare_approval_rule_draft", kind: "draft-approval-rule" },
+  ])("retains the prepared $kind action across budget Resume without preparing it again", async ({tool,kind}) => {
     enableRunRecovery();
     mocks.runAgentLoop.mockImplementation(async (_history, _tools, _executor, callbacks, _signal, options) => {
       const reservation = await options.reserveProviderAttempt();
@@ -3809,7 +3963,7 @@ describe("AgentInput", () => {
         outcome: "response", usage: { purpose: "agent", toolNames: [], totalTokens: reservation.ordinal === 1 ? 60_000 : 10 },
       });
       if (reservation.ordinal === 1) {
-        callbacks.onAssistantMessage({ role: "assistant", toolCalls: [{ id: "prepared-mask", name: "prepare_masking_rule_draft", arguments: "{}" }] });
+        callbacks.onAssistantMessage({ role: "assistant", toolCalls: [{ id: "prepared-mask", name: tool, arguments: "{}" }] });
         await callbacks.onToolResult("prepared-mask", '{"draftId":"prepared-before-pause"}');
         await options.onCheckpoint({ phase: "working" });
         return { kind: "paused", reason: "token-limit", phase: "working", totalTokensUsed: 60_000 };
@@ -3831,7 +3985,7 @@ describe("AgentInput", () => {
       expect(resume).toBeDefined();
       await act(async () => { resume?.click(); await vi.waitFor(() => expect(store.getChat(chat.id)?.status).toBe("idle")); });
       expect(store.getMessages(chat.id).find(message => message.content === "Review the prepared masking draft.")?.metadata?.actions).toEqual([
-        { kind: "draft-masking-rule", draftId: "prepared-before-pause" },
+        { kind, draftId: "prepared-before-pause" },
       ]);
       expect(store.getMessages(chat.id).filter(message => message.toolCallId === "prepared-mask")).toHaveLength(1);
       expect(mocks.executeTool).toHaveBeenCalledTimes(executionCount);
@@ -5339,12 +5493,14 @@ describe("AgentInput", () => {
 
   test.each([
     { tool: "prepare_masking_rule_drafts", result: { draftId: "batch-1" }, kind: "draft-masking-rule", id: "batch-1" },
+    { tool: "prepare_approval_rule_draft", result: { draftId: "approval-1" }, kind: "draft-approval-rule", id: "approval-1" },
+    { tool: "prepare_approval_rule_draft", result: { error: "Configuration changed" }, kind: undefined, id: undefined },
     { tool: "prepare_semantic_type_draft", result: { draftId: "semantic-1" }, kind: "draft-semantic-type", id: "semantic-1" },
     { tool: "prepare_semantic_type_draft", result: { error: "Permission denied" }, kind: undefined, id: undefined },
     { tool: "prepare_masking_exemption_draft", result: { draftId: "exemption-1" }, kind: "draft-masking-exemption", id: "exemption-1" },
     { tool: "prepare_masking_exemption_draft", result: { error: "Permission denied" }, kind: undefined, id: undefined },
     { tool: "prepare_masking_rule_drafts", result: { error: "Invalid second rule" }, kind: undefined, id: undefined },
-  ])("uses only the latest successful $tool handoff across masking flows", async ({tool, result, kind, id}) => {
+  ])("uses only the latest successful $tool handoff across configuration flows", async ({tool, result, kind, id}) => {
     mocks.runAgentLoop.mockImplementation(async (_history, _tools, _executor, callbacks) => {
       callbacks.onAssistantMessage({toolCalls:[
         {id:"old", name:"prepare_masking_rule_draft", arguments:"{}"},
@@ -5609,6 +5765,55 @@ describe("AgentInput", () => {
     expect(view.container.querySelector("[data-agent-input-placeholder]")).toBeNull();
     expect(view.container.textContent).not.toContain("agent.input-keyboard-hint");
     view.unmount();
+  });
+
+  test.each(["input", "choose"] as const)("uses a concise reply placeholder for a pending %s question", (kind) => {
+    const store = useAgentStore.getState();
+    const chat = store.ensureCurrentChat(undefined, "projects/orders");
+    const prompt = "Which request type, database scope, and ordered reviewer roles should this approval rule use?";
+    store.awaitUser(chat.id, { toolCallId: "approval-clarification", kind, prompt });
+    const view = renderIntoContainer(<AgentInput />);
+    try {
+      view.render();
+      const placeholder = view.container.querySelector("[data-agent-input-placeholder]");
+      expect(placeholder).toHaveTextContent("agent.reply-placeholder · agent.input-keyboard-hint");
+      expect(placeholder).not.toHaveTextContent(prompt);
+      expect(view.container.textContent).toContain(prompt);
+      if (kind === "input")
+        expect(view.container.textContent).not.toContain("agent.pending-input-hint");
+      else
+        expect(view.container.textContent).toContain("agent.pending-choose-hint");
+      expect(view.container.querySelector("textarea")).toHaveAttribute("aria-label", prompt);
+      expect(view.container.querySelector("textarea")).toHaveValue("");
+      expect(view.container.querySelector("[data-agent-send]")).toBeDisabled();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test.each(["explicit", "default"] as const)("preserves the %s custom choice placeholder", (kind) => {
+    const store = useAgentStore.getState();
+    const chat = store.ensureCurrentChat(undefined, "projects/orders");
+    const placeholder = kind === "explicit" ? "Enter a reviewer role" : undefined;
+    store.awaitUser(chat.id, {
+      toolCallId: "approval-reviewer",
+      kind: "choose",
+      prompt: "Which reviewer role should this approval rule require?",
+      options: [{ label: "Another role", value: "other-role", kind: "custom-input", ...(placeholder ? { placeholder } : {}) }],
+    });
+    const view = renderIntoContainer(<AgentInput />);
+    try {
+      view.render();
+      act(() => screen.getByRole("radio", { name: "Another role" }).click());
+      const hint = view.container.querySelector("[data-agent-input-placeholder]");
+      expect(hint).toHaveTextContent(`${placeholder ?? "agent.custom-input-placeholder"} · agent.input-keyboard-hint`);
+      expect(hint).not.toHaveTextContent("agent.reply-placeholder");
+      expect(screen.getByRole("textbox", { name: "agent.custom-input-label" })).toHaveValue("");
+      expect(view.container.querySelector("[data-agent-send]")).toBeDisabled();
+      expect(mocks.runAgentLoop).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+    }
   });
 
   test("shows a follow-up placeholder while locally running and restores the idle hint afterward", () => {
@@ -9235,6 +9440,7 @@ describe("AgentInput", () => {
     { tool: "prepare_masking_rule_draft", kind: "draft-masking-rule" },
     { tool: "prepare_masking_exemption_draft", kind: "draft-masking-exemption" },
     { tool: "prepare_semantic_type_draft", kind: "draft-semantic-type" },
+    { tool: "prepare_approval_rule_draft", kind: "draft-approval-rule" },
   ].flatMap((draft) => [false, true].map((resumed) => ({ ...draft, resumed }))))(
     "prioritizes a prepared $kind over an earlier denied Query with Resume=$resumed",
     async ({ tool, kind, resumed }) => {

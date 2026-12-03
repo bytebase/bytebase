@@ -86,6 +86,20 @@
       "unknown": "結果は不明です",
       "verifying": "リクエストの状態は未確認です"
     },
+    "approval-rule-draft": {
+      "append-warning": "新しいルールは末尾に追加されます。先に一致するルールが優先される場合があります。",
+      "applied": "下書きに適用済み",
+      "apply": "下書きに適用",
+      "handoff-note": "下書きを開く、または適用するだけではルールは保存されません。",
+      "inactive": "この下書きは利用できません。Agent に再作成を依頼してください。",
+      "no-approval-warning": "このルールに一致するリクエストは承認不要です。",
+      "open": "承認ルールの下書きを開く",
+      "opened": "下書きを開きました",
+      "source": "リクエストの種類",
+      "steps": "承認ステップ",
+      "unavailable": "この下書きを適用できませんでした。エディター、権限、または設定が変更された可能性があります。現在のフォームを確認し、Agent に再作成を依頼してください。",
+      "unsaved": "未保存です。作成を選択する前にルールを確認してください。"
+    },
     "archive-all-chats": "すべてのチャットをアーカイブ",
     "archive-all-chats-confirmation": "すべてのチャット（{{count}}件）をアーカイブしますか？",
     "archive-chat": "チャットをアーカイブ",
@@ -327,7 +341,6 @@
     "other-chats": "その他のチャット",
     "pending-choose-hint": "選択肢を選んでから「返信」をクリックしてください。",
     "pending-confirm-hint": "上で確認またはキャンセルしてください",
-    "pending-input-hint": "上に入力してください",
     "permission": {
       "after": "変更後",
       "before": "変更前",
@@ -409,6 +422,7 @@
     "rename-chat": "名前を変更",
     "rename-chat-placeholder": "チャット名を入力",
     "reply": "返信",
+    "reply-placeholder": "回答を入力",
     "request-failed": "アシスタントはこのリクエストを完了できませんでした。",
     "request-stopped-by-user": "ユーザーがリクエストを停止しました",
     "request-stopped-retry-hint": "送信済みの操作は完了する可能性があります。再試行する前に状態を確認してください。",
@@ -1078,6 +1092,17 @@
     "resend-in": "{{seconds}} 秒後に再送信できます"
   },
   "custom-approval": {
+    "agent-draft": {
+      "changed": "承認設定が変更されました。現在のルールを確認し、保存前に新しい下書きを作成してください。",
+      "draft-with-agent": "Agent で下書き",
+      "help-prompt": "{{source}}の承認設定を手伝ってください。何を制御する設定かを説明し、一つずつ案内してください。",
+      "help-unavailable": "この下書きでは Agent の支援を利用できません。会話の準備ができたら再試行してください。",
+      "refine-prompt": "{{source}}の未保存の承認ルールの改善を手伝ってください。現在のフォームと会話を参考に、まだ不明な点だけを確認してください。",
+      "refine-with-agent": "Agent で調整",
+      "save-failed": "この承認ルールを保存できませんでした。下書きを確認して再試行してください。",
+      "saving": "保存中...",
+      "uncertain": "保存結果を確認できませんでした。再度保存する前に承認設定を更新し、新しい下書きを確認してください。"
+    },
     "approval-flow": {
       "fallback-rules": "フォールバックルール",
       "fallback-rules-hint": "フォールバックルールは、ソース固有のルールが一致しない場合にのみ、上から順に評価されます。",
