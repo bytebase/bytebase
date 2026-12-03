@@ -2,6 +2,52 @@ import { describe, expect, test } from "vitest";
 import { buttonVariants } from "./button";
 
 describe("buttonVariants", () => {
+  test("uses a persistent accent tint for soft accent buttons", () => {
+    const classes = buttonVariants({ appearance: "soft-accent" }).split(" ");
+
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "bg-accent/10",
+        "text-accent",
+        "hover:bg-accent/15",
+      ])
+    );
+    expect(classes).not.toContain("bg-transparent");
+    expect(classes).not.toContain("border");
+    expect(classes).not.toContain("text-accent-text");
+  });
+
+  test("retains error semantics for destructive soft accent buttons", () => {
+    const classes = buttonVariants({
+      variant: "destructive",
+      appearance: "soft-accent",
+    }).split(" ");
+
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "bg-error/10",
+        "text-error",
+        "hover:bg-error/15",
+      ])
+    );
+    expect(classes).not.toContain("bg-accent/10");
+    expect(classes).not.toContain("text-accent");
+    expect(classes).not.toContain("border");
+  });
+
+  test("keeps solid accent styling as the global default", () => {
+    const classes = buttonVariants().split(" ");
+
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "bg-accent",
+        "text-accent-text",
+        "hover:bg-accent-hover",
+      ])
+    );
+    expect(classes).not.toContain("bg-accent/10");
+  });
+
   test("uses an accent ghost appearance without a resting fill or border", () => {
     const classes = buttonVariants({ appearance: "ghost" }).split(" ");
 

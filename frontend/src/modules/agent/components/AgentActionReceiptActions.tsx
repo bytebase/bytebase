@@ -32,6 +32,7 @@ import type {
   AgentActionReceipt,
 } from "../logic/types";
 import { useAgentStore } from "../store/agent";
+import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentPrimaryAction } from "./AgentPrimaryAction";
 
 interface Props {
@@ -244,7 +245,7 @@ export function AgentActionReceiptActions({
     >
       {title && <p className="text-xs font-medium wrap-anywhere">{title}</p>}
       {openFailed || status === "UNAVAILABLE" || status === "UNKNOWN" ? (
-        <p role="alert" className="text-xs text-warning wrap-anywhere">
+        <p role="alert" className="text-xs text-main wrap-anywhere">
           {openFailed
             ? isGrant
               ? t("agent.submitted-access-grant.open-unavailable")
@@ -274,7 +275,7 @@ export function AgentActionReceiptActions({
           </span>
         </div>
       )}
-      <div className="-ml-2 flex max-w-full flex-wrap items-center gap-2">
+      <AgentActionGroup align="start">
         <AgentPrimaryAction
           loading={opening}
           onClick={() => void openResource()}
@@ -288,7 +289,7 @@ export function AgentActionReceiptActions({
               : t("agent.action-receipt.open-exemption")}
         </AgentPrimaryAction>
         <Button
-          appearance="ghost"
+          appearance="soft"
           size="sm"
           className="max-w-full min-w-0 gap-1.5"
           disabled={checking}
@@ -305,7 +306,7 @@ export function AgentActionReceiptActions({
             {t("agent.submitted-access-grant.check-status")}
           </span>
         </Button>
-      </div>
+      </AgentActionGroup>
     </div>
   );
 }

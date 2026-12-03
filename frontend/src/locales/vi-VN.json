@@ -92,6 +92,7 @@
       "apply": "Áp dụng vào bản nháp",
       "handoff-note": "Mở hoặc áp dụng bản nháp không lưu quy tắc.",
       "inactive": "Bản nháp này không còn khả dụng. Hãy yêu cầu Agent chuẩn bị lại.",
+      "no-approval-title": "Không cần phê duyệt",
       "no-approval-warning": "Quy tắc này không yêu cầu phê duyệt cho các yêu cầu khớp.",
       "open": "Mở bản nháp quy tắc phê duyệt",
       "opened": "Đã mở bản nháp",

@@ -1,12 +1,13 @@
-import { ArrowUpRight, Check, Loader2 } from "lucide-react";
+import { ArrowUpRight, Check, Eye, Loader2 } from "lucide-react";
 import type { ComponentProps } from "react";
 import { RouterLink, type RouterLinkProps } from "@/components/RouterLink";
+import { useAlertActionClassName } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 interface ActionPresentation {
   children: string;
-  actionKind?: "open" | "apply";
+  actionKind?: "open" | "apply" | "view";
   loading?: boolean;
   completed?: boolean;
 }
@@ -26,7 +27,9 @@ function ActionContent({
       ? Check
       : actionKind === "apply"
         ? undefined
-        : ArrowUpRight;
+        : actionKind === "view"
+          ? Eye
+          : ArrowUpRight;
   return (
     <>
       <span className="min-w-0 wrap-anywhere">{children}</span>
@@ -59,7 +62,7 @@ export function AgentPrimaryAction({
   return (
     <Button
       {...props}
-      appearance="ghost"
+      appearance="soft-accent"
       size="sm"
       className={cn(actionClassName, className)}
       title={title ?? children}
@@ -91,16 +94,18 @@ export function AgentPrimaryActionLink({
   onClick,
   ...props
 }: AgentPrimaryActionLinkProps) {
+  const alertActionClassName = useAlertActionClassName();
   const unavailable = loading || completed;
   return (
     <RouterLink
       {...props}
       className={buttonVariants({
-        appearance: "ghost",
+        appearance: "soft-accent",
         size: "sm",
         className: cn(
           actionClassName,
           "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
+          alertActionClassName,
           className
         ),
       })}

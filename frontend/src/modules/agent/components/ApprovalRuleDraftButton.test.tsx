@@ -102,16 +102,29 @@ describe("ApprovalRuleDraftButton", () => {
     expect(container.textContent).toContain(draft.title);
     expect(Array.from(container.querySelectorAll("ol li"), (li) => li.textContent)).toEqual(["DBA", "Project owner"]);
     expect(container.querySelector("code")?.textContent).toBe(draft.condition);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(container.textContent).toContain("agent.approval-rule-draft.append-warning");
     expect(container.textContent).toContain("agent.approval-rule-draft.unsaved");
     expect(container.textContent).not.toContain(draft.baseline);
     expect(button.closest("[data-agent-action-group]")?.parentElement?.lastElementChild).toBe(button.closest("[data-agent-action-group]"));
     expect(mocks.open).not.toHaveBeenCalled();
   });
-  test("warns explicitly about a validated no-approval proposal", () => {
+  test("shows a full no-approval warning after the condition and before unsaved draft actions", () => {
     mocks.getDraft.mockReturnValue({ ...draft, roles: [], noApprovalRequired: true });
-    const { container } = renderButton();
-    expect(container.textContent).toContain("agent.approval-rule-draft.no-approval-warning");
+    const { container, button } = renderButton();
+    const warning = container.querySelector('[role="alert"]')!;
+    expect(warning).toHaveClass("border", "border-warning/40", "bg-warning/10", "px-4", "py-3", "text-main");
+    expect(warning).not.toHaveClass("bg-transparent", "border-0", "p-0", "text-xs");
+    expect(warning.querySelector("h5")).toHaveTextContent("agent.approval-rule-draft.no-approval-title");
+    expect(warning.querySelector("h5")).toHaveClass("font-semibold");
+    expect(warning.textContent).toContain("agent.approval-rule-draft.no-approval-warning");
+    expect(warning.previousElementSibling).toBe(container.querySelector("code"));
+    expect(warning.nextElementSibling?.textContent).toBe("agent.approval-rule-draft.append-warning");
+    expect(warning.nextElementSibling?.nextElementSibling?.textContent).toBe("agent.approval-rule-draft.unsaved");
+    expect(button.closest('[role="alert"]')).toBeNull();
+    const actions = button.closest("[data-agent-action-group]");
+    expect(actions).toHaveClass("justify-start");
+    expect(actions?.parentElement?.lastElementChild).toBe(actions);
     expect(container.querySelector("ol")).toBeNull();
   });
   test("opens only after a member click and records an unsaved handoff without writing settings", async () => {

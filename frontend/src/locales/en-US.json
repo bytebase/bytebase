@@ -92,6 +92,7 @@
       "apply": "Apply to draft",
       "handoff-note": "Opening or applying a draft does not save the rule.",
       "inactive": "This draft is no longer available. Ask Agent to prepare it again.",
+      "no-approval-title": "No approval required",
       "no-approval-warning": "This rule requires no approval for matching requests.",
       "open": "Open approval rule draft",
       "opened": "Draft opened",

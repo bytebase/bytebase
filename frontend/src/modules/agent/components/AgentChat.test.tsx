@@ -299,7 +299,7 @@ const expectCompactPrimaryAction = (
   label: string,
   icon: string | null = "arrow-up-right"
 ) => {
-  expect(action).toHaveClass("min-h-7", "h-auto", "whitespace-normal", "text-xs", "text-accent", "max-w-full");
+  expect(action).toHaveClass("min-h-7", "h-auto", "whitespace-normal", "text-xs", "text-accent", "bg-accent/10", "max-w-full");
   expect(action).not.toHaveClass("border", "h-7");
   expect(action).toHaveAttribute("title", label);
   expect(action?.firstElementChild?.textContent).toBe(label);
@@ -3956,7 +3956,8 @@ describe("AgentChat", () => {
       );
       expect(retry).toBeDefined();
       expect(retry?.parentElement).toHaveAttribute("data-agent-interruption-actions");
-      expect(retry?.parentElement).toHaveClass("flex-wrap", "justify-end", "w-full");
+      expect(retry?.parentElement).toHaveClass("flex-wrap", "justify-start", "w-full");
+      expect(retry?.parentElement).toHaveAttribute("data-slot", "alert-actions");
       expect(retry).toHaveClass("max-w-full", "whitespace-normal", "wrap-anywhere");
       act(() => retry?.click());
       expect(onRetry).toHaveBeenCalledOnce();

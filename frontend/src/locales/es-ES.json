@@ -92,6 +92,7 @@
       "apply": "Aplicar al borrador",
       "handoff-note": "Abrir o aplicar un borrador no guarda la regla.",
       "inactive": "Este borrador ya no está disponible. Pide a Agent que lo prepare de nuevo.",
+      "no-approval-title": "No requiere aprobación",
       "no-approval-warning": "Esta regla no requiere aprobación para las solicitudes que coincidan.",
       "open": "Abrir borrador de regla de aprobación",
       "opened": "Borrador abierto",
