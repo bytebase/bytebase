@@ -51,7 +51,7 @@ export const MCP_MODE_PRESENTATION: Record<
 /**
  * The ceilings an admin picks between, least to most capable. The bundle's copy
  * of the serving table the gate evaluates (`mcpServingClasses`,
- * backend/api/v1/mcp_gate.go).
+ * backend/api/auth/mcp_ceiling.go).
  */
 export const MCP_CAPABILITY_CHOICES: readonly MCPMode[] = [
   MCPSetting_Capability.DISABLED,

@@ -237,67 +237,6 @@ describe("groupByMember", () => {
     expect(result[0].type).toBe("group");
   });
 
-  test("computes neverExpires=true when any grant has no expiration", () => {
-    const users: AccessUser[] = [
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-        expirationTimestamp: new Date("2026-04-15").getTime(),
-      }),
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-        expirationTimestamp: undefined,
-      }),
-    ];
-
-    const result = groupByMember(users);
-    expect(result[0].neverExpires).toBe(true);
-  });
-
-  test("computes neverExpires=false when all grants have expiration", () => {
-    const users: AccessUser[] = [
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-        expirationTimestamp: new Date("2026-04-15").getTime(),
-      }),
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-        expirationTimestamp: new Date("2026-06-30").getTime(),
-      }),
-    ];
-
-    const result = groupByMember(users);
-    expect(result[0].neverExpires).toBe(false);
-  });
-
-  test("computes nearestExpiration as earliest timestamp", () => {
-    const apr = new Date("2026-04-15").getTime();
-    const jun = new Date("2026-06-30").getTime();
-    const users: AccessUser[] = [
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-        expirationTimestamp: jun,
-      }),
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-        expirationTimestamp: apr,
-      }),
-    ];
-
-    const result = groupByMember(users);
-    expect(result[0].nearestExpiration).toBe(apr);
-  });
-
-  test("nearestExpiration is undefined when no grants have expiration", () => {
-    const users: AccessUser[] = [
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-      }),
-    ];
-
-    const result = groupByMember(users);
-    expect(result[0].nearestExpiration).toBeUndefined();
-  });
-
   test("databaseNames has empty sentinel when no grants have databaseResources", () => {
     const users: AccessUser[] = [
       makeAccessUser({

@@ -2,6 +2,7 @@ package drivers
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	odriver "github.com/bytebase/omni/driver"
@@ -10,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -23,111 +23,85 @@ import (
 // every pooled connection runs SET ROLE to the database owner.
 var pgSpec = spec{
 	explainFormats: pgdriver.ExplainFormats(),
-	open: func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Driver, error) {
-		cfg, err := pgConfig(config)
-		if err != nil {
-			return nil, err
-		}
-		switch config.DataSource.GetAuthenticationType() {
-		case storepb.DataSource_GOOGLE_CLOUD_SQL_IAM:
-			// The connector names the instance itself, so the host and port stay
-			// empty and Config.Dial reaches the instance.
-			if _, err := util.SetupCloudSQLDial(ctx, config, &cfg, &d.OmniAdapter); err != nil {
-				return nil, err
-			}
-			cfg.Host = ""
-			cfg.Port = ""
-		case storepb.DataSource_AWS_RDS_IAM:
-			password, err := util.RDSAuthToken(ctx, config)
-			if err != nil {
-				return nil, err
-			}
-			cfg.Password = password
-		default:
-		}
-		if err := util.SetupSSHDial(config.DataSource, &cfg, &d.OmniAdapter, true); err != nil {
-			return nil, err
-		}
-		return pgdriver.Open(ctx, cfg, pgdriver.Options{
-			TenantMode: config.ConnectionContext.TenantMode,
-			Neon:       config.ConnectionContext.Vendor == storepb.Vendor_NEON,
-		})
+	config:         pgConfig,
+	open: func(ctx context.Context, cfg odriver.Config, config db.ConnectionConfig) (odriver.Driver, error) {
+		return pgdriver.Open(ctx, cfg, pgOptions(config.ConnectionContext))
 	},
-	adapter: util.AdapterOptions{WithInstanceMetadata: true, NotFoundResource: "database"},
-	execute: util.ExecuteConfig{
-		ParseTransactionDirective:     true,
-		SkipDirectiveOnCreateDatabase: true,
-		PassCreateDatabase:            true,
-		PassMaxRetries:                true,
-	},
-	query:          pgQuery,
-	probe:          pgProbeOptions,
-	taskRunSession: pgTaskRunSession,
+	fillZeroAffectedRows: true,
+	formatTimestamp:      pgdriver.FormatTimestamp,
+	query:                pgQuery,
 	// A dump restores the user's database, so it leaves out the backup schema
 	// the product keeps archived rows in.
 	dump: func(ctx context.Context, d *Driver, out io.Writer, metadata *metadatapb.DatabaseSchemaMetadata) error {
-		return d.OmniAdapter.Dump(ctx, out, withoutSchema(metadata, common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)))
+		dumper, ok := d.Driver.(odriver.Dumper)
+		if !ok {
+			return errors.Errorf("driver %T does not implement omni/driver.Dumper", d.Driver)
+		}
+		return dumper.Dump(ctx, out, withoutSchema(metadata, common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)))
 	},
 }
 
-func pgConfig(config db.ConnectionConfig) (odriver.Config, error) {
-	dataSource := config.DataSource
-	if dataSource == nil {
-		return odriver.Config{}, errors.New("a data source is required")
+func pgOptions(connectionCtx db.ConnectionContext) pgdriver.Options {
+	return pgdriver.Options{
+		TenantMode: connectionCtx.TenantMode,
+		Neon:       connectionCtx.Vendor == storepb.Vendor_NEON,
 	}
-	if dataSource.GetUsername() == "" {
-		return odriver.Config{}, errors.New("user must be set")
+}
+
+func pgConfig(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Config, error) {
+	ds := config.DataSource
+	cfg, err := pgFamilyConfig(config)
+	if err != nil {
+		return cfg, err
 	}
-	if err := util.ValidateTLSCertKeyPair(dataSource); err != nil {
-		return odriver.Config{}, err
+	cfg.Params = extraParams(config)
+	cfg.ApplicationName = applicationName(config.ConnectionContext)
+	switch ds.GetAuthenticationType() {
+	case storepb.DataSource_GOOGLE_CLOUD_SQL_IAM:
+		// The connector names the instance itself, so the host and port stay
+		// empty and Config.Dial reaches the instance. It provides the TLS too.
+		if err := d.cloudSQLDial(ctx, config, &cfg); err != nil {
+			return cfg, err
+		}
+		cfg.Host, cfg.Port = "", ""
+	case storepb.DataSource_AWS_RDS_IAM:
+		// TLS stays pgx's default negotiation.
+		if cfg.Password, err = util.RDSAuthToken(ctx, config); err != nil {
+			return cfg, err
+		}
+	default:
+		cfg.TLS = hostTLS(ds)
 	}
-	// An empty Database leaves the contract's default, postgres; pgx alone
-	// would pick the login role's name, which an administrative role with no
-	// same-named database cannot open.
-	cfg := odriver.Config{
-		Host:            dataSource.GetHost(),
-		Port:            dataSource.GetPort(),
-		Database:        util.ResolveDatabaseName(config),
-		User:            dataSource.GetUsername(),
-		Password:        config.Password,
-		Params:          util.CloneParams(dataSource.GetExtraConnectionParameters()),
-		ApplicationName: util.ApplicationName(config.ConnectionContext),
-		ReadOnly:        config.ConnectionContext.ReadOnly,
-		EngineVersion:   config.ConnectionContext.EngineVersion,
-	}
-	// A cloud connector provides the TLS itself, so pgx's default negotiation
-	// stays in place for both IAM paths.
-	if dataSource.GetAuthenticationType() != storepb.DataSource_GOOGLE_CLOUD_SQL_IAM &&
-		dataSource.GetAuthenticationType() != storepb.DataSource_AWS_RDS_IAM {
-		cfg.TLS = util.PGTLSFunc(dataSource)
-	}
-	return cfg, nil
+	err = d.tunnel(ds, &cfg, true)
+	return cfg, err
+}
+
+// pgFamilyConfig is what PostgreSQL and Redshift share. An empty database
+// leaves the contract's default.
+func pgFamilyConfig(config db.ConnectionConfig) (odriver.Config, error) {
+	cfg := baseConfig(config)
+	cfg.Database = resolveDatabaseName(config)
+	return cfg, util.ValidateTLSCertKeyPair(config.DataSource)
 }
 
 func pgQuery(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-	results, err := d.QueryHeldSession(ctx, statement, util.OmniQueryOptions(queryContext, true), util.SessionQueryOptions{})
+	results, err := d.querySession(ctx, statement, queryOptions(queryContext))
 	if err != nil {
 		return nil, err
 	}
-	converted := util.OmniResultsToQueryResultsWith(results, queryContext.MaximumSQLResultSize, util.QueryResultOptions{
-		FillZeroAffectedRows:      true,
-		FormatOutOfRangeTimestamp: pgdriver.FormatTimestamp,
-	})
-	for i, result := range results {
-		if result.Err != nil {
-			converted[i].DetailedError = postgresErrorDetail(result.Err)
+	var converted []*v1pb.QueryResult
+	for _, result := range results {
+		queryResult := d.spec.queryResult(result, queryContext.MaximumSQLResultSize)
+		var pgErr *pgconn.PgError
+		if errors.As(result.Err, &pgErr) {
+			queryResult.DetailedError = postgresErrorDetail(pgErr)
 		}
+		converted = append(converted, queryResult)
 	}
 	return converted, nil
 }
 
-// postgresErrorDetail is the server's error fields for a failed statement. The
-// result carries the error pgx returned, which is the server's *pgconn.PgError.
-func postgresErrorDetail(err error) *v1pb.QueryResult_PostgresError_ {
-	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) {
-		return nil
-	}
+func postgresErrorDetail(pgErr *pgconn.PgError) *v1pb.QueryResult_PostgresError_ {
 	return &v1pb.QueryResult_PostgresError_{
 		PostgresError: &v1pb.QueryResult_PostgresError{
 			Severity:         pgErr.Severity,
@@ -167,97 +141,11 @@ func withoutSchema(metadata *metadatapb.DatabaseSchemaMetadata, name string) *me
 	return filtered
 }
 
-// pgProbeOptions runs the transaction, the tenant-mode prelude, the
-// pre-executions, the statement and the rollback on one session, so the owner
-// the prelude switches to is the one the statement plans as.
-func pgProbeOptions(d *Driver) util.OmniProbeOptions {
-	var prepareTx func(context.Context, odriver.Session) ([]string, error)
-	if d.config.ConnectionContext.TenantMode {
-		prepareTx = func(ctx context.Context, session odriver.Session) ([]string, error) {
-			statement, err := pgdriver.OwnerRoleStatement(ctx, session)
-			if err != nil {
-				return nil, err
-			}
-			return []string{statement}, nil
-		}
+// applicationName names a connection's session: "bytebase-taskrun-<uid>" for a
+// task run, which TaskRunSession looks it up by, and "bytebase" otherwise.
+func applicationName(connectionCtx db.ConnectionContext) string {
+	if connectionCtx.TaskRunUID != nil {
+		return fmt.Sprintf("bytebase-taskrun-%d", *connectionCtx.TaskRunUID)
 	}
-	return util.OmniProbeOptions{
-		BeginStatement:           "BEGIN;",
-		RollbackStatement:        "ROLLBACK;",
-		PrepareTx:                prepareTx,
-		CheckPreExecutionResults: true,
-		RequireResult:            true,
-		FormatCell:               pgProbeCell,
-	}
-}
-
-// pgProbeCell converts one cell for a rule. A binary or temporal cell is text,
-// as a rule reads it.
-func pgProbeCell(value odriver.Value) any {
-	switch value.Kind {
-	case odriver.Null:
-		return nil
-	case odriver.Bool:
-		return value.Bool
-	case odriver.Int64, odriver.Int32, odriver.Uint64, odriver.Uint32:
-		return value.Int64
-	case odriver.Float64, odriver.Float32:
-		return value.Float64
-	case odriver.Bytes:
-		return string(value.Bytes)
-	case odriver.Timestamp, odriver.TimestampTZ:
-		return pgdriver.FormatTimestamp(value.Time, value.Kind == odriver.TimestampTZ)
-	default:
-		return value.String
-	}
-}
-
-// pgTaskRunSession reads the session that carries applicationName with the
-// sessions it blocks and the sessions blocking it.
-func pgTaskRunSession(ctx context.Context, d *Driver, applicationName string) (*v1pb.TaskRunSession, error) {
-	impl, ok := d.Driver.(*pgdriver.Driver)
-	if !ok {
-		return nil, errors.Errorf("session monitoring needs the PostgreSQL driver, not %T", d.Driver)
-	}
-	activity, err := impl.Activity(ctx, applicationName)
-	if err != nil {
-		return nil, err
-	}
-	postgres := &v1pb.TaskRunSession_Postgres{}
-	if activity.Session != nil {
-		postgres.Session = pgSession(activity.Session)
-	}
-	for _, session := range activity.BlockedSessions {
-		postgres.BlockedSessions = append(postgres.BlockedSessions, pgSession(session))
-	}
-	for _, session := range activity.BlockingSessions {
-		postgres.BlockingSessions = append(postgres.BlockingSessions, pgSession(session))
-	}
-	return &v1pb.TaskRunSession{
-		Session: &v1pb.TaskRunSession_Postgres_{Postgres: postgres},
-	}, nil
-}
-
-func pgSession(session *pgdriver.BackendSession) *v1pb.TaskRunSession_Postgres_Session {
-	converted := &v1pb.TaskRunSession_Postgres_Session{
-		Pid:             session.PID,
-		BlockedByPids:   session.BlockedByPIDs,
-		Query:           session.Query,
-		State:           session.State,
-		WaitEventType:   session.WaitEventType,
-		WaitEvent:       session.WaitEvent,
-		Datname:         session.Database,
-		Usename:         session.User,
-		ApplicationName: session.ApplicationName,
-		ClientAddr:      session.ClientAddr,
-		ClientPort:      session.ClientPort,
-		BackendStart:    timestamppb.New(session.BackendStart),
-	}
-	if session.XactStart != nil {
-		converted.XactStart = timestamppb.New(*session.XactStart)
-	}
-	if session.QueryStart != nil {
-		converted.QueryStart = timestamppb.New(*session.QueryStart)
-	}
-	return converted
+	return "bytebase"
 }

@@ -76,7 +76,6 @@ var (
 		('byte'),
 		(NULL);
 	`
-	dumpedSchema = wantBookSchema
 )
 
 type controller struct {

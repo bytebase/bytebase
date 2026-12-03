@@ -56,8 +56,6 @@ export const setDatabaseAccess = (access: DatabaseAccess) => {
   databaseAccess = access;
 };
 
-export const resetDatabases = () => databaseAccess.resetDatabases();
-
 export const getDatabaseList = () => databaseAccess.getDatabaseList();
 
 export const getDatabaseByName = (name: string) =>

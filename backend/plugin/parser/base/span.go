@@ -2,41 +2,32 @@ package base
 
 import (
 	"context"
-	"fmt"
-	"slices"
-	"strings"
+	"errors"
 
-	"github.com/pkg/errors"
+	omnianalysis "github.com/bytebase/omni/analysis"
+	cosmosanalysis "github.com/bytebase/omni/cosmosdb/analysis"
+	"github.com/bytebase/omni/elasticsearch"
+	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
+	"github.com/bytebase/omni/mongo"
+	mongoanalysis "github.com/bytebase/omni/mongo/analysis"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
-// QueryType is the type of a query.
-// The query type determines the permission to use.
-type QueryType int
+// QueryType is the permission class of a query.
+type QueryType = omnianalysis.QueryType
 
 const (
-	// Type can not be recognized for now.
-	QueryTypeUnknown QueryType = iota
-	// The read-only select query.
-	Select
-	// The explain query.
-	Explain
-	// The read-only select query for reading information schema and system objects.
-	SelectInfoSchema
-	// The DDL query that changes schema.
-	DDL
-	// The DML query that changes table data.
-	DML
-)
-
-var (
-	MixUserSystemTablesError = errors.Errorf("cannot access user and system tables at the same time")
+	QueryTypeUnknown = omnianalysis.QueryTypeUnknown
+	Select           = omnianalysis.Select
+	Explain          = omnianalysis.Explain
+	SelectInfoSchema = omnianalysis.SelectInfoSchema
+	DDL              = omnianalysis.DDL
+	DML              = omnianalysis.DML
 )
 
 // SourceColumnSet is the set of source columns contributing to a query span.
-type SourceColumnSet map[ColumnResource]bool
+type SourceColumnSet = omnianalysis.ColumnSet
 
 // QuerySpan is the span for a query.
 type QuerySpan struct {
@@ -55,14 +46,12 @@ type QuerySpan struct {
 	// PredicateColumns are the source columns contributing to the span.
 	// PredicateColumns here are the source columns for the where conditions.
 	PredicateColumns SourceColumnSet
-	// PredicatePaths stores the paths of fields used in query predicates for document databases
-	// (CosmosDB, MongoDB, Elasticsearch). For CosmosDB, paths begin with the container name.
-	// For MongoDB and Elasticsearch, paths are dot-delimited field names (e.g. "contact.phone").
-	PredicatePaths map[string]*PathAST
-	// MongoDBAnalysis caches the masking analysis for MongoDB statements, populated by GetQuerySpan.
-	MongoDBAnalysis *MongoDBAnalysis
+	// CosmosDBAnalysis is a Cosmos DB query's analysis, nil for a blank statement.
+	CosmosDBAnalysis *cosmosanalysis.QueryAnalysis
+	// MongoDBAnalysis is a MongoDB read's analysis, nil for any other statement.
+	MongoDBAnalysis *mongoanalysis.StatementAnalysis
 	// ElasticsearchAnalysis caches the masking analysis for Elasticsearch statements, populated by GetQuerySpan.
-	ElasticsearchAnalysis     *ElasticsearchAnalysis
+	ElasticsearchAnalysis     *esanalysis.RequestAnalysis
 	NotFoundError             error
 	FunctionNotSupportedError error
 	// UnresolvedColumnsError prevents masking consumers from treating missing
@@ -71,135 +60,146 @@ type QuerySpan struct {
 }
 
 // UnresolvedColumnsError identifies relations whose synced metadata has no columns.
-type UnresolvedColumnsError struct {
-	// Relations each carry an empty Column field.
-	Relations []ColumnResource
-}
-
-func (e *UnresolvedColumnsError) Error() string {
-	names := make([]string, 0, len(e.Relations))
-	for _, r := range e.Relations {
-		names = append(names, r.String())
-	}
-	slices.Sort(names)
-	return fmt.Sprintf("the synced schema describes no columns for %s", strings.Join(names, ", "))
-}
-
-// Databases returns the sorted, distinct database names that need re-syncing.
-func (e *UnresolvedColumnsError) Databases() []string {
-	seen := make(map[string]bool, len(e.Relations))
-	var out []string
-	for _, r := range e.Relations {
-		if r.Database == "" || seen[r.Database] {
-			continue
-		}
-		seen[r.Database] = true
-		out = append(out, r.Database)
-	}
-	slices.Sort(out)
-	return out
-}
+type UnresolvedColumnsError = omnianalysis.UnresolvedColumnsError
 
 // QuerySpanResult is the result column of a query span.
-type QuerySpanResult struct {
-	// Name is the result name of a query.
-	Name string
-	// SourceColumns are the source columns contributing to the span result.
-	SourceColumns SourceColumnSet
-	// IsPlainField indicates whether the field is a plain column reference (true) or an expression (false).
-	IsPlainField bool
-	// SourceFieldPaths is used for Cosmos DB only, to store the source field paths for each projected output name.
-	// Multiple paths per key support expression projections (e.g., CONCAT(c.name, c.email) references two fields).
-	SourceFieldPaths map[string][]*PathAST
-	// SelectAsterisk indicates whether the field is selected by asterisk, used by Cosmos DB.
-	SelectAsterisk bool
-	// Invisible marks a table column that SELECT * leaves out, such as an
-	// Oracle INVISIBLE column. A reference by name still resolves it.
-	Invisible bool
+type QuerySpanResult = omnianalysis.QuerySpanResult
+
+// ColumnResource is the resource key for a column, or a whole table when Column is empty.
+type ColumnResource = omnianalysis.ColumnResource
+
+// GetQuerySpanContext is the session query spans are resolved in. GetQuerySpan
+// sets its default database, schema and case rule.
+type GetQuerySpanContext = omnianalysis.QuerySpanRequest
+
+// SchemaResource is a ColumnResource that names a whole table.
+type SchemaResource = omnianalysis.ColumnResource
+
+// GetQuerySpan gets the span of a query from pre-split statements.
+// The interface will return the query spans with non-critical errors, or return an error if the query is invalid.
+// Callers should split the SQL first using SplitMultiSQL and pass the resulting []Statement.
+func GetQuerySpan(ctx context.Context, gCtx GetQuerySpanContext, engine storepb.Engine, statements []Statement, database, schema string, ignoreCaseSensitive bool) ([]*QuerySpan, error) {
+	var nonEmpty []Statement
+	for _, stmt := range statements {
+		if !stmt.Empty {
+			nonEmpty = append(nonEmpty, stmt)
+		}
+	}
+	if len(nonEmpty) == 0 {
+		return nil, nil
+	}
+	if documentSpan := documentSpans[engine]; documentSpan != nil {
+		var results []*QuerySpan
+		for _, stmt := range nonEmpty {
+			span, err := documentSpan(stmt.Text)
+			if err != nil {
+				return nil, err
+			}
+			results = append(results, span)
+		}
+		return results, nil
+	}
+	resolver, ok := Capability[omnianalysis.QuerySpanResolver](engine)
+	if !ok {
+		return nil, nil
+	}
+	var omniStatements []omnianalysis.QuerySpanStatement
+	for _, stmt := range nonEmpty {
+		start := omnianalysis.Position{Line: 1, Column: 1}
+		if stmt.Start != nil {
+			start = omnianalysis.Position{Line: int(stmt.Start.Line), Column: int(stmt.Start.Column)}
+		}
+		omniStatements = append(omniStatements, omnianalysis.QuerySpanStatement{Text: stmt.Text, Start: start})
+	}
+	gCtx.DefaultDatabase, gCtx.DefaultSchema, gCtx.IgnoreCaseSensitive = database, schema, ignoreCaseSensitive
+	if get := gCtx.Catalog.GetDatabase; get != nil {
+		// Each database is read once per script.
+		databases := map[string]*omnianalysis.Database{}
+		gCtx.Catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
+			if database, ok := databases[name]; ok {
+				return database, nil
+			}
+			database, err := get(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			databases[name] = database
+			return database, nil
+		}
+	}
+	spans, err := resolver.QuerySpans(ctx, gCtx, omniStatements)
+	if err != nil {
+		return nil, querySpanError(err)
+	}
+	results := make([]*QuerySpan, 0, len(spans))
+	for _, span := range spans {
+		results = append(results, omniResolvedSpan(span))
+	}
+	return results, nil
 }
 
-// ColumnResource is the resource key for a column.
-type ColumnResource struct {
-	// Instance is the resource ID of the Bytebase instance that owns Database when the column
-	// was reached through an Oracle database link; empty means the connected instance. A column
-	// with Server set and Instance empty was reached through a remote reference Bytebase could
-	// not resolve.
-	Instance string `yaml:"instance,omitempty"`
-	// Server is the normalized server name as the statement wrote it (an MSSQL linked server or
-	// an Oracle database link); it's empty if the column comes from the connected server.
-	Server string
-	// Database is the normalized database name, it should not be empty.
-	Database string
-	// Schema is the normalized schema name, it should not be empty for the engines that support schema, and should be empty for the engines that don't support schema.
-	Schema string
-	// Table is the normalized table name, it should not be empty.
-	Table string
-	// Column is the normalized column name, it should not be empty.
-	Column string
+// documentSpans resolve a document engine's statement, whose span carries the
+// analysis that masks its documents.
+var documentSpans = map[storepb.Engine]func(statement string) (*QuerySpan, error){
+	storepb.Engine_COSMOSDB: func(statement string) (*QuerySpan, error) {
+		a, err := cosmosanalysis.AnalyzeQuery(statement)
+		return &QuerySpan{CosmosDBAnalysis: a}, err
+	},
+	storepb.Engine_ELASTICSEARCH: func(statement string) (*QuerySpan, error) {
+		span, err := elasticsearch.GetQuerySpan(statement)
+		if err != nil {
+			return nil, err
+		}
+		return &QuerySpan{Type: span.Type, ElasticsearchAnalysis: span.ElasticsearchAnalysis}, nil
+	},
+	storepb.Engine_MONGODB: func(statement string) (*QuerySpan, error) {
+		queryType, _ := mongoanalysis.ClassifyStatement(statement)
+		span := &QuerySpan{Type: queryType}
+		stmts, err := mongo.Parse(statement)
+		if len(stmts) == 1 {
+			if a := mongoanalysis.Analyze(stmts[0].AST); a != nil && a.Operation.IsRead() {
+				span.MongoDBAnalysis = a
+			}
+		}
+		return span, err
+	},
 }
 
-// String returns the string format of the column resource.
-func (c ColumnResource) String() string {
-	var list []string
-	if c.Server != "" {
-		list = append(list, c.Server)
+// querySpanError returns the not-found or unsupported-type error inside err,
+// which carries less noise, or err.
+// TODO(d): remove resource not found error checks.
+func querySpanError(err error) error {
+	var resourceNotFound *omnianalysis.ResourceNotFoundError
+	if errors.As(err, &resourceNotFound) {
+		return resourceNotFound
 	}
-	if c.Database != "" {
-		list = append(list, c.Database)
+	var typeNotSupported *omnianalysis.TypeNotSupportedError
+	if errors.As(err, &typeNotSupported) {
+		return typeNotSupported
 	}
-	if c.Schema != "" {
-		list = append(list, c.Schema)
-	}
-	if c.Table != "" {
-		list = append(list, c.Table)
-	}
-	if c.Column != "" {
-		list = append(list, c.Column)
-	}
-	return strings.Join(list, ".")
+	return err
 }
 
-type GetQuerySpanContext struct {
-	InstanceID                    string
-	GetDatabaseMetadataFunc       GetDatabaseMetadataFunc
-	ListDatabaseNamesFunc         ListDatabaseNamesFunc
-	GetLinkedDatabaseMetadataFunc GetLinkedDatabaseMetadataFunc
-	// CaseSensitiveDatabaseNames matches database names as written even when
-	// the span ignores case.
-	CaseSensitiveDatabaseNames bool
-
-	// Adding the engine information here is a trade-off between the copy-pasted and shared code.
-	// For engines with more different, we implement the getQuerySpan separately.
-	// For some similar engines, we can share the same getQuerySpan implementation.
-	// But they may have some differences, so we need to pass the engine information here.
-	// No need to set this field when call GetQuerySpan, because the base.GetQuerySpan already has the engine information.
-	// We'll deal this field in the base.GetQuerySpan.
-	Engine storepb.Engine
-}
-
-// GetDatabaseMetadataFunc is the function to get database metadata.
-// It may return nil metadata and a nil error when Bytebase has not synced the
-// database's schema, as in the window after an instance is added; callers must
-// check for nil before use.
-type GetDatabaseMetadataFunc func(context.Context, string, string) (string, *model.DatabaseMetadata, error)
-
-// ListDatabaseNamesFunc is the function to list database names.
-type ListDatabaseNamesFunc func(context.Context, string) ([]string, error)
-
-type GetLinkedDatabaseMetadataFunc func(context.Context, string, string, string) (string, string, *model.DatabaseMetadata, error)
-
-// SchemaResource is the resource of the schema.
-type SchemaResource struct {
-	Database string
-	Schema   string
-	Table    string
-
-	// LinkedServer is the remote reference as the statement wrote it: an MSSQL linked server or
-	// an Oracle database link. Empty for a table on the connected server.
-	LinkedServer string
-}
-
-// String implements fmt.Stringer interface.
-func (r SchemaResource) String() string {
-	return fmt.Sprintf("%s.%s.%s", r.Database, r.Schema, r.Table)
+// omniResolvedSpan is an omni span as GetQuerySpan returns it.
+func omniResolvedSpan(span *omnianalysis.ResolvedSpan) *QuerySpan {
+	if span == nil {
+		return nil
+	}
+	out := &QuerySpan{
+		Type:                   span.Type,
+		ExplainAnalyze:         span.ExplainAnalyze,
+		SourceColumns:          span.SourceColumns,
+		Results:                span.Results,
+		PredicateColumns:       span.PredicateColumns,
+		UnresolvedColumnsError: span.UnresolvedColumnsError,
+	}
+	if span.NotFoundError != nil {
+		out.NotFoundError = span.NotFoundError
+	} else if span.LookupError != nil {
+		out.NotFoundError = span.LookupError
+	}
+	if span.FunctionNotSupportedError != nil {
+		out.FunctionNotSupportedError = span.FunctionNotSupportedError
+	}
+	return out
 }

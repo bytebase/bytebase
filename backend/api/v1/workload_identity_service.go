@@ -11,7 +11,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
-	"github.com/bytebase/bytebase/backend/component/iam"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -22,17 +21,15 @@ import (
 // WorkloadIdentityService implements the workload identity service.
 type WorkloadIdentityService struct {
 	v1connect.UnimplementedWorkloadIdentityServiceHandler
-	store      *store.Store
-	profile    *config.Profile
-	iamManager *iam.Manager
+	store   *store.Store
+	profile *config.Profile
 }
 
 // NewWorkloadIdentityService creates a new WorkloadIdentityService.
-func NewWorkloadIdentityService(store *store.Store, profile *config.Profile, iamManager *iam.Manager) *WorkloadIdentityService {
+func NewWorkloadIdentityService(store *store.Store, profile *config.Profile) *WorkloadIdentityService {
 	return &WorkloadIdentityService{
-		store:      store,
-		profile:    profile,
-		iamManager: iamManager,
+		store:   store,
+		profile: profile,
 	}
 }
 

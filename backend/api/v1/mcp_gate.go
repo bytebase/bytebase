@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -17,26 +16,6 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
-
-// mcpServingClasses is the ceiling: which method classes each stored capability
-// serves. It is the whole of what the gate evaluates against the classification,
-// and the lint in mcp_gate_test.go holds the annotations against this same
-// variable rather than a copy — two copies would let the lint stay green while
-// the runtime rules drifted away from it.
-//
-// It is keyed on the STORE enum because that is what a workspace's setting row
-// holds and what the gate reads back; TestMCPCapabilityEnumsAgree pins the v1
-// enum the settings API writes against it, so the two cannot drift apart.
-//
-// DISABLED serves nothing. It is here rather than omitted because a missing key
-// and an empty list mean different things to the gate: an empty list is a mode
-// that decided to serve nothing, a missing key is a mode nobody decided about,
-// and only the first may reach a caller as an ordinary denial.
-var mcpServingClasses = map[storepb.MCPSetting_Capability][]v1pb.MCPMethodClass{
-	storepb.MCPSetting_DISABLED:   {},
-	storepb.MCPSetting_READ_ONLY:  {v1pb.MCPMethodClass_READ},
-	storepb.MCPSetting_READ_WRITE: {v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE},
-}
 
 // mcpSettingsReader is the whole of what the gate needs from the store: one
 // live read of the workspace's MCP settings. *store.Store satisfies it; a test
@@ -216,11 +195,6 @@ func (in *internalMCPGateInterceptor) refuseByCeiling(ctx context.Context, proce
 	}
 	settings, err := in.store.GetMCPSettingsUncached(ctx, workspaceID)
 
-	// auth.ClassifyMCPCeiling decides, so this gate, the /mcp connection gate,
-	// the consent and the token endpoint cannot disagree about a workspace —
-	// which is what MCPCeilingVerdict says of itself, and was not true while
-	// this door mirrored the split by hand.
-	//
 	// The agent gets no storage detail either way: the shared sentence names
 	// the state and the remedy, never the error. What it does get is the right
 	// KIND of answer, because the two failures are opposites for a client. A
@@ -228,54 +202,21 @@ func (in *internalMCPGateInterceptor) refuseByCeiling(ctx context.Context, proce
 	// admin has to rewrite it — so it is a policy refusal and a marked one.
 	// A read that failed is an outage: retryable, and not a verdict about the
 	// caller.
-	//
-	// DISABLED is deliberately NOT decided here. It reaches the serving table
-	// below, which holds an explicit empty list for it, so a mode that serves
-	// nothing reads as an ordinary per-method denial naming the class — the
-	// more useful answer at a per-method door than a workspace-level sentence.
-	switch verdict := auth.ClassifyMCPCeiling(settings, err); verdict {
-	case auth.MCPCeilingServes, auth.MCPCeilingDisabled:
-	case auth.MCPCeilingUnavailable:
-		slog.Warn("failed to resolve the MCP capability ceiling; refusing the request",
-			slog.String("method", procedure), slog.String("workspace", workspaceID), log.BBError(err))
-		return nil, false, connect.NewError(connect.CodeUnavailable, errors.Errorf(
-			"%s is refused: %s", procedure, verdict.Refusal()))
-	default:
-		slog.Warn("the MCP capability ceiling refuses this request",
-			slog.String("method", procedure), slog.String("workspace", workspaceID), log.BBError(err))
-		return nil, true, connect.NewError(connect.CodePermissionDenied, errors.Errorf(
-			"%s is refused: %s", procedure, verdict.Refusal()))
-	}
-
-	served, known := mcpServingClasses[settings.Capability]
-	if !known {
-		// Unreachable: a capability no mode serves is MCPCeilingUnserved, which
-		// the switch above already refused. Kept because the serving table and
-		// the classifier are two statements of one rule, and this is what a
-		// caller gets if they ever part company.
-		return nil, true, connect.NewError(connect.CodePermissionDenied, errors.Errorf(
-			"%s is refused: %s", procedure, auth.MCPCeilingUnserved.Refusal()))
-	}
-	if slices.Contains(served, class) {
+	refusal := auth.RefuseMCPMethodByCeiling(settings, err, procedure, class)
+	if refusal == nil {
 		return settings, false, nil
 	}
-	return nil, true, connect.NewError(connect.CodePermissionDenied, errors.Errorf(
-		"%s is a %v method and this workspace's MCP capability ceiling is %v, which serves %s. "+
-			"Ask a workspace admin to raise the MCP ceiling under %s, "+
-			"or perform this action signed in to the Bytebase console instead",
-		procedure, class, settings.Capability, describeServedClasses(served), auth.MCPCeilingLocation))
-}
-
-// describeServedClasses renders a mode's serving list for a denial message.
-func describeServedClasses(served []v1pb.MCPMethodClass) string {
-	if len(served) == 0 {
-		return "no method"
+	switch refusal.Verdict {
+	case auth.MCPCeilingServes, auth.MCPCeilingDisabled:
+	default:
+		slog.Warn("the MCP capability ceiling could not be applied; refusing the request",
+			slog.String("method", procedure), slog.String("workspace", workspaceID), log.BBError(err))
 	}
-	names := make([]string, 0, len(served))
-	for _, class := range served {
-		names = append(names, class.String())
+	code := connect.CodePermissionDenied
+	if !refusal.IsPolicy() {
+		code = connect.CodeUnavailable
 	}
-	return strings.Join(names, " and ") + " methods"
+	return nil, refusal.IsPolicy(), connect.NewError(code, errors.New(refusal.Reason))
 }
 
 const mcpConsoleWayOut = "Perform this action signed in to the Bytebase console instead"

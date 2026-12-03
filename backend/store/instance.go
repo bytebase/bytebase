@@ -266,7 +266,7 @@ func (s *Store) ListInstances(ctx context.Context, find *FindInstanceMessage) ([
 // CreateInstance creates an instance and optionally enforces workspace limits.
 // Existing unlimited callers still serialize with quota-enforced writes.
 func (s *Store) CreateInstance(ctx context.Context, instanceCreate *InstanceMessage, limits ...*InstanceLimits) (*InstanceMessage, error) {
-	if err := validateInstanceDataSources(instanceCreate.Metadata); err != nil {
+	if err := ValidateDataSources(instanceCreate.Metadata.GetDataSources()); err != nil {
 		return nil, err
 	}
 
@@ -699,10 +699,6 @@ func ValidateDataSources(dataSources []*storepb.DataSource) error {
 		return errors.Errorf("require at most one read-only data source")
 	}
 	return nil
-}
-
-func validateInstanceDataSources(metadata *storepb.Instance) error {
-	return ValidateDataSources(metadata.GetDataSources())
 }
 
 // IsObjectCaseSensitive returns whether the instance compares database, schema,

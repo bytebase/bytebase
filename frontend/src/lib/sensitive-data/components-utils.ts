@@ -1,7 +1,5 @@
-import { create } from "@bufbuild/protobuf";
 import { useAppStore } from "@/stores/app";
 import type { Algorithm } from "@/types/proto-es/v1/setting_service_pb";
-import { AlgorithmSchema } from "@/types/proto-es/v1/setting_service_pb";
 import type { ResourceSelectOption } from "@/types/v2-shared";
 
 export const getClassificationLevelOptions = () => {
@@ -43,47 +41,4 @@ export const getMaskingType = (
     default:
       return;
   }
-};
-
-// Create masking algorithm utilities
-export const createFullMaskAlgorithm = (substitution = "*"): Algorithm => {
-  return create(AlgorithmSchema, {
-    mask: {
-      case: "fullMask",
-      value: { substitution },
-    },
-  });
-};
-
-export const createRangeMaskAlgorithm = (
-  slices: { start: number; end: number; substitution: string }[]
-): Algorithm => {
-  return create(AlgorithmSchema, {
-    mask: {
-      case: "rangeMask",
-      value: { slices },
-    },
-  });
-};
-
-export const createMd5MaskAlgorithm = (salt = ""): Algorithm => {
-  return create(AlgorithmSchema, {
-    mask: {
-      case: "md5Mask",
-      value: { salt },
-    },
-  });
-};
-
-export const createInnerOuterMaskAlgorithm = (
-  prefixLen = 0,
-  suffixLen = 0,
-  substitution = "*"
-): Algorithm => {
-  return create(AlgorithmSchema, {
-    mask: {
-      case: "innerOuterMask",
-      value: { prefixLen, suffixLen, substitution },
-    },
-  });
 };

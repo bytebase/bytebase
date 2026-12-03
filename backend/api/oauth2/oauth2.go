@@ -33,9 +33,8 @@ const (
 	// accessTokenExpiry aliases the shared constant so the /mcp middleware's
 	// legacy-audience migration window (one access-token lifetime from process
 	// start) stays exactly as long as the tokens it exists for.
-	accessTokenExpiry    = auth.OAuth2AccessTokenDuration
-	refreshTokenExpiry   = 30 * 24 * time.Hour
-	clientInactiveExpiry = 30 * 24 * time.Hour
+	accessTokenExpiry  = auth.OAuth2AccessTokenDuration
+	refreshTokenExpiry = 30 * 24 * time.Hour
 
 	// maxOAuth2BodyBytes caps request bodies on the OAuth2 POST routes. Echo's
 	// default JSON deserializer buffers the whole body in memory before

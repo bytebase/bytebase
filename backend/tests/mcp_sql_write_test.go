@@ -70,12 +70,7 @@ func TestMCPQueryDatabaseRoutesWritesAsWrites(t *testing.T) {
 	database := fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, databaseName)
 	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: database}))
 	a.NoError(err)
-	setup, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte(`CREATE TABLE employee(id INT PRIMARY KEY, name TEXT); INSERT INTO employee VALUES (1, 'Bytebase');`)},
-	}))
-	a.NoError(err)
-	a.NoError(ctl.changeDatabase(ctx, ctl.project, databaseResp.Msg, setup.Msg, false))
+	ctl.changeDatabase(ctx, t, ctl.project, databaseResp.Msg, `CREATE TABLE employee(id INT PRIMARY KEY, name TEXT); INSERT INTO employee VALUES (1, 'Bytebase');`)
 
 	grants, err := sql.Open("pgx", fmt.Sprintf("postgresql://postgres:root-password@%s:%s/%s?sslmode=disable", pg.GetHost(), pg.GetPort(), databaseName))
 	a.NoError(err)
@@ -254,12 +249,7 @@ func TestMCPExportRunsOnlyReads(t *testing.T) {
 	a := require.New(t)
 	ctl, ctx := startWorkspace(context.Background(), t)
 	database, _ := ctl.createTestMySQLDatabase(ctx, t)
-	setup, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte(`CREATE TABLE employee(id INT PRIMARY KEY); INSERT INTO employee VALUES (1);`)},
-	}))
-	a.NoError(err)
-	a.NoError(ctl.changeDatabase(ctx, ctl.project, database, setup.Msg, false))
+	ctl.changeDatabase(ctx, t, ctl.project, database, `CREATE TABLE employee(id INT PRIMARY KEY); INSERT INTO employee VALUES (1);`)
 
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
 	token, _ := mintMCPOAuthToken(t, ctl, ctl.authInterceptor.token)
@@ -282,7 +272,7 @@ func TestMCPExportRunsOnlyReads(t *testing.T) {
 	a.Contains(refused.Error, "exports only statements Bytebase can show are reads")
 	a.Equal(1, countRows(ctx, t, ctl, database.Name, "employee"))
 
-	_, err = ctl.sqlServiceClient.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{
+	_, err := ctl.sqlServiceClient.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{
 		Name:      database.Name,
 		Statement: "SET @n = 1; SELECT id FROM employee",
 		Format:    v1pb.ExportFormat_JSON,

@@ -20,7 +20,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
-	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -30,7 +29,6 @@ type ActuatorService struct {
 	store          *store.Store
 	profile        *config.Profile
 	licenseService *enterprise.LicenseService
-	schemaSyncer   *schemasync.Syncer
 	sampleManager  sample.Manager
 
 	activeVCSUserCountSnapshot *expirable.LRU[string, int]
@@ -42,7 +40,6 @@ const activeVCSUserCountSnapshotTTL = time.Minute
 func NewActuatorService(
 	store *store.Store,
 	profile *config.Profile,
-	schemaSyncer *schemasync.Syncer,
 	licenseService *enterprise.LicenseService,
 	sampleManager sample.Manager,
 ) *ActuatorService {
@@ -50,7 +47,6 @@ func NewActuatorService(
 		store:                      store,
 		profile:                    profile,
 		licenseService:             licenseService,
-		schemaSyncer:               schemaSyncer,
 		sampleManager:              sampleManager,
 		activeVCSUserCountSnapshot: expirable.NewLRU[string, int](1024, nil, activeVCSUserCountSnapshotTTL),
 	}

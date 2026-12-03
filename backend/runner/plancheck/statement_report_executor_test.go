@@ -8,13 +8,13 @@ import (
 	"slices"
 	"testing"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/oceanbase"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -135,13 +135,11 @@ func TestCalculateAffectedRows(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			changeSummary := &parserbase.ChangeSummary{
 				ChangedResources: model.NewChangedResources(nil /* dbMetadata */),
-				DMLCount:         tc.dmlCount,
-				InsertCount:      tc.insertCount,
+				Changes:          omnianalysis.Changes{DMLCount: tc.dmlCount, InsertCount: tc.insertCount},
 			}
 			estimates := map[string]estimate{}
 			for _, e := range tc.statements {
-				changeSummary.DMLStatements = append(changeSummary.DMLStatements, e.statement)
-				changeSummary.DMLShapes = append(changeSummary.DMLShapes, literalShape.ReplaceAllString(e.statement, "?"))
+				changeSummary.DMLStatements = append(changeSummary.DMLStatements, omnianalysis.DMLStatement{Text: e.statement, Shape: literalShape.ReplaceAllString(e.statement, "?")})
 				estimates[e.statement] = e
 			}
 			explains := 0
@@ -208,7 +206,7 @@ func TestSummaryStatementTypesCoverEveryReportEngine(t *testing.T) {
 			stmts, err := parserbase.ParseStatements(engine, sheet)
 			require.NoError(t, err)
 
-			got, err := SummaryStatementTypes(engine, parserbase.ExtractASTs(stmts))
+			got, err := SummaryStatementTypes(engine, stmts)
 			require.NoError(t, err)
 			require.ElementsMatch(t, want, dedupeStatementTypes(got))
 		})
@@ -262,7 +260,7 @@ func TestSummaryStatementTypesOceanBase(t *testing.T) {
 			stmts, err := parserbase.ParseStatements(storepb.Engine_OCEANBASE, tt.statement)
 			require.NoError(t, err)
 
-			got, err := SummaryStatementTypes(storepb.Engine_OCEANBASE, parserbase.ExtractASTs(stmts))
+			got, err := SummaryStatementTypes(storepb.Engine_OCEANBASE, stmts)
 			require.NoError(t, err)
 			require.ElementsMatch(t, tt.want, dedupeStatementTypes(got))
 		})
@@ -277,9 +275,7 @@ func TestSummaryStatementTypesRejectsEngineWithoutClassifier(t *testing.T) {
 }
 
 // TestBuildSQLSummaryReportReportsMariaDBOnlyStatements pins the report a sheet
-// of MariaDB-only syntax gets. A statement the extractor cannot read counts as
-// skipped, and one skipped statement withholds the whole report: no changed
-// resources and no affected-rows estimate for the sheet.
+// of MariaDB-only syntax gets.
 func TestBuildSQLSummaryReportReportsMariaDBOnlyStatements(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -292,7 +288,7 @@ func TestBuildSQLSummaryReportReportsMariaDBOnlyStatements(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			stmts, err := parserbase.ParseStatements(storepb.Engine_MARIADB, tc.statement)
 			require.NoError(t, err)
-			changeSummary, err := parserbase.ExtractChangedResources(storepb.Engine_MARIADB, "db", "", nil /* dbMetadata */, parserbase.ExtractASTs(stmts), tc.statement)
+			changeSummary, err := parserbase.ExtractChangedResources(storepb.Engine_MARIADB, "db", "", nil /* dbMetadata */, stmts, tc.statement)
 			require.NoError(t, err)
 			explain := func(context.Context, string) (int64, error) { return 7, nil }
 
@@ -304,28 +300,6 @@ func TestBuildSQLSummaryReportReportsMariaDBOnlyStatements(t *testing.T) {
 			require.Empty(t, warning)
 		})
 	}
-}
-
-// TestBuildSQLSummaryReportOmitsReportWithSkippedStatements covers the refusal on
-// its own. No engine sets SkippedStatements, so the summary is built here rather
-// than extracted from a statement.
-func TestBuildSQLSummaryReportOmitsReportWithSkippedStatements(t *testing.T) {
-	explains := 0
-	explain := func(context.Context, string) (int64, error) {
-		explains++
-		return 7, nil
-	}
-
-	report, warning := buildSQLSummaryReport(context.Background(), nil /* sqlTypes */, &parserbase.ChangeSummary{
-		ChangedResources:  model.NewChangedResources(nil /* dbMetadata */),
-		DMLStatements:     []string{"UPDATE t SET a = 1 WHERE id = 1;"},
-		DMLCount:          1,
-		SkippedStatements: 1,
-	}, explain)
-
-	require.Nil(t, report)
-	require.Equal(t, "Affected rows and changed resources are not reported because 1 of the statements could not be read.", warning)
-	require.Zero(t, explains)
 }
 
 // literalShape stands in for an engine's statement shape: statements share a

@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 
@@ -11,7 +12,6 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func instanceOn(engine storepb.Engine) *store.InstanceMessage {
@@ -140,18 +140,18 @@ func TestReturnsPlan(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.engine.String()+" "+tc.statement, func(t *testing.T) {
-			gCtx := parserbase.GetQuerySpanContext{
-				GetDatabaseMetadataFunc: func(_ context.Context, _, database string) (string, *model.DatabaseMetadata, error) {
+			gCtx := parserbase.GetQuerySpanContext{Catalog: omnianalysis.Catalog{
+				GetDatabase: func(_ context.Context, database string) (*omnianalysis.Database, error) {
 					table := &metadatapb.TableMetadata{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "ssn", Type: "text"}}}
 					schema := &metadatapb.SchemaMetadata{Name: "public", Tables: []*metadatapb.TableMetadata{table}}
 					if tc.engine == storepb.Engine_MYSQL {
 						schema.Name = ""
 					}
 					meta := &metadatapb.DatabaseSchemaMetadata{Name: database, Schemas: []*metadatapb.SchemaMetadata{schema}}
-					return database, model.NewDatabaseMetadata(meta, nil, nil, tc.engine, true), nil
+					return &omnianalysis.Database{Name: database, Metadata: meta, ObjectCaseSensitive: true}, nil
 				},
-				ListDatabaseNamesFunc: func(context.Context, string) ([]string, error) { return []string{"db"}, nil },
-			}
+				ListDatabaseNames: func(context.Context) ([]string, error) { return []string{"db"}, nil },
+			}}
 			statements, err := parserbase.SplitMultiSQL(tc.engine, tc.statement)
 			require.NoError(t, err)
 			spans, err := parserbase.GetQuerySpan(context.Background(), gCtx, tc.engine, statements, "db", "public", false)

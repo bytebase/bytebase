@@ -13,11 +13,6 @@ import esESSQLReview from "@/locales/sql-review/es-ES.json";
 import jaJPSQLReview from "@/locales/sql-review/ja-JP.json";
 import viVNSQLReview from "@/locales/sql-review/vi-VN.json";
 import zhCNSQLReview from "@/locales/sql-review/zh-CN.json";
-import enUSSubscription from "@/locales/subscription/en-US.json";
-import esESSubscription from "@/locales/subscription/es-ES.json";
-import jaJPSubscription from "@/locales/subscription/ja-JP.json";
-import viVNSubscription from "@/locales/subscription/vi-VN.json";
-import zhCNSubscription from "@/locales/subscription/zh-CN.json";
 import viVN from "@/locales/vi-VN.json";
 import zhCN from "@/locales/zh-CN.json";
 
@@ -48,51 +43,16 @@ function getLocale(): string {
   return mapping[nav] ?? (nav.includes("-") ? nav : "en-US");
 }
 
-function mergeMessages(
-  base: Record<string, unknown>,
-  override: Record<string, unknown>
-): Record<string, unknown> {
-  const result = { ...base };
-  for (const [key, value] of Object.entries(override)) {
-    const existing = result[key];
-    if (
-      existing &&
-      typeof existing === "object" &&
-      !Array.isArray(existing) &&
-      value &&
-      typeof value === "object" &&
-      !Array.isArray(value)
-    ) {
-      result[key] = mergeMessages(
-        existing as Record<string, unknown>,
-        value as Record<string, unknown>
-      );
-    } else {
-      result[key] = value;
-    }
-  }
-  return result;
-}
-
 function buildTranslation({
   main,
   dynamic,
   sqlReview,
-  subscription,
 }: {
   main: Record<string, unknown>;
   dynamic: Record<string, unknown>;
   sqlReview: Record<string, unknown>;
-  subscription: Record<string, unknown>;
 }) {
-  return mergeMessages(
-    {
-      dynamic,
-      "sql-review": sqlReview,
-      subscription,
-    },
-    main
-  );
+  return { dynamic, "sql-review": sqlReview, ...main };
 }
 
 const resources = {
@@ -101,7 +61,6 @@ const resources = {
       main: enUS,
       dynamic: enUSDynamic,
       sqlReview: enUSSQLReview,
-      subscription: enUSSubscription,
     }),
   },
   "zh-CN": {
@@ -109,7 +68,6 @@ const resources = {
       main: zhCN,
       dynamic: zhCNDynamic,
       sqlReview: zhCNSQLReview,
-      subscription: zhCNSubscription,
     }),
   },
   "es-ES": {
@@ -117,7 +75,6 @@ const resources = {
       main: esES,
       dynamic: esESDynamic,
       sqlReview: esESSQLReview,
-      subscription: esESSubscription,
     }),
   },
   "ja-JP": {
@@ -125,7 +82,6 @@ const resources = {
       main: jaJP,
       dynamic: jaJPDynamic,
       sqlReview: jaJPSQLReview,
-      subscription: jaJPSubscription,
     }),
   },
   "vi-VN": {
@@ -133,7 +89,6 @@ const resources = {
       main: viVN,
       dynamic: viVNDynamic,
       sqlReview: viVNSQLReview,
-      subscription: viVNSubscription,
     }),
   },
 };

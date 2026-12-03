@@ -4,17 +4,17 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 
 	lsp "github.com/bytebase/lsp-protocol"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"github.com/sourcegraph/jsonrpc2"
 
 	"github.com/bytebase/bytebase/backend/common"
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
-	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 const (
@@ -29,39 +29,42 @@ func newEmptyCompletionList() *lsp.CompletionList {
 	}
 }
 
-func (h *Handler) handleTextDocumentCompletion(ctx context.Context, _ *jsonrpc2.Conn, _ *jsonrpc2.Request, params lsp.CompletionParams) (*lsp.CompletionList, error) {
+func (h *Handler) handleTextDocumentCompletion(ctx context.Context, params lsp.CompletionParams) (*lsp.CompletionList, error) {
 	if !IsURI(params.TextDocument.URI) {
 		return nil, &jsonrpc2.Error{
 			Code:    jsonrpc2.CodeInvalidParams,
 			Message: fmt.Sprintf("textDocument/completion not yet supported for out-of-workspace URI (%q)", params.TextDocument.URI),
 		}
 	}
-	content, err := h.readFile(ctx, params.TextDocument.URI)
-	if err != nil {
-		return nil, err
+	content, found := h.getFS().get(params.TextDocument.URI)
+	if !found {
+		return nil, &os.PathError{Op: "Open", Path: string(params.TextDocument.URI), Err: os.ErrNotExist}
 	}
 	if len(content) > contentLengthLimit {
 		// We don't want to parse a huge file.
 		return newEmptyCompletionList(), nil
 	}
-	_, err = offsetForPosition(content, params.Position)
-	if err != nil {
+	if _, err := offsetForPosition(content, params.Position); err != nil {
 		return nil, errors.Wrapf(err, "invalid position %d:%d", params.Position.Line, params.Position.Character)
 	}
 
 	defaultDatabase := h.getDefaultDatabase()
+	instanceID := h.getInstanceID()
 	engine := h.getEngineType(ctx)
-	if !common.EngineSupportAutoComplete(engine) {
+	if !parserbase.HasCompleter(engine) {
 		slog.Debug("Engine is not supported", slog.String("engine", engine.String()))
 		return newEmptyCompletionList(), nil
 	}
-	candidates, err := parserbase.Completion(ctx, engine, parserbase.CompletionContext{
-		Scene:             h.getScene(),
-		InstanceID:        h.getInstanceID(),
-		DefaultDatabase:   defaultDatabase,
-		DefaultSchema:     h.getDefaultSchema(),
-		Metadata:          h.GetDatabaseMetadataFunc,
-		ListDatabaseNames: h.ListDatabaseNamesFunc,
+	candidates, err := parserbase.Completion(ctx, engine, omnianalysis.CompletionRequest{
+		ReadOnly:        h.isQueryScene(),
+		DefaultDatabase: defaultDatabase,
+		DefaultSchema:   h.getDefaultSchema(),
+		Catalog: omnianalysis.Catalog{
+			GetDatabase: func(ctx context.Context, name string) (*omnianalysis.Database, error) {
+				return h.getDatabase(ctx, instanceID, name)
+			},
+			ListDatabaseNames: parsercontext.BuildListDatabaseNamesFunc(h.store, instanceID),
+		},
 	}, string(content), int(params.Position.Line)+1, int(params.Position.Character))
 	if err != nil {
 		// return errors will close the websocket connection, so we just log the error and return empty completion list.
@@ -87,7 +90,7 @@ func (h *Handler) handleTextDocumentCompletion(ctx context.Context, _ *jsonrpc2.
 			Documentation: &lsp.Or_CompletionItem_documentation{
 				Value: candidate.Comment,
 			},
-			SortText:   generateSortText(params, engine, candidate),
+			SortText:   generateSortText(candidate),
 			InsertText: candidate.Text,
 		}
 		items = append(items, completionItem)
@@ -99,27 +102,28 @@ func (h *Handler) handleTextDocumentCompletion(ctx context.Context, _ *jsonrpc2.
 	}, nil
 }
 
-func generateSortText(_ lsp.CompletionParams, _ storepb.Engine, candidate parserbase.Candidate) string {
+func generateSortText(candidate parserbase.Candidate) string {
+	text := "0." + candidate.Text
 	switch candidate.Type {
 	case parserbase.CandidateTypeColumn:
-		return "01" + candidate.TextWithPriority()
+		return "01" + text
 	case parserbase.CandidateTypeSchema:
-		return "02" + candidate.TextWithPriority()
-	case parserbase.CandidateTypeTable, parserbase.CandidateTypeForeignTable:
-		return "03" + candidate.TextWithPriority()
+		return "02" + text
+	case parserbase.CandidateTypeTable:
+		return "03" + text
 	case parserbase.CandidateTypeView, parserbase.CandidateTypeMaterializedView, parserbase.CandidateTypeSequence:
-		return "04" + candidate.TextWithPriority()
+		return "04" + text
 	case parserbase.CandidateTypeFunction:
-		return "05" + candidate.TextWithPriority()
+		return "05" + text
 	case parserbase.CandidateTypeKeyword:
 		switch candidate.Text {
 		case "SELECT", "SHOW", "SET", "FROM", "WHERE":
-			return "09" + candidate.TextWithPriority()
+			return "09" + text
 		default:
-			return "10" + candidate.TextWithPriority()
+			return "10" + text
 		}
 	default:
-		return "10" + string(candidate.Type) + candidate.TextWithPriority()
+		return "10" + string(candidate.Type) + text
 	}
 }
 
@@ -129,7 +133,7 @@ func convertLSPCompletionItemKind(tp parserbase.CandidateType) lsp.CompletionIte
 		return lsp.ModuleCompletion
 	case parserbase.CandidateTypeDatabase:
 		return lsp.ClassCompletion
-	case parserbase.CandidateTypeTable, parserbase.CandidateTypeForeignTable:
+	case parserbase.CandidateTypeTable:
 		return lsp.FieldCompletion
 	case parserbase.CandidateTypeColumn:
 		return lsp.InterfaceCompletion
@@ -144,32 +148,15 @@ func convertLSPCompletionItemKind(tp parserbase.CandidateType) lsp.CompletionIte
 	}
 }
 
-func (h *Handler) GetDatabaseMetadataFunc(ctx context.Context, instanceID, databaseName string) (string, *model.DatabaseMetadata, error) {
+func (h *Handler) getDatabase(ctx context.Context, instanceID, databaseName string) (*omnianalysis.Database, error) {
 	metadata, err := h.store.GetDBSchemaSnapshot(ctx, common.GetWorkspaceIDFromContext(ctx), instanceID, databaseName)
 	if err != nil {
-		return "", nil, errors.Wrap(err, "failed to get database schema")
+		return nil, errors.Wrap(err, "failed to get database schema")
 	}
 	if metadata == nil {
-		return "", nil, errors.Errorf("database %s schema for instance %s not found", databaseName, instanceID)
+		return nil, errors.Errorf("database %s schema for instance %s not found", databaseName, instanceID)
 	}
-	return databaseName, metadata, nil
-}
-
-func (h *Handler) ListDatabaseNamesFunc(ctx context.Context, instanceID string) ([]string, error) {
-	if instanceID == "" {
-		return nil, errors.Errorf("instance is not specified")
-	}
-
-	databases, err := h.store.ListDatabases(ctx, &store.FindDatabaseMessage{
-		Workspace:  common.GetWorkspaceIDFromContext(ctx),
-		InstanceID: &instanceID,
-	})
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to list databases")
-	}
-	var names []string
-	for _, database := range databases {
-		names = append(names, database.DatabaseName)
-	}
-	return names, nil
+	database := metadata.Omni()
+	database.Name = databaseName
+	return database, nil
 }

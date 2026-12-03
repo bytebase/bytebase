@@ -135,28 +135,9 @@ func TestSensitiveData(t *testing.T) {
 
 	pgContainer := sharedPgTarget(t)
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "pgInstance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres", Password: "root-password", Id: "admin"}},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := createPgInstance(ctx, t, ctl, "instance")
 
-	err = ctl.createDatabase(ctx, ctl.project, instance, nil /* environment */, databaseName, "postgres")
-	a.NoError(err)
-
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
-	a.NoError(err)
-	database := databaseResp.Msg
+	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, databaseName)
 
 	// Validate query syntax error - with new ACL system, syntax errors are returned in query results
 	syntaxErrorResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
@@ -177,18 +158,8 @@ func TestSensitiveData(t *testing.T) {
 	// per-parser convention, not behavior this test is about.
 	a.Equal(int32(13), syntaxErr.StartPosition.Column)
 
-	sheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte(createTable),
-		},
-	}))
-	a.NoError(err)
-	sheet := sheetResp.Msg
-
 	// Create an issue that updates database schema.
-	err = ctl.changeDatabase(ctx, ctl.project, database, sheet, false)
-	a.NoError(err)
+	ctl.changeDatabase(ctx, t, ctl.project, database, createTable)
 
 	// Create sensitive data in the database config.
 	_, err = ctl.databaseCatalogServiceClient.UpdateDatabaseCatalog(ctx, connect.NewRequest(&v1pb.UpdateDatabaseCatalogRequest{
@@ -223,18 +194,8 @@ func TestSensitiveData(t *testing.T) {
 	}))
 	a.NoError(err)
 
-	insertDataSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte(insertData),
-		},
-	}))
-	a.NoError(err)
-	insertDataSheet := insertDataSheetResp.Msg
-
 	// Insert data into table tech_book.
-	err = ctl.changeDatabase(ctx, ctl.project, database, insertDataSheet, false)
-	a.NoError(err)
+	ctl.changeDatabase(ctx, t, ctl.project, database, insertData)
 
 	// Query masked data.
 	queryResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{

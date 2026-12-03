@@ -88,7 +88,6 @@ vi.mock("@/modules/sql-editor/store/tab", () => ({
 }));
 
 vi.mock("@/utils", () => ({
-  instanceV1HasReadonlyMode: () => true,
 }));
 
 import { StandardPanel } from "./StandardPanel";

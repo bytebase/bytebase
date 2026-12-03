@@ -130,14 +130,12 @@ export function CollapsibleTilePicker({
 export function TileRadioItem({
   value,
   icon,
-  badge,
   children,
   disabled = false,
   className,
 }: {
   value: string;
   icon?: ReactNode;
-  badge?: ReactNode;
   children: ReactNode;
   disabled?: boolean;
   className?: string;
@@ -173,7 +171,6 @@ export function TileRadioItem({
       >
         {icon}
         <span className="truncate font-medium text-main">{children}</span>
-        {badge && <span className="ml-auto shrink-0">{badge}</span>}
       </RadioGroupItem>
     </div>
   );

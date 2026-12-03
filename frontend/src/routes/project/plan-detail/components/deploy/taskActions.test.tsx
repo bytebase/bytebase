@@ -13,7 +13,6 @@ describe("deploy task action visibility", () => {
       canCancel: false,
       canRun: false,
       canSkip: false,
-      hasActions: false,
     });
   });
 
@@ -27,7 +26,6 @@ describe("deploy task action visibility", () => {
       canCancel: false,
       canRun: true,
       canSkip: true,
-      hasActions: true,
     });
   });
 
@@ -41,7 +39,6 @@ describe("deploy task action visibility", () => {
       canCancel: true,
       canRun: false,
       canSkip: false,
-      hasActions: true,
     });
   });
 });

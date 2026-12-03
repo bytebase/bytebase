@@ -5,8 +5,18 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
+
+func TestEngineEnumsShareNames(t *testing.T) {
+	require.Len(t, v1pb.Engine_name, len(storepb.Engine_name))
+	for value, name := range storepb.Engine_name {
+		engine := storepb.Engine(value)
+		require.Equal(t, name, convertToEngine(engine).String())
+		require.Equal(t, engine, convertEngine(convertToEngine(engine)))
+	}
+}
 
 func TestParseFilter(t *testing.T) {
 	t.Parallel()

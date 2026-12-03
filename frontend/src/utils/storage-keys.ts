@@ -14,9 +14,7 @@ export const workspaceCacheScope = (
 
 // Joins a base key with an optional workspace scope segment and the rest.
 // When scope is "" the key is byte-identical to the pre-scoping form (so
-// self-host caches are untouched). `email` stays the trailing segment so the
-// email-change migration (migrateUserStorage, renames by `.{email}` suffix)
-// keeps working.
+// self-host caches are untouched). `email` stays the trailing segment.
 const withScope = (base: string, scope: string, ...rest: string[]): string =>
   [base, ...(scope ? [scope] : []), ...rest].join(".");
 
@@ -58,8 +56,6 @@ export const storageKeyQuickAccess = (email: string) =>
   `bb.quick-access.${email}`;
 export const storageKeyLastActivity = (email: string) =>
   `bb.last-activity.${email}`;
-export const storageKeyCollapseState = (email: string) =>
-  `bb.collapse-state.${email}`;
 // Always workspace-scoped, including self-host, because browser storage can
 // outlive the server data associated with a workspace id.
 export const storageKeyIntroState = (scope: string, email: string) =>
@@ -85,8 +81,6 @@ export const storageKeyIamRemind = (scope: string, email: string) =>
   withScope("bb.iam-remind", scope, email);
 export const storageKeyResetPassword = (email: string) =>
   `bb.reset-password.${email}`;
-export const storageKeyContextMenu = (key: string) => `bb.context-menu.${key}`;
-
 // --- SQL Editor (user-scoped) ---
 // Workspace-scoped: keys carry project / environment resource ids, which are
 // unique only within a workspace (so they collide across workspaces in SaaS).
@@ -107,8 +101,6 @@ export const storageKeySqlEditorConnExpanded = (
   env: string,
   email: string
 ) => withScope("bb.sql-editor.conn-expanded", scope, env, email);
-export const storageKeySqlEditorShowMissingQueryDb = (email: string) =>
-  `bb.sql-editor.show-missing-query-db.${email}`;
 export const storageKeySqlEditorSavedQueryFilter = (
   scope: string,
   project: string,
@@ -132,15 +124,7 @@ export const storageKeySqlEditorSavedQueryFolder = (
     viewMode,
     email
   );
-export const storageKeySqlEditorAiSuggestion = (email: string) =>
-  `bb.sql-editor.ai-suggestion.${email}`;
 
 // --- AI ---
 export const storageKeyAiConversations = (scope: string, email: string) =>
   withScope("bb.ai.conversations", scope, email);
-export const storageKeyAiSuggestions = (hash: string) =>
-  `bb.ai.suggestions.${hash}`;
-
-// --- PagedTable session keys ---
-export const storageKeyPagedTable = (sessionKey: string, email: string) =>
-  `${sessionKey}.${email}`;

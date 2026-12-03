@@ -1,9 +1,9 @@
 // Shared "bypass and deploy" state machine + confirm sheet. Both the review
 // readiness footer and the header's Plan status panel surface this manual-deploy
 // override, so the gate/warning logic and the confirmation UI live here once
-// (BYT-9722). The backend only enforces bb.rollouts.create on CreateRollout; the
-// project "require issue approval" / "require no failed checks" settings are
-// client-side gates that this module evaluates before allowing a bypass.
+// (BYT-9722). Of the project settings this module gates on, the backend also
+// enforces "require issue approval"; "require no failed checks" is enforced
+// only here, before allowing a bypass.
 import { create } from "@bufbuild/protobuf";
 import { Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";

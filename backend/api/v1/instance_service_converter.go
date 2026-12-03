@@ -37,23 +37,9 @@ func convertToV1Instance(instance *store.InstanceMessage, activation bool) *v1pb
 	}
 }
 
-// buildRoleName builds the role name with the given instance ID and role name.
-func buildRoleName(b *strings.Builder, instanceID string, projectID *string, roleName string) string {
-	b.Reset()
-	_, _ = b.WriteString(buildInstanceName(instanceID, projectID))
-	_, _ = b.WriteString("/")
-	_, _ = b.WriteString(common.RolePrefix)
-	_, _ = b.WriteString(roleName)
-	return b.String()
-}
-
 func convertInstanceRoles(instance *store.InstanceMessage, roles []*storepb.InstanceRole) []*v1pb.InstanceRole {
 	var v1Roles []*v1pb.InstanceRole
-	var b strings.Builder
-
-	// preallocate memory for the builder
-	b.Grow(len(common.InstanceNamePrefix) + len(instance.ResourceID) + 1 + len(common.RolePrefix) + 20)
-
+	rolePrefix := buildInstanceName(instance.ResourceID, instance.ProjectID) + "/" + common.RolePrefix
 	for _, role := range roles {
 		// We don't return the credential in the role attribute on reads. On
 		// MariaDB the attribute is raw SHOW GRANTS text, which carries the
@@ -66,7 +52,7 @@ func convertInstanceRoles(instance *store.InstanceMessage, roles []*storepb.Inst
 			attribute = &redacted
 		}
 		v1Roles = append(v1Roles, &v1pb.InstanceRole{
-			Name:      buildRoleName(&b, instance.ResourceID, instance.ProjectID, role.Name),
+			Name:      rolePrefix + role.Name,
 			RoleName:  role.Name,
 			Attribute: attribute,
 		})
@@ -240,31 +226,9 @@ func convertDataSources(dataSources []*storepb.DataSource) []*v1pb.DataSource {
 	for _, ds := range dataSources {
 		externalSecret := convertDataSourceExternalSecret(ds.GetExternalSecret())
 
-		dataSourceType := v1pb.DataSourceType_DATA_SOURCE_UNSPECIFIED
-		switch ds.GetType() {
-		case storepb.DataSourceType_ADMIN:
-			dataSourceType = v1pb.DataSourceType_ADMIN
-		case storepb.DataSourceType_READ_ONLY:
-			dataSourceType = v1pb.DataSourceType_READ_ONLY
-		default:
-		}
-
-		authenticationType := v1pb.DataSource_AUTHENTICATION_UNSPECIFIED
-		switch ds.GetAuthenticationType() {
-		case storepb.DataSource_AUTHENTICATION_UNSPECIFIED, storepb.DataSource_PASSWORD:
-			authenticationType = v1pb.DataSource_PASSWORD
-		case storepb.DataSource_GOOGLE_CLOUD_SQL_IAM:
-			authenticationType = v1pb.DataSource_GOOGLE_CLOUD_SQL_IAM
-		case storepb.DataSource_AWS_RDS_IAM:
-			authenticationType = v1pb.DataSource_AWS_RDS_IAM
-		case storepb.DataSource_AZURE_IAM:
-			authenticationType = v1pb.DataSource_AZURE_IAM
-		default:
-		}
-
 		dataSource := &v1pb.DataSource{
 			Id:       ds.GetId(),
-			Type:     dataSourceType,
+			Type:     v1pb.DataSourceType(v1pb.DataSourceType_value[ds.GetType().String()]),
 			Username: ds.GetUsername(),
 			// We don't return the password and SSLs on reads.
 			Host:                      ds.GetHost(),
@@ -278,7 +242,7 @@ func convertDataSources(dataSources []*storepb.DataSource) []*v1pb.DataSource {
 			SshPort:                   ds.GetSshPort(),
 			SshUser:                   ds.GetSshUser(),
 			ExternalSecret:            externalSecret,
-			AuthenticationType:        authenticationType,
+			AuthenticationType:        convertAuthenticationType(ds.GetAuthenticationType()),
 			SaslConfig:                convertDataSourceSaslConfig(ds.GetSaslConfig()),
 			AdditionalAddresses:       convertDataSourceAddresses(ds.GetAdditionalAddresses()),
 			ReplicaSet:                ds.GetReplicaSet(),
@@ -287,8 +251,8 @@ func convertDataSources(dataSources []*storepb.DataSource) []*v1pb.DataSource {
 			WarehouseId:               ds.GetWarehouseId(),
 			UseSsl:                    ds.GetUseSsl(),
 			VerifyTlsCertificate:      ds.GetVerifyTlsCertificate(),
-			RedisType:                 convertRedisType(ds.GetRedisType()),
-			CloudSqlIpType:            convertCloudSQLIPType(ds.GetCloudSqlIpType()),
+			RedisType:                 v1pb.DataSource_RedisType(v1pb.DataSource_RedisType_value[ds.GetRedisType().String()]),
+			CloudSqlIpType:            v1pb.DataSource_CloudSQLIPType(v1pb.DataSource_CloudSQLIPType_value[ds.GetCloudSqlIpType().String()]),
 			MasterName:                ds.GetMasterName(),
 			MasterUsername:            ds.GetMasterUsername(),
 			ExtraConnectionParameters: ds.GetExtraConnectionParameters(),
@@ -595,73 +559,29 @@ func convertAdditionalAddresses(addresses []*v1pb.DataSource_Address) []*storepb
 	return res
 }
 
-func convertV1AuthenticationType(authType v1pb.DataSource_AuthenticationType) storepb.DataSource_AuthenticationType {
-	authenticationType := storepb.DataSource_AUTHENTICATION_UNSPECIFIED
-	switch authType {
-	case v1pb.DataSource_AUTHENTICATION_UNSPECIFIED, v1pb.DataSource_PASSWORD:
-		authenticationType = storepb.DataSource_PASSWORD
-	case v1pb.DataSource_GOOGLE_CLOUD_SQL_IAM:
-		authenticationType = storepb.DataSource_GOOGLE_CLOUD_SQL_IAM
-	case v1pb.DataSource_AWS_RDS_IAM:
-		authenticationType = storepb.DataSource_AWS_RDS_IAM
-	case v1pb.DataSource_AZURE_IAM:
-		authenticationType = storepb.DataSource_AZURE_IAM
-	default:
+// The enum conversions below match values by name; a name missing from the
+// other enum converts to unspecified.
+
+func convertAuthenticationType(authType storepb.DataSource_AuthenticationType) v1pb.DataSource_AuthenticationType {
+	if authType == storepb.DataSource_AUTHENTICATION_UNSPECIFIED {
+		return v1pb.DataSource_PASSWORD
 	}
-	return authenticationType
+	return v1pb.DataSource_AuthenticationType(v1pb.DataSource_AuthenticationType_value[authType.String()])
+}
+
+func convertV1AuthenticationType(authType v1pb.DataSource_AuthenticationType) storepb.DataSource_AuthenticationType {
+	if authType == v1pb.DataSource_AUTHENTICATION_UNSPECIFIED {
+		return storepb.DataSource_PASSWORD
+	}
+	return storepb.DataSource_AuthenticationType(storepb.DataSource_AuthenticationType_value[authType.String()])
 }
 
 func convertV1RedisType(redisType v1pb.DataSource_RedisType) storepb.DataSource_RedisType {
-	authenticationType := storepb.DataSource_REDIS_TYPE_UNSPECIFIED
-	switch redisType {
-	case v1pb.DataSource_STANDALONE:
-		authenticationType = storepb.DataSource_STANDALONE
-	case v1pb.DataSource_SENTINEL:
-		authenticationType = storepb.DataSource_SENTINEL
-	case v1pb.DataSource_CLUSTER:
-		authenticationType = storepb.DataSource_CLUSTER
-	default:
-	}
-	return authenticationType
-}
-
-func convertRedisType(redisType storepb.DataSource_RedisType) v1pb.DataSource_RedisType {
-	switch redisType {
-	case storepb.DataSource_STANDALONE:
-		return v1pb.DataSource_STANDALONE
-	case storepb.DataSource_SENTINEL:
-		return v1pb.DataSource_SENTINEL
-	case storepb.DataSource_CLUSTER:
-		return v1pb.DataSource_CLUSTER
-	default:
-		return v1pb.DataSource_REDIS_TYPE_UNSPECIFIED
-	}
+	return storepb.DataSource_RedisType(storepb.DataSource_RedisType_value[redisType.String()])
 }
 
 func convertV1CloudSQLIPType(ipType v1pb.DataSource_CloudSQLIPType) storepb.DataSource_CloudSQLIPType {
-	switch ipType {
-	case v1pb.DataSource_PUBLIC:
-		return storepb.DataSource_PUBLIC
-	case v1pb.DataSource_PRIVATE:
-		return storepb.DataSource_PRIVATE
-	case v1pb.DataSource_PSC:
-		return storepb.DataSource_PSC
-	default:
-		return storepb.DataSource_CLOUD_SQL_IP_TYPE_UNSPECIFIED
-	}
-}
-
-func convertCloudSQLIPType(ipType storepb.DataSource_CloudSQLIPType) v1pb.DataSource_CloudSQLIPType {
-	switch ipType {
-	case storepb.DataSource_PUBLIC:
-		return v1pb.DataSource_PUBLIC
-	case storepb.DataSource_PRIVATE:
-		return v1pb.DataSource_PRIVATE
-	case storepb.DataSource_PSC:
-		return v1pb.DataSource_PSC
-	default:
-		return v1pb.DataSource_CLOUD_SQL_IP_TYPE_UNSPECIFIED
-	}
+	return storepb.DataSource_CloudSQLIPType(storepb.DataSource_CloudSQLIPType_value[ipType.String()])
 }
 
 func convertV1DataSource(dataSource *v1pb.DataSource) (*storepb.DataSource, error) {
@@ -720,40 +640,7 @@ func convertV1DataSource(dataSource *v1pb.DataSource) (*storepb.DataSource, erro
 		InstanceId:                         dataSource.InstanceId,
 	}
 
-	switch dataSource.AuthenticationType {
-	case v1pb.DataSource_AZURE_IAM:
-		if azureCredential := dataSource.GetAzureCredential(); azureCredential != nil {
-			storeDataSource.IamExtension = &storepb.DataSource_AzureCredential_{
-				AzureCredential: &storepb.DataSource_AzureCredential{
-					TenantId:     azureCredential.TenantId,
-					ClientId:     azureCredential.ClientId,
-					ClientSecret: azureCredential.ClientSecret,
-				},
-			}
-		}
-	case v1pb.DataSource_AWS_RDS_IAM:
-		if awsCredential := dataSource.GetAwsCredential(); awsCredential != nil {
-			storeDataSource.IamExtension = &storepb.DataSource_AwsCredential{
-				AwsCredential: &storepb.DataSource_AWSCredential{
-					AccessKeyId:     awsCredential.AccessKeyId,
-					SecretAccessKey: awsCredential.SecretAccessKey,
-					SessionToken:    awsCredential.SessionToken,
-					RoleArn:         awsCredential.RoleArn,
-					ExternalId:      awsCredential.ExternalId,
-				},
-			}
-		}
-	case v1pb.DataSource_GOOGLE_CLOUD_SQL_IAM:
-		if gcpCredential := dataSource.GetGcpCredential(); gcpCredential != nil {
-			storeDataSource.IamExtension = &storepb.DataSource_GcpCredential{
-				GcpCredential: &storepb.DataSource_GCPCredential{
-					Content: gcpCredential.Content,
-				},
-			}
-		}
-	default:
-	}
-
+	applyIAMCredential(storeDataSource, storeDataSource.AuthenticationType, dataSource)
 	clearDataSourceAuthentication(storeDataSource)
 
 	return storeDataSource, nil

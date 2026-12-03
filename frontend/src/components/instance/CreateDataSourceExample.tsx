@@ -22,6 +22,88 @@ export interface CreateDataSourceExampleProps {
   className?: string;
 }
 
+// Grants on one object type, for existing and future objects alike.
+const snowflakeObjectGrants = (objects: string[], role: string) =>
+  objects.flatMap((object) => [
+    `GRANT ALL PRIVILEGES ON ALL ${object} IN DATABASE {{YOUR_DB_NAME}} TO ROLE ${role};`,
+    `GRANT ALL PRIVILEGES ON FUTURE ${object} IN DATABASE {{YOUR_DB_NAME}} TO ROLE ${role};`,
+    "",
+  ]);
+
+const getSnowflakeGrantStatement = (
+  userName: string,
+  role: string,
+  accountPrivileges: string
+) =>
+  [
+    "-- Option 1: grant ACCOUNTADMIN role",
+    "",
+    `CREATE OR REPLACE USER ${userName} PASSWORD = 'YOUR_DB_PWD'`,
+    'DEFAULT_ROLE = "ACCOUNTADMIN"',
+    "DEFAULT_WAREHOUSE = 'YOUR_COMPUTE_WAREHOUSE';",
+    "",
+    `GRANT ROLE "ACCOUNTADMIN" TO USER ${userName};`,
+    "",
+    "-- Option 2: grant more granular privileges",
+    "",
+    `CREATE OR REPLACE ROLE ${role};`,
+    "",
+    "-- If using non-enterprise edition, the following commands may encounter error likes 'Unsupported feature GRANT/REVOKE APPLY TAG', you can skip those unsupported GRANTs.",
+    "-- Grant the least privileges required by Bytebase ",
+    "",
+    `GRANT ${accountPrivileges} TO ROLE ${role};`,
+    "",
+    `GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE TO ROLE ${role};`,
+    "",
+    `GRANT USAGE ON WAREHOUSE "YOUR_COMPUTE_WAREHOUSE" TO ROLE ${role};`,
+    "",
+    `CREATE OR REPLACE USER ${role}`,
+    "  PASSWORD = 'YOUR_PWD'",
+    `  DEFAULT_ROLE = "${role}"`,
+    '  DEFAULT_WAREHOUSE = "YOUR_COMPUTE_WAREHOUSE";',
+    "",
+    `GRANT ROLE "${role}" TO USER ${role};`,
+    "",
+    `GRANT ROLE "${role}" TO ROLE SYSADMIN;`,
+    "",
+    "-- For each database to be managed by Bytebase, you need to grant the following privileges",
+    "",
+    `GRANT ALL PRIVILEGES ON DATABASE {{YOUR_DB_NAME}} TO ROLE ${role};`,
+    "",
+    ...snowflakeObjectGrants(["SCHEMAS"], role),
+    "-- Then, grant the required schema object privileges on the database to the Bytebase role",
+    ...snowflakeObjectGrants(
+      [
+        "EVENT TABLES",
+        "EXTERNAL TABLES",
+        "FILE FORMATS",
+        "FUNCTIONS",
+        "MATERIALIZED VIEWS",
+        "PROCEDURES",
+        "SEQUENCES",
+        "STAGES",
+        "STREAMS",
+        "TABLES",
+        "TASKS",
+        "VIEWS",
+      ],
+      role
+    ),
+    "-- ALERT and POLICY are the features in Snowflake Enterprise Edition, you can skip those GRANTs if you are using standard edition.",
+    ...snowflakeObjectGrants(
+      [
+        "ALERTS",
+        "PASSWORD POLICIES",
+        "ROW ACCESS POLICIES",
+        "MASKING POLICIES",
+        "SESSION POLICIES",
+      ],
+      role
+    ),
+    "-- PIPE are not allowed to be bulk granted, you need to grant them one by one.",
+    `GRANT ALL PRIVILEGES ON PIPE {{PIPE_NAME}} IN DATABASE {{YOUR_DB_NAME}} TO ROLE ${role};`,
+  ].join("\n");
+
 function getGrantStatement(
   engine: Engine,
   dataSourceType: DataSourceType,
@@ -45,109 +127,20 @@ function getGrantStatement(
           return `CREATE USER ${DATASOURCE_ADMIN_USER_NAME}@'%' IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS';\n\nALTER USER '${DATASOURCE_ADMIN_USER_NAME}'@'%' REQUIRE SSL;\n\n${mysqlGrantStatement}`;
         }
         return `${createUserStatement}\n\n${mysqlGrantStatement}`;
+      case Engine.MARIADB:
+        return `${createUserStatement}\n\n${mysqlGrantStatement}`;
       case Engine.TIDB:
         return `${createUserStatement}\n\nGRANT ALTER, ALTER ROUTINE, CREATE, CREATE ROUTINE, CREATE VIEW, \nDELETE, DROP, EVENT, EXECUTE, INDEX, INSERT, PROCESS, REFERENCES, \nSELECT, SHOW DATABASES, SHOW VIEW, TRIGGER, UPDATE, USAGE, \nLOCK TABLES, REPLICATION CLIENT, REPLICATION SLAVE \nON *.* to ${DATASOURCE_ADMIN_USER_NAME}@'%';`;
-      case Engine.MARIADB:
-        return `${createUserStatement}\n\nGRANT ALTER, ALTER ROUTINE, CREATE, CREATE ROUTINE, CREATE VIEW, \nDELETE, DROP, EVENT, EXECUTE, INDEX, INSERT, PROCESS, REFERENCES, \nSELECT, SHOW DATABASES, SHOW VIEW, TRIGGER, UPDATE, USAGE, \nRELOAD, LOCK TABLES, REPLICATION CLIENT, REPLICATION SLAVE \nON *.* to ${DATASOURCE_ADMIN_USER_NAME}@'%';`;
       case Engine.OCEANBASE:
         return `${createUserStatement}\n\nGRANT ALTER, CREATE, CREATE VIEW, DELETE, DROP, INDEX, INSERT, \nPROCESS, SELECT, SHOW DATABASES, SHOW VIEW, UPDATE, USAGE, \nREPLICATION CLIENT, REPLICATION SLAVE \nON *.* to ${DATASOURCE_ADMIN_USER_NAME}@'%';`;
       case Engine.CLICKHOUSE:
         return `CREATE USER ${DATASOURCE_ADMIN_USER_NAME} IDENTIFIED BY 'YOUR_DB_PWD';\n\nGRANT ALL ON *.* TO ${DATASOURCE_ADMIN_USER_NAME} WITH GRANT OPTION;`;
       case Engine.SNOWFLAKE:
-        return [
-          "-- Option 1: grant ACCOUNTADMIN role",
-          "",
-          `CREATE OR REPLACE USER ${DATASOURCE_ADMIN_USER_NAME} PASSWORD = 'YOUR_DB_PWD'`,
-          'DEFAULT_ROLE = "ACCOUNTADMIN"',
-          "DEFAULT_WAREHOUSE = 'YOUR_COMPUTE_WAREHOUSE';",
-          "",
-          `GRANT ROLE "ACCOUNTADMIN" TO USER ${DATASOURCE_ADMIN_USER_NAME};`,
-          "",
-          "-- Option 2: grant more granular privileges",
-          "",
-          "CREATE OR REPLACE ROLE BYTEBASE;",
-          "",
-          "-- If using non-enterprise edition, the following commands may encounter error likes 'Unsupported feature GRANT/REVOKE APPLY TAG', you can skip those unsupported GRANTs.",
-          "-- Grant the least privileges required by Bytebase ",
-          "",
-          "GRANT CREATE DATABASE, EXECUTE TASK, IMPORT SHARE, APPLY MASKING POLICY, APPLY ROW ACCESS POLICY, APPLY TAG ON ACCOUNT TO ROLE BYTEBASE;",
-          "",
-          "GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE TO ROLE BYTEBASE;",
-          "",
-          'GRANT USAGE ON WAREHOUSE "YOUR_COMPUTE_WAREHOUSE" TO ROLE BYTEBASE;',
-          "",
-          "CREATE OR REPLACE USER BYTEBASE",
-          "  PASSWORD = 'YOUR_PWD'",
-          '  DEFAULT_ROLE = "BYTEBASE"',
-          '  DEFAULT_WAREHOUSE = "YOUR_COMPUTE_WAREHOUSE";',
-          "",
-          'GRANT ROLE "BYTEBASE" TO USER BYTEBASE;',
-          "",
-          'GRANT ROLE "BYTEBASE" TO ROLE SYSADMIN;',
-          "",
-          "-- For each database to be managed by Bytebase, you need to grant the following privileges",
-          "",
-          "GRANT ALL PRIVILEGES ON DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL SCHEMAS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE SCHEMAS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "-- Then, grant the required schema object privileges on the database to the Bytebase role",
-          "GRANT ALL PRIVILEGES ON ALL EVENT TABLES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE EVENT TABLES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL EXTERNAL TABLES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE EXTERNAL TABLES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL FILE FORMATS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE FILE FORMATS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE FUNCTIONS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL MATERIALIZED VIEWS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE MATERIALIZED VIEWS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL PROCEDURES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE PROCEDURES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL SEQUENCES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE SEQUENCES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL STAGES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE STAGES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL STREAMS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE STREAMS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL TABLES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE TABLES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL TASKS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE TASKS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL VIEWS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE VIEWS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "-- ALERT and POLICY are the features in Snowflake Enterprise Edition, you can skip those GRANTs if you are using standard edition.",
-          "GRANT ALL PRIVILEGES ON ALL ALERTS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE ALERTS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL PASSWORD POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE PASSWORD POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL ROW ACCESS POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE ROW ACCESS POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL MASKING POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE MASKING POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL SESSION POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "GRANT ALL PRIVILEGES ON FUTURE SESSION POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-          "",
-          "-- PIPE are not allowed to be bulk granted, you need to grant them one by one.",
-          "GRANT ALL PRIVILEGES ON PIPE {{PIPE_NAME}} IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE;",
-        ].join("\n");
+        return getSnowflakeGrantStatement(
+          DATASOURCE_ADMIN_USER_NAME,
+          "BYTEBASE",
+          "CREATE DATABASE, EXECUTE TASK, IMPORT SHARE, APPLY MASKING POLICY, APPLY ROW ACCESS POLICY, APPLY TAG ON ACCOUNT"
+        );
       case Engine.POSTGRES:
         if (
           authenticationType ===
@@ -164,14 +157,6 @@ function getGrantStatement(
         return `CREATE USER ${DATASOURCE_ADMIN_USER_NAME} WITH PASSWORD 'YOUR_DB_PWD' CREATEUSER CREATEDB;`;
       case Engine.MONGODB:
         return `use admin;\ndb.createUser({\n  user: "${DATASOURCE_ADMIN_USER_NAME}",\n  pwd: "YOUR_DB_PWD",\n  roles: [\n    {role: "readWriteAnyDatabase", db: "admin"},\n    {role: "dbAdminAnyDatabase", db: "admin"},\n    {role: "userAdminAnyDatabase", db: "admin"}\n  ]\n});`;
-      case Engine.SPANNER:
-        return "";
-      case Engine.BIGQUERY:
-        return "";
-      case Engine.DYNAMODB:
-        return "";
-      case Engine.COCKROACHDB:
-        return "";
       case Engine.REDIS:
         return `ACL SETUSER ${DATASOURCE_ADMIN_USER_NAME} on >YOUR_DB_PWD +@all &*`;
       case Engine.MSSQL:
@@ -180,18 +165,19 @@ function getGrantStatement(
         return `-- Run in the database Bytebase connects to.\n-- In a container database (CDB), that is the pluggable database, not the root.\nCREATE USER ${DATASOURCE_ADMIN_USER_NAME} IDENTIFIED BY "YOUR_DB_PWD";\nGRANT ALL PRIVILEGES TO ${DATASOURCE_ADMIN_USER_NAME};`;
     }
   } else {
-    const mysqlReadonlyStatement = `CREATE USER ${DATASOURCE_READONLY_USER_NAME}@'%' IDENTIFIED BY 'YOUR_DB_PWD';\n\nGRANT SELECT, SHOW DATABASES, SHOW VIEW, USAGE ON *.* to ${DATASOURCE_READONLY_USER_NAME}@'%';`;
+    const mysqlReadonlyGrant = `GRANT SELECT, SHOW DATABASES, SHOW VIEW, USAGE ON *.* to ${DATASOURCE_READONLY_USER_NAME}@'%';`;
+    const mysqlReadonlyStatement = `CREATE USER ${DATASOURCE_READONLY_USER_NAME}@'%' IDENTIFIED BY 'YOUR_DB_PWD';\n\n${mysqlReadonlyGrant}`;
     switch (engine) {
       case Engine.MYSQL:
         if (
           authenticationType ===
           DataSource_AuthenticationType.GOOGLE_CLOUD_SQL_IAM
         ) {
-          return `GRANT SELECT, SHOW DATABASES, SHOW VIEW, USAGE ON *.* to ${DATASOURCE_READONLY_USER_NAME}@'%';`;
+          return mysqlReadonlyGrant;
         } else if (
           authenticationType === DataSource_AuthenticationType.AWS_RDS_IAM
         ) {
-          return `CREATE USER ${DATASOURCE_READONLY_USER_NAME}@'%' IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS';\n\nALTER USER '${DATASOURCE_READONLY_USER_NAME}'@'%' REQUIRE SSL;\n\nGRANT SELECT, SHOW DATABASES, SHOW VIEW, USAGE ON *.* to ${DATASOURCE_READONLY_USER_NAME}@'%';`;
+          return `CREATE USER ${DATASOURCE_READONLY_USER_NAME}@'%' IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS';\n\nALTER USER '${DATASOURCE_READONLY_USER_NAME}'@'%' REQUIRE SSL;\n\n${mysqlReadonlyGrant}`;
         }
         return mysqlReadonlyStatement;
       case Engine.TIDB:
@@ -200,100 +186,11 @@ function getGrantStatement(
       case Engine.CLICKHOUSE:
         return `CREATE USER ${DATASOURCE_READONLY_USER_NAME} IDENTIFIED BY 'YOUR_DB_PWD';\n\nGRANT SHOW TABLES, SELECT ON database.* TO ${DATASOURCE_READONLY_USER_NAME};`;
       case Engine.SNOWFLAKE:
-        return [
-          "-- Option 1: grant ACCOUNTADMIN role",
-          "",
-          `CREATE OR REPLACE USER ${DATASOURCE_READONLY_USER_NAME} PASSWORD = 'YOUR_DB_PWD'`,
-          'DEFAULT_ROLE = "ACCOUNTADMIN"',
-          "DEFAULT_WAREHOUSE = 'YOUR_COMPUTE_WAREHOUSE';",
-          "",
-          `GRANT ROLE "ACCOUNTADMIN" TO USER ${DATASOURCE_READONLY_USER_NAME};`,
-          "",
-          "-- Option 2: grant more granular privileges",
-          "",
-          "CREATE OR REPLACE ROLE BYTEBASE_READER;",
-          "",
-          "-- If using non-enterprise edition, the following commands may encounter error likes 'Unsupported feature GRANT/REVOKE APPLY TAG', you can skip those unsupported GRANTs.",
-          "-- Grant the least privileges required by Bytebase ",
-          "",
-          "GRANT IMPORT SHARE TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE TO ROLE BYTEBASE_READER;",
-          "",
-          'GRANT USAGE ON WAREHOUSE "YOUR_COMPUTE_WAREHOUSE" TO ROLE BYTEBASE_READER;',
-          "",
-          "CREATE OR REPLACE USER BYTEBASE_READER",
-          "  PASSWORD = 'YOUR_PWD'",
-          '  DEFAULT_ROLE = "BYTEBASE_READER"',
-          '  DEFAULT_WAREHOUSE = "YOUR_COMPUTE_WAREHOUSE";',
-          "",
-          'GRANT ROLE "BYTEBASE_READER" TO USER BYTEBASE_READER;',
-          "",
-          'GRANT ROLE "BYTEBASE_READER" TO ROLE SYSADMIN;',
-          "",
-          "-- For each database to be managed by Bytebase, you need to grant the following privileges",
-          "",
-          "GRANT ALL PRIVILEGES ON DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL SCHEMAS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE SCHEMAS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "-- Then, grant the required schema object privileges on the database to the Bytebase role",
-          "GRANT ALL PRIVILEGES ON ALL EVENT TABLES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE EVENT TABLES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL EXTERNAL TABLES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE EXTERNAL TABLES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL FILE FORMATS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE FILE FORMATS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE FUNCTIONS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL MATERIALIZED VIEWS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE MATERIALIZED VIEWS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL PROCEDURES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE PROCEDURES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL SEQUENCES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE SEQUENCES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL STAGES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE STAGES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL STREAMS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE STREAMS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL TABLES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE TABLES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL TASKS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE TASKS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL VIEWS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE VIEWS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "-- ALERT and POLICY are the features in Snowflake Enterprise Edition, you can skip those GRANTs if you are using standard edition.",
-          "GRANT ALL PRIVILEGES ON ALL ALERTS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE ALERTS IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL PASSWORD POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE PASSWORD POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL ROW ACCESS POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE ROW ACCESS POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL MASKING POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE MASKING POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "GRANT ALL PRIVILEGES ON ALL SESSION POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "GRANT ALL PRIVILEGES ON FUTURE SESSION POLICIES IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-          "",
-          "-- PIPE are not allowed to be bulk granted, you need to grant them one by one.",
-          "GRANT ALL PRIVILEGES ON PIPE {{PIPE_NAME}} IN DATABASE {{YOUR_DB_NAME}} TO ROLE BYTEBASE_READER;",
-        ].join("\n");
+        return getSnowflakeGrantStatement(
+          DATASOURCE_READONLY_USER_NAME,
+          "BYTEBASE_READER",
+          "IMPORT SHARE"
+        );
       case Engine.POSTGRES:
         if (
           authenticationType ===
@@ -308,14 +205,6 @@ function getGrantStatement(
         return `CREATE USER ${DATASOURCE_READONLY_USER_NAME} WITH ENCRYPTED PASSWORD 'YOUR_DB_PWD';\n\nGRANT pg_read_all_data TO ${DATASOURCE_READONLY_USER_NAME};`;
       case Engine.MONGODB:
         return `use admin;\ndb.createUser({\n  user: "${DATASOURCE_READONLY_USER_NAME}",\n  pwd: passwordPrompt(),\n  roles: [\n    {role: "readAnyDatabase", db: "admin"}\n  ]\n});`;
-      case Engine.SPANNER:
-        return "";
-      case Engine.BIGQUERY:
-        return "";
-      case Engine.DYNAMODB:
-        return "";
-      case Engine.COCKROACHDB:
-        return "";
       case Engine.REDIS:
         return `ACL SETUSER ${DATASOURCE_READONLY_USER_NAME} on >YOUR_DB_PWD +@read &*`;
     }

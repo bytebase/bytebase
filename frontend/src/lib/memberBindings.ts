@@ -179,18 +179,6 @@ export interface ProjectRoleBindingGroup {
   bindings: Binding[];
 }
 
-export const getProjectRoleBindingKey = (
-  binding: Binding,
-  index: number
-): string => {
-  return [
-    binding.role,
-    binding.condition?.expression ?? "",
-    binding.condition?.description ?? "",
-    index,
-  ].join("::");
-};
-
 export const groupProjectRoleBindings = (
   bindings: Binding[]
 ): ProjectRoleBindingGroup[] => {

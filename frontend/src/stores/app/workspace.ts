@@ -193,7 +193,6 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
   };
 
   return {
-    serverInfoTs: 0,
     workspaceList: [],
     environmentList: [],
     settingsByName: {},
@@ -212,7 +211,6 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
           set({
             serverInfo: info,
             serverInfoRequest: undefined,
-            serverInfoTs: Date.now(),
           });
           return info;
         })
@@ -226,7 +224,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
 
     refreshServerInfo: async () => {
       const info = await actuatorServiceClientConnect.getActuatorInfo({});
-      set({ serverInfo: info, serverInfoTs: Date.now() });
+      set({ serverInfo: info });
       return info;
     },
 
@@ -738,7 +736,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
 
     fetchServerInfo: async () => {
       const info = await actuatorServiceClientConnect.getActuatorInfo({});
-      set({ serverInfo: info, serverInfoTs: Date.now() });
+      set({ serverInfo: info });
       return info;
     },
 

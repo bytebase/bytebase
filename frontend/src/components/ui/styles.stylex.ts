@@ -135,21 +135,6 @@ const controlGapStyles = stylex.create({
   },
 });
 
-const buttonGapStyles = stylex.create({
-  xs: {
-    columnGap: 4,
-  },
-  sm: {
-    columnGap: 4,
-  },
-  md: {
-    columnGap: 6,
-  },
-  lg: {
-    columnGap: 6,
-  },
-});
-
 const controlMultilinePaddingStyles = stylex.create({
   xs: {
     paddingBlock: 4,
@@ -179,10 +164,6 @@ export function controlSizeStyle(
     controlTextStyles[size],
     gap && controlGapStyles[size],
   ];
-}
-
-export function buttonGapStyle(size: ControlSize) {
-  return buttonGapStyles[size];
 }
 
 export function controlMinHeightStyle(
@@ -557,53 +538,10 @@ const rowSizeStyles = stylex.create({
   },
 });
 
-const listRowStyles = stylex.create({
-  base: {
-    textAlign: "start",
-    width: "100%",
-  },
-  icon: {
-    color: "rgb(var(--color-control-light))",
-    flexShrink: 0,
-    height: 16,
-    width: 16,
-  },
-  primaryText: {
-    color: "rgb(var(--color-control))",
-    minWidth: 0,
-  },
-  secondaryText: {
-    color: "rgb(var(--color-control-light))",
-    fontSize: 12,
-    lineHeight: "16px",
-    minWidth: 0,
-  },
-});
-
 export type RowSize = keyof typeof rowSizeStyles;
 
 export function menuRowStyle(size: RowSize = "sm") {
   return [rowBaseStyles.base, rowSizeStyles[size]];
-}
-
-export function listRowStyle(size: RowSize = "sm") {
-  return [rowBaseStyles.base, rowSizeStyles[size], listRowStyles.base];
-}
-
-export function listRowIconStyle() {
-  return listRowStyles.icon;
-}
-
-export function listRowPrimaryTextStyle() {
-  return listRowStyles.primaryText;
-}
-
-export function listRowSecondaryTextStyle() {
-  return listRowStyles.secondaryText;
-}
-
-export function interactiveRowStyle(size: RowSize = "sm") {
-  return listRowStyle(size);
 }
 
 const denseFormStyles = stylex.create({

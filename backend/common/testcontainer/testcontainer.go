@@ -37,10 +37,8 @@ type Container struct {
 	tlsCAPath string
 }
 
-func (c *Container) GetHost() string     { return c.host }
-func (c *Container) GetPort() string     { return c.port }
-func (c *Container) GetUsername() string { return c.username }
-func (c *Container) GetPassword() string { return c.password }
+func (c *Container) GetHost() string { return c.host }
+func (c *Container) GetPort() string { return c.port }
 
 // GetDB is the admin connection.
 func (c *Container) GetDB() *sql.DB { return c.db }

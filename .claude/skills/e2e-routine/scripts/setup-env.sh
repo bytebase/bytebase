@@ -21,8 +21,8 @@ set -u
 export DEBIAN_FRONTEND=noninteractive
 
 NODE_VERSION=24.18.1          # .github/workflows/ci.yml
-PNPM_VERSION=11.17.0          # frontend/package.json packageManager
-GO_VERSION=1.27.1             # go.mod
+PNPM_VERSION=12.23.0          # frontend/package.json packageManager
+GO_VERSION=1.27.4             # go.mod
 PLAYWRIGHT_VERSION=1.59.1     # frontend/package.json @playwright/test; the harness re-syncs the exact build on first run
 
 step() { printf '\n==> %s\n' "$*"; }

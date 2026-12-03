@@ -148,9 +148,6 @@ export const createPolicySlice: AppSliceCreator<PolicySlice> = (set, get) => {
     policyMapByName: {},
     policyRequests: {},
 
-    getPolicyByName: (name) =>
-      get().policyMapByName[replacePolicyTypeNameToLowerCase(name)],
-
     getOrFetchPolicyByName: async (name, refresh = false) =>
       (await fetchPolicy(name, refresh)) ?? undefined,
 

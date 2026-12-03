@@ -776,17 +776,6 @@ export const useOpenTabList = (): SQLEditorTab[] =>
     )
   );
 
-export const useTabById = (tabId: string): SQLEditorTab | undefined =>
-  useSQLEditorTabsStore((s) => s.tabsById.get(tabId));
-
-export const isSQLEditorTabClosable = (tab: SQLEditorTab): boolean => {
-  const open = getSQLEditorTabsState().openTmpTabList;
-  if (open.length > 1) return true;
-  if (tab.mode === "DATA_EXPLORER") return true;
-  if (open.length === 1) return !!tab.savedQuery;
-  return false;
-};
-
 /**
  * `true` when the current tab has no valid database connection.
  */

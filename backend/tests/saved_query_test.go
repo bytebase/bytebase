@@ -22,47 +22,14 @@ func TestListSavedQueries(t *testing.T) {
 
 	ownerToken := ctl.authInterceptor.token
 
-	otherProjectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Title:             "Saved Query Other Project",
-			AllowSelfApproval: true,
-		},
-		ProjectId: generateRandomString("saved-query-project"),
-	}))
-	a.NoError(err)
-	otherProject := otherProjectResp.Msg
-
-	otherEmail := fmt.Sprintf("saved-query-%s@example.com", generateRandomString("user"))
-	otherPassword := "1024bytebase"
-	otherUser, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
-		User: &v1pb.User{
-			Email:    otherEmail,
-			Password: otherPassword,
-			Title:    "Saved Query User",
-		},
-	}))
-	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, otherUser.Msg.Workspace, fmt.Sprintf("user:%s", otherEmail), "roles/workspaceMember")
-	a.NoError(err)
+	otherProject := ctl.createTestProject(ctx, t, "saved-query-project")
 
 	// Creating a saved query now takes bb.savedQueries.create on the parent
 	// project, which workspaceMember does not carry -- a workspace role would
 	// grant it in every project. The scenario needs this user to own a saved
 	// query in ctl.project, so give them a role there.
-	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
-		Resource: ctl.project.Name,
-	}))
-	a.NoError(err)
-	policy := policyResp.Msg
-	policy.Bindings = append(policy.Bindings, &v1pb.Binding{
-		Role:    "roles/sqlEditorUser",
-		Members: []string{fmt.Sprintf("user:%s", otherEmail)},
-	})
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
-		Resource: ctl.project.Name,
-		Policy:   policy,
-	}))
-	a.NoError(err)
+	other := provisionApprover(ctx, t, ctl, ctl.project, generateRandomString("other"), "roles/sqlEditorUser")
+	otherEmail, otherPassword := other.Email, other.Password
 
 	createSavedQuery := func(title, parent string) *v1pb.SavedQuery {
 		resp, err := ctl.savedQueryServiceClient.CreateSavedQuery(ctx, connect.NewRequest(&v1pb.CreateSavedQueryRequest{
@@ -103,7 +70,7 @@ func TestListSavedQueries(t *testing.T) {
 		RoleId: roleID,
 	}))
 	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, otherUser.Msg.Workspace, fmt.Sprintf("user:%s", otherEmail), fmt.Sprintf("roles/%s", roleID))
+	_, err = ctl.addMemberToWorkspaceIAM(ctx, getCurrentWorkspace(ctx, t, ctl), fmt.Sprintf("user:%s", otherEmail), fmt.Sprintf("roles/%s", roleID))
 	a.NoError(err)
 
 	ctl.authInterceptor.token = loginResp.Msg.Token
@@ -512,32 +479,8 @@ func TestSearchSavedQueryFoldersReturnsCallerFolders(t *testing.T) {
 	createSavedQuery("owner-second", "owner-second")
 	createSavedQuery("unfiled", "")
 
-	otherEmail := fmt.Sprintf("saved-query-folder-%s@example.com", generateRandomString("user"))
-	otherPassword := "1024bytebase"
-	otherUser, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
-		User: &v1pb.User{
-			Email:    otherEmail,
-			Password: otherPassword,
-			Title:    "Saved Query Folder User",
-		},
-	}))
-	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, otherUser.Msg.Workspace, fmt.Sprintf("user:%s", otherEmail), "roles/workspaceMember")
-	a.NoError(err)
-	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
-		Resource: ctl.project.Name,
-	}))
-	a.NoError(err)
-	policy := policyResp.Msg
-	policy.Bindings = append(policy.Bindings, &v1pb.Binding{
-		Role:    "roles/sqlEditorUser",
-		Members: []string{fmt.Sprintf("user:%s", otherEmail)},
-	})
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
-		Resource: ctl.project.Name,
-		Policy:   policy,
-	}))
-	a.NoError(err)
+	other := provisionApprover(ctx, t, ctl, ctl.project, generateRandomString("other"), "roles/sqlEditorUser")
+	otherEmail, otherPassword := other.Email, other.Password
 
 	loginResp, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
 		Email:    otherEmail,
@@ -628,32 +571,8 @@ func TestGetSavedQueryHidesUnreadableRows(t *testing.T) {
 	}))
 	a.NoError(err)
 
-	otherEmail := fmt.Sprintf("saved-query-probe-%s@example.com", generateRandomString("user"))
-	const otherPassword = "1024bytebase"
-	otherUser, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
-		User: &v1pb.User{
-			Email:    otherEmail,
-			Password: otherPassword,
-			Title:    "Saved Query Probe User",
-		},
-	}))
-	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, otherUser.Msg.Workspace, fmt.Sprintf("user:%s", otherEmail), "roles/workspaceMember")
-	a.NoError(err)
-	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
-		Resource: ctl.project.Name,
-	}))
-	a.NoError(err)
-	policy := policyResp.Msg
-	policy.Bindings = append(policy.Bindings, &v1pb.Binding{
-		Role:    "roles/sqlEditorUser",
-		Members: []string{fmt.Sprintf("user:%s", otherEmail)},
-	})
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
-		Resource: ctl.project.Name,
-		Policy:   policy,
-	}))
-	a.NoError(err)
+	other := provisionApprover(ctx, t, ctl, ctl.project, generateRandomString("other"), "roles/sqlEditorUser")
+	otherEmail, otherPassword := other.Email, other.Password
 
 	loginResp, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
 		Email:    otherEmail,
@@ -744,25 +663,16 @@ func TestCreateSavedQueryRejectsArchivedProject(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startProject(ctx, t)
 
-	projectID := generateRandomString("sq-archived")
-	projectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Name:  fmt.Sprintf("projects/%s", projectID),
-			Title: projectID,
-		},
-		ProjectId: projectID,
-	}))
-	a.NoError(err)
-
-	_, err = ctl.projectServiceClient.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{
-		Name: projectResp.Msg.Name,
+	project := ctl.createTestProject(ctx, t, "sq-archived")
+	_, err := ctl.projectServiceClient.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{
+		Name: project.Name,
 	}))
 	a.NoError(err)
 
 	// Resource resolution returns archived projects, so reject them before the
 	// store write.
 	_, err = ctl.savedQueryServiceClient.CreateSavedQuery(ctx, connect.NewRequest(&v1pb.CreateSavedQueryRequest{
-		Parent: projectResp.Msg.Name,
+		Parent: project.Name,
 		SavedQuery: &v1pb.SavedQuery{
 			Title:   "into an archived project",
 			Content: []byte("SELECT 1;"),
@@ -828,35 +738,10 @@ func TestSavedQuerySharing(t *testing.T) {
 
 	ownerToken := ctl.authInterceptor.token
 
-	granteeEmail := fmt.Sprintf("saved-query-grantee-%s@example.com", generateRandomString("user"))
-	granteePassword := "1024bytebase"
-	grantee, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
-		User: &v1pb.User{
-			Email:    granteeEmail,
-			Password: granteePassword,
-			Title:    "Saved Query Grantee",
-		},
-	}))
-	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, grantee.Msg.Workspace, fmt.Sprintf("user:%s", granteeEmail), "roles/workspaceMember")
-	a.NoError(err)
-
 	// The grantee needs the project's saved-query surface to discover anything;
 	// the binding is what carries content access on top of it.
-	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
-		Resource: ctl.project.Name,
-	}))
-	a.NoError(err)
-	projectPolicy := policyResp.Msg
-	projectPolicy.Bindings = append(projectPolicy.Bindings, &v1pb.Binding{
-		Role:    "roles/sqlEditorUser",
-		Members: []string{fmt.Sprintf("user:%s", granteeEmail)},
-	})
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
-		Resource: ctl.project.Name,
-		Policy:   projectPolicy,
-	}))
-	a.NoError(err)
+	grantee := provisionApprover(ctx, t, ctl, ctl.project, generateRandomString("grantee"), "roles/sqlEditorUser")
+	granteeEmail, granteePassword := grantee.Email, grantee.Password
 
 	createResp, err := ctl.savedQueryServiceClient.CreateSavedQuery(ctx, connect.NewRequest(&v1pb.CreateSavedQueryRequest{
 		Parent: ctl.project.Name,

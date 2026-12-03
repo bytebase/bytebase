@@ -2,109 +2,254 @@ package drivers
 
 import (
 	"context"
-	"strings"
+	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+	dorisdriver "github.com/bytebase/omni/doris/driver"
 	odriver "github.com/bytebase/omni/driver"
+	mariadbdriver "github.com/bytebase/omni/mariadb/driver"
+	metadatapb "github.com/bytebase/omni/metadata"
+	mysqldriver "github.com/bytebase/omni/mysql/driver"
+	oceanbasedriver "github.com/bytebase/omni/oceanbase/driver"
+	starrocksdriver "github.com/bytebase/omni/starrocks/driver"
+	tidbdriver "github.com/bytebase/omni/tidb/driver"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
-type estimatingTestDriver struct{}
+func TestOpenRoutesToTheEngineDriver(t *testing.T) {
+	ctx := context.Background()
+	for engine, want := range map[storepb.Engine]odriver.Driver{
+		storepb.Engine_MYSQL:     (*mysqldriver.Driver)(nil),
+		storepb.Engine_MARIADB:   (*mariadbdriver.Driver)(nil),
+		storepb.Engine_OCEANBASE: (*oceanbasedriver.Driver)(nil),
+		storepb.Engine_TIDB:      (*tidbdriver.Driver)(nil),
+		storepb.Engine_DORIS:     (*dorisdriver.Driver)(nil),
+		storepb.Engine_STARROCKS: (*starrocksdriver.Driver)(nil),
+	} {
+		config := testConnection()
+		config.DataSource.ExtraConnectionParameters = nil
+		opened, err := newDriver(specs[engine]).Open(ctx, engine, config)
+		require.NoError(t, err)
+		require.IsType(t, want, opened.(*Driver).Driver)
+		require.NoError(t, opened.Close(ctx))
+	}
+}
 
-func (estimatingTestDriver) Ping(context.Context) error { return nil }
-func (estimatingTestDriver) Close() error               { return nil }
-func (estimatingTestDriver) CountAffectedRows(context.Context, string) (int64, error) {
-	return 3, nil
+func TestOpenClosesWhatConfigAcquired(t *testing.T) {
+	ctx := context.Background()
+	closed := 0
+	s := spec{
+		config: func(_ context.Context, d *Driver, _ db.ConnectionConfig) (odriver.Config, error) {
+			d.closers = append(d.closers, func() error { closed++; return nil })
+			return odriver.Config{}, nil
+		},
+		open: func(context.Context, odriver.Config, db.ConnectionConfig) (odriver.Driver, error) {
+			return nil, errors.New("open failed")
+		},
+	}
+	_, err := newDriver(s).Open(ctx, storepb.Engine_POSTGRES, db.ConnectionConfig{})
+	require.EqualError(t, err, "open failed")
+	require.Equal(t, 1, closed)
+
+	fake, session := &fakeDriver{}, &fakeSession{}
+	s.open = func(context.Context, odriver.Config, db.ConnectionConfig) (odriver.Driver, error) { return fake, nil }
+	opened, err := newDriver(s).Open(ctx, storepb.Engine_POSTGRES, db.ConnectionConfig{})
+	require.NoError(t, err)
+	opened.(*Driver).session = session
+	require.NoError(t, opened.Close(ctx))
+	require.True(t, session.closed)
+	require.True(t, fake.closed)
+	require.Equal(t, 2, closed)
+}
+
+type capableDriver struct{ fakeDriver }
+
+func (*capableDriver) CountAffectedRows(context.Context, string) (int64, error) { return 3, nil }
+func (*capableDriver) Probe(context.Context, string, odriver.ProbeOptions) (*odriver.Result, error) {
+	return &odriver.Result{}, nil
+}
+func (*capableDriver) OwnsPrivateDatabaseLink(context.Context) (bool, error) { return true, nil }
+func (*capableDriver) Activity(context.Context, string) (*odriver.Activity, error) {
+	started := time.Date(2026, 3, 4, 5, 0, 0, 0, time.UTC)
+	state := "active"
+	return &odriver.Activity{
+		Session:          &odriver.BackendSession{PID: "100", BlockedByPIDs: []string{"50"}, State: &state, BackendStart: &started},
+		BlockingSessions: []*odriver.BackendSession{{PID: "50"}},
+	}, nil
 }
 
 func TestDriverCapabilities(t *testing.T) {
-	plain := &Driver{OmniAdapter: util.OmniAdapter{Driver: estimatingTestDriver{}}}
+	ctx := context.Background()
+	plain := fakeOmni(spec{}, &fakeDriver{})
 	require.Nil(t, db.ProberOf(plain))
 	_, ok := db.As[db.TaskRunSessionReader](plain)
 	require.False(t, ok)
-	estimator, ok := db.As[db.RowEstimator](plain)
-	require.True(t, ok)
-	rows, err := estimator.CountAffectedRows(context.Background(), "DELETE FROM t")
-	require.NoError(t, err)
-	require.Equal(t, int64(3), rows)
+	_, err := fakeOmni(spec{}, struct{ odriver.Driver }{}).Execute(ctx, "SELECT 1", db.ExecuteOptions{})
+	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
 
-	probing := &Driver{
-		spec:        spec{probe: func(*Driver) util.OmniProbeOptions { return util.OmniProbeOptions{} }},
-		OmniAdapter: util.OmniAdapter{Driver: estimatingTestDriver{}},
-	}
-	prober := db.ProberOf(probing)
+	capable := fakeOmni(spec{}, &capableDriver{})
+	prober := db.ProberOf(capable)
 	require.NotNil(t, prober)
 	// The advisor asks the probe it holds for the driver's other capabilities.
 	_, ok = db.As[db.RowEstimator](prober)
 	require.True(t, ok)
+	_, ok = db.As[odriver.PrivateDatabaseLinkOwner](capable)
+	require.True(t, ok)
+
+	reader, ok := db.As[db.TaskRunSessionReader](capable)
+	require.True(t, ok)
+	activity, err := reader.TaskRunSession(ctx, "bytebase-taskrun-42")
+	require.NoError(t, err)
+	session := activity.GetPostgres().GetSession()
+	require.Equal(t, "100", session.GetPid())
+	require.Equal(t, []string{"50"}, session.GetBlockedByPids())
+	require.Equal(t, "active", session.GetState())
+	require.Equal(t, int64(1772600400), session.GetBackendStart().GetSeconds())
+	require.Nil(t, session.GetQueryStart())
+	require.Empty(t, activity.GetPostgres().GetBlockedSessions())
+	require.Equal(t, "50", activity.GetPostgres().GetBlockingSessions()[0].GetPid())
 }
 
-// locatingExecutor reports each of its statements at the byte range where it
-// occurs in the script it is handed, as the contract's Command does.
-type locatingExecutor struct {
-	statements []string
-	script     string
+// checkedSession survives the errors usable accepts.
+type checkedSession struct {
+	fakeSession
+	usable func(err error) bool
 }
 
-func (*locatingExecutor) Ping(context.Context) error { return nil }
-func (*locatingExecutor) Close() error               { return nil }
-
-func (e *locatingExecutor) Execute(_ context.Context, script string, opts odriver.ExecuteOptions) (int64, error) {
-	e.script = script
-	cursor := 0
-	for _, statement := range e.statements {
-		start := cursor + strings.Index(script[cursor:], statement)
-		cursor = start + len(statement)
-		opts.Log.CommandExecute(odriver.Command{Text: statement, ByteStart: start, ByteEnd: cursor})
-		opts.Log.CommandResponse(1, []int64{1}, nil)
-	}
-	return int64(len(e.statements)), nil
+func (s *checkedSession) Usable(_ context.Context, _ []*odriver.Result, err error) bool {
+	return s.usable(err)
 }
 
-func TestExecuteLogsCommandRangesInTheSheet(t *testing.T) {
-	statements := []string{
-		"CREATE TABLE t (id INT, name VARCHAR(20))",
-		"INSERT INTO t VALUES (1, '你好🙂')",
-		"UPDATE t SET name = 'ü' WHERE id = 1",
-	}
-	sheets := map[string]string{
-		"no directive":                  "CREATE TABLE t (id INT, name VARCHAR(20));\nINSERT INTO t VALUES (1, '你好🙂');\nUPDATE t SET name = 'ü' WHERE id = 1;",
-		"txn-mode":                      "-- txn-mode = off\nCREATE TABLE t (id INT, name VARCHAR(20));\nINSERT INTO t VALUES (1, '你好🙂');\nUPDATE t SET name = 'ü' WHERE id = 1;",
-		"both, CRLF":                    "-- txn-mode = on\r\n-- txn-isolation = READ COMMITTED\r\nCREATE TABLE t (id INT, name VARCHAR(20));\r\nINSERT INTO t VALUES (1, '你好🙂');\r\nUPDATE t SET name = 'ü' WHERE id = 1;\r\n",
-		"kept comments":                 "-- 变更说明\n-- txn-mode = off\n\n-- 第二行\n-- txn-isolation = SERIALIZABLE\n\n  CREATE TABLE t (id INT, name VARCHAR(20));\n\tINSERT INTO t VALUES (1, '你好🙂');\n UPDATE t SET name = 'ü' WHERE id = 1;  \n\n",
-		"byte order mark":               "\uFEFF-- txn-mode = off\r\n-- 说明\r\nCREATE TABLE t (id INT, name VARCHAR(20));\r\nINSERT INTO t VALUES (1, '你好🙂');\r\nUPDATE t SET name = 'ü' WHERE id = 1;",
-		"byte order mark, no directive": "\uFEFFCREATE TABLE t (id INT, name VARCHAR(20));\nINSERT INTO t VALUES (1, '你好🙂');\nUPDATE t SET name = 'ü' WHERE id = 1;",
-		"leading blanks":                "\n\n  -- txn-mode = off  \n\nCREATE TABLE t (id INT, name VARCHAR(20)); INSERT INTO t VALUES (1, '你好🙂'); UPDATE t SET name = 'ü' WHERE id = 1;",
-	}
-	for engine, s := range specs {
-		for name, sheet := range sheets {
-			t.Run(engine.String()+"/"+name, func(t *testing.T) {
-				executor := &locatingExecutor{statements: statements}
-				d := &Driver{spec: s, OmniAdapter: util.OmniAdapter{Driver: executor}}
-				var got []string
-				_, err := d.Execute(context.Background(), sheet, db.ExecuteOptions{
-					CreateTaskRunLog: func(_ time.Time, entry *storepb.TaskRunLog) error {
-						if r := entry.GetCommandExecute().GetRange(); r != nil {
-							got = append(got, strings.TrimSuffix(sheet[r.GetStart():r.GetEnd()], ";"))
-						}
-						return nil
-					},
-				})
-				require.NoError(t, err)
-				require.False(t, strings.HasPrefix(executor.script, base.ByteOrderMark), "the server must not receive the byte order mark")
-				if engine == storepb.Engine_SPANNER {
-					// Spanner logs no commands.
-					require.Empty(t, got)
-					return
-				}
-				require.Equal(t, statements, got)
-			})
+func TestQuerySession(t *testing.T) {
+	ctx := context.Background()
+	failed := errors.New("failed")
+
+	t.Run("one session serves serialized queries", func(t *testing.T) {
+		var running, overlapped atomic.Int32
+		session := &fakeSession{queryFn: func(context.Context, string) ([]*odriver.Result, error) {
+			if running.Add(1) > 1 {
+				overlapped.Add(1)
+			}
+			time.Sleep(time.Millisecond)
+			running.Add(-1)
+			return nil, nil
+		}}
+		fake := &fakeDriver{sessions: []*fakeSession{session}}
+		d := fakeOmni(spec{}, fake)
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() { _, _ = d.QueryConn(ctx, "SELECT 1", db.QueryContext{}) })
 		}
+		wg.Wait()
+		require.Equal(t, 1, fake.opened)
+		require.Zero(t, overlapped.Load())
+		require.False(t, session.closed)
+	})
+
+	t.Run("a failed query drops the session and answers no results", func(t *testing.T) {
+		session := &fakeSession{queryFn: func(context.Context, string) ([]*odriver.Result, error) {
+			return []*odriver.Result{{Statement: "SELECT 1"}}, failed
+		}}
+		fake := &fakeDriver{sessions: []*fakeSession{session}}
+		d := fakeOmni(spec{}, fake)
+		results, err := d.QueryConn(ctx, "SELECT 1", db.QueryContext{})
+		require.ErrorIs(t, err, failed)
+		require.Nil(t, results)
+		require.True(t, session.closed)
+		_, err = d.QueryConn(ctx, "SELECT 1", db.QueryContext{})
+		require.NoError(t, err)
+		require.Equal(t, 2, fake.opened)
+	})
+
+	t.Run("a session that can tell decides", func(t *testing.T) {
+		session := &checkedSession{usable: func(err error) bool { return err != nil }}
+		session.queryFn = func(context.Context, string) ([]*odriver.Result, error) { return nil, failed }
+		d := fakeOmni(spec{}, &fakeDriver{})
+		d.session = session
+		_, err := d.QueryConn(ctx, "SELECT 1", db.QueryContext{})
+		require.ErrorIs(t, err, failed)
+		require.Same(t, session, d.session)
+		session.queryFn = nil
+		_, err = d.QueryConn(ctx, "SELECT 1", db.QueryContext{})
+		require.NoError(t, err)
+		require.True(t, session.closed)
+		require.Nil(t, d.session)
+	})
+
+	t.Run("a context that ended drops the session", func(t *testing.T) {
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		session := &checkedSession{usable: func(error) bool { return true }}
+		d := fakeOmni(spec{}, &fakeDriver{})
+		d.session = session
+		_, err := d.QueryConn(canceled, "SELECT 1", db.QueryContext{})
+		require.NoError(t, err)
+		require.True(t, session.closed)
+		require.Nil(t, d.session)
+	})
+
+	t.Run("an ephemeral session serves one query", func(t *testing.T) {
+		session := &fakeSession{}
+		d := fakeOmni(spec{ephemeral: true}, &fakeDriver{sessions: []*fakeSession{session}})
+		_, err := d.QueryConn(ctx, "SELECT 1", db.QueryContext{})
+		require.NoError(t, err)
+		require.True(t, session.closed)
+		require.Nil(t, d.session)
+	})
+
+	t.Run("an open failure is the call's", func(t *testing.T) {
+		_, err := fakeOmni(spec{}, &fakeDriver{sessionErr: failed}).QueryConn(ctx, "SELECT 1", db.QueryContext{})
+		require.ErrorIs(t, err, failed)
+	})
+
+	// A statement of these engines may change its session's state, so what one
+	// query sets must not reach the next.
+	for engine, s := range specs {
+		require.Equal(t, engine == storepb.Engine_HIVE || engine == storepb.Engine_REDIS, s.ephemeral, engine)
 	}
+}
+
+type syncingDriver struct{ fakeDriver }
+
+func (*syncingDriver) SyncInstance(context.Context) (*odriver.Instance, error) {
+	limit, until, attribute := int32(10), "2030-01-01", "SUPERUSER"
+	return &odriver.Instance{
+		Version:                    "8.0.0",
+		LowerCaseTableNames:        1,
+		CaseSensitiveDatabaseNames: true,
+		Databases:                  []*metadatapb.DatabaseSchemaMetadata{{Name: "app"}},
+		Roles:                      []*odriver.Role{{Name: "admin", ConnectionLimit: &limit, ValidUntil: &until, Attribute: &attribute}},
+	}, nil
+}
+
+func (*syncingDriver) SyncDatabase(context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
+	return nil, odriver.ErrNotFound
+}
+
+func TestSync(t *testing.T) {
+	ctx := context.Background()
+	d := fakeOmni(spec{}, &syncingDriver{})
+	instance, err := d.SyncInstance(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "8.0.0", instance.Version)
+	require.Equal(t, "app", instance.Databases[0].Name)
+	require.Equal(t, int32(1), instance.Metadata.GetMysqlLowerCaseTableNames())
+	require.True(t, instance.Metadata.GetCaseSensitiveDatabaseNames())
+	role := instance.Metadata.GetRoles()[0]
+	require.Equal(t, "admin", role.GetName())
+	require.Equal(t, int32(10), role.GetConnectionLimit())
+	require.Equal(t, "2030-01-01", role.GetValidUntil())
+	require.Equal(t, "SUPERUSER", role.GetAttribute())
+
+	_, err = d.SyncDBSchema(ctx)
+	require.ErrorIs(t, err, odriver.ErrNotFound)
+	// A driver that renders no DDL dumps nothing.
+	require.NoError(t, d.Dump(ctx, nil, nil))
 }

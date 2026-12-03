@@ -194,10 +194,7 @@ func TestForbiddenClassMembership(t *testing.T) {
 // fail.
 
 // The serving table this lint holds the classification against is
-// mcpServingClasses, the one the gate evaluates — not a copy. 1b-1 declared it
-// here as a specification with a note that the gate PR had to lift it into the
-// code, because two copies would let this lint stay green while the runtime
-// rules drifted away from it. This is that lift.
+// auth.MCPServingClasses, the one the gate evaluates.
 
 // checkEveryMethodIsClassified is the clause that ends the whack-a-mole. A new
 // RPC arrives unannotated, which is UNSPECIFIED, which fails the build — so it
@@ -253,7 +250,7 @@ func checkReasonsMatchTheClass(rows []mcpClassification, wording map[v1pb.MCPDen
 }
 
 // mcpDeniedClasses is the other half of the same decision: the classes no mode
-// serves. Held against mcpServingClasses (mcp_gate.go) below.
+// serves. Held against auth.MCPServingClasses below.
 var mcpDeniedClasses = []v1pb.MCPMethodClass{v1pb.MCPMethodClass_FORBIDDEN, v1pb.MCPMethodClass_EXCLUDED}
 
 // checkEveryClassHasAServingDecision proves that "no method is both denied and
@@ -367,7 +364,7 @@ func TestLintEveryClassHasAServingDecision(t *testing.T) {
 	t.Parallel()
 	classes, modes := mcpEnums(t)
 	require.Empty(t, checkEveryClassHasAServingDecision(
-		mcpClassificationsFromDescriptors(t), mcpServingClasses, mcpDeniedClasses, classes, modes))
+		mcpClassificationsFromDescriptors(t), auth.MCPServingClasses(), mcpDeniedClasses, classes, modes))
 }
 
 // TestLintRefusedClassesMatchTheServingTable is what lets a second package
@@ -380,7 +377,7 @@ func TestLintEveryClassHasAServingDecision(t *testing.T) {
 func TestLintRefusedClassesMatchTheServingTable(t *testing.T) {
 	t.Parallel()
 	served := map[v1pb.MCPMethodClass]bool{}
-	for _, classes := range mcpServingClasses {
+	for _, classes := range auth.MCPServingClasses() {
 		for _, class := range classes {
 			served[class] = true
 		}
@@ -405,7 +402,7 @@ func TestLintCeilingAdmissionMatchesTheServingTable(t *testing.T) {
 	for i := range values.Len() {
 		capability := storepb.MCPSetting_Capability(values.Get(i).Number())
 		verdict := auth.ClassifyMCPCeiling(&storepb.MCPSetting{Capability: capability}, nil)
-		require.Equal(t, len(mcpServingClasses[capability]) > 0, verdict == auth.MCPCeilingServes,
+		require.Equal(t, len(auth.MCPServingClasses()[capability]) > 0, verdict == auth.MCPCeilingServes,
 			"%v: the serving table and auth.ClassifyMCPCeiling disagree about whether this ceiling serves anything", capability)
 	}
 	// A stored number no release ever wrote is refused too, and it cannot come
@@ -554,7 +551,7 @@ func TestLintClausesFireWhenBroken(t *testing.T) {
 	t.Run("a row carrying an undecided class fails", func(t *testing.T) {
 		rows := []mcpClassification{{procedure: "/p", class: v1pb.MCPMethodClass(9999)}}
 		require.Equal(t, []string{"/p: carries 9999, which has no serving decision"},
-			checkEveryClassHasAServingDecision(rows, mcpServingClasses, mcpDeniedClasses, classes, modes))
+			checkEveryClassHasAServingDecision(rows, auth.MCPServingClasses(), mcpDeniedClasses, classes, modes))
 	})
 }
 

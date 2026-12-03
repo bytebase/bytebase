@@ -42,20 +42,11 @@ type LogWriter interface {
 // RecordOutOfBandAudit writes a row for a refusal no interceptor sees, and
 // mirrors it to stdout when that is enabled.
 //
-// It stamps the severity itself. Every caller records a policy refusal, which
-// the audit interceptor stamps WARNING when it makes the same call inside a
-// connect chain, and a compliance reader filters on that field alone. Setting
-// it here rather than at each door keeps a new door from answering INFO for a
-// refusal the gate calls WARNING. A caller that needs to record something other
-// than a refusal needs its own writer, not an argument here.
-//
 // Best effort by design: an audit row that cannot be written must never turn a
 // refusal into an admission, so the caller gets no error to act on. The stdout
 // mirror does NOT depend on the insert — a metadata-database failure is when
 // losing the row from both surfaces would matter most.
 func RecordOutOfBandAudit(ctx context.Context, writer LogWriter, mirrorToStdout bool, workspace string, row *storepb.AuditLog) {
-	row.Severity = storepb.AuditLog_WARNING
-
 	// WithoutCancel so the row survives a client hanging up on its own refusal,
 	// bounded because WithoutCancel drops the request deadline too. Every
 	// caller writes on the synchronous path of a refusal already decided, so an
@@ -65,12 +56,26 @@ func RecordOutOfBandAudit(ctx context.Context, writer LogWriter, mirrorToStdout 
 
 	// Before the insert, not after: the stream is the surface that still works
 	// when the metadata database does not, so it must not queue behind it.
-	if mirrorToStdout {
-		LogAuditToStdout(ctx, row)
-	}
+	StreamRefusal(ctx, mirrorToStdout, row)
 	if err := writer.CreateAuditLog(ctx, workspace, row); err != nil {
 		slog.Warn("failed to record a policy denial",
 			slog.String("workspace", workspace), slog.String("method", row.GetMethod()), log.BBError(err))
+	}
+}
+
+// StreamRefusal streams a refusal no interceptor sees, when stdout audit is on,
+// and stores nothing.
+//
+// It stamps the severity itself. Every caller records a policy refusal, which
+// the audit interceptor stamps WARNING when it makes the same call inside a
+// connect chain, and a compliance reader filters on that field alone. Setting
+// it here rather than at each door keeps a new door from answering INFO for a
+// refusal the gate calls WARNING. A caller that needs to record something other
+// than a refusal needs its own writer, not an argument here.
+func StreamRefusal(ctx context.Context, stdoutOn bool, row *storepb.AuditLog) {
+	row.Severity = storepb.AuditLog_WARNING
+	if stdoutOn {
+		LogAuditToStdout(ctx, row)
 	}
 }
 
@@ -90,8 +95,9 @@ const maxAuditPayloadChars = 102400
 //
 // Every writer in the server process calls this when stdout audit is enabled,
 // so the stream carries every stored row. It also carries the v1 calls a
-// permission check refused. The recovery CLI (component/recovery) is the
-// exception — it writes without a profile to read the flag from.
+// permission check refused and the writes an MCP tool refused on the ceiling.
+// The recovery CLI (component/recovery) is the exception — it writes without a
+// profile to read the flag from.
 func LogAuditToStdout(ctx context.Context, p *storepb.AuditLog) {
 	attrs := []slog.Attr{
 		slog.String("log_type", "audit"),

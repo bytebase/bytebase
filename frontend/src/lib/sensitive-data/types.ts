@@ -60,6 +60,4 @@ export interface ExemptionMember {
   member: string;
   grants: ExemptionGrant[];
   databaseNames: string[];
-  neverExpires: boolean;
-  nearestExpiration?: number;
 }

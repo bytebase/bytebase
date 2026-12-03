@@ -290,11 +290,11 @@ func TestPlanSpecsUpdateResetsApprovalAndChangesLastPlanEditor(t *testing.T) {
 	require.False(t, first.Approved)
 
 	newEditor := "reviewer2@example.com"
-	updated, err := workflow.UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+	updated, err := workflow.UpdatePlan(ctx, UpdatePlanInput{
 		Workspace:      "default",
 		ProjectID:      "project-a",
 		PlanUID:        plan.UID,
-		Specs:          proto.CloneOf(plan.Config).GetSpecs(),
+		Specs:          new(proto.CloneOf(plan.Config).GetSpecs()),
 		LastPlanEditor: &newEditor,
 	})
 	require.NoError(t, err)
@@ -517,11 +517,11 @@ func TestPlanUpdateMakesPendingApprovalActionStale(t *testing.T) {
 	}()
 	<-proposalReady
 
-	planResult, err := workflow.UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+	planResult, err := workflow.UpdatePlan(ctx, UpdatePlanInput{
 		Workspace: "default",
 		ProjectID: "project-a",
 		PlanUID:   plan.UID,
-		Specs:     []*storepb.PlanConfig_Spec{{Id: "new"}},
+		Specs:     &[]*storepb.PlanConfig_Spec{{Id: "new"}},
 	})
 	require.NoError(t, err)
 	require.True(t, planResult.ApprovalReset)
@@ -559,16 +559,16 @@ func TestApprovalStartedDuringPlanUpdateCannotUseStaleEditorState(t *testing.T) 
 
 	newEditor := "reviewer@example.com"
 	type planOutcome struct {
-		result *UpdatePlanSpecsResult
+		result *UpdatePlanResult
 		err    error
 	}
 	planDone := make(chan planOutcome, 1)
 	go func() {
-		result, err := workflow.UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+		result, err := workflow.UpdatePlan(ctx, UpdatePlanInput{
 			Workspace:      "default",
 			ProjectID:      "project-a",
 			PlanUID:        plan.UID,
-			Specs:          []*storepb.PlanConfig_Spec{{Id: "new"}},
+			Specs:          &[]*storepb.PlanConfig_Spec{{Id: "new"}},
 			LastPlanEditor: &newEditor,
 		})
 		planDone <- planOutcome{result: result, err: err}
@@ -597,7 +597,7 @@ func TestApprovalStartedDuringPlanUpdateCannotUseStaleEditorState(t *testing.T) 
 	}
 	close(releasePlan)
 
-	var updated *UpdatePlanSpecsResult
+	var updated *UpdatePlanResult
 	select {
 	case outcome := <-planDone:
 		require.NoError(t, outcome.err)
@@ -667,11 +667,11 @@ func TestUpdatePlanResetsLinkedIssueApprovalAtomically(t *testing.T) {
 	require.NoError(t, err)
 	newSpecs := []*storepb.PlanConfig_Spec{{Id: "new"}}
 
-	result, err := NewWorkflow(stores).UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+	result, err := NewWorkflow(stores).UpdatePlan(ctx, UpdatePlanInput{
 		Workspace: "default",
 		ProjectID: "project-a",
 		PlanUID:   plan.UID,
-		Specs:     newSpecs,
+		Specs:     &newSpecs,
 	})
 	require.NoError(t, err)
 	require.EqualValues(t, 3, result.Plan.Config.GetApprovalInputVersion())
@@ -706,16 +706,16 @@ func TestUpdatePlanSpecsIncludesIssueLinkedAfterProposal(t *testing.T) {
 		<-releaseCommit
 	}
 	type updateOutcome struct {
-		result *UpdatePlanSpecsResult
+		result *UpdatePlanResult
 		err    error
 	}
 	updateDone := make(chan updateOutcome, 1)
 	go func() {
-		result, err := workflow.UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+		result, err := workflow.UpdatePlan(ctx, UpdatePlanInput{
 			Workspace: "default",
 			ProjectID: "project-a",
 			PlanUID:   plan.UID,
-			Specs:     []*storepb.PlanConfig_Spec{{Id: "new"}},
+			Specs:     &[]*storepb.PlanConfig_Spec{{Id: "new"}},
 		})
 		updateDone <- updateOutcome{result: result, err: err}
 	}()
@@ -1238,11 +1238,11 @@ func TestPlanMutationMakesIssueLessRolloutStale(t *testing.T) {
 	}()
 	<-buildStarted
 
-	updated, err := NewWorkflow(stores).UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+	updated, err := NewWorkflow(stores).UpdatePlan(ctx, UpdatePlanInput{
 		Workspace: "default",
 		ProjectID: "project-a",
 		PlanUID:   plan.UID,
-		Specs:     []*storepb.PlanConfig_Spec{{Id: "new"}},
+		Specs:     &[]*storepb.PlanConfig_Spec{{Id: "new"}},
 	})
 	require.NoError(t, err)
 	require.EqualValues(t, 3, updated.Plan.Config.GetApprovalInputVersion())
@@ -1308,11 +1308,11 @@ func TestPlanMutationMakesPendingApprovalFindingStale(t *testing.T) {
 	}()
 	<-proposalReady
 
-	updated, err := NewWorkflow(stores).UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+	updated, err := NewWorkflow(stores).UpdatePlan(ctx, UpdatePlanInput{
 		Workspace: "default",
 		ProjectID: "project-a",
 		PlanUID:   plan.UID,
-		Specs:     []*storepb.PlanConfig_Spec{{Id: "new"}},
+		Specs:     &[]*storepb.PlanConfig_Spec{{Id: "new"}},
 	})
 	require.NoError(t, err)
 	require.True(t, updated.ApprovalReset)

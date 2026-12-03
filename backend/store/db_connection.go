@@ -277,10 +277,6 @@ func queryExecModeForCustomPlans(config *pgx.ConnConfig) pgx.QueryExecMode {
 	return pgx.QueryExecModeDescribeExec
 }
 
-func (c *metadataDBConnection) close() error {
-	return closeMetadataDBConnection(c)
-}
-
 func closeMetadataDBConnection(conn *metadataDBConnection) error {
 	if conn == nil {
 		return nil

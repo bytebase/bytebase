@@ -85,6 +85,9 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 		return nil, err
 	}
 	engine := instance.Metadata.GetEngine()
+	if !common.EngineSupportCreateDatabase(engine) {
+		return nil, errors.Errorf("creating database is not supported for engine %v", engine.String())
+	}
 	request := parserbase.CreateDatabaseRequest{
 		Name:                c.Database,
 		CharacterSet:        c.CharacterSet,
@@ -170,7 +173,7 @@ func getTaskCreatesFromChangeDatabaseConfig(
 			if err != nil {
 				return nil, errors.Wrapf(err, "failed to parse ghost directive")
 			}
-			if _, err := ghost.GetUserFlags(ghostFlags); err != nil {
+			if err := ghost.ValidateFlags(ghostFlags); err != nil {
 				return nil, errors.Wrapf(err, "invalid ghost flags %q", ghostFlags)
 			}
 		}

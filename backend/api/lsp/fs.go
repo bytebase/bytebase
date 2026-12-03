@@ -1,7 +1,8 @@
 package lsp
 
 import (
-	"bytes"
+	"net/url"
+	"slices"
 	"strings"
 	"sync"
 
@@ -27,20 +28,21 @@ func (fs *MemFS) DidOpen(params *lsp.DidOpenTextDocumentParams) {
 	fs.set(params.TextDocument.URI, []byte(params.TextDocument.Text))
 }
 
-// DidChange notifies the file system that a file was changed.
-func (fs *MemFS) DidChange(params *lsp.DidChangeTextDocumentParams) error {
+// DidChange notifies the file system that a file was changed, and returns its
+// new content.
+func (fs *MemFS) DidChange(params *lsp.DidChangeTextDocumentParams) ([]byte, error) {
 	content, found := fs.get(params.TextDocument.URI)
 	if !found {
-		return errors.Errorf("received textDocument/didChange for unknown file %q", params.TextDocument.URI)
+		return nil, errors.Errorf("received textDocument/didChange for unknown file %q", params.TextDocument.URI)
 	}
 
 	content, err := applyContentChanges(params.TextDocument.URI, content, params.ContentChanges)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	fs.set(params.TextDocument.URI, content)
-	return nil
+	return content, nil
 }
 
 func applyContentChanges(uri lsp.DocumentURI, content []byte, changes []lsp.TextDocumentContentChangeEvent) ([]byte, error) {
@@ -61,20 +63,7 @@ func applyContentChanges(uri lsp.DocumentURI, content []byte, changes []lsp.Text
 		if start < 0 || end > len(content) || start > end {
 			return nil, errors.Errorf("received textDocument/didChange for out of range position %v on %q", change.Range, uri)
 		}
-
-		// Try avoid doing too many allocations, so use bytes.Buffer
-		b := &bytes.Buffer{}
-		b.Grow(start + len(change.Text) + len(content) - end)
-		if _, err := b.Write(content[:start]); err != nil {
-			return nil, err
-		}
-		if _, err := b.WriteString(change.Text); err != nil {
-			return nil, err
-		}
-		if _, err := b.Write(content[end:]); err != nil {
-			return nil, err
-		}
-		content = b.Bytes()
+		content = slices.Concat(content[:start], []byte(change.Text), content[end:])
 	}
 	return content, nil
 }
@@ -107,10 +96,14 @@ func (fs *MemFS) get(uri lsp.DocumentURI) ([]byte, bool) {
 }
 
 func uriToMemFSPath(uri lsp.DocumentURI) string {
-	if IsURI(uri) {
-		return strings.TrimPrefix(string(URIToPath(uri)), "/")
+	if !IsURI(uri) {
+		return string(uri)
 	}
-	return string(uri)
+	path := strings.TrimPrefix(string(uri), "file://")
+	if u, err := url.Parse(string(uri)); err == nil {
+		path = u.Path
+	}
+	return strings.TrimPrefix(path, "/")
 }
 
 // isFileSystemRequest returns if this is an LSP method whose sole

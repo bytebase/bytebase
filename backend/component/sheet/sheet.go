@@ -9,19 +9,6 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
-
-	// Import parsers to register their parse functions.
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/cockroachdb"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/doris"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/dynamodb"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/mariadb"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/mssql"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/mysql"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/oracle"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/redshift"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/snowflake"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/starrocks"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/tidb"
 )
 
 const (
@@ -95,7 +82,7 @@ func convertErrorToAdvice(err error) []*storepb.Advice {
 				Code:          StatementSyntaxErrorCode,
 				Title:         SyntaxErrorTitle,
 				Content:       syntaxErr.Message,
-				StartPosition: syntaxErr.Position,
+				StartPosition: base.StorePosition(syntaxErr.Position),
 			},
 		}
 	}

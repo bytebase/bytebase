@@ -21,10 +21,6 @@ import (
 
 // MaskData is the data to be masked.
 type MaskData struct {
-	// WantBytes indicates whether the Masker should return the masked data as
-	// *v1pb.RowValue_BytesValue.
-	WantBytes bool
-
 	// Data is the data to be masked.
 	Data *v1pb.RowValue
 }
@@ -32,7 +28,6 @@ type MaskData struct {
 // Masker is the interface that masks the data.
 type Masker interface {
 	Mask(data *MaskData) *v1pb.RowValue
-	Equal(other Masker) bool
 }
 
 // MasksValues reports whether m can change a value. A NoneMasker and a range
@@ -73,12 +68,6 @@ func noneMask(data *MaskData) *v1pb.RowValue {
 	return data.Data
 }
 
-// Equal implements Masker.Equal.
-func (*NoneMasker) Equal(other Masker) bool {
-	_, ok := other.(*NoneMasker)
-	return ok
-}
-
 // FullMasker is the masker that masks the data with `substitution`.
 type FullMasker struct {
 	substitution string
@@ -111,14 +100,6 @@ func (m *FullMasker) Mask(*MaskData) *v1pb.RowValue {
 			StringValue: m.substitution,
 		},
 	}
-}
-
-// Equal implements Masker.Equal.
-func (m *FullMasker) Equal(other Masker) bool {
-	if otherFullMasker, ok := other.(*FullMasker); ok {
-		return m.substitution == otherFullMasker.substitution
-	}
-	return false
 }
 
 type MaskRangeSlice struct {
@@ -368,24 +349,6 @@ func (m *RangeMasker) Mask(data *MaskData) *v1pb.RowValue {
 	return nil
 }
 
-// Equal implements Masker.Equal.
-func (m *RangeMasker) Equal(other Masker) bool {
-	if otherRangeMasker, ok := other.(*RangeMasker); ok {
-		if len(m.MaskRangeSlice) != len(otherRangeMasker.MaskRangeSlice) {
-			return false
-		}
-		for i, maskRange := range m.MaskRangeSlice {
-			if maskRange.Start != otherRangeMasker.MaskRangeSlice[i].Start ||
-				maskRange.End != otherRangeMasker.MaskRangeSlice[i].End ||
-				maskRange.Substitution != otherRangeMasker.MaskRangeSlice[i].Substitution {
-				return false
-			}
-		}
-		return true
-	}
-	return false
-}
-
 // DefaultRangeMasker is the masker that masks the left and right quarters with "**".
 type DefaultRangeMasker struct{}
 
@@ -467,12 +430,6 @@ func (*DefaultRangeMasker) Mask(data *MaskData) *v1pb.RowValue {
 			StringValue: paddingAsterisk(stringValue),
 		},
 	}
-}
-
-// Equal implements Masker.Equal.
-func (*DefaultRangeMasker) Equal(other Masker) bool {
-	_, ok := other.(*DefaultRangeMasker)
-	return ok
 }
 
 // middle will get the middle part of the given slice.
@@ -580,14 +537,6 @@ func (m *MD5Masker) Mask(data *MaskData) *v1pb.RowValue {
 	}
 }
 
-// Equal implements Masker.Equal.
-func (m *MD5Masker) Equal(other Masker) bool {
-	if otherMD5Masker, ok := other.(*MD5Masker); ok {
-		return m.salt == otherMD5Masker.salt
-	}
-	return false
-}
-
 func maskProtoValue(m Masker, value *structpb.Value) *structpb.Value {
 	switch kindValue := value.Kind.(type) {
 	case *structpb.Value_NullValue:
@@ -684,9 +633,8 @@ func NewInnerOuterMasker(storeMaskerType storepb.Algorithm_InnerOuterMask_MaskTy
 type InnerOuterMaskerType = int32
 
 const (
-	InnerOuterMaskerTypeUndefined InnerOuterMaskerType = 0
-	InnerOuterMaskerTypeInner     InnerOuterMaskerType = 1
-	InnerOuterMaskerTypeOuter     InnerOuterMaskerType = 2
+	InnerOuterMaskerTypeInner InnerOuterMaskerType = 1
+	InnerOuterMaskerTypeOuter InnerOuterMaskerType = 2
 )
 
 type InnerOuterMasker struct {
@@ -694,13 +642,6 @@ type InnerOuterMasker struct {
 	suffixLen    int32
 	maskerType   InnerOuterMaskerType
 	substitution string
-}
-
-func (m *InnerOuterMasker) Equal(other Masker) bool {
-	if otherInnerOuterMasker, ok := other.(*InnerOuterMasker); ok {
-		return otherInnerOuterMasker.maskerType == m.maskerType && otherInnerOuterMasker.prefixLen == m.prefixLen && otherInnerOuterMasker.suffixLen == m.suffixLen
-	}
-	return false
 }
 
 // Mask implements Masker.

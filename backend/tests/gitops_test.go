@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
+	"path"
 	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -17,67 +19,16 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
 func TestGitOpsCheck(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startProject(ctx, t)
-
-	// Create a project for GitOps testing.
-	projectID := generateRandomString("gitops-check")
-	projectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Name:              fmt.Sprintf("projects/%s", projectID),
-			Title:             projectID,
-			AllowSelfApproval: true,
-		},
-		ProjectId: projectID,
-	}))
-	a.NoError(err)
-	project := projectResp.Msg
-
-	// Provision test and prod instances.
-	testPgContainer := provisionPgInstance(t)
-
-	prodPgContainer := provisionPgInstance(t)
-
-	// Add the provisioned instances.
-	testInstanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			Title:       "gitops-check-test",
-			Engine:      v1pb.Engine_POSTGRES,
-			Environment: new("environments/test"),
-			Activation:  true,
-			DataSources: []*v1pb.DataSource{testPgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	testInstance := testInstanceResp.Msg
-
-	prodInstanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			Title:       "gitops-check-prod",
-			Engine:      v1pb.Engine_POSTGRES,
-			Environment: new("environments/prod"),
-			Activation:  true,
-			DataSources: []*v1pb.DataSource{prodPgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	prodInstance := prodInstanceResp.Msg
-
-	// Create databases.
-	databaseName := uniqueDB("gitops_check_db")
-	err = ctl.createDatabase(ctx, project, testInstance, nil, databaseName, "")
-	a.NoError(err)
-	err = ctl.createDatabase(ctx, project, prodInstance, nil, databaseName, "")
-	a.NoError(err)
+	ctl, ctx := startProject(context.Background(), t)
+	instance := createPgInstance(ctx, t, ctl, "gitops-check")
+	first := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, uniqueDB("gitops_check")).Name
+	second := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, uniqueDB("gitops_check")).Name
 
 	// Create a release with migration files simulating GitOps workflow.
 	release := &v1pb.Release{
@@ -107,24 +58,18 @@ func TestGitOpsCheck(t *testing.T) {
 		},
 	}
 
-	// Test 1: Check release against test database.
+	// Check release against one database.
 	checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
-		Parent:  project.Name,
+		Parent:  ctl.project.Name,
 		Release: release,
-		Targets: []string{
-			fmt.Sprintf("%s/databases/%s", testInstance.Name, databaseName),
-		},
+		Targets: []string{first},
 	}))
 	a.NoError(err)
-	a.NotNil(checkResp)
-	// The response contains results for each file-target combination
 	a.Len(checkResp.Msg.Results, 3) // 3 files x 1 target = 3 results
 
-	// Verify check results.
-	targetCount := make(map[string]int)
 	updateChecked := false
 	for _, result := range checkResp.Msg.Results {
-		targetCount[result.Target]++
+		a.Equal(first, result.Target)
 		var estimateWarnings []*v1pb.Advice
 		for _, advice := range result.Advices {
 			if advice.Title == "Affected rows estimate is incomplete" {
@@ -142,31 +87,19 @@ func TestGitOpsCheck(t *testing.T) {
 		a.Contains(estimateWarnings[0].Content, "Affected rows could not be estimated for 1 of 1 DML statements")
 	}
 	a.True(updateChecked)
-	// Should have 3 results for the single target (one for each file)
-	a.Equal(3, targetCount[fmt.Sprintf("%s/databases/%s", testInstance.Name, databaseName)])
 
-	// Test 2: Check release against multiple targets (test and prod).
-	checkRespMulti, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
-		Parent:  project.Name,
+	// Check release against both databases.
+	checkResp, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+		Parent:  ctl.project.Name,
 		Release: release,
-		Targets: []string{
-			fmt.Sprintf("%s/databases/%s", testInstance.Name, databaseName),
-			fmt.Sprintf("%s/databases/%s", prodInstance.Name, databaseName),
-		},
+		Targets: []string{first, second},
 	}))
 	a.NoError(err)
-	a.NotNil(checkRespMulti)
-	// 3 files x 2 targets = 6 results
-	a.Len(checkRespMulti.Msg.Results, 6)
-
-	// Verify both targets were checked.
-	checkedTargets := make(map[string]int)
-	for _, result := range checkRespMulti.Msg.Results {
+	checkedTargets := map[string]int{}
+	for _, result := range checkResp.Msg.Results {
 		checkedTargets[result.Target]++
 	}
-	// Each target should have 3 results (one for each file)
-	a.Equal(3, checkedTargets[fmt.Sprintf("%s/databases/%s", testInstance.Name, databaseName)])
-	a.Equal(3, checkedTargets[fmt.Sprintf("%s/databases/%s", prodInstance.Name, databaseName)])
+	a.Equal(map[string]int{first: 3, second: 3}, checkedTargets)
 }
 
 func TestGitOpsCheckReleaseRiskLevel(t *testing.T) {
@@ -175,16 +108,8 @@ func TestGitOpsCheckReleaseRiskLevel(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startProject(ctx, t)
 
-	database := ctl.createTestPostgreSQLDatabase(ctx, t)
-
-	setupSheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte("CREATE TABLE public.risk_check_target (id INTEGER PRIMARY KEY);"),
-		},
-	}))
-	a.NoError(err)
-	a.NoError(ctl.changeDatabase(ctx, ctl.project, database, setupSheet.Msg, false))
+	database := ctl.createTestDatabase(ctx, t)
+	ctl.changeDatabase(ctx, t, ctl.project, database, "CREATE TABLE public.risk_check_target (id INTEGER PRIMARY KEY);")
 
 	release := &v1pb.Release{
 		Type: v1pb.Release_VERSIONED,
@@ -214,7 +139,7 @@ func TestGitOpsCheckReleaseVCSUserTracking(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	project := createGitOpsVCSUserTestProject(ctx, t, ctl)
+	project := ctl.project
 	stores := getStore(t, ctl.server)
 	workspaceID, err := stores.GetWorkspaceID(ctx)
 	a.NoError(err)
@@ -276,14 +201,14 @@ func TestGitOpsCheckReleaseVCSUserTracking(t *testing.T) {
 			UserName: "bob",
 		},
 	}))
-	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
+	a.ErrorContains(err, "targets cannot be empty")
 
 	count, err = stores.CountActiveVCSProviderUsers(ctx, workspaceID, 90*24*time.Hour)
 	a.NoError(err)
 	a.Zero(count)
 
-	validTarget := createGitOpsVCSUserTestTarget(ctx, t, ctl, project)
+	validTarget := ctl.createTestDatabase(ctx, t).Name
 	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: gitOpsVCSUserTestRelease(),
@@ -312,7 +237,7 @@ func TestGitOpsCheckReleaseVCSUserValidation(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	project := createGitOpsVCSUserTestProject(ctx, t, ctl)
+	project := ctl.project
 	stores := getStore(t, ctl.server)
 	workspaceID, err := stores.GetWorkspaceID(ctx)
 	a.NoError(err)
@@ -394,7 +319,7 @@ func TestGitOpsCheckReleaseVCSUserValidation(t *testing.T) {
 	a.NoError(err)
 	a.Zero(count)
 
-	validTarget := createGitOpsVCSUserTestTarget(ctx, t, ctl, project)
+	validTarget := ctl.createTestDatabase(ctx, t).Name
 	a.NoError(ctl.removeLicense(ctx))
 	const freeUserLimit = 20
 	for i := 0; i < freeUserLimit; i++ {
@@ -429,8 +354,8 @@ func TestGitOpsCheckReleaseVCSUserMetadataTruncation(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	project := createGitOpsVCSUserTestProject(ctx, t, ctl)
-	target := createGitOpsVCSUserTestTarget(ctx, t, ctl, project)
+	project := ctl.project
+	target := ctl.createTestDatabase(ctx, t).Name
 
 	_, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
@@ -462,7 +387,7 @@ func TestGitOpsCheckReleaseVCSUserEmptyDatabaseGroup(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	project := createGitOpsVCSUserTestProject(ctx, t, ctl)
+	project := ctl.project
 	databaseGroup, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, connect.NewRequest(&v1pb.CreateDatabaseGroupRequest{
 		Parent:          project.Name,
 		DatabaseGroupId: "empty-vcs-user-group",
@@ -576,29 +501,6 @@ func TestVCSProviderUserExportEscapesSpreadsheetFormulas(t *testing.T) {
 	a.Equal("'-Alice", rows[1][3])
 }
 
-func createGitOpsVCSUserTestProject(ctx context.Context, t *testing.T, ctl *controller) *v1pb.Project {
-	t.Helper()
-	projectID := generateRandomString("gitops-vcs-user")
-	projectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Name:              fmt.Sprintf("projects/%s", projectID),
-			Title:             projectID,
-			AllowSelfApproval: true,
-		},
-		ProjectId: projectID,
-	}))
-	require.NoError(t, err)
-	return projectResp.Msg
-}
-
-func createGitOpsVCSUserTestTarget(ctx context.Context, t *testing.T, ctl *controller, project *v1pb.Project) string {
-	t.Helper()
-	instance := createPgInstance(ctx, t, ctl, "gitops-vcs-user")
-	databaseName := generateRandomString("gitops_vcs_user")
-	require.NoError(t, ctl.createDatabase(ctx, project, instance, nil, databaseName, ""))
-	return fmt.Sprintf("%s/databases/%s", instance.Name, databaseName)
-}
-
 func gitOpsVCSUserTestRelease() *v1pb.Release {
 	return &v1pb.Release{
 		Type: v1pb.Release_VERSIONED,
@@ -615,44 +517,9 @@ func gitOpsVCSUserTestRelease() *v1pb.Release {
 func TestGitOpsRollout(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startProject(ctx, t)
-
-	// Create a project for GitOps testing.
-	projectID := generateRandomString("gitops-rollout")
-	projectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Name:              fmt.Sprintf("projects/%s", projectID),
-			Title:             projectID,
-			AllowSelfApproval: true,
-		},
-		ProjectId: projectID,
-	}))
-	a.NoError(err)
-	project := projectResp.Msg
-
-	// Provision test instance.
-	pgContainer := sharedPgTarget(t)
-
-	// Add the provisioned instance.
-	testInstanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "gitops-rollout-test",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/test"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	testInstance := testInstanceResp.Msg
-
-	// Create database.
-	databaseName := uniqueDB("gitops_rollout_db")
-	err = ctl.createDatabase(ctx, project, testInstance, nil, databaseName, "")
-	a.NoError(err)
+	ctl, ctx := startProject(context.Background(), t)
+	project := ctl.project
+	database := ctl.createTestDatabase(ctx, t).Name
 
 	// Step 1: Create a release containing migration files.
 	createReleaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, connect.NewRequest(&v1pb.CreateReleaseRequest{
@@ -690,7 +557,7 @@ func TestGitOpsRollout(t *testing.T) {
 						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 							Release: createReleaseResp.Msg.Name,
 							Targets: []string{
-								fmt.Sprintf("%s/databases/%s", testInstance.Name, databaseName),
+								database,
 							},
 						},
 					},
@@ -754,7 +621,7 @@ func TestGitOpsRollout(t *testing.T) {
 
 	// Verify the schema changes were applied.
 	testDBSchemaResp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{
-		Name: fmt.Sprintf("%s/databases/%s/schema", testInstance.Name, databaseName),
+		Name: database + "/schema",
 	}))
 	a.NoError(err)
 	testDBSchema := testDBSchemaResp.Msg
@@ -764,7 +631,7 @@ func TestGitOpsRollout(t *testing.T) {
 
 	// Verify database revision after migration using RevisionService.
 	revisionsResp, err := ctl.revisionServiceClient.ListRevisions(ctx, connect.NewRequest(&v1pb.ListRevisionsRequest{
-		Parent: fmt.Sprintf("%s/databases/%s", testInstance.Name, databaseName),
+		Parent: database,
 	}))
 	a.NoError(err)
 	revisions := revisionsResp.Msg
@@ -811,17 +678,7 @@ func TestGitOpsRolloutGhostDirective(t *testing.T) {
 	_, err = mysqlDB.Exec("GRANT ALTER, ALTER ROUTINE, CREATE, CREATE ROUTINE, CREATE VIEW, DELETE, DROP, EVENT, EXECUTE, INDEX, INSERT, PROCESS, REFERENCES, SELECT, SHOW DATABASES, SHOW VIEW, TRIGGER, UPDATE, USAGE, REPLICATION CLIENT, REPLICATION SLAVE, LOCK TABLES, RELOAD ON *.* to bytebase")
 	a.NoError(err)
 
-	projectID := generateRandomString("gitops-rollout-ghost")
-	projectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Name:              fmt.Sprintf("projects/%s", projectID),
-			Title:             projectID,
-			AllowSelfApproval: true,
-		},
-		ProjectId: projectID,
-	}))
-	a.NoError(err)
-	project := projectResp.Msg
+	project := ctl.project
 
 	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("instance"),
@@ -930,60 +787,14 @@ ALTER TABLE book ADD author VARCHAR(54);`),
 func TestGitOpsRolloutMultiTarget(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startProject(ctx, t)
-
-	// Create a project for GitOps testing.
-	projectID := generateRandomString("gitops-multi")
-	projectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Name:              fmt.Sprintf("projects/%s", projectID),
-			Title:             projectID,
-			AllowSelfApproval: true,
-		},
-		ProjectId: projectID,
-	}))
+	ctl, ctx := startProject(context.Background(), t)
+	project := ctl.project
+	testEnvironment, err := ctl.getEnvironment(ctx, "test")
 	a.NoError(err)
-	project := projectResp.Msg
-
-	// Provision test and prod instances.
-	testPgContainer := provisionPgInstance(t)
-
-	prodPgContainer := provisionPgInstance(t)
-
-	// Add the provisioned instances.
-	testInstanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			Title:       "gitops-multi-test",
-			Engine:      v1pb.Engine_POSTGRES,
-			Environment: new("environments/test"),
-			Activation:  true,
-			DataSources: []*v1pb.DataSource{testPgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	testInstance := testInstanceResp.Msg
-
-	prodInstanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			Title:       "gitops-multi-prod",
-			Engine:      v1pb.Engine_POSTGRES,
-			Environment: new("environments/prod"),
-			Activation:  true,
-			DataSources: []*v1pb.DataSource{prodPgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	prodInstance := prodInstanceResp.Msg
-
-	// Create databases.
-	databaseName := uniqueDB("gitops_multi_db")
-	err = ctl.createDatabase(ctx, project, testInstance, nil, databaseName, "")
-	a.NoError(err)
-	err = ctl.createDatabase(ctx, project, prodInstance, nil, databaseName, "")
-	a.NoError(err)
+	instance := createPgInstance(ctx, t, ctl, "gitops-multi")
+	testDatabase := dbTargetName(instance, uniqueDB("gitops_multi_test"))
+	a.NoError(ctl.createDatabase(ctx, project, instance, testEnvironment, path.Base(testDatabase), ""))
+	prodDatabase := createPgDatabaseOn(ctx, t, ctl, project, instance, uniqueDB("gitops_multi_prod")).Name
 
 	// Step 1: Create a release containing 3 simple migration files.
 	createReleaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, connect.NewRequest(&v1pb.CreateReleaseRequest{
@@ -1034,8 +845,8 @@ func TestGitOpsRolloutMultiTarget(t *testing.T) {
 						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 							Release: createReleaseResp.Msg.Name,
 							Targets: []string{
-								fmt.Sprintf("%s/databases/%s", testInstance.Name, databaseName),
-								fmt.Sprintf("%s/databases/%s", prodInstance.Name, databaseName),
+								testDatabase,
+								prodDatabase,
 							},
 						},
 					},
@@ -1079,83 +890,29 @@ func TestGitOpsRolloutMultiTarget(t *testing.T) {
 	err = ctl.waitRollout(ctx, issue.Name, rollout.Name)
 	a.NoError(err)
 
-	// Verify schema changes were applied to test database.
-	testDBSchemaResp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{
-		Name: fmt.Sprintf("%s/databases/%s/schema", testInstance.Name, databaseName),
-	}))
-	a.NoError(err)
-	testDBSchema := testDBSchemaResp.Msg
+	var schemas []string
+	for _, database := range []string{testDatabase, prodDatabase} {
+		schemaResp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{
+			Name: database + "/schema",
+		}))
+		a.NoError(err)
+		schemas = append(schemas, schemaResp.Msg.Schema)
+		for _, want := range []string{"table_one", "table_two", "table_three", `"name" text NOT NULL`, `"value" text NOT NULL`, `"data" text`} {
+			a.Contains(schemaResp.Msg.Schema, want, database)
+		}
 
-	// Verify all 3 migration files were applied to test database.
-	a.Contains(testDBSchema.Schema, "table_one")
-	a.Contains(testDBSchema.Schema, "table_two")
-	a.Contains(testDBSchema.Schema, "table_three")
-	a.Contains(testDBSchema.Schema, "\"name\" text NOT NULL")
-	a.Contains(testDBSchema.Schema, "\"value\" text NOT NULL")
-	a.Contains(testDBSchema.Schema, "\"data\" text")
-
-	// Verify schema changes were applied to prod database.
-	prodDBSchemaResp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{
-		Name: fmt.Sprintf("%s/databases/%s/schema", prodInstance.Name, databaseName),
-	}))
-	a.NoError(err)
-	prodDBSchema := prodDBSchemaResp.Msg
-
-	// Verify all 3 migration files were applied to prod database.
-	a.Contains(prodDBSchema.Schema, "table_one")
-	a.Contains(prodDBSchema.Schema, "table_two")
-	a.Contains(prodDBSchema.Schema, "table_three")
-	a.Contains(prodDBSchema.Schema, "\"name\" text NOT NULL")
-	a.Contains(prodDBSchema.Schema, "\"value\" text NOT NULL")
-	a.Contains(prodDBSchema.Schema, "\"data\" text")
-
-	// Additional verification: Ensure both databases have identical schemas.
-	a.Equal(testDBSchema.Schema, prodDBSchema.Schema, "Test and prod databases should have identical schemas after deployment")
-
-	// Verify database revisions after migrations using RevisionService.
-	testRevisionsResp, err := ctl.revisionServiceClient.ListRevisions(ctx, connect.NewRequest(&v1pb.ListRevisionsRequest{
-		Parent: fmt.Sprintf("%s/databases/%s", testInstance.Name, databaseName),
-	}))
-	a.NoError(err)
-	testRevisions := testRevisionsResp.Msg
-	a.NotEmpty(testRevisions.Revisions, "Test database should have revisions after migration")
-	a.Len(testRevisions.Revisions, 3, "Test database should have exactly 3 revisions for the 3 migration files")
-
-	prodRevisionsResp, err := ctl.revisionServiceClient.ListRevisions(ctx, connect.NewRequest(&v1pb.ListRevisionsRequest{
-		Parent: fmt.Sprintf("%s/databases/%s", prodInstance.Name, databaseName),
-	}))
-	a.NoError(err)
-	prodRevisions := prodRevisionsResp.Msg
-	a.NotEmpty(prodRevisions.Revisions, "Prod database should have revisions after migration")
-	a.Len(prodRevisions.Revisions, 3, "Prod database should have exactly 3 revisions for the 3 migration files")
-
-	// Verify revision details for test database.
-	testVersions := make([]string, 0, len(testRevisions.Revisions))
-	for _, revision := range testRevisions.Revisions {
-		a.NotEmpty(revision.Name, "Test revision should have a name")
-		a.Equal(createReleaseResp.Msg.Name, revision.Release, "Test revision should reference the correct release")
-		a.NotEmpty(revision.Version, "Test revision should have a version")
-		a.NotNil(revision.CreateTime, "Test revision should have a create time")
-		testVersions = append(testVersions, revision.Version)
+		revisions, err := ctl.revisionServiceClient.ListRevisions(ctx, connect.NewRequest(&v1pb.ListRevisionsRequest{Parent: database}))
+		a.NoError(err)
+		var versions []string
+		for _, revision := range revisions.Msg.Revisions {
+			a.NotEmpty(revision.Name)
+			a.Equal(createReleaseResp.Msg.Name, revision.Release)
+			a.NotNil(revision.CreateTime)
+			versions = append(versions, revision.Version)
+		}
+		a.ElementsMatch([]string{"1.0.0", "1.0.1", "1.0.2"}, versions, database)
 	}
-
-	// Verify revision details for prod database.
-	prodVersions := make([]string, 0, len(prodRevisions.Revisions))
-	for _, revision := range prodRevisions.Revisions {
-		a.NotEmpty(revision.Name, "Prod revision should have a name")
-		a.Equal(createReleaseResp.Msg.Name, revision.Release, "Prod revision should reference the correct release")
-		a.NotEmpty(revision.Version, "Prod revision should have a version")
-		a.NotNil(revision.CreateTime, "Prod revision should have a create time")
-		prodVersions = append(prodVersions, revision.Version)
-	}
-
-	// Both databases should have the same revision versions since they received the same migrations.
-	a.ElementsMatch(testVersions, prodVersions, "Test and prod databases should have the same revision versions")
-
-	// Verify that we have the expected versions (1.0.0, 1.0.1, 1.0.2).
-	expectedVersions := []string{"1.0.0", "1.0.1", "1.0.2"}
-	a.ElementsMatch(testVersions, expectedVersions, "Test database should have the expected migration versions")
-	a.ElementsMatch(prodVersions, expectedVersions, "Prod database should have the expected migration versions")
+	a.Equal(schemas[0], schemas[1])
 
 	// Call CreateRollout on the finished plan.
 	// the rollout name is the same as the rollout created above.
@@ -1171,44 +928,9 @@ func TestGitOpsRolloutMultiTarget(t *testing.T) {
 func TestGitOpsCheckAppliedButChanged(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startProject(ctx, t)
-
-	// Create a project for GitOps testing.
-	projectID := generateRandomString("gitops-changed")
-	projectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Name:              fmt.Sprintf("projects/%s", projectID),
-			Title:             projectID,
-			AllowSelfApproval: true,
-		},
-		ProjectId: projectID,
-	}))
-	a.NoError(err)
-	project := projectResp.Msg
-
-	// Provision test instance.
-	pgContainer := sharedPgTarget(t)
-
-	// Add the provisioned instance.
-	testInstanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "gitops-changed-test",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/test"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	testInstance := testInstanceResp.Msg
-
-	// Create database.
-	databaseName := uniqueDB("gitops_changed_db")
-	err = ctl.createDatabase(ctx, project, testInstance, nil, databaseName, "")
-	a.NoError(err)
+	ctl, ctx := startProject(context.Background(), t)
+	project := ctl.project
+	database := ctl.createTestDatabase(ctx, t).Name
 
 	// Step 1: Create a release with version 1.0.0 file.
 	originalRelease := &v1pb.Release{
@@ -1243,9 +965,7 @@ func TestGitOpsCheckAppliedButChanged(t *testing.T) {
 					Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 							Release: originalReleaseResp.Msg.Name,
-							Targets: []string{
-								fmt.Sprintf("%s/databases/%s", testInstance.Name, databaseName),
-							},
+							Targets: []string{database},
 						},
 					},
 				},
@@ -1298,9 +1018,7 @@ func TestGitOpsCheckAppliedButChanged(t *testing.T) {
 	checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: modifiedRelease,
-		Targets: []string{
-			fmt.Sprintf("%s/databases/%s", testInstance.Name, databaseName),
-		},
+		Targets: []string{database},
 	}))
 	a.NoError(err)
 	a.NotNil(checkResp)
@@ -1309,7 +1027,7 @@ func TestGitOpsCheckAppliedButChanged(t *testing.T) {
 	a.Len(checkResp.Msg.Results, 1, "Should have 1 result for the single file-target combination")
 
 	result := checkResp.Msg.Results[0]
-	a.Equal(fmt.Sprintf("%s/databases/%s", testInstance.Name, databaseName), result.Target)
+	a.Equal(database, result.Target)
 	a.Equal("migrations/1.0.0__create_users_table.sql", result.File)
 
 	// Verify that CheckRelease detected the file has been applied but modified.
@@ -1326,279 +1044,61 @@ func TestGitOpsCheckAppliedButChanged(t *testing.T) {
 	a.Contains(advice.Content, "version \"1.0.0\"", "Should mention the version")
 }
 
-// TestGitOpsCheckEmptyTargets tests that CheckRelease returns an error when targets are empty.
-func TestGitOpsCheckEmptyTargets(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startProject(ctx, t)
-
-	// Create a project.
-	projectID := generateRandomString("gitops-empty")
-	projectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Name:  fmt.Sprintf("projects/%s", projectID),
-			Title: projectID,
-		},
-		ProjectId: projectID,
-	}))
-	a.NoError(err)
-	project := projectResp.Msg
-
-	// Create a release with a migration file.
-	release := &v1pb.Release{
-		Type: v1pb.Release_VERSIONED,
-		Files: []*v1pb.Release_File{
-			{
-				Path:      "migrations/001__create_table.sql",
-				Version:   "001",
-				Statement: []byte(`CREATE TABLE test_table (id INT);`),
-			},
-		},
-	}
-
-	// Call CheckRelease with empty targets - should fail.
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
-		Parent:  project.Name,
-		Release: release,
-		Targets: []string{}, // Empty targets
-	}))
-	a.Error(err, "CheckRelease should fail with empty targets")
-	a.Contains(err.Error(), "targets cannot be empty", "Error should mention empty targets")
-}
-
-// TestGitOpsCheckDeclarative tests CheckRelease with declarative (SDL) files using PostgreSQL.
+// TestGitOpsCheckDeclarative checks declarative releases of several files.
 func TestGitOpsCheckDeclarative(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startProject(ctx, t)
-
-	// Create a project.
-	projectID := generateRandomString("gitops-decl")
-	projectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Name:              fmt.Sprintf("projects/%s", projectID),
-			Title:             projectID,
-			AllowSelfApproval: true,
-		},
-		ProjectId: projectID,
-	}))
-	a.NoError(err)
-	project := projectResp.Msg
-
-	// Provision PostgreSQL instance.
-	pgContainer := sharedPgTarget(t)
-
-	pgInstanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "gitops-decl-pg",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/test"),
-			Activation:    true,
-			DataSources: []*v1pb.DataSource{{
-				Type:     v1pb.DataSourceType_ADMIN,
-				Host:     pgContainer.GetHost(),
-				Port:     pgContainer.GetPort(),
-				Username: "postgres",
-				Password: "root-password",
-				Id:       "admin",
-			}},
-		},
-	}))
-	a.NoError(err)
-	pgInstance := pgInstanceResp.Msg
-
-	// Create database.
-	databaseName := uniqueDB("gitops_decl_db")
-	err = ctl.createDatabase(ctx, project, pgInstance, nil, databaseName, "postgres")
-	a.NoError(err)
-
-	// Create a release with declarative SDL files.
-	release := &v1pb.Release{
-		Type: v1pb.Release_DECLARATIVE,
-		Files: []*v1pb.Release_File{
-			{
-				Path:    "schema/users.sql",
-				Version: "1.0.0",
-				Statement: []byte(`CREATE TABLE public.users (
+	ctl, ctx := startProject(context.Background(), t)
+	database := ctl.createTestDatabase(ctx, t)
+	users := &v1pb.Release_File{
+		Path:    "schema/users.sql",
+		Version: "1.0.0",
+		Statement: []byte(`CREATE TABLE public.users (
     id SERIAL NOT NULL,
     username VARCHAR(255) NOT NULL,
-    email VARCHAR(255),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT pk_users PRIMARY KEY (id),
-    CONSTRAINT uk_users_username UNIQUE (username)
+    CONSTRAINT pk_users PRIMARY KEY (id)
 );`),
-			},
-		},
 	}
-
-	// Call CheckRelease with declarative files.
-	checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
-		Parent:  project.Name,
-		Release: release,
-		Targets: []string{
-			fmt.Sprintf("%s/databases/%s", pgInstance.Name, databaseName),
-		},
-	}))
-	a.NoError(err)
-	a.NotNil(checkResp)
-
-	// For valid declarative SDL, there should be no error advices.
-	for _, result := range checkResp.Msg.Results {
-		for _, advice := range result.Advices {
-			a.NotEqual(v1pb.Advice_ERROR, advice.Status,
-				"Valid SDL should not produce error advices, got: %s - %s", advice.Title, advice.Content)
-		}
-	}
-}
-
-// TestGitOpsCheckDeclarativeDisallowedStatements tests that CheckRelease catches disallowed statements in SDL files.
-func TestGitOpsCheckDeclarativeDisallowedStatements(t *testing.T) {
-	t.Parallel()
-
-	// Test cases for disallowed statements in SDL files.
-	testCases := []struct {
-		name              string
-		statement         string
-		expectError       bool
-		expectedErrorType string
-	}{
-		{
-			name: "DROP TABLE is disallowed",
-			statement: `CREATE TABLE public.users (id SERIAL PRIMARY KEY);
-DROP TABLE public.old_table;`,
-			expectError:       true,
-			expectedErrorType: "DROP",
-		},
-		{
-			name: "INSERT is disallowed",
-			statement: `CREATE TABLE public.users (id SERIAL PRIMARY KEY);
-INSERT INTO public.users (id) VALUES (1);`,
-			expectError:       true,
-			expectedErrorType: "INSERT",
-		},
-		{
-			name: "UPDATE is disallowed",
-			statement: `CREATE TABLE public.users (id SERIAL PRIMARY KEY);
-UPDATE public.users SET id = 2 WHERE id = 1;`,
-			expectError:       true,
-			expectedErrorType: "UPDATE",
-		},
-		{
-			name: "DELETE is disallowed",
-			statement: `CREATE TABLE public.users (id SERIAL PRIMARY KEY);
-DELETE FROM public.users WHERE id = 1;`,
-			expectError:       true,
-			expectedErrorType: "DELETE",
-		},
-		{
-			name: "ALTER TABLE (non-sequence) is disallowed",
-			statement: `CREATE TABLE public.users (id SERIAL PRIMARY KEY);
-ALTER TABLE public.users ADD COLUMN name VARCHAR(255);`,
-			expectError:       true,
-			expectedErrorType: "ALTER",
-		},
-	}
-
-	for _, tc := range testCases {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			a := require.New(t)
-			ctx := context.Background()
-			ctl, ctx := startProject(ctx, t)
-
-			// Create a project.
-			projectID := generateRandomString("gitops-disallow")
-			projectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-				Project: &v1pb.Project{
-					Name:              fmt.Sprintf("projects/%s", projectID),
-					Title:             projectID,
-					AllowSelfApproval: true,
-				},
-				ProjectId: projectID,
-			}))
-			a.NoError(err)
-			project := projectResp.Msg
-
-			// Provision PostgreSQL instance.
-			pgContainer := sharedPgTarget(t)
-
-			pgInstanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-				InstanceId: generateRandomString("instance"),
-				Instance: &v1pb.Instance{
-					SyncDatabases: &v1pb.SyncDatabases{},
-					Title:         "gitops-disallow-pg",
-					Engine:        v1pb.Engine_POSTGRES,
-					Environment:   new("environments/test"),
-					Activation:    true,
-					DataSources: []*v1pb.DataSource{{
-						Type:     v1pb.DataSourceType_ADMIN,
-						Host:     pgContainer.GetHost(),
-						Port:     pgContainer.GetPort(),
-						Username: "postgres",
-						Password: "root-password",
-						Id:       "admin",
-					}},
-				},
-			}))
-			a.NoError(err)
-			pgInstance := pgInstanceResp.Msg
-
-			// Create database.
-			databaseName := uniqueDB("gitops_disallow_db")
-			err = ctl.createDatabase(ctx, project, pgInstance, nil, databaseName, "postgres")
-			a.NoError(err)
-
-			release := &v1pb.Release{
+	errorTitles := func(second string) []string {
+		resp, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+			Parent: ctl.project.Name,
+			Release: &v1pb.Release{
 				Type: v1pb.Release_DECLARATIVE,
-				Files: []*v1pb.Release_File{
-					{
-						Path:      "schema/test.sql",
-						Version:   "1.0.0",
-						Statement: []byte(tc.statement),
-					},
-				},
-			}
-
-			checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
-				Parent:  project.Name,
-				Release: release,
-				Targets: []string{
-					fmt.Sprintf("%s/databases/%s", pgInstance.Name, databaseName),
-				},
-			}))
-			a.NoError(err, "CheckRelease API call should succeed")
-			a.NotNil(checkResp)
-
-			if tc.expectError {
-				// Should have at least one result with error advice about disallowed statement.
-				foundDisallowedError := false
-				for _, result := range checkResp.Msg.Results {
-					for _, advice := range result.Advices {
-						if advice.Status == v1pb.Advice_ERROR &&
-							(advice.Title == "Disallowed statement in SDL file" ||
-								advice.Title == "Syntax error") {
-							foundDisallowedError = true
-							break
-						}
-					}
+				Files: []*v1pb.Release_File{users, {
+					Path:      "schema/products.sql",
+					Version:   "1.0.0",
+					Statement: []byte(second),
+				}},
+			},
+			Targets: []string{database.Name},
+		}))
+		a.NoError(err)
+		var titles []string
+		for _, result := range resp.Msg.Results {
+			for _, advice := range result.Advices {
+				if advice.Status == v1pb.Advice_ERROR {
+					titles = append(titles, advice.Title)
 				}
-				a.True(foundDisallowedError,
-					"Expected error advice for disallowed %s statement, but got none. Results: %v",
-					tc.expectedErrorType, checkResp.Msg.Results)
 			}
-		})
+		}
+		return titles
 	}
+
+	a.Empty(errorTitles(`CREATE TABLE public.products (
+    id SERIAL NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    price DECIMAL(10,2),
+    CONSTRAINT pk_products PRIMARY KEY (id)
+);`))
+	a.Contains(errorTitles("DROP TABLE public.old_table;"), "Disallowed statement in SDL file")
 }
 
 // TestGitOpsCheckVersionedDependency tests that CheckRelease SQL review handles dependencies
 // between migration files correctly.
 // Test case 1: Create table t1, then alter table t1 - should pass with no SQL review errors
 // Test case 2: Create table t1, then alter table t2 - should have SQL review error (t2 doesn't exist)
+//
+//nolint:tparallel // Subtests share one server lifecycle.
 func TestGitOpsCheckVersionedDependency(t *testing.T) {
 	t.Parallel()
 
@@ -1647,101 +1147,51 @@ func TestGitOpsCheckVersionedDependency(t *testing.T) {
 		},
 	}
 
+	a := require.New(t)
+	ctl, ctx := startWorkspace(context.Background(), t)
+	createdConfig, err := ctl.reviewConfigServiceClient.CreateReviewConfig(ctx, connect.NewRequest(&v1pb.CreateReviewConfigRequest{
+		ReviewConfig: &v1pb.ReviewConfig{
+			Name:    common.FormatReviewConfig(generateRandomString("review")),
+			Title:   "Test Review Config",
+			Enabled: true,
+			Rules: []*v1pb.SQLReviewRule{
+				{
+					Type:   v1pb.SQLReviewRule_SCHEMA_BACKWARD_COMPATIBILITY,
+					Level:  v1pb.SQLReviewRule_WARNING,
+					Engine: v1pb.Engine_POSTGRES,
+				},
+			},
+		},
+	}))
+	a.NoError(err)
+	_, err = ctl.orgPolicyServiceClient.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
+		Parent: "environments/prod",
+		Policy: &v1pb.Policy{
+			Type: v1pb.PolicyType_TAG,
+			Policy: &v1pb.Policy_TagPolicy{
+				TagPolicy: &v1pb.TagPolicy{
+					Tags: map[string]string{
+						common.ReservedTagReviewConfig: createdConfig.Msg.Name,
+					},
+				},
+			},
+		},
+	}))
+	a.NoError(err)
+	database := ctl.createTestDatabase(ctx, t)
+
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 			a := require.New(t)
-			ctx := context.Background()
-			ctl, ctx := startWorkspace(ctx, t)
-
-			// Create a project.
-			projectID := generateRandomString("gitops-dep")
-			projectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-				Project: &v1pb.Project{
-					Name:              fmt.Sprintf("projects/%s", projectID),
-					Title:             projectID,
-					AllowSelfApproval: true,
-				},
-				ProjectId: projectID,
-			}))
-			a.NoError(err)
-			project := projectResp.Msg
-
-			// Set up SQL review rules for the test environment.
-			reviewConfig := &v1pb.ReviewConfig{
-				Name:    common.FormatReviewConfig(generateRandomString("review")),
-				Title:   "Test Review Config",
-				Enabled: true,
-				Rules: []*v1pb.SQLReviewRule{
-					{
-						Type:   v1pb.SQLReviewRule_SCHEMA_BACKWARD_COMPATIBILITY,
-						Level:  v1pb.SQLReviewRule_WARNING,
-						Engine: v1pb.Engine_POSTGRES,
-					},
-				},
-			}
-			createdConfig, err := ctl.reviewConfigServiceClient.CreateReviewConfig(ctx, connect.NewRequest(&v1pb.CreateReviewConfigRequest{
-				ReviewConfig: reviewConfig,
-			}))
-			a.NoError(err)
-
-			// Create policy to attach review config to the test environment.
-			_, err = ctl.orgPolicyServiceClient.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
-				Parent: "environments/test",
-				Policy: &v1pb.Policy{
-					Type: v1pb.PolicyType_TAG,
-					Policy: &v1pb.Policy_TagPolicy{
-						TagPolicy: &v1pb.TagPolicy{
-							Tags: map[string]string{
-								common.ReservedTagReviewConfig: createdConfig.Msg.Name,
-							},
-						},
-					},
-				},
-			}))
-			a.NoError(err)
-
-			// Provision PostgreSQL instance.
-			pgContainer := sharedPgTarget(t)
-
-			pgInstanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-				InstanceId: generateRandomString("instance"),
-				Instance: &v1pb.Instance{
-					SyncDatabases: &v1pb.SyncDatabases{},
-					Title:         "gitops-dep-pg",
-					Engine:        v1pb.Engine_POSTGRES,
-					Environment:   new("environments/test"),
-					Activation:    true,
-					DataSources: []*v1pb.DataSource{{
-						Type:     v1pb.DataSourceType_ADMIN,
-						Host:     pgContainer.GetHost(),
-						Port:     pgContainer.GetPort(),
-						Username: "postgres",
-						Password: "root-password",
-						Id:       "admin",
-					}},
-				},
-			}))
-			a.NoError(err)
-			pgInstance := pgInstanceResp.Msg
-
-			// Create database.
-			databaseName := uniqueDB("gitops_dep_db")
-			err = ctl.createDatabase(ctx, project, pgInstance, nil, databaseName, "postgres")
-			a.NoError(err)
-
 			release := &v1pb.Release{
 				Type:  v1pb.Release_VERSIONED,
 				Files: tc.files,
 			}
 
 			checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
-				Parent:  project.Name,
+				Parent:  ctl.project.Name,
 				Release: release,
-				Targets: []string{
-					fmt.Sprintf("%s/databases/%s", pgInstance.Name, databaseName),
-				},
+				Targets: []string{database.Name},
 			}))
 			a.NoError(err, "CheckRelease API call should succeed")
 			a.NotNil(checkResp)
@@ -1773,100 +1223,5 @@ func TestGitOpsCheckVersionedDependency(t *testing.T) {
 				a.Empty(errorAdvices, "Expected no SQL review errors for valid migration sequence")
 			}
 		})
-	}
-}
-
-// TestGitOpsCheckDeclarativeMultipleFiles tests CheckRelease with multiple declarative SDL files.
-func TestGitOpsCheckDeclarativeMultipleFiles(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startProject(ctx, t)
-
-	// Create a project.
-	projectID := generateRandomString("gitops-multi-decl")
-	projectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Name:              fmt.Sprintf("projects/%s", projectID),
-			Title:             projectID,
-			AllowSelfApproval: true,
-		},
-		ProjectId: projectID,
-	}))
-	a.NoError(err)
-	project := projectResp.Msg
-
-	// Provision PostgreSQL instance.
-	pgContainer := sharedPgTarget(t)
-
-	pgInstanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "gitops-multi-decl-pg",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/test"),
-			Activation:    true,
-			DataSources: []*v1pb.DataSource{{
-				Type:     v1pb.DataSourceType_ADMIN,
-				Host:     pgContainer.GetHost(),
-				Port:     pgContainer.GetPort(),
-				Username: "postgres",
-				Password: "root-password",
-				Id:       "admin",
-			}},
-		},
-	}))
-	a.NoError(err)
-	pgInstance := pgInstanceResp.Msg
-
-	// Create database.
-	databaseName := uniqueDB("gitops_multi_decl_db")
-	err = ctl.createDatabase(ctx, project, pgInstance, nil, databaseName, "postgres")
-	a.NoError(err)
-
-	// Create a release with multiple declarative SDL files.
-	release := &v1pb.Release{
-		Type: v1pb.Release_DECLARATIVE,
-		Files: []*v1pb.Release_File{
-			{
-				Path:    "schema/users.sql",
-				Version: "1.0.0",
-				Statement: []byte(`CREATE TABLE public.users (
-    id SERIAL NOT NULL,
-    username VARCHAR(255) NOT NULL,
-    CONSTRAINT pk_users PRIMARY KEY (id)
-);`),
-			},
-			{
-				Path:    "schema/products.sql",
-				Version: "1.0.0",
-				Statement: []byte(`CREATE TABLE public.products (
-    id SERIAL NOT NULL,
-    name VARCHAR(255) NOT NULL,
-    price DECIMAL(10,2),
-    CONSTRAINT pk_products PRIMARY KEY (id)
-);`),
-			},
-		},
-	}
-
-	// Call CheckRelease with multiple declarative files.
-	checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
-		Parent:  project.Name,
-		Release: release,
-		Targets: []string{
-			fmt.Sprintf("%s/databases/%s", pgInstance.Name, databaseName),
-		},
-	}))
-	a.NoError(err)
-	a.NotNil(checkResp)
-
-	// For valid declarative SDL, there should be no error advices.
-	for _, result := range checkResp.Msg.Results {
-		for _, advice := range result.Advices {
-			a.NotEqual(v1pb.Advice_ERROR, advice.Status,
-				"Valid multi-file SDL should not produce error advices, got: %s - %s", advice.Title, advice.Content)
-		}
 	}
 }

@@ -88,12 +88,13 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
-	if !canShowConfirmation(req) {
-		return formatToolError(&toolError{
-			Code:       "CONFIRMATION_UNAVAILABLE",
-			Message:    "this MCP client cannot show the confirmation form administer_workspace needs, so the masking rules were not changed",
-			Suggestion: "change them signed in to the Bytebase console: " + link,
-		}), nil, nil
+	unasked := unaskedWrite{
+		tool:      "administer_workspace",
+		notDone:   "the masking rules were not changed",
+		inConsole: "change them signed in to the Bytebase console: " + link,
+	}
+	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
+		return refused, nil, nil
 	}
 
 	// Read on both rounds: the form describes the rules and types as stored now,
@@ -127,7 +128,7 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 		return formatToolError(err), nil, nil
 	}
 	digest := maskingFormDigest(form, change.request, stored, storedTypes)
-	if result := s.confirmAdminChange(ctx, req, change, digest, form, maskingRules, "the masking rules, the semantic types or this request"); result != nil {
+	if result := s.confirmAdminChange(ctx, req, change, digest, form, maskingRules, unasked, "the masking rules, the semantic types or this request"); result != nil {
 		return result, nil, nil
 	}
 

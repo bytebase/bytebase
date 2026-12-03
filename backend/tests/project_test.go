@@ -18,26 +18,11 @@ func TestArchiveProject(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startProject(ctx, t)
 
-	pgContainer := sharedPgTarget(t)
-
-	// Add an instance.
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "test",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := createPgInstance(ctx, t, ctl, "instance")
 
 	t.Run("ArchiveProjectWithDatabase", func(_ *testing.T) {
 		databaseName := uniqueDB("db1")
-		err = ctl.createDatabase(ctx, ctl.project, instance, nil /* environment */, databaseName, "")
+		err := ctl.createDatabase(ctx, ctl.project, instance, nil /* environment */, databaseName, "")
 		a.NoError(err)
 
 		// Archive (purge=false) should succeed even with databases

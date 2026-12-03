@@ -24,8 +24,6 @@ export function useEditStatus(): EditStatusContext {
     [version]
   );
 
-  const isDirty = useMemo(() => dirtyPathsRef.current.size > 0, [version]);
-
   const markEditStatus = useCallback(
     (
       database: Database,
@@ -166,38 +164,7 @@ export function useEditStatus(): EditStatusContext {
     [getResourceStatus]
   );
 
-  const replaceTableName = useCallback(
-    (
-      database: Database,
-      metadata: { schema: SchemaMetadata; table: TableMetadata },
-      newName: string
-    ) => {
-      const key = keyForResource(database, metadata);
-      const sections = key.split("/");
-      sections.pop();
-      sections.push(newName);
-      const newKey = sections.join("/");
-      if (key === newKey) return;
-
-      const pathMap = new Map<string, string>();
-      for (const path of dirtyPathsRef.current.keys()) {
-        if (path.startsWith(key)) {
-          pathMap.set(path, path.replace(key, newKey));
-        }
-      }
-
-      for (const [oldPath, newPath] of pathMap.entries()) {
-        const status = dirtyPathsRef.current.get(oldPath)!;
-        dirtyPathsRef.current.delete(oldPath);
-        dirtyPathsRef.current.set(newPath, status);
-      }
-      bump();
-    },
-    [bump]
-  );
-
   return {
-    isDirty,
     version,
     markEditStatus,
     markEditStatusByKey,
@@ -211,6 +178,5 @@ export function useEditStatus(): EditStatusContext {
     getProcedureStatus,
     getFunctionStatus,
     getViewStatus,
-    replaceTableName,
   };
 }

@@ -17,7 +17,7 @@ import type {
   AgentResourceReference,
 } from "./types";
 
-export type { AgentMentionRange, AgentResourceMention } from "./types";
+export type { AgentMentionRange } from "./types";
 
 export const formatResourceMention = (label: string) =>
   `@${label.trim().replace(/\s+/g, " ")}`;
@@ -195,24 +195,6 @@ export const removeMentionTrigger = (
     text: text.slice(0, trigger.start) + text.slice(trigger.end),
     caret: trigger.start,
   };
-};
-
-export const hasAdditionalResourceMention = (
-  text: string,
-  selected: AgentMentionRange
-): boolean => {
-  for (let index = 0; index < text.length; index += 1) {
-    if (
-      text[index] !== "@" ||
-      (index >= selected.start && index < selected.end)
-    ) {
-      continue;
-    }
-    if (!/[\p{L}\p{N}_@]/u.test(text[index - 1] ?? "")) {
-      return true;
-    }
-  }
-  return false;
 };
 
 export const normalizeAgentResourceReference = (

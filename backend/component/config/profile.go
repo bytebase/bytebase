@@ -54,8 +54,6 @@ type Profile struct {
 	LastActiveTS atomic.Int64
 	// Unique ID per Bytebase replica run.
 	ReplicaID string
-	// Whether the server is running in a docker container.
-	IsDocker bool
 
 	// can be set in runtime
 	RuntimeDebug atomic.Bool

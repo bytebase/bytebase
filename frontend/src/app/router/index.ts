@@ -26,12 +26,10 @@ import {
 // Re-export the route-name constants from the handles module so consumers can
 // import them from `@/app/router`.
 export {
-  AUTH_SIGNIN_MODULE,
   DATABASE_ROUTE_DASHBOARD,
   ENVIRONMENT_V1_ROUTE_DASHBOARD,
   INSTANCE_ROUTE_DASHBOARD,
   PROJECT_V1_ROUTE_DASHBOARD,
-  PROJECT_V1_ROUTE_DATABASE_DETAIL,
   PROJECT_V1_ROUTE_DATABASES,
   PROJECT_V1_ROUTE_DETAIL,
   ACCOUNT_ROUTE,

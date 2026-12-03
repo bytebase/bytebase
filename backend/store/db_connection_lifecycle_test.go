@@ -17,7 +17,7 @@ func TestMetadataDBConnectionCloseRunsCleanup(t *testing.T) {
 		},
 	}
 
-	err := conn.close()
+	err := closeMetadataDBConnection(conn)
 
 	require.NoError(t, err)
 	require.Equal(t, 1, cleanupCalls)
@@ -31,7 +31,7 @@ func TestMetadataDBConnectionCloseReturnsCleanupError(t *testing.T) {
 		},
 	}
 
-	err := conn.close()
+	err := closeMetadataDBConnection(conn)
 
 	require.ErrorContains(t, err, "cleanup failed")
 }

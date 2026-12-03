@@ -210,9 +210,10 @@ that classifies as a read can still call a function that writes. The proto calls
 "classifier-enforced, not proven", and the row says so in the admin's words.
 
 Approval is stated as the project's policy, never as a promise. The backend requires an approved
-issue before a rollout only when the project has `require_issue_approval` on and an issue is linked
-(`backend/api/v1/rollout_service.go`); the MCP-origin guard there refuses an issueless rollout only
-under that same flag, and an issue whose approval finding produced no template counts as approved
+issue before a rollout only when the project has `require_issue_approval` on, and even then a
+release-backed (GitOps) plan with no issue deploys without one (`IssueRequiredForRollout` in
+`backend/component/review/rollout.go`). The MCP-origin guard in `backend/api/v1/rollout_service.go`
+refuses that exception too. An issue whose approval finding produced no template counts as approved
 with no human acting. The console turns the flag on for new projects; the API default is off. A row
 that said "of an approved change" would therefore promise more than the gate enforces, and the
 wording an admin reads while choosing Read-write is the wrong place to be generous. What holds
@@ -221,15 +222,15 @@ A Read-write session approves or rejects an issue only through the `decide_issue
 decides database changes and access requests. It refuses role requests, because approving one grants
 a project role; they are decided in the console with the rest of access administration. It asks
 the user through MCP form elicitation, inside the same tool call, and acts only on an accepted form
-with the box checked. A client that cannot show the form gets the issue's console link. The gate
-serves `ApproveIssue` and `RejectIssue` only to a request that carries the confirmation, so
-`call_api` is refused. The workflow then decides as it does for a person: the step's role, and the
-project's self-approval and last-editor settings. Bytebase records the decision as confirmed in the
-client, not as proof that a person clicked: a hook in the user's own client can answer the form, and
+with the box checked. Under Read-write, a client that cannot show the form gets the issue's console
+link. The gate serves `ApproveIssue` and `RejectIssue` only to a request that carries the
+confirmation, so `call_api` is refused. The workflow then decides as it does for a person: the
+step's role, and the project's self-approval and last-editor settings. Bytebase records the decision
+as confirmed in the client, not as proof that a person clicked: a hook in the user's own client can answer the form, and
 that is the user's choice. Re-checking an issue's approval and activating an access grant directly
 stay FORBIDDEN, because each can let a request pass with no approver deciding it. That is the half
 the rows state. Whether MCP-originated rollouts should require approval regardless of the project
-flag is a product question tracked separately (BOT-71), not one this doc decides.
+flag is a product question, not one this doc decides.
 
 Access requests are the exception, and the data access row's access-grant sub-items state the
 approval unconditionally. An
@@ -248,6 +249,29 @@ tools: `query_database` asks before a query that may write only in a client that
 and runs it at once in one that cannot, where `decide_issue` and the other confirmed tools refuse.
 The confirmation covers queries only. A statement filed as an issue runs as a rollout task, under
 the project's approval policy, as the propose and roll out row says.
+
+A confirmed tool answers three questions in a fixed order: does the ceiling serve the write, can the
+client show the form, does the user agree. The earlier answer decides what the later one means: while
+the ceiling refuses the write, another client would not help and a user's yes would change nothing.
+So the tool reads the ceiling live and refuses as the gate would, in the gate's words, before it
+sends a form and before it says that a client cannot show one; `auth.RefuseMCPMethodByCeiling` is the
+one rule and the one sentence both use. Six things follow (BYT-10623):
+
+- The gate still decides every write. The early read only improves the answer, and the ceiling can
+  be lowered while the form is open.
+- For a client that can show the form, the read is the last step before the form. A request the tool
+  refuses, a change already in place and a role request keep their own answers, and the ceiling
+  cannot change unseen while the tool prepares the form.
+- For a client that cannot, the read stands where the form check does. What a tool checks before that
+  keeps its own answer.
+- A call that carries an answer to a form this server signed shows no form, so nothing is read early:
+  a decline is reported as a decline, and a write it sends meets the gate.
+- A ceiling that cannot be read refuses the call as a retryable outage, never as a policy refusal.
+- The early refusal is streamed as the gate's is, and not stored
+  ([audit-what-produces-a-row.md](audit-what-produces-a-row.md)). An outage is not streamed.
+
+`query_database` needs no early read: its form opens only on `Query`'s answer that a statement may
+write, and `Query` applies the read-only clamp before it gives that answer.
 
 The members row shows who holds which role, the groups and their members, each role's permissions
 and every policy type, so an agent can tell which people an approval step waits on. Two choices in

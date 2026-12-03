@@ -13,7 +13,6 @@ export interface InstanceSpecs {
   showDatabase: boolean;
   showSSL: boolean;
   showSSH: boolean;
-  isEngineBeta: (engine: Engine) => boolean;
   defaultPort: string;
   instanceLink: string;
   allowEditPort: boolean;
@@ -41,8 +40,6 @@ export const useInstanceSpecs = (
     const showSSL = instanceV1HasSSL(basicInfo.engine);
     const showSSH = instanceV1HasSSH(basicInfo.engine);
 
-    const isEngineBeta = (_engine: Engine): boolean => false;
-
     const defaultPort = defaultPortForEngine(basicInfo.engine);
 
     let instanceLink = basicInfo.externalLink ?? "";
@@ -66,7 +63,6 @@ export const useInstanceSpecs = (
       showDatabase,
       showSSL,
       showSSH,
-      isEngineBeta,
       defaultPort,
       instanceLink,
       allowEditPort,

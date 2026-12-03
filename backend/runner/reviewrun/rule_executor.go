@@ -11,6 +11,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
@@ -25,13 +26,13 @@ const maxBackupSize = common.MaxSheetCheckSize
 // contract: one Review call per (spec, engine), the caller resolving every
 // input that needs the store and the engine deriving the findings.
 type RuleExecutor struct {
-	store       *store.Store
-	reviewFuncs map[storepb.Engine]review.ReviewFunc
+	store   *store.Store
+	reviews map[storepb.Engine]engineReview
 }
 
 // NewRuleExecutor creates the standard-rule review executor.
 func NewRuleExecutor(s *store.Store) *RuleExecutor {
-	return &RuleExecutor{store: s, reviewFuncs: reviewFuncs}
+	return &RuleExecutor{store: s, reviews: engineReviews}
 }
 
 // review returns the rules' results before they become comments, so that the
@@ -87,11 +88,6 @@ func (e *RuleExecutor) review(ctx context.Context, projectID string, issueUID in
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		reviewFunc, ok := e.reviewFuncs[unit.Engine]
-		if !ok {
-			unitErrs = append(unitErrs, unit.failures(errors.Errorf("engine %s has no standard rule reviewer", unit.Engine))...)
-			continue
-		}
 		sql, ok := sheets[unit.SheetSha256]
 		if !ok {
 			sheet, err := e.store.GetSheetFull(ctx, unit.SheetSha256)
@@ -110,7 +106,7 @@ func (e *RuleExecutor) review(ctx context.Context, projectID string, issueUID in
 		for _, target := range unit.Targets {
 			inputs = append(inputs, target.Input)
 		}
-		result, err := reviewFunc(ctx, sql, unit.Options, inputs)
+		result, err := e.reviews[unit.Engine].review(ctx, sql, unit.Options, inputs)
 		if err != nil {
 			unitErrs = append(unitErrs, unit.failures(err)...)
 			continue
@@ -157,7 +153,7 @@ func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.P
 		return nil, err
 	}
 	engine := instance.Metadata.GetEngine()
-	if _, ok := e.reviewFuncs[engine]; !ok {
+	if _, ok := e.reviews[engine]; !ok {
 		return nil, errNoRuleReviewer
 	}
 	dbSchema, err := e.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
@@ -197,7 +193,7 @@ func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.P
 // database on the instance.
 func (e *RuleExecutor) backupDatabaseExists(ctx context.Context, instance *store.InstanceMessage, schema *metadatapb.DatabaseSchemaMetadata) (bool, error) {
 	engine := instance.Metadata.GetEngine()
-	if !common.EngineSupportPriorBackup(engine) {
+	if !parserbase.HasBackupGenerator(engine) {
 		return false, nil
 	}
 	name := common.BackupDatabaseNameOfEngine(engine)

@@ -1144,7 +1144,6 @@
           "request-role": "Yêu cầu vai trò"
         },
         "risk-level": {
-          "default": "Mặc định",
           "high": "Cao",
           "low": "Thấp",
           "moderate": "Trung bình"
@@ -3812,7 +3811,6 @@
       "type": "Loại"
     },
     "columns": "Cột",
-    "create-foreign-key": "Tạo khóa ngoại",
     "database": {
       "collation": "Đối chiếu",
       "comment": "Bình luận",
@@ -3821,13 +3819,6 @@
     },
     "default": {
       "placeholder": "Nhập giá trị mặc định hoặc để trống nếu không có giá trị mặc định"
-    },
-    "edit-foreign-key": "Chỉnh sửa khóa ngoại",
-    "foreign-key": {
-      "name": "Tên khóa ngoại",
-      "referenced-column": "Cột được tham chiếu",
-      "referenced-schema": "Schema được tham chiếu",
-      "referenced-table": "Bảng được tham chiếu"
     },
     "index": {
       "columns": "Cột",
@@ -3872,9 +3863,6 @@
     "classification": {
       "search": "Tìm kiếm phân loại"
     }
-  },
-  "sensitive-data": {
-    "self": "Dữ liệu nhạy cảm"
   },
   "setting": {
     "label": {
@@ -4403,8 +4391,6 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "Thêm thuật toán",
-        "edit": "Chỉnh sửa thuật toán",
         "error": {
           "salt-required": "Yêu cầu muối",
           "slice-invalid-number": "Lát cắt bắt đầu hoặc kết thúc không phải là một số hợp lệ",
@@ -4536,7 +4522,6 @@
       "mcp": "MCP",
       "members": "Thành viên",
       "members-and-groups": "Thành viên & Nhóm",
-      "profile": "Hồ sơ",
       "security-and-policy": "Bảo mật & Chính sách",
       "sso": "SSO",
       "subscription": "Gói đăng ký",
@@ -4681,7 +4666,6 @@
       "exit": "Thoát chế độ quản trị",
       "self": "Chế độ quản trị"
     },
-    "allow-admin-mode-only": "Phiên bản <instance></instance> chỉ có thể truy cập ở chế độ quản trị.",
     "and-more-grant": "… và {{count}} cấp quyền nữa",
     "and-more-grants": "… và {{count}} cấp quyền nữa",
     "and-n-more-databases": "và {{n}} cơ sở dữ liệu khác",
@@ -5113,21 +5097,14 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> trên {{currentPlan}} sẽ bị hạn chế. Nâng cấp ngay để đảm bảo quyền truy cập liên tục.",
     "plan": {
       "enterprise": {
-        "desc": "Các tính năng bảo mật, tuân thủ và quyền bổ sung. Hỗ trợ chuyên dụng với SLA.",
-        "label": "",
         "title": "Doanh nghiệp"
       },
       "free": {
-        "desc": "Các yếu tố cần thiết cho nhóm để quản lý vòng đời phát triển cơ sở dữ liệu.",
-        "label": "",
         "title": "Cộng đồng"
       },
       "team": {
-        "desc": "Nhiều chính sách hơn để chuẩn hóa và tạo điều kiện cộng tác giữa các nhóm.",
-        "label": "",
         "title": "Pro"
       },
-      "title": "Cộng đồng",
       "try": "Bắt đầu dùng thử miễn phí"
     },
     "plan-compare": "So sánh tính năng giữa các gói khác nhau",

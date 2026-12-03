@@ -5,11 +5,10 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
-	oracleanalysis "github.com/bytebase/omni/oracle/analysis"
-	omnipg "github.com/bytebase/omni/pg"
-	pganalysis "github.com/bytebase/omni/pg/analysis"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	ghostbase "github.com/github/gh-ost/go/base"
 	"github.com/github/gh-ost/go/logic"
 	gomysql "github.com/go-sql-driver/mysql"
@@ -21,13 +20,13 @@ import (
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/ghost"
+	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
@@ -185,6 +184,52 @@ func (exec *DatabaseMigrateExecutor) ensureBaselineChangelog(ctx context.Context
 	return nil
 }
 
+// adminDriver opens the driver a task run executes with.
+func (exec *DatabaseMigrateExecutor) adminDriver(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, project *store.ProjectMessage, taskRunUID int64) (db.Driver, error) {
+	driver, err := exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{
+		TenantMode: project.Setting.GetPostgresDatabaseTenantMode(),
+		TaskRunUID: &taskRunUID,
+	})
+	return driver, errors.Wrapf(err, "failed to get driver connection for instance %q", instance.ResourceID)
+}
+
+func (exec *DatabaseMigrateExecutor) executeOptions(ctx context.Context, database *store.DatabaseMessage, project *store.ProjectMessage, taskRunUID int64) db.ExecuteOptions {
+	return db.ExecuteOptions{
+		MaximumRetries: int(project.Setting.GetExecutionRetryPolicy().GetMaximumRetries()),
+		CreateTaskRunLog: func(t time.Time, e *storepb.TaskRunLog) error {
+			return exec.store.CreateTaskRunLog(ctx, database.ProjectID, taskRunUID, t.UTC(), exec.profile.ReplicaID, e)
+		},
+	}
+}
+
+// createChangelog creates the pending changelog of a migration.
+func (exec *DatabaseMigrateExecutor) createChangelog(ctx context.Context, database *store.DatabaseMessage, taskRunName string) (string, error) {
+	changelogID, err := exec.store.CreateChangelog(ctx, &store.ChangelogMessage{
+		InstanceID:   database.InstanceID,
+		DatabaseName: database.DatabaseName,
+		Status:       store.ChangelogStatusPending,
+		Payload: &storepb.ChangelogPayload{
+			TaskRun:   taskRunName,
+			GitCommit: exec.profile.GitCommit,
+		},
+	})
+	return changelogID, errors.Wrapf(err, "failed to create changelog")
+}
+
+// finishChangelog records the migration's outcome, with a schema dump if asked.
+func (exec *DatabaseMigrateExecutor) finishChangelog(ctx context.Context, database *store.DatabaseMessage, changelogID string, migrationErr error, dump bool, opts *db.ExecuteOptions) {
+	update := &store.UpdateChangelogMessage{ResourceID: changelogID, Status: new(store.ChangelogStatusDone)}
+	if dump {
+		update.SyncHistory = exec.dumpSchemaToHistory(ctx, database, opts)
+	}
+	if migrationErr != nil {
+		update.Status = new(store.ChangelogStatusFailed)
+	}
+	if err := exec.store.UpdateChangelog(ctx, update); err != nil {
+		slog.ErrorContext(ctx, "failed to update changelog", log.BBError(err))
+	}
+}
+
 func (exec *DatabaseMigrateExecutor) runStandardMigration(ctx context.Context, driverCtx context.Context, task *store.TaskMessage, taskRunUID int64, sheet *store.SheetMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, project *store.ProjectMessage) (*storepb.TaskRunResult, error) {
 	// Handle prior backup if enabled.
 	// TransformDMLToSelect will automatically filter out DDL statements,
@@ -211,7 +256,7 @@ func (exec *DatabaseMigrateExecutor) runStandardMigration(ctx context.Context, d
 			})
 
 			// Check if we should skip backup or not.
-			if common.EngineSupportPriorBackup(database.Engine) {
+			if parserbase.HasBackupGenerator(database.Engine) {
 				var backupErr error
 				priorBackupDetail, backupErr = exec.backupData(ctx, driverCtx, sheet.Statement, task.Payload, task, instance, database)
 				if backupErr != nil {
@@ -238,12 +283,9 @@ func (exec *DatabaseMigrateExecutor) runStandardMigration(ctx context.Context, d
 	needDump := computeNeedDump(task.Type, database.Engine, sheet.Statement)
 
 	// Get database driver
-	driver, err := exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{
-		TenantMode: project.Setting.GetPostgresDatabaseTenantMode(),
-		TaskRunUID: &taskRunUID,
-	})
+	driver, err := exec.adminDriver(ctx, instance, database, project, taskRunUID)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get driver connection for instance %q", instance.ResourceID)
+		return nil, err
 	}
 	defer driver.Close(ctx)
 
@@ -254,48 +296,19 @@ func (exec *DatabaseMigrateExecutor) runStandardMigration(ctx context.Context, d
 		slog.String("sheetSha256", sheet.Sha256),
 	)
 
-	// Set up execute options
-	opts := db.ExecuteOptions{}
-	if project != nil && project.Setting != nil {
-		opts.MaximumRetries = int(project.Setting.GetExecutionRetryPolicy().GetMaximumRetries())
-	}
-	opts.CreateTaskRunLog = func(t time.Time, e *storepb.TaskRunLog) error {
-		return exec.store.CreateTaskRunLog(ctx, database.ProjectID, taskRunUID, t.UTC(), exec.profile.ReplicaID, e)
-	}
+	opts := exec.executeOptions(ctx, database, project, taskRunUID)
 
 	// Begin migration - create pending changelog
-	changelogID, err := exec.store.CreateChangelog(ctx, &store.ChangelogMessage{
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-		Status:       store.ChangelogStatusPending,
-		SyncHistory:  nil,
-		Payload: &storepb.ChangelogPayload{
-			TaskRun:   common.FormatTaskRun(database.ProjectID, task.PlanID, task.Environment, task.ID, taskRunUID),
-			GitCommit: exec.profile.GitCommit,
-		},
-	})
+	changelogID, err := exec.createChangelog(ctx, database, common.FormatTaskRun(database.ProjectID, task.PlanID, task.Environment, task.ID, taskRunUID))
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to create changelog")
+		return nil, err
 	}
 
 	// Execute the SQL
 	_, migrationErr := driver.Execute(driverCtx, sheet.Statement, opts)
 
 	// Dump after migration and update changelog
-	update := &store.UpdateChangelogMessage{
-		ResourceID: changelogID,
-	}
-	if needDump {
-		update.SyncHistory = exec.dumpSchemaToHistory(ctx, database, &opts)
-	}
-	if migrationErr == nil {
-		update.Status = new(store.ChangelogStatusDone)
-	} else {
-		update.Status = new(store.ChangelogStatusFailed)
-	}
-	if err := exec.store.UpdateChangelog(ctx, update); err != nil {
-		slog.ErrorContext(ctx, "failed to update changelog", log.BBError(err))
-	}
+	exec.finishChangelog(ctx, database, changelogID, migrationErr, needDump, &opts)
 
 	if migrationErr != nil {
 		return nil, migrationErr
@@ -368,18 +381,7 @@ func executeGhostMigration(ctx context.Context, driverCtx context.Context, task 
 	opts.LogGhostMigrationStart()
 
 	defer func() {
-		cleanupCtx := context.Background()
-
-		// Use the backup database name of MySQL as the ghost database name.
-		ghostDBName := common.BackupDatabaseNameOfEngine(storepb.Engine_MYSQL)
-		sql := fmt.Sprintf("DROP TABLE IF EXISTS `%s`.`%s`; DROP TABLE IF EXISTS `%s`.`%s`;",
-			ghostDBName,
-			migrationContext.GetGhostTableName(),
-			ghostDBName,
-			migrationContext.GetChangelogTableName(),
-		)
-
-		if _, err := driver.Execute(cleanupCtx, sql, db.ExecuteOptions{}); err != nil {
+		if err := ghost.DropTempTables(context.Background(), driver, migrationContext); err != nil {
 			slog.WarnContext(ctx, "failed to cleanup gh-ost temp tables", log.BBError(err))
 		}
 	}()
@@ -415,12 +417,9 @@ func executeGhostMigration(ctx context.Context, driverCtx context.Context, task 
 
 func (exec *DatabaseMigrateExecutor) runGhostMigration(ctx context.Context, driverCtx context.Context, task *store.TaskMessage, taskRunUID int64, sheet *store.SheetMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, project *store.ProjectMessage) (*storepb.TaskRunResult, error) {
 	// Get database driver
-	driver, err := exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{
-		TenantMode: project.Setting.GetPostgresDatabaseTenantMode(),
-		TaskRunUID: &taskRunUID,
-	})
+	driver, err := exec.adminDriver(ctx, instance, database, project, taskRunUID)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get driver connection for instance %q", instance.ResourceID)
+		return nil, err
 	}
 	defer driver.Close(ctx)
 
@@ -430,45 +429,18 @@ func (exec *DatabaseMigrateExecutor) runGhostMigration(ctx context.Context, driv
 		return nil, err
 	}
 
-	// Set up execute options
-	opts := db.ExecuteOptions{}
-	if project != nil && project.Setting != nil {
-		opts.MaximumRetries = int(project.Setting.GetExecutionRetryPolicy().GetMaximumRetries())
-	}
-	opts.CreateTaskRunLog = func(t time.Time, e *storepb.TaskRunLog) error {
-		return exec.store.CreateTaskRunLog(ctx, database.ProjectID, taskRunUID, t.UTC(), exec.profile.ReplicaID, e)
-	}
+	opts := exec.executeOptions(ctx, database, project, taskRunUID)
 
 	// Begin migration - create pending changelog
-	changelogID, err := exec.store.CreateChangelog(ctx, &store.ChangelogMessage{
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-		Status:       store.ChangelogStatusPending,
-		SyncHistory:  nil,
-		Payload: &storepb.ChangelogPayload{
-			TaskRun:   common.FormatTaskRun(database.ProjectID, task.PlanID, task.Environment, task.ID, taskRunUID),
-			GitCommit: exec.profile.GitCommit,
-		},
-	})
+	changelogID, err := exec.createChangelog(ctx, database, common.FormatTaskRun(database.ProjectID, task.PlanID, task.Environment, task.ID, taskRunUID))
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to create changelog")
+		return nil, err
 	}
 
 	migrationErr := executeGhostMigration(ctx, driverCtx, task, sheet, instance, database, driver, &opts)
 
 	// Dump after migration and update changelog
-	update := &store.UpdateChangelogMessage{
-		ResourceID: changelogID,
-	}
-	update.SyncHistory = exec.dumpSchemaToHistory(ctx, database, &opts)
-	if migrationErr == nil {
-		update.Status = new(store.ChangelogStatusDone)
-	} else {
-		update.Status = new(store.ChangelogStatusFailed)
-	}
-	if err := exec.store.UpdateChangelog(ctx, update); err != nil {
-		slog.ErrorContext(ctx, "failed to update changelog", log.BBError(err))
-	}
+	exec.finishChangelog(ctx, database, changelogID, migrationErr, true, &opts)
 
 	if migrationErr != nil {
 		return nil, migrationErr
@@ -498,36 +470,17 @@ func (exec *DatabaseMigrateExecutor) runVersionedRelease(ctx context.Context, dr
 	taskRunName := common.FormatTaskRun(database.ProjectID, task.PlanID, task.Environment, task.ID, taskRunUID)
 
 	// Create pending changelog for the entire release
-	changelogID, err := exec.store.CreateChangelog(ctx, &store.ChangelogMessage{
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-		Status:       store.ChangelogStatusPending,
-		SyncHistory:  nil,
-		Payload: &storepb.ChangelogPayload{
-			TaskRun:   taskRunName,
-			GitCommit: exec.profile.GitCommit,
-		},
-	})
+	changelogID, err := exec.createChangelog(ctx, database, taskRunName)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to create changelog")
+		return nil, err
 	}
 
-	// Set up execute options
-	opts := db.ExecuteOptions{}
-	if project != nil && project.Setting != nil {
-		opts.MaximumRetries = int(project.Setting.GetExecutionRetryPolicy().GetMaximumRetries())
-	}
-	opts.CreateTaskRunLog = func(t time.Time, e *storepb.TaskRunLog) error {
-		return exec.store.CreateTaskRunLog(ctx, database.ProjectID, taskRunUID, t.UTC(), exec.profile.ReplicaID, e)
-	}
+	opts := exec.executeOptions(ctx, database, project, taskRunUID)
 
 	// Get database driver once for all files
-	driver, err := exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{
-		TenantMode: project.Setting.GetPostgresDatabaseTenantMode(),
-		TaskRunUID: &taskRunUID,
-	})
+	driver, err := exec.adminDriver(ctx, instance, database, project, taskRunUID)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get driver connection for instance %q", instance.ResourceID)
+		return nil, err
 	}
 	defer driver.Close(ctx)
 
@@ -605,18 +558,7 @@ func (exec *DatabaseMigrateExecutor) runVersionedRelease(ctx context.Context, dr
 	}
 
 	// Update changelog after all files are processed
-	update := &store.UpdateChangelogMessage{
-		ResourceID: changelogID,
-	}
-	update.SyncHistory = exec.dumpSchemaToHistory(ctx, database, &opts)
-	if migrationErr == nil {
-		update.Status = new(store.ChangelogStatusDone)
-	} else {
-		update.Status = new(store.ChangelogStatusFailed)
-	}
-	if err := exec.store.UpdateChangelog(ctx, update); err != nil {
-		slog.ErrorContext(ctx, "failed to update changelog", log.BBError(err))
-	}
+	exec.finishChangelog(ctx, database, changelogID, migrationErr, true, &opts)
 
 	if migrationErr != nil {
 		return nil, migrationErr
@@ -690,12 +632,9 @@ func (exec *DatabaseMigrateExecutor) runDeclarativeRelease(ctx context.Context, 
 	})
 
 	// Get database driver
-	driver, err := exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{
-		TenantMode: project.Setting.GetPostgresDatabaseTenantMode(),
-		TaskRunUID: &taskRunUID,
-	})
+	driver, err := exec.adminDriver(ctx, instance, database, project, taskRunUID)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get driver connection for instance %q", instance.ResourceID)
+		return nil, err
 	}
 	defer driver.Close(ctx)
 
@@ -706,14 +645,7 @@ func (exec *DatabaseMigrateExecutor) runDeclarativeRelease(ctx context.Context, 
 		slog.String("sheetSha256", sheet.Sha256),
 	)
 
-	// Set up execute options
-	opts := db.ExecuteOptions{}
-	if project != nil && project.Setting != nil {
-		opts.MaximumRetries = int(project.Setting.GetExecutionRetryPolicy().GetMaximumRetries())
-	}
-	opts.CreateTaskRunLog = func(t time.Time, e *storepb.TaskRunLog) error {
-		return exec.store.CreateTaskRunLog(ctx, database.ProjectID, taskRunUID, t.UTC(), exec.profile.ReplicaID, e)
-	}
+	opts := exec.executeOptions(ctx, database, project, taskRunUID)
 
 	// Compute SDL diff before beginning migration
 	opts.LogComputeDiffStart()
@@ -725,18 +657,9 @@ func (exec *DatabaseMigrateExecutor) runDeclarativeRelease(ctx context.Context, 
 	opts.LogComputeDiffEnd("")
 
 	// Begin migration - create pending changelog
-	changelogID, err := exec.store.CreateChangelog(ctx, &store.ChangelogMessage{
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-		Status:       store.ChangelogStatusPending,
-		SyncHistory:  nil,
-		Payload: &storepb.ChangelogPayload{
-			TaskRun:   common.FormatTaskRun(database.ProjectID, task.PlanID, task.Environment, task.ID, taskRunUID),
-			GitCommit: exec.profile.GitCommit,
-		},
-	})
+	changelogID, err := exec.createChangelog(ctx, database, common.FormatTaskRun(database.ProjectID, task.PlanID, task.Environment, task.ID, taskRunUID))
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to create changelog")
+		return nil, err
 	}
 
 	// Execute SDL migration
@@ -745,18 +668,7 @@ func (exec *DatabaseMigrateExecutor) runDeclarativeRelease(ctx context.Context, 
 	_, migrationErr := driver.Execute(driverCtx, migrationSQL, opts)
 
 	// Dump after migration and update changelog
-	update := &store.UpdateChangelogMessage{
-		ResourceID: changelogID,
-	}
-	update.SyncHistory = exec.dumpSchemaToHistory(ctx, database, &opts)
-	if migrationErr == nil {
-		update.Status = new(store.ChangelogStatusDone)
-	} else {
-		update.Status = new(store.ChangelogStatusFailed)
-	}
-	if err := exec.store.UpdateChangelog(ctx, update); err != nil {
-		slog.ErrorContext(ctx, "failed to update changelog", log.BBError(err))
-	}
+	exec.finishChangelog(ctx, database, changelogID, migrationErr, true, &opts)
 
 	if migrationErr != nil {
 		return nil, errors.Wrap(migrationErr, "failed to execute declarative release")
@@ -790,22 +702,21 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		return nil, nil
 	}
 
-	sourceDatabaseName := common.FormatDatabase(database.InstanceID, database.DatabaseName)
-	backupDBName := common.BackupDatabaseNameOfEngine(database.Engine)
-	targetDatabaseName := common.FormatDatabase(database.InstanceID, backupDBName)
-	if instance.ProjectID != nil {
-		sourceDatabaseName = common.FormatProjectDatabase(*instance.ProjectID, database.InstanceID, database.DatabaseName)
-		targetDatabaseName = common.FormatProjectDatabase(*instance.ProjectID, database.InstanceID, backupDBName)
+	formatDatabase := func(databaseName string) string {
+		if instance.ProjectID != nil {
+			return common.FormatProjectDatabase(*instance.ProjectID, database.InstanceID, databaseName)
+		}
+		return common.FormatDatabase(database.InstanceID, databaseName)
 	}
-	var backupDatabase *store.DatabaseMessage
-
-	_, backupInstanceID, backupDatabaseName, err := common.GetDatabaseResourceName(targetDatabaseName)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to parse backup database")
-	}
-
+	sourceDatabaseName := formatDatabase(database.DatabaseName)
+	backupDatabaseName := common.BackupDatabaseNameOfEngine(database.Engine)
+	// PostgreSQL keeps backup tables in a schema of the database.
+	backupDatabase, backupSchema := database, backupDatabaseName
+	targetDatabaseName := sourceDatabaseName
 	if database.Engine != storepb.Engine_POSTGRES {
-		backupDatabase, err = exec.store.GetDatabase(ctx, &store.FindDatabaseMessage{InstanceID: &backupInstanceID, DatabaseName: &backupDatabaseName})
+		backupSchema, targetDatabaseName = "", formatDatabase(backupDatabaseName)
+		var err error
+		backupDatabase, err = exec.store.GetDatabase(ctx, &store.FindDatabaseMessage{InstanceID: &database.InstanceID, DatabaseName: &backupDatabaseName})
 		if err != nil {
 			return nil, errors.Wrap(err, "failed to get backup database")
 		}
@@ -826,29 +737,38 @@ func (exec *DatabaseMigrateExecutor) backupData(
 	}
 	defer driver.Close(driverCtx)
 
-	tc := parserbase.TransformContext{
-		InstanceID:                   instance.ResourceID,
-		GetDatabaseMetadataFunc:      buildGetDatabaseMetadataFunc(exec.store, instance.Workspace),
-		ListDatabaseNamesFunc:        buildListDatabaseNamesFunc(exec.store),
-		ListReferencingDatabasesFunc: exec.store.ListDatabasesWithCrossDatabaseForeignKeys,
-		IsCaseSensitive:              store.IsObjectCaseSensitive(instance),
-		CaseSensitiveDatabaseNames:   store.IsDatabaseNameCaseSensitive(instance),
-		DatabaseName:                 database.DatabaseName,
-	}
-	if database.Engine == storepb.Engine_ORACLE {
-		// The transform takes the version from the instance metadata, which is what
-		// the driver was opened with; the driver has no version method of its own.
-		if version, err := oracleanalysis.ParseVersion(instance.Metadata.GetVersion()); err == nil {
-			tc.Version = version
+	// The catalog reads the workspace from the context, which a task run's lacks.
+	catalogCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, instance.Workspace)
+	catalog := parsercontext.Catalog(exec.store, instance)
+	getDatabase := catalog.GetDatabase
+	catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
+		// A deleted database keeps its synced schema.
+		database, err := exec.store.GetDatabase(ctx, &store.FindDatabaseMessage{InstanceID: &instance.ResourceID, DatabaseName: &name})
+		if err != nil || database == nil {
+			return nil, err
 		}
+		return getDatabase(ctx, name)
 	}
+	// The list does not depend on the database asked about.
+	referencingDatabases := sync.OnceValues(func() ([]string, error) {
+		return exec.store.ListDatabasesWithCrossDatabaseForeignKeys(catalogCtx, instance.ResourceID)
+	})
 
 	if len(originStatement) > common.MaxSheetCheckSize {
 		return nil, errors.Errorf("statement size %d exceeds the limit %d, please disable data backup", len(originStatement), common.MaxSheetCheckSize)
 	}
 
-	prefix := "_" + time.Now().Format("20060102150405")
-	statements, err := parserbase.TransformDMLToSelect(ctx, database.Engine, tc, originStatement, database.DatabaseName, backupDatabaseName, prefix)
+	statements, err := parserbase.TransformDMLToSelect(catalogCtx, database.Engine, omnianalysis.BackupRequest{
+		DefaultDatabase:            database.DatabaseName,
+		SourceDatabase:             database.DatabaseName,
+		BackupDatabase:             backupDatabaseName,
+		TablePrefix:                "_" + time.Now().Format("20060102150405"),
+		CaseSensitive:              store.IsObjectCaseSensitive(instance),
+		CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
+		Version:                    instance.Metadata.GetVersion(),
+		Catalog:                    catalog,
+		ReferencingDatabases:       func(string) ([]string, error) { return referencingDatabases() },
+	}, originStatement)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to transform DML to select")
 	}
@@ -856,28 +776,19 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		return &storepb.PriorBackupDetail{}, nil
 	}
 
-	prependStatements, err := getPrependStatements(database.Engine, originStatement)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to get prepend statements")
-	}
-
 	priorBackupDetail := &storepb.PriorBackupDetail{}
 	bbSource := fmt.Sprintf("task %d", task.ID)
 	for _, statement := range statements {
-		backupStatement := statement.Statement
-		if prependStatements != "" {
-			backupStatement = prependStatements + backupStatement
-		}
-		if _, err := driver.Execute(driverCtx, backupStatement, db.ExecuteOptions{}); err != nil {
-			return nil, errors.Wrapf(err, "failed to execute backup statement %q", backupStatement)
+		if _, err := driver.Execute(driverCtx, statement.Statement, db.ExecuteOptions{}); err != nil {
+			return nil, errors.Wrapf(err, "failed to execute backup statement %q", statement.Statement)
 		}
 		commentStatement, err := parserbase.BackupCommentStatement(database.Engine, parserbase.BackupCommentRequest{
 			BackupDatabase: backupDatabaseName,
-			BackupTable:    statement.TargetTableName,
+			BackupTable:    statement.BackupTable,
 			Label:          bbSource,
 			SourceDatabase: database.DatabaseName,
 			SourceSchema:   statement.SourceSchema,
-			SourceTable:    statement.SourceTableName,
+			SourceTable:    statement.SourceTable,
 		})
 		if err != nil {
 			return nil, errors.Wrap(err, "failed to build table comment")
@@ -888,98 +799,25 @@ func (exec *DatabaseMigrateExecutor) backupData(
 			}
 		}
 
-		item := &storepb.PriorBackupDetail_Item{
+		priorBackupDetail.Items = append(priorBackupDetail.Items, &storepb.PriorBackupDetail_Item{
 			SourceTable: &storepb.PriorBackupDetail_Item_Table{
 				Database: sourceDatabaseName,
 				Schema:   statement.SourceSchema,
-				Table:    statement.SourceTableName,
+				Table:    statement.SourceTable,
 			},
 			TargetTable: &storepb.PriorBackupDetail_Item_Table{
 				Database: targetDatabaseName,
-				Schema:   "",
-				Table:    statement.TargetTableName,
+				Schema:   backupSchema,
+				Table:    statement.BackupTable,
 			},
-			StartPosition: statement.StartPosition,
-			EndPosition:   statement.EndPosition,
-		}
-		if database.Engine == storepb.Engine_POSTGRES {
-			item.TargetTable = &storepb.PriorBackupDetail_Item_Table{
-				Database: sourceDatabaseName,
-				// postgres uses schema as the backup database name currently.
-				Schema: backupDatabaseName,
-				Table:  statement.TargetTableName,
-			}
-		}
-		priorBackupDetail.Items = append(priorBackupDetail.Items, item)
+			StartPosition: parserbase.BackupPosition(statement.Start),
+			EndPosition:   parserbase.BackupPosition(statement.End),
+		})
 	}
 
-	if database.Engine != storepb.Engine_POSTGRES {
-		exec.schemaSyncer.SyncDatabaseAsync(backupDatabase)
-	} else {
-		exec.schemaSyncer.SyncDatabaseAsync(database)
-	}
+	exec.schemaSyncer.SyncDatabaseAsync(backupDatabase)
 
 	return priorBackupDetail, nil
-}
-
-func buildGetDatabaseMetadataFunc(storeInstance *store.Store, workspace string) parserbase.GetDatabaseMetadataFunc {
-	return func(ctx context.Context, instanceID, databaseName string) (string, *model.DatabaseMetadata, error) {
-		database, err := storeInstance.GetDatabase(ctx, &store.FindDatabaseMessage{
-			InstanceID:   &instanceID,
-			DatabaseName: &databaseName,
-		})
-		if err != nil {
-			return "", nil, err
-		}
-		if database == nil {
-			return "", nil, nil
-		}
-		databaseMetadata, err := storeInstance.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-			Workspace:    workspace,
-			InstanceID:   instanceID,
-			DatabaseName: databaseName,
-		})
-		if err != nil {
-			return "", nil, err
-		}
-		if databaseMetadata == nil {
-			return "", nil, nil
-		}
-		return databaseName, databaseMetadata, nil
-	}
-}
-
-func buildListDatabaseNamesFunc(storeInstance *store.Store) parserbase.ListDatabaseNamesFunc {
-	return func(ctx context.Context, instanceID string) ([]string, error) {
-		databases, err := storeInstance.ListDatabases(ctx, &store.FindDatabaseMessage{
-			InstanceID: &instanceID,
-		})
-		if err != nil {
-			return nil, err
-		}
-		names := make([]string, 0, len(databases))
-		for _, database := range databases {
-			names = append(names, database.DatabaseName)
-		}
-		return names, nil
-	}
-}
-
-// getPrependStatements returns the script's first SET role or SET search_path,
-// ending in a semicolon, or "" if it has none or is not PostgreSQL.
-func getPrependStatements(engine storepb.Engine, statement string) (string, error) {
-	if engine != storepb.Engine_POSTGRES {
-		return "", nil
-	}
-	stmts, err := omnipg.Parse(statement)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to parse statement")
-	}
-	prepend := pganalysis.PrependStatements(stmts)
-	if prepend == "" {
-		return "", nil
-	}
-	return prepend + ";", nil
 }
 
 func diff(ctx context.Context, s *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, sheetContent string) (string, error) {

@@ -627,27 +627,6 @@ func (s *Store) UpsertSetting(ctx context.Context, update *SettingMessage) (*Set
 	return &setting, nil
 }
 
-// DeleteSetting deletes a setting by the name.
-func (s *Store) DeleteSetting(ctx context.Context, workspace string, name storepb.SettingName) error {
-	q := qb.Q().Space("DELETE FROM setting WHERE name = ? AND workspace = ?", name.String(), workspace)
-	query, args, err := q.ToSQL()
-	if err != nil {
-		return errors.Wrapf(err, "failed to build sql")
-	}
-
-	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
-		return err
-	}
-
-	// Invalidate under the ordering mutex: a cache-miss fill reads and
-	// publishes atomically under the same mutex, so once serialized against
-	// it, a fill can no longer resurrect the deleted row.
-	s.settingPublishMu.Lock()
-	defer s.settingPublishMu.Unlock()
-	s.settingCache.Remove(getSettingCacheKey(workspace, name))
-	return nil
-}
-
 // GetMCPSettingsUncached reads the workspace's stored MCP setting straight from
 // the database, bypassing the setting cache, so a setting flipped out of band —
 // direct SQL, another replica — bites on the next request, not when the cached

@@ -1,6 +1,5 @@
-// Package parsercontext builds the GetDatabaseMetadataFunc /
-// ListDatabaseNamesFunc / GetLinkedDatabaseMetadataFunc closures the SQL
-// parsers need to resolve cross-database / linked-database references.
+// Package parsercontext reads the synced databases omni resolves a statement's
+// cross-database and linked-database references in.
 //
 // Lives outside the api/v1 package so both the api layer (e.g. sql_service,
 // release_service_check) and the runner layer (approval rule evaluation,
@@ -13,40 +12,52 @@ import (
 	"context"
 	"log/slog"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
+
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 
 	"github.com/bytebase/bytebase/backend/common"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
-// BuildGetDatabaseMetadataFunc returns a closure that loads a database's
-// metadata (schema graph) by (instance, database) name. Used by the SQL
-// parser to resolve unqualified table references to their owning database.
-func BuildGetDatabaseMetadataFunc(storeInstance *store.Store) parserbase.GetDatabaseMetadataFunc {
-	return func(ctx context.Context, instanceID, databaseName string) (string, *model.DatabaseMetadata, error) {
-		databaseMetadata, err := storeInstance.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-			Workspace:    common.GetWorkspaceIDFromContext(ctx),
-			InstanceID:   instanceID,
-			DatabaseName: databaseName,
-		})
-		if err != nil {
-			return "", nil, err
-		}
-		if databaseMetadata == nil {
-			return "", nil, nil
-		}
-		return databaseName, databaseMetadata, nil
+// Catalog returns the synced databases of instance and, for Oracle, those its
+// database links reach.
+func Catalog(s *store.Store, instance *store.InstanceMessage) omnianalysis.Catalog {
+	catalog := omnianalysis.Catalog{
+		ListDatabaseNames: BuildListDatabaseNamesFunc(s, instance.ResourceID),
+		GetDatabase: func(ctx context.Context, name string) (*omnianalysis.Database, error) {
+			return getDatabase(ctx, s, instance.ResourceID, name)
+		},
 	}
+	if instance.Metadata.GetEngine() == storepb.Engine_ORACLE {
+		catalog.GetInstanceDatabase = func(ctx context.Context, instanceID, name string) (*omnianalysis.Database, error) {
+			return getDatabase(ctx, s, instanceID, name)
+		}
+		// A link whose database Bytebase cannot identify reaches none.
+		catalog.GetLinkedDatabase = func(ctx context.Context, instanceID, link, schema string) (*omnianalysis.Database, error) {
+			message, reason, err := resolveOracleLink(ctx, s, instanceID, link, schema)
+			if err != nil {
+				return nil, err
+			}
+			if message == nil {
+				slog.Debug("database link not resolved", slog.String("instance", instanceID), slog.String("link", link), slog.String("reason", reason))
+				return nil, nil
+			}
+			database, err := getDatabase(ctx, s, message.InstanceID, message.DatabaseName)
+			if err != nil || database == nil {
+				return nil, err
+			}
+			database.Instance = message.InstanceID
+			return database, nil
+		}
+	}
+	return catalog
 }
 
-// BuildListDatabaseNamesFunc returns a closure that lists all database
-// names on a given instance. Used by the parser when a statement references
-// a database by name without prior context.
-func BuildListDatabaseNamesFunc(storeInstance *store.Store) parserbase.ListDatabaseNamesFunc {
-	return func(ctx context.Context, instanceID string) ([]string, error) {
-		databases, err := storeInstance.ListDatabases(ctx, &store.FindDatabaseMessage{
+// BuildListDatabaseNamesFunc returns a closure that lists the instance's databases.
+func BuildListDatabaseNamesFunc(s *store.Store, instanceID string) func(context.Context) ([]string, error) {
+	return func(ctx context.Context) ([]string, error) {
+		databases, err := s.ListDatabases(ctx, &store.FindDatabaseMessage{
 			Workspace:  common.GetWorkspaceIDFromContext(ctx),
 			InstanceID: &instanceID,
 		})
@@ -61,24 +72,17 @@ func BuildListDatabaseNamesFunc(storeInstance *store.Store) parserbase.ListDatab
 	}
 }
 
-// BuildGetLinkedDatabaseMetadataFunc returns a closure that resolves an Oracle
-// database link (`schema.table@link`) to the Bytebase database it reaches:
-// (instance resource ID, database name, metadata), or nils when Bytebase
-// cannot identify that database. Returns nil for non-Oracle engines; the
-// parser treats that as "linked references not supported here".
-func BuildGetLinkedDatabaseMetadataFunc(storeInstance *store.Store, engine storepb.Engine) parserbase.GetLinkedDatabaseMetadataFunc {
-	if engine != storepb.Engine_ORACLE {
-		return nil
+// getDatabase returns an instance's database, or nil when it is not synced.
+func getDatabase(ctx context.Context, s *store.Store, instanceID, name string) (*omnianalysis.Database, error) {
+	metadata, err := s.GetDBSchema(ctx, &store.FindDBSchemaMessage{
+		Workspace:    common.GetWorkspaceIDFromContext(ctx),
+		InstanceID:   instanceID,
+		DatabaseName: name,
+	})
+	if err != nil || metadata == nil {
+		return nil, err
 	}
-	return func(ctx context.Context, instanceID string, linkName string, schemaName string) (string, string, *model.DatabaseMetadata, error) {
-		resolution, err := resolveOracleLink(ctx, storeInstance, common.GetWorkspaceIDFromContext(ctx), engine, instanceID, linkName, schemaName)
-		if err != nil {
-			return "", "", nil, err
-		}
-		if resolution.Meta == nil {
-			slog.Debug("database link not resolved", slog.String("instance", instanceID), slog.String("link", linkName), slog.String("reason", resolution.Reason))
-			return "", "", nil, nil
-		}
-		return resolution.InstanceID, resolution.DatabaseName, resolution.Meta, nil
-	}
+	database := metadata.Omni()
+	database.Name = name
+	return database, nil
 }

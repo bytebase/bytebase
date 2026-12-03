@@ -1144,7 +1144,6 @@
           "request-role": "ロールのリクエスト"
         },
         "risk-level": {
-          "default": "デフォルト",
           "high": "高",
           "low": "低",
           "moderate": "中"
@@ -3812,7 +3811,6 @@
       "type": "型"
     },
     "columns": "カラム",
-    "create-foreign-key": "外部キーを作成",
     "database": {
       "collation": "文字の並べ替え規則",
       "comment": "コメント",
@@ -3821,13 +3819,6 @@
     },
     "default": {
       "placeholder": "デフォルト値を入力するか、デフォルト値がない場合は空白のままにします"
-    },
-    "edit-foreign-key": "外部キーを編集",
-    "foreign-key": {
-      "name": "外部キー名",
-      "referenced-column": "参照先カラム",
-      "referenced-schema": "参照先スキーマ",
-      "referenced-table": "参照先テーブル"
     },
     "index": {
       "columns": "カラム",
@@ -3872,9 +3863,6 @@
     "classification": {
       "search": "カテゴリを検索する"
     }
-  },
-  "sensitive-data": {
-    "self": "機密データ"
   },
   "setting": {
     "label": {
@@ -4403,8 +4391,6 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "アルゴリズムを追加",
-        "edit": "アルゴリズムを編集",
         "error": {
           "salt-required": "塩分値を入力してください",
           "slice-invalid-number": "マスク範囲の開始値と終了値は数値である必要があります",
@@ -4536,7 +4522,6 @@
       "mcp": "MCP",
       "members": "メンバー",
       "members-and-groups": "メンバーとグループ",
-      "profile": "プロフィール",
       "security-and-policy": "セキュリティポリシー",
       "sso": "SSO",
       "subscription": "サブスクリプション",
@@ -4681,7 +4666,6 @@
       "exit": "管理者モードを終了する",
       "self": "管理者モード"
     },
-    "allow-admin-mode-only": "インスタンス <instance></instance> には管理者モードでのみアクセスできます。",
     "and-more-grant": "他 {{count}} 件のアクセス付与",
     "and-more-grants": "他 {{count}} 件のアクセス付与",
     "and-n-more-databases": "他 {{n}} 件のデータベース",
@@ -5113,21 +5097,14 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> は {{currentPlan}} で制限されます。通常どおり使用できるように、できるだけ早くアップグレードしてください。",
     "plan": {
       "enterprise": {
-        "desc": "追加のセキュリティ、コンプライアンス、および権限機能。SLA付きの専任サポート。",
-        "label": "",
         "title": "エンタープライズ"
       },
       "free": {
-        "desc": "データベース開発ライフサイクルを管理するためのチームの基本機能。",
-        "label": "",
         "title": "コミュニティ"
       },
       "team": {
-        "desc": "チーム間のコラボレーションを標準化し、促進するためのさらなるポリシー。",
-        "label": "",
         "title": "プロ"
       },
-      "title": "コミュニティ",
       "try": "無料トライアルを開始する"
     },
     "plan-compare": "異なるプラン間の機能を比較する",

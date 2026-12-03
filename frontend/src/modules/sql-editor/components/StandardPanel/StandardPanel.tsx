@@ -8,7 +8,6 @@ import {
 } from "react-resizable-panels";
 import { resizeHandleClass } from "@/modules/schema-editor/resize";
 import { ResultPanel } from "@/modules/sql-editor/components/ResultPanel/ResultPanel";
-import { useConnectionOfCurrentSQLEditorTab } from "@/modules/sql-editor/hooks/useSQLEditorState";
 import {
   MAXIMUM_RESULT_PANEL_SIZE,
   MINIMUM_RESULT_PANEL_SIZE,
@@ -18,7 +17,6 @@ import {
   useCurrentSQLEditorTab,
   useIsDisconnected,
 } from "@/modules/sql-editor/store/tab";
-import { instanceV1HasReadonlyMode } from "@/utils";
 import { EditorMain } from "./EditorMain";
 
 /** Panel sizes are CSS percentages; round so 1 - 0.8 reads as "20%". */
@@ -29,18 +27,15 @@ export function StandardPanel() {
   const setShowConnectionPanel = useSQLEditorStore(
     (s) => s.setShowConnectionPanel
   );
-  const { instance } = useConnectionOfCurrentSQLEditorTab();
 
   const tab = useCurrentSQLEditorTab();
   const isDisconnected = useIsDisconnected();
   const setResultPanelMaximized = useSQLEditorStore(
     (s) => s.setResultPanelMaximized
   );
-  const instanceHasReadonly = instanceV1HasReadonlyMode(instance);
   // Derived above the early return below so the effect stays unconditional.
   const isSavedQueryTab = !tab || tab.mode === "SAVED_QUERY";
-  const showResultPanel =
-    isSavedQueryTab && !isDisconnected && instanceHasReadonly;
+  const showResultPanel = isSavedQueryTab && !isDisconnected;
 
   // Maximizing is a momentary view of one result, not a remembered preference:
   // it lasts as long as the pane it belongs to. Switching tabs remounts this

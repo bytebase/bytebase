@@ -208,24 +208,7 @@ func TestAccessGrantMaximumExpiration(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	// Create an instance and database to target.
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "Test Instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-
-	dbName := generateRandomString("db")
-	a.NoError(ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, dbName, ""))
-	target := fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, dbName)
+	target := ctl.createTestDatabase(ctx, t).Name
 	a.NoError(ctl.allowJustInTimeAccess(ctx, ctl.project))
 
 	// Cap role expiration to 7 days.
@@ -253,7 +236,7 @@ func TestAccessGrantMaximumExpiration(t *testing.T) {
 	}
 
 	// ttl within the cap (1 day): allowed.
-	_, err = ctl.accessGrantServiceClient.CreateAccessGrant(ctx, newAccessGrant(durationpb.New(24*time.Hour)))
+	_, err := ctl.accessGrantServiceClient.CreateAccessGrant(ctx, newAccessGrant(durationpb.New(24*time.Hour)))
 	a.NoError(err, "ttl within the cap should be allowed")
 
 	// ttl exceeding the cap (30 days): rejected.

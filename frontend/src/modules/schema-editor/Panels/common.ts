@@ -29,19 +29,3 @@ export const markUUID = (obj: object): string => {
   }
   return target.__uuid as string;
 };
-
-export const markEditStatusBeforeDrop = (obj: object, status: EditStatus) => {
-  const target = obj as ObjectWithHiddenProps;
-  Object.defineProperty(target, "__status_before_drop", {
-    enumerable: false,
-    writable: true,
-    configurable: true,
-    value: status,
-  });
-};
-
-export const getEditStatusBeforeDrop = (
-  obj: object
-): EditStatus | undefined => {
-  return (obj as ObjectWithHiddenProps).__status_before_drop;
-};

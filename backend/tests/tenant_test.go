@@ -40,40 +40,16 @@ func TestTenantBackfill(t *testing.T) {
 	// ==================== TEST SETUP ====================
 	// Create baseline database, database group, and a pending rollout.
 
-	projectID := generateRandomString("project")
-	project, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Name:              fmt.Sprintf("projects/%s", projectID),
-			Title:             projectID,
-			AllowSelfApproval: true,
-		},
-		ProjectId: projectID,
-	}))
-	a.NoError(err)
-
-	pgContainer := sharedPgTarget(t)
-
-	prodInstance, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "prod-instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
+	prodInstance := createPgInstance(ctx, t, ctl, "instance")
 
 	// Create baseline database (source of truth for tenant schemas).
 	baselineDBName := uniqueDB("tenant_baseline")
-	err = ctl.createDatabase(ctx, project.Msg, prodInstance.Msg, nil, baselineDBName, "")
+	err := ctl.createDatabase(ctx, ctl.project, prodInstance, nil, baselineDBName, "")
 	a.NoError(err)
 
 	// Create database group matching all databases.
 	databaseGroup, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, connect.NewRequest(&v1pb.CreateDatabaseGroupRequest{
-		Parent:          project.Msg.Name,
+		Parent:          ctl.project.Name,
 		DatabaseGroupId: "tenants",
 		DatabaseGroup: &v1pb.DatabaseGroup{
 			Title:        "All Tenants",
@@ -83,37 +59,29 @@ func TestTenantBackfill(t *testing.T) {
 	a.NoError(err)
 
 	// Execute first change on baseline (CREATE TABLE).
-	sheet1, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: project.Msg.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte(migrationStatement1)},
-	}))
-	a.NoError(err)
+	sheet1 := createSheetWithContent(ctx, t, ctl, ctl.project, []byte(migrationStatement1))
 
-	err = ctl.changeDatabaseWithConfig(ctx, project.Msg, &v1pb.Plan_Spec{
+	err = ctl.changeDatabaseWithConfig(ctx, ctl.project, &v1pb.Plan_Spec{
 		Id: uuid.NewString(),
 		Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 			ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 				Targets: []string{databaseGroup.Msg.Name},
-				Sheet:   sheet1.Msg.Name,
+				Sheet:   sheet1,
 			},
 		},
 	})
 	a.NoError(err)
 
-	baselineDBPath := fmt.Sprintf("%s/databases/%s", prodInstance.Msg.Name, baselineDBName)
+	baselineDBPath := fmt.Sprintf("%s/databases/%s", prodInstance.Name, baselineDBName)
 	baselineSchema, err := ctl.waitSchemaDump(ctx, baselineDBPath, `"book"`)
 	a.NoError(err)
 	a.Equal(wantBookSchema, baselineSchema)
 
 	// Create pending change (ALTER TABLE) - approved but not executed.
-	sheet2, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: project.Msg.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte(`ALTER TABLE book ADD COLUMN author TEXT;`)},
-	}))
-	a.NoError(err)
+	sheet2 := createSheetWithContent(ctx, t, ctl, ctl.project, []byte(`ALTER TABLE book ADD COLUMN author TEXT;`))
 
 	pendingPlan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
-		Parent: project.Msg.Name,
+		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{
 			Title: "Add author column to book table",
 			Specs: []*v1pb.Plan_Spec{{
@@ -121,7 +89,7 @@ func TestTenantBackfill(t *testing.T) {
 				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 						Targets: []string{databaseGroup.Msg.Name},
-						Sheet:   sheet2.Msg.Name,
+						Sheet:   sheet2,
 					},
 				},
 			}},
@@ -130,7 +98,7 @@ func TestTenantBackfill(t *testing.T) {
 	a.NoError(err)
 
 	pendingIssue, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
-		Parent: project.Msg.Name,
+		Parent: ctl.project.Name,
 		Issue: &v1pb.Issue{
 			Type:        v1pb.Issue_DATABASE_CHANGE,
 			Title:       "Add author column",
@@ -157,19 +125,15 @@ func TestTenantBackfill(t *testing.T) {
 
 	// Step 2: Create new tenant database.
 	newTenantDBName := uniqueDB("tenant_new")
-	err = ctl.createDatabase(ctx, project.Msg, prodInstance.Msg, nil, newTenantDBName, "")
+	err = ctl.createDatabase(ctx, ctl.project, prodInstance, nil, newTenantDBName, "")
 	a.NoError(err)
 
 	// Step 3: Initialize new tenant with baseline schema.
-	initSheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: project.Msg.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte(baselineCurrentSchema)},
-	}))
-	a.NoError(err)
+	initSheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte(baselineCurrentSchema))
 
-	newTenantDBPath := fmt.Sprintf("%s/databases/%s", prodInstance.Msg.Name, newTenantDBName)
+	newTenantDBPath := fmt.Sprintf("%s/databases/%s", prodInstance.Name, newTenantDBName)
 	initPlan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
-		Parent: project.Msg.Name,
+		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{
 			Title: "Initialize new tenant schema from baseline",
 			Specs: []*v1pb.Plan_Spec{{
@@ -177,7 +141,7 @@ func TestTenantBackfill(t *testing.T) {
 				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 						Targets: []string{newTenantDBPath},
-						Sheet:   initSheet.Msg.Name,
+						Sheet:   initSheet,
 					},
 				},
 			}},
@@ -186,7 +150,7 @@ func TestTenantBackfill(t *testing.T) {
 	a.NoError(err)
 
 	initIssue, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
-		Parent: project.Msg.Name,
+		Parent: ctl.project.Name,
 		Issue: &v1pb.Issue{
 			Type:        v1pb.Issue_DATABASE_CHANGE,
 			Title:       "Initialize new tenant from baseline",
@@ -210,7 +174,7 @@ func TestTenantBackfill(t *testing.T) {
 
 	// Step 4: Find pending rollouts for baseline.
 	plans, err := ctl.planServiceClient.ListPlans(ctx, connect.NewRequest(&v1pb.ListPlansRequest{
-		Parent: project.Msg.Name,
+		Parent: ctl.project.Name,
 		Filter: "has_rollout == true",
 	}))
 	a.NoError(err)
@@ -297,21 +261,9 @@ func TestCreatePlanWithRepeatedDatabaseGroupTarget(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startProject(ctx, t)
 
-	pgContainer := sharedPgTarget(t)
-	instance, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "prod-instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
+	instance := createPgInstance(ctx, t, ctl, "instance")
 
-	err = ctl.createDatabase(ctx, ctl.project, instance.Msg, nil, "tenant_01", "")
+	err := ctl.createDatabase(ctx, ctl.project, instance, nil, "tenant_01", "")
 	a.NoError(err)
 
 	databaseGroup, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, connect.NewRequest(&v1pb.CreateDatabaseGroupRequest{
@@ -324,16 +276,8 @@ func TestCreatePlanWithRepeatedDatabaseGroupTarget(t *testing.T) {
 	}))
 	a.NoError(err)
 
-	sheet1, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte(`CREATE TABLE book(id INTEGER PRIMARY KEY);`)},
-	}))
-	a.NoError(err)
-	sheet2, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte(`CREATE TABLE author(id INTEGER PRIMARY KEY);`)},
-	}))
-	a.NoError(err)
+	sheet1 := createSheetWithContent(ctx, t, ctl, ctl.project, []byte(`CREATE TABLE book(id INTEGER PRIMARY KEY);`))
+	sheet2 := createSheetWithContent(ctx, t, ctl, ctl.project, []byte(`CREATE TABLE author(id INTEGER PRIMARY KEY);`))
 
 	plan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
@@ -345,7 +289,7 @@ func TestCreatePlanWithRepeatedDatabaseGroupTarget(t *testing.T) {
 					Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 							Targets: []string{databaseGroup.Msg.Name},
-							Sheet:   sheet1.Msg.Name,
+							Sheet:   sheet1,
 						},
 					},
 				},
@@ -354,7 +298,7 @@ func TestCreatePlanWithRepeatedDatabaseGroupTarget(t *testing.T) {
 					Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 							Targets: []string{databaseGroup.Msg.Name},
-							Sheet:   sheet2.Msg.Name,
+							Sheet:   sheet2,
 						},
 					},
 				},

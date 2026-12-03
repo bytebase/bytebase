@@ -368,7 +368,6 @@ vi.mock("@/utils", () => ({
     instance: name.split("/databases/")[0],
   }),
   getDatabaseEnvironment: () => undefined,
-  getDefaultTransactionMode: () => false,
   getInstanceResource: mocks.getInstanceResource,
   hasProjectPermissionV2: () => true,
 }));
@@ -1330,7 +1329,7 @@ describe("PlanDetailChangesBranch", () => {
     await act(async () => {
       (
         [...container.querySelectorAll("button")].find(
-          (button) => button.textContent === "switch-off"
+          (button) => button.textContent === "switch-on"
         ) as HTMLButtonElement
       ).click();
     });
@@ -1850,7 +1849,7 @@ describe("PlanDetailChangesBranch", () => {
     await act(async () => {
       (
         [...container.querySelectorAll("button")].find(
-          (button) => button.textContent === "switch-off"
+          (button) => button.textContent === "switch-on"
         ) as HTMLButtonElement | undefined
       )?.click();
     });

@@ -170,8 +170,6 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
     getDatabaseByName: (name) =>
       get().databasesByName[name] ?? getUnknownDatabase(),
 
-    fetchDatabase: (name) => fetchByName(name, false),
-
     getOrFetchDatabaseByName: async (name, silent = true) =>
       (await fetchByName(name, silent)) ?? getUnknownDatabase(),
 

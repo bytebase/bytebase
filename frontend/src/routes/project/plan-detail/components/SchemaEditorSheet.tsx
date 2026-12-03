@@ -267,7 +267,6 @@ function SchemaEditorSheetBody({
       <SheetBody className="relative overflow-hidden px-4 py-2">
         <SchemaEditorLite
           ref={schemaEditorRef}
-          project={project}
           targets={targets}
           loading={isPreparingMetadata}
         />
