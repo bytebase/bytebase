@@ -768,10 +768,16 @@ func remoteColumnRefusal(ctx context.Context, columns parserbase.SourceColumnSet
 }
 
 func isBackupTable(engine storepb.Engine, column parserbase.ColumnResource) bool {
-	if engine == storepb.Engine_POSTGRES {
+	switch engine {
+	case storepb.Engine_POSTGRES:
 		return column.Schema == common.BackupDatabaseNameOfEngine(engine)
+	case storepb.Engine_MSSQL:
+		// Prior backups are written to the backup database's dbo schema, the
+		// only schema getSchemaMetadata reads their comments from.
+		return column.Database == common.BackupDatabaseNameOfEngine(engine) && (column.Schema == "" || strings.EqualFold(column.Schema, "dbo"))
+	default:
+		return column.Database == common.BackupDatabaseNameOfEngine(engine)
 	}
-	return column.Database == common.BackupDatabaseNameOfEngine(engine)
 }
 
 func queryRetry(

@@ -743,6 +743,25 @@ func TestRemapBackupTableColumns(t *testing.T) {
 	require.Equal(t, want, span.Results[0].SourceColumns)
 }
 
+func TestRemapBackupTableColumnsMSSQLReadsOnlyDbo(t *testing.T) {
+	backupDB := common.BackupDatabaseNameOfEngine(storepb.Engine_MSSQL)
+	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+		Name: backupDB,
+		Schemas: []*metadatapb.SchemaMetadata{{
+			Name:   "dbo",
+			Tables: []*metadatapb.TableMetadata{{Name: "t", Comment: "bytebase, source table (db, dbo, src)"}},
+		}},
+	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_MSSQL, false /* caseSensitive */)
+	backup := parserbase.ColumnResource{Database: backupDB, Schema: "dbo", Table: "t", Column: "c"}
+	otherSchema := parserbase.ColumnResource{Database: backupDB, Schema: "other", Table: "t", Column: "c"}
+	span := &parserbase.QuerySpan{SourceColumns: parserbase.SourceColumnSet{backup: true, otherSchema: true}}
+
+	remapBackupTableColumns(storepb.Engine_MSSQL, span, getSchemaMetadata(storepb.Engine_MSSQL, dbMeta))
+
+	source := parserbase.ColumnResource{Database: "db", Schema: "dbo", Table: "src", Column: "c"}
+	require.Equal(t, parserbase.SourceColumnSet{source: true, otherSchema: true}, span.SourceColumns)
+}
+
 func TestResultForTimeoutNamesTheStatementItCutOff(t *testing.T) {
 	t.Parallel()
 	results := resultForTimeout("SELECT * FROM t", &queryTimeoutError{timeout: 30 * time.Second})
