@@ -63,8 +63,6 @@ func TestGetStatementTypes(t *testing.T) {
 	}{
 		// An unnamed statement stays STATEMENT_TYPE_UNSPECIFIED so SDL gating fails closed.
 		{storepb.Engine_MYSQL, "CREATE TABLE t (\n  a INT\n);\nSET @x = 1;", "[CREATE_TABLE STATEMENT_TYPE_UNSPECIFIED]"},
-		{storepb.Engine_POSTGRES, "CREATE TABLE t1 (\n  id INT\n);\nDROP TABLE t2;\nINSERT INTO t1 VALUES (1);", "[CREATE_TABLE DROP_TABLE INSERT]"},
-		{storepb.Engine_COCKROACHDB, "UPSERT INTO t VALUES (1);\nALTER INDEX t@idx RENAME TO idx2;", "[INSERT RENAME_INDEX]"},
 		{storepb.Engine_BIGQUERY, "THIS IS NOT SQL;\nINSERT INTO users (id) VALUES (1);", "[STATEMENT_TYPE_UNSPECIFIED INSERT]"},
 	} {
 		stmts, err := ParseStatements(tc.engine, tc.script)

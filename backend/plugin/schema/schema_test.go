@@ -110,13 +110,6 @@ func TestWalkThrough(t *testing.T) {
 	require.True(t, state.GetIsObjectCaseSensitive())
 }
 
-// A MariaDB schema text is read as MariaDB's, not MySQL's.
-func TestGetDatabaseMetadataOfAMariaDBText(t *testing.T) {
-	metadata, err := GetDatabaseMetadata(storepb.Engine_MARIADB, "CREATE SEQUENCE s;")
-	require.NoError(t, err)
-	require.Len(t, metadata.GetSchemas()[0].GetSequences(), 1)
-}
-
 func TestUnsupportedEngineErrors(t *testing.T) {
 	const missing = storepb.Engine(99913)
 

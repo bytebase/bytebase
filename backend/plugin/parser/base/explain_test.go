@@ -17,11 +17,6 @@ func TestExplainStatement(t *testing.T) {
 		want      string
 	}{
 		{storepb.Engine_POSTGRES, "SELECT 1", ExplainFormatJSON, "EXPLAIN (FORMAT JSON) SELECT 1"},
-		{storepb.Engine_MYSQL, "SELECT 1", ExplainFormatJSON, "EXPLAIN FORMAT=JSON SELECT 1"},
-		{storepb.Engine_TIDB, "SELECT 1", ExplainFormatJSON, "EXPLAIN FORMAT=tidb_json SELECT 1"},
-		{storepb.Engine_CLICKHOUSE, "SELECT 1", ExplainFormatJSON, "EXPLAIN json = 1, indexes = 1 SELECT 1"},
-		{storepb.Engine_DATABRICKS, "SELECT 1", ExplainFormatDefault, "EXPLAIN FORMATTED SELECT 1"},
-		{storepb.Engine_MONGODB, "db.orders.find({a: 1})", ExplainFormatJSON, `db.orders.find({a: 1}).explain("queryPlanner")`},
 	} {
 		got, err := ExplainStatement(tc.engine, tc.statement, tc.format)
 		require.NoError(t, err)

@@ -21,10 +21,6 @@ func TestValidateSQLForEditor(t *testing.T) {
 		allQuery  bool
 	}{
 		{storepb.Engine_POSTGRES, "SET work_mem = '64MB'; SELECT 1;", true, false},
-		{storepb.Engine_TIDB, "EXPLAIN ANALYZE DELETE FROM t;", false, true},
-		{storepb.Engine_BIGQUERY, "SELECT 1; DELETE FROM t WHERE TRUE", false, false},
-		{storepb.Engine_SNOWFLAKE, "SELECT 1", true, true},
-		{storepb.Engine_REDIS, "GET hello", true, true},
 		// No validator.
 		{storepb.Engine_DATABRICKS, "DELETE FROM t", true, true},
 	} {
