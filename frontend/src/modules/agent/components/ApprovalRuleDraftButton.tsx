@@ -149,11 +149,7 @@ export function ApprovalRuleDraftButton({
               <dd className="min-w-0 wrap-anywhere">{draft.title}</dd>
             </div>
           </dl>
-          {draft.noApprovalRequired ? (
-            <Alert appearance="caption" variant="warning">
-              {t("agent.approval-rule-draft.no-approval-warning")}
-            </Alert>
-          ) : (
+          {!draft.noApprovalRequired && (
             <div className="flex max-w-full min-w-0 flex-col gap-1 text-xs">
               <p className="text-control-light">
                 {t("agent.approval-rule-draft.steps")}
@@ -170,6 +166,13 @@ export function ApprovalRuleDraftButton({
           <code className="max-h-24 max-w-full overflow-y-auto whitespace-pre-wrap text-xs wrap-anywhere">
             {draft.condition}
           </code>
+          {draft.noApprovalRequired && (
+            <Alert
+              variant="warning"
+              title={t("agent.approval-rule-draft.no-approval-title")}
+              description={t("agent.approval-rule-draft.no-approval-warning")}
+            />
+          )}
           <p className="text-xs text-control-light">
             {t("agent.approval-rule-draft.append-warning")}
           </p>

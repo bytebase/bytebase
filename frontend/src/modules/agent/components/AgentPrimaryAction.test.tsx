@@ -1,6 +1,7 @@
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { AlertActions } from "@/components/ui/alert";
 import { AgentPrimaryAction, AgentPrimaryActionLink } from "./AgentPrimaryAction";
 
 const mocks = vi.hoisted(() => ({ push: vi.fn() }));
@@ -23,12 +24,18 @@ afterEach(() => {
 });
 
 describe("AgentPrimaryAction", () => {
-  test("matches the compact ghost design with a trailing navigation icon", () => {
+  test("uses a compact trailing preview icon for view actions", () => {
+    const container = render(<AgentPrimaryAction actionKind="view">View suggestion</AgentPrimaryAction>);
+    const button = container.querySelector("button")!;
+    expect(button.firstElementChild).toHaveTextContent("View suggestion");
+    expect(button.lastElementChild).toHaveClass("lucide-eye", "size-4", "shrink-0");
+  });
+  test("uses a compact persistent accent tint with a trailing navigation icon", () => {
     const click = vi.fn();
     const container = render(<AgentPrimaryAction onClick={click}>Open rule draft</AgentPrimaryAction>);
     const button = container.querySelector("button")!;
-    expect(button).toHaveClass("h-auto", "min-h-7", "py-1", "text-xs", "text-accent", "bg-transparent", "hover:bg-accent/10", "gap-1.5");
-    expect(button).not.toHaveClass("border", "h-7", "hover:underline");
+    expect(button).toHaveClass("h-auto", "min-h-7", "py-1", "text-xs", "text-accent", "bg-accent/10", "hover:bg-accent/15", "gap-1.5");
+    expect(button).not.toHaveClass("bg-transparent", "border", "h-7", "hover:underline");
     expect(button.title).toBe("Open rule draft");
     expect(button.querySelector("span")).toHaveClass("min-w-0", "wrap-anywhere");
     expect(button.querySelector("span")).not.toHaveClass("truncate");
@@ -84,11 +91,28 @@ describe("AgentPrimaryAction", () => {
     const container = render(<AgentPrimaryActionLink to="/settings/global-masking">Open masking settings</AgentPrimaryActionLink>);
     const link = container.querySelector("a")!;
     expect(link.getAttribute("href")).toBe("/settings/global-masking");
-    expect(link).toHaveClass("h-auto", "min-h-7", "py-1", "text-accent", "hover:bg-accent/10");
+    expect(link).toHaveClass("h-auto", "min-h-7", "py-1", "text-accent", "bg-accent/10", "hover:bg-accent/15");
+    expect(link).not.toHaveClass("bg-transparent", "border");
     expect(link.title).toBe("Open masking settings");
     expect(link.lastElementChild).toHaveClass("lucide-arrow-up-right", "size-4");
     act(() => link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true })));
     expect(mocks.push).not.toHaveBeenCalled();
+    act(() => link.click());
+    expect(mocks.push).toHaveBeenCalledWith("/settings/global-masking");
+  });
+
+  test("retains the opted-in neutral alert presentation for links", () => {
+    const container = render(
+      <AlertActions>
+        <AgentPrimaryActionLink to="/settings/global-masking">
+          Open masking settings
+        </AgentPrimaryActionLink>
+      </AlertActions>
+    );
+    const link = container.querySelector("a")!;
+
+    expect(link).toHaveClass("border", "border-control-border", "bg-background", "text-control", "hover:bg-control-bg-hover", "hover:text-control-hover");
+    expect(link).not.toHaveClass("bg-accent/10", "text-accent", "hover:bg-accent/15");
     act(() => link.click());
     expect(mocks.push).toHaveBeenCalledWith("/settings/global-masking");
   });

@@ -150,7 +150,7 @@ describe("MaskingExemptionDraftButton", () => {
   test("opens the exact project create form only after a member click and never saves", async () => {
     const { button, container } = renderButton();
     expect(button.textContent).toBe("Open exemption draft");
-    expect(button).toHaveClass("text-accent", "bg-transparent", "h-auto", "min-h-7");
+    expect(button).toHaveClass("text-accent", "bg-accent/10", "h-auto", "min-h-7");
     expect(button.querySelector("svg")).toHaveClass("size-4", "lucide-arrow-up-right");
     expect(container.textContent).toContain(draft.members.join(", "));
     expect(container.textContent).toContain(draft.scope.database);

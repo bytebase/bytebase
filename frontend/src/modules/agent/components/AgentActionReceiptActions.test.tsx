@@ -32,6 +32,20 @@ afterEach(cleanup);
 const show = () => render(<AgentActionReceiptActions chatId="chat-1" messageId="message-1" receipt={receipt} />);
 const clickCheck = () => fireEvent.click(screen.getByRole("button", {name: "agent.submitted-access-grant.check-status"}));
 
+test("shows aligned persistent primary and secondary action surfaces", () => {
+  const { container } = show();
+  const open = container.querySelector("[data-agent-action-open-receipt]")!;
+  const check = container.querySelector("[data-agent-action-check-receipt]")!;
+  expect(open).toHaveClass("bg-accent/10", "text-accent");
+  expect(check).toHaveClass("bg-control-bg", "text-control", "hover:bg-control-bg-hover");
+  expect(check).not.toHaveClass("bg-transparent", "text-accent", "hover:underline");
+  expect(open.parentElement).toBe(check.parentElement);
+  expect(open.parentElement).toHaveAttribute("data-agent-action-group");
+  expect(open.parentElement).toHaveClass("justify-start", "w-full", "min-w-0", "flex-wrap", "gap-2");
+  expect(open.parentElement?.parentElement?.lastElementChild).toBe(open.parentElement);
+  expect(open.parentElement).not.toHaveClass("-ml-2");
+});
+
 test("shows saved outcome without polling and records only an explicit status check", async () => {
   show();
   expect(screen.getByText("Saved title")).toBeDefined();
@@ -49,6 +63,8 @@ test("keeps the save receipt when checking is unavailable", async () => {
   await act(async () => clickCheck());
   expect(mocks.record.mock.calls[0]?.[3]).toMatchObject({status: "UNAVAILABLE"});
   expect(screen.getByRole("alert").textContent).toBe("agent.action-receipt.status-unavailable");
+  expect(screen.getByRole("alert")).toHaveClass("text-main");
+  expect(screen.getByRole("alert")).not.toHaveClass("text-warning");
   expect(receipt.observation).toBeUndefined();
   expect(mocks.check).toHaveBeenCalledOnce();
 });

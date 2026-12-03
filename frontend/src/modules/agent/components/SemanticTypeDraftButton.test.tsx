@@ -155,7 +155,7 @@ describe("SemanticTypeDraftButton", () => {
 
   test("opens only after a member click and summarizes without a salt", async () => {
     const { button, container } = renderButton();
-    expect(button).toHaveClass("text-accent", "bg-transparent", "h-auto", "min-h-7");
+    expect(button).toHaveClass("text-accent", "bg-accent/10", "h-auto", "min-h-7");
     expect(button.querySelector("svg")).toHaveClass("lucide-arrow-up-right");
     expect(container.textContent).toContain(draft.title);
     expect(container.textContent).toContain(draft.description);

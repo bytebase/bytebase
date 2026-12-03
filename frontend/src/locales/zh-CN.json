@@ -92,6 +92,7 @@
       "apply": "应用到草稿",
       "handoff-note": "打开或应用草稿不会保存规则。",
       "inactive": "此草稿已不可用。请让 Agent 重新准备。",
+      "no-approval-title": "无需审批",
       "no-approval-warning": "匹配此规则的请求无需审批。",
       "open": "打开审批规则草稿",
       "opened": "已打开草稿",
