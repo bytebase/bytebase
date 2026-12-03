@@ -1,38 +1,115 @@
 package v1
 
 import (
+	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
 	"github.com/bytebase/omni/document"
+	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
-// TestMaskersAreDisjoint holds the two masking registries apart across every
-// engine the build knows.
-//
-// The query path checks the document masker first and reaches the column masker
-// only in the else arm of queryRetry's masking block (sql_service.go), so an
-// engine in both sets would take the document path and never be column-masked
-// there. Nothing else asserts this; the branch order alone decides it.
+// TestMaskersAreDisjoint holds the two masking registries apart: the query
+// path masks by document whenever the masking check returns a document
+// masking, so an engine masked by column must get none.
 func TestMaskersAreDisjoint(t *testing.T) {
 	t.Parallel()
 	values := storepb.Engine(0).Descriptor().Values()
-	document := 0
 	for i := range values.Len() {
 		engine := storepb.Engine(values.Get(i).Number())
-		if getDocumentMasker(engine) == nil {
+		if !common.EngineSupportMasking(engine) {
 			continue
 		}
-		document++
-		require.False(t, common.EngineSupportMasking(engine),
-			"%v routes to the document masker, so the column masker is never reached", engine)
+		masking, err := newDocumentMasking(context.Background(), nil, engine, &store.DatabaseMessage{}, nil, nil, "")
+		require.NoError(t, err)
+		require.Nil(t, masking, engine)
 	}
-	require.Equal(t, 3, document, "cosmosdb, mongodb, elasticsearch")
+}
+
+// fakeMasking returns check from Check and results[i] from MaskResult of
+// statement i, upper-casing the values of a result it does not fail.
+type fakeMasking struct {
+	check   error
+	results []error
+}
+
+func (f fakeMasking) Check(context.Context) error { return f.check }
+
+func (f fakeMasking) MaskResult(i int, _ []string, rows [][]string, _ document.MaskFunc) error {
+	if i < len(f.results) && f.results[i] != nil {
+		return f.results[i]
+	}
+	for _, row := range rows {
+		for j := range row {
+			row[j] = strings.ToUpper(row[j])
+		}
+	}
+	return nil
+}
+
+func TestCheckDocumentMasking(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	require.NoError(t, checkDocumentMasking(ctx, fakeMasking{}))
+
+	// A condition's refusal answers the statement; any other fails the request.
+	err := checkDocumentMasking(ctx, fakeMasking{check: &document.Refusal{Message: "tests email", Condition: true}})
+	var refusal *document.Refusal
+	require.True(t, errors.As(err, &refusal))
+	require.Equal(t, "tests email", refusal.Message)
+	err = checkDocumentMasking(ctx, fakeMasking{check: &document.Refusal{Message: "reads a view"}})
+	require.EqualError(t, err, "invalid_argument: reads a view")
+	require.False(t, errors.As(err, &refusal))
+
+	precondition := connect.NewError(connect.CodeFailedPrecondition, errors.New("no mapping"))
+	require.Equal(t, precondition, checkDocumentMasking(ctx, fakeMasking{check: precondition}))
+	require.EqualError(t, checkDocumentMasking(ctx, fakeMasking{check: errors.New("down")}), "internal: down")
+}
+
+type failingMappingReader struct{}
+
+func (failingMappingReader) FieldMappings(context.Context, []string) (esanalysis.Mappings, error) {
+	return nil, errors.New("connection refused")
+}
+
+func TestMappingReader(t *testing.T) {
+	t.Parallel()
+	_, err := mappingReader{failingMappingReader{}}.FieldMappings(context.Background(), []string{"users", "logs"})
+	require.EqualError(t, err, `failed_precondition: data masking is configured and cannot read the field mappings of "users", "logs": connection refused`)
+}
+
+func TestMaskDocumentResults(t *testing.T) {
+	t.Parallel()
+	row := func(values ...*v1pb.RowValue) *v1pb.QueryRow { return &v1pb.QueryRow{Values: values} }
+	null := &v1pb.RowValue{Kind: &v1pb.RowValue_NullValue{}}
+	results := []*v1pb.QueryResult{
+		{Rows: []*v1pb.QueryRow{row(stringValue("a"), null), row()}, RowsCount: 2},
+		{ColumnNames: []string{"c"}, Rows: []*v1pb.QueryRow{row(stringValue("b"))}, RowsCount: 1},
+		{Rows: []*v1pb.QueryRow{row(stringValue("c"))}, RowsCount: 1},
+	}
+	require.NoError(t, maskDocumentResults(fakeMasking{results: []error{nil, &document.Refusal{Message: "unsynced"}}}, results, nil))
+	require.Equal(t, []*v1pb.QueryResult{
+		{Rows: []*v1pb.QueryRow{row(stringValue("A"), null), row()}, RowsCount: 2},
+		{ColumnNames: []string{"c"}, Error: "unsynced"},
+		{Rows: []*v1pb.QueryRow{row(stringValue("C"))}, RowsCount: 1},
+	}, results)
+
+	err := maskDocumentResults(fakeMasking{results: []error{errors.New("bad JSON")}}, results, nil)
+	require.EqualError(t, err, "internal: bad JSON")
+}
+
+func stringValue(s string) *v1pb.RowValue {
+	return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: s}}
 }
 
 func TestDocumentSchema(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
+	"github.com/bytebase/omni/document"
 	omnidriver "github.com/bytebase/omni/driver"
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
@@ -802,8 +803,8 @@ func queryRetry(
 		}
 		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 	}
-	// check is what the masking check read, which the results are masked by.
-	var check *maskingCheck
+	// check masks the results of a document database's statements.
+	var check document.Masking
 	maskingEnabled := !queryContext.Explain && !queryContext.SkipMasking &&
 		licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance) == nil
 	queryContext.MaskingEnabled = maskingEnabled
@@ -828,10 +829,10 @@ func queryRetry(
 		if refusal != "" {
 			return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
 		}
-		if check, err = preExecuteMaskingCheck(ctx, stores, instance.Metadata.GetEngine(), database, driver, spans); err != nil {
-			var refusal *errPredicateRefusal
+		if check, err = preExecuteMaskingCheck(ctx, stores, instance.Metadata.GetEngine(), database, driver, spans, queryContext.Container); err != nil {
+			var refusal *document.Refusal
 			if errors.As(err, &refusal) {
-				return refusedQueryResults(refusal.message, originalStatement), nil, time.Duration(0), nil
+				return refusedQueryResults(refusal.Message, originalStatement), nil, time.Duration(0), nil
 			}
 			return nil, nil, time.Duration(0), err
 		}
@@ -900,12 +901,12 @@ func queryRetry(
 
 	if maskingEnabled {
 		slog.Debug("mask query results", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
-		if dm := getDocumentMasker(instance.Metadata.GetEngine()); dm != nil {
+		if check != nil {
 			semanticTypeToMaskerMap, err := buildSemanticTypeToMaskerMap(ctx, stores)
 			if err != nil {
 				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
 			}
-			if err := dm(ctx, stores, database, spans, results, semanticTypeToMaskerMap, queryContext, check); err != nil {
+			if err := maskDocumentResults(check, results, semanticTypeToMaskerMap); err != nil {
 				return nil, nil, duration, err
 			}
 		} else {
