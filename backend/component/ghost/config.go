@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	mysqlparser "github.com/bytebase/omni/mysql/parser"
 	ghostbase "github.com/github/gh-ost/go/base"
 	ghostsql "github.com/github/gh-ost/go/sql"
 	gomysql "github.com/go-sql-driver/mysql"
@@ -198,7 +199,11 @@ func NewMigrationContext(ctx context.Context, taskID int64, database *store.Data
 	migrationContext.GhostDatabaseName = common.BackupDatabaseNameOfEngine(storepb.Engine_MYSQL)
 	migrationContext.DatabaseName = database.DatabaseName
 	migrationContext.OriginalTableName = tableName
-	migrationContext.AlterStatement = strings.TrimRight(strings.Join(strings.Fields(statement), " "), "; ")
+	alterStatement, err := singleLineStatement(statement)
+	if err != nil {
+		return nil, nil, err
+	}
+	migrationContext.AlterStatement = strings.TrimRight(alterStatement, "; ")
 	migrationContext.Noop = noop
 	// On the source and each replica, you must set the server_id system variable to establish a unique replication ID. For each server, you should pick a unique positive integer in the range from 1 to 2^32 − 1, and each ID must be different from every other ID in use by any other source or replica in the replication topology. Example: server-id=3.
 	// https://dev.mysql.com/doc/refman/5.7/en/replication-options-source.html
@@ -351,21 +356,98 @@ func writeTLSMaterialTempFiles(dataSource *storepb.DataSource, migrationContext 
 
 // DropTempTables drops the tables gh-ost leaves in the ghost database.
 func DropTempTables(ctx context.Context, driver db.Driver, migrationContext *ghostbase.MigrationContext) error {
-	_, err := driver.Execute(ctx, fmt.Sprintf("DROP TABLE IF EXISTS `%s`.`%s`; DROP TABLE IF EXISTS `%s`.`%s`;",
-		migrationContext.GhostDatabaseName, migrationContext.GetGhostTableName(),
-		migrationContext.GhostDatabaseName, migrationContext.GetChangelogTableName(),
+	_, err := driver.Execute(ctx, fmt.Sprintf("DROP TABLE IF EXISTS %s.%s; DROP TABLE IF EXISTS %s.%s;",
+		backquote(migrationContext.GhostDatabaseName), backquote(migrationContext.GetGhostTableName()),
+		backquote(migrationContext.GhostDatabaseName), backquote(migrationContext.GetChangelogTableName()),
 	), db.ExecuteOptions{})
 	return err
 }
 
+func backquote(name string) string {
+	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
+}
+
 // GetTableNameFromStatement gets the table name from statement for gh-ost.
 func GetTableNameFromStatement(statement string) (string, error) {
-	// Trim the statement for the parser.
-	// This in effect removes all leading and trailing spaces, substitute multiple spaces with one.
-	statement = strings.Join(strings.Fields(statement), " ")
+	statement, err := singleLineStatement(statement)
+	if err != nil {
+		return "", err
+	}
 	parser := ghostsql.NewParserFromAlterStatement(statement)
 	if !parser.HasExplicitTable() {
 		return "", errors.Errorf("failed to parse table name from statement, statement: %v", statement)
 	}
 	return parser.GetExplicitTable(), nil
+}
+
+// singleLineStatement returns statement on one line, as gh-ost's parser reads
+// the table name with single-line regular expressions: whitespace between
+// tokens collapses to one space and a line comment there is dropped, while
+// each token keeps its own text. A quoted value holding a line break cannot be
+// put on one line, so it is refused.
+func singleLineStatement(statement string) (string, error) {
+	lexer := mysqlparser.NewLexer(statement)
+	var b strings.Builder
+	end := 0
+	for token := lexer.NextToken(); token.Type != 0 && !lexer.Failed(); token = lexer.NextToken() {
+		b.WriteString(betweenTokens(statement[end:token.Loc]))
+		text := statement[token.Loc:token.End]
+		if strings.ContainsAny(text, "\r\n") {
+			return "", errors.Errorf("gh-ost cannot run a statement whose quoted value %s spans lines", text)
+		}
+		b.WriteString(text)
+		end = token.End
+	}
+	if lexer.Failed() {
+		return strings.Join(strings.Fields(statement), " "), nil
+	}
+	b.WriteString(betweenTokens(statement[end:]))
+	return strings.TrimSpace(b.String()), nil
+}
+
+// betweenTokens returns the whitespace and comments between two tokens with
+// each run of whitespace as one space and each line comment as one space. An
+// executable comment's opener and closer stay, as the tokens of its body are
+// read as code.
+func betweenTokens(gap string) string {
+	var b strings.Builder
+	space := false
+	for i := 0; i < len(gap); {
+		switch {
+		case gap[i] == '#' || strings.HasPrefix(gap[i:], "--"):
+			i += strings.IndexByte(gap[i:]+"\n", '\n')
+			space = true
+		case strings.HasPrefix(gap[i:], "/*"):
+			n := len(gap) - i
+			if j := strings.Index(gap[i+2:], "*/"); j >= 0 {
+				n = j + 4
+			} else if strings.HasPrefix(gap[i:], "/*!") {
+				// An executable comment's closer follows its body.
+				n = len("/*!")
+				for i+n < len(gap) && gap[i+n] >= '0' && gap[i+n] <= '9' {
+					n++
+				}
+			}
+			if space {
+				b.WriteByte(' ')
+				space = false
+			}
+			b.WriteString(strings.Join(strings.Fields(gap[i:i+n]), " "))
+			i += n
+		case strings.IndexByte(" \t\n\r\v\f", gap[i]) >= 0:
+			space = true
+			i++
+		default:
+			if space {
+				b.WriteByte(' ')
+				space = false
+			}
+			b.WriteByte(gap[i])
+			i++
+		}
+	}
+	if space {
+		b.WriteByte(' ')
+	}
+	return b.String()
 }
