@@ -6,7 +6,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"maps"
-	"strconv"
+	"strings"
 	"time"
 
 	bigquerydriver "github.com/bytebase/omni/bigquery/driver"
@@ -44,9 +44,7 @@ import (
 // specs is every engine's driver. Its config steps run in order, so an engine
 // that fails two of them reports the first.
 var specs = map[storepb.Engine]spec{
-	storepb.Engine_BIGQUERY: {engine: bigquerydriver.Engine, config: []step{
-		gcpCredential, param(bigquerydriver.ParamProject, (*storepb.DataSource).GetProjectId),
-	}},
+	storepb.Engine_BIGQUERY:   {engine: bigquerydriver.Engine, config: []step{gcpCredential, bigqueryProject}},
 	storepb.Engine_CASSANDRA:  {engine: cassandradriver.Engine, config: []step{allHosts, hostTLS, tunnel}},
 	storepb.Engine_CLICKHOUSE: {engine: clickhousedriver.Engine, config: []step{extraParams, staticTLS, tunnel}},
 	// CockroachDB and Redshift print timestamps as PostgreSQL does.
@@ -56,12 +54,10 @@ var specs = map[storepb.Engine]spec{
 	},
 	// Cosmos DB executes nothing: the query language has no statement that
 	// changes data, and the omni driver has no Executor.
-	storepb.Engine_COSMOSDB: {engine: cosmosdbdriver.Engine, config: []step{cosmosdbCredential}, query: cosmosdbQuery},
-	storepb.Engine_DATABRICKS: {engine: databricksdriver.Engine, config: []step{
-		databricksToken, param(databricksdriver.ParamWarehouseID, (*storepb.DataSource).GetWarehouseId),
-	}},
-	storepb.Engine_DORIS:    {engine: dorisdriver.Engine, config: []step{bytebaseApplicationName, plainTunnel, staticTLS}},
-	storepb.Engine_DYNAMODB: {engine: dynamodbdriver.Engine, config: []step{dynamodbLogin}},
+	storepb.Engine_COSMOSDB:   {engine: cosmosdbdriver.Engine, config: []step{cosmosdbCredential}, query: cosmosdbQuery},
+	storepb.Engine_DATABRICKS: {engine: databricksdriver.Engine, config: []step{databricksToken}},
+	storepb.Engine_DORIS:      {engine: dorisdriver.Engine, config: []step{bytebaseApplicationName, plainTunnel, staticTLS}},
+	storepb.Engine_DYNAMODB:   {engine: dynamodbdriver.Engine, config: []step{dynamodbLogin}},
 	storepb.Engine_ELASTICSEARCH: {
 		engine: elasticsearchdriver.Engine, config: []step{elasticsearchTLS, openSearchIAMOrTunnel},
 		query: elasticsearchQuery, ping: elasticsearchPing,
@@ -93,12 +89,7 @@ var specs = map[storepb.Engine]spec{
 	storepb.Engine_SNOWFLAKE: {
 		engine: snowflakedriver.Engine, config: []step{snowflakeKey}, fillZeroAffectedRows: true, formatTimestamp: snowflakeTimestamp,
 	},
-	storepb.Engine_SPANNER: {engine: spannerdriver.Engine, config: []step{
-		fallbackDatabase, gcpCredential,
-		param(spannerdriver.ParamProject, (*storepb.DataSource).GetProjectId),
-		param(spannerdriver.ParamInstance, (*storepb.DataSource).GetInstanceId),
-		mergeExtraParams, spannerTLS,
-	}},
+	storepb.Engine_SPANNER:   {engine: spannerdriver.Engine, config: []step{fallbackDatabase, gcpCredential, spannerOptions, spannerTLS}},
 	storepb.Engine_STARROCKS: {engine: starrocksdriver.Engine, config: []step{bytebaseApplicationName, plainTunnel, staticTLS}},
 	storepb.Engine_TIDB:      {engine: tidbdriver.Engine, config: []step{bytebaseApplicationName, extraParams, plainTunnel, staticTLS}},
 	// Trino's database is the catalog.
@@ -147,14 +138,6 @@ func (o *opening) setParam(key, value string) {
 	o.cfg.Params[key] = value
 }
 
-// param sets Params' key to the data source's value, empty or not.
-func param(key string, value func(*storepb.DataSource) string) step {
-	return func(o *opening) error {
-		o.setParam(key, value(o.ds))
-		return nil
-	}
-}
-
 // extraParams makes the data source's extra connection parameters Params.
 func extraParams(o *opening) error {
 	o.cfg.Params = maps.Collect(maps.All(o.ds.GetExtraConnectionParameters()))
@@ -201,6 +184,24 @@ func databricksToken(o *opening) error {
 	// The product stores the personal access token in the authentication
 	// private key; a token the caller resolved stands in when there is none.
 	o.cfg.Password = cmp.Or(o.ds.GetAuthenticationPrivateKey(), o.config.Password)
+	o.cfg.Options = databricksdriver.Options{WarehouseID: o.ds.GetWarehouseId()}
+	return nil
+}
+
+func bigqueryProject(o *opening) error {
+	o.cfg.Options = bigquerydriver.Options{Project: o.ds.GetProjectId()}
+	return nil
+}
+
+// spannerOptions names the instance, and the emulator when the extra connection
+// parameter "emulator" is 1, true or yes in any case.
+func spannerOptions(o *opening) error {
+	emulator := strings.ToLower(o.ds.GetExtraConnectionParameters()["emulator"])
+	o.cfg.Options = spannerdriver.Options{
+		Project:  o.ds.GetProjectId(),
+		Instance: o.ds.GetInstanceId(),
+		Emulator: emulator == "1" || emulator == "true" || emulator == "yes",
+	}
 	return nil
 }
 
@@ -223,20 +224,21 @@ func mongodbParams(o *opening) error {
 			o.setParam(key, value)
 		}
 	}
-	o.setParam(mongodriver.ParamSRV, strconv.FormatBool(ds.GetSrv()))
+	o.cfg.Options = mongodriver.Options{SRV: ds.GetSrv()}
 	return nil
 }
 
 func mssqlEncryption(o *opening) error {
-	o.setParam(mssqldriver.ParamRequireEncryption, strconv.FormatBool(o.ds.GetUseSsl()))
-	o.setParam(mssqldriver.ParamVerifyServerCertificate, strconv.FormatBool(o.ds.GetVerifyTlsCertificate()))
-	o.setParam(mssqldriver.ParamCA, o.ds.GetSslCa())
+	o.cfg.Options = mssqldriver.Options{
+		Encrypt:                 o.ds.GetUseSsl(),
+		VerifyServerCertificate: o.ds.GetVerifyTlsCertificate(),
+		CA:                      o.ds.GetSslCa(),
+	}
 	return nil
 }
 
 func oracleService(o *opening) error {
-	o.setParam(oracledriver.ParamDefaultServiceName, o.ds.GetServiceName())
-	o.setParam(oracledriver.ParamDefaultSID, o.ds.GetSid())
+	o.cfg.Options = oracledriver.Options{ServiceName: o.ds.GetServiceName(), SID: o.ds.GetSid()}
 	return nil
 }
 
@@ -291,15 +293,15 @@ func pgLogin(o *opening) error {
 // pgMode runs a tenant's statements as the database owner and leaves Neon's
 // reserved database out of a sync.
 func pgMode(o *opening) error {
-	o.setParam(pgdriver.ParamTenantMode, strconv.FormatBool(o.config.ConnectionContext.TenantMode))
-	o.setParam(pgdriver.ParamNeon, strconv.FormatBool(o.config.ConnectionContext.Vendor == storepb.Vendor_NEON))
+	o.cfg.Options = pgdriver.Options{
+		TenantMode: o.config.ConnectionContext.TenantMode,
+		Neon:       o.config.ConnectionContext.Vendor == storepb.Vendor_NEON,
+	}
 	return nil
 }
 
 func redshiftDatashare(o *opening) error {
-	if o.config.ConnectionContext.DataShare {
-		o.setParam(redshiftdriver.ParamDatashare, "true")
-	}
+	o.cfg.Options = redshiftdriver.Options{Datashare: o.config.ConnectionContext.DataShare}
 	return nil
 }
 
@@ -318,19 +320,15 @@ func redisTopology(o *opening) error {
 	case storepb.DataSource_SENTINEL:
 		o.cfg.Host = hostList(ds)
 		o.cfg.User, o.cfg.Password = ds.GetMasterUsername(), ds.GetMasterPassword()
-		o.setParam(redisdriver.ParamTopology, string(redisdriver.Sentinel))
-		for key, value := range map[string]string{
-			redisdriver.ParamMasterName:       ds.GetMasterName(),
-			redisdriver.ParamSentinelUser:     ds.GetUsername(),
-			redisdriver.ParamSentinelPassword: o.config.Password,
-		} {
-			if value != "" {
-				o.setParam(key, value)
-			}
+		o.cfg.Options = redisdriver.Options{
+			Topology:         redisdriver.Sentinel,
+			MasterName:       ds.GetMasterName(),
+			SentinelUser:     ds.GetUsername(),
+			SentinelPassword: o.config.Password,
 		}
 	case storepb.DataSource_CLUSTER:
 		o.cfg.Host = hostList(ds)
-		o.setParam(redisdriver.ParamTopology, string(redisdriver.Cluster))
+		o.cfg.Options = redisdriver.Options{Topology: redisdriver.Cluster}
 	default:
 		return errors.Errorf("unsupported redis type %s", ds.GetRedisType().String())
 	}
@@ -338,11 +336,9 @@ func redisTopology(o *opening) error {
 }
 
 func snowflakeKey(o *opening) error {
-	if key := o.ds.GetAuthenticationPrivateKey(); key != "" {
-		o.setParam(snowflakedriver.ParamPrivateKey, key)
-		if passphrase := o.ds.GetAuthenticationPrivateKeyPassphrase(); passphrase != "" {
-			o.setParam(snowflakedriver.ParamPrivateKeyPassphrase, passphrase)
-		}
+	o.cfg.Options = snowflakedriver.Options{
+		PrivateKey:           o.ds.GetAuthenticationPrivateKey(),
+		PrivateKeyPassphrase: o.ds.GetAuthenticationPrivateKeyPassphrase(),
 	}
 	return nil
 }

@@ -169,10 +169,8 @@ func dynamodbLogin(o *opening) error {
 	if err != nil {
 		return err
 	}
-	o.setParam(dynamodbdriver.ParamRegion, awsConfig.Region)
-	if accountID := ds.GetExtraConnectionParameters()["accountId"]; accountID != "" {
-		o.setParam(dynamodbdriver.ParamAccountID, accountID)
-	}
+	// The account ID is the one extra connection parameter DynamoDB reads.
+	opts := dynamodbdriver.Options{Region: awsConfig.Region, AccountID: ds.GetExtraConnectionParameters()["accountId"]}
 	o.cfg.TLS = dynamodbEndpointTLS(ds)
 	// Both stay empty without a credential, so the omni driver reads the default
 	// chain.
@@ -186,12 +184,13 @@ func dynamodbLogin(o *opening) error {
 			return errors.Wrap(err, "failed to retrieve AWS credentials")
 		}
 		o.cfg.User, o.cfg.Password = value.AccessKeyID, value.SecretAccessKey
-		o.setParam(dynamodbdriver.ParamSessionToken, value.SessionToken)
+		opts.SessionToken = value.SessionToken
 	case awsCredential.GetAccessKeyId() != "":
 		o.cfg.User, o.cfg.Password = awsCredential.GetAccessKeyId(), awsCredential.GetSecretAccessKey()
-		o.setParam(dynamodbdriver.ParamSessionToken, awsCredential.GetSessionToken())
+		opts.SessionToken = awsCredential.GetSessionToken()
 	default:
 	}
+	o.cfg.Options = opts
 	return nil
 }
 
@@ -232,8 +231,7 @@ func openSearchIAMOrTunnel(o *opening) error {
 	if _, err := awsConfig.Credentials.Retrieve(o.ctx); err != nil {
 		return errors.Wrap(err, "failed to retrieve AWS credentials")
 	}
-	o.setParam(elasticsearchdriver.ParamOpenSearch, "true")
-	o.setParam(elasticsearchdriver.ParamRegion, awsConfig.Region)
+	o.cfg.Options = elasticsearchdriver.Options{OpenSearch: true, Region: awsConfig.Region}
 	o.cfg.AccessKeyProvider = func(ctx context.Context) (odriver.AccessKey, error) {
 		value, err := awsConfig.Credentials.Retrieve(ctx)
 		return odriver.AccessKey{ID: value.AccessKeyID, Secret: value.SecretAccessKey, SessionToken: value.SessionToken}, err

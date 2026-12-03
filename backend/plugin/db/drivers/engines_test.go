@@ -3,10 +3,22 @@ package drivers
 import (
 	"context"
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
 
+	bigquerydriver "github.com/bytebase/omni/bigquery/driver"
+	cosmosdbdriver "github.com/bytebase/omni/cosmosdb/driver"
+	databricksdriver "github.com/bytebase/omni/databricks/driver"
 	odriver "github.com/bytebase/omni/driver"
+	mongodriver "github.com/bytebase/omni/mongo/driver"
+	mssqldriver "github.com/bytebase/omni/mssql/driver"
+	oracledriver "github.com/bytebase/omni/oracle/driver"
+	pgdriver "github.com/bytebase/omni/pg/driver"
+	redisdriver "github.com/bytebase/omni/redis/driver"
+	redshiftdriver "github.com/bytebase/omni/redshift/driver"
+	snowflakedriver "github.com/bytebase/omni/snowflake/driver"
+	spannerdriver "github.com/bytebase/omni/spanner/driver"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -38,11 +50,6 @@ func mapConfig(t *testing.T, engine storepb.Engine, config db.ConnectionConfig) 
 
 func TestConfig(t *testing.T) {
 	extra := map[string]string{"k": "v"}
-	// The driver settings Bytebase always writes over a same-named extra parameter.
-	mongodbExtra := map[string]string{"k": "v", "srv": "false"}
-	mssqlExtra := map[string]string{"k": "v", "requireEncryption": "false", "verifyServerCertificate": "false", "caCertificate": ""}
-	oracleExtra := map[string]string{"k": "v", "defaultServiceName": "", "defaultSID": ""}
-	pgExtra := map[string]string{"k": "v", "tenantMode": "false", "neon": "false"}
 	cluster := []*storepb.DataSource_Address{{Host: "n2", Port: "2"}, {Host: "[2001:db8::3]", Port: "3"}}
 	taskRunUID := int64(7)
 	for _, tc := range []struct {
@@ -52,30 +59,32 @@ func TestConfig(t *testing.T) {
 		want   func(want *odriver.Config)
 		err    string
 	}{
-		{engine: storepb.Engine_BIGQUERY, want: func(c *odriver.Config) { c.Params = map[string]string{"project": ""} }},
+		{engine: storepb.Engine_BIGQUERY, want: func(c *odriver.Config) { c.Options = bigquerydriver.Options{} }},
 		{engine: storepb.Engine_CASSANDRA, want: func(c *odriver.Config) { c.Host = "db.example.com:1234" }},
 		{engine: storepb.Engine_CLICKHOUSE, want: func(c *odriver.Config) { c.Params = extra }},
 		{engine: storepb.Engine_COCKROACHDB, want: func(c *odriver.Config) { c.ApplicationName = "bytebase" }},
 		{engine: storepb.Engine_COSMOSDB, want: func(c *odriver.Config) {
-			c.User, c.Password, c.Params = "", "", map[string]string{"auth": "default"}
+			c.User, c.Password, c.Options = "", "", cosmosdbdriver.Options{Auth: cosmosdbdriver.AuthDefault}
 		}},
-		{engine: storepb.Engine_DATABRICKS, want: func(c *odriver.Config) { c.Params = map[string]string{"warehouseId": ""} }},
+		{engine: storepb.Engine_DATABRICKS, want: func(c *odriver.Config) { c.Options = databricksdriver.Options{} }},
 		{engine: storepb.Engine_DORIS, want: func(c *odriver.Config) { c.ApplicationName = "bytebase" }},
 		{engine: storepb.Engine_ELASTICSEARCH},
 		{engine: storepb.Engine_HIVE, want: func(c *odriver.Config) { c.Params = extra }},
 		{engine: storepb.Engine_MARIADB, want: func(c *odriver.Config) { c.ApplicationName, c.Params = "bytebase", extra }},
-		{engine: storepb.Engine_MONGODB, want: func(c *odriver.Config) { c.Host, c.Params = "db.example.com:1234", mongodbExtra }},
-		{engine: storepb.Engine_MSSQL, want: func(c *odriver.Config) { c.Params = mssqlExtra }},
+		{engine: storepb.Engine_MONGODB, want: func(c *odriver.Config) {
+			c.Host, c.Params, c.Options = "db.example.com:1234", extra, mongodriver.Options{}
+		}},
+		{engine: storepb.Engine_MSSQL, want: func(c *odriver.Config) { c.Params, c.Options = extra, mssqldriver.Options{} }},
 		{engine: storepb.Engine_MYSQL, want: func(c *odriver.Config) { c.ApplicationName, c.Params = "bytebase", extra }},
 		{engine: storepb.Engine_OCEANBASE, want: func(c *odriver.Config) { c.ApplicationName, c.Params = "bytebase", extra }},
-		{engine: storepb.Engine_ORACLE, want: func(c *odriver.Config) { c.Params = oracleExtra }},
-		{engine: storepb.Engine_POSTGRES, want: func(c *odriver.Config) { c.ApplicationName, c.Params = "bytebase", pgExtra }},
-		{engine: storepb.Engine_REDIS, want: func(c *odriver.Config) { c.Host = "db.example.com:1234" }},
-		{engine: storepb.Engine_REDSHIFT},
-		{engine: storepb.Engine_SNOWFLAKE},
-		{engine: storepb.Engine_SPANNER, want: func(c *odriver.Config) {
-			c.Params = map[string]string{"project": "", "instance": "", "k": "v"}
+		{engine: storepb.Engine_ORACLE, want: func(c *odriver.Config) { c.Params, c.Options = extra, oracledriver.Options{} }},
+		{engine: storepb.Engine_POSTGRES, want: func(c *odriver.Config) {
+			c.ApplicationName, c.Params, c.Options = "bytebase", extra, pgdriver.Options{}
 		}},
+		{engine: storepb.Engine_REDIS, want: func(c *odriver.Config) { c.Host = "db.example.com:1234" }},
+		{engine: storepb.Engine_REDSHIFT, want: func(c *odriver.Config) { c.Options = redshiftdriver.Options{} }},
+		{engine: storepb.Engine_SNOWFLAKE, want: func(c *odriver.Config) { c.Options = snowflakedriver.Options{} }},
+		{engine: storepb.Engine_SPANNER, want: func(c *odriver.Config) { c.Options = spannerdriver.Options{} }},
 		{engine: storepb.Engine_STARROCKS, want: func(c *odriver.Config) { c.ApplicationName = "bytebase" }},
 		{engine: storepb.Engine_TIDB, want: func(c *odriver.Config) { c.ApplicationName, c.Params = "bytebase", extra }},
 		{engine: storepb.Engine_TRINO},
@@ -83,7 +92,9 @@ func TestConfig(t *testing.T) {
 		{
 			name: "task run", engine: storepb.Engine_POSTGRES,
 			edit: func(c *db.ConnectionConfig) { c.ConnectionContext.TaskRunUID = &taskRunUID },
-			want: func(c *odriver.Config) { c.ApplicationName, c.Params = "bytebase-taskrun-7", pgExtra },
+			want: func(c *odriver.Config) {
+				c.ApplicationName, c.Params, c.Options = "bytebase-taskrun-7", extra, pgdriver.Options{}
+			},
 		},
 		{
 			name: "task run", engine: storepb.Engine_COCKROACHDB,
@@ -96,7 +107,7 @@ func TestConfig(t *testing.T) {
 		{
 			name: "datashare", engine: storepb.Engine_REDSHIFT,
 			edit: func(c *db.ConnectionConfig) { c.ConnectionContext.DataShare = true },
-			want: func(c *odriver.Config) { c.Params = map[string]string{"datashare": "true"} },
+			want: func(c *odriver.Config) { c.Options = redshiftdriver.Options{Datashare: true} },
 		},
 		{
 			name: "azure", engine: storepb.Engine_MSSQL,
@@ -104,7 +115,9 @@ func TestConfig(t *testing.T) {
 				c.DataSource.AuthenticationType = storepb.DataSource_AZURE_IAM
 				c.DataSource.IamExtension = &storepb.DataSource_AzureCredential_{AzureCredential: &storepb.DataSource_AzureCredential{TenantId: "tenant", ClientId: "client", ClientSecret: "secret"}}
 			},
-			want: func(c *odriver.Config) { c.User, c.Password, c.Params = "", "", mssqlExtra },
+			want: func(c *odriver.Config) {
+				c.User, c.Password, c.Params, c.Options = "", "", extra, mssqldriver.Options{}
+			},
 		},
 		{
 			name: "app registration", engine: storepb.Engine_COSMOSDB,
@@ -112,14 +125,16 @@ func TestConfig(t *testing.T) {
 				c.DataSource.IamExtension = &storepb.DataSource_AzureCredential_{AzureCredential: &storepb.DataSource_AzureCredential{TenantId: "tenant", ClientId: "client", ClientSecret: "cs"}}
 			},
 			want: func(c *odriver.Config) {
-				c.User, c.Password, c.Params = "client", "cs", map[string]string{"auth": "clientsecret", "tenantId": "tenant"}
+				c.User, c.Password = "client", "cs"
+				c.Options = cosmosdbdriver.Options{Auth: cosmosdbdriver.AuthClientSecret, TenantID: "tenant"}
 			},
 		},
 		{
 			name: "emulator in a development build", engine: storepb.Engine_COSMOSDB,
 			edit: func(c *db.ConnectionConfig) { c.DataSource.Host = "https://host.docker.internal:8081" },
 			want: func(c *odriver.Config) {
-				c.Host, c.User, c.Password, c.Params = "https://host.docker.internal:8081", "", "", map[string]string{"emulator": "true"}
+				c.Host, c.User, c.Password = "https://host.docker.internal:8081", "", ""
+				c.Options = cosmosdbdriver.Options{Emulator: true}
 			},
 		},
 		{
@@ -128,7 +143,7 @@ func TestConfig(t *testing.T) {
 				c.Password, c.DataSource.ProjectId = "", "p"
 				c.DataSource.IamExtension = &storepb.DataSource_GcpCredential{GcpCredential: &storepb.DataSource_GCPCredential{Content: "{}"}}
 			},
-			want: func(c *odriver.Config) { c.Password, c.Params = "{}", map[string]string{"project": "p"} },
+			want: func(c *odriver.Config) { c.Password, c.Options = "{}", bigquerydriver.Options{Project: "p"} },
 		},
 		{
 			name: "data source credential", engine: storepb.Engine_SPANNER,
@@ -137,15 +152,22 @@ func TestConfig(t *testing.T) {
 				c.DataSource.IamExtension = &storepb.DataSource_GcpCredential{GcpCredential: &storepb.DataSource_GCPCredential{Content: "{}"}}
 			},
 			want: func(c *odriver.Config) {
-				c.Password, c.Params = "{}", map[string]string{"project": "p", "instance": "i", "k": "v"}
+				c.Password, c.Options = "{}", spannerdriver.Options{Project: "p", Instance: "i"}
 			},
+		},
+		{
+			name: "emulator", engine: storepb.Engine_SPANNER,
+			edit: func(c *db.ConnectionConfig) {
+				c.DataSource.ExtraConnectionParameters = map[string]string{"emulator": "Yes", "project": "other"}
+			},
+			want: func(c *odriver.Config) { c.Options = spannerdriver.Options{Emulator: true} },
 		},
 		{
 			name: "token in the private key", engine: storepb.Engine_DATABRICKS,
 			edit: func(c *db.ConnectionConfig) {
 				c.DataSource.AuthenticationPrivateKey, c.DataSource.WarehouseId = "token", "w"
 			},
-			want: func(c *odriver.Config) { c.Password, c.Params = "token", map[string]string{"warehouseId": "w"} },
+			want: func(c *odriver.Config) { c.Password, c.Options = "token", databricksdriver.Options{WarehouseID: "w"} },
 		},
 		{
 			name: "private key", engine: storepb.Engine_SNOWFLAKE,
@@ -153,7 +175,7 @@ func TestConfig(t *testing.T) {
 				c.DataSource.AuthenticationPrivateKey, c.DataSource.AuthenticationPrivateKeyPassphrase = "key", "pass"
 			},
 			want: func(c *odriver.Config) {
-				c.Params = map[string]string{"privateKey": "key", "privateKeyPassphrase": "pass"}
+				c.Options = snowflakedriver.Options{PrivateKey: "key", PrivateKeyPassphrase: "pass"}
 			},
 		},
 		{
@@ -176,7 +198,7 @@ func TestConfig(t *testing.T) {
 			},
 			want: func(c *odriver.Config) {
 				c.Host, c.User, c.Password = "db.example.com:1234,n2:2,[2001:db8::3]:3", "mu", "mp"
-				c.Params = map[string]string{"topology": "SENTINEL", "masterName": "m", "sentinelUser": "dba", "sentinelPassword": "secret"}
+				c.Options = redisdriver.Options{Topology: redisdriver.Sentinel, MasterName: "m", SentinelUser: "dba", SentinelPassword: "secret"}
 			},
 		},
 		{
@@ -185,7 +207,7 @@ func TestConfig(t *testing.T) {
 				c.DataSource.RedisType, c.DataSource.AdditionalAddresses = storepb.DataSource_CLUSTER, cluster
 			},
 			want: func(c *odriver.Config) {
-				c.Host, c.Params = "db.example.com:1234,n2:2,[2001:db8::3]:3", map[string]string{"topology": "CLUSTER"}
+				c.Host, c.Options = "db.example.com:1234,n2:2,[2001:db8::3]:3", redisdriver.Options{Topology: redisdriver.Cluster}
 			},
 		},
 		{name: "unknown type", engine: storepb.Engine_REDIS, edit: func(c *db.ConnectionConfig) { c.DataSource.RedisType = 99 }, err: "unsupported redis type"},
@@ -203,7 +225,8 @@ func TestConfig(t *testing.T) {
 			},
 			want: func(c *odriver.Config) {
 				c.Host = "db.example.com:1234,n2:2,[2001:db8::3]:3"
-				c.Params = map[string]string{"k": "v", "replicaSet": "rs0", "authSource": "admin", "directConnection": "true", "srv": "false"}
+				c.Params = map[string]string{"k": "v", "replicaSet": "rs0", "authSource": "admin", "directConnection": "true"}
+				c.Options = mongodriver.Options{}
 			},
 		},
 		{
@@ -212,14 +235,14 @@ func TestConfig(t *testing.T) {
 				c.DataSource.Host, c.DataSource.Port, c.DataSource.ExtraConnectionParameters = "2001:db8::1", "", nil
 			},
 			want: func(c *odriver.Config) {
-				c.Host, c.Port, c.Params = "[2001:db8::1]", "", map[string]string{"srv": "false"}
+				c.Host, c.Port, c.Options = "[2001:db8::1]", "", mongodriver.Options{}
 			},
 		},
 		{
 			name: "SRV", engine: storepb.Engine_MONGODB,
 			edit: func(c *db.ConnectionConfig) { c.DataSource.Srv = true },
 			want: func(c *odriver.Config) {
-				c.Host, c.Params = "db.example.com:1234", map[string]string{"k": "v", "srv": "true"}
+				c.Host, c.Params, c.Options = "db.example.com:1234", extra, mongodriver.Options{SRV: true}
 			},
 		},
 		{
@@ -228,14 +251,14 @@ func TestConfig(t *testing.T) {
 				c.DataSource.UseSsl, c.DataSource.VerifyTlsCertificate, c.DataSource.SslCa = true, true, "ca"
 			},
 			want: func(c *odriver.Config) {
-				c.Params = map[string]string{"k": "v", "requireEncryption": "true", "verifyServerCertificate": "true", "caCertificate": "ca"}
+				c.Params, c.Options = extra, mssqldriver.Options{Encrypt: true, VerifyServerCertificate: true, CA: "ca"}
 			},
 		},
 		{
 			name: "service and SID", engine: storepb.Engine_ORACLE,
 			edit: func(c *db.ConnectionConfig) { c.DataSource.ServiceName, c.DataSource.Sid = "s", "sid" },
 			want: func(c *odriver.Config) {
-				c.Params = map[string]string{"k": "v", "defaultServiceName": "s", "defaultSID": "sid"}
+				c.Params, c.Options = extra, oracledriver.Options{ServiceName: "s", SID: "sid"}
 			},
 		},
 		{
@@ -244,7 +267,7 @@ func TestConfig(t *testing.T) {
 				c.ConnectionContext.TenantMode, c.ConnectionContext.Vendor = true, storepb.Vendor_NEON
 			},
 			want: func(c *odriver.Config) {
-				c.ApplicationName, c.Params = "bytebase", map[string]string{"k": "v", "tenantMode": "true", "neon": "true"}
+				c.ApplicationName, c.Params, c.Options = "bytebase", extra, pgdriver.Options{TenantMode: true, Neon: true}
 			},
 		},
 	} {
@@ -286,28 +309,67 @@ func TestConfig(t *testing.T) {
 	}
 }
 
-// TestConfigSSH pins the engines that dial through a data source's SSH server,
-// and that the others ignore it.
+// TestConfigExtraParamsCannotSetDriverSettings holds every engine's Options to
+// the data source: no extra connection parameter changes them, apart from the two
+// Bytebase reads on purpose, Spanner's emulator and DynamoDB's account ID.
 func TestConfigExtraParamsCannotSetDriverSettings(t *testing.T) {
-	for engine, keys := range map[storepb.Engine][]string{
-		storepb.Engine_MONGODB:  {"srv"},
-		storepb.Engine_MSSQL:    {"requireEncryption", "verifyServerCertificate", "caCertificate"},
-		storepb.Engine_ORACLE:   {"defaultServiceName", "defaultSID"},
-		storepb.Engine_POSTGRES: {"tenantMode", "neon"},
-	} {
-		config := testConnection()
-		config.DataSource.ExtraConnectionParameters = map[string]string{}
-		for _, key := range keys {
-			config.DataSource.ExtraConnectionParameters[key] = "true"
-		}
-		got, err := mapConfig(t, engine, config)
+	setHermeticAWSEnv(t)
+	names := []string{
+		"auth", "caCertificate", "datashare", "defaultSID", "defaultServiceName", "instance", "masterName", "neon",
+		"openSearch", "privateKey", "privateKeyPassphrase", "project", "region", "requireEncryption", "role",
+		"sentinelPassword", "sentinelUser", "sessionToken", "srv", "tenantId", "tenantMode", "topology",
+		"verifyServerCertificate", "warehouse", "warehouseId", "warehouse_id",
+	}
+	for engine := range specs {
+		want, err := mapConfig(t, engine, testConnection())
 		require.NoError(t, err, engine)
-		for _, key := range keys {
-			require.Contains(t, []string{"false", ""}, got.Params[key], "%s %s", engine, key)
+		for _, value := range []string{"true", "x"} {
+			config := testConnection()
+			for _, name := range names {
+				config.DataSource.ExtraConnectionParameters[name] = value
+			}
+			got, err := mapConfig(t, engine, config)
+			require.NoError(t, err, engine)
+			require.Equal(t, want.Options, got.Options, "%s %s", engine, value)
 		}
 	}
 }
 
+// TestOpenRefusesAnotherEngineOptions holds every engine to its own Options
+// type: the one its config steps map, which every other engine's driver refuses.
+func TestOpenRefusesAnotherEngineOptions(t *testing.T) {
+	setHermeticAWSEnv(t)
+	ctx := context.Background()
+	mapped := map[storepb.Engine]any{}
+	for engine := range specs {
+		config := testConnection()
+		if engine == storepb.Engine_ELASTICSEARCH {
+			config.DataSource.AuthenticationType, config.DataSource.Region = storepb.DataSource_AWS_RDS_IAM, "us-east-1"
+		}
+		cfg, err := mapConfig(t, engine, config)
+		require.NoError(t, err, engine)
+		mapped[engine] = cfg.Options
+	}
+	for engine, s := range specs {
+		own := mapped[engine]
+		// Open reaches nothing for a Config that names no endpoint.
+		if d, err := s.engine.Open(ctx, odriver.Config{Options: own}); err == nil {
+			require.NoError(t, d.Close())
+		} else {
+			require.NotErrorIs(t, err, odriver.ErrWrongOptions, engine)
+		}
+		for other, opts := range mapped {
+			if opts == nil || reflect.TypeOf(opts) == reflect.TypeOf(own) {
+				continue
+			}
+			_, err := s.engine.Open(ctx, odriver.Config{Options: opts})
+			require.ErrorIs(t, err, odriver.ErrWrongOptions, "%s opened with %s's options", engine, other)
+		}
+	}
+}
+
+// TestConfigSSH pins the engines that dial through a data source's SSH server,
+// and that the others ignore it.
 func TestConfigSSH(t *testing.T) {
 	ignored := []storepb.Engine{
 		storepb.Engine_BIGQUERY, storepb.Engine_COSMOSDB, storepb.Engine_DATABRICKS, storepb.Engine_DYNAMODB,

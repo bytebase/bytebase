@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	dynamodbdriver "github.com/bytebase/omni/dynamodb/driver"
+	elasticsearchdriver "github.com/bytebase/omni/elasticsearch/driver"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
@@ -125,14 +126,15 @@ func TestDynamoDBConfigCredentials(t *testing.T) {
 	got, err := mapConfig(t, storepb.Engine_DYNAMODB, config)
 	require.NoError(t, err)
 	require.Empty(t, got.User+got.Password)
-	require.Equal(t, map[string]string{dynamodbdriver.ParamRegion: "us-east-1", dynamodbdriver.ParamAccountID: "999999999999"}, got.Params)
+	require.Nil(t, got.Params)
+	require.Equal(t, dynamodbdriver.Options{Region: "us-east-1", AccountID: "999999999999"}, got.Options)
 
 	credential.AccessKeyId, credential.SecretAccessKey, credential.SessionToken = "AKIDEXAMPLE", "secret", "token"
 	got, err = mapConfig(t, storepb.Engine_DYNAMODB, config)
 	require.NoError(t, err)
 	require.Equal(t, "AKIDEXAMPLE", got.User)
 	require.Equal(t, "secret", got.Password)
-	require.Equal(t, "token", got.Params[dynamodbdriver.ParamSessionToken])
+	require.Equal(t, "token", got.Options.(dynamodbdriver.Options).SessionToken)
 
 	credential.RoleArn = "arn:aws:iam::123456789012:role/bytebase-test-role"
 	_, err = mapConfig(t, storepb.Engine_DYNAMODB, config)
@@ -212,7 +214,8 @@ func TestOpenSearchSigV4(t *testing.T) {
 	}}
 	cfg, err := mapConfig(t, storepb.Engine_ELASTICSEARCH, config)
 	require.NoError(t, err)
-	require.Equal(t, map[string]string{"openSearch": "true", "region": "us-east-1"}, cfg.Params)
+	require.Nil(t, cfg.Params)
+	require.Equal(t, elasticsearchdriver.Options{OpenSearch: true, Region: "us-east-1"}, cfg.Options)
 	key, err := cfg.AccessKeyProvider(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, "AKIAEXAMPLE", key.ID)

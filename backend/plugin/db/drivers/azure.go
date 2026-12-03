@@ -64,13 +64,12 @@ func cosmosdbCredential(o *opening) error {
 	case common.IsDev() && isLocalhostEndpoint(o.ds.GetHost()):
 		// The emulator path wins over an app registration; the driver supplies
 		// the emulator's well-known key and certificate check.
-		o.setParam(cosmosdbdriver.ParamEmulator, "true")
+		o.cfg.Options = cosmosdbdriver.Options{Emulator: true}
 	case credential != nil:
-		o.setParam(cosmosdbdriver.ParamAuth, cosmosdbdriver.AuthClientSecret)
-		o.setParam(cosmosdbdriver.ParamTenantID, credential.TenantId)
+		o.cfg.Options = cosmosdbdriver.Options{Auth: cosmosdbdriver.AuthClientSecret, TenantID: credential.TenantId}
 		o.cfg.User, o.cfg.Password = credential.ClientId, credential.ClientSecret
 	default:
-		o.setParam(cosmosdbdriver.ParamAuth, cosmosdbdriver.AuthDefault)
+		o.cfg.Options = cosmosdbdriver.Options{Auth: cosmosdbdriver.AuthDefault}
 	}
 	return nil
 }
