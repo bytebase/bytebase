@@ -32,6 +32,7 @@ type documentMasker func(
 	results []*v1pb.QueryResult,
 	semanticTypeToMaskerMap map[string]masker.Masker,
 	queryContext db.QueryContext,
+	check *maskingCheck,
 ) error
 
 // getDocumentMasker returns the appropriate documentMasker for the given engine,
@@ -87,6 +88,15 @@ func (e *errPredicateRefusal) Error() string {
 	return e.message
 }
 
+// maskingCheck is what preExecuteMaskingCheck read to check the statements,
+// which their results are masked by.
+type maskingCheck struct {
+	// elasticsearch is the Elasticsearch masking of the database, and
+	// elasticsearchMappings, per span, the field mappings it was checked by.
+	elasticsearch         *esanalysis.Masking
+	elasticsearchMappings []esanalysis.Mappings
+}
+
 // preExecuteMaskingCheck refuses the statements masking cannot cover. A
 // MongoDB or Elasticsearch condition on a masked field returns
 // *errPredicateRefusal.
@@ -95,19 +105,24 @@ func preExecuteMaskingCheck(
 	stores *store.Store,
 	engine storepb.Engine,
 	database *store.DatabaseMessage,
+	driver db.Driver,
 	spans []*parserbase.QuerySpan,
-) error {
+) (*maskingCheck, error) {
 	switch engine {
 	case storepb.Engine_MONGODB:
-		return checkMongoDB(newMongoDBMasking(ctx, stores, database), spans)
+		return nil, checkMongoDB(newMongoDBMasking(ctx, stores, database), spans)
 	case storepb.Engine_ELASTICSEARCH:
 		documents, err := loadDocumentDatabase(ctx, stores, database.InstanceID, database.DatabaseName)
 		if err != nil {
-			return connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err)
 		}
-		return checkElasticsearch(esanalysis.NewMasking(documents), spans)
+		reader, ok := db.As[elasticsearchMappingReader](driver)
+		if !ok {
+			return nil, connect.NewError(connect.CodeInternal, errors.New("the Elasticsearch driver reads no field mappings"))
+		}
+		return checkElasticsearch(ctx, esanalysis.NewMasking(documents), reader, spans)
 	default:
-		return nil
+		return nil, nil
 	}
 }
 
@@ -228,6 +243,7 @@ func maskCosmosDB(
 	results []*v1pb.QueryResult,
 	semanticTypeToMaskerMap map[string]masker.Masker,
 	queryContext db.QueryContext,
+	_ *maskingCheck,
 ) error {
 	if len(spans) != 1 {
 		return connect.NewError(connect.CodeInternal, errors.New("expected one span for CosmosDB"))
@@ -325,6 +341,7 @@ func maskMongoDB(
 	results []*v1pb.QueryResult,
 	semanticTypeToMaskerMap map[string]masker.Masker,
 	_ db.QueryContext,
+	_ *maskingCheck,
 ) error {
 	return maskMongoDBResults(newMongoDBMasking(ctx, stores, database), spans, results, semanticTypeToMaskerMap)
 }
@@ -364,13 +381,31 @@ func maskMongoDBResults(masking *mongoanalysis.Masking, spans []*parserbase.Quer
 // Elasticsearch
 // ---------------------------------------------------------------------------
 
-func checkElasticsearch(masking *esanalysis.Masking, spans []*parserbase.QuerySpan) error {
+// elasticsearchMappingReader reads the field mappings of indices and data
+// streams, which Elasticsearch masking checks and masks a request by.
+type elasticsearchMappingReader interface {
+	FieldMappings(ctx context.Context, tables []string) (esanalysis.Mappings, error)
+}
+
+// checkElasticsearch reads, for each span, the field mappings of the masked
+// tables it reads and checks it by them. A mapping it cannot read refuses the
+// span.
+func checkElasticsearch(ctx context.Context, masking *esanalysis.Masking, reader elasticsearchMappingReader, spans []*parserbase.QuerySpan) (*maskingCheck, error) {
+	check := &maskingCheck{elasticsearch: masking}
 	for _, span := range spans {
-		if refusal := masking.Check(span.ElasticsearchAnalysis); refusal != nil {
-			return connect.NewError(connect.CodeInvalidArgument, elasticsearchRefusal(refusal))
+		var mappings esanalysis.Mappings
+		if tables := masking.TablesNeedingMapping(span.ElasticsearchAnalysis); len(tables) > 0 {
+			var err error
+			if mappings, err = reader.FieldMappings(ctx, tables); err != nil {
+				return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Wrapf(err, "data masking is configured and cannot read the field mappings of %s", quoteNames(tables)))
+			}
 		}
+		if refusal := masking.Check(span.ElasticsearchAnalysis, mappings); refusal != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, elasticsearchRefusal(refusal))
+		}
+		check.elasticsearchMappings = append(check.elasticsearchMappings, mappings)
 	}
-	return nil
+	return check, nil
 }
 
 func elasticsearchRefusal(refusal *esanalysis.MaskingRefusal) error {
@@ -385,10 +420,16 @@ func elasticsearchRefusal(refusal *esanalysis.MaskingRefusal) error {
 		return errors.Errorf("the following features are not supported when data masking is configured: %s", strings.Join(names, ", "))
 	case len(refusal.SourceTables) > 0:
 		return errors.Errorf("a _source read of %s is not supported when data masking is configured; name one index", quoteNames(refusal.SourceTables))
+	case refusal.Tag != "" && refusal.TaggedField != "":
+		return &errPredicateRefusal{message: fmt.Sprintf("using field %q, which holds field %q tagged by semantic type %q, in query predicate is not allowed", refusal.Field, refusal.TaggedField, refusal.Tag)}
 	case refusal.Tag != "":
 		return &errPredicateRefusal{message: fmt.Sprintf("using field %q tagged by semantic type %q in query predicate is not allowed", refusal.Field, refusal.Tag)}
 	case refusal.ScriptSort:
 		return &errPredicateRefusal{message: fmt.Sprintf("the values of a script sort %v; sort by fields", esanalysis.ErrUnmaskable)}
+	case refusal.RuntimeField != "":
+		return &errPredicateRefusal{message: fmt.Sprintf("using runtime field %q of index %q in a query, sort or fields parameter is not allowed when data masking is configured: its script may read masked fields", refusal.RuntimeField, refusal.Table)}
+	case refusal.MissingMapping != "":
+		return errors.Errorf("the field mapping of index %q, which has data masking configured, was not read", refusal.MissingMapping)
 	default:
 		return errors.New("this Elasticsearch API is not supported when data masking is configured on the target index")
 	}
@@ -402,25 +443,28 @@ func quoteNames(names []string) string {
 	return strings.Join(quoted, ", ")
 }
 
+// maskElasticsearch masks the results by the masking and field mappings their
+// statements were checked by.
 func maskElasticsearch(
-	ctx context.Context,
-	stores *store.Store,
-	database *store.DatabaseMessage,
+	_ context.Context,
+	_ *store.Store,
+	_ *store.DatabaseMessage,
 	spans []*parserbase.QuerySpan,
 	results []*v1pb.QueryResult,
 	semanticTypeToMaskerMap map[string]masker.Masker,
 	_ db.QueryContext,
+	check *maskingCheck,
 ) error {
-	documents, err := loadDocumentDatabase(ctx, stores, database.InstanceID, database.DatabaseName)
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
+	if check == nil || check.elasticsearch == nil {
+		return connect.NewError(connect.CodeInternal, errors.New("the Elasticsearch results were not checked for masking"))
 	}
-	return maskElasticsearchResults(esanalysis.NewMasking(documents), spans, results, semanticTypeToMaskerMap)
+	return maskElasticsearchResults(check.elasticsearch, check.elasticsearchMappings, spans, results, semanticTypeToMaskerMap)
 }
 
-// maskElasticsearchResults masks each result, or refuses one holding a
-// document or a value masking cannot place.
-func maskElasticsearchResults(masking *esanalysis.Masking, spans []*parserbase.QuerySpan, results []*v1pb.QueryResult, semanticTypeToMaskerMap map[string]masker.Masker) error {
+// maskElasticsearchResults masks each result by the mappings its span was
+// checked by, or refuses one holding a document or a value masking cannot
+// place.
+func maskElasticsearchResults(masking *esanalysis.Masking, mappings []esanalysis.Mappings, spans []*parserbase.QuerySpan, results []*v1pb.QueryResult, semanticTypeToMaskerMap map[string]masker.Masker) error {
 	mask := documentMask(semanticTypeToMaskerMap)
 	for i, result := range results {
 		if i >= len(spans) {
@@ -431,7 +475,11 @@ func maskElasticsearchResults(masking *esanalysis.Masking, spans []*parserbase.Q
 			for j, value := range row.Values {
 				values[j] = value.GetStringValue()
 			}
-			err := masking.MaskRow(spans[i].ElasticsearchAnalysis, result.ColumnNames, values, mask)
+			var spanMappings esanalysis.Mappings
+			if i < len(mappings) {
+				spanMappings = mappings[i]
+			}
+			err := masking.MaskRow(spans[i].ElasticsearchAnalysis, spanMappings, result.ColumnNames, values, mask)
 			var unsynced *esanalysis.UnsyncedIndexError
 			switch {
 			case errors.As(err, &unsynced):

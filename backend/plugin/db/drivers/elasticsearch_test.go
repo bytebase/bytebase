@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	odriver "github.com/bytebase/omni/driver"
+	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -29,6 +30,18 @@ func TestElasticsearchTLSConfig(t *testing.T) {
 	// A CA that is not a certificate is an error, verified against or not.
 	_, err = elasticsearchTLSConfig(&storepb.DataSource{UseSsl: true, SslCa: "not a certificate"}, "search.example.com")
 	require.ErrorContains(t, err, "failed to add CA certificate")
+}
+
+// TestElasticsearchReadsFieldMappings pins that an opened Elasticsearch
+// driver offers the field mapping reader data masking asks for through db.As.
+func TestElasticsearchReadsFieldMappings(t *testing.T) {
+	driver, err := newDriver(elasticsearchSpec).Open(context.Background(), storepb.Engine_ELASTICSEARCH, db.ConnectionConfig{DataSource: &storepb.DataSource{Host: "localhost", Port: "9200"}})
+	require.NoError(t, err)
+	defer func() { _ = driver.Close(context.Background()) }()
+	_, ok := db.As[interface {
+		FieldMappings(ctx context.Context, tables []string) (esanalysis.Mappings, error)
+	}](driver)
+	require.True(t, ok)
 }
 
 // TestElasticsearchQueryFailsTheCall pins that a failed request answers none of

@@ -793,6 +793,8 @@ func queryRetry(
 		}
 		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 	}
+	// check is what the masking check read, which the results are masked by.
+	var check *maskingCheck
 	maskingEnabled := !queryContext.Explain && !queryContext.SkipMasking &&
 		licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance) == nil
 	queryContext.MaskingEnabled = maskingEnabled
@@ -817,7 +819,7 @@ func queryRetry(
 		if refusal != "" {
 			return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
 		}
-		if err := preExecuteMaskingCheck(ctx, stores, instance.Metadata.GetEngine(), database, spans); err != nil {
+		if check, err = preExecuteMaskingCheck(ctx, stores, instance.Metadata.GetEngine(), database, driver, spans); err != nil {
 			var refusal *errPredicateRefusal
 			if errors.As(err, &refusal) {
 				return refusedQueryResults(refusal.message, originalStatement), nil, time.Duration(0), nil
@@ -899,7 +901,7 @@ func queryRetry(
 			if err != nil {
 				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
 			}
-			if err := dm(ctx, stores, database, spans, results, semanticTypeToMaskerMap, queryContext); err != nil {
+			if err := dm(ctx, stores, database, spans, results, semanticTypeToMaskerMap, queryContext, check); err != nil {
 				return nil, nil, duration, err
 			}
 		} else {
