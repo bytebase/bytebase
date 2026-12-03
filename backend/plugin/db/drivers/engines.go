@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"maps"
+	"strconv"
 	"time"
 
 	bigquerydriver "github.com/bytebase/omni/bigquery/driver"
@@ -222,32 +223,20 @@ func mongodbParams(o *opening) error {
 			o.setParam(key, value)
 		}
 	}
-	if ds.GetSrv() {
-		o.setParam(mongodriver.ParamSRV, "true")
-	}
+	o.setParam(mongodriver.ParamSRV, strconv.FormatBool(ds.GetSrv()))
 	return nil
 }
 
 func mssqlEncryption(o *opening) error {
-	if o.ds.GetUseSsl() {
-		o.setParam(mssqldriver.ParamRequireEncryption, "true")
-	}
-	if o.ds.GetVerifyTlsCertificate() {
-		o.setParam(mssqldriver.ParamVerifyServerCertificate, "true")
-	}
-	if ca := o.ds.GetSslCa(); ca != "" {
-		o.setParam(mssqldriver.ParamCA, ca)
-	}
+	o.setParam(mssqldriver.ParamRequireEncryption, strconv.FormatBool(o.ds.GetUseSsl()))
+	o.setParam(mssqldriver.ParamVerifyServerCertificate, strconv.FormatBool(o.ds.GetVerifyTlsCertificate()))
+	o.setParam(mssqldriver.ParamCA, o.ds.GetSslCa())
 	return nil
 }
 
 func oracleService(o *opening) error {
-	if serviceName := o.ds.GetServiceName(); serviceName != "" {
-		o.setParam(oracledriver.ParamDefaultServiceName, serviceName)
-	}
-	if sid := o.ds.GetSid(); sid != "" {
-		o.setParam(oracledriver.ParamDefaultSID, sid)
-	}
+	o.setParam(oracledriver.ParamDefaultServiceName, o.ds.GetServiceName())
+	o.setParam(oracledriver.ParamDefaultSID, o.ds.GetSid())
 	return nil
 }
 
@@ -302,12 +291,8 @@ func pgLogin(o *opening) error {
 // pgMode runs a tenant's statements as the database owner and leaves Neon's
 // reserved database out of a sync.
 func pgMode(o *opening) error {
-	if o.config.ConnectionContext.TenantMode {
-		o.setParam(pgdriver.ParamTenantMode, "true")
-	}
-	if o.config.ConnectionContext.Vendor == storepb.Vendor_NEON {
-		o.setParam(pgdriver.ParamNeon, "true")
-	}
+	o.setParam(pgdriver.ParamTenantMode, strconv.FormatBool(o.config.ConnectionContext.TenantMode))
+	o.setParam(pgdriver.ParamNeon, strconv.FormatBool(o.config.ConnectionContext.Vendor == storepb.Vendor_NEON))
 	return nil
 }
 

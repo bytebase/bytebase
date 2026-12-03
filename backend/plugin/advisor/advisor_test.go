@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/v1review"
