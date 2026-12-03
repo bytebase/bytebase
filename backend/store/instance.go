@@ -18,6 +18,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
 
@@ -704,7 +705,7 @@ func ValidateDataSources(dataSources []*storepb.DataSource) error {
 // IsObjectCaseSensitive returns whether the instance compares database, schema,
 // table and view names as written.
 func IsObjectCaseSensitive(instance *InstanceMessage) bool {
-	return omnianalysis.ObjectNamesCaseSensitive(instance.Metadata.GetEngine().String(), instance.Metadata.GetMysqlLowerCaseTableNames())
+	return omnianalysis.ObjectNamesCaseSensitive(base.OmniKind(instance.Metadata.GetEngine()), instance.Metadata.GetMysqlLowerCaseTableNames())
 }
 
 // IsDatabaseNameCaseSensitive returns whether the instance compares database

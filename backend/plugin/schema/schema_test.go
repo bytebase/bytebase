@@ -8,10 +8,12 @@ import (
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/v1review/code"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -27,7 +29,7 @@ func TestCheckSDL(t *testing.T) {
 				Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer"}},
 			}},
 		}},
-	}, nil, nil, storepb.Engine_POSTGRES, true)
+	}, nil, nil, base.OmniKind(storepb.Engine_POSTGRES), true)
 	sdl, err := MetadataToSDL(storepb.Engine_POSTGRES, meta)
 	require.NoError(t, err)
 	require.Contains(t, sdl, "ENABLE ROW LEVEL SECURITY")
@@ -56,7 +58,7 @@ func TestSDLDropAdvices(t *testing.T) {
 				Name: "calc", Signature: "calc()",
 				Definition: "CREATE FUNCTION public.calc() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$;",
 			}},
-		}}}, nil, nil, engine, false)
+		}}}, nil, nil, base.OmniKind(engine), false)
 		sdl, err := MetadataToSDL(engine, meta)
 		require.NoError(t, err)
 		advices, err := SDLDropAdvices(engine, sdl, meta, "")
@@ -90,7 +92,7 @@ func TestWalkThrough(t *testing.T) {
 			Status: storepb.Advice_WARNING, Code: int32(code.DatabaseIsDeleted), Title: "Database `test` is deleted", Content: "Database `test` is deleted", StartPosition: &storepb.Position{Line: 1, Column: 24},
 		}},
 	} {
-		state := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "test"}, nil, nil, tc.engine, true)
+		state := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "test"}, nil, nil, base.OmniKind(tc.engine), true)
 		stmts, _ := sheet.NewManager().GetStatementsForChecks(tc.engine, tc.statement)
 		require.Equal(t, tc.want, WalkThrough(context.Background(), tc.engine, tc.statement, "", state, stmts))
 	}
@@ -103,18 +105,11 @@ func TestWalkThrough(t *testing.T) {
 			Name:   "public",
 			Tables: []*metadatapb.TableMetadata{{Name: "test", Owner: "alice", Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer", Position: 1}}}},
 		}},
-	}, nil, cfg, storepb.Engine_POSTGRES, true)
+	}, nil, cfg, base.OmniKind(storepb.Engine_POSTGRES), true)
 	require.Nil(t, WalkThrough(context.Background(), storepb.Engine_POSTGRES, `ALTER TABLE public.test OWNER TO bob;`, "", state, nil))
 	require.Equal(t, "bob", state.GetSchemaMetadata("public").GetTable("test").GetProto().GetOwner())
 	require.Equal(t, cfg, state.GetConfig())
 	require.True(t, state.GetIsObjectCaseSensitive())
-}
-
-// A MariaDB schema text is read as MariaDB's, not MySQL's.
-func TestGetDatabaseMetadataOfAMariaDBText(t *testing.T) {
-	metadata, err := GetDatabaseMetadata(storepb.Engine_MARIADB, "CREATE SEQUENCE s;")
-	require.NoError(t, err)
-	require.Len(t, metadata.GetSchemas()[0].GetSequences(), 1)
 }
 
 func TestUnsupportedEngineErrors(t *testing.T) {
@@ -126,7 +121,7 @@ func TestUnsupportedEngineErrors(t *testing.T) {
 	_, err = GetDatabaseMetadata(missing, "")
 	require.EqualError(t, err, "engine 99913 is not supported")
 
-	_, err = GetMultiFileDatabaseDefinition(missing, GetDefinitionContext{}, &metadatapb.DatabaseSchemaMetadata{})
+	_, err = GetMultiFileDatabaseDefinition(missing, &metadatapb.DatabaseSchemaMetadata{})
 	require.EqualError(t, err, "engine 99913 is not supported for multi-file database definition")
 
 	_, err = SDLDropAdvices(missing, "", nil, "")
@@ -137,4 +132,148 @@ func TestUnsupportedEngineErrors(t *testing.T) {
 
 	_, err = DiffMigration(missing, nil, nil)
 	require.EqualError(t, err, "engine 99913 is not supported")
+}
+
+// TestEngineCapabilities pins which schema capabilities each engine offers.
+func TestEngineCapabilities(t *testing.T) {
+	meta := &metadatapb.DatabaseSchemaMetadata{Name: "d", Schemas: []*metadatapb.SchemaMetadata{{Name: "s"}}}
+	capabilities := map[string]func(storepb.Engine) error{
+		"database": func(e storepb.Engine) error {
+			_, err := GetDatabaseDefinition(e, meta)
+			return err
+		},
+		"multi-file": func(e storepb.Engine) error {
+			_, err := GetMultiFileDatabaseDefinition(e, meta)
+			return err
+		},
+		"schema": func(e storepb.Engine) error {
+			_, err := GetSchemaDefinition(e, &metadatapb.SchemaMetadata{Name: "s"})
+			return err
+		},
+		"table": func(e storepb.Engine) error {
+			_, err := GetTableDefinition(e, "s", &metadatapb.TableMetadata{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "c", Type: "int"}}}, nil)
+			return err
+		},
+		"view": func(e storepb.Engine) error {
+			_, err := GetViewDefinition(e, "s", &metadatapb.ViewMetadata{Name: "v", Definition: "SELECT 1"})
+			return err
+		},
+		"materialized view": func(e storepb.Engine) error {
+			_, err := GetMaterializedViewDefinition(e, "s", &metadatapb.MaterializedViewMetadata{Name: "v", Definition: "SELECT 1"})
+			return err
+		},
+		"function": func(e storepb.Engine) error {
+			_, err := GetFunctionDefinition(e, "s", &metadatapb.FunctionMetadata{Name: "f"})
+			return err
+		},
+		"procedure": func(e storepb.Engine) error {
+			_, err := GetProcedureDefinition(e, "s", &metadatapb.ProcedureMetadata{Name: "p"})
+			return err
+		},
+		"sequence": func(e storepb.Engine) error {
+			_, err := GetSequenceDefinition(e, "s", &metadatapb.SequenceMetadata{Name: "q", Start: "1", Increment: "1"})
+			return err
+		},
+		"metadata": func(e storepb.Engine) error {
+			_, err := GetDatabaseMetadata(e, "")
+			return err
+		},
+		"metadata migration": func(e storepb.Engine) error {
+			_, err := DiffMigration(e, nil, nil)
+			return err
+		},
+		"SDL migration": func(e storepb.Engine) error {
+			_, err := DiffSDLMigration(e, "", "", "")
+			return err
+		},
+		"SDL drop advices": func(e storepb.Engine) error {
+			_, err := SDLDropAdvices(e, "", nil, "")
+			return err
+		},
+		"SDL check": func(e storepb.Engine) error {
+			if CheckSDL(e, nil) == nil {
+				return errors.New("the SDL check is not supported")
+			}
+			return nil
+		},
+		"walk-through": func(e storepb.Engine) error {
+			if !HasWalkThrough(e) {
+				return errors.New("the walk-through is not supported")
+			}
+			return nil
+		},
+	}
+	postgresFamily := []string{"database", "multi-file", "schema", "table", "view", "materialized view", "function", "sequence", "metadata migration", "SDL migration", "SDL drop advices"}
+	for engine, want := range map[storepb.Engine][]string{
+		storepb.Engine_POSTGRES:    append(postgresFamily, "SDL check", "walk-through"),
+		storepb.Engine_COCKROACHDB: postgresFamily,
+		storepb.Engine_MYSQL:       {"database", "multi-file", "table", "view", "function", "procedure", "metadata", "metadata migration", "SDL migration", "SDL drop advices", "SDL check", "walk-through"},
+		storepb.Engine_MARIADB:     {"database", "table", "view", "function", "procedure", "sequence", "metadata", "metadata migration", "walk-through"},
+		storepb.Engine_OCEANBASE:   {"database", "table", "view", "function", "procedure", "metadata", "metadata migration", "walk-through"},
+		storepb.Engine_TIDB:        {"database", "table", "view", "function", "procedure", "metadata", "metadata migration", "walk-through"},
+		storepb.Engine_ORACLE:      {"database", "table", "view", "materialized view", "function", "procedure", "metadata", "metadata migration"},
+		storepb.Engine_MSSQL:       {"database", "table", "view", "function", "procedure", "metadata", "metadata migration"},
+		storepb.Engine_REDSHIFT:    {"database", "table", "view"},
+		storepb.Engine_CLICKHOUSE:  {"database", "table", "view"},
+		storepb.Engine_TRINO:       {"database"},
+		storepb.Engine_SNOWFLAKE:   nil,
+	} {
+		var got []string
+		for name, call := range capabilities {
+			if err := call(engine); err == nil || !strings.Contains(err.Error(), "is not supported") {
+				got = append(got, name)
+			}
+		}
+		require.ElementsMatch(t, want, got, engine.String())
+	}
+}
+
+func TestPGBackupSchemaIsLeftOut(t *testing.T) {
+	const backup = "bbdataarchive"
+	table := func(name string) *metadatapb.TableMetadata {
+		return &metadatapb.TableMetadata{Name: name, Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer"}}}
+	}
+	metadata := func(tables ...*metadatapb.TableMetadata) *metadatapb.DatabaseSchemaMetadata {
+		return &metadatapb.DatabaseSchemaMetadata{
+			Extensions:          []*metadatapb.ExtensionMetadata{{Name: "pg_trgm", Schema: "public", Version: "1.6"}},
+			ForeignDataWrappers: []*metadatapb.ForeignDataWrapperMetadata{{Name: "wrapper"}},
+			ForeignServers:      []*metadatapb.ForeignServerMetadata{{Name: "server", Fdw: "wrapper"}},
+			Schemas: []*metadatapb.SchemaMetadata{
+				{Name: "public", Tables: tables},
+				{Name: backup, Tables: []*metadatapb.TableMetadata{table("archived")}, Views: []*metadatapb.ViewMetadata{{Name: "v", Definition: "SELECT @@@"}}},
+			},
+		}
+	}
+	meta := metadata(table("t"))
+	definition, err := GetDatabaseDefinition(storepb.Engine_POSTGRES, meta)
+	require.NoError(t, err)
+	require.Contains(t, definition, backup)
+	files, err := GetMultiFileDatabaseDefinition(storepb.Engine_POSTGRES, meta)
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	for _, f := range files {
+		require.NotContains(t, f.Name+f.Content, backup, f.Name)
+	}
+	require.Len(t, meta.Schemas, 2, "caller metadata must not be mutated")
+
+	snapshot := func(tables ...*metadatapb.TableMetadata) *model.DatabaseMetadata {
+		return model.NewDatabaseMetadata(metadata(tables...), nil, nil, base.OmniKind(storepb.Engine_POSTGRES), true)
+	}
+	migration, err := DiffMigration(storepb.Engine_POSTGRES, snapshot(table("t")), snapshot(table("t"), table("u")))
+	require.NoError(t, err)
+	require.Contains(t, migration, `CREATE TABLE "public"."u"`)
+	require.NotContains(t, migration, backup)
+
+	sdl, err := MetadataToSDL(storepb.Engine_POSTGRES, snapshot(table("t")))
+	require.NoError(t, err)
+	require.NotContains(t, sdl, backup)
+	for _, declared := range []string{`CREATE EXTENSION IF NOT EXISTS "pg_trgm"`, `CREATE FOREIGN DATA WRAPPER "wrapper"`, `CREATE SERVER "server"`, `CREATE TABLE "public"."t"`} {
+		require.Contains(t, sdl, declared)
+	}
+	migration, err = DiffSDLMigration(storepb.Engine_POSTGRES, sdl+"CREATE SCHEMA "+backup+";", sdl, "")
+	require.NoError(t, err)
+	require.Empty(t, migration)
+	migration, err = SDLMigration(storepb.Engine_POSTGRES, sdl, snapshot(table("t")), "")
+	require.NoError(t, err)
+	require.Empty(t, migration)
 }

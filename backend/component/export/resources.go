@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/component/parsercontext"
@@ -42,22 +43,25 @@ func GetResources(
 	instance *store.InstanceMessage,
 	databaseName string,
 	statement string,
-) ([]base.SchemaResource, error) {
+) ([]omnianalysis.ColumnResource, error) {
 	engine := instance.Metadata.GetEngine()
 	defaultSchema, keepOtherDatabases, ok := resolutionScope(engine)
 	if !ok {
-		return []base.SchemaResource{{Database: databaseName}}, nil
+		return []omnianalysis.ColumnResource{{Database: databaseName}}, nil
 	}
 
 	statements, err := base.SplitMultiSQL(engine, statement)
 	if err != nil {
 		return nil, err
 	}
-	spans, err := base.GetQuerySpan(ctx, base.GetQuerySpanContext{
+	spans, err := base.GetQuerySpan(ctx, engine, omnianalysis.QuerySpanRequest{
 		Instance:                   instance.ResourceID,
-		Catalog:                    parsercontext.Catalog(storeInstance, instance),
+		DefaultDatabase:            databaseName,
+		DefaultSchema:              defaultSchema,
+		IgnoreCaseSensitive:        !store.IsObjectCaseSensitive(instance),
 		CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
-	}, engine, statements, databaseName, defaultSchema, !store.IsObjectCaseSensitive(instance))
+		Catalog:                    parsercontext.Catalog(storeInstance, instance),
+	}, statements)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +86,7 @@ func GetResources(
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to fetch database schema"))
 	}
 
-	var result []base.SchemaResource
+	var result []omnianalysis.ColumnResource
 	for _, span := range spans {
 		for sourceColumn := range span.SourceColumns {
 			resourceMetadata := dbMetadata
@@ -120,7 +124,7 @@ func GetResources(
 	return result, nil
 }
 
-func resourceExists(dbMetadata *model.DatabaseMetadata, resource base.SchemaResource) bool {
+func resourceExists(dbMetadata *model.DatabaseMetadata, resource omnianalysis.ColumnResource) bool {
 	schema := dbMetadata.GetSchemaMetadata(resource.Schema)
 	if schema == nil {
 		return false

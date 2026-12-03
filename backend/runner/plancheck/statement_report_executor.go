@@ -195,7 +195,7 @@ func buildSQLSummaryReport(ctx context.Context, sqlTypes []storepb.StatementType
 // classifier is an error rather than an empty list, because an empty list
 // silently drops every statement.sql_type approval rule; classifier errors
 // propagate for the same reason.
-func SummaryStatementTypes(engine storepb.Engine, statements []parserbase.ParsedStatement) ([]storepb.StatementType, error) {
+func SummaryStatementTypes(engine storepb.Engine, statements []omnianalysis.ParsedStatement) ([]storepb.StatementType, error) {
 	sqlTypes, err := parserbase.GetStatementTypes(engine, statements)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get statement types for %s", engine)

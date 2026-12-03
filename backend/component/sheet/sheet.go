@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	lru "github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/zeebo/xxh3"
 
@@ -40,14 +41,14 @@ func NewManager() *Manager {
 // StatementResult holds the cached parsing results with the unified ParsedStatement type.
 type StatementResult struct {
 	sync.Mutex
-	statements []base.ParsedStatement
+	statements []omnianalysis.ParsedStatement
 	advices    []*storepb.Advice
 }
 
 // GetStatementsForChecks gets the unified Statements (with both text and AST) with caching.
 // This is the new unified API that returns complete ParsedStatement objects.
 // Use this for new code that needs both text and AST information.
-func (sm *Manager) GetStatementsForChecks(dbType storepb.Engine, statement string) ([]base.ParsedStatement, []*storepb.Advice) {
+func (sm *Manager) GetStatementsForChecks(dbType storepb.Engine, statement string) ([]omnianalysis.ParsedStatement, []*storepb.Advice) {
 	var result *StatementResult
 	h := xxh3.HashString(statement)
 	key := astHashKey{hash: h, engine: dbType}
@@ -75,7 +76,7 @@ func (sm *Manager) GetStatementsForChecks(dbType storepb.Engine, statement strin
 }
 
 func convertErrorToAdvice(err error) []*storepb.Advice {
-	if syntaxErr, ok := err.(*base.SyntaxError); ok {
+	if syntaxErr, ok := err.(*omnianalysis.SyntaxError); ok {
 		return []*storepb.Advice{
 			{
 				Status:        storepb.Advice_ERROR,

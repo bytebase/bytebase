@@ -1,10 +1,12 @@
 package lsp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 
 	lsp "github.com/bytebase/lsp-protocol"
@@ -51,11 +53,12 @@ func (h *Handler) handleTextDocumentCompletion(ctx context.Context, params lsp.C
 	defaultDatabase := h.getDefaultDatabase()
 	instanceID := h.getInstanceID()
 	engine := h.getEngineType(ctx)
-	if !parserbase.HasCompleter(engine) {
+	completer, ok := parserbase.Capability[omnianalysis.Completer](engine)
+	if !ok {
 		slog.Debug("Engine is not supported", slog.String("engine", engine.String()))
 		return newEmptyCompletionList(), nil
 	}
-	candidates, err := parserbase.Completion(ctx, engine, omnianalysis.CompletionRequest{
+	candidates := editorCandidates(completer.Complete(ctx, omnianalysis.CompletionRequest{
 		ReadOnly:        h.isQueryScene(),
 		DefaultDatabase: defaultDatabase,
 		DefaultSchema:   h.getDefaultSchema(),
@@ -65,12 +68,7 @@ func (h *Handler) handleTextDocumentCompletion(ctx context.Context, params lsp.C
 			},
 			ListDatabaseNames: parsercontext.BuildListDatabaseNamesFunc(h.store, instanceID),
 		},
-	}, string(content), int(params.Position.Line)+1, int(params.Position.Character))
-	if err != nil {
-		// return errors will close the websocket connection, so we just log the error and return empty completion list.
-		slog.Error("Failed to get completion candidates", "err", err)
-		return newEmptyCompletionList(), nil
-	}
+	}, string(content), int(params.Position.Line)+1, int(params.Position.Character)))
 
 	items := []lsp.CompletionItem{}
 	for _, candidate := range candidates {
@@ -83,10 +81,10 @@ func (h *Handler) handleTextDocumentCompletion(ctx context.Context, params lsp.C
 		completionItem := lsp.CompletionItem{
 			Label: label,
 			LabelDetails: &lsp.CompletionItemLabelDetails{
-				Detail:      fmt.Sprintf("(%s)", string(candidate.Type)),
+				Detail:      fmt.Sprintf("(%s)", candidate.editorType),
 				Description: candidate.Definition,
 			},
-			Kind: convertLSPCompletionItemKind(candidate.Type),
+			Kind: convertLSPCompletionItemKind(candidate.editorType),
 			Documentation: &lsp.Or_CompletionItem_documentation{
 				Value: candidate.Comment,
 			},
@@ -102,20 +100,85 @@ func (h *Handler) handleTextDocumentCompletion(ctx context.Context, params lsp.C
 	}, nil
 }
 
-func generateSortText(candidate parserbase.Candidate) string {
+// candidateTypes names the omni candidate types the editor shows; it shows no
+// candidate of any other type.
+var candidateTypes = map[omnianalysis.CandidateType]string{
+	omnianalysis.CandidateKeyword:          "KEYWORD",
+	omnianalysis.CandidateType_:            "KEYWORD",
+	omnianalysis.CandidateShowTarget:       "KEYWORD",
+	omnianalysis.CandidateCatalog:          "DATABASE",
+	omnianalysis.CandidateDatabase:         "DATABASE",
+	omnianalysis.CandidateSchema:           "SCHEMA",
+	omnianalysis.CandidateTable:            "TABLE",
+	omnianalysis.CandidateSynonym:          "TABLE",
+	omnianalysis.CandidateCollection:       "TABLE",
+	omnianalysis.CandidateView:             "VIEW",
+	omnianalysis.CandidateMaterializedView: "MATERIALIZEDVIEW",
+	omnianalysis.CandidateColumn:           "COLUMN",
+	omnianalysis.CandidateFunction:         "FUNCTION",
+	omnianalysis.CandidateMethod:           "FUNCTION",
+	omnianalysis.CandidateCursorMethod:     "FUNCTION",
+	omnianalysis.CandidateAggStage:         "FUNCTION",
+	omnianalysis.CandidateQueryOperator:    "FUNCTION",
+	omnianalysis.CandidateBSONHelper:       "FUNCTION",
+	omnianalysis.CandidateDbMethod:         "FUNCTION",
+	omnianalysis.CandidateRsMethod:         "FUNCTION",
+	omnianalysis.CandidateShMethod:         "FUNCTION",
+	omnianalysis.CandidateSequence:         "SEQUENCE",
+	omnianalysis.CandidateProcedure:        "ROUTINE",
+	omnianalysis.CandidateIndex:            "INDEX",
+	omnianalysis.CandidateTrigger:          "TRIGGER",
+	omnianalysis.CandidateEvent:            "EVENT",
+	omnianalysis.CandidateVariable:         "SYSTEMVAR",
+	omnianalysis.CandidateUserVariable:     "USERVAR",
+	omnianalysis.CandidateCharset:          "CHARSET",
+	omnianalysis.CandidateEngine:           "ENGINE",
+}
+
+type editorCandidate struct {
+	omnianalysis.Candidate
+	editorType string
+}
+
+// editorCandidates sorts the candidates of a type the editor shows. Of
+// duplicates, the first stays.
+func editorCandidates(candidates []omnianalysis.Candidate) []editorCandidate {
+	result := make([]editorCandidate, 0, len(candidates))
+	seen := make(map[string]bool, len(candidates))
+	for _, c := range candidates {
+		candidate := editorCandidate{Candidate: c, editorType: candidateTypes[c.Type]}
+		key := fmt.Sprintf("%s (%s) %s", c.Text, candidate.editorType, c.Definition)
+		if candidate.editorType == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		result = append(result, candidate)
+	}
+	slices.SortFunc(result, func(a, b editorCandidate) int {
+		return cmp.Or(
+			cmp.Compare(a.editorType, b.editorType),
+			cmp.Compare(a.Text, b.Text),
+			cmp.Compare(a.Definition, b.Definition),
+			cmp.Compare(a.Comment, b.Comment),
+		)
+	})
+	return result
+}
+
+func generateSortText(candidate editorCandidate) string {
 	text := "0." + candidate.Text
-	switch candidate.Type {
-	case parserbase.CandidateTypeColumn:
+	switch candidate.editorType {
+	case "COLUMN":
 		return "01" + text
-	case parserbase.CandidateTypeSchema:
+	case "SCHEMA":
 		return "02" + text
-	case parserbase.CandidateTypeTable:
+	case "TABLE":
 		return "03" + text
-	case parserbase.CandidateTypeView, parserbase.CandidateTypeMaterializedView, parserbase.CandidateTypeSequence:
+	case "VIEW", "MATERIALIZEDVIEW", "SEQUENCE":
 		return "04" + text
-	case parserbase.CandidateTypeFunction:
+	case "FUNCTION":
 		return "05" + text
-	case parserbase.CandidateTypeKeyword:
+	case "KEYWORD":
 		switch candidate.Text {
 		case "SELECT", "SHOW", "SET", "FROM", "WHERE":
 			return "09" + text
@@ -123,25 +186,25 @@ func generateSortText(candidate parserbase.Candidate) string {
 			return "10" + text
 		}
 	default:
-		return "10" + string(candidate.Type) + text
+		return "10" + candidate.editorType + text
 	}
 }
 
-func convertLSPCompletionItemKind(tp parserbase.CandidateType) lsp.CompletionItemKind {
-	switch tp {
-	case parserbase.CandidateTypeSchema:
+func convertLSPCompletionItemKind(editorType string) lsp.CompletionItemKind {
+	switch editorType {
+	case "SCHEMA":
 		return lsp.ModuleCompletion
-	case parserbase.CandidateTypeDatabase:
+	case "DATABASE":
 		return lsp.ClassCompletion
-	case parserbase.CandidateTypeTable:
+	case "TABLE":
 		return lsp.FieldCompletion
-	case parserbase.CandidateTypeColumn:
+	case "COLUMN":
 		return lsp.InterfaceCompletion
-	case parserbase.CandidateTypeFunction:
+	case "FUNCTION":
 		return lsp.FunctionCompletion
-	case parserbase.CandidateTypeView, parserbase.CandidateTypeMaterializedView:
+	case "VIEW", "MATERIALIZEDVIEW":
 		return lsp.VariableCompletion
-	case parserbase.CandidateTypeSequence:
+	case "SEQUENCE":
 		return lsp.ConstantCompletion
 	default:
 		return lsp.TextCompletion

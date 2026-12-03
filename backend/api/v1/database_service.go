@@ -23,6 +23,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
@@ -792,7 +793,7 @@ func (s *DatabaseService) GetDatabaseSDLSchema(ctx context.Context, req *connect
 
 	switch format {
 	case v1pb.GetDatabaseSDLSchemaRequest_SINGLE_FILE:
-		return s.getSingleFileSDL(database.Engine, metadata)
+		return s.getSingleFileSDL(database.Engine, dbMetadata)
 	case v1pb.GetDatabaseSDLSchemaRequest_MULTI_FILE:
 		return s.getMultiFileSDL(database.Engine, metadata)
 	default:
@@ -876,7 +877,7 @@ func (s *DatabaseService) DiffMetadata(ctx context.Context, req *connect.Request
 	}
 
 	storeTargetMetadata := convertV1DatabaseMetadata(sourceDBSchema.GetProto(), request.TargetMetadata)
-	targetDBSchema := model.NewDatabaseMetadata(storeTargetMetadata, nil, nil, engine, store.IsObjectCaseSensitive(instance))
+	targetDBSchema := model.NewDatabaseMetadata(storeTargetMetadata, nil, nil, base.OmniKind(engine), store.IsObjectCaseSensitive(instance))
 
 	migrationSQL, err := schema.DiffMigration(engine, sourceDBSchema, targetDBSchema)
 	if err != nil {
@@ -1007,7 +1008,7 @@ func (s *DatabaseService) getChangelogMetadata(ctx context.Context, name string)
 		syncHistory.Metadata,
 		[]byte(syncHistory.Schema),
 		&storepb.DatabaseConfig{},
-		instance.Metadata.GetEngine(),
+		base.OmniKind(instance.Metadata.GetEngine()),
 		store.IsObjectCaseSensitive(instance),
 	), nil
 }
@@ -1068,7 +1069,7 @@ func (s *DatabaseService) getTargetDBMetadata(ctx context.Context, request *v1pb
 			metadata,
 			[]byte(schemaStr),
 			&storepb.DatabaseConfig{},
-			engine,
+			base.OmniKind(engine),
 			store.IsObjectCaseSensitive(instance),
 		), nil
 	}
@@ -1188,20 +1189,14 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 			stored = dbMetadata.GetProto()
 		}
 		storeSchema := convertV1DatabaseMetadata(stored, req.Msg.Metadata)
-		s, err := schema.GetDatabaseDefinition(database.Engine, schema.GetDefinitionContext{
-			SkipBackupSchema: false,
-			PrintHeader:      false,
-		}, storeSchema)
+		s, err := schema.GetDatabaseDefinition(database.Engine, storeSchema)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get database schema: %v", err))
 		}
 		return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: s}), nil
 	case v1pb.GetSchemaStringRequest_DATABASE:
 		metadata := dbMetadata.GetProto()
-		s, err := schema.GetDatabaseDefinition(database.Engine, schema.GetDefinitionContext{
-			SkipBackupSchema: false,
-			PrintHeader:      false,
-		}, metadata)
+		s, err := schema.GetDatabaseDefinition(database.Engine, metadata)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get database schema: %v", err))
 		}
@@ -1263,11 +1258,8 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 	return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: definition}), nil
 }
 
-func (*DatabaseService) getSingleFileSDL(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) (*connect.Response[v1pb.DatabaseSDLSchema], error) {
-	sdlText, err := schema.GetDatabaseDefinition(engine, schema.GetDefinitionContext{
-		SkipBackupSchema: true,
-		SDLFormat:        true,
-	}, metadata)
+func (*DatabaseService) getSingleFileSDL(engine storepb.Engine, metadata *model.DatabaseMetadata) (*connect.Response[v1pb.DatabaseSDLSchema], error) {
+	sdlText, err := schema.MetadataToSDL(engine, metadata)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate SDL schema: %v", err))
 	}
@@ -1279,10 +1271,7 @@ func (*DatabaseService) getSingleFileSDL(engine storepb.Engine, metadata *metada
 }
 
 func (*DatabaseService) getMultiFileSDL(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) (*connect.Response[v1pb.DatabaseSDLSchema], error) {
-	// Get multi-file schema from schema package
-	files, err := schema.GetMultiFileDatabaseDefinition(engine, schema.GetDefinitionContext{
-		SkipBackupSchema: true,
-	}, metadata)
+	files, err := schema.GetMultiFileDatabaseDefinition(engine, metadata)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate multi-file SDL schema: %v", err))
 	}

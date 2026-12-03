@@ -3,9 +3,12 @@ package v1
 import (
 	"context"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
+	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -15,7 +18,9 @@ import (
 	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	_ "github.com/bytebase/bytebase/backend/plugin/db/drivers"
+	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
+	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 // TestClassifyRolloutError pins the two answers a rollout caller acts on. The
@@ -343,4 +348,58 @@ func TestRolloutCreationStoresReleaseState(t *testing.T) {
 	require.Len(t, missing, 1)
 	attachReleaseStates(ctx, s, s, missing)
 	require.Nil(t, missing[0].Payload.GetReleaseState())
+}
+
+func TestGenerateRestoreSQL(t *testing.T) {
+	database := &metadatapb.DatabaseSchemaMetadata{Name: "db", Schemas: []*metadatapb.SchemaMetadata{{Name: "public", Tables: []*metadatapb.TableMetadata{{
+		Name:    "t",
+		Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "int"}, {Name: "a", Type: "int"}},
+		Indexes: []*metadatapb.IndexMetadata{{Name: "pk", Primary: true, Unique: true, Expressions: []string{"id"}}},
+	}}}}}
+	catalog := omnianalysis.Catalog{GetDatabase: func(context.Context, string) (*omnianalysis.Database, error) {
+		return model.NewDatabaseMetadata(database, nil, nil, base.OmniKind(storepb.Engine_POSTGRES), false).Omni(), nil
+	}}
+	item := &storepb.PriorBackupDetail_Item{
+		SourceTable:   &storepb.PriorBackupDetail_Item_Table{Database: "projects/p1/instances/i1/databases/db", Table: "t"},
+		TargetTable:   &storepb.PriorBackupDetail_Item_Table{Database: "instances/i1/databases/bb", Schema: "bb", Table: "b_t"},
+		StartPosition: &storepb.Position{Line: 3, Column: 0},
+		EndPosition:   &storepb.Position{Line: 3, Column: math.MaxInt32},
+	}
+	sql, err := generateRestoreSQL(context.Background(), storepb.Engine_POSTGRES, catalog, false, "SET ROLE admin;\nDELETE FROM t WHERE id = 1;\nUPDATE t SET a = 2 WHERE id = 2;", item)
+	require.NoError(t, err)
+	require.Equal(t, "SET ROLE admin;\n/*\nOriginal SQL:\nUPDATE t SET a = 2 WHERE id = 2\n*/\n"+
+		`INSERT INTO "public"."t" ("id", "a") SELECT "id", "a" FROM "bb"."b_t" ON CONFLICT ON CONSTRAINT "pk" DO UPDATE SET "a" = EXCLUDED."a";`, sql)
+
+	_, err = generateRestoreSQL(context.Background(), storepb.Engine_OCEANBASE, catalog, false, "DELETE FROM t", item)
+	require.EqualError(t, err, "engine OCEANBASE is not supported")
+}
+
+func TestBackupItemDatabases(t *testing.T) {
+	for _, tc := range []struct {
+		item *storepb.PriorBackupDetail_Item
+		err  string
+	}{
+		{nil, "backup item is nil"},
+		{&storepb.PriorBackupDetail_Item{}, "backup item source table is nil"},
+		{&storepb.PriorBackupDetail_Item{SourceTable: &storepb.PriorBackupDetail_Item_Table{}}, "backup item target table is nil"},
+		{&storepb.PriorBackupDetail_Item{
+			SourceTable: &storepb.PriorBackupDetail_Item_Table{Database: "bad"},
+			TargetTable: &storepb.PriorBackupDetail_Item_Table{},
+		}, "failed to get source database ID for bad"},
+		{&storepb.PriorBackupDetail_Item{
+			SourceTable: &storepb.PriorBackupDetail_Item_Table{Database: "instances/i1/databases/src"},
+			TargetTable: &storepb.PriorBackupDetail_Item_Table{Database: "bad"},
+		}, "failed to get target database ID for bad"},
+	} {
+		_, _, err := backupItemDatabases(tc.item)
+		require.ErrorContains(t, err, tc.err)
+	}
+
+	source, backup, err := backupItemDatabases(&storepb.PriorBackupDetail_Item{
+		SourceTable: &storepb.PriorBackupDetail_Item_Table{Database: "instances/i1/databases/src"},
+		TargetTable: &storepb.PriorBackupDetail_Item_Table{Database: "projects/p1/instances/i1/databases/bak"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "src", source)
+	require.Equal(t, "bak", backup)
 }

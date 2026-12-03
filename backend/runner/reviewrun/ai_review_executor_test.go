@@ -61,12 +61,10 @@ func TestCISampleBoundsBothReviewers(t *testing.T) {
 	require.Equal(t, int32(1), model.summaries.Load())
 
 	var ruleTargets int
-	ruleExecutor := &RuleExecutor{store: stores, reviews: map[storepb.Engine]engineReview{
-		storepb.Engine_POSTGRES: {review: func(_ context.Context, _ string, _ review.Options, targets []review.Target) (*review.Result, error) {
-			ruleTargets = len(targets)
-			return &review.Result{}, nil
-		}},
-	}}
+	ruleExecutor := &RuleExecutor{store: stores, reviewer: postgresReview(func(_ context.Context, _ string, _ review.Options, targets []review.Target) (*review.Result, error) {
+		ruleTargets = len(targets)
+		return &review.Result{}, nil
+	})}
 	_, err := ruleExecutor.review(ctx, "p", issues[0])
 	require.NoError(t, err)
 	require.Equal(t, 2, ruleTargets, "the rule review covers the sample too")

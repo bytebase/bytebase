@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
@@ -466,7 +467,9 @@ func TestExplainGateOnlyPlansOnDatabricks(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			planned, err := parserbase.ExplainStatement(storepb.Engine_DATABRICKS, tc.statement, parserbase.ExplainFormatDefault)
+			explainer, ok := parserbase.Capability[omnianalysis.Explainer](storepb.Engine_DATABRICKS)
+			require.True(t, ok)
+			planned, err := explainer.Explain(tc.statement, omnianalysis.ExplainFormatDefault)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, planned)
 		})
@@ -516,7 +519,9 @@ func TestExplainGateNeverAnalyzes(t *testing.T) {
 	for _, engine := range explainPrefixEngines {
 		t.Run(engine.String(), func(t *testing.T) {
 			t.Parallel()
-			planned, err := parserbase.ExplainStatement(engine, "EXPLAIN ANALYZE DELETE FROM t", parserbase.ExplainFormatDefault)
+			explainer, ok := parserbase.Capability[omnianalysis.Explainer](engine)
+			require.True(t, ok)
+			planned, err := explainer.Explain("EXPLAIN ANALYZE DELETE FROM t", omnianalysis.ExplainFormatDefault)
 			if err != nil {
 				instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
 				require.Error(t, validateExplainStatements(instance, "EXPLAIN ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED),
@@ -645,15 +650,15 @@ func newExplainAccessFixture(ctx context.Context, t *testing.T, engine storepb.E
 	}
 }
 
-func (f *explainAccessFixture) check(ctx context.Context, email string, isExplain bool, statement string, span *parserbase.QuerySpan) error {
+func (f *explainAccessFixture) check(ctx context.Context, email string, isExplain bool, statement string, span *omnianalysis.ResolvedSpan) error {
 	user := &store.UserMessage{Email: email}
-	return f.service.accessCheckWithGrantedTargets(ctx, f.instance, f.database, user, []*parserbase.QuerySpan{span}, isExplain, []parserbase.Statement{{Text: statement}}, nil, false, "", false)
+	return f.service.accessCheckWithGrantedTargets(ctx, f.instance, f.database, user, []*omnianalysis.ResolvedSpan{span}, isExplain, []omnianalysis.QuerySpanStatement{{Text: statement}}, nil, false, "", false)
 }
 
-func reads(databases ...string) parserbase.SourceColumnSet {
-	columns := parserbase.SourceColumnSet{}
+func reads(databases ...string) omnianalysis.ColumnSet {
+	columns := omnianalysis.ColumnSet{}
 	for _, database := range databases {
-		columns[parserbase.ColumnResource{Database: database, Table: "t"}] = true
+		columns[omnianalysis.ColumnResource{Database: database, Table: "t"}] = true
 	}
 	return columns
 }
@@ -679,25 +684,25 @@ func TestExplainRequiresEachReferencedDatabase(t *testing.T) {
 
 	t.Run("explain request", func(t *testing.T) {
 		t.Parallel()
-		crossRead := &parserbase.QuerySpan{Type: parserbase.Select, SourceColumns: reads("db_a", "db_b")}
-		require.NoError(t, f.check(ctx, "explain-a@example.com", true, "SELECT 1", &parserbase.QuerySpan{Type: parserbase.Select, SourceColumns: reads("db_a")}))
+		crossRead := &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, SourceColumns: reads("db_a", "db_b")}
+		require.NoError(t, f.check(ctx, "explain-a@example.com", true, "SELECT 1", &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, SourceColumns: reads("db_a")}))
 		requireExplainDenied(t, f.check(ctx, "explain-a@example.com", true, "SELECT 1", crossRead), permission.SQLExplain, dbB)
 		requireExplainDenied(t, f.check(ctx, "explain-ab@example.com", true, "SELECT 1", crossRead), permission.SQLExplain, dbB)
 		requireExplainDenied(t, f.check(ctx, "select-a@example.com", true, "SELECT 1", crossRead), permission.SQLExplain, "instances/test/databases/db_a", dbB)
-		require.NoError(t, f.check(ctx, "explain-a@example.com", true, "SELECT 1", &parserbase.QuerySpan{Type: parserbase.Select, SourceColumns: reads("db_a", "SYS")}), "an untracked database is left to the connected database's check")
+		require.NoError(t, f.check(ctx, "explain-a@example.com", true, "SELECT 1", &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, SourceColumns: reads("db_a", "SYS")}), "an untracked database is left to the connected database's check")
 	})
 
 	t.Run("typed EXPLAIN", func(t *testing.T) {
 		t.Parallel()
-		crossRead := &parserbase.QuerySpan{Type: parserbase.Explain, SourceColumns: reads("db_a", "db_b")}
+		crossRead := &omnianalysis.ResolvedSpan{Type: omnianalysis.Explain, SourceColumns: reads("db_a", "db_b")}
 		requireExplainDenied(t, f.check(ctx, "explain-a@example.com", false, "EXPLAIN SELECT 1", crossRead), permission.SQLExplain, dbB)
-		requireExplainDenied(t, f.check(ctx, "explain-a@example.com", false, "EXPLAIN SELECT 1", &parserbase.QuerySpan{Type: parserbase.Explain, SourceColumns: reads("DB_B")}), permission.SQLExplain, dbB)
-		require.NoError(t, f.check(ctx, "explain-a@example.com", false, "EXPLAIN SELECT 1", &parserbase.QuerySpan{Type: parserbase.Explain, SourceColumns: reads("db_a")}))
+		requireExplainDenied(t, f.check(ctx, "explain-a@example.com", false, "EXPLAIN SELECT 1", &omnianalysis.ResolvedSpan{Type: omnianalysis.Explain, SourceColumns: reads("DB_B")}), permission.SQLExplain, dbB)
+		require.NoError(t, f.check(ctx, "explain-a@example.com", false, "EXPLAIN SELECT 1", &omnianalysis.ResolvedSpan{Type: omnianalysis.Explain, SourceColumns: reads("db_a")}))
 	})
 
 	t.Run("typed EXPLAIN ANALYZE", func(t *testing.T) {
 		t.Parallel()
-		analyze := &parserbase.QuerySpan{Type: parserbase.Select, ExplainAnalyze: true, SourceColumns: reads("db_a")}
+		analyze := &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, ExplainAnalyze: true, SourceColumns: reads("db_a")}
 		requireExplainDenied(t, f.check(ctx, "explain-a@example.com", false, "EXPLAIN ANALYZE SELECT 1", analyze), permission.SQLSelect, "instances/test/databases/db_a/tables/t")
 		requireExplainDenied(t, f.check(ctx, "select-a@example.com", false, "EXPLAIN ANALYZE SELECT 1", analyze), permission.SQLExplain, "instances/test/databases/db_a")
 		require.NoError(t, f.check(ctx, "both-a@example.com", false, "EXPLAIN ANALYZE SELECT 1", analyze))
@@ -711,10 +716,10 @@ func TestExplainOfAWriteNamesItsTables(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
 	f := newExplainAccessFixture(ctx, t, storepb.Engine_MYSQL)
-	require.NoError(t, f.check(ctx, "explain-a@example.com", true, "DELETE FROM t", &parserbase.QuerySpan{Type: parserbase.DML, SourceColumns: reads("db_a")}))
-	crossRead := &parserbase.QuerySpan{Type: parserbase.DML, SourceColumns: reads("db_a", "db_b")}
+	require.NoError(t, f.check(ctx, "explain-a@example.com", true, "DELETE FROM t", &omnianalysis.ResolvedSpan{Type: omnianalysis.DML, SourceColumns: reads("db_a")}))
+	crossRead := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML, SourceColumns: reads("db_a", "db_b")}
 	requireExplainDenied(t, f.check(ctx, "explain-a@example.com", true, "INSERT INTO t SELECT * FROM db_b.t", crossRead), permission.SQLExplain, "instances/test/databases/db_b")
-	call := &parserbase.QuerySpan{Type: parserbase.DML, SourceColumns: parserbase.SourceColumnSet{}}
+	call := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML, SourceColumns: omnianalysis.ColumnSet{}}
 	require.NoError(t, f.check(ctx, "explain-a@example.com", true, "CALL p()", call))
 	requireExplainDenied(t, f.check(ctx, "select-a@example.com", true, "CALL p()", call), permission.SQLExplain, "instances/test/databases/db_a")
 }
@@ -726,21 +731,40 @@ func TestRemapBackupTableColumns(t *testing.T) {
 			Name:   common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES),
 			Tables: []*metadatapb.TableMetadata{{Name: "bak_t", Comment: "bytebase, source table (public, t)"}},
 		}},
-	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true /* caseSensitive */)
-	backup := parserbase.ColumnResource{Database: "db", Schema: common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES), Table: "bak_t", Column: "secret"}
-	source := parserbase.ColumnResource{Database: "db", Schema: "public", Table: "t", Column: "secret"}
-	span := &parserbase.QuerySpan{
-		SourceColumns:    parserbase.SourceColumnSet{backup: true},
-		PredicateColumns: parserbase.SourceColumnSet{backup: true},
-		Results:          []parserbase.QuerySpanResult{{Name: "secret", SourceColumns: parserbase.SourceColumnSet{backup: true}}},
+	}, []byte{}, &storepb.DatabaseConfig{}, parserbase.OmniKind(storepb.Engine_POSTGRES), true /* caseSensitive */)
+	backup := omnianalysis.ColumnResource{Database: "db", Schema: common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES), Table: "bak_t", Column: "secret"}
+	source := omnianalysis.ColumnResource{Database: "db", Schema: "public", Table: "t", Column: "secret"}
+	span := &omnianalysis.ResolvedSpan{
+		SourceColumns:    omnianalysis.ColumnSet{backup: true},
+		PredicateColumns: omnianalysis.ColumnSet{backup: true},
+		Results:          []omnianalysis.QuerySpanResult{{Name: "secret", SourceColumns: omnianalysis.ColumnSet{backup: true}}},
 	}
 
 	remapBackupTableColumns(storepb.Engine_POSTGRES, span, getSchemaMetadata(storepb.Engine_POSTGRES, dbMeta))
 
-	want := parserbase.SourceColumnSet{source: true}
+	want := omnianalysis.ColumnSet{source: true}
 	require.Equal(t, want, span.SourceColumns)
 	require.Equal(t, want, span.PredicateColumns)
 	require.Equal(t, want, span.Results[0].SourceColumns)
+}
+
+func TestRemapBackupTableColumnsMSSQLReadsOnlyDbo(t *testing.T) {
+	backupDB := common.BackupDatabaseNameOfEngine(storepb.Engine_MSSQL)
+	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+		Name: backupDB,
+		Schemas: []*metadatapb.SchemaMetadata{{
+			Name:   "dbo",
+			Tables: []*metadatapb.TableMetadata{{Name: "t", Comment: "bytebase, source table (db, dbo, src)"}},
+		}},
+	}, []byte{}, &storepb.DatabaseConfig{}, parserbase.OmniKind(storepb.Engine_MSSQL), false /* caseSensitive */)
+	backup := omnianalysis.ColumnResource{Database: backupDB, Schema: "dbo", Table: "t", Column: "c"}
+	otherSchema := omnianalysis.ColumnResource{Database: backupDB, Schema: "other", Table: "t", Column: "c"}
+	span := &omnianalysis.ResolvedSpan{SourceColumns: omnianalysis.ColumnSet{backup: true, otherSchema: true}}
+
+	remapBackupTableColumns(storepb.Engine_MSSQL, span, getSchemaMetadata(storepb.Engine_MSSQL, dbMeta))
+
+	source := omnianalysis.ColumnResource{Database: "db", Schema: "dbo", Table: "src", Column: "c"}
+	require.Equal(t, omnianalysis.ColumnSet{source: true, otherSchema: true}, span.SourceColumns)
 }
 
 func TestResultForTimeoutNamesTheStatementItCutOff(t *testing.T) {

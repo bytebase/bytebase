@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/review"
 	"github.com/google/uuid"
@@ -436,6 +437,7 @@ func schemaObjectCount(s *metadatapb.SchemaMetadata) int {
 // to run there. A policy that switches the standard review off turns none on.
 func aiReviewStandardRules(policy *storepb.ReviewRulePolicy, engine storepb.Engine, runs bool) []aireview.StandardRule {
 	rules := make([]aireview.StandardRule, 0, len(policy.GetRules()))
+	reviewer, ok := base.Capability[review.Reviewer](engine)
 	for _, rule := range policy.GetRules() {
 		rules = append(rules, aireview.StandardRule{
 			Type:     rule,
@@ -443,7 +445,7 @@ func aiReviewStandardRules(policy *storepb.ReviewRulePolicy, engine storepb.Engi
 			// The walk stops at a statement it cannot follow, such as a DO
 			// block, and says nothing of the statements after it, so the
 			// model checks WALK_THROUGH's condition too.
-			Reviewed: runs && rule != storepb.ReviewRuleType_WALK_THROUGH && reviewsRule(engine, rule),
+			Reviewed: runs && rule != storepb.ReviewRuleType_WALK_THROUGH && ok && slices.Contains(reviewer.Rules(), review.Rule(rule.String())),
 		})
 	}
 	return rules
@@ -954,6 +956,22 @@ func aiReviewCommentParts(comment string) (rule, fix string) {
 	return rule, fix
 }
 
+// statementBodies returns the body of each statement of sql as the standard
+// rule review reads it, or false for an engine it does not cover. omni gives
+// the bodies only with a review, and a review with no rules splits and parses
+// and nothing more.
+func statementBodies(ctx context.Context, engine storepb.Engine, sql string) ([]review.Range, bool) {
+	reviewer, ok := base.Capability[review.Reviewer](engine)
+	if !ok {
+		return nil, false
+	}
+	result, err := reviewer.Review(ctx, sql, review.Options{Rules: []review.Rule{}}, nil)
+	if err != nil {
+		return nil, false
+	}
+	return result.Bodies, true
+}
+
 // sheetStatements splits a sheet into the merge's blocks and gives each its
 // segment. A block's body is its statement's as the standard rule review reads
 // it, from the first token to the last, so that the comments and blank lines
@@ -1120,20 +1138,17 @@ func statementBlocks(engine storepb.Engine, statement string) ([]aireview.LineRa
 	}
 	var blocks []aireview.LineRange
 	for _, s := range statements {
-		if s.Empty {
-			continue
-		}
-		if s.Start == nil || s.End == nil {
+		if s.Start == (omnianalysis.Position{}) {
 			return whole, false
 		}
 		// A statement starts where the one before it ended, so its text can
 		// open with the line break and blank lines between the two.
 		leading := s.Text[:len(s.Text)-len(strings.TrimLeft(s.Text, " \t\r\n"))]
-		start := int(s.Start.Line) + strings.Count(leading, "\n")
-		end := int(s.End.Line)
-		// End is the position after the last character, so a statement that
-		// ends with a line break ends at the start of the next line.
-		if s.End.Column == 1 && end > start {
+		start := s.Start.Line + strings.Count(leading, "\n")
+		after := omnianalysis.PositionAt(s.Text, len(s.Text)).Shift(s.Start)
+		end := after.Line
+		// A statement that ends with a line break ends at the start of the next line.
+		if after.Column == 1 && end > start {
 			end--
 		}
 		if end < start || (len(blocks) > 0 && start <= blocks[len(blocks)-1].End) {

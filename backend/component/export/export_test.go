@@ -5,18 +5,18 @@ import (
 	"io"
 	"testing"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
 func TestGetSQLStatementPrefix(t *testing.T) {
 	tests := []struct {
 		engine       storepb.Engine
-		resourceList []base.SchemaResource
+		resourceList []omnianalysis.ColumnResource
 		columnNames  []string
 		want         string
 	}{
@@ -28,31 +28,31 @@ func TestGetSQLStatementPrefix(t *testing.T) {
 		},
 		{
 			engine:       storepb.Engine_MYSQL,
-			resourceList: []base.SchemaResource{{Database: "db1", Schema: "", Table: "table1"}},
+			resourceList: []omnianalysis.ColumnResource{{Database: "db1", Schema: "", Table: "table1"}},
 			columnNames:  []string{"a", "b"},
 			want:         "INSERT INTO `table1` (`a`,`b`) VALUES (",
 		},
 		{
 			engine:       storepb.Engine_POSTGRES,
-			resourceList: []base.SchemaResource{{Database: "db1", Schema: "schema1", Table: "table1"}},
+			resourceList: []omnianalysis.ColumnResource{{Database: "db1", Schema: "schema1", Table: "table1"}},
 			columnNames:  []string{"a"},
 			want:         "INSERT INTO \"schema1\".\"table1\" (\"a\") VALUES (",
 		},
 		{
 			engine:       storepb.Engine_POSTGRES,
-			resourceList: []base.SchemaResource{{Database: "db1", Schema: "s\"x", Table: "t\"y"}},
+			resourceList: []omnianalysis.ColumnResource{{Database: "db1", Schema: "s\"x", Table: "t\"y"}},
 			columnNames:  []string{"c\"z"},
 			want:         "INSERT INTO \"s\"\"x\".\"t\"\"y\" (\"c\"\"z\") VALUES (",
 		},
 		{
 			engine:       storepb.Engine_CLICKHOUSE,
-			resourceList: []base.SchemaResource{{Database: "db1"}},
+			resourceList: []omnianalysis.ColumnResource{{Database: "db1"}},
 			columnNames:  []string{"a"},
 			want:         "INSERT INTO `<table_name>` (`a`) VALUES (",
 		},
 		{
 			engine:       storepb.Engine_MYSQL,
-			resourceList: []base.SchemaResource{{Database: "db2", Table: "t"}},
+			resourceList: []omnianalysis.ColumnResource{{Database: "db2", Table: "t"}},
 			columnNames:  []string{"a"},
 			want:         "INSERT INTO `db2`.`t` (`a`) VALUES (",
 		},

@@ -7,9 +7,11 @@ import (
 	"time"
 
 	lsp "github.com/bytebase/lsp-protocol"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/sourcegraph/jsonrpc2"
 
 	"github.com/bytebase/bytebase/backend/common/log"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
@@ -53,7 +55,7 @@ func (h *Handler) scheduleDiagnostics(ctx context.Context, conn *jsonrpc2.Conn, 
 			return
 		}
 		engine := h.getEngineType(ctx)
-		diagnostics := base.Diagnose(engine, content)
+		diagnostics := diagnose(engine, content)
 		if ctx.Err() != nil {
 			return
 		}
@@ -64,7 +66,7 @@ func (h *Handler) scheduleDiagnostics(ctx context.Context, conn *jsonrpc2.Conn, 
 			slog.Warn("failed to publish diagnostics", log.BBError(err))
 		}
 
-		if ranges := base.GetStatementRanges(engine, content); len(ranges) != 0 {
+		if ranges := statementRanges(engine, content); len(ranges) != 0 {
 			if err := conn.Notify(ctx, string(LSPCustomMethodSQLStatementRanges), &SQLStatementRangesParams{
 				URI:    uri,
 				Ranges: ranges,
@@ -73,4 +75,36 @@ func (h *Handler) scheduleDiagnostics(ctx context.Context, conn *jsonrpc2.Conn, 
 			}
 		}
 	})
+}
+
+// diagnose returns the script's diagnostics, never nil: publishing them as JSON
+// null instead of an empty array does not clear the LSP client's earlier ones.
+func diagnose(engine storepb.Engine, script string) []lsp.Diagnostic {
+	result := []lsp.Diagnostic{}
+	if diagnoser, ok := base.Capability[omnianalysis.Diagnoser](engine); ok {
+		for _, d := range diagnoser.Diagnose(script) {
+			result = append(result, lsp.Diagnostic{
+				Range:    lspRange(d.LSPRange(script)),
+				Severity: lsp.DiagnosticSeverity(d.Severity),
+				Source:   "Syntax check",
+				Message:  d.Message,
+			})
+		}
+	}
+	return result
+}
+
+// statementRanges returns the ranges of the statements an editor highlights.
+func statementRanges(engine storepb.Engine, script string) []lsp.Range {
+	var result []lsp.Range
+	if ranger, ok := base.Capability[omnianalysis.StatementRanger](engine); ok {
+		for _, r := range ranger.StatementRanges(script) {
+			result = append(result, lspRange(r))
+		}
+	}
+	return result
+}
+
+func lspRange(r omnianalysis.LSPRange) lsp.Range {
+	return lsp.Range{Start: lsp.Position(r.Start), End: lsp.Position(r.End)}
 }

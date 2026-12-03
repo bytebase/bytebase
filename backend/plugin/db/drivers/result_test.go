@@ -24,7 +24,7 @@ func stringValue(s string) *v1pb.RowValue {
 
 func TestQueryOptions(t *testing.T) {
 	session := &fakeSession{}
-	_, err := fakeOmni(mysqlSpec, &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "SELECT 1", db.QueryContext{
+	_, err := fakeOmni(specs[storepb.Engine_MYSQL], &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "SELECT 1", db.QueryContext{
 		Schema:               "app",
 		Limit:                25,
 		Explain:              true,
@@ -99,14 +99,14 @@ func TestQueryResult(t *testing.T) {
 		{name: "no count", result: &odriver.Result{}, want: &v1pb.QueryResult{}},
 		{
 			name:   "no count shown as zero",
-			spec:   pgSpec,
+			spec:   specs[storepb.Engine_POSTGRES],
 			result: &odriver.Result{},
 			want:   &v1pb.QueryResult{ColumnNames: []string{"Affected Rows"}, ColumnTypeNames: []string{"INT"}, Rows: affectedRows(0), RowsCount: 1},
 		},
-		{name: "a failure has no count", spec: pgSpec, result: &odriver.Result{Err: errors.New("failed")}, want: &v1pb.QueryResult{Error: "failed"}},
+		{name: "a failure has no count", spec: specs[storepb.Engine_POSTGRES], result: &odriver.Result{Err: errors.New("failed")}, want: &v1pb.QueryResult{Error: "failed"}},
 		{
 			name:   "truncation wins over the error",
-			spec:   pgSpec,
+			spec:   specs[storepb.Engine_POSTGRES],
 			result: &odriver.Result{Truncated: true, Err: errors.New("failed")},
 			want:   &v1pb.QueryResult{Error: "Output of query exceeds max allowed output size of 5MB"},
 		},
@@ -149,7 +149,7 @@ func TestRowValue(t *testing.T) {
 		{odriver.Value{Kind: odriver.Timestamp, Time: at.UTC(), Precision: 3}, &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampValue{TimestampValue: &v1pb.RowValue_Timestamp{GoogleTimestamp: timestamppb.New(at), Accuracy: 3}}}},
 		{odriver.Value{Kind: odriver.TimestampTZ, Time: at, Precision: 7}, &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampTzValue{TimestampTzValue: &v1pb.RowValue_TimestampTZ{GoogleTimestamp: timestamppb.New(at), Zone: "PDT", Offset: -7 * 60 * 60, Accuracy: 7}}}},
 	} {
-		for _, s := range []spec{{}, pgSpec, snowflakeSpec} {
+		for _, s := range []spec{{}, specs[storepb.Engine_POSTGRES], specs[storepb.Engine_SNOWFLAKE]} {
 			require.Equal(t, tc.want, s.rowValue(tc.value), tc.value.Kind)
 		}
 	}
@@ -157,11 +157,11 @@ func TestRowValue(t *testing.T) {
 	// A timestamp outside google.protobuf.Timestamp's years is text.
 	bc := odriver.Value{Kind: odriver.Timestamp, Time: time.Date(0, 1, 1, 0, 0, 0, 7000000, time.UTC)}
 	far := odriver.Value{Kind: odriver.TimestampTZ, Time: time.Date(10000, 1, 2, 3, 4, 5, 0, time.UTC)}
-	for _, s := range []spec{pgSpec, cockroachdbSpec, redshiftSpec} {
+	for _, s := range []spec{specs[storepb.Engine_POSTGRES], specs[storepb.Engine_COCKROACHDB], specs[storepb.Engine_REDSHIFT]} {
 		require.Equal(t, stringValue("0001-01-01 00:00:00.007 BC"), s.rowValue(bc))
 		require.Equal(t, stringValue("10000-01-02 03:04:05+00"), s.rowValue(far))
 	}
-	require.Equal(t, stringValue("0000-01-01 00:00:00.007"), snowflakeSpec.rowValue(bc))
-	require.Equal(t, stringValue("10000-01-02T03:04:05Z"), snowflakeSpec.rowValue(far))
+	require.Equal(t, stringValue("0000-01-01 00:00:00.007"), specs[storepb.Engine_SNOWFLAKE].rowValue(bc))
+	require.Equal(t, stringValue("10000-01-02T03:04:05Z"), specs[storepb.Engine_SNOWFLAKE].rowValue(far))
 	require.NotNil(t, spec{}.rowValue(bc).GetTimestampValue())
 }
