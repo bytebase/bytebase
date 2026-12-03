@@ -42,9 +42,9 @@ func TestCheck(t *testing.T) {
 	r := &review{
 		Context:  Context{DBType: storepb.Engine_POSTGRES},
 		reviewer: engine,
-		script: newScript([]base.ParsedStatement{
-			{Statement: base.Statement{Text: "DROP TABLE t;", Start: &storepb.Position{Line: 2, Column: 3}}, Node: 7},
-			{Statement: base.Statement{Text: ";"}},
+		script: newScript("\n  DROP TABLE t;;", []omnianalysis.ParsedStatement{
+			{Statement: omnianalysis.Statement{Text: "DROP TABLE t;", Start: 3, End: 16}, Node: 7},
+			{Statement: omnianalysis.Statement{Text: ";", Start: 16, End: 17}},
 		}),
 		size: 42,
 	}

@@ -12,7 +12,9 @@ import (
 	ghostbase "github.com/github/gh-ost/go/base"
 	"github.com/github/gh-ost/go/logic"
 	gomysql "github.com/go-sql-driver/mysql"
+	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/pkg/errors"
+	"github.com/zeebo/xxh3"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
@@ -232,7 +234,7 @@ func (exec *DatabaseMigrateExecutor) finishChangelog(ctx context.Context, databa
 
 func (exec *DatabaseMigrateExecutor) runStandardMigration(ctx context.Context, driverCtx context.Context, task *store.TaskMessage, taskRunUID int64, sheet *store.SheetMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, project *store.ProjectMessage) (*storepb.TaskRunResult, error) {
 	// Handle prior backup if enabled.
-	// TransformDMLToSelect will automatically filter out DDL statements,
+	// The backup generator will automatically filter out DDL statements,
 	// so this works correctly for mixed DDL+DML statements.
 	var priorBackupDetail *storepb.PriorBackupDetail
 	if task.Payload.GetEnablePriorBackup() {
@@ -256,9 +258,9 @@ func (exec *DatabaseMigrateExecutor) runStandardMigration(ctx context.Context, d
 			})
 
 			// Check if we should skip backup or not.
-			if parserbase.HasBackupGenerator(database.Engine) {
+			if generator, ok := parserbase.Capability[omnianalysis.BackupGenerator](database.Engine); ok {
 				var backupErr error
-				priorBackupDetail, backupErr = exec.backupData(ctx, driverCtx, sheet.Statement, task.Payload, task, instance, database)
+				priorBackupDetail, backupErr = exec.backupData(ctx, driverCtx, generator, sheet.Statement, task.Payload, task, instance, database)
 				if backupErr != nil {
 					exec.store.CreateTaskRunLogS(ctx, database.ProjectID, taskRunUID, time.Now(), exec.profile.ReplicaID, &storepb.TaskRunLog{
 						Type: storepb.TaskRunLog_PRIOR_BACKUP_END,
@@ -692,6 +694,7 @@ func (exec *DatabaseMigrateExecutor) runDeclarativeRelease(ctx context.Context, 
 func (exec *DatabaseMigrateExecutor) backupData(
 	ctx context.Context,
 	driverCtx context.Context,
+	generator omnianalysis.BackupGenerator,
 	originStatement string,
 	payload *storepb.Task,
 	task *store.TaskMessage,
@@ -758,7 +761,7 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		return nil, errors.Errorf("statement size %d exceeds the limit %d, please disable data backup", len(originStatement), common.MaxSheetCheckSize)
 	}
 
-	statements, err := parserbase.TransformDMLToSelect(catalogCtx, database.Engine, omnianalysis.BackupRequest{
+	statements, err := generator.Backups(catalogCtx, omnianalysis.BackupRequest{
 		DefaultDatabase:            database.DatabaseName,
 		SourceDatabase:             database.DatabaseName,
 		BackupDatabase:             backupDatabaseName,
@@ -782,20 +785,22 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		if _, err := driver.Execute(driverCtx, statement.Statement, db.ExecuteOptions{}); err != nil {
 			return nil, errors.Wrapf(err, "failed to execute backup statement %q", statement.Statement)
 		}
-		commentStatement, err := parserbase.BackupCommentStatement(database.Engine, parserbase.BackupCommentRequest{
-			BackupDatabase: backupDatabaseName,
-			BackupTable:    statement.BackupTable,
-			Label:          bbSource,
-			SourceDatabase: database.DatabaseName,
-			SourceSchema:   statement.SourceSchema,
-			SourceTable:    statement.SourceTable,
-		})
-		if err != nil {
-			return nil, errors.Wrap(err, "failed to build table comment")
-		}
-		if commentStatement != "" {
-			if _, err := driver.Execute(driverCtx, commentStatement, db.ExecuteOptions{}); err != nil {
-				return nil, errors.Wrap(err, "failed to set table comment")
+		if commenter, ok := parserbase.Capability[omnianalysis.BackupCommenter](database.Engine); ok {
+			commentStatement, err := commenter.BackupComment(omnianalysis.BackupCommentRequest{
+				BackupDatabase: backupDatabaseName,
+				BackupTable:    statement.BackupTable,
+				Label:          bbSource,
+				SourceDatabase: database.DatabaseName,
+				SourceSchema:   statement.SourceSchema,
+				SourceTable:    statement.SourceTable,
+			})
+			if err != nil {
+				return nil, errors.Wrap(err, "failed to build table comment")
+			}
+			if commentStatement != "" {
+				if _, err := driver.Execute(driverCtx, commentStatement, db.ExecuteOptions{}); err != nil {
+					return nil, errors.Wrap(err, "failed to set table comment")
+				}
 			}
 		}
 
@@ -810,14 +815,23 @@ func (exec *DatabaseMigrateExecutor) backupData(
 				Schema:   backupSchema,
 				Table:    statement.BackupTable,
 			},
-			StartPosition: parserbase.BackupPosition(statement.Start),
-			EndPosition:   parserbase.BackupPosition(statement.End),
+			StartPosition: backupPosition(statement.Start),
+			EndPosition:   backupPosition(statement.End),
 		})
 	}
 
 	exec.schemaSyncer.SyncDatabaseAsync(backupDatabase)
 
 	return priorBackupDetail, nil
+}
+
+// backupPosition is a backup's recorded position, nil when the engine could
+// not place the statement.
+func backupPosition(p omnianalysis.Position) *storepb.Position {
+	if p == (omnianalysis.Position{}) {
+		return nil
+	}
+	return parserbase.StorePosition(p)
 }
 
 func diff(ctx context.Context, s *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, sheetContent string) (string, error) {
@@ -849,8 +863,8 @@ func computeNeedDump(taskType storepb.Task_Type, engine storepb.Engine, statemen
 	switch taskType {
 	case storepb.Task_DATABASE_MIGRATE:
 		// For DATABASE_MIGRATE, skip dump if all statements are DML since they
-		// don't change schema. IsAllDML owns the type list.
-		return !parserbase.IsAllDML(engine, statement)
+		// don't change schema. isAllDML owns the type list.
+		return !isAllDML(engine, statement)
 	case storepb.Task_DATABASE_CREATE:
 		return true
 	case storepb.Task_TASK_TYPE_UNSPECIFIED:
@@ -858,4 +872,57 @@ func computeNeedDump(taskType storepb.Task_Type, engine storepb.Engine, statemen
 	default:
 		return false
 	}
+}
+
+type isAllDMLCacheKey struct {
+	engine storepb.Engine
+	hash   uint64
+}
+
+var (
+	isAllDMLCacheMu sync.Mutex
+	isAllDMLCache   = func() *lru.Cache[isAllDMLCacheKey, func() bool] {
+		cache, err := lru.New[isAllDMLCacheKey, func() bool](1024)
+		if err != nil {
+			panic(err)
+		}
+		return cache
+	}()
+)
+
+// isAllDML checks if all statements are DML (INSERT, UPDATE, DELETE, MERGE).
+// Returns false for unsupported engines or parse errors (conservative approach).
+// Results are cached to avoid repeated parsing of the same statement.
+// Safe for concurrent calls with the same statement.
+func isAllDML(engine storepb.Engine, statement string) bool {
+	key := isAllDMLCacheKey{engine: engine, hash: xxh3.HashString(statement)}
+
+	isAllDMLCacheMu.Lock()
+	allDML, ok := isAllDMLCache.Get(key)
+	if !ok {
+		allDML = sync.OnceValue(func() bool { return isAllDMLImpl(engine, statement) })
+		isAllDMLCache.Add(key, allDML)
+	}
+	isAllDMLCacheMu.Unlock()
+	return allDML()
+}
+
+func isAllDMLImpl(engine storepb.Engine, statement string) bool {
+	stmts, err := parserbase.ParseStatements(engine, statement)
+	if err != nil {
+		return false
+	}
+	types, err := parserbase.GetStatementTypes(engine, stmts)
+	if err != nil || len(types) == 0 {
+		return false
+	}
+	for _, t := range types {
+		switch t {
+		case storepb.StatementType_INSERT, storepb.StatementType_UPDATE, storepb.StatementType_DELETE, storepb.StatementType_MERGE:
+			// DML statement, continue
+		default:
+			return false
+		}
+	}
+	return true
 }

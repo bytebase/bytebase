@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	cosmosanalysis "github.com/bytebase/omni/cosmosdb/analysis"
 	"github.com/bytebase/omni/document"
 	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
@@ -18,7 +19,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -30,7 +30,7 @@ func newDocumentMasking(
 	engine storepb.Engine,
 	database *store.DatabaseMessage,
 	driver db.Driver,
-	spans []*parserbase.QuerySpan,
+	spans []*omnianalysis.ResolvedSpan,
 	container string,
 ) (document.Masking, error) {
 	load := func(name string) (*document.Database, error) {
@@ -42,9 +42,9 @@ func newDocumentMasking(
 		if err != nil {
 			return nil, err
 		}
-		return cosmosanalysis.NewMasking(spanAnalyses(spans, func(s *parserbase.QuerySpan) *cosmosanalysis.QueryAnalysis { return s.CosmosDBAnalysis }), documents.Schema(container)), nil
+		return cosmosanalysis.NewMasking(spanAnalyses[*cosmosanalysis.QueryAnalysis](spans), documents.Schema(container)), nil
 	case storepb.Engine_MONGODB:
-		return mongoanalysis.NewMasking(database.DatabaseName, load).Statements(spanAnalyses(spans, func(s *parserbase.QuerySpan) *mongoanalysis.StatementAnalysis { return s.MongoDBAnalysis })), nil
+		return mongoanalysis.NewMasking(database.DatabaseName, load).Statements(spanAnalyses[*mongoanalysis.StatementAnalysis](spans)), nil
 	case storepb.Engine_ELASTICSEARCH:
 		documents, err := load(database.DatabaseName)
 		if err != nil {
@@ -54,16 +54,18 @@ func newDocumentMasking(
 		if !ok {
 			return nil, errors.New("the Elasticsearch driver reads no field mappings")
 		}
-		return esanalysis.NewMasking(documents).Requests(spanAnalyses(spans, func(s *parserbase.QuerySpan) *esanalysis.RequestAnalysis { return s.ElasticsearchAnalysis }), mappingReader{reader}), nil
+		return esanalysis.NewMasking(documents).Requests(spanAnalyses[*esanalysis.RequestAnalysis](spans), mappingReader{reader}), nil
 	default:
 		return nil, nil
 	}
 }
 
-func spanAnalyses[T any](spans []*parserbase.QuerySpan, analysis func(*parserbase.QuerySpan) T) []T {
+func spanAnalyses[T any](spans []*omnianalysis.ResolvedSpan) []T {
 	analyses := make([]T, len(spans))
 	for i, span := range spans {
-		analyses[i] = analysis(span)
+		if analysis, ok := span.Document.(T); ok {
+			analyses[i] = analysis
+		}
 	}
 	return analyses
 }
@@ -95,7 +97,7 @@ func preExecuteMaskingCheck(
 	engine storepb.Engine,
 	database *store.DatabaseMessage,
 	driver db.Driver,
-	spans []*parserbase.QuerySpan,
+	spans []*omnianalysis.ResolvedSpan,
 	container string,
 ) (document.Masking, error) {
 	masking, err := newDocumentMasking(ctx, stores, engine, database, driver, spans, container)

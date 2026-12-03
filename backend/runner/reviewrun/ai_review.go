@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/review"
 	"github.com/google/uuid"
@@ -1137,20 +1138,17 @@ func statementBlocks(engine storepb.Engine, statement string) ([]aireview.LineRa
 	}
 	var blocks []aireview.LineRange
 	for _, s := range statements {
-		if s.Empty {
-			continue
-		}
-		if s.Start == nil || s.End == nil {
+		if s.Start == (omnianalysis.Position{}) {
 			return whole, false
 		}
 		// A statement starts where the one before it ended, so its text can
 		// open with the line break and blank lines between the two.
 		leading := s.Text[:len(s.Text)-len(strings.TrimLeft(s.Text, " \t\r\n"))]
-		start := int(s.Start.Line) + strings.Count(leading, "\n")
-		end := int(s.End.Line)
-		// End is the position after the last character, so a statement that
-		// ends with a line break ends at the start of the next line.
-		if s.End.Column == 1 && end > start {
+		start := s.Start.Line + strings.Count(leading, "\n")
+		after := omnianalysis.PositionAt(s.Text, len(s.Text)).Shift(s.Start)
+		end := after.Line
+		// A statement that ends with a line break ends at the start of the next line.
+		if after.Column == 1 && end > start {
 			end--
 		}
 		if end < start || (len(blocks) > 0 && start <= blocks[len(blocks)-1].End) {

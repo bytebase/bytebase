@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -88,7 +89,7 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 	if !common.EngineSupportCreateDatabase(engine) {
 		return nil, errors.Errorf("creating database is not supported for engine %v", engine.String())
 	}
-	request := parserbase.CreateDatabaseRequest{
+	request := omnianalysis.CreateDatabaseRequest{
 		Name:                c.Database,
 		CharacterSet:        c.CharacterSet,
 		Collation:           c.Collation,
@@ -97,7 +98,11 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 		Collection:          c.Table,
 		LowerCaseTableNames: int(instance.Metadata.GetMysqlLowerCaseTableNames()),
 	}
-	if err := parserbase.CheckCreateDatabase(engine, request); err != nil {
+	creator, ok := parserbase.Capability[omnianalysis.DatabaseCreator](engine)
+	if !ok {
+		return nil, errors.Errorf("unsupported database type %s", engine)
+	}
+	if err := creator.CheckCreateDatabase(request); err != nil {
 		return nil, err
 	}
 
@@ -119,10 +124,7 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 	}
 	request.ConnectedUser = adminDataSource.GetUsername()
 
-	databaseName, statement, err := parserbase.CreateDatabaseStatement(engine, request)
-	if err != nil {
-		return nil, err
-	}
+	databaseName, statement := omnianalysis.CreatedDatabaseName(creator, request), creator.CreateDatabase(request)
 	sheets, err := s.CreateSheets(ctx, projectID, &store.SheetMessage{
 		Statement: statement,
 	})

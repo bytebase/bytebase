@@ -106,9 +106,6 @@ func nonReadReason(engine storepb.Engine, statement string) string {
 func mcpClampUnits(engine storepb.Engine, statement string) []string {
 	var units []string
 	for _, s := range splitStatements(engine, statement) {
-		if s.Empty {
-			continue
-		}
 		units = append(units, s.Text)
 	}
 	if len(units) == 0 {

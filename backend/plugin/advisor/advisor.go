@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/v1review"
 	"github.com/bytebase/omni/v1review/code"
@@ -91,7 +92,7 @@ func SQLReviewCheck(ctx context.Context, sm *sheet.Manager, statements string, r
 	}
 
 	reviewer, _ := base.Capability[v1review.Reviewer](checkContext.DBType)
-	r := &review{Context: checkContext, reviewer: reviewer, script: newScript(stmts), size: len(statements)}
+	r := &review{Context: checkContext, reviewer: reviewer, script: newScript(statements, stmts), size: len(statements)}
 
 	var errorAdvices, warningAdvices []*storepb.Advice
 	for _, rule := range ruleList {
@@ -171,11 +172,13 @@ func statusOf(level storepb.SQLReviewRule_Level) (storepb.Advice_Status, error) 
 	}
 }
 
-func newScript(stmts []base.ParsedStatement) *v1review.Script {
+func newScript(statements string, stmts []omnianalysis.ParsedStatement) *v1review.Script {
+	positions := omnianalysis.NewPositions(statements)
 	script := make([]v1review.Statement[any], 0, len(stmts))
 	for _, stmt := range stmts {
-		start := &v1review.Position{Line: stmt.Start.GetLine(), Column: stmt.Start.GetColumn()}
-		script = append(script, v1review.Statement[any]{Node: stmt.Node, Text: stmt.Text, BaseLine: int(start.Line) - 1, Start: start})
+		at := positions.At(stmt.Start)
+		start := &v1review.Position{Line: int32(at.Line), Column: int32(at.Column)}
+		script = append(script, v1review.Statement[any]{Node: stmt.Node, Text: stmt.Text, BaseLine: at.Line - 1, Start: start})
 	}
 	return v1review.NewScript(script)
 }

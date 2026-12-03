@@ -231,7 +231,7 @@ func HasWalkThrough(engine storepb.Engine) bool {
 // WalkThrough simulates script, whose statements are given parsed, on d, and returns
 // the first problem it finds. It replaces d with the schema after the script
 // when the walk-through returns one.
-func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser string, d *model.DatabaseMetadata, statements []base.ParsedStatement) *storepb.Advice {
+func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser string, d *model.DatabaseMetadata, statements []omnianalysis.ParsedStatement) *storepb.Advice {
 	walker, ok := base.Capability[omnianalysis.WalkThrougher](engine)
 	if !ok {
 		return nil
@@ -240,7 +240,7 @@ func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser
 		Database:    d.Omni(),
 		Script:      script,
 		SessionUser: sessionUser,
-	}, base.OmniParsedStatements(statements))
+	}, statements)
 	if result.Database != nil {
 		d.ReplaceFrom(model.NewDatabaseMetadata(result.Database.Metadata, nil, d.GetConfig(), engine, result.Database.ObjectCaseSensitive))
 	}
@@ -252,8 +252,7 @@ func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser
 	if finding.Statement >= 0 {
 		start = &storepb.Position{}
 		if finding.Statement < len(statements) {
-			at := statements[finding.Statement].Start
-			start = &storepb.Position{Line: at.GetLine(), Column: at.GetColumn()}
+			start = base.StorePosition(omnianalysis.PositionAt(script, statements[finding.Statement].Start))
 		}
 	}
 	return &storepb.Advice{

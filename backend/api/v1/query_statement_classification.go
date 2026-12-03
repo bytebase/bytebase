@@ -3,6 +3,8 @@ package v1
 import (
 	"context"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
+
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
@@ -31,8 +33,8 @@ func isReadOnlyStatementForAccessGrant(ctx context.Context, engine storepb.Engin
 			return false, nil
 		}
 		switch span.Type {
-		case parserbase.Select, parserbase.SelectInfoSchema, parserbase.Explain:
-		case parserbase.QueryTypeUnknown, parserbase.DDL, parserbase.DML:
+		case omnianalysis.Select, omnianalysis.SelectInfoSchema, omnianalysis.Explain:
+		case omnianalysis.QueryTypeUnknown, omnianalysis.DDL, omnianalysis.DML:
 			return false, nil
 		default:
 			return false, nil
@@ -41,16 +43,16 @@ func isReadOnlyStatementForAccessGrant(ctx context.Context, engine storepb.Engin
 	return true, nil
 }
 
-func getQuerySpansForStatement(ctx context.Context, engine storepb.Engine, statement string) ([]*parserbase.QuerySpan, error) {
-	return parserbase.GetQuerySpan(ctx, parserbase.GetQuerySpanContext{}, engine, splitStatements(engine, statement), "", "", false)
+func getQuerySpansForStatement(ctx context.Context, engine storepb.Engine, statement string) ([]*omnianalysis.ResolvedSpan, error) {
+	return parserbase.GetQuerySpan(ctx, engine, omnianalysis.QuerySpanRequest{}, splitStatements(engine, statement))
 }
 
 // splitStatements returns the whole text as one statement for an engine with no
 // splitter, or a text that fails to split.
-func splitStatements(engine storepb.Engine, statement string) []parserbase.Statement {
+func splitStatements(engine storepb.Engine, statement string) []omnianalysis.QuerySpanStatement {
 	statements, err := parserbase.SplitMultiSQL(engine, statement)
 	if err != nil {
-		return []parserbase.Statement{{Text: statement}}
+		return []omnianalysis.QuerySpanStatement{{Text: statement}}
 	}
 	return statements
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 
@@ -19,7 +20,6 @@ import (
 	"github.com/bytebase/bytebase/backend/component/iam"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -93,8 +93,8 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 					reporting = database
 				}
 			}
-			check := func(statement string) (*parserbase.QuerySpan, error) {
-				statements := []parserbase.Statement{{Text: statement}}
+			check := func(statement string) (*omnianalysis.ResolvedSpan, error) {
+				statements := []omnianalysis.QuerySpanStatement{{Text: statement}}
 				spans, err := buildQuerySpans(ctx, stores, instance, reporting, statements, "")
 				require.NoError(t, err)
 				require.Len(t, spans, 1)
@@ -103,8 +103,8 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 
 			span, err := check("SELECT * FROM order_view")
 			require.NoError(t, err)
-			require.Equal(t, parserbase.SourceColumnSet{{Database: "reporting", Table: "order_view"}: true}, span.SourceColumns)
-			require.Equal(t, parserbase.SourceColumnSet{{Database: "source", Table: "orders"}: true}, span.TablesBehindViews)
+			require.Equal(t, omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true}, span.SourceColumns)
+			require.Equal(t, omnianalysis.ColumnSet{{Database: "source", Table: "orders"}: true}, span.TablesBehindViews)
 			require.Nil(t, span.NotFoundError)
 
 			_, err = check("SELECT * FROM source.orders")
@@ -148,27 +148,27 @@ func TestViewOverDatabaseLink(t *testing.T) {
 	iamManager, err := iam.NewManager(stores, nil, false)
 	require.NoError(t, err)
 	service := &SQLService{store: stores, iamManager: iamManager}
-	check := func(span *parserbase.QuerySpan) error {
-		span.Type = parserbase.Select
+	check := func(span *omnianalysis.ResolvedSpan) error {
+		span.Type = omnianalysis.Select
 		return service.accessCheckWithGrant(nil, false)(ctx, instance, app, &store.UserMessage{Email: "reader@example.com"},
-			[]*parserbase.QuerySpan{span}, false, []parserbase.Statement{{Text: "SELECT * FROM LV"}}, "", false)
+			[]*omnianalysis.ResolvedSpan{span}, false, []omnianalysis.QuerySpanStatement{{Text: "SELECT * FROM LV"}}, "", false)
 	}
-	view := parserbase.ColumnResource{Database: "APP", Table: "LV"}
-	otherProject := parserbase.ColumnResource{Instance: instance.ResourceID, Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
-	otherInstance := parserbase.ColumnResource{Instance: "oracle-remote", Server: "REMOTE3", Database: "APP", Table: "T"}
+	view := omnianalysis.ColumnResource{Database: "APP", Table: "LV"}
+	otherProject := omnianalysis.ColumnResource{Instance: instance.ResourceID, Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
+	otherInstance := omnianalysis.ColumnResource{Instance: "oracle-remote", Server: "REMOTE3", Database: "APP", Table: "T"}
 
-	require.NoError(t, check(&parserbase.QuerySpan{
-		SourceColumns:     parserbase.SourceColumnSet{view: true},
-		TablesBehindViews: parserbase.SourceColumnSet{otherProject: true},
+	require.NoError(t, check(&omnianalysis.ResolvedSpan{
+		SourceColumns:     omnianalysis.ColumnSet{view: true},
+		TablesBehindViews: omnianalysis.ColumnSet{otherProject: true},
 	}), "a link target behind a view needs no authorization")
 
 	var denied *queryError
-	require.ErrorAs(t, check(&parserbase.QuerySpan{SourceColumns: parserbase.SourceColumnSet{otherProject: true}}), &denied)
+	require.ErrorAs(t, check(&omnianalysis.ResolvedSpan{SourceColumns: omnianalysis.ColumnSet{otherProject: true}}), &denied)
 	require.Contains(t, denied.Error(), `is in project "project-b"`, "the statement's own link target is authorized")
 
-	require.ErrorAs(t, check(&parserbase.QuerySpan{
-		SourceColumns:     parserbase.SourceColumnSet{view: true},
-		TablesBehindViews: parserbase.SourceColumnSet{otherInstance: true},
+	require.ErrorAs(t, check(&omnianalysis.ResolvedSpan{
+		SourceColumns:     omnianalysis.ColumnSet{view: true},
+		TablesBehindViews: omnianalysis.ColumnSet{otherInstance: true},
 	}), &denied)
 	require.Contains(t, denied.Error(), `is on instance "oracle-remote"`, "a link to another instance is refused behind a view too")
 }
@@ -178,38 +178,46 @@ func instanceIDOf(engine storepb.Engine) string {
 }
 
 func TestNotFoundSyncDatabases(t *testing.T) {
-	missing := func(database string) error {
+	missing := func(database string) *omnianalysis.ResourceNotFoundError {
 		return &omnianalysis.ResourceNotFoundError{Database: &database}
 	}
-	viewSpan := &parserbase.QuerySpan{
-		SourceColumns:     parserbase.SourceColumnSet{{Database: "reporting", Table: "order_view"}: true},
-		TablesBehindViews: parserbase.SourceColumnSet{{Database: "source", Table: "orders"}: true},
+	viewSpan := &omnianalysis.ResolvedSpan{
+		SourceColumns:     omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true},
+		TablesBehindViews: omnianalysis.ColumnSet{{Database: "source", Table: "orders"}: true},
 		NotFoundError:     &omnianalysis.ResourceNotFoundError{Database: new("source"), Table: new("orders"), Column: new("reference_id")},
 	}
 	ok := &v1pb.QueryResult{}
 
 	require.Equal(t, map[string]bool{"reporting": true, "source": true},
-		notFoundSyncDatabases([]*parserbase.QuerySpan{viewSpan}, []*v1pb.QueryResult{ok}, nil),
+		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{ok}, nil),
 		"the databases a view reads are synced with the view's")
 	require.Equal(t, map[string]bool{"source": true},
-		notFoundSyncDatabases([]*parserbase.QuerySpan{viewSpan}, []*v1pb.QueryResult{ok}, map[string]bool{"reporting": true}),
+		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{ok}, map[string]bool{"reporting": true}),
 		"a database synced in an earlier round is not synced again")
 	require.Empty(t,
-		notFoundSyncDatabases([]*parserbase.QuerySpan{viewSpan}, []*v1pb.QueryResult{ok}, map[string]bool{"reporting": true, "source": true}),
+		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{ok}, map[string]bool{"reporting": true, "source": true}),
 		"a round that finds no new database ends the retries")
 
 	// Before the view's own database is synced, its definition is unknown, so
 	// only the missing resource names the database to sync.
-	coldView := &parserbase.QuerySpan{
-		SourceColumns: parserbase.SourceColumnSet{{Database: "reporting", Table: "order_view"}: true},
+	coldView := &omnianalysis.ResolvedSpan{
+		SourceColumns: omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true},
 		NotFoundError: missing("source"),
 	}
 	require.Equal(t, map[string]bool{"reporting": true, "source": true},
-		notFoundSyncDatabases([]*parserbase.QuerySpan{coldView}, []*v1pb.QueryResult{ok}, nil))
+		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{coldView}, []*v1pb.QueryResult{ok}, nil))
 
-	resolved := &parserbase.QuerySpan{SourceColumns: parserbase.SourceColumnSet{{Database: "other", Table: "t"}: true}}
-	require.Empty(t, notFoundSyncDatabases([]*parserbase.QuerySpan{resolved}, []*v1pb.QueryResult{ok}, nil),
+	// A lookup that failed otherwise syncs what the statement names.
+	lookupFailed := &omnianalysis.ResolvedSpan{
+		SourceColumns: omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true},
+		LookupError:   errors.New(`column "nope" does not exist`),
+	}
+	require.Equal(t, map[string]bool{"reporting": true},
+		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{lookupFailed}, []*v1pb.QueryResult{ok}, nil))
+
+	resolved := &omnianalysis.ResolvedSpan{SourceColumns: omnianalysis.ColumnSet{{Database: "other", Table: "t"}: true}}
+	require.Empty(t, notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{resolved}, []*v1pb.QueryResult{ok}, nil),
 		"a span that found its metadata syncs nothing")
-	require.Empty(t, notFoundSyncDatabases([]*parserbase.QuerySpan{viewSpan}, []*v1pb.QueryResult{{Error: "denied"}}, nil),
+	require.Empty(t, notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{{Error: "denied"}}, nil),
 		"a statement that failed returns no rows to mask")
 }

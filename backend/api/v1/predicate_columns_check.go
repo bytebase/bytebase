@@ -6,10 +6,10 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -17,7 +17,7 @@ import (
 // conditions read a column masked for user, or "" if none do. The database
 // evaluates conditions on unmasked values, so the rows it returns, their
 // count, and the time it takes would reveal them.
-func sensitivePredicateRefusal(ctx context.Context, stores *store.Store, spans []*base.QuerySpan, instance *store.InstanceMessage, user *store.UserMessage) (string, error) {
+func sensitivePredicateRefusal(ctx context.Context, stores *store.Store, spans []*omnianalysis.ResolvedSpan, instance *store.InstanceMessage, user *store.UserMessage) (string, error) {
 	if !isPredicateColumnsCheckEnabled(instance.Metadata.GetEngine()) {
 		return "", nil
 	}
@@ -39,14 +39,14 @@ func sensitivePredicateRefusal(ctx context.Context, stores *store.Store, spans [
 	return "", nil
 }
 
-func (s *QueryResultMasker) ExtractSensitivePredicateColumns(ctx context.Context, spans []*base.QuerySpan, instance *store.InstanceMessage, user *store.UserMessage) ([][]base.ColumnResource, error) {
+func (s *QueryResultMasker) ExtractSensitivePredicateColumns(ctx context.Context, spans []*omnianalysis.ResolvedSpan, instance *store.InstanceMessage, user *store.UserMessage) ([][]omnianalysis.ColumnResource, error) {
 	m, err := s.newEvaluator(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	// Collect all predicate columns from all spans for batch fetching.
-	allColumns := make(base.SourceColumnSet)
+	allColumns := make(omnianalysis.ColumnSet)
 	for _, span := range spans {
 		for col := range span.PredicateColumns {
 			allColumns[col] = true
@@ -58,7 +58,7 @@ func (s *QueryResultMasker) ExtractSensitivePredicateColumns(ctx context.Context
 		return nil, errors.Wrapf(err, "failed to initialize masking data provider")
 	}
 
-	var result [][]base.ColumnResource
+	var result [][]omnianalysis.ColumnResource
 	for _, span := range spans {
 		sensitiveColumns, err := s.getSensitiveColumnsForPredicate(
 			ctx,
@@ -81,15 +81,15 @@ func (s *QueryResultMasker) getSensitiveColumnsForPredicate(
 	ctx context.Context,
 	m *maskingLevelEvaluator,
 	instance *store.InstanceMessage,
-	predicateColumns base.SourceColumnSet,
+	predicateColumns omnianalysis.ColumnSet,
 	data *maskingDataProvider,
 	currentPrincipal *store.UserMessage,
-) ([]base.ColumnResource, error) {
+) ([]omnianalysis.ColumnResource, error) {
 	if instance != nil && !isPredicateColumnsCheckEnabled(instance.Metadata.GetEngine()) {
 		return nil, nil
 	}
 
-	var result []base.ColumnResource
+	var result []omnianalysis.ColumnResource
 
 	for column := range predicateColumns {
 		database := data.getDatabase(column.Database)
@@ -121,7 +121,7 @@ func (s *QueryResultMasker) getSensitiveColumnsForPredicate(
 	return result, nil
 }
 
-func (m *maskingLevelEvaluator) isSensitiveColumn(database *store.DatabaseMessage, column base.ColumnResource, classificationConfigID string, columnConfig *storepb.ColumnCatalog, exception []*storepb.MaskingExemptionPolicy_Exemption) (bool, error) {
+func (m *maskingLevelEvaluator) isSensitiveColumn(database *store.DatabaseMessage, column omnianalysis.ColumnResource, classificationConfigID string, columnConfig *storepb.ColumnCatalog, exception []*storepb.MaskingExemptionPolicy_Exemption) (bool, error) {
 	evaluation, err := m.evaluateSemanticTypeOfColumn(database, column.Schema, column.Table, column.Column, classificationConfigID, columnConfig, exception)
 	if err != nil {
 		return false, errors.Wrapf(err, "failed to evaluate semantic type of column")

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/review"
 	"github.com/pkg/errors"
@@ -203,7 +204,7 @@ func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.P
 // database on the instance.
 func (e *RuleExecutor) backupDatabaseExists(ctx context.Context, instance *store.InstanceMessage, schema *metadatapb.DatabaseSchemaMetadata) (bool, error) {
 	engine := instance.Metadata.GetEngine()
-	if !parserbase.HasBackupGenerator(engine) {
+	if _, ok := parserbase.Capability[omnianalysis.BackupGenerator](engine); !ok {
 		return false, nil
 	}
 	name := common.BackupDatabaseNameOfEngine(engine)

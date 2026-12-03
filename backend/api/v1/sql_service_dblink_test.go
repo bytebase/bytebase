@@ -5,13 +5,13 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common/permission"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -19,27 +19,27 @@ const wantAuditMark = "the audit interceptor stamps a refusal WARNING only when 
 
 func TestRemoteColumnRefusal(t *testing.T) {
 	const connected = "oracle-dblink"
-	local := parserbase.ColumnResource{Database: "ALLOWED_S", Table: "ALLOWED_T"}
-	sameInstance := parserbase.ColumnResource{Instance: connected, Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
-	otherInstance := parserbase.ColumnResource{Instance: "oracle-remote", Server: "REMOTE3", Database: "APP", Table: "T"}
-	unresolved := parserbase.ColumnResource{Server: "REMOTE2", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
-	unresolvedUnqualified := parserbase.ColumnResource{Server: "REMOTE2", Table: "SECRET_T"}
-	unresolvedLocalName := parserbase.ColumnResource{Server: "REMOTE2", Database: "ALLOWED_S", Table: "ALLOWED_T"}
+	local := omnianalysis.ColumnResource{Database: "ALLOWED_S", Table: "ALLOWED_T"}
+	sameInstance := omnianalysis.ColumnResource{Instance: connected, Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
+	otherInstance := omnianalysis.ColumnResource{Instance: "oracle-remote", Server: "REMOTE3", Database: "APP", Table: "T"}
+	unresolved := omnianalysis.ColumnResource{Server: "REMOTE2", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
+	unresolvedUnqualified := omnianalysis.ColumnResource{Server: "REMOTE2", Table: "SECRET_T"}
+	unresolvedLocalName := omnianalysis.ColumnResource{Server: "REMOTE2", Database: "ALLOWED_S", Table: "ALLOWED_T"}
 
 	tests := []struct {
 		name    string
-		columns []parserbase.ColumnResource
+		columns []omnianalysis.ColumnResource
 		want    string
 	}{
-		{"local only", []parserbase.ColumnResource{local}, ""},
-		{"link resolved to the connected instance", []parserbase.ColumnResource{local, sameInstance}, ""},
-		{"link resolved to another instance", []parserbase.ColumnResource{local, otherInstance}, `table APP.T reached through database link "REMOTE3" is on instance "oracle-remote"`},
-		{"unresolved link", []parserbase.ColumnResource{local, unresolved}, `table SECRET_SCHEMA.SECRET_T reached through database link "REMOTE2" cannot be authorized: Bytebase could not establish which database it reaches. A link is authorized when the connect string Bytebase synced for it names the host, port and service of a data source of exactly one instance`},
-		{"unresolved link, unqualified table", []parserbase.ColumnResource{unresolvedUnqualified}, `table SECRET_T reached through database link "REMOTE2"`},
-		{"unresolved link naming a local database", []parserbase.ColumnResource{unresolvedLocalName}, `table ALLOWED_S.ALLOWED_T reached through database link "REMOTE2"`},
+		{"local only", []omnianalysis.ColumnResource{local}, ""},
+		{"link resolved to the connected instance", []omnianalysis.ColumnResource{local, sameInstance}, ""},
+		{"link resolved to another instance", []omnianalysis.ColumnResource{local, otherInstance}, `table APP.T reached through database link "REMOTE3" is on instance "oracle-remote"`},
+		{"unresolved link", []omnianalysis.ColumnResource{local, unresolved}, `table SECRET_SCHEMA.SECRET_T reached through database link "REMOTE2" cannot be authorized: Bytebase could not establish which database it reaches. A link is authorized when the connect string Bytebase synced for it names the host, port and service of a data source of exactly one instance`},
+		{"unresolved link, unqualified table", []omnianalysis.ColumnResource{unresolvedUnqualified}, `table SECRET_T reached through database link "REMOTE2"`},
+		{"unresolved link naming a local database", []omnianalysis.ColumnResource{unresolvedLocalName}, `table ALLOWED_S.ALLOWED_T reached through database link "REMOTE2"`},
 	}
 	for _, tc := range tests {
-		columns := make(parserbase.SourceColumnSet, len(tc.columns))
+		columns := make(omnianalysis.ColumnSet, len(tc.columns))
 		for _, column := range tc.columns {
 			columns[column] = true
 		}
@@ -60,7 +60,7 @@ func TestRemoteColumnRefusal(t *testing.T) {
 }
 
 func TestLinkedTargetProjectRefusal(t *testing.T) {
-	column := parserbase.ColumnResource{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
+	column := omnianalysis.ColumnResource{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
 	tests := []struct {
 		name   string
 		target *store.DatabaseMessage
@@ -88,7 +88,7 @@ func TestLinkedTargetProjectRefusal(t *testing.T) {
 }
 
 func TestPrivateLinkRefusal(t *testing.T) {
-	linked := []parserbase.ColumnResource{{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}}
+	linked := []omnianalysis.ColumnResource{{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}}
 	marked := false
 	ctx := withSetPermissionDenied(context.Background(), func() { marked = true })
 
@@ -109,23 +109,23 @@ func TestPrivateLinkRefusal(t *testing.T) {
 }
 
 func TestLinkedColumns(t *testing.T) {
-	local := parserbase.ColumnResource{Database: "ALLOWED_S", Table: "ALLOWED_T"}
-	linkedB := parserbase.ColumnResource{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "B"}
-	linkedA := parserbase.ColumnResource{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "A"}
-	unresolved := parserbase.ColumnResource{Server: "REMOTE2", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
-	spans := []*parserbase.QuerySpan{
+	local := omnianalysis.ColumnResource{Database: "ALLOWED_S", Table: "ALLOWED_T"}
+	linkedB := omnianalysis.ColumnResource{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "B"}
+	linkedA := omnianalysis.ColumnResource{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "A"}
+	unresolved := omnianalysis.ColumnResource{Server: "REMOTE2", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
+	spans := []*omnianalysis.ResolvedSpan{
 		nil,
-		{SourceColumns: parserbase.SourceColumnSet{local: true, linkedB: true}},
-		{SourceColumns: parserbase.SourceColumnSet{linkedA: true, unresolved: true}},
+		{SourceColumns: omnianalysis.ColumnSet{local: true, linkedB: true}},
+		{SourceColumns: omnianalysis.ColumnSet{linkedA: true, unresolved: true}},
 	}
-	require.Equal(t, []parserbase.ColumnResource{linkedA, linkedB}, linkedColumns(spans))
-	behindView := []*parserbase.QuerySpan{{
-		SourceColumns:     parserbase.SourceColumnSet{local: true},
-		TablesBehindViews: parserbase.SourceColumnSet{linkedA: true},
+	require.Equal(t, []omnianalysis.ColumnResource{linkedA, linkedB}, linkedColumns(spans))
+	behindView := []*omnianalysis.ResolvedSpan{{
+		SourceColumns:     omnianalysis.ColumnSet{local: true},
+		TablesBehindViews: omnianalysis.ColumnSet{linkedA: true},
 	}}
-	require.Equal(t, []parserbase.ColumnResource{linkedA}, linkedColumns(behindView), "a link a view reads is read")
+	require.Equal(t, []omnianalysis.ColumnResource{linkedA}, linkedColumns(behindView), "a link a view reads is read")
 	require.Empty(t, linkedColumns(nil))
-	require.Empty(t, linkedColumns([]*parserbase.QuerySpan{{SourceColumns: parserbase.SourceColumnSet{local: true, unresolved: true}}}))
+	require.Empty(t, linkedColumns([]*omnianalysis.ResolvedSpan{{SourceColumns: omnianalysis.ColumnSet{local: true, unresolved: true}}}))
 }
 
 // privateLinkDriver is the shape a driver over omni's contract has: a
@@ -152,12 +152,12 @@ type plainDriver struct {
 // private link reaches the statement.
 func TestLinkedReadReachesTheStatementAfterTheCutover(t *testing.T) {
 	instance := &store.InstanceMessage{ResourceID: "oracle-dblink", Metadata: &storepb.Instance{Engine: storepb.Engine_ORACLE}}
-	linked := []*parserbase.QuerySpan{{SourceColumns: parserbase.SourceColumnSet{
+	linked := []*omnianalysis.ResolvedSpan{{SourceColumns: omnianalysis.ColumnSet{
 		{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}: true,
 	}}}
 	nonAdmin := db.QueryContext{DataSourceType: storepb.DataSourceType_READ_ONLY}
 
-	guard := func(driver db.Driver, queryContext db.QueryContext, spans []*parserbase.QuerySpan) (error, bool) {
+	guard := func(driver db.Driver, queryContext db.QueryContext, spans []*omnianalysis.ResolvedSpan) (error, bool) {
 		marked := false
 		ctx := withSetPermissionDenied(context.Background(), func() { marked = true })
 		return refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, queryContext, spans), marked

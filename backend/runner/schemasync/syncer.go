@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/sourcegraph/conc/pool"
@@ -660,7 +661,7 @@ func (s *Syncer) SyncDatabaseSchema(ctx context.Context, database *store.Databas
 
 func (s *Syncer) databaseBackupAvailable(ctx context.Context, instance *store.InstanceMessage, dbMetadata *metadatapb.DatabaseSchemaMetadata) bool {
 	engine := instance.Metadata.GetEngine()
-	if !parserbase.HasBackupGenerator(engine) {
+	if _, ok := parserbase.Capability[omnianalysis.BackupGenerator](engine); !ok {
 		return false
 	}
 	dbName := common.BackupDatabaseNameOfEngine(engine)

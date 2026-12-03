@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/google/cel-go/cel"
 	celtypes "github.com/google/cel-go/common/types"
 	"github.com/pkg/errors"
@@ -996,7 +997,7 @@ func buildCELVariablesForAccessGrantPayload(ctx context.Context, stores *store.S
 		// failure (parser error, unsupported engine, empty query) we
 		// emit one vars map without schema/table — rules keyed on
 		// db_engine / database_name / env still get to evaluate.
-		var resources []parserbase.SchemaResource
+		var resources []omnianalysis.ColumnResource
 		if statement != "" {
 			resources, err = export.GetResources(ctx, stores, instance, database.DatabaseName, statement)
 			if err != nil {
