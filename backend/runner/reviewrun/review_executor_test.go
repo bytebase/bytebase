@@ -228,8 +228,8 @@ func TestReviewRunKeepsBothReviewersThreadsAcrossRuns(t *testing.T) {
 			stores, issues := setupReviewFixture(ctx, t, 1)
 			model := &findingModel{}
 			executor := NewReviewExecutor(stores, licenseStub{},
-				&RuleExecutor{store: stores, reviewFuncs: map[storepb.Engine]review.ReviewFunc{
-					storepb.Engine_POSTGRES: func(_ context.Context, sql string, _ review.Options, targets []review.Target) (*review.Result, error) {
+				&RuleExecutor{store: stores, reviews: map[storepb.Engine]engineReview{
+					storepb.Engine_POSTGRES: {review: func(_ context.Context, sql string, _ review.Options, targets []review.Target) (*review.Result, error) {
 						every := make([]int, len(targets))
 						for i := range targets {
 							every[i] = i
@@ -240,7 +240,7 @@ func TestReviewRunKeepsBothReviewersThreadsAcrossRuns(t *testing.T) {
 							Bodies:     []review.Range{whole},
 							Findings:   []review.Finding{{Rule: review.RequireWhere, Statement: 0, Message: "no WHERE", Targets: every}},
 						}, nil
-					},
+					}},
 				}},
 				&AIReviewExecutor{
 					license:  licenseStub{},
@@ -334,8 +334,8 @@ func TestReviewPutsTheAIReviewProblemInTheRulesThread(t *testing.T) {
 	model := &findingModel{}
 	model.onOperation.Store(true)
 	executor := NewReviewExecutor(stores, licenseStub{},
-		&RuleExecutor{store: stores, reviewFuncs: map[storepb.Engine]review.ReviewFunc{
-			storepb.Engine_POSTGRES: func(_ context.Context, sql string, _ review.Options, targets []review.Target) (*review.Result, error) {
+		&RuleExecutor{store: stores, reviews: map[storepb.Engine]engineReview{
+			storepb.Engine_POSTGRES: {review: func(_ context.Context, sql string, _ review.Options, targets []review.Target) (*review.Result, error) {
 				every := make([]int, len(targets))
 				for i := range targets {
 					every[i] = i
@@ -346,7 +346,7 @@ func TestReviewPutsTheAIReviewProblemInTheRulesThread(t *testing.T) {
 					Bodies:     []review.Range{whole},
 					Findings:   []review.Finding{{Rule: review.RequireWhere, Statement: 0, Message: "no WHERE", Targets: every}},
 				}, nil
-			},
+			}},
 		}},
 		&AIReviewExecutor{
 			license:  licenseStub{},

@@ -2,7 +2,6 @@ package v1
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"strings"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/ghost"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -84,8 +84,21 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 	if err != nil {
 		return nil, err
 	}
-	if instance.Metadata.GetEngine() == storepb.Engine_ORACLE {
-		return nil, errors.Errorf("creating Oracle database is not supported")
+	engine := instance.Metadata.GetEngine()
+	if !common.EngineSupportCreateDatabase(engine) {
+		return nil, errors.Errorf("creating database is not supported for engine %v", engine.String())
+	}
+	request := parserbase.CreateDatabaseRequest{
+		Name:                c.Database,
+		CharacterSet:        c.CharacterSet,
+		Collation:           c.Collation,
+		Owner:               c.Owner,
+		Cluster:             c.Cluster,
+		Collection:          c.Table,
+		LowerCaseTableNames: int(instance.Metadata.GetMysqlLowerCaseTableNames()),
+	}
+	if err := parserbase.CheckCreateDatabase(engine, request); err != nil {
+		return nil, err
 	}
 
 	dbEnvironmentID := ""
@@ -100,58 +113,26 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 		effectiveEnvironmentID = *instance.EnvironmentID
 	}
 
-	if instance.Metadata.GetEngine() == storepb.Engine_MONGODB && c.Table == "" {
-		return nil, errors.Errorf("collection name is required for MongoDB")
+	adminDataSource := utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_ADMIN)
+	if adminDataSource == nil {
+		return nil, common.Errorf(common.Internal, "admin data source not found for instance %q", instance.ResourceID)
 	}
+	request.ConnectedUser = adminDataSource.GetUsername()
 
-	taskCreates, err := func() ([]*store.TaskMessage, error) {
-		if err := checkCharacterSetCollationOwner(instance.Metadata.GetEngine(), c.CharacterSet, c.Collation, c.Owner); err != nil {
-			return nil, err
-		}
-		if c.Database == "" {
-			return nil, errors.Errorf("database name is required")
-		}
-		if instance.Metadata.GetEngine() == storepb.Engine_SNOWFLAKE {
-			// Snowflake needs to use upper case of DatabaseName.
-			c.Database = strings.ToUpper(c.Database)
-		}
-		if instance.Metadata.GetEngine() == storepb.Engine_MONGODB && c.Table == "" {
-			return nil, common.Errorf(common.Invalid, "Failed to create issue, collection name missing for MongoDB")
-		}
+	databaseName, statement, err := parserbase.CreateDatabaseStatement(engine, request)
+	if err != nil {
+		return nil, err
+	}
+	sheets, err := s.CreateSheets(ctx, projectID, &store.SheetMessage{
+		Statement: statement,
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to create database creation sheet")
+	}
+	sheet := sheets[0]
 
-		// Get admin data source username.
-		adminDataSource := utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_ADMIN)
-		if adminDataSource == nil {
-			return nil, common.Errorf(common.Internal, "admin data source not found for instance %q", instance.ResourceID)
-		}
-		databaseName := c.Database
-		switch instance.Metadata.GetEngine() {
-		case storepb.Engine_SNOWFLAKE:
-			// Snowflake needs to use upper case of DatabaseName.
-			databaseName = strings.ToUpper(databaseName)
-		case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE:
-			// For MySQL, we need to use different case of DatabaseName depends on the variable `lower_case_table_names`.
-			// https://dev.mysql.com/doc/refman/8.0/en/identifier-case-sensitivity.html
-			if !store.IsObjectCaseSensitive(instance) {
-				databaseName = strings.ToLower(databaseName)
-			}
-		default:
-			// Other engines use the original database name
-		}
-
-		statement, err := getCreateDatabaseStatement(instance.Metadata.GetEngine(), c, databaseName, adminDataSource.GetUsername())
-		if err != nil {
-			return nil, err
-		}
-		sheets, err := s.CreateSheets(ctx, projectID, &store.SheetMessage{
-			Statement: statement,
-		})
-		if err != nil {
-			return nil, errors.Wrap(err, "failed to create database creation sheet")
-		}
-		sheet := sheets[0]
-
-		v := &store.TaskMessage{
+	return []*store.TaskMessage{
+		{
 			InstanceID:   instance.ResourceID,
 			DatabaseName: &databaseName,
 			Environment:  effectiveEnvironmentID,
@@ -162,16 +143,8 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 					SheetSha256: sheet.Sha256,
 				},
 			},
-		}
-		return []*store.TaskMessage{
-			v,
-		}, nil
-	}()
-	if err != nil {
-		return nil, err
-	}
-
-	return taskCreates, nil
+		},
+	}, nil
 }
 
 func getTaskCreatesFromChangeDatabaseConfig(
@@ -200,7 +173,7 @@ func getTaskCreatesFromChangeDatabaseConfig(
 			if err != nil {
 				return nil, errors.Wrapf(err, "failed to parse ghost directive")
 			}
-			if _, err := ghost.GetUserFlags(ghostFlags); err != nil {
+			if err := ghost.ValidateFlags(ghostFlags); err != nil {
 				return nil, errors.Wrapf(err, "invalid ghost flags %q", ghostFlags)
 			}
 		}
@@ -506,122 +479,6 @@ func validateRolloutDatabaseInstances(ctx context.Context, s *store.Store, datab
 		}
 	}
 	return nil
-}
-
-// checkCharacterSetCollationOwner checks if the character set, collation and owner are legal according to the dbType.
-func checkCharacterSetCollationOwner(dbType storepb.Engine, characterSet, collation, owner string) error {
-	switch dbType {
-	case storepb.Engine_SPANNER:
-		// Spanner does not support character set and collation at the database level.
-		if characterSet != "" {
-			return errors.Errorf("Spanner does not support character set, but got %s", characterSet)
-		}
-		if collation != "" {
-			return errors.Errorf("Spanner does not support collation, but got %s", collation)
-		}
-	case storepb.Engine_CLICKHOUSE:
-		// ClickHouse does not support character set and collation at the database level.
-		if characterSet != "" {
-			return errors.Errorf("ClickHouse does not support character set, but got %s", characterSet)
-		}
-		if collation != "" {
-			return errors.Errorf("ClickHouse does not support collation, but got %s", collation)
-		}
-	case storepb.Engine_SNOWFLAKE:
-		if characterSet != "" {
-			return errors.Errorf("Snowflake does not support character set, but got %s", characterSet)
-		}
-		if collation != "" {
-			return errors.Errorf("Snowflake does not support collation, but got %s", collation)
-		}
-	case storepb.Engine_POSTGRES:
-		if owner == "" {
-			return errors.Errorf("database owner is required for PostgreSQL")
-		}
-	case storepb.Engine_REDSHIFT:
-		if owner == "" {
-			return errors.Errorf("database owner is required for Redshift")
-		}
-	case storepb.Engine_COCKROACHDB:
-		if owner == "" {
-			return errors.Errorf("database owner is required for CockroachDB")
-		}
-	case storepb.Engine_MONGODB, storepb.Engine_MSSQL, storepb.Engine_DORIS, storepb.Engine_STARROCKS:
-		// no-op.
-	default:
-		if characterSet == "" {
-			return errors.Errorf("character set missing for %s", dbType.String())
-		}
-		// For postgres, we don't explicitly specify a default since the default might be UNSET (denoted by "C").
-		// If that's the case, setting an explicit default such as "en_US.UTF-8" might fail if the instance doesn't
-		// install it.
-		if collation == "" {
-			return errors.Errorf("collation missing for %s", dbType.String())
-		}
-	}
-	return nil
-}
-
-func getCreateDatabaseStatement(dbType storepb.Engine, c *storepb.PlanConfig_CreateDatabaseConfig, databaseName, adminDatasourceUser string) (string, error) {
-	var stmt string
-	switch dbType {
-	case storepb.Engine_MYSQL, storepb.Engine_TIDB, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE:
-		return fmt.Sprintf("CREATE DATABASE `%s` CHARACTER SET %s COLLATE %s;", databaseName, c.CharacterSet, c.Collation), nil
-	case storepb.Engine_MSSQL:
-		return fmt.Sprintf(`CREATE DATABASE "%s";`, databaseName), nil
-	case storepb.Engine_POSTGRES, storepb.Engine_COCKROACHDB:
-		collationPart := ""
-		if c.Collation != "" {
-			collationPart = fmt.Sprintf(" LC_COLLATE %q", c.Collation)
-		}
-		stmt = fmt.Sprintf("%sCREATE DATABASE \"%s\" ENCODING %q%s;", stmt, databaseName, c.CharacterSet, collationPart)
-		// Set the database owner.
-		// We didn't use CREATE DATABASE WITH OWNER because RDS requires the current role to be a member of the database owner.
-		// However, people can still use ALTER DATABASE to change the owner afterwards.
-		// Error string below:
-		// query: CREATE DATABASE h1 WITH OWNER hello;
-		// ERROR:  must be member of role "hello"
-		return fmt.Sprintf("%s\nALTER DATABASE \"%s\" OWNER TO \"%s\";", stmt, databaseName, c.Owner), nil
-	case storepb.Engine_CLICKHOUSE:
-		clusterPart := ""
-		if c.Cluster != "" {
-			clusterPart = fmt.Sprintf(" ON CLUSTER `%s`", c.Cluster)
-		}
-		return fmt.Sprintf("CREATE DATABASE `%s`%s;", databaseName, clusterPart), nil
-	case storepb.Engine_SNOWFLAKE:
-		return fmt.Sprintf("CREATE DATABASE %s;", databaseName), nil
-	case storepb.Engine_MONGODB:
-		// MongoDB has no top-level CREATE DATABASE — a database is implicitly created
-		// when its first collection is. We pass the database name to the engine driver
-		// (which uses it to build the connection URI) and emit createCollection.
-		return fmt.Sprintf(`db.createCollection("%s");`, c.Table), nil
-	case storepb.Engine_SPANNER:
-		return fmt.Sprintf("CREATE DATABASE %s;", databaseName), nil
-	case storepb.Engine_ORACLE:
-		return fmt.Sprintf("CREATE DATABASE %s;", databaseName), nil
-	case storepb.Engine_REDSHIFT:
-		options := make(map[string]string)
-		if adminDatasourceUser != "" && c.Owner != adminDatasourceUser {
-			options["OWNER"] = fmt.Sprintf("%q", c.Owner)
-		}
-		stmt := fmt.Sprintf("CREATE DATABASE \"%s\"", databaseName)
-		if len(options) > 0 {
-			list := make([]string, 0, len(options))
-			for k, v := range options {
-				list = append(list, fmt.Sprintf("%s=%s", k, v))
-			}
-			stmt = fmt.Sprintf("%s WITH\n\t%s", stmt, strings.Join(list, "\n\t"))
-		}
-		return fmt.Sprintf("%s;", stmt), nil
-	case storepb.Engine_HIVE:
-		return fmt.Sprintf("CREATE DATABASE %s;", databaseName), nil
-	case storepb.Engine_DORIS:
-		return fmt.Sprintf("CREATE DATABASE %s;", databaseName), nil
-	case storepb.Engine_STARROCKS:
-		return fmt.Sprintf("CREATE DATABASE `%s`;", databaseName), nil
-	default:
-		return "", errors.Errorf("unsupported database type %s", dbType)
-	}
 }
 
 func getSheetContentBySha256(ctx context.Context, s *store.Store, projectID, sha256 string) (string, error) {

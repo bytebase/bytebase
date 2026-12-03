@@ -47,17 +47,18 @@ import {
   extractDatabaseResourceName,
   extractPlanUID,
   extractProjectResourceName,
-  getDefaultTransactionMode,
   getInstanceResource,
 } from "@/utils";
 import { extractDatabaseGroupName } from "@/utils/v1/databaseGroup";
-import { instanceV1SupportsTransactionMode } from "@/utils/v1/instance";
+import {
+  BACKUP_AVAILABLE_ENGINES,
+  instanceV1SupportsTransactionMode,
+} from "@/utils/v1/instance";
 import { sheetNameOfSpec } from "@/utils/v1/issue/plan";
 import { useIssueDetailContext } from "../context/IssueDetailContext";
 import { useIssueDetailSpecValidation } from "../hooks/useIssueDetailSpecValidation";
 import {
   allowGhostForDatabase,
-  BACKUP_AVAILABLE_ENGINES,
   getGhostConfig,
   type IsolationLevel,
   isDatabaseChangeSpec,
@@ -219,10 +220,7 @@ function IssueDetailDatabaseChangeOptions({
     return match?.[1] ?? "";
   }, [parsedStatement.roleSetterBlock]);
   const selectedIsolation = parsedStatement.isolationLevel ?? "";
-  const transactionModeChecked =
-    parsedStatement.transactionMode !== undefined
-      ? parsedStatement.transactionMode === "on"
-      : getDefaultTransactionMode();
+  const transactionModeChecked = parsedStatement.transactionMode !== "off";
   const ghostEnabled = getGhostConfig(sheetStatement) !== undefined;
   const preBackupEnabled =
     selectedSpec.config?.case === "changeDatabaseConfig"

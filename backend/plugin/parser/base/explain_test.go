@@ -3,47 +3,32 @@ package base
 import (
 	"testing"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/stretchr/testify/require"
+
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
-func TestStartsWithExplain(t *testing.T) {
-	tests := []struct {
+func TestExplainStatement(t *testing.T) {
+	for _, tc := range []struct {
+		engine    storepb.Engine
 		statement string
-		want      bool
+		format    ExplainFormat
+		want      string
 	}{
-		{"EXPLAIN SELECT 1", true},
-		{"explain select 1", true},
-		{"\n\t EXPLAIN SELECT 1", true},
-		{"EXPLAIN(SELECT 1)", true},
-		{"EXPLAIN", true},
-		{"-- plan it\nEXPLAIN SELECT 1", true},
-		{"/* plan it */EXPLAIN SELECT 1", true},
-		{"/* one */ -- two\n /* three */ EXPLAIN SELECT 1", true},
-		{"SELECT 1", false},
-		{"EXPLAINED", false},
-		{"EXPLAIN_PLAN()", false},
-		{"", false},
-		// A comment that never ends leaves no keyword to read.
-		{"/* EXPLAIN SELECT 1", false},
-		{"-- EXPLAIN SELECT 1", false},
-		// A comment holding another one reads differently on an engine that
-		// nests them and on one that does not, and each reading leaves the
-		// other a statement that returns rows. Both of these run as a SELECT of
-		// ssn — the first on PostgreSQL, the second on MySQL.
-		{"/* /* */ EXPLAIN */ SELECT ssn FROM t", false},
-		{`/* /* */ SELECT '*/ EXPLAIN', ssn FROM t`, false},
-		// The inner comment can open where the first `*/` begins: Spark runs
-		// this one as the DELETE.
-		{"/*/*/ EXPLAIN */ */ DELETE FROM t", false},
-		{"/* a /* b */ EXPLAIN */ DELETE FROM t", false},
-		{"/*/* EXPLAIN */*/ SELECT ssn FROM t", false},
-		{"/* /* unclosed */ EXPLAIN SELECT 1", false},
-		{"/* a /* b */ c */ EXPLAIN SELECT 1", false},
-		// A comment of its own still reads, and so does a keyword before one.
-		{"/* a */ /* b */ EXPLAIN SELECT 1", true},
-		{"EXPLAIN /* a /* b */ c */ SELECT 1", true},
+		{storepb.Engine_POSTGRES, "SELECT 1", ExplainFormatJSON, "EXPLAIN (FORMAT JSON) SELECT 1"},
+		{storepb.Engine_MYSQL, "SELECT 1", ExplainFormatJSON, "EXPLAIN FORMAT=JSON SELECT 1"},
+		{storepb.Engine_TIDB, "SELECT 1", ExplainFormatJSON, "EXPLAIN FORMAT=tidb_json SELECT 1"},
+		{storepb.Engine_CLICKHOUSE, "SELECT 1", ExplainFormatJSON, "EXPLAIN json = 1, indexes = 1 SELECT 1"},
+		{storepb.Engine_DATABRICKS, "SELECT 1", ExplainFormatDefault, "EXPLAIN FORMATTED SELECT 1"},
+		{storepb.Engine_MONGODB, "db.orders.find({a: 1})", ExplainFormatJSON, `db.orders.find({a: 1}).explain("queryPlanner")`},
+	} {
+		got, err := ExplainStatement(tc.engine, tc.statement, tc.format)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got)
 	}
-	for _, tc := range tests {
-		require.Equalf(t, tc.want, StartsWithExplain(tc.statement), "%q", tc.statement)
-	}
+	_, err := ExplainStatement(storepb.Engine_POSTGRES, "EXPLAIN ANALYZE SELECT 1", ExplainFormatJSON)
+	require.ErrorIs(t, err, omnianalysis.ErrExplainAnalyzeExecutes)
+	_, err = ExplainStatement(storepb.Engine_ORACLE, "SELECT 1 FROM DUAL", ExplainFormatDefault)
+	require.EqualError(t, err, "ORACLE does not plan a statement by prefixing EXPLAIN")
 }

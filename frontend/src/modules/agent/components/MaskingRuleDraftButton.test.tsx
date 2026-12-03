@@ -198,6 +198,8 @@ describe("MaskingRuleDraftButton", () => {
     const { button } = renderButton();
     const actions = button.closest("[data-agent-action-group]");
     expect(actions).not.toBeNull();
+    expect(actions).toHaveClass("justify-start");
+    expect(actions).not.toHaveClass("justify-end");
     expect(actions?.parentElement?.lastElementChild).toBe(actions);
     expect(actions?.previousElementSibling?.textContent).toContain("agent.masking-rule-draft.unsaved");
     expect(button).not.toHaveClass("-ml-2");

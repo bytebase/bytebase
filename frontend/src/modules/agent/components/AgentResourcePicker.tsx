@@ -57,6 +57,7 @@ interface AgentResourcePickerProps {
   workspaceName: string;
   projectName?: string;
   selectedProjectName?: string;
+  requireProjectForDatabases?: boolean;
   hasSelectedReference: boolean;
   onSelectProject: (project: Project) => void;
   onSelectDatabase: (database: Database) => void;
@@ -124,6 +125,7 @@ export function AgentResourcePicker({
   workspaceName,
   projectName,
   selectedProjectName,
+  requireProjectForDatabases = false,
   hasSelectedReference,
   onSelectProject,
   onSelectDatabase,
@@ -190,7 +192,7 @@ export function AgentResourcePicker({
       : false
   );
   const canSearchDatabases = useAppStore((state) => {
-    if (!databaseProjectName) return true;
+    if (!databaseProjectName) return !requireProjectForDatabases;
     if (canSearchWorkspaceDatabases) return true;
     if (
       !state.projectPoliciesByName[databaseProjectName] ||

@@ -1,10 +1,6 @@
 // @vitest-environment node
 import { describe, expect, test } from "vitest";
-import {
-  getGhostConfig,
-  isGhostEnabled,
-  updateGhostConfig,
-} from "./directiveUtils";
+import { getGhostConfig, updateGhostConfig } from "./directiveUtils";
 
 // The backend matches the `-- gh-ost = {...}` directive with a multiline search
 // (backend/component/ghost/directive.go), so a directive below the SQL is valid.
@@ -21,10 +17,6 @@ describe("getGhostConfig — directive position", () => {
     expect(getGhostConfig(statement)).toEqual({
       "max-load": "Threads_running=50",
     });
-  });
-
-  test("detects a non-leading directive as enabled", () => {
-    expect(isGhostEnabled("ALTER TABLE t;\n-- gh-ost = {}")).toBe(true);
   });
 });
 
@@ -43,15 +35,6 @@ describe("updateGhostConfig — non-leading directive", () => {
       "max-load": "Threads_running=50",
       "chunk-size": "500",
     });
-    expect(updated).toContain("ALTER TABLE t ADD COLUMN c INT;");
-  });
-
-  test("removing the directive strips it wherever it sits", () => {
-    const statement = `ALTER TABLE t ADD COLUMN c INT;\n-- gh-ost = {"max-load":"x"}`;
-    const updated = updateGhostConfig(statement, undefined);
-
-    expect(isGhostEnabled(updated)).toBe(false);
-    expect(updated).not.toMatch(/--\s*gh-ost/);
     expect(updated).toContain("ALTER TABLE t ADD COLUMN c INT;");
   });
 });

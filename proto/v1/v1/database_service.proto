@@ -638,6 +638,127 @@ message DatabaseMetadata {
 
   // The search_path is the search path of a PostgreSQL database.
   string search_path = 7;
+
+  // The event_triggers is the list of event triggers in a database.
+  // PostgreSQL specific field.
+  repeated EventTriggerMetadata event_triggers = 8;
+
+  // Whether the database belongs to a datashare. Redshift specific field.
+  bool datashare = 9;
+
+  // The service_name is the service name of a database. Oracle specific field.
+  string service_name = 10;
+
+  // The linked_databases is the list of database links of a database.
+  repeated LinkedDatabaseMetadata linked_databases = 11;
+
+  // The default_schema is the default schema of the user that syncs the
+  // database, where an unqualified name is created and looked up first. SQL
+  // Server specific field.
+  string default_schema = 12;
+
+  // The foreign_servers is the list of foreign servers of a database.
+  // PostgreSQL specific field.
+  repeated ForeignServerMetadata foreign_servers = 13;
+
+  // The foreign_data_wrappers is the list of foreign data wrappers a database
+  // declares itself, excluding those an extension provides. PostgreSQL
+  // specific field.
+  repeated ForeignDataWrapperMetadata foreign_data_wrappers = 14;
+
+  // The placement_policy is the name of the database's PLACEMENT POLICY. TiDB
+  // specific field.
+  string placement_policy = 15;
+
+  // The tiflash_replica_count is the database's TIFLASH REPLICA count. TiDB
+  // specific field.
+  int32 tiflash_replica_count = 16;
+
+  // The tiflash_location_labels is the LOCATION LABELS of the database's
+  // TiFlash replicas. TiDB specific field.
+  repeated string tiflash_location_labels = 17;
+}
+
+// EventTriggerMetadata is the metadata for a PostgreSQL event trigger.
+message EventTriggerMetadata {
+  // The name is the name of an event trigger.
+  string name = 1;
+
+  // The event is the event an event trigger fires on, e.g. "ddl_command_end".
+  string event = 2;
+
+  // The tags is the list of command tags an event trigger filters on, e.g.
+  // "CREATE TABLE".
+  repeated string tags = 3;
+
+  // The function_schema is the schema of the function an event trigger runs.
+  string function_schema = 4;
+
+  // The function_name is the name of the function an event trigger runs.
+  string function_name = 5;
+
+  // Whether the event trigger is enabled.
+  bool enabled = 6;
+
+  // The definition is the full CREATE EVENT TRIGGER statement.
+  string definition = 7;
+
+  // The comment is the comment of an event trigger.
+  string comment = 8;
+
+  // Whether to skip this event trigger during schema dump operations.
+  bool skip_dump = 9;
+}
+
+// LinkedDatabaseMetadata is the metadata for a database link.
+message LinkedDatabaseMetadata {
+  // The name is the name of a database link.
+  string name = 1;
+
+  // The username is the user a database link connects as.
+  string username = 2;
+
+  // The host is the host a database link connects to.
+  string host = 3;
+}
+
+// ForeignServerMetadata is the metadata for a PostgreSQL foreign server.
+message ForeignServerMetadata {
+  // The name is the name of a foreign server.
+  string name = 1;
+
+  // The fdw is the foreign data wrapper a server uses, e.g. "postgres_fdw".
+  string fdw = 2;
+
+  // The options is the list of server options, each "key=value" with the value
+  // unquoted.
+  repeated string options = 3;
+
+  // The type is the server's TYPE clause. Unset when the server declares none.
+  optional string type = 4;
+
+  // The version is the server's VERSION clause. Unset when the server declares
+  // none.
+  optional string version = 5;
+}
+
+// ForeignDataWrapperMetadata is the metadata for a PostgreSQL foreign data
+// wrapper.
+message ForeignDataWrapperMetadata {
+  // The name is the name of a foreign data wrapper.
+  string name = 1;
+
+  // The handler is the handler function of a foreign data wrapper, empty when
+  // it declares none.
+  string handler = 2;
+
+  // The validator is the validator function of a foreign data wrapper, empty
+  // when it declares none.
+  string validator = 3;
+
+  // The options is the list of wrapper options, each "key=value" with the
+  // value unquoted.
+  repeated string options = 4;
 }
 
 // SchemaMetadata is the metadata for schemas.
@@ -698,6 +819,194 @@ message SchemaMetadata {
   // schema (PostgreSQL family, CREATE TYPE ... AS). Excludes table/view row
   // types and derived types.
   repeated CompositeTypeMetadata composite_types = 17;
+
+  // The synonyms is the list of synonyms in a schema: Oracle's private
+  // synonyms and SQL Server's synonyms.
+  repeated SynonymMetadata synonyms = 18;
+
+  // The collations is the list of user-defined collations in a schema.
+  // PostgreSQL specific field.
+  repeated CollationMetadata collations = 19;
+
+  // The range_types is the list of user-defined range types in a schema.
+  // PostgreSQL specific field.
+  repeated RangeTypeMetadata range_types = 20;
+
+  // The other_indexes is the list of indexes the schema owns that are on none
+  // of its tables or materialized views, such as an index on another schema's
+  // table or a cluster index. Oracle specific field.
+  repeated SchemaIndexMetadata other_indexes = 21;
+
+  // The domains is the list of domains in a schema. A column typed by a
+  // domain names the domain. PostgreSQL specific field.
+  repeated DomainMetadata domains = 22;
+
+  // The user_defined_types is the list of user-defined types in a schema:
+  // alias types and table types. A column or parameter of one names the type.
+  // SQL Server specific field.
+  repeated UserDefinedTypeMetadata user_defined_types = 23;
+}
+
+// UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:
+// an alias type over a system type, or a table type, which has columns.
+message UserDefinedTypeMetadata {
+  // The name is the name of a type.
+  string name = 1;
+
+  // The base_type is the system type an alias type is over, with its length,
+  // precision or scale, such as "varchar(20)".
+  string base_type = 2;
+
+  // Whether an alias type allows NULL. A column of the type that states
+  // neither NULL nor NOT NULL takes it.
+  bool nullable = 3;
+
+  // The columns is the ordered list of a table type's columns. Their
+  // defaults have no names.
+  repeated ColumnMetadata columns = 4;
+
+  // The indexes is the list of a table type's indexes, its primary key and
+  // unique constraints among them, which have no names.
+  repeated IndexMetadata indexes = 5;
+
+  // The check_constraints is the list of a table type's check constraints,
+  // which have no names.
+  repeated CheckConstraintMetadata check_constraints = 6;
+}
+
+// DomainMetadata is the metadata for a PostgreSQL domain.
+message DomainMetadata {
+  // The name is the name of a domain.
+  string name = 1;
+
+  // The base_type is the type the domain is over, with its modifiers,
+  // schema-qualified when it is not a pg_catalog type.
+  string base_type = 2;
+
+  // The collation is the collation the domain declares, when it is not its
+  // base type's.
+  string collation = 3;
+
+  // The default is the default expression of a domain.
+  string default = 4;
+
+  // Whether the domain is NOT NULL.
+  bool not_null = 5;
+
+  // The check_constraints is the list of check constraints of a domain. An
+  // expression ends with NOT VALID for a constraint that has not validated
+  // existing values.
+  repeated CheckConstraintMetadata check_constraints = 6;
+
+  // The comment is the comment of a domain.
+  string comment = 7;
+
+  // Whether to skip this domain during schema dump operations.
+  bool skip_dump = 8;
+}
+
+// SynonymMetadata is the metadata for a synonym.
+message SynonymMetadata {
+  // The name is the name of a synonym.
+  string name = 1;
+
+  // The target_schema is the schema of the object a synonym stands for.
+  string target_schema = 2;
+
+  // The target_name is the name of the object a synonym stands for.
+  string target_name = 3;
+
+  // The target_db_link is the database link through which the object is
+  // reached. Oracle specific field.
+  string target_db_link = 4;
+
+  // The target_database is the database the object is in. SQL Server specific
+  // field.
+  string target_database = 5;
+
+  // The target_server is the linked server the object is on. SQL Server
+  // specific field.
+  string target_server = 6;
+}
+
+// CollationMetadata is the metadata for a PostgreSQL collation.
+message CollationMetadata {
+  // The name is the name of a collation.
+  string name = 1;
+
+  // The provider is the locale provider of a collation as PostgreSQL's
+  // collprovider states it: "c" libc, "i" ICU, "b" builtin, or "d" the
+  // database default.
+  string provider = 2;
+
+  // The locale is the locale an ICU or builtin provider resolves.
+  string locale = 3;
+
+  // The lc_collate is the LC_COLLATE a libc provider sorts with.
+  string lc_collate = 4;
+
+  // The lc_ctype is the LC_CTYPE a libc provider classifies with.
+  string lc_ctype = 5;
+
+  // Whether the collation tells two different strings apart. Unset when the
+  // engine does not state it.
+  optional bool deterministic = 6;
+
+  // The comment is the comment of a collation.
+  string comment = 7;
+
+  // Whether to skip this collation during schema dump operations.
+  bool skip_dump = 8;
+
+  // The rules is the ICU rules a collation tailors its locale with.
+  string rules = 9;
+}
+
+// RangeTypeMetadata is the metadata for a PostgreSQL range type.
+message RangeTypeMetadata {
+  // The name is the name of a range type.
+  string name = 1;
+
+  // The subtype is the type a range covers, schema-qualified when it is not a
+  // pg_catalog type.
+  string subtype = 2;
+
+  // The subtype_opclass is the operator class of the subtype, when it is not
+  // the subtype's default.
+  string subtype_opclass = 3;
+
+  // The collation is the collation the subtype is compared with, when it is
+  // not the subtype's own.
+  string collation = 4;
+
+  // The canonical is the function that turns a range into its canonical form.
+  string canonical = 5;
+
+  // The subtype_diff is the function that subtracts two subtype values.
+  string subtype_diff = 6;
+
+  // The multirange_name is the name of the multirange type the server made
+  // beside the range type.
+  string multirange_name = 7;
+
+  // The comment is the comment of a range type.
+  string comment = 8;
+
+  // Whether to skip this range type during schema dump operations.
+  bool skip_dump = 9;
+}
+
+// SchemaIndexMetadata is the metadata for an index a schema owns on an object
+// outside its tables and materialized views.
+message SchemaIndexMetadata {
+  // The schema is the schema of the table or cluster the index is on.
+  string schema = 1;
+
+  // The table is the table or cluster the index is on.
+  string table = 2;
+
+  // The index is the index itself.
+  IndexMetadata index = 3;
 }
 
 message EnumTypeMetadata {
@@ -723,6 +1032,9 @@ message CompositeTypeMetadata {
 
   // The comment describing the composite type.
   string comment = 3;
+
+  // Whether to skip this composite type during schema dump operations.
+  bool skip_dump = 4;
 }
 
 message CompositeTypeAttribute {
@@ -803,6 +1115,31 @@ message SequenceMetadata {
 
   // Whether to skip this sequence during schema dump operations.
   bool skip_dump = 13;
+
+  // Whether the sequence orders its values (ORDER). Oracle specific field.
+  bool order = 14;
+
+  // Whether the sequence keeps its values across a restart (KEEP). Oracle
+  // specific field.
+  bool keep = 15;
+
+  // Whether the sequence scales its values by session and shard (SCALE).
+  // Oracle specific field.
+  bool scale = 16;
+
+  // Whether a scaled sequence extends its values past MAXVALUE (SCALE EXTEND).
+  // Oracle specific field.
+  bool extend = 17;
+
+  // Whether the sequence belongs to a session rather than to the schema
+  // (SESSION). Oracle specific field.
+  bool session = 18;
+
+  // Whether the sequence is sharded (SHARD). Oracle specific field.
+  bool sharded = 19;
+
+  // Whether the sequence is UNLOGGED. PostgreSQL specific field.
+  bool unlogged = 20;
 }
 
 message TriggerMetadata {
@@ -833,6 +1170,9 @@ message TriggerMetadata {
 
   // Whether to skip this trigger during schema dump operations.
   bool skip_dump = 9;
+
+  // Whether the trigger is disabled and does not fire.
+  bool disabled = 10;
 }
 
 message ExternalTableMetadata {
@@ -847,6 +1187,40 @@ message ExternalTableMetadata {
 
   // The columns is the ordered list of columns in a foreign table.
   repeated ColumnMetadata columns = 4;
+
+  // The options is the list of foreign table options, each "key=value" with
+  // the value unquoted. PostgreSQL specific field.
+  repeated string options = 5;
+
+  // The location is the LOCATION of an external table. OceanBase specific
+  // field.
+  string location = 6;
+
+  // The format is the FORMAT clause of an external table without the FORMAT
+  // keyword and its parentheses, e.g. "TYPE = 'CSV'". OceanBase specific
+  // field.
+  string format = 7;
+
+  // Whether to skip this external table during schema dump operations.
+  bool skip_dump = 8;
+
+  // The check_constraints is the list of check constraints on a foreign
+  // table.
+  repeated CheckConstraintMetadata check_constraints = 9;
+
+  // The pattern is the PATTERN file filter of an external table. OceanBase
+  // specific field.
+  string pattern = 10;
+
+  // The triggers is the list of triggers on a foreign table.
+  repeated TriggerMetadata triggers = 11;
+
+  // The auto_refresh is the AUTO_REFRESH policy of an external table, e.g.
+  // "IMMEDIATE". OceanBase specific field.
+  string auto_refresh = 12;
+
+  // The comment is the comment of a foreign table.
+  string comment = 13;
 }
 
 // TableMetadata is the metadata for tables.
@@ -915,6 +1289,171 @@ message TableMetadata {
   // https://docs.pingcap.com/tidb/stable/clustered-indexes/#clustered-indexes
   // CLUSTERED or NONCLUSTERED.
   string primary_key_type = 21;
+
+  // The rules is the list of rules on a table. PostgreSQL specific field.
+  repeated RuleMetadata rules = 22;
+
+  // The exclude_constraints is the list of EXCLUDE constraints in a table.
+  // PostgreSQL specific field.
+  repeated ExcludeConstraintMetadata exclude_constraints = 23;
+
+  // The column_groups is the WITH COLUMN GROUP (...) specification, e.g.
+  // "all columns, each column". OceanBase specific field.
+  string column_groups = 24;
+
+  // Whether the table is a GLOBAL TEMPORARY table. TiDB specific field.
+  bool global_temporary = 25;
+
+  // The on_commit is the ON COMMIT clause of a global temporary table, e.g.
+  // "DELETE ROWS". TiDB specific field.
+  string on_commit = 26;
+
+  // The placement_policy is the name of the table's PLACEMENT POLICY. TiDB
+  // specific field.
+  string placement_policy = 27;
+
+  // The ttl_column is the column of the table's TTL clause. TiDB specific field.
+  string ttl_column = 28;
+
+  // The ttl_interval is the interval of the table's TTL clause. TiDB specific
+  // field.
+  string ttl_interval = 29;
+
+  // Whether TTL jobs run on the table (TTL_ENABLE). TiDB specific field.
+  bool ttl_enabled = 30;
+
+  // The ttl_job_interval is the table's TTL_JOB_INTERVAL. TiDB specific field.
+  string ttl_job_interval = 31;
+
+  // The auto_id_cache is the table's AUTO_ID_CACHE. TiDB specific field.
+  int64 auto_id_cache = 32;
+
+  // The pre_split_regions is the table's PRE_SPLIT_REGIONS. TiDB specific field.
+  int32 pre_split_regions = 33;
+
+  // The tiflash_replica_count is the number of TiFlash replicas of the table.
+  // TiDB specific field.
+  int32 tiflash_replica_count = 34;
+
+  // The tiflash_location_labels is the LOCATION LABELS of the table's TiFlash
+  // replicas. TiDB specific field.
+  repeated string tiflash_location_labels = 35;
+
+  // The tablespace is the tablespace of a table.
+  string tablespace = 36;
+
+  // Whether the table has a materialized view log. Unset when the engine does
+  // not report it. OceanBase specific field.
+  optional bool has_materialized_view_log = 37;
+
+  // Whether the table is UNLOGGED. PostgreSQL specific field.
+  bool unlogged = 38;
+
+  // Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+  bool row_level_security = 39;
+
+  // Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+  bool force_row_level_security = 40;
+
+  // The row-level security policies on the table. PostgreSQL specific field.
+  repeated PolicyMetadata policies = 41;
+
+  // The application-time period of the table, PERIOD FOR name (start, end).
+  // MariaDB specific field.
+  PeriodMetadata application_period = 42;
+
+  // The table's PERIOD FOR SYSTEM_TIME and system versioning. Unset for a
+  // table without the period. SQL Server specific field.
+  SystemTimeMetadata system_time = 43;
+
+  // The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a
+  // table with a clustered index, which states its own. SQL Server specific
+  // field.
+  string data_compression = 44;
+
+  // The storage_parameters are the table's storage parameters, each
+  // "name=value", followed by its TOAST table's named "toast.name".
+  // PostgreSQL specific field.
+  repeated string storage_parameters = 45;
+
+  // The column_families are the table's column families, in the order the
+  // table states them. Empty for a table with one family named primary.
+  // CockroachDB specific field.
+  repeated ColumnFamilyMetadata column_families = 46;
+
+  // The inherits is the list of tables a table inherits from with INHERITS,
+  // in the order the table names them. PostgreSQL specific field.
+  repeated DependencyTable inherits = 47;
+}
+
+// ColumnFamilyMetadata is a CockroachDB column family: the columns stored
+// together in one key-value pair.
+message ColumnFamilyMetadata {
+  // The name is the name of the column family.
+  string name = 1;
+
+  // The columns are the columns of the column family.
+  repeated string columns = 2;
+}
+
+// PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
+message PolicyMetadata {
+  // The name is the name of the policy.
+  string name = 1;
+
+  // Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+  bool restrictive = 2;
+
+  // The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE.
+  string command = 3;
+
+  // The roles the policy applies to; "public" is PUBLIC.
+  repeated string roles = 4;
+
+  // The USING expression, or empty.
+  string using_expression = 5;
+
+  // The WITH CHECK expression, or empty.
+  string check_expression = 6;
+
+  // The comment is the comment of the policy.
+  string comment = 7;
+}
+
+// PeriodMetadata is a period a table declares over two of its columns.
+message PeriodMetadata {
+  // The name of the period.
+  string name = 1;
+
+  // The column holding the period's start.
+  string start_column = 2;
+
+  // The column holding the period's end.
+  string end_column = 3;
+}
+
+// SystemTimeMetadata is a SQL Server table's PERIOD FOR SYSTEM_TIME and its
+// SYSTEM_VERSIONING. The history table is a table of its own.
+message SystemTimeMetadata {
+  // The period's start column, which the server generates AS ROW START.
+  string start_column = 1;
+
+  // The period's end column, which the server generates AS ROW END.
+  string end_column = 2;
+
+  // Whether SYSTEM_VERSIONING is ON. The history fields are empty when it is
+  // OFF.
+  bool system_versioning = 3;
+
+  // The schema of the history table.
+  string history_schema = 4;
+
+  // The name of the history table.
+  string history_table = 5;
+
+  // The HISTORY_RETENTION_PERIOD as "<number> <unit>" with the unit DAY, WEEK,
+  // MONTH or YEAR. Empty for INFINITE.
+  string history_retention_period = 6;
 }
 
 // CheckConstraintMetadata is the metadata for check constraints.
@@ -924,6 +1463,63 @@ message CheckConstraintMetadata {
 
   // The expression is the expression of a check constraint.
   string expression = 2;
+
+  // The comment is the comment of a check constraint.
+  string comment = 3;
+
+  // Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+  // NOCHECK CONSTRAINT.
+  bool not_enforced = 4;
+
+  // Whether the check constraint is enforced but the rows that existed when it
+  // was added or enabled were not validated (SQL Server's WITH NOCHECK).
+  bool not_validated = 5;
+
+  // Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+  // field.
+  bool not_for_replication = 6;
+
+  // Whether the table holds the check constraint only because a table it
+  // inherits from does. PostgreSQL specific field.
+  bool inherited = 7;
+}
+
+// RuleMetadata is the metadata for a PostgreSQL rule.
+message RuleMetadata {
+  // The name is the name of a rule.
+  string name = 1;
+
+  // The event is the event of a rule: SELECT, INSERT, UPDATE, or DELETE.
+  string event = 2;
+
+  // The condition is the WHERE condition of a rule, empty when it has none.
+  string condition = 3;
+
+  // The action is the command or commands a rule runs.
+  string action = 4;
+
+  // Whether the rule is a DO INSTEAD rule.
+  bool instead = 5;
+
+  // Whether the rule is enabled.
+  bool enabled = 6;
+
+  // The definition is the full CREATE RULE statement.
+  string definition = 7;
+}
+
+// ExcludeConstraintMetadata is the metadata for a PostgreSQL EXCLUDE
+// constraint.
+message ExcludeConstraintMetadata {
+  // The name is the name of an EXCLUDE constraint.
+  string name = 1;
+
+  // The expression is the full constraint definition including the EXCLUDE
+  // keyword, e.g. "EXCLUDE USING gist (room_id WITH =, during WITH &&)".
+  string expression = 2;
+
+  // The comment is the comment of an EXCLUDE constraint.
+  string comment = 3;
 }
 
 // TablePartitionMetadata is the metadata for table partitions.
@@ -948,6 +1544,8 @@ message TablePartitionMetadata {
     LINEAR_HASH = 6;
     KEY = 7;
     LINEAR_KEY = 8;
+    // PARTITION BY SYSTEM_TIME. MariaDB specific value.
+    SYSTEM_TIME = 9;
   }
 
   // The type of a table partition.
@@ -987,6 +1585,46 @@ message TablePartitionMetadata {
   repeated IndexMetadata indexes = 7;
 
   repeated CheckConstraintMetadata check_constraints = 8;
+
+  repeated ExcludeConstraintMetadata exclude_constraints = 9;
+
+  // The schema is the schema a partition lives in, empty when the engine keeps
+  // every partition in its table's schema.
+  string schema = 10;
+
+  // The comment is the comment of a partition.
+  string comment = 11;
+
+  // The split_size is the SIZE ('...') of an OceanBase RANGE partition, e.g.
+  // "2048MB".
+  string split_size = 12;
+
+  // The auto_size is the size of OceanBase PARTITION SIZE <size> PARTITIONS
+  // AUTO.
+  string auto_size = 13;
+
+  // The algorithm is the KEY or LINEAR KEY partitioning algorithm, 1 or 2; 0
+  // when unspecified.
+  int32 algorithm = 14;
+
+  // The interval_clause is the unexpanded TiDB RANGE INTERVAL (...) FIRST ...
+  // LAST ... clause.
+  string interval_clause = 15;
+
+  // The template_subpartitions is the OceanBase SUBPARTITION TEMPLATE. It is
+  // set on the first partition of a table that keeps an explicit template.
+  repeated TablePartitionMetadata template_subpartitions = 16;
+
+  // The tablespace is the tablespace a partition is explicitly assigned to.
+  optional string tablespace = 17;
+
+  // The storage_parameters are the partition's storage parameters, as a
+  // table's. PostgreSQL specific field.
+  repeated string storage_parameters = 18;
+
+  // The placement_policy is the name of the partition's PLACEMENT POLICY,
+  // empty when the partition follows its table's. TiDB specific field.
+  string placement_policy = 19;
 }
 
 // ColumnMetadata is the metadata for columns.
@@ -997,7 +1635,8 @@ message ColumnMetadata {
   // The position is the position in columns.
   int32 position = 2;
 
-  bool has_default = 3;
+  // Whether default is non-empty. Ignored on input, where default alone decides.
+  bool has_default = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // The default value of column.
   string default = 4;
@@ -1076,6 +1715,49 @@ message ColumnMetadata {
 
   // Whether the column is invisible (hidden from SELECT *), MySQL 8.0.23+ only.
   bool is_invisible = 19;
+
+  // The options is the list of a foreign table column's options, each
+  // "key=value" with the value unquoted. PostgreSQL specific field.
+  repeated string options = 20;
+
+  // The collation_schema is the schema of the user-defined collation a column
+  // names, empty for a collation in pg_catalog. PostgreSQL specific field.
+  string collation_schema = 21;
+
+  // Whether an explicit ALTER COLUMN DROP DEFAULT removed the default on a
+  // nullable column. MySQL, OceanBase and TiDB specific field.
+  bool default_dropped = 22;
+
+  // Whether the column is a generated invisible primary key (my_row_id).
+  // MySQL specific field.
+  bool generated_invisible_primary_key = 23;
+
+  // Whether the column is NOT SECONDARY. MySQL specific field.
+  bool not_secondary = 24;
+
+  // Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+  bool is_rowguidcol = 29;
+
+  // Whether the column's character set is inherited from its table rather
+  // than declared. Unset when the sync did not record it. MySQL and OceanBase
+  // specific field.
+  optional bool character_set_inherited = 25;
+
+  // Whether the column's collation is inherited from its table rather than
+  // declared. Unset when the sync did not record it. MySQL and OceanBase
+  // specific field.
+  optional bool collation_inherited = 26;
+
+  // Whether the column of a system-versioned table is declared WITHOUT SYSTEM
+  // VERSIONING. MariaDB specific field.
+  bool without_system_versioning = 27;
+
+  // Whether the column is SPARSE. SQL Server specific field.
+  bool sparse = 28;
+
+  // Whether the table has the column only because a table it inherits from
+  // does. PostgreSQL specific field.
+  bool inherited = 30;
 }
 
 message GenerationMetadata {
@@ -1110,6 +1792,22 @@ message ViewMetadata {
   repeated TriggerMetadata triggers = 6;
 
   bool skip_dump = 7;
+
+  // The rules is the list of rules on a view. PostgreSQL specific field.
+  repeated RuleMetadata rules = 8;
+
+  // The algorithm is the view's ALGORITHM: UNDEFINED, MERGE, or TEMPTABLE.
+  string algorithm = 9;
+
+  // The sql_security is the view's SQL SECURITY: DEFINER or INVOKER.
+  string sql_security = 10;
+
+  // The check_option is the view's WITH CHECK OPTION: LOCAL, CASCADED, or
+  // empty.
+  string check_option = 11;
+
+  // The indexes is the list of indexes on a view. SQL Server specific field.
+  repeated IndexMetadata indexes = 12;
 }
 
 // DependencyColumn is the metadata for dependency columns.
@@ -1146,6 +1844,21 @@ message MaterializedViewMetadata {
   repeated IndexMetadata indexes = 6;
 
   bool skip_dump = 7;
+
+  // The columns is the ordered list of columns in a materialized view.
+  repeated ColumnMetadata columns = 8;
+
+  // The tablespace is the tablespace of a materialized view's container.
+  // Oracle specific field.
+  string tablespace = 9;
+
+  // The partitions is the list of partitions of a materialized view's
+  // container. Oracle specific field.
+  repeated TablePartitionMetadata partitions = 10;
+
+  // The storage_parameters are the materialized view's storage parameters,
+  // as TableMetadata states a table's. PostgreSQL specific field.
+  repeated string storage_parameters = 11;
 }
 
 message DependencyTable {
@@ -1220,6 +1933,32 @@ message PackageMetadata {
 
   // The definition is the definition of a package.
   string definition = 2;
+
+  // The body of a MariaDB package, unset when it has none. MariaDB's
+  // definition is the specification alone.
+  PackageBodyMetadata body = 3;
+
+  // MySQL specific metadata, of the specification.
+  string character_set_client = 4;
+
+  string collation_connection = 5;
+
+  string database_collation = 6;
+
+  string sql_mode = 7;
+}
+
+// PackageBodyMetadata is a MariaDB package's CREATE PACKAGE BODY, with the
+// session it was created under, which may differ from the specification's.
+message PackageBodyMetadata {
+  // The CREATE PACKAGE BODY statement.
+  string definition = 1;
+
+  string character_set_client = 2;
+
+  string collation_connection = 3;
+
+  string sql_mode = 4;
 }
 
 message TaskMetadata {
@@ -1309,6 +2048,9 @@ message SpatialIndexConfig {
 
   // Dimensional configuration
   DimensionalConfig dimensional = 4;
+
+  // Database-specific parameters as key-value pairs.
+  map<string, string> engine_specific = 5;
 }
 
 // TessellationConfig defines tessellation parameters for spatial indexes.
@@ -1383,15 +2125,28 @@ message DimensionalConfig {
   // Spatial data type (GEOMETRY, GEOGRAPHY, POINT, POLYGON, etc.)
   string data_type = 2;
 
-  // Spatial reference system identifier (SRID)
-  int32 srid = 3;
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+  int32 srid = 3 [deprecated = true];
 
-  // Coordinate system constraints
-  repeated DimensionConstraint constraints = 4;
+  // Not stored: no engine's sync reports it and no DDL uses it, so it is never
+  // returned and is ignored on input.
+  repeated DimensionConstraint constraints = 4 [deprecated = true];
+
+  // PostgreSQL operator class, e.g. gist_geometry_ops_nd.
+  string operator_class = 5;
+
+  // Oracle geometry type constraint, e.g. POINT or POLYGON.
+  string layer_gtype = 6;
+
+  // Whether the index is built in parallel.
+  bool parallel_build = 7;
 }
 
 // DimensionConstraint defines constraints for a spatial dimension.
 message DimensionConstraint {
+  option deprecated = true;
+
   // Dimension name/type (X, Y, Z, M, etc.)
   string dimension = 1;
 
@@ -1460,6 +2215,71 @@ message IndexMetadata {
   repeated string opclass_names = 16;
   // True if the operator class is the default. (PostgreSQL specific).
   repeated bool opclass_defaults = 17;
+
+  // The constraints is the list of constraints an index enforces. PostgreSQL
+  // and Oracle keep a constraint and its index as differently named objects,
+  // and Oracle may share one index between several constraints.
+  repeated IndexConstraintMetadata constraints = 18;
+
+  // Whether the index is a VECTOR INDEX. TiDB specific field.
+  bool vector = 19;
+
+  // Whether the index is a GLOBAL index of a partitioned table. TiDB specific
+  // field.
+  bool global = 20;
+
+  // The scope is the index scope: GLOBAL, LOCAL, or empty. OceanBase specific
+  // field.
+  string scope = 21;
+
+  // The storing_columns is the list of STORING columns an index carries.
+  // OceanBase specific field.
+  repeated string storing_columns = 22;
+
+  // The vector_params is the list of VECTOR INDEX WITH (...) parameters, each
+  // "KEY=VALUE". OceanBase specific field.
+  repeated string vector_params = 23;
+
+  // The parser is the WITH PARSER name of a full-text index. OceanBase
+  // specific field.
+  string parser = 24;
+
+  // The parser_properties is the PARSER_PROPERTIES of a full-text index.
+  // OceanBase specific field.
+  map<string, string> parser_properties = 25;
+
+  // The key_block_size is the index's KEY_BLOCK_SIZE, 0 when unset.
+  int64 key_block_size = 26;
+
+  // Whether the key ends in the table's application-time period, declared
+  // WITHOUT OVERLAPS; the last two expressions are then the period's end and
+  // start columns. MariaDB specific field.
+  bool without_overlaps = 27;
+
+  // The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+  // COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+  // Server specific field.
+  string data_compression = 28;
+
+  // Whether the primary key or unique constraint the index backs is
+  // DEFERRABLE. PostgreSQL specific field.
+  bool deferrable = 29;
+
+  // Whether the primary key or unique constraint the index backs is INITIALLY
+  // DEFERRED. PostgreSQL specific field.
+  bool initially_deferred = 30;
+}
+
+// IndexConstraintMetadata is the metadata for a constraint an index enforces.
+message IndexConstraintMetadata {
+  // The name is the name of a constraint.
+  string name = 1;
+
+  // The columns is the ordered key columns or expressions of a constraint.
+  repeated string columns = 2;
+
+  // Whether the constraint is the primary key.
+  bool primary = 3;
 }
 
 // ExtensionMetadata is the metadata for extensions.
@@ -1506,6 +2326,25 @@ message ForeignKeyMetadata {
   // The match_type is the PostgreSQL specific field.
   // It's empty string for other databases.
   string match_type = 8;
+
+  // The comment is the comment of a foreign key.
+  string comment = 9;
+
+  // Whether the foreign key is disabled by SQL Server's NOCHECK CONSTRAINT.
+  bool not_enforced = 10;
+
+  // Whether the foreign key is enforced but the rows that existed when it was
+  // added or enabled were not validated (SQL Server's WITH NOCHECK).
+  bool not_validated = 11;
+
+  // Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
+  bool not_for_replication = 12;
+
+  // Whether the foreign key is DEFERRABLE. PostgreSQL specific field.
+  bool deferrable = 13;
+
+  // Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
+  bool initially_deferred = 14;
 }
 
 // DatabaseSchema is the metadata for databases.

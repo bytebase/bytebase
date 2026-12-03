@@ -365,10 +365,6 @@ func findResourceResolver(route resourceRoute) (resourceRoute, resourceResolver,
 	}
 }
 
-func resolveRawResource(ctx context.Context, stores *store.Store, name string) (*common.Resource, error) {
-	return resolveRawResourceWithArchivedProject(ctx, stores, name, false)
-}
-
 func resolveRawResourceWithArchivedProject(ctx context.Context, stores *store.Store, name string, allowArchivedProject bool) (*common.Resource, error) {
 	if name == "projects/-" || strings.HasPrefix(name, "instances/-/databases/") {
 		return workspaceFallback(ctx), nil

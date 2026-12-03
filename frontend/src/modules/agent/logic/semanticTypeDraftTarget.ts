@@ -20,7 +20,6 @@ interface Target {
     origin?: SemanticTypeDraftOrigin
   ) => Promise<void>;
 }
-export type SemanticTypeEditorSnapshot = SemanticTypeDraftEditorSnapshot;
 interface Registration {
   context: Context;
   target: Target;

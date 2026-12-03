@@ -1,8 +1,6 @@
 package lsp
 
 import (
-	"sync/atomic"
-
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/config"
@@ -13,14 +11,8 @@ import (
 
 // Server is the Language Server Protocol service.
 type Server struct {
-	connectionCount atomic.Uint64
-
 	store           *store.Store
-	profile         *config.Profile
-	secret          string
-	bus             *bus.Bus
 	iamManager      *iam.Manager
-	licenseService  *enterprise.LicenseService
 	authInterceptor *auth.APIAuthInterceptor
 }
 
@@ -35,11 +27,7 @@ func NewServer(
 ) *Server {
 	return &Server{
 		store:           store,
-		profile:         profile,
-		secret:          secret,
-		bus:             bus,
 		iamManager:      iamManager,
-		licenseService:  licenseService,
 		authInterceptor: auth.New(store, secret, licenseService, bus, profile),
 	}
 }

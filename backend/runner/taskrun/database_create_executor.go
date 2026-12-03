@@ -79,7 +79,7 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 	// Create database.
 	slog.DebugContext(ctx, "Start creating database...",
 		slog.String("instance", instance.Metadata.GetTitle()),
-		slog.String("database", createConfig.Database),
+		slog.String("database", task.GetDatabaseName()),
 		slog.String("statement", statement),
 	)
 
@@ -91,10 +91,12 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 		}
 		environmentID = &envID
 	}
+	// The task holds the name the engine stores the database under, which its
+	// statement creates; the plan holds the name as requested.
 	database, err := exec.store.UpsertDatabase(ctx, &store.DatabaseMessage{
 		ProjectID:     plan.ProjectID,
 		InstanceID:    instance.ResourceID,
-		DatabaseName:  createConfig.Database,
+		DatabaseName:  task.GetDatabaseName(),
 		EnvironmentID: environmentID,
 		Metadata:      &storepb.DatabaseMetadata{},
 	})
@@ -102,21 +104,14 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 		return nil, err
 	}
 
-	var defaultDBDriver db.Driver
-	switch instance.Metadata.GetEngine() {
-	case storepb.Engine_MONGODB:
-		// For MongoDB, it allows us to connect to the non-existing database. So we pass the database name to driver to let us connect to the specific database.
-		// And run the create collection statement later.
-		// NOTE: we have to hack the database message.
-		defaultDBDriver, err = exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{})
-		if err != nil {
-			return nil, err
-		}
-	default:
-		defaultDBDriver, err = exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, nil /* database */, db.ConnectionContext{})
-		if err != nil {
-			return nil, err
-		}
+	// MongoDB creates the database its statement runs in, so the driver connects to it.
+	var connectTo *store.DatabaseMessage
+	if instance.Metadata.GetEngine() == storepb.Engine_MONGODB {
+		connectTo = database
+	}
+	defaultDBDriver, err := exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, connectTo, db.ConnectionContext{})
+	if err != nil {
+		return nil, err
 	}
 	defer defaultDBDriver.Close(ctx)
 	if _, err := defaultDBDriver.Execute(driverCtx, statement, db.ExecuteOptions{CreateDatabase: true}); err != nil {

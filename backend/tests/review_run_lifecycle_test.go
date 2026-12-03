@@ -383,7 +383,7 @@ func TestRuleReviewKeepsThreadsAcrossRuns(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	ctl, ctx := startWorkspace(ctx, t, func(p *component.Profile) { p.SQLReviewV2 = true })
-	database := ctl.createTestPostgreSQLDatabase(ctx, t)
+	database := ctl.createTestDatabase(ctx, t)
 
 	createSheet := func(statement string) string {
 		sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{

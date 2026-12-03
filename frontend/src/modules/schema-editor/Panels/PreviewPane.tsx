@@ -37,7 +37,7 @@ const PREVIEW_DEFAULT_HEIGHT = 160;
 
 export function PreviewPane({ db, database, schema, table }: Props) {
   const { t } = useTranslation();
-  const { hidePreview, editStatus } = useSchemaEditorContext();
+  const { editStatus } = useSchemaEditorContext();
   const engine = getDatabaseEngine(db);
   const language = languageOfEngineV1(engine);
 
@@ -101,7 +101,7 @@ export function PreviewPane({ db, database, schema, table }: Props) {
   }, [table, db, schema, database, getColumnStatus, editStatusVersion]);
 
   useEffect(() => {
-    if (!expanded || hidePreview) return;
+    if (!expanded) return;
     const id = ++fetchIdRef.current;
     setPending(true);
     setError("");
@@ -124,9 +124,7 @@ export function PreviewPane({ db, database, schema, table }: Props) {
         }
       }
     })();
-  }, [expanded, hidePreview, db, mockedMetadata]);
-
-  if (hidePreview) return null;
+  }, [expanded, db, mockedMetadata]);
 
   return (
     <div className="flex flex-col border-t border-control-border">

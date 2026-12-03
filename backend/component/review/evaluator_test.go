@@ -15,13 +15,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-
-	// Registers the BigQuery parser handlers the same way backend/server
-	// ultimate.go does for the server binary; statementTypesFromParser resolves
-	// through that registry.
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/bigquery"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/oceanbase"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -1283,7 +1277,7 @@ func TestApprovalRuleMatchesOceanBaseSummaryReport(t *testing.T) {
 			a := require.New(t)
 			stmts, err := parserbase.ParseStatements(storepb.Engine_OCEANBASE, tt.statement)
 			a.NoError(err)
-			statementTypes, err := plancheck.SummaryStatementTypes(storepb.Engine_OCEANBASE, parserbase.ExtractASTs(stmts))
+			statementTypes, err := plancheck.SummaryStatementTypes(storepb.Engine_OCEANBASE, stmts)
 			a.NoError(err)
 			a.NotEmpty(statementTypes, "the OceanBase summary report must carry statement types")
 
@@ -1334,10 +1328,9 @@ func TestApprovalRuleMatchesMSSQLAliasTarget(t *testing.T) {
 			a := require.New(t)
 			stmts, err := parserbase.ParseStatements(storepb.Engine_MSSQL, tt.statement)
 			a.NoError(err)
-			asts := parserbase.ExtractASTs(stmts)
-			statementTypes, err := plancheck.SummaryStatementTypes(storepb.Engine_MSSQL, asts)
+			statementTypes, err := plancheck.SummaryStatementTypes(storepb.Engine_MSSQL, stmts)
 			a.NoError(err)
-			changeSummary, err := parserbase.ExtractChangedResources(storepb.Engine_MSSQL, "db", "dbo", nil, asts, tt.statement)
+			changeSummary, err := parserbase.ExtractChangedResources(storepb.Engine_MSSQL, "db", "dbo", nil, stmts, tt.statement)
 			a.NoError(err)
 
 			report := &storepb.PlanCheckRunResult_Result_SqlSummaryReport{

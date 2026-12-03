@@ -477,6 +477,7 @@ describe("AgentChat", () => {
     const { container, render, unmount } = renderIntoContainer(<AgentChat />);
     render();
     const group = container.querySelector("[data-agent-action-group]");
+    expect(group).toHaveClass("justify-start");
     expect(group?.querySelectorAll("[data-agent-action-receipt]")).toHaveLength(count);
     expect(group?.querySelectorAll("[data-agent-action-check-receipt]")).toHaveLength(count);
     for (let index = 0; index < count; index++) {
@@ -882,7 +883,10 @@ describe("AgentChat", () => {
     const { container, render, unmount } = renderIntoContainer(<AgentChat />);
     render();
     try {
-      expect(container.querySelector(selector)).not.toBeNull();
+      const action = container.querySelector(selector);
+      expect(action).not.toBeNull();
+      expect(action?.closest("[data-agent-action-group]")).toHaveClass("justify-start");
+      expect(action?.closest("[data-agent-action-group]")).not.toHaveClass("justify-end");
       act(() => store.archiveChat(chat.id));
       expect(container.querySelector(selector)).toBeNull();
       expect(container.textContent).toContain("Review the answer.");
@@ -1475,7 +1479,7 @@ describe("AgentChat", () => {
       "cel.agent-help.apply-raw",
       "file-pen-line"
     );
-    expect(selectorButton?.parentElement).toHaveClass("justify-end", "flex-wrap", "w-full", "gap-2");
+    expect(selectorButton?.parentElement).toHaveClass("justify-start", "flex-wrap", "w-full", "gap-2");
     expect(selectorButton).not.toHaveClass("-ml-2");
     expect(
       container.querySelector('[data-agent-expression-draft="raw"]')

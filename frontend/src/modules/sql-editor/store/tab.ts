@@ -1,5 +1,5 @@
 import { enableMapSet } from "immer";
-import { cloneDeep, head, isUndefined, omitBy, pick } from "lodash-es";
+import { cloneDeep, head, isEqual, isUndefined, omitBy, pick } from "lodash-es";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { immer } from "zustand/middleware/immer";
 import { useShallow } from "zustand/react/shallow";
@@ -59,6 +59,8 @@ export interface SQLEditorTabsState {
   openTmpTabList: PersistentTab[];
   /** Currently active tab id; empty when no tabs are open. */
   currentTabId: string;
+  /** Tracks local input and navigation, excluding runtime query results and save status. */
+  localRevision: number;
 
   setCurrentTabId: (id: string) => void;
   /** Rewrites the persisted tab order without touching individual tabs. */
@@ -90,7 +92,8 @@ export interface SQLEditorTabsState {
     contextId: string;
     context: Partial<SQLEditorDatabaseQueryContext>;
   }) => SQLEditorDatabaseQueryContext | undefined;
-  initProject: (project: string) => Promise<void>;
+  initProject: (project: string, isCurrent?: () => boolean) => Promise<void>;
+  cancelProjectInitialization: () => void;
   /** Reset all in-memory state. Test-only utility. */
   reset: () => void;
 }
@@ -218,10 +221,12 @@ export const useSQLEditorTabsStore: UseBoundStore<
     tabsById: new Map(),
     openTmpTabList: [],
     currentTabId: "",
+    localRevision: 0,
 
     setCurrentTabId(id) {
       set((s) => {
         s.currentTabId = id;
+        s.localRevision += 1;
       });
       persistCurrentTabId(id);
     },
@@ -233,6 +238,7 @@ export const useSQLEditorTabsStore: UseBoundStore<
           const tab = byId.get(id);
           return tab ? [tab] : [];
         });
+        s.localRevision += 1;
       });
       persistOpenTabs(get().openTmpTabList);
     },
@@ -255,6 +261,7 @@ export const useSQLEditorTabsStore: UseBoundStore<
 
         upsertOpenTabDraft(s, tab, beside);
         s.currentTabId = id;
+        s.localRevision += 1;
       });
 
       persistOpenTabs(get().openTmpTabList);
@@ -294,6 +301,7 @@ export const useSQLEditorTabsStore: UseBoundStore<
           const nextIndex = Math.min(position, s.openTmpTabList.length - 1);
           s.currentTabId = s.openTmpTabList[nextIndex]?.id ?? "";
         }
+        s.localRevision += 1;
       });
 
       persistOpenTabs(get().openTmpTabList);
@@ -311,12 +319,20 @@ export const useSQLEditorTabsStore: UseBoundStore<
     },
 
     updateTab(id, payload) {
-      if (!get().tabsById.has(id)) return undefined;
+      const existing = get().tabsById.get(id);
+      if (!existing) return undefined;
+      const changesInput = Object.entries(payload).some(
+        ([key, value]) =>
+          key !== "status" &&
+          key !== "databaseQueryContexts" &&
+          !isEqual(existing[key as keyof SQLEditorTab], value)
+      );
       set((s) => {
         const tab = s.tabsById.get(id);
         if (!tab) return;
         Object.assign(tab, payload);
         upsertOpenTabDraft(s, tab, false);
+        if (changesInput) s.localRevision += 1;
       });
       persistOpenTabs(get().openTmpTabList);
       return get().tabsById.get(id);
@@ -406,6 +422,9 @@ export const useSQLEditorTabsStore: UseBoundStore<
           .get(owner.tabId)
           ?.databaseQueryContexts?.get(database)?.[owner.index];
         if (!target) return;
+        if (context.params && !isEqual(target.params, context.params)) {
+          s.localRevision += 1;
+        }
         Object.assign(target, context);
       });
       return get()
@@ -413,7 +432,8 @@ export const useSQLEditorTabsStore: UseBoundStore<
         ?.databaseQueryContexts?.get(database)?.[owner.index];
     },
 
-    async initProject(project) {
+    async initProject(project, isCurrent) {
+      if (isCurrent && !isCurrent()) return;
       // Dedupe concurrent inits for the same project. During bootstrap
       // the editor-state subscriber fires a fire-and-forget initProject
       // while SQLEditorRouteShell separately awaits initProject and then
@@ -421,17 +441,34 @@ export const useSQLEditorTabsStore: UseBoundStore<
       // the unawaited copy from resolving afterwards and replacing
       // `tabsById` — which would drop the just-opened route tab.
       if (_initProjectInFlight?.project === project) {
+        if (isCurrent) _initProjectInFlight.isCurrent = isCurrent;
         return _initProjectInFlight.promise;
       }
-      const promise = hydrateProjectTabs(project);
-      _initProjectInFlight = { project, promise };
+      const generation = projectHydrationGeneration;
+      const entry = {
+        project,
+        isCurrent,
+        promise: Promise.resolve(),
+      };
+      entry.promise = hydrateProjectTabs(
+        project,
+        () =>
+          generation === projectHydrationGeneration &&
+          (!entry.isCurrent || entry.isCurrent())
+      );
+      _initProjectInFlight = entry;
       try {
-        await promise;
+        await entry.promise;
       } finally {
-        if (_initProjectInFlight?.project === project) {
+        if (_initProjectInFlight === entry) {
           _initProjectInFlight = undefined;
         }
       }
+    },
+
+    cancelProjectInitialization() {
+      projectHydrationGeneration += 1;
+      _initProjectInFlight = undefined;
     },
 
     reset() {
@@ -439,6 +476,7 @@ export const useSQLEditorTabsStore: UseBoundStore<
         s.tabsById = new Map();
         s.openTmpTabList = [];
         s.currentTabId = "";
+        s.localRevision += 1;
       });
     },
   }))
@@ -447,22 +485,36 @@ export const useSQLEditorTabsStore: UseBoundStore<
 // Tracks an in-flight `initProject` so concurrent callers share one
 // hydration (see the dedupe note in the action above).
 let _initProjectInFlight:
-  | { project: string; promise: Promise<void> }
+  | { project: string; promise: Promise<void>; isCurrent?: () => boolean }
   | undefined;
+let projectHydrationGeneration = 0;
 
 // Hydrates the persisted tabs for a project and commits them to the
 // store. Extracted from the `initProject` action so the action can wrap
 // it with in-flight dedup; uses the store's external setState/getState
 // (immer-enabled) rather than the action closure's set/get.
-const hydrateProjectTabs = async (project: string): Promise<void> => {
-  await migrateDraftsFromCache(project);
+const hydrateProjectTabs = async (
+  project: string,
+  isCurrent: () => boolean
+): Promise<void> => {
+  const localRevision = useSQLEditorTabsStore.getState().localRevision;
+  if (!isCurrent()) return;
+  await migrateDraftsFromCache(project, isCurrent);
+  if (!isCurrent()) return;
   migrateTabViewState(project);
 
   // Ensure the current user is loaded so tab storage is scoped to the
   // right email — the SQL editor route doesn't otherwise populate it.
   await useAppStore.getState().loadCurrentUser();
+  if (!isCurrent()) return;
   const state = useAppStore.getState();
   const email = state.currentUser?.email ?? "";
+  const ownerKey = JSON.stringify([
+    state.currentUser?.name,
+    email,
+    state.currentUser?.workspace,
+    state.serverInfo?.workspace,
+  ]);
   const wsScope = workspaceCacheScope(
     state.isSaaSMode(),
     state.currentUser?.workspace ?? ""
@@ -476,6 +528,7 @@ const hydrateProjectTabs = async (project: string): Promise<void> => {
   const seen = new Set<string>();
 
   for (const persisted of storedTabs) {
+    if (!isCurrent()) return;
     if (seen.has(persisted.id)) continue;
 
     if (persisted.mode === "DATA_EXPLORER") {
@@ -486,6 +539,7 @@ const hydrateProjectTabs = async (project: string): Promise<void> => {
       const database = await useAppStore
         .getState()
         .getOrFetchDatabaseByName(connection.database);
+      if (!isCurrent()) return;
       if (database.project !== project) continue;
 
       const fullTab: SQLEditorTab = {
@@ -514,12 +568,14 @@ const hydrateProjectTabs = async (project: string): Promise<void> => {
 
     const savedQuery = await useAppStore
       .getState()
-      .getOrFetchSavedQueryByName(persisted.savedQuery, true);
+      .getOrFetchSavedQueryByName(persisted.savedQuery, true, isCurrent);
+    if (!isCurrent()) return;
     if (!savedQuery) continue;
     if (savedQuery.project !== project) continue;
 
     const statement = getSheetStatement(savedQuery);
     const connection = await extractSavedQueryConnection(savedQuery);
+    if (!isCurrent()) return;
 
     const fullTab: SQLEditorTab = {
       ...defaultSQLEditorTab(),
@@ -542,6 +598,20 @@ const hydrateProjectTabs = async (project: string): Promise<void> => {
   )
     ? storedCurrentTabId
     : (head(validPersistent)?.id ?? "");
+
+  const current = useAppStore.getState();
+  if (
+    !isCurrent() ||
+    getSQLEditorEditorState().project !== project ||
+    useSQLEditorTabsStore.getState().localRevision !== localRevision ||
+    JSON.stringify([
+      current.currentUser?.name,
+      current.currentUser?.email ?? "",
+      current.currentUser?.workspace,
+      current.serverInfo?.workspace,
+    ]) !== ownerKey
+  )
+    return;
 
   useSQLEditorTabsStore.setState({
     tabsById: new Map(hydratedTabs.map((t) => [t.id, t])),
@@ -668,6 +738,7 @@ subscribeSQLEditorEditorState((state) => {
 // Test-only helper — clears the per-module init cursor so a fresh
 // `setProject(...)` re-triggers `initProject` in tests.
 export const __resetTabStoreProjectCursor = () => {
+  projectHydrationGeneration += 1;
   _lastInitializedProject = undefined;
   _initProjectInFlight = undefined;
 };
@@ -704,17 +775,6 @@ export const useOpenTabList = (): SQLEditorTab[] =>
         .filter((tab): tab is SQLEditorTab => tab !== undefined)
     )
   );
-
-export const useTabById = (tabId: string): SQLEditorTab | undefined =>
-  useSQLEditorTabsStore((s) => s.tabsById.get(tabId));
-
-export const isSQLEditorTabClosable = (tab: SQLEditorTab): boolean => {
-  const open = getSQLEditorTabsState().openTmpTabList;
-  if (open.length > 1) return true;
-  if (tab.mode === "DATA_EXPLORER") return true;
-  if (open.length === 1) return !!tab.savedQuery;
-  return false;
-};
 
 /**
  * `true` when the current tab has no valid database connection.

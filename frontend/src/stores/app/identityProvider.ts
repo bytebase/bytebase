@@ -94,8 +94,6 @@ export const createIdentityProviderSlice: AppSliceCreator<
     return request;
   },
 
-  getIdentityProvider: (name) => get().identityProvidersByName[name],
-
   createIdentityProvider: async (identityProvider) => {
     const idp =
       await identityProviderServiceClientConnect.createIdentityProvider(

@@ -120,11 +120,13 @@ describe("Alert", () => {
       createElement(alertModule.AlertActions, {},
         createElement("button", { type: "button" }, "Retry"))
     );
-    const row = container.querySelector('[data-slot="alert-actions"]');
-    expect(row?.classList.contains("justify-start")).toBe(true);
-    expect(row?.classList.contains("flex-wrap")).toBe(true);
-    expect(row?.classList.contains("empty:hidden")).toBe(true);
-    unmount();
+    try {
+      const row = container.querySelector('[data-slot="alert-actions"]');
+      expect(row).toHaveClass("justify-start", "flex-wrap", "empty:hidden");
+      expect(row?.querySelector("button")).toHaveTextContent("Retry");
+    } finally {
+      unmount();
+    }
   });
 
   test("provides a neutral secondary presentation only to opted-in alert actions", () => {

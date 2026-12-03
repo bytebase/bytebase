@@ -1,16 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { ConnectError } from "@connectrpc/connect";
-import { ChevronDown, Download } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { databaseServiceClientConnect } from "@/api";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { pushNotification } from "@/stores";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import {
@@ -97,42 +89,4 @@ export function useDatabaseSchemaExport(database: Database) {
   );
 
   return { exporting, options, exportSchema: handleExport };
-}
-
-export function DatabaseExportSchemaButton({
-  database,
-  disabled = false,
-}: {
-  database: Database;
-  disabled?: boolean;
-}) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const { exporting, options, exportSchema } =
-    useDatabaseSchemaExport(database);
-  return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger
-        render={<Button appearance="outline" />}
-        disabled={disabled || exporting}
-      >
-        <Download className="size-4" />
-        {t("database.export-schema")}
-        <ChevronDown className="size-4" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent className="min-w-52">
-        {options.map((option) => (
-          <DropdownMenuItem
-            key={option.key}
-            onClick={() => {
-              setOpen(false);
-              void exportSchema(option.key);
-            }}
-          >
-            {option.label}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
 }

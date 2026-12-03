@@ -37,10 +37,8 @@ type Container struct {
 	tlsCAPath string
 }
 
-func (c *Container) GetHost() string     { return c.host }
-func (c *Container) GetPort() string     { return c.port }
-func (c *Container) GetUsername() string { return c.username }
-func (c *Container) GetPassword() string { return c.password }
+func (c *Container) GetHost() string { return c.host }
+func (c *Container) GetPort() string { return c.port }
 
 // GetDB is the admin connection.
 func (c *Container) GetDB() *sql.DB { return c.db }
@@ -216,6 +214,19 @@ func getTLSPgContainer(ctx context.Context) (retC *Container, retErr error) {
 
 // GetMySQLContainer starts MySQL. Exported for the same reason as GetPgContainer.
 func GetMySQLContainer(ctx context.Context) (*Container, error) {
+	var args []string
+	if os.Getenv("BB_TEST_MYSQL_LOWER_CASE_TABLE_NAMES") == "1" {
+		args = []string{"--lower-case-table-names=1"}
+	}
+	return startMySQL(ctx, args...)
+}
+
+// getLowerCaseMySQLContainer starts MySQL with lower_case_table_names=1.
+func getLowerCaseMySQLContainer(ctx context.Context) (*Container, error) {
+	return startMySQL(ctx, "--lower-case-table-names=1")
+}
+
+func startMySQL(ctx context.Context, args ...string) (*Container, error) {
 	const user, password = "root", "root-password"
 	image := os.Getenv("BB_TEST_MYSQL_IMAGE")
 	if image == "" {
@@ -224,10 +235,8 @@ func GetMySQLContainer(ctx context.Context) (*Container, error) {
 	req := testcontainers.ContainerRequest{
 		Image:      image,
 		Env:        map[string]string{"MYSQL_ROOT_PASSWORD": password},
+		Cmd:        args,
 		WaitingFor: wait.ForLog("ready for connections").WithOccurrence(2).WithStartupTimeout(5 * time.Minute),
-	}
-	if os.Getenv("BB_TEST_MYSQL_LOWER_CASE_TABLE_NAMES") == "1" {
-		req.Cmd = []string{"--lower-case-table-names=1"}
 	}
 	return start(ctx, req, spec{
 		port:     "3306/tcp",

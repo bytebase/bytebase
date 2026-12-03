@@ -4,86 +4,62 @@ import (
 	"context"
 
 	"connectrpc.com/connect"
-	"github.com/labstack/echo/v5"
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
-	"github.com/bytebase/bytebase/backend/utils"
 )
+
+// resolutionScope returns the schema unqualified names resolve in, and whether
+// a table of another database on the instance is kept when that database has
+// it; otherwise only the connected database's tables are kept. ok is false for
+// an engine whose statements are not resolved to tables.
+func resolutionScope(engine storepb.Engine) (defaultSchema string, keepOtherDatabases bool, ok bool) {
+	switch engine {
+	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB:
+		return "", true, true
+	case storepb.Engine_POSTGRES, storepb.Engine_REDSHIFT:
+		// Resolve unqualified names in public rather than in the database's
+		// synced search_path, which an empty default schema would use.
+		return "public", false, true
+	case storepb.Engine_ORACLE, storepb.Engine_SNOWFLAKE, storepb.Engine_MSSQL:
+		// An empty default schema is the engine's own: the database for
+		// Oracle, PUBLIC for Snowflake and dbo for SQL Server.
+		return "", false, true
+	default:
+		return "", false, false
+	}
+}
 
 // GetResources extracts the resource list from the statement for exporting results as SQL.
 // It analyzes the SQL query to determine which database tables/views are being queried.
 func GetResources(
 	ctx context.Context,
 	storeInstance *store.Store,
-	engine storepb.Engine,
+	instance *store.InstanceMessage,
 	databaseName string,
 	statement string,
-	instance *store.InstanceMessage,
-	getDatabaseMetadataFunc base.GetDatabaseMetadataFunc,
-	listDatabaseNamesFunc base.ListDatabaseNamesFunc,
-	getLinkedDatabaseMetadataFunc base.GetLinkedDatabaseMetadataFunc,
 ) ([]base.SchemaResource, error) {
-	switch engine {
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB:
-		return getResourcesForMySQL(ctx, storeInstance, engine, databaseName, statement, instance, getDatabaseMetadataFunc, listDatabaseNamesFunc, getLinkedDatabaseMetadataFunc)
-	case storepb.Engine_POSTGRES:
-		return getResourcesForPostgres(ctx, storeInstance, engine, databaseName, statement, instance, "public", getDatabaseMetadataFunc, listDatabaseNamesFunc, getLinkedDatabaseMetadataFunc)
-	case storepb.Engine_REDSHIFT:
-		return getResourcesForRedshift(ctx, storeInstance, engine, databaseName, statement, instance, "public", getDatabaseMetadataFunc, listDatabaseNamesFunc, getLinkedDatabaseMetadataFunc)
-	case storepb.Engine_ORACLE:
-		return getResourcesForOracle(ctx, storeInstance, engine, databaseName, statement, instance, getDatabaseMetadataFunc, listDatabaseNamesFunc, getLinkedDatabaseMetadataFunc)
-	case storepb.Engine_SNOWFLAKE:
-		return getResourcesForSnowflake(ctx, storeInstance, engine, databaseName, statement, instance, getDatabaseMetadataFunc, listDatabaseNamesFunc, getLinkedDatabaseMetadataFunc)
-	case storepb.Engine_MSSQL:
-		return getResourcesForMSSQL(ctx, storeInstance, engine, databaseName, statement, instance, getDatabaseMetadataFunc, listDatabaseNamesFunc, getLinkedDatabaseMetadataFunc)
-	default:
-		if databaseName == "" {
-			return nil, errors.Errorf("database must be specified")
-		}
+	engine := instance.Metadata.GetEngine()
+	defaultSchema, keepOtherDatabases, ok := resolutionScope(engine)
+	if !ok {
 		return []base.SchemaResource{{Database: databaseName}}, nil
 	}
-}
 
-func getResourcesForMySQL(
-	ctx context.Context,
-	storeInstance *store.Store,
-	engine storepb.Engine,
-	databaseName string,
-	statement string,
-	instance *store.InstanceMessage,
-	getDatabaseMetadataFunc base.GetDatabaseMetadataFunc,
-	listDatabaseNamesFunc base.ListDatabaseNamesFunc,
-	getLinkedDatabaseMetadataFunc base.GetLinkedDatabaseMetadataFunc,
-) ([]base.SchemaResource, error) {
 	statements, err := base.SplitMultiSQL(engine, statement)
 	if err != nil {
 		return nil, err
 	}
 	spans, err := base.GetQuerySpan(ctx, base.GetQuerySpanContext{
-		InstanceID:                    instance.ResourceID,
-		GetDatabaseMetadataFunc:       getDatabaseMetadataFunc,
-		ListDatabaseNamesFunc:         listDatabaseNamesFunc,
-		GetLinkedDatabaseMetadataFunc: getLinkedDatabaseMetadataFunc,
-	}, engine, statements, databaseName, "", !store.IsObjectCaseSensitive(instance))
+		Instance:                   instance.ResourceID,
+		Catalog:                    parsercontext.Catalog(storeInstance, instance),
+		CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
+	}, engine, statements, databaseName, defaultSchema, !store.IsObjectCaseSensitive(instance))
 	if err != nil {
 		return nil, err
-	} else if databaseName == "" {
-		var list []base.SchemaResource
-		for _, span := range spans {
-			for sourceColumn := range span.SourceColumns {
-				list = append(list, base.SchemaResource{
-					Database:     sourceColumn.Database,
-					Schema:       sourceColumn.Schema,
-					Table:        sourceColumn.Table,
-					LinkedServer: sourceColumn.Server,
-				})
-			}
-		}
-		return list, nil
 	}
 
 	database, err := storeInstance.GetDatabase(ctx, &store.FindDatabaseMessage{
@@ -92,15 +68,11 @@ func getResourcesForMySQL(
 		DatabaseName: &databaseName,
 	})
 	if err != nil {
-		if httpErr, ok := err.(*echo.HTTPError); ok && httpErr.StatusCode() == echo.ErrNotFound.StatusCode() {
-			return nil, nil
-		}
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to fetch database"))
 	}
 	if database == nil {
 		return nil, nil
 	}
-
 	dbMetadata, err := storeInstance.GetDBSchema(ctx, &store.FindDBSchemaMessage{
 		Workspace:    instance.Workspace,
 		InstanceID:   database.InstanceID,
@@ -113,13 +85,11 @@ func getResourcesForMySQL(
 	var result []base.SchemaResource
 	for _, span := range spans {
 		for sourceColumn := range span.SourceColumns {
-			sr := base.SchemaResource{
-				Database:     sourceColumn.Database,
-				Schema:       sourceColumn.Schema,
-				Table:        sourceColumn.Table,
-				LinkedServer: sourceColumn.Server,
-			}
+			resourceMetadata := dbMetadata
 			if sourceColumn.Database != dbMetadata.GetProto().Name {
+				if !keepOtherDatabases {
+					continue
+				}
 				resourceDB, err := storeInstance.GetDatabase(ctx, &store.FindDatabaseMessage{
 					Workspace:    instance.Workspace,
 					InstanceID:   &instance.ResourceID,
@@ -131,7 +101,7 @@ func getResourcesForMySQL(
 				if resourceDB == nil {
 					continue
 				}
-				resourceDBSchema, err := storeInstance.GetDBSchema(ctx, &store.FindDBSchemaMessage{
+				resourceMetadata, err = storeInstance.GetDBSchema(ctx, &store.FindDBSchemaMessage{
 					Workspace:    instance.Workspace,
 					InstanceID:   resourceDB.InstanceID,
 					DatabaseName: resourceDB.DatabaseName,
@@ -139,221 +109,15 @@ func getResourcesForMySQL(
 				if err != nil {
 					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database schema %v in instance %v", sourceColumn.Database, instance.ResourceID))
 				}
-				if !resourceExists(resourceDBSchema, sr) {
-					continue
-				}
-				result = append(result, sr)
-				continue
 			}
-			if !resourceExists(dbMetadata, sr) {
-				continue
+			resource := sourceColumn
+			resource.Column = ""
+			if resourceExists(resourceMetadata, resource) {
+				result = append(result, resource)
 			}
-			result = append(result, sr)
 		}
 	}
 	return result, nil
-}
-
-func getResourcesForPostgres(
-	ctx context.Context,
-	storeInstance *store.Store,
-	engine storepb.Engine,
-	databaseName string,
-	statement string,
-	instance *store.InstanceMessage,
-	defaultSchema string,
-	getDatabaseMetadataFunc base.GetDatabaseMetadataFunc,
-	listDatabaseNamesFunc base.ListDatabaseNamesFunc,
-	getLinkedDatabaseMetadataFunc base.GetLinkedDatabaseMetadataFunc,
-) ([]base.SchemaResource, error) {
-	statements, err := base.SplitMultiSQL(engine, statement)
-	if err != nil {
-		return nil, err
-	}
-	spans, err := base.GetQuerySpan(ctx, base.GetQuerySpanContext{
-		InstanceID:                    instance.ResourceID,
-		GetDatabaseMetadataFunc:       getDatabaseMetadataFunc,
-		ListDatabaseNamesFunc:         listDatabaseNamesFunc,
-		GetLinkedDatabaseMetadataFunc: getLinkedDatabaseMetadataFunc,
-	}, engine, statements, databaseName, defaultSchema, !store.IsObjectCaseSensitive(instance))
-	if err != nil {
-		return nil, err
-	}
-
-	database, err := storeInstance.GetDatabase(ctx, &store.FindDatabaseMessage{
-		Workspace:    instance.Workspace,
-		InstanceID:   &instance.ResourceID,
-		DatabaseName: &databaseName,
-	})
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to fetch database"))
-	}
-	if database == nil {
-		return nil, nil
-	}
-
-	dbMetadata, err := storeInstance.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    instance.Workspace,
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-	})
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to fetch database schema"))
-	}
-
-	var result []base.SchemaResource
-	for _, span := range spans {
-		for sourceColumn := range span.SourceColumns {
-			sr := base.SchemaResource{
-				Database:     sourceColumn.Database,
-				Schema:       sourceColumn.Schema,
-				Table:        sourceColumn.Table,
-				LinkedServer: sourceColumn.Server,
-			}
-
-			if sourceColumn.Database != dbMetadata.GetProto().Name {
-				continue
-			}
-
-			if !resourceExists(dbMetadata, sr) {
-				continue
-			}
-
-			result = append(result, sr)
-		}
-	}
-
-	return result, nil
-}
-
-func getResourcesForRedshift(
-	ctx context.Context,
-	storeInstance *store.Store,
-	engine storepb.Engine,
-	databaseName string,
-	statement string,
-	instance *store.InstanceMessage,
-	defaultSchema string,
-	getDatabaseMetadataFunc base.GetDatabaseMetadataFunc,
-	listDatabaseNamesFunc base.ListDatabaseNamesFunc,
-	getLinkedDatabaseMetadataFunc base.GetLinkedDatabaseMetadataFunc,
-) ([]base.SchemaResource, error) {
-	statements, err := base.SplitMultiSQL(engine, statement)
-	if err != nil {
-		return nil, err
-	}
-	spans, err := base.GetQuerySpan(ctx, base.GetQuerySpanContext{
-		InstanceID:                    instance.ResourceID,
-		GetDatabaseMetadataFunc:       getDatabaseMetadataFunc,
-		ListDatabaseNamesFunc:         listDatabaseNamesFunc,
-		GetLinkedDatabaseMetadataFunc: getLinkedDatabaseMetadataFunc,
-	}, engine, statements, databaseName, defaultSchema, !store.IsObjectCaseSensitive(instance))
-	if err != nil {
-		return nil, err
-	}
-
-	database, err := storeInstance.GetDatabase(ctx, &store.FindDatabaseMessage{
-		Workspace:    instance.Workspace,
-		InstanceID:   &instance.ResourceID,
-		DatabaseName: &databaseName,
-	})
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to fetch database"))
-	}
-	if database == nil {
-		return nil, nil
-	}
-
-	dbMetadata, err := storeInstance.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    instance.Workspace,
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-	})
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to fetch database schema"))
-	}
-
-	var result []base.SchemaResource
-	for _, span := range spans {
-		for sourceColumn := range span.SourceColumns {
-			sr := base.SchemaResource{
-				Database:     sourceColumn.Database,
-				Schema:       sourceColumn.Schema,
-				Table:        sourceColumn.Table,
-				LinkedServer: sourceColumn.Server,
-			}
-
-			if sourceColumn.Database != dbMetadata.GetProto().Name {
-				continue
-			}
-
-			if !resourceExists(dbMetadata, sr) {
-				continue
-			}
-
-			result = append(result, sr)
-		}
-	}
-
-	return result, nil
-}
-
-func getResourcesForOracle(
-	ctx context.Context,
-	storeInstance *store.Store,
-	engine storepb.Engine,
-	databaseName string,
-	statement string,
-	instance *store.InstanceMessage,
-	getDatabaseMetadataFunc base.GetDatabaseMetadataFunc,
-	listDatabaseNamesFunc base.ListDatabaseNamesFunc,
-	getLinkedDatabaseMetadataFunc base.GetLinkedDatabaseMetadataFunc,
-) ([]base.SchemaResource, error) {
-	return getResourcesForPostgres(ctx, storeInstance, engine, databaseName, statement, instance, databaseName, getDatabaseMetadataFunc, listDatabaseNamesFunc, getLinkedDatabaseMetadataFunc)
-}
-
-func getResourcesForSnowflake(
-	ctx context.Context,
-	storeInstance *store.Store,
-	engine storepb.Engine,
-	databaseName string,
-	statement string,
-	instance *store.InstanceMessage,
-	getDatabaseMetadataFunc base.GetDatabaseMetadataFunc,
-	listDatabaseNamesFunc base.ListDatabaseNamesFunc,
-	getLinkedDatabaseMetadataFunc base.GetLinkedDatabaseMetadataFunc,
-) ([]base.SchemaResource, error) {
-	dataSource := utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_READ_ONLY)
-	adminDataSource := utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_ADMIN)
-	if dataSource == nil {
-		dataSource = adminDataSource
-	}
-	if dataSource == nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find data source for instance: %s", instance.ResourceID))
-	}
-	return getResourcesForPostgres(ctx, storeInstance, engine, databaseName, statement, instance, "PUBLIC", getDatabaseMetadataFunc, listDatabaseNamesFunc, getLinkedDatabaseMetadataFunc)
-}
-
-func getResourcesForMSSQL(
-	ctx context.Context,
-	storeInstance *store.Store,
-	engine storepb.Engine,
-	databaseName string,
-	statement string,
-	instance *store.InstanceMessage,
-	getDatabaseMetadataFunc base.GetDatabaseMetadataFunc,
-	listDatabaseNamesFunc base.ListDatabaseNamesFunc,
-	getLinkedDatabaseMetadataFunc base.GetLinkedDatabaseMetadataFunc,
-) ([]base.SchemaResource, error) {
-	dataSource := utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_READ_ONLY)
-	adminDataSource := utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_ADMIN)
-	if dataSource == nil {
-		dataSource = adminDataSource
-	}
-	if dataSource == nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find data source for instance: %s", instance.ResourceID))
-	}
-	return getResourcesForPostgres(ctx, storeInstance, engine, databaseName, statement, instance, "dbo", getDatabaseMetadataFunc, listDatabaseNamesFunc, getLinkedDatabaseMetadataFunc)
 }
 
 func resourceExists(dbMetadata *model.DatabaseMetadata, resource base.SchemaResource) bool {
@@ -361,14 +125,7 @@ func resourceExists(dbMetadata *model.DatabaseMetadata, resource base.SchemaReso
 	if schema == nil {
 		return false
 	}
-	if schema.GetTable(resource.Table) != nil {
-		return true
-	}
-	if schema.GetView(resource.Table) != nil {
-		return true
-	}
-	if schema.GetMaterializedView(resource.Table) != nil {
-		return true
-	}
-	return false
+	return schema.GetTable(resource.Table) != nil ||
+		schema.View(resource.Table) != nil ||
+		schema.MaterializedView(resource.Table) != nil
 }

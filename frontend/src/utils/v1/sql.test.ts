@@ -15,9 +15,14 @@ vi.mock("@/types", () => ({
 import type { RowValue } from "@/types/proto-es/v1/sql_service_pb";
 import {
   RowValue_TimestampSchema,
+  RowValue_TimestampTZSchema,
   RowValueSchema,
 } from "@/types/proto-es/v1/sql_service_pb";
-import { generateInsertStatementFromRows, rowValueToSQLLiteral } from "./sql";
+import {
+  extractSQLRowValuePlain,
+  generateInsertStatementFromRows,
+  rowValueToSQLLiteral,
+} from "./sql";
 
 const rv = (kind: RowValue["kind"]): RowValue =>
   create(RowValueSchema, { kind });
@@ -90,6 +95,15 @@ describe("rowValueToSQLLiteral", () => {
     ).toBe("'O''Brien'");
   });
 
+  it("keeps double quotes that are part of a string", () => {
+    expect(
+      rowValueToSQLLiteral(
+        rv({ case: "stringValue", value: '"quoted"' }),
+        Engine.MYSQL
+      )
+    ).toBe(`'"quoted"'`);
+  });
+
   it("escapes backslashes only for MySQL-family engines", () => {
     const value = rv({ case: "stringValue", value: "a\\b" });
     // MySQL treats backslash as an escape character → must double it.
@@ -120,6 +134,30 @@ describe("rowValueToSQLLiteral", () => {
     expect(rowValueToSQLLiteral(value, Engine.POSTGRES)).toBe(
       "'2026-04-20 13:56:00'"
     );
+  });
+});
+
+describe("extractSQLRowValuePlain", () => {
+  it.each([
+    [0, "2024-01-02 03:04:05.123000+00"],
+    [19800, "2024-01-02 08:34:05.123000+05:30"],
+    [-12600, "2024-01-01 23:34:05.123000-03:30"],
+    [-18000, "2024-01-01 22:04:05.123000-05"],
+    [-17762, "2024-01-01 22:08:03.123000-04:56:02"],
+  ])("prints a timestamptz at offset %d as %s", (offset, want) => {
+    const seconds = BigInt(Date.UTC(2024, 0, 2, 3, 4, 5) / 1000);
+    const value = rv({
+      case: "timestampTzValue",
+      value: create(RowValue_TimestampTZSchema, {
+        googleTimestamp: create(TimestampSchema, {
+          seconds,
+          nanos: 123_000_000,
+        }),
+        offset,
+        accuracy: 6,
+      }),
+    });
+    expect(extractSQLRowValuePlain(value)).toBe(want);
   });
 });
 
@@ -163,5 +201,39 @@ describe("generateInsertStatementFromRows", () => {
       rows,
     });
     expect(sql).toBe("INSERT INTO `<table_name>` (`id`) VALUES\n  (1);");
+  });
+});
+
+describe("extractSQLRowValuePlain", () => {
+  it.each([
+    '"quoted"',
+    '"',
+    '""',
+    // A JSON column holding a string scalar.
+    '"just a string"',
+  ])("shows the string %s as stored", (value) => {
+    expect(extractSQLRowValuePlain(rv({ case: "stringValue", value }))).toBe(
+      value
+    );
+  });
+
+  it("writes a zoned timestamp with its offset's hours and minutes", () => {
+    const at = (offset: number) =>
+      extractSQLRowValuePlain(
+        rv({
+          case: "timestampTzValue",
+          value: create(RowValue_TimestampTZSchema, {
+            googleTimestamp: create(TimestampSchema, {
+              seconds: BigInt(Date.UTC(2026, 2, 4, 0, 0, 0) / 1000),
+              nanos: 0,
+            }),
+            offset,
+          }),
+        })
+      );
+    expect(at(19800)).toBe("2026-03-04 05:30:00+05:30");
+    expect(at(-12600)).toBe("2026-03-03 20:30:00-03:30");
+    expect(at(28800)).toBe("2026-03-04 08:00:00+08");
+    expect(at(0)).toBe("2026-03-04 00:00:00+00");
   });
 });

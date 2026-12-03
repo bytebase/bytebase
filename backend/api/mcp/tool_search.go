@@ -117,11 +117,11 @@ func (s *Server) formatService(service string) string {
 	unavailable := s.openAPIIndex.GetUnavailableEndpoints(service)
 	switch {
 	case len(endpoints) > 0 && len(unavailable) > 0:
-		return s.formatEndpoints(endpoints, 0) + "## Not available over MCP\n\n" +
+		return s.formatEndpoints(endpoints) + "## Not available over MCP\n\n" +
 			"These exist in Bytebase, but no MCP session can call them, whatever the user's permissions. " +
 			mcpUnavailableWayOut + "\n\n" + formatRefusals(unavailable)
 	case len(endpoints) > 0:
-		return s.formatEndpoints(endpoints, 0)
+		return s.formatEndpoints(endpoints)
 	case len(unavailable) > 0:
 		var sb strings.Builder
 		fmt.Fprintf(&sb, "%s is not available over MCP: no MCP session can call its operations, whatever the user's permissions. %s\n\n",
@@ -214,15 +214,10 @@ func endpointNote(ep *EndpointInfo) string {
 		"so \"not found\" for SEMANTIC_TYPES means only that no custom types are saved.", strings.Join(auth.MCPReadableSettingNames(), ", "))
 }
 
-func (*Server) formatEndpoints(endpoints []*EndpointInfo, limit int) string {
+func (*Server) formatEndpoints(endpoints []*EndpointInfo) string {
 	var sb strings.Builder
 
-	if limit > 0 && len(endpoints) > limit {
-		fmt.Fprintf(&sb, "Showing %d of %d results:\n\n", limit, len(endpoints))
-		endpoints = endpoints[:limit]
-	} else {
-		fmt.Fprintf(&sb, "Found %d endpoints:\n\n", len(endpoints))
-	}
+	fmt.Fprintf(&sb, "Found %d endpoints:\n\n", len(endpoints))
 
 	for i, ep := range endpoints {
 		fmt.Fprintf(&sb, "### %d. %s/%s\n", i+1, ep.Service, ep.Method)

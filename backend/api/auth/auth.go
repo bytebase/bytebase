@@ -514,9 +514,8 @@ func getAuthContext(fullMethod string) (*common.AuthContext, error) {
 // and the MCP OpenAPI index declines to advertise on it — and they must not
 // disagree about which methods an agent is offered.
 //
-// It is a predicate rather than a copy of the serving table: the table lives in
-// backend/api/v1 with the code that evaluates it, and
-// TestLintRefusedClassesMatchTheServingTable holds this function against it, so
+// It is a predicate rather than a copy of the serving table, mcpServingClasses,
+// and TestLintRefusedClassesMatchTheServingTable holds it against that table, so
 // adding a ceiling mode that serves a class cannot leave this stale.
 //
 // UNSPECIFIED counts as refused. The gate refuses an unclassified method, and
@@ -530,19 +529,12 @@ func MCPClassIsRefused(class v1pb.MCPMethodClass) bool {
 	}
 }
 
-// MCPMethodClassOfProcedure resolves the MCP classification for a connect
-// procedure path such as "/bytebase.v1.AuthService/Login". Callers that only
-// decide what to ADVERTISE may treat an error as "not classified"; the
-// enforcement path must not — it reads the class off the AuthContext, which
-// fails the request outright when the annotation cannot be resolved.
-func MCPMethodClassOfProcedure(procedure string) (v1pb.MCPMethodClass, error) {
-	class, _, err := MCPAnnotationsOfProcedure(procedure)
-	return class, err
-}
-
-// MCPAnnotationsOfProcedure resolves both MCP annotations of a procedure, its
-// class and its recorded denial reason, under the same caveat as
-// MCPMethodClassOfProcedure.
+// MCPAnnotationsOfProcedure resolves both MCP annotations of a connect
+// procedure path such as "/bytebase.v1.AuthService/Login": its class and its
+// recorded denial reason. Callers that only decide what to ADVERTISE may treat
+// an error as "not classified"; the enforcement path must not — it reads the
+// class off the AuthContext, which fails the request outright when the
+// annotation cannot be resolved.
 func MCPAnnotationsOfProcedure(procedure string) (v1pb.MCPMethodClass, v1pb.MCPDenialReason, error) {
 	unresolved := func(err error) (v1pb.MCPMethodClass, v1pb.MCPDenialReason, error) {
 		return v1pb.MCPMethodClass_MCP_METHOD_CLASS_UNSPECIFIED, v1pb.MCPDenialReason_MCP_DENIAL_REASON_UNSPECIFIED, err

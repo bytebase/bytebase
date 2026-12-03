@@ -5,7 +5,10 @@ import (
 	"testing"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/testing/protocmp"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -102,13 +105,13 @@ func TestDiffMetadataPreservesSRIDInvisible(t *testing.T) {
 	}
 
 	// The v1->store conversion the handler performs must retain SRID + INVISIBLE.
-	storeSource := convertV1DatabaseMetadata(mkV1("old"))
+	storeSource := convertV1DatabaseMetadata(nil, mkV1("old"))
 	cols := storeSource.Schemas[0].Tables[0].Columns
 	require.NotNil(t, cols[1].Srid)
 	require.Equal(t, uint32(4326), *cols[1].Srid)
 	require.True(t, cols[2].IsInvisible)
 
-	storeTarget := convertV1DatabaseMetadata(mkV1("new"))
+	storeTarget := convertV1DatabaseMetadata(nil, mkV1("new"))
 
 	source := model.NewDatabaseMetadata(storeSource, nil, nil, storepb.Engine_MYSQL, true)
 	target := model.NewDatabaseMetadata(storeTarget, nil, nil, storepb.Engine_MYSQL, true)
@@ -122,9 +125,124 @@ func TestDiffMetadataPreservesSRIDInvisible(t *testing.T) {
 
 	// Sanity: an identical source/target yields no diff at all — the SRID/INVISIBLE columns
 	// are stable under the v1<->store conversion (no phantom churn).
-	same := model.NewDatabaseMetadata(convertV1DatabaseMetadata(mkV1("same")), nil, nil, storepb.Engine_MYSQL, true)
+	same := model.NewDatabaseMetadata(convertV1DatabaseMetadata(nil, mkV1("same")), nil, nil, storepb.Engine_MYSQL, true)
 	sameDiff, err := schema.DiffMigration(storepb.Engine_MYSQL, same,
-		model.NewDatabaseMetadata(convertV1DatabaseMetadata(mkV1("same")), nil, nil, storepb.Engine_MYSQL, true))
+		model.NewDatabaseMetadata(convertV1DatabaseMetadata(nil, mkV1("same")), nil, nil, storepb.Engine_MYSQL, true))
 	require.NoError(t, err)
 	require.Empty(t, strings.TrimSpace(sameDiff), "identical metadata must self-diff empty")
+}
+
+// TestConvertDatabaseMetadataRoundTrip fails when the store metadata gains a
+// field anywhere under DatabaseSchemaMetadata that the v1 API does not carry,
+// or an enum value the converters do not map. The stored metadata supplies the
+// name and public synonyms, as it does in DiffMetadata.
+func TestConvertDatabaseMetadataRoundTrip(t *testing.T) {
+	t.Parallel()
+	for enumIndex := 0; ; enumIndex++ {
+		in := &metadatapb.DatabaseSchemaMetadata{}
+		moreEnumValues := fillAllFields(in.ProtoReflect(), enumIndex, map[protoreflect.FullName]bool{})
+		out := convertV1DatabaseMetadata(in, convertStoreDatabaseMetadata(in, nil, 0))
+		require.Empty(t, cmp.Diff(in, out, protocmp.Transform()), "enum value index %d", enumIndex)
+		if !moreEnumValues {
+			break
+		}
+	}
+}
+
+// TestConvertV1DatabaseMetadataRoundTrip fails when the v1 API gains a field
+// anywhere under DatabaseMetadata that the store metadata does not keep. The
+// ignored fields are the resource name, which the stored metadata supplies, and
+// the deprecated spatial fields no engine stores.
+func TestConvertV1DatabaseMetadataRoundTrip(t *testing.T) {
+	t.Parallel()
+	for enumIndex := 0; ; enumIndex++ {
+		in := &v1pb.DatabaseMetadata{}
+		moreEnumValues := fillAllFields(in.ProtoReflect(), enumIndex, map[protoreflect.FullName]bool{})
+		out := convertStoreDatabaseMetadata(convertV1DatabaseMetadata(nil, in), nil, 0)
+		require.Empty(t, cmp.Diff(in, out, protocmp.Transform(),
+			protocmp.IgnoreFields(&v1pb.DatabaseMetadata{}, "name"),
+			protocmp.IgnoreFields(&v1pb.DimensionalConfig{}, "srid", "constraints"),
+		), "enum value index %d", enumIndex)
+		if !moreEnumValues {
+			break
+		}
+	}
+}
+
+func TestConvertSubpartitionTemplateRoundTrip(t *testing.T) {
+	t.Parallel()
+	in := &metadatapb.TablePartitionMetadata{
+		Name:       "p0",
+		Type:       metadatapb.TablePartitionMetadata_RANGE,
+		Expression: "id",
+		Value:      "100",
+		SubpartitionTemplate: []*metadatapb.TablePartitionMetadata{
+			{Name: "sp0", Type: metadatapb.TablePartitionMetadata_HASH, Expression: "id"},
+			{Name: "sp1", Type: metadatapb.TablePartitionMetadata_HASH, Expression: "id"},
+		},
+	}
+	v1Partition := convertStoreTablePartitionMetadata(in)
+	require.Len(t, v1Partition.TemplateSubpartitions, 2)
+	require.Equal(t, "sp1", v1Partition.TemplateSubpartitions[1].Name)
+	require.Empty(t, cmp.Diff(in, convertV1TablePartitionMetadata(v1Partition), protocmp.Transform()))
+}
+
+// fillAllFields sets every field of m to a non-zero value, except that an enum
+// takes its value at enumIndex, or its last value past the end. A message field
+// gets one element filled the same way, but one empty element when its type is
+// already being filled further up, such as a partition's subpartitions, so the
+// recursion ends. It reports whether some enum has a value past enumIndex.
+func fillAllFields(m protoreflect.Message, enumIndex int, ancestors map[protoreflect.FullName]bool) bool {
+	ancestors[m.Descriptor().FullName()] = true
+	defer delete(ancestors, m.Descriptor().FullName())
+	moreEnumValues := false
+	fields := m.Descriptor().Fields()
+	for i := range fields.Len() {
+		fd := fields.Get(i)
+		if fd.IsMap() {
+			if fd.MapKey().Kind() != protoreflect.StringKind || fd.MapValue().Kind() != protoreflect.StringKind {
+				panic("fillAllFields: unhandled map " + string(fd.FullName()))
+			}
+			m.Mutable(fd).Map().Set(protoreflect.ValueOfString("key").MapKey(), protoreflect.ValueOfString(string(fd.Name())))
+			continue
+		}
+		var v protoreflect.Value
+		switch fd.Kind() {
+		case protoreflect.StringKind:
+			v = protoreflect.ValueOfString(string(fd.Name()))
+		case protoreflect.BoolKind:
+			v = protoreflect.ValueOfBool(true)
+		case protoreflect.Int32Kind:
+			v = protoreflect.ValueOfInt32(int32(fd.Number()))
+		case protoreflect.Int64Kind:
+			v = protoreflect.ValueOfInt64(int64(fd.Number()))
+		case protoreflect.Uint32Kind:
+			v = protoreflect.ValueOfUint32(uint32(fd.Number()))
+		case protoreflect.DoubleKind:
+			v = protoreflect.ValueOfFloat64(float64(fd.Number()))
+		case protoreflect.EnumKind:
+			values := fd.Enum().Values()
+			v = protoreflect.ValueOfEnum(values.Get(min(enumIndex, values.Len()-1)).Number())
+			moreEnumValues = moreEnumValues || enumIndex < values.Len()-1
+		case protoreflect.MessageKind:
+			var sub protoreflect.Message
+			if fd.IsList() {
+				sub = m.NewField(fd).List().NewElement().Message()
+			} else {
+				sub = m.NewField(fd).Message()
+			}
+			if !ancestors[fd.Message().FullName()] {
+				moreEnumValues = fillAllFields(sub, enumIndex, ancestors) || moreEnumValues
+			}
+			v = protoreflect.ValueOfMessage(sub)
+		default:
+			panic("fillAllFields: unhandled kind " + fd.Kind().String() + " of " + string(fd.FullName()))
+		}
+		if fd.IsList() {
+			m.Mutable(fd).List().Append(v)
+		} else {
+			m.Set(fd, v)
+		}
+	}
+	return moreEnumValues
 }

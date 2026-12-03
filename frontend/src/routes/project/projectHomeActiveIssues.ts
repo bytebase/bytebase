@@ -55,5 +55,10 @@ export function selectActiveProjectIssues({
     }
   }
 
-  return [...issues.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  return [...issues.values()].sort((a, b) => {
+    if (a.relation !== b.relation) {
+      return a.relation === "review" ? -1 : 1;
+    }
+    return b.updatedAt - a.updatedAt;
+  });
 }

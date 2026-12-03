@@ -15,7 +15,7 @@ export function useAlgorithm(
   editStatus: EditStatusContext,
   callbacks: {
     clearTabs: () => void;
-    rebuildTree: (openFirstChild: boolean) => void;
+    rebuildTree: () => void;
   }
 ) {
   const rebuildMetadataEdit = useCallback(
@@ -42,7 +42,7 @@ export function useAlgorithm(
           callbacks.clearTabs();
         }
         if (resets.includes("tree")) {
-          callbacks.rebuildTree(resets.includes("tabs"));
+          callbacks.rebuildTree();
         }
       }, 0);
     },

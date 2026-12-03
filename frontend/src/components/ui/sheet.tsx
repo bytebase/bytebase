@@ -12,7 +12,7 @@ import {
 } from "./layer";
 
 // ---- Root ----
-// A side sheet is a Dialog whose Popup is pinned to the right edge of the
+// A side sheet is a Dialog whose Popup is pinned to an edge of the
 // viewport. We reuse Base UI's Dialog primitive for focus trap, Escape key,
 // outside-click dismissal, and ARIA wiring — a sheet is semantically a dialog,
 // just with a different layout.
@@ -53,14 +53,20 @@ function SheetOverlay({
 // legitimate size is needed so all consumers stay aligned.
 const sheetContentVariants = cva(
   cn(
-    "fixed inset-y-0 right-0 flex h-full flex-col bg-background shadow-lg",
+    "fixed inset-y-0 flex h-full flex-col bg-background shadow-lg",
     "max-w-[100vw] outline-hidden",
-    "data-[starting-style]:translate-x-full data-[ending-style]:translate-x-full",
     "transition-transform duration-200 ease-out"
   ),
   {
     variants: {
+      side: {
+        right:
+          "right-0 data-[starting-style]:translate-x-full data-[ending-style]:translate-x-full",
+        left: "left-0 data-[starting-style]:-translate-x-full data-[ending-style]:-translate-x-full",
+      },
       width: {
+        navigation: "w-52",
+        "navigation-wide": "w-[80vw]",
         narrow: "w-[24rem]",
         panel: "w-[31.25rem]",
         medium: "w-[40rem]",
@@ -80,6 +86,7 @@ const sheetContentVariants = cva(
       },
     },
     defaultVariants: {
+      side: "right",
       width: "standard",
     },
   }
@@ -87,24 +94,31 @@ const sheetContentVariants = cva(
 
 interface SheetContentProps
   extends ComponentProps<typeof BaseDialog.Popup>,
-    VariantProps<typeof sheetContentVariants> {}
+    VariantProps<typeof sheetContentVariants> {
+  keepMounted?: boolean;
+}
 
 function SheetContent({
   className,
   children,
   width,
+  side,
+  keepMounted,
   ref,
   ...props
 }: SheetContentProps) {
   usePreserveHigherLayerAccess("overlay");
 
   return (
-    <BaseDialog.Portal container={getLayerRoot("overlay")}>
+    <BaseDialog.Portal
+      container={getLayerRoot("overlay")}
+      keepMounted={keepMounted}
+    >
       <SheetOverlay />
       <BaseDialog.Popup
         ref={ref}
         className={cn(
-          sheetContentVariants({ width }),
+          sheetContentVariants({ width, side }),
           LAYER_SURFACE_CLASS,
           className
         )}

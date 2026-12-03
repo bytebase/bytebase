@@ -16,27 +16,30 @@ import {
   LOCAL_TLS_POSTURE_TLS,
 } from "./tls";
 
-export type ConnectionStringEngine =
-  | Engine.MYSQL
-  | Engine.POSTGRES
-  | Engine.MSSQL
-  | Engine.ORACLE
-  | Engine.MARIADB
-  | Engine.TIDB
-  | Engine.OCEANBASE
-  | Engine.STARROCKS
-  | Engine.DORIS
-  | Engine.COCKROACHDB
-  | Engine.REDSHIFT
-  | Engine.MONGODB
-  | Engine.REDIS
-  | Engine.CASSANDRA
-  | Engine.ELASTICSEARCH
-  | Engine.CLICKHOUSE
-  | Engine.SNOWFLAKE
-  | Engine.TRINO
-  | Engine.HIVE
-  | Engine.DATABRICKS;
+const CONNECTION_STRING_ENGINES = [
+  Engine.MYSQL,
+  Engine.POSTGRES,
+  Engine.MSSQL,
+  Engine.ORACLE,
+  Engine.MARIADB,
+  Engine.TIDB,
+  Engine.OCEANBASE,
+  Engine.STARROCKS,
+  Engine.DORIS,
+  Engine.COCKROACHDB,
+  Engine.REDSHIFT,
+  Engine.MONGODB,
+  Engine.REDIS,
+  Engine.CASSANDRA,
+  Engine.ELASTICSEARCH,
+  Engine.CLICKHOUSE,
+  Engine.SNOWFLAKE,
+  Engine.TRINO,
+  Engine.HIVE,
+  Engine.DATABRICKS,
+] as const;
+
+export type ConnectionStringEngine = (typeof CONNECTION_STRING_ENGINES)[number];
 
 export type ParsedAddress = {
   host: string;
@@ -69,29 +72,6 @@ export type ParsedConnectionString = {
   token?: string;
 };
 
-const CONNECTION_STRING_ENGINES = new Set<Engine>([
-  Engine.MYSQL,
-  Engine.POSTGRES,
-  Engine.MSSQL,
-  Engine.ORACLE,
-  Engine.MARIADB,
-  Engine.TIDB,
-  Engine.OCEANBASE,
-  Engine.STARROCKS,
-  Engine.DORIS,
-  Engine.COCKROACHDB,
-  Engine.REDSHIFT,
-  Engine.MONGODB,
-  Engine.REDIS,
-  Engine.CASSANDRA,
-  Engine.ELASTICSEARCH,
-  Engine.CLICKHOUSE,
-  Engine.SNOWFLAKE,
-  Engine.TRINO,
-  Engine.HIVE,
-  Engine.DATABRICKS,
-]);
-
 // Cloud consoles copy template tokens in place of real secrets (e.g. Azure
 // `{your_password}`, Supabase `[YOUR-PASSWORD]`, MongoDB `<db_password>`,
 // CockroachDB `<ENTER-SQL-USER-PASSWORD>`, Databricks `<personal-access-token>`,
@@ -104,7 +84,7 @@ const SCHEME_PREFIX_PATTERN = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\//;
 export function supportsConnectionString(
   engine: Engine
 ): engine is ConnectionStringEngine {
-  return CONNECTION_STRING_ENGINES.has(engine);
+  return CONNECTION_STRING_ENGINES.some((e) => e === engine);
 }
 
 const decodePercent = (value: string): string => {
@@ -723,7 +703,8 @@ function parseMysqlTls(query: Map<string, string>): ParsedTls | undefined {
 
 function parseMysqlFamilyConnectionString(
   raw: string,
-  { schemes, defaultPort }: { schemes: string[]; defaultPort: string }
+  engine: Engine,
+  schemes: string[]
 ): ParsedConnectionString | undefined {
   const unwrapped = stripSurroundingQuotes(raw.trim());
   const schemeMatch = unwrapped.match(SCHEME_PREFIX_PATTERN);
@@ -734,7 +715,7 @@ function parseMysqlFamilyConnectionString(
   if (!uri || !uri.host || uri.path.includes("/")) return undefined;
   return {
     host: uri.host,
-    port: uri.port ?? defaultPort,
+    port: uri.port ?? defaultPortForEngine(engine),
     username: uri.username || undefined,
     password: normalizePassword(uri.password),
     tls: parseMysqlTls(uri.query),
@@ -1860,35 +1841,29 @@ export function parseConnectionString(
 ): ParsedConnectionString | undefined {
   switch (engine) {
     case Engine.MYSQL:
-      return parseMysqlFamilyConnectionString(value, {
-        schemes: ["mysql"],
-        defaultPort: "3306",
-      });
+      return parseMysqlFamilyConnectionString(value, engine, ["mysql"]);
     case Engine.MARIADB:
-      return parseMysqlFamilyConnectionString(value, {
-        schemes: ["mariadb", "mysql"],
-        defaultPort: "3306",
-      });
+      return parseMysqlFamilyConnectionString(value, engine, [
+        "mariadb",
+        "mysql",
+      ]);
     case Engine.TIDB:
-      return parseMysqlFamilyConnectionString(value, {
-        schemes: ["mysql", "tidb"],
-        defaultPort: "4000",
-      });
+      return parseMysqlFamilyConnectionString(value, engine, ["mysql", "tidb"]);
     case Engine.OCEANBASE:
-      return parseMysqlFamilyConnectionString(value, {
-        schemes: ["mysql", "oceanbase"],
-        defaultPort: "2883",
-      });
+      return parseMysqlFamilyConnectionString(value, engine, [
+        "mysql",
+        "oceanbase",
+      ]);
     case Engine.STARROCKS:
-      return parseMysqlFamilyConnectionString(value, {
-        schemes: ["starrocks", "mysql"],
-        defaultPort: "9030",
-      });
+      return parseMysqlFamilyConnectionString(value, engine, [
+        "starrocks",
+        "mysql",
+      ]);
     case Engine.DORIS:
-      return parseMysqlFamilyConnectionString(value, {
-        schemes: ["doris", "mysql"],
-        defaultPort: "9030",
-      });
+      return parseMysqlFamilyConnectionString(value, engine, [
+        "doris",
+        "mysql",
+      ]);
     case Engine.POSTGRES: {
       const isNeon = vendor === Vendor.NEON;
       return parsePostgresFamilyConnectionString(value, {

@@ -20,6 +20,8 @@ var (
 	sharedTargetPg = startOnce(GetPgContainer)
 	sharedTLSPg    = startOnce(getTLSPgContainer)
 
+	sharedLowerCaseMySQL = startOnce(getLowerCaseMySQLContainer)
+
 	startedMu sync.Mutex
 	started   []*Container
 
@@ -81,6 +83,10 @@ func SharedTargetPgContainer(t testing.TB) *Container { return shared(t, sharedT
 // SharedTLSPgContainer is SharedPgContainer for the TLS-enabled PostgreSQL that
 // tests reach with sslmode=verify-full and GetTLSCAPath.
 func SharedTLSPgContainer(t testing.TB) *Container { return shared(t, sharedTLSPg) }
+
+// SharedLowerCaseMySQLContainer is a MySQL started with lower_case_table_names=1,
+// which can only be set when the server initializes.
+func SharedLowerCaseMySQLContainer(t testing.TB) *Container { return shared(t, sharedLowerCaseMySQL) }
 
 // NewPgDatabase creates an empty database for the test on the shared
 // PostgreSQL container and returns its name with a superuser handle to it.

@@ -1,7 +1,8 @@
 import type { ReactElement } from "react";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -19,10 +20,6 @@ vi.mock("react-i18next", () => ({
 
 vi.mock("@/modules/sql-editor/store", () => ({
   useSQLEditorStore: mocks.useSQLEditorStore,
-}));
-
-vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
 let TabItem: typeof import("./TabItem").TabItem;
@@ -58,6 +55,45 @@ beforeEach(async () => {
 });
 
 describe("TabItem", () => {
+  test("Escape dismisses the navigation drawer while a tab tooltip is open", async () => {
+    function Navigation() {
+      const [open, setOpen] = useState(true);
+      return (
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetContent keepMounted>
+            <SheetTitle>Navigation</SheetTitle>
+            <TabItem tab="SAVED_QUERY" onClick={() => {}} />
+          </SheetContent>
+        </Sheet>
+      );
+    }
+
+    const { render, unmount } = renderIntoContainer(<Navigation />);
+    try {
+      await act(async () => render());
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      const button = dialog.querySelector<HTMLButtonElement>("button")!;
+      await act(async () => button.focus());
+      await vi.waitFor(() =>
+        expect(button.parentElement?.hasAttribute("data-popup-open")).toBe(true)
+      );
+
+      await act(async () => {
+        button.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+
+      await vi.waitFor(() => expect(dialog.hasAttribute("data-open")).toBe(false));
+    } finally {
+      unmount();
+    }
+  });
+
   test("renders label for SAVED_QUERY tab", () => {
     const { container, render, unmount } = renderIntoContainer(
       <TabItem tab="SAVED_QUERY" onClick={() => {}} />

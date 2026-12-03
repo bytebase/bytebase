@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -679,6 +680,34 @@ func getDatabaseMetadataFilter(filter string) (*metadataFilter, error) {
 	return metaFilter, nil
 }
 
+// getOrSyncDBSchema returns the stored schema of the database, synced first if
+// there is none. Errors call the database name.
+func (s *DatabaseService) getOrSyncDBSchema(ctx context.Context, database *store.DatabaseMessage, name string) (*model.DatabaseMetadata, error) {
+	find := &store.FindDBSchemaMessage{
+		Workspace:    common.GetWorkspaceIDFromContext(ctx),
+		InstanceID:   database.InstanceID,
+		DatabaseName: database.DatabaseName,
+	}
+	dbMetadata, err := s.store.GetDBSchema(ctx, find)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+	}
+	if dbMetadata != nil {
+		return dbMetadata, nil
+	}
+	if err := s.schemaSyncer.SyncDatabaseSchema(ctx, database); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to sync database schema for database %q, error %v", name, err))
+	}
+	dbMetadata, err = s.store.GetDBSchema(ctx, find)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+	}
+	if dbMetadata == nil {
+		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database schema %q not found", name))
+	}
+	return dbMetadata, nil
+}
+
 // GetDatabaseMetadata gets the metadata of a database.
 func (s *DatabaseService) GetDatabaseMetadata(ctx context.Context, req *connect.Request[v1pb.GetDatabaseMetadataRequest]) (*connect.Response[v1pb.DatabaseMetadata], error) {
 	projectID, instanceID, databaseID, err := common.GetDatabaseResourceNameWithSuffix(req.Msg.Name, common.MetadataSuffix)
@@ -692,30 +721,9 @@ func (s *DatabaseService) GetDatabaseMetadata(ctx context.Context, req *connect.
 	if database == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", req.Msg.Name))
 	}
-	dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    common.GetWorkspaceIDFromContext(ctx),
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-	})
+	dbMetadata, err := s.getOrSyncDBSchema(ctx, database, req.Msg.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("%v", err.Error()))
-	}
-	if dbMetadata == nil {
-		if err := s.schemaSyncer.SyncDatabaseSchema(ctx, database); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to sync database schema for database %q, error %v", req.Msg.Name, err))
-		}
-		newDBSchema, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-			Workspace:    common.GetWorkspaceIDFromContext(ctx),
-			InstanceID:   database.InstanceID,
-			DatabaseName: database.DatabaseName,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("%v", err.Error()))
-		}
-		if newDBSchema == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database schema %q not found", req.Msg.Name))
-		}
-		dbMetadata = newDBSchema
+		return nil, err
 	}
 
 	filter, err := getDatabaseMetadataFilter(req.Msg.Filter)
@@ -741,30 +749,9 @@ func (s *DatabaseService) GetDatabaseSchema(ctx context.Context, req *connect.Re
 	if database == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", databaseID))
 	}
-	dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    common.GetWorkspaceIDFromContext(ctx),
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-	})
+	dbMetadata, err := s.getOrSyncDBSchema(ctx, database, databaseID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("%v", err.Error()))
-	}
-	if dbMetadata == nil {
-		if err := s.schemaSyncer.SyncDatabaseSchema(ctx, database); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to sync database schema for database %q, error %v", databaseID, err))
-		}
-		newDBSchema, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-			Workspace:    common.GetWorkspaceIDFromContext(ctx),
-			InstanceID:   database.InstanceID,
-			DatabaseName: database.DatabaseName,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("%v", err.Error()))
-		}
-		if newDBSchema == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database schema %q not found", databaseID))
-		}
-		dbMetadata = newDBSchema
+		return nil, err
 	}
 	schemaString := string(dbMetadata.GetRawDump())
 	return connect.NewResponse(&v1pb.DatabaseSchema{Schema: schemaString}), nil
@@ -784,30 +771,9 @@ func (s *DatabaseService) GetDatabaseSDLSchema(ctx context.Context, req *connect
 	if database == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", databaseID))
 	}
-	dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    common.GetWorkspaceIDFromContext(ctx),
-		InstanceID:   instanceID,
-		DatabaseName: databaseID,
-	})
+	dbMetadata, err := s.getOrSyncDBSchema(ctx, database, databaseID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("%v", err.Error()))
-	}
-	if dbMetadata == nil {
-		if err := s.schemaSyncer.SyncDatabaseSchema(ctx, database); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to sync database schema for database %q, error %v", databaseID, err))
-		}
-		newDBSchema, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-			Workspace:    common.GetWorkspaceIDFromContext(ctx),
-			InstanceID:   database.InstanceID,
-			DatabaseName: database.DatabaseName,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("%v", err.Error()))
-		}
-		if newDBSchema == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database schema %q not found", databaseID))
-		}
-		dbMetadata = newDBSchema
+		return nil, err
 	}
 
 	metadata := dbMetadata.GetProto()
@@ -840,25 +806,15 @@ func (s *DatabaseService) DiffSchema(ctx context.Context, req *connect.Request[v
 		return nil, err
 	}
 
-	engine, err := s.getParserEngine(ctx, req.Msg)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get parser engine"))
-	}
-
-	// The SDL gate must key off the instance's REAL engine, not the parser engine:
-	// getParserEngine aliases MARIADB and OCEANBASE to MYSQL, which would otherwise route
-	// their raw-schema DiffSchema through the omni MySQL SDL path (canonicalizing MariaDB as
-	// MySQL 8.0 and emitting utf8mb4_0900_ai_ci, which MariaDB lacks). The downstream diff
-	// paths still take the parser engine.
-	rawEngine, err := s.getRawEngine(ctx, req.Msg)
+	instance, err := s.getDiffSchemaInstance(ctx, req.Msg)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get engine"))
 	}
 
 	// PG/CockroachDB/MySQL raw schema text still needs the omni SDL diff path. Metadata
 	// targets such as changelogs use schema.DiffMigration's metadata path.
-	if shouldDiffSchemaViaSDL(rawEngine, req.Msg) {
-		migrationSQL, err := s.diffSchemaViaSDL(ctx, req.Msg, engine)
+	if shouldDiffSchemaViaSDL(instance.Metadata.GetEngine(), req.Msg) {
+		migrationSQL, err := s.diffSchemaViaSDL(ctx, req.Msg, instance)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to compute schema diff"))
 		}
@@ -874,7 +830,7 @@ func (s *DatabaseService) DiffSchema(ctx context.Context, req *connect.Request[v
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get target schema"))
 	}
-	migrationSQL, err := schema.DiffMigration(metadataDiffEngine(rawEngine, engine), sourceDBSchema, targetDBSchema)
+	migrationSQL, err := schema.DiffMigration(instance.Metadata.GetEngine(), sourceDBSchema, targetDBSchema)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to compute schema diff"))
 	}
@@ -919,7 +875,7 @@ func (s *DatabaseService) DiffMetadata(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("schema not found for database %q; sync the database first", request.Name))
 	}
 
-	storeTargetMetadata := convertV1DatabaseMetadata(request.TargetMetadata)
+	storeTargetMetadata := convertV1DatabaseMetadata(sourceDBSchema.GetProto(), request.TargetMetadata)
 	targetDBSchema := model.NewDatabaseMetadata(storeTargetMetadata, nil, nil, engine, store.IsObjectCaseSensitive(instance))
 
 	migrationSQL, err := schema.DiffMigration(engine, sourceDBSchema, targetDBSchema)
@@ -989,22 +945,9 @@ func (s *DatabaseService) getDiffSchemaDatabase(ctx context.Context, name string
 	return database, nil
 }
 
-// metadataDiffEngine is the engine a metadata diff registers under. MariaDB and
-// OceanBase parse as MySQL but register their diff under their own engines, where
-// each engine's own omni catalog renders it; MySQL's runs on omni's MySQL catalog.
-func metadataDiffEngine(rawEngine, parserEngine storepb.Engine) storepb.Engine {
-	if rawEngine == storepb.Engine_MARIADB || rawEngine == storepb.Engine_OCEANBASE {
-		return rawEngine
-	}
-	return parserEngine
-}
-
-// shouldDiffSchemaViaSDL reports whether a raw-schema-text DiffSchema target should take the
-// omni SDL diff path. engine MUST be the instance's real engine (not the parser-aliased one):
-// the SDL path is gated on common.EngineSupportSDLExport — the same gate GetDatabaseSDLSchema
-// uses — so MARIADB and OCEANBASE (which alias to MYSQL for parsing) are excluded from every
-// SDL path, as this PR intends. Only a raw schema-text target (detected by oneof presence)
-// uses SDL; changelog targets fall through to the metadata diff.
+// shouldDiffSchemaViaSDL reports whether a raw-schema-text DiffSchema target, detected by
+// oneof presence, should take the omni SDL diff path, which only engines that export SDL
+// have. Changelog targets fall through to the metadata diff.
 func shouldDiffSchemaViaSDL(engine storepb.Engine, req *v1pb.DiffSchemaRequest) bool {
 	if !common.EngineSupportSDLExport(engine) {
 		return false
@@ -1013,145 +956,63 @@ func shouldDiffSchemaViaSDL(engine storepb.Engine, req *v1pb.DiffSchemaRequest) 
 	return ok
 }
 
-// diffSchemaViaSDL handles PG/CockroachDB/MySQL DiffSchema using omni SDL diff.
-func (s *DatabaseService) diffSchemaViaSDL(ctx context.Context, req *v1pb.DiffSchemaRequest, engine storepb.Engine) (string, error) {
+// diffSchemaViaSDL diffs against the request's schema text, where an empty text is an
+// empty schema. MySQL rejects a server older than 8.0.
+func (s *DatabaseService) diffSchemaViaSDL(ctx context.Context, req *v1pb.DiffSchemaRequest, instance *store.InstanceMessage) (string, error) {
 	sourceMetadata, err := s.getSourceDBMetadata(ctx, req)
 	if err != nil {
 		return "", err
 	}
+	engine := instance.Metadata.GetEngine()
 	sourceSDL, err := schema.MetadataToSDL(engine, sourceMetadata)
 	if err != nil {
 		return "", errors.Wrap(err, "failed to generate source SDL")
 	}
+	return schema.DiffSDLMigration(engine, sourceSDL, req.GetSchema(), instance.Metadata.GetVersion())
+}
 
-	// MySQL rejects an SDL diff for a server older than 8.0. Best-effort: with no
-	// version known the diff proceeds.
-	engineVersion := s.diffSchemaEngineVersion(ctx, req)
-
-	targetSDL, err := s.resolveDiffSchemaTargetSDL(ctx, req, engine)
+// getChangelogMetadata returns the schema a changelog recorded, or the
+// database's current one if it recorded none.
+func (s *DatabaseService) getChangelogMetadata(ctx context.Context, name string) (*model.DatabaseMetadata, error) {
+	projectID, instanceID, databaseID, changelogID, err := common.GetDatabaseChangelogResourceName(name)
 	if err != nil {
-		return "", err
-	}
-
-	return schema.DiffSDLMigration(engine, sourceSDL, targetSDL, engineVersion)
-}
-
-// resolveDiffSchemaTargetSDL resolves the target schema text for the SDL diff path.
-// The schema-text target is detected by ONEOF PRESENCE, not string emptiness: an
-// intentionally empty schema text is a legal target meaning "empty schema", so the
-// diff previews dropping every object. Changelog targets convert their metadata to SDL.
-func (s *DatabaseService) resolveDiffSchemaTargetSDL(ctx context.Context, req *v1pb.DiffSchemaRequest, engine storepb.Engine) (string, error) {
-	switch target := req.GetTarget().(type) {
-	case *v1pb.DiffSchemaRequest_Schema:
-		// Schema text from GetDatabaseSchema (raw dump) — passed directly;
-		// PostgreSQL's SDL diff also loads a raw dump.
-		return target.Schema, nil
-	case *v1pb.DiffSchemaRequest_Changelog:
-		targetMetadata, err := s.getSourceDBMetadata(ctx, &v1pb.DiffSchemaRequest{Name: target.Changelog})
-		if err != nil {
-			return "", errors.Wrap(err, "failed to resolve target changelog")
-		}
-		targetSDL, err := schema.MetadataToSDL(engine, targetMetadata)
-		if err != nil {
-			return "", errors.Wrap(err, "failed to generate target SDL")
-		}
-		return targetSDL, nil
-	default:
-		return "", errors.Errorf("target must be either schema text or changelog")
-	}
-}
-
-// diffSchemaEngineVersion resolves the synced server version for the DiffSchema request's
-// instance. It is best-effort: any lookup failure returns "" so the diff falls back to the
-// engine's default stored form (and non-MySQL engines ignore the version regardless).
-func (s *DatabaseService) diffSchemaEngineVersion(ctx context.Context, req *v1pb.DiffSchemaRequest) string {
-	var projectID *string
-	var instanceID string
-	var err error
-	if strings.Contains(req.Name, common.ChangelogPrefix) {
-		projectID, instanceID, _, _, err = common.GetDatabaseChangelogResourceName(req.Name)
-		if err != nil {
-			return ""
-		}
-	} else {
-		projectID, instanceID, _, err = common.GetDatabaseResourceName(req.Name)
-		if err != nil {
-			return ""
-		}
+		return nil, err
 	}
 	instance, err := s.getInstanceForDatabaseResource(ctx, projectID, instanceID)
-	if err != nil || instance == nil {
-		return ""
-	}
-	return instance.Metadata.GetVersion()
-}
-
-func (s *DatabaseService) getSourceDBMetadata(ctx context.Context, request *v1pb.DiffSchemaRequest) (*model.DatabaseMetadata, error) {
-	if strings.Contains(request.Name, common.ChangelogPrefix) {
-		projectID, instanceID, databaseID, changelogID, err := common.GetDatabaseChangelogResourceName(request.Name)
-		if err != nil {
-			return nil, err
-		}
-		instance, err := s.getInstanceForDatabaseResource(ctx, projectID, instanceID)
-		if err != nil {
-			return nil, err
-		}
-
-		changelog, err := s.store.GetChangelog(ctx, &store.FindChangelogMessage{
-			InstanceID:   instanceID,
-			DatabaseName: &databaseID,
-			ResourceID:   &changelogID,
-		})
-		if err != nil {
-			return nil, err
-		}
-		if changelog == nil {
-			return nil, errors.Errorf("changelog %q not found", changelogID)
-		}
-
-		// Use SyncHistory to get historical metadata
-		if changelog.SyncHistory != nil {
-			syncHistory, err := s.store.GetSyncHistory(ctx, *changelog.SyncHistory)
-			if err != nil {
-				return nil, err
-			}
-			if syncHistory == nil {
-				return nil, errors.Errorf("sync history %s not found", *changelog.SyncHistory)
-			}
-
-			// Get instance to determine engine and case sensitivity
-			return model.NewDatabaseMetadata(
-				syncHistory.Metadata,
-				[]byte(syncHistory.Schema),
-				&storepb.DatabaseConfig{},
-				instance.Metadata.GetEngine(),
-				store.IsObjectCaseSensitive(instance),
-			), nil
-		}
-
-		// Fallback to current database schema if no sync history
-		dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-			Workspace:    common.GetWorkspaceIDFromContext(ctx),
-			InstanceID:   instanceID,
-			DatabaseName: databaseID,
-		})
-		if err != nil {
-			return nil, err
-		}
-		if dbMetadata == nil {
-			return nil, errors.Errorf("database schema not found for %s/%s", instanceID, databaseID)
-		}
-		return dbMetadata, nil
-	}
-
-	projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(request.Name)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.getInstanceForDatabaseResource(ctx, projectID, instanceID); err != nil {
+	changelog, err := s.store.GetChangelog(ctx, &store.FindChangelogMessage{
+		InstanceID:   instanceID,
+		DatabaseName: &databaseID,
+		ResourceID:   &changelogID,
+	})
+	if err != nil {
 		return nil, err
 	}
+	if changelog == nil {
+		return nil, errors.Errorf("changelog %q not found", changelogID)
+	}
+	if changelog.SyncHistory == nil {
+		return s.getStoredMetadata(ctx, instanceID, databaseID)
+	}
+	syncHistory, err := s.store.GetSyncHistory(ctx, *changelog.SyncHistory)
+	if err != nil {
+		return nil, err
+	}
+	if syncHistory == nil {
+		return nil, errors.Errorf("sync history %s not found", *changelog.SyncHistory)
+	}
+	return model.NewDatabaseMetadata(
+		syncHistory.Metadata,
+		[]byte(syncHistory.Schema),
+		&storepb.DatabaseConfig{},
+		instance.Metadata.GetEngine(),
+		store.IsObjectCaseSensitive(instance),
+	), nil
+}
 
+func (s *DatabaseService) getStoredMetadata(ctx context.Context, instanceID, databaseID string) (*model.DatabaseMetadata, error) {
 	dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
 		Workspace:    common.GetWorkspaceIDFromContext(ctx),
 		InstanceID:   instanceID,
@@ -1166,93 +1027,40 @@ func (s *DatabaseService) getSourceDBMetadata(ctx context.Context, request *v1pb
 	return dbMetadata, nil
 }
 
+func (s *DatabaseService) getSourceDBMetadata(ctx context.Context, request *v1pb.DiffSchemaRequest) (*model.DatabaseMetadata, error) {
+	if strings.Contains(request.Name, common.ChangelogPrefix) {
+		return s.getChangelogMetadata(ctx, request.Name)
+	}
+
+	projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(request.Name)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.getInstanceForDatabaseResource(ctx, projectID, instanceID); err != nil {
+		return nil, err
+	}
+	return s.getStoredMetadata(ctx, instanceID, databaseID)
+}
+
 func (s *DatabaseService) getTargetDBMetadata(ctx context.Context, request *v1pb.DiffSchemaRequest) (*model.DatabaseMetadata, error) {
-	changeHistoryID := request.GetChangelog()
-
 	// If the change history id is set, use the schema of the change history as the target.
-	if changeHistoryID != "" {
-		projectID, instanceID, databaseID, changelogID, err := common.GetDatabaseChangelogResourceName(changeHistoryID)
-		if err != nil {
-			return nil, err
-		}
-		instance, err := s.getInstanceForDatabaseResource(ctx, projectID, instanceID)
-		if err != nil {
-			return nil, err
-		}
-
-		changelog, err := s.store.GetChangelog(ctx, &store.FindChangelogMessage{
-			InstanceID:   instanceID,
-			DatabaseName: &databaseID,
-			ResourceID:   &changelogID,
-		})
-		if err != nil {
-			return nil, err
-		}
-		if changelog == nil {
-			return nil, errors.Errorf("changelog %q not found", changelogID)
-		}
-
-		// Use SyncHistory to get historical metadata
-		if changelog.SyncHistory != nil {
-			syncHistory, err := s.store.GetSyncHistory(ctx, *changelog.SyncHistory)
-			if err != nil {
-				return nil, err
-			}
-			if syncHistory == nil {
-				return nil, errors.Errorf("sync history %s not found", *changelog.SyncHistory)
-			}
-
-			// Get instance to determine engine and case sensitivity
-			return model.NewDatabaseMetadata(
-				syncHistory.Metadata,
-				[]byte(syncHistory.Schema),
-				&storepb.DatabaseConfig{},
-				instance.Metadata.GetEngine(),
-				store.IsObjectCaseSensitive(instance),
-			), nil
-		}
-
-		// Fallback to current database schema if no sync history
-		dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-			Workspace:    common.GetWorkspaceIDFromContext(ctx),
-			InstanceID:   instanceID,
-			DatabaseName: databaseID,
-		})
-		if err != nil {
-			return nil, err
-		}
-		if dbMetadata == nil {
-			return nil, errors.Errorf("database schema not found for %s/%s", instanceID, databaseID)
-		}
-		return dbMetadata, nil
+	if changelog := request.GetChangelog(); changelog != "" {
+		return s.getChangelogMetadata(ctx, changelog)
 	}
 
 	// If schema is provided, we need to parse it using GetDatabaseMetadata
 	schemaStr := request.GetSchema()
 	if schemaStr != "" {
-		// Get the engine from the source database
-		engine, err := s.getParserEngine(ctx, request)
+		instance, err := s.getDiffSchemaInstance(ctx, request)
 		if err != nil {
-			return nil, errors.Wrapf(err, "failed to get parser engine")
+			return nil, errors.Wrapf(err, "failed to get engine")
 		}
+		engine := instance.Metadata.GetEngine()
 
 		// Parse the schema string into metadata
 		metadata, err := schema.GetDatabaseMetadata(engine, schemaStr)
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to parse target schema")
-		}
-
-		// Get instance to determine case sensitivity
-		projectID, instanceID, _, err := common.GetDatabaseResourceName(request.Name)
-		if err != nil {
-			return nil, err
-		}
-		instance, err := s.getInstanceForDatabaseResource(ctx, projectID, instanceID)
-		if err != nil {
-			return nil, err
-		}
-		if instance == nil {
-			return nil, errors.Errorf("instance %s not found", instanceID)
 		}
 
 		// Create DatabaseSchema from the parsed metadata
@@ -1268,61 +1076,32 @@ func (s *DatabaseService) getTargetDBMetadata(ctx context.Context, request *v1pb
 	return nil, errors.Errorf("must set the schema or change history id as the target")
 }
 
-// getRawEngine returns the instance's REAL engine (e.g. MARIADB, OCEANBASE) for the
-// database or changelog named in the DiffSchema request, without the parser aliasing that
-// getParserEngine applies. Gates that must distinguish MariaDB/OceanBase from MySQL — such
-// as the SDL diff gate — use this.
-func (s *DatabaseService) getRawEngine(ctx context.Context, request *v1pb.DiffSchemaRequest) (storepb.Engine, error) {
+// getDiffSchemaInstance returns the instance of the database or changelog the
+// DiffSchema request names.
+func (s *DatabaseService) getDiffSchemaInstance(ctx context.Context, request *v1pb.DiffSchemaRequest) (*store.InstanceMessage, error) {
 	var projectID *string
 	var instanceID string
 	var err error
 	if strings.Contains(request.Name, common.ChangelogPrefix) {
 		projectID, instanceID, _, _, err = common.GetDatabaseChangelogResourceName(request.Name)
 		if err != nil {
-			return storepb.Engine_ENGINE_UNSPECIFIED, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%v", err.Error()))
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%v", err.Error()))
 		}
 	} else {
 		projectID, instanceID, _, err = common.GetDatabaseResourceName(request.Name)
 		if err != nil {
-			return storepb.Engine_ENGINE_UNSPECIFIED, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%v", err.Error()))
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%v", err.Error()))
 		}
 	}
 	instance, err := s.getInstanceForDatabaseResource(ctx, projectID, instanceID)
 	if err != nil {
-		return storepb.Engine_ENGINE_UNSPECIFIED, err
+		return nil, err
 	}
 	if instance == nil {
-		return storepb.Engine_ENGINE_UNSPECIFIED, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", instanceID))
+		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", instanceID))
 	}
 
-	return instance.Metadata.GetEngine(), nil
-}
-
-func (s *DatabaseService) getParserEngine(ctx context.Context, request *v1pb.DiffSchemaRequest) (storepb.Engine, error) {
-	rawEngine, err := s.getRawEngine(ctx, request)
-	if err != nil {
-		return storepb.Engine_ENGINE_UNSPECIFIED, err
-	}
-	return convertToParserEngine(rawEngine)
-}
-
-func convertToParserEngine(e storepb.Engine) (storepb.Engine, error) {
-	switch e {
-	case storepb.Engine_POSTGRES:
-		return storepb.Engine_POSTGRES, nil
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE:
-		return storepb.Engine_MYSQL, nil
-	case storepb.Engine_TIDB:
-		return storepb.Engine_TIDB, nil
-	case storepb.Engine_ORACLE:
-		return storepb.Engine_ORACLE, nil
-	case storepb.Engine_MSSQL:
-		return storepb.Engine_MSSQL, nil
-	case storepb.Engine_COCKROACHDB:
-		return storepb.Engine_COCKROACHDB, nil
-	default:
-		return storepb.Engine_ENGINE_UNSPECIFIED, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid engine type %v", e))
-	}
+	return instance, nil
 }
 
 func (s *DatabaseService) convertToDatabase(ctx context.Context, database *store.DatabaseMessage) (*v1pb.Database, error) {
@@ -1337,25 +1116,17 @@ func (s *DatabaseService) convertToDatabase(ctx context.Context, database *store
 		return nil, errors.Errorf("instance %q not found", database.InstanceID)
 	}
 
-	var environment, effectiveEnvironment *string
-	if database.EnvironmentID != nil && *database.EnvironmentID != "" {
-		environment = new(common.FormatEnvironment(*database.EnvironmentID))
-	}
-	if database.EffectiveEnvironmentID != nil && *database.EffectiveEnvironmentID != "" {
-		effectiveEnvironment = new(common.FormatEnvironment(*database.EffectiveEnvironmentID))
-	}
 	instanceResource := convertToV1InstanceResource(
 		instance,
 		s.licenseService.IsInstanceEffectivelyActivated(ctx, common.GetWorkspaceIDFromContext(ctx), instance),
 	)
-	instanceResource.Name = buildInstanceName(instance.ResourceID, instance.ProjectID)
 	return &v1pb.Database{
 		Name:                 formatDatabaseResourceName(instance, database),
 		State:                convertDeletedToState(database.Deleted),
 		SuccessfulSyncTime:   database.Metadata.GetLastSyncTime(),
 		Project:              common.FormatProject(database.ProjectID),
-		Environment:          environment,
-		EffectiveEnvironment: effectiveEnvironment,
+		Environment:          buildEnvironmentName(database.EnvironmentID),
+		EffectiveEnvironment: buildEnvironmentName(database.EffectiveEnvironmentID),
 		Release:              database.Metadata.GetRelease(),
 		Labels:               database.Metadata.Labels,
 		InstanceResource:     instanceResource,
@@ -1412,7 +1183,11 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 		if req.Msg.Metadata == nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("metadata is required"))
 		}
-		storeSchema := convertV1DatabaseMetadata(req.Msg.Metadata)
+		var stored *metadatapb.DatabaseSchemaMetadata
+		if dbMetadata != nil {
+			stored = dbMetadata.GetProto()
+		}
+		storeSchema := convertV1DatabaseMetadata(stored, req.Msg.Metadata)
 		s, err := schema.GetDatabaseDefinition(database.Engine, schema.GetDefinitionContext{
 			SkipBackupSchema: false,
 			PrintHeader:      false,
@@ -1431,111 +1206,61 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get database schema: %v", err))
 		}
 		return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: s}), nil
-	case v1pb.GetSchemaStringRequest_SCHEMA:
-		schemaMetadata := dbMetadata.GetSchemaMetadata(req.Msg.Schema)
-		if schemaMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("schema %q not found", req.Msg.Schema))
-		}
+	default:
+	}
 
-		s, err := schema.GetSchemaDefinition(database.Engine, schemaMetadata.GetProto())
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get schema schema: %v", err))
-		}
-		return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: s}), nil
+	schemaName, object := req.Msg.Schema, req.Msg.Object
+	schemaMetadata := dbMetadata.GetSchemaMetadata(schemaName)
+	if schemaMetadata == nil {
+		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("schema %q not found", schemaName))
+	}
+	var definition string
+	found := true
+	switch req.Msg.Type {
+	case v1pb.GetSchemaStringRequest_SCHEMA:
+		definition, err = schema.GetSchemaDefinition(database.Engine, schemaMetadata.Proto())
 	case v1pb.GetSchemaStringRequest_TABLE:
-		schemaMetadata := dbMetadata.GetSchemaMetadata(req.Msg.Schema)
-		if schemaMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("schema %q not found", req.Msg.Schema))
+		table := schemaMetadata.GetTable(object)
+		if found = table != nil; found {
+			definition, err = schema.GetTableDefinition(database.Engine, schemaName, table.GetProto(), schemaMetadata.GetSequencesByOwnerTable(object))
 		}
-		tableMetadata := schemaMetadata.GetTable(req.Msg.Object)
-		if tableMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("table %q not found", req.Msg.Object))
-		}
-		sequences := schemaMetadata.GetSequencesByOwnerTable(req.Msg.Object)
-		s, err := schema.GetTableDefinition(database.Engine, req.Msg.Schema, tableMetadata.GetProto(), sequences)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get table schema: %v", err))
-		}
-		return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: s}), nil
 	case v1pb.GetSchemaStringRequest_VIEW:
-		schemaMetadata := dbMetadata.GetSchemaMetadata(req.Msg.Schema)
-		if schemaMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("schema %q not found", req.Msg.Schema))
+		view := schemaMetadata.View(object)
+		if found = view != nil; found {
+			definition, err = schema.GetViewDefinition(database.Engine, schemaName, view)
 		}
-		viewMetadata := schemaMetadata.GetView(req.Msg.Object)
-		if viewMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("view %q not found", req.Msg.Object))
-		}
-		s, err := schema.GetViewDefinition(database.Engine, req.Msg.Schema, viewMetadata)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get view schema: %v", err))
-		}
-		return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: s}), nil
 	case v1pb.GetSchemaStringRequest_MATERIALIZED_VIEW:
-		schemaMetadata := dbMetadata.GetSchemaMetadata(req.Msg.Schema)
-		if schemaMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("schema %q not found", req.Msg.Schema))
+		view := schemaMetadata.MaterializedView(object)
+		if found = view != nil; found {
+			definition, err = schema.GetMaterializedViewDefinition(database.Engine, schemaName, view)
 		}
-		materializedViewMetadata := schemaMetadata.GetMaterializedView(req.Msg.Object)
-		if materializedViewMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("materialized view %q not found", req.Msg.Object))
-		}
-		s, err := schema.GetMaterializedViewDefinition(database.Engine, req.Msg.Schema, materializedViewMetadata)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get materialized view schema: %v", err))
-		}
-		return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: s}), nil
 	case v1pb.GetSchemaStringRequest_FUNCTION:
-		schemaMetadata := dbMetadata.GetSchemaMetadata(req.Msg.Schema)
-		if schemaMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("schema %q not found", req.Msg.Schema))
+		functions := schemaMetadata.Proto().GetFunctions()
+		i := slices.IndexFunc(functions, func(f *metadatapb.FunctionMetadata) bool { return f.Name == object })
+		if found = i >= 0; found {
+			definition, err = schema.GetFunctionDefinition(database.Engine, schemaName, functions[i])
 		}
-		var functionMetadata *metadatapb.FunctionMetadata
-		for _, fn := range schemaMetadata.GetProto().GetFunctions() {
-			if fn.Name == req.Msg.Object {
-				functionMetadata = fn
-				break
-			}
-		}
-		if functionMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("function %q not found", req.Msg.Object))
-		}
-		s, err := schema.GetFunctionDefinition(database.Engine, req.Msg.Schema, functionMetadata)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get function schema: %v", err))
-		}
-		return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: s}), nil
 	case v1pb.GetSchemaStringRequest_PROCEDURE:
-		schemaMetadata := dbMetadata.GetSchemaMetadata(req.Msg.Schema)
-		if schemaMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("schema %q not found", req.Msg.Schema))
+		procedure := schemaMetadata.Procedure(object)
+		if found = procedure != nil; found {
+			definition, err = schema.GetProcedureDefinition(database.Engine, schemaName, procedure)
 		}
-		procedureMetadata := schemaMetadata.GetProcedure(req.Msg.Object)
-		if procedureMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("procedure %q not found", req.Msg.Object))
-		}
-		s, err := schema.GetProcedureDefinition(database.Engine, req.Msg.Schema, procedureMetadata)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get procedure schema: %v", err))
-		}
-		return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: s}), nil
 	case v1pb.GetSchemaStringRequest_SEQUENCE:
-		schemaMetadata := dbMetadata.GetSchemaMetadata(req.Msg.Schema)
-		if schemaMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("schema %q not found", req.Msg.Schema))
+		sequence := schemaMetadata.Sequence(object)
+		if found = sequence != nil; found {
+			definition, err = schema.GetSequenceDefinition(database.Engine, schemaName, sequence)
 		}
-		sequenceMetadata := schemaMetadata.GetSequence(req.Msg.Object)
-		if sequenceMetadata == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("sequence %q not found", req.Msg.Object))
-		}
-		s, err := schema.GetSequenceDefinition(database.Engine, req.Msg.Schema, sequenceMetadata)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get sequence schema: %v", err))
-		}
-		return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: s}), nil
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported schema type %v", req.Msg.Type))
 	}
+	kind := strings.ReplaceAll(strings.ToLower(req.Msg.Type.String()), "_", " ")
+	if !found {
+		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("%s %q not found", kind, object))
+	}
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get %s schema: %v", kind, err))
+	}
+	return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: definition}), nil
 }
 
 func (*DatabaseService) getSingleFileSDL(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) (*connect.Response[v1pb.DatabaseSDLSchema], error) {
@@ -1555,7 +1280,7 @@ func (*DatabaseService) getSingleFileSDL(engine storepb.Engine, metadata *metada
 
 func (*DatabaseService) getMultiFileSDL(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) (*connect.Response[v1pb.DatabaseSDLSchema], error) {
 	// Get multi-file schema from schema package
-	result, err := schema.GetMultiFileDatabaseDefinition(engine, schema.GetDefinitionContext{
+	files, err := schema.GetMultiFileDatabaseDefinition(engine, schema.GetDefinitionContext{
 		SkipBackupSchema: true,
 	}, metadata)
 	if err != nil {
@@ -1566,7 +1291,7 @@ func (*DatabaseService) getMultiFileSDL(engine storepb.Engine, metadata *metadat
 	var buf bytes.Buffer
 	zipWriter := zip.NewWriter(&buf)
 
-	for _, file := range result.Files {
+	for _, file := range files {
 		writer, err := zipWriter.Create(file.Name)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to create zip entry %s: %v", file.Name, err))

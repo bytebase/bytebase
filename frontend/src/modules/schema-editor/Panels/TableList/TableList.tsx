@@ -45,7 +45,7 @@ export function TableList({
   onEditTable,
 }: Props) {
   const { t } = useTranslation();
-  const { readonly, editStatus, targets, tabs } = useSchemaEditorContext();
+  const { editStatus, targets, tabs } = useSchemaEditorContext();
 
   const baselineMetadata = useMemo(
     () =>
@@ -128,19 +128,15 @@ export function TableList({
         resizable: true,
         align: "",
       },
-      ...(readonly
-        ? []
-        : [
-            {
-              key: "operations",
-              title: t("schema-editor.column.operations"),
-              defaultWidth: 96,
-              resizable: false,
-              align: "text-right",
-            },
-          ]),
+      {
+        key: "operations",
+        title: t("schema-editor.column.operations"),
+        defaultWidth: 96,
+        resizable: false,
+        align: "text-right",
+      },
     ],
-    [t, readonly]
+    [t]
   );
 
   const { widths, totalWidth, onResizeStart, setWidths } =
@@ -215,50 +211,42 @@ export function TableList({
                   className="py-2 text-control-light"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {readonly ? (
-                    table.comment || "—"
+                  <Input
+                    value={table.comment}
+                    autoComplete="off"
+                    disabled={status === "dropped"}
+                    size="xs"
+                    className={INLINE_EDIT_INPUT_CLASS}
+                    onChange={(e) => handleCommentChange(table, e.target.value)}
+                  />
+                </TableCell>
+                <TableCell className="py-2 text-right">
+                  {status === "dropped" ? (
+                    <Button
+                      appearance="secondary"
+                      size="sm"
+                      className="w-7 p-0"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRestore(table);
+                      }}
+                    >
+                      <RotateCcw className="size-3.5" />
+                    </Button>
                   ) : (
-                    <Input
-                      value={table.comment}
-                      autoComplete="off"
-                      disabled={status === "dropped"}
-                      size="xs"
-                      className={INLINE_EDIT_INPUT_CLASS}
-                      onChange={(e) =>
-                        handleCommentChange(table, e.target.value)
-                      }
-                    />
+                    <Button
+                      appearance="secondary"
+                      size="sm"
+                      className="w-7 p-0 text-error hover:text-error"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDrop(table);
+                      }}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
                   )}
                 </TableCell>
-                {!readonly && (
-                  <TableCell className="py-2 text-right">
-                    {status === "dropped" ? (
-                      <Button
-                        appearance="secondary"
-                        size="sm"
-                        className="w-7 p-0"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRestore(table);
-                        }}
-                      >
-                        <RotateCcw className="size-3.5" />
-                      </Button>
-                    ) : (
-                      <Button
-                        appearance="secondary"
-                        size="sm"
-                        className="w-7 p-0 text-error hover:text-error"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDrop(table);
-                        }}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                    )}
-                  </TableCell>
-                )}
               </TableRow>
             );
           })}

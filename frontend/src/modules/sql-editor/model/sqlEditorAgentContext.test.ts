@@ -2,7 +2,24 @@ import { afterEach, expect, test, vi } from "vitest";
 import { QueryOption_RedisRunCommandsOn } from "@/types/proto-es/v1/sql_service_pb";
 import { useSQLEditorEditorStore } from "../store/editor";
 import { useSQLEditorTabsStore } from "../store/tab";
-import { captureSqlEditorContext } from "./sqlEditorAgentContext";
+import {
+  captureSqlEditorContext,
+  getSqlEditorTargetScope,
+} from "./sqlEditorAgentContext";
+
+const mocks = vi.hoisted(() => ({
+  route: { name: "sql-editor.database", query: {} },
+}));
+vi.mock("@/app/router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/app/router")>()),
+  router: {
+    currentRoute: {
+      get value() {
+        return mocks.route;
+      },
+    },
+  },
+}));
 
 afterEach(() => {
   useSQLEditorEditorStore.setState(
@@ -12,6 +29,38 @@ afterEach(() => {
   useSQLEditorTabsStore.setState(useSQLEditorTabsStore.getInitialState(), true);
   window.history.replaceState(null, "", "/");
   localStorage.clear();
+  mocks.route = { name: "sql-editor.database", query: {} };
+});
+
+test("captures only Workspace context while retaining a pending Project worksheet", () => {
+  mocks.route = { name: "sql-editor.home", query: {} };
+  useSQLEditorEditorStore.setState({
+    project: "projects/retained",
+    projectContextReady: false,
+  });
+  const tab = useSQLEditorTabsStore
+    .getState()
+    .addTab({ statement: "SELECT 42;" });
+  expect(captureSqlEditorContext()).toEqual({
+    kind: "ready",
+    snapshot: { version: 1 },
+  });
+  expect(useSQLEditorTabsStore.getState().tabsById.get(tab.id)?.statement).toBe(
+    "SELECT 42;"
+  );
+});
+
+test("does not expose a parked native worksheet as an editable Workspace target", () => {
+  mocks.route = { name: "sql-editor.home", query: {} };
+  useSQLEditorEditorStore.setState({ project: "", projectContextReady: true });
+  useSQLEditorTabsStore.getState().addTab({ statement: "SELECT 42;" });
+  expect(
+    getSqlEditorTargetScope({
+      actor: "users/member",
+      workspace: "workspaces/example",
+      hostId: "editor",
+    })
+  ).toEqual({ status: "unavailable" });
 });
 
 test("does not source Project or database identity from the URL or a leftover tab", () => {

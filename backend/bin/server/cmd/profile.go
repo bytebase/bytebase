@@ -19,7 +19,6 @@ func getBaseProfile(dataDir string) *config.Profile {
 		SQLReviewV2:                flags.saas,
 		MetricsRemoteAccess:        flags.metricsRemoteAccess,
 		Debug:                      flags.debug,
-		IsDocker:                   isDocker(),
 		DataDir:                    dataDir,
 		Version:                    version,
 		GitCommit:                  gitcommit,

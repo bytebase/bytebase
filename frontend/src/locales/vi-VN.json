@@ -309,13 +309,12 @@
       "open": "Mở bản nháp quy tắc",
       "opened": "Đã mở bản nháp quy tắc",
       "queue": {
-        "created": "Đã tạo",
         "editing": "Đang chỉnh sửa",
         "needs-recheck": "Quy tắc che dữ liệu hoặc loại ngữ nghĩa đã thay đổi. Hãy kiểm tra lại bản nháp trước khi tiếp tục.",
         "pending": "Đang chờ",
         "recheck": "Kiểm tra lại bản nháp",
         "review": "Xem lại",
-        "title": "Bản nháp quy tắc"
+        "title": "Bản nháp cần xem lại ({{count}})"
       },
       "review-many": "Xem lại {{count}} bản nháp quy tắc",
       "scope": "Phạm vi cơ sở dữ liệu",
@@ -461,6 +460,16 @@
       "run-query": "Chạy truy vấn",
       "stale": "Trình soạn thảo hoặc cuộc trò chuyện ban đầu không còn sẵn sàng cho thao tác này.",
       "unavailable": "Không thể truy cập trình soạn thảo SQL ban đầu."
+    },
+    "sql-editor-landing-starters": {
+      "databases": "Hiển thị cơ sở dữ liệu trong dự án này",
+      "projects": "Hiển thị các dự án tôi có quyền truy cập",
+      "prompts": {
+        "databases": "Hiển thị các cơ sở dữ liệu trong dự án đã chọn {{project}}. Sử dụng DatabaseService.SearchDatabases với bộ lọc chính xác project == \"{{project}}\", pageSize 20 và không có pageToken. Chỉ đọc trang đầu tiên; không liệt kê cơ sở dữ liệu trong các dự án khác. Tóm tắt các cơ sở dữ liệu được trả về và cho biết nếu còn kết quả khác. Nếu không có kết quả trả về hoặc không thể đọc, hãy nêu rõ rồi dừng lại, không mở rộng phạm vi hoặc yêu cầu cung cấp SQL. Không chạy SQL hoặc thay đổi bất kỳ dữ liệu hay cấu hình nào.",
+        "projects": "Hiển thị các dự án tôi có quyền truy cập trong không gian làm việc này. Sử dụng ProjectService.SearchProjects với pageSize 20 và không có pageToken. Chỉ đọc trang đầu tiên và tóm tắt các dự án được trả về, đồng thời cho biết nếu còn kết quả khác. Không chọn dự án, liệt kê cơ sở dữ liệu, chạy SQL hoặc thay đổi bất kỳ dữ liệu hay cấu hình nào. Nếu không có kết quả trả về hoặc không thể đọc, hãy nêu rõ rồi dừng lại, không mở rộng phạm vi hoặc yêu cầu cung cấp SQL.",
+        "recent-queries": "Hiển thị các truy vấn gần đây của tôi trong dự án đã chọn {{project}}. Sử dụng QueryHistoryService.SearchQueryHistories, chỉ trả về lịch sử của người gọi API, với parent \"{{project}}\", bộ lọc type == \"QUERY\", pageSize 20 và không có pageToken. Chỉ đọc trang đầu tiên; tuyệt đối không sử dụng ListQueryHistories, đọc lịch sử của người dùng khác hoặc tìm kiếm trong các dự án khác. Tóm tắt lịch sử được trả về và cho biết nếu còn kết quả khác. Nếu không có kết quả trả về hoặc không thể đọc, hãy nêu rõ rồi dừng lại, không mở rộng phạm vi hoặc yêu cầu cung cấp SQL. Không chạy lại SQL hoặc thay đổi bất kỳ dữ liệu hay cấu hình nào."
+      },
+      "recent-queries": "Hiển thị các truy vấn gần đây của tôi trong dự án này"
     },
     "sql-fix": {
       "applied": "Đã áp dụng SQL vào bản nháp",
@@ -789,7 +798,6 @@
     "clear": "Xóa",
     "clear-filters": "Xóa bộ lọc",
     "close": "Đóng",
-    "close-mobile-sidebar": "Đóng thanh bên di động",
     "closed": "Đã đóng",
     "collapse": "Thu gọn",
     "column": "Cột",
@@ -912,6 +920,7 @@
     "n-more": "+{{n}} nữa",
     "n-selected": "Đã chọn {{n}}",
     "name": "Tên",
+    "navigation": "Điều hướng",
     "next": "Tiếp theo",
     "no": "Không",
     "no-data": "Không có dữ liệu",
@@ -956,6 +965,7 @@
     "resources": "Tài nguyên",
     "restore": "Khôi phục",
     "restored": "Đã khôi phục",
+    "retry": "Thử lại",
     "revert": "Hoàn tác",
     "revoke": "Thu hồi",
     "revoked": "Đã thu hồi",
@@ -1134,7 +1144,6 @@
           "request-role": "Yêu cầu vai trò"
         },
         "risk-level": {
-          "default": "Mặc định",
           "high": "Cao",
           "low": "Thấp",
           "moderate": "Trung bình"
@@ -2793,6 +2802,8 @@
     },
     "quick-link": {
       "manage": "Quản lý liên kết nhanh",
+      "move-down": "Di chuyển {{name}} xuống",
+      "move-up": "Di chuyển {{name}} lên",
       "visit-issues": "Truy cập Vấn đề",
       "visit-prjects": "Truy cập Dự án",
       "yours": "Liên kết nhanh của bạn"
@@ -3348,11 +3359,12 @@
     "filter-projects": "Lọc dự án",
     "home": {
       "active-issues": "Yêu cầu đang xử lý của bạn",
+      "active-issues-load-error": "Không thể tải các yêu cầu đang hoạt động của bạn. Vui lòng thử lại.",
+      "active-issues-partial": "Một số yêu cầu đang hoạt động không thể tải. Danh sách này có thể chưa đầy đủ.",
       "active-issues-unavailable": "Bạn không thể xem các yêu cầu trong dự án này.",
       "ai-placeholder": "Hỏi về dự án này hoặc nhập @ để chọn tài nguyên",
       "archived-description": "Dự án này đã được lưu trữ và ở chế độ chỉ đọc.",
       "change-database": "Thay đổi cơ sở dữ liệu",
-      "change-database-description": "Lập kế hoạch thay đổi cơ sở dữ liệu có kiểm soát trong dự án này.",
       "connect": "Kết nối phiên bản",
       "connect-description": "Kết nối máy chủ cơ sở dữ liệu với dự án này.",
       "create-database": "Tạo cơ sở dữ liệu",
@@ -3374,7 +3386,6 @@
       "no-databases-transfer-connect-description": "Chuyển cơ sở dữ liệu chưa được gán vào dự án này hoặc kết nối một phiên bản.",
       "no-databases-transfer-description": "Chuyển cơ sở dữ liệu chưa được gán vào dự án này hoặc tạo cơ sở dữ liệu mới.",
       "query-database": "Truy vấn cơ sở dữ liệu",
-      "query-database-description": "Khám phá cơ sở dữ liệu của dự án này trong Trình soạn thảo SQL.",
       "transfer-databases": "Chuyển cơ sở dữ liệu",
       "transfer-databases-description": "Chuyển một cơ sở dữ liệu chưa được gán vào dự án này.",
       "view-all": "Xem tất cả",
@@ -3444,6 +3455,13 @@
         }
       },
       "revoke-role-from-member": "Thu hồi '{{role}}' từ '{{member}}'?"
+    },
+    "picker": {
+      "load-error": "Không thể tải dự án.",
+      "no-matches": "Không có dự án khớp với tìm kiếm.",
+      "no-projects": "Chưa có dự án nào bạn có thể truy cập.",
+      "no-recent-projects": "Không có dự án gần đây.",
+      "recent-error": "Không thể tải các dự án gần đây."
     },
     "select": "Chọn dự án",
     "settings": {
@@ -3793,7 +3811,6 @@
       "type": "Loại"
     },
     "columns": "Cột",
-    "create-foreign-key": "Tạo khóa ngoại",
     "database": {
       "collation": "Đối chiếu",
       "comment": "Bình luận",
@@ -3802,13 +3819,6 @@
     },
     "default": {
       "placeholder": "Nhập giá trị mặc định hoặc để trống nếu không có giá trị mặc định"
-    },
-    "edit-foreign-key": "Chỉnh sửa khóa ngoại",
-    "foreign-key": {
-      "name": "Tên khóa ngoại",
-      "referenced-column": "Cột được tham chiếu",
-      "referenced-schema": "Schema được tham chiếu",
-      "referenced-table": "Bảng được tham chiếu"
     },
     "index": {
       "columns": "Cột",
@@ -3853,9 +3863,6 @@
     "classification": {
       "search": "Tìm kiếm phân loại"
     }
-  },
-  "sensitive-data": {
-    "self": "Dữ liệu nhạy cảm"
   },
   "setting": {
     "label": {
@@ -4127,10 +4134,12 @@
         "copy-prompt": "Sao chép lời nhắc",
         "copy-setup": "Sao chép phần thiết lập cho {{tool}}",
         "desktop": {
-          "add": "Thêm nội dung này vào tệp rồi lưu lại.",
+          "add": "Dán nội dung này ngay sau dấu <code>{{brace}}</code> đầu tiên rồi lưu tệp.",
           "example": "Xem ví dụ",
           "open-file": "Trong thư mục đó, mở <code>{{file}}</code> bằng trình soạn thảo văn bản.",
-          "open-folder": "Trong Claude Desktop, nhấp vào tên của bạn ở góc dưới bên trái, rồi chọn <ui>{{path}}</ui>. Một thư mục sẽ mở ra.",
+          "open-folder": "Trong Claude Desktop, nhấp vào tên của bạn ở góc dưới bên trái, rồi chọn <ui>{{path}}</ui>. Trong phần <ui>{{section}}</ui>, nhấp <ui>{{button}}</ui>. Một thư mục sẽ mở ra.",
+          "other-file": "Nếu tệp trống, chỉ có <code>{{empty}}</code> hoặc đã có <code>{{key}}</code>, hãy làm theo ví dụ thay cho bước 4.",
+          "quit": "Thoát hoàn toàn Claude Desktop. Nếu chỉ đóng cửa sổ, ứng dụng vẫn chạy.",
           "requirement": "Yêu cầu Node.js 20 trở lên."
         },
         "other": {
@@ -4142,7 +4151,7 @@
         "setup-guide": "Hướng dẫn thiết lập",
         "sign-in": {
           "claude-code": "Trong Claude Code, chạy /mcp, chọn bytebase rồi chọn Authenticate. Trong cửa sổ trình duyệt mở ra, đăng nhập vào Bytebase và nhấp {{allow}}.",
-          "claude-desktop": "Thoát rồi mở lại Claude Desktop. Trong cửa sổ trình duyệt mở ra, đăng nhập vào Bytebase và nhấp {{allow}}.",
+          "claude-desktop": "Mở lại Claude Desktop. Trong cửa sổ trình duyệt mở ra, đăng nhập vào Bytebase và nhấp {{allow}}.",
           "codex": "Lệnh sẽ mở một cửa sổ trình duyệt. Đăng nhập vào Bytebase và nhấp {{allow}}. Nếu không có cửa sổ nào mở ra, chạy codex mcp login bytebase.",
           "copilot-cli": "Khởi động Copilot CLI. Trong cửa sổ trình duyệt mở ra, đăng nhập vào Bytebase và nhấp {{allow}}. Nếu không có cửa sổ nào mở ra, chạy /mcp auth bytebase trong Copilot CLI.",
           "default": "Lần đầu công cụ AI của bạn dùng Bytebase, một cửa sổ trình duyệt sẽ mở ra. Đăng nhập vào Bytebase và nhấp {{allow}}.",
@@ -4169,7 +4178,7 @@
         "disabled": "Không cho phép gì; không phiên MCP nào có thể kết nối.",
         "docs-link": "Mỗi khả năng bao gồm những gì",
         "floor": {
-          "text": "Nâng chính sách này, tạo khóa tài khoản dịch vụ, đổi mật khẩu, email hoặc MFA của một người, hiển thị bí mật đã lưu, mở phiên chế độ Admin, hoặc đọc lịch sử truy vấn của người khác"
+          "text": "Thay đổi chính sách truy cập MCP, tạo khóa tài khoản dịch vụ, đổi mật khẩu, email hoặc MFA của người dùng, hiển thị bí mật đã lưu, mở phiên chế độ Admin, đọc hoặc xuất nhật ký kiểm toán, hoặc đọc lịch sử truy vấn của người dùng khác"
         },
         "heading": "Chính sách này cho phép",
         "heading-refused": "Chính sách này không cho phép",
@@ -4178,43 +4187,49 @@
           "refused": "Không được phép"
         },
         "row": {
-          "add-instances": {
-            "title": "Thêm phiên bản vào dự án và tạo danh tính CI"
-          },
           "approve": {
-            "title": "Phê duyệt hoặc từ chối Issue và quản lý quy tắc phê duyệt thay đổi cơ sở dữ liệu"
+            "title": "Phê duyệt hoặc từ chối Issue"
           },
-          "manage": {
-            "title": "Đồng bộ phiên bản và cơ sở dữ liệu, và quản lý truy vấn đã lưu"
+          "data-access": {
+            "title": "Quản lý quyền truy cập dữ liệu: các lượt cấp quyền truy cập và miễn trừ che giấu"
           },
-          "masking": {
-            "title": "Đặt quy tắc che giấu và cấp hoặc thu hồi miễn trừ"
+          "export": {
+            "title": "Xuất kết quả truy vấn"
+          },
+          "instances": {
+            "title": "Thêm và đồng bộ phiên bản và cơ sở dữ liệu"
+          },
+          "policies": {
+            "title": "Thay đổi chính sách: quy tắc phê duyệt, quy tắc che giấu và cài đặt cấp quyền truy cập"
           },
           "propose": {
             "title": "Đề xuất và triển khai thay đổi cơ sở dữ liệu"
           },
-          "read-access": {
+          "read-changes": {
+            "title": "Đọc kế hoạch, triển khai, Issue và các lượt cấp quyền truy cập"
+          },
+          "read-databases": {
+            "title": "Đọc lược đồ và dữ liệu cơ sở dữ liệu"
+          },
+          "read-policies": {
             "title": "Đọc thành viên, vai trò và chính sách"
           },
-          "read-data": {
-            "title": "Đọc dữ liệu bằng cách chạy truy vấn"
-          },
-          "read-schemas": {
-            "title": "Đọc lược đồ và siêu dữ liệu"
-          },
-          "read-workflow": {
-            "title": "Đọc quy trình thay đổi"
-          },
-          "request-access": {
-            "title": "Yêu cầu cấp quyền truy cập và xuất kết quả truy vấn"
+          "read-workspace": {
+            "title": "Đọc dự án, phiên bản và cơ sở dữ liệu"
           },
           "run-statements": {
             "title": "Chạy câu lệnh DML và DDL"
+          },
+          "saved-queries": {
+            "title": "Quản lý truy vấn đã lưu"
+          },
+          "workload-identities": {
+            "title": "Tạo workload identity cho GitOps"
           }
         },
         "summary": {
-          "read-only": "Đọc lược đồ, dữ liệu, quy trình thay đổi, thành viên, vai trò và chính sách; yêu cầu chứa bất kỳ thứ gì không thể chứng minh là đọc đều bị từ chối, và không xuất được gì",
-          "read-write": "Đọc lược đồ, dữ liệu, quy trình thay đổi, thành viên, vai trò và chính sách; đề xuất, yêu cầu và thu hồi truy cập, cấp miễn trừ che giấu, phê duyệt, chạy, xuất và quản lý"
+          "read-only": "Đọc lược đồ, dữ liệu, kế hoạch, triển khai, Issue, các lượt cấp quyền truy cập, dự án, phiên bản, cơ sở dữ liệu, thành viên, vai trò và chính sách; yêu cầu chứa bất kỳ thứ gì không thể chứng minh là đọc đều bị từ chối, và không xuất được gì",
+          "read-write": "Đọc lược đồ, dữ liệu, kế hoạch, triển khai, Issue, các lượt cấp quyền truy cập, dự án, phiên bản, cơ sở dữ liệu, thành viên, vai trò và chính sách; chạy câu lệnh, xuất, đề xuất và triển khai thay đổi, phê duyệt, quản lý quyền truy cập dữ liệu và truy vấn đã lưu, thêm phiên bản, tạo workload identity và thay đổi chính sách"
         },
         "tier": {
           "read": "đọc",
@@ -4222,8 +4237,8 @@
         }
       },
       "policy": {
-        "audit": "Truy vấn, xuất dữ liệu, thay đổi được đề xuất và triển khai được ghi lại trong nhật ký kiểm toán.",
-        "bound": "Mỗi phiên MCP bị giới hạn bởi quyền Bytebase của người dùng đã kết nối và các thao tác mà engine cơ sở dữ liệu đích hỗ trợ.",
+        "audit": "Mọi thao tác được thực hiện qua MCP sẽ được ghi lại trong nhật ký kiểm toán.",
+        "bound": "Mỗi phiên MCP bị giới hạn bởi quyền Bytebase của người dùng đã kết nối.",
         "current": "Chính sách hiện tại: {{mode}}",
         "description": "{{bound}} {{audit}}",
         "edit": "Sửa chính sách",
@@ -4376,8 +4391,6 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "Thêm thuật toán",
-        "edit": "Chỉnh sửa thuật toán",
         "error": {
           "salt-required": "Yêu cầu muối",
           "slice-invalid-number": "Lát cắt bắt đầu hoặc kết thúc không phải là một số hợp lệ",
@@ -4509,7 +4522,6 @@
       "mcp": "MCP",
       "members": "Thành viên",
       "members-and-groups": "Thành viên & Nhóm",
-      "profile": "Hồ sơ",
       "security-and-policy": "Bảo mật & Chính sách",
       "sso": "SSO",
       "subscription": "Gói đăng ký",
@@ -4654,7 +4666,6 @@
       "exit": "Thoát chế độ quản trị",
       "self": "Chế độ quản trị"
     },
-    "allow-admin-mode-only": "Phiên bản <instance></instance> chỉ có thể truy cập ở chế độ quản trị.",
     "and-more-grant": "… và {{count}} cấp quyền nữa",
     "and-more-grants": "… và {{count}} cấp quyền nữa",
     "and-n-more-databases": "và {{n}} cơ sở dữ liệu khác",
@@ -4701,6 +4712,8 @@
     "data-explorer-filter-placeholder": "Nhập điều kiện truy vấn, ví dụ WHERE c.id = \"1\"",
     "data-explorer-mongodb-filter-placeholder": "Nhập tài liệu bộ lọc, ví dụ { \"status\": \"active\" }",
     "data-explorer-sql-filter-placeholder": "Nhập điều kiện truy vấn, ví dụ WHERE id = 1",
+    "database-discovery-empty": "Không có cơ sở dữ liệu nào khả dụng trong dự án này.",
+    "database-discovery-unavailable": "Không thể tải cơ sở dữ liệu của dự án này. Vui lòng thử lại.",
     "ddl-dml-requires-data-change-plan": "Để thực thi câu lệnh DDL/DML trong <environment></environment>, vui lòng gửi Kế hoạch Thay đổi Dữ liệu để được phê duyệt.",
     "download-as-file": "Tải xuống dưới dạng {{file}}",
     "dry-run": "Chạy thử",
@@ -4737,6 +4750,27 @@
     },
     "invalid-database": "Cơ sở dữ liệu không hợp lệ {{database}}",
     "json-view": "Chế độ xem JSON",
+    "landing": {
+      "access-grants-error": "Không thể tải các quyền truy cập của bạn.",
+      "discard-and-open-project": "Hủy thay đổi và mở dự án",
+      "find-database": "Tìm cơ sở dữ liệu",
+      "history-error": "Không thể tải các truy vấn gần đây.",
+      "my-access-grants": "Quyền truy cập của tôi",
+      "no-recent-queries": "Dự án này chưa có lịch sử truy vấn.",
+      "open-project-error": "Không thể mở dự án. Hãy chọn lại dự án.",
+      "open-query": "Mở truy vấn",
+      "open-query-error": "Không thể mở truy vấn này. Quyền truy cập hoặc cơ sở dữ liệu có thể đã thay đổi.",
+      "open-saved-query": "Mở truy vấn đã lưu",
+      "query-database": "Truy vấn cơ sở dữ liệu",
+      "recent-queries": "Truy vấn gần đây",
+      "unavailable": "Bạn không có quyền truy cập danh sách này.",
+      "unsaved-projectless-description": "Các truy vấn được tạo khi chưa chọn dự án không thể khôi phục sau khi chuyển dự án. Hủy chúng và mở dự án này?",
+      "unsaved-projectless-title": "Truy vấn chưa lưu",
+      "view-all": "Xem tất cả",
+      "view-history": "Xem lịch sử",
+      "view-request": "Xem yêu cầu",
+      "workspace": "Không gian làm việc"
+    },
     "last-synced": "Đã đồng bộ lần cuối: <time></time>",
     "loading-data": "Đang tải Dữ liệu...",
     "loading-databases": "Đang tải Cơ sở dữ liệu...",
@@ -5063,21 +5097,14 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> trên {{currentPlan}} sẽ bị hạn chế. Nâng cấp ngay để đảm bảo quyền truy cập liên tục.",
     "plan": {
       "enterprise": {
-        "desc": "Các tính năng bảo mật, tuân thủ và quyền bổ sung. Hỗ trợ chuyên dụng với SLA.",
-        "label": "",
         "title": "Doanh nghiệp"
       },
       "free": {
-        "desc": "Các yếu tố cần thiết cho nhóm để quản lý vòng đời phát triển cơ sở dữ liệu.",
-        "label": "",
         "title": "Cộng đồng"
       },
       "team": {
-        "desc": "Nhiều chính sách hơn để chuẩn hóa và tạo điều kiện cộng tác giữa các nhóm.",
-        "label": "",
         "title": "Pro"
       },
-      "title": "Cộng đồng",
       "try": "Bắt đầu dùng thử miễn phí"
     },
     "plan-compare": "So sánh tính năng giữa các gói khác nhau",

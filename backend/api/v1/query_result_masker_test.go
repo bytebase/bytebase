@@ -1,8 +1,11 @@
 package v1
 
 import (
+	"context"
 	"testing"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
+	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -115,6 +118,46 @@ func TestColumnsMisalignedWithSpan(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			require.Equal(t, tc.want, columnsMisalignedWithSpan(tc.span, tc.result))
+		})
+	}
+}
+
+func TestReturnsPlan(t *testing.T) {
+	testCases := []struct {
+		engine    storepb.Engine
+		statement string
+		want      bool
+	}{
+		{storepb.Engine_MYSQL, "SELECT ssn FROM t", false},
+		{storepb.Engine_MYSQL, "EXPLAIN SELECT ssn FROM t", true},
+		{storepb.Engine_MYSQL, "# plan it\nEXPLAIN SELECT ssn FROM t", true},
+		// MySQL runs the body of an executable comment, and its string holds the
+		// comment's first "*/".
+		{storepb.Engine_MYSQL, "/*! SELECT ssn, '*/ EXPLAIN' FROM t */", false},
+		{storepb.Engine_POSTGRES, "EXPLAIN ANALYZE SELECT ssn FROM t", true},
+		{storepb.Engine_POSTGRES, "/* /* */ EXPLAIN */ SELECT ssn FROM t", false},
+		{storepb.Engine_TRINO, "EXPLAIN ANALYZE SELECT ssn FROM t", true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.engine.String()+" "+tc.statement, func(t *testing.T) {
+			gCtx := parserbase.GetQuerySpanContext{Catalog: omnianalysis.Catalog{
+				GetDatabase: func(_ context.Context, database string) (*omnianalysis.Database, error) {
+					table := &metadatapb.TableMetadata{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "ssn", Type: "text"}}}
+					schema := &metadatapb.SchemaMetadata{Name: "public", Tables: []*metadatapb.TableMetadata{table}}
+					if tc.engine == storepb.Engine_MYSQL {
+						schema.Name = ""
+					}
+					meta := &metadatapb.DatabaseSchemaMetadata{Name: database, Schemas: []*metadatapb.SchemaMetadata{schema}}
+					return &omnianalysis.Database{Name: database, Metadata: meta, ObjectCaseSensitive: true}, nil
+				},
+				ListDatabaseNames: func(context.Context) ([]string, error) { return []string{"db"}, nil },
+			}}
+			statements, err := parserbase.SplitMultiSQL(tc.engine, tc.statement)
+			require.NoError(t, err)
+			spans, err := parserbase.GetQuerySpan(context.Background(), gCtx, tc.engine, statements, "db", "public", false)
+			require.NoError(t, err)
+			require.Len(t, spans, 1)
+			require.Equal(t, tc.want, returnsPlan(spans[0]))
 		})
 	}
 }

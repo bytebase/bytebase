@@ -1739,6 +1739,7 @@ Instance is the proto for instances.
 | roles | [InstanceRole](#bytebase-store-InstanceRole) | repeated |  |
 | labels | [Instance.LabelsEntry](#bytebase-store-Instance-LabelsEntry) | repeated | Labels are key-value pairs that can be attached to the instance. For example, { &#34;org_group&#34;: &#34;infrastructure&#34;, &#34;environment&#34;: &#34;production&#34; } |
 | vendor | [Vendor](#bytebase-store-Vendor) |  |  |
+| case_sensitive_database_names | [bool](#bool) |  | Whether the server compares database names as written, as SQL Server does under a case-sensitive server collation. |
 
 
 

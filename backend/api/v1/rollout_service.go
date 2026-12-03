@@ -41,6 +41,7 @@ type RolloutService struct {
 var (
 	errStaleRolloutApproval   = errors.New("cannot create rollout because issue approval is stale")
 	errDraftIssueNotSubmitted = errors.New("cannot create rollout for a draft issue; submit it first")
+	errRolloutIssueRequired   = errors.New("cannot create rollout because the project requires issue approval and the plan has no issue; create an issue for the plan and have it approved")
 )
 
 // IsStaleRolloutApprovalError reports whether rollout creation lost the approval-version race.
@@ -51,6 +52,11 @@ func IsStaleRolloutApprovalError(err error) bool {
 // IsDraftIssueNotSubmittedError reports whether rollout creation was blocked by a draft issue.
 func IsDraftIssueNotSubmittedError(err error) bool {
 	return errors.Is(err, errDraftIssueNotSubmitted)
+}
+
+// IsRolloutIssueRequiredError reports whether rollout creation was refused for a plan with no issue.
+func IsRolloutIssueRequiredError(err error) bool {
+	return errors.Is(err, errRolloutIssueRequired)
 }
 
 // NewRolloutService returns a rollout service instance.
@@ -284,8 +290,11 @@ func (s *RolloutService) CreateRollout(ctx context.Context, req *connect.Request
 		return nil, permissionDeniedError(ctx, errors.New("permission denied to create rollout"))
 	}
 
-	if err := rejectMCPOriginatedIssuelessRollout(ctx, project, issue, "create a rollout"); err != nil {
+	if err := rejectMCPOriginatedIssuelessRollout(ctx, project, plan, issue, "create a rollout"); err != nil {
 		return nil, err
+	}
+	if issue == nil && review.IssueRequiredForRollout(project, plan) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errRolloutIssueRequired)
 	}
 	if project.Setting.RequireIssueApproval && issue != nil {
 		approved, err := utils.CheckIssueApprovedForPlan(issue, plan)
@@ -311,7 +320,7 @@ func (s *RolloutService) CreateRollout(ctx context.Context, req *connect.Request
 	attachReleaseStates(ctx, s.store, s.store, tasks)
 
 	if err := CreateRolloutAndPendingTasks(ctx, s.store, user.Email, plan, issue, project, tasks); err != nil {
-		if IsStaleRolloutApprovalError(err) || IsDraftIssueNotSubmittedError(err) {
+		if IsStaleRolloutApprovalError(err) || IsDraftIssueNotSubmittedError(err) || IsRolloutIssueRequiredError(err) {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 		}
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -414,9 +423,9 @@ func (s *RolloutService) ListTaskRuns(ctx context.Context, req *connect.Request[
 }
 
 // classifyRolloutError maps what the review workflow refused a rollout for
-// onto the two answers a caller acts on: the issue is still a draft, or the
-// approval the rollout was built on is no longer current. Anything else is
-// passed through as it came.
+// onto the answers a caller acts on: the issue is still a draft, the plan
+// needs an issue, or the approval the rollout was built on is no longer
+// current. Anything else is passed through as it came.
 func classifyRolloutError(err error) error {
 	if errors.Is(err, errStaleRolloutApproval) {
 		return errStaleRolloutApproval
@@ -426,6 +435,8 @@ func classifyRolloutError(err error) error {
 		switch workflowErr.Reason {
 		case review.ReasonDraftIssue:
 			return errDraftIssueNotSubmitted
+		case review.ReasonIssueRequired:
+			return errRolloutIssueRequired
 		case review.ReasonApprovalRequired, review.ReasonStaleInput:
 			return errStaleRolloutApproval
 		default:
@@ -668,7 +679,11 @@ func (s *RolloutService) GetTaskRunSession(ctx context.Context, req *connect.Req
 	defer driver.Close(ctx)
 
 	appName := fmt.Sprintf("bytebase-taskrun-%d", taskRunUID)
-	session, err := getSession(ctx, instance.Metadata.GetEngine(), driver, appName)
+	reader, ok := db.As[db.TaskRunSessionReader](driver)
+	if !ok {
+		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get session: session monitoring is only supported for PostgreSQL and CockroachDB"))
+	}
+	session, err := reader.TaskRunSession(ctx, appName)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get session"))
 	}
@@ -676,17 +691,6 @@ func (s *RolloutService) GetTaskRunSession(ctx context.Context, req *connect.Req
 	session.Name = request.Parent + "/session"
 
 	return connect.NewResponse(session), nil
-}
-
-func getSession(ctx context.Context, engine storepb.Engine, driver db.Driver, appName string) (*v1pb.TaskRunSession, error) {
-	if engine != storepb.Engine_POSTGRES && engine != storepb.Engine_COCKROACHDB {
-		return nil, errors.Errorf("session monitoring is only supported for PostgreSQL and CockroachDB")
-	}
-	reader, ok := db.As[db.TaskRunSessionReader](driver)
-	if !ok {
-		return nil, errors.Errorf("session monitoring for engine %v requires a driver implementing TaskRunSessionReader", engine.String())
-	}
-	return reader.TaskRunSession(ctx, appName)
 }
 
 // BatchRunTasks runs tasks in batch.
@@ -776,8 +780,11 @@ func (s *RolloutService) BatchRunTasks(ctx context.Context, req *connect.Request
 		return nil, permissionDeniedError(ctx, errors.New("Not allowed to run tasks"))
 	}
 
-	if err := rejectMCPOriginatedIssuelessRollout(ctx, project, issueN, "run tasks"); err != nil {
+	if err := rejectMCPOriginatedIssuelessRollout(ctx, project, plan, issueN, "run tasks"); err != nil {
 		return nil, err
+	}
+	if issueN == nil && review.IssueRequiredForRollout(project, plan) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot run the tasks because the project requires issue approval and the plan has no issue"))
 	}
 	// Check if issue approval is required according to the project settings
 	if project.Setting.RequireIssueApproval && issueN != nil {
@@ -1202,12 +1209,7 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 
 	var results []string
 	for _, item := range backupDetail.Items {
-		restore, err := parserbase.GenerateRestoreSQL(ctx, instance.Metadata.GetEngine(), parserbase.RestoreContext{
-			InstanceID:              instance.ResourceID,
-			GetDatabaseMetadataFunc: parsercontext.BuildGetDatabaseMetadataFunc(s.store),
-			ListDatabaseNamesFunc:   parsercontext.BuildListDatabaseNamesFunc(s.store),
-			IsCaseSensitive:         store.IsObjectCaseSensitive(instance),
-		}, statements, item)
+		restore, err := parserbase.GenerateRestoreSQL(ctx, instance.Metadata.GetEngine(), parsercontext.Catalog(s.store, instance), store.IsObjectCaseSensitive(instance), statements, item)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate restore sql"))
 		}
@@ -1328,14 +1330,12 @@ func (s *RolloutService) canUserCancelEnvironmentTaskRun(ctx context.Context, us
 // to execution when the project requires issue approval and the plan carries no
 // linked issue.
 //
-// Both approval checks on this path need a linked issue, so without this guard
-// a session could run a change this project requires approval for with no
-// approval at all. Other callers keep issueless deployment, which the GitOps
-// Service Agent role relies on; BOT-71 tracks whether to close it for everyone.
-// It must refuse before the rollout exists, because approval finding then
-// refuses outright and strands the change, so CreateRollout is guarded as well
-// as BatchRunTasks.
-func rejectMCPOriginatedIssuelessRollout(ctx context.Context, project *store.ProjectMessage, issue *store.IssueMessage, action string) error {
+// Every caller is refused the same way just after this unless the plan is
+// release-backed; the guard matters for that plan, which other callers may
+// deploy without an issue for GitOps. It must refuse before the rollout exists,
+// because approval finding then refuses outright and strands the change, so
+// CreateRollout is guarded as well as BatchRunTasks.
+func rejectMCPOriginatedIssuelessRollout(ctx context.Context, project *store.ProjectMessage, plan *store.PlanMessage, issue *store.IssueMessage, action string) error {
 	if !mcpSession(ctx) {
 		return nil
 	}
@@ -1344,8 +1344,11 @@ func rejectMCPOriginatedIssuelessRollout(ctx context.Context, project *store.Pro
 		// and it refuses an unapproved one.
 		return nil
 	}
+	remedy := "Create an issue for the plan and have it approved"
+	if review.IsReleaseBackedPlan(plan.Config) {
+		remedy += ", or perform this action signed in to the Bytebase console instead"
+	}
 	return permissionDeniedError(ctx, errors.Errorf(
 		"an MCP session may not %s for a plan with no issue: this project requires issue approval, and a "+
-			"rollout created without an issue never meets that gate. Create an issue for the plan and have it "+
-			"approved, or perform this action signed in to the Bytebase console instead", action))
+			"rollout created without an issue never meets that gate. %s", action, remedy))
 }

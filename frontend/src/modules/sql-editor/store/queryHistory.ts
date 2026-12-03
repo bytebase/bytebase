@@ -37,14 +37,11 @@ const getListQueryHistoryFilter = (filter: QueryHistoryFilter) => {
 };
 
 export const getQueryHistoryCacheKey = (filter: QueryHistoryFilter): string => {
-  const params: string[] = [];
-  if (isValidProjectName(filter.project)) {
-    params.push(filter.project as string);
-  }
-  if (isValidDatabaseName(filter.database)) {
-    params.push(filter.database as string);
-  }
-  return params.join(".");
+  return JSON.stringify([
+    isValidProjectName(filter.project) ? filter.project : null,
+    isValidDatabaseName(filter.database) ? filter.database : null,
+    filter.statement?.trim().replace(/\s+/g, " ") ?? "",
+  ]);
 };
 
 export const createQueryHistorySlice: SQLEditorSliceCreator<

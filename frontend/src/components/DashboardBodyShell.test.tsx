@@ -1,4 +1,5 @@
-import { act } from "react";
+import { act, useState } from "react";
+import { createPortal } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type {
@@ -20,14 +21,14 @@ vi.mock("@/components/header/DashboardHeader", () => ({
   }: {
     showLogo: boolean;
     showMobileSidebarToggle?: boolean;
-    onOpenMobileSidebar?: () => void;
+    onOpenMobileSidebar?: (trigger: HTMLButtonElement) => void;
   }) => (
     <button
       type="button"
       data-testid="dashboard-header"
       data-show-logo={String(showLogo)}
       data-show-mobile-toggle={String(showMobileSidebarToggle)}
-      onClick={onOpenMobileSidebar}
+      onClick={(event) => onOpenMobileSidebar?.(event.currentTarget)}
     />
   ),
 }));
@@ -151,16 +152,12 @@ describe("DashboardBodyShell", () => {
       '[data-label="bb-dashboard-static-sidebar"]'
     );
     expect(desktopAside?.className).toContain("hidden");
-    expect(targets.mobileSidebar?.parentElement?.className).toContain(
-      "-translate-x-full"
-    );
+    expect(targets.mobileSidebar?.closest('[role="dialog"]')?.hasAttribute("hidden")).toBe(true);
 
     setWindowWidth(1024);
     harness.render();
     expect(desktopAside?.className).toContain("flex");
-    expect(targets.mobileSidebar?.parentElement?.className).toContain(
-      "-translate-x-full"
-    );
+    expect(targets.mobileSidebar?.closest('[role="dialog"]')?.hasAttribute("hidden")).toBe(true);
 
     harness.unmount();
   });
@@ -171,9 +168,7 @@ describe("DashboardBodyShell", () => {
     harness.render();
 
     let targets = getLastTargets(harness.onReady);
-    expect(targets.mobileSidebar?.parentElement?.className).toContain(
-      "-translate-x-full"
-    );
+    expect(targets.mobileSidebar?.closest('[role="dialog"]')?.hasAttribute("hidden")).toBe(true);
 
     const headerButton = harness.container.querySelector(
       '[data-testid="dashboard-header"]'
@@ -183,9 +178,7 @@ describe("DashboardBodyShell", () => {
       headerButton?.click();
     });
     targets = getLastTargets(harness.onReady);
-    expect(targets.mobileSidebar?.parentElement?.className).toContain(
-      "translate-x-0"
-    );
+    expect(targets.mobileSidebar?.closest('[role="dialog"]')?.hasAttribute("hidden")).toBe(false);
     expect(
       document
         .getElementById(LAYER_ROOT_ID.overlay)
@@ -208,17 +201,99 @@ describe("DashboardBodyShell", () => {
     });
 
     let targets = getLastTargets(harness.onReady);
-    expect(targets.mobileSidebar?.parentElement?.className).toContain(
-      "translate-x-0"
-    );
+    expect(targets.mobileSidebar?.closest('[role="dialog"]')?.hasAttribute("hidden")).toBe(false);
 
     harness.render({ routeKey: "/b" });
     targets = getLastTargets(harness.onReady);
-    expect(targets.mobileSidebar?.parentElement?.className).toContain(
-      "-translate-x-full"
-    );
+    expect(targets.mobileSidebar?.closest('[role="dialog"]')?.hasAttribute("inert")).toBe(true);
 
     harness.unmount();
+  });
+
+  test("keeps a stable hidden portal target and restores focus to an unfocused opener after Escape", async () => {
+    setWindowWidth(390);
+    const harness = createShellHarness();
+    harness.render();
+    const targets = getLastTargets(harness.onReady);
+    const drawer = targets.mobileSidebar?.closest<HTMLElement>('[role="dialog"]');
+    expect(drawer).toBeInstanceOf(HTMLElement);
+    expect(drawer?.hidden).toBe(true);
+    expect(drawer?.hasAttribute("inert")).toBe(true);
+    expect(harness.container.querySelector('[role="main"]#bb-layout-main')).not.toBeNull();
+
+    const opener = harness.container.querySelector<HTMLButtonElement>('[data-testid="dashboard-header"]')!;
+    const previousFocus = document.createElement("button");
+    document.body.appendChild(previousFocus);
+    await act(async () => previousFocus.focus());
+    expect(document.activeElement).toBe(previousFocus);
+    expect(document.activeElement).not.toBe(opener);
+    await act(async () => {
+      opener.click();
+    });
+    await vi.waitFor(() => expect(drawer?.contains(document.activeElement)).toBe(true));
+    expect(drawer?.hasAttribute("inert")).toBe(false);
+    expect(getLastTargets(harness.onReady).mobileSidebarOpen).toBe(true);
+
+    await act(async () => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(drawer?.hasAttribute("inert")).toBe(true);
+    expect(getLastTargets(harness.onReady).mobileSidebarOpen).toBe(false);
+    expect(getLastTargets(harness.onReady).mobileSidebar).toBe(targets.mobileSidebar);
+
+    harness.unmount();
+    previousFocus.remove();
+  });
+
+  test("closes an open drawer when resizing to desktop", () => {
+    setWindowWidth(390);
+    const harness = createShellHarness();
+    harness.render();
+    act(() => harness.container.querySelector<HTMLButtonElement>("button")?.click());
+    const target = getLastTargets(harness.onReady).mobileSidebar;
+    const drawer = target?.closest('[role="dialog"]');
+    expect(drawer?.hasAttribute("inert")).toBe(false);
+    setWindowWidth(1024);
+    expect(drawer?.hasAttribute("inert")).toBe(true);
+    expect(getLastTargets(harness.onReady).mobileSidebar).toBe(target);
+    harness.unmount();
+  });
+
+  test("preserves portal children mounted into the closed drawer target", async () => {
+    setWindowWidth(390);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    function PortalHarness() {
+      const [targets, setTargets] = useState<DashboardShellTargets>();
+      return (
+        <>
+          <DashboardBodyShell variant="workspace" onReady={setTargets} />
+          {targets?.mobileSidebar && createPortal(
+            <input aria-label="Sidebar filter" defaultValue="" />,
+            targets.mobileSidebar
+          )}
+        </>
+      );
+    }
+    await act(async () => root.render(<PortalHarness />));
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Sidebar filter"]');
+    expect(input).not.toBeNull();
+    expect(input?.closest<HTMLElement>('[role="dialog"]')?.hidden).toBe(true);
+    input!.value = "production";
+    const opener = container.querySelector<HTMLButtonElement>('[data-testid="dashboard-header"]')!;
+    await act(async () => opener.click());
+    expect(input?.closest<HTMLElement>('[role="dialog"]')?.hidden).toBe(false);
+    await act(async () => {
+      input?.focus();
+      input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    await act(async () => opener.click());
+    expect(document.querySelector('input[aria-label="Sidebar filter"]')).toBe(input);
+    expect(input?.value).toBe("production");
+    await act(async () => root.unmount());
+    container.remove();
   });
 
   test("returns null sidebar and header targets for workspace root", () => {

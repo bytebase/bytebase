@@ -56,7 +56,7 @@ func TestForAlgorithmBuildsEachKindOfMask(t *testing.T) {
 			Slices: []*storepb.Algorithm_RangeMask_Slice{{Start: 0, End: 2, Substitution: "*"}}}}},
 			NewRangeMasker([]*MaskRangeSlice{{Start: 0, End: 2, Substitution: "*"}}), true, "Partial mask"},
 		"range with no slice": {&storepb.Algorithm{Mask: &storepb.Algorithm_RangeMask_{RangeMask: &storepb.Algorithm_RangeMask{}}},
-			NewRangeMasker(nil), false, "Partial mask"},
+			NewRangeMasker([]*MaskRangeSlice{}), false, "Partial mask"},
 		"md5": {&storepb.Algorithm{Mask: &storepb.Algorithm_Md5Mask{Md5Mask: &storepb.Algorithm_MD5Mask{Salt: "s"}}},
 			NewMD5Masker("s"), true, "Hash (MD5)"},
 		"inner": {&storepb.Algorithm{Mask: &storepb.Algorithm_InnerOuterMask_{InnerOuterMask: &storepb.Algorithm_InnerOuterMask{
@@ -65,10 +65,7 @@ func TestForAlgorithmBuildsEachKindOfMask(t *testing.T) {
 	} {
 		m, err := forAlgorithm(tc.algorithm)
 		require.NoError(t, err, name)
-		require.True(t, tc.want.Equal(m), name)
-		// Equal leaves out a masker's substitution, and the masked value has it.
-		sample := &MaskData{Data: &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: "0123456789abcdefghij"}}}
-		require.Equal(t, tc.want.Mask(sample).GetStringValue(), m.Mask(sample).GetStringValue(), name)
+		require.Equal(t, tc.want, m, name)
 		require.Equal(t, tc.masks, MasksValues(m), name)
 		require.Equal(t, tc.name, AlgorithmName(tc.algorithm), name)
 	}

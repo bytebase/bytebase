@@ -1891,6 +1891,12 @@ export function AgentInput({
             fingerprint
           ),
         isApiScopeCurrent: store.captureApiScope(),
+        approvalScope: {
+          workspaceName:
+            store.getChat(chatId)?.workspaceName ?? store.workspaceName ?? "",
+          userEmail: store.userEmail ?? "",
+        },
+        approvalProjectReference: projectReference?.name,
         signal: controller.signal,
         userName: useAppStore.getState().currentUser?.name,
         context: runContext,
@@ -5079,211 +5085,216 @@ export function AgentInput({
         {/* Pending ask banner */}
         {currentPendingAsk && (
           <div
-            className="mb-3 min-h-0 overflow-y-auto rounded-xs bg-warning/10 px-3 py-2 text-xs text-main"
-            data-agent-pending-preview
+            className="mb-3 flex min-h-0 flex-col rounded-xs bg-warning/10 px-3 py-2 text-xs"
+            data-agent-pending-request
           >
-            {apiPermission ? (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-medium">
-                    {apiPermissionPreview
-                      ? t("agent.api-permission-title")
-                      : t("agent.api-permission-expired-title")}
+            <div
+              className="min-h-0 overflow-y-auto text-main"
+              data-agent-pending-preview
+            >
+              {apiPermission ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-medium">
+                      {apiPermissionPreview
+                        ? t("agent.api-permission-title")
+                        : t("agent.api-permission-expired-title")}
+                    </div>
+                    {apiPermissionPreview && (
+                      <span role="timer" className="tabular-nums">
+                        {t("agent.api-permission-expires-in", {
+                          time: formatPermissionTime(
+                            apiPermissionPreview.expiresAt
+                          ),
+                        })}
+                      </span>
+                    )}
                   </div>
-                  {apiPermissionPreview && (
-                    <span role="timer" className="tabular-nums">
-                      {t("agent.api-permission-expires-in", {
-                        time: formatPermissionTime(
-                          apiPermissionPreview.expiresAt
-                        ),
-                      })}
-                    </span>
-                  )}
-                </div>
-                {apiPermissionPreview ? (
-                  apiPermissionPreview.dom ? (
-                    <div className="mt-2 flex min-w-0 flex-col gap-2 text-control">
-                      <div className="font-medium">
-                        {apiPermissionPreview.dom.kind === "database-labels"
-                          ? t("agent.permission.database-labels")
-                          : t("agent.permission.database-environment")}
-                      </div>
-                      <div className="min-w-0 font-mono wrap-anywhere">
-                        {apiPermissionPreview.dom.resourceName}
-                      </div>
-                      {Boolean(
-                        apiPermissionPreview.priorAttemptIds?.length
-                      ) && (
-                        <Alert variant="warning" appearance="caption">
-                          {t("agent.api-recovery.repeat-risk")}
-                        </Alert>
-                      )}
-                      <ul
-                        className="flex min-w-0 flex-col gap-3"
-                        aria-label={
-                          apiPermissionPreview.dom.kind === "database-labels"
+                  {apiPermissionPreview ? (
+                    apiPermissionPreview.dom ? (
+                      <div className="mt-2 flex min-w-0 flex-col gap-2 text-control">
+                        <div className="font-medium">
+                          {apiPermissionPreview.dom.kind === "database-labels"
                             ? t("agent.permission.database-labels")
-                            : t("agent.permission.database-environment")
-                        }
-                      >
-                        {apiPermissionPreview.dom.changes.map((change) => (
-                          <li key={change.field} className="min-w-0">
-                            <div className="font-mono font-medium wrap-anywhere">
-                              {apiPermissionPreview.dom?.kind ===
-                              "database-environment"
-                                ? t("common.environment")
-                                : change.field}
-                            </div>
-                            <dl className="mt-1 grid min-w-0 grid-cols-2 gap-2">
-                              {(["before", "after"] as const).map((side) => (
-                                <div key={side} className="min-w-0">
-                                  <dt className="text-control-light">
-                                    {side === "before"
-                                      ? t("agent.permission.before")
-                                      : t("agent.permission.after")}
-                                  </dt>
-                                  <dd className="whitespace-pre-wrap font-mono wrap-anywhere">
-                                    {change[side] === null
-                                      ? t("agent.permission.not-set")
-                                      : change[side] === ""
-                                        ? t("common.empty")
-                                        : change[side]}
-                                  </dd>
-                                </div>
-                              ))}
-                            </dl>
-                          </li>
-                        ))}
-                      </ul>
-                      <details className="min-w-0">
-                        <summary className="cursor-pointer rounded-xs focus-visible:outline-2 focus-visible:outline-accent">
-                          {t("agent.permission.exact-request")}
-                        </summary>
-                        <div className="mt-2 font-mono wrap-anywhere">
+                            : t("agent.permission.database-environment")}
+                        </div>
+                        <div className="min-w-0 font-mono wrap-anywhere">
+                          {apiPermissionPreview.dom.resourceName}
+                        </div>
+                        {Boolean(
+                          apiPermissionPreview.priorAttemptIds?.length
+                        ) && (
+                          <Alert variant="warning" appearance="caption">
+                            {t("agent.api-recovery.repeat-risk")}
+                          </Alert>
+                        )}
+                        <ul
+                          className="flex min-w-0 flex-col gap-3"
+                          aria-label={
+                            apiPermissionPreview.dom.kind === "database-labels"
+                              ? t("agent.permission.database-labels")
+                              : t("agent.permission.database-environment")
+                          }
+                        >
+                          {apiPermissionPreview.dom.changes.map((change) => (
+                            <li key={change.field} className="min-w-0">
+                              <div className="font-mono font-medium wrap-anywhere">
+                                {apiPermissionPreview.dom?.kind ===
+                                "database-environment"
+                                  ? t("common.environment")
+                                  : change.field}
+                              </div>
+                              <dl className="mt-1 grid min-w-0 grid-cols-2 gap-2">
+                                {(["before", "after"] as const).map((side) => (
+                                  <div key={side} className="min-w-0">
+                                    <dt className="text-control-light">
+                                      {side === "before"
+                                        ? t("agent.permission.before")
+                                        : t("agent.permission.after")}
+                                    </dt>
+                                    <dd className="whitespace-pre-wrap font-mono wrap-anywhere">
+                                      {change[side] === null
+                                        ? t("agent.permission.not-set")
+                                        : change[side] === ""
+                                          ? t("common.empty")
+                                          : change[side]}
+                                    </dd>
+                                  </div>
+                                ))}
+                              </dl>
+                            </li>
+                          ))}
+                        </ul>
+                        <details className="min-w-0">
+                          <summary className="cursor-pointer rounded-xs focus-visible:outline-2 focus-visible:outline-accent">
+                            {t("agent.permission.exact-request")}
+                          </summary>
+                          <div className="mt-2 font-mono wrap-anywhere">
+                            {apiPermissionPreview.operationId}
+                          </div>
+                          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono wrap-anywhere">
+                            {JSON.stringify(
+                              JSON.parse(apiPermissionPreview.body),
+                              null,
+                              2
+                            )}
+                          </pre>
+                        </details>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="mt-1">
+                          {t("agent.api-permission-request")}
+                        </div>
+                        <div className="mt-2 font-mono break-all">
                           {apiPermissionPreview.operationId}
                         </div>
-                        <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono wrap-anywhere">
+                        {Boolean(
+                          apiPermissionPreview.priorAttemptIds?.length
+                        ) && (
+                          <Alert
+                            variant="warning"
+                            appearance="caption"
+                            className="mt-2"
+                          >
+                            {t("agent.api-recovery.repeat-risk")}
+                          </Alert>
+                        )}
+                        {apiPermissionPreview.issueDecision && (
+                          <div className="mt-2 border-l-2 border-warning pl-2">
+                            <div className="font-medium">
+                              {apiPermissionPreview.issueDecision.issueTitle}
+                            </div>
+                            <div className="font-mono break-all text-control-light">
+                              {apiPermissionPreview.issueDecision.issueName}
+                            </div>
+                            <div className="mt-1">
+                              {issueDecisionPermissionText(
+                                apiPermissionPreview.issueDecision.impact
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-xs border bg-background p-2 font-mono text-control">
                           {JSON.stringify(
                             JSON.parse(apiPermissionPreview.body),
                             null,
                             2
                           )}
                         </pre>
-                      </details>
-                    </div>
+                      </>
+                    )
                   ) : (
-                    <>
-                      <div className="mt-1">
-                        {t("agent.api-permission-request")}
-                      </div>
-                      <div className="mt-2 font-mono break-all">
-                        {apiPermissionPreview.operationId}
-                      </div>
-                      {Boolean(
-                        apiPermissionPreview.priorAttemptIds?.length
-                      ) && (
-                        <Alert
-                          variant="warning"
-                          appearance="caption"
-                          className="mt-2"
-                        >
-                          {t("agent.api-recovery.repeat-risk")}
-                        </Alert>
-                      )}
-                      {apiPermissionPreview.issueDecision && (
-                        <div className="mt-2 border-l-2 border-warning pl-2">
-                          <div className="font-medium">
-                            {apiPermissionPreview.issueDecision.issueTitle}
-                          </div>
-                          <div className="font-mono break-all text-control-light">
-                            {apiPermissionPreview.issueDecision.issueName}
-                          </div>
-                          <div className="mt-1">
-                            {issueDecisionPermissionText(
-                              apiPermissionPreview.issueDecision.impact
-                            )}
-                          </div>
-                        </div>
-                      )}
-                      <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-xs border bg-background p-2 font-mono text-control">
-                        {JSON.stringify(
-                          JSON.parse(apiPermissionPreview.body),
-                          null,
-                          2
-                        )}
-                      </pre>
-                    </>
-                  )
-                ) : (
+                    <div className="mt-1">
+                      {t("agent.api-permission-expired")}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="font-medium">{currentPendingAsk.prompt}</div>
                   <div className="mt-1">
-                    {t("agent.api-permission-expired")}
+                    {currentPendingAsk.kind === "confirm"
+                      ? t("agent.pending-confirm-hint")
+                      : currentPendingAsk.kind === "choose"
+                        ? t("agent.pending-choose-hint")
+                        : t("agent.pending-input-hint")}
                   </div>
-                )}
-              </>
-            ) : (
-              <>
-                <div className="font-medium">{currentPendingAsk.prompt}</div>
-                <div className="mt-1">
-                  {currentPendingAsk.kind === "confirm"
-                    ? t("agent.pending-confirm-hint")
-                    : currentPendingAsk.kind === "choose"
-                      ? t("agent.pending-choose-hint")
-                      : t("agent.pending-input-hint")}
-                </div>
-                {canCancelPendingRequest && (
-                  <AgentActionGroup className="mt-2">
-                    <Button
-                      appearance="secondary"
-                      size="sm"
-                      className="rounded-xs border text-control hover:bg-control-bg"
-                      onClick={cancelPendingRequest}
-                    >
-                      {t("agent.cancel-request")}
-                    </Button>
-                  </AgentActionGroup>
-                )}
-              </>
+                  {canCancelPendingRequest && (
+                    <AgentActionGroup className="mt-2">
+                      <Button
+                        appearance="secondary"
+                        size="sm"
+                        className="rounded-xs border text-control hover:bg-control-bg"
+                        onClick={cancelPendingRequest}
+                      >
+                        {t("agent.cancel-request")}
+                      </Button>
+                    </AgentActionGroup>
+                  )}
+                </>
+              )}
+            </div>
+            {isAwaitingConfirm && (
+              <AgentActionGroup
+                className="mt-3 shrink-0"
+                data-agent-confirmation-actions
+              >
+                <Button
+                  appearance="secondary"
+                  size="sm"
+                  className="h-auto min-h-7 min-w-0 max-w-full rounded-xs border py-1 text-control whitespace-normal wrap-anywhere hover:bg-control-bg disabled:opacity-50"
+                  disabled={isCurrentChatRunning || localLeasePending}
+                  onClick={() => submitConfirmation(false)}
+                >
+                  {apiPermission
+                    ? apiPermissionPreview
+                      ? t("agent.api-permission-deny")
+                      : t("agent.api-permission-dismiss")
+                    : cancelLabel}
+                </Button>
+                <Button
+                  appearance="secondary"
+                  size="sm"
+                  className="h-auto min-h-7 min-w-0 max-w-full rounded-xs bg-accent py-1 text-accent-text whitespace-normal wrap-anywhere hover:bg-accent-hover disabled:opacity-50"
+                  disabled={
+                    isCurrentChatRunning ||
+                    localLeasePending ||
+                    (apiPermission && !apiPermissionPreview)
+                  }
+                  onClick={() => submitConfirmation(true)}
+                >
+                  {apiPermission
+                    ? t("agent.api-permission-allow")
+                    : confirmLabel}
+                </Button>
+              </AgentActionGroup>
             )}
           </div>
         )}
 
-        {isAwaitingConfirm && (
-          <div className="mb-1 shrink-0">{inputFooter}</div>
-        )}
-
-        {/* Confirm buttons */}
         {isAwaitingConfirm ? (
-          <AgentActionGroup
-            className="shrink-0"
-            data-agent-confirmation-actions
-          >
-            <Button
-              appearance="secondary"
-              size="sm"
-              className="h-auto min-h-7 min-w-0 max-w-full rounded-xs border py-1 text-control whitespace-normal wrap-anywhere hover:bg-control-bg disabled:opacity-50"
-              disabled={isCurrentChatRunning || localLeasePending}
-              onClick={() => submitConfirmation(false)}
-            >
-              {apiPermission
-                ? apiPermissionPreview
-                  ? t("agent.api-permission-deny")
-                  : t("agent.api-permission-dismiss")
-                : cancelLabel}
-            </Button>
-            <Button
-              appearance="secondary"
-              size="sm"
-              className="h-auto min-h-7 min-w-0 max-w-full rounded-xs bg-accent py-1 text-accent-text whitespace-normal wrap-anywhere hover:bg-accent-hover disabled:opacity-50"
-              disabled={
-                isCurrentChatRunning ||
-                localLeasePending ||
-                (apiPermission && !apiPermissionPreview)
-              }
-              onClick={() => submitConfirmation(true)}
-            >
-              {apiPermission ? t("agent.api-permission-allow") : confirmLabel}
-            </Button>
-          </AgentActionGroup>
+          <div className="shrink-0">{inputFooter}</div>
         ) : isAwaitingChoose ? (
           /* Choose options */
           <div className="flex min-w-0 flex-col gap-3">

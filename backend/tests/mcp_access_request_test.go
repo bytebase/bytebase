@@ -28,23 +28,11 @@ func TestMCPRequestsAccessWithTheDedicatedTool(t *testing.T) {
 	session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
 	defer session.Close()
 
-	pgContainer := sharedPgTarget(t)
-	instance, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "MCP request tool instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
+	instance := createPgInstance(ctx, t, ctl, "instance")
 	dbName := generateRandomString("db")
-	a.NoError(ctl.createDatabase(ctx, project.Msg, instance.Msg, nil, dbName, ""))
+	a.NoError(ctl.createDatabase(ctx, project.Msg, instance, nil, dbName, ""))
 	// A database on a workspace instance, whose name carries no project.
-	target := fmt.Sprintf("%s/databases/%s", instance.Msg.Name, dbName)
+	target := fmt.Sprintf("%s/databases/%s", instance.Name, dbName)
 	request := map[string]any{
 		"database":      target,
 		"statement":     "SELECT 1",

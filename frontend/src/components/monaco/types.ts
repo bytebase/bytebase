@@ -28,27 +28,6 @@ export type LineHighlightOption = {
   options: monaco.editor.IModelDecorationOptions;
 };
 
-export const SupportedLanguages: monaco.languages.ILanguageExtensionPoint[] = [
-  {
-    id: "sql",
-    extensions: [".sql"],
-    aliases: ["SQL", "sql"],
-    mimetypes: ["application/x-sql"],
-  },
-  {
-    id: "javascript",
-    extensions: [".js"],
-    aliases: ["JS", "js"],
-    mimetypes: ["application/javascript"],
-  },
-  {
-    id: "redis",
-    extensions: [".redis"],
-    aliases: ["REDIS", "redis"],
-    mimetypes: ["application/redis"],
-  },
-];
-
 export type AutoCompleteContextScene = "query" | "all";
 
 export type AutoCompleteContext = {
@@ -56,12 +35,4 @@ export type AutoCompleteContext = {
   database?: string;
   schema?: string;
   scene?: AutoCompleteContextScene;
-};
-
-export type FormatContentOptions = {
-  disabled: boolean;
-  callback?: (
-    monaco: MonacoModule,
-    editor: monaco.editor.IStandaloneCodeEditor
-  ) => void;
 };

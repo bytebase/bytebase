@@ -152,11 +152,6 @@ func (s *Store) PurgeGroupCaches() {
 	s.memberGroupsCache.Purge()
 }
 
-// PurgeIamPolicyCaches purges all IAM policy caches.
-func (s *Store) PurgeIamPolicyCaches() {
-	s.iamPolicyCache.Purge()
-}
-
 // removeGroupMembersCache removes all possible cache entries for a group's members,
 // covering both groups/{email} and groups/{id} lookups.
 func (s *Store) removeGroupMembersCache(workspace string, group *GroupMessage) {

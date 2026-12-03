@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import {
   getRouteQueryString,
   isPlanDetailPhase,
@@ -12,7 +11,6 @@ import {
   PROJECT_V1_ROUTE_PLAN_ROLLOUT_TASK,
 } from "@/app/router/handles";
 import type { PlanDetailPhase } from "../../shared/stores/types";
-import { usePlanDetailStore } from "../../shared/stores/usePlanDetailStore";
 
 export function useRouteSelection(params: {
   routeName?: string;
@@ -21,8 +19,6 @@ export function useRouteSelection(params: {
   stageId?: string;
   taskId?: string;
 }) {
-  const setRouteSelection = usePlanDetailStore((s) => s.setRouteSelection);
-
   const rawQueryPhase = getRouteQueryString(params.routeQuery.phase as never);
   const queryPhase: PlanDetailPhase | undefined = isPlanDetailPhase(
     rawQueryPhase
@@ -103,14 +99,6 @@ export function useRouteSelection(params: {
           : kind === "rollout"
             ? "rollout"
             : `plan:${phase ?? ""}`;
-
-  useEffect(() => {
-    setRouteSelection({
-      phase,
-      stageId,
-      taskName: taskId,
-    });
-  }, [setRouteSelection, phase, stageId, taskId]);
 
   return { phase, selectionKey, specId, stageId, taskId };
 }

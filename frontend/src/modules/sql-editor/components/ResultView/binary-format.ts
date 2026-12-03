@@ -43,10 +43,21 @@ export const detectBinaryFormat = (params: {
   }
 
   const byteArray = Array.from(bytesValue);
+  const columnFormat = getBinaryFormatByColumnType(columnType);
 
-  // For single-bit values (could be boolean).
-  if (byteArray.length === 1 && (byteArray[0] === 0 || byteArray[0] === 1)) {
+  // A single 0 or 1 byte may be a BIT(1) flag, but in a byte-string column
+  // such as BYTEA it is data.
+  if (
+    columnFormat !== "HEX" &&
+    byteArray.length === 1 &&
+    (byteArray[0] === 0 || byteArray[0] === 1)
+  ) {
     return "BOOLEAN";
+  }
+
+  // A BIT value is a number, even when its bytes happen to be printable.
+  if (columnFormat === "BINARY") {
+    return columnFormat;
   }
 
   // Readable ASCII text → display as text.
@@ -55,7 +66,7 @@ export const detectBinaryFormat = (params: {
     return "TEXT";
   }
 
-  return getBinaryFormatByColumnType(columnType) ?? "DEFAULT";
+  return columnFormat ?? "DEFAULT";
 };
 
 export const formatBinaryValue = ({
@@ -140,6 +151,8 @@ export const getBinaryFormatByColumnType = (
     columnType === "varbinary(max)" ||
     columnType === "raw" ||
     columnType === "long raw" ||
+    // Oracle's driver names LONG RAW and BLOB columns LONGRAW.
+    columnType === "longraw" ||
     columnType === "geometry" ||
     columnType === "geography" ||
     columnType === "point" ||

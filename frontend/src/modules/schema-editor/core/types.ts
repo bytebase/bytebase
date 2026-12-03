@@ -1,5 +1,4 @@
 import type {
-  ColumnMetadata,
   Database,
   DatabaseMetadata,
   FunctionMetadata,
@@ -88,19 +87,3 @@ export type CoreTabContext =
   | Omit<FunctionTabContext, "id">;
 
 export type EditStatus = "normal" | "created" | "dropped" | "updated";
-
-/**
- * Only tables are selectable rollout objects by now
- */
-export type RolloutObject = {
-  db: Database;
-  metadata: {
-    database: DatabaseMetadata;
-    schema: SchemaMetadata;
-    table?: TableMetadata;
-    column?: ColumnMetadata;
-    view?: ViewMetadata;
-    procedure?: ProcedureMetadata;
-    function?: FunctionMetadata;
-  };
-};

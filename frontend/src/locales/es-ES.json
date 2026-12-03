@@ -309,13 +309,12 @@
       "open": "Abrir borrador de regla",
       "opened": "Borrador de regla abierto",
       "queue": {
-        "created": "Creado",
         "editing": "En edición",
         "needs-recheck": "Las reglas de enmascaramiento o los tipos semánticos han cambiado. Revalida los borradores antes de continuar.",
         "pending": "Pendiente",
         "recheck": "Revalidar borradores",
         "review": "Revisar",
-        "title": "Borradores de reglas"
+        "title": "Borradores por revisar ({{count}})"
       },
       "review-many": "Revisar {{count}} borradores de reglas",
       "scope": "Alcance de bases de datos",
@@ -461,6 +460,16 @@
       "run-query": "Ejecutar consulta",
       "stale": "El editor o el chat original ya no está listo para esta acción.",
       "unavailable": "El editor SQL original no está disponible."
+    },
+    "sql-editor-landing-starters": {
+      "databases": "Mostrar las bases de datos de este proyecto",
+      "projects": "Mostrar los proyectos a los que tengo acceso",
+      "prompts": {
+        "databases": "Muestra las bases de datos del proyecto seleccionado {{project}}. Usa DatabaseService.SearchDatabases con el filtro exacto project == \"{{project}}\", pageSize 20 y sin pageToken. Lee solo la primera página; no enumeres bases de datos de otros proyectos. Resume las bases de datos devueltas e indica si hay más resultados. Si no se devuelve ningún resultado o la lectura no está disponible, indícalo y detente sin ampliar el alcance ni pedir SQL. No ejecutes SQL ni modifiques datos o configuraciones.",
+        "projects": "Muestra los proyectos a los que tengo acceso en este espacio de trabajo. Usa ProjectService.SearchProjects con pageSize 20 y sin pageToken. Lee solo la primera página y resume los proyectos devueltos, indicando si hay más resultados. No selecciones un proyecto, enumeres bases de datos, ejecutes SQL ni modifiques datos o configuraciones. Si no se devuelve ningún resultado o la lectura no está disponible, indícalo y detente sin ampliar el alcance ni pedir SQL.",
+        "recent-queries": "Muestra mis consultas recientes en el proyecto seleccionado {{project}}. Usa QueryHistoryService.SearchQueryHistories, que solo devuelve el historial de quien realiza la llamada, con parent \"{{project}}\", el filtro type == \"QUERY\", pageSize 20 y sin pageToken. Lee solo la primera página; nunca uses ListQueryHistories, leas el historial de otro usuario ni busques en otros proyectos. Resume el historial devuelto e indica si hay más resultados. Si no se devuelve ningún resultado o la lectura no está disponible, indícalo y detente sin ampliar el alcance ni pedir SQL. Nunca vuelvas a ejecutar SQL ni modifiques datos o configuraciones."
+      },
+      "recent-queries": "Mostrar mis consultas recientes en este proyecto"
     },
     "sql-fix": {
       "applied": "SQL aplicado al borrador",
@@ -789,7 +798,6 @@
     "clear": "Limpiar",
     "clear-filters": "Limpiar filtros",
     "close": "Cerrar",
-    "close-mobile-sidebar": "Cerrar barra lateral móvil",
     "closed": "Cerrado",
     "collapse": "Contraer",
     "column": "Columna",
@@ -912,6 +920,7 @@
     "n-more": "+{{n}} más",
     "n-selected": "{{n}} seleccionados",
     "name": "Nombre",
+    "navigation": "Navegación",
     "next": "Siguiente",
     "no": "No",
     "no-data": "Sin datos",
@@ -956,6 +965,7 @@
     "resources": "Recursos",
     "restore": "Restaurar",
     "restored": "Restaurado",
+    "retry": "Reintentar",
     "revert": "Revertir",
     "revoke": "Revocar",
     "revoked": "Revocado",
@@ -1134,7 +1144,6 @@
           "request-role": "Solicitar rol"
         },
         "risk-level": {
-          "default": "Por defecto",
           "high": "Alto",
           "low": "Bajo",
           "moderate": "Moderado"
@@ -2793,6 +2802,8 @@
     },
     "quick-link": {
       "manage": "Administrar enlace rápido",
+      "move-down": "Mover {{name}} hacia abajo",
+      "move-up": "Mover {{name}} hacia arriba",
       "visit-issues": "Problemas de visita",
       "visit-prjects": "Visitar Proyectos",
       "yours": "Tus enlaces rápidos"
@@ -3348,11 +3359,12 @@
     "filter-projects": "Filtrar proyectos",
     "home": {
       "active-issues": "Tus solicitudes activas",
+      "active-issues-load-error": "No se pudieron cargar tus solicitudes activas. Inténtalo de nuevo.",
+      "active-issues-partial": "Algunas solicitudes activas no se pudieron cargar. La lista puede estar incompleta.",
       "active-issues-unavailable": "No puedes ver las solicitudes de este proyecto.",
       "ai-placeholder": "Pregunta sobre este proyecto o escribe @ para seleccionar un recurso",
       "archived-description": "Este proyecto está archivado y es de solo lectura.",
       "change-database": "Cambiar una base de datos",
-      "change-database-description": "Planifica un cambio de base de datos controlado en este proyecto.",
       "connect": "Conectar una instancia",
       "connect-description": "Conecta un servidor de bases de datos a este proyecto.",
       "create-database": "Crear una base de datos",
@@ -3374,7 +3386,6 @@
       "no-databases-transfer-connect-description": "Transfiere una base de datos sin asignar a este proyecto o conecta una instancia.",
       "no-databases-transfer-description": "Transfiere una base de datos sin asignar a este proyecto o crea una nueva.",
       "query-database": "Consultar una base de datos",
-      "query-database-description": "Explora las bases de datos de este proyecto en el Editor SQL.",
       "transfer-databases": "Transferir bases de datos",
       "transfer-databases-description": "Mueve una base de datos sin asignar a este proyecto.",
       "view-all": "Ver todas",
@@ -3444,6 +3455,13 @@
         }
       },
       "revoke-role-from-member": "¿Revocar '{{role}}' de '{{member}}'?"
+    },
+    "picker": {
+      "load-error": "No se pudieron cargar los proyectos.",
+      "no-matches": "Ningún proyecto coincide con tu búsqueda.",
+      "no-projects": "Aún no hay proyectos accesibles.",
+      "no-recent-projects": "No hay proyectos recientes.",
+      "recent-error": "No se pudieron cargar los proyectos recientes."
     },
     "select": "Seleccionar proyecto",
     "settings": {
@@ -3793,7 +3811,6 @@
       "type": "Tipo"
     },
     "columns": "Columnas",
-    "create-foreign-key": "Crear clave foránea",
     "database": {
       "collation": "Colación",
       "comment": "Comentario",
@@ -3802,13 +3819,6 @@
     },
     "default": {
       "placeholder": "Introduzca un valor predeterminado o déjelo vacío si no hay ningún valor predeterminado"
-    },
-    "edit-foreign-key": "Editar clave foránea",
-    "foreign-key": {
-      "name": "Nombre de la clave foránea",
-      "referenced-column": "Columna referenciada",
-      "referenced-schema": "Esquema referenciado",
-      "referenced-table": "Tabla referenciada"
     },
     "index": {
       "columns": "Columnas",
@@ -3853,9 +3863,6 @@
     "classification": {
       "search": "Clasificación de búsqueda"
     }
-  },
-  "sensitive-data": {
-    "self": "Datos Sensibles"
   },
   "setting": {
     "label": {
@@ -4127,10 +4134,12 @@
         "copy-prompt": "Copiar el prompt",
         "copy-setup": "Copiar la configuración de {{tool}}",
         "desktop": {
-          "add": "Añada esto al archivo y guárdelo.",
+          "add": "Pegue esto justo después del primer <code>{{brace}}</code> y guarde el archivo.",
           "example": "Ver un ejemplo",
           "open-file": "En esa carpeta, abra <code>{{file}}</code> en un editor de texto.",
-          "open-folder": "En Claude Desktop, haga clic en su nombre en la esquina inferior izquierda y luego en <ui>{{path}}</ui>. Se abre una carpeta.",
+          "open-folder": "En Claude Desktop, haga clic en su nombre en la esquina inferior izquierda y luego en <ui>{{path}}</ui>. En <ui>{{section}}</ui>, haga clic en <ui>{{button}}</ui>. Se abre una carpeta.",
+          "other-file": "Si está vacío, solo contiene <code>{{empty}}</code> o ya contiene <code>{{key}}</code>, siga el ejemplo en lugar del paso 4.",
+          "quit": "Salga por completo de Claude Desktop. Si solo cierra la ventana, sigue ejecutándose.",
           "requirement": "Requiere Node.js 20 o posterior."
         },
         "other": {
@@ -4142,7 +4151,7 @@
         "setup-guide": "Guía de configuración",
         "sign-in": {
           "claude-code": "En Claude Code, ejecute /mcp, seleccione bytebase y elija Authenticate. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}.",
-          "claude-desktop": "Cierre Claude Desktop y vuelva a abrirlo. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}.",
+          "claude-desktop": "Vuelva a abrir Claude Desktop. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}.",
           "codex": "El comando abre una ventana del navegador. Inicie sesión en Bytebase y haga clic en {{allow}}. Si no se abrió ninguna ventana, ejecute codex mcp login bytebase.",
           "copilot-cli": "Inicie Copilot CLI. En la ventana del navegador que se abre, inicie sesión en Bytebase y haga clic en {{allow}}. Si no se abre ninguna ventana, ejecute /mcp auth bytebase en Copilot CLI.",
           "default": "La primera vez que su herramienta de IA usa Bytebase, se abre una ventana del navegador. Inicie sesión en Bytebase y haga clic en {{allow}}.",
@@ -4169,7 +4178,7 @@
         "disabled": "No se permite nada; ninguna sesión MCP puede conectarse.",
         "docs-link": "Qué cubre cada capacidad",
         "floor": {
-          "text": "Elevar esta política, crear una clave de cuenta de servicio, cambiar la contraseña, el correo o el MFA de una persona, mostrar un secreto almacenado, abrir una sesión de modo Admin ni leer el historial de consultas de otra persona"
+          "text": "Cambiar la política de acceso MCP, crear una clave de cuenta de servicio, cambiar la contraseña, el correo o el MFA de un usuario, mostrar un secreto almacenado, abrir una sesión de modo Admin, leer o exportar el registro de auditoría ni leer el historial de consultas de otros usuarios"
         },
         "heading": "Esta política permite",
         "heading-refused": "Esta política no permite",
@@ -4178,43 +4187,49 @@
           "refused": "No permitido"
         },
         "row": {
-          "add-instances": {
-            "title": "Añadir instancias a proyectos y crear identidades de CI"
-          },
           "approve": {
-            "title": "Aprobar o rechazar issues y gestionar las reglas de aprobación de cambios de base de datos"
+            "title": "Aprobar o rechazar issues"
           },
-          "manage": {
-            "title": "Sincronizar instancias y bases de datos, y gestionar las consultas guardadas"
+          "data-access": {
+            "title": "Gestionar el acceso a datos: concesiones de acceso y exenciones de enmascaramiento"
           },
-          "masking": {
-            "title": "Definir las reglas de enmascaramiento y conceder o revocar exenciones"
+          "export": {
+            "title": "Exportar resultados de consulta"
+          },
+          "instances": {
+            "title": "Añadir y sincronizar instancias y bases de datos"
+          },
+          "policies": {
+            "title": "Cambiar políticas: reglas de aprobación, reglas de enmascaramiento y ajustes de concesiones de acceso"
           },
           "propose": {
             "title": "Proponer y desplegar cambios de base de datos"
           },
-          "read-access": {
+          "read-changes": {
+            "title": "Leer planes, despliegues, issues y concesiones de acceso"
+          },
+          "read-databases": {
+            "title": "Leer esquemas y datos de bases de datos"
+          },
+          "read-policies": {
             "title": "Leer miembros, roles y políticas"
           },
-          "read-data": {
-            "title": "Leer datos ejecutando consultas"
-          },
-          "read-schemas": {
-            "title": "Leer esquemas y metadatos"
-          },
-          "read-workflow": {
-            "title": "Leer el flujo de cambios"
-          },
-          "request-access": {
-            "title": "Solicitar concesiones de acceso y exportar resultados de consulta"
+          "read-workspace": {
+            "title": "Leer proyectos, instancias y bases de datos"
           },
           "run-statements": {
             "title": "Ejecutar sentencias DML y DDL"
+          },
+          "saved-queries": {
+            "title": "Gestionar las consultas guardadas"
+          },
+          "workload-identities": {
+            "title": "Crear identidades de carga de trabajo para GitOps"
           }
         },
         "summary": {
-          "read-only": "Leer esquemas, datos, el flujo de cambios, miembros, roles y políticas; una solicitud que lleve algo que no pueda demostrarse que es una lectura se rechaza, y no se exporta nada",
-          "read-write": "Leer esquemas, datos, el flujo de cambios, miembros, roles y políticas; proponer, solicitar y revocar acceso, conceder exenciones de enmascaramiento, aprobar, ejecutar, exportar y gestionar"
+          "read-only": "Leer esquemas, datos, planes, despliegues, issues, concesiones de acceso, proyectos, instancias, bases de datos, miembros, roles y políticas; una solicitud que lleve algo que no pueda demostrarse que es una lectura se rechaza, y no se exporta nada",
+          "read-write": "Leer esquemas, datos, planes, despliegues, issues, concesiones de acceso, proyectos, instancias, bases de datos, miembros, roles y políticas; ejecutar sentencias, exportar, proponer y desplegar cambios, aprobar, gestionar el acceso a datos y las consultas guardadas, añadir instancias, crear identidades de carga de trabajo y cambiar políticas"
         },
         "tier": {
           "read": "lectura",
@@ -4222,8 +4237,8 @@
         }
       },
       "policy": {
-        "audit": "Las consultas, las exportaciones, los cambios propuestos y los despliegues se registran en el registro de auditoría.",
-        "bound": "Cada sesión MCP está limitada por los permisos de Bytebase del usuario conectado y por las operaciones que admite el motor de base de datos de destino.",
+        "audit": "Todas las operaciones ejecutadas mediante MCP se registrarán en el registro de auditoría.",
+        "bound": "Cada sesión MCP está limitada por los permisos de Bytebase del usuario conectado.",
         "current": "Política actual: {{mode}}",
         "description": "{{bound}} {{audit}}",
         "edit": "Editar política",
@@ -4376,8 +4391,6 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "Agregar algoritmo",
-        "edit": "Editar algoritmo",
         "error": {
           "salt-required": "Se requiere sal",
           "slice-invalid-number": "El inicio o el final del segmento no es un número válido",
@@ -4509,7 +4522,6 @@
       "mcp": "MCP",
       "members": "Miembros",
       "members-and-groups": "Miembros y grupos",
-      "profile": "Perfil",
       "security-and-policy": "Seguridad y Política",
       "sso": "SSO",
       "subscription": "Suscripción",
@@ -4654,7 +4666,6 @@
       "exit": "Salir del modo administrador",
       "self": "Modo administrador"
     },
-    "allow-admin-mode-only": "La instancia <instance></instance> solo es accesible en modo administrador.",
     "and-more-grant": "… y {{count}} concesión más",
     "and-more-grants": "… y {{count}} concesiones más",
     "and-n-more-databases": "y {{n}} bases de datos más",
@@ -4701,6 +4712,8 @@
     "data-explorer-filter-placeholder": "Introduce un predicado de consulta, p. ej. WHERE c.id = \"1\"",
     "data-explorer-mongodb-filter-placeholder": "Introduce un documento de filtro, p. ej. { \"status\": \"active\" }",
     "data-explorer-sql-filter-placeholder": "Introduce un predicado de consulta, p. ej. WHERE id = 1",
+    "database-discovery-empty": "No hay bases de datos disponibles en este proyecto.",
+    "database-discovery-unavailable": "No se pudieron cargar las bases de datos de este proyecto. Inténtalo de nuevo.",
     "ddl-dml-requires-data-change-plan": "Para ejecutar sentencias DDL/DML en <environment></environment>, envíe un Plan de Cambio de Datos para su aprobación.",
     "download-as-file": "Descargar como {{file}}",
     "dry-run": "Simulación",
@@ -4737,6 +4750,27 @@
     },
     "invalid-database": "Base de datos no válida {{database}}",
     "json-view": "Vista JSON",
+    "landing": {
+      "access-grants-error": "No se pudieron cargar tus concesiones de acceso.",
+      "discard-and-open-project": "Descartar y abrir proyecto",
+      "find-database": "Buscar base de datos",
+      "history-error": "No se pudieron cargar las consultas recientes.",
+      "my-access-grants": "Mis concesiones de acceso",
+      "no-recent-queries": "Este proyecto aún no tiene historial de consultas.",
+      "open-project-error": "No se pudo abrir el proyecto. Intenta seleccionarlo de nuevo.",
+      "open-query": "Abrir consulta",
+      "open-query-error": "No se pudo abrir esta consulta. La concesión o la base de datos pueden haber cambiado.",
+      "open-saved-query": "Abrir consulta guardada",
+      "query-database": "Consultar base de datos",
+      "recent-queries": "Consultas recientes",
+      "unavailable": "Esta lista no está disponible para ti.",
+      "unsaved-projectless-description": "Las consultas creadas sin un proyecto no se pueden restaurar al cambiar de proyecto. ¿Descartarlas y abrir este proyecto?",
+      "unsaved-projectless-title": "Consultas sin guardar",
+      "view-all": "Ver todas",
+      "view-history": "Ver historial",
+      "view-request": "Ver solicitud",
+      "workspace": "Espacio de trabajo"
+    },
     "last-synced": "Última sincronización: <time></time>",
     "loading-data": "Cargando datos...",
     "loading-databases": "Cargando bases de datos...",
@@ -5063,21 +5097,14 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> puede estar restringido en {{currentPlan}}, actualice ahora para asegurar un uso adecuado.",
     "plan": {
       "enterprise": {
-        "desc": "Funciones adicionales de seguridad, cumplimiento y permisos. Soporte dedicado con SLA.",
-        "label": "",
         "title": "Empresarial"
       },
       "free": {
-        "desc": "Elementos esenciales del equipo para centralizar la gestión del ciclo de vida de la base de datos.",
-        "label": "",
         "title": "Comunitario"
       },
       "team": {
-        "desc": "Más políticas para estandarizar y facilitar la colaboración entre equipos.",
-        "label": "",
         "title": "Pro"
       },
-      "title": "Plan",
       "try": "Empezar la prueba gratuita"
     },
     "plan-compare": "Compara características entre los diferentes planes",

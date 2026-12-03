@@ -6,7 +6,6 @@ import {
   getDraftResourceMentions,
   getMentionTriggerRange,
   getPlanMentionLabel,
-  hasAdditionalResourceMention,
   hasUnboundResourceMention,
   insertResourceMention,
   normalizeAgentResourceReference,
@@ -504,28 +503,6 @@ describe("inline resource mentions", () => {
     expect(
       deleteResourceMention(text, mention, "Billing", -1, -1, "Backspace")
     ).toBeNull();
-  });
-
-  test("rejects a second unselected mention without mistaking an email for one", () => {
-    const selected = { start: 4, end: 12 };
-    expect(
-      hasAdditionalResourceMention("Ask @Billing and @Orders", selected)
-    ).toBe(true);
-    expect(hasAdditionalResourceMention("Ask @Billing and @", selected)).toBe(
-      true
-    );
-    expect(
-      hasAdditionalResourceMention("Ask @Billing and ed@example.com", selected)
-    ).toBe(false);
-    expect(
-      hasAdditionalResourceMention("Ask @Billing about this", selected)
-    ).toBe(false);
-    expect(
-      hasAdditionalResourceMention("Ask @QA @Prod about this", {
-        start: 4,
-        end: 13,
-      })
-    ).toBe(false);
   });
 
   test("replaces the typed trigger in place and leaves a separator for more text", () => {

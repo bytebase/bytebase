@@ -77,32 +77,6 @@
   "disabled": "Đánh giá SQL bị vô hiệu hóa",
   "enable-description": "Bật chính sách này sẽ bắt đầu áp dụng các quy tắc của nó trên các tài nguyên đã đính kèm.",
   "enabled-rules": "Quy tắc được bật",
-  "engine": {
-    "bigquery": "BigQuery",
-    "cassandra": "Cassandra",
-    "clickhouse": "ClickHouse",
-    "cockroachdb": "CockroachDB",
-    "cosmosdb": "Cosmos DB",
-    "databricks": "Databricks",
-    "doris": "Doris",
-    "dynamodb": "DynamoDB",
-    "elasticsearch": "Elasticsearch",
-    "hive": "Hive",
-    "mariadb": "MariaDB",
-    "mongodb": "MongoDB",
-    "mssql": "SQL Server",
-    "mysql": "MySQL",
-    "oceanbase": "OceanBase",
-    "oracle": "Oracle",
-    "postgres": "PostgreSQL",
-    "redis": "Redis",
-    "redshift": "Redshift",
-    "snowflake": "Snowflake",
-    "spanner": "Spanner",
-    "starrocks": "StarRocks",
-    "tidb": "TiDB",
-    "trino": "Trino"
-  },
   "finding-code": {
     "dc101": "Xóa một ràng buộc",
     "do101": "Xóa dữ liệu",
@@ -147,7 +121,6 @@
   },
   "input-then-press-enter": "Nhập giá trị sau đó nhấn enter để thêm",
   "level": {
-    "disabled": "Đã tắt",
     "name": "Mức ưu tiên"
   },
   "no-permission": "Chỉ DBA hoặc Quản trị viên mới có quyền tạo hoặc cập nhật chính sách đánh giá.",
@@ -798,8 +771,7 @@
       },
       "description": "Quy tắc này giới hạn lượng dữ liệu mà một bảng có thể chứa, ngăn chặn việc sử dụng quá nhiều bộ nhớ.",
       "title": "Hạn chế tổng độ dài của các trường văn bản trong bảng"
-    },
-    "self": "Quy tắc đánh giá SQL"
+    }
   },
   "select-all": "Chọn tất cả",
   "select-review-rules": "Chọn quy tắc đánh giá SQL",

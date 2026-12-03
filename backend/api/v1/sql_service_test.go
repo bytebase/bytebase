@@ -350,9 +350,10 @@ func TestResolveDataSourceIDKeepsReadOnlyForDocumentEngineAutomaticReadQueryWhen
 	}
 }
 
-// TestValidateExplainFormat pins the engine-to-format support table. A format an
-// engine cannot produce has to be refused here, because the drivers below map
-// anything that reaches them onto their own default rather than failing.
+// TestValidateExplainFormat pins each engine's explain formats, as its omni
+// driver states them. A format an engine cannot produce has to be refused here,
+// because the drivers below map anything that reaches them onto their own
+// default rather than failing.
 func TestValidateExplainFormat(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -395,7 +396,10 @@ func TestValidateExplainFormat(t *testing.T) {
 		// the explain path skips the read-only validation, so an unspecified
 		// format must be refused here too rather than reaching the driver.
 		{name: "cassandra refuses even an unspecified format", engine: storepb.Engine_CASSANDRA, format: v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED, wantErr: true},
-		{name: "cosmosdb refuses even an unspecified format", engine: storepb.Engine_COSMOSDB, format: v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED, wantErr: true},
+		// The Cosmos DB gateway states the plan it would run a query from, as JSON.
+		{name: "cosmosdb default", engine: storepb.Engine_COSMOSDB, format: v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED},
+		{name: "cosmosdb json", engine: storepb.Engine_COSMOSDB, format: v1pb.QueryOption_JSON},
+		{name: "cosmosdb has no text plan", engine: storepb.Engine_COSMOSDB, format: v1pb.QueryOption_TEXT, wantErr: true},
 		// Databricks plans a statement through Spark's own EXPLAIN, whose only
 		// plan is text.
 		{name: "databricks text", engine: storepb.Engine_DATABRICKS, format: v1pb.QueryOption_TEXT},

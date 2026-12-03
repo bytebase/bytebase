@@ -16,7 +16,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/export"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/component/webhook"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -999,17 +998,7 @@ func buildCELVariablesForAccessGrantPayload(ctx context.Context, stores *store.S
 		// db_engine / database_name / env still get to evaluate.
 		var resources []parserbase.SchemaResource
 		if statement != "" {
-			resources, err = export.GetResources(
-				ctx,
-				stores,
-				engine,
-				database.DatabaseName,
-				statement,
-				instance,
-				parsercontext.BuildGetDatabaseMetadataFunc(stores),
-				parsercontext.BuildListDatabaseNamesFunc(stores),
-				parsercontext.BuildGetLinkedDatabaseMetadataFunc(stores, engine),
-			)
+			resources, err = export.GetResources(ctx, stores, instance, database.DatabaseName, statement)
 			if err != nil {
 				slog.Debug("failed to extract resources from access grant query; emitting target vars without schema/table",
 					slog.String("target", target.name), slog.String("instance", database.InstanceID),
@@ -1158,11 +1147,10 @@ func statementTypesFromParser(engine storepb.Engine, statement string) []storepb
 	if err != nil {
 		return nil
 	}
-	asts := parserbase.ExtractASTs(stmts)
-	if len(asts) == 0 {
+	if len(stmts) == 0 {
 		return nil
 	}
-	statementTypes, err := parserbase.GetStatementTypes(engine, asts)
+	statementTypes, err := parserbase.GetStatementTypes(engine, stmts)
 	if err != nil {
 		return nil
 	}
@@ -1196,8 +1184,9 @@ func expandCELVars(base map[string]any, statementTypes []storepb.StatementType, 
 		tableNames = []string{""}
 	}
 
-	// Both producers return one entry per statement, so a sheet of N statements
-	// yields N identical activations for the same type. Rule matching asks
+	// A summary report stored by an earlier version holds one entry per
+	// statement, so a sheet of N statements yields N identical activations for
+	// the same type. Rule matching asks
 	// whether ANY activation matches, so duplicates cannot change the answer,
 	// and every rule is evaluated against every activation: a 2 MiB sheet of
 	// short statements is tens of thousands of pointless evaluations per target.

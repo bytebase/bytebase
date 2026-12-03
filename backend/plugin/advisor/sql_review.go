@@ -3,95 +3,15 @@ package advisor
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"slices"
+
+	"github.com/bytebase/omni/v1review/code"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
-
-	// Register walk-through implementations
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/mariadb"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/mysql"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/oceanbase"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/pg"
-	_ "github.com/bytebase/bytebase/backend/plugin/schema/tidb"
 )
-
-// How to add a SQL review rule:
-//   1. Implement an advisor.(plugin/advisor/mysql or plugin/advisor/pg)
-//   2. Register this advisor in map[storepb.Engine][storepb.SQLReviewRule_Type].(plugin/advisor.go)
-//   3. Add advisor error code if needed(plugin/advisor/code.go).
-
-const (
-	// TableNameTemplateToken is the token for table name.
-	TableNameTemplateToken = "{{table}}"
-	// ColumnListTemplateToken is the token for column name list.
-	ColumnListTemplateToken = "{{column_list}}"
-	// ReferencingTableNameTemplateToken is the token for referencing table name.
-	ReferencingTableNameTemplateToken = "{{referencing_table}}"
-	// ReferencingColumnNameTemplateToken is the token for referencing column name.
-	ReferencingColumnNameTemplateToken = "{{referencing_column}}"
-	// ReferencedTableNameTemplateToken is the token for referenced table name.
-	ReferencedTableNameTemplateToken = "{{referenced_table}}"
-	// ReferencedColumnNameTemplateToken is the token for referenced column name.
-	ReferencedColumnNameTemplateToken = "{{referenced_column}}"
-
-	// DefaultNameLengthLimit is the default length limit for naming rules.
-	// PostgreSQL has it's own naming length limit, will auto slice the name to make sure its length <= 63
-	// https://www.postgresql.org/docs/current/limits.html.
-	// While MySQL does not enforce the limit, thus we use PostgreSQL's 63 as the default limit.
-	DefaultNameLengthLimit = 63
-)
-
-var (
-	// TemplateNamingTokens is the mapping for rule type to template token.
-	TemplateNamingTokens = map[storepb.SQLReviewRule_Type]map[string]bool{
-		storepb.SQLReviewRule_NAMING_INDEX_IDX: {
-			TableNameTemplateToken:  true,
-			ColumnListTemplateToken: true,
-		},
-		storepb.SQLReviewRule_NAMING_INDEX_PK: {
-			TableNameTemplateToken:  true,
-			ColumnListTemplateToken: true,
-		},
-		storepb.SQLReviewRule_NAMING_INDEX_UK: {
-			TableNameTemplateToken:  true,
-			ColumnListTemplateToken: true,
-		},
-		storepb.SQLReviewRule_NAMING_INDEX_FK: {
-			ReferencingTableNameTemplateToken:  true,
-			ReferencingColumnNameTemplateToken: true,
-			ReferencedTableNameTemplateToken:   true,
-			ReferencedColumnNameTemplateToken:  true,
-		},
-	}
-)
-
-var templateTokenRe = regexp.MustCompile(`{{[^{}]+}}`)
-
-// ParseTemplateTokens parses the template and returns template tokens and their delimiters.
-// For example, if the template is "{{DB_NAME}}_hello_{{LOCATION}}", then the tokens will be ["{{DB_NAME}}", "{{LOCATION}}"],
-// and the delimiters will be ["_hello_"].
-// The caller will usually replace the tokens with a normal string, or a regexp. In the latter case, it will be a problem
-// if there are special regexp characters such as "$" in the delimiters. The caller should escape the delimiters in such cases.
-func ParseTemplateTokens(template string) ([]string, []string) {
-	tokens := templateTokenRe.FindAllString(template, -1)
-	if len(tokens) > 0 {
-		split := templateTokenRe.Split(template, -1)
-		var delimiters []string
-		for _, s := range split {
-			if s != "" {
-				delimiters = append(delimiters, s)
-			}
-		}
-		return tokens, delimiters
-	}
-	return nil, nil
-}
 
 // SQLReviewCheck checks the statements with sql review rules.
 func SQLReviewCheck(
@@ -113,26 +33,23 @@ func SQLReviewCheck(
 		}
 	}
 
-	preParseAdvices := sqlReviewCheckPreParseRules(statements, ruleList, checkContext)
-	if len(preParseAdvices) > 0 {
-		// The maximum SQL size rule guards parser-based review. Once it fires,
-		// stop here so large SQL does not continue into parsing.
-		return preParseAdvices, nil
+	// The maximum SQL size rule guards parser-based review. Once it fires,
+	// stop here so large SQL does not continue into parsing.
+	if i := slices.IndexFunc(ruleList, func(rule *storepb.SQLReviewRule) bool {
+		return rule.Engine != storepb.Engine_ENGINE_UNSPECIFIED && rule.Engine == checkContext.DBType && rule.Type == storepb.SQLReviewRule_BUILTIN_STATEMENT_MAXIMUM_SQL_SIZE
+	}); i >= 0 {
+		if advice := checkStatementMaximumSQLSize(statements, ruleList[i]); advice != nil {
+			return []*storepb.Advice{advice}, nil
+		}
 	}
 
 	stmts, parseResult := sm.GetStatementsForChecks(checkContext.DBType, statements)
-	asts := base.ExtractASTs(stmts)
-
-	if asts == nil || len(ruleList) == 0 {
+	if len(stmts) == 0 || len(ruleList) == 0 {
 		return parseResult, nil
 	}
 
 	if checkContext.FinalMetadata != nil {
-		walkThroughContext := schema.WalkThroughContext{
-			SessionUser: checkContext.SessionUser,
-			RawSQL:      statements,
-		}
-		if advice := schema.WalkThroughWithContext(ctx, checkContext.DBType, walkThroughContext, checkContext.FinalMetadata, asts); advice != nil {
+		if advice := schema.WalkThrough(ctx, checkContext.DBType, statements, checkContext.SessionUser, checkContext.FinalMetadata, stmts); advice != nil {
 			for _, rule := range ruleList {
 				if rule.Engine == checkContext.DBType && rule.Type == storepb.SQLReviewRule_BUILTIN_WALK_THROUGH_CHECK {
 					if status, err := NewStatusBySQLReviewRuleLevel(rule.Level); err == nil {
@@ -144,10 +61,7 @@ func SQLReviewCheck(
 		}
 	}
 
-	// Initialize the per-review memo so engine-specific helpers can amortize
-	// work across rules (e.g. memoized AST extraction in V1Engine). The map header
-	// propagates by value across rules; the underlying map is shared.
-	checkContext.memo = make(map[string]any)
+	checkContext.memo = new(any)
 
 	var errorAdvices, warningAdvices []*storepb.Advice
 	for _, rule := range ruleList {
@@ -174,7 +88,7 @@ func SQLReviewCheck(
 		if err != nil {
 			errorAdvices = append(errorAdvices, &storepb.Advice{
 				Status:  storepb.Advice_ERROR,
-				Code:    code.Internal.Int32(),
+				Code:    int32(code.Internal),
 				Title:   ruleType.String(),
 				Content: fmt.Sprintf("Rule check failed: %v", err),
 			})
@@ -206,51 +120,23 @@ func SQLReviewCheck(
 	return advices, nil
 }
 
-func sqlReviewCheckPreParseRules(statements string, ruleList []*storepb.SQLReviewRule, checkContext Context) []*storepb.Advice {
-	for _, rule := range ruleList {
-		if rule.Engine == storepb.Engine_ENGINE_UNSPECIFIED || rule.Engine != checkContext.DBType {
-			continue
-		}
-		if rule.Type == storepb.SQLReviewRule_BUILTIN_STATEMENT_MAXIMUM_SQL_SIZE {
-			advice := checkStatementMaximumSQLSize(statements, rule)
-			if advice != nil {
-				return []*storepb.Advice{advice}
-			}
-			return nil
-		}
-	}
-	return nil
-}
-
 func checkStatementMaximumSQLSize(statements string, rule *storepb.SQLReviewRule) *storepb.Advice {
+	advice := &storepb.Advice{Status: storepb.Advice_ERROR, Code: int32(code.Internal), Title: rule.Type.String()}
 	status, err := NewStatusBySQLReviewRuleLevel(rule.Level)
 	if err != nil {
-		return &storepb.Advice{
-			Status:  storepb.Advice_ERROR,
-			Code:    code.Internal.Int32(),
-			Title:   rule.Type.String(),
-			Content: fmt.Sprintf("Rule check failed: %v", err),
-		}
+		advice.Content = fmt.Sprintf("Rule check failed: %v", err)
+		return advice
 	}
-	numberPayload := rule.GetNumberPayload()
-	if numberPayload == nil {
-		return &storepb.Advice{
-			Status:  storepb.Advice_ERROR,
-			Code:    code.Internal.Int32(),
-			Title:   rule.Type.String(),
-			Content: "number_payload is required for this rule",
-		}
+	payload := rule.GetNumberPayload()
+	if payload == nil {
+		advice.Content = "number_payload is required for this rule"
+		return advice
 	}
-
-	size := len(statements)
-	maximum := int(numberPayload.Number)
+	size, maximum := len(statements), int(payload.Number)
 	if size <= maximum {
 		return nil
 	}
-	return &storepb.Advice{
-		Status:  status,
-		Code:    code.StatementExceedMaximumSQLSize.Int32(),
-		Title:   rule.Type.String(),
-		Content: fmt.Sprintf("The SQL size is %d bytes, which exceeds the maximum SQL size of %d bytes.", size, maximum),
-	}
+	advice.Status, advice.Code = status, int32(code.StatementExceedMaximumSQLSize)
+	advice.Content = fmt.Sprintf("The SQL size is %d bytes, which exceeds the maximum SQL size of %d bytes.", size, maximum)
+	return advice
 }

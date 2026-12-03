@@ -43,7 +43,6 @@ type ConnectionConfig struct {
 // ConnectionContext is the context for connection.
 // It's not used for establishing the db connection, but is useful for logging.
 type ConnectionContext struct {
-	EnvironmentID string
 	InstanceID    string
 	EngineVersion string
 	Vendor        storepb.Vendor

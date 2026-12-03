@@ -248,7 +248,6 @@ func TestGetUserLimitUncached(t *testing.T) {
 			Version:    keyID,
 			Issuer:     issuer,
 			Audience:   audience,
-			Mode:       common.ReleaseModeDev,
 		},
 		cache: expirable.NewLRU[string, *v1pb.Subscription](8, nil, time.Minute),
 	}

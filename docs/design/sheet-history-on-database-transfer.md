@@ -158,7 +158,7 @@ re-running a resolution that could disagree with the one that granted refs.
 revision by finding which projects hold a ref for its hash and naming the one candidate in the
 caller's workspace. That is not evidence about *this revision*: a ref proves only that some project
 authored identical content. Content-addressed dedup makes identical content the normal case rather
-than a coincidence — `getCreateDatabaseStatement` emits `CREATE DATABASE %s;` for several engines,
+than a coincidence — `base.CreateDatabaseStatement` emits `CREATE DATABASE %s;` for several engines,
 so exactly-one collisions on boilerplate are plausible rather than contrived, and the answer would
 be a project that had nothing to do with the revision.
 

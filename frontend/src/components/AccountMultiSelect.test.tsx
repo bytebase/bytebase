@@ -24,10 +24,6 @@ vi.mock("@/hooks/useAppState", () => ({
   useCurrentUser: () => ({ email: "current@example.com" }),
 }));
 
-vi.mock("@/hooks/useClickOutside", () => ({
-  useClickOutside: () => {},
-}));
-
 vi.mock("@/stores/app", () => {
   const state = {
     listUsers: mocks.listUsers,

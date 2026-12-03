@@ -28,14 +28,13 @@ const DYNAMIC_PREFIXES = [
   "dynamic.subscription.purchase.features.",
   "dynamic.settings.sensitive-data.semantic-types.template.",
   "sql-review.category.",
-  "sql-review.engine.",
   // Finding code titles, rendered via t(findingCodeTitleKey(code)) over the
   // codes in components/sql-review/standardRuleCatalog.json.
   "sql-review.finding-code.",
-  "sql-review.level.",
   "sql-review.rule.",
   "sql-review.template.",
   "sql-editor.query-plan-viewer.",
+  "settings.sidebar.",
   "subscription.plan.",
   "subscription.purchase.cancel-dialog.reason.",
   "settings.sensitive-data.algorithms.",
@@ -43,7 +42,6 @@ const DYNAMIC_PREFIXES = [
   // key list in ThemeAnchorEditor.tsx, not as literal t("…") calls.
   "settings.general.workspace.sql-editor-theme.anchor.",
   "instance.selected-n-instances",
-  "settings.sidebar.",
   // Stored as messageKey string literals and translated via t(messageKey) at
   // render, not as literal t("…") calls. See
   // frontend/src/routes/auth/OAuthCallbackPage.tsx.
@@ -72,6 +70,17 @@ const DYNAMIC_PREFIXES = [
   // Landing starter IDs are ranked in a pure helper and translated by the
   // shared selector using the selected ID.
   "agent.landing-starters.",
+  // SQL Home labels and prompts are selected through owner-local helper maps.
+  "agent.sql-editor-landing-starters.",
+  // SQL starter labels are shared through SQL_EDITOR_TEMPLATE_STARTER_KEYS.
+  "agent.contextual-start.sql-explain-selection",
+  "agent.contextual-start.sql-explore-database",
+  "agent.contextual-start.sql-find-database",
+  "agent.contextual-start.sql-fix-error",
+  "agent.contextual-start.sql-improve-selection",
+  "agent.contextual-start.sql-review-selection",
+  "agent.contextual-start.sql-table-relationships",
+  "agent.contextual-start.sql-write-query",
   // Handoff labels are selected by the validated intent kind.
   "agent.handoff.",
   // Attention result labels use the Issue relation returned by a bounded
@@ -154,26 +163,6 @@ function flatten(obj, prefix = "") {
   return result;
 }
 
-function mergeMessages(base, override) {
-  const result = { ...base };
-  for (const [key, value] of Object.entries(override)) {
-    const existing = result[key];
-    if (
-      existing &&
-      typeof existing === "object" &&
-      !Array.isArray(existing) &&
-      value &&
-      typeof value === "object" &&
-      !Array.isArray(value)
-    ) {
-      result[key] = mergeMessages(existing, value);
-    } else {
-      result[key] = value;
-    }
-  }
-  return result;
-}
-
 // i18next pluralization: _one/_other suffixes map to the base key in code
 function baseKey(key) {
   return key.replace(/_(one|other|zero|few|many)$/, "");
@@ -224,20 +213,11 @@ function loadLocaleKeys(locale) {
   const sqlReview = JSON.parse(
     readFileSync(resolve(LOCALES_DIR, `sql-review/${locale}.json`), "utf-8")
   );
-  const subscription = JSON.parse(
-    readFileSync(resolve(LOCALES_DIR, `subscription/${locale}.json`), "utf-8")
-  );
-  const sections = mergeMessages(
-    {
-      "sql-review": sqlReview,
-      subscription,
-    },
-    main
-  );
   return new Set(
     Object.keys(
       flatten({
-        ...sections,
+        ...main,
+        "sql-review": sqlReview,
         dynamic,
       })
     )
@@ -351,14 +331,13 @@ function placeholders(value) {
     .join(", ");
 }
 
-// Parse a locale's four section files as [pathPrefix, parsedJson] pairs.
+// Parse a locale's three section files as [pathPrefix, parsedJson] pairs.
 // Single source of truth for the locale file layout — used by checks 4–7.
 function localeSections(locale) {
   return [
     ["", `${locale}.json`],
     ["dynamic", `dynamic/${locale}.json`],
     ["sql-review", `sql-review/${locale}.json`],
-    ["subscription", `subscription/${locale}.json`],
   ].map(([prefix, rel]) => [
     prefix,
     JSON.parse(readFileSync(resolve(LOCALES_DIR, rel), "utf-8")),

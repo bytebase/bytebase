@@ -47,7 +47,7 @@ if [[ -n "$DEV" ]] && ! mountpoint -q /scratch; then
   mount -o noatime,discard "$DEV" /scratch
 fi
 # Everything below assumes it. Falling back to the boot disk would put swap, Docker,
-# work trees and caches on the 100 GB disk that holds /home.
+# work trees and caches on the 150 GB disk that holds /home.
 mountpoint -q /scratch || fatal "no Local SSD at /scratch"
 chmod 1777 /scratch                                   # OS Login accounts create their own subtree
 mkdir -p /scratch/tmp && chmod 1777 /scratch/tmp
@@ -202,36 +202,61 @@ EOF
 # ---------- (d) cache cleanup ----------
 cat > /usr/local/sbin/cache-gc <<'EOF'
 #!/bin/bash
-# Every 30 min. Leaked go-build sandboxes are swept always. Above 85% used, wait for an
-# idle box -- unless it is nearly full -- then delete everything disposable. It all
-# rebuilds on the next job; a full disk does not.
+# Every 10 min. Leaked go-build sandboxes are swept always. Above 85% used, delete the
+# caches of every account that is not working. It all rebuilds on the next job.
 set -uo pipefail
 mountpoint -q /scratch || exit 0   # cron outlives a stop; before (a) has mounted, there is nothing to clean
-HIGH=85 CRITICAL=95
+exec 9>/run/cache-gc.lock
+flock -n 9 || exit 0               # a sweep can outlast the interval
+HIGH=85
 find /tmp -maxdepth 1 -name 'go-build*' -type d -mmin +1440 -exec rm -rf {} +
 used() { df -P /scratch | awk 'NR==2 {print $5+0}'; }
-# Load catches detached work -- tmux, nohup, a container -- that holds neither an SSH
-# session nor a Runner.Worker. On 20 vCPU, anything actually working exceeds 2.
-idle() { ! pgrep -f Runner.Worker >/dev/null && [[ -z "$(ss -Htn state established '( sport = :22 )')" ]] \
-         && (( $(cut -d. -f1 /proc/loadavg) < 2 )); }
-
 [[ $(used) -ge $HIGH ]] || exit 0
-if ! idle && [[ $(used) -lt $CRITICAL ]]; then logger -t cache-gc "deferred: busy at $(used)%"; exit 0; fi
-logger -t cache-gc "cleaning: $(used)% used"
-rm -rf /tmp/* /tmp/.[!.]*   # /tmp is on scratch; the box is idle
-docker ps -q | xargs -r docker rm -f >/dev/null 2>&1   # idle, so a running container is orphaned
-docker system prune -af --volumes >/dev/null 2>&1
-# Everything on scratch is disposable except the runner installs, which are large and
-# would otherwise be re-downloaded on the next boot.
-rm -rf /scratch/*/cache /scratch/*/home /scratch/*/work
-for u in runner1 runner2; do
-  install -d -o "$u" -g "$u" /scratch/$u/{cache,home,work}   # the units need them; a profile remakes an interactive account's
+
+working() { pgrep -u "$1" -f Runner.Worker >/dev/null; }
+# Interactive accounts keep editors, language servers and Node daemons running for days,
+# so only a build or test command counts.
+JS='^([^ ]*/)?node( -[^ ]+)* [^ ]*(vitest|vue-tsc|/tsc|eslint)|vite(\.js)? build'
+PM='^(([^ ]*/)?node( -[^ ]+)* )?([^ ]*/)?p?npm(\.[cm]?js)?( [^ ]+)* (install|ci|test|build|fix)( |$)'
+building() { pgrep -u "$1" '^(go|compile|link)$|^golangci-lint' >/dev/null || pgrep -u "$1" -f "$JS|$PM" >/dev/null; }
+
+# An idle runner stays stopped until the sweep ends, so no job can start on files being
+# deleted. An interactive account is only sampled.
+runners=() people=() busy=() stopped=()
+trap '(( ${#stopped[@]} == 0 )) || systemctl start "${stopped[@]}"' EXIT
+for dir in /scratch/*/; do
+  u=$(basename "$dir")
+  id "$u" &>/dev/null || continue   # docker, containerd and tmp are not accounts
+  if [[ $u == runner* ]]; then
+    if working "$u"; then busy+=("$u"); continue; fi
+    unit=actions-runner@$u
+    # Anything but inactive can still start a job, including a unit awaiting restart.
+    if [[ $(systemctl is-active "$unit") != inactive ]]; then stopped+=("$unit"); systemctl stop "$unit"; fi
+    runners+=("$u")
+  elif building "$u"; then busy+=("$u")
+  else people+=("$u")
+  fi
 done
+logger -t cache-gc "cleaning: $(used)% used; skipping busy: ${busy[*]:-none}"
+
+for u in "${runners[@]}"; do
+  rm -rf "/scratch/$u"/{cache,home,work}   # not runner/: large, and re-downloaded if lost
+  find /tmp -mindepth 1 -maxdepth 1 -user "$u" -exec rm -rf {} +
+  install -d -o "$u" -g "$u" "/scratch/$u"/{cache,home,work}   # the units need them
+done
+for u in "${people[@]}"; do
+  rm -rf "/scratch/$u/cache"
+  # Recreated now: a session that is already open never reruns the login profile.
+  install -d -o "$u" -g "$(id -gn "$u")" "/scratch/$u"/cache{,/go-mod,/npm,/pnpm}
+done
+# Docker is shared, so a busy account may be about to use anything in it. Running
+# containers are never removed.
+(( ${#busy[@]} )) || docker system prune -af --volumes >/dev/null 2>&1
 logger -t cache-gc "cleaned -> $(used)%"
 EOF
 chmod +x /usr/local/sbin/cache-gc
-# PATH first: cron's default omits /usr/sbin, and a missing `ss` would make idle() look true.
-printf 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n*/30 * * * * root /usr/local/sbin/cache-gc\n' > /etc/cron.d/devbox
+# PATH first: cron's default omits /usr/sbin.
+printf 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n*/10 * * * * root /usr/local/sbin/cache-gc\n' > /etc/cron.d/devbox
 
 systemctl daemon-reload
 systemctl restart actions-runner@{runner1,runner2}

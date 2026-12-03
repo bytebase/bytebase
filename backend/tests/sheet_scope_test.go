@@ -117,11 +117,7 @@ func TestSheetProjectScope(t *testing.T) {
 	dbName := "sheet_scope_db"
 	err = ctl.createDatabase(ctx, projectA, instance, nil, dbName, "")
 	a.NoError(err)
-	brokenResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: projectA.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte("SELEC 'broken on purpose';")},
-	}))
-	a.NoError(err)
+	brokenSheet := createSheetWithContent(ctx, t, ctl, projectA, []byte("SELEC 'broken on purpose';"))
 	checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
 		Parent: projectA.Name,
 		Release: &v1pb.Release{
@@ -129,7 +125,7 @@ func TestSheetProjectScope(t *testing.T) {
 			Files: []*v1pb.Release_File{{
 				Path:    "V0002__broken.sql",
 				Version: "2",
-				Sheet:   brokenResp.Msg.Name,
+				Sheet:   brokenSheet,
 			}},
 		},
 		Targets: []string{fmt.Sprintf("%s/databases/%s", instance.Name, dbName)},

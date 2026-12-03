@@ -27,7 +27,6 @@ interface Props {
   database: DatabaseMetadata;
   schema: SchemaMetadata;
   table: TableMetadata;
-  readonly: boolean;
 }
 
 export function PartitionsEditor({
@@ -35,7 +34,6 @@ export function PartitionsEditor({
   database: _database,
   schema,
   table,
-  readonly: isReadonly,
 }: Props) {
   const { t } = useTranslation();
   const { editStatus } = useSchemaEditorContext();
@@ -96,11 +94,9 @@ export function PartitionsEditor({
             <TableHead className="w-[140px]">
               {t("schema-editor.partition.value")}
             </TableHead>
-            {!isReadonly && (
-              <TableHead className="w-16 text-right">
-                {t("schema-editor.column.operations")}
-              </TableHead>
-            )}
+            <TableHead className="w-16 text-right">
+              {t("schema-editor.column.operations")}
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -124,7 +120,7 @@ export function PartitionsEditor({
                   <Input
                     value={partition.name}
                     autoComplete="off"
-                    disabled={isReadonly || status === "dropped"}
+                    disabled={status === "dropped"}
                     size="sm"
                     className="border-none bg-transparent shadow-none focus-visible:ring-1"
                     onChange={(e) => {
@@ -140,7 +136,7 @@ export function PartitionsEditor({
                   <Input
                     value={partition.expression}
                     autoComplete="off"
-                    disabled={isReadonly || !isFirst || status === "dropped"}
+                    disabled={!isFirst || status === "dropped"}
                     size="sm"
                     className="border-none bg-transparent shadow-none focus-visible:ring-1"
                     onChange={(e) => {
@@ -153,7 +149,7 @@ export function PartitionsEditor({
                   <Input
                     value={partition.value}
                     autoComplete="off"
-                    disabled={isReadonly || status === "dropped"}
+                    disabled={status === "dropped"}
                     size="sm"
                     className="border-none bg-transparent shadow-none focus-visible:ring-1"
                     onChange={(e) => {
@@ -162,29 +158,27 @@ export function PartitionsEditor({
                     }}
                   />
                 </TableCell>
-                {!isReadonly && (
-                  <TableCell className="text-right">
-                    {status === "dropped" ? (
-                      <Button
-                        appearance="secondary"
-                        size="sm"
-                        className="w-7 p-0"
-                        onClick={() => handleRestorePartition(partition)}
-                      >
-                        <RotateCcw className="size-3.5" />
-                      </Button>
-                    ) : (
-                      <Button
-                        appearance="secondary"
-                        size="sm"
-                        className="w-7 p-0 text-error hover:text-error"
-                        onClick={() => handleDropPartition(partition)}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                    )}
-                  </TableCell>
-                )}
+                <TableCell className="text-right">
+                  {status === "dropped" ? (
+                    <Button
+                      appearance="secondary"
+                      size="sm"
+                      className="w-7 p-0"
+                      onClick={() => handleRestorePartition(partition)}
+                    >
+                      <RotateCcw className="size-3.5" />
+                    </Button>
+                  ) : (
+                    <Button
+                      appearance="secondary"
+                      size="sm"
+                      className="w-7 p-0 text-error hover:text-error"
+                      onClick={() => handleDropPartition(partition)}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  )}
+                </TableCell>
               </TableRow>
             );
           })}

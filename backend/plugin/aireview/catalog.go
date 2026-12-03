@@ -11,11 +11,13 @@ import (
 	"unicode/utf8"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/metadata/describe"
 	"github.com/pkg/errors"
 	"golang.org/x/text/cases"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/schema"
 )
 
 const (
@@ -49,26 +51,6 @@ const (
 	resultEnvelopeBytes = 1 << 10
 )
 
-const (
-	kindTable            = "table"
-	kindExternalTable    = "external table"
-	kindView             = "view"
-	kindMaterializedView = "materialized view"
-	kindFunction         = "function"
-	kindProcedure        = "procedure"
-	kindSequence         = "sequence"
-	kindPackage          = "package"
-	kindEvent            = "event"
-	kindStream           = "stream"
-	kindTask             = "task"
-	kindEnumType         = "enum type"
-	kindCompositeType    = "composite type"
-	kindEventTrigger     = "event trigger"
-	kindExtension        = "extension"
-	kindSchema           = "schema"
-	kindDatabaseLink     = "database link"
-)
-
 // catalogTools answers search and read from the synced schema of one
 // database. It reads nothing live, so a fact the sync does not hold is a fact
 // the model cannot get.
@@ -76,10 +58,9 @@ type catalogTools struct {
 	engine storepb.Engine
 	schema *metadatapb.DatabaseSchemaMetadata
 
-	// mu guards the objects, their definitions, and the last search.
+	// mu guards the objects and the last search.
 	mu      sync.Mutex
-	indexed bool
-	objects []*catalogObject
+	objects []*describe.Object
 	// searched keeps the matches of the last search, which its next page
 	// asks for again.
 	searched *searchArguments
@@ -134,33 +115,7 @@ func withPromptBytes(promptBytes int) CatalogOption {
 	}
 }
 
-// catalogObject is anything in the database that has a definition of its own.
-type catalogObject struct {
-	kind   string
-	schema string
-	name   string
-	// signature tells the overloads of a routine apart.
-	signature  string
-	statistics *tableStatistics
-
-	// render builds the definition on its first use, so that reading one
-	// table of a large database does not render the others.
-	render     func() string
-	definition *string
-}
-
-func (o *catalogObject) text() string {
-	if o.definition == nil {
-		definition := strings.TrimSpace(o.render())
-		o.definition = &definition
-		o.render = nil
-	}
-	return *o.definition
-}
-
-// tableStatistics holds a table's statistics. A statistic that the engine's
-// sync does not read is absent rather than zero, unless the metadata holds a
-// value for it.
+// tableStatistics is describe.Statistics as the model reads it.
 type tableStatistics struct {
 	Rows       *int64 `json:"rows,omitempty"`
 	DataBytes  *int64 `json:"data_bytes,omitempty"`
@@ -320,14 +275,14 @@ func (c *catalogTools) match(ctx context.Context, text string, schemaName string
 		}
 		matched := ""
 		switch {
-		case strings.Contains(fold(object.name), needle):
+		case strings.Contains(fold(object.Name), needle):
 			matched = "name"
-		case strings.Contains(fold(object.text()), needle):
+		case strings.Contains(fold(object.Definition()), needle):
 			matched = "definition"
 		default:
 			continue
 		}
-		matches = append(matches, searchMatch{Kind: object.kind, Schema: object.schema, Name: object.name, Signature: object.signature, Matched: matched})
+		matches = append(matches, searchMatch{Kind: object.Kind, Schema: object.Schema, Name: object.Name, Signature: object.Signature, Matched: matched})
 	}
 	// A context that ended during the last render keeps the partial list out
 	// of the cache.
@@ -353,8 +308,8 @@ func (c *catalogTools) read(ctx context.Context, arguments string, limit int) (s
 	}
 
 	result := &readResult{Objects: []readObject{}}
-	var found []*catalogObject
-	seen := make(map[*catalogObject]bool)
+	var found []*describe.Object
+	seen := make(map[*describe.Object]bool)
 	for _, want := range args.Objects {
 		objects := c.lookup(want)
 		if len(objects) == 0 {
@@ -379,7 +334,7 @@ func (c *catalogTools) read(ctx context.Context, arguments string, limit int) (s
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		definition := object.text()
+		definition := object.Definition()
 		start := end
 		end += len(definition) + 1
 		if end <= args.From {
@@ -390,13 +345,13 @@ func (c *catalogTools) read(ctx context.Context, arguments string, limit int) (s
 			continue
 		}
 		entry := readObject{
-			Kind:       object.kind,
-			Schema:     object.schema,
-			Name:       object.name,
-			Signature:  object.signature,
+			Kind:       object.Kind,
+			Schema:     object.Schema,
+			Name:       object.Name,
+			Signature:  object.Signature,
 			Definition: definition[begin:],
 			Part:       part(begin, len(definition), len(definition)),
-			Statistics: object.statistics,
+			Statistics: (*tableStatistics)(object.Statistics),
 		}
 		// The encoding is never shorter than the text, so a text over the
 		// limit is not encoded to find that out.
@@ -539,15 +494,15 @@ func encode(value any) (string, error) {
 // lookup finds the objects of a name in the schema asked for. A name that
 // matches exactly wins over ones that differ in case, since engines disagree
 // on how they fold identifiers and a quoted identifier is not folded at all.
-func (c *catalogTools) lookup(want objectName) []*catalogObject {
+func (c *catalogTools) lookup(want objectName) []*describe.Object {
 	inSchema := c.schemaFilter(want.Schema)
-	var exact, folded []*catalogObject
+	var exact, folded []*describe.Object
 	for _, object := range c.index() {
 		switch {
 		case !inSchema(object):
-		case object.name == want.Name:
+		case object.Name == want.Name:
 			exact = append(exact, object)
-		case strings.EqualFold(object.name, want.Name):
+		case strings.EqualFold(object.Name, want.Name):
 			folded = append(folded, object)
 		default:
 		}
@@ -560,32 +515,24 @@ func (c *catalogTools) lookup(want objectName) []*catalogObject {
 
 // schemaFilter returns the test for the schema the model asked for. A schema
 // of exactly that name wins over the ones that differ in case.
-func (c *catalogTools) schemaFilter(schemaName string) func(*catalogObject) bool {
+func (c *catalogTools) schemaFilter(schemaName string) func(*describe.Object) bool {
 	if c.schemaless() {
 		// The schema argument is usually the database name. Another
 		// database's name finds nothing, since only this one is synced.
 		if schemaName == "" || c.schema.GetName() == "" || strings.EqualFold(schemaName, c.schema.GetName()) {
-			return func(*catalogObject) bool { return true }
+			return func(*describe.Object) bool { return true }
 		}
-		return func(*catalogObject) bool { return false }
+		return func(*describe.Object) bool { return false }
 	}
 	if schemaName == "" {
-		return func(*catalogObject) bool { return true }
+		return func(*describe.Object) bool { return true }
 	}
 	for _, s := range c.schema.GetSchemas() {
 		if s.GetName() == schemaName {
-			return func(object *catalogObject) bool { return object.schemaName() == schemaName }
+			return func(object *describe.Object) bool { return object.SchemaName() == schemaName }
 		}
 	}
-	return func(object *catalogObject) bool { return strings.EqualFold(object.schemaName(), schemaName) }
-}
-
-// schemaName is the schema an object is in, and a schema is in itself.
-func (o *catalogObject) schemaName() string {
-	if o.kind == kindSchema {
-		return o.name
-	}
-	return o.schema
+	return func(object *describe.Object) bool { return strings.EqualFold(object.SchemaName(), schemaName) }
 }
 
 // schemaless reports an engine without schemas. It syncs one schema with no
@@ -593,4 +540,25 @@ func (o *catalogObject) schemaName() string {
 func (c *catalogTools) schemaless() bool {
 	schemas := c.schema.GetSchemas()
 	return len(schemas) == 1 && schemas[0].GetName() == ""
+}
+
+// index lists every object of the database on the first call.
+func (c *catalogTools) index() []*describe.Object {
+	if c.objects == nil {
+		c.objects = describe.Objects(c.engine.String(), c.schema, describe.Renderers{
+			Table: func(schemaName string, table *metadatapb.TableMetadata, owned []*metadatapb.SequenceMetadata) (string, error) {
+				return schema.GetTableDefinition(c.engine, schemaName, table, owned)
+			},
+			View:             renderer(c.engine, schema.GetViewDefinition),
+			MaterializedView: renderer(c.engine, schema.GetMaterializedViewDefinition),
+			Function:         renderer(c.engine, schema.GetFunctionDefinition),
+			Procedure:        renderer(c.engine, schema.GetProcedureDefinition),
+			Sequence:         renderer(c.engine, schema.GetSequenceDefinition),
+		})
+	}
+	return c.objects
+}
+
+func renderer[T any](engine storepb.Engine, render func(storepb.Engine, string, T) (string, error)) func(string, T) (string, error) {
+	return func(schemaName string, object T) (string, error) { return render(engine, schemaName, object) }
 }

@@ -115,17 +115,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [isAuthRoute, isPublicRoute]);
 
   // Cross-tab user switch: when the signed-in user changes, redirect to the
-  // workspace root with a notification (unless it's a self email update).
+  // workspace root with a notification.
   const prevUserName = useRef(currentUserName);
   useEffect(() => {
     const prev = prevUserName.current;
     prevUserName.current = currentUserName;
     if (!currentUserName || !prev || currentUserName === prev) return;
-    const store = useAppStore.getState();
-    if (store.isSelfEmailUpdate) {
-      store.setIsSelfEmailUpdate(false);
-      return;
-    }
     navigate(
       resolvePath(WORKSPACE_ROOT_MODULE, { query: { _r: `${Date.now()}` } })
     );

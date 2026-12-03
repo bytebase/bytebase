@@ -1,3 +1,4 @@
+import { router } from "@/app/router";
 import { extractKeyWithPosition } from "@/lib/keyWithPosition";
 import {
   type AgentSqlContextCapture,
@@ -17,6 +18,7 @@ import { extractDatabaseResourceName } from "@/utils/v1/database";
 import { isSavedQueryWritableV1 } from "@/utils/v1/savedQuery";
 import { getSQLEditorEditorState } from "../store/editor";
 import { getCurrentSQLEditorTab } from "../store/tab";
+import { isSqlEditorWorkspaceLandingRoute } from "./landing";
 
 const VIEWER_OBJECTS: Partial<
   Record<
@@ -128,6 +130,8 @@ export type SqlEditorTargetScope = Omit<
 export function getSqlEditorTargetScope(
   owner: Pick<SqlEditorTargetScope, "actor" | "workspace" | "hostId">
 ) {
+  if (isSqlEditorWorkspaceLandingRoute(router.currentRoute.value))
+    return { status: "unavailable" } as const;
   const { projectContextReady, project } = getSQLEditorEditorState();
   if (!projectContextReady) return { status: "unavailable" } as const;
   const tab = getCurrentSQLEditorTab();
@@ -185,6 +189,8 @@ export function getSqlEditorTargetScope(
 export function captureSqlEditorContext(
   editorTarget?: AgentSqlEditorTarget
 ): AgentSqlContextCapture {
+  if (isSqlEditorWorkspaceLandingRoute(router.currentRoute.value))
+    return { kind: "ready", snapshot: { version: 1 } };
   const { projectContextReady, project, resultRowsLimit, redisCommandOption } =
     getSQLEditorEditorState();
   if (!projectContextReady) return { kind: "pending" };

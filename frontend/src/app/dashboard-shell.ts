@@ -1,3 +1,7 @@
+import { createContext } from "react";
+
+export const SidebarVisibilityContext = createContext(true);
+
 export type DashboardFrameShellTargets = {
   banner: HTMLDivElement | null;
   body: HTMLDivElement | null;
@@ -6,16 +10,10 @@ export type DashboardFrameShellTargets = {
 export type DashboardShellTargets = {
   desktopSidebar: HTMLDivElement | null;
   mobileSidebar: HTMLDivElement | null;
+  mobileSidebarOpen?: boolean;
   content: HTMLDivElement | null;
   quickstart: HTMLDivElement | null;
   mainContainer: HTMLDivElement | null;
-};
-
-export type ReactRouteShellTargets = {
-  content: HTMLDivElement | null;
-  quickstart?: HTMLDivElement | null;
-  mainContainer?: HTMLDivElement | null;
-  routeProps?: Record<string, unknown>;
 };
 
 export type DashboardBodyShellVariant = "workspace" | "issues";

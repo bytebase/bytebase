@@ -149,6 +149,8 @@ const (
 	TablePartitionMetadata_LINEAR_HASH      TablePartitionMetadata_Type = 6
 	TablePartitionMetadata_KEY              TablePartitionMetadata_Type = 7
 	TablePartitionMetadata_LINEAR_KEY       TablePartitionMetadata_Type = 8
+	// PARTITION BY SYSTEM_TIME. MariaDB specific value.
+	TablePartitionMetadata_SYSTEM_TIME TablePartitionMetadata_Type = 9
 )
 
 // Enum value maps for TablePartitionMetadata_Type.
@@ -163,6 +165,7 @@ var (
 		6: "LINEAR_HASH",
 		7: "KEY",
 		8: "LINEAR_KEY",
+		9: "SYSTEM_TIME",
 	}
 	TablePartitionMetadata_Type_value = map[string]int32{
 		"TYPE_UNSPECIFIED": 0,
@@ -174,6 +177,7 @@ var (
 		"LINEAR_HASH":      6,
 		"KEY":              7,
 		"LINEAR_KEY":       8,
+		"SYSTEM_TIME":      9,
 	}
 )
 
@@ -201,7 +205,7 @@ func (x TablePartitionMetadata_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TablePartitionMetadata_Type.Descriptor instead.
 func (TablePartitionMetadata_Type) EnumDescriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{33, 0}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{49, 0}
 }
 
 type ColumnMetadata_IdentityGeneration int32
@@ -250,7 +254,7 @@ func (x ColumnMetadata_IdentityGeneration) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ColumnMetadata_IdentityGeneration.Descriptor instead.
 func (ColumnMetadata_IdentityGeneration) EnumDescriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{34, 0}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{50, 0}
 }
 
 type GenerationMetadata_Type int32
@@ -299,7 +303,7 @@ func (x GenerationMetadata_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use GenerationMetadata_Type.Descriptor instead.
 func (GenerationMetadata_Type) EnumDescriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{35, 0}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{51, 0}
 }
 
 type TaskMetadata_State int32
@@ -348,7 +352,7 @@ func (x TaskMetadata_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TaskMetadata_State.Descriptor instead.
 func (TaskMetadata_State) EnumDescriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{43, 0}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{60, 0}
 }
 
 type StreamMetadata_Type int32
@@ -394,7 +398,7 @@ func (x StreamMetadata_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StreamMetadata_Type.Descriptor instead.
 func (StreamMetadata_Type) EnumDescriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{44, 0}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{61, 0}
 }
 
 type StreamMetadata_Mode int32
@@ -446,7 +450,7 @@ func (x StreamMetadata_Mode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StreamMetadata_Mode.Descriptor instead.
 func (StreamMetadata_Mode) EnumDescriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{44, 1}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{61, 1}
 }
 
 type GetSchemaStringRequest_ObjectType int32
@@ -513,7 +517,7 @@ func (x GetSchemaStringRequest_ObjectType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use GetSchemaStringRequest_ObjectType.Descriptor instead.
 func (GetSchemaStringRequest_ObjectType) EnumDescriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{57, 0}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{75, 0}
 }
 
 type GetDatabaseRequest struct {
@@ -1917,9 +1921,38 @@ type DatabaseMetadata struct {
 	// The owner of the database.
 	Owner string `protobuf:"bytes,6,opt,name=owner,proto3" json:"owner,omitempty"`
 	// The search_path is the search path of a PostgreSQL database.
-	SearchPath    string `protobuf:"bytes,7,opt,name=search_path,json=searchPath,proto3" json:"search_path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SearchPath string `protobuf:"bytes,7,opt,name=search_path,json=searchPath,proto3" json:"search_path,omitempty"`
+	// The event_triggers is the list of event triggers in a database.
+	// PostgreSQL specific field.
+	EventTriggers []*EventTriggerMetadata `protobuf:"bytes,8,rep,name=event_triggers,json=eventTriggers,proto3" json:"event_triggers,omitempty"`
+	// Whether the database belongs to a datashare. Redshift specific field.
+	Datashare bool `protobuf:"varint,9,opt,name=datashare,proto3" json:"datashare,omitempty"`
+	// The service_name is the service name of a database. Oracle specific field.
+	ServiceName string `protobuf:"bytes,10,opt,name=service_name,json=serviceName,proto3" json:"service_name,omitempty"`
+	// The linked_databases is the list of database links of a database.
+	LinkedDatabases []*LinkedDatabaseMetadata `protobuf:"bytes,11,rep,name=linked_databases,json=linkedDatabases,proto3" json:"linked_databases,omitempty"`
+	// The default_schema is the default schema of the user that syncs the
+	// database, where an unqualified name is created and looked up first. SQL
+	// Server specific field.
+	DefaultSchema string `protobuf:"bytes,12,opt,name=default_schema,json=defaultSchema,proto3" json:"default_schema,omitempty"`
+	// The foreign_servers is the list of foreign servers of a database.
+	// PostgreSQL specific field.
+	ForeignServers []*ForeignServerMetadata `protobuf:"bytes,13,rep,name=foreign_servers,json=foreignServers,proto3" json:"foreign_servers,omitempty"`
+	// The foreign_data_wrappers is the list of foreign data wrappers a database
+	// declares itself, excluding those an extension provides. PostgreSQL
+	// specific field.
+	ForeignDataWrappers []*ForeignDataWrapperMetadata `protobuf:"bytes,14,rep,name=foreign_data_wrappers,json=foreignDataWrappers,proto3" json:"foreign_data_wrappers,omitempty"`
+	// The placement_policy is the name of the database's PLACEMENT POLICY. TiDB
+	// specific field.
+	PlacementPolicy string `protobuf:"bytes,15,opt,name=placement_policy,json=placementPolicy,proto3" json:"placement_policy,omitempty"`
+	// The tiflash_replica_count is the database's TIFLASH REPLICA count. TiDB
+	// specific field.
+	TiflashReplicaCount int32 `protobuf:"varint,16,opt,name=tiflash_replica_count,json=tiflashReplicaCount,proto3" json:"tiflash_replica_count,omitempty"`
+	// The tiflash_location_labels is the LOCATION LABELS of the database's
+	// TiFlash replicas. TiDB specific field.
+	TiflashLocationLabels []string `protobuf:"bytes,17,rep,name=tiflash_location_labels,json=tiflashLocationLabels,proto3" json:"tiflash_location_labels,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *DatabaseMetadata) Reset() {
@@ -2001,6 +2034,420 @@ func (x *DatabaseMetadata) GetSearchPath() string {
 	return ""
 }
 
+func (x *DatabaseMetadata) GetEventTriggers() []*EventTriggerMetadata {
+	if x != nil {
+		return x.EventTriggers
+	}
+	return nil
+}
+
+func (x *DatabaseMetadata) GetDatashare() bool {
+	if x != nil {
+		return x.Datashare
+	}
+	return false
+}
+
+func (x *DatabaseMetadata) GetServiceName() string {
+	if x != nil {
+		return x.ServiceName
+	}
+	return ""
+}
+
+func (x *DatabaseMetadata) GetLinkedDatabases() []*LinkedDatabaseMetadata {
+	if x != nil {
+		return x.LinkedDatabases
+	}
+	return nil
+}
+
+func (x *DatabaseMetadata) GetDefaultSchema() string {
+	if x != nil {
+		return x.DefaultSchema
+	}
+	return ""
+}
+
+func (x *DatabaseMetadata) GetForeignServers() []*ForeignServerMetadata {
+	if x != nil {
+		return x.ForeignServers
+	}
+	return nil
+}
+
+func (x *DatabaseMetadata) GetForeignDataWrappers() []*ForeignDataWrapperMetadata {
+	if x != nil {
+		return x.ForeignDataWrappers
+	}
+	return nil
+}
+
+func (x *DatabaseMetadata) GetPlacementPolicy() string {
+	if x != nil {
+		return x.PlacementPolicy
+	}
+	return ""
+}
+
+func (x *DatabaseMetadata) GetTiflashReplicaCount() int32 {
+	if x != nil {
+		return x.TiflashReplicaCount
+	}
+	return 0
+}
+
+func (x *DatabaseMetadata) GetTiflashLocationLabels() []string {
+	if x != nil {
+		return x.TiflashLocationLabels
+	}
+	return nil
+}
+
+// EventTriggerMetadata is the metadata for a PostgreSQL event trigger.
+type EventTriggerMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of an event trigger.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The event is the event an event trigger fires on, e.g. "ddl_command_end".
+	Event string `protobuf:"bytes,2,opt,name=event,proto3" json:"event,omitempty"`
+	// The tags is the list of command tags an event trigger filters on, e.g.
+	// "CREATE TABLE".
+	Tags []string `protobuf:"bytes,3,rep,name=tags,proto3" json:"tags,omitempty"`
+	// The function_schema is the schema of the function an event trigger runs.
+	FunctionSchema string `protobuf:"bytes,4,opt,name=function_schema,json=functionSchema,proto3" json:"function_schema,omitempty"`
+	// The function_name is the name of the function an event trigger runs.
+	FunctionName string `protobuf:"bytes,5,opt,name=function_name,json=functionName,proto3" json:"function_name,omitempty"`
+	// Whether the event trigger is enabled.
+	Enabled bool `protobuf:"varint,6,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	// The definition is the full CREATE EVENT TRIGGER statement.
+	Definition string `protobuf:"bytes,7,opt,name=definition,proto3" json:"definition,omitempty"`
+	// The comment is the comment of an event trigger.
+	Comment string `protobuf:"bytes,8,opt,name=comment,proto3" json:"comment,omitempty"`
+	// Whether to skip this event trigger during schema dump operations.
+	SkipDump      bool `protobuf:"varint,9,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EventTriggerMetadata) Reset() {
+	*x = EventTriggerMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EventTriggerMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EventTriggerMetadata) ProtoMessage() {}
+
+func (x *EventTriggerMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EventTriggerMetadata.ProtoReflect.Descriptor instead.
+func (*EventTriggerMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *EventTriggerMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *EventTriggerMetadata) GetEvent() string {
+	if x != nil {
+		return x.Event
+	}
+	return ""
+}
+
+func (x *EventTriggerMetadata) GetTags() []string {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
+func (x *EventTriggerMetadata) GetFunctionSchema() string {
+	if x != nil {
+		return x.FunctionSchema
+	}
+	return ""
+}
+
+func (x *EventTriggerMetadata) GetFunctionName() string {
+	if x != nil {
+		return x.FunctionName
+	}
+	return ""
+}
+
+func (x *EventTriggerMetadata) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *EventTriggerMetadata) GetDefinition() string {
+	if x != nil {
+		return x.Definition
+	}
+	return ""
+}
+
+func (x *EventTriggerMetadata) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+func (x *EventTriggerMetadata) GetSkipDump() bool {
+	if x != nil {
+		return x.SkipDump
+	}
+	return false
+}
+
+// LinkedDatabaseMetadata is the metadata for a database link.
+type LinkedDatabaseMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of a database link.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The username is the user a database link connects as.
+	Username string `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	// The host is the host a database link connects to.
+	Host          string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LinkedDatabaseMetadata) Reset() {
+	*x = LinkedDatabaseMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LinkedDatabaseMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LinkedDatabaseMetadata) ProtoMessage() {}
+
+func (x *LinkedDatabaseMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LinkedDatabaseMetadata.ProtoReflect.Descriptor instead.
+func (*LinkedDatabaseMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *LinkedDatabaseMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *LinkedDatabaseMetadata) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *LinkedDatabaseMetadata) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+// ForeignServerMetadata is the metadata for a PostgreSQL foreign server.
+type ForeignServerMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of a foreign server.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The fdw is the foreign data wrapper a server uses, e.g. "postgres_fdw".
+	Fdw string `protobuf:"bytes,2,opt,name=fdw,proto3" json:"fdw,omitempty"`
+	// The options is the list of server options, each "key=value" with the value
+	// unquoted.
+	Options []string `protobuf:"bytes,3,rep,name=options,proto3" json:"options,omitempty"`
+	// The type is the server's TYPE clause. Unset when the server declares none.
+	Type *string `protobuf:"bytes,4,opt,name=type,proto3,oneof" json:"type,omitempty"`
+	// The version is the server's VERSION clause. Unset when the server declares
+	// none.
+	Version       *string `protobuf:"bytes,5,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ForeignServerMetadata) Reset() {
+	*x = ForeignServerMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ForeignServerMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ForeignServerMetadata) ProtoMessage() {}
+
+func (x *ForeignServerMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ForeignServerMetadata.ProtoReflect.Descriptor instead.
+func (*ForeignServerMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ForeignServerMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ForeignServerMetadata) GetFdw() string {
+	if x != nil {
+		return x.Fdw
+	}
+	return ""
+}
+
+func (x *ForeignServerMetadata) GetOptions() []string {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+func (x *ForeignServerMetadata) GetType() string {
+	if x != nil && x.Type != nil {
+		return *x.Type
+	}
+	return ""
+}
+
+func (x *ForeignServerMetadata) GetVersion() string {
+	if x != nil && x.Version != nil {
+		return *x.Version
+	}
+	return ""
+}
+
+// ForeignDataWrapperMetadata is the metadata for a PostgreSQL foreign data
+// wrapper.
+type ForeignDataWrapperMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of a foreign data wrapper.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The handler is the handler function of a foreign data wrapper, empty when
+	// it declares none.
+	Handler string `protobuf:"bytes,2,opt,name=handler,proto3" json:"handler,omitempty"`
+	// The validator is the validator function of a foreign data wrapper, empty
+	// when it declares none.
+	Validator string `protobuf:"bytes,3,opt,name=validator,proto3" json:"validator,omitempty"`
+	// The options is the list of wrapper options, each "key=value" with the
+	// value unquoted.
+	Options       []string `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ForeignDataWrapperMetadata) Reset() {
+	*x = ForeignDataWrapperMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ForeignDataWrapperMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ForeignDataWrapperMetadata) ProtoMessage() {}
+
+func (x *ForeignDataWrapperMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ForeignDataWrapperMetadata.ProtoReflect.Descriptor instead.
+func (*ForeignDataWrapperMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ForeignDataWrapperMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ForeignDataWrapperMetadata) GetHandler() string {
+	if x != nil {
+		return x.Handler
+	}
+	return ""
+}
+
+func (x *ForeignDataWrapperMetadata) GetValidator() string {
+	if x != nil {
+		return x.Validator
+	}
+	return ""
+}
+
+func (x *ForeignDataWrapperMetadata) GetOptions() []string {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
 // SchemaMetadata is the metadata for schemas.
 // This is the concept of schema in Postgres, but it's a no-op for MySQL.
 type SchemaMetadata struct {
@@ -2044,13 +2491,33 @@ type SchemaMetadata struct {
 	// schema (PostgreSQL family, CREATE TYPE ... AS). Excludes table/view row
 	// types and derived types.
 	CompositeTypes []*CompositeTypeMetadata `protobuf:"bytes,17,rep,name=composite_types,json=compositeTypes,proto3" json:"composite_types,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The synonyms is the list of synonyms in a schema: Oracle's private
+	// synonyms and SQL Server's synonyms.
+	Synonyms []*SynonymMetadata `protobuf:"bytes,18,rep,name=synonyms,proto3" json:"synonyms,omitempty"`
+	// The collations is the list of user-defined collations in a schema.
+	// PostgreSQL specific field.
+	Collations []*CollationMetadata `protobuf:"bytes,19,rep,name=collations,proto3" json:"collations,omitempty"`
+	// The range_types is the list of user-defined range types in a schema.
+	// PostgreSQL specific field.
+	RangeTypes []*RangeTypeMetadata `protobuf:"bytes,20,rep,name=range_types,json=rangeTypes,proto3" json:"range_types,omitempty"`
+	// The other_indexes is the list of indexes the schema owns that are on none
+	// of its tables or materialized views, such as an index on another schema's
+	// table or a cluster index. Oracle specific field.
+	OtherIndexes []*SchemaIndexMetadata `protobuf:"bytes,21,rep,name=other_indexes,json=otherIndexes,proto3" json:"other_indexes,omitempty"`
+	// The domains is the list of domains in a schema. A column typed by a
+	// domain names the domain. PostgreSQL specific field.
+	Domains []*DomainMetadata `protobuf:"bytes,22,rep,name=domains,proto3" json:"domains,omitempty"`
+	// The user_defined_types is the list of user-defined types in a schema:
+	// alias types and table types. A column or parameter of one names the type.
+	// SQL Server specific field.
+	UserDefinedTypes []*UserDefinedTypeMetadata `protobuf:"bytes,23,rep,name=user_defined_types,json=userDefinedTypes,proto3" json:"user_defined_types,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SchemaMetadata) Reset() {
 	*x = SchemaMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[23]
+	mi := &file_v1_database_service_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2062,7 +2529,7 @@ func (x *SchemaMetadata) String() string {
 func (*SchemaMetadata) ProtoMessage() {}
 
 func (x *SchemaMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[23]
+	mi := &file_v1_database_service_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2075,7 +2542,7 @@ func (x *SchemaMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SchemaMetadata.ProtoReflect.Descriptor instead.
 func (*SchemaMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{23}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *SchemaMetadata) GetName() string {
@@ -2197,6 +2664,660 @@ func (x *SchemaMetadata) GetCompositeTypes() []*CompositeTypeMetadata {
 	return nil
 }
 
+func (x *SchemaMetadata) GetSynonyms() []*SynonymMetadata {
+	if x != nil {
+		return x.Synonyms
+	}
+	return nil
+}
+
+func (x *SchemaMetadata) GetCollations() []*CollationMetadata {
+	if x != nil {
+		return x.Collations
+	}
+	return nil
+}
+
+func (x *SchemaMetadata) GetRangeTypes() []*RangeTypeMetadata {
+	if x != nil {
+		return x.RangeTypes
+	}
+	return nil
+}
+
+func (x *SchemaMetadata) GetOtherIndexes() []*SchemaIndexMetadata {
+	if x != nil {
+		return x.OtherIndexes
+	}
+	return nil
+}
+
+func (x *SchemaMetadata) GetDomains() []*DomainMetadata {
+	if x != nil {
+		return x.Domains
+	}
+	return nil
+}
+
+func (x *SchemaMetadata) GetUserDefinedTypes() []*UserDefinedTypeMetadata {
+	if x != nil {
+		return x.UserDefinedTypes
+	}
+	return nil
+}
+
+// UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:
+// an alias type over a system type, or a table type, which has columns.
+type UserDefinedTypeMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of a type.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The base_type is the system type an alias type is over, with its length,
+	// precision or scale, such as "varchar(20)".
+	BaseType string `protobuf:"bytes,2,opt,name=base_type,json=baseType,proto3" json:"base_type,omitempty"`
+	// Whether an alias type allows NULL. A column of the type that states
+	// neither NULL nor NOT NULL takes it.
+	Nullable bool `protobuf:"varint,3,opt,name=nullable,proto3" json:"nullable,omitempty"`
+	// The columns is the ordered list of a table type's columns. Their
+	// defaults have no names.
+	Columns []*ColumnMetadata `protobuf:"bytes,4,rep,name=columns,proto3" json:"columns,omitempty"`
+	// The indexes is the list of a table type's indexes, its primary key and
+	// unique constraints among them, which have no names.
+	Indexes []*IndexMetadata `protobuf:"bytes,5,rep,name=indexes,proto3" json:"indexes,omitempty"`
+	// The check_constraints is the list of a table type's check constraints,
+	// which have no names.
+	CheckConstraints []*CheckConstraintMetadata `protobuf:"bytes,6,rep,name=check_constraints,json=checkConstraints,proto3" json:"check_constraints,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *UserDefinedTypeMetadata) Reset() {
+	*x = UserDefinedTypeMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserDefinedTypeMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserDefinedTypeMetadata) ProtoMessage() {}
+
+func (x *UserDefinedTypeMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserDefinedTypeMetadata.ProtoReflect.Descriptor instead.
+func (*UserDefinedTypeMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *UserDefinedTypeMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *UserDefinedTypeMetadata) GetBaseType() string {
+	if x != nil {
+		return x.BaseType
+	}
+	return ""
+}
+
+func (x *UserDefinedTypeMetadata) GetNullable() bool {
+	if x != nil {
+		return x.Nullable
+	}
+	return false
+}
+
+func (x *UserDefinedTypeMetadata) GetColumns() []*ColumnMetadata {
+	if x != nil {
+		return x.Columns
+	}
+	return nil
+}
+
+func (x *UserDefinedTypeMetadata) GetIndexes() []*IndexMetadata {
+	if x != nil {
+		return x.Indexes
+	}
+	return nil
+}
+
+func (x *UserDefinedTypeMetadata) GetCheckConstraints() []*CheckConstraintMetadata {
+	if x != nil {
+		return x.CheckConstraints
+	}
+	return nil
+}
+
+// DomainMetadata is the metadata for a PostgreSQL domain.
+type DomainMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of a domain.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The base_type is the type the domain is over, with its modifiers,
+	// schema-qualified when it is not a pg_catalog type.
+	BaseType string `protobuf:"bytes,2,opt,name=base_type,json=baseType,proto3" json:"base_type,omitempty"`
+	// The collation is the collation the domain declares, when it is not its
+	// base type's.
+	Collation string `protobuf:"bytes,3,opt,name=collation,proto3" json:"collation,omitempty"`
+	// The default is the default expression of a domain.
+	Default string `protobuf:"bytes,4,opt,name=default,proto3" json:"default,omitempty"`
+	// Whether the domain is NOT NULL.
+	NotNull bool `protobuf:"varint,5,opt,name=not_null,json=notNull,proto3" json:"not_null,omitempty"`
+	// The check_constraints is the list of check constraints of a domain. An
+	// expression ends with NOT VALID for a constraint that has not validated
+	// existing values.
+	CheckConstraints []*CheckConstraintMetadata `protobuf:"bytes,6,rep,name=check_constraints,json=checkConstraints,proto3" json:"check_constraints,omitempty"`
+	// The comment is the comment of a domain.
+	Comment string `protobuf:"bytes,7,opt,name=comment,proto3" json:"comment,omitempty"`
+	// Whether to skip this domain during schema dump operations.
+	SkipDump      bool `protobuf:"varint,8,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DomainMetadata) Reset() {
+	*x = DomainMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DomainMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DomainMetadata) ProtoMessage() {}
+
+func (x *DomainMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DomainMetadata.ProtoReflect.Descriptor instead.
+func (*DomainMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *DomainMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DomainMetadata) GetBaseType() string {
+	if x != nil {
+		return x.BaseType
+	}
+	return ""
+}
+
+func (x *DomainMetadata) GetCollation() string {
+	if x != nil {
+		return x.Collation
+	}
+	return ""
+}
+
+func (x *DomainMetadata) GetDefault() string {
+	if x != nil {
+		return x.Default
+	}
+	return ""
+}
+
+func (x *DomainMetadata) GetNotNull() bool {
+	if x != nil {
+		return x.NotNull
+	}
+	return false
+}
+
+func (x *DomainMetadata) GetCheckConstraints() []*CheckConstraintMetadata {
+	if x != nil {
+		return x.CheckConstraints
+	}
+	return nil
+}
+
+func (x *DomainMetadata) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+func (x *DomainMetadata) GetSkipDump() bool {
+	if x != nil {
+		return x.SkipDump
+	}
+	return false
+}
+
+// SynonymMetadata is the metadata for a synonym.
+type SynonymMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of a synonym.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The target_schema is the schema of the object a synonym stands for.
+	TargetSchema string `protobuf:"bytes,2,opt,name=target_schema,json=targetSchema,proto3" json:"target_schema,omitempty"`
+	// The target_name is the name of the object a synonym stands for.
+	TargetName string `protobuf:"bytes,3,opt,name=target_name,json=targetName,proto3" json:"target_name,omitempty"`
+	// The target_db_link is the database link through which the object is
+	// reached. Oracle specific field.
+	TargetDbLink string `protobuf:"bytes,4,opt,name=target_db_link,json=targetDbLink,proto3" json:"target_db_link,omitempty"`
+	// The target_database is the database the object is in. SQL Server specific
+	// field.
+	TargetDatabase string `protobuf:"bytes,5,opt,name=target_database,json=targetDatabase,proto3" json:"target_database,omitempty"`
+	// The target_server is the linked server the object is on. SQL Server
+	// specific field.
+	TargetServer  string `protobuf:"bytes,6,opt,name=target_server,json=targetServer,proto3" json:"target_server,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SynonymMetadata) Reset() {
+	*x = SynonymMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SynonymMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SynonymMetadata) ProtoMessage() {}
+
+func (x *SynonymMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SynonymMetadata.ProtoReflect.Descriptor instead.
+func (*SynonymMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *SynonymMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SynonymMetadata) GetTargetSchema() string {
+	if x != nil {
+		return x.TargetSchema
+	}
+	return ""
+}
+
+func (x *SynonymMetadata) GetTargetName() string {
+	if x != nil {
+		return x.TargetName
+	}
+	return ""
+}
+
+func (x *SynonymMetadata) GetTargetDbLink() string {
+	if x != nil {
+		return x.TargetDbLink
+	}
+	return ""
+}
+
+func (x *SynonymMetadata) GetTargetDatabase() string {
+	if x != nil {
+		return x.TargetDatabase
+	}
+	return ""
+}
+
+func (x *SynonymMetadata) GetTargetServer() string {
+	if x != nil {
+		return x.TargetServer
+	}
+	return ""
+}
+
+// CollationMetadata is the metadata for a PostgreSQL collation.
+type CollationMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of a collation.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The provider is the locale provider of a collation as PostgreSQL's
+	// collprovider states it: "c" libc, "i" ICU, "b" builtin, or "d" the
+	// database default.
+	Provider string `protobuf:"bytes,2,opt,name=provider,proto3" json:"provider,omitempty"`
+	// The locale is the locale an ICU or builtin provider resolves.
+	Locale string `protobuf:"bytes,3,opt,name=locale,proto3" json:"locale,omitempty"`
+	// The lc_collate is the LC_COLLATE a libc provider sorts with.
+	LcCollate string `protobuf:"bytes,4,opt,name=lc_collate,json=lcCollate,proto3" json:"lc_collate,omitempty"`
+	// The lc_ctype is the LC_CTYPE a libc provider classifies with.
+	LcCtype string `protobuf:"bytes,5,opt,name=lc_ctype,json=lcCtype,proto3" json:"lc_ctype,omitempty"`
+	// Whether the collation tells two different strings apart. Unset when the
+	// engine does not state it.
+	Deterministic *bool `protobuf:"varint,6,opt,name=deterministic,proto3,oneof" json:"deterministic,omitempty"`
+	// The comment is the comment of a collation.
+	Comment string `protobuf:"bytes,7,opt,name=comment,proto3" json:"comment,omitempty"`
+	// Whether to skip this collation during schema dump operations.
+	SkipDump bool `protobuf:"varint,8,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	// The rules is the ICU rules a collation tailors its locale with.
+	Rules         string `protobuf:"bytes,9,opt,name=rules,proto3" json:"rules,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CollationMetadata) Reset() {
+	*x = CollationMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CollationMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CollationMetadata) ProtoMessage() {}
+
+func (x *CollationMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CollationMetadata.ProtoReflect.Descriptor instead.
+func (*CollationMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *CollationMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CollationMetadata) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *CollationMetadata) GetLocale() string {
+	if x != nil {
+		return x.Locale
+	}
+	return ""
+}
+
+func (x *CollationMetadata) GetLcCollate() string {
+	if x != nil {
+		return x.LcCollate
+	}
+	return ""
+}
+
+func (x *CollationMetadata) GetLcCtype() string {
+	if x != nil {
+		return x.LcCtype
+	}
+	return ""
+}
+
+func (x *CollationMetadata) GetDeterministic() bool {
+	if x != nil && x.Deterministic != nil {
+		return *x.Deterministic
+	}
+	return false
+}
+
+func (x *CollationMetadata) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+func (x *CollationMetadata) GetSkipDump() bool {
+	if x != nil {
+		return x.SkipDump
+	}
+	return false
+}
+
+func (x *CollationMetadata) GetRules() string {
+	if x != nil {
+		return x.Rules
+	}
+	return ""
+}
+
+// RangeTypeMetadata is the metadata for a PostgreSQL range type.
+type RangeTypeMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of a range type.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The subtype is the type a range covers, schema-qualified when it is not a
+	// pg_catalog type.
+	Subtype string `protobuf:"bytes,2,opt,name=subtype,proto3" json:"subtype,omitempty"`
+	// The subtype_opclass is the operator class of the subtype, when it is not
+	// the subtype's default.
+	SubtypeOpclass string `protobuf:"bytes,3,opt,name=subtype_opclass,json=subtypeOpclass,proto3" json:"subtype_opclass,omitempty"`
+	// The collation is the collation the subtype is compared with, when it is
+	// not the subtype's own.
+	Collation string `protobuf:"bytes,4,opt,name=collation,proto3" json:"collation,omitempty"`
+	// The canonical is the function that turns a range into its canonical form.
+	Canonical string `protobuf:"bytes,5,opt,name=canonical,proto3" json:"canonical,omitempty"`
+	// The subtype_diff is the function that subtracts two subtype values.
+	SubtypeDiff string `protobuf:"bytes,6,opt,name=subtype_diff,json=subtypeDiff,proto3" json:"subtype_diff,omitempty"`
+	// The multirange_name is the name of the multirange type the server made
+	// beside the range type.
+	MultirangeName string `protobuf:"bytes,7,opt,name=multirange_name,json=multirangeName,proto3" json:"multirange_name,omitempty"`
+	// The comment is the comment of a range type.
+	Comment string `protobuf:"bytes,8,opt,name=comment,proto3" json:"comment,omitempty"`
+	// Whether to skip this range type during schema dump operations.
+	SkipDump      bool `protobuf:"varint,9,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RangeTypeMetadata) Reset() {
+	*x = RangeTypeMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RangeTypeMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RangeTypeMetadata) ProtoMessage() {}
+
+func (x *RangeTypeMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RangeTypeMetadata.ProtoReflect.Descriptor instead.
+func (*RangeTypeMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *RangeTypeMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RangeTypeMetadata) GetSubtype() string {
+	if x != nil {
+		return x.Subtype
+	}
+	return ""
+}
+
+func (x *RangeTypeMetadata) GetSubtypeOpclass() string {
+	if x != nil {
+		return x.SubtypeOpclass
+	}
+	return ""
+}
+
+func (x *RangeTypeMetadata) GetCollation() string {
+	if x != nil {
+		return x.Collation
+	}
+	return ""
+}
+
+func (x *RangeTypeMetadata) GetCanonical() string {
+	if x != nil {
+		return x.Canonical
+	}
+	return ""
+}
+
+func (x *RangeTypeMetadata) GetSubtypeDiff() string {
+	if x != nil {
+		return x.SubtypeDiff
+	}
+	return ""
+}
+
+func (x *RangeTypeMetadata) GetMultirangeName() string {
+	if x != nil {
+		return x.MultirangeName
+	}
+	return ""
+}
+
+func (x *RangeTypeMetadata) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+func (x *RangeTypeMetadata) GetSkipDump() bool {
+	if x != nil {
+		return x.SkipDump
+	}
+	return false
+}
+
+// SchemaIndexMetadata is the metadata for an index a schema owns on an object
+// outside its tables and materialized views.
+type SchemaIndexMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The schema is the schema of the table or cluster the index is on.
+	Schema string `protobuf:"bytes,1,opt,name=schema,proto3" json:"schema,omitempty"`
+	// The table is the table or cluster the index is on.
+	Table string `protobuf:"bytes,2,opt,name=table,proto3" json:"table,omitempty"`
+	// The index is the index itself.
+	Index         *IndexMetadata `protobuf:"bytes,3,opt,name=index,proto3" json:"index,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SchemaIndexMetadata) Reset() {
+	*x = SchemaIndexMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SchemaIndexMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SchemaIndexMetadata) ProtoMessage() {}
+
+func (x *SchemaIndexMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SchemaIndexMetadata.ProtoReflect.Descriptor instead.
+func (*SchemaIndexMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *SchemaIndexMetadata) GetSchema() string {
+	if x != nil {
+		return x.Schema
+	}
+	return ""
+}
+
+func (x *SchemaIndexMetadata) GetTable() string {
+	if x != nil {
+		return x.Table
+	}
+	return ""
+}
+
+func (x *SchemaIndexMetadata) GetIndex() *IndexMetadata {
+	if x != nil {
+		return x.Index
+	}
+	return nil
+}
+
 type EnumTypeMetadata struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The name of a type.
@@ -2213,7 +3334,7 @@ type EnumTypeMetadata struct {
 
 func (x *EnumTypeMetadata) Reset() {
 	*x = EnumTypeMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[24]
+	mi := &file_v1_database_service_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2225,7 +3346,7 @@ func (x *EnumTypeMetadata) String() string {
 func (*EnumTypeMetadata) ProtoMessage() {}
 
 func (x *EnumTypeMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[24]
+	mi := &file_v1_database_service_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2238,7 +3359,7 @@ func (x *EnumTypeMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnumTypeMetadata.ProtoReflect.Descriptor instead.
 func (*EnumTypeMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{24}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *EnumTypeMetadata) GetName() string {
@@ -2276,14 +3397,16 @@ type CompositeTypeMetadata struct {
 	// The ordered attributes of the composite type.
 	Attributes []*CompositeTypeAttribute `protobuf:"bytes,2,rep,name=attributes,proto3" json:"attributes,omitempty"`
 	// The comment describing the composite type.
-	Comment       string `protobuf:"bytes,3,opt,name=comment,proto3" json:"comment,omitempty"`
+	Comment string `protobuf:"bytes,3,opt,name=comment,proto3" json:"comment,omitempty"`
+	// Whether to skip this composite type during schema dump operations.
+	SkipDump      bool `protobuf:"varint,4,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CompositeTypeMetadata) Reset() {
 	*x = CompositeTypeMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[25]
+	mi := &file_v1_database_service_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2295,7 +3418,7 @@ func (x *CompositeTypeMetadata) String() string {
 func (*CompositeTypeMetadata) ProtoMessage() {}
 
 func (x *CompositeTypeMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[25]
+	mi := &file_v1_database_service_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2308,7 +3431,7 @@ func (x *CompositeTypeMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompositeTypeMetadata.ProtoReflect.Descriptor instead.
 func (*CompositeTypeMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{25}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *CompositeTypeMetadata) GetName() string {
@@ -2332,6 +3455,13 @@ func (x *CompositeTypeMetadata) GetComment() string {
 	return ""
 }
 
+func (x *CompositeTypeMetadata) GetSkipDump() bool {
+	if x != nil {
+		return x.SkipDump
+	}
+	return false
+}
+
 type CompositeTypeAttribute struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The name of the attribute.
@@ -2350,7 +3480,7 @@ type CompositeTypeAttribute struct {
 
 func (x *CompositeTypeAttribute) Reset() {
 	*x = CompositeTypeAttribute{}
-	mi := &file_v1_database_service_proto_msgTypes[26]
+	mi := &file_v1_database_service_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2362,7 +3492,7 @@ func (x *CompositeTypeAttribute) String() string {
 func (*CompositeTypeAttribute) ProtoMessage() {}
 
 func (x *CompositeTypeAttribute) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[26]
+	mi := &file_v1_database_service_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2375,7 +3505,7 @@ func (x *CompositeTypeAttribute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompositeTypeAttribute.ProtoReflect.Descriptor instead.
 func (*CompositeTypeAttribute) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{26}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *CompositeTypeAttribute) GetName() string {
@@ -2428,7 +3558,7 @@ type EventMetadata struct {
 
 func (x *EventMetadata) Reset() {
 	*x = EventMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[27]
+	mi := &file_v1_database_service_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2440,7 +3570,7 @@ func (x *EventMetadata) String() string {
 func (*EventMetadata) ProtoMessage() {}
 
 func (x *EventMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[27]
+	mi := &file_v1_database_service_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2453,7 +3583,7 @@ func (x *EventMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventMetadata.ProtoReflect.Descriptor instead.
 func (*EventMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{27}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *EventMetadata) GetName() string {
@@ -2532,14 +3662,32 @@ type SequenceMetadata struct {
 	// The comment describing the sequence.
 	Comment string `protobuf:"bytes,12,opt,name=comment,proto3" json:"comment,omitempty"`
 	// Whether to skip this sequence during schema dump operations.
-	SkipDump      bool `protobuf:"varint,13,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	SkipDump bool `protobuf:"varint,13,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	// Whether the sequence orders its values (ORDER). Oracle specific field.
+	Order bool `protobuf:"varint,14,opt,name=order,proto3" json:"order,omitempty"`
+	// Whether the sequence keeps its values across a restart (KEEP). Oracle
+	// specific field.
+	Keep bool `protobuf:"varint,15,opt,name=keep,proto3" json:"keep,omitempty"`
+	// Whether the sequence scales its values by session and shard (SCALE).
+	// Oracle specific field.
+	Scale bool `protobuf:"varint,16,opt,name=scale,proto3" json:"scale,omitempty"`
+	// Whether a scaled sequence extends its values past MAXVALUE (SCALE EXTEND).
+	// Oracle specific field.
+	Extend bool `protobuf:"varint,17,opt,name=extend,proto3" json:"extend,omitempty"`
+	// Whether the sequence belongs to a session rather than to the schema
+	// (SESSION). Oracle specific field.
+	Session bool `protobuf:"varint,18,opt,name=session,proto3" json:"session,omitempty"`
+	// Whether the sequence is sharded (SHARD). Oracle specific field.
+	Sharded bool `protobuf:"varint,19,opt,name=sharded,proto3" json:"sharded,omitempty"`
+	// Whether the sequence is UNLOGGED. PostgreSQL specific field.
+	Unlogged      bool `protobuf:"varint,20,opt,name=unlogged,proto3" json:"unlogged,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SequenceMetadata) Reset() {
 	*x = SequenceMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[28]
+	mi := &file_v1_database_service_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2551,7 +3699,7 @@ func (x *SequenceMetadata) String() string {
 func (*SequenceMetadata) ProtoMessage() {}
 
 func (x *SequenceMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[28]
+	mi := &file_v1_database_service_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2564,7 +3712,7 @@ func (x *SequenceMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SequenceMetadata.ProtoReflect.Descriptor instead.
 func (*SequenceMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{28}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *SequenceMetadata) GetName() string {
@@ -2658,6 +3806,55 @@ func (x *SequenceMetadata) GetSkipDump() bool {
 	return false
 }
 
+func (x *SequenceMetadata) GetOrder() bool {
+	if x != nil {
+		return x.Order
+	}
+	return false
+}
+
+func (x *SequenceMetadata) GetKeep() bool {
+	if x != nil {
+		return x.Keep
+	}
+	return false
+}
+
+func (x *SequenceMetadata) GetScale() bool {
+	if x != nil {
+		return x.Scale
+	}
+	return false
+}
+
+func (x *SequenceMetadata) GetExtend() bool {
+	if x != nil {
+		return x.Extend
+	}
+	return false
+}
+
+func (x *SequenceMetadata) GetSession() bool {
+	if x != nil {
+		return x.Session
+	}
+	return false
+}
+
+func (x *SequenceMetadata) GetSharded() bool {
+	if x != nil {
+		return x.Sharded
+	}
+	return false
+}
+
+func (x *SequenceMetadata) GetUnlogged() bool {
+	if x != nil {
+		return x.Unlogged
+	}
+	return false
+}
+
 type TriggerMetadata struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The name is the name of the trigger.
@@ -2678,14 +3875,16 @@ type TriggerMetadata struct {
 	// The comment describing the trigger.
 	Comment string `protobuf:"bytes,8,opt,name=comment,proto3" json:"comment,omitempty"`
 	// Whether to skip this trigger during schema dump operations.
-	SkipDump      bool `protobuf:"varint,9,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	SkipDump bool `protobuf:"varint,9,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	// Whether the trigger is disabled and does not fire.
+	Disabled      bool `protobuf:"varint,10,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TriggerMetadata) Reset() {
 	*x = TriggerMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[29]
+	mi := &file_v1_database_service_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2697,7 +3896,7 @@ func (x *TriggerMetadata) String() string {
 func (*TriggerMetadata) ProtoMessage() {}
 
 func (x *TriggerMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[29]
+	mi := &file_v1_database_service_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2710,7 +3909,7 @@ func (x *TriggerMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TriggerMetadata.ProtoReflect.Descriptor instead.
 func (*TriggerMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{29}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *TriggerMetadata) GetName() string {
@@ -2776,6 +3975,13 @@ func (x *TriggerMetadata) GetSkipDump() bool {
 	return false
 }
 
+func (x *TriggerMetadata) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
+	}
+	return false
+}
+
 type ExternalTableMetadata struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The name is the name of a external table.
@@ -2785,14 +3991,39 @@ type ExternalTableMetadata struct {
 	// The external_database_name is the name of the external database.
 	ExternalDatabaseName string `protobuf:"bytes,3,opt,name=external_database_name,json=externalDatabaseName,proto3" json:"external_database_name,omitempty"`
 	// The columns is the ordered list of columns in a foreign table.
-	Columns       []*ColumnMetadata `protobuf:"bytes,4,rep,name=columns,proto3" json:"columns,omitempty"`
+	Columns []*ColumnMetadata `protobuf:"bytes,4,rep,name=columns,proto3" json:"columns,omitempty"`
+	// The options is the list of foreign table options, each "key=value" with
+	// the value unquoted. PostgreSQL specific field.
+	Options []string `protobuf:"bytes,5,rep,name=options,proto3" json:"options,omitempty"`
+	// The location is the LOCATION of an external table. OceanBase specific
+	// field.
+	Location string `protobuf:"bytes,6,opt,name=location,proto3" json:"location,omitempty"`
+	// The format is the FORMAT clause of an external table without the FORMAT
+	// keyword and its parentheses, e.g. "TYPE = 'CSV'". OceanBase specific
+	// field.
+	Format string `protobuf:"bytes,7,opt,name=format,proto3" json:"format,omitempty"`
+	// Whether to skip this external table during schema dump operations.
+	SkipDump bool `protobuf:"varint,8,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	// The check_constraints is the list of check constraints on a foreign
+	// table.
+	CheckConstraints []*CheckConstraintMetadata `protobuf:"bytes,9,rep,name=check_constraints,json=checkConstraints,proto3" json:"check_constraints,omitempty"`
+	// The pattern is the PATTERN file filter of an external table. OceanBase
+	// specific field.
+	Pattern string `protobuf:"bytes,10,opt,name=pattern,proto3" json:"pattern,omitempty"`
+	// The triggers is the list of triggers on a foreign table.
+	Triggers []*TriggerMetadata `protobuf:"bytes,11,rep,name=triggers,proto3" json:"triggers,omitempty"`
+	// The auto_refresh is the AUTO_REFRESH policy of an external table, e.g.
+	// "IMMEDIATE". OceanBase specific field.
+	AutoRefresh string `protobuf:"bytes,12,opt,name=auto_refresh,json=autoRefresh,proto3" json:"auto_refresh,omitempty"`
+	// The comment is the comment of a foreign table.
+	Comment       string `protobuf:"bytes,13,opt,name=comment,proto3" json:"comment,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ExternalTableMetadata) Reset() {
 	*x = ExternalTableMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[30]
+	mi := &file_v1_database_service_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2804,7 +4035,7 @@ func (x *ExternalTableMetadata) String() string {
 func (*ExternalTableMetadata) ProtoMessage() {}
 
 func (x *ExternalTableMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[30]
+	mi := &file_v1_database_service_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2817,7 +4048,7 @@ func (x *ExternalTableMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExternalTableMetadata.ProtoReflect.Descriptor instead.
 func (*ExternalTableMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{30}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ExternalTableMetadata) GetName() string {
@@ -2846,6 +4077,69 @@ func (x *ExternalTableMetadata) GetColumns() []*ColumnMetadata {
 		return x.Columns
 	}
 	return nil
+}
+
+func (x *ExternalTableMetadata) GetOptions() []string {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+func (x *ExternalTableMetadata) GetLocation() string {
+	if x != nil {
+		return x.Location
+	}
+	return ""
+}
+
+func (x *ExternalTableMetadata) GetFormat() string {
+	if x != nil {
+		return x.Format
+	}
+	return ""
+}
+
+func (x *ExternalTableMetadata) GetSkipDump() bool {
+	if x != nil {
+		return x.SkipDump
+	}
+	return false
+}
+
+func (x *ExternalTableMetadata) GetCheckConstraints() []*CheckConstraintMetadata {
+	if x != nil {
+		return x.CheckConstraints
+	}
+	return nil
+}
+
+func (x *ExternalTableMetadata) GetPattern() string {
+	if x != nil {
+		return x.Pattern
+	}
+	return ""
+}
+
+func (x *ExternalTableMetadata) GetTriggers() []*TriggerMetadata {
+	if x != nil {
+		return x.Triggers
+	}
+	return nil
+}
+
+func (x *ExternalTableMetadata) GetAutoRefresh() string {
+	if x != nil {
+		return x.AutoRefresh
+	}
+	return ""
+}
+
+func (x *ExternalTableMetadata) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
 }
 
 // TableMetadata is the metadata for tables.
@@ -2895,13 +4189,82 @@ type TableMetadata struct {
 	// https://docs.pingcap.com/tidb/stable/clustered-indexes/#clustered-indexes
 	// CLUSTERED or NONCLUSTERED.
 	PrimaryKeyType string `protobuf:"bytes,21,opt,name=primary_key_type,json=primaryKeyType,proto3" json:"primary_key_type,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The rules is the list of rules on a table. PostgreSQL specific field.
+	Rules []*RuleMetadata `protobuf:"bytes,22,rep,name=rules,proto3" json:"rules,omitempty"`
+	// The exclude_constraints is the list of EXCLUDE constraints in a table.
+	// PostgreSQL specific field.
+	ExcludeConstraints []*ExcludeConstraintMetadata `protobuf:"bytes,23,rep,name=exclude_constraints,json=excludeConstraints,proto3" json:"exclude_constraints,omitempty"`
+	// The column_groups is the WITH COLUMN GROUP (...) specification, e.g.
+	// "all columns, each column". OceanBase specific field.
+	ColumnGroups string `protobuf:"bytes,24,opt,name=column_groups,json=columnGroups,proto3" json:"column_groups,omitempty"`
+	// Whether the table is a GLOBAL TEMPORARY table. TiDB specific field.
+	GlobalTemporary bool `protobuf:"varint,25,opt,name=global_temporary,json=globalTemporary,proto3" json:"global_temporary,omitempty"`
+	// The on_commit is the ON COMMIT clause of a global temporary table, e.g.
+	// "DELETE ROWS". TiDB specific field.
+	OnCommit string `protobuf:"bytes,26,opt,name=on_commit,json=onCommit,proto3" json:"on_commit,omitempty"`
+	// The placement_policy is the name of the table's PLACEMENT POLICY. TiDB
+	// specific field.
+	PlacementPolicy string `protobuf:"bytes,27,opt,name=placement_policy,json=placementPolicy,proto3" json:"placement_policy,omitempty"`
+	// The ttl_column is the column of the table's TTL clause. TiDB specific field.
+	TtlColumn string `protobuf:"bytes,28,opt,name=ttl_column,json=ttlColumn,proto3" json:"ttl_column,omitempty"`
+	// The ttl_interval is the interval of the table's TTL clause. TiDB specific
+	// field.
+	TtlInterval string `protobuf:"bytes,29,opt,name=ttl_interval,json=ttlInterval,proto3" json:"ttl_interval,omitempty"`
+	// Whether TTL jobs run on the table (TTL_ENABLE). TiDB specific field.
+	TtlEnabled bool `protobuf:"varint,30,opt,name=ttl_enabled,json=ttlEnabled,proto3" json:"ttl_enabled,omitempty"`
+	// The ttl_job_interval is the table's TTL_JOB_INTERVAL. TiDB specific field.
+	TtlJobInterval string `protobuf:"bytes,31,opt,name=ttl_job_interval,json=ttlJobInterval,proto3" json:"ttl_job_interval,omitempty"`
+	// The auto_id_cache is the table's AUTO_ID_CACHE. TiDB specific field.
+	AutoIdCache int64 `protobuf:"varint,32,opt,name=auto_id_cache,json=autoIdCache,proto3" json:"auto_id_cache,omitempty"`
+	// The pre_split_regions is the table's PRE_SPLIT_REGIONS. TiDB specific field.
+	PreSplitRegions int32 `protobuf:"varint,33,opt,name=pre_split_regions,json=preSplitRegions,proto3" json:"pre_split_regions,omitempty"`
+	// The tiflash_replica_count is the number of TiFlash replicas of the table.
+	// TiDB specific field.
+	TiflashReplicaCount int32 `protobuf:"varint,34,opt,name=tiflash_replica_count,json=tiflashReplicaCount,proto3" json:"tiflash_replica_count,omitempty"`
+	// The tiflash_location_labels is the LOCATION LABELS of the table's TiFlash
+	// replicas. TiDB specific field.
+	TiflashLocationLabels []string `protobuf:"bytes,35,rep,name=tiflash_location_labels,json=tiflashLocationLabels,proto3" json:"tiflash_location_labels,omitempty"`
+	// The tablespace is the tablespace of a table.
+	Tablespace string `protobuf:"bytes,36,opt,name=tablespace,proto3" json:"tablespace,omitempty"`
+	// Whether the table has a materialized view log. Unset when the engine does
+	// not report it. OceanBase specific field.
+	HasMaterializedViewLog *bool `protobuf:"varint,37,opt,name=has_materialized_view_log,json=hasMaterializedViewLog,proto3,oneof" json:"has_materialized_view_log,omitempty"`
+	// Whether the table is UNLOGGED. PostgreSQL specific field.
+	Unlogged bool `protobuf:"varint,38,opt,name=unlogged,proto3" json:"unlogged,omitempty"`
+	// Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+	RowLevelSecurity bool `protobuf:"varint,39,opt,name=row_level_security,json=rowLevelSecurity,proto3" json:"row_level_security,omitempty"`
+	// Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+	ForceRowLevelSecurity bool `protobuf:"varint,40,opt,name=force_row_level_security,json=forceRowLevelSecurity,proto3" json:"force_row_level_security,omitempty"`
+	// The row-level security policies on the table. PostgreSQL specific field.
+	Policies []*PolicyMetadata `protobuf:"bytes,41,rep,name=policies,proto3" json:"policies,omitempty"`
+	// The application-time period of the table, PERIOD FOR name (start, end).
+	// MariaDB specific field.
+	ApplicationPeriod *PeriodMetadata `protobuf:"bytes,42,opt,name=application_period,json=applicationPeriod,proto3" json:"application_period,omitempty"`
+	// The table's PERIOD FOR SYSTEM_TIME and system versioning. Unset for a
+	// table without the period. SQL Server specific field.
+	SystemTime *SystemTimeMetadata `protobuf:"bytes,43,opt,name=system_time,json=systemTime,proto3" json:"system_time,omitempty"`
+	// The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a
+	// table with a clustered index, which states its own. SQL Server specific
+	// field.
+	DataCompression string `protobuf:"bytes,44,opt,name=data_compression,json=dataCompression,proto3" json:"data_compression,omitempty"`
+	// The storage_parameters are the table's storage parameters, each
+	// "name=value", followed by its TOAST table's named "toast.name".
+	// PostgreSQL specific field.
+	StorageParameters []string `protobuf:"bytes,45,rep,name=storage_parameters,json=storageParameters,proto3" json:"storage_parameters,omitempty"`
+	// The column_families are the table's column families, in the order the
+	// table states them. Empty for a table with one family named primary.
+	// CockroachDB specific field.
+	ColumnFamilies []*ColumnFamilyMetadata `protobuf:"bytes,46,rep,name=column_families,json=columnFamilies,proto3" json:"column_families,omitempty"`
+	// The inherits is the list of tables a table inherits from with INHERITS,
+	// in the order the table names them. PostgreSQL specific field.
+	Inherits      []*DependencyTable `protobuf:"bytes,47,rep,name=inherits,proto3" json:"inherits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TableMetadata) Reset() {
 	*x = TableMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[31]
+	mi := &file_v1_database_service_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2913,7 +4276,7 @@ func (x *TableMetadata) String() string {
 func (*TableMetadata) ProtoMessage() {}
 
 func (x *TableMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[31]
+	mi := &file_v1_database_service_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2926,7 +4289,7 @@ func (x *TableMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TableMetadata.ProtoReflect.Descriptor instead.
 func (*TableMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{31}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *TableMetadata) GetName() string {
@@ -3076,20 +4439,530 @@ func (x *TableMetadata) GetPrimaryKeyType() string {
 	return ""
 }
 
+func (x *TableMetadata) GetRules() []*RuleMetadata {
+	if x != nil {
+		return x.Rules
+	}
+	return nil
+}
+
+func (x *TableMetadata) GetExcludeConstraints() []*ExcludeConstraintMetadata {
+	if x != nil {
+		return x.ExcludeConstraints
+	}
+	return nil
+}
+
+func (x *TableMetadata) GetColumnGroups() string {
+	if x != nil {
+		return x.ColumnGroups
+	}
+	return ""
+}
+
+func (x *TableMetadata) GetGlobalTemporary() bool {
+	if x != nil {
+		return x.GlobalTemporary
+	}
+	return false
+}
+
+func (x *TableMetadata) GetOnCommit() string {
+	if x != nil {
+		return x.OnCommit
+	}
+	return ""
+}
+
+func (x *TableMetadata) GetPlacementPolicy() string {
+	if x != nil {
+		return x.PlacementPolicy
+	}
+	return ""
+}
+
+func (x *TableMetadata) GetTtlColumn() string {
+	if x != nil {
+		return x.TtlColumn
+	}
+	return ""
+}
+
+func (x *TableMetadata) GetTtlInterval() string {
+	if x != nil {
+		return x.TtlInterval
+	}
+	return ""
+}
+
+func (x *TableMetadata) GetTtlEnabled() bool {
+	if x != nil {
+		return x.TtlEnabled
+	}
+	return false
+}
+
+func (x *TableMetadata) GetTtlJobInterval() string {
+	if x != nil {
+		return x.TtlJobInterval
+	}
+	return ""
+}
+
+func (x *TableMetadata) GetAutoIdCache() int64 {
+	if x != nil {
+		return x.AutoIdCache
+	}
+	return 0
+}
+
+func (x *TableMetadata) GetPreSplitRegions() int32 {
+	if x != nil {
+		return x.PreSplitRegions
+	}
+	return 0
+}
+
+func (x *TableMetadata) GetTiflashReplicaCount() int32 {
+	if x != nil {
+		return x.TiflashReplicaCount
+	}
+	return 0
+}
+
+func (x *TableMetadata) GetTiflashLocationLabels() []string {
+	if x != nil {
+		return x.TiflashLocationLabels
+	}
+	return nil
+}
+
+func (x *TableMetadata) GetTablespace() string {
+	if x != nil {
+		return x.Tablespace
+	}
+	return ""
+}
+
+func (x *TableMetadata) GetHasMaterializedViewLog() bool {
+	if x != nil && x.HasMaterializedViewLog != nil {
+		return *x.HasMaterializedViewLog
+	}
+	return false
+}
+
+func (x *TableMetadata) GetUnlogged() bool {
+	if x != nil {
+		return x.Unlogged
+	}
+	return false
+}
+
+func (x *TableMetadata) GetRowLevelSecurity() bool {
+	if x != nil {
+		return x.RowLevelSecurity
+	}
+	return false
+}
+
+func (x *TableMetadata) GetForceRowLevelSecurity() bool {
+	if x != nil {
+		return x.ForceRowLevelSecurity
+	}
+	return false
+}
+
+func (x *TableMetadata) GetPolicies() []*PolicyMetadata {
+	if x != nil {
+		return x.Policies
+	}
+	return nil
+}
+
+func (x *TableMetadata) GetApplicationPeriod() *PeriodMetadata {
+	if x != nil {
+		return x.ApplicationPeriod
+	}
+	return nil
+}
+
+func (x *TableMetadata) GetSystemTime() *SystemTimeMetadata {
+	if x != nil {
+		return x.SystemTime
+	}
+	return nil
+}
+
+func (x *TableMetadata) GetDataCompression() string {
+	if x != nil {
+		return x.DataCompression
+	}
+	return ""
+}
+
+func (x *TableMetadata) GetStorageParameters() []string {
+	if x != nil {
+		return x.StorageParameters
+	}
+	return nil
+}
+
+func (x *TableMetadata) GetColumnFamilies() []*ColumnFamilyMetadata {
+	if x != nil {
+		return x.ColumnFamilies
+	}
+	return nil
+}
+
+func (x *TableMetadata) GetInherits() []*DependencyTable {
+	if x != nil {
+		return x.Inherits
+	}
+	return nil
+}
+
+// ColumnFamilyMetadata is a CockroachDB column family: the columns stored
+// together in one key-value pair.
+type ColumnFamilyMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of the column family.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The columns are the columns of the column family.
+	Columns       []string `protobuf:"bytes,2,rep,name=columns,proto3" json:"columns,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ColumnFamilyMetadata) Reset() {
+	*x = ColumnFamilyMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ColumnFamilyMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ColumnFamilyMetadata) ProtoMessage() {}
+
+func (x *ColumnFamilyMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ColumnFamilyMetadata.ProtoReflect.Descriptor instead.
+func (*ColumnFamilyMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *ColumnFamilyMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ColumnFamilyMetadata) GetColumns() []string {
+	if x != nil {
+		return x.Columns
+	}
+	return nil
+}
+
+// PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
+type PolicyMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of the policy.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+	Restrictive bool `protobuf:"varint,2,opt,name=restrictive,proto3" json:"restrictive,omitempty"`
+	// The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE.
+	Command string `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
+	// The roles the policy applies to; "public" is PUBLIC.
+	Roles []string `protobuf:"bytes,4,rep,name=roles,proto3" json:"roles,omitempty"`
+	// The USING expression, or empty.
+	UsingExpression string `protobuf:"bytes,5,opt,name=using_expression,json=usingExpression,proto3" json:"using_expression,omitempty"`
+	// The WITH CHECK expression, or empty.
+	CheckExpression string `protobuf:"bytes,6,opt,name=check_expression,json=checkExpression,proto3" json:"check_expression,omitempty"`
+	// The comment is the comment of the policy.
+	Comment       string `protobuf:"bytes,7,opt,name=comment,proto3" json:"comment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PolicyMetadata) Reset() {
+	*x = PolicyMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PolicyMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PolicyMetadata) ProtoMessage() {}
+
+func (x *PolicyMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PolicyMetadata.ProtoReflect.Descriptor instead.
+func (*PolicyMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *PolicyMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PolicyMetadata) GetRestrictive() bool {
+	if x != nil {
+		return x.Restrictive
+	}
+	return false
+}
+
+func (x *PolicyMetadata) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
+func (x *PolicyMetadata) GetRoles() []string {
+	if x != nil {
+		return x.Roles
+	}
+	return nil
+}
+
+func (x *PolicyMetadata) GetUsingExpression() string {
+	if x != nil {
+		return x.UsingExpression
+	}
+	return ""
+}
+
+func (x *PolicyMetadata) GetCheckExpression() string {
+	if x != nil {
+		return x.CheckExpression
+	}
+	return ""
+}
+
+func (x *PolicyMetadata) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+// PeriodMetadata is a period a table declares over two of its columns.
+type PeriodMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name of the period.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The column holding the period's start.
+	StartColumn string `protobuf:"bytes,2,opt,name=start_column,json=startColumn,proto3" json:"start_column,omitempty"`
+	// The column holding the period's end.
+	EndColumn     string `protobuf:"bytes,3,opt,name=end_column,json=endColumn,proto3" json:"end_column,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PeriodMetadata) Reset() {
+	*x = PeriodMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PeriodMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PeriodMetadata) ProtoMessage() {}
+
+func (x *PeriodMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PeriodMetadata.ProtoReflect.Descriptor instead.
+func (*PeriodMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *PeriodMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PeriodMetadata) GetStartColumn() string {
+	if x != nil {
+		return x.StartColumn
+	}
+	return ""
+}
+
+func (x *PeriodMetadata) GetEndColumn() string {
+	if x != nil {
+		return x.EndColumn
+	}
+	return ""
+}
+
+// SystemTimeMetadata is a SQL Server table's PERIOD FOR SYSTEM_TIME and its
+// SYSTEM_VERSIONING. The history table is a table of its own.
+type SystemTimeMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The period's start column, which the server generates AS ROW START.
+	StartColumn string `protobuf:"bytes,1,opt,name=start_column,json=startColumn,proto3" json:"start_column,omitempty"`
+	// The period's end column, which the server generates AS ROW END.
+	EndColumn string `protobuf:"bytes,2,opt,name=end_column,json=endColumn,proto3" json:"end_column,omitempty"`
+	// Whether SYSTEM_VERSIONING is ON. The history fields are empty when it is
+	// OFF.
+	SystemVersioning bool `protobuf:"varint,3,opt,name=system_versioning,json=systemVersioning,proto3" json:"system_versioning,omitempty"`
+	// The schema of the history table.
+	HistorySchema string `protobuf:"bytes,4,opt,name=history_schema,json=historySchema,proto3" json:"history_schema,omitempty"`
+	// The name of the history table.
+	HistoryTable string `protobuf:"bytes,5,opt,name=history_table,json=historyTable,proto3" json:"history_table,omitempty"`
+	// The HISTORY_RETENTION_PERIOD as "<number> <unit>" with the unit DAY, WEEK,
+	// MONTH or YEAR. Empty for INFINITE.
+	HistoryRetentionPeriod string `protobuf:"bytes,6,opt,name=history_retention_period,json=historyRetentionPeriod,proto3" json:"history_retention_period,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *SystemTimeMetadata) Reset() {
+	*x = SystemTimeMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SystemTimeMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SystemTimeMetadata) ProtoMessage() {}
+
+func (x *SystemTimeMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SystemTimeMetadata.ProtoReflect.Descriptor instead.
+func (*SystemTimeMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *SystemTimeMetadata) GetStartColumn() string {
+	if x != nil {
+		return x.StartColumn
+	}
+	return ""
+}
+
+func (x *SystemTimeMetadata) GetEndColumn() string {
+	if x != nil {
+		return x.EndColumn
+	}
+	return ""
+}
+
+func (x *SystemTimeMetadata) GetSystemVersioning() bool {
+	if x != nil {
+		return x.SystemVersioning
+	}
+	return false
+}
+
+func (x *SystemTimeMetadata) GetHistorySchema() string {
+	if x != nil {
+		return x.HistorySchema
+	}
+	return ""
+}
+
+func (x *SystemTimeMetadata) GetHistoryTable() string {
+	if x != nil {
+		return x.HistoryTable
+	}
+	return ""
+}
+
+func (x *SystemTimeMetadata) GetHistoryRetentionPeriod() string {
+	if x != nil {
+		return x.HistoryRetentionPeriod
+	}
+	return ""
+}
+
 // CheckConstraintMetadata is the metadata for check constraints.
 type CheckConstraintMetadata struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The name is the name of a check constraint.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The expression is the expression of a check constraint.
-	Expression    string `protobuf:"bytes,2,opt,name=expression,proto3" json:"expression,omitempty"`
+	Expression string `protobuf:"bytes,2,opt,name=expression,proto3" json:"expression,omitempty"`
+	// The comment is the comment of a check constraint.
+	Comment string `protobuf:"bytes,3,opt,name=comment,proto3" json:"comment,omitempty"`
+	// Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+	// NOCHECK CONSTRAINT.
+	NotEnforced bool `protobuf:"varint,4,opt,name=not_enforced,json=notEnforced,proto3" json:"not_enforced,omitempty"`
+	// Whether the check constraint is enforced but the rows that existed when it
+	// was added or enabled were not validated (SQL Server's WITH NOCHECK).
+	NotValidated bool `protobuf:"varint,5,opt,name=not_validated,json=notValidated,proto3" json:"not_validated,omitempty"`
+	// Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+	// field.
+	NotForReplication bool `protobuf:"varint,6,opt,name=not_for_replication,json=notForReplication,proto3" json:"not_for_replication,omitempty"`
+	// Whether the table holds the check constraint only because a table it
+	// inherits from does. PostgreSQL specific field.
+	Inherited     bool `protobuf:"varint,7,opt,name=inherited,proto3" json:"inherited,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CheckConstraintMetadata) Reset() {
 	*x = CheckConstraintMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[32]
+	mi := &file_v1_database_service_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3101,7 +4974,7 @@ func (x *CheckConstraintMetadata) String() string {
 func (*CheckConstraintMetadata) ProtoMessage() {}
 
 func (x *CheckConstraintMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[32]
+	mi := &file_v1_database_service_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3114,7 +4987,7 @@ func (x *CheckConstraintMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckConstraintMetadata.ProtoReflect.Descriptor instead.
 func (*CheckConstraintMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{32}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *CheckConstraintMetadata) GetName() string {
@@ -3127,6 +5000,207 @@ func (x *CheckConstraintMetadata) GetName() string {
 func (x *CheckConstraintMetadata) GetExpression() string {
 	if x != nil {
 		return x.Expression
+	}
+	return ""
+}
+
+func (x *CheckConstraintMetadata) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+func (x *CheckConstraintMetadata) GetNotEnforced() bool {
+	if x != nil {
+		return x.NotEnforced
+	}
+	return false
+}
+
+func (x *CheckConstraintMetadata) GetNotValidated() bool {
+	if x != nil {
+		return x.NotValidated
+	}
+	return false
+}
+
+func (x *CheckConstraintMetadata) GetNotForReplication() bool {
+	if x != nil {
+		return x.NotForReplication
+	}
+	return false
+}
+
+func (x *CheckConstraintMetadata) GetInherited() bool {
+	if x != nil {
+		return x.Inherited
+	}
+	return false
+}
+
+// RuleMetadata is the metadata for a PostgreSQL rule.
+type RuleMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of a rule.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The event is the event of a rule: SELECT, INSERT, UPDATE, or DELETE.
+	Event string `protobuf:"bytes,2,opt,name=event,proto3" json:"event,omitempty"`
+	// The condition is the WHERE condition of a rule, empty when it has none.
+	Condition string `protobuf:"bytes,3,opt,name=condition,proto3" json:"condition,omitempty"`
+	// The action is the command or commands a rule runs.
+	Action string `protobuf:"bytes,4,opt,name=action,proto3" json:"action,omitempty"`
+	// Whether the rule is a DO INSTEAD rule.
+	Instead bool `protobuf:"varint,5,opt,name=instead,proto3" json:"instead,omitempty"`
+	// Whether the rule is enabled.
+	Enabled bool `protobuf:"varint,6,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	// The definition is the full CREATE RULE statement.
+	Definition    string `protobuf:"bytes,7,opt,name=definition,proto3" json:"definition,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RuleMetadata) Reset() {
+	*x = RuleMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RuleMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RuleMetadata) ProtoMessage() {}
+
+func (x *RuleMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RuleMetadata.ProtoReflect.Descriptor instead.
+func (*RuleMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *RuleMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RuleMetadata) GetEvent() string {
+	if x != nil {
+		return x.Event
+	}
+	return ""
+}
+
+func (x *RuleMetadata) GetCondition() string {
+	if x != nil {
+		return x.Condition
+	}
+	return ""
+}
+
+func (x *RuleMetadata) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *RuleMetadata) GetInstead() bool {
+	if x != nil {
+		return x.Instead
+	}
+	return false
+}
+
+func (x *RuleMetadata) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *RuleMetadata) GetDefinition() string {
+	if x != nil {
+		return x.Definition
+	}
+	return ""
+}
+
+// ExcludeConstraintMetadata is the metadata for a PostgreSQL EXCLUDE
+// constraint.
+type ExcludeConstraintMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of an EXCLUDE constraint.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The expression is the full constraint definition including the EXCLUDE
+	// keyword, e.g. "EXCLUDE USING gist (room_id WITH =, during WITH &&)".
+	Expression string `protobuf:"bytes,2,opt,name=expression,proto3" json:"expression,omitempty"`
+	// The comment is the comment of an EXCLUDE constraint.
+	Comment       string `protobuf:"bytes,3,opt,name=comment,proto3" json:"comment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExcludeConstraintMetadata) Reset() {
+	*x = ExcludeConstraintMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExcludeConstraintMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExcludeConstraintMetadata) ProtoMessage() {}
+
+func (x *ExcludeConstraintMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExcludeConstraintMetadata.ProtoReflect.Descriptor instead.
+func (*ExcludeConstraintMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *ExcludeConstraintMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ExcludeConstraintMetadata) GetExpression() string {
+	if x != nil {
+		return x.Expression
+	}
+	return ""
+}
+
+func (x *ExcludeConstraintMetadata) GetComment() string {
+	if x != nil {
+		return x.Comment
 	}
 	return ""
 }
@@ -3165,16 +5239,45 @@ type TablePartitionMetadata struct {
 	// in syntax [SUB]PARTITION {number}.
 	UseDefault string `protobuf:"bytes,5,opt,name=use_default,json=useDefault,proto3" json:"use_default,omitempty"`
 	// The subpartitions is the list of subpartitions in a table partition.
-	Subpartitions    []*TablePartitionMetadata  `protobuf:"bytes,6,rep,name=subpartitions,proto3" json:"subpartitions,omitempty"`
-	Indexes          []*IndexMetadata           `protobuf:"bytes,7,rep,name=indexes,proto3" json:"indexes,omitempty"`
-	CheckConstraints []*CheckConstraintMetadata `protobuf:"bytes,8,rep,name=check_constraints,json=checkConstraints,proto3" json:"check_constraints,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	Subpartitions      []*TablePartitionMetadata    `protobuf:"bytes,6,rep,name=subpartitions,proto3" json:"subpartitions,omitempty"`
+	Indexes            []*IndexMetadata             `protobuf:"bytes,7,rep,name=indexes,proto3" json:"indexes,omitempty"`
+	CheckConstraints   []*CheckConstraintMetadata   `protobuf:"bytes,8,rep,name=check_constraints,json=checkConstraints,proto3" json:"check_constraints,omitempty"`
+	ExcludeConstraints []*ExcludeConstraintMetadata `protobuf:"bytes,9,rep,name=exclude_constraints,json=excludeConstraints,proto3" json:"exclude_constraints,omitempty"`
+	// The schema is the schema a partition lives in, empty when the engine keeps
+	// every partition in its table's schema.
+	Schema string `protobuf:"bytes,10,opt,name=schema,proto3" json:"schema,omitempty"`
+	// The comment is the comment of a partition.
+	Comment string `protobuf:"bytes,11,opt,name=comment,proto3" json:"comment,omitempty"`
+	// The split_size is the SIZE ('...') of an OceanBase RANGE partition, e.g.
+	// "2048MB".
+	SplitSize string `protobuf:"bytes,12,opt,name=split_size,json=splitSize,proto3" json:"split_size,omitempty"`
+	// The auto_size is the size of OceanBase PARTITION SIZE <size> PARTITIONS
+	// AUTO.
+	AutoSize string `protobuf:"bytes,13,opt,name=auto_size,json=autoSize,proto3" json:"auto_size,omitempty"`
+	// The algorithm is the KEY or LINEAR KEY partitioning algorithm, 1 or 2; 0
+	// when unspecified.
+	Algorithm int32 `protobuf:"varint,14,opt,name=algorithm,proto3" json:"algorithm,omitempty"`
+	// The interval_clause is the unexpanded TiDB RANGE INTERVAL (...) FIRST ...
+	// LAST ... clause.
+	IntervalClause string `protobuf:"bytes,15,opt,name=interval_clause,json=intervalClause,proto3" json:"interval_clause,omitempty"`
+	// The template_subpartitions is the OceanBase SUBPARTITION TEMPLATE. It is
+	// set on the first partition of a table that keeps an explicit template.
+	TemplateSubpartitions []*TablePartitionMetadata `protobuf:"bytes,16,rep,name=template_subpartitions,json=templateSubpartitions,proto3" json:"template_subpartitions,omitempty"`
+	// The tablespace is the tablespace a partition is explicitly assigned to.
+	Tablespace *string `protobuf:"bytes,17,opt,name=tablespace,proto3,oneof" json:"tablespace,omitempty"`
+	// The storage_parameters are the partition's storage parameters, as a
+	// table's. PostgreSQL specific field.
+	StorageParameters []string `protobuf:"bytes,18,rep,name=storage_parameters,json=storageParameters,proto3" json:"storage_parameters,omitempty"`
+	// The placement_policy is the name of the partition's PLACEMENT POLICY,
+	// empty when the partition follows its table's. TiDB specific field.
+	PlacementPolicy string `protobuf:"bytes,19,opt,name=placement_policy,json=placementPolicy,proto3" json:"placement_policy,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *TablePartitionMetadata) Reset() {
 	*x = TablePartitionMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[33]
+	mi := &file_v1_database_service_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3186,7 +5289,7 @@ func (x *TablePartitionMetadata) String() string {
 func (*TablePartitionMetadata) ProtoMessage() {}
 
 func (x *TablePartitionMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[33]
+	mi := &file_v1_database_service_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3199,7 +5302,7 @@ func (x *TablePartitionMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TablePartitionMetadata.ProtoReflect.Descriptor instead.
 func (*TablePartitionMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{33}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *TablePartitionMetadata) GetName() string {
@@ -3258,14 +5361,92 @@ func (x *TablePartitionMetadata) GetCheckConstraints() []*CheckConstraintMetadat
 	return nil
 }
 
+func (x *TablePartitionMetadata) GetExcludeConstraints() []*ExcludeConstraintMetadata {
+	if x != nil {
+		return x.ExcludeConstraints
+	}
+	return nil
+}
+
+func (x *TablePartitionMetadata) GetSchema() string {
+	if x != nil {
+		return x.Schema
+	}
+	return ""
+}
+
+func (x *TablePartitionMetadata) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+func (x *TablePartitionMetadata) GetSplitSize() string {
+	if x != nil {
+		return x.SplitSize
+	}
+	return ""
+}
+
+func (x *TablePartitionMetadata) GetAutoSize() string {
+	if x != nil {
+		return x.AutoSize
+	}
+	return ""
+}
+
+func (x *TablePartitionMetadata) GetAlgorithm() int32 {
+	if x != nil {
+		return x.Algorithm
+	}
+	return 0
+}
+
+func (x *TablePartitionMetadata) GetIntervalClause() string {
+	if x != nil {
+		return x.IntervalClause
+	}
+	return ""
+}
+
+func (x *TablePartitionMetadata) GetTemplateSubpartitions() []*TablePartitionMetadata {
+	if x != nil {
+		return x.TemplateSubpartitions
+	}
+	return nil
+}
+
+func (x *TablePartitionMetadata) GetTablespace() string {
+	if x != nil && x.Tablespace != nil {
+		return *x.Tablespace
+	}
+	return ""
+}
+
+func (x *TablePartitionMetadata) GetStorageParameters() []string {
+	if x != nil {
+		return x.StorageParameters
+	}
+	return nil
+}
+
+func (x *TablePartitionMetadata) GetPlacementPolicy() string {
+	if x != nil {
+		return x.PlacementPolicy
+	}
+	return ""
+}
+
 // ColumnMetadata is the metadata for columns.
 type ColumnMetadata struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The name is the name of a column.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The position is the position in columns.
-	Position   int32 `protobuf:"varint,2,opt,name=position,proto3" json:"position,omitempty"`
-	HasDefault bool  `protobuf:"varint,3,opt,name=has_default,json=hasDefault,proto3" json:"has_default,omitempty"`
+	Position int32 `protobuf:"varint,2,opt,name=position,proto3" json:"position,omitempty"`
+	// Whether default is non-empty. Ignored on input, where default alone decides.
+	HasDefault bool `protobuf:"varint,3,opt,name=has_default,json=hasDefault,proto3" json:"has_default,omitempty"`
 	// The default value of column.
 	Default string `protobuf:"bytes,4,opt,name=default,proto3" json:"default,omitempty"`
 	// Oracle specific metadata.
@@ -3324,14 +5505,46 @@ type ColumnMetadata struct {
 	// int32).
 	Srid *uint32 `protobuf:"varint,18,opt,name=srid,proto3,oneof" json:"srid,omitempty"`
 	// Whether the column is invisible (hidden from SELECT *), MySQL 8.0.23+ only.
-	IsInvisible   bool `protobuf:"varint,19,opt,name=is_invisible,json=isInvisible,proto3" json:"is_invisible,omitempty"`
+	IsInvisible bool `protobuf:"varint,19,opt,name=is_invisible,json=isInvisible,proto3" json:"is_invisible,omitempty"`
+	// The options is the list of a foreign table column's options, each
+	// "key=value" with the value unquoted. PostgreSQL specific field.
+	Options []string `protobuf:"bytes,20,rep,name=options,proto3" json:"options,omitempty"`
+	// The collation_schema is the schema of the user-defined collation a column
+	// names, empty for a collation in pg_catalog. PostgreSQL specific field.
+	CollationSchema string `protobuf:"bytes,21,opt,name=collation_schema,json=collationSchema,proto3" json:"collation_schema,omitempty"`
+	// Whether an explicit ALTER COLUMN DROP DEFAULT removed the default on a
+	// nullable column. MySQL, OceanBase and TiDB specific field.
+	DefaultDropped bool `protobuf:"varint,22,opt,name=default_dropped,json=defaultDropped,proto3" json:"default_dropped,omitempty"`
+	// Whether the column is a generated invisible primary key (my_row_id).
+	// MySQL specific field.
+	GeneratedInvisiblePrimaryKey bool `protobuf:"varint,23,opt,name=generated_invisible_primary_key,json=generatedInvisiblePrimaryKey,proto3" json:"generated_invisible_primary_key,omitempty"`
+	// Whether the column is NOT SECONDARY. MySQL specific field.
+	NotSecondary bool `protobuf:"varint,24,opt,name=not_secondary,json=notSecondary,proto3" json:"not_secondary,omitempty"`
+	// Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+	IsRowguidcol bool `protobuf:"varint,29,opt,name=is_rowguidcol,json=isRowguidcol,proto3" json:"is_rowguidcol,omitempty"`
+	// Whether the column's character set is inherited from its table rather
+	// than declared. Unset when the sync did not record it. MySQL and OceanBase
+	// specific field.
+	CharacterSetInherited *bool `protobuf:"varint,25,opt,name=character_set_inherited,json=characterSetInherited,proto3,oneof" json:"character_set_inherited,omitempty"`
+	// Whether the column's collation is inherited from its table rather than
+	// declared. Unset when the sync did not record it. MySQL and OceanBase
+	// specific field.
+	CollationInherited *bool `protobuf:"varint,26,opt,name=collation_inherited,json=collationInherited,proto3,oneof" json:"collation_inherited,omitempty"`
+	// Whether the column of a system-versioned table is declared WITHOUT SYSTEM
+	// VERSIONING. MariaDB specific field.
+	WithoutSystemVersioning bool `protobuf:"varint,27,opt,name=without_system_versioning,json=withoutSystemVersioning,proto3" json:"without_system_versioning,omitempty"`
+	// Whether the column is SPARSE. SQL Server specific field.
+	Sparse bool `protobuf:"varint,28,opt,name=sparse,proto3" json:"sparse,omitempty"`
+	// Whether the table has the column only because a table it inherits from
+	// does. PostgreSQL specific field.
+	Inherited     bool `protobuf:"varint,30,opt,name=inherited,proto3" json:"inherited,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ColumnMetadata) Reset() {
 	*x = ColumnMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[34]
+	mi := &file_v1_database_service_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3343,7 +5556,7 @@ func (x *ColumnMetadata) String() string {
 func (*ColumnMetadata) ProtoMessage() {}
 
 func (x *ColumnMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[34]
+	mi := &file_v1_database_service_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3356,7 +5569,7 @@ func (x *ColumnMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ColumnMetadata.ProtoReflect.Descriptor instead.
 func (*ColumnMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{34}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *ColumnMetadata) GetName() string {
@@ -3492,6 +5705,83 @@ func (x *ColumnMetadata) GetIsInvisible() bool {
 	return false
 }
 
+func (x *ColumnMetadata) GetOptions() []string {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+func (x *ColumnMetadata) GetCollationSchema() string {
+	if x != nil {
+		return x.CollationSchema
+	}
+	return ""
+}
+
+func (x *ColumnMetadata) GetDefaultDropped() bool {
+	if x != nil {
+		return x.DefaultDropped
+	}
+	return false
+}
+
+func (x *ColumnMetadata) GetGeneratedInvisiblePrimaryKey() bool {
+	if x != nil {
+		return x.GeneratedInvisiblePrimaryKey
+	}
+	return false
+}
+
+func (x *ColumnMetadata) GetNotSecondary() bool {
+	if x != nil {
+		return x.NotSecondary
+	}
+	return false
+}
+
+func (x *ColumnMetadata) GetIsRowguidcol() bool {
+	if x != nil {
+		return x.IsRowguidcol
+	}
+	return false
+}
+
+func (x *ColumnMetadata) GetCharacterSetInherited() bool {
+	if x != nil && x.CharacterSetInherited != nil {
+		return *x.CharacterSetInherited
+	}
+	return false
+}
+
+func (x *ColumnMetadata) GetCollationInherited() bool {
+	if x != nil && x.CollationInherited != nil {
+		return *x.CollationInherited
+	}
+	return false
+}
+
+func (x *ColumnMetadata) GetWithoutSystemVersioning() bool {
+	if x != nil {
+		return x.WithoutSystemVersioning
+	}
+	return false
+}
+
+func (x *ColumnMetadata) GetSparse() bool {
+	if x != nil {
+		return x.Sparse
+	}
+	return false
+}
+
+func (x *ColumnMetadata) GetInherited() bool {
+	if x != nil {
+		return x.Inherited
+	}
+	return false
+}
+
 type GenerationMetadata struct {
 	state         protoimpl.MessageState  `protogen:"open.v1"`
 	Type          GenerationMetadata_Type `protobuf:"varint,1,opt,name=type,proto3,enum=bytebase.v1.GenerationMetadata_Type" json:"type,omitempty"`
@@ -3502,7 +5792,7 @@ type GenerationMetadata struct {
 
 func (x *GenerationMetadata) Reset() {
 	*x = GenerationMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[35]
+	mi := &file_v1_database_service_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3514,7 +5804,7 @@ func (x *GenerationMetadata) String() string {
 func (*GenerationMetadata) ProtoMessage() {}
 
 func (x *GenerationMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[35]
+	mi := &file_v1_database_service_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3527,7 +5817,7 @@ func (x *GenerationMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenerationMetadata.ProtoReflect.Descriptor instead.
 func (*GenerationMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{35}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *GenerationMetadata) GetType() GenerationMetadata_Type {
@@ -3558,15 +5848,26 @@ type ViewMetadata struct {
 	// The columns is the ordered list of columns in a table.
 	Columns []*ColumnMetadata `protobuf:"bytes,5,rep,name=columns,proto3" json:"columns,omitempty"`
 	// The triggers is the list of triggers in a view.
-	Triggers      []*TriggerMetadata `protobuf:"bytes,6,rep,name=triggers,proto3" json:"triggers,omitempty"`
-	SkipDump      bool               `protobuf:"varint,7,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	Triggers []*TriggerMetadata `protobuf:"bytes,6,rep,name=triggers,proto3" json:"triggers,omitempty"`
+	SkipDump bool               `protobuf:"varint,7,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	// The rules is the list of rules on a view. PostgreSQL specific field.
+	Rules []*RuleMetadata `protobuf:"bytes,8,rep,name=rules,proto3" json:"rules,omitempty"`
+	// The algorithm is the view's ALGORITHM: UNDEFINED, MERGE, or TEMPTABLE.
+	Algorithm string `protobuf:"bytes,9,opt,name=algorithm,proto3" json:"algorithm,omitempty"`
+	// The sql_security is the view's SQL SECURITY: DEFINER or INVOKER.
+	SqlSecurity string `protobuf:"bytes,10,opt,name=sql_security,json=sqlSecurity,proto3" json:"sql_security,omitempty"`
+	// The check_option is the view's WITH CHECK OPTION: LOCAL, CASCADED, or
+	// empty.
+	CheckOption string `protobuf:"bytes,11,opt,name=check_option,json=checkOption,proto3" json:"check_option,omitempty"`
+	// The indexes is the list of indexes on a view. SQL Server specific field.
+	Indexes       []*IndexMetadata `protobuf:"bytes,12,rep,name=indexes,proto3" json:"indexes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ViewMetadata) Reset() {
 	*x = ViewMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[36]
+	mi := &file_v1_database_service_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3578,7 +5879,7 @@ func (x *ViewMetadata) String() string {
 func (*ViewMetadata) ProtoMessage() {}
 
 func (x *ViewMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[36]
+	mi := &file_v1_database_service_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3591,7 +5892,7 @@ func (x *ViewMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewMetadata.ProtoReflect.Descriptor instead.
 func (*ViewMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{36}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *ViewMetadata) GetName() string {
@@ -3643,6 +5944,41 @@ func (x *ViewMetadata) GetSkipDump() bool {
 	return false
 }
 
+func (x *ViewMetadata) GetRules() []*RuleMetadata {
+	if x != nil {
+		return x.Rules
+	}
+	return nil
+}
+
+func (x *ViewMetadata) GetAlgorithm() string {
+	if x != nil {
+		return x.Algorithm
+	}
+	return ""
+}
+
+func (x *ViewMetadata) GetSqlSecurity() string {
+	if x != nil {
+		return x.SqlSecurity
+	}
+	return ""
+}
+
+func (x *ViewMetadata) GetCheckOption() string {
+	if x != nil {
+		return x.CheckOption
+	}
+	return ""
+}
+
+func (x *ViewMetadata) GetIndexes() []*IndexMetadata {
+	if x != nil {
+		return x.Indexes
+	}
+	return nil
+}
+
 // DependencyColumn is the metadata for dependency columns.
 type DependencyColumn struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3658,7 +5994,7 @@ type DependencyColumn struct {
 
 func (x *DependencyColumn) Reset() {
 	*x = DependencyColumn{}
-	mi := &file_v1_database_service_proto_msgTypes[37]
+	mi := &file_v1_database_service_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3670,7 +6006,7 @@ func (x *DependencyColumn) String() string {
 func (*DependencyColumn) ProtoMessage() {}
 
 func (x *DependencyColumn) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[37]
+	mi := &file_v1_database_service_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3683,7 +6019,7 @@ func (x *DependencyColumn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DependencyColumn.ProtoReflect.Descriptor instead.
 func (*DependencyColumn) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{37}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *DependencyColumn) GetSchema() string {
@@ -3722,15 +6058,26 @@ type MaterializedViewMetadata struct {
 	// The columns is the ordered list of columns in a table.
 	Triggers []*TriggerMetadata `protobuf:"bytes,5,rep,name=triggers,proto3" json:"triggers,omitempty"`
 	// The indexes is the list of indexes in a table.
-	Indexes       []*IndexMetadata `protobuf:"bytes,6,rep,name=indexes,proto3" json:"indexes,omitempty"`
-	SkipDump      bool             `protobuf:"varint,7,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Indexes  []*IndexMetadata `protobuf:"bytes,6,rep,name=indexes,proto3" json:"indexes,omitempty"`
+	SkipDump bool             `protobuf:"varint,7,opt,name=skip_dump,json=skipDump,proto3" json:"skip_dump,omitempty"`
+	// The columns is the ordered list of columns in a materialized view.
+	Columns []*ColumnMetadata `protobuf:"bytes,8,rep,name=columns,proto3" json:"columns,omitempty"`
+	// The tablespace is the tablespace of a materialized view's container.
+	// Oracle specific field.
+	Tablespace string `protobuf:"bytes,9,opt,name=tablespace,proto3" json:"tablespace,omitempty"`
+	// The partitions is the list of partitions of a materialized view's
+	// container. Oracle specific field.
+	Partitions []*TablePartitionMetadata `protobuf:"bytes,10,rep,name=partitions,proto3" json:"partitions,omitempty"`
+	// The storage_parameters are the materialized view's storage parameters,
+	// as TableMetadata states a table's. PostgreSQL specific field.
+	StorageParameters []string `protobuf:"bytes,11,rep,name=storage_parameters,json=storageParameters,proto3" json:"storage_parameters,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *MaterializedViewMetadata) Reset() {
 	*x = MaterializedViewMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[38]
+	mi := &file_v1_database_service_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3742,7 +6089,7 @@ func (x *MaterializedViewMetadata) String() string {
 func (*MaterializedViewMetadata) ProtoMessage() {}
 
 func (x *MaterializedViewMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[38]
+	mi := &file_v1_database_service_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3755,7 +6102,7 @@ func (x *MaterializedViewMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MaterializedViewMetadata.ProtoReflect.Descriptor instead.
 func (*MaterializedViewMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{38}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *MaterializedViewMetadata) GetName() string {
@@ -3807,6 +6154,34 @@ func (x *MaterializedViewMetadata) GetSkipDump() bool {
 	return false
 }
 
+func (x *MaterializedViewMetadata) GetColumns() []*ColumnMetadata {
+	if x != nil {
+		return x.Columns
+	}
+	return nil
+}
+
+func (x *MaterializedViewMetadata) GetTablespace() string {
+	if x != nil {
+		return x.Tablespace
+	}
+	return ""
+}
+
+func (x *MaterializedViewMetadata) GetPartitions() []*TablePartitionMetadata {
+	if x != nil {
+		return x.Partitions
+	}
+	return nil
+}
+
+func (x *MaterializedViewMetadata) GetStorageParameters() []string {
+	if x != nil {
+		return x.StorageParameters
+	}
+	return nil
+}
+
 type DependencyTable struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The schema is the schema of a reference table.
@@ -3819,7 +6194,7 @@ type DependencyTable struct {
 
 func (x *DependencyTable) Reset() {
 	*x = DependencyTable{}
-	mi := &file_v1_database_service_proto_msgTypes[39]
+	mi := &file_v1_database_service_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3831,7 +6206,7 @@ func (x *DependencyTable) String() string {
 func (*DependencyTable) ProtoMessage() {}
 
 func (x *DependencyTable) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[39]
+	mi := &file_v1_database_service_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3844,7 +6219,7 @@ func (x *DependencyTable) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DependencyTable.ProtoReflect.Descriptor instead.
 func (*DependencyTable) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{39}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *DependencyTable) GetSchema() string {
@@ -3887,7 +6262,7 @@ type FunctionMetadata struct {
 
 func (x *FunctionMetadata) Reset() {
 	*x = FunctionMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[40]
+	mi := &file_v1_database_service_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3899,7 +6274,7 @@ func (x *FunctionMetadata) String() string {
 func (*FunctionMetadata) ProtoMessage() {}
 
 func (x *FunctionMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[40]
+	mi := &file_v1_database_service_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3912,7 +6287,7 @@ func (x *FunctionMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FunctionMetadata.ProtoReflect.Descriptor instead.
 func (*FunctionMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{40}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *FunctionMetadata) GetName() string {
@@ -4009,7 +6384,7 @@ type ProcedureMetadata struct {
 
 func (x *ProcedureMetadata) Reset() {
 	*x = ProcedureMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[41]
+	mi := &file_v1_database_service_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4021,7 +6396,7 @@ func (x *ProcedureMetadata) String() string {
 func (*ProcedureMetadata) ProtoMessage() {}
 
 func (x *ProcedureMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[41]
+	mi := &file_v1_database_service_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4034,7 +6409,7 @@ func (x *ProcedureMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcedureMetadata.ProtoReflect.Descriptor instead.
 func (*ProcedureMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{41}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ProcedureMetadata) GetName() string {
@@ -4106,14 +6481,22 @@ type PackageMetadata struct {
 	// The name is the name of a package.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The definition is the definition of a package.
-	Definition    string `protobuf:"bytes,2,opt,name=definition,proto3" json:"definition,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Definition string `protobuf:"bytes,2,opt,name=definition,proto3" json:"definition,omitempty"`
+	// The body of a MariaDB package, unset when it has none. MariaDB's
+	// definition is the specification alone.
+	Body *PackageBodyMetadata `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
+	// MySQL specific metadata, of the specification.
+	CharacterSetClient  string `protobuf:"bytes,4,opt,name=character_set_client,json=characterSetClient,proto3" json:"character_set_client,omitempty"`
+	CollationConnection string `protobuf:"bytes,5,opt,name=collation_connection,json=collationConnection,proto3" json:"collation_connection,omitempty"`
+	DatabaseCollation   string `protobuf:"bytes,6,opt,name=database_collation,json=databaseCollation,proto3" json:"database_collation,omitempty"`
+	SqlMode             string `protobuf:"bytes,7,opt,name=sql_mode,json=sqlMode,proto3" json:"sql_mode,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *PackageMetadata) Reset() {
 	*x = PackageMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[42]
+	mi := &file_v1_database_service_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4125,7 +6508,7 @@ func (x *PackageMetadata) String() string {
 func (*PackageMetadata) ProtoMessage() {}
 
 func (x *PackageMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[42]
+	mi := &file_v1_database_service_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4138,7 +6521,7 @@ func (x *PackageMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PackageMetadata.ProtoReflect.Descriptor instead.
 func (*PackageMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{42}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *PackageMetadata) GetName() string {
@@ -4151,6 +6534,112 @@ func (x *PackageMetadata) GetName() string {
 func (x *PackageMetadata) GetDefinition() string {
 	if x != nil {
 		return x.Definition
+	}
+	return ""
+}
+
+func (x *PackageMetadata) GetBody() *PackageBodyMetadata {
+	if x != nil {
+		return x.Body
+	}
+	return nil
+}
+
+func (x *PackageMetadata) GetCharacterSetClient() string {
+	if x != nil {
+		return x.CharacterSetClient
+	}
+	return ""
+}
+
+func (x *PackageMetadata) GetCollationConnection() string {
+	if x != nil {
+		return x.CollationConnection
+	}
+	return ""
+}
+
+func (x *PackageMetadata) GetDatabaseCollation() string {
+	if x != nil {
+		return x.DatabaseCollation
+	}
+	return ""
+}
+
+func (x *PackageMetadata) GetSqlMode() string {
+	if x != nil {
+		return x.SqlMode
+	}
+	return ""
+}
+
+// PackageBodyMetadata is a MariaDB package's CREATE PACKAGE BODY, with the
+// session it was created under, which may differ from the specification's.
+type PackageBodyMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The CREATE PACKAGE BODY statement.
+	Definition          string `protobuf:"bytes,1,opt,name=definition,proto3" json:"definition,omitempty"`
+	CharacterSetClient  string `protobuf:"bytes,2,opt,name=character_set_client,json=characterSetClient,proto3" json:"character_set_client,omitempty"`
+	CollationConnection string `protobuf:"bytes,3,opt,name=collation_connection,json=collationConnection,proto3" json:"collation_connection,omitempty"`
+	SqlMode             string `protobuf:"bytes,4,opt,name=sql_mode,json=sqlMode,proto3" json:"sql_mode,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *PackageBodyMetadata) Reset() {
+	*x = PackageBodyMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PackageBodyMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PackageBodyMetadata) ProtoMessage() {}
+
+func (x *PackageBodyMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PackageBodyMetadata.ProtoReflect.Descriptor instead.
+func (*PackageBodyMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{59}
+}
+
+func (x *PackageBodyMetadata) GetDefinition() string {
+	if x != nil {
+		return x.Definition
+	}
+	return ""
+}
+
+func (x *PackageBodyMetadata) GetCharacterSetClient() string {
+	if x != nil {
+		return x.CharacterSetClient
+	}
+	return ""
+}
+
+func (x *PackageBodyMetadata) GetCollationConnection() string {
+	if x != nil {
+		return x.CollationConnection
+	}
+	return ""
+}
+
+func (x *PackageBodyMetadata) GetSqlMode() string {
+	if x != nil {
+		return x.SqlMode
 	}
 	return ""
 }
@@ -4184,7 +6673,7 @@ type TaskMetadata struct {
 
 func (x *TaskMetadata) Reset() {
 	*x = TaskMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[43]
+	mi := &file_v1_database_service_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4196,7 +6685,7 @@ func (x *TaskMetadata) String() string {
 func (*TaskMetadata) ProtoMessage() {}
 
 func (x *TaskMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[43]
+	mi := &file_v1_database_service_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4209,7 +6698,7 @@ func (x *TaskMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskMetadata.ProtoReflect.Descriptor instead.
 func (*TaskMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{43}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *TaskMetadata) GetName() string {
@@ -4306,7 +6795,7 @@ type StreamMetadata struct {
 
 func (x *StreamMetadata) Reset() {
 	*x = StreamMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[44]
+	mi := &file_v1_database_service_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4318,7 +6807,7 @@ func (x *StreamMetadata) String() string {
 func (*StreamMetadata) ProtoMessage() {}
 
 func (x *StreamMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[44]
+	mi := &file_v1_database_service_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4331,7 +6820,7 @@ func (x *StreamMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamMetadata.ProtoReflect.Descriptor instead.
 func (*StreamMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{44}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *StreamMetadata) GetName() string {
@@ -4400,14 +6889,16 @@ type SpatialIndexConfig struct {
 	// Storage and performance configuration
 	Storage *StorageConfig `protobuf:"bytes,3,opt,name=storage,proto3" json:"storage,omitempty"`
 	// Dimensional configuration
-	Dimensional   *DimensionalConfig `protobuf:"bytes,4,opt,name=dimensional,proto3" json:"dimensional,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Dimensional *DimensionalConfig `protobuf:"bytes,4,opt,name=dimensional,proto3" json:"dimensional,omitempty"`
+	// Database-specific parameters as key-value pairs.
+	EngineSpecific map[string]string `protobuf:"bytes,5,rep,name=engine_specific,json=engineSpecific,proto3" json:"engine_specific,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SpatialIndexConfig) Reset() {
 	*x = SpatialIndexConfig{}
-	mi := &file_v1_database_service_proto_msgTypes[45]
+	mi := &file_v1_database_service_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4419,7 +6910,7 @@ func (x *SpatialIndexConfig) String() string {
 func (*SpatialIndexConfig) ProtoMessage() {}
 
 func (x *SpatialIndexConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[45]
+	mi := &file_v1_database_service_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4432,7 +6923,7 @@ func (x *SpatialIndexConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpatialIndexConfig.ProtoReflect.Descriptor instead.
 func (*SpatialIndexConfig) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{45}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *SpatialIndexConfig) GetMethod() string {
@@ -4463,6 +6954,13 @@ func (x *SpatialIndexConfig) GetDimensional() *DimensionalConfig {
 	return nil
 }
 
+func (x *SpatialIndexConfig) GetEngineSpecific() map[string]string {
+	if x != nil {
+		return x.EngineSpecific
+	}
+	return nil
+}
+
 // TessellationConfig defines tessellation parameters for spatial indexes.
 type TessellationConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -4480,7 +6978,7 @@ type TessellationConfig struct {
 
 func (x *TessellationConfig) Reset() {
 	*x = TessellationConfig{}
-	mi := &file_v1_database_service_proto_msgTypes[46]
+	mi := &file_v1_database_service_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4492,7 +6990,7 @@ func (x *TessellationConfig) String() string {
 func (*TessellationConfig) ProtoMessage() {}
 
 func (x *TessellationConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[46]
+	mi := &file_v1_database_service_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4505,7 +7003,7 @@ func (x *TessellationConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TessellationConfig.ProtoReflect.Descriptor instead.
 func (*TessellationConfig) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{46}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *TessellationConfig) GetScheme() string {
@@ -4549,7 +7047,7 @@ type GridLevel struct {
 
 func (x *GridLevel) Reset() {
 	*x = GridLevel{}
-	mi := &file_v1_database_service_proto_msgTypes[47]
+	mi := &file_v1_database_service_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4561,7 +7059,7 @@ func (x *GridLevel) String() string {
 func (*GridLevel) ProtoMessage() {}
 
 func (x *GridLevel) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[47]
+	mi := &file_v1_database_service_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4574,7 +7072,7 @@ func (x *GridLevel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GridLevel.ProtoReflect.Descriptor instead.
 func (*GridLevel) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{47}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *GridLevel) GetLevel() int32 {
@@ -4608,7 +7106,7 @@ type BoundingBox struct {
 
 func (x *BoundingBox) Reset() {
 	*x = BoundingBox{}
-	mi := &file_v1_database_service_proto_msgTypes[48]
+	mi := &file_v1_database_service_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4620,7 +7118,7 @@ func (x *BoundingBox) String() string {
 func (*BoundingBox) ProtoMessage() {}
 
 func (x *BoundingBox) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[48]
+	mi := &file_v1_database_service_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4633,7 +7131,7 @@ func (x *BoundingBox) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BoundingBox.ProtoReflect.Descriptor instead.
 func (*BoundingBox) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{48}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *BoundingBox) GetXmin() float64 {
@@ -4691,7 +7189,7 @@ type StorageConfig struct {
 
 func (x *StorageConfig) Reset() {
 	*x = StorageConfig{}
-	mi := &file_v1_database_service_proto_msgTypes[49]
+	mi := &file_v1_database_service_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4703,7 +7201,7 @@ func (x *StorageConfig) String() string {
 func (*StorageConfig) ProtoMessage() {}
 
 func (x *StorageConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[49]
+	mi := &file_v1_database_service_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4716,7 +7214,7 @@ func (x *StorageConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageConfig.ProtoReflect.Descriptor instead.
 func (*StorageConfig) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{49}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *StorageConfig) GetFillfactor() int32 {
@@ -4824,17 +7322,29 @@ type DimensionalConfig struct {
 	Dimensions int32 `protobuf:"varint,1,opt,name=dimensions,proto3" json:"dimensions,omitempty"`
 	// Spatial data type (GEOMETRY, GEOGRAPHY, POINT, POLYGON, etc.)
 	DataType string `protobuf:"bytes,2,opt,name=data_type,json=dataType,proto3" json:"data_type,omitempty"`
-	// Spatial reference system identifier (SRID)
+	// Not stored: no engine's sync reports it and no DDL uses it, so it is never
+	// returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+	//
+	// Deprecated: Marked as deprecated in v1/database_service.proto.
 	Srid int32 `protobuf:"varint,3,opt,name=srid,proto3" json:"srid,omitempty"`
-	// Coordinate system constraints
-	Constraints   []*DimensionConstraint `protobuf:"bytes,4,rep,name=constraints,proto3" json:"constraints,omitempty"`
+	// Not stored: no engine's sync reports it and no DDL uses it, so it is never
+	// returned and is ignored on input.
+	//
+	// Deprecated: Marked as deprecated in v1/database_service.proto.
+	Constraints []*DimensionConstraint `protobuf:"bytes,4,rep,name=constraints,proto3" json:"constraints,omitempty"`
+	// PostgreSQL operator class, e.g. gist_geometry_ops_nd.
+	OperatorClass string `protobuf:"bytes,5,opt,name=operator_class,json=operatorClass,proto3" json:"operator_class,omitempty"`
+	// Oracle geometry type constraint, e.g. POINT or POLYGON.
+	LayerGtype string `protobuf:"bytes,6,opt,name=layer_gtype,json=layerGtype,proto3" json:"layer_gtype,omitempty"`
+	// Whether the index is built in parallel.
+	ParallelBuild bool `protobuf:"varint,7,opt,name=parallel_build,json=parallelBuild,proto3" json:"parallel_build,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DimensionalConfig) Reset() {
 	*x = DimensionalConfig{}
-	mi := &file_v1_database_service_proto_msgTypes[50]
+	mi := &file_v1_database_service_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4846,7 +7356,7 @@ func (x *DimensionalConfig) String() string {
 func (*DimensionalConfig) ProtoMessage() {}
 
 func (x *DimensionalConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[50]
+	mi := &file_v1_database_service_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4859,7 +7369,7 @@ func (x *DimensionalConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DimensionalConfig.ProtoReflect.Descriptor instead.
 func (*DimensionalConfig) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{50}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *DimensionalConfig) GetDimensions() int32 {
@@ -4876,6 +7386,7 @@ func (x *DimensionalConfig) GetDataType() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in v1/database_service.proto.
 func (x *DimensionalConfig) GetSrid() int32 {
 	if x != nil {
 		return x.Srid
@@ -4883,6 +7394,7 @@ func (x *DimensionalConfig) GetSrid() int32 {
 	return 0
 }
 
+// Deprecated: Marked as deprecated in v1/database_service.proto.
 func (x *DimensionalConfig) GetConstraints() []*DimensionConstraint {
 	if x != nil {
 		return x.Constraints
@@ -4890,7 +7402,30 @@ func (x *DimensionalConfig) GetConstraints() []*DimensionConstraint {
 	return nil
 }
 
+func (x *DimensionalConfig) GetOperatorClass() string {
+	if x != nil {
+		return x.OperatorClass
+	}
+	return ""
+}
+
+func (x *DimensionalConfig) GetLayerGtype() string {
+	if x != nil {
+		return x.LayerGtype
+	}
+	return ""
+}
+
+func (x *DimensionalConfig) GetParallelBuild() bool {
+	if x != nil {
+		return x.ParallelBuild
+	}
+	return false
+}
+
 // DimensionConstraint defines constraints for a spatial dimension.
+//
+// Deprecated: Marked as deprecated in v1/database_service.proto.
 type DimensionConstraint struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Dimension name/type (X, Y, Z, M, etc.)
@@ -4907,7 +7442,7 @@ type DimensionConstraint struct {
 
 func (x *DimensionConstraint) Reset() {
 	*x = DimensionConstraint{}
-	mi := &file_v1_database_service_proto_msgTypes[51]
+	mi := &file_v1_database_service_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4919,7 +7454,7 @@ func (x *DimensionConstraint) String() string {
 func (*DimensionConstraint) ProtoMessage() {}
 
 func (x *DimensionConstraint) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[51]
+	mi := &file_v1_database_service_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4932,7 +7467,7 @@ func (x *DimensionConstraint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DimensionConstraint.ProtoReflect.Descriptor instead.
 func (*DimensionConstraint) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{51}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *DimensionConstraint) GetDimension() string {
@@ -5004,13 +7539,53 @@ type IndexMetadata struct {
 	OpclassNames []string `protobuf:"bytes,16,rep,name=opclass_names,json=opclassNames,proto3" json:"opclass_names,omitempty"`
 	// True if the operator class is the default. (PostgreSQL specific).
 	OpclassDefaults []bool `protobuf:"varint,17,rep,packed,name=opclass_defaults,json=opclassDefaults,proto3" json:"opclass_defaults,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The constraints is the list of constraints an index enforces. PostgreSQL
+	// and Oracle keep a constraint and its index as differently named objects,
+	// and Oracle may share one index between several constraints.
+	Constraints []*IndexConstraintMetadata `protobuf:"bytes,18,rep,name=constraints,proto3" json:"constraints,omitempty"`
+	// Whether the index is a VECTOR INDEX. TiDB specific field.
+	Vector bool `protobuf:"varint,19,opt,name=vector,proto3" json:"vector,omitempty"`
+	// Whether the index is a GLOBAL index of a partitioned table. TiDB specific
+	// field.
+	Global bool `protobuf:"varint,20,opt,name=global,proto3" json:"global,omitempty"`
+	// The scope is the index scope: GLOBAL, LOCAL, or empty. OceanBase specific
+	// field.
+	Scope string `protobuf:"bytes,21,opt,name=scope,proto3" json:"scope,omitempty"`
+	// The storing_columns is the list of STORING columns an index carries.
+	// OceanBase specific field.
+	StoringColumns []string `protobuf:"bytes,22,rep,name=storing_columns,json=storingColumns,proto3" json:"storing_columns,omitempty"`
+	// The vector_params is the list of VECTOR INDEX WITH (...) parameters, each
+	// "KEY=VALUE". OceanBase specific field.
+	VectorParams []string `protobuf:"bytes,23,rep,name=vector_params,json=vectorParams,proto3" json:"vector_params,omitempty"`
+	// The parser is the WITH PARSER name of a full-text index. OceanBase
+	// specific field.
+	Parser string `protobuf:"bytes,24,opt,name=parser,proto3" json:"parser,omitempty"`
+	// The parser_properties is the PARSER_PROPERTIES of a full-text index.
+	// OceanBase specific field.
+	ParserProperties map[string]string `protobuf:"bytes,25,rep,name=parser_properties,json=parserProperties,proto3" json:"parser_properties,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// The key_block_size is the index's KEY_BLOCK_SIZE, 0 when unset.
+	KeyBlockSize int64 `protobuf:"varint,26,opt,name=key_block_size,json=keyBlockSize,proto3" json:"key_block_size,omitempty"`
+	// Whether the key ends in the table's application-time period, declared
+	// WITHOUT OVERLAPS; the last two expressions are then the period's end and
+	// start columns. MariaDB specific field.
+	WithoutOverlaps bool `protobuf:"varint,27,opt,name=without_overlaps,json=withoutOverlaps,proto3" json:"without_overlaps,omitempty"`
+	// The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+	// COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+	// Server specific field.
+	DataCompression string `protobuf:"bytes,28,opt,name=data_compression,json=dataCompression,proto3" json:"data_compression,omitempty"`
+	// Whether the primary key or unique constraint the index backs is
+	// DEFERRABLE. PostgreSQL specific field.
+	Deferrable bool `protobuf:"varint,29,opt,name=deferrable,proto3" json:"deferrable,omitempty"`
+	// Whether the primary key or unique constraint the index backs is INITIALLY
+	// DEFERRED. PostgreSQL specific field.
+	InitiallyDeferred bool `protobuf:"varint,30,opt,name=initially_deferred,json=initiallyDeferred,proto3" json:"initially_deferred,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *IndexMetadata) Reset() {
 	*x = IndexMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[52]
+	mi := &file_v1_database_service_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5022,7 +7597,7 @@ func (x *IndexMetadata) String() string {
 func (*IndexMetadata) ProtoMessage() {}
 
 func (x *IndexMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[52]
+	mi := &file_v1_database_service_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5035,7 +7610,7 @@ func (x *IndexMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexMetadata.ProtoReflect.Descriptor instead.
 func (*IndexMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{52}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *IndexMetadata) GetName() string {
@@ -5157,6 +7732,161 @@ func (x *IndexMetadata) GetOpclassDefaults() []bool {
 	return nil
 }
 
+func (x *IndexMetadata) GetConstraints() []*IndexConstraintMetadata {
+	if x != nil {
+		return x.Constraints
+	}
+	return nil
+}
+
+func (x *IndexMetadata) GetVector() bool {
+	if x != nil {
+		return x.Vector
+	}
+	return false
+}
+
+func (x *IndexMetadata) GetGlobal() bool {
+	if x != nil {
+		return x.Global
+	}
+	return false
+}
+
+func (x *IndexMetadata) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *IndexMetadata) GetStoringColumns() []string {
+	if x != nil {
+		return x.StoringColumns
+	}
+	return nil
+}
+
+func (x *IndexMetadata) GetVectorParams() []string {
+	if x != nil {
+		return x.VectorParams
+	}
+	return nil
+}
+
+func (x *IndexMetadata) GetParser() string {
+	if x != nil {
+		return x.Parser
+	}
+	return ""
+}
+
+func (x *IndexMetadata) GetParserProperties() map[string]string {
+	if x != nil {
+		return x.ParserProperties
+	}
+	return nil
+}
+
+func (x *IndexMetadata) GetKeyBlockSize() int64 {
+	if x != nil {
+		return x.KeyBlockSize
+	}
+	return 0
+}
+
+func (x *IndexMetadata) GetWithoutOverlaps() bool {
+	if x != nil {
+		return x.WithoutOverlaps
+	}
+	return false
+}
+
+func (x *IndexMetadata) GetDataCompression() string {
+	if x != nil {
+		return x.DataCompression
+	}
+	return ""
+}
+
+func (x *IndexMetadata) GetDeferrable() bool {
+	if x != nil {
+		return x.Deferrable
+	}
+	return false
+}
+
+func (x *IndexMetadata) GetInitiallyDeferred() bool {
+	if x != nil {
+		return x.InitiallyDeferred
+	}
+	return false
+}
+
+// IndexConstraintMetadata is the metadata for a constraint an index enforces.
+type IndexConstraintMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name is the name of a constraint.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The columns is the ordered key columns or expressions of a constraint.
+	Columns []string `protobuf:"bytes,2,rep,name=columns,proto3" json:"columns,omitempty"`
+	// Whether the constraint is the primary key.
+	Primary       bool `protobuf:"varint,3,opt,name=primary,proto3" json:"primary,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IndexConstraintMetadata) Reset() {
+	*x = IndexConstraintMetadata{}
+	mi := &file_v1_database_service_proto_msgTypes[70]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IndexConstraintMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IndexConstraintMetadata) ProtoMessage() {}
+
+func (x *IndexConstraintMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_database_service_proto_msgTypes[70]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IndexConstraintMetadata.ProtoReflect.Descriptor instead.
+func (*IndexConstraintMetadata) Descriptor() ([]byte, []int) {
+	return file_v1_database_service_proto_rawDescGZIP(), []int{70}
+}
+
+func (x *IndexConstraintMetadata) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *IndexConstraintMetadata) GetColumns() []string {
+	if x != nil {
+		return x.Columns
+	}
+	return nil
+}
+
+func (x *IndexConstraintMetadata) GetPrimary() bool {
+	if x != nil {
+		return x.Primary
+	}
+	return false
+}
+
 // ExtensionMetadata is the metadata for extensions.
 type ExtensionMetadata struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -5175,7 +7905,7 @@ type ExtensionMetadata struct {
 
 func (x *ExtensionMetadata) Reset() {
 	*x = ExtensionMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[53]
+	mi := &file_v1_database_service_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5187,7 +7917,7 @@ func (x *ExtensionMetadata) String() string {
 func (*ExtensionMetadata) ProtoMessage() {}
 
 func (x *ExtensionMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[53]
+	mi := &file_v1_database_service_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5200,7 +7930,7 @@ func (x *ExtensionMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExtensionMetadata.ProtoReflect.Descriptor instead.
 func (*ExtensionMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{53}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *ExtensionMetadata) GetName() string {
@@ -5252,14 +7982,27 @@ type ForeignKeyMetadata struct {
 	// The match_type is the match type of a foreign key.
 	// The match_type is the PostgreSQL specific field.
 	// It's empty string for other databases.
-	MatchType     string `protobuf:"bytes,8,opt,name=match_type,json=matchType,proto3" json:"match_type,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	MatchType string `protobuf:"bytes,8,opt,name=match_type,json=matchType,proto3" json:"match_type,omitempty"`
+	// The comment is the comment of a foreign key.
+	Comment string `protobuf:"bytes,9,opt,name=comment,proto3" json:"comment,omitempty"`
+	// Whether the foreign key is disabled by SQL Server's NOCHECK CONSTRAINT.
+	NotEnforced bool `protobuf:"varint,10,opt,name=not_enforced,json=notEnforced,proto3" json:"not_enforced,omitempty"`
+	// Whether the foreign key is enforced but the rows that existed when it was
+	// added or enabled were not validated (SQL Server's WITH NOCHECK).
+	NotValidated bool `protobuf:"varint,11,opt,name=not_validated,json=notValidated,proto3" json:"not_validated,omitempty"`
+	// Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
+	NotForReplication bool `protobuf:"varint,12,opt,name=not_for_replication,json=notForReplication,proto3" json:"not_for_replication,omitempty"`
+	// Whether the foreign key is DEFERRABLE. PostgreSQL specific field.
+	Deferrable bool `protobuf:"varint,13,opt,name=deferrable,proto3" json:"deferrable,omitempty"`
+	// Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
+	InitiallyDeferred bool `protobuf:"varint,14,opt,name=initially_deferred,json=initiallyDeferred,proto3" json:"initially_deferred,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ForeignKeyMetadata) Reset() {
 	*x = ForeignKeyMetadata{}
-	mi := &file_v1_database_service_proto_msgTypes[54]
+	mi := &file_v1_database_service_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5271,7 +8014,7 @@ func (x *ForeignKeyMetadata) String() string {
 func (*ForeignKeyMetadata) ProtoMessage() {}
 
 func (x *ForeignKeyMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[54]
+	mi := &file_v1_database_service_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5284,7 +8027,7 @@ func (x *ForeignKeyMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForeignKeyMetadata.ProtoReflect.Descriptor instead.
 func (*ForeignKeyMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{54}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *ForeignKeyMetadata) GetName() string {
@@ -5343,6 +8086,48 @@ func (x *ForeignKeyMetadata) GetMatchType() string {
 	return ""
 }
 
+func (x *ForeignKeyMetadata) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+func (x *ForeignKeyMetadata) GetNotEnforced() bool {
+	if x != nil {
+		return x.NotEnforced
+	}
+	return false
+}
+
+func (x *ForeignKeyMetadata) GetNotValidated() bool {
+	if x != nil {
+		return x.NotValidated
+	}
+	return false
+}
+
+func (x *ForeignKeyMetadata) GetNotForReplication() bool {
+	if x != nil {
+		return x.NotForReplication
+	}
+	return false
+}
+
+func (x *ForeignKeyMetadata) GetDeferrable() bool {
+	if x != nil {
+		return x.Deferrable
+	}
+	return false
+}
+
+func (x *ForeignKeyMetadata) GetInitiallyDeferred() bool {
+	if x != nil {
+		return x.InitiallyDeferred
+	}
+	return false
+}
+
 // DatabaseSchema is the metadata for databases.
 type DatabaseSchema struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -5354,7 +8139,7 @@ type DatabaseSchema struct {
 
 func (x *DatabaseSchema) Reset() {
 	*x = DatabaseSchema{}
-	mi := &file_v1_database_service_proto_msgTypes[55]
+	mi := &file_v1_database_service_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5366,7 +8151,7 @@ func (x *DatabaseSchema) String() string {
 func (*DatabaseSchema) ProtoMessage() {}
 
 func (x *DatabaseSchema) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[55]
+	mi := &file_v1_database_service_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5379,7 +8164,7 @@ func (x *DatabaseSchema) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DatabaseSchema.ProtoReflect.Descriptor instead.
 func (*DatabaseSchema) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{55}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *DatabaseSchema) GetSchema() string {
@@ -5408,7 +8193,7 @@ type DatabaseSDLSchema struct {
 
 func (x *DatabaseSDLSchema) Reset() {
 	*x = DatabaseSDLSchema{}
-	mi := &file_v1_database_service_proto_msgTypes[56]
+	mi := &file_v1_database_service_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5420,7 +8205,7 @@ func (x *DatabaseSDLSchema) String() string {
 func (*DatabaseSDLSchema) ProtoMessage() {}
 
 func (x *DatabaseSDLSchema) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[56]
+	mi := &file_v1_database_service_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5433,7 +8218,7 @@ func (x *DatabaseSDLSchema) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DatabaseSDLSchema.ProtoReflect.Descriptor instead.
 func (*DatabaseSDLSchema) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{56}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *DatabaseSDLSchema) GetSchema() []byte {
@@ -5469,7 +8254,7 @@ type GetSchemaStringRequest struct {
 
 func (x *GetSchemaStringRequest) Reset() {
 	*x = GetSchemaStringRequest{}
-	mi := &file_v1_database_service_proto_msgTypes[57]
+	mi := &file_v1_database_service_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5481,7 +8266,7 @@ func (x *GetSchemaStringRequest) String() string {
 func (*GetSchemaStringRequest) ProtoMessage() {}
 
 func (x *GetSchemaStringRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[57]
+	mi := &file_v1_database_service_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5494,7 +8279,7 @@ func (x *GetSchemaStringRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSchemaStringRequest.ProtoReflect.Descriptor instead.
 func (*GetSchemaStringRequest) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{57}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *GetSchemaStringRequest) GetName() string {
@@ -5541,7 +8326,7 @@ type GetSchemaStringResponse struct {
 
 func (x *GetSchemaStringResponse) Reset() {
 	*x = GetSchemaStringResponse{}
-	mi := &file_v1_database_service_proto_msgTypes[58]
+	mi := &file_v1_database_service_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5553,7 +8338,7 @@ func (x *GetSchemaStringResponse) String() string {
 func (*GetSchemaStringResponse) ProtoMessage() {}
 
 func (x *GetSchemaStringResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_service_proto_msgTypes[58]
+	mi := &file_v1_database_service_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5566,7 +8351,7 @@ func (x *GetSchemaStringResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSchemaStringResponse.ProtoReflect.Descriptor instead.
 func (*GetSchemaStringResponse) Descriptor() ([]byte, []int) {
-	return file_v1_database_service_proto_rawDescGZIP(), []int{58}
+	return file_v1_database_service_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *GetSchemaStringResponse) GetSchemaString() string {
@@ -5679,7 +8464,7 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:\x84\x01\xeaA\x80\x01\n" +
 	"\x15bytebase.com/Database\x12)instances/{instance}/databases/{database}\x12<projects/{project}/instances/{instance}/databases/{database}B\x0e\n" +
 	"\f_environmentB\x18\n" +
-	"\x16_effective_environment\"\xb8\x03\n" +
+	"\x16_effective_environment\"\xfb\a\n" +
 	"\x10DatabaseMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x125\n" +
 	"\aschemas\x18\x02 \x03(\v2\x1b.bytebase.v1.SchemaMetadataR\aschemas\x12#\n" +
@@ -5690,8 +8475,50 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"extensions\x12\x14\n" +
 	"\x05owner\x18\x06 \x01(\tR\x05owner\x12\x1f\n" +
 	"\vsearch_path\x18\a \x01(\tR\n" +
-	"searchPath:\x9e\x01\xeaA\x9a\x01\n" +
-	"\x1dbytebase.com/DatabaseMetadata\x122instances/{instance}/databases/{database}/metadata\x12Eprojects/{project}/instances/{instance}/databases/{database}/metadata\"\x94\a\n" +
+	"searchPath\x12H\n" +
+	"\x0eevent_triggers\x18\b \x03(\v2!.bytebase.v1.EventTriggerMetadataR\reventTriggers\x12\x1c\n" +
+	"\tdatashare\x18\t \x01(\bR\tdatashare\x12!\n" +
+	"\fservice_name\x18\n" +
+	" \x01(\tR\vserviceName\x12N\n" +
+	"\x10linked_databases\x18\v \x03(\v2#.bytebase.v1.LinkedDatabaseMetadataR\x0flinkedDatabases\x12%\n" +
+	"\x0edefault_schema\x18\f \x01(\tR\rdefaultSchema\x12K\n" +
+	"\x0fforeign_servers\x18\r \x03(\v2\".bytebase.v1.ForeignServerMetadataR\x0eforeignServers\x12[\n" +
+	"\x15foreign_data_wrappers\x18\x0e \x03(\v2'.bytebase.v1.ForeignDataWrapperMetadataR\x13foreignDataWrappers\x12)\n" +
+	"\x10placement_policy\x18\x0f \x01(\tR\x0fplacementPolicy\x122\n" +
+	"\x15tiflash_replica_count\x18\x10 \x01(\x05R\x13tiflashReplicaCount\x126\n" +
+	"\x17tiflash_location_labels\x18\x11 \x03(\tR\x15tiflashLocationLabels:\x9e\x01\xeaA\x9a\x01\n" +
+	"\x1dbytebase.com/DatabaseMetadata\x122instances/{instance}/databases/{database}/metadata\x12Eprojects/{project}/instances/{instance}/databases/{database}/metadata\"\x93\x02\n" +
+	"\x14EventTriggerMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05event\x18\x02 \x01(\tR\x05event\x12\x12\n" +
+	"\x04tags\x18\x03 \x03(\tR\x04tags\x12'\n" +
+	"\x0ffunction_schema\x18\x04 \x01(\tR\x0efunctionSchema\x12#\n" +
+	"\rfunction_name\x18\x05 \x01(\tR\ffunctionName\x12\x18\n" +
+	"\aenabled\x18\x06 \x01(\bR\aenabled\x12\x1e\n" +
+	"\n" +
+	"definition\x18\a \x01(\tR\n" +
+	"definition\x12\x18\n" +
+	"\acomment\x18\b \x01(\tR\acomment\x12\x1b\n" +
+	"\tskip_dump\x18\t \x01(\bR\bskipDump\"\\\n" +
+	"\x16LinkedDatabaseMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x12\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\"\xa4\x01\n" +
+	"\x15ForeignServerMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
+	"\x03fdw\x18\x02 \x01(\tR\x03fdw\x12\x18\n" +
+	"\aoptions\x18\x03 \x03(\tR\aoptions\x12\x17\n" +
+	"\x04type\x18\x04 \x01(\tH\x00R\x04type\x88\x01\x01\x12\x1d\n" +
+	"\aversion\x18\x05 \x01(\tH\x01R\aversion\x88\x01\x01B\a\n" +
+	"\x05_typeB\n" +
+	"\n" +
+	"\b_version\"\x82\x01\n" +
+	"\x1aForeignDataWrapperMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\ahandler\x18\x02 \x01(\tR\ahandler\x12\x1c\n" +
+	"\tvalidator\x18\x03 \x01(\tR\tvalidator\x12\x18\n" +
+	"\aoptions\x18\x04 \x03(\tR\aoptions\"\xa1\n" +
+	"\n" +
 	"\x0eSchemaMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x122\n" +
 	"\x06tables\x18\x02 \x03(\v2\x1a.bytebase.v1.TableMetadataR\x06tables\x12K\n" +
@@ -5713,18 +8540,78 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"enum_types\x18\x0e \x03(\v2\x1d.bytebase.v1.EnumTypeMetadataR\tenumTypes\x12\x1b\n" +
 	"\tskip_dump\x18\x0f \x01(\bR\bskipDump\x12\x18\n" +
 	"\acomment\x18\x10 \x01(\tR\acomment\x12K\n" +
-	"\x0fcomposite_types\x18\x11 \x03(\v2\".bytebase.v1.CompositeTypeMetadataR\x0ecompositeTypes\"u\n" +
+	"\x0fcomposite_types\x18\x11 \x03(\v2\".bytebase.v1.CompositeTypeMetadataR\x0ecompositeTypes\x128\n" +
+	"\bsynonyms\x18\x12 \x03(\v2\x1c.bytebase.v1.SynonymMetadataR\bsynonyms\x12>\n" +
+	"\n" +
+	"collations\x18\x13 \x03(\v2\x1e.bytebase.v1.CollationMetadataR\n" +
+	"collations\x12?\n" +
+	"\vrange_types\x18\x14 \x03(\v2\x1e.bytebase.v1.RangeTypeMetadataR\n" +
+	"rangeTypes\x12E\n" +
+	"\rother_indexes\x18\x15 \x03(\v2 .bytebase.v1.SchemaIndexMetadataR\fotherIndexes\x125\n" +
+	"\adomains\x18\x16 \x03(\v2\x1b.bytebase.v1.DomainMetadataR\adomains\x12R\n" +
+	"\x12user_defined_types\x18\x17 \x03(\v2$.bytebase.v1.UserDefinedTypeMetadataR\x10userDefinedTypes\"\xa6\x02\n" +
+	"\x17UserDefinedTypeMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
+	"\tbase_type\x18\x02 \x01(\tR\bbaseType\x12\x1a\n" +
+	"\bnullable\x18\x03 \x01(\bR\bnullable\x125\n" +
+	"\acolumns\x18\x04 \x03(\v2\x1b.bytebase.v1.ColumnMetadataR\acolumns\x124\n" +
+	"\aindexes\x18\x05 \x03(\v2\x1a.bytebase.v1.IndexMetadataR\aindexes\x12Q\n" +
+	"\x11check_constraints\x18\x06 \x03(\v2$.bytebase.v1.CheckConstraintMetadataR\x10checkConstraints\"\x9e\x02\n" +
+	"\x0eDomainMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
+	"\tbase_type\x18\x02 \x01(\tR\bbaseType\x12\x1c\n" +
+	"\tcollation\x18\x03 \x01(\tR\tcollation\x12\x18\n" +
+	"\adefault\x18\x04 \x01(\tR\adefault\x12\x19\n" +
+	"\bnot_null\x18\x05 \x01(\bR\anotNull\x12Q\n" +
+	"\x11check_constraints\x18\x06 \x03(\v2$.bytebase.v1.CheckConstraintMetadataR\x10checkConstraints\x12\x18\n" +
+	"\acomment\x18\a \x01(\tR\acomment\x12\x1b\n" +
+	"\tskip_dump\x18\b \x01(\bR\bskipDump\"\xdf\x01\n" +
+	"\x0fSynonymMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
+	"\rtarget_schema\x18\x02 \x01(\tR\ftargetSchema\x12\x1f\n" +
+	"\vtarget_name\x18\x03 \x01(\tR\n" +
+	"targetName\x12$\n" +
+	"\x0etarget_db_link\x18\x04 \x01(\tR\ftargetDbLink\x12'\n" +
+	"\x0ftarget_database\x18\x05 \x01(\tR\x0etargetDatabase\x12#\n" +
+	"\rtarget_server\x18\x06 \x01(\tR\ftargetServer\"\x9f\x02\n" +
+	"\x11CollationMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
+	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x16\n" +
+	"\x06locale\x18\x03 \x01(\tR\x06locale\x12\x1d\n" +
+	"\n" +
+	"lc_collate\x18\x04 \x01(\tR\tlcCollate\x12\x19\n" +
+	"\blc_ctype\x18\x05 \x01(\tR\alcCtype\x12)\n" +
+	"\rdeterministic\x18\x06 \x01(\bH\x00R\rdeterministic\x88\x01\x01\x12\x18\n" +
+	"\acomment\x18\a \x01(\tR\acomment\x12\x1b\n" +
+	"\tskip_dump\x18\b \x01(\bR\bskipDump\x12\x14\n" +
+	"\x05rules\x18\t \x01(\tR\x05rulesB\x10\n" +
+	"\x0e_deterministic\"\xa9\x02\n" +
+	"\x11RangeTypeMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\asubtype\x18\x02 \x01(\tR\asubtype\x12'\n" +
+	"\x0fsubtype_opclass\x18\x03 \x01(\tR\x0esubtypeOpclass\x12\x1c\n" +
+	"\tcollation\x18\x04 \x01(\tR\tcollation\x12\x1c\n" +
+	"\tcanonical\x18\x05 \x01(\tR\tcanonical\x12!\n" +
+	"\fsubtype_diff\x18\x06 \x01(\tR\vsubtypeDiff\x12'\n" +
+	"\x0fmultirange_name\x18\a \x01(\tR\x0emultirangeName\x12\x18\n" +
+	"\acomment\x18\b \x01(\tR\acomment\x12\x1b\n" +
+	"\tskip_dump\x18\t \x01(\bR\bskipDump\"u\n" +
+	"\x13SchemaIndexMetadata\x12\x16\n" +
+	"\x06schema\x18\x01 \x01(\tR\x06schema\x12\x14\n" +
+	"\x05table\x18\x02 \x01(\tR\x05table\x120\n" +
+	"\x05index\x18\x03 \x01(\v2\x1a.bytebase.v1.IndexMetadataR\x05index\"u\n" +
 	"\x10EnumTypeMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06values\x18\x02 \x03(\tR\x06values\x12\x18\n" +
 	"\acomment\x18\x03 \x01(\tR\acomment\x12\x1b\n" +
-	"\tskip_dump\x18\x04 \x01(\bR\bskipDump\"\x8a\x01\n" +
+	"\tskip_dump\x18\x04 \x01(\bR\bskipDump\"\xa7\x01\n" +
 	"\x15CompositeTypeMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12C\n" +
 	"\n" +
 	"attributes\x18\x02 \x03(\v2#.bytebase.v1.CompositeTypeAttributeR\n" +
 	"attributes\x12\x18\n" +
-	"\acomment\x18\x03 \x01(\tR\acomment\"x\n" +
+	"\acomment\x18\x03 \x01(\tR\acomment\x12\x1b\n" +
+	"\tskip_dump\x18\x04 \x01(\bR\bskipDump\"x\n" +
 	"\x16CompositeTypeAttribute\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1c\n" +
@@ -5739,7 +8626,7 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\bsql_mode\x18\x04 \x01(\tR\asqlMode\x120\n" +
 	"\x14character_set_client\x18\x05 \x01(\tR\x12characterSetClient\x121\n" +
 	"\x14collation_connection\x18\x06 \x01(\tR\x13collationConnection\x12\x18\n" +
-	"\acomment\x18\a \x01(\tR\acomment\"\x80\x03\n" +
+	"\acomment\x18\a \x01(\tR\acomment\"\xa8\x04\n" +
 	"\x10SequenceMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\tdata_type\x18\x02 \x01(\tR\bdataType\x12\x14\n" +
@@ -5757,7 +8644,14 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"ownerTable\x12!\n" +
 	"\fowner_column\x18\v \x01(\tR\vownerColumn\x12\x18\n" +
 	"\acomment\x18\f \x01(\tR\acomment\x12\x1b\n" +
-	"\tskip_dump\x18\r \x01(\bR\bskipDump\"\x9e\x02\n" +
+	"\tskip_dump\x18\r \x01(\bR\bskipDump\x12\x14\n" +
+	"\x05order\x18\x0e \x01(\bR\x05order\x12\x12\n" +
+	"\x04keep\x18\x0f \x01(\bR\x04keep\x12\x14\n" +
+	"\x05scale\x18\x10 \x01(\bR\x05scale\x12\x16\n" +
+	"\x06extend\x18\x11 \x01(\bR\x06extend\x12\x18\n" +
+	"\asession\x18\x12 \x01(\bR\asession\x12\x18\n" +
+	"\asharded\x18\x13 \x01(\bR\asharded\x12\x1a\n" +
+	"\bunlogged\x18\x14 \x01(\bR\bunlogged\"\xba\x02\n" +
 	"\x0fTriggerMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05event\x18\x02 \x01(\tR\x05event\x12\x16\n" +
@@ -5767,12 +8661,24 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x14character_set_client\x18\x06 \x01(\tR\x12characterSetClient\x121\n" +
 	"\x14collation_connection\x18\a \x01(\tR\x13collationConnection\x12\x18\n" +
 	"\acomment\x18\b \x01(\tR\acomment\x12\x1b\n" +
-	"\tskip_dump\x18\t \x01(\bR\bskipDump\"\xca\x01\n" +
+	"\tskip_dump\x18\t \x01(\bR\bskipDump\x12\x1a\n" +
+	"\bdisabled\x18\n" +
+	" \x01(\bR\bdisabled\"\x99\x04\n" +
 	"\x15ExternalTableMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x120\n" +
 	"\x14external_server_name\x18\x02 \x01(\tR\x12externalServerName\x124\n" +
 	"\x16external_database_name\x18\x03 \x01(\tR\x14externalDatabaseName\x125\n" +
-	"\acolumns\x18\x04 \x03(\v2\x1b.bytebase.v1.ColumnMetadataR\acolumns\"\xd2\x06\n" +
+	"\acolumns\x18\x04 \x03(\v2\x1b.bytebase.v1.ColumnMetadataR\acolumns\x12\x18\n" +
+	"\aoptions\x18\x05 \x03(\tR\aoptions\x12\x1a\n" +
+	"\blocation\x18\x06 \x01(\tR\blocation\x12\x16\n" +
+	"\x06format\x18\a \x01(\tR\x06format\x12\x1b\n" +
+	"\tskip_dump\x18\b \x01(\bR\bskipDump\x12Q\n" +
+	"\x11check_constraints\x18\t \x03(\v2$.bytebase.v1.CheckConstraintMetadataR\x10checkConstraints\x12\x18\n" +
+	"\apattern\x18\n" +
+	" \x01(\tR\apattern\x128\n" +
+	"\btriggers\x18\v \x03(\v2\x1c.bytebase.v1.TriggerMetadataR\btriggers\x12!\n" +
+	"\fauto_refresh\x18\f \x01(\tR\vautoRefresh\x12\x18\n" +
+	"\acomment\x18\r \x01(\tR\acomment\"\xe5\x10\n" +
 	"\rTableMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x125\n" +
 	"\acolumns\x18\x02 \x03(\v2\x1b.bytebase.v1.ColumnMetadataR\acolumns\x124\n" +
@@ -5798,12 +8704,89 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\btriggers\x18\x12 \x03(\v2\x1c.bytebase.v1.TriggerMetadataR\btriggers\x12\x1b\n" +
 	"\tskip_dump\x18\x13 \x01(\bR\bskipDump\x12#\n" +
 	"\rsharding_info\x18\x14 \x01(\tR\fshardingInfo\x12(\n" +
-	"\x10primary_key_type\x18\x15 \x01(\tR\x0eprimaryKeyType\"M\n" +
+	"\x10primary_key_type\x18\x15 \x01(\tR\x0eprimaryKeyType\x12/\n" +
+	"\x05rules\x18\x16 \x03(\v2\x19.bytebase.v1.RuleMetadataR\x05rules\x12W\n" +
+	"\x13exclude_constraints\x18\x17 \x03(\v2&.bytebase.v1.ExcludeConstraintMetadataR\x12excludeConstraints\x12#\n" +
+	"\rcolumn_groups\x18\x18 \x01(\tR\fcolumnGroups\x12)\n" +
+	"\x10global_temporary\x18\x19 \x01(\bR\x0fglobalTemporary\x12\x1b\n" +
+	"\ton_commit\x18\x1a \x01(\tR\bonCommit\x12)\n" +
+	"\x10placement_policy\x18\x1b \x01(\tR\x0fplacementPolicy\x12\x1d\n" +
+	"\n" +
+	"ttl_column\x18\x1c \x01(\tR\tttlColumn\x12!\n" +
+	"\fttl_interval\x18\x1d \x01(\tR\vttlInterval\x12\x1f\n" +
+	"\vttl_enabled\x18\x1e \x01(\bR\n" +
+	"ttlEnabled\x12(\n" +
+	"\x10ttl_job_interval\x18\x1f \x01(\tR\x0ettlJobInterval\x12\"\n" +
+	"\rauto_id_cache\x18  \x01(\x03R\vautoIdCache\x12*\n" +
+	"\x11pre_split_regions\x18! \x01(\x05R\x0fpreSplitRegions\x122\n" +
+	"\x15tiflash_replica_count\x18\" \x01(\x05R\x13tiflashReplicaCount\x126\n" +
+	"\x17tiflash_location_labels\x18# \x03(\tR\x15tiflashLocationLabels\x12\x1e\n" +
+	"\n" +
+	"tablespace\x18$ \x01(\tR\n" +
+	"tablespace\x12>\n" +
+	"\x19has_materialized_view_log\x18% \x01(\bH\x00R\x16hasMaterializedViewLog\x88\x01\x01\x12\x1a\n" +
+	"\bunlogged\x18& \x01(\bR\bunlogged\x12,\n" +
+	"\x12row_level_security\x18' \x01(\bR\x10rowLevelSecurity\x127\n" +
+	"\x18force_row_level_security\x18( \x01(\bR\x15forceRowLevelSecurity\x127\n" +
+	"\bpolicies\x18) \x03(\v2\x1b.bytebase.v1.PolicyMetadataR\bpolicies\x12J\n" +
+	"\x12application_period\x18* \x01(\v2\x1b.bytebase.v1.PeriodMetadataR\x11applicationPeriod\x12@\n" +
+	"\vsystem_time\x18+ \x01(\v2\x1f.bytebase.v1.SystemTimeMetadataR\n" +
+	"systemTime\x12)\n" +
+	"\x10data_compression\x18, \x01(\tR\x0fdataCompression\x12-\n" +
+	"\x12storage_parameters\x18- \x03(\tR\x11storageParameters\x12J\n" +
+	"\x0fcolumn_families\x18. \x03(\v2!.bytebase.v1.ColumnFamilyMetadataR\x0ecolumnFamilies\x128\n" +
+	"\binherits\x18/ \x03(\v2\x1c.bytebase.v1.DependencyTableR\binheritsB\x1c\n" +
+	"\x1a_has_materialized_view_log\"D\n" +
+	"\x14ColumnFamilyMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\acolumns\x18\x02 \x03(\tR\acolumns\"\xe6\x01\n" +
+	"\x0ePolicyMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vrestrictive\x18\x02 \x01(\bR\vrestrictive\x12\x18\n" +
+	"\acommand\x18\x03 \x01(\tR\acommand\x12\x14\n" +
+	"\x05roles\x18\x04 \x03(\tR\x05roles\x12)\n" +
+	"\x10using_expression\x18\x05 \x01(\tR\x0fusingExpression\x12)\n" +
+	"\x10check_expression\x18\x06 \x01(\tR\x0fcheckExpression\x12\x18\n" +
+	"\acomment\x18\a \x01(\tR\acomment\"f\n" +
+	"\x0ePeriodMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
+	"\fstart_column\x18\x02 \x01(\tR\vstartColumn\x12\x1d\n" +
+	"\n" +
+	"end_column\x18\x03 \x01(\tR\tendColumn\"\x89\x02\n" +
+	"\x12SystemTimeMetadata\x12!\n" +
+	"\fstart_column\x18\x01 \x01(\tR\vstartColumn\x12\x1d\n" +
+	"\n" +
+	"end_column\x18\x02 \x01(\tR\tendColumn\x12+\n" +
+	"\x11system_versioning\x18\x03 \x01(\bR\x10systemVersioning\x12%\n" +
+	"\x0ehistory_schema\x18\x04 \x01(\tR\rhistorySchema\x12#\n" +
+	"\rhistory_table\x18\x05 \x01(\tR\fhistoryTable\x128\n" +
+	"\x18history_retention_period\x18\x06 \x01(\tR\x16historyRetentionPeriod\"\xfd\x01\n" +
 	"\x17CheckConstraintMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
 	"\n" +
 	"expression\x18\x02 \x01(\tR\n" +
-	"expression\"\xa2\x04\n" +
+	"expression\x12\x18\n" +
+	"\acomment\x18\x03 \x01(\tR\acomment\x12!\n" +
+	"\fnot_enforced\x18\x04 \x01(\bR\vnotEnforced\x12#\n" +
+	"\rnot_validated\x18\x05 \x01(\bR\fnotValidated\x12.\n" +
+	"\x13not_for_replication\x18\x06 \x01(\bR\x11notForReplication\x12\x1c\n" +
+	"\tinherited\x18\a \x01(\bR\tinherited\"\xc2\x01\n" +
+	"\fRuleMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05event\x18\x02 \x01(\tR\x05event\x12\x1c\n" +
+	"\tcondition\x18\x03 \x01(\tR\tcondition\x12\x16\n" +
+	"\x06action\x18\x04 \x01(\tR\x06action\x12\x18\n" +
+	"\ainstead\x18\x05 \x01(\bR\ainstead\x12\x18\n" +
+	"\aenabled\x18\x06 \x01(\bR\aenabled\x12\x1e\n" +
+	"\n" +
+	"definition\x18\a \x01(\tR\n" +
+	"definition\"i\n" +
+	"\x19ExcludeConstraintMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
+	"\n" +
+	"expression\x18\x02 \x01(\tR\n" +
+	"expression\x12\x18\n" +
+	"\acomment\x18\x03 \x01(\tR\acomment\"\xab\b\n" +
 	"\x16TablePartitionMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12<\n" +
 	"\x04type\x18\x02 \x01(\x0e2(.bytebase.v1.TablePartitionMetadata.TypeR\x04type\x12\x1e\n" +
@@ -5815,7 +8798,22 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"useDefault\x12I\n" +
 	"\rsubpartitions\x18\x06 \x03(\v2#.bytebase.v1.TablePartitionMetadataR\rsubpartitions\x124\n" +
 	"\aindexes\x18\a \x03(\v2\x1a.bytebase.v1.IndexMetadataR\aindexes\x12Q\n" +
-	"\x11check_constraints\x18\b \x03(\v2$.bytebase.v1.CheckConstraintMetadataR\x10checkConstraints\"\x8a\x01\n" +
+	"\x11check_constraints\x18\b \x03(\v2$.bytebase.v1.CheckConstraintMetadataR\x10checkConstraints\x12W\n" +
+	"\x13exclude_constraints\x18\t \x03(\v2&.bytebase.v1.ExcludeConstraintMetadataR\x12excludeConstraints\x12\x16\n" +
+	"\x06schema\x18\n" +
+	" \x01(\tR\x06schema\x12\x18\n" +
+	"\acomment\x18\v \x01(\tR\acomment\x12\x1d\n" +
+	"\n" +
+	"split_size\x18\f \x01(\tR\tsplitSize\x12\x1b\n" +
+	"\tauto_size\x18\r \x01(\tR\bautoSize\x12\x1c\n" +
+	"\talgorithm\x18\x0e \x01(\x05R\talgorithm\x12'\n" +
+	"\x0finterval_clause\x18\x0f \x01(\tR\x0eintervalClause\x12Z\n" +
+	"\x16template_subpartitions\x18\x10 \x03(\v2#.bytebase.v1.TablePartitionMetadataR\x15templateSubpartitions\x12#\n" +
+	"\n" +
+	"tablespace\x18\x11 \x01(\tH\x00R\n" +
+	"tablespace\x88\x01\x01\x12-\n" +
+	"\x12storage_parameters\x18\x12 \x03(\tR\x11storageParameters\x12)\n" +
+	"\x10placement_policy\x18\x13 \x01(\tR\x0fplacementPolicy\"\x9b\x01\n" +
 	"\x04Type\x12\x14\n" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\t\n" +
 	"\x05RANGE\x10\x01\x12\x11\n" +
@@ -5826,11 +8824,14 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\vLINEAR_HASH\x10\x06\x12\a\n" +
 	"\x03KEY\x10\a\x12\x0e\n" +
 	"\n" +
-	"LINEAR_KEY\x10\b\"\xb8\x06\n" +
+	"LINEAR_KEY\x10\b\x12\x0f\n" +
+	"\vSYSTEM_TIME\x10\tB\r\n" +
+	"\v_tablespace\"\xd6\n" +
+	"\n" +
 	"\x0eColumnMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
-	"\bposition\x18\x02 \x01(\x05R\bposition\x12\x1f\n" +
-	"\vhas_default\x18\x03 \x01(\bR\n" +
+	"\bposition\x18\x02 \x01(\x05R\bposition\x12%\n" +
+	"\vhas_default\x18\x03 \x01(\bB\x04\xe2A\x01\x03R\n" +
 	"hasDefault\x12\x18\n" +
 	"\adefault\x18\x04 \x01(\tR\adefault\x12&\n" +
 	"\x0fdefault_on_null\x18\x05 \x01(\bR\rdefaultOnNull\x12\x1b\n" +
@@ -5851,14 +8852,27 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x12identity_increment\x18\x10 \x01(\x03R\x11identityIncrement\x126\n" +
 	"\x17default_constraint_name\x18\x11 \x01(\tR\x15defaultConstraintName\x12\x17\n" +
 	"\x04srid\x18\x12 \x01(\rH\x00R\x04srid\x88\x01\x01\x12!\n" +
-	"\fis_invisible\x18\x13 \x01(\bR\visInvisible\"U\n" +
+	"\fis_invisible\x18\x13 \x01(\bR\visInvisible\x12\x18\n" +
+	"\aoptions\x18\x14 \x03(\tR\aoptions\x12)\n" +
+	"\x10collation_schema\x18\x15 \x01(\tR\x0fcollationSchema\x12'\n" +
+	"\x0fdefault_dropped\x18\x16 \x01(\bR\x0edefaultDropped\x12E\n" +
+	"\x1fgenerated_invisible_primary_key\x18\x17 \x01(\bR\x1cgeneratedInvisiblePrimaryKey\x12#\n" +
+	"\rnot_secondary\x18\x18 \x01(\bR\fnotSecondary\x12#\n" +
+	"\ris_rowguidcol\x18\x1d \x01(\bR\fisRowguidcol\x12;\n" +
+	"\x17character_set_inherited\x18\x19 \x01(\bH\x01R\x15characterSetInherited\x88\x01\x01\x124\n" +
+	"\x13collation_inherited\x18\x1a \x01(\bH\x02R\x12collationInherited\x88\x01\x01\x12:\n" +
+	"\x19without_system_versioning\x18\x1b \x01(\bR\x17withoutSystemVersioning\x12\x16\n" +
+	"\x06sparse\x18\x1c \x01(\bR\x06sparse\x12\x1c\n" +
+	"\tinherited\x18\x1e \x01(\bR\tinherited\"U\n" +
 	"\x12IdentityGeneration\x12#\n" +
 	"\x1fIDENTITY_GENERATION_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +
 	"\x06ALWAYS\x10\x01\x12\x0e\n" +
 	"\n" +
 	"BY_DEFAULT\x10\x02B\a\n" +
-	"\x05_srid\"\xa5\x01\n" +
+	"\x05_sridB\x1a\n" +
+	"\x18_character_set_inheritedB\x16\n" +
+	"\x14_collation_inherited\"\xa5\x01\n" +
 	"\x12GenerationMetadata\x128\n" +
 	"\x04type\x18\x01 \x01(\x0e2$.bytebase.v1.GenerationMetadata.TypeR\x04type\x12\x1e\n" +
 	"\n" +
@@ -5868,7 +8882,7 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\v\n" +
 	"\aVIRTUAL\x10\x01\x12\n" +
 	"\n" +
-	"\x06STORED\x10\x02\"\xb8\x02\n" +
+	"\x06STORED\x10\x02\"\x83\x04\n" +
 	"\fViewMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
 	"\n" +
@@ -5878,11 +8892,17 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x12dependency_columns\x18\x04 \x03(\v2\x1d.bytebase.v1.DependencyColumnR\x11dependencyColumns\x125\n" +
 	"\acolumns\x18\x05 \x03(\v2\x1b.bytebase.v1.ColumnMetadataR\acolumns\x128\n" +
 	"\btriggers\x18\x06 \x03(\v2\x1c.bytebase.v1.TriggerMetadataR\btriggers\x12\x1b\n" +
-	"\tskip_dump\x18\a \x01(\bR\bskipDump\"X\n" +
+	"\tskip_dump\x18\a \x01(\bR\bskipDump\x12/\n" +
+	"\x05rules\x18\b \x03(\v2\x19.bytebase.v1.RuleMetadataR\x05rules\x12\x1c\n" +
+	"\talgorithm\x18\t \x01(\tR\talgorithm\x12!\n" +
+	"\fsql_security\x18\n" +
+	" \x01(\tR\vsqlSecurity\x12!\n" +
+	"\fcheck_option\x18\v \x01(\tR\vcheckOption\x124\n" +
+	"\aindexes\x18\f \x03(\v2\x1a.bytebase.v1.IndexMetadataR\aindexes\"X\n" +
 	"\x10DependencyColumn\x12\x16\n" +
 	"\x06schema\x18\x01 \x01(\tR\x06schema\x12\x14\n" +
 	"\x05table\x18\x02 \x01(\tR\x05table\x12\x16\n" +
-	"\x06column\x18\x03 \x01(\tR\x06column\"\xc3\x02\n" +
+	"\x06column\x18\x03 \x01(\tR\x06column\"\x8e\x04\n" +
 	"\x18MaterializedViewMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
 	"\n" +
@@ -5892,7 +8912,16 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x12dependency_columns\x18\x04 \x03(\v2\x1d.bytebase.v1.DependencyColumnR\x11dependencyColumns\x128\n" +
 	"\btriggers\x18\x05 \x03(\v2\x1c.bytebase.v1.TriggerMetadataR\btriggers\x124\n" +
 	"\aindexes\x18\x06 \x03(\v2\x1a.bytebase.v1.IndexMetadataR\aindexes\x12\x1b\n" +
-	"\tskip_dump\x18\a \x01(\bR\bskipDump\"?\n" +
+	"\tskip_dump\x18\a \x01(\bR\bskipDump\x125\n" +
+	"\acolumns\x18\b \x03(\v2\x1b.bytebase.v1.ColumnMetadataR\acolumns\x12\x1e\n" +
+	"\n" +
+	"tablespace\x18\t \x01(\tR\n" +
+	"tablespace\x12C\n" +
+	"\n" +
+	"partitions\x18\n" +
+	" \x03(\v2#.bytebase.v1.TablePartitionMetadataR\n" +
+	"partitions\x12-\n" +
+	"\x12storage_parameters\x18\v \x03(\tR\x11storageParameters\"?\n" +
 	"\x0fDependencyTable\x12\x16\n" +
 	"\x06schema\x18\x01 \x01(\tR\x06schema\x12\x14\n" +
 	"\x05table\x18\x02 \x01(\tR\x05table\"\x95\x03\n" +
@@ -5921,12 +8950,24 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x12database_collation\x18\x06 \x01(\tR\x11databaseCollation\x12\x19\n" +
 	"\bsql_mode\x18\a \x01(\tR\asqlMode\x12\x18\n" +
 	"\acomment\x18\t \x01(\tR\acomment\x12\x1b\n" +
-	"\tskip_dump\x18\b \x01(\bR\bskipDump\"E\n" +
+	"\tskip_dump\x18\b \x01(\bR\bskipDump\"\xaa\x02\n" +
 	"\x0fPackageMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
 	"\n" +
 	"definition\x18\x02 \x01(\tR\n" +
-	"definition\"\xf1\x02\n" +
+	"definition\x124\n" +
+	"\x04body\x18\x03 \x01(\v2 .bytebase.v1.PackageBodyMetadataR\x04body\x120\n" +
+	"\x14character_set_client\x18\x04 \x01(\tR\x12characterSetClient\x121\n" +
+	"\x14collation_connection\x18\x05 \x01(\tR\x13collationConnection\x12-\n" +
+	"\x12database_collation\x18\x06 \x01(\tR\x11databaseCollation\x12\x19\n" +
+	"\bsql_mode\x18\a \x01(\tR\asqlMode\"\xb5\x01\n" +
+	"\x13PackageBodyMetadata\x12\x1e\n" +
+	"\n" +
+	"definition\x18\x01 \x01(\tR\n" +
+	"definition\x120\n" +
+	"\x14character_set_client\x18\x02 \x01(\tR\x12characterSetClient\x121\n" +
+	"\x14collation_connection\x18\x03 \x01(\tR\x13collationConnection\x12\x19\n" +
+	"\bsql_mode\x18\x04 \x01(\tR\asqlMode\"\xf1\x02\n" +
 	"\fTaskMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x14\n" +
@@ -5964,12 +9005,16 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x10MODE_UNSPECIFIED\x10\x00\x12\v\n" +
 	"\aDEFAULT\x10\x01\x12\x0f\n" +
 	"\vAPPEND_ONLY\x10\x02\x12\x0f\n" +
-	"\vINSERT_ONLY\x10\x03\"\xe9\x01\n" +
+	"\vINSERT_ONLY\x10\x03\"\x8a\x03\n" +
 	"\x12SpatialIndexConfig\x12\x16\n" +
 	"\x06method\x18\x01 \x01(\tR\x06method\x12C\n" +
 	"\ftessellation\x18\x02 \x01(\v2\x1f.bytebase.v1.TessellationConfigR\ftessellation\x124\n" +
 	"\astorage\x18\x03 \x01(\v2\x1a.bytebase.v1.StorageConfigR\astorage\x12@\n" +
-	"\vdimensional\x18\x04 \x01(\v2\x1e.bytebase.v1.DimensionalConfigR\vdimensional\"\xcc\x01\n" +
+	"\vdimensional\x18\x04 \x01(\v2\x1e.bytebase.v1.DimensionalConfigR\vdimensional\x12\\\n" +
+	"\x0fengine_specific\x18\x05 \x03(\v23.bytebase.v1.SpatialIndexConfig.EngineSpecificEntryR\x0eengineSpecific\x1aA\n" +
+	"\x13EngineSpecificEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcc\x01\n" +
 	"\x12TessellationConfig\x12\x16\n" +
 	"\x06scheme\x18\x01 \x01(\tR\x06scheme\x127\n" +
 	"\vgrid_levels\x18\x02 \x03(\v2\x16.bytebase.v1.GridLevelR\n" +
@@ -6003,19 +9048,23 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\x0fallow_row_locks\x18\v \x01(\bR\rallowRowLocks\x12(\n" +
 	"\x10allow_page_locks\x18\f \x01(\bR\x0eallowPageLocks\x12\x16\n" +
 	"\x06maxdop\x18\r \x01(\x05R\x06maxdop\x12)\n" +
-	"\x10data_compression\x18\x0e \x01(\tR\x0fdataCompression\"\xa8\x01\n" +
+	"\x10data_compression\x18\x0e \x01(\tR\x0fdataCompression\"\x9f\x02\n" +
 	"\x11DimensionalConfig\x12\x1e\n" +
 	"\n" +
 	"dimensions\x18\x01 \x01(\x05R\n" +
 	"dimensions\x12\x1b\n" +
-	"\tdata_type\x18\x02 \x01(\tR\bdataType\x12\x12\n" +
-	"\x04srid\x18\x03 \x01(\x05R\x04srid\x12B\n" +
-	"\vconstraints\x18\x04 \x03(\v2 .bytebase.v1.DimensionConstraintR\vconstraints\"\x8b\x01\n" +
+	"\tdata_type\x18\x02 \x01(\tR\bdataType\x12\x16\n" +
+	"\x04srid\x18\x03 \x01(\x05B\x02\x18\x01R\x04srid\x12F\n" +
+	"\vconstraints\x18\x04 \x03(\v2 .bytebase.v1.DimensionConstraintB\x02\x18\x01R\vconstraints\x12%\n" +
+	"\x0eoperator_class\x18\x05 \x01(\tR\roperatorClass\x12\x1f\n" +
+	"\vlayer_gtype\x18\x06 \x01(\tR\n" +
+	"layerGtype\x12%\n" +
+	"\x0eparallel_build\x18\a \x01(\bR\rparallelBuild\"\x8f\x01\n" +
 	"\x13DimensionConstraint\x12\x1c\n" +
 	"\tdimension\x18\x01 \x01(\tR\tdimension\x12\x1b\n" +
 	"\tmin_value\x18\x02 \x01(\x01R\bminValue\x12\x1b\n" +
 	"\tmax_value\x18\x03 \x01(\x01R\bmaxValue\x12\x1c\n" +
-	"\ttolerance\x18\x04 \x01(\x01R\ttolerance\"\xd9\x04\n" +
+	"\ttolerance\x18\x04 \x01(\x01R\ttolerance:\x02\x18\x01\"\xbc\t\n" +
 	"\rIndexMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vexpressions\x18\x02 \x03(\tR\vexpressions\x12\x1d\n" +
@@ -6039,12 +9088,34 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\ris_constraint\x18\x0e \x01(\bR\fisConstraint\x12F\n" +
 	"\x0espatial_config\x18\x0f \x01(\v2\x1f.bytebase.v1.SpatialIndexConfigR\rspatialConfig\x12#\n" +
 	"\ropclass_names\x18\x10 \x03(\tR\fopclassNames\x12)\n" +
-	"\x10opclass_defaults\x18\x11 \x03(\bR\x0fopclassDefaults\"{\n" +
+	"\x10opclass_defaults\x18\x11 \x03(\bR\x0fopclassDefaults\x12F\n" +
+	"\vconstraints\x18\x12 \x03(\v2$.bytebase.v1.IndexConstraintMetadataR\vconstraints\x12\x16\n" +
+	"\x06vector\x18\x13 \x01(\bR\x06vector\x12\x16\n" +
+	"\x06global\x18\x14 \x01(\bR\x06global\x12\x14\n" +
+	"\x05scope\x18\x15 \x01(\tR\x05scope\x12'\n" +
+	"\x0fstoring_columns\x18\x16 \x03(\tR\x0estoringColumns\x12#\n" +
+	"\rvector_params\x18\x17 \x03(\tR\fvectorParams\x12\x16\n" +
+	"\x06parser\x18\x18 \x01(\tR\x06parser\x12]\n" +
+	"\x11parser_properties\x18\x19 \x03(\v20.bytebase.v1.IndexMetadata.ParserPropertiesEntryR\x10parserProperties\x12$\n" +
+	"\x0ekey_block_size\x18\x1a \x01(\x03R\fkeyBlockSize\x12)\n" +
+	"\x10without_overlaps\x18\x1b \x01(\bR\x0fwithoutOverlaps\x12)\n" +
+	"\x10data_compression\x18\x1c \x01(\tR\x0fdataCompression\x12\x1e\n" +
+	"\n" +
+	"deferrable\x18\x1d \x01(\bR\n" +
+	"deferrable\x12-\n" +
+	"\x12initially_deferred\x18\x1e \x01(\bR\x11initiallyDeferred\x1aC\n" +
+	"\x15ParserPropertiesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"a\n" +
+	"\x17IndexConstraintMetadata\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\acolumns\x18\x02 \x03(\tR\acolumns\x12\x18\n" +
+	"\aprimary\x18\x03 \x01(\bR\aprimary\"{\n" +
 	"\x11ExtensionMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06schema\x18\x02 \x01(\tR\x06schema\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x12 \n" +
-	"\vdescription\x18\x04 \x01(\tR\vdescription\"\xa2\x02\n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\"\x83\x04\n" +
 	"\x12ForeignKeyMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\acolumns\x18\x02 \x03(\tR\acolumns\x12+\n" +
@@ -6054,7 +9125,16 @@ const file_v1_database_service_proto_rawDesc = "" +
 	"\ton_delete\x18\x06 \x01(\tR\bonDelete\x12\x1b\n" +
 	"\ton_update\x18\a \x01(\tR\bonUpdate\x12\x1d\n" +
 	"\n" +
-	"match_type\x18\b \x01(\tR\tmatchType\"(\n" +
+	"match_type\x18\b \x01(\tR\tmatchType\x12\x18\n" +
+	"\acomment\x18\t \x01(\tR\acomment\x12!\n" +
+	"\fnot_enforced\x18\n" +
+	" \x01(\bR\vnotEnforced\x12#\n" +
+	"\rnot_validated\x18\v \x01(\bR\fnotValidated\x12.\n" +
+	"\x13not_for_replication\x18\f \x01(\bR\x11notForReplication\x12\x1e\n" +
+	"\n" +
+	"deferrable\x18\r \x01(\bR\n" +
+	"deferrable\x12-\n" +
+	"\x12initially_deferred\x18\x0e \x01(\bR\x11initiallyDeferred\"(\n" +
 	"\x0eDatabaseSchema\x12\x16\n" +
 	"\x06schema\x18\x01 \x01(\tR\x06schema\"T\n" +
 	"\x11DatabaseSDLSchema\x12\x16\n" +
@@ -6118,7 +9198,7 @@ func file_v1_database_service_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_database_service_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_v1_database_service_proto_msgTypes = make([]protoimpl.MessageInfo, 60)
+var file_v1_database_service_proto_msgTypes = make([]protoimpl.MessageInfo, 80)
 var file_v1_database_service_proto_goTypes = []any{
 	(SyncStatus)(0), // 0: bytebase.v1.SyncStatus
 	(GetDatabaseSDLSchemaRequest_SDLFormat)(0), // 1: bytebase.v1.GetDatabaseSDLSchemaRequest.SDLFormat
@@ -6152,145 +9232,199 @@ var file_v1_database_service_proto_goTypes = []any{
 	(*DiffMetadataResponse)(nil),               // 29: bytebase.v1.DiffMetadataResponse
 	(*Database)(nil),                           // 30: bytebase.v1.Database
 	(*DatabaseMetadata)(nil),                   // 31: bytebase.v1.DatabaseMetadata
-	(*SchemaMetadata)(nil),                     // 32: bytebase.v1.SchemaMetadata
-	(*EnumTypeMetadata)(nil),                   // 33: bytebase.v1.EnumTypeMetadata
-	(*CompositeTypeMetadata)(nil),              // 34: bytebase.v1.CompositeTypeMetadata
-	(*CompositeTypeAttribute)(nil),             // 35: bytebase.v1.CompositeTypeAttribute
-	(*EventMetadata)(nil),                      // 36: bytebase.v1.EventMetadata
-	(*SequenceMetadata)(nil),                   // 37: bytebase.v1.SequenceMetadata
-	(*TriggerMetadata)(nil),                    // 38: bytebase.v1.TriggerMetadata
-	(*ExternalTableMetadata)(nil),              // 39: bytebase.v1.ExternalTableMetadata
-	(*TableMetadata)(nil),                      // 40: bytebase.v1.TableMetadata
-	(*CheckConstraintMetadata)(nil),            // 41: bytebase.v1.CheckConstraintMetadata
-	(*TablePartitionMetadata)(nil),             // 42: bytebase.v1.TablePartitionMetadata
-	(*ColumnMetadata)(nil),                     // 43: bytebase.v1.ColumnMetadata
-	(*GenerationMetadata)(nil),                 // 44: bytebase.v1.GenerationMetadata
-	(*ViewMetadata)(nil),                       // 45: bytebase.v1.ViewMetadata
-	(*DependencyColumn)(nil),                   // 46: bytebase.v1.DependencyColumn
-	(*MaterializedViewMetadata)(nil),           // 47: bytebase.v1.MaterializedViewMetadata
-	(*DependencyTable)(nil),                    // 48: bytebase.v1.DependencyTable
-	(*FunctionMetadata)(nil),                   // 49: bytebase.v1.FunctionMetadata
-	(*ProcedureMetadata)(nil),                  // 50: bytebase.v1.ProcedureMetadata
-	(*PackageMetadata)(nil),                    // 51: bytebase.v1.PackageMetadata
-	(*TaskMetadata)(nil),                       // 52: bytebase.v1.TaskMetadata
-	(*StreamMetadata)(nil),                     // 53: bytebase.v1.StreamMetadata
-	(*SpatialIndexConfig)(nil),                 // 54: bytebase.v1.SpatialIndexConfig
-	(*TessellationConfig)(nil),                 // 55: bytebase.v1.TessellationConfig
-	(*GridLevel)(nil),                          // 56: bytebase.v1.GridLevel
-	(*BoundingBox)(nil),                        // 57: bytebase.v1.BoundingBox
-	(*StorageConfig)(nil),                      // 58: bytebase.v1.StorageConfig
-	(*DimensionalConfig)(nil),                  // 59: bytebase.v1.DimensionalConfig
-	(*DimensionConstraint)(nil),                // 60: bytebase.v1.DimensionConstraint
-	(*IndexMetadata)(nil),                      // 61: bytebase.v1.IndexMetadata
-	(*ExtensionMetadata)(nil),                  // 62: bytebase.v1.ExtensionMetadata
-	(*ForeignKeyMetadata)(nil),                 // 63: bytebase.v1.ForeignKeyMetadata
-	(*DatabaseSchema)(nil),                     // 64: bytebase.v1.DatabaseSchema
-	(*DatabaseSDLSchema)(nil),                  // 65: bytebase.v1.DatabaseSDLSchema
-	(*GetSchemaStringRequest)(nil),             // 66: bytebase.v1.GetSchemaStringRequest
-	(*GetSchemaStringResponse)(nil),            // 67: bytebase.v1.GetSchemaStringResponse
-	nil,                                        // 68: bytebase.v1.Database.LabelsEntry
-	(*fieldmaskpb.FieldMask)(nil),              // 69: google.protobuf.FieldMask
-	(State)(0),                                 // 70: bytebase.v1.State
-	(*timestamppb.Timestamp)(nil),              // 71: google.protobuf.Timestamp
-	(*InstanceResource)(nil),                   // 72: bytebase.v1.InstanceResource
+	(*EventTriggerMetadata)(nil),               // 32: bytebase.v1.EventTriggerMetadata
+	(*LinkedDatabaseMetadata)(nil),             // 33: bytebase.v1.LinkedDatabaseMetadata
+	(*ForeignServerMetadata)(nil),              // 34: bytebase.v1.ForeignServerMetadata
+	(*ForeignDataWrapperMetadata)(nil),         // 35: bytebase.v1.ForeignDataWrapperMetadata
+	(*SchemaMetadata)(nil),                     // 36: bytebase.v1.SchemaMetadata
+	(*UserDefinedTypeMetadata)(nil),            // 37: bytebase.v1.UserDefinedTypeMetadata
+	(*DomainMetadata)(nil),                     // 38: bytebase.v1.DomainMetadata
+	(*SynonymMetadata)(nil),                    // 39: bytebase.v1.SynonymMetadata
+	(*CollationMetadata)(nil),                  // 40: bytebase.v1.CollationMetadata
+	(*RangeTypeMetadata)(nil),                  // 41: bytebase.v1.RangeTypeMetadata
+	(*SchemaIndexMetadata)(nil),                // 42: bytebase.v1.SchemaIndexMetadata
+	(*EnumTypeMetadata)(nil),                   // 43: bytebase.v1.EnumTypeMetadata
+	(*CompositeTypeMetadata)(nil),              // 44: bytebase.v1.CompositeTypeMetadata
+	(*CompositeTypeAttribute)(nil),             // 45: bytebase.v1.CompositeTypeAttribute
+	(*EventMetadata)(nil),                      // 46: bytebase.v1.EventMetadata
+	(*SequenceMetadata)(nil),                   // 47: bytebase.v1.SequenceMetadata
+	(*TriggerMetadata)(nil),                    // 48: bytebase.v1.TriggerMetadata
+	(*ExternalTableMetadata)(nil),              // 49: bytebase.v1.ExternalTableMetadata
+	(*TableMetadata)(nil),                      // 50: bytebase.v1.TableMetadata
+	(*ColumnFamilyMetadata)(nil),               // 51: bytebase.v1.ColumnFamilyMetadata
+	(*PolicyMetadata)(nil),                     // 52: bytebase.v1.PolicyMetadata
+	(*PeriodMetadata)(nil),                     // 53: bytebase.v1.PeriodMetadata
+	(*SystemTimeMetadata)(nil),                 // 54: bytebase.v1.SystemTimeMetadata
+	(*CheckConstraintMetadata)(nil),            // 55: bytebase.v1.CheckConstraintMetadata
+	(*RuleMetadata)(nil),                       // 56: bytebase.v1.RuleMetadata
+	(*ExcludeConstraintMetadata)(nil),          // 57: bytebase.v1.ExcludeConstraintMetadata
+	(*TablePartitionMetadata)(nil),             // 58: bytebase.v1.TablePartitionMetadata
+	(*ColumnMetadata)(nil),                     // 59: bytebase.v1.ColumnMetadata
+	(*GenerationMetadata)(nil),                 // 60: bytebase.v1.GenerationMetadata
+	(*ViewMetadata)(nil),                       // 61: bytebase.v1.ViewMetadata
+	(*DependencyColumn)(nil),                   // 62: bytebase.v1.DependencyColumn
+	(*MaterializedViewMetadata)(nil),           // 63: bytebase.v1.MaterializedViewMetadata
+	(*DependencyTable)(nil),                    // 64: bytebase.v1.DependencyTable
+	(*FunctionMetadata)(nil),                   // 65: bytebase.v1.FunctionMetadata
+	(*ProcedureMetadata)(nil),                  // 66: bytebase.v1.ProcedureMetadata
+	(*PackageMetadata)(nil),                    // 67: bytebase.v1.PackageMetadata
+	(*PackageBodyMetadata)(nil),                // 68: bytebase.v1.PackageBodyMetadata
+	(*TaskMetadata)(nil),                       // 69: bytebase.v1.TaskMetadata
+	(*StreamMetadata)(nil),                     // 70: bytebase.v1.StreamMetadata
+	(*SpatialIndexConfig)(nil),                 // 71: bytebase.v1.SpatialIndexConfig
+	(*TessellationConfig)(nil),                 // 72: bytebase.v1.TessellationConfig
+	(*GridLevel)(nil),                          // 73: bytebase.v1.GridLevel
+	(*BoundingBox)(nil),                        // 74: bytebase.v1.BoundingBox
+	(*StorageConfig)(nil),                      // 75: bytebase.v1.StorageConfig
+	(*DimensionalConfig)(nil),                  // 76: bytebase.v1.DimensionalConfig
+	(*DimensionConstraint)(nil),                // 77: bytebase.v1.DimensionConstraint
+	(*IndexMetadata)(nil),                      // 78: bytebase.v1.IndexMetadata
+	(*IndexConstraintMetadata)(nil),            // 79: bytebase.v1.IndexConstraintMetadata
+	(*ExtensionMetadata)(nil),                  // 80: bytebase.v1.ExtensionMetadata
+	(*ForeignKeyMetadata)(nil),                 // 81: bytebase.v1.ForeignKeyMetadata
+	(*DatabaseSchema)(nil),                     // 82: bytebase.v1.DatabaseSchema
+	(*DatabaseSDLSchema)(nil),                  // 83: bytebase.v1.DatabaseSDLSchema
+	(*GetSchemaStringRequest)(nil),             // 84: bytebase.v1.GetSchemaStringRequest
+	(*GetSchemaStringResponse)(nil),            // 85: bytebase.v1.GetSchemaStringResponse
+	nil,                                        // 86: bytebase.v1.Database.LabelsEntry
+	nil,                                        // 87: bytebase.v1.SpatialIndexConfig.EngineSpecificEntry
+	nil,                                        // 88: bytebase.v1.IndexMetadata.ParserPropertiesEntry
+	(*fieldmaskpb.FieldMask)(nil),              // 89: google.protobuf.FieldMask
+	(State)(0),                                 // 90: bytebase.v1.State
+	(*timestamppb.Timestamp)(nil),              // 91: google.protobuf.Timestamp
+	(*InstanceResource)(nil),                   // 92: bytebase.v1.InstanceResource
 }
 var file_v1_database_service_proto_depIdxs = []int32{
-	30, // 0: bytebase.v1.BatchGetDatabasesResponse.databases:type_name -> bytebase.v1.Database
-	30, // 1: bytebase.v1.ListDatabasesResponse.databases:type_name -> bytebase.v1.Database
-	30, // 2: bytebase.v1.SearchDatabasesResponse.databases:type_name -> bytebase.v1.Database
-	30, // 3: bytebase.v1.UpdateDatabaseRequest.database:type_name -> bytebase.v1.Database
-	69, // 4: bytebase.v1.UpdateDatabaseRequest.update_mask:type_name -> google.protobuf.FieldMask
-	16, // 5: bytebase.v1.BatchUpdateDatabasesRequest.requests:type_name -> bytebase.v1.UpdateDatabaseRequest
-	30, // 6: bytebase.v1.BatchUpdateDatabasesResponse.databases:type_name -> bytebase.v1.Database
-	1,  // 7: bytebase.v1.GetDatabaseSDLSchemaRequest.format:type_name -> bytebase.v1.GetDatabaseSDLSchemaRequest.SDLFormat
-	31, // 8: bytebase.v1.DiffMetadataRequest.target_metadata:type_name -> bytebase.v1.DatabaseMetadata
-	70, // 9: bytebase.v1.Database.state:type_name -> bytebase.v1.State
-	71, // 10: bytebase.v1.Database.successful_sync_time:type_name -> google.protobuf.Timestamp
-	68, // 11: bytebase.v1.Database.labels:type_name -> bytebase.v1.Database.LabelsEntry
-	72, // 12: bytebase.v1.Database.instance_resource:type_name -> bytebase.v1.InstanceResource
-	0,  // 13: bytebase.v1.Database.sync_status:type_name -> bytebase.v1.SyncStatus
-	32, // 14: bytebase.v1.DatabaseMetadata.schemas:type_name -> bytebase.v1.SchemaMetadata
-	62, // 15: bytebase.v1.DatabaseMetadata.extensions:type_name -> bytebase.v1.ExtensionMetadata
-	40, // 16: bytebase.v1.SchemaMetadata.tables:type_name -> bytebase.v1.TableMetadata
-	39, // 17: bytebase.v1.SchemaMetadata.external_tables:type_name -> bytebase.v1.ExternalTableMetadata
-	45, // 18: bytebase.v1.SchemaMetadata.views:type_name -> bytebase.v1.ViewMetadata
-	49, // 19: bytebase.v1.SchemaMetadata.functions:type_name -> bytebase.v1.FunctionMetadata
-	50, // 20: bytebase.v1.SchemaMetadata.procedures:type_name -> bytebase.v1.ProcedureMetadata
-	53, // 21: bytebase.v1.SchemaMetadata.streams:type_name -> bytebase.v1.StreamMetadata
-	52, // 22: bytebase.v1.SchemaMetadata.tasks:type_name -> bytebase.v1.TaskMetadata
-	47, // 23: bytebase.v1.SchemaMetadata.materialized_views:type_name -> bytebase.v1.MaterializedViewMetadata
-	51, // 24: bytebase.v1.SchemaMetadata.packages:type_name -> bytebase.v1.PackageMetadata
-	37, // 25: bytebase.v1.SchemaMetadata.sequences:type_name -> bytebase.v1.SequenceMetadata
-	36, // 26: bytebase.v1.SchemaMetadata.events:type_name -> bytebase.v1.EventMetadata
-	33, // 27: bytebase.v1.SchemaMetadata.enum_types:type_name -> bytebase.v1.EnumTypeMetadata
-	34, // 28: bytebase.v1.SchemaMetadata.composite_types:type_name -> bytebase.v1.CompositeTypeMetadata
-	35, // 29: bytebase.v1.CompositeTypeMetadata.attributes:type_name -> bytebase.v1.CompositeTypeAttribute
-	43, // 30: bytebase.v1.ExternalTableMetadata.columns:type_name -> bytebase.v1.ColumnMetadata
-	43, // 31: bytebase.v1.TableMetadata.columns:type_name -> bytebase.v1.ColumnMetadata
-	61, // 32: bytebase.v1.TableMetadata.indexes:type_name -> bytebase.v1.IndexMetadata
-	63, // 33: bytebase.v1.TableMetadata.foreign_keys:type_name -> bytebase.v1.ForeignKeyMetadata
-	42, // 34: bytebase.v1.TableMetadata.partitions:type_name -> bytebase.v1.TablePartitionMetadata
-	41, // 35: bytebase.v1.TableMetadata.check_constraints:type_name -> bytebase.v1.CheckConstraintMetadata
-	38, // 36: bytebase.v1.TableMetadata.triggers:type_name -> bytebase.v1.TriggerMetadata
-	2,  // 37: bytebase.v1.TablePartitionMetadata.type:type_name -> bytebase.v1.TablePartitionMetadata.Type
-	42, // 38: bytebase.v1.TablePartitionMetadata.subpartitions:type_name -> bytebase.v1.TablePartitionMetadata
-	61, // 39: bytebase.v1.TablePartitionMetadata.indexes:type_name -> bytebase.v1.IndexMetadata
-	41, // 40: bytebase.v1.TablePartitionMetadata.check_constraints:type_name -> bytebase.v1.CheckConstraintMetadata
-	44, // 41: bytebase.v1.ColumnMetadata.generation:type_name -> bytebase.v1.GenerationMetadata
-	3,  // 42: bytebase.v1.ColumnMetadata.identity_generation:type_name -> bytebase.v1.ColumnMetadata.IdentityGeneration
-	4,  // 43: bytebase.v1.GenerationMetadata.type:type_name -> bytebase.v1.GenerationMetadata.Type
-	46, // 44: bytebase.v1.ViewMetadata.dependency_columns:type_name -> bytebase.v1.DependencyColumn
-	43, // 45: bytebase.v1.ViewMetadata.columns:type_name -> bytebase.v1.ColumnMetadata
-	38, // 46: bytebase.v1.ViewMetadata.triggers:type_name -> bytebase.v1.TriggerMetadata
-	46, // 47: bytebase.v1.MaterializedViewMetadata.dependency_columns:type_name -> bytebase.v1.DependencyColumn
-	38, // 48: bytebase.v1.MaterializedViewMetadata.triggers:type_name -> bytebase.v1.TriggerMetadata
-	61, // 49: bytebase.v1.MaterializedViewMetadata.indexes:type_name -> bytebase.v1.IndexMetadata
-	48, // 50: bytebase.v1.FunctionMetadata.dependency_tables:type_name -> bytebase.v1.DependencyTable
-	5,  // 51: bytebase.v1.TaskMetadata.state:type_name -> bytebase.v1.TaskMetadata.State
-	6,  // 52: bytebase.v1.StreamMetadata.type:type_name -> bytebase.v1.StreamMetadata.Type
-	7,  // 53: bytebase.v1.StreamMetadata.mode:type_name -> bytebase.v1.StreamMetadata.Mode
-	55, // 54: bytebase.v1.SpatialIndexConfig.tessellation:type_name -> bytebase.v1.TessellationConfig
-	58, // 55: bytebase.v1.SpatialIndexConfig.storage:type_name -> bytebase.v1.StorageConfig
-	59, // 56: bytebase.v1.SpatialIndexConfig.dimensional:type_name -> bytebase.v1.DimensionalConfig
-	56, // 57: bytebase.v1.TessellationConfig.grid_levels:type_name -> bytebase.v1.GridLevel
-	57, // 58: bytebase.v1.TessellationConfig.bounding_box:type_name -> bytebase.v1.BoundingBox
-	60, // 59: bytebase.v1.DimensionalConfig.constraints:type_name -> bytebase.v1.DimensionConstraint
-	54, // 60: bytebase.v1.IndexMetadata.spatial_config:type_name -> bytebase.v1.SpatialIndexConfig
-	8,  // 61: bytebase.v1.GetSchemaStringRequest.type:type_name -> bytebase.v1.GetSchemaStringRequest.ObjectType
-	31, // 62: bytebase.v1.GetSchemaStringRequest.metadata:type_name -> bytebase.v1.DatabaseMetadata
-	9,  // 63: bytebase.v1.DatabaseService.GetDatabase:input_type -> bytebase.v1.GetDatabaseRequest
-	10, // 64: bytebase.v1.DatabaseService.BatchGetDatabases:input_type -> bytebase.v1.BatchGetDatabasesRequest
-	12, // 65: bytebase.v1.DatabaseService.ListDatabases:input_type -> bytebase.v1.ListDatabasesRequest
-	14, // 66: bytebase.v1.DatabaseService.SearchDatabases:input_type -> bytebase.v1.SearchDatabasesRequest
-	16, // 67: bytebase.v1.DatabaseService.UpdateDatabase:input_type -> bytebase.v1.UpdateDatabaseRequest
-	17, // 68: bytebase.v1.DatabaseService.BatchUpdateDatabases:input_type -> bytebase.v1.BatchUpdateDatabasesRequest
-	21, // 69: bytebase.v1.DatabaseService.SyncDatabase:input_type -> bytebase.v1.SyncDatabaseRequest
-	19, // 70: bytebase.v1.DatabaseService.BatchSyncDatabases:input_type -> bytebase.v1.BatchSyncDatabasesRequest
-	23, // 71: bytebase.v1.DatabaseService.GetDatabaseMetadata:input_type -> bytebase.v1.GetDatabaseMetadataRequest
-	24, // 72: bytebase.v1.DatabaseService.GetDatabaseSchema:input_type -> bytebase.v1.GetDatabaseSchemaRequest
-	25, // 73: bytebase.v1.DatabaseService.GetDatabaseSDLSchema:input_type -> bytebase.v1.GetDatabaseSDLSchemaRequest
-	26, // 74: bytebase.v1.DatabaseService.DiffSchema:input_type -> bytebase.v1.DiffSchemaRequest
-	28, // 75: bytebase.v1.DatabaseService.DiffMetadata:input_type -> bytebase.v1.DiffMetadataRequest
-	66, // 76: bytebase.v1.DatabaseService.GetSchemaString:input_type -> bytebase.v1.GetSchemaStringRequest
-	30, // 77: bytebase.v1.DatabaseService.GetDatabase:output_type -> bytebase.v1.Database
-	11, // 78: bytebase.v1.DatabaseService.BatchGetDatabases:output_type -> bytebase.v1.BatchGetDatabasesResponse
-	13, // 79: bytebase.v1.DatabaseService.ListDatabases:output_type -> bytebase.v1.ListDatabasesResponse
-	15, // 80: bytebase.v1.DatabaseService.SearchDatabases:output_type -> bytebase.v1.SearchDatabasesResponse
-	30, // 81: bytebase.v1.DatabaseService.UpdateDatabase:output_type -> bytebase.v1.Database
-	18, // 82: bytebase.v1.DatabaseService.BatchUpdateDatabases:output_type -> bytebase.v1.BatchUpdateDatabasesResponse
-	22, // 83: bytebase.v1.DatabaseService.SyncDatabase:output_type -> bytebase.v1.SyncDatabaseResponse
-	20, // 84: bytebase.v1.DatabaseService.BatchSyncDatabases:output_type -> bytebase.v1.BatchSyncDatabasesResponse
-	31, // 85: bytebase.v1.DatabaseService.GetDatabaseMetadata:output_type -> bytebase.v1.DatabaseMetadata
-	64, // 86: bytebase.v1.DatabaseService.GetDatabaseSchema:output_type -> bytebase.v1.DatabaseSchema
-	65, // 87: bytebase.v1.DatabaseService.GetDatabaseSDLSchema:output_type -> bytebase.v1.DatabaseSDLSchema
-	27, // 88: bytebase.v1.DatabaseService.DiffSchema:output_type -> bytebase.v1.DiffSchemaResponse
-	29, // 89: bytebase.v1.DatabaseService.DiffMetadata:output_type -> bytebase.v1.DiffMetadataResponse
-	67, // 90: bytebase.v1.DatabaseService.GetSchemaString:output_type -> bytebase.v1.GetSchemaStringResponse
-	77, // [77:91] is the sub-list for method output_type
-	63, // [63:77] is the sub-list for method input_type
-	63, // [63:63] is the sub-list for extension type_name
-	63, // [63:63] is the sub-list for extension extendee
-	0,  // [0:63] is the sub-list for field type_name
+	30,  // 0: bytebase.v1.BatchGetDatabasesResponse.databases:type_name -> bytebase.v1.Database
+	30,  // 1: bytebase.v1.ListDatabasesResponse.databases:type_name -> bytebase.v1.Database
+	30,  // 2: bytebase.v1.SearchDatabasesResponse.databases:type_name -> bytebase.v1.Database
+	30,  // 3: bytebase.v1.UpdateDatabaseRequest.database:type_name -> bytebase.v1.Database
+	89,  // 4: bytebase.v1.UpdateDatabaseRequest.update_mask:type_name -> google.protobuf.FieldMask
+	16,  // 5: bytebase.v1.BatchUpdateDatabasesRequest.requests:type_name -> bytebase.v1.UpdateDatabaseRequest
+	30,  // 6: bytebase.v1.BatchUpdateDatabasesResponse.databases:type_name -> bytebase.v1.Database
+	1,   // 7: bytebase.v1.GetDatabaseSDLSchemaRequest.format:type_name -> bytebase.v1.GetDatabaseSDLSchemaRequest.SDLFormat
+	31,  // 8: bytebase.v1.DiffMetadataRequest.target_metadata:type_name -> bytebase.v1.DatabaseMetadata
+	90,  // 9: bytebase.v1.Database.state:type_name -> bytebase.v1.State
+	91,  // 10: bytebase.v1.Database.successful_sync_time:type_name -> google.protobuf.Timestamp
+	86,  // 11: bytebase.v1.Database.labels:type_name -> bytebase.v1.Database.LabelsEntry
+	92,  // 12: bytebase.v1.Database.instance_resource:type_name -> bytebase.v1.InstanceResource
+	0,   // 13: bytebase.v1.Database.sync_status:type_name -> bytebase.v1.SyncStatus
+	36,  // 14: bytebase.v1.DatabaseMetadata.schemas:type_name -> bytebase.v1.SchemaMetadata
+	80,  // 15: bytebase.v1.DatabaseMetadata.extensions:type_name -> bytebase.v1.ExtensionMetadata
+	32,  // 16: bytebase.v1.DatabaseMetadata.event_triggers:type_name -> bytebase.v1.EventTriggerMetadata
+	33,  // 17: bytebase.v1.DatabaseMetadata.linked_databases:type_name -> bytebase.v1.LinkedDatabaseMetadata
+	34,  // 18: bytebase.v1.DatabaseMetadata.foreign_servers:type_name -> bytebase.v1.ForeignServerMetadata
+	35,  // 19: bytebase.v1.DatabaseMetadata.foreign_data_wrappers:type_name -> bytebase.v1.ForeignDataWrapperMetadata
+	50,  // 20: bytebase.v1.SchemaMetadata.tables:type_name -> bytebase.v1.TableMetadata
+	49,  // 21: bytebase.v1.SchemaMetadata.external_tables:type_name -> bytebase.v1.ExternalTableMetadata
+	61,  // 22: bytebase.v1.SchemaMetadata.views:type_name -> bytebase.v1.ViewMetadata
+	65,  // 23: bytebase.v1.SchemaMetadata.functions:type_name -> bytebase.v1.FunctionMetadata
+	66,  // 24: bytebase.v1.SchemaMetadata.procedures:type_name -> bytebase.v1.ProcedureMetadata
+	70,  // 25: bytebase.v1.SchemaMetadata.streams:type_name -> bytebase.v1.StreamMetadata
+	69,  // 26: bytebase.v1.SchemaMetadata.tasks:type_name -> bytebase.v1.TaskMetadata
+	63,  // 27: bytebase.v1.SchemaMetadata.materialized_views:type_name -> bytebase.v1.MaterializedViewMetadata
+	67,  // 28: bytebase.v1.SchemaMetadata.packages:type_name -> bytebase.v1.PackageMetadata
+	47,  // 29: bytebase.v1.SchemaMetadata.sequences:type_name -> bytebase.v1.SequenceMetadata
+	46,  // 30: bytebase.v1.SchemaMetadata.events:type_name -> bytebase.v1.EventMetadata
+	43,  // 31: bytebase.v1.SchemaMetadata.enum_types:type_name -> bytebase.v1.EnumTypeMetadata
+	44,  // 32: bytebase.v1.SchemaMetadata.composite_types:type_name -> bytebase.v1.CompositeTypeMetadata
+	39,  // 33: bytebase.v1.SchemaMetadata.synonyms:type_name -> bytebase.v1.SynonymMetadata
+	40,  // 34: bytebase.v1.SchemaMetadata.collations:type_name -> bytebase.v1.CollationMetadata
+	41,  // 35: bytebase.v1.SchemaMetadata.range_types:type_name -> bytebase.v1.RangeTypeMetadata
+	42,  // 36: bytebase.v1.SchemaMetadata.other_indexes:type_name -> bytebase.v1.SchemaIndexMetadata
+	38,  // 37: bytebase.v1.SchemaMetadata.domains:type_name -> bytebase.v1.DomainMetadata
+	37,  // 38: bytebase.v1.SchemaMetadata.user_defined_types:type_name -> bytebase.v1.UserDefinedTypeMetadata
+	59,  // 39: bytebase.v1.UserDefinedTypeMetadata.columns:type_name -> bytebase.v1.ColumnMetadata
+	78,  // 40: bytebase.v1.UserDefinedTypeMetadata.indexes:type_name -> bytebase.v1.IndexMetadata
+	55,  // 41: bytebase.v1.UserDefinedTypeMetadata.check_constraints:type_name -> bytebase.v1.CheckConstraintMetadata
+	55,  // 42: bytebase.v1.DomainMetadata.check_constraints:type_name -> bytebase.v1.CheckConstraintMetadata
+	78,  // 43: bytebase.v1.SchemaIndexMetadata.index:type_name -> bytebase.v1.IndexMetadata
+	45,  // 44: bytebase.v1.CompositeTypeMetadata.attributes:type_name -> bytebase.v1.CompositeTypeAttribute
+	59,  // 45: bytebase.v1.ExternalTableMetadata.columns:type_name -> bytebase.v1.ColumnMetadata
+	55,  // 46: bytebase.v1.ExternalTableMetadata.check_constraints:type_name -> bytebase.v1.CheckConstraintMetadata
+	48,  // 47: bytebase.v1.ExternalTableMetadata.triggers:type_name -> bytebase.v1.TriggerMetadata
+	59,  // 48: bytebase.v1.TableMetadata.columns:type_name -> bytebase.v1.ColumnMetadata
+	78,  // 49: bytebase.v1.TableMetadata.indexes:type_name -> bytebase.v1.IndexMetadata
+	81,  // 50: bytebase.v1.TableMetadata.foreign_keys:type_name -> bytebase.v1.ForeignKeyMetadata
+	58,  // 51: bytebase.v1.TableMetadata.partitions:type_name -> bytebase.v1.TablePartitionMetadata
+	55,  // 52: bytebase.v1.TableMetadata.check_constraints:type_name -> bytebase.v1.CheckConstraintMetadata
+	48,  // 53: bytebase.v1.TableMetadata.triggers:type_name -> bytebase.v1.TriggerMetadata
+	56,  // 54: bytebase.v1.TableMetadata.rules:type_name -> bytebase.v1.RuleMetadata
+	57,  // 55: bytebase.v1.TableMetadata.exclude_constraints:type_name -> bytebase.v1.ExcludeConstraintMetadata
+	52,  // 56: bytebase.v1.TableMetadata.policies:type_name -> bytebase.v1.PolicyMetadata
+	53,  // 57: bytebase.v1.TableMetadata.application_period:type_name -> bytebase.v1.PeriodMetadata
+	54,  // 58: bytebase.v1.TableMetadata.system_time:type_name -> bytebase.v1.SystemTimeMetadata
+	51,  // 59: bytebase.v1.TableMetadata.column_families:type_name -> bytebase.v1.ColumnFamilyMetadata
+	64,  // 60: bytebase.v1.TableMetadata.inherits:type_name -> bytebase.v1.DependencyTable
+	2,   // 61: bytebase.v1.TablePartitionMetadata.type:type_name -> bytebase.v1.TablePartitionMetadata.Type
+	58,  // 62: bytebase.v1.TablePartitionMetadata.subpartitions:type_name -> bytebase.v1.TablePartitionMetadata
+	78,  // 63: bytebase.v1.TablePartitionMetadata.indexes:type_name -> bytebase.v1.IndexMetadata
+	55,  // 64: bytebase.v1.TablePartitionMetadata.check_constraints:type_name -> bytebase.v1.CheckConstraintMetadata
+	57,  // 65: bytebase.v1.TablePartitionMetadata.exclude_constraints:type_name -> bytebase.v1.ExcludeConstraintMetadata
+	58,  // 66: bytebase.v1.TablePartitionMetadata.template_subpartitions:type_name -> bytebase.v1.TablePartitionMetadata
+	60,  // 67: bytebase.v1.ColumnMetadata.generation:type_name -> bytebase.v1.GenerationMetadata
+	3,   // 68: bytebase.v1.ColumnMetadata.identity_generation:type_name -> bytebase.v1.ColumnMetadata.IdentityGeneration
+	4,   // 69: bytebase.v1.GenerationMetadata.type:type_name -> bytebase.v1.GenerationMetadata.Type
+	62,  // 70: bytebase.v1.ViewMetadata.dependency_columns:type_name -> bytebase.v1.DependencyColumn
+	59,  // 71: bytebase.v1.ViewMetadata.columns:type_name -> bytebase.v1.ColumnMetadata
+	48,  // 72: bytebase.v1.ViewMetadata.triggers:type_name -> bytebase.v1.TriggerMetadata
+	56,  // 73: bytebase.v1.ViewMetadata.rules:type_name -> bytebase.v1.RuleMetadata
+	78,  // 74: bytebase.v1.ViewMetadata.indexes:type_name -> bytebase.v1.IndexMetadata
+	62,  // 75: bytebase.v1.MaterializedViewMetadata.dependency_columns:type_name -> bytebase.v1.DependencyColumn
+	48,  // 76: bytebase.v1.MaterializedViewMetadata.triggers:type_name -> bytebase.v1.TriggerMetadata
+	78,  // 77: bytebase.v1.MaterializedViewMetadata.indexes:type_name -> bytebase.v1.IndexMetadata
+	59,  // 78: bytebase.v1.MaterializedViewMetadata.columns:type_name -> bytebase.v1.ColumnMetadata
+	58,  // 79: bytebase.v1.MaterializedViewMetadata.partitions:type_name -> bytebase.v1.TablePartitionMetadata
+	64,  // 80: bytebase.v1.FunctionMetadata.dependency_tables:type_name -> bytebase.v1.DependencyTable
+	68,  // 81: bytebase.v1.PackageMetadata.body:type_name -> bytebase.v1.PackageBodyMetadata
+	5,   // 82: bytebase.v1.TaskMetadata.state:type_name -> bytebase.v1.TaskMetadata.State
+	6,   // 83: bytebase.v1.StreamMetadata.type:type_name -> bytebase.v1.StreamMetadata.Type
+	7,   // 84: bytebase.v1.StreamMetadata.mode:type_name -> bytebase.v1.StreamMetadata.Mode
+	72,  // 85: bytebase.v1.SpatialIndexConfig.tessellation:type_name -> bytebase.v1.TessellationConfig
+	75,  // 86: bytebase.v1.SpatialIndexConfig.storage:type_name -> bytebase.v1.StorageConfig
+	76,  // 87: bytebase.v1.SpatialIndexConfig.dimensional:type_name -> bytebase.v1.DimensionalConfig
+	87,  // 88: bytebase.v1.SpatialIndexConfig.engine_specific:type_name -> bytebase.v1.SpatialIndexConfig.EngineSpecificEntry
+	73,  // 89: bytebase.v1.TessellationConfig.grid_levels:type_name -> bytebase.v1.GridLevel
+	74,  // 90: bytebase.v1.TessellationConfig.bounding_box:type_name -> bytebase.v1.BoundingBox
+	77,  // 91: bytebase.v1.DimensionalConfig.constraints:type_name -> bytebase.v1.DimensionConstraint
+	71,  // 92: bytebase.v1.IndexMetadata.spatial_config:type_name -> bytebase.v1.SpatialIndexConfig
+	79,  // 93: bytebase.v1.IndexMetadata.constraints:type_name -> bytebase.v1.IndexConstraintMetadata
+	88,  // 94: bytebase.v1.IndexMetadata.parser_properties:type_name -> bytebase.v1.IndexMetadata.ParserPropertiesEntry
+	8,   // 95: bytebase.v1.GetSchemaStringRequest.type:type_name -> bytebase.v1.GetSchemaStringRequest.ObjectType
+	31,  // 96: bytebase.v1.GetSchemaStringRequest.metadata:type_name -> bytebase.v1.DatabaseMetadata
+	9,   // 97: bytebase.v1.DatabaseService.GetDatabase:input_type -> bytebase.v1.GetDatabaseRequest
+	10,  // 98: bytebase.v1.DatabaseService.BatchGetDatabases:input_type -> bytebase.v1.BatchGetDatabasesRequest
+	12,  // 99: bytebase.v1.DatabaseService.ListDatabases:input_type -> bytebase.v1.ListDatabasesRequest
+	14,  // 100: bytebase.v1.DatabaseService.SearchDatabases:input_type -> bytebase.v1.SearchDatabasesRequest
+	16,  // 101: bytebase.v1.DatabaseService.UpdateDatabase:input_type -> bytebase.v1.UpdateDatabaseRequest
+	17,  // 102: bytebase.v1.DatabaseService.BatchUpdateDatabases:input_type -> bytebase.v1.BatchUpdateDatabasesRequest
+	21,  // 103: bytebase.v1.DatabaseService.SyncDatabase:input_type -> bytebase.v1.SyncDatabaseRequest
+	19,  // 104: bytebase.v1.DatabaseService.BatchSyncDatabases:input_type -> bytebase.v1.BatchSyncDatabasesRequest
+	23,  // 105: bytebase.v1.DatabaseService.GetDatabaseMetadata:input_type -> bytebase.v1.GetDatabaseMetadataRequest
+	24,  // 106: bytebase.v1.DatabaseService.GetDatabaseSchema:input_type -> bytebase.v1.GetDatabaseSchemaRequest
+	25,  // 107: bytebase.v1.DatabaseService.GetDatabaseSDLSchema:input_type -> bytebase.v1.GetDatabaseSDLSchemaRequest
+	26,  // 108: bytebase.v1.DatabaseService.DiffSchema:input_type -> bytebase.v1.DiffSchemaRequest
+	28,  // 109: bytebase.v1.DatabaseService.DiffMetadata:input_type -> bytebase.v1.DiffMetadataRequest
+	84,  // 110: bytebase.v1.DatabaseService.GetSchemaString:input_type -> bytebase.v1.GetSchemaStringRequest
+	30,  // 111: bytebase.v1.DatabaseService.GetDatabase:output_type -> bytebase.v1.Database
+	11,  // 112: bytebase.v1.DatabaseService.BatchGetDatabases:output_type -> bytebase.v1.BatchGetDatabasesResponse
+	13,  // 113: bytebase.v1.DatabaseService.ListDatabases:output_type -> bytebase.v1.ListDatabasesResponse
+	15,  // 114: bytebase.v1.DatabaseService.SearchDatabases:output_type -> bytebase.v1.SearchDatabasesResponse
+	30,  // 115: bytebase.v1.DatabaseService.UpdateDatabase:output_type -> bytebase.v1.Database
+	18,  // 116: bytebase.v1.DatabaseService.BatchUpdateDatabases:output_type -> bytebase.v1.BatchUpdateDatabasesResponse
+	22,  // 117: bytebase.v1.DatabaseService.SyncDatabase:output_type -> bytebase.v1.SyncDatabaseResponse
+	20,  // 118: bytebase.v1.DatabaseService.BatchSyncDatabases:output_type -> bytebase.v1.BatchSyncDatabasesResponse
+	31,  // 119: bytebase.v1.DatabaseService.GetDatabaseMetadata:output_type -> bytebase.v1.DatabaseMetadata
+	82,  // 120: bytebase.v1.DatabaseService.GetDatabaseSchema:output_type -> bytebase.v1.DatabaseSchema
+	83,  // 121: bytebase.v1.DatabaseService.GetDatabaseSDLSchema:output_type -> bytebase.v1.DatabaseSDLSchema
+	27,  // 122: bytebase.v1.DatabaseService.DiffSchema:output_type -> bytebase.v1.DiffSchemaResponse
+	29,  // 123: bytebase.v1.DatabaseService.DiffMetadata:output_type -> bytebase.v1.DiffMetadataResponse
+	85,  // 124: bytebase.v1.DatabaseService.GetSchemaString:output_type -> bytebase.v1.GetSchemaStringResponse
+	111, // [111:125] is the sub-list for method output_type
+	97,  // [97:111] is the sub-list for method input_type
+	97,  // [97:97] is the sub-list for extension type_name
+	97,  // [97:97] is the sub-list for extension extendee
+	0,   // [0:97] is the sub-list for field type_name
 }
 
 func init() { file_v1_database_service_proto_init() }
@@ -6306,14 +9440,18 @@ func file_v1_database_service_proto_init() {
 		(*DiffSchemaRequest_Changelog)(nil),
 	}
 	file_v1_database_service_proto_msgTypes[21].OneofWrappers = []any{}
-	file_v1_database_service_proto_msgTypes[34].OneofWrappers = []any{}
+	file_v1_database_service_proto_msgTypes[25].OneofWrappers = []any{}
+	file_v1_database_service_proto_msgTypes[31].OneofWrappers = []any{}
+	file_v1_database_service_proto_msgTypes[41].OneofWrappers = []any{}
+	file_v1_database_service_proto_msgTypes[49].OneofWrappers = []any{}
+	file_v1_database_service_proto_msgTypes[50].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_database_service_proto_rawDesc), len(file_v1_database_service_proto_rawDesc)),
 			NumEnums:      9,
-			NumMessages:   60,
+			NumMessages:   80,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

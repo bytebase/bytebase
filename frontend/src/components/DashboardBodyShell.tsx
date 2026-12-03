@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type {
   DashboardBodyShellProps,
@@ -7,8 +6,12 @@ import type {
 } from "@/app/dashboard-shell";
 import { MAIN_SCROLL_RESTORATION_ID } from "@/app/router/NavigationScrollRestoration";
 import { DashboardHeader } from "@/components/header/DashboardHeader";
-import { Button } from "@/components/ui/button";
-import { getLayerRoot, LAYER_SURFACE_CLASS } from "@/components/ui/layer";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
 function subscribeToViewport(onStoreChange: () => void) {
@@ -40,7 +43,10 @@ export function DashboardBodyShell({
 }: DashboardBodyShellProps) {
   const { t } = useTranslation();
   const desktopSidebarRef = useRef<HTMLDivElement>(null);
-  const mobileSidebarRef = useRef<HTMLDivElement>(null);
+  // BodyLayout portals here before opening; keep the target and its children mounted.
+  const [mobileSidebarTarget, setMobileSidebarTarget] =
+    useState<HTMLDivElement | null>(null);
+  const mobileSidebarOpenerRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const quickstartRef = useRef<HTMLDivElement>(null);
   const mainContainerRef = useRef<HTMLDivElement>(null);
@@ -50,36 +56,27 @@ export function DashboardBodyShell({
   const showWorkspaceChrome = variant === "workspace" && !isRootPath;
   const showHeader = variant === "issues" || showWorkspaceChrome;
   const mobileSidebarOverlay = (
-    <div
-      className={cn(
-        "fixed inset-0 md:hidden",
-        LAYER_SURFACE_CLASS,
-        isMobileSidebarOpen ? "" : "pointer-events-none"
-      )}
+    <Sheet
+      open={isMobileSidebarOpen && !isDesktop}
+      onOpenChange={setIsMobileSidebarOpen}
     >
-      <Button
-        aria-label={t("common.close-mobile-sidebar")}
-        appearance="secondary"
-        size="xs"
-        className={cn(
-          "absolute inset-0 h-auto bg-overlay/20 transition-opacity hover:bg-overlay/20",
-          isMobileSidebarOpen ? "opacity-100" : "opacity-0"
-        )}
-        type="button"
-        onClick={() => setIsMobileSidebarOpen(false)}
-      />
-      <div
-        className={cn(
-          "absolute inset-y-0 left-0 w-52 bg-control-bg transition-transform",
-          isMobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
-        )}
+      <SheetContent
+        side="left"
+        width="navigation"
+        keepMounted
+        inert={!isMobileSidebarOpen || isDesktop}
+        finalFocus={() => (isDesktop ? false : mobileSidebarOpenerRef.current)}
+        className="bg-control-bg"
       >
+        <SheetHeader>
+          <SheetTitle className="sr-only">{t("common.navigation")}</SheetTitle>
+        </SheetHeader>
         <div
-          ref={mobileSidebarRef}
-          className="h-full overflow-y-auto overscroll-y-contain bg-control-bg"
+          ref={setMobileSidebarTarget}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain bg-control-bg"
         />
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 
   useEffect(() => {
@@ -95,13 +92,21 @@ export function DashboardBodyShell({
   useEffect(() => {
     const targets: DashboardShellTargets = {
       desktopSidebar: showWorkspaceChrome ? desktopSidebarRef.current : null,
-      mobileSidebar: showWorkspaceChrome ? mobileSidebarRef.current : null,
+      mobileSidebar: showWorkspaceChrome ? mobileSidebarTarget : null,
+      mobileSidebarOpen:
+        showWorkspaceChrome && isMobileSidebarOpen && !isDesktop,
       content: contentRef.current,
       quickstart: quickstartRef.current,
       mainContainer: mainContainerRef.current,
     };
     onReady?.(targets);
-  }, [isDesktop, onReady, showWorkspaceChrome]);
+  }, [
+    isDesktop,
+    isMobileSidebarOpen,
+    mobileSidebarTarget,
+    onReady,
+    showWorkspaceChrome,
+  ]);
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -114,7 +119,11 @@ export function DashboardBodyShell({
             <DashboardHeader
               showLogo={showHeader}
               showMobileSidebarToggle={showWorkspaceChrome}
-              onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+              mobileSidebarOpen={isMobileSidebarOpen && !isDesktop}
+              onOpenMobileSidebar={(trigger) => {
+                mobileSidebarOpenerRef.current = trigger;
+                setIsMobileSidebarOpen(true);
+              }}
             />
           </div>
         </nav>
@@ -126,7 +135,7 @@ export function DashboardBodyShell({
       >
         {showWorkspaceChrome ? (
           <>
-            {createPortal(mobileSidebarOverlay, getLayerRoot("overlay"))}
+            {mobileSidebarOverlay}
 
             <aside
               className={cn("shrink-0", isDesktop ? "flex" : "hidden")}
@@ -151,6 +160,7 @@ export function DashboardBodyShell({
         >
           <div
             id="bb-layout-main"
+            role="main"
             data-scroll-restoration-id={MAIN_SCROLL_RESTORATION_ID}
             ref={mainContainerRef}
             className={cn(

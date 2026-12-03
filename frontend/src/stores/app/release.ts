@@ -3,15 +3,9 @@ import { createContextValues } from "@connectrpc/connect";
 import { releaseServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import { isValidReleaseName } from "@/types";
-import { State } from "@/types/proto-es/v1/common_pb";
-import type { Release } from "@/types/proto-es/v1/release_service_pb";
 import {
-  DeleteReleaseRequestSchema,
   GetReleaseRequestSchema,
   ListReleasesRequestSchema,
-  ReleaseSchema,
-  UndeleteReleaseRequestSchema,
-  UpdateReleaseRequestSchema,
 } from "@/types/proto-es/v1/release_service_pb";
 import type { AppSliceCreator, ReleaseSlice } from "./types";
 
@@ -83,50 +77,5 @@ export const createReleaseSlice: AppSliceCreator<ReleaseSlice> = (
     return request;
   },
 
-  getReleasesByProject: (project) => {
-    return Object.values(get().releasesByName).filter((release) =>
-      release.name.startsWith(`${project}/releases/`)
-    );
-  },
-
   getReleaseByName: (name) => get().releasesByName[name],
-
-  updateRelease: async (release, updateMask) => {
-    const response = await releaseServiceClientConnect.updateRelease(
-      createProto(UpdateReleaseRequestSchema, {
-        release: createProto(ReleaseSchema, release as Release),
-        updateMask: { paths: updateMask },
-      })
-    );
-    set((state) => ({
-      releasesByName: { ...state.releasesByName, [response.name]: response },
-    }));
-    return response;
-  },
-
-  deleteRelease: async (name) => {
-    await releaseServiceClientConnect.deleteRelease(
-      createProto(DeleteReleaseRequestSchema, { name })
-    );
-    set((state) => {
-      const cached = state.releasesByName[name];
-      if (!cached) return {};
-      return {
-        releasesByName: {
-          ...state.releasesByName,
-          [name]: { ...cached, state: State.DELETED },
-        },
-      };
-    });
-  },
-
-  undeleteRelease: async (name) => {
-    const response = await releaseServiceClientConnect.undeleteRelease(
-      createProto(UndeleteReleaseRequestSchema, { name })
-    );
-    set((state) => ({
-      releasesByName: { ...state.releasesByName, [response.name]: response },
-    }));
-    return response;
-  },
 });

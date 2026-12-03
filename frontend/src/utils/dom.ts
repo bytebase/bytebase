@@ -23,21 +23,3 @@ export const findAncestor = (
   }
   return undefined;
 };
-
-export const getScrollParent = (
-  element: HTMLElement | null | undefined
-): HTMLElement => {
-  if (!element) {
-    return document.body;
-  }
-
-  if (element.scrollHeight > element.clientHeight) {
-    return element;
-  } else {
-    return getScrollParent(element.parentElement);
-  }
-};
-
-export const nextAnimationFrame = () => {
-  return new Promise<number>((resolve) => requestAnimationFrame(resolve));
-};

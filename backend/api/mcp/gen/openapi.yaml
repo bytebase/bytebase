@@ -11181,6 +11181,34 @@ components:
           type: string
           title: expression
           description: The expression is the expression of a check constraint.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a check constraint.
+        notEnforced:
+          type: boolean
+          title: not_enforced
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+        notForReplication:
+          type: boolean
+          title: not_for_replication
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+        inherited:
+          type: boolean
+          title: inherited
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
       title: CheckConstraintMetadata
       additionalProperties: false
       description: CheckConstraintMetadata is the metadata for check constraints.
@@ -11282,6 +11310,55 @@ components:
       title: CheckResult
       additionalProperties: false
       description: Check result for a single release file on a target database.
+    bytebase.v1.CollationMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a collation.
+        provider:
+          type: string
+          title: provider
+          description: |-
+            The provider is the locale provider of a collation as PostgreSQL's
+             collprovider states it: "c" libc, "i" ICU, "b" builtin, or "d" the
+             database default.
+        locale:
+          type: string
+          title: locale
+          description: The locale is the locale an ICU or builtin provider resolves.
+        lcCollate:
+          type: string
+          title: lc_collate
+          description: The lc_collate is the LC_COLLATE a libc provider sorts with.
+        lcCtype:
+          type: string
+          title: lc_ctype
+          description: The lc_ctype is the LC_CTYPE a libc provider classifies with.
+        deterministic:
+          type:
+            - boolean
+            - "null"
+          title: deterministic
+          description: |-
+            Whether the collation tells two different strings apart. Unset when the
+             engine does not state it.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a collation.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this collation during schema dump operations.
+        rules:
+          type: string
+          title: rules
+          description: The rules is the ICU rules a collation tailors its locale with.
+      title: CollationMetadata
+      additionalProperties: false
+      description: CollationMetadata is the metadata for a PostgreSQL collation.
     bytebase.v1.ColumnCatalog:
       type: object
       properties:
@@ -11313,6 +11390,24 @@ components:
       title: ColumnCatalog
       additionalProperties: false
       description: Column metadata within a table.
+    bytebase.v1.ColumnFamilyMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the column family.
+        columns:
+          type: array
+          items:
+            type: string
+          title: columns
+          description: The columns are the columns of the column family.
+      title: ColumnFamilyMetadata
+      additionalProperties: false
+      description: |-
+        ColumnFamilyMetadata is a CockroachDB column family: the columns stored
+         together in one key-value pair.
     bytebase.v1.ColumnMetadata:
       type: object
       properties:
@@ -11328,6 +11423,8 @@ components:
         hasDefault:
           type: boolean
           title: has_default
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
+          readOnly: true
         default:
           type: string
           title: default
@@ -11426,6 +11523,74 @@ components:
           type: boolean
           title: is_invisible
           description: Whether the column is invisible (hidden from SELECT *), MySQL 8.0.23+ only.
+        options:
+          type: array
+          items:
+            type: string
+          title: options
+          description: |-
+            The options is the list of a foreign table column's options, each
+             "key=value" with the value unquoted. PostgreSQL specific field.
+        collationSchema:
+          type: string
+          title: collation_schema
+          description: |-
+            The collation_schema is the schema of the user-defined collation a column
+             names, empty for a collation in pg_catalog. PostgreSQL specific field.
+        defaultDropped:
+          type: boolean
+          title: default_dropped
+          description: |-
+            Whether an explicit ALTER COLUMN DROP DEFAULT removed the default on a
+             nullable column. MySQL, OceanBase and TiDB specific field.
+        generatedInvisiblePrimaryKey:
+          type: boolean
+          title: generated_invisible_primary_key
+          description: |-
+            Whether the column is a generated invisible primary key (my_row_id).
+             MySQL specific field.
+        notSecondary:
+          type: boolean
+          title: not_secondary
+          description: Whether the column is NOT SECONDARY. MySQL specific field.
+        isRowguidcol:
+          type: boolean
+          title: is_rowguidcol
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+        characterSetInherited:
+          type:
+            - boolean
+            - "null"
+          title: character_set_inherited
+          description: |-
+            Whether the column's character set is inherited from its table rather
+             than declared. Unset when the sync did not record it. MySQL and OceanBase
+             specific field.
+        collationInherited:
+          type:
+            - boolean
+            - "null"
+          title: collation_inherited
+          description: |-
+            Whether the column's collation is inherited from its table rather than
+             declared. Unset when the sync did not record it. MySQL and OceanBase
+             specific field.
+        withoutSystemVersioning:
+          type: boolean
+          title: without_system_versioning
+          description: |-
+            Whether the column of a system-versioned table is declared WITHOUT SYSTEM
+             VERSIONING. MariaDB specific field.
+        sparse:
+          type: boolean
+          title: sparse
+          description: Whether the column is SPARSE. SQL Server specific field.
+        inherited:
+          type: boolean
+          title: inherited
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
       title: ColumnMetadata
       additionalProperties: false
       description: ColumnMetadata is the metadata for columns.
@@ -11477,6 +11642,10 @@ components:
           type: string
           title: comment
           description: The comment describing the composite type.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this composite type during schema dump operations.
       title: CompositeTypeMetadata
       additionalProperties: false
     bytebase.v1.ConfirmRecoveryCodesRequest:
@@ -12848,6 +13017,73 @@ components:
           type: string
           title: search_path
           description: The search_path is the search path of a PostgreSQL database.
+        eventTriggers:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.EventTriggerMetadata'
+          title: event_triggers
+          description: |-
+            The event_triggers is the list of event triggers in a database.
+             PostgreSQL specific field.
+        datashare:
+          type: boolean
+          title: datashare
+          description: Whether the database belongs to a datashare. Redshift specific field.
+        serviceName:
+          type: string
+          title: service_name
+          description: The service_name is the service name of a database. Oracle specific field.
+        linkedDatabases:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.LinkedDatabaseMetadata'
+          title: linked_databases
+          description: The linked_databases is the list of database links of a database.
+        defaultSchema:
+          type: string
+          title: default_schema
+          description: |-
+            The default_schema is the default schema of the user that syncs the
+             database, where an unqualified name is created and looked up first. SQL
+             Server specific field.
+        foreignServers:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ForeignServerMetadata'
+          title: foreign_servers
+          description: |-
+            The foreign_servers is the list of foreign servers of a database.
+             PostgreSQL specific field.
+        foreignDataWrappers:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ForeignDataWrapperMetadata'
+          title: foreign_data_wrappers
+          description: |-
+            The foreign_data_wrappers is the list of foreign data wrappers a database
+             declares itself, excluding those an extension provides. PostgreSQL
+             specific field.
+        placementPolicy:
+          type: string
+          title: placement_policy
+          description: |-
+            The placement_policy is the name of the database's PLACEMENT POLICY. TiDB
+             specific field.
+        tiflashReplicaCount:
+          type: integer
+          title: tiflash_replica_count
+          format: int32
+          description: |-
+            The tiflash_replica_count is the database's TIFLASH REPLICA count. TiDB
+             specific field.
+        tiflashLocationLabels:
+          type: array
+          items:
+            type: string
+          title: tiflash_location_labels
+          description: |-
+            The tiflash_location_labels is the LOCATION LABELS of the database's
+             TiFlash replicas. TiDB specific field.
       title: DatabaseMetadata
       additionalProperties: false
       description: DatabaseMetadata is the metadata for databases.
@@ -13266,13 +13502,31 @@ components:
           type: integer
           title: srid
           format: int32
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
         constraints:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.DimensionConstraint'
           title: constraints
-          description: Coordinate system constraints
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
+        operatorClass:
+          type: string
+          title: operator_class
+          description: PostgreSQL operator class, e.g. gist_geometry_ops_nd.
+        layerGtype:
+          type: string
+          title: layer_gtype
+          description: Oracle geometry type constraint, e.g. POINT or POLYGON.
+        parallelBuild:
+          type: boolean
+          title: parallel_build
+          description: Whether the index is built in parallel.
       title: DimensionalConfig
       additionalProperties: false
       description: DimensionalConfig defines dimensional and constraint parameters for spatial indexes.
@@ -13352,6 +13606,53 @@ components:
           description: Projects that could not be enumerated must not be interpreted as empty.
       title: DiscoverNeonBranchesResponse
       additionalProperties: false
+    bytebase.v1.DomainMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a domain.
+        baseType:
+          type: string
+          title: base_type
+          description: |-
+            The base_type is the type the domain is over, with its modifiers,
+             schema-qualified when it is not a pg_catalog type.
+        collation:
+          type: string
+          title: collation
+          description: |-
+            The collation is the collation the domain declares, when it is not its
+             base type's.
+        default:
+          type: string
+          title: default
+          description: The default is the default expression of a domain.
+        notNull:
+          type: boolean
+          title: not_null
+          description: Whether the domain is NOT NULL.
+        checkConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
+          title: check_constraints
+          description: |-
+            The check_constraints is the list of check constraints of a domain. An
+             expression ends with NOT VALID for a constraint that has not validated
+             existing values.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a domain.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this domain during schema dump operations.
+      title: DomainMetadata
+      additionalProperties: false
+      description: DomainMetadata is the metadata for a PostgreSQL domain.
     bytebase.v1.EmailSetting:
       type: object
       anyOf:
@@ -13586,6 +13887,52 @@ components:
           description: The comment is the comment of an event.
       title: EventMetadata
       additionalProperties: false
+    bytebase.v1.EventTriggerMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of an event trigger.
+        event:
+          type: string
+          title: event
+          description: The event is the event an event trigger fires on, e.g. "ddl_command_end".
+        tags:
+          type: array
+          items:
+            type: string
+          title: tags
+          description: |-
+            The tags is the list of command tags an event trigger filters on, e.g.
+             "CREATE TABLE".
+        functionSchema:
+          type: string
+          title: function_schema
+          description: The function_schema is the schema of the function an event trigger runs.
+        functionName:
+          type: string
+          title: function_name
+          description: The function_name is the name of the function an event trigger runs.
+        enabled:
+          type: boolean
+          title: enabled
+          description: Whether the event trigger is enabled.
+        definition:
+          type: string
+          title: definition
+          description: The definition is the full CREATE EVENT TRIGGER statement.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of an event trigger.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this event trigger during schema dump operations.
+      title: EventTriggerMetadata
+      additionalProperties: false
+      description: EventTriggerMetadata is the metadata for a PostgreSQL event trigger.
     bytebase.v1.ExchangeTokenRequest:
       type: object
       properties:
@@ -13612,6 +13959,28 @@ components:
           description: Bytebase access token.
       title: ExchangeTokenResponse
       additionalProperties: false
+    bytebase.v1.ExcludeConstraintMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of an EXCLUDE constraint.
+        expression:
+          type: string
+          title: expression
+          description: |-
+            The expression is the full constraint definition including the EXCLUDE
+             keyword, e.g. "EXCLUDE USING gist (room_id WITH =, during WITH &&)".
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of an EXCLUDE constraint.
+      title: ExcludeConstraintMetadata
+      additionalProperties: false
+      description: |-
+        ExcludeConstraintMetadata is the metadata for a PostgreSQL EXCLUDE
+         constraint.
     bytebase.v1.ExportAuditLogsRequest:
       type: object
       properties:
@@ -13857,6 +14226,61 @@ components:
             $ref: '#/components/schemas/bytebase.v1.ColumnMetadata'
           title: columns
           description: The columns is the ordered list of columns in a foreign table.
+        options:
+          type: array
+          items:
+            type: string
+          title: options
+          description: |-
+            The options is the list of foreign table options, each "key=value" with
+             the value unquoted. PostgreSQL specific field.
+        location:
+          type: string
+          title: location
+          description: |-
+            The location is the LOCATION of an external table. OceanBase specific
+             field.
+        format:
+          type: string
+          title: format
+          description: |-
+            The format is the FORMAT clause of an external table without the FORMAT
+             keyword and its parentheses, e.g. "TYPE = 'CSV'". OceanBase specific
+             field.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this external table during schema dump operations.
+        checkConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
+          title: check_constraints
+          description: |-
+            The check_constraints is the list of check constraints on a foreign
+             table.
+        pattern:
+          type: string
+          title: pattern
+          description: |-
+            The pattern is the PATTERN file filter of an external table. OceanBase
+             specific field.
+        triggers:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.TriggerMetadata'
+          title: triggers
+          description: The triggers is the list of triggers on a foreign table.
+        autoRefresh:
+          type: string
+          title: auto_refresh
+          description: |-
+            The auto_refresh is the AUTO_REFRESH policy of an external table, e.g.
+             "IMMEDIATE". OceanBase specific field.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a foreign table.
       title: ExternalTableMetadata
       additionalProperties: false
     bytebase.v1.FederatedIdentity:
@@ -13900,6 +14324,38 @@ components:
         FieldMapping saves the field names from user info API of identity provider.
          As we save all raw json string of user info response data into `principal.idp_user_info`,
          we can extract the relevant data based with `FieldMapping`.
+    bytebase.v1.ForeignDataWrapperMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a foreign data wrapper.
+        handler:
+          type: string
+          title: handler
+          description: |-
+            The handler is the handler function of a foreign data wrapper, empty when
+             it declares none.
+        validator:
+          type: string
+          title: validator
+          description: |-
+            The validator is the validator function of a foreign data wrapper, empty
+             when it declares none.
+        options:
+          type: array
+          items:
+            type: string
+          title: options
+          description: |-
+            The options is the list of wrapper options, each "key=value" with the
+             value unquoted.
+      title: ForeignDataWrapperMetadata
+      additionalProperties: false
+      description: |-
+        ForeignDataWrapperMetadata is the metadata for a PostgreSQL foreign data
+         wrapper.
     bytebase.v1.ForeignKeyMetadata:
       type: object
       properties:
@@ -13944,9 +14400,71 @@ components:
             The match_type is the match type of a foreign key.
              The match_type is the PostgreSQL specific field.
              It's empty string for other databases.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a foreign key.
+        notEnforced:
+          type: boolean
+          title: not_enforced
+          description: Whether the foreign key is disabled by SQL Server's NOCHECK CONSTRAINT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the foreign key is enforced but the rows that existed when it was
+             added or enabled were not validated (SQL Server's WITH NOCHECK).
+        notForReplication:
+          type: boolean
+          title: not_for_replication
+          description: Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
+        deferrable:
+          type: boolean
+          title: deferrable
+          description: Whether the foreign key is DEFERRABLE. PostgreSQL specific field.
+        initiallyDeferred:
+          type: boolean
+          title: initially_deferred
+          description: Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
       title: ForeignKeyMetadata
       additionalProperties: false
       description: ForeignKeyMetadata is the metadata for foreign keys.
+    bytebase.v1.ForeignServerMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a foreign server.
+        fdw:
+          type: string
+          title: fdw
+          description: The fdw is the foreign data wrapper a server uses, e.g. "postgres_fdw".
+        options:
+          type: array
+          items:
+            type: string
+          title: options
+          description: |-
+            The options is the list of server options, each "key=value" with the value
+             unquoted.
+        type:
+          type:
+            - string
+            - "null"
+          title: type
+          description: The type is the server's TYPE clause. Unset when the server declares none.
+        version:
+          type:
+            - string
+            - "null"
+          title: version
+          description: |-
+            The version is the server's VERSION clause. Unset when the server declares
+             none.
+      title: ForeignServerMetadata
+      additionalProperties: false
+      description: ForeignServerMetadata is the metadata for a PostgreSQL foreign server.
     bytebase.v1.FunctionMetadata:
       type: object
       properties:
@@ -14882,6 +15400,26 @@ components:
           description: Exactly one result per entry, in request order.
       title: ImportInstancesResponse
       additionalProperties: false
+    bytebase.v1.IndexConstraintMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a constraint.
+        columns:
+          type: array
+          items:
+            type: string
+          title: columns
+          description: The columns is the ordered key columns or expressions of a constraint.
+        primary:
+          type: boolean
+          title: primary
+          description: Whether the constraint is the primary key.
+      title: IndexConstraintMetadata
+      additionalProperties: false
+      description: IndexConstraintMetadata is the metadata for a constraint an index enforces.
     bytebase.v1.IndexMetadata:
       type: object
       properties:
@@ -14974,6 +15512,93 @@ components:
             type: boolean
           title: opclass_defaults
           description: True if the operator class is the default. (PostgreSQL specific).
+        constraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.IndexConstraintMetadata'
+          title: constraints
+          description: |-
+            The constraints is the list of constraints an index enforces. PostgreSQL
+             and Oracle keep a constraint and its index as differently named objects,
+             and Oracle may share one index between several constraints.
+        vector:
+          type: boolean
+          title: vector
+          description: Whether the index is a VECTOR INDEX. TiDB specific field.
+        global:
+          type: boolean
+          title: global
+          description: |-
+            Whether the index is a GLOBAL index of a partitioned table. TiDB specific
+             field.
+        scope:
+          type: string
+          title: scope
+          description: |-
+            The scope is the index scope: GLOBAL, LOCAL, or empty. OceanBase specific
+             field.
+        storingColumns:
+          type: array
+          items:
+            type: string
+          title: storing_columns
+          description: |-
+            The storing_columns is the list of STORING columns an index carries.
+             OceanBase specific field.
+        vectorParams:
+          type: array
+          items:
+            type: string
+          title: vector_params
+          description: |-
+            The vector_params is the list of VECTOR INDEX WITH (...) parameters, each
+             "KEY=VALUE". OceanBase specific field.
+        parser:
+          type: string
+          title: parser
+          description: |-
+            The parser is the WITH PARSER name of a full-text index. OceanBase
+             specific field.
+        parserProperties:
+          type: object
+          title: parser_properties
+          additionalProperties:
+            type: string
+            title: value
+          description: |-
+            The parser_properties is the PARSER_PROPERTIES of a full-text index.
+             OceanBase specific field.
+        keyBlockSize:
+          type: string
+          title: key_block_size
+          format: int64
+          description: The key_block_size is the index's KEY_BLOCK_SIZE, 0 when unset.
+        withoutOverlaps:
+          type: boolean
+          title: without_overlaps
+          description: |-
+            Whether the key ends in the table's application-time period, declared
+             WITHOUT OVERLAPS; the last two expressions are then the period's end and
+             start columns. MariaDB specific field.
+        dataCompression:
+          type: string
+          title: data_compression
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+        deferrable:
+          type: boolean
+          title: deferrable
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+        initiallyDeferred:
+          type: boolean
+          title: initially_deferred
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
       title: IndexMetadata
       additionalProperties: false
       description: IndexMetadata is the metadata for indexes.
@@ -15869,6 +16494,24 @@ components:
       required:
         - name
       additionalProperties: false
+    bytebase.v1.LinkedDatabaseMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a database link.
+        username:
+          type: string
+          title: username
+          description: The username is the user a database link connects as.
+        host:
+          type: string
+          title: host
+          description: The host is the host a database link connects to.
+      title: LinkedDatabaseMetadata
+      additionalProperties: false
+      description: LinkedDatabaseMetadata is the metadata for a database link.
     bytebase.v1.ListAccessGrantsRequest:
       type: object
       properties:
@@ -17833,6 +18476,34 @@ components:
         skipDump:
           type: boolean
           title: skip_dump
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ColumnMetadata'
+          title: columns
+          description: The columns is the ordered list of columns in a materialized view.
+        tablespace:
+          type: string
+          title: tablespace
+          description: |-
+            The tablespace is the tablespace of a materialized view's container.
+             Oracle specific field.
+        partitions:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.TablePartitionMetadata'
+          title: partitions
+          description: |-
+            The partitions is the list of partitions of a materialized view's
+             container. Oracle specific field.
+        storageParameters:
+          type: array
+          items:
+            type: string
+          title: storage_parameters
+          description: |-
+            The storage_parameters are the materialized view's storage parameters,
+             as TableMetadata states a table's. PostgreSQL specific field.
       title: MaterializedViewMetadata
       additionalProperties: false
       description: MaterializedViewMetadata is the metadata for materialized views.
@@ -18173,6 +18844,27 @@ components:
         - OBJECT
         - ARRAY
       description: Object schema data types.
+    bytebase.v1.PackageBodyMetadata:
+      type: object
+      properties:
+        definition:
+          type: string
+          title: definition
+          description: The CREATE PACKAGE BODY statement.
+        characterSetClient:
+          type: string
+          title: character_set_client
+        collationConnection:
+          type: string
+          title: collation_connection
+        sqlMode:
+          type: string
+          title: sql_mode
+      title: PackageBodyMetadata
+      additionalProperties: false
+      description: |-
+        PackageBodyMetadata is a MariaDB package's CREATE PACKAGE BODY, with the
+         session it was created under, which may differ from the specification's.
     bytebase.v1.PackageMetadata:
       type: object
       properties:
@@ -18184,6 +18876,26 @@ components:
           type: string
           title: definition
           description: The definition is the definition of a package.
+        body:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PackageBodyMetadata'
+          title: body
+          description: |-
+            The body of a MariaDB package, unset when it has none. MariaDB's
+             definition is the specification alone.
+        characterSetClient:
+          type: string
+          title: character_set_client
+          description: MySQL specific metadata, of the specification.
+        collationConnection:
+          type: string
+          title: collation_connection
+        databaseCollation:
+          type: string
+          title: database_collation
+        sqlMode:
+          type: string
+          title: sql_mode
       title: PackageMetadata
       additionalProperties: false
       description: PackageMetadata is the metadata for packages.
@@ -18219,6 +18931,24 @@ components:
              Empty when the subscription will not renew (e.g. scheduled to cancel at period end).
       title: PaymentInfo
       additionalProperties: false
+    bytebase.v1.PeriodMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name of the period.
+        startColumn:
+          type: string
+          title: start_column
+          description: The column holding the period's start.
+        endColumn:
+          type: string
+          title: end_column
+          description: The column holding the period's end.
+      title: PeriodMetadata
+      additionalProperties: false
+      description: PeriodMetadata is a period a table declares over two of its columns.
     bytebase.v1.PermissionDeniedDetail:
       type: object
       properties:
@@ -18887,6 +19617,42 @@ components:
       title: PolicyDelta
       additionalProperties: false
       description: Describes changes between two IAM policies.
+    bytebase.v1.PolicyMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the policy.
+        restrictive:
+          type: boolean
+          title: restrictive
+          description: Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+        command:
+          type: string
+          title: command
+          description: 'The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE.'
+        roles:
+          type: array
+          items:
+            type: string
+          title: roles
+          description: The roles the policy applies to; "public" is PUBLIC.
+        usingExpression:
+          type: string
+          title: using_expression
+          description: The USING expression, or empty.
+        checkExpression:
+          type: string
+          title: check_expression
+          description: The WITH CHECK expression, or empty.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of the policy.
+      title: PolicyMetadata
+      additionalProperties: false
+      description: PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
     bytebase.v1.PolicyResourceType:
       type: string
       title: PolicyResourceType
@@ -19744,6 +20510,56 @@ components:
         Range represents a span within a text or sequence.
          Whether the indices are byte offsets or character indices depends on the context.
          Check the documentation of the field using Range for specific semantics.
+    bytebase.v1.RangeTypeMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a range type.
+        subtype:
+          type: string
+          title: subtype
+          description: |-
+            The subtype is the type a range covers, schema-qualified when it is not a
+             pg_catalog type.
+        subtypeOpclass:
+          type: string
+          title: subtype_opclass
+          description: |-
+            The subtype_opclass is the operator class of the subtype, when it is not
+             the subtype's default.
+        collation:
+          type: string
+          title: collation
+          description: |-
+            The collation is the collation the subtype is compared with, when it is
+             not the subtype's own.
+        canonical:
+          type: string
+          title: canonical
+          description: The canonical is the function that turns a range into its canonical form.
+        subtypeDiff:
+          type: string
+          title: subtype_diff
+          description: The subtype_diff is the function that subtracts two subtype values.
+        multirangeName:
+          type: string
+          title: multirange_name
+          description: |-
+            The multirange_name is the name of the multirange type the server made
+             beside the range type.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a range type.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this range type during schema dump operations.
+      title: RangeTypeMetadata
+      additionalProperties: false
+      description: RangeTypeMetadata is the metadata for a PostgreSQL range type.
     bytebase.v1.RefreshRequest:
       type: object
       title: RefreshRequest
@@ -20716,6 +21532,40 @@ components:
           format: int32
       title: TimestampTZ
       additionalProperties: false
+    bytebase.v1.RuleMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a rule.
+        event:
+          type: string
+          title: event
+          description: 'The event is the event of a rule: SELECT, INSERT, UPDATE, or DELETE.'
+        condition:
+          type: string
+          title: condition
+          description: The condition is the WHERE condition of a rule, empty when it has none.
+        action:
+          type: string
+          title: action
+          description: The action is the command or commands a rule runs.
+        instead:
+          type: boolean
+          title: instead
+          description: Whether the rule is a DO INSTEAD rule.
+        enabled:
+          type: boolean
+          title: enabled
+          description: Whether the rule is enabled.
+        definition:
+          type: string
+          title: definition
+          description: The definition is the full CREATE RULE statement.
+      title: RuleMetadata
+      additionalProperties: false
+      description: RuleMetadata is the metadata for a PostgreSQL rule.
     bytebase.v1.RunPlanChecksRequest:
       type: object
       properties:
@@ -21244,6 +22094,27 @@ components:
       title: SchemaCatalog
       additionalProperties: false
       description: Schema metadata within a database.
+    bytebase.v1.SchemaIndexMetadata:
+      type: object
+      properties:
+        schema:
+          type: string
+          title: schema
+          description: The schema is the schema of the table or cluster the index is on.
+        table:
+          type: string
+          title: table
+          description: The table is the table or cluster the index is on.
+        index:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.IndexMetadata'
+          title: index
+          description: The index is the index itself.
+      title: SchemaIndexMetadata
+      additionalProperties: false
+      description: |-
+        SchemaIndexMetadata is the metadata for an index a schema owns on an object
+         outside its tables and materialized views.
     bytebase.v1.SchemaMetadata:
       type: object
       properties:
@@ -21350,6 +22221,56 @@ components:
             The composite_types is the list of user-defined composite types in a
              schema (PostgreSQL family, CREATE TYPE ... AS). Excludes table/view row
              types and derived types.
+        synonyms:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.SynonymMetadata'
+          title: synonyms
+          description: |-
+            The synonyms is the list of synonyms in a schema: Oracle's private
+             synonyms and SQL Server's synonyms.
+        collations:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CollationMetadata'
+          title: collations
+          description: |-
+            The collations is the list of user-defined collations in a schema.
+             PostgreSQL specific field.
+        rangeTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.RangeTypeMetadata'
+          title: range_types
+          description: |-
+            The range_types is the list of user-defined range types in a schema.
+             PostgreSQL specific field.
+        otherIndexes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.SchemaIndexMetadata'
+          title: other_indexes
+          description: |-
+            The other_indexes is the list of indexes the schema owns that are on none
+             of its tables or materialized views, such as an index on another schema's
+             table or a cluster index. Oracle specific field.
+        domains:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.DomainMetadata'
+          title: domains
+          description: |-
+            The domains is the list of domains in a schema. A column typed by a
+             domain names the domain. PostgreSQL specific field.
+        userDefinedTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.UserDefinedTypeMetadata'
+          title: user_defined_types
+          description: |-
+            The user_defined_types is the list of user-defined types in a schema:
+             alias types and table types. A column or parameter of one names the type.
+             SQL Server specific field.
       title: SchemaMetadata
       additionalProperties: false
       description: |-
@@ -21971,6 +22892,42 @@ components:
           type: boolean
           title: skip_dump
           description: Whether to skip this sequence during schema dump operations.
+        order:
+          type: boolean
+          title: order
+          description: Whether the sequence orders its values (ORDER). Oracle specific field.
+        keep:
+          type: boolean
+          title: keep
+          description: |-
+            Whether the sequence keeps its values across a restart (KEEP). Oracle
+             specific field.
+        scale:
+          type: boolean
+          title: scale
+          description: |-
+            Whether the sequence scales its values by session and shard (SCALE).
+             Oracle specific field.
+        extend:
+          type: boolean
+          title: extend
+          description: |-
+            Whether a scaled sequence extends its values past MAXVALUE (SCALE EXTEND).
+             Oracle specific field.
+        session:
+          type: boolean
+          title: session
+          description: |-
+            Whether the sequence belongs to a session rather than to the schema
+             (SESSION). Oracle specific field.
+        sharded:
+          type: boolean
+          title: sharded
+          description: Whether the sequence is sharded (SHARD). Oracle specific field.
+        unlogged:
+          type: boolean
+          title: unlogged
+          description: Whether the sequence is UNLOGGED. PostgreSQL specific field.
       title: SequenceMetadata
       additionalProperties: false
     bytebase.v1.ServiceAccount:
@@ -22330,6 +23287,13 @@ components:
             - $ref: '#/components/schemas/bytebase.v1.DimensionalConfig'
           title: dimensional
           description: Dimensional configuration
+        engineSpecific:
+          type: object
+          title: engine_specific
+          additionalProperties:
+            type: string
+            title: value
+          description: Database-specific parameters as key-value pairs.
       title: SpatialIndexConfig
       additionalProperties: false
       description: SpatialIndexConfig defines the spatial index configuration for spatial databases.
@@ -22757,6 +23721,78 @@ components:
         - OK
         - FAILED
       description: SyncStatus is the status of the database sync operation.
+    bytebase.v1.SynonymMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a synonym.
+        targetSchema:
+          type: string
+          title: target_schema
+          description: The target_schema is the schema of the object a synonym stands for.
+        targetName:
+          type: string
+          title: target_name
+          description: The target_name is the name of the object a synonym stands for.
+        targetDbLink:
+          type: string
+          title: target_db_link
+          description: |-
+            The target_db_link is the database link through which the object is
+             reached. Oracle specific field.
+        targetDatabase:
+          type: string
+          title: target_database
+          description: |-
+            The target_database is the database the object is in. SQL Server specific
+             field.
+        targetServer:
+          type: string
+          title: target_server
+          description: |-
+            The target_server is the linked server the object is on. SQL Server
+             specific field.
+      title: SynonymMetadata
+      additionalProperties: false
+      description: SynonymMetadata is the metadata for a synonym.
+    bytebase.v1.SystemTimeMetadata:
+      type: object
+      properties:
+        startColumn:
+          type: string
+          title: start_column
+          description: The period's start column, which the server generates AS ROW START.
+        endColumn:
+          type: string
+          title: end_column
+          description: The period's end column, which the server generates AS ROW END.
+        systemVersioning:
+          type: boolean
+          title: system_versioning
+          description: |-
+            Whether SYSTEM_VERSIONING is ON. The history fields are empty when it is
+             OFF.
+        historySchema:
+          type: string
+          title: history_schema
+          description: The schema of the history table.
+        historyTable:
+          type: string
+          title: history_table
+          description: The name of the history table.
+        historyRetentionPeriod:
+          type: string
+          title: history_retention_period
+          description: |-
+            The HISTORY_RETENTION_PERIOD as "<number> <unit>" with the unit DAY, WEEK,
+             MONTH or YEAR. Empty for INFINITE.
+      title: SystemTimeMetadata
+      additionalProperties: false
+      description: |-
+        SystemTimeMetadata is a SQL Server table's PERIOD FOR SYSTEM_TIME and its
+         SYSTEM_VERSIONING. The history table is a table of its own.
     bytebase.v1.TableCatalog:
       type: object
       anyOf:
@@ -22922,6 +23958,162 @@ components:
           description: |-
             https://docs.pingcap.com/tidb/stable/clustered-indexes/#clustered-indexes
              CLUSTERED or NONCLUSTERED.
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.RuleMetadata'
+          title: rules
+          description: The rules is the list of rules on a table. PostgreSQL specific field.
+        excludeConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ExcludeConstraintMetadata'
+          title: exclude_constraints
+          description: |-
+            The exclude_constraints is the list of EXCLUDE constraints in a table.
+             PostgreSQL specific field.
+        columnGroups:
+          type: string
+          title: column_groups
+          description: |-
+            The column_groups is the WITH COLUMN GROUP (...) specification, e.g.
+             "all columns, each column". OceanBase specific field.
+        globalTemporary:
+          type: boolean
+          title: global_temporary
+          description: Whether the table is a GLOBAL TEMPORARY table. TiDB specific field.
+        onCommit:
+          type: string
+          title: on_commit
+          description: |-
+            The on_commit is the ON COMMIT clause of a global temporary table, e.g.
+             "DELETE ROWS". TiDB specific field.
+        placementPolicy:
+          type: string
+          title: placement_policy
+          description: |-
+            The placement_policy is the name of the table's PLACEMENT POLICY. TiDB
+             specific field.
+        ttlColumn:
+          type: string
+          title: ttl_column
+          description: The ttl_column is the column of the table's TTL clause. TiDB specific field.
+        ttlInterval:
+          type: string
+          title: ttl_interval
+          description: |-
+            The ttl_interval is the interval of the table's TTL clause. TiDB specific
+             field.
+        ttlEnabled:
+          type: boolean
+          title: ttl_enabled
+          description: Whether TTL jobs run on the table (TTL_ENABLE). TiDB specific field.
+        ttlJobInterval:
+          type: string
+          title: ttl_job_interval
+          description: The ttl_job_interval is the table's TTL_JOB_INTERVAL. TiDB specific field.
+        autoIdCache:
+          type: string
+          title: auto_id_cache
+          format: int64
+          description: The auto_id_cache is the table's AUTO_ID_CACHE. TiDB specific field.
+        preSplitRegions:
+          type: integer
+          title: pre_split_regions
+          format: int32
+          description: The pre_split_regions is the table's PRE_SPLIT_REGIONS. TiDB specific field.
+        tiflashReplicaCount:
+          type: integer
+          title: tiflash_replica_count
+          format: int32
+          description: |-
+            The tiflash_replica_count is the number of TiFlash replicas of the table.
+             TiDB specific field.
+        tiflashLocationLabels:
+          type: array
+          items:
+            type: string
+          title: tiflash_location_labels
+          description: |-
+            The tiflash_location_labels is the LOCATION LABELS of the table's TiFlash
+             replicas. TiDB specific field.
+        tablespace:
+          type: string
+          title: tablespace
+          description: The tablespace is the tablespace of a table.
+        hasMaterializedViewLog:
+          type:
+            - boolean
+            - "null"
+          title: has_materialized_view_log
+          description: |-
+            Whether the table has a materialized view log. Unset when the engine does
+             not report it. OceanBase specific field.
+        unlogged:
+          type: boolean
+          title: unlogged
+          description: Whether the table is UNLOGGED. PostgreSQL specific field.
+        rowLevelSecurity:
+          type: boolean
+          title: row_level_security
+          description: Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+        forceRowLevelSecurity:
+          type: boolean
+          title: force_row_level_security
+          description: Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+        policies:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PolicyMetadata'
+          title: policies
+          description: The row-level security policies on the table. PostgreSQL specific field.
+        applicationPeriod:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PeriodMetadata'
+          title: application_period
+          description: |-
+            The application-time period of the table, PERIOD FOR name (start, end).
+             MariaDB specific field.
+        systemTime:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.SystemTimeMetadata'
+          title: system_time
+          description: |-
+            The table's PERIOD FOR SYSTEM_TIME and system versioning. Unset for a
+             table without the period. SQL Server specific field.
+        dataCompression:
+          type: string
+          title: data_compression
+          description: |-
+            The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a
+             table with a clustered index, which states its own. SQL Server specific
+             field.
+        storageParameters:
+          type: array
+          items:
+            type: string
+          title: storage_parameters
+          description: |-
+            The storage_parameters are the table's storage parameters, each
+             "name=value", followed by its TOAST table's named "toast.name".
+             PostgreSQL specific field.
+        columnFamilies:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ColumnFamilyMetadata'
+          title: column_families
+          description: |-
+            The column_families are the table's column families, in the order the
+             table states them. Empty for a table with one family named primary.
+             CockroachDB specific field.
+        inherits:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.DependencyTable'
+          title: inherits
+          description: |-
+            The inherits is the list of tables a table inherits from with INHERITS,
+             in the order the table names them. PostgreSQL specific field.
       title: TableMetadata
       additionalProperties: false
       description: TableMetadata is the metadata for tables.
@@ -22987,6 +24179,74 @@ components:
           items:
             $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
           title: check_constraints
+        excludeConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ExcludeConstraintMetadata'
+          title: exclude_constraints
+        schema:
+          type: string
+          title: schema
+          description: |-
+            The schema is the schema a partition lives in, empty when the engine keeps
+             every partition in its table's schema.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a partition.
+        splitSize:
+          type: string
+          title: split_size
+          description: |-
+            The split_size is the SIZE ('...') of an OceanBase RANGE partition, e.g.
+             "2048MB".
+        autoSize:
+          type: string
+          title: auto_size
+          description: |-
+            The auto_size is the size of OceanBase PARTITION SIZE <size> PARTITIONS
+             AUTO.
+        algorithm:
+          type: integer
+          title: algorithm
+          format: int32
+          description: |-
+            The algorithm is the KEY or LINEAR KEY partitioning algorithm, 1 or 2; 0
+             when unspecified.
+        intervalClause:
+          type: string
+          title: interval_clause
+          description: |-
+            The interval_clause is the unexpanded TiDB RANGE INTERVAL (...) FIRST ...
+             LAST ... clause.
+        templateSubpartitions:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.TablePartitionMetadata'
+          title: template_subpartitions
+          description: |-
+            The template_subpartitions is the OceanBase SUBPARTITION TEMPLATE. It is
+             set on the first partition of a table that keeps an explicit template.
+        tablespace:
+          type:
+            - string
+            - "null"
+          title: tablespace
+          description: The tablespace is the tablespace a partition is explicitly assigned to.
+        storageParameters:
+          type: array
+          items:
+            type: string
+          title: storage_parameters
+          description: |-
+            The storage_parameters are the partition's storage parameters, as a
+             table's. PostgreSQL specific field.
+        placementPolicy:
+          type: string
+          title: placement_policy
+          description: |-
+            The placement_policy is the name of the partition's PLACEMENT POLICY,
+             empty when the partition follows its table's. TiDB specific field.
       title: TablePartitionMetadata
       additionalProperties: false
       description: TablePartitionMetadata is the metadata for table partitions.
@@ -23003,6 +24263,7 @@ components:
         - LINEAR_HASH
         - KEY
         - LINEAR_KEY
+        - SYSTEM_TIME
       description: |-
         Type is the type of a table partition, some database engines may not
          support all types. Only avilable for the following database engines now:
@@ -24112,6 +25373,10 @@ components:
           type: boolean
           title: skip_dump
           description: Whether to skip this trigger during schema dump operations.
+        disabled:
+          type: boolean
+          title: disabled
+          description: Whether the trigger is disabled and does not fire.
       title: TriggerMetadata
       additionalProperties: false
     bytebase.v1.UndeleteInstanceRequest:
@@ -24900,6 +26165,54 @@ components:
           description: source means where the user comes from. For now we support Entra ID SCIM sync, so the source could be Entra ID.
       title: Profile
       additionalProperties: false
+    bytebase.v1.UserDefinedTypeMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a type.
+        baseType:
+          type: string
+          title: base_type
+          description: |-
+            The base_type is the system type an alias type is over, with its length,
+             precision or scale, such as "varchar(20)".
+        nullable:
+          type: boolean
+          title: nullable
+          description: |-
+            Whether an alias type allows NULL. A column of the type that states
+             neither NULL nor NOT NULL takes it.
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ColumnMetadata'
+          title: columns
+          description: |-
+            The columns is the ordered list of a table type's columns. Their
+             defaults have no names.
+        indexes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.IndexMetadata'
+          title: indexes
+          description: |-
+            The indexes is the list of a table type's indexes, its primary key and
+             unique constraints among them, which have no names.
+        checkConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
+          title: check_constraints
+          description: |-
+            The check_constraints is the list of a table type's check constraints,
+             which have no names.
+      title: UserDefinedTypeMetadata
+      additionalProperties: false
+      description: |-
+        UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:
+         an alias type over a system type, or a table type, which has columns.
     bytebase.v1.VCSType:
       type: string
       title: VCSType
@@ -24994,6 +26307,32 @@ components:
         skipDump:
           type: boolean
           title: skip_dump
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.RuleMetadata'
+          title: rules
+          description: The rules is the list of rules on a view. PostgreSQL specific field.
+        algorithm:
+          type: string
+          title: algorithm
+          description: 'The algorithm is the view''s ALGORITHM: UNDEFINED, MERGE, or TEMPTABLE.'
+        sqlSecurity:
+          type: string
+          title: sql_security
+          description: 'The sql_security is the view''s SQL SECURITY: DEFINER or INVOKER.'
+        checkOption:
+          type: string
+          title: check_option
+          description: |-
+            The check_option is the view's WITH CHECK OPTION: LOCAL, CASCADED, or
+             empty.
+        indexes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.IndexMetadata'
+          title: indexes
+          description: The indexes is the list of indexes on a view. SQL Server specific field.
       title: ViewMetadata
       additionalProperties: false
       description: ViewMetadata is the metadata for views.
@@ -26087,15 +27426,10 @@ components:
       enum:
         - NULL_VALUE
       description: |-
-        Represents a JSON `null`.
+        `NullValue` is a singleton enumeration to represent the null value for the
+         `Value` type union.
 
-         `NullValue` is a sentinel, using an enum with only one value to represent
-         the null value for the `Value` type union.
-
-         A field of type `NullValue` with any value other than `0` is considered
-         invalid. Most ProtoJSON serializers will emit a `Value` with a `null_value`
-         set as a JSON `null` regardless of the integer value, and so will round trip
-         to a `0` value.
+         The JSON representation for `NullValue` is JSON `null`.
     google.protobuf.Struct:
       type: object
       additionalProperties:

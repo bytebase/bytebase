@@ -139,6 +139,11 @@ option on its response field.
   uses and record only policy refusals, so their rows are `WARNING` too. The
   writer they share stamps it, so a third door cannot answer `INFO` for a
   refusal the gate calls `WARNING`.
+- A confirmed MCP tool refuses on the ceiling in place of asking the user
+  (BYT-10623). The gate would refuse the same write, so the record is the
+  gate's: one `WARNING` line under the workspace, streamed and not stored, with
+  the same caller, method and resource. The line carries no request, which the
+  tool has not sent. An unreadable ceiling is an outage and leaves no line.
 - The validate-only rule stays: a validate-only call is skipped only when it
   succeeded.
 - A failed login is a stored row today; a refused call is a new line in the

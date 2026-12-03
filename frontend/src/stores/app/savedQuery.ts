@@ -34,6 +34,10 @@ export const createSavedQuerySlice: AppSliceCreator<SavedQuerySlice> = (
   set,
   get
 ) => {
+  const requestConsumers = new WeakMap<
+    Promise<SavedQuery | undefined>,
+    Set<() => boolean>
+  >();
   const setCacheEntry = (savedQuery: SavedQuery, view: SavedQueryView) => {
     const uid = extractSavedQueryID(savedQuery.name);
     if (uid === String(UNKNOWN_ID)) return;
@@ -107,7 +111,12 @@ export const createSavedQuerySlice: AppSliceCreator<SavedQuerySlice> = (
       return byKey[cacheKey(uid, view)];
     },
 
-    getOrFetchSavedQueryByName: async (name, silent = false) => {
+    getOrFetchSavedQueryByName: async (
+      name,
+      silent = false,
+      isCurrent = () => true
+    ) => {
+      if (!isCurrent()) return undefined;
       const uid = extractSavedQueryID(name);
       if (uid.startsWith("-") || !uid) return undefined;
 
@@ -115,7 +124,16 @@ export const createSavedQuerySlice: AppSliceCreator<SavedQuerySlice> = (
       if (cached) return cached;
 
       const pending = get().savedQueryRequests[uid];
-      if (pending) return pending;
+      if (pending) {
+        requestConsumers.get(pending)?.add(isCurrent);
+        const response = await pending;
+        return isCurrent() ? response : undefined;
+      }
+
+      // Shared reads still hydrate while any of their consumers needs them.
+      const consumers = new Set([isCurrent]);
+      const hasCurrentConsumer = () =>
+        [...consumers].some((current) => current());
 
       const promise = (async () => {
         try {
@@ -128,8 +146,9 @@ export const createSavedQuerySlice: AppSliceCreator<SavedQuerySlice> = (
               ),
             }
           );
+          if (!hasCurrentConsumer()) return undefined;
           await hydrateRelatedResources([response]);
-          setCacheEntry(response, "FULL");
+          if (!hasCurrentConsumer()) return undefined;
           // Somebody else's saved query: resolve the caller's grant level
           // before returning, because the readable/writable predicates are
           // synchronous and run as soon as this resolves. Own saved queries
@@ -138,10 +157,13 @@ export const createSavedQuerySlice: AppSliceCreator<SavedQuerySlice> = (
           if (me && response.creator !== `users/${me}`) {
             await get().fetchSavedQueryLevel(response);
           }
+          if (!hasCurrentConsumer()) return undefined;
+          setCacheEntry(response, "FULL");
           return response;
         } catch {
           return undefined;
         } finally {
+          consumers.clear();
           set((s) => {
             const { [uid]: _removed, ...savedQueryRequests } =
               s.savedQueryRequests;
@@ -150,10 +172,12 @@ export const createSavedQuerySlice: AppSliceCreator<SavedQuerySlice> = (
         }
       })();
 
+      requestConsumers.set(promise, consumers);
       set((s) => ({
         savedQueryRequests: { ...s.savedQueryRequests, [uid]: promise },
       }));
-      return promise;
+      const response = await promise;
+      return isCurrent() ? response : undefined;
     },
 
     fetchSavedQueryList: async (parent, filter, params = {}) => {

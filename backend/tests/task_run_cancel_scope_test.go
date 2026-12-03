@@ -32,31 +32,14 @@ func TestBatchCancelTaskRuns_RejectsTaskRunFromAnotherStage(t *testing.T) {
 	testEnvironment, err := ctl.getEnvironment(ctx, "test")
 	a.NoError(err)
 
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "testInstanceCancelScope",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := createPgInstance(ctx, t, ctl, "instance")
 
 	// One database per environment, so the rollout gets a test stage and a prod stage.
 	const prodDatabase, testDatabase = "cancelScopeProdDb", "cancelScopeTestDb"
 	a.NoError(ctl.createDatabase(ctx, ctl.project, instance, nil /* environment */, prodDatabase, ""))
 	a.NoError(ctl.createDatabase(ctx, ctl.project, instance, testEnvironment, testDatabase, ""))
 
-	sheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte("SELECT 1;")},
-	}))
-	a.NoError(err)
+	sheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("SELECT 1;"))
 
 	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
@@ -68,7 +51,7 @@ func TestBatchCancelTaskRuns_RejectsTaskRunFromAnotherStage(t *testing.T) {
 						fmt.Sprintf("%s/databases/%s", instance.Name, testDatabase),
 						fmt.Sprintf("%s/databases/%s", instance.Name, prodDatabase),
 					},
-					Sheet: sheetResp.Msg.Name,
+					Sheet: sheet,
 				},
 			},
 		}}},

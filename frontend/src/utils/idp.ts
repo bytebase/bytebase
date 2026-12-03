@@ -1,4 +1,3 @@
-import type { OAuth2IdentityProviderConfig } from "@/types/proto-es/v1/idp_service_pb";
 import { IdentityProviderType } from "@/types/proto-es/v1/idp_service_pb";
 
 export const identityProviderTypeToString = (
@@ -14,11 +13,3 @@ export const identityProviderTypeToString = (
     throw new Error(`identity provider type ${type} not found`);
   }
 };
-
-export interface OAuth2IdentityProviderTemplate {
-  title: string;
-  name: string;
-  domain: string;
-  type: IdentityProviderType.OAUTH2;
-  config: OAuth2IdentityProviderConfig;
-}

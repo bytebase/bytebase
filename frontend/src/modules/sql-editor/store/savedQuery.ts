@@ -26,16 +26,19 @@ export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
     }
   },
 
-  maybeSwitchProject: async (projectName) => {
+  maybeSwitchProject: async (projectName, isCurrent) => {
     const editorStore = getSQLEditorEditorState();
-
-    editorStore.setProjectContextReady(false);
+    const canSwitch = isCurrent ?? (() => true);
+    if (!canSwitch()) return;
+    // A guarded picker prepares a destination without invalidating the
+    // current editor context if the member cancels or changes tabs.
+    if (!isCurrent) editorStore.setProjectContextReady(false);
     try {
       if (!isValidProjectName(projectName)) {
         return;
       }
       const project = await useAppStore.getState().fetchProject(projectName);
-      if (!project) {
+      if (!project || !canSwitch()) {
         return;
       }
       // Fetch IAM policy so `hasProjectPermissionV2` sees the bindings.
@@ -43,7 +46,8 @@ export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
         .getState()
         .loadProjectIamPolicy(project.name)
         .catch(() => undefined);
-      editorStore.setProject(project.name);
+      if (!canSwitch()) return;
+      editorStore.setProject(project.name, { ready: !isCurrent });
       await sqlEditorEvents.emit("project-context-ready", {
         project: project.name,
       });
@@ -51,7 +55,9 @@ export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
     } catch {
       // ignore
     } finally {
-      getSQLEditorEditorState().setProjectContextReady(true);
+      if (!isCurrent) {
+        getSQLEditorEditorState().setProjectContextReady(true);
+      }
     }
   },
 
@@ -190,4 +196,3 @@ export const createSavedQuerySaveSlice: SQLEditorSliceCreator<
 
 // Re-export the SavedQuery proto type so callers don't have to plumb the
 // proto path themselves.
-export type { SavedQuery } from "@/types/proto-es/v1/saved_query_service_pb";

@@ -94,22 +94,45 @@ const history = (name: string) => ({
   createTime: undefined,
 });
 
+const deferredPage = () => {
+  type Page = {
+    queryHistories: ReturnType<typeof history>[];
+    nextPageToken: string;
+  };
+  let resolve!: (page: Page) => void;
+  const promise = new Promise<Page>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+};
+
 beforeEach(() => {
   searchQueryHistoriesMock.mockReset();
 });
 
 describe("getQueryHistoryCacheKey", () => {
-  test("composes project + database when both are valid", () => {
+  test("composes project, database, and statement as a structured tuple", () => {
     expect(
       getQueryHistoryCacheKey({
         project: "projects/p1",
         database: "instances/i/databases/d",
       })
-    ).toBe("projects/p1.instances/i/databases/d");
+    ).toBe('["projects/p1","instances/i/databases/d",""]');
   });
 
   test("omits invalid resource segments", () => {
-    expect(getQueryHistoryCacheKey({ project: "p1", database: "" })).toBe("");
+    expect(getQueryHistoryCacheKey({ project: "p1", database: "" })).toBe(
+      '[null,null,""]'
+    );
+  });
+
+  test("normalizes whitespace while retaining statement case", () => {
+    expect(
+      getQueryHistoryCacheKey({ ...filter, statement: " \tSELECT\r\n id  " })
+    ).toBe(getQueryHistoryCacheKey({ ...filter, statement: "SELECT id" }));
+    expect(
+      getQueryHistoryCacheKey({ ...filter, statement: "SELECT id" })
+    ).not.toBe(getQueryHistoryCacheKey({ ...filter, statement: "select id" }));
   });
 });
 
@@ -144,6 +167,133 @@ describe("queryHistory slice — request parent scoping", () => {
 });
 
 describe("queryHistory slice — fetchQueryHistoryList", () => {
+  test("isolates out-of-order statement responses and their Load more cursors", async () => {
+    const store = makeStore();
+    const filterA = { ...filter, statement: "SELECT account_id" };
+    const filterB = { ...filter, statement: "SELECT order_id" };
+    const pageA = deferredPage();
+    const pageB = deferredPage();
+    searchQueryHistoriesMock
+      .mockReturnValueOnce(pageA.promise)
+      .mockReturnValueOnce(pageB.promise);
+
+    const requestA = store.getState().fetchQueryHistoryList(filterA);
+    const requestB = store.getState().fetchQueryHistoryList(filterB);
+    pageB.resolve({ queryHistories: [history("b1")], nextPageToken: "b-next" });
+    await requestB;
+    pageA.resolve({ queryHistories: [history("a1")], nextPageToken: "a-next" });
+    await requestA;
+
+    expect(selectQueryHistoryEntry(filterA)(store.getState())).toEqual({
+      queryHistories: [history("a1")],
+      nextPageToken: "a-next",
+    });
+    expect(selectQueryHistoryEntry(filterB)(store.getState())).toEqual({
+      queryHistories: [history("b1")],
+      nextPageToken: "b-next",
+    });
+
+    searchQueryHistoriesMock.mockResolvedValueOnce({
+      queryHistories: [history("b2")],
+      nextPageToken: "b-last",
+    });
+    await store.getState().fetchQueryHistoryList(filterB);
+    expect(searchQueryHistoriesMock.mock.lastCall?.[0]).toMatchObject({
+      pageToken: "b-next",
+      filter: expect.stringContaining('statement.contains("SELECT order_id")'),
+    });
+    expect(selectQueryHistoryEntry(filterB)(store.getState())).toEqual({
+      queryHistories: [history("b1"), history("b2")],
+      nextPageToken: "b-last",
+    });
+    expect(selectQueryHistoryEntry(filterA)(store.getState())).toEqual({
+      queryHistories: [history("a1")],
+      nextPageToken: "a-next",
+    });
+  });
+
+  test("a search completing after clear cannot replace unfiltered rows or cursor", async () => {
+    const store = makeStore();
+    const searchFilter = { ...filter, statement: "SELECT account_id" };
+    const pendingSearch = deferredPage();
+    searchQueryHistoriesMock.mockResolvedValueOnce({
+      queryHistories: [history("recent")],
+      nextPageToken: "recent-next",
+    });
+    await store.getState().fetchQueryHistoryList(filter);
+
+    searchQueryHistoriesMock.mockReturnValueOnce(pendingSearch.promise);
+    const request = store.getState().fetchQueryHistoryList(searchFilter);
+    store.getState().resetPageToken(filter);
+    searchQueryHistoriesMock.mockResolvedValueOnce({
+      queryHistories: [history("cleared")],
+      nextPageToken: "cleared-next",
+    });
+    await store.getState().fetchQueryHistoryList(filter);
+    pendingSearch.resolve({
+      queryHistories: [history("search")],
+      nextPageToken: "search-next",
+    });
+    await request;
+
+    expect(selectQueryHistoryEntry(filter)(store.getState())).toEqual({
+      queryHistories: [history("cleared")],
+      nextPageToken: "cleared-next",
+    });
+    searchQueryHistoriesMock.mockResolvedValueOnce({
+      queryHistories: [history("older")],
+      nextPageToken: "",
+    });
+    await store.getState().fetchQueryHistoryList(filter);
+    expect(searchQueryHistoriesMock.mock.lastCall?.[0]).toMatchObject({
+      pageToken: "cleared-next",
+    });
+    expect(
+      selectQueryHistoryEntry(filter)(store.getState()).queryHistories
+    ).toEqual([history("cleared"), history("older")]);
+    expect(selectQueryHistoryEntry(searchFilter)(store.getState())).toEqual({
+      queryHistories: [history("search")],
+      nextPageToken: "search-next",
+    });
+  });
+
+  test("separates resource tuples whose delimiter-joined keys collide", async () => {
+    const scopeA = {
+      project: "projects/p1",
+      database: "instances/i/databases/d.part",
+      statement: "tail",
+    };
+    const scopeB = {
+      project: "projects/p1",
+      database: "instances/i/databases/d",
+      statement: "part.tail",
+    };
+    expect([scopeA.project, scopeA.database, scopeA.statement].join(".")).toBe(
+      [scopeB.project, scopeB.database, scopeB.statement].join(".")
+    );
+    const store = makeStore();
+    searchQueryHistoriesMock
+      .mockResolvedValueOnce({
+        queryHistories: [history("a")],
+        nextPageToken: "a-next",
+      })
+      .mockResolvedValueOnce({
+        queryHistories: [history("b")],
+        nextPageToken: "b-next",
+      });
+    await store.getState().fetchQueryHistoryList(scopeA);
+    await store.getState().fetchQueryHistoryList(scopeB);
+    store.getState().resetPageToken(scopeA);
+
+    expect(selectQueryHistoryEntry(scopeA)(store.getState())).toEqual({
+      queryHistories: [],
+    });
+    expect(selectQueryHistoryEntry(scopeB)(store.getState())).toEqual({
+      queryHistories: [history("b")],
+      nextPageToken: "b-next",
+    });
+  });
+
   test("replaces the list on first page (no pageToken)", async () => {
     searchQueryHistoriesMock.mockResolvedValue({
       queryHistories: [history("a"), history("b")],
@@ -178,6 +328,37 @@ describe("queryHistory slice — fetchQueryHistoryList", () => {
 });
 
 describe("queryHistory slice — mergeLatest", () => {
+  test("unfiltered refresh preserves filtered rows and each entry's cursor", async () => {
+    const store = makeStore();
+    const searchFilter = { ...filter, statement: "SELECT account_id" };
+    searchQueryHistoriesMock
+      .mockResolvedValueOnce({
+        queryHistories: [history("recent")],
+        nextPageToken: "recent-next",
+      })
+      .mockResolvedValueOnce({
+        queryHistories: [history("match")],
+        nextPageToken: "match-next",
+      })
+      .mockResolvedValueOnce({
+        queryHistories: [history("new"), history("recent")],
+        nextPageToken: "new-next",
+      });
+
+    await store.getState().fetchQueryHistoryList(filter);
+    await store.getState().fetchQueryHistoryList(searchFilter);
+    await store.getState().mergeLatest(filter);
+
+    expect(selectQueryHistoryEntry(filter)(store.getState())).toEqual({
+      queryHistories: [history("new"), history("recent")],
+      nextPageToken: "recent-next",
+    });
+    expect(selectQueryHistoryEntry(searchFilter)(store.getState())).toEqual({
+      queryHistories: [history("match")],
+      nextPageToken: "match-next",
+    });
+  });
+
   test("prepends fresh entries and preserves the existing nextPageToken", async () => {
     // Seed page 1.
     searchQueryHistoriesMock.mockResolvedValueOnce({

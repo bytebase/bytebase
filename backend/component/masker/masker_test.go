@@ -1,10 +1,14 @@
 package masker
 
 import (
+	"crypto/md5"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -400,4 +404,22 @@ func TestInnerOuterMask(t *testing.T) {
 		got := tc.masker.Mask(tc.input)
 		a.Equal(tc.want, got)
 	}
+}
+
+func TestMD5MaskHashesTimestamps(t *testing.T) {
+	instant := time.Date(2024, 1, 2, 3, 4, 5, 123000000, time.UTC)
+	md5Of := func(s string) string { return fmt.Sprintf("%x", md5.Sum([]byte(s+"salt"))) }
+	masker := NewMD5Masker("salt")
+
+	got := masker.Mask(&MaskData{Data: &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampValue{TimestampValue: &v1pb.RowValue_Timestamp{
+		GoogleTimestamp: timestamppb.New(instant),
+	}}}})
+	require.Equal(t, md5Of("2024-01-02 03:04:05.123000"), got.GetStringValue())
+
+	got = masker.Mask(&MaskData{Data: &v1pb.RowValue{Kind: &v1pb.RowValue_TimestampTzValue{TimestampTzValue: &v1pb.RowValue_TimestampTZ{
+		GoogleTimestamp: timestamppb.New(instant),
+		Zone:            "IST",
+		Offset:          19800,
+	}}}})
+	require.Equal(t, md5Of("2024-01-02T08:34:05.123+05:30"), got.GetStringValue())
 }

@@ -20,13 +20,9 @@ import (
 // LoadAWSConfig loads the AWS SDK configuration for config and applies role
 // assumption when the data source specifies a role ARN.
 func LoadAWSConfig(ctx context.Context, config db.ConnectionConfig) (aws.Config, error) {
-	return loadAWSConfig(ctx, config, "failed to load AWS config")
-}
-
-func loadAWSConfig(ctx context.Context, config db.ConnectionConfig, wrapMsg string) (aws.Config, error) {
 	awsConfig, err := getAWSConnectionConfig(ctx, config)
 	if err != nil {
-		return aws.Config{}, errors.Wrap(err, wrapMsg)
+		return aws.Config{}, errors.Wrap(err, "failed to load AWS config")
 	}
 	if err := assumeRoleIfNeeded(ctx, &awsConfig, config.ConnectionContext, config.DataSource.GetAwsCredential()); err != nil {
 		return aws.Config{}, err
@@ -37,7 +33,7 @@ func loadAWSConfig(ctx context.Context, config db.ConnectionConfig, wrapMsg stri
 // RDSAuthToken builds an AWS RDS IAM authentication token for config.
 func RDSAuthToken(ctx context.Context, config db.ConnectionConfig) (string, error) {
 	ds := config.DataSource
-	awsConfig, err := loadAWSConfig(ctx, config, "load aws config failed")
+	awsConfig, err := LoadAWSConfig(ctx, config)
 	if err != nil {
 		return "", err
 	}
@@ -118,14 +114,7 @@ func generateSessionName(instanceID string) string {
 		sanitizedID = sanitizedID[len(sanitizedID)-maxInstanceIDLength:]
 	}
 
-	sessionName := fmt.Sprintf("bytebase-%s-%s", sanitizedID, timestamp)
-
-	// Final safety check (should never happen with our math above)
-	if len(sessionName) > 64 {
-		sessionName = sessionName[:64]
-	}
-
-	return sessionName
+	return fmt.Sprintf("bytebase-%s-%s", sanitizedID, timestamp)
 }
 
 // handleAssumeRoleError provides context-specific error messages for role assumption failures.

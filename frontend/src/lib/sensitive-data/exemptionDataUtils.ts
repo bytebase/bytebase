@@ -195,8 +195,6 @@ export function generateGrantTitle(grant: ExemptionGrant): string {
 
 export function buildMemberSummary(grants: ExemptionGrant[]): {
   databaseNames: string[];
-  neverExpires: boolean;
-  nearestExpiration: number | undefined;
 } {
   const databaseNames = [
     ...new Set(
@@ -212,14 +210,8 @@ export function buildMemberSummary(grants: ExemptionGrant[]): {
   if (grants.some((grant) => grant.databaseResources?.length === 0)) {
     databaseNames.push("");
   }
-  const expiringGrants = grants.filter((g) => g.expirationTimestamp);
   return {
     databaseNames,
-    neverExpires: grants.some((g) => !g.expirationTimestamp),
-    nearestExpiration:
-      expiringGrants.length > 0
-        ? Math.min(...expiringGrants.map((g) => g.expirationTimestamp!))
-        : undefined,
   };
 }
 

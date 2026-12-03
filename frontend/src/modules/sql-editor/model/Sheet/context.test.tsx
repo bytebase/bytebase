@@ -2,6 +2,8 @@ import { create } from "@bufbuild/protobuf";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { SQLEditorTab } from "@/types";
+import { DatabaseSchema$, type Database } from "@/types/proto-es/v1/database_service_pb";
 import {
   SavedQuerySchema,
   type SavedQuery,
@@ -12,7 +14,7 @@ import {
 } from "@/utils";
 
 type AppState = {
-  currentUser: { email: string; workspace: string };
+  currentUser: { name: string; email: string; workspace: string };
   savedQueriesByKey: Record<string, SavedQuery>;
   isSaaSMode: () => boolean;
   getSavedQueryByName: (name: string) => SavedQuery | undefined;
@@ -22,11 +24,16 @@ type AppState = {
   updateSavedQueryStar: ReturnType<typeof vi.fn>;
   moveMySavedQueries: ReturnType<typeof vi.fn>;
   patchSavedQuery: ReturnType<typeof vi.fn>;
+  getOrFetchSavedQueryByName: ReturnType<typeof vi.fn>;
+  getOrFetchDatabaseByName: ReturnType<typeof vi.fn>;
+  notify: ReturnType<typeof vi.fn>;
 };
 
 const mocks = vi.hoisted(() => {
   let appState: AppState;
   const isSavedQueryWritableV1 = vi.fn();
+  const isSavedQueryReadableV1 = vi.fn();
+  const editorState = { project: "projects/proj1" };
   const appSubscribers = new Set<(state: AppState, prev: AppState) => void>();
   const keyForSavedQuery = (name: string) => `${name.split("/").pop()}:FULL`;
 
@@ -55,10 +62,13 @@ const mocks = vi.hoisted(() => {
   return {
     getAppState: () => appState,
     isSavedQueryWritableV1,
+    isSavedQueryReadableV1,
+    editorState,
     resetAppState: () => {
       appSubscribers.clear();
       appState = {
         currentUser: {
+          name: "users/creator@example.com",
           email: "creator@example.com",
           workspace: "workspaces/default",
         },
@@ -81,6 +91,9 @@ const mocks = vi.hoisted(() => {
         moveMySavedQueries: vi.fn(async () => 0),
         patchSavedQuery: vi.fn(async () => undefined),
         patchSavedQueryFolderInCache: vi.fn(),
+        getOrFetchSavedQueryByName: vi.fn(),
+        getOrFetchDatabaseByName: vi.fn(),
+        notify: vi.fn(),
       };
     },
     addSavedQueries: setSavedQueries,
@@ -91,7 +104,11 @@ const mocks = vi.hoisted(() => {
         return () => appSubscribers.delete(subscriber);
       },
     },
-    getSQLEditorTabsState: vi.fn(() => ({
+    getSQLEditorTabsState: vi.fn((): {
+      currentTabId: string;
+      openTmpTabList: { id: string }[];
+      tabsById: Map<string, SQLEditorTab>;
+    } => ({
       currentTabId: "",
       openTmpTabList: [],
       tabsById: new Map(),
@@ -115,10 +132,11 @@ vi.mock("@/stores/app", () => ({
 vi.mock("@/utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils")>()),
   isSavedQueryWritableV1: mocks.isSavedQueryWritableV1,
+  isSavedQueryReadableV1: mocks.isSavedQueryReadableV1,
 }));
 
 vi.mock("@/modules/sql-editor/store/editor", () => ({
-  getSQLEditorEditorState: () => ({ project: "projects/proj1" }),
+  getSQLEditorEditorState: () => mocks.editorState,
   subscribeSQLEditorEditorState: mocks.subscribeSQLEditorEditorState,
   useSQLEditorEditorStore: vi.fn(),
 }));
@@ -1148,5 +1166,157 @@ describe("sheet context", () => {
       "projects/proj1",
       { sourceFolder: "old", targetFolder: "new" }
     );
+  });
+});
+
+describe("openSavedQueryByName", () => {
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  };
+
+  const savedQuery = () => create(SavedQuerySchema, {
+    name: "projects/proj1/savedQueries/one",
+    project: "projects/proj1",
+    creator: "users/creator@example.com",
+    title: "Saved query",
+    database: "instances/main/databases/orders",
+    content: new TextEncoder().encode("SELECT 1;"),
+  });
+
+  const createTabState = async () => {
+    const { defaultSQLEditorTab } = await import("@/utils");
+    const tabs = {
+      currentTabId: "",
+      openTmpTabList: [] as { id: string }[],
+      tabsById: new Map<string, SQLEditorTab>(),
+      setCurrentTabId(id: string) {
+        tabs.currentTabId = id;
+      },
+      updateTab(id: string, patch: Partial<SQLEditorTab>) {
+        const tab = tabs.tabsById.get(id);
+        if (tab) Object.assign(tab, patch);
+        return tab;
+      },
+      addTab(payload: Partial<SQLEditorTab>) {
+        const tab = { ...defaultSQLEditorTab(), ...payload };
+        tabs.tabsById.set(tab.id, tab);
+        tabs.openTmpTabList.push({ id: tab.id });
+        tabs.currentTabId = tab.id;
+        return tab;
+      },
+    };
+    mocks.getSQLEditorTabsState.mockReturnValue(tabs);
+    return tabs;
+  };
+
+  beforeEach(() => {
+    mocks.resetAppState();
+    mocks.editorState.project = "projects/proj1";
+    mocks.isSavedQueryReadableV1.mockReturnValue(true);
+    mocks.getAppState().getOrFetchSavedQueryByName.mockResolvedValue(savedQuery());
+    mocks.getAppState().getOrFetchDatabaseByName.mockResolvedValue(create(DatabaseSchema$, {
+      name: "instances/main/databases/orders",
+      project: "projects/proj1",
+    }));
+  });
+
+  afterEach(() => {
+    mocks.editorState.project = "projects/proj1";
+    vi.resetModules();
+  });
+
+  test("reactivates an existing dirty tab without replacing its SQL or connection", async () => {
+    const { openSavedQueryByName } = await import("./context");
+    const tabs = await createTabState();
+    const existing = tabs.addTab({
+      id: "existing",
+      savedQuery: savedQuery().name,
+      mode: "SAVED_QUERY",
+      status: "DIRTY",
+      statement: "SELECT 2;",
+      connection: { instance: "instances/other", database: "instances/other/databases/draft" },
+    });
+    tabs.currentTabId = "";
+
+    const result = await openSavedQueryByName({ savedQuery: savedQuery().name, forceNewTab: false });
+
+    expect(result).toBe(existing);
+    expect(tabs.currentTabId).toBe("existing");
+    expect(tabs.tabsById.size).toBe(1);
+    expect(existing.statement).toBe("SELECT 2;");
+    expect(existing.status).toBe("DIRTY");
+    expect(existing.connection).toEqual({ instance: "instances/other", database: "instances/other/databases/draft" });
+    expect(mocks.getAppState().getOrFetchDatabaseByName).not.toHaveBeenCalled();
+  });
+
+  test("opens a new saved-query tab with its statement and resolved connection", async () => {
+    const { openSavedQueryByName } = await import("./context");
+    const tabs = await createTabState();
+
+    const result = await openSavedQueryByName({ savedQuery: savedQuery().name, forceNewTab: false });
+
+    expect(tabs.tabsById.size).toBe(1);
+    expect(result?.statement).toBe("SELECT 1;");
+    expect(result?.status).toBe("CLEAN");
+    expect(result?.mode).toBe("SAVED_QUERY");
+    expect(result?.connection).toMatchObject({ instance: "instances/main", database: "instances/main/databases/orders" });
+    expect(tabs.currentTabId).toBe(result?.id);
+  });
+
+  test("rejects a saved query belonging to a different project", async () => {
+    const { openSavedQueryByName } = await import("./context");
+    const tabs = await createTabState();
+    mocks.getAppState().getOrFetchSavedQueryByName.mockResolvedValue(create(SavedQuerySchema, {
+      ...savedQuery(),
+      name: "projects/other/savedQueries/one",
+      project: "projects/other",
+    }));
+
+    const result = await openSavedQueryByName({ savedQuery: "projects/other/savedQueries/one", forceNewTab: false });
+
+    expect(result).toBeUndefined();
+    expect(tabs.tabsById.size).toBe(0);
+    expect(tabs.currentTabId).toBe("");
+  });
+
+  test.each(["project", "user", "workspace"] as const)("does not activate an existing tab after a %s switch during the saved-query read", async (changed) => {
+    const { openSavedQueryByName } = await import("./context");
+    const tabs = await createTabState();
+    const waiting = deferred<SavedQuery>();
+    mocks.getAppState().getOrFetchSavedQueryByName.mockReturnValue(waiting.promise);
+    tabs.addTab({ id: "existing", savedQuery: savedQuery().name, statement: "SELECT 2;", status: "DIRTY" });
+    tabs.currentTabId = "";
+
+    const opening = openSavedQueryByName({ savedQuery: savedQuery().name, forceNewTab: false });
+    if (changed === "project") mocks.editorState.project = "projects/other";
+    else if (changed === "user") mocks.getAppState().currentUser = { ...mocks.getAppState().currentUser, name: "users/other@example.com", email: "other@example.com" };
+    else mocks.getAppState().currentUser.workspace = "workspaces/other";
+    waiting.resolve(savedQuery());
+
+    expect(await opening).toBeUndefined();
+    expect(tabs.currentTabId).toBe("");
+    expect(tabs.tabsById.get("existing")?.statement).toBe("SELECT 2;");
+  });
+
+  test.each(["project", "user", "workspace"] as const)("does not create a tab after a %s switch during connection discovery", async (changed) => {
+    const { openSavedQueryByName } = await import("./context");
+    const tabs = await createTabState();
+    const waiting = deferred<Database>();
+    mocks.getAppState().getOrFetchDatabaseByName.mockReturnValue(waiting.promise);
+
+    const opening = openSavedQueryByName({ savedQuery: savedQuery().name, forceNewTab: false });
+    await vi.waitFor(() => expect(mocks.getAppState().getOrFetchDatabaseByName).toHaveBeenCalledOnce());
+    if (changed === "project") mocks.editorState.project = "projects/other";
+    else if (changed === "user") mocks.getAppState().currentUser = { ...mocks.getAppState().currentUser, name: "users/other@example.com", email: "other@example.com" };
+    else mocks.getAppState().currentUser.workspace = "workspaces/other";
+    waiting.resolve(create(DatabaseSchema$, { name: "instances/main/databases/orders", project: "projects/proj1" }));
+
+    expect(await opening).toBeUndefined();
+    expect(tabs.tabsById.size).toBe(0);
+    expect(tabs.currentTabId).toBe("");
   });
 });

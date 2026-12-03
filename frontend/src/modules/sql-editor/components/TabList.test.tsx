@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { SQLEditorTab } from "@/types/sqlEditor/tab";
 
@@ -25,7 +26,7 @@ const mocks = vi.hoisted(() => ({
     openTabList: SQLEditorTab[];
     setCurrentTabId?: (id: string) => void;
     closeTab?: (id: string) => void;
-    addTab?: () => void;
+    addTab?: () => SQLEditorTab;
   },
   closeTab: vi.fn(),
   setCurrentTabId: vi.fn(),
@@ -138,10 +139,6 @@ vi.mock("./TabContextMenu", () => ({
   TabContextMenu: () => <div data-testid="tab-context-menu" />,
 }));
 
-vi.mock("@/components/HeaderProfileMenuMount", () => ({
-  HeaderProfileMenuMount: () => <div data-testid="header-profile-menu" />,
-}));
-
 vi.mock("@/components/ui/alert-dialog", () => ({
   AlertDialog: ({
     open,
@@ -166,29 +163,6 @@ vi.mock("@/components/ui/alert-dialog", () => ({
   ),
   AlertDialogFooter: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
-  ),
-}));
-
-vi.mock("@/components/ui/button", () => ({
-  Button: ({
-    children,
-    onClick,
-    disabled,
-    "aria-label": ariaLabel,
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    disabled?: boolean;
-    "aria-label"?: string;
-  }) => (
-    <button
-      data-testid="button"
-      aria-label={ariaLabel}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      {children}
-    </button>
   ),
 }));
 
@@ -240,12 +214,114 @@ const setup = (tabs: SQLEditorTab[], currentTabId = tabs[0]?.id ?? "") => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  HTMLElement.prototype.scrollTo = vi.fn();
   mocks.useTranslation.mockReturnValue({ t: (key: string) => key });
   mocks.canCreateSavedQueryInProject.mockReturnValue(true);
   ({ TabList } = await import("./TabList"));
 });
 
 describe("TabList", () => {
+  test("allows workspace Home navigation without clearing the retained current query", () => {
+    const draft = makeTab("draft", { status: "DIRTY", statement: "SELECT 42;" });
+    setup([draft], draft.id);
+    const onGoHome = vi.fn();
+    const { container, render, unmount } = renderIntoContainer(
+      <TabList homeActive onGoHome={onGoHome} />
+    );
+    render();
+    const home = within(container).getByRole("button", { name: "common.home" });
+    expect(home.getAttribute("aria-pressed")).toBe("true");
+    expect(home.classList.contains("border-accent")).toBe(true);
+    act(() => home.click());
+    expect(onGoHome).toHaveBeenCalledOnce();
+    expect(mocks.setCurrentTabId).not.toHaveBeenCalled();
+    expect(mocks.tabState.currentTabId).toBe(draft.id);
+    expect(draft.statement).toBe("SELECT 42;");
+    unmount();
+  });
+
+  test("selects a retained query before notifying the route owner", () => {
+    const draft = makeTab("draft");
+    setup([draft], "");
+    const onSelectTab = vi.fn((tab: SQLEditorTab) => {
+      expect(mocks.setCurrentTabId).toHaveBeenLastCalledWith(tab.id);
+    });
+    const { container, render, unmount } = renderIntoContainer(
+      <TabList onSelectTab={onSelectTab} />
+    );
+    render();
+    act(() => container.querySelector<HTMLElement>("[data-tab-id='draft']")?.click());
+    expect(onSelectTab).toHaveBeenCalledWith(draft);
+    unmount();
+  });
+
+  test("aligns Home and Add with query tabs under one shared top inset", () => {
+    setup([makeTab("a")]);
+    const { container, render, unmount } = renderIntoContainer(<TabList />);
+    render();
+    const home = within(container).getByRole("button", { name: "common.home" });
+    const add = within(container).getByRole("button", { name: "common.add" });
+    const strip = container.querySelector(".bb-sql-editor-tab-list");
+    const queryRow = container.querySelector("[data-tab-id='a']")?.parentElement;
+    const scrollArea = queryRow?.parentElement;
+
+    expect(strip?.classList.contains("items-end")).toBe(true);
+    expect(strip?.classList.contains("pt-0.5")).toBe(true);
+    expect(queryRow?.classList.contains("pt-0.5")).toBe(false);
+    expect(scrollArea?.classList.contains("overflow-x-auto")).toBe(true);
+    expect(scrollArea?.contains(home)).toBe(false);
+    expect(scrollArea?.contains(add)).toBe(true);
+    for (const control of [home, add]) {
+      expect(control.classList.contains("h-9")).toBe(true);
+      expect(control.classList.contains("border-t")).toBe(true);
+      expect(control.classList.contains("border-x")).toBe(true);
+      expect(control.classList.contains("rounded-t-sm")).toBe(true);
+      expect(control.classList.contains("rounded-b-none")).toBe(true);
+      expect(control.classList.contains("focus-visible:ring-2")).toBe(true);
+    }
+    unmount();
+  });
+
+  test("keeps the pinned Home tab selected with an accent frame", () => {
+    setup([makeTab("a")], "");
+    const { container, render, unmount } = renderIntoContainer(<TabList />);
+    render();
+    const home = within(container).getByRole("button", { name: "common.home" });
+    expect(home.getAttribute("aria-pressed")).toBe("true");
+    expect(home.classList.contains("border-accent")).toBe(true);
+    expect(home.classList.contains("text-accent")).toBe(true);
+    expect(home.classList.contains("bg-accent/10")).toBe(true);
+    expect(home.parentElement?.classList.contains("shrink-0")).toBe(true);
+    unmount();
+  });
+
+  test("returns Home without closing open tabs or discarding an unsaved statement", () => {
+    const draft = makeTab("draft", { status: "DIRTY", statement: "SELECT 42;" });
+    const saved = makeTab("saved");
+    setup([draft, saved], draft.id);
+    const { container, render, unmount } = renderIntoContainer(<TabList />);
+    render();
+    const home = within(container).getByRole("button", { name: "common.home" });
+    expect(home.getAttribute("aria-pressed")).toBe("false");
+    act(() => home.click());
+    expect(mocks.setCurrentTabId).toHaveBeenCalledWith("");
+    expect(mocks.closeTab).not.toHaveBeenCalled();
+    expect(mocks.addTab).not.toHaveBeenCalled();
+    expect(mocks.tabState.openTabList).toEqual([draft, saved]);
+    expect(draft.statement).toBe("SELECT 42;");
+    expect(container.querySelector("[data-testid='alert-dialog']")?.getAttribute("data-open")).toBe("false");
+    unmount();
+  });
+
+  test("marks Home as selected while leaving open queries available", () => {
+    setup([makeTab("draft", { status: "DIRTY", statement: "SELECT 42;" })], "");
+    const { container, render, unmount } = renderIntoContainer(<TabList />);
+    render();
+    expect(within(container).getByRole("button", { name: "common.home" }).getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelectorAll("[data-testid='tab-item']")).toHaveLength(1);
+    unmount();
+  });
+
   test("renders one TabItem per tab in the store", () => {
     setup([makeTab("a"), makeTab("b"), makeTab("c")]);
     const { container, render, unmount } = renderIntoContainer(<TabList />);
@@ -314,6 +390,21 @@ describe("TabList", () => {
     unmount();
   });
 
+  test("+ button notifies the route owner about the newly added local tab", () => {
+    setup([makeTab("retained")]);
+    const addedTab = makeTab("new-local", { savedQuery: "", statement: "" });
+    mocks.addTab.mockReturnValueOnce(addedTab);
+    const onSelectTab = vi.fn();
+    const { container, render, unmount } = renderIntoContainer(
+      <TabList homeActive onSelectTab={onSelectTab} />
+    );
+    render();
+    act(() => within(container).getByRole("button", { name: "common.add" }).click());
+    expect(onSelectTab).toHaveBeenCalledWith(addedTab);
+    expect(mocks.createSavedQuery).not.toHaveBeenCalled();
+    unmount();
+  });
+
   test("+ button opens a local tab without the create permission", () => {
     // A role can grant SQL Editor access without bb.savedQueries.create.
     // Persisting would 403, so the tab stays local instead of failing.
@@ -329,16 +420,6 @@ describe("TabList", () => {
     });
     expect(mocks.createSavedQuery).not.toHaveBeenCalled();
     expect(mocks.addTab).toHaveBeenCalled();
-    unmount();
-  });
-
-  test("does not render the profile dropdown in the tab list", () => {
-    setup([makeTab("a")]);
-    const { container, render, unmount } = renderIntoContainer(<TabList />);
-    render();
-    expect(
-      container.querySelector("[data-testid='header-profile-menu']")
-    ).toBeNull();
     unmount();
   });
 

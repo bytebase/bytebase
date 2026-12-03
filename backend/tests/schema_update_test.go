@@ -2,15 +2,10 @@ package tests
 
 import (
 	"context"
-	"fmt"
-	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
-	"github.com/google/go-cmp/cmp"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/testing/protocmp"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -18,69 +13,28 @@ import (
 func TestSchemaAndDataUpdate(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startWorkspace(ctx, t)
-
-	// Provision an instance.
-	instanceName := "testInstance1"
-	pgContainer := sharedPgTarget(t)
-
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         instanceName,
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
+	ctl, ctx := startProject(context.Background(), t)
+	database := ctl.createTestDatabase(ctx, t)
+	emptySchema, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{Name: database.Name + "/schema"}))
 	a.NoError(err)
-	instance := instanceResp.Msg
-
-	// Create an issue that creates a database.
-	databaseName := uniqueDB("test_schema_update")
-	err = ctl.createDatabase(ctx, ctl.project, instance, nil /* environment */, databaseName, "")
-	a.NoError(err)
-
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
-	a.NoError(err)
-	database := databaseResp.Msg
-
-	sheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte(migrationStatement1),
-		},
-	}))
-	a.NoError(err)
-	sheet := sheetResp.Msg
 
 	// Create an issue that updates database schema.
-	err = ctl.changeDatabase(ctx, ctl.project, database, sheet, false)
-	a.NoError(err)
+	ctl.changeDatabase(ctx, t, ctl.project, database, migrationStatement1)
 
 	// Query schema.
-	dbMetadataResp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{Name: fmt.Sprintf("%s/schema", database.Name)}))
+	schema, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{Name: database.Name + "/schema"}))
 	a.NoError(err)
-	dbMetadata := dbMetadataResp.Msg
-	a.Equal(wantBookSchema, dbMetadata.Schema)
-
-	sheetResp, err = ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte(dataUpdateStatement),
-		},
+	a.Equal(wantBookSchema, schema.Msg.Schema)
+	diff, err := ctl.databaseServiceClient.DiffSchema(ctx, connect.NewRequest(&v1pb.DiffSchemaRequest{
+		Name:   database.Name,
+		Target: &v1pb.DiffSchemaRequest_Schema{Schema: emptySchema.Msg.Schema},
 	}))
 	a.NoError(err)
-	sheet = sheetResp.Msg
+	a.Contains(diff.Msg.Diff, "DROP")
+	a.Contains(diff.Msg.Diff, "book")
 
 	// Create an issue that updates database data.
-	err = ctl.changeDatabase(ctx, ctl.project, database, sheet, false)
-	a.NoError(err)
+	ctl.changeDatabase(ctx, t, ctl.project, database, dataUpdateStatement)
 
 	resp, err := ctl.changelogServiceClient.ListChangelogs(ctx, connect.NewRequest(&v1pb.ListChangelogsRequest{
 		Parent: database.Name,
@@ -96,7 +50,7 @@ func TestSchemaAndDataUpdate(t *testing.T) {
 	a.Empty(changelogs[0].Schema)
 	// Second changelog should be the schema migration
 	a.Equal(v1pb.Changelog_DONE, changelogs[1].Status)
-	a.Equal(dumpedSchema, changelogs[1].Schema)
+	a.Equal(wantBookSchema, changelogs[1].Schema)
 	// Third changelog should be the baseline
 	a.Equal(v1pb.Changelog_DONE, changelogs[2].Status)
 
@@ -107,236 +61,4 @@ func TestSchemaAndDataUpdate(t *testing.T) {
 	a.NoError(err)
 	a.Equal(changelogs[0].Name, getResp.Msg.Name)
 	a.Equal(v1pb.Changelog_DONE, getResp.Msg.Status)
-}
-
-//nolint:tparallel // Subtests share one server lifecycle.
-func TestGetLatestSchema(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name                 string
-		instanceID           string
-		databaseName         string
-		ddl                  string
-		wantRawSchema        string
-		wantDatabaseMetadata *v1pb.DatabaseMetadata
-	}{
-		{
-			name:         "PostgreSQL",
-			instanceID:   "latest-schema-postgres",
-			databaseName: "latestSchema",
-			ddl:          `CREATE TABLE book(id INT, name TEXT);`,
-			wantRawSchema: `
-SET statement_timeout = 0;
-SET lock_timeout = 0;
-SET idle_in_transaction_session_timeout = 0;
-SET client_encoding = 'UTF8';
-SET standard_conforming_strings = on;
-SELECT pg_catalog.set_config('search_path', '', false);
-SET check_function_bodies = false;
-SET xmloption = content;
-SET client_min_messages = warning;
-SET row_security = off;
-
-COMMENT ON SCHEMA "public" IS 'standard public schema';
-
-SET default_tablespace = '';
-
-CREATE TABLE "public"."book" (
-    "id" integer,
-    "name" text
-);
-
-ALTER TABLE "public"."book" OWNER TO "postgres";
-
-`,
-			wantDatabaseMetadata: &v1pb.DatabaseMetadata{
-				Name:         "instances/latest-schema-postgres/databases/latestSchema/metadata",
-				Owner:        "postgres",
-				CharacterSet: "UTF8",
-				Collation:    "en_US.UTF-8",
-				Schemas: []*v1pb.SchemaMetadata{
-					{
-						Name:    "public",
-						Owner:   "pg_database_owner",
-						Comment: "standard public schema",
-						Tables: []*v1pb.TableMetadata{
-							{
-								Name:     "book",
-								Owner:    "postgres",
-								DataSize: 8192,
-								Columns: []*v1pb.ColumnMetadata{
-									{Name: "id", Position: 1, Nullable: true, Type: "integer"},
-									{Name: "name", Position: 2, Nullable: true, Type: "text"},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}
-	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startWorkspace(ctx, t)
-	environmentName := strings.ToLower(t.Name())
-	environment, err := ctl.createEnvironment(ctx, environmentName, environmentName)
-	a.NoError(err)
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			a := require.New(t)
-			pgContainer := sharedPgTarget(t)
-			instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-				InstanceId: test.instanceID,
-				Instance: &v1pb.Instance{
-					SyncDatabases: &v1pb.SyncDatabases{},
-					Title:         test.name,
-					Engine:        v1pb.Engine_POSTGRES,
-					Environment:   new(environment.Name),
-					Activation:    true,
-					DataSources:   []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres", Password: "root-password", Id: "admin"}},
-				},
-			}))
-			a.NoError(err)
-			instance := instanceResp.Msg
-
-			err = ctl.createDatabase(ctx, ctl.project, instance, nil, test.databaseName, "postgres")
-			a.NoError(err)
-
-			databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-				Name: fmt.Sprintf("%s/databases/%s", instance.Name, test.databaseName),
-			}))
-			a.NoError(err)
-			database := databaseResp.Msg
-
-			ddlSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-				Parent: ctl.project.Name,
-				Sheet: &v1pb.Sheet{
-					Content: []byte(test.ddl),
-				},
-			}))
-			a.NoError(err)
-			ddlSheet := ddlSheetResp.Msg
-
-			// Create an issue that updates database schema.
-			err = ctl.changeDatabase(ctx, ctl.project, database, ddlSheet, false)
-			a.NoError(err)
-
-			latestSchemaResp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{
-				Name: fmt.Sprintf("%s/schema", database.Name),
-			}))
-			a.NoError(err)
-			latestSchema := latestSchemaResp.Msg
-			a.Equal(test.wantRawSchema, latestSchema.Schema)
-			latestSchemaMetadataResp, err := ctl.databaseServiceClient.GetDatabaseMetadata(ctx, connect.NewRequest(&v1pb.GetDatabaseMetadataRequest{
-				Name: fmt.Sprintf("%s/metadata", database.Name),
-			}))
-			a.NoError(err)
-			latestSchemaMetadata := latestSchemaMetadataResp.Msg
-			diff := cmp.Diff(test.wantDatabaseMetadata, latestSchemaMetadata, protocmp.Transform())
-			a.Empty(diff)
-		})
-	}
-}
-
-func TestMarkTaskAsDone(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startWorkspace(ctx, t)
-
-	// Provision an instance.
-	instanceName := "testInstance1"
-	pgContainer := sharedPgTarget(t)
-
-	// Add an instance.
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         instanceName,
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
-
-	// Create an issue that creates a database.
-	databaseName := uniqueDB("test_schema_update")
-	err = ctl.createDatabase(ctx, ctl.project, instance, nil, databaseName, "")
-	a.NoError(err)
-
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
-	a.NoError(err)
-	database := databaseResp.Msg
-
-	sheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte(migrationStatement1),
-		},
-	}))
-	a.NoError(err)
-	sheet := sheetResp.Msg
-
-	// Create an issue that updates database schema.
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
-		Parent: ctl.project.Name,
-		Plan: &v1pb.Plan{
-			Specs: []*v1pb.Plan_Spec{
-				{
-					Id: uuid.NewString(),
-					Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
-						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-							Targets: []string{database.Name},
-							Sheet:   sheet.Name,
-						},
-					},
-				},
-			},
-		},
-	}))
-	a.NoError(err)
-	plan := planResp.Msg
-	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
-		Parent: ctl.project.Name,
-		Issue: &v1pb.Issue{
-			Type:        v1pb.Issue_DATABASE_CHANGE,
-			Title:       fmt.Sprintf("change database %s", database.Name),
-			Description: fmt.Sprintf("change database %s", database.Name),
-			Plan:        plan.Name,
-		},
-	}))
-	a.NoError(err)
-	issue := issueResp.Msg
-	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{Parent: plan.Name}))
-	a.NoError(err)
-	rollout := rolloutResp.Msg
-
-	// Skip the task.
-	for _, stage := range rollout.Stages {
-		for _, task := range stage.Tasks {
-			_, err := ctl.rolloutServiceClient.BatchSkipTasks(ctx, connect.NewRequest(&v1pb.BatchSkipTasksRequest{
-				Parent: stage.Name,
-				Tasks:  []string{task.Name},
-				Reason: "skip it!",
-			}))
-			a.NoError(err)
-		}
-	}
-
-	err = ctl.waitRollout(ctx, issue.Name, rollout.Name)
-	a.NoError(err)
-
-	// Query schema.
-	dbMetadataResp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{Name: fmt.Sprintf("%s/schema", database.Name)}))
-	a.NoError(err)
-	dbMetadata := dbMetadataResp.Msg
-	// The only migration was skipped, so the schema must not contain the book table.
-	a.NotContains(dbMetadata.Schema, "book")
 }

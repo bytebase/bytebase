@@ -309,13 +309,12 @@
       "open": "ルールの下書きを開く",
       "opened": "ルールの下書きを開きました",
       "queue": {
-        "created": "作成済み",
         "editing": "編集中",
         "needs-recheck": "マスキングルールまたはセマンティックタイプが変更されました。続行する前に下書きを再確認してください。",
         "pending": "保留中",
         "recheck": "下書きを再確認",
         "review": "確認",
-        "title": "ルールの下書き"
+        "title": "確認待ちの下書き ({{count}})"
       },
       "review-many": "{{count}} 件のルールの下書きを確認",
       "scope": "データベースの範囲",
@@ -461,6 +460,16 @@
       "run-query": "クエリを実行",
       "stale": "元のエディターまたはチャットでは、現在この操作を実行できません。",
       "unavailable": "元の SQL エディターを利用できません。"
+    },
+    "sql-editor-landing-starters": {
+      "databases": "このプロジェクトのデータベースを表示",
+      "projects": "アクセス可能なプロジェクトを表示",
+      "prompts": {
+        "databases": "選択中のプロジェクト {{project}} のデータベースを表示してください。DatabaseService.SearchDatabases を使用し、フィルターを厳密に project == \"{{project}}\"、pageSize を 20 に設定し、pageToken は指定しないでください。最初のページのみを読み取り、他のプロジェクトのデータベースを列挙しないでください。返されたデータベースを要約し、追加の結果がある場合はその旨を示してください。結果がない場合や読み取りを利用できない場合は、その旨を伝えて終了し、対象範囲を広げたり SQL を求めたりしないでください。SQL を実行したり、データや設定を変更したりしないでください。",
+        "projects": "このワークスペースで自分がアクセスできるプロジェクトを表示してください。ProjectService.SearchProjects を使用し、pageSize を 20 に設定し、pageToken は指定しないでください。最初のページのみを読み取り、返されたプロジェクトを要約し、追加の結果がある場合はその旨を示してください。プロジェクトの選択、データベースの列挙、SQL の実行、データや設定の変更は行わないでください。結果がない場合や読み取りを利用できない場合は、その旨を伝えて終了し、対象範囲を広げたり SQL を求めたりしないでください。",
+        "recent-queries": "選択中のプロジェクト {{project}} で自分が実行した最近のクエリを表示してください。呼び出し元本人の履歴のみを返す QueryHistoryService.SearchQueryHistories を使用し、parent を \"{{project}}\"、フィルターを type == \"QUERY\"、pageSize を 20 に設定し、pageToken は指定しないでください。最初のページのみを読み取り、ListQueryHistories の使用、他のユーザーの履歴の読み取り、他のプロジェクトの検索は行わないでください。返された履歴を要約し、追加の結果がある場合はその旨を示してください。結果がない場合や読み取りを利用できない場合は、その旨を伝えて終了し、対象範囲を広げたり SQL を求めたりしないでください。SQL を再実行したり、データや設定を変更したりしないでください。"
+      },
+      "recent-queries": "このプロジェクトの自分の最近のクエリを表示"
     },
     "sql-fix": {
       "applied": "SQL を下書きに適用しました",
@@ -789,7 +798,6 @@
     "clear": "クリア",
     "clear-filters": "フィルタをクリア",
     "close": "閉じる",
-    "close-mobile-sidebar": "モバイルサイドバーを閉じる",
     "closed": "閉まっている",
     "collapse": "折りたたむ",
     "column": "列",
@@ -912,6 +920,7 @@
     "n-more": "+{{n}} もっと",
     "n-selected": "{{n}} 件選択中",
     "name": "名前",
+    "navigation": "ナビゲーション",
     "next": "次のステップ",
     "no": "いいえ",
     "no-data": "データなし",
@@ -956,6 +965,7 @@
     "resources": "リソース",
     "restore": "復元する",
     "restored": "復元済み",
+    "retry": "再試行",
     "revert": "元に戻す",
     "revoke": "キャンセル",
     "revoked": "取り消し済み",
@@ -1134,7 +1144,6 @@
           "request-role": "ロールのリクエスト"
         },
         "risk-level": {
-          "default": "デフォルト",
           "high": "高",
           "low": "低",
           "moderate": "中"
@@ -2793,6 +2802,8 @@
     },
     "quick-link": {
       "manage": "クイックリンクを管理する",
+      "move-down": "{{name}}を下に移動",
+      "move-up": "{{name}}を上に移動",
       "visit-issues": "イシューを開く",
       "visit-prjects": "プロジェクトを開く",
       "yours": "クイックリンク"
@@ -3348,11 +3359,12 @@
     "filter-projects": "プロジェクトをフィルタリング",
     "home": {
       "active-issues": "あなたの対応中の課題",
+      "active-issues-load-error": "アクティブな課題を読み込めませんでした。もう一度お試しください。",
+      "active-issues-partial": "一部のアクティブな課題を読み込めませんでした。この一覧は完全ではない可能性があります。",
       "active-issues-unavailable": "このプロジェクトの課題は表示できません。",
       "ai-placeholder": "このプロジェクトについて質問するか、@ でリソースを選択",
       "archived-description": "このプロジェクトはアーカイブされており、読み取り専用です。",
       "change-database": "データベースを変更",
-      "change-database-description": "このプロジェクトで管理されたデータベース変更を計画します。",
       "connect": "インスタンスを接続",
       "connect-description": "データベースサーバーをこのプロジェクトに接続します。",
       "create-database": "データベースを作成",
@@ -3374,7 +3386,6 @@
       "no-databases-transfer-connect-description": "未割り当てのデータベースをこのプロジェクトに移管するか、インスタンスを接続します。",
       "no-databases-transfer-description": "未割り当てのデータベースをこのプロジェクトに移管するか、新しく作成します。",
       "query-database": "データベースをクエリ",
-      "query-database-description": "SQL エディターでこのプロジェクトのデータベースを参照します。",
       "transfer-databases": "データベースを移管",
       "transfer-databases-description": "未割り当てのデータベースをこのプロジェクトに移管します。",
       "view-all": "すべて表示",
@@ -3444,6 +3455,13 @@
         }
       },
       "revoke-role-from-member": "'{{member}}' から '{{role}}' を取り消しますか？"
+    },
+    "picker": {
+      "load-error": "プロジェクトを読み込めませんでした。",
+      "no-matches": "検索に一致するプロジェクトはありません。",
+      "no-projects": "アクセス可能なプロジェクトはまだありません。",
+      "no-recent-projects": "最近のプロジェクトはありません。",
+      "recent-error": "最近のプロジェクトを読み込めませんでした。"
     },
     "select": "プロジェクトを選択",
     "settings": {
@@ -3793,7 +3811,6 @@
       "type": "型"
     },
     "columns": "カラム",
-    "create-foreign-key": "外部キーを作成",
     "database": {
       "collation": "文字の並べ替え規則",
       "comment": "コメント",
@@ -3802,13 +3819,6 @@
     },
     "default": {
       "placeholder": "デフォルト値を入力するか、デフォルト値がない場合は空白のままにします"
-    },
-    "edit-foreign-key": "外部キーを編集",
-    "foreign-key": {
-      "name": "外部キー名",
-      "referenced-column": "参照先カラム",
-      "referenced-schema": "参照先スキーマ",
-      "referenced-table": "参照先テーブル"
     },
     "index": {
       "columns": "カラム",
@@ -3853,9 +3863,6 @@
     "classification": {
       "search": "カテゴリを検索する"
     }
-  },
-  "sensitive-data": {
-    "self": "機密データ"
   },
   "setting": {
     "label": {
@@ -4127,10 +4134,12 @@
         "copy-prompt": "プロンプトをコピー",
         "copy-setup": "{{tool}} の設定をコピー",
         "desktop": {
-          "add": "次の内容をファイルに追加して保存します。",
+          "add": "最初の <code>{{brace}}</code> の直後に次の内容を貼り付け、ファイルを保存します。",
           "example": "例を見る",
           "open-file": "そのフォルダーにある <code>{{file}}</code> をテキストエディターで開きます。",
-          "open-folder": "Claude Desktop で左下の自分の名前をクリックし、<ui>{{path}}</ui> を選択します。フォルダーが開きます。",
+          "open-folder": "Claude Desktop で左下の自分の名前をクリックし、<ui>{{path}}</ui> を選択します。<ui>{{section}}</ui> の下にある <ui>{{button}}</ui> をクリックします。フォルダーが開きます。",
+          "other-file": "ファイルが空の場合、<code>{{empty}}</code> だけの場合、またはすでに <code>{{key}}</code> がある場合は、手順 4 の代わりに例に従ってください。",
+          "quit": "Claude Desktop を完全に終了します。ウィンドウを閉じるだけでは動作し続けます。",
           "requirement": "Node.js 20 以降が必要です。"
         },
         "other": {
@@ -4142,7 +4151,7 @@
         "setup-guide": "セットアップガイド",
         "sign-in": {
           "claude-code": "Claude Code で /mcp を実行し、bytebase を選択して Authenticate を選びます。開いたブラウザーウィンドウで Bytebase にサインインし、「{{allow}}」をクリックします。",
-          "claude-desktop": "Claude Desktop を終了して開き直します。開いたブラウザーウィンドウで Bytebase にサインインし、「{{allow}}」をクリックします。",
+          "claude-desktop": "Claude Desktop をもう一度開きます。開いたブラウザーウィンドウで Bytebase にサインインし、「{{allow}}」をクリックします。",
           "codex": "コマンドを実行するとブラウザーウィンドウが開きます。Bytebase にサインインし、「{{allow}}」をクリックします。ウィンドウが開かなかった場合は、codex mcp login bytebase を実行します。",
           "copilot-cli": "Copilot CLI を起動します。開いたブラウザーウィンドウで Bytebase にサインインし、「{{allow}}」をクリックします。ウィンドウが開かない場合は、Copilot CLI で /mcp auth bytebase を実行します。",
           "default": "AI ツールが初めて Bytebase を使うときに、ブラウザーウィンドウが開きます。Bytebase にサインインし、「{{allow}}」をクリックします。",
@@ -4169,7 +4178,7 @@
         "disabled": "何も許可されません。MCP セッションは接続できません。",
         "docs-link": "各機能の対象範囲",
         "floor": {
-          "text": "このポリシーの引き上げ、サービスアカウントキーの作成、ユーザーのパスワード・メールアドレス・MFA の変更、保存済みシークレットの表示、Admin モードのセッションの開始、他人のクエリ履歴の閲覧"
+          "text": "MCP アクセスポリシーの変更、サービスアカウントキーの作成、ユーザーのパスワード・メールアドレス・MFA の変更、保存済みシークレットの表示、Admin モードのセッションの開始、監査ログの閲覧・エクスポート、他のユーザーのクエリ履歴の閲覧"
         },
         "heading": "このポリシーで許可されること",
         "heading-refused": "このポリシーで許可されないこと",
@@ -4178,43 +4187,49 @@
           "refused": "不許可"
         },
         "row": {
-          "add-instances": {
-            "title": "プロジェクトへのインスタンスの追加と CI 用 ID の作成"
-          },
           "approve": {
-            "title": "Issue の承認・却下と、データベース変更の承認ルールの管理"
+            "title": "Issue を承認・却下する"
           },
-          "manage": {
-            "title": "インスタンスとデータベースの同期と、保存済みクエリの管理"
+          "data-access": {
+            "title": "データアクセスの管理：アクセス付与とマスキング免除"
           },
-          "masking": {
-            "title": "マスキングルールの設定と、マスキング免除の付与・取り消し"
+          "export": {
+            "title": "クエリ結果をエクスポートする"
+          },
+          "instances": {
+            "title": "インスタンスとデータベースの追加と同期"
+          },
+          "policies": {
+            "title": "ポリシーの変更：承認ルール・マスキングルール・アクセス付与の設定"
           },
           "propose": {
             "title": "データベース変更を提案してロールアウトする"
           },
-          "read-access": {
+          "read-changes": {
+            "title": "プラン・ロールアウト・Issue・アクセス付与の読み取り"
+          },
+          "read-databases": {
+            "title": "データベースのスキーマとデータの読み取り"
+          },
+          "read-policies": {
             "title": "メンバー・ロール・ポリシーの読み取り"
           },
-          "read-data": {
-            "title": "クエリを実行してデータを読み取る"
-          },
-          "read-schemas": {
-            "title": "スキーマとメタデータの読み取り"
-          },
-          "read-workflow": {
-            "title": "変更ワークフローの読み取り"
-          },
-          "request-access": {
-            "title": "アクセス付与をリクエストし、クエリ結果をエクスポートする"
+          "read-workspace": {
+            "title": "プロジェクト・インスタンス・データベースの読み取り"
           },
           "run-statements": {
             "title": "DML と DDL のステートメントを実行する"
+          },
+          "saved-queries": {
+            "title": "保存済みクエリの管理"
+          },
+          "workload-identities": {
+            "title": "GitOps 用のワークロード ID の作成"
           }
         },
         "summary": {
-          "read-only": "スキーマ・データ・変更ワークフロー・メンバー・ロール・ポリシーの読み取り。読み取りだと確認できないものを含むリクエストは拒否され、エクスポートもできません",
-          "read-write": "スキーマ・データ・変更ワークフロー・メンバー・ロール・ポリシーの読み取り。提案・アクセスのリクエストと取り消し・マスキング免除の付与・承認・実行・エクスポート・管理"
+          "read-only": "スキーマ・データ・プラン・ロールアウト・Issue・アクセス付与・プロジェクト・インスタンス・データベース・メンバー・ロール・ポリシーの読み取り。読み取りだと確認できないものを含むリクエストは拒否され、エクスポートもできません",
+          "read-write": "スキーマ・データ・プラン・ロールアウト・Issue・アクセス付与・プロジェクト・インスタンス・データベース・メンバー・ロール・ポリシーの読み取り。ステートメントの実行・エクスポート・変更の提案とロールアウト・承認・データアクセスと保存済みクエリの管理・インスタンスの追加・ワークロード ID の作成・ポリシーの変更"
         },
         "tier": {
           "read": "読み取り",
@@ -4222,8 +4237,8 @@
         }
       },
       "policy": {
-        "audit": "クエリ、エクスポート、提案された変更、ロールアウトは監査ログに記録されます。",
-        "bound": "各 MCP セッションは、接続ユーザーの Bytebase 権限と対象データベースエンジンが対応する操作によって制限されます。",
+        "audit": "MCP を介して実行されたすべての操作は監査ログに記録されます。",
+        "bound": "各 MCP セッションは、接続ユーザーの Bytebase 権限によって制限されます。",
         "current": "現在のポリシー：{{mode}}",
         "description": "{{bound}}{{audit}}",
         "edit": "ポリシーを編集",
@@ -4376,8 +4391,6 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "アルゴリズムを追加",
-        "edit": "アルゴリズムを編集",
         "error": {
           "salt-required": "塩分値を入力してください",
           "slice-invalid-number": "マスク範囲の開始値と終了値は数値である必要があります",
@@ -4509,7 +4522,6 @@
       "mcp": "MCP",
       "members": "メンバー",
       "members-and-groups": "メンバーとグループ",
-      "profile": "プロフィール",
       "security-and-policy": "セキュリティポリシー",
       "sso": "SSO",
       "subscription": "サブスクリプション",
@@ -4654,7 +4666,6 @@
       "exit": "管理者モードを終了する",
       "self": "管理者モード"
     },
-    "allow-admin-mode-only": "インスタンス <instance></instance> には管理者モードでのみアクセスできます。",
     "and-more-grant": "他 {{count}} 件のアクセス付与",
     "and-more-grants": "他 {{count}} 件のアクセス付与",
     "and-n-more-databases": "他 {{n}} 件のデータベース",
@@ -4701,6 +4712,8 @@
     "data-explorer-filter-placeholder": "クエリ条件を入力（例: WHERE c.id = \"1\"）",
     "data-explorer-mongodb-filter-placeholder": "フィルタードキュメントを入力（例: { \"status\": \"active\" }）",
     "data-explorer-sql-filter-placeholder": "クエリ条件を入力（例: WHERE id = 1）",
+    "database-discovery-empty": "このプロジェクトには利用可能なデータベースがありません。",
+    "database-discovery-unavailable": "このプロジェクトのデータベースを読み込めませんでした。もう一度お試しください。",
     "ddl-dml-requires-data-change-plan": "<environment></environment> で DDL/DML ステートメントを実行するには、承認のためデータ変更プランを送信してください。",
     "download-as-file": "{{file}} 形式でダウンロード",
     "dry-run": "ドライラン",
@@ -4737,6 +4750,27 @@
     },
     "invalid-database": "無効なデータベース {{database}}",
     "json-view": "JSON ビュー",
+    "landing": {
+      "access-grants-error": "アクセス許可を読み込めませんでした。",
+      "discard-and-open-project": "破棄してプロジェクトを開く",
+      "find-database": "データベースを検索",
+      "history-error": "最近のクエリを読み込めませんでした。",
+      "my-access-grants": "自分のアクセス許可",
+      "no-recent-queries": "このプロジェクトにはまだクエリ履歴がありません。",
+      "open-project-error": "プロジェクトを開けませんでした。もう一度選択してください。",
+      "open-query": "クエリを開く",
+      "open-query-error": "クエリを開けませんでした。アクセス許可またはデータベースが変更された可能性があります。",
+      "open-saved-query": "保存済みクエリを開く",
+      "query-database": "データベースをクエリ",
+      "recent-queries": "最近のクエリ",
+      "unavailable": "この一覧にはアクセスできません。",
+      "unsaved-projectless-description": "プロジェクト未選択で作成したクエリは、プロジェクトを切り替えると復元できません。破棄してこのプロジェクトを開きますか？",
+      "unsaved-projectless-title": "未保存のクエリ",
+      "view-all": "すべて表示",
+      "view-history": "履歴を表示",
+      "view-request": "リクエストを表示",
+      "workspace": "ワークスペース"
+    },
     "last-synced": "最終同期時間: <time></time>",
     "loading-data": "データのロード...",
     "loading-databases": "データベース情報をロードしています...",
@@ -5063,21 +5097,14 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> は {{currentPlan}} で制限されます。通常どおり使用できるように、できるだけ早くアップグレードしてください。",
     "plan": {
       "enterprise": {
-        "desc": "追加のセキュリティ、コンプライアンス、および権限機能。SLA付きの専任サポート。",
-        "label": "",
         "title": "エンタープライズ"
       },
       "free": {
-        "desc": "データベース開発ライフサイクルを管理するためのチームの基本機能。",
-        "label": "",
         "title": "コミュニティ"
       },
       "team": {
-        "desc": "チーム間のコラボレーションを標準化し、促進するためのさらなるポリシー。",
-        "label": "",
         "title": "プロ"
       },
-      "title": "コミュニティ",
       "try": "無料トライアルを開始する"
     },
     "plan-compare": "異なるプラン間の機能を比較する",

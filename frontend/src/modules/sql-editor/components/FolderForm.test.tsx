@@ -20,7 +20,6 @@ globalThis.ResizeObserver = class ResizeObserver {
 const mocks = vi.hoisted(() => ({
   useTranslation: vi.fn(() => ({ t: (key: string) => key })),
   useSheetContextByView: vi.fn(),
-  useClickOutside: vi.fn(),
   onSelectCallback: vi.fn(),
   treeProps: undefined as { expandedIds?: string[] } | undefined,
 }));
@@ -31,10 +30,6 @@ vi.mock("react-i18next", () => ({
 
 vi.mock("@/modules/sql-editor/model/Sheet", () => ({
   useSheetContextByView: mocks.useSheetContextByView,
-}));
-
-vi.mock("@/hooks/useClickOutside", () => ({
-  useClickOutside: mocks.useClickOutside,
 }));
 
 type TreeDataNodeLike = {
@@ -175,7 +170,6 @@ const makeLoadMoreNode = (key: string): SavedQueryFolderNode => ({
 
 const setupDefaultMocks = () => {
   mocks.useTranslation.mockReturnValue({ t: (key: string) => key });
-  mocks.useClickOutside.mockImplementation(() => undefined);
 
   const rootNode = makeFolderNode("/my", [
     makeFolderNode("/my/foo"),

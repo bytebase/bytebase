@@ -28,7 +28,7 @@ export function DatabaseEditor({
   searchPattern,
 }: Props) {
   const { t } = useTranslation();
-  const { readonly, tabs, editStatus } = useSchemaEditorContext();
+  const { tabs, editStatus } = useSchemaEditorContext();
   const engine = getDatabaseEngine(db);
   const [tableNamePopoverAnchorPoint, setTableNamePopoverAnchorPoint] =
     useState<{ x: number; y: number } | null>(null);
@@ -119,7 +119,7 @@ export function DatabaseEditor({
             className="w-48"
           />
         )}
-        {!readonly && allowCreateTable && (
+        {allowCreateTable && (
           <Button
             appearance="outline"
             size="sm"

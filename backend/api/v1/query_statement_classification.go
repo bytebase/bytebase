@@ -42,11 +42,17 @@ func isReadOnlyStatementForAccessGrant(ctx context.Context, engine storepb.Engin
 }
 
 func getQuerySpansForStatement(ctx context.Context, engine storepb.Engine, statement string) ([]*parserbase.QuerySpan, error) {
+	return parserbase.GetQuerySpan(ctx, parserbase.GetQuerySpanContext{}, engine, splitStatements(engine, statement), "", "", false)
+}
+
+// splitStatements returns the whole text as one statement for an engine with no
+// splitter, or a text that fails to split.
+func splitStatements(engine storepb.Engine, statement string) []parserbase.Statement {
 	statements, err := parserbase.SplitMultiSQL(engine, statement)
 	if err != nil {
-		statements = []parserbase.Statement{{Text: statement}}
+		return []parserbase.Statement{{Text: statement}}
 	}
-	return parserbase.GetQuerySpan(ctx, parserbase.GetQuerySpanContext{}, engine, statements, "", "", false)
+	return statements
 }
 
 func shouldClassifyStatementByQuerySpan(engine storepb.Engine) bool {

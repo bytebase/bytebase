@@ -51,15 +51,30 @@ export type InfoSnippet = {
   }[];
 };
 
+const learnMoreLink = (
+  titleKey: InfoSnippetLinkTitleKey,
+  anchor = ""
+): InfoSnippet["learnMoreLinks"] => [
+  {
+    titleKey,
+    url: `https://docs.bytebase.com/get-started/instance?source=console${anchor}`,
+  },
+];
+const HOST_LINKS = learnMoreLink("instance.info.connect-instance.link");
+const USER_LINKS = learnMoreLink(
+  "instance.info.configure-database-user.link",
+  "#configure-a-database-user"
+);
+const SSL_LINKS = learnMoreLink(
+  "instance.info.ssl-tls-connection.link",
+  "#ssltls-connection"
+);
+const SSH_LINKS = learnMoreLink("instance.info.ssh-tunnel.link", "#ssh-tunnel");
+
 const postgresqlContent: Partial<Record<InfoSection, InfoSnippet>> = {
   host: {
     contentKey: "instance.info.postgresql.host.content",
-    learnMoreLinks: [
-      {
-        titleKey: "instance.info.connect-instance.link",
-        url: "https://docs.bytebase.com/get-started/instance?source=console",
-      },
-    ],
+    learnMoreLinks: HOST_LINKS,
   },
   authentication: {
     contentKey: "instance.info.postgresql.authentication.content",
@@ -72,30 +87,15 @@ const postgresqlContent: Partial<Record<InfoSection, InfoSnippet>> = {
 
 ALTER USER ${DATASOURCE_ADMIN_USER_NAME} WITH SUPERUSER;`,
     },
-    learnMoreLinks: [
-      {
-        titleKey: "instance.info.configure-database-user.link",
-        url: "https://docs.bytebase.com/get-started/instance?source=console#configure-a-database-user",
-      },
-    ],
+    learnMoreLinks: USER_LINKS,
   },
   ssl: {
     contentKey: "instance.info.postgresql.ssl.content",
-    learnMoreLinks: [
-      {
-        titleKey: "instance.info.ssl-tls-connection.link",
-        url: "https://docs.bytebase.com/get-started/instance?source=console#ssltls-connection",
-      },
-    ],
+    learnMoreLinks: SSL_LINKS,
   },
   ssh: {
     contentKey: "instance.info.postgresql.ssh.content",
-    learnMoreLinks: [
-      {
-        titleKey: "instance.info.ssh-tunnel.link",
-        url: "https://docs.bytebase.com/get-started/instance?source=console#ssh-tunnel",
-      },
-    ],
+    learnMoreLinks: SSH_LINKS,
   },
 };
 
@@ -114,42 +114,22 @@ SELECT, SHOW DATABASES, SHOW VIEW, TRIGGER, UPDATE, USAGE,
 RELOAD, LOCK TABLES, REPLICATION CLIENT, REPLICATION SLAVE
 ON *.* to ${DATASOURCE_ADMIN_USER_NAME}@'%';`,
   },
-  learnMoreLinks: [
-    {
-      titleKey: "instance.info.configure-database-user.link",
-      url: "https://docs.bytebase.com/get-started/instance?source=console#configure-a-database-user",
-    },
-  ],
+  learnMoreLinks: USER_LINKS,
 };
 
 const mysqlContent: Partial<Record<InfoSection, InfoSnippet>> = {
   host: {
     contentKey: "instance.info.mysql.host.content",
-    learnMoreLinks: [
-      {
-        titleKey: "instance.info.connect-instance.link",
-        url: "https://docs.bytebase.com/get-started/instance?source=console",
-      },
-    ],
+    learnMoreLinks: HOST_LINKS,
   },
   authentication: mysqlAuthentication,
   ssl: {
     contentKey: "instance.info.mysql.ssl.content",
-    learnMoreLinks: [
-      {
-        titleKey: "instance.info.ssl-tls-connection.link",
-        url: "https://docs.bytebase.com/get-started/instance?source=console#ssltls-connection",
-      },
-    ],
+    learnMoreLinks: SSL_LINKS,
   },
   ssh: {
     contentKey: "instance.info.mysql.ssh.content",
-    learnMoreLinks: [
-      {
-        titleKey: "instance.info.ssh-tunnel.link",
-        url: "https://docs.bytebase.com/get-started/instance?source=console#ssh-tunnel",
-      },
-    ],
+    learnMoreLinks: SSH_LINKS,
   },
 };
 
@@ -169,12 +149,7 @@ const mysqlOnlyContent: Partial<Record<InfoSection, InfoSnippet>> = {
 const mongodbContent: Partial<Record<InfoSection, InfoSnippet>> = {
   host: {
     contentKey: "instance.info.mongodb.host.content",
-    learnMoreLinks: [
-      {
-        titleKey: "instance.info.connect-instance.link",
-        url: "https://docs.bytebase.com/get-started/instance?source=console",
-      },
-    ],
+    learnMoreLinks: HOST_LINKS,
   },
   authentication: {
     contentKey: "instance.info.mongodb.authentication.content",
@@ -194,30 +169,15 @@ db.createUser({
   ]
 });`,
     },
-    learnMoreLinks: [
-      {
-        titleKey: "instance.info.configure-database-user.link",
-        url: "https://docs.bytebase.com/get-started/instance?source=console#configure-a-database-user",
-      },
-    ],
+    learnMoreLinks: USER_LINKS,
   },
   ssl: {
     contentKey: "instance.info.mongodb.ssl.content",
-    learnMoreLinks: [
-      {
-        titleKey: "instance.info.ssl-tls-connection.link",
-        url: "https://docs.bytebase.com/get-started/instance?source=console#ssltls-connection",
-      },
-    ],
+    learnMoreLinks: SSL_LINKS,
   },
   ssh: {
     contentKey: "instance.info.mongodb.ssh.content",
-    learnMoreLinks: [
-      {
-        titleKey: "instance.info.ssh-tunnel.link",
-        url: "https://docs.bytebase.com/get-started/instance?source=console#ssh-tunnel",
-      },
-    ],
+    learnMoreLinks: SSH_LINKS,
   },
 };
 

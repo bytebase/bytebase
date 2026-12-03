@@ -1,11 +1,4 @@
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AdvancedSearch,
@@ -17,49 +10,26 @@ import {
 import { ComponentPermissionGuard } from "@/components/ComponentPermissionGuard";
 import { EngineIcon } from "@/components/EngineIcon";
 import { FeatureAttention } from "@/components/FeatureAttention";
-import { HumanizeTs } from "@/components/HumanizeTs";
 import {
   ProjectPageContent,
   ProjectPageFooter,
   ProjectPageLayout,
   ProjectPageToolbar,
 } from "@/components/ProjectPageLayout";
-import { RouterLink } from "@/components/RouterLink";
 import { TimeRangePicker } from "@/components/TimeRangePicker";
-import {
-  TIMESTAMP_COLUMN_MIN_WIDTH,
-  TIMESTAMP_COLUMN_WIDTH,
-} from "@/components/timestampColumn";
-import { Badge } from "@/components/ui/badge";
-import { EllipsisText } from "@/components/ui/ellipsis-text";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { BlockTooltip, Tooltip } from "@/components/ui/tooltip";
 import { useCurrentUser } from "@/hooks/useAppState";
-import {
-  type ColumnWithWidth,
-  distributeColumnWidths,
-  fillableWidth,
-  useColumnWidths,
-} from "@/hooks/useColumnWidths";
 import { useLatestRef } from "@/hooks/useLatestRef";
 import { PagedTableFooter, usePagedData } from "@/hooks/usePagedData";
 import { useProjectByName } from "@/hooks/useProjectByName";
-import { useTimeReading } from "@/hooks/useTimeReading";
+import {
+  type AccessGrantSortDir,
+  type AccessGrantSortKey,
+  AccessGrantsTable,
+} from "@/modules/access-control/AccessGrantsTable";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import type { AccessGrantFilter as AccessFilter } from "@/stores/app/types";
-import {
-  extractUserEmail,
-  projectNamePrefix,
-} from "@/stores/modules/v1/common";
-import { getTimeForPbTimestampProtoEs } from "@/types";
+import { projectNamePrefix } from "@/stores/modules/v1/common";
 import type { AccessGrant } from "@/types/proto-es/v1/access_grant_service_pb";
 import { AccessGrant_Status } from "@/types/proto-es/v1/access_grant_service_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
@@ -67,96 +37,10 @@ import type { Issue } from "@/types/proto-es/v1/issue_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   type AccessGrantDisplayStatus,
-  accessGrantStatusReading,
-  getAccessGrantDisplayStatusText,
-  getAccessGrantExpireTimeMs,
-  getAccessGrantStatusTagType,
   getDefaultPagination,
   hasProjectPermissionV2,
 } from "@/utils";
 import { extractDatabaseResourceName } from "@/utils/v1/database";
-import { AccessGrantActions } from "./AccessGrantActions";
-
-type SortKey = "creator" | "create_time" | "expire_time";
-type SortDir = "asc" | "desc";
-
-type GrantColumnKey =
-  | "status"
-  | "creator"
-  | "databases"
-  | "statement"
-  | "expiration"
-  | "created"
-  | "actions";
-
-// Column descriptor for the access-grants table. The width fields are
-// `ColumnWithWidth`'s.
-//
-// - `title`     — header label; omit for a blank header (actions col).
-// - `sortKey`   — present iff the column participates in server sort.
-// - `resizable` — defaults true; set false for purely action columns where a
-//                 too-narrow width clips the button row.
-type GrantColumn = ColumnWithWidth & {
-  key: GrantColumnKey;
-  title?: string;
-  minWidth: number;
-  sortKey?: SortKey;
-  resizable?: boolean;
-};
-
-/**
- * The table's columns, left to right: the header, `<colgroup>` and every row
- * follow this order. Titles follow the language.
- */
-export const grantColumns = (t: (key: string) => string): GrantColumn[] => [
-  {
-    key: "status",
-    title: t("common.status"),
-    defaultWidth: 160,
-    minWidth: 128,
-  },
-  {
-    key: "creator",
-    title: t("common.creator"),
-    defaultWidth: 200,
-    minWidth: 128,
-    sortKey: "creator",
-    yieldOrder: 3,
-  },
-  {
-    key: "databases",
-    title: t("common.databases"),
-    defaultWidth: 240,
-    minWidth: 128,
-    yieldOrder: 4,
-  },
-  {
-    key: "statement",
-    title: t("common.statement"),
-    defaultWidth: 400,
-    minWidth: 180,
-    yieldOrder: 2,
-  },
-  {
-    key: "expiration",
-    title: t("common.expiration"),
-    defaultWidth: TIMESTAMP_COLUMN_WIDTH.operational,
-    minWidth: TIMESTAMP_COLUMN_MIN_WIDTH,
-    grow: false,
-    sortKey: "expire_time",
-    yieldOrder: 1,
-  },
-  {
-    key: "created",
-    title: t("common.created-at"),
-    defaultWidth: TIMESTAMP_COLUMN_WIDTH.operational,
-    minWidth: TIMESTAMP_COLUMN_MIN_WIDTH,
-    grow: false,
-    sortKey: "create_time",
-    yieldOrder: 1,
-  },
-  { key: "actions", defaultWidth: 112, minWidth: 112, resizable: false },
-];
 
 function hashCode(str: string): number {
   let hash = 0;
@@ -165,19 +49,6 @@ function hashCode(str: string): number {
     hash |= 0;
   }
   return Math.abs(hash);
-}
-
-function getDatabaseName(target: string) {
-  const match = target.match(/databases\/(.+)$/);
-  return match ? match[1] : target;
-}
-
-function statusTagVariant(
-  status: AccessGrantDisplayStatus
-): "success" | "warning" | "destructive" | "default" {
-  const tagType = getAccessGrantStatusTagType(status);
-  if (tagType === "error") return "destructive";
-  return tagType;
 }
 
 function getValuesFromScopes(params: SearchParams, id: string): string[] {
@@ -246,8 +117,8 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
     useState<SearchParams>(emptySearchParams);
 
   // --- Sort state ---
-  const [sortKey, setSortKey] = useState<SortKey | "">("");
-  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [sortKey, setSortKey] = useState<AccessGrantSortKey | "">("");
+  const [sortDir, setSortDir] = useState<AccessGrantSortDir>("desc");
 
   const [issueByGrantName, setIssueByGrantName] = useState<Map<string, Issue>>(
     new Map()
@@ -430,7 +301,7 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
   }, [sortKey, sortDir]);
 
   const handleSort = useCallback(
-    (key: SortKey) => {
+    (key: AccessGrantSortKey) => {
       if (sortKey === key) {
         if (sortDir === "desc") {
           setSortDir("asc");
@@ -548,29 +419,6 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
     })();
   }, [fetchIssueByName, issueByGrantName, paged.dataList]);
 
-  // Memoized on `t` so the array identity is stable within a language:
-  // `useColumnWidths` reads the initial widths from it on first render.
-  const columns = useMemo(() => grantColumns(t), [t]);
-
-  // User-controlled column widths so long statements / databases /
-  // expiration values aren't permanently truncated by the table's
-  // fixed-width layout. The hook owns the per-column width state and
-  // the mousedown→mousemove→mouseup drag pipeline.
-  const { widths, totalWidth, onResizeStart, setWidths } =
-    useColumnWidths(columns);
-
-  const didFitColumnsRef = useRef(false);
-  const fitTableContainer = useCallback(
-    (node: HTMLDivElement | null) => {
-      if (!node || didFitColumnsRef.current) return;
-      const width = fillableWidth(node);
-      if (width <= 0) return;
-      didFitColumnsRef.current = true;
-      setWidths(distributeColumnWidths(columns, width));
-    },
-    [columns, setWidths]
-  );
-
   const handleAction = useCallback(
     async (type: "activate" | "revoke", grant: AccessGrant) => {
       if (type === "activate") {
@@ -612,81 +460,34 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
             />
           </ProjectPageToolbar>
 
-          {!hasJITFeature ? (
-            <div className="py-12 border rounded-sm flex items-center justify-center text-control-light">
-              {t("common.no-data")}
-            </div>
-          ) : paged.isLoading && paged.dataList.length === 0 ? (
-            <div className="flex justify-center py-8 text-control-light">
-              {t("common.loading")}
-            </div>
-          ) : paged.dataList.length === 0 ? (
-            <div className="flex justify-center py-8 text-control-light">
-              {t("common.no-data")}
-            </div>
-          ) : (
-            <ProjectPageContent>
-              {/* Fitted to the scroller, inside its border, not the page. */}
-              <div
-                ref={fitTableContainer}
-                className="border rounded-sm overflow-x-auto"
-              >
-                <Table
-                  aria-busy={paged.isLoading}
-                  className="w-auto table-fixed"
-                  style={{ width: `${totalWidth}px` }}
-                >
-                  <colgroup>
-                    {widths.map((w, i) => (
-                      <col key={columns[i].key} style={{ width: `${w}px` }} />
-                    ))}
-                  </colgroup>
-                  <TableHeader>
-                    <TableRow className="bg-control-bg">
-                      {columns.map((col, colIdx) => {
-                        const isSortable = col.sortKey !== undefined;
-                        const isResizable = col.resizable !== false;
-                        return (
-                          <TableHead
-                            key={col.key}
-                            sortable={isSortable}
-                            sortActive={isSortable && sortKey === col.sortKey}
-                            sortDir={sortDir}
-                            onSort={
-                              isSortable
-                                ? () => handleSort(col.sortKey!)
-                                : undefined
-                            }
-                            resizable={isResizable}
-                            onResizeStart={
-                              isResizable
-                                ? (e) => onResizeStart(colIdx, e)
-                                : undefined
-                            }
-                          >
-                            {col.title ?? null}
-                          </TableHead>
-                        );
-                      })}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {paged.dataList.map((grant) => (
-                      <AccessGrantRow
-                        key={grant.name}
-                        columns={columns}
-                        grant={grant}
-                        issue={issueByGrantName.get(grant.name)}
-                        canActivate={canActivate}
-                        canRevoke={canRevoke}
-                        onActivate={() => handleAction("activate", grant)}
-                        onRevoke={() => handleAction("revoke", grant)}
-                      />
-                    ))}
-                  </TableBody>
-                </Table>
+          <ProjectPageContent>
+            {!hasJITFeature ? (
+              <div className="py-12 border rounded-sm flex items-center justify-center text-control-light">
+                {t("common.no-data")}
               </div>
+            ) : paged.isLoading && paged.dataList.length === 0 ? (
+              <div className="flex justify-center py-8 text-control-light">
+                {t("common.loading")}
+              </div>
+            ) : paged.dataList.length === 0 ? (
+              <div className="flex justify-center py-8 text-control-light">
+                {t("common.no-data")}
+              </div>
+            ) : null}
+            <AccessGrantsTable
+              rows={hasJITFeature ? paged.dataList : []}
+              issueByGrantName={issueByGrantName}
+              sortKey={sortKey}
+              sortDir={sortDir}
+              onSort={handleSort}
+              canActivate={canActivate}
+              canRevoke={canRevoke}
+              onActivate={(grant) => handleAction("activate", grant)}
+              onRevoke={(grant) => handleAction("revoke", grant)}
+              ariaBusy={paged.isLoading}
+            />
 
+            {hasJITFeature && paged.dataList.length > 0 && (
               <ProjectPageFooter>
                 <PagedTableFooter
                   pageSize={paged.pageSize}
@@ -697,184 +498,10 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
                   onLoadMore={paged.loadMore}
                 />
               </ProjectPageFooter>
-            </ProjectPageContent>
-          )}
+            )}
+          </ProjectPageContent>
         </>
       </ComponentPermissionGuard>
     </ProjectPageLayout>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// AccessGrantRow
-// ---------------------------------------------------------------------------
-
-export function AccessGrantRow({
-  columns,
-  grant,
-  issue,
-  canActivate,
-  canRevoke,
-  onActivate,
-  onRevoke,
-}: {
-  columns: readonly { key: GrantColumnKey }[];
-  grant: AccessGrant;
-  issue?: Issue;
-  canActivate: boolean;
-  canRevoke: boolean;
-  onActivate: () => void | Promise<void>;
-  onRevoke: () => void | Promise<void>;
-}) {
-  const { t } = useTranslation();
-  const status = useTimeReading(accessGrantStatusReading, { grant, issue });
-  const createdTimeMs = getTimeForPbTimestampProtoEs(grant.createTime);
-  const expireTimeMs = getAccessGrantExpireTimeMs(grant);
-
-  const cells: Record<GrantColumnKey, ReactNode> = {
-    status: (
-      <Badge variant={statusTagVariant(status)}>
-        {getAccessGrantDisplayStatusText(status)}
-      </Badge>
-    ),
-    creator: <EllipsisText text={extractUserEmail(grant.creator)} />,
-    databases: <DatabaseTargets targets={grant.targets} />,
-    statement: (
-      <div className="flex items-center gap-x-1 overflow-hidden">
-        <TruncatedQuery query={grant.query} />
-        {grant.unmask && (
-          <Badge variant="warning" className="shrink-0">
-            {t("sql-editor.grant-type-unmask")}
-          </Badge>
-        )}
-        {grant.export && (
-          <Badge variant="default" className="shrink-0">
-            {t("sql-editor.grant-type-export")}
-          </Badge>
-        )}
-      </div>
-    ),
-    expiration:
-      expireTimeMs !== undefined ? (
-        <HumanizeTs mode="operational" truncate tsMs={expireTimeMs} />
-      ) : (
-        "-"
-      ),
-    created:
-      createdTimeMs !== undefined ? (
-        <HumanizeTs mode="operational" truncate tsMs={createdTimeMs} />
-      ) : (
-        "-"
-      ),
-    actions: (
-      <AccessGrantActions
-        issue={grant.issue}
-        status={status}
-        expireTimeMs={expireTimeMs}
-        canActivate={canActivate}
-        canRevoke={canRevoke}
-        onActivate={onActivate}
-        onRevoke={onRevoke}
-      />
-    ),
-  };
-
-  return (
-    <TableRow>
-      {columns.map((column) => (
-        <TableCell key={column.key}>{cells[column.key]}</TableCell>
-      ))}
-    </TableRow>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// TruncatedQuery
-// ---------------------------------------------------------------------------
-
-function TruncatedQuery({ query }: { query: string }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [isTruncated, setIsTruncated] = useState(false);
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const check = () => {
-      setIsTruncated(el.scrollWidth > el.clientWidth);
-    };
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [query]);
-
-  return (
-    <BlockTooltip
-      content={
-        <pre className="max-w-lg whitespace-pre-wrap font-mono">{query}</pre>
-      }
-      delayDuration={300}
-      open={isTruncated && open}
-      onOpenChange={setOpen}
-      popupClassName="max-w-lg"
-      render={
-        <span
-          ref={ref}
-          className="block font-mono text-xs truncate min-w-0 flex-1"
-        />
-      }
-    >
-      {query}
-    </BlockTooltip>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// DatabaseTargets
-// ---------------------------------------------------------------------------
-
-function DatabaseTargets({ targets }: { targets: string[] }) {
-  if (targets.length === 0) return <span>-</span>;
-
-  const visible = targets.slice(0, 2);
-  const rest = targets.length - visible.length;
-
-  const renderLink = (target: string) => (
-    <RouterLink
-      key={target}
-      to={{ path: `/${target}` }}
-      className="normal-link hover:underline cursor-pointer text-sm"
-    >
-      {getDatabaseName(target)}
-    </RouterLink>
-  );
-
-  const inline = (
-    <div className="flex items-center truncate gap-x-1">
-      {visible.map((target, i) => (
-        <span key={target} className="flex items-center gap-x-1">
-          {i > 0 && <span className="text-sm">, </span>}
-          {renderLink(target)}
-        </span>
-      ))}
-      {rest > 0 && (
-        <span className="text-sm text-control-placeholder"> +{rest}</span>
-      )}
-    </div>
-  );
-
-  if (rest <= 0) return inline;
-
-  return (
-    <Tooltip
-      content={
-        <div className="flex flex-col gap-y-1">
-          {targets.map((target) => renderLink(target))}
-        </div>
-      }
-    >
-      {inline}
-    </Tooltip>
   );
 }

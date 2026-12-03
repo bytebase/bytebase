@@ -16,166 +16,6 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
-// TestSQLEditorTableScopedDML reproduces SUP-222: a project IAM grant that gives
-// bb.sql.dml scoped to a specific table must authorize an INSERT to that table in
-// the SQL Editor.
-//
-// Postgres is required: it is a "newACL" engine, so validateQueryRequest /
-// ValidateSQLForEditor is skipped (backend/api/v1/sql_service.go:322). That skip
-// is the only reason a DML statement reaches the ACL at all; on a non-newACL
-// engine the INSERT would be rejected at validation for the wrong reason.
-//
-// The bug: the DML access check evaluates the grant's CEL condition at database
-// granularity and never supplies resource.table_name (see checkDatabaseAccess in
-// backend/api/v1/sql_service.go), so a resource.table_name-scoped condition can't
-// match. A SELECT on the same table works because the SELECT path supplies
-// per-column resource.table_name. Until the fix lands, the assertion below FAILS
-// with "permission denied to access resources: <db>" — the expected RED outcome.
-func TestSQLEditorTableScopedDML(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startWorkspace(ctx, t)
-
-	// Save the owner token so we can swap identities and swap back.
-	ownerToken := ctl.authInterceptor.token
-
-	pgContainer := sharedPgTarget(t)
-
-	// 1. Create a Postgres instance + database as the owner.
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "pgInstance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres", Password: "root-password", Id: "admin"}},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
-
-	databaseName := uniqueDB("sup222")
-	err = ctl.createDatabase(ctx, ctl.project, instance, nil, databaseName, "postgres")
-	a.NoError(err)
-
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
-	a.NoError(err)
-	database := databaseResp.Msg
-
-	// 2. Create the table public.locked_accounts via the change-database flow.
-	setupSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte(`CREATE TABLE public.locked_accounts (account_id bigint);`)},
-	}))
-	a.NoError(err)
-	err = ctl.changeDatabase(ctx, ctl.project, database, setupSheetResp.Msg, false)
-	a.NoError(err)
-
-	// 3. Create a custom role with only bb.sql.dml.
-	_, err = ctl.roleServiceClient.CreateRole(ctx, connect.NewRequest(&v1pb.CreateRoleRequest{
-		Role: &v1pb.Role{
-			Title:       "repro-write",
-			Permissions: []string{"bb.sql.dml"},
-		},
-		RoleId: "repro-write",
-	}))
-	a.NoError(err)
-
-	// 4. Create a limited, non-owner user.
-	limitedEmail := fmt.Sprintf("limited-%s@example.com", generateRandomString("u"))
-	limitedPassword := "1024bytebase"
-	limitedUser, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
-		User: &v1pb.User{
-			Email:    limitedEmail,
-			Password: limitedPassword,
-			Title:    "Limited User",
-		},
-	}))
-	a.NoError(err)
-
-	// Add to workspace IAM so the user can login.
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, limitedUser.Msg.Workspace, fmt.Sprintf("user:%s", limitedEmail), "roles/workspaceMember")
-	a.NoError(err)
-
-	// 5. Set the project IAM policy: the limited user gets an unconditional
-	// sqlEditorReadUser binding (method-gate + bb.sql.select, NO bb.sql.dml) plus
-	// a table-scoped repro-write binding.
-	envID, err := common.GetEnvironmentID(database.GetEffectiveEnvironment()) // bare id, e.g. "prod"
-	a.NoError(err)
-	condition := fmt.Sprintf(
-		`resource.database == "%s/databases/%s" && resource.table_name in ["locked_accounts"] && resource.environment_id in ["%s"]`,
-		instance.Name, databaseName, envID,
-	)
-
-	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
-		Resource: ctl.project.Name,
-	}))
-	a.NoError(err)
-	policy := policyResp.Msg
-	policy.Bindings = append(policy.Bindings,
-		&v1pb.Binding{
-			Role:    "roles/sqlEditorReadUser",
-			Members: []string{fmt.Sprintf("user:%s", limitedEmail)},
-		},
-		&v1pb.Binding{
-			Role:    "roles/repro-write",
-			Members: []string{fmt.Sprintf("user:%s", limitedEmail)},
-			Condition: &expr.Expr{
-				Expression: condition,
-			},
-		},
-	)
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
-		Resource: ctl.project.Name,
-		Policy:   policy,
-	}))
-	a.NoError(err)
-
-	// 6. Swap identity to the limited user and run the INSERT.
-	// Non-web login so the bearer token is returned in the response body
-	// (Web:true delivers the token only as a Set-Cookie, which the test's
-	// bearer-token interceptor does not read).
-	loginResp, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
-		Email:    limitedEmail,
-		Password: limitedPassword,
-	}))
-	a.NoError(err)
-	ctl.authInterceptor.token = loginResp.Msg.Token
-
-	queryResp, queryErr := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
-		Name:      database.Name,
-		Statement: "INSERT INTO public.locked_accounts (account_id) VALUES (1);",
-		Limit:     1000,
-	}))
-
-	// 7. Assert the write was authorized and executed. The table-scoped bb.sql.dml
-	// grant SHOULD authorize this INSERT. Until SUP-222 is fixed, the DML access
-	// check denies it and surfaces "permission denied to access resources: <db>".
-	a.NoError(queryErr, "INSERT should be authorized by the table-scoped bb.sql.dml grant")
-	a.NotNil(queryResp)
-	a.Len(queryResp.Msg.Results, 1)
-	a.Empty(queryResp.Msg.Results[0].Error, "result should carry no error")
-	a.Nil(queryResp.Msg.Results[0].GetPermissionDenied(), "result should carry no permission_denied detail")
-
-	// Swap back to the owner and confirm the row actually landed.
-	ctl.authInterceptor.token = ownerToken
-	countResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
-		Name:      database.Name,
-		Statement: "SELECT count(*) FROM public.locked_accounts;",
-		Limit:     1,
-	}))
-	a.NoError(err)
-	a.Len(countResp.Msg.Results, 1)
-	a.Empty(countResp.Msg.Results[0].Error)
-	a.Len(countResp.Msg.Results[0].Rows, 1)
-	a.Equal(int64(1), countResp.Msg.Results[0].Rows[0].Values[0].GetInt64Value(), "the inserted row should be present")
-}
-
 // TestSQLEditorTableScopedDMLEdgeCases exercises the regression + edge cases for
 // the SUP-222 fix: DML/DDL grants are authorized per write-target table (via
 // ExtractChangedResources), fall back to a database-level check when targets
@@ -186,46 +26,23 @@ func TestSQLEditorTableScopedDML(t *testing.T) {
 // One server/instance/database is shared across cases via subtests; each subtest
 // uses a fresh limited user + a per-case project IAM policy so grants don't leak.
 //
-// Postgres is required for the same reason the base test documents: it is a
-// "newACL" engine, so DML/DDL statements reach the ACL at all.
+// Postgres is required: it is a "newACL" engine, so DML/DDL statements reach the
+// ACL at all.
 //
 //nolint:tparallel // Subtests share one server lifecycle.
 func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 	t.Parallel()
-	// Not t.Parallel(): the subtests share one server/instance/database and each
-	// rewrites the project IAM policy, so they must run serially (not in parallel
-	// with each other). The whole test still runs alongside other test binaries.
 	a := require.New(t)
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
 	ownerToken := ctl.authInterceptor.token
 
-	pgContainer := sharedPgTarget(t)
-
 	// Single Postgres instance + database shared by every subtest.
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "pgInstance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres", Password: "root-password", Id: "admin"}},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := createPgInstance(ctx, t, ctl, "instance")
 
 	databaseName := uniqueDB("sup222edge")
-	a.NoError(ctl.createDatabase(ctx, ctl.project, instance, nil, databaseName, "postgres"))
-
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
-	a.NoError(err)
-	database := databaseResp.Msg
+	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, databaseName)
 
 	envID, err := common.GetEnvironmentID(database.GetEffectiveEnvironment()) // bare id, e.g. "prod"
 	a.NoError(err)
@@ -243,12 +60,7 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		`CREATE TABLE other_schema.t_in_other (id bigint);`,
 		`INSERT INTO public.t_src (id) VALUES (7), (8), (9);`,
 	}, "\n")
-	setupSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte(setupSQL)},
-	}))
-	a.NoError(err)
-	a.NoError(ctl.changeDatabase(ctx, ctl.project, database, setupSheetResp.Msg, false))
+	ctl.changeDatabase(ctx, t, ctl.project, database, setupSQL)
 
 	// Custom roles used across cases. bb.sql.dml for writes, bb.sql.ddl for schema
 	// changes — each table-scopable via the binding's CEL condition.
@@ -401,13 +213,19 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		return scopedBinding("roles/repro-write", email, cond)
 	}
 
-	// 1. Denied on a non-granted table: grant is table-scoped to t_granted; an
-	//    INSERT into t_other must be denied and name t_other.
-	t.Run("DeniedOnNonGrantedTable", func(t *testing.T) {
+	// 1. A grant table-scoped to t_granted: an INSERT there is allowed AND executed;
+	//    an INSERT into t_other must be denied and name t_other.
+	t.Run("TableScopedInsert", func(t *testing.T) {
+		ra := require.New(t)
 		email, token := newLimitedUser(t)
 		setProjectBindings(t, readBinding(email), tableScopedDML(email, "t_granted"))
 
-		resp, qErr := runAs(token, "INSERT INTO public.t_other (id) VALUES (1);")
+		before := countRows(t, "public.t_granted")
+		resp, qErr := runAs(token, "INSERT INTO public.t_granted (id) VALUES (1);")
+		assertAllowed(t, resp, qErr)
+		ra.Equal(before+1, countRows(t, "public.t_granted"))
+
+		resp, qErr = runAs(token, "INSERT INTO public.t_other (id) VALUES (1);")
 		assertDeniedOn(t, resp, qErr, "/tables/t_other")
 	})
 
@@ -656,16 +474,11 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		// Ensure both possible targets exist via the change-database flow. With the SQL
 		// Editor public fallback, PostgreSQL only routes the unqualified INSERT to
 		// other_schema.t_sbx if the selected-schema relation exists.
-		setupSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-			Parent: ctl.project.Name,
-			Sheet: &v1pb.Sheet{Content: []byte(`
+		ctl.changeDatabase(ctx, t, ctl.project, database, `
 				CREATE SCHEMA IF NOT EXISTS other_schema;
 				CREATE TABLE IF NOT EXISTS public.t_sbx (id int);
 				CREATE TABLE IF NOT EXISTS other_schema.t_sbx (id int);
-			`)},
-		}))
-		ra.NoError(err)
-		ra.NoError(ctl.changeDatabase(ctx, ctl.project, database, setupSheetResp.Msg, false))
+			`)
 
 		// Unqualified INSERT + Schema="other_schema": Postgres SET search_path routes the
 		// write to other_schema.t_sbx, which the public-scoped grant does not cover.
@@ -709,12 +522,7 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		)
 		setProjectBindings(t, readBinding(email), scopedBinding("roles/repro-write", email, cond))
 
-		setupSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-			Parent: ctl.project.Name,
-			Sheet:  &v1pb.Sheet{Content: []byte(`CREATE TABLE IF NOT EXISTS public.t_sbx2 (id int);`)},
-		}))
-		ra.NoError(err)
-		ra.NoError(ctl.changeDatabase(ctx, ctl.project, database, setupSheetResp.Msg, false))
+		ctl.changeDatabase(ctx, t, ctl.project, database, `CREATE TABLE IF NOT EXISTS public.t_sbx2 (id int);`)
 
 		// An earlier SET search_path would redirect the later unqualified INSERT to
 		// other_schema; the multi-statement batch must not authorize that write.
@@ -749,12 +557,7 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 	//     empty-string trap). SUP-222 / BYT-9698.
 	t.Run("UnqualifiedSchemaUnknown", func(t *testing.T) {
 		ra := require.New(t)
-		setupSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-			Parent: ctl.project.Name,
-			Sheet:  &v1pb.Sheet{Content: []byte(`CREATE TABLE IF NOT EXISTS public.t_uq (id int);`)},
-		}))
-		ra.NoError(err)
-		ra.NoError(ctl.changeDatabase(ctx, ctl.project, database, setupSheetResp.Msg, false))
+		ctl.changeDatabase(ctx, t, ctl.project, database, `CREATE TABLE IF NOT EXISTS public.t_uq (id int);`)
 
 		// (a) schema-scoped grant + UNqualified write → denied; schema can't be confirmed, so
 		//     the schema_name attribute is omitted and the `== "public"` clause errors. The
@@ -796,12 +599,7 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 	//     public-scoped grant (the resolved schema is normalized, not the literal text).
 	t.Run("CaseFoldedQualifiedSchema", func(t *testing.T) {
 		ra := require.New(t)
-		setupSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-			Parent: ctl.project.Name,
-			Sheet:  &v1pb.Sheet{Content: []byte(`CREATE TABLE IF NOT EXISTS public.t_cf (id int);`)},
-		}))
-		ra.NoError(err)
-		ra.NoError(ctl.changeDatabase(ctx, ctl.project, database, setupSheetResp.Msg, false))
+		ctl.changeDatabase(ctx, t, ctl.project, database, `CREATE TABLE IF NOT EXISTS public.t_cf (id int);`)
 
 		email, token := newLimitedUser(t)
 		cond := fmt.Sprintf(`resource.database == "%s" && resource.schema_name == "public" && resource.table_name in ["t_cf"] && resource.environment_id in ["%s"]`, dbFullName, envID)
@@ -820,12 +618,7 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 	t.Run("TruncateScopedDDL", func(t *testing.T) {
 		ra := require.New(t)
 		// Dedicated, seeded table so the allow case can prove execution (rows → 0).
-		setupSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-			Parent: ctl.project.Name,
-			Sheet:  &v1pb.Sheet{Content: []byte("CREATE TABLE IF NOT EXISTS public.t_trunc (id int);\nINSERT INTO public.t_trunc VALUES (1), (2), (3);")},
-		}))
-		ra.NoError(err)
-		ra.NoError(ctl.changeDatabase(ctx, ctl.project, database, setupSheetResp.Msg, false))
+		ctl.changeDatabase(ctx, t, ctl.project, database, "CREATE TABLE IF NOT EXISTS public.t_trunc (id int);\nINSERT INTO public.t_trunc VALUES (1), (2), (3);")
 
 		email, token := newLimitedUser(t)
 		ddlCond := fmt.Sprintf(
@@ -863,12 +656,7 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		ra.NoError(ctl.createDatabase(ctx, ctl.project, instance, testEnv, otherDBName, "postgres"))
 
 		// Seed the granted table in the request (prod) database for the positive control.
-		setupSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-			Parent: ctl.project.Name,
-			Sheet:  &v1pb.Sheet{Content: []byte("CREATE TABLE IF NOT EXISTS public.t_xenv (id int);")},
-		}))
-		ra.NoError(err)
-		ra.NoError(ctl.changeDatabase(ctx, ctl.project, database, setupSheetResp.Msg, false))
+		ctl.changeDatabase(ctx, t, ctl.project, database, "CREATE TABLE IF NOT EXISTS public.t_xenv (id int);")
 
 		// Grant: environment-scoped to the request database's environment (prod) + table t_xenv,
 		// with NO database clause — so only the environment distinguishes the two targets.
@@ -908,12 +696,7 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		ra.NoError(ctl.createDatabase(ctx, ctl.project, instance, nil /* environment */, otherDBName, "postgres"))
 
 		// Seed the granted table in the request database for the positive control.
-		setupSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-			Parent: ctl.project.Name,
-			Sheet:  &v1pb.Sheet{Content: []byte("CREATE TABLE IF NOT EXISTS public.t_mxdb (id int);")},
-		}))
-		ra.NoError(err)
-		ra.NoError(ctl.changeDatabase(ctx, ctl.project, database, setupSheetResp.Msg, false))
+		ctl.changeDatabase(ctx, t, ctl.project, database, "CREATE TABLE IF NOT EXISTS public.t_mxdb (id int);")
 
 		// DATABASE-scoped DML grant on the REQUEST database only (no table/schema clause).
 		email, token := newLimitedUser(t)
@@ -966,17 +749,10 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 	t.Run("CrossProjectWriteDenied", func(t *testing.T) {
 		ra := require.New(t)
 		ctl.authInterceptor.token = ownerToken
-		projectID := generateRandomString("sup222other")
-		_, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-			Project:   &v1pb.Project{Name: fmt.Sprintf("projects/%s", projectID), Title: projectID, AllowSelfApproval: true},
-			ProjectId: projectID,
-		}))
-		ra.NoError(err)
-		otherProject, err := ctl.projectServiceClient.GetProject(ctx, connect.NewRequest(&v1pb.GetProjectRequest{Name: fmt.Sprintf("projects/%s", projectID)}))
-		ra.NoError(err)
+		otherProject := ctl.createTestProject(ctx, t, "sup222other")
 		// A database in the OTHER project, on the SAME instance.
 		otherProjDB := uniqueDB("sup222edge_other_proj")
-		ra.NoError(ctl.createDatabase(ctx, otherProject.Msg, instance, nil /* environment */, otherProjDB, "postgres"))
+		ra.NoError(ctl.createDatabase(ctx, otherProject, instance, nil /* environment */, otherProjDB, "postgres"))
 
 		// An ENVIRONMENT-scoped DML grant in the session's project (no database clause), so it
 		// WOULD match the cross-project target's environment — proving the denial comes from the

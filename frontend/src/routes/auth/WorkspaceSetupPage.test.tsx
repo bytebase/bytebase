@@ -3744,6 +3744,7 @@ describe("WorkspaceSetupPage", () => {
         expect(
           screen.queryByRole("button", { name: "Finish without a project" })
         ).not.toBeInTheDocument();
+        await waitFor(() => expect(mocks.getProject).toHaveBeenCalledTimes(1));
         land();
         await settle();
         tryAgain();
@@ -3751,6 +3752,39 @@ describe("WorkspaceSetupPage", () => {
         await landed();
         expect(mocks.createProject).toHaveBeenCalledTimes(2);
         expect(server.projects.size).toBe(1);
+        expect(mocks.routerReplace).toHaveBeenCalledWith({
+          name: PROJECT_V1_ROUTE_DATABASES,
+          params: { projectId: "payments-ab12" },
+          query: {
+            syncingInstance: "sample",
+            [PRODUCT_INTRO_QUERY_KEY]: PROJECT_INSTANCE_SYNCED_PRODUCT_INTRO,
+          },
+        });
+      });
+
+      test("adopts a delayed create during ID revalidation before the retry", async () => {
+        mocks.isSaaSMode = false;
+        const land = delayLostWrite(mocks.createProject);
+        const answer = holdNextCall(mocks.getProject);
+        startAtProject();
+        await nameProject();
+        fireEvent.click(finishButton());
+        await failed();
+        await waitFor(() => expect(mocks.getProject).toHaveBeenCalledTimes(1));
+
+        land();
+        answer();
+        await waitFor(() =>
+          expect(screen.getByLabelText(/^Project name/)).toBeDisabled()
+        );
+        tryAgain();
+
+        await landed();
+        expect(mocks.createProject).toHaveBeenCalledTimes(1);
+        expect(server.projects.size).toBe(1);
+        expect(mocks.prepareSampleProjectInstance).toHaveBeenCalledWith(
+          "projects/payments-ab12"
+        );
         expect(mocks.routerReplace).toHaveBeenCalledWith({
           name: PROJECT_V1_ROUTE_DATABASES,
           params: { projectId: "payments-ab12" },

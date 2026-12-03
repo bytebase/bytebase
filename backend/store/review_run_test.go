@@ -258,3 +258,62 @@ func TestReviewRunKeepsItsApprovalInputVersion(t *testing.T) {
 		require.Equal(t, version, got.Payload.GetApprovalInputVersion(), projectID)
 	}
 }
+
+func TestListRunningReviewRunsCollidingIssues(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, `
+		INSERT INTO project (resource_id, workspace, name) VALUES ('other', 'default', 'Other');
+		INSERT INTO issue (id, creator, project, name, status, type)
+		VALUES (201, 'admin@example.com', 'default', 'Issue Default', 'OPEN', 'DATABASE_CHANGE');
+		INSERT INTO issue (id, creator, project, name, status, type)
+		VALUES (201, 'admin@example.com', 'other', 'Issue Other', 'OPEN', 'DATABASE_CHANGE');
+	`)
+	ctx, s := fixture.ctx, fixture.store
+
+	running := func(replicaID string) []store.ClaimedReviewRun {
+		claims, err := s.ListRunningReviewRuns(ctx, replicaID)
+		require.NoError(t, err)
+		var got []store.ClaimedReviewRun
+		for _, claim := range claims {
+			got = append(got, *claim)
+		}
+		return got
+	}
+	inDefault := func(attempt int64) store.ClaimedReviewRun {
+		return store.ClaimedReviewRun{ProjectID: "default", IssueUID: 201, Attempt: attempt}
+	}
+	inOther := store.ClaimedReviewRun{ProjectID: "other", IssueUID: 201, Attempt: 0}
+
+	for _, projectID := range []string{"default", "other"} {
+		_, err := s.CreateReviewRun(ctx, projectID, 201)
+		require.NoError(t, err)
+	}
+	require.Empty(t, running("replica-1"), "an AVAILABLE run is no claim")
+	_, err := s.ClaimAvailableReviewRuns(ctx, "replica-1")
+	require.NoError(t, err)
+	require.ElementsMatch(t, []store.ClaimedReviewRun{inDefault(0), inOther}, running("replica-1"))
+	require.Empty(t, running("replica-2"))
+
+	// A reset takes the claim on default's issue and leaves the one on the
+	// issue with the same id in other.
+	_, err = s.CreateReviewRun(ctx, "default", 201)
+	require.NoError(t, err)
+	require.Equal(t, []store.ClaimedReviewRun{inOther}, running("replica-1"))
+
+	// The rerun is the claim of the replica that claims it, at its own attempt.
+	_, err = s.ClaimAvailableReviewRuns(ctx, "replica-2")
+	require.NoError(t, err)
+	require.Equal(t, []store.ClaimedReviewRun{inOther}, running("replica-1"))
+	require.Equal(t, []store.ClaimedReviewRun{inDefault(1)}, running("replica-2"))
+
+	// A completed run is no claim, and neither is one the reaper failed.
+	updated, err := s.CompleteReviewRun(ctx, &inOther, "replica-1", storepb.ReviewRun_DONE, nil, nil)
+	require.NoError(t, err)
+	require.True(t, updated)
+	require.Empty(t, running("replica-1"))
+	require.Equal(t, []store.ClaimedReviewRun{inDefault(1)}, running("replica-2"))
+	reaped, err := s.FailStaleReviewRuns(ctx, time.Minute)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), reaped)
+	require.Empty(t, running("replica-2"))
+}

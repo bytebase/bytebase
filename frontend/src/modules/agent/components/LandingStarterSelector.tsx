@@ -10,17 +10,19 @@ import {
 import { Tooltip } from "@/components/ui/tooltip";
 import type { LandingStarterId } from "../logic/landingStarters";
 
-interface LandingStarterSelectorProps {
-  starterIds: LandingStarterId[];
+interface LandingStarterSelectorProps<T extends string> {
+  starterIds: T[];
+  getLabel?: (starterId: T) => string;
   disabled?: boolean;
-  onSelect: (starterId: LandingStarterId) => void;
+  onSelect: (starterId: T) => void;
 }
 
-export function LandingStarterSelector({
+export function LandingStarterSelector<T extends string = LandingStarterId>({
   starterIds,
+  getLabel,
   disabled = false,
   onSelect,
-}: LandingStarterSelectorProps) {
+}: LandingStarterSelectorProps<T>) {
   const { t } = useTranslation();
   const [primary, ...alternatives] = starterIds;
 
@@ -28,8 +30,8 @@ export function LandingStarterSelector({
     return null;
   }
 
-  const labelFor = (starterId: LandingStarterId) =>
-    t(`agent.landing-starters.${starterId}`);
+  const labelFor = (starterId: T) =>
+    getLabel?.(starterId) ?? t(`agent.landing-starters.${starterId}`);
 
   return (
     <div className="flex min-w-0 items-center gap-1">

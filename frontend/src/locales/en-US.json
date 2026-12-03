@@ -309,13 +309,12 @@
       "open": "Open rule draft",
       "opened": "Opened rule draft",
       "queue": {
-        "created": "Created",
         "editing": "Editing",
         "needs-recheck": "Masking rules or semantic types changed. Recheck drafts before continuing.",
         "pending": "Pending",
         "recheck": "Recheck drafts",
         "review": "Review",
-        "title": "Rule drafts"
+        "title": "Drafts to review ({{count}})"
       },
       "review-many": "Review {{count}} rule drafts",
       "scope": "Database scope",
@@ -461,6 +460,16 @@
       "run-query": "Run query",
       "stale": "The original editor or chat is no longer ready for this action.",
       "unavailable": "The original SQL editor is unavailable."
+    },
+    "sql-editor-landing-starters": {
+      "databases": "Show databases in this project",
+      "projects": "Show projects I can access",
+      "prompts": {
+        "databases": "Show databases in the selected project {{project}}. Use DatabaseService.SearchDatabases with the exact filter project == \"{{project}}\", pageSize 20, and no pageToken. Read only the first page; do not enumerate databases in other projects. Summarize the returned databases and note if more results exist. If none are returned or the read is unavailable, state that and stop without broadening scope or asking for SQL. Do not run SQL or change any data or configuration.",
+        "projects": "Show projects I can access in this workspace. Use ProjectService.SearchProjects with pageSize 20 and no pageToken. Read only the first page and summarize the returned projects, noting if more results exist. Do not select a project, enumerate databases, run SQL, or change any data or configuration. If none are returned or the read is unavailable, state that and stop without broadening scope or asking for SQL.",
+        "recent-queries": "Show my recent queries in the selected project {{project}}. Use the caller-only QueryHistoryService.SearchQueryHistories with parent \"{{project}}\", filter type == \"QUERY\", pageSize 20, and no pageToken. Read only the first page; never use ListQueryHistories, read another user's history, or search other projects. Summarize the returned history and note if more results exist. If none are returned or the read is unavailable, state that and stop without broadening scope or asking for SQL. Never rerun SQL or change any data or configuration."
+      },
+      "recent-queries": "Show my recent queries in this project"
     },
     "sql-fix": {
       "applied": "SQL applied to draft",
@@ -789,7 +798,6 @@
     "clear": "Clear",
     "clear-filters": "Clear filters",
     "close": "Close",
-    "close-mobile-sidebar": "Close mobile sidebar",
     "closed": "Closed",
     "collapse": "Collapse",
     "column": "Column",
@@ -912,6 +920,7 @@
     "n-more": "+{{n}} more",
     "n-selected": "{{n}} selected",
     "name": "Name",
+    "navigation": "Navigation",
     "next": "Next",
     "no": "No",
     "no-data": "No data",
@@ -956,6 +965,7 @@
     "resources": "Resources",
     "restore": "Restore",
     "restored": "Restored",
+    "retry": "Retry",
     "revert": "Revert",
     "revoke": "Revoke",
     "revoked": "Revoked",
@@ -1134,7 +1144,6 @@
           "request-role": "Request Role"
         },
         "risk-level": {
-          "default": "Default",
           "high": "High",
           "low": "Low",
           "moderate": "Moderate"
@@ -2793,6 +2802,8 @@
     },
     "quick-link": {
       "manage": "Manage quick link",
+      "move-down": "Move {{name}} down",
+      "move-up": "Move {{name}} up",
       "visit-issues": "Visit Issues",
       "visit-prjects": "Visit Projects",
       "yours": "Your quick links"
@@ -3348,11 +3359,12 @@
     "filter-projects": "Filter projects",
     "home": {
       "active-issues": "Your active issues",
+      "active-issues-load-error": "Couldn't load your active issues. Try again.",
+      "active-issues-partial": "Some active issues couldn't be loaded. This list may be incomplete.",
       "active-issues-unavailable": "Issues are not available to you in this project.",
       "ai-placeholder": "Ask about this project or type @ to select a resource",
       "archived-description": "This project is archived and read-only.",
       "change-database": "Change a database",
-      "change-database-description": "Plan a governed database change in this project.",
       "connect": "Connect an instance",
       "connect-description": "Connect a database server to this project.",
       "create-database": "Create a database",
@@ -3374,7 +3386,6 @@
       "no-databases-transfer-connect-description": "Transfer an unassigned database into this project, or connect an instance.",
       "no-databases-transfer-description": "Transfer an unassigned database into this project, or create a new one.",
       "query-database": "Query a database",
-      "query-database-description": "Explore this project's databases in SQL Editor.",
       "transfer-databases": "Transfer databases",
       "transfer-databases-description": "Move an unassigned database into this project.",
       "view-all": "View all",
@@ -3444,6 +3455,13 @@
         }
       },
       "revoke-role-from-member": "Revoke '{{role}}' from '{{member}}'?"
+    },
+    "picker": {
+      "load-error": "Couldn't load projects.",
+      "no-matches": "No projects match your search.",
+      "no-projects": "No accessible projects yet.",
+      "no-recent-projects": "No recent projects.",
+      "recent-error": "Couldn't load recent projects."
     },
     "select": "Select project",
     "settings": {
@@ -3793,7 +3811,6 @@
       "type": "Type"
     },
     "columns": "Columns",
-    "create-foreign-key": "Create Foreign Key",
     "database": {
       "collation": "Collation",
       "comment": "Comment",
@@ -3802,13 +3819,6 @@
     },
     "default": {
       "placeholder": "Enter default value or leave empty for no default"
-    },
-    "edit-foreign-key": "Edit Foreign Key",
-    "foreign-key": {
-      "name": "Foreign Key Name",
-      "referenced-column": "Referenced Column",
-      "referenced-schema": "Referenced Schema",
-      "referenced-table": "Referenced Table"
     },
     "index": {
       "columns": "Columns",
@@ -3853,9 +3863,6 @@
     "classification": {
       "search": "Search classification"
     }
-  },
-  "sensitive-data": {
-    "self": "Sensitive Data"
   },
   "setting": {
     "label": {
@@ -4127,10 +4134,12 @@
         "copy-prompt": "Copy the prompt",
         "copy-setup": "Copy the setup for {{tool}}",
         "desktop": {
-          "add": "Add this to the file and save it.",
+          "add": "Paste this right after the first <code>{{brace}}</code> and save the file.",
           "example": "See an example",
           "open-file": "From that folder, open <code>{{file}}</code> in a text editor.",
-          "open-folder": "In Claude Desktop, click your name in the lower-left corner, then <ui>{{path}}</ui>. A folder opens.",
+          "open-folder": "In Claude Desktop, click your name in the lower-left corner, then <ui>{{path}}</ui>. Under <ui>{{section}}</ui>, click <ui>{{button}}</ui>. A folder opens.",
+          "other-file": "If it is empty, holds only <code>{{empty}}</code>, or already has <code>{{key}}</code>, follow the example instead of step 4.",
+          "quit": "Quit Claude Desktop completely. Closing its window leaves it running.",
           "requirement": "Requires Node.js 20 or later."
         },
         "other": {
@@ -4142,7 +4151,7 @@
         "setup-guide": "Setup guide",
         "sign-in": {
           "claude-code": "In Claude Code, run /mcp, select bytebase, and choose Authenticate. In the browser window that opens, sign in to Bytebase and click {{allow}}.",
-          "claude-desktop": "Quit and reopen Claude Desktop. In the browser window that opens, sign in to Bytebase and click {{allow}}.",
+          "claude-desktop": "Open Claude Desktop again. In the browser window that opens, sign in to Bytebase and click {{allow}}.",
           "codex": "The command opens a browser window. Sign in to Bytebase and click {{allow}}. If no window opened, run codex mcp login bytebase.",
           "copilot-cli": "Start Copilot CLI. In the browser window that opens, sign in to Bytebase and click {{allow}}. If no window opens, run /mcp auth bytebase in Copilot CLI.",
           "default": "The first time your AI tool uses Bytebase, a browser window opens. Sign in to Bytebase and click {{allow}}.",
@@ -4169,7 +4178,7 @@
         "disabled": "Nothing is allowed; no MCP session can connect.",
         "docs-link": "What each capability covers",
         "floor": {
-          "text": "Raise this policy, create a service account key, change a person's password, email or MFA, show a stored secret, open an Admin mode session, or read anyone else's query history"
+          "text": "Change the MCP access policy, create a service account key, change a user's password, email or MFA, show a stored secret, open an Admin mode session, read or export the audit log, or read other users' query history"
         },
         "heading": "This policy allows",
         "heading-refused": "This policy does not allow",
@@ -4178,43 +4187,49 @@
           "refused": "Not allowed"
         },
         "row": {
-          "add-instances": {
-            "title": "Add instances to projects and create CI identities"
-          },
           "approve": {
-            "title": "Approve or reject issues and manage approval rules for database changes"
+            "title": "Approve or reject issues"
           },
-          "manage": {
-            "title": "Sync instances and databases, and manage saved queries"
+          "data-access": {
+            "title": "Manage data access: access grants and masking exemptions"
           },
-          "masking": {
-            "title": "Set masking rules and grant or revoke exemptions"
+          "export": {
+            "title": "Export query results"
+          },
+          "instances": {
+            "title": "Add and sync instances and databases"
+          },
+          "policies": {
+            "title": "Change policies: approval rules, masking rules and access-grant settings"
           },
           "propose": {
             "title": "Propose and roll out database changes"
           },
-          "read-access": {
+          "read-changes": {
+            "title": "Read plans, rollouts, issues and access grants"
+          },
+          "read-databases": {
+            "title": "Read database schemas and data"
+          },
+          "read-policies": {
             "title": "Read members, roles and policies"
           },
-          "read-data": {
-            "title": "Read data by running queries"
-          },
-          "read-schemas": {
-            "title": "Read schemas and metadata"
-          },
-          "read-workflow": {
-            "title": "Read the change workflow"
-          },
-          "request-access": {
-            "title": "Request access grants and export query results"
+          "read-workspace": {
+            "title": "Read projects, instances and databases"
           },
           "run-statements": {
             "title": "Run DML and DDL statements"
+          },
+          "saved-queries": {
+            "title": "Manage saved queries"
+          },
+          "workload-identities": {
+            "title": "Create workload identities for GitOps"
           }
         },
         "summary": {
-          "read-only": "Read schemas, data, the change workflow, members, roles and policies; a request carrying anything that cannot be shown to be a read is refused, and nothing is exported",
-          "read-write": "Read schemas, data, the change workflow, members, roles and policies; propose, request and revoke access, grant masking exemptions, approve, run, export and manage"
+          "read-only": "Read schemas, data, plans, rollouts, issues, access grants, projects, instances, databases, members, roles and policies; a request carrying anything that cannot be shown to be a read is refused, and nothing is exported",
+          "read-write": "Read schemas, data, plans, rollouts, issues, access grants, projects, instances, databases, members, roles and policies; run statements, export, propose and roll out changes, approve, manage data access and saved queries, add instances, create workload identities and change policies"
         },
         "tier": {
           "read": "read",
@@ -4222,8 +4237,8 @@
         }
       },
       "policy": {
-        "audit": "Queries, exports, proposed changes and rollouts are recorded in the audit log.",
-        "bound": "Every MCP session is limited by the connected user's Bytebase permissions and the target database engine's supported operations.",
+        "audit": "All operations executed via MCP will be recorded in the audit log.",
+        "bound": "Every MCP session is limited by the connected user's Bytebase permissions.",
         "current": "Current policy: {{mode}}",
         "description": "{{bound}} {{audit}}",
         "edit": "Edit policy",
@@ -4376,8 +4391,6 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "Add algorithm",
-        "edit": "Edit algorithm",
         "error": {
           "salt-required": "Salt is required",
           "slice-invalid-number": "Slice start or end is not a valid number",
@@ -4509,7 +4522,6 @@
       "mcp": "MCP",
       "members": "Members",
       "members-and-groups": "Members & Groups",
-      "profile": "Profile",
       "security-and-policy": "Security & Policy",
       "sso": "SSO",
       "subscription": "Subscription",
@@ -4654,7 +4666,6 @@
       "exit": "Exit admin mode",
       "self": "Admin mode"
     },
-    "allow-admin-mode-only": "Instance <instance></instance> is accessible in admin mode only.",
     "and-more-grant": "… and {{count}} more grant",
     "and-more-grants": "… and {{count}} more grants",
     "and-n-more-databases": "and {{n}} more databases",
@@ -4701,6 +4712,8 @@
     "data-explorer-filter-placeholder": "Enter a query predicate, e.g. WHERE c.id = \"1\"",
     "data-explorer-mongodb-filter-placeholder": "Enter a filter document, e.g. { \"status\": \"active\" }",
     "data-explorer-sql-filter-placeholder": "Enter a query predicate, e.g. WHERE id = 1",
+    "database-discovery-empty": "No databases are available in this project.",
+    "database-discovery-unavailable": "Couldn't load this project's databases. Try again.",
     "ddl-dml-requires-data-change-plan": "To execute DDL/DML statements in <environment></environment>, please submit a Data Change Plan for approval.",
     "download-as-file": "Download as {{file}}",
     "dry-run": "Dry run",
@@ -4737,6 +4750,27 @@
     },
     "invalid-database": "Invalid database {{database}}",
     "json-view": "JSON view",
+    "landing": {
+      "access-grants-error": "Couldn't load your access grants.",
+      "discard-and-open-project": "Discard and open project",
+      "find-database": "Find database",
+      "history-error": "Couldn't load recent queries.",
+      "my-access-grants": "My access grants",
+      "no-recent-queries": "No query history in this project yet.",
+      "open-project-error": "Couldn't open the project. Try selecting it again.",
+      "open-query": "Open query",
+      "open-query-error": "Couldn't open this query. The grant or database may have changed.",
+      "open-saved-query": "Open saved query",
+      "query-database": "Query database",
+      "recent-queries": "Recent queries",
+      "unavailable": "This list is not available to you.",
+      "unsaved-projectless-description": "Queries created without a project can't be restored after switching projects. Discard them and open this project?",
+      "unsaved-projectless-title": "Unsaved queries",
+      "view-all": "View all",
+      "view-history": "View history",
+      "view-request": "View request",
+      "workspace": "Workspace"
+    },
     "last-synced": "Last synced: <time></time>",
     "loading-data": "Loading Data...",
     "loading-databases": "Loading Databases...",
@@ -5063,21 +5097,14 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> on {{currentPlan}} will be restricted. Upgrade now to ensure continued access.",
     "plan": {
       "enterprise": {
-        "desc": "Extra security, compliance, and permission features. Dedicated support with SLA.",
-        "label": "",
         "title": "Enterprise"
       },
       "free": {
-        "desc": "Team essentials to manage database development lifecycle.",
-        "label": "",
         "title": "Community"
       },
       "team": {
-        "desc": "More policies to standardize and facilitate collaboration across teams.",
-        "label": "",
         "title": "Pro"
       },
-      "title": "Community",
       "try": "Start free trial"
     },
     "plan-compare": "Compare features between different plans",

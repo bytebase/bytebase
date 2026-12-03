@@ -20,7 +20,6 @@ import (
 )
 
 const baseURL = "https://console.neon.tech/api/v2"
-const maxPages = 100
 
 var resourceID = regexp.MustCompile(`^[a-z0-9-]{1,60}$`)
 
@@ -187,89 +186,6 @@ func (c *Client) ListOrganizations(ctx context.Context) ([]Organization, error) 
 		}
 	}
 	return response.Organizations, nil
-}
-func (c *Client) ListProjects(ctx context.Context, orgID string) ([]Project, error) {
-	query := url.Values{"limit": {"100"}}
-	if orgID != "" {
-		if err := validIDs(orgID); err != nil {
-			return nil, err
-		}
-		query.Set("org_id", orgID)
-	}
-	var result []Project
-	seen := map[string]bool{}
-	for range maxPages {
-		var response struct {
-			Projects    []Project `json:"projects"`
-			Unavailable []string  `json:"unavailable_project_ids"`
-			Pagination  struct {
-				Cursor string `json:"cursor"`
-			} `json:"pagination"`
-		}
-		if err := c.get(ctx, "/projects", query, &response); err != nil {
-			return nil, err
-		}
-		if response.Projects == nil {
-			return nil, errors.Wrap(ErrInvalidResponse, "invalid Neon projects response")
-		}
-		if len(response.Unavailable) > 0 {
-			return nil, errors.New("some Neon projects are temporarily unavailable; try discovery again")
-		}
-		for _, project := range response.Projects {
-			if validIDs(project.ID) != nil || project.Name == "" {
-				return nil, errors.Wrap(ErrInvalidResponse, "invalid Neon project")
-			}
-		}
-		result = append(result, response.Projects...)
-		cursor := response.Pagination.Cursor
-		if len(response.Projects) == 0 || cursor == "" {
-			return result, nil
-		}
-		if seen[cursor] {
-			return nil, errors.Wrap(ErrInvalidResponse, "invalid Neon pagination cursor")
-		}
-		seen[cursor] = true
-		query.Set("cursor", cursor)
-	}
-	return nil, errors.New("neon project discovery exceeded its page limit")
-}
-func (c *Client) ListBranches(ctx context.Context, projectID string) ([]Branch, error) {
-	if err := validIDs(projectID); err != nil {
-		return nil, err
-	}
-	query := url.Values{"limit": {"100"}, "sort_by": {"created_at"}, "sort_order": {"asc"}}
-	var result []Branch
-	seen := map[string]bool{}
-	for range maxPages {
-		var response struct {
-			Branches   []Branch `json:"branches"`
-			Pagination struct {
-				Next string `json:"next"`
-			} `json:"pagination"`
-		}
-		if err := c.get(ctx, "/projects/"+projectID+"/branches", query, &response); err != nil {
-			return nil, err
-		}
-		if response.Branches == nil {
-			return nil, errors.Wrap(ErrInvalidResponse, "invalid Neon branches response")
-		}
-		for _, branch := range response.Branches {
-			if validIDs(branch.ID) != nil || branch.Name == "" {
-				return nil, errors.Wrap(ErrInvalidResponse, "invalid Neon branch")
-			}
-		}
-		result = append(result, response.Branches...)
-		cursor := response.Pagination.Next
-		if cursor == "" {
-			return result, nil
-		}
-		if seen[cursor] {
-			return nil, errors.Wrap(ErrInvalidResponse, "invalid Neon pagination cursor")
-		}
-		seen[cursor] = true
-		query.Set("cursor", cursor)
-	}
-	return nil, errors.New("neon branch discovery exceeded its page limit")
 }
 func (c *Client) ListDatabases(ctx context.Context, projectID, branchID string) ([]Database, error) {
 	path, err := branchPath(projectID, branchID)

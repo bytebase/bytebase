@@ -215,7 +215,7 @@ func streamedZip(t *testing.T, database *store.DatabaseMessage, files []sharepoi
 			require.NoError(t, export.WriteZipEntry(zipw, name, file.Content, password))
 			continue
 		}
-		w, err := export.CreateZipWriter(zipw, name, password)
+		w, err := zipw.CreateHeader(export.CreateZipFileHeader(name, password))
 		require.NoError(t, err)
 		for content := file.Content; len(content) > 0; {
 			n := min(len(content), 4096)

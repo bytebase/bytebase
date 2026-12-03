@@ -5,6 +5,8 @@ import {
   PolicyType,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import { type SchemaInfo, schemas } from "./gen/openapi-index";
+// Base UI reads the user agent on load, so load it before the navigator stub.
+import "@/lib/toast";
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),

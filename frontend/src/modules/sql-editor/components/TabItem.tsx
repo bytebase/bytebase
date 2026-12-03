@@ -37,7 +37,15 @@ export function TabItem({ tab, onClick }: TabItemProps) {
   const label = labelByTab[tab];
 
   return (
-    <Tooltip content={label} side="right" delayDuration={300}>
+    <Tooltip
+      content={label}
+      side="right"
+      delayDuration={300}
+      onOpenChange={(_, details) => {
+        // A tab tooltip must not consume the navigation drawer's Escape dismissal.
+        if (details.reason === "escape-key") details.allowPropagation();
+      }}
+    >
       <Button
         appearance="secondary"
         size="lg"

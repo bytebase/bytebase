@@ -15,10 +15,8 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/permission"
-	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -48,15 +46,12 @@ const (
 	LSPCustomMethodSQLStatementRanges Method = "$/textDocument/statementRanges"
 )
 
-// NewHandlerWithAuth creates a new Language Server Protocol handler with authentication.
-func NewHandlerWithAuth(s *store.Store, profile *config.Profile, iamManager *iam.Manager, _ *store.UserMessage, _ string, tokenExpiry time.Time) jsonrpc2.Handler {
+func newHandler(s *store.Store, iamManager *iam.Manager, tokenExpiry time.Time) jsonrpc2.Handler {
 	handler := &Handler{
 		store:                s,
-		profile:              profile,
 		tokenExpiry:          tokenExpiry,
 		iamManager:           iamManager,
-		diagnosticsDebouncer: NewDiagnosticsDebouncer(500 * time.Millisecond), // 500ms debounce
-		contentCache:         NewContentCache(100),                            // Cache up to 100 documents
+		diagnosticsDebouncer: diagnosticsDebouncer{timers: map[lsp.DocumentURI]*time.Timer{}},
 	}
 	return lspHandler{Handler: jsonrpc2.HandlerWithError(handler.handle)}
 }
@@ -86,12 +81,9 @@ type Handler struct {
 	iamManager  *iam.Manager
 
 	shutDown bool
-	profile  *config.Profile
 	cancelF  sync.Map // map[jsonrpc2.ID]context.CancelFunc
 
-	// Performance optimizations
-	diagnosticsDebouncer *DiagnosticsDebouncer
-	contentCache         *ContentCache
+	diagnosticsDebouncer diagnosticsDebouncer
 }
 
 // ShutDown shuts down the handler.
@@ -142,18 +134,11 @@ func (h *Handler) getInstanceID() string {
 	return id
 }
 
-func (h *Handler) getScene() base.SceneType {
+// isQueryScene reports whether the editor runs only statements that read.
+func (h *Handler) isQueryScene() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.metadata == nil {
-		return base.SceneTypeAll
-	}
-	switch h.metadata.Scene {
-	case "query":
-		return base.SceneTypeQuery
-	default:
-		return base.SceneTypeAll
-	}
+	return h.metadata != nil && h.metadata.Scene == "query"
 }
 
 func (h *Handler) getEngineType(ctx context.Context) storepb.Engine {
@@ -291,16 +276,11 @@ func (h *Handler) checkMetadataPermissions(ctx context.Context, metadata SetMeta
 	return nil
 }
 
-func (h *Handler) reset(params *lsp.InitializeParams) error {
+func (h *Handler) initialize(params *lsp.InitializeParams) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.init = params
 	h.fs = NewMemFS()
-	// Clear any pending diagnostics on reset
-	if h.diagnosticsDebouncer != nil {
-		h.diagnosticsDebouncer.Clear()
-	}
-	return nil
 }
 
 func (h *Handler) handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request) (any, error) {
@@ -345,10 +325,7 @@ func (h *Handler) handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2
 			return nil, err
 		}
 
-		if err := h.reset(&params); err != nil {
-			return nil, err
-		}
-
+		h.initialize(&params)
 		return lsp.InitializeResult{
 			Capabilities: lsp.ServerCapabilities{
 				TextDocumentSync: lsp.Incremental,
@@ -432,8 +409,8 @@ func (h *Handler) handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2
 			// rescheduling other open documents would reparse them with this
 			// document's engine.
 			if uri := args.DocumentURI; uri != "" {
-				if content, found := h.GetFS().get(uri); found {
-					h.diagnosticsDebouncer.ScheduleDiagnostics(ctx, conn, uri, string(content), h)
+				if content, found := h.getFS().get(uri); found {
+					h.scheduleDiagnostics(ctx, conn, uri, string(content))
 				}
 			}
 			return nil, nil
@@ -454,11 +431,10 @@ func (h *Handler) handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2
 			cancel()
 			h.cancelF.Delete(req.ID)
 		}()
-		return h.handleTextDocumentCompletion(childCtx, conn, req, params)
+		return h.handleTextDocumentCompletion(childCtx, params)
 	default:
 		if isFileSystemRequest(req.Method) {
-			_, _, err := h.handleFileSystemRequest(ctx, conn, req)
-			return nil, err
+			return nil, h.handleFileSystemRequest(ctx, conn, req)
 		}
 		return nil, &jsonrpc2.Error{Code: jsonrpc2.CodeMethodNotFound, Message: fmt.Sprintf("method not supported: %s", req.Method)}
 	}

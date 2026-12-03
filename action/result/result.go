@@ -685,10 +685,11 @@ func computedDiff(entries []*v1pb.TaskRunLogEntry) bool {
 }
 
 // executedSource returns the file as a driver that honors transaction
-// directives executes it: without the directive lines at its top. This must
-// match base.ParseTransactionConfig, which the action cannot import without
-// linking the SQL parsers; a test holds the two together.
+// directives executes it: without a byte order mark or the directive lines at
+// its top. This must match base.ParseTransactionConfig, which the action cannot
+// import without linking the SQL parsers; a test holds the two together.
 func executedSource(source string) string {
+	source = strings.TrimPrefix(source, "\uFEFF")
 	lines := strings.Split(source, "\n")
 	var kept []string
 	var removed, pastHeader bool

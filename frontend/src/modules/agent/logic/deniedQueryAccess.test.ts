@@ -15,7 +15,6 @@ import { DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
 import { ProjectSchema } from "@/types/proto-es/v1/project_service_pb";
 import {
   extractDeniedQueryAccessRequest,
-  prepareAgentAccessGrantDraftRoute,
   prepareAgentDeniedQueryRequestRoute,
   resolveDeniedQueryAccessDraft,
   validateAccessGrantDraft,
@@ -83,7 +82,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("prepareAgentAccessGrantDraftRoute", () => {
+describe("prepareAgentDeniedQueryRequestRoute", () => {
   const draft = {
     project,
     sourceDatabase: database,
@@ -93,7 +92,7 @@ describe("prepareAgentAccessGrantDraftRoute", () => {
   };
 
   test("opens SQL Editor on the source database with a one-time draft key", async () => {
-    const route = await prepareAgentAccessGrantDraftRoute(draft);
+    const route = await prepareAgentDeniedQueryRequestRoute(draft);
     expect(route).toMatchObject({
       name: SQL_EDITOR_DATABASE_MODULE,
       params: { project: "sample", instance: "prod", database: "app" },
@@ -114,7 +113,7 @@ describe("prepareAgentAccessGrantDraftRoute", () => {
         state: State.ACTIVE,
       })
     );
-    await expect(prepareAgentAccessGrantDraftRoute(draft)).rejects.toThrow();
+    await expect(prepareAgentDeniedQueryRequestRoute(draft)).rejects.toThrow();
     expect(sessionStorage.length).toBe(0);
   });
 
@@ -125,7 +124,9 @@ describe("prepareAgentAccessGrantDraftRoute", () => {
         justInTime: { eligible },
       });
 
-      await expect(prepareAgentAccessGrantDraftRoute(draft)).rejects.toThrow();
+      await expect(
+        prepareAgentDeniedQueryRequestRoute(draft)
+      ).rejects.toThrow();
       expect(sessionStorage.length).toBe(0);
       expect(setup.getMaskingSetup).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -145,7 +146,7 @@ describe("prepareAgentAccessGrantDraftRoute", () => {
       reason: "  Investigate a discrepancy.\n",
     };
 
-    const route = await prepareAgentAccessGrantDraftRoute(unmaskDraft);
+    const route = await prepareAgentDeniedQueryRequestRoute(unmaskDraft);
 
     if (typeof route === "string") throw new Error("Expected a route target");
     expect(
@@ -191,7 +192,7 @@ describe("prepareAgentAccessGrantDraftRoute", () => {
       },
     });
     await expect(
-      prepareAgentAccessGrantDraftRoute(draft)
+      prepareAgentDeniedQueryRequestRoute(draft)
     ).rejects.toMatchObject({
       name: "DeniedQueryRequestDraftStorageError",
     });

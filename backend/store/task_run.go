@@ -55,10 +55,6 @@ type TaskRunStatusPatch struct {
 	ID        int64
 	ProjectID string
 
-	// Standard fields
-	Updater string
-
-	// Domain specific fields
 	Status          storepb.TaskRun_Status
 	AllowedStatuses []storepb.TaskRun_Status
 	ResultProto     *storepb.TaskRunResult

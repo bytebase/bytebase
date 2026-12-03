@@ -4,12 +4,16 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
+	mysqlcatalog "github.com/bytebase/omni/mysql/catalog"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 
 	"google.golang.org/protobuf/proto"
@@ -20,12 +24,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
-	advisorpg "github.com/bytebase/bytebase/backend/plugin/advisor/pg"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
-	parsermysql "github.com/bytebase/bytebase/backend/plugin/parser/mysql"
-	"github.com/bytebase/bytebase/backend/plugin/parser/pg"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
@@ -378,30 +377,8 @@ loop:
 		}
 
 		// Batch AI linting for all files in this database (if custom rules provided)
-		var aiAdvicesMap map[string][]*v1pb.Advice
-		if customRules != "" {
-			var filesToLint []fileSchema
-			for _, file := range files {
-				// Skip files that have already been applied
-				if _, ok := revisionMap[file.Version]; !ok {
-					filesToLint = append(filesToLint, fileSchema{
-						Path:    file.Path,
-						Content: string(file.Statement),
-					})
-				}
-			}
-			if len(filesToLint) > 0 {
-				slog.Info("Running batch AI-powered linting for versioned files", "database", database.DatabaseName, "filesCount", len(filesToLint))
-				var err error
-				aiAdvicesMap, err = s.runAIPoweredLintBatch(ctx, filesToLint, customRules)
-				if err != nil {
-					slog.Error("Batch AI linting failed for versioned files", "database", database.DatabaseName, "error", err)
-					// Continue processing even if AI linting fails
-				} else {
-					slog.Info("Batch AI linting completed for versioned files", "database", database.DatabaseName, "filesWithAdvices", len(aiAdvicesMap))
-				}
-			}
-		}
+		unappliedFiles := slices.DeleteFunc(slices.Clone(files), func(file *v1pb.Release_File) bool { return revisionMap[file.Version] != nil })
+		aiAdvicesMap := s.lintReleaseFiles(ctx, "versioned", database, unappliedFiles, customRules)
 
 		for _, file := range files {
 			// Check if file has been applied to database.
@@ -415,7 +392,7 @@ loop:
 						Advices: []*v1pb.Advice{
 							{
 								Status:  v1pb.Advice_WARNING,
-								Code:    code.Internal.Int32(),
+								Code:    int32(code.Internal),
 								Title:   "Applied file has been modified",
 								Content: fmt.Sprintf("The file %q with version %q has already been applied to the database, but its content has been modified. Applied SHA256: %s, Release SHA256: %s", file.Path, file.Version, appliedRevision.Payload.SheetSha256, file.SheetSha256),
 							},
@@ -463,7 +440,7 @@ loop:
 				if estimateWarning != "" {
 					checkResult.Advices = append(checkResult.Advices, &v1pb.Advice{
 						Status:  v1pb.Advice_WARNING,
-						Code:    code.StatementExplainQueryFailed.Int32(),
+						Code:    int32(code.StatementExplainQueryFailed),
 						Title:   plancheck.AffectedRowsEstimateIncompleteTitle,
 						Content: estimateWarning,
 					})
@@ -484,11 +461,9 @@ loop:
 				}
 
 				// Add AI-powered linting results from batch processing (if available)
-				if aiAdvicesMap != nil {
-					if aiAdvices, ok := aiAdvicesMap[file.Path]; ok && len(aiAdvices) > 0 {
-						slog.Info("Adding AI linting results for versioned file", "file", file.Path, "advicesCount", len(aiAdvices))
-						checkResult.Advices = append(checkResult.Advices, aiAdvices...)
-					}
+				if aiAdvices := aiAdvicesMap[file.Path]; len(aiAdvices) > 0 {
+					slog.Info("Adding AI linting results for versioned file", "file", file.Path, "advicesCount", len(aiAdvices))
+					checkResult.Advices = append(checkResult.Advices, aiAdvices...)
 				}
 
 				return checkResult, nil
@@ -501,7 +476,7 @@ loop:
 					Advices: []*v1pb.Advice{
 						{
 							Status:  v1pb.Advice_ERROR,
-							Code:    code.Internal.Int32(),
+							Code:    int32(code.Internal),
 							Title:   "Failed to check",
 							Content: err.Error(),
 						},
@@ -510,19 +485,7 @@ loop:
 			}
 
 			resp.Results = append(resp.Results, checkResult)
-			for _, advice := range checkResult.Advices {
-				switch advice.Status {
-				case v1pb.Advice_ERROR:
-					if errorAdviceCount < common.MaximumAdvicePerStatus {
-						errorAdviceCount++
-					}
-				case v1pb.Advice_WARNING:
-					if warningAdviceCount < common.MaximumAdvicePerStatus {
-						warningAdviceCount++
-					}
-				default:
-				}
-			}
+			countAdvices(checkResult.Advices, &errorAdviceCount, &warningAdviceCount)
 			// Check if we need to stop checking for the rest of files.
 			// If we have reached the maximum number of advices for both error and warning, we will stop checking.
 			if errorAdviceCount >= common.MaximumAdvicePerStatus && warningAdviceCount >= common.MaximumAdvicePerStatus {
@@ -588,7 +551,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 						Advices: []*v1pb.Advice{
 							{
 								Status:  v1pb.Advice_WARNING,
-								Code:    code.Internal.Int32(),
+								Code:    int32(code.Internal),
 								Title:   "Applied file has been modified",
 								Content: fmt.Sprintf("The file %q has version %q, but there is an equal or higher version %q applied", file.Path, file.Version, revisions[0].Version),
 							},
@@ -600,46 +563,13 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 			}
 		}
 
-		// Perform SDL gating checks for engines with declarative support.
-		// PostgreSQL additionally runs style + integrity checks (no MySQL analog exists,
-		// so those stay PG-only rather than inventing MySQL rules); the DROP-operation
-		// data-loss check runs for every supported engine via the schema registry.
-		var sdlStyleAdvices map[string][]*storepb.Advice
-		var sdlIntegrityAdvices map[string][]*storepb.Advice
+		var sdlFiles []omnianalysis.SDLFile
+		for _, file := range files {
+			sdlFiles = append(sdlFiles, omnianalysis.SDLFile{Path: file.Path, Text: string(file.Statement)})
+		}
+		sdlAdvices := schema.CheckSDL(engine, sdlFiles)
 		var sdlDropAdvices []*storepb.Advice
-		if engineSupportsDeclarativeRelease(engine) {
-			// Style + integrity checks are PostgreSQL-specific.
-			if engine == storepb.Engine_POSTGRES {
-				fileContents := make(map[string]string)
-				for _, file := range files {
-					fileContents[file.Path] = string(file.Statement)
-				}
-
-				// Run SDL style checks (schema name requirements, index naming, etc.)
-				sdlStyleAdvices = make(map[string][]*storepb.Advice)
-				for filePath, content := range fileContents {
-					advices, err := advisorpg.CheckSDLStyle(content)
-					if err != nil {
-						// Continue with other checks even if style check fails
-						sdlStyleAdvices[filePath] = []*storepb.Advice{{
-							Status:  storepb.Advice_ERROR,
-							Code:    code.Internal.Int32(),
-							Title:   "Failed to check SDL style",
-							Content: err.Error(),
-						}}
-					} else {
-						sdlStyleAdvices[filePath] = advices
-					}
-				}
-
-				// Run SDL integrity checks (handles cross-file validation)
-				var err error
-				sdlIntegrityAdvices, err = advisorpg.CheckSDLIntegrity(fileContents)
-				if err != nil {
-					return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check SDL integrity"))
-				}
-			}
-
+		if sdlAdvices != nil {
 			// Run SDL DROP operation checks (all supported engines).
 			// This checks for data loss risks from DROP operations by analyzing the schema diff
 			dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
@@ -657,30 +587,10 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 		}
 
 		// Batch AI linting for all declarative files (if custom rules provided)
-		var aiAdvicesMap map[string][]*v1pb.Advice
-		if customRules != "" {
-			var filesToLint []fileSchema
-			for _, file := range files {
-				filesToLint = append(filesToLint, fileSchema{
-					Path:    file.Path,
-					Content: string(file.Statement),
-				})
-			}
-			if len(filesToLint) > 0 {
-				slog.Info("Running batch AI-powered linting for declarative files", "database", database.DatabaseName, "filesCount", len(filesToLint))
-				var err error
-				aiAdvicesMap, err = s.runAIPoweredLintBatch(ctx, filesToLint, customRules)
-				if err != nil {
-					slog.Error("Batch AI linting failed for declarative files", "database", database.DatabaseName, "error", err)
-					// Continue processing even if AI linting fails
-				} else {
-					slog.Info("Batch AI linting completed for declarative files", "database", database.DatabaseName, "filesWithAdvices", len(aiAdvicesMap))
-				}
-			}
-		}
+		aiAdvicesMap := s.lintReleaseFiles(ctx, "declarative", database, files, customRules)
 
 		// Perform syntax check and statement type check for declarative files
-		for _, file := range files {
+		for i, file := range files {
 			checkResult := &v1pb.CheckReleaseResponse_CheckResult{
 				File:   file.Path,
 				Target: target.name,
@@ -688,83 +598,22 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 
 			// statement is guaranteed to be populated by loadReleaseFileStatements
 			statement := string(file.Statement)
+			if engine == storepb.Engine_MYSQL {
+				statement = mysqlcatalog.SDLParseText(statement)
+			}
 
 			// Check if any syntax error in the statement.
 			if common.EngineSupportSyntaxCheck(engine) {
-				stmts, syntaxAdvices := s.sheetManager.GetStatementsForChecks(engine, statement)
-				if len(syntaxAdvices) > 0 {
-					for _, advice := range syntaxAdvices {
-						checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
+				_, advices := s.sheetManager.GetStatementsForChecks(engine, statement)
+				if len(advices) == 0 && sdlAdvices != nil {
+					advices = sdlAdvices[i]
+					// The DROP warnings are about the whole migration, so they go to the first file.
+					if file.Path == files[0].Path && !slices.ContainsFunc(advices, func(a *storepb.Advice) bool { return a.Code == int32(code.StatementDisallowedInSDL) }) {
+						advices = append(advices, sdlDropAdvices...)
 					}
-				} else {
-					// Only check statement types if there are no syntax errors
-					asts := base.ExtractASTs(stmts)
-					statementsWithPos, err := getStatementTypesWithPositionsForEngine(engine, asts)
-					if err != nil {
-						checkResult.Advices = append(checkResult.Advices, &v1pb.Advice{
-							Status:  v1pb.Advice_ERROR,
-							Code:    code.Internal.Int32(),
-							Title:   "Failed to parse statement types",
-							Content: err.Error(),
-						})
-					} else {
-						// Check all statement types against whitelist and collect disallowed ones with positions
-						for _, stmt := range statementsWithPos {
-							if !isAllowedInSDL(engine, stmt.Type) {
-								// Create a separate advice for each disallowed statement with position
-								advice := &v1pb.Advice{
-									Status: v1pb.Advice_ERROR,
-									Code:   code.StatementDisallowedInSDL.Int32(),
-									Title:  "Disallowed statement in SDL file",
-									Content: fmt.Sprintf(
-										"Statement type '%s' is not allowed in SDL files.\n\n"+
-											"SDL files should only contain CREATE and COMMENT statements to declare the desired schema.\n\n"+
-											"Common fixes:\n"+
-											"- To modify an object: Update its CREATE statement in the SDL file\n"+
-											"- To rename an object: Change the name in its CREATE statement\n"+
-											"- To remove an object: Delete its CREATE statement from the SDL file\n"+
-											"- Do not use ALTER, RENAME, DROP, or DML statements (INSERT/UPDATE/DELETE)\n\n"+
-											"Statement text:\n%s",
-										stmt.Type,
-										stmt.Text,
-									),
-								}
-								// Set position information if available
-								if stmt.Line > 0 {
-									advice.StartPosition = &v1pb.Position{
-										Line: int32(stmt.Line),
-									}
-								}
-								checkResult.Advices = append(checkResult.Advices, advice)
-							}
-						}
-					}
-
-					// Add SDL style/integrity/DROP check results for this file.
-					if engineSupportsDeclarativeRelease(engine) && len(checkResult.Advices) == 0 {
-						// Style + integrity are PostgreSQL-only (no MySQL analog).
-						if engine == storepb.Engine_POSTGRES {
-							// Add SDL style check results
-							if advices, exists := sdlStyleAdvices[file.Path]; exists {
-								for _, advice := range advices {
-									checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
-								}
-							}
-							// Add SDL integrity check results
-							if advices, exists := sdlIntegrityAdvices[file.Path]; exists {
-								for _, advice := range advices {
-									checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
-								}
-							}
-						}
-						// Add SDL DROP operation warnings (all supported engines; only to the
-						// first file since they apply to the entire migration)
-						if file.Path == files[0].Path && len(sdlDropAdvices) > 0 {
-							for _, advice := range sdlDropAdvices {
-								checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
-							}
-						}
-					}
+				}
+				for _, advice := range advices {
+					checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
 				}
 			}
 
@@ -776,29 +625,15 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 			}
 
 			// Add AI-powered linting results from batch processing (if available)
-			if aiAdvicesMap != nil {
-				if aiAdvices, ok := aiAdvicesMap[file.Path]; ok && len(aiAdvices) > 0 {
-					slog.Info("Adding AI linting results for declarative file", "file", file.Path, "advicesCount", len(aiAdvices))
-					checkResult.Advices = append(checkResult.Advices, aiAdvices...)
-				}
+			if aiAdvices := aiAdvicesMap[file.Path]; len(aiAdvices) > 0 {
+				slog.Info("Adding AI linting results for declarative file", "file", file.Path, "advicesCount", len(aiAdvices))
+				checkResult.Advices = append(checkResult.Advices, aiAdvices...)
 			}
 
 			// Only add to results if there are advices
 			if len(checkResult.Advices) > 0 {
 				results = append(results, checkResult)
-				for _, advice := range checkResult.Advices {
-					switch advice.Status {
-					case v1pb.Advice_ERROR:
-						if errorAdviceCount < common.MaximumAdvicePerStatus {
-							errorAdviceCount++
-						}
-					case v1pb.Advice_WARNING:
-						if warningAdviceCount < common.MaximumAdvicePerStatus {
-							warningAdviceCount++
-						}
-					default:
-					}
-				}
+				countAdvices(checkResult.Advices, &errorAdviceCount, &warningAdviceCount)
 				// Check if we need to stop checking for the rest of files.
 				// If we have reached the maximum number of advices for both error and warning, we will stop checking.
 				if errorAdviceCount >= common.MaximumAdvicePerStatus && warningAdviceCount >= common.MaximumAdvicePerStatus {
@@ -810,6 +645,38 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 	return &v1pb.CheckReleaseResponse{
 		Results: results,
 	}, nil
+}
+
+// lintReleaseFiles returns the AI-powered lint's advices by file path. A failed lint is logged.
+func (s *ReleaseService) lintReleaseFiles(ctx context.Context, releaseType string, database *store.DatabaseMessage, files []*v1pb.Release_File, customRules string) map[string][]*v1pb.Advice {
+	if customRules == "" || len(files) == 0 {
+		return nil
+	}
+	var filesToLint []fileSchema
+	for _, file := range files {
+		filesToLint = append(filesToLint, fileSchema{Path: file.Path, Content: string(file.Statement)})
+	}
+	slog.Info("Running batch AI-powered linting for "+releaseType+" files", "database", database.DatabaseName, "filesCount", len(filesToLint))
+	advices, err := s.runAIPoweredLintBatch(ctx, filesToLint, customRules)
+	if err != nil {
+		slog.Error("Batch AI linting failed for "+releaseType+" files", "database", database.DatabaseName, "error", err)
+		return nil
+	}
+	slog.Info("Batch AI linting completed for "+releaseType+" files", "database", database.DatabaseName, "filesWithAdvices", len(advices))
+	return advices
+}
+
+// countAdvices adds the advices to the counts of their status, up to the maximum.
+func countAdvices(advices []*v1pb.Advice, errorCount, warningCount *int) {
+	for _, advice := range advices {
+		switch advice.Status {
+		case v1pb.Advice_ERROR:
+			*errorCount = min(*errorCount+1, common.MaximumAdvicePerStatus)
+		case v1pb.Advice_WARNING:
+			*warningCount = min(*warningCount+1, common.MaximumAdvicePerStatus)
+		default:
+		}
+	}
 }
 
 func getRiskLevelFromStatementTypes(statementTypes []storepb.StatementType) v1pb.RiskLevel {
@@ -869,9 +736,8 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 		Prober:                db.ProberOf(driver),
 		CurrentDatabase:       database.DatabaseName,
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
-		ListDatabaseNamesFunc: parsercontext.BuildListDatabaseNamesFunc(s.store),
-		InstanceID:            instance.ResourceID,
-		IsObjectCaseSensitive: store.IsObjectCaseSensitive(instance),
+		ListDatabaseNamesFunc: parsercontext.BuildListDatabaseNamesFunc(s.store, instance.ResourceID),
+		IsObjectCaseSensitive: originMetadata.GetIsObjectCaseSensitive(),
 	}
 
 	reviewConfig, err := s.store.GetReviewConfigForDatabase(ctx, common.GetWorkspaceIDFromContext(ctx), database)
@@ -907,104 +773,4 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 		advices = append(advices, convertToV1Advice(advice))
 	}
 	return adviceLevel, advices, nil
-}
-
-// commonAllowedSDLStatementTypes is the whitelist of statement types allowed in SDL
-// files for every declarative-capable engine. SDL files should only contain CREATE and
-// COMMENT statements to declare the desired schema. ALTER SEQUENCE is allowed for
-// setting ownership (OWNED BY). CREATE TRIGGER is deliberately shared: both SDL
-// pipelines fully manage triggers — the PostgreSQL dump emits CREATE TRIGGER and the pg
-// omni differ handles OpDropTrigger with a drop advice (pg/sdl_migration.go), the
-// same as MySQL — so a declared trigger is legal SDL on both engines.
-// STATEMENT_TYPE_UNSPECIFIED is (and must stay) absent from every allowlist so that a
-// parsed-but-unclassified statement fails CLOSED as disallowed.
-var commonAllowedSDLStatementTypes = map[storepb.StatementType]bool{
-	// CREATE statements - declare new objects
-	storepb.StatementType_CREATE_TABLE:     true,
-	storepb.StatementType_CREATE_INDEX:     true,
-	storepb.StatementType_CREATE_VIEW:      true,
-	storepb.StatementType_CREATE_SEQUENCE:  true,
-	storepb.StatementType_CREATE_FUNCTION:  true,
-	storepb.StatementType_CREATE_PROCEDURE: true,
-	storepb.StatementType_CREATE_SCHEMA:    true,
-	storepb.StatementType_CREATE_TRIGGER:   true,
-
-	// ALTER statements - limited to specific cases
-	storepb.StatementType_ALTER_SEQUENCE: true, // Allowed for OWNED BY and sequence options
-
-	// COMMENT - metadata annotations
-	storepb.StatementType_COMMENT: true,
-}
-
-// extraAllowedSDLStatementTypesByEngine holds engine-specific additions to the common
-// SDL allowlist. MySQL declarative dumps also emit scheduled events as CREATE EVENT —
-// a MySQL-only object with no PostgreSQL analog (the pg parser can never classify one,
-// but keying it per engine documents the intent and keeps other engines' gates exact).
-var extraAllowedSDLStatementTypesByEngine = map[storepb.Engine]map[storepb.StatementType]bool{
-	storepb.Engine_MYSQL: {
-		storepb.StatementType_CREATE_EVENT: true,
-	},
-}
-
-// isAllowedInSDL checks if a statement type is allowed in SDL files for the engine.
-func isAllowedInSDL(engine storepb.Engine, stmtType storepb.StatementType) bool {
-	return commonAllowedSDLStatementTypes[stmtType] || extraAllowedSDLStatementTypesByEngine[engine][stmtType]
-}
-
-// statementTypeWithPosition contains statement type and its position information.
-type statementTypeWithPosition struct {
-	Type storepb.StatementType
-	// Line is the one-based line number where the statement ends.
-	Line int
-	Text string
-}
-
-// getStatementTypesWithPositionsForEngine returns statement types with position info for the given engine and ASTs.
-// The line numbers are one-based. PostgreSQL and MySQL are supported.
-func getStatementTypesWithPositionsForEngine(engine storepb.Engine, asts []base.AST) ([]statementTypeWithPosition, error) {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		pgStmts, err := pg.GetStatementTypes(asts)
-		if err != nil {
-			return nil, err
-		}
-		// Convert pg.StatementTypeWithPosition to local statementTypeWithPosition
-		result := make([]statementTypeWithPosition, len(pgStmts))
-		for i, stmt := range pgStmts {
-			result[i] = statementTypeWithPosition{
-				Type: stmt.Type,
-				Line: stmt.Line,
-				Text: stmt.Text,
-			}
-		}
-		return result, nil
-	case storepb.Engine_MYSQL:
-		mysqlStmts, err := parsermysql.GetStatementTypesWithPositions(asts)
-		if err != nil {
-			return nil, err
-		}
-		result := make([]statementTypeWithPosition, len(mysqlStmts))
-		for i, stmt := range mysqlStmts {
-			result[i] = statementTypeWithPosition{
-				Type: stmt.Type,
-				Line: stmt.Line,
-				Text: stmt.Text,
-			}
-		}
-		return result, nil
-	default:
-		// For unsupported engines, return empty list (skip check)
-		return []statementTypeWithPosition{}, nil
-	}
-}
-
-// engineSupportsDeclarativeRelease reports whether the engine participates in the
-// declarative-release SDL gating (drop-advice / statement-type / style checks).
-func engineSupportsDeclarativeRelease(engine storepb.Engine) bool {
-	switch engine {
-	case storepb.Engine_POSTGRES, storepb.Engine_MYSQL:
-		return true
-	default:
-		return false
-	}
 }

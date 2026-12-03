@@ -79,7 +79,11 @@ export const cleanupLegacyPouchDatabases = async () => {
   );
 };
 
-export const migrateDraftsFromCache = async (project: string) => {
+export const migrateDraftsFromCache = async (
+  project: string,
+  isCurrent: () => boolean = () => true
+) => {
+  if (!isCurrent()) return;
   const userUID = extractUserEmail(getCurrentUserV1().name);
 
   const viewStateByTab = readLegacyStorage<
@@ -102,6 +106,7 @@ export const migrateDraftsFromCache = async (project: string) => {
 
   const drafts = [...draftTabList];
   for (const draft of drafts) {
+    if (!isCurrent()) return;
     const tab = {
       ...defaultSQLEditorTab(),
       ...omitBy(draft, isUndefined),
@@ -113,6 +118,7 @@ export const migrateDraftsFromCache = async (project: string) => {
         const connection = await extractSavedQueryConnection({
           database: tab.connection.database,
         });
+        if (!isCurrent()) return;
         await useAppStore.getState().createSavedQuery(
           create(SavedQuerySchema, {
             title: tab.title,
@@ -121,6 +127,7 @@ export const migrateDraftsFromCache = async (project: string) => {
             project,
           })
         );
+        // Settle this saved source even if the view changed to avoid duplicate retries.
       } catch {
         // The draft in legacy storage is the only copy, so it survives a
         // failed migration: a denied create, a network blip, a server error.

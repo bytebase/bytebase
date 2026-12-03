@@ -61,11 +61,11 @@ func TestCISampleBoundsBothReviewers(t *testing.T) {
 	require.Equal(t, int32(1), model.summaries.Load())
 
 	var ruleTargets int
-	ruleExecutor := &RuleExecutor{store: stores, reviewFuncs: map[storepb.Engine]review.ReviewFunc{
-		storepb.Engine_POSTGRES: func(_ context.Context, _ string, _ review.Options, targets []review.Target) (*review.Result, error) {
+	ruleExecutor := &RuleExecutor{store: stores, reviews: map[storepb.Engine]engineReview{
+		storepb.Engine_POSTGRES: {review: func(_ context.Context, _ string, _ review.Options, targets []review.Target) (*review.Result, error) {
 			ruleTargets = len(targets)
 			return &review.Result{}, nil
-		},
+		}},
 	}}
 	_, err := ruleExecutor.review(ctx, "p", issues[0])
 	require.NoError(t, err)

@@ -309,13 +309,12 @@
       "open": "打开规则草稿",
       "opened": "已打开规则草稿",
       "queue": {
-        "created": "已创建",
         "editing": "编辑中",
         "needs-recheck": "脱敏规则或语义类型已更改。请重新检查草稿后再继续。",
         "pending": "待处理",
         "recheck": "重新检查草稿",
         "review": "审核",
-        "title": "规则草稿"
+        "title": "待审核草稿 ({{count}})"
       },
       "review-many": "审核 {{count}} 条规则草稿",
       "scope": "数据库范围",
@@ -461,6 +460,16 @@
       "run-query": "运行查询",
       "stale": "原编辑器或对话当前无法执行此操作。",
       "unavailable": "原 SQL 编辑器不可用。"
+    },
+    "sql-editor-landing-starters": {
+      "databases": "显示此项目中的数据库",
+      "projects": "显示我可访问的项目",
+      "prompts": {
+        "databases": "显示所选项目 {{project}} 中的数据库。使用 DatabaseService.SearchDatabases，过滤条件必须为 project == \"{{project}}\"，pageSize 为 20，不设置 pageToken。仅读取第一页，不要枚举其他项目中的数据库。汇总返回的数据库，并说明是否还有更多结果。如果没有返回结果或无法读取，请说明情况并结束，不要扩大范围或要求提供 SQL。不要执行 SQL，也不要更改任何数据或配置。",
+        "projects": "显示我在此工作区中可访问的项目。使用 ProjectService.SearchProjects，pageSize 为 20，不设置 pageToken。仅读取第一页，汇总返回的项目，并说明是否还有更多结果。不要选择项目、枚举数据库、执行 SQL，也不要更改任何数据或配置。如果没有返回结果或无法读取，请说明情况并结束，不要扩大范围或要求提供 SQL。",
+        "recent-queries": "显示我在所选项目 {{project}} 中的最近查询。使用仅返回调用者本人历史记录的 QueryHistoryService.SearchQueryHistories，parent 必须为 \"{{project}}\"，过滤条件为 type == \"QUERY\"，pageSize 为 20，不设置 pageToken。仅读取第一页，切勿使用 ListQueryHistories、读取其他用户的历史记录或搜索其他项目。汇总返回的历史记录，并说明是否还有更多结果。如果没有返回结果或无法读取，请说明情况并结束，不要扩大范围或要求提供 SQL。切勿重新执行 SQL，也不要更改任何数据或配置。"
+      },
+      "recent-queries": "显示我在此项目中的最近查询"
     },
     "sql-fix": {
       "applied": "SQL 已应用到草稿",
@@ -789,7 +798,6 @@
     "clear": "清除",
     "clear-filters": "清除过滤",
     "close": "关闭",
-    "close-mobile-sidebar": "关闭移动端侧边栏",
     "closed": "已关闭",
     "collapse": "收起",
     "column": "列",
@@ -912,6 +920,7 @@
     "n-more": "+{{n}} 更多",
     "n-selected": "已选择 {{n}} 项",
     "name": "名称",
+    "navigation": "导航",
     "next": "下一步",
     "no": "否",
     "no-data": "无数据",
@@ -956,6 +965,7 @@
     "resources": "资源",
     "restore": "恢复",
     "restored": "已恢复",
+    "retry": "重试",
     "revert": "恢复",
     "revoke": "撤销",
     "revoked": "已撤销",
@@ -1134,7 +1144,6 @@
           "request-role": "申请角色"
         },
         "risk-level": {
-          "default": "默认",
           "high": "高",
           "low": "低",
           "moderate": "中"
@@ -2793,6 +2802,8 @@
     },
     "quick-link": {
       "manage": "管理快捷访问",
+      "move-down": "下移 {{name}}",
+      "move-up": "上移 {{name}}",
       "visit-issues": "访问工单",
       "visit-prjects": "访问项目",
       "yours": "你的快捷链接"
@@ -3348,11 +3359,12 @@
     "filter-projects": "过滤项目",
     "home": {
       "active-issues": "你的待处理工单",
+      "active-issues-load-error": "无法加载你的活跃工单，请重试。",
+      "active-issues-partial": "部分活跃工单无法加载，此列表可能不完整。",
       "active-issues-unavailable": "你无法查看此项目的工单。",
       "ai-placeholder": "询问此项目，或输入 @ 选择资源",
       "archived-description": "此项目已归档，处于只读状态。",
       "change-database": "变更数据库",
-      "change-database-description": "在此项目中规划受管控的数据库变更。",
       "connect": "连接实例",
       "connect-description": "将数据库服务器连接到此项目。",
       "create-database": "创建数据库",
@@ -3374,7 +3386,6 @@
       "no-databases-transfer-connect-description": "将未分配的数据库转入此项目，或连接实例。",
       "no-databases-transfer-description": "将未分配的数据库转入此项目，或创建新数据库。",
       "query-database": "查询数据库",
-      "query-database-description": "在 SQL 编辑器中浏览此项目的数据库。",
       "transfer-databases": "转移数据库",
       "transfer-databases-description": "将未分配的数据库转入此项目。",
       "view-all": "查看全部",
@@ -3444,6 +3455,13 @@
         }
       },
       "revoke-role-from-member": "从 '{{member}}' 撤销 '{{role}}' 角色？"
+    },
+    "picker": {
+      "load-error": "无法加载项目。",
+      "no-matches": "没有匹配搜索条件的项目。",
+      "no-projects": "暂无可访问的项目。",
+      "no-recent-projects": "暂无最近访问的项目。",
+      "recent-error": "无法加载最近访问的项目。"
     },
     "select": "选择项目",
     "settings": {
@@ -3793,7 +3811,6 @@
       "type": "类型"
     },
     "columns": "列",
-    "create-foreign-key": "创建外键",
     "database": {
       "collation": "字符排序规则",
       "comment": "注释",
@@ -3802,13 +3819,6 @@
     },
     "default": {
       "placeholder": "输入默认值或留空以不使用默认值"
-    },
-    "edit-foreign-key": "编辑外键",
-    "foreign-key": {
-      "name": "外键名称",
-      "referenced-column": "引用列",
-      "referenced-schema": "引用 Schema",
-      "referenced-table": "引用表"
     },
     "index": {
       "columns": "列",
@@ -3853,9 +3863,6 @@
     "classification": {
       "search": "搜索分类"
     }
-  },
-  "sensitive-data": {
-    "self": "敏感数据"
   },
   "setting": {
     "label": {
@@ -4127,10 +4134,12 @@
         "copy-prompt": "复制提示词",
         "copy-setup": "复制 {{tool}} 的配置",
         "desktop": {
-          "add": "把下面的内容添加到文件并保存。",
+          "add": "把下面的内容粘贴到第一个 <code>{{brace}}</code> 之后，然后保存文件。",
           "example": "查看示例",
           "open-file": "在该文件夹中，用文本编辑器打开 <code>{{file}}</code>。",
-          "open-folder": "在 Claude Desktop 中，点击左下角你的名字，然后选择 <ui>{{path}}</ui>。此时会打开一个文件夹。",
+          "open-folder": "在 Claude Desktop 中，点击左下角你的名字，然后选择 <ui>{{path}}</ui>。在 <ui>{{section}}</ui> 下点击 <ui>{{button}}</ui>。此时会打开一个文件夹。",
+          "other-file": "如果文件为空、只有 <code>{{empty}}</code> 或已有 <code>{{key}}</code>，请参照示例，跳过第 4 步。",
+          "quit": "完全退出 Claude Desktop。只关闭窗口，它仍会继续运行。",
           "requirement": "需要 Node.js 20 或更高版本。"
         },
         "other": {
@@ -4142,7 +4151,7 @@
         "setup-guide": "设置指南",
         "sign-in": {
           "claude-code": "在 Claude Code 中运行 /mcp，选择 bytebase，然后选择 Authenticate。在打开的浏览器窗口中登录 Bytebase，然后点击“{{allow}}”。",
-          "claude-desktop": "退出并重新打开 Claude Desktop。在打开的浏览器窗口中登录 Bytebase，然后点击“{{allow}}”。",
+          "claude-desktop": "重新打开 Claude Desktop。在打开的浏览器窗口中登录 Bytebase，然后点击“{{allow}}”。",
           "codex": "该命令会打开浏览器窗口。登录 Bytebase，然后点击“{{allow}}”。如果没有打开窗口，请运行 codex mcp login bytebase。",
           "copilot-cli": "启动 Copilot CLI。在打开的浏览器窗口中登录 Bytebase，然后点击“{{allow}}”。如果没有打开窗口，请在 Copilot CLI 中运行 /mcp auth bytebase。",
           "default": "AI 工具首次使用 Bytebase 时会打开浏览器窗口。登录 Bytebase，然后点击“{{allow}}”。",
@@ -4169,7 +4178,7 @@
         "disabled": "不允许任何操作；MCP 会话无法连接。",
         "docs-link": "各项能力包含哪些操作",
         "floor": {
-          "text": "提高此策略、创建服务账号密钥、更改用户的密码、邮箱或多因素认证、显示已存储的机密信息、开启 Admin 模式会话、查看他人的查询历史"
+          "text": "更改 MCP 访问策略、创建服务账号密钥、更改用户的密码、邮箱或多因素认证、显示已存储的机密信息、开启 Admin 模式会话、读取或导出审计日志、查看其他用户的查询历史"
         },
         "heading": "此策略允许",
         "heading-refused": "此策略不允许",
@@ -4178,43 +4187,49 @@
           "refused": "不允许"
         },
         "row": {
-          "add-instances": {
-            "title": "向项目添加实例并创建 CI 身份"
-          },
           "approve": {
-            "title": "批准或拒绝工单，并管理数据库变更的审批规则"
+            "title": "批准或拒绝工单"
           },
-          "manage": {
-            "title": "同步实例和数据库，并管理已保存的查询"
+          "data-access": {
+            "title": "管理数据访问：访问授权和脱敏豁免"
           },
-          "masking": {
-            "title": "设置脱敏规则，并授予或撤销脱敏豁免"
+          "export": {
+            "title": "导出查询结果"
+          },
+          "instances": {
+            "title": "添加并同步实例和数据库"
+          },
+          "policies": {
+            "title": "更改策略：审批规则、脱敏规则和访问授权设置"
           },
           "propose": {
             "title": "提议并部署数据库变更"
           },
-          "read-access": {
+          "read-changes": {
+            "title": "读取计划、部署、工单和访问授权"
+          },
+          "read-databases": {
+            "title": "读取数据库模式和数据"
+          },
+          "read-policies": {
             "title": "读取成员、角色和策略"
           },
-          "read-data": {
-            "title": "通过执行查询读取数据"
-          },
-          "read-schemas": {
-            "title": "读取模式和元数据"
-          },
-          "read-workflow": {
-            "title": "读取变更流程"
-          },
-          "request-access": {
-            "title": "申请访问授权并导出查询结果"
+          "read-workspace": {
+            "title": "读取项目、实例和数据库"
           },
           "run-statements": {
             "title": "执行 DML 和 DDL 语句"
+          },
+          "saved-queries": {
+            "title": "管理已保存的查询"
+          },
+          "workload-identities": {
+            "title": "为 GitOps 创建工作负载身份"
           }
         },
         "summary": {
-          "read-only": "读取模式、数据、变更流程、成员、角色和策略；只要请求中含有无法被确认为读取的内容就会被拒绝，也不能导出",
-          "read-write": "读取模式、数据、变更流程、成员、角色和策略；提议、申请和撤销访问、授予脱敏豁免、批准、执行、导出和管理"
+          "read-only": "读取模式、数据、计划、部署、工单、访问授权、项目、实例、数据库、成员、角色和策略；只要请求中含有无法被确认为读取的内容就会被拒绝，也不能导出",
+          "read-write": "读取模式、数据、计划、部署、工单、访问授权、项目、实例、数据库、成员、角色和策略；执行语句、导出、提议并部署变更、批准、管理数据访问和已保存的查询、添加实例、创建工作负载身份和更改策略"
         },
         "tier": {
           "read": "读取",
@@ -4222,8 +4237,8 @@
         }
       },
       "policy": {
-        "audit": "查询、导出、提议的变更和部署会记录在审计日志中。",
-        "bound": "每个 MCP 会话都受连接用户的 Bytebase 权限以及目标数据库引擎支持的操作限制。",
+        "audit": "通过 MCP 执行的所有操作都会记录在审计日志中。",
+        "bound": "每个 MCP 会话都受连接用户的 Bytebase 权限限制。",
         "current": "当前策略：{{mode}}",
         "description": "{{bound}}{{audit}}",
         "edit": "编辑策略",
@@ -4376,8 +4391,6 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "添加算法",
-        "edit": "编辑算法",
         "error": {
           "salt-required": "请填写盐值",
           "slice-invalid-number": "遮掩范围起始值和结束值必须是数字",
@@ -4509,7 +4522,6 @@
       "mcp": "MCP",
       "members": "成员",
       "members-and-groups": "成员和群组",
-      "profile": "个人信息",
       "security-and-policy": "安全 & 策略",
       "sso": "SSO",
       "subscription": "订阅",
@@ -4654,7 +4666,6 @@
       "exit": "退出管理员模式",
       "self": "管理员模式"
     },
-    "allow-admin-mode-only": "实例<instance></instance>只能通过管理员模式访问。",
     "and-more-grant": "… 还有 {{count}} 个授权",
     "and-more-grants": "… 还有 {{count}} 个授权",
     "and-n-more-databases": "及其他 {{n}} 个数据库",
@@ -4701,6 +4712,8 @@
     "data-explorer-filter-placeholder": "输入查询条件，例如 WHERE c.id = \"1\"",
     "data-explorer-mongodb-filter-placeholder": "输入筛选文档，例如 { \"status\": \"active\" }",
     "data-explorer-sql-filter-placeholder": "输入查询条件，例如 WHERE id = 1",
+    "database-discovery-empty": "此项目中没有可用的数据库。",
+    "database-discovery-unavailable": "无法加载此项目的数据库，请重试。",
     "ddl-dml-requires-data-change-plan": "如需在 <environment></environment> 中执行 DDL/DML 语句，请创建变更计划以获得审批。",
     "download-as-file": "下载为 {{file}} 格式",
     "dry-run": "试运行",
@@ -4737,6 +4750,27 @@
     },
     "invalid-database": "数据库 {{database}} 无效",
     "json-view": "JSON 视图",
+    "landing": {
+      "access-grants-error": "无法加载你的访问授权。",
+      "discard-and-open-project": "放弃并打开项目",
+      "find-database": "查找数据库",
+      "history-error": "无法加载最近的查询。",
+      "my-access-grants": "我的访问授权",
+      "no-recent-queries": "此项目暂无查询历史。",
+      "open-project-error": "无法打开项目，请重新选择。",
+      "open-query": "打开查询",
+      "open-query-error": "无法打开此查询，授权或数据库可能已发生变化。",
+      "open-saved-query": "打开已保存的查询",
+      "query-database": "查询数据库",
+      "recent-queries": "最近的查询",
+      "unavailable": "你无权访问此列表。",
+      "unsaved-projectless-description": "未选择项目时创建的查询无法在切换项目后恢复。是否放弃这些查询并打开此项目？",
+      "unsaved-projectless-title": "未保存的查询",
+      "view-all": "查看全部",
+      "view-history": "查看历史",
+      "view-request": "查看申请",
+      "workspace": "工作空间"
+    },
     "last-synced": "上次同步时间：<time></time>",
     "loading-data": "加载数据中...",
     "loading-databases": "加载数据库信息...",
@@ -5063,21 +5097,14 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan>在{{currentPlan}}将会受限，请尽快升级以确保正常使用。",
     "plan": {
       "enterprise": {
-        "desc": "额外的安全，合规，权限功能，SLA 支持。",
-        "label": "",
         "title": "企业版"
       },
       "free": {
-        "desc": "团队中心化管理数据库生命周期的核心能力。",
-        "label": "",
         "title": "社区版"
       },
       "team": {
-        "desc": "更多协同和管控能力，进阶的数据库生命周期管理。",
-        "label": "",
         "title": "专业版"
       },
-      "title": "版本",
       "try": "免费试用"
     },
     "plan-compare": "比较不同版本的功能，寻找适合您的方案",

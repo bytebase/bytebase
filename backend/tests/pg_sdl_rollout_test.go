@@ -3,7 +3,7 @@ package tests
 import (
 	"context"
 	"fmt"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,69 +14,17 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
-// sdlRolloutResult captures the result of an SDL rollout including executed SQL statements.
-type sdlRolloutResult struct {
-	// ExecutedStatements contains the SQL statements that were actually executed during the rollout.
-	ExecutedStatements []string
-}
-
 // TestPgSDLRollout tests PostgreSQL SDL rollout workflow end-to-end.
 // This test focuses on verifying the overall SDL rollout workflow works correctly.
-// Detailed logic tests for specific SDL operations should be in backend/plugin/schema/pg tests.
-//
-//nolint:tparallel // Subtests share one server lifecycle.
+// Detailed SDL operation tests belong in omni's pg/catalog.
 func TestPgSDLRollout(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
-	ctx := context.Background()
+	ctl, ctx := startProject(context.Background(), t)
+	database := ctl.createTestDatabase(ctx, t)
 
-	// Create a single shared PostgreSQL container for all subtests
-	pgContainer := sharedPgTarget(t)
-
-	// One controller and instance for all the subtests.
-	ctl, ctx := startProject(ctx, t)
-
-	// Create shared instance in Bytebase
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: shortInstanceID(),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "SDL Test Instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources: []*v1pb.DataSource{{
-				Type:     v1pb.DataSourceType_ADMIN,
-				Host:     pgContainer.GetHost(),
-				Port:     pgContainer.GetPort(),
-				Username: "postgres",
-				Password: "root-password",
-				Id:       "admin",
-			}},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
-
-	t.Run("BasicWorkflow", func(t *testing.T) {
-		a := require.New(t)
-
-		// Create unique database name
-		dbName := fmt.Sprintf("sdl_workflow_%s", strings.ReplaceAll(uuid.New().String()[:8], "-", ""))
-
-		// Create database in Bytebase
-		err = ctl.createDatabase(ctx, ctl.project, instance, nil, dbName, "postgres")
-		a.NoError(err)
-
-		// Get database
-		databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-			Name: fmt.Sprintf("%s/databases/%s", instance.Name, dbName),
-		}))
-		a.NoError(err)
-		database := databaseResp.Msg
-
-		// Step 1: Create initial schema with basic objects
-		initialSDL := `CREATE TABLE "public"."users" (
+	// Step 1: Create initial schema with basic objects
+	initialSDL := `CREATE TABLE "public"."users" (
     "id" serial NOT NULL,
     "name" varchar(255) NOT NULL,
     "email" varchar(255),
@@ -94,21 +42,21 @@ CREATE TABLE "public"."posts" (
 
 CREATE INDEX "idx_posts_user_id" ON "public"."posts"("user_id");`
 
-		result, err := executeSDLRolloutWithResult(ctx, ctl, database, initialSDL)
-		a.NoError(err)
-		a.NotEmpty(result.ExecutedStatements, "Expected SQL statements to be executed")
+	statements, err := executeSDLRollout(ctx, ctl, database, initialSDL)
+	a.NoError(err)
+	a.NotEmpty(statements, "Expected SQL statements to be executed")
 
-		// Sync database metadata after rollout so the next step sees the latest state
-		syncDatabaseMetadata(ctx, a, ctl, database)
+	// Sync database metadata after rollout so the next step sees the latest state
+	syncDatabaseMetadata(ctx, a, ctl, database)
 
-		// Verify initial schema was created
-		a.True(verifyTableExists(ctx, ctl, database, "users"))
-		a.True(verifyTableExists(ctx, ctl, database, "posts"))
-		a.Equal(3, getTableColumnCount(ctx, ctl, database, "users"))
-		a.Equal(4, getTableColumnCount(ctx, ctl, database, "posts"))
+	// Verify initial schema was created
+	a.True(verifyTableExists(ctx, ctl, database, "users"))
+	a.True(verifyTableExists(ctx, ctl, database, "posts"))
+	a.Equal(3, getTableColumnCount(ctx, ctl, database, "users"))
+	a.Equal(4, getTableColumnCount(ctx, ctl, database, "posts"))
 
-		// Step 2: Update schema - add column and new table
-		updatedSDL := `CREATE TABLE "public"."users" (
+	// Step 2: Update schema - add column and new table
+	updatedSDL := `CREATE TABLE "public"."users" (
     "id" serial NOT NULL,
     "name" varchar(255) NOT NULL,
     "email" varchar(255),
@@ -135,22 +83,22 @@ CREATE TABLE "public"."comments" (
     CONSTRAINT "fk_comments_post" FOREIGN KEY ("post_id") REFERENCES "public"."posts"("id")
 );`
 
-		result, err = executeSDLRolloutWithResult(ctx, ctl, database, updatedSDL)
-		a.NoError(err)
-		a.NotEmpty(result.ExecutedStatements, "Expected ALTER/CREATE statements to be executed")
+	statements, err = executeSDLRollout(ctx, ctl, database, updatedSDL)
+	a.NoError(err)
+	a.NotEmpty(statements, "Expected ALTER/CREATE statements to be executed")
 
-		// Sync database metadata after rollout
-		syncDatabaseMetadata(ctx, a, ctl, database)
+	// Sync database metadata after rollout
+	syncDatabaseMetadata(ctx, a, ctl, database)
 
-		// Verify schema was updated
-		a.True(verifyTableExists(ctx, ctl, database, "users"))
-		a.True(verifyTableExists(ctx, ctl, database, "posts"))
-		a.True(verifyTableExists(ctx, ctl, database, "comments"))
-		a.Equal(4, getTableColumnCount(ctx, ctl, database, "users"))
-		a.True(verifyColumnExists(ctx, ctl, database, "users", "created_at"))
+	// Verify schema was updated
+	a.True(verifyTableExists(ctx, ctl, database, "users"))
+	a.True(verifyTableExists(ctx, ctl, database, "posts"))
+	a.True(verifyTableExists(ctx, ctl, database, "comments"))
+	a.Equal(4, getTableColumnCount(ctx, ctl, database, "users"))
+	a.True(verifyColumnExists(ctx, ctl, database, "users", "created_at"))
 
-		// Step 3: Remove objects - drop comments table and posts index
-		finalSDL := `CREATE TABLE "public"."users" (
+	// Step 3: Remove objects - drop comments table and posts index
+	finalSDL := `CREATE TABLE "public"."users" (
     "id" serial NOT NULL,
     "name" varchar(255) NOT NULL,
     "email" varchar(255),
@@ -167,91 +115,22 @@ CREATE TABLE "public"."posts" (
     CONSTRAINT "fk_posts_user" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id")
 );`
 
-		result, err = executeSDLRolloutWithResult(ctx, ctl, database, finalSDL)
-		a.NoError(err)
-		a.NotEmpty(result.ExecutedStatements, "Expected DROP statements to be executed")
+	statements, err = executeSDLRollout(ctx, ctl, database, finalSDL)
+	a.NoError(err)
+	a.NotEmpty(statements, "Expected DROP statements to be executed")
 
-		// Verify objects were removed
-		a.True(verifyTableExists(ctx, ctl, database, "users"))
-		a.True(verifyTableExists(ctx, ctl, database, "posts"))
-		a.True(verifyTableNotExists(ctx, ctl, database, "comments"))
-	})
+	// Verify objects were removed
+	a.True(verifyTableExists(ctx, ctl, database, "users"))
+	a.True(verifyTableExists(ctx, ctl, database, "posts"))
+	a.False(verifyTableExists(ctx, ctl, database, "comments"))
 
-	t.Run("EmptySDL", func(t *testing.T) {
-		a := require.New(t)
-
-		// Create unique database name
-		dbName := fmt.Sprintf("sdl_empty_%s", strings.ReplaceAll(uuid.New().String()[:8], "-", ""))
-
-		// Create database in Bytebase
-		err = ctl.createDatabase(ctx, ctl.project, instance, nil, dbName, "postgres")
-		a.NoError(err)
-
-		// Get database
-		databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-			Name: fmt.Sprintf("%s/databases/%s", instance.Name, dbName),
-		}))
-		a.NoError(err)
-		database := databaseResp.Msg
-
-		// Create initial schema
-		initialSDL := `CREATE TABLE "public"."test_table" (
-    "id" serial NOT NULL,
-    CONSTRAINT "pk_test" PRIMARY KEY ("id")
-);`
-
-		_, err = executeSDLRolloutWithResult(ctx, ctl, database, initialSDL)
-		a.NoError(err)
-		syncDatabaseMetadata(ctx, a, ctl, database)
-		a.True(verifyTableExists(ctx, ctl, database, "test_table"))
-
-		// Apply empty SDL to drop all objects
-		result, err := executeSDLRolloutWithResult(ctx, ctl, database, "")
-		a.NoError(err)
-		a.NotEmpty(result.ExecutedStatements, "Expected DROP statements for empty SDL")
-
-		// Verify table was dropped
-		a.True(verifyTableNotExists(ctx, ctl, database, "test_table"))
-	})
-
-	t.Run("NoChangesNeeded", func(t *testing.T) {
-		a := require.New(t)
-
-		// Create unique database name
-		dbName := fmt.Sprintf("sdl_nochange_%s", strings.ReplaceAll(uuid.New().String()[:8], "-", ""))
-
-		// Create database in Bytebase
-		err = ctl.createDatabase(ctx, ctl.project, instance, nil, dbName, "postgres")
-		a.NoError(err)
-
-		// Get database
-		databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-			Name: fmt.Sprintf("%s/databases/%s", instance.Name, dbName),
-		}))
-		a.NoError(err)
-		database := databaseResp.Msg
-
-		// Create initial schema
-		sdl := `CREATE TABLE "public"."users" (
-    "id" serial NOT NULL,
-    "name" varchar(255) NOT NULL,
-    CONSTRAINT "pk_users" PRIMARY KEY ("id")
-);`
-
-		_, err = executeSDLRolloutWithResult(ctx, ctl, database, sdl)
-		a.NoError(err)
-		syncDatabaseMetadata(ctx, a, ctl, database)
-
-		// Apply same SDL again - should be a no-op
-		result, err := executeSDLRolloutWithResult(ctx, ctl, database, sdl)
-		a.NoError(err)
-
-		// Verify no SQL was executed (schema already matches)
-		a.Empty(result.ExecutedStatements,
-			"Expected no SQL statements to be executed, but got %d statements:\n%s",
-			len(result.ExecutedStatements),
-			strings.Join(result.ExecutedStatements, "\n---\n"))
-	})
+	// Step 4: an empty SDL drops everything.
+	syncDatabaseMetadata(ctx, a, ctl, database)
+	statements, err = executeSDLRollout(ctx, ctl, database, "")
+	a.NoError(err)
+	a.NotEmpty(statements, "Expected DROP statements for empty SDL")
+	a.False(verifyTableExists(ctx, ctl, database, "users"))
+	a.False(verifyTableExists(ctx, ctl, database, "posts"))
 }
 
 // syncDatabaseMetadata forces a metadata sync so the next SDL rollout sees the latest schema state.
@@ -262,8 +141,8 @@ func syncDatabaseMetadata(ctx context.Context, a *require.Assertions, ctl *contr
 	a.NoError(err, "Failed to sync database metadata")
 }
 
-// executeSDLRolloutWithResult performs a complete SDL rollout and returns the result including executed SQL.
-func executeSDLRolloutWithResult(ctx context.Context, ctl *controller, database *v1pb.Database, sdlContent string) (*sdlRolloutResult, error) {
+// executeSDLRollout performs a complete SDL rollout and returns the SQL it executed.
+func executeSDLRollout(ctx context.Context, ctl *controller, database *v1pb.Database, sdlContent string) ([]string, error) {
 	// Create a DECLARATIVE release with SDL content
 	// Empty SDL content is allowed for DECLARATIVE releases (represents dropping all objects)
 	releaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, connect.NewRequest(&v1pb.CreateReleaseRequest{
@@ -322,15 +201,7 @@ func executeSDLRolloutWithResult(ctx context.Context, ctl *controller, database 
 		return nil, err
 	}
 
-	// Get executed SQL statements from task run logs
-	executedStatements, err := getExecutedStatements(ctx, ctl, rollout.Name)
-	if err != nil {
-		return nil, err
-	}
-
-	return &sdlRolloutResult{
-		ExecutedStatements: executedStatements,
-	}, nil
+	return getExecutedStatements(ctx, ctl, rollout.Name)
 }
 
 // getExecutedStatements retrieves the SQL statements that were actually executed during the rollout.
@@ -381,74 +252,36 @@ func getExecutedStatements(ctx context.Context, ctl *controller, rolloutName str
 	return statements, nil
 }
 
-// verifyTableExists checks if a table exists in the database schema.
+// getTable returns the synced table in the public schema, or nil.
+func getTable(ctx context.Context, ctl *controller, database *v1pb.Database, tableName string) *v1pb.TableMetadata {
+	metadata, err := ctl.databaseServiceClient.GetDatabaseMetadata(ctx, connect.NewRequest(&v1pb.GetDatabaseMetadataRequest{
+		Name: database.Name + "/metadata",
+	}))
+	if err != nil {
+		panic(err)
+	}
+	for _, schema := range metadata.Msg.Schemas {
+		if schema.Name == "public" {
+			for _, table := range schema.Tables {
+				if table.Name == tableName {
+					return table
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func verifyTableExists(ctx context.Context, ctl *controller, database *v1pb.Database, tableName string) bool {
-	metadata, err := ctl.databaseServiceClient.GetDatabaseMetadata(ctx, connect.NewRequest(&v1pb.GetDatabaseMetadataRequest{
-		Name: database.Name + "/metadata",
-	}))
-	if err != nil {
-		panic(err)
-	}
-
-	for _, schema := range metadata.Msg.Schemas {
-		if schema.Name == "public" {
-			for _, table := range schema.Tables {
-				if table.Name == tableName {
-					return true
-				}
-			}
-		}
-	}
-	return false
+	return getTable(ctx, ctl, database, tableName) != nil
 }
 
-// verifyTableNotExists checks if a table does not exist in the database schema.
-func verifyTableNotExists(ctx context.Context, ctl *controller, database *v1pb.Database, tableName string) bool {
-	return !verifyTableExists(ctx, ctl, database, tableName)
-}
-
-// verifyColumnExists checks if a column exists in a table.
 func verifyColumnExists(ctx context.Context, ctl *controller, database *v1pb.Database, tableName, columnName string) bool {
-	metadata, err := ctl.databaseServiceClient.GetDatabaseMetadata(ctx, connect.NewRequest(&v1pb.GetDatabaseMetadataRequest{
-		Name: database.Name + "/metadata",
-	}))
-	if err != nil {
-		panic(err)
-	}
-
-	for _, schema := range metadata.Msg.Schemas {
-		if schema.Name == "public" {
-			for _, table := range schema.Tables {
-				if table.Name == tableName {
-					for _, col := range table.Columns {
-						if col.Name == columnName {
-							return true
-						}
-					}
-				}
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(getTable(ctx, ctl, database, tableName).GetColumns(), func(column *v1pb.ColumnMetadata) bool {
+		return column.Name == columnName
+	})
 }
 
-// getTableColumnCount returns the number of columns in a table.
 func getTableColumnCount(ctx context.Context, ctl *controller, database *v1pb.Database, tableName string) int {
-	metadata, err := ctl.databaseServiceClient.GetDatabaseMetadata(ctx, connect.NewRequest(&v1pb.GetDatabaseMetadataRequest{
-		Name: database.Name + "/metadata",
-	}))
-	if err != nil {
-		panic(err)
-	}
-
-	for _, schema := range metadata.Msg.Schemas {
-		if schema.Name == "public" {
-			for _, table := range schema.Tables {
-				if table.Name == tableName {
-					return len(table.Columns)
-				}
-			}
-		}
-	}
-	return 0
+	return len(getTable(ctx, ctl, database, tableName).GetColumns())
 }

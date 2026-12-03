@@ -17,6 +17,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
 // testIdleTimeout is long enough that a request sent right after another one
@@ -213,7 +214,7 @@ func (h *holdTool) waitStarted(t *testing.T) {
 // formTestWrite is the write the form tool asks the user to confirm.
 type formTestWrite struct{}
 
-func (formTestWrite) confirmedProcedure() string { return "/bytebase.v1.TestService/Write" }
+func (formTestWrite) confirmedProcedure() string { return v1connect.IssueServiceApproveIssueProcedure }
 func (formTestWrite) confirmedResource() string  { return "test" }
 
 // addFormTool adds a tool that asks to confirm a write the way the write tools
@@ -223,7 +224,7 @@ func addFormTool(t *testing.T, s *Server) {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{Name: formToolName, Description: "Asks to confirm a write."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			return s.askToConfirm(ctx, formTestWrite{}, []byte("digest"), "Make the test write?",
-				confirmChoice{question: "Make the test write?", action: "Make it"}), nil, nil
+				confirmChoice{action: "Make it"}, unaskedWrite{}), nil, nil
 		})
 }
 
@@ -382,10 +383,10 @@ func (c *rawMCPClient) holdGET(session string, d time.Duration) (int, bool) {
 	return resp.StatusCode, err == nil
 }
 
-// requireClosed waits up to within for the session to answer 404. The GET
-// stream ends when the transport closes, a moment before the SDK drops the
-// session from its map, and in that moment the transport's buffered queue can
-// still accept a notification with 202.
+// requireClosed waits up to within for the SDK to drop the session from its
+// map. The GET stream ends when the transport closes, a moment before that, and
+// in that moment a notification gets 202 or a 404 "session is closing" while a
+// call can still get 200; only "session not found" means the session is gone.
 func (c *rawMCPClient) requireClosed(session string, within time.Duration) {
 	c.t.Helper()
 	deadline := time.Now().Add(within)
@@ -394,7 +395,7 @@ func (c *rawMCPClient) requireClosed(session string, within time.Duration) {
 	for {
 		status, body, err := c.post(ctx, session, probeNotification)
 		require.NoError(c.t, err, "a closed session must answer 404 within %v", within)
-		if status == http.StatusNotFound {
+		if status == http.StatusNotFound && strings.Contains(body, "session not found") {
 			return
 		}
 		require.True(c.t, time.Now().Before(deadline), "a closed session must answer 404 within %v, last got %d %q", within, status, body)

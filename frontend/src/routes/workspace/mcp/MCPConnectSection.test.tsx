@@ -9,7 +9,13 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
-  Trans: ({ i18nKey }: { i18nKey: string }) => i18nKey,
+  Trans: ({
+    i18nKey,
+    values,
+  }: {
+    i18nKey: string;
+    values?: Record<string, string>;
+  }) => [i18nKey, ...Object.values(values ?? {})].join(" "),
   initReactI18next: { type: "3rdParty", init: () => {} },
 }));
 
@@ -104,19 +110,84 @@ describe("MCPConnectSection", () => {
 
   // claude_desktop_config.json skips an entry that has a URL and no command,
   // so the entry has to start a local process that forwards to this instance.
-  test("the Claude Desktop entry starts the npm package with this instance's address", () => {
+  // The package is given by name alone, so npx picks up new versions.
+  test("the Claude Desktop entry, pasted after the first brace, starts the npm package with this instance's address", () => {
     const { container, unmount } = render(<MCPConnectSection />);
     openTab(container, "Claude Desktop");
     const panel = stepOne(container);
-    const entry = JSON.parse(`{${panel.querySelector("pre")?.textContent}}`);
+    const file = '{\n  "preferences": { "menuBarEnabled": true }\n}';
+    const pasted = file.replace(
+      "{",
+      () => `{\n${panel.querySelector("pre")?.textContent}`
+    );
+    const config = JSON.parse(pasted);
 
-    expect(entry.mcpServers.bytebase).toEqual({
+    expect(config.preferences).toEqual({ menuBarEnabled: true });
+    expect(config.mcpServers.bytebase).toEqual({
       command: "npx",
       args: ["-y", "@bytebase/bytebase-mcp"],
       env: { BYTEBASE_URL: "https://bb.example.com" },
     });
-    expect(panel.textContent).toContain(
-      "settings.mcp.connect.desktop.open-folder"
+    unmount();
+  });
+
+  // Claude Desktop overwrites a mistake saved while it runs, so quitting comes
+  // before the edit.
+  test("the Claude Desktop steps open the folder, quit the app, open the file, then paste", () => {
+    const { container, unmount } = render(<MCPConnectSection />);
+    openTab(container, "Claude Desktop");
+    const panel = stepOne(container);
+    const steps = [...panel.querySelectorAll("ol > li")].map(
+      (step) => step.firstChild?.textContent?.split(" ")[0]
+    );
+
+    expect(panel.querySelector("ol > li")?.textContent).toContain(
+      "Settings > Desktop app > Extensions Local MCP servers Edit config"
+    );
+    expect(steps).toEqual([
+      "settings.mcp.connect.desktop.open-folder",
+      "settings.mcp.connect.desktop.quit",
+      "settings.mcp.connect.desktop.open-file",
+      "settings.mcp.connect.desktop.add",
+    ]);
+    unmount();
+  });
+
+  // The trailing comma fits a file with other settings. These files need the
+  // guide's example, so the tab has to name them.
+  test.each([
+    ["holds only {}", "{}", "{}"],
+    ["already has mcpServers", '{ "mcpServers": { "other": {} } }', "mcpServers"],
+  ])("a Claude Desktop file that %s cannot take the paste, and the tab says so", (_, file, named) => {
+    const { container, unmount } = render(<MCPConnectSection />);
+    openTab(container, "Claude Desktop");
+    const panel = stepOne(container);
+    const pasted = file.replace(
+      "{",
+      () => `{\n${panel.querySelector("pre")?.textContent}`
+    );
+    let bytebase: unknown;
+    try {
+      bytebase = JSON.parse(pasted).mcpServers.bytebase;
+    } catch {
+      bytebase = undefined;
+    }
+    const note = [...panel.querySelectorAll("p")].find((p) =>
+      p.textContent?.includes("settings.mcp.connect.desktop.other-file")
+    );
+
+    expect(bytebase).toBeUndefined();
+    // The exception has to be read before the paste it overrides.
+    expect(
+      note?.closest("li")?.textContent?.startsWith(
+        "settings.mcp.connect.desktop.open-file"
+      )
+    ).toBe(true);
+    expect(note?.querySelector("span")?.textContent?.split(" ")).toContain(
+      named
+    );
+    expect(note?.querySelector("a")?.href).toBe(
+      `${MCP_SETUP_GUIDE_URL}#claude-desktop`
     );
     unmount();
   });

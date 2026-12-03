@@ -3,5 +3,3 @@ export type ResourceSelectOption<T> = {
   value: string;
   label: string;
 };
-
-export type SelectSize = "tiny" | "small" | "medium" | "large";

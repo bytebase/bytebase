@@ -106,11 +106,9 @@ export interface InstanceFormContextValue {
   readonlyDataSourceList: EditDataSource[];
   hasReadOnlyDataSource: boolean;
   hasReadonlyReplicaFeature: boolean;
-  missingFeature: PlanFeature | undefined;
   setMissingFeature: React.Dispatch<
     React.SetStateAction<PlanFeature | undefined>
   >;
-  resourceIdValidated: boolean;
   setResourceIdValidated: React.Dispatch<React.SetStateAction<boolean>>;
   labelErrors: string[];
   setLabelErrors: React.Dispatch<React.SetStateAction<string[]>>;
@@ -132,7 +130,6 @@ export interface InstanceFormContextValue {
   onDismiss?: () => void;
   dataSourceResetEvent: number;
   emitDataSourceReset: () => void;
-  showConnectionOptionsEvent: number;
   emitShowConnectionOptions: () => void;
 }
 
@@ -192,8 +189,6 @@ export function InstanceFormProvider({
   >();
   const [resourceIdValidated, setResourceIdValidated] = useState(false);
   const [labelErrors, setLabelErrors] = useState<string[]>([]);
-  const [showConnectionOptionsEvent, setShowConnectionOptionsEvent] =
-    useState(0);
   const [dataSourceResetEvent, setDataSourceResetEvent] = useState(0);
   const syncedInstanceRef = useRef({
     name: instance?.name,
@@ -247,9 +242,7 @@ export function InstanceFormProvider({
     );
   }, [basicInfo.environment, environmentList, isCreating]);
 
-  const emitShowConnectionOptions = useCallback(() => {
-    setShowConnectionOptionsEvent((prev) => prev + 1);
-  }, []);
+  const emitShowConnectionOptions = useCallback(() => {}, []);
 
   const hasPermission = useCallback(
     (permission: Permission) => hasInstancePermission(project, permission),
@@ -639,9 +632,7 @@ export function InstanceFormProvider({
       readonlyDataSourceList,
       hasReadOnlyDataSource,
       hasReadonlyReplicaFeature,
-      missingFeature,
       setMissingFeature,
-      resourceIdValidated,
       setResourceIdValidated,
       labelErrors,
       setLabelErrors,
@@ -657,7 +648,6 @@ export function InstanceFormProvider({
       onDismiss,
       dataSourceResetEvent,
       emitDataSourceReset,
-      showConnectionOptionsEvent,
       emitShowConnectionOptions,
     }),
     [
@@ -680,8 +670,6 @@ export function InstanceFormProvider({
       readonlyDataSourceList,
       hasReadOnlyDataSource,
       hasReadonlyReplicaFeature,
-      missingFeature,
-      resourceIdValidated,
       labelErrors,
       checkDataSource,
       getDataSourceErrors,
@@ -695,7 +683,6 @@ export function InstanceFormProvider({
       onDismiss,
       dataSourceResetEvent,
       emitDataSourceReset,
-      showConnectionOptionsEvent,
       emitShowConnectionOptions,
     ]
   );

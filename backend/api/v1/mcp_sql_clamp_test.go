@@ -12,36 +12,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
-
-	// The clamp asks the parser registry what it can classify and how it
-	// splits, so this test binary has to register what the server registers.
-	// The set is the parser half of backend/server/ultimate.go, verbatim:
-	// naming a subset would make a row's verdict depend on which packages this
-	// file happens to import rather than on the engine it says it is about,
-	// and a missing splitter reads as "no splitter" without saying so.
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/bigquery"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/cassandra"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/clickhouse"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/cosmosdb"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/databricks"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/doris"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/dynamodb"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/elasticsearch"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/hive"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/mariadb"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/mongodb"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/mssql"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/mysql"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/oceanbase"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/oracle"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/pg"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/redis"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/redshift"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/snowflake"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/spanner"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/starrocks"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/tidb"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/trino"
 )
 
 // unclassifiedEngineWrites are the engines with no registered read-only
@@ -271,18 +241,13 @@ func TestMCPClampRefusesWhatItCannotShowIsARead(t *testing.T) {
 			reason:    "the statement is not a read",
 		},
 		{
-			// Doris nests block comments and omni's Doris lexer does not: it
-			// ends one at the first "*/", so the tail leaks back into the
-			// token stream. What leaks is not a clause, so the statement does
-			// not parse and is refused as a syntax error rather than reaching
-			// the export gate. Doris, which nests, reads the same text as an
-			// export, so the two disagree about what this statement is and it
-			// is refused either way (BOT-93).
+			// Block comments nest in Doris and in omni's Doris lexer, so the
+			// comment ends at the second "*/" and OUTFILE is read (BOT-93).
 			name:      "a nested comment cannot hide a Doris export",
 			engine:    storepb.Engine_DORIS,
 			statement: "SELECT * FROM employee\nINTO /* outer /* inner */ tail */ OUTFILE \"s3://bucket/export/\"\nFORMAT AS PARQUET",
 			refused:   true,
-			reason:    "the statement could not be parsed",
+			reason:    "the statement is not a read",
 		},
 		{
 			name:      "nor can a line comment",
@@ -358,18 +323,10 @@ func TestMCPClampRefusesWhatItCannotShowIsARead(t *testing.T) {
 			statement: "SELECT 1 /* INTO OUTFILE 's3://b/' */",
 		},
 		{
-			// Not "inside a comment" for a NESTED one: omni's Doris lexer ends
-			// a comment at the first "*/", so "OUTFILE */" leaks back into the
-			// token stream, where it parses as nothing and the statement is
-			// refused as a syntax error. Doris itself nests, so this query is
-			// a plain SELECT 1 there (BOT-93). Pinned as the cost of failing
-			// closed on a disagreement rather than guessing which lexer is
-			// right.
-			name:      "a nested comment holding the keyword refuses, though Doris would not",
+			// The keyword sits inside the outer comment, as Doris reads it.
+			name:      "and inside a nested comment",
 			engine:    storepb.Engine_DORIS,
 			statement: "SELECT 1 /* outer /* inner */ OUTFILE */",
-			refused:   true,
-			reason:    "the statement could not be parsed",
 		},
 		{
 			name:      "a read on an engine with no splitter is still classified",

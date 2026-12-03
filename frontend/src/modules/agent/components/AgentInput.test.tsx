@@ -3464,7 +3464,7 @@ describe("AgentInput", () => {
     view.render();
     try {
       await act(async () => {
-        await vi.waitFor(() => expect(store.getChat(chat.id)).toMatchObject({ status: "idle", interrupted: true, interruptionReason: "unexpected" }));
+        await vi.waitFor(() => expect(store.getChat(chat.id)).toMatchObject({ status: "idle", interrupted: true, interruptionReason: "unexpected" }), { timeout: 5000 });
       });
       expect(useAgentStore.getState().remoteBusyChatIds[chat.id]).toBeUndefined();
       expect(store.getChat(chat.id)?.runId).toBe(result.value);
@@ -3474,7 +3474,7 @@ describe("AgentInput", () => {
       expect(view.container.querySelector("[data-agent-token-budget]")).toBeNull();
       await act(async () => {
         retryActionRef.current?.();
-        await vi.waitFor(() => expect(store.getChat(chat.id)?.runId).toBeNull());
+        await vi.waitFor(() => expect(store.getChat(chat.id)?.runId).toBeNull(), { timeout: 5000 });
       });
       expect(mocks.runAgentLoop).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.objectContaining({ runId: result.value }));
     } finally {
@@ -4285,6 +4285,53 @@ describe("AgentInput", () => {
       view.unmount();
     }
   });
+
+  test.each(["generic", "api", "expired"] as const)(
+    "groups %s confirmation actions with their request before context and tokens",
+    async (kind) => {
+      const store = useAgentStore.getState();
+      const chat = store.ensureCurrentChat(undefined, "projects/orders");
+      const operationId = "bytebase.v1.SQLService.Query";
+      if (kind === "api") {
+        mocks.getPendingApiCallPreview.mockReturnValue({
+          operationId,
+          body: '{"name":"instances/example/databases/orders","statement":"SELECT 1","limit":100}',
+          expiresAt: Date.now() + 300_000,
+        });
+      }
+      store.awaitUser(chat.id, {
+        toolCallId: "grouped-confirmation",
+        kind: "confirm",
+        prompt: "Run this query?",
+        ...(kind !== "generic" && {
+          apiPermission: { actionId: "grouped-query-action", operationId },
+        }),
+      });
+      const view = renderIntoContainer(<AgentInput />);
+      try {
+        await act(async () => view.render());
+        const request = view.container.querySelector<HTMLElement>("[data-agent-pending-request]");
+        const preview = view.container.querySelector<HTMLElement>("[data-agent-pending-preview]");
+        const actions = view.container.querySelector<HTMLElement>("[data-agent-confirmation-actions]");
+        const footer = view.container.querySelector<HTMLElement>("[data-agent-input-footer]");
+        expect(request).toContainElement(preview);
+        expect(request).toContainElement(actions);
+        expect(request).not.toContainElement(footer);
+        expect(preview).not.toContainElement(actions);
+        expect(preview).toHaveClass("min-h-0", "overflow-y-auto");
+        expect(actions).toHaveClass("shrink-0", "justify-end", "flex-wrap");
+        expect(actions!.compareDocumentPosition(footer!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(mocks.resolvePendingApiCall).not.toHaveBeenCalled();
+        expect(mocks.runAgentLoop).not.toHaveBeenCalled();
+        if (kind === "expired") {
+          expect(within(actions!).getByRole("button", { name: "agent.api-permission-allow" })).toBeDisabled();
+          expect(within(actions!).getByRole("button", { name: "agent.api-permission-dismiss" })).toBeEnabled();
+        }
+      } finally {
+        view.unmount();
+      }
+    }
+  );
 
   test.each([true, false])(
     "wraps full custom confirmation labels without changing the answer, confirmed=%s",

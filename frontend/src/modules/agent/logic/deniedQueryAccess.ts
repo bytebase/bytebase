@@ -39,10 +39,7 @@ export type {
   DeniedQueryRequestDraft,
   RequestRoleDraft,
 } from "@/modules/sql-editor/model/accessGrantDraft";
-export {
-  type DeniedQueryAccessRequest,
-  extractDeniedQueryAccessRequest,
-} from "./apiResponse";
+export { extractDeniedQueryAccessRequest } from "./apiResponse";
 
 async function checkDeniedQueryRequestDraft(
   draft: DeniedQueryRequestDraft,
@@ -218,8 +215,6 @@ export class DeniedQueryRequestDraftStorageError extends Error {
   }
 }
 
-export const AccessGrantDraftStorageError = DeniedQueryRequestDraftStorageError;
-
 export async function prepareAgentDeniedQueryRequestRoute(
   draft: DeniedQueryRequestDraft
 ): Promise<RouteTarget> {
@@ -248,6 +243,3 @@ export async function prepareAgentDeniedQueryRequestRoute(
     },
   };
 }
-
-export const prepareAgentAccessGrantDraftRoute =
-  prepareAgentDeniedQueryRequestRoute;

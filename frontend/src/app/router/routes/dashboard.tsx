@@ -182,7 +182,7 @@ const workspaceLevelRoutes: RouteObject[] = [
       (m) => m.Page404
     ),
   },
-  // /sql-review — SettingRouteShell layout owns these leaves.
+  // /sql-review — RouteGroupOutlet layout owns these leaves.
   {
     path: "sql-review",
     element: <RouteGroupOutlet />,
@@ -234,7 +234,7 @@ const workspaceLevelRoutes: RouteObject[] = [
       },
     ],
   },
-  // /idps — SettingRouteShell layout. The parent carries the route permission
+  // /idps — RouteGroupOutlet layout. The parent carries the route permission
   // so both children (list + detail) inherit it via the matched-chain
   // aggregation in `assembleRoute`.
   {
@@ -265,7 +265,7 @@ const workspaceLevelRoutes: RouteObject[] = [
       },
     ],
   },
-  // Empty-path SettingRouteShell group (risk-assessment, members, roles, …).
+  // Empty-path RouteGroupOutlet group (risk-assessment, members, roles, …).
   {
     path: "",
     element: <RouteGroupOutlet />,
@@ -409,7 +409,7 @@ const workspaceLevelRoutes: RouteObject[] = [
       },
     ],
   },
-  // /integration — SettingRouteShell layout.
+  // /integration — RouteGroupOutlet layout.
   {
     path: "integration",
     element: <RouteGroupOutlet />,

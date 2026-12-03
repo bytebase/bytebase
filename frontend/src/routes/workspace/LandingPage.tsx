@@ -1,6 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { createContextValues } from "@connectrpc/connect";
 import {
+  ArrowDown,
+  ArrowUp,
   Bot,
   CircleDot,
   Database,
@@ -68,6 +70,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Tooltip } from "@/components/ui/tooltip";
 import { WorkspacePageLayout } from "@/components/WorkspacePageLayout";
 import {
   useOptionalCurrentUser,
@@ -391,14 +394,19 @@ function ConfigSheet({
     dragOver.current = index;
   };
 
-  const handleDragEnd = () => {
-    if (dragItem.current === null || dragOver.current === null) return;
+  const reorder = (from: number, to: number) => {
+    if (to < 0 || to >= selected.length || from === to) return;
     // Reorder using the filtered selected IDs, not raw config indices,
     // so stale/hidden IDs in config don't cause index mismatches.
     const selectedIds = selected.map((s) => s.id);
-    const [removed] = selectedIds.splice(dragItem.current, 1);
-    selectedIds.splice(dragOver.current, 0, removed);
+    const [removed] = selectedIds.splice(from, 1);
+    selectedIds.splice(to, 0, removed);
     setConfig(selectedIds);
+  };
+
+  const handleDragEnd = () => {
+    if (dragItem.current === null || dragOver.current === null) return;
+    reorder(dragItem.current, dragOver.current);
     dragItem.current = null;
     dragOver.current = null;
   };
@@ -426,18 +434,55 @@ function ConfigSheet({
               onDragEnter={() => handleDragEnter(i)}
               onDragEnd={handleDragEnd}
               onDragOver={(e: DragEvent) => e.preventDefault()}
-              className="flex items-center justify-between rounded-sm p-2 hover:bg-control-bg cursor-grab"
+              className="flex min-w-0 items-center justify-between gap-2 rounded-sm p-2 hover:bg-control-bg cursor-grab"
             >
-              <div className="flex items-center gap-x-2">
+              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm">
                 <Checkbox
                   checked={true}
+                  aria-label={item.title ?? item.id}
                   disabled={selected.length <= 1}
-                  onCheckedChange={() => uncheck(item.id)}
+                  onCheckedChange={(checked) => !checked && uncheck(item.id)}
                 />
-                <item.icon className="w-5 h-5 text-control-light" />
-                {item.title}
+                <item.icon className="size-5 shrink-0 text-control-light" />
+                <span className="min-w-0 break-words">{item.title}</span>
+              </label>
+              <div className="flex shrink-0 items-center gap-2">
+                <Tooltip
+                  content={t("landing.quick-link.move-up", {
+                    name: item.title ?? item.id,
+                  })}
+                >
+                  <Button
+                    type="button"
+                    appearance="secondary"
+                    aria-label={t("landing.quick-link.move-up", {
+                      name: item.title ?? item.id,
+                    })}
+                    disabled={i === 0}
+                    onClick={() => reorder(i, i - 1)}
+                  >
+                    <ArrowUp />
+                  </Button>
+                </Tooltip>
+                <Tooltip
+                  content={t("landing.quick-link.move-down", {
+                    name: item.title ?? item.id,
+                  })}
+                >
+                  <Button
+                    type="button"
+                    appearance="secondary"
+                    aria-label={t("landing.quick-link.move-down", {
+                      name: item.title ?? item.id,
+                    })}
+                    disabled={i === selected.length - 1}
+                    onClick={() => reorder(i, i + 1)}
+                  >
+                    <ArrowDown />
+                  </Button>
+                </Tooltip>
+                <GripVertical className="size-5 shrink-0 text-control-light" />
               </div>
-              <GripVertical className="w-5 h-5 text-control-light" />
             </div>
           ))}
 
@@ -446,15 +491,18 @@ function ConfigSheet({
           )}
 
           {unselected.map((item) => (
-            <div
+            <label
               key={item.id}
-              className="flex items-center gap-x-2 rounded-sm p-2 hover:bg-control-bg cursor-pointer"
-              onClick={() => check(item.id)}
+              className="flex min-w-0 cursor-pointer items-center gap-2 rounded-sm p-2 text-sm hover:bg-control-bg"
             >
-              <Checkbox checked={false} />
-              <item.icon className="w-5 h-5 text-control-light" />
-              {item.title}
-            </div>
+              <Checkbox
+                checked={false}
+                aria-label={item.title ?? item.id}
+                onCheckedChange={(checked) => checked && check(item.id)}
+              />
+              <item.icon className="size-5 shrink-0 text-control-light" />
+              <span className="min-w-0 break-words">{item.title}</span>
+            </label>
           ))}
         </SheetBody>
       </SheetContent>

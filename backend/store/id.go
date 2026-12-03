@@ -32,11 +32,13 @@ func requireActiveProject(ctx context.Context, tx *sql.Tx, projectID string) err
 }
 
 // lockActiveProject locks the project row and requires it to be active. This
-// serializes MAX(id) + 1 allocation for project-scoped tables.
+// serializes MAX(id) + 1 allocation for project-scoped tables. NO KEY UPDATE
+// leaves foreign-key checks against the project unblocked: a writer can hold
+// that key lock while it waits on a child row the allocating transaction holds.
 func lockActiveProject(ctx context.Context, tx *sql.Tx, projectID string) error {
 	var deleted bool
 	if err := tx.QueryRowContext(ctx,
-		"SELECT deleted FROM project WHERE resource_id = $1 FOR UPDATE", projectID).Scan(&deleted); err != nil {
+		"SELECT deleted FROM project WHERE resource_id = $1 FOR NO KEY UPDATE", projectID).Scan(&deleted); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return common.Errorf(common.NotFound, "project %s not found", projectID)
 		}
