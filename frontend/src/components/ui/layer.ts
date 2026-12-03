@@ -74,15 +74,13 @@ export const getLayerRoot = (family: LayerFamily) => ensureRoot(family);
 
 export const usePreserveHigherLayerAccess = (family: LayerFamily) => {
   useLayoutEffect(() => {
-    const preserveableRoots = HIGHER_LAYER_FAMILIES[family]
-      .map((higherFamily) => ({
+    const preserveableRoots = HIGHER_LAYER_FAMILIES[family].map(
+      (higherFamily) => ({
         family: higherFamily,
-        root: getExistingLayerRoot(higherFamily),
-      }))
-      .filter(
-        (entry): entry is { family: LayerFamily; root: HTMLDivElement } =>
-          entry.root instanceof HTMLDivElement
-      );
+        // Closed overlays can mount before the Agent first creates its portal.
+        root: getLayerRoot(higherFamily),
+      })
+    );
 
     if (preserveableRoots.length === 0) {
       return;

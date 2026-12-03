@@ -295,10 +295,6 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	accessGrant := s.preCheckAccess(ctx, request.Statement, instance, database, request.Schema, request.GetContainer(), false /* requireExport */)
 
 	statement := request.Statement
-	// In Redshift datashare, Rewrite query used for parser.
-	if database.Metadata.GetDatashare() {
-		statement = strings.ReplaceAll(statement, fmt.Sprintf("%s.", database.DatabaseName), "")
-	}
 
 	// Validate the request.
 	// Engines without the per-statement ACL rely on this read-only gate to refuse
@@ -1174,10 +1170,6 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 	}
 
 	statement := request.Statement
-	// In Redshift datashare, Rewrite query used for parser.
-	if database.Metadata.GetDatashare() {
-		statement = strings.ReplaceAll(statement, fmt.Sprintf("%s.", database.DatabaseName), "")
-	}
 
 	// requireExport=true narrows the CEL filter to grants with export=true,
 	// so a tied unmask-only grant can't shadow a separately-active export

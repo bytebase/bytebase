@@ -26,6 +26,62 @@ const issueCommentDraft = {
 const ddlAnswer = "I suggest:\n\n```sql\nCREATE TABLE notes (id INT);\n```";
 
 describe("response actions", () => {
+  test("offers only the latest current-run approval draft and preserves secondary actions", () => {
+    const action = { kind: "draft-approval-rule", draftId: "approval-2" };
+    const marker = { kind: "sql-editor-block", blockIndex: 0 };
+    expect(normalizeAgentResponseActions([action, followUp, marker])).toEqual([
+      action,
+      followUp,
+      marker,
+    ]);
+    expect(acceptAgentResponseActions([action, followUp], [])).toEqual([
+      followUp,
+    ]);
+    expect(
+      acceptAgentResponseActions(
+        [open, followUp, marker],
+        [open.target],
+        undefined,
+        [],
+        [],
+        [],
+        ["approval-1", "approval-2"]
+      )
+    ).toEqual([action, followUp, marker]);
+    expect(
+      acceptAgentResponseActions(
+        [{ ...action, draftId: "approval-1" }, followUp],
+        [],
+        undefined,
+        [],
+        [],
+        [],
+        ["approval-2"]
+      )
+    ).toEqual([action, followUp]);
+    expect(
+      acceptAgentResponseActions(
+        [action, followUp],
+        [],
+        undefined,
+        [],
+        [],
+        [],
+        ["approval-2", "invalid draft ID"]
+      )
+    ).toEqual([followUp]);
+    for (const fields of [
+      { target: { kind: "open-global-masking" } },
+      { source: "REQUEST_ACCESS" },
+      { roles: ["roles/workspaceDBA"] },
+      { project: "projects/other" },
+    ]) {
+      expect(normalizeAgentResponseActions([{ ...action, ...fields }])).toEqual(
+        []
+      );
+    }
+  });
+
   test("normalizes additive SQL markers independently when primary and Continue slots are full", () => {
     const marker = (blockIndex: number) => ({
       kind: "sql-editor-block",

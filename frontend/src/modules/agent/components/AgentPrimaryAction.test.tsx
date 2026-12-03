@@ -38,7 +38,7 @@ describe("AgentPrimaryAction", () => {
   });
 
   test.each([
-    { actionKind: "apply" as const, loading: false, completed: false, icon: "lucide-file-pen-line", disabled: false },
+    { actionKind: "apply" as const, loading: false, completed: false, icon: null, disabled: false },
     { actionKind: "apply" as const, loading: true, completed: false, icon: "lucide-loader-circle", disabled: true },
     { actionKind: "apply" as const, loading: false, completed: true, icon: "lucide-check", disabled: true },
   ])("keeps content-sized controls for $icon", ({ icon, disabled, ...presentation }) => {
@@ -46,10 +46,33 @@ describe("AgentPrimaryAction", () => {
     const container = render(<AgentPrimaryAction {...presentation} onClick={click}>Apply to draft</AgentPrimaryAction>);
     const button = container.querySelector("button")!;
     expect(button).toHaveClass("h-auto", "min-h-7", "py-1", "text-xs");
-    expect(button.querySelector("svg")).toHaveClass(icon, "size-4");
+    if (icon) expect(button.querySelector("svg")).toHaveClass(icon, "size-4");
+    else expect(button.querySelector("svg")).toBeNull();
     expect(button.disabled).toBe(disabled);
     act(() => button.click());
     expect(click).toHaveBeenCalledTimes(disabled ? 0 : 1);
+  });
+
+  test("renders an idle Apply link as text only without changing navigation", () => {
+    const container = render(<AgentPrimaryActionLink actionKind="apply" to="/settings/global-masking">Apply to draft</AgentPrimaryActionLink>);
+    const link = container.querySelector("a")!;
+    expect(link).toHaveTextContent("Apply to draft");
+    expect(link.title).toBe("Apply to draft");
+    expect(link.querySelector("svg")).toBeNull();
+    act(() => link.click());
+    expect(mocks.push).toHaveBeenCalledWith("/settings/global-masking");
+  });
+
+  test.each([
+    { loading: true, completed: false, icon: "lucide-loader-circle" },
+    { loading: false, completed: true, icon: "lucide-check" },
+  ])("preserves $icon feedback for Apply links", ({ icon, ...presentation }) => {
+    const container = render(<AgentPrimaryActionLink actionKind="apply" {...presentation} to="/settings/global-masking">Apply to draft</AgentPrimaryActionLink>);
+    const link = container.querySelector("a")!;
+    expect(link.querySelector("svg")).toHaveClass(icon, "size-4");
+    expect(link.getAttribute("aria-disabled")).toBe("true");
+    act(() => link.click());
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 
   test("retains an explicit disabled state", () => {

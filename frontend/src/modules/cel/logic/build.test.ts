@@ -1,13 +1,57 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { create } from "@bufbuild/protobuf";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExprType, type SimpleExpr } from "@/modules/cel";
+import { ExprSchema } from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
 import {
   CEL_ATTRIBUTE_ISSUE_LABELS,
   CEL_ATTRIBUTE_STATEMENT_TEXT,
 } from "@/utils/cel-attributes";
 import { buildCELExpr } from "./build";
 
+const mocks = vi.hoisted(() => ({ parse: vi.fn() }));
+vi.mock("@/api", () => ({
+  celServiceClientConnect: { batchParse: mocks.parse },
+}));
+beforeEach(() =>
+  mocks.parse.mockReset().mockResolvedValue({
+    expressions: [
+      create(ExprSchema, {
+        exprKind: {
+          case: "constExpr",
+          value: { constantKind: { case: "boolValue", value: true } },
+        },
+      }),
+    ],
+  })
+);
+
 describe("buildCELExpr", () => {
+  it("uses a caller-owned parser for raw CEL without invoking the default client", async () => {
+    const expression = create(ExprSchema, {
+      exprKind: {
+        case: "constExpr",
+        value: { constantKind: { case: "boolValue", value: false } },
+      },
+    });
+    const parse = vi.fn(async () => [expression]);
+    expect(
+      await buildCELExpr({ type: ExprType.RawString, content: "false" }, parse)
+    ).toEqual(expression);
+    expect(parse).toHaveBeenCalledWith(["false"]);
+    expect(mocks.parse).not.toHaveBeenCalled();
+  });
+
+  it("propagates a caller-owned parser failure without a default retry", async () => {
+    const parse = vi.fn(async () => {
+      throw new Error("Owner changed");
+    });
+    await expect(
+      buildCELExpr({ type: ExprType.RawString, content: "true" }, parse)
+    ).rejects.toThrow("Owner changed");
+    expect(mocks.parse).not.toHaveBeenCalled();
+  });
+
   it("builds label membership as value in issue.labels", async () => {
     const expr: SimpleExpr = {
       type: ExprType.Condition,

@@ -4,6 +4,17 @@ import { Engine } from "@/types/proto-es/v1/common_pb";
 import { buildSystemPrompt } from "./prompt";
 import { getMaskingSkillGuidance, type MaskingSkillSection } from "./skills";
 
+test("routes approval configuration through its native-draft skill", () => {
+  const prompt = buildSystemPrompt({
+    path: "/settings/custom-approval",
+    title: "Approval Flow",
+    context: "workspaces/example",
+  });
+  expect(prompt).toContain('get_skill(name="approval-configuration")');
+  expect(prompt).toContain("never API/DOM writes");
+  expect(prompt).not.toContain("Other settings are guide-only.");
+});
+
 function buildPromptWithMaskingGuidance(
   pageContext: Parameters<typeof buildSystemPrompt>[0],
   sections: readonly MaskingSkillSection[] = ["overview"]

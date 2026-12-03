@@ -347,7 +347,7 @@ describe("MaskingRuleDraftButton", () => {
     mocks.getSource.mockReturnValue(source);
     const { button } = renderButton();
     expect(button.textContent).toContain("agent.masking-rule-draft.apply");
-    expect(button.querySelector("svg")).toHaveClass("size-4", "lucide-file-pen-line");
+    expect(button.querySelector("svg")).toBeNull();
 
     await act(async () => button.click());
 

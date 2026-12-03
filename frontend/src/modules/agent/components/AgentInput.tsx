@@ -1232,13 +1232,12 @@ export function AgentInput({
       : t("agent.send");
   const inputPlaceholder = isCustomChoice
     ? (selectedChoice.placeholder ?? t("agent.custom-input-placeholder"))
-    : currentPendingAsk?.kind === "input"
-      ? currentPendingAsk.prompt
-      : currentPendingAsk?.kind === "choose"
-        ? currentPendingAsk.prompt
-        : isCurrentChatRunning && !remoteBusy
-          ? t("agent.follow-up-queue.input-placeholder")
-          : t("agent.input-placeholder");
+    : currentPendingAsk?.kind === "input" ||
+        currentPendingAsk?.kind === "choose"
+      ? t("agent.reply-placeholder")
+      : isCurrentChatRunning && !remoteBusy
+        ? t("agent.follow-up-queue.input-placeholder")
+        : t("agent.input-placeholder");
   const confirmLabel =
     currentPendingAsk?.confirmLabel?.trim() || t("agent.confirm");
   const cancelLabel =
@@ -1640,7 +1639,8 @@ export function AgentInput({
       runMode: AgentRunMode,
       skipReferencePreflight = false,
       resumeCheckpoint?: AgentRunCheckpoint,
-      frozenPageContext?: FrozenPageContext
+      frozenPageContext?: FrozenPageContext,
+      continuing = false
     ) => {
       const store = useAgentStore.getState();
       if (!store.getChat(chatId)) return;
@@ -1839,6 +1839,13 @@ export function AgentInput({
           .join("\n\n"),
       });
       const tools = resolveRequestContext().tools;
+      const approvalRootIndex = resumeCheckpoint
+        ? messages.findIndex(
+            (message) => message.id === resumeCheckpoint.rootUserMessageId
+          )
+        : !managed && continuing
+          ? messages.findLastIndex((message) => message.role === "user")
+          : -1;
       let pageToolPath =
         resumeCheckpoint?.pageToolPath ??
         bindings?.pageToolPath ??
@@ -1847,6 +1854,9 @@ export function AgentInput({
         isCurrentChatScope(store, chatId) &&
         useAgentStore.getState().currentChatId === chatId;
       const executor = createToolExecutor(router, {
+        ...(approvalRootIndex >= 0
+          ? { approvalRuleDraftHistory: messages.slice(approvalRootIndex) }
+          : {}),
         ...(toolOptions.enableSqlEditorBlocks
           ? { enableSqlEditorBlocks: true }
           : {}),
@@ -1949,6 +1959,7 @@ export function AgentInput({
       const maskingDraftIds: string[] = [];
       const exemptionDraftIds: string[] = [];
       const semanticTypeDraftIds: string[] = [];
+      const approvalRuleDraftIds: string[] = [];
       let preparedAccessRequestDraft: AccessGrantDraft | undefined;
       const chatContext = store.getChat(chatId)?.context;
       const handoffScope = {
@@ -1966,26 +1977,31 @@ export function AgentInput({
           maskingDraftIds.length = 0;
           exemptionDraftIds.length = 0;
           semanticTypeDraftIds.length = 0;
+          approvalRuleDraftIds.length = 0;
           preparedAccessRequestDraft = parsePreparedAccessGrantDraft(result);
         }
         if (
           name === "prepare_masking_rule_draft" ||
           name === "prepare_masking_rule_drafts" ||
           name === "prepare_masking_exemption_draft" ||
-          name === "prepare_semantic_type_draft"
+          name === "prepare_semantic_type_draft" ||
+          name === "prepare_approval_rule_draft"
         ) {
           preparedAccessRequestDraft = undefined;
           maskingDraftIds.length = 0;
           exemptionDraftIds.length = 0;
           semanticTypeDraftIds.length = 0;
+          approvalRuleDraftIds.length = 0;
           try {
             const prepared = JSON.parse(result);
             if (!prepared.error && typeof prepared.draftId === "string")
-              (name === "prepare_semantic_type_draft"
-                ? semanticTypeDraftIds
-                : name === "prepare_masking_exemption_draft"
-                  ? exemptionDraftIds
-                  : maskingDraftIds
+              (name === "prepare_approval_rule_draft"
+                ? approvalRuleDraftIds
+                : name === "prepare_semantic_type_draft"
+                  ? semanticTypeDraftIds
+                  : name === "prepare_masking_exemption_draft"
+                    ? exemptionDraftIds
+                    : maskingDraftIds
               ).push(prepared.draftId);
           } catch {
             // Only successfully prepared structured drafts can become actions.
@@ -2018,6 +2034,7 @@ export function AgentInput({
           maskingDraftIds.length = 0;
           exemptionDraftIds.length = 0;
           semanticTypeDraftIds.length = 0;
+          approvalRuleDraftIds.length = 0;
           preparedAccessRequestDraft = undefined;
         };
         const runMessages = messages.slice(
@@ -2482,6 +2499,7 @@ export function AgentInput({
               maskingDraftIds.length = 0;
               exemptionDraftIds.length = 0;
               semanticTypeDraftIds.length = 0;
+              approvalRuleDraftIds.length = 0;
               preparedAccessRequestDraft = undefined;
             }
             const execution =
@@ -2698,7 +2716,8 @@ export function AgentInput({
               (!outcome.success ||
                 (maskingDraftIds.length === 0 &&
                   exemptionDraftIds.length === 0 &&
-                  semanticTypeDraftIds.length === 0))
+                  semanticTypeDraftIds.length === 0 &&
+                  approvalRuleDraftIds.length === 0))
               ? outcome.success && preparedAccessRequestDraft
                 ? preparedAccessRequestDraft
                 : queryCalls.length === 1 && queryCalls[0].result !== undefined
@@ -2757,7 +2776,8 @@ export function AgentInput({
                   : undefined,
                 maskingDraftIds,
                 exemptionDraftIds,
-                semanticTypeDraftIds
+                semanticTypeDraftIds,
+                approvalRuleDraftIds
               )
             : [];
           if (outcome.success && accessRequestDraft) {
@@ -3352,7 +3372,8 @@ export function AgentInput({
               ? false
               : skipReferencePreflight || Boolean(resumeCheckpoint),
             resumeCheckpoint,
-            frozenPageContext
+            frozenPageContext,
+            intent === "continue"
           );
           accepted = result?.accepted ?? false;
           succeeded = result?.succeeded ?? false;
@@ -4875,7 +4896,10 @@ export function AgentInput({
           },
           "aria-label": isCustomChoice
             ? t("agent.custom-input-label")
-            : inputPlaceholder,
+            : currentPendingAsk?.kind === "input" ||
+                currentPendingAsk?.kind === "choose"
+              ? currentPendingAsk.prompt
+              : inputPlaceholder,
           disabled:
             remoteBusy ||
             (isCurrentChatRunning && Boolean(currentPendingAsk)) ||
@@ -5233,13 +5257,13 @@ export function AgentInput({
               ) : (
                 <>
                   <div className="font-medium">{currentPendingAsk.prompt}</div>
-                  <div className="mt-1">
-                    {currentPendingAsk.kind === "confirm"
-                      ? t("agent.pending-confirm-hint")
-                      : currentPendingAsk.kind === "choose"
-                        ? t("agent.pending-choose-hint")
-                        : t("agent.pending-input-hint")}
-                  </div>
+                  {currentPendingAsk.kind !== "input" && (
+                    <div className="mt-1">
+                      {currentPendingAsk.kind === "confirm"
+                        ? t("agent.pending-confirm-hint")
+                        : t("agent.pending-choose-hint")}
+                    </div>
+                  )}
                   {canCancelPendingRequest && (
                     <AgentActionGroup className="mt-2">
                       <Button

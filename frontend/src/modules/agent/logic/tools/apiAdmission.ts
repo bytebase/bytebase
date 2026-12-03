@@ -9,6 +9,10 @@ import type { AgentSqlExecutionGuard } from "../sqlExecution";
 import type { AgentDiagnosticCapability, ToolExecutionResult } from "../types";
 import { apiCallNeedsConfirmation } from "./apiMethodClass";
 import { checkPreparedApiPermission } from "./apiPermissionPreflight";
+import {
+  APPROVAL_CONFIGURATION_NATIVE_ONLY,
+  isApprovalConfigurationRequest,
+} from "./approvalConfigurationGuard";
 import { dispatchPreparedApiCall, type PreparedApiCall } from "./callApi";
 import { isDiagnosticApiCallInScope } from "./diagnosticApiScope";
 import { prepareIssueDecisionPermission } from "./issueDecisionPermission";
@@ -45,6 +49,10 @@ export async function admitPreparedAgentApiCall(
   input: AgentApiAdmissionInput
 ): Promise<ToolExecutionResult> {
   const { call, toolCallId, dom } = input;
+  if (isApprovalConfigurationRequest(call))
+    return toolResult(
+      notSentApiResult(APPROVAL_CONFIGURATION_NATIVE_ONLY, "preflight-rejected")
+    );
   const capability = normalizeAgentDiagnosticCapability(input.capability);
   if (input.diagnosticRequested && !capability)
     return toolResult(

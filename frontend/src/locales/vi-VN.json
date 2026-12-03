@@ -86,6 +86,20 @@
       "unknown": "Chưa rõ kết quả",
       "verifying": "Chưa xác minh trạng thái yêu cầu"
     },
+    "approval-rule-draft": {
+      "append-warning": "Quy tắc mới được thêm vào cuối. Các quy tắc khớp trước đó có thể được ưu tiên.",
+      "applied": "Đã áp dụng vào bản nháp",
+      "apply": "Áp dụng vào bản nháp",
+      "handoff-note": "Mở hoặc áp dụng bản nháp không lưu quy tắc.",
+      "inactive": "Bản nháp này không còn khả dụng. Hãy yêu cầu Agent chuẩn bị lại.",
+      "no-approval-warning": "Quy tắc này không yêu cầu phê duyệt cho các yêu cầu khớp.",
+      "open": "Mở bản nháp quy tắc phê duyệt",
+      "opened": "Đã mở bản nháp",
+      "source": "Loại yêu cầu",
+      "steps": "Các bước phê duyệt",
+      "unavailable": "Không thể áp dụng bản nháp này. Trình chỉnh sửa, quyền hoặc cấu hình có thể đã thay đổi. Hãy kiểm tra biểu mẫu hiện tại và yêu cầu Agent chuẩn bị lại.",
+      "unsaved": "Chưa lưu. Hãy kiểm tra quy tắc trước khi chọn Tạo."
+    },
     "archive-all-chats": "Lưu trữ tất cả cuộc trò chuyện",
     "archive-all-chats-confirmation": "Lưu trữ tất cả cuộc trò chuyện ({{count}})?",
     "archive-chat": "Lưu trữ cuộc trò chuyện",
@@ -327,7 +341,6 @@
     "other-chats": "Các cuộc trò chuyện khác",
     "pending-choose-hint": "Chọn một tùy chọn, sau đó nhấp vào Trả lời.",
     "pending-confirm-hint": "Vui lòng xác nhận hoặc hủy ở trên",
-    "pending-input-hint": "Vui lòng cung cấp đầu vào ở trên",
     "permission": {
       "after": "Sau",
       "before": "Trước",
@@ -409,6 +422,7 @@
     "rename-chat": "Đổi tên",
     "rename-chat-placeholder": "Nhập tên cuộc trò chuyện",
     "reply": "Trả lời",
+    "reply-placeholder": "Nhập câu trả lời của bạn",
     "request-failed": "Trợ lý không thể hoàn tất yêu cầu này.",
     "request-stopped-by-user": "Yêu cầu đã được người dùng dừng",
     "request-stopped-retry-hint": "Thao tác đã gửi vẫn có thể hoàn tất. Hãy kiểm tra trạng thái trước khi thử lại.",
@@ -1078,6 +1092,17 @@
     "resend-in": "Gửi lại sau {{seconds}} giây"
   },
   "custom-approval": {
+    "agent-draft": {
+      "changed": "Cấu hình phê duyệt đã thay đổi. Hãy kiểm tra các quy tắc hiện tại và chuẩn bị bản nháp mới trước khi lưu.",
+      "draft-with-agent": "Nhờ Agent tạo",
+      "help-prompt": "Hãy giúp tôi thiết lập phê duyệt cho {{source}}. Giải thích thiết lập này kiểm soát điều gì, rồi hướng dẫn tôi từng bước.",
+      "help-unavailable": "Agent chưa thể hỗ trợ bản nháp này. Hãy thử lại khi cuộc trò chuyện đã sẵn sàng.",
+      "refine-prompt": "Hãy giúp tôi cải thiện quy tắc phê duyệt chưa lưu cho {{source}}. Dựa vào biểu mẫu hiện tại và cuộc trò chuyện, chỉ hỏi những điểm còn chưa rõ.",
+      "refine-with-agent": "Nhờ Agent chỉnh sửa",
+      "save-failed": "Không thể lưu quy tắc phê duyệt này. Hãy kiểm tra bản nháp và thử lại.",
+      "saving": "Đang lưu...",
+      "uncertain": "Không thể xác minh kết quả lưu. Hãy làm mới cài đặt phê duyệt và kiểm tra bản nháp mới trước khi lưu lại."
+    },
     "approval-flow": {
       "fallback-rules": "Quy tắc dự phòng",
       "fallback-rules-hint": "Quy tắc dự phòng được đánh giá từ trên xuống dưới chỉ khi không có quy tắc theo nguồn nào khớp.",

@@ -12,6 +12,156 @@ import {
 import { skill as querySkill } from "./query";
 
 describe("resolveSkill", () => {
+  test("discovers approval configuration with native new-rule draft boundaries", () => {
+    const list = resolveSkill({});
+    expect(list).toMatchObject({ kind: "listed" });
+    if (list.kind !== "listed") throw new Error("Expected skill list");
+    expect(list.content).toContain("approval-configuration");
+    const result = resolveSkill({ name: "approval-configuration" });
+    expect(result).toMatchObject({
+      kind: "loaded",
+      name: "approval-configuration",
+    });
+    if (result.kind !== "loaded") throw new Error("Expected loaded skill");
+    expect(result.content.length).toBeLessThan(6000);
+    for (const tool of [
+      "get_approval_overview",
+      "get_approval_reviewers",
+      "get_approval_rule_draft",
+      "prepare_approval_rule_draft",
+    ])
+      expect(result.content).toContain(tool);
+    expect(result.content).toContain("explicit native Create");
+    expect(result.content).toContain("Saved-rule editing");
+    expect(result.content).toContain("No approval required");
+    expect(result.content).toContain("first matching rule");
+    expect(result.content).toContain(
+      "membership is not request-specific eligibility"
+    );
+    expect(getSkill({ name: "approval-configuration" })).toBe(result.content);
+  });
+
+  test("approval guidance orients beginners without repeating onboarding for refinements", () => {
+    const guidance = getSkill({ name: "approval-configuration" });
+    expect(guidance).toContain("one or two short sentences");
+    expect(guidance).toContain("does not itself grant database permissions");
+    expect(guidance).toContain("Skip repeated teaching for refinements");
+  });
+
+  test("approval clarification asks one meaningful decision rather than a field checklist", () => {
+    const guidance = getSkill({ name: "approval-configuration" });
+    expect(guidance).toContain(
+      "At most one semantic decision per ask_user turn"
+    );
+    expect(guidance).toContain(
+      "One sentence with several questions is still a bundle"
+    );
+    expect(guidance).toContain("Ask about the desired review outcome first");
+    expect(guidance).toContain(
+      "do not force a wizard or an extra confirmation"
+    );
+  });
+
+  test("approval guidance preserves entered metadata and drafts missing non-policy metadata", () => {
+    const guidance = getSkill({ name: "approval-configuration" });
+    expect(guidance).toContain("Never ask for a title first");
+    expect(guidance).toContain("Preserve an entered title");
+    expect(guidance).toContain("derive a concise editable title");
+    expect(guidance).toContain("Leave the optional description empty");
+  });
+
+  test("approval choices cannot invent identities or default to broad scope or no review", () => {
+    const guidance = getSkill({ name: "approval-configuration" });
+    expect(guidance).toContain("verified resource and role choices");
+    expect(guidance).toContain(
+      "no preselected broad scope or no-review default"
+    );
+    expect(guidance).toContain(
+      "Never infer conditions, reviewer roles, or no approval from missing answers"
+    );
+  });
+
+  test("approval clarification prefers a few relevant selectable options", () => {
+    const guidance = getSkill({ name: "approval-configuration" });
+    expect(guidance).toContain('ask_user(kind="choose", resourceKind="none")');
+    expect(guidance).toContain("2-4 short relevant options");
+    expect(guidance).toContain(
+      "Use input only when no meaningful options exist"
+    );
+  });
+
+  test("every approval choice includes an editable custom answer", () => {
+    const guidance = getSkill({ name: "approval-configuration" });
+    expect(guidance).toContain('always include "Something else"');
+    expect(guidance).toContain('kind:"custom-input"');
+    expect(guidance).toContain("focused placeholder");
+    expect(guidance).toContain("never an ordinary Other choice");
+  });
+
+  test("approval custom answers are reused without trusting typed identities", () => {
+    const guidance = getSkill({ name: "approval-configuration" });
+    expect(guidance).toContain("Reuse response.value and response.input");
+    expect(guidance).toContain("verify typed identities");
+    expect(guidance).toContain(
+      "ask again only for missing or ambiguous details"
+    );
+  });
+
+  test("approval choices do not preselect policy or mix database and scope intent", () => {
+    const guidance = getSkill({ name: "approval-configuration" });
+    expect(guidance).toContain("Omit defaultValue");
+    expect(guidance).toContain("source-supported");
+    expect(guidance).toContain(
+      "never mix canonical databases with scope-intent options"
+    );
+  });
+
+  test("approval additions preserve existing review requirements rather than merging with fallback", () => {
+    const guidance = getSkill({ name: "approval-configuration" });
+    expect(guidance).toContain(
+      "replaces the fallback selection; its reviewer steps do not merge with fallback steps"
+    );
+    expect(guidance).toContain(
+      '"also review" must preserve existing approval steps'
+    );
+    expect(guidance).toContain("clarify add versus replace or step order");
+  });
+
+  test("approval summaries explain draft impact without claiming evaluated or active policy", () => {
+    const guidance = getSkill({ name: "approval-configuration" });
+    expect(guidance).toContain("plain-language before/after summary");
+    expect(guidance).toContain(
+      "matching requests, ordered reviewers, unchanged saved rules, and priority/shadowing"
+    );
+    expect(guidance).toContain("priority/shadowing only when relevant");
+    expect(guidance).toContain(
+      "Do not claim a simulated match or exhaustive impact"
+    );
+  });
+
+  test("approval guidance avoids duplicate page reads when the typed editor is enough", () => {
+    const guidance = getSkill({ name: "approval-configuration" });
+    expect(guidance).toContain(
+      "Do not also call get_page_state when the typed draft supplies enough context"
+    );
+  });
+
+  test("approval guidance includes a beginner example and rejects bundled intake", () => {
+    const guidance = getSkill({ name: "approval-configuration" });
+    expect(guidance).toContain("Good blank-form opening:");
+    expect(guidance).toContain("What would you like to require approval for?");
+    expect(guidance).toContain("Bad: list every blank field");
+  });
+
+  test("does not accept masking sections for approval configuration", () => {
+    expect(
+      resolveSkill({ name: "approval-configuration", section: "rule" })
+    ).toEqual({
+      kind: "error",
+      message: 'Skill "approval-configuration" does not support sections.',
+    });
+  });
+
   test("discovers and loads the standalone just-in-time workflow", () => {
     const list = resolveSkill({});
     expect(list.kind).toBe("listed");
