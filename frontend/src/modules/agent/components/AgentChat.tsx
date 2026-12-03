@@ -136,6 +136,7 @@ import { AgentQueryResult } from "./AgentQueryResult";
 import { AgentSqlBlock } from "./AgentSqlBlock";
 import { AgentSqlFixReviewAction } from "./AgentSqlFixReviewAction";
 import { AgentStorageStatus } from "./AgentStorageStatus";
+import { ApprovalRuleDraftButton } from "./ApprovalRuleDraftButton";
 import { MaskingExemptionDraftButton } from "./MaskingExemptionDraftButton";
 import { MaskingRuleDraftButton } from "./MaskingRuleDraftButton";
 import { SemanticTypeDraftButton } from "./SemanticTypeDraftButton";
@@ -1497,6 +1498,9 @@ export function AgentChat({
         const maskingRuleDraftAction = actions.find(
           (action) => action.kind === "draft-masking-rule"
         );
+        const approvalRuleDraftAction = actions.find(
+          (action) => action.kind === "draft-approval-rule"
+        );
         const maskingExemptionDraftAction = actions.find(
           (action) => action.kind === "draft-masking-exemption"
         );
@@ -1782,6 +1786,7 @@ export function AgentChat({
                           planDraftAction ||
                           issueCommentDraftAction ||
                           maskingRuleDraftAction ||
+                          approvalRuleDraftAction ||
                           maskingExemptionDraftAction ||
                           semanticTypeDraftAction ||
                           msg.metadata?.accessRequestDraft ||
@@ -1802,6 +1807,12 @@ export function AgentChat({
                               <AgentSqlFixReviewAction
                                 action={sqlFixAction}
                                 chatId={msg.chatId}
+                              />
+                            ) : approvalRuleDraftAction ? (
+                              <ApprovalRuleDraftButton
+                                draftId={approvalRuleDraftAction.draftId}
+                                chatId={msg.chatId}
+                                messageId={msg.id}
                               />
                             ) : semanticTypeDraftAction ? (
                               <SemanticTypeDraftButton
