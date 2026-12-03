@@ -30,7 +30,6 @@ import {
   IamPolicySchema,
 } from "@/types/proto-es/v1/iam_policy_pb";
 import { IdentityProviderSchema } from "@/types/proto-es/v1/idp_service_pb";
-import { InstanceRoleSchema } from "@/types/proto-es/v1/instance_role_service_pb";
 import { InstanceSchema } from "@/types/proto-es/v1/instance_service_pb";
 import { IssueCommentSchema } from "@/types/proto-es/v1/issue_service_pb";
 import {
@@ -134,9 +133,6 @@ const mocks = vi.hoisted(() => ({
   getInstance: vi.fn(),
   listReleases: vi.fn(),
   getRelease: vi.fn(),
-  updateRelease: vi.fn(),
-  deleteRelease: vi.fn(),
-  undeleteRelease: vi.fn(),
   listRevisions: vi.fn(),
   getRevision: vi.fn(),
   deleteRevision: vi.fn(),
@@ -152,7 +148,6 @@ const mocks = vi.hoisted(() => ({
   listDatabaseGroups: vi.fn(),
   getSheet: vi.fn(),
   createSheet: vi.fn(),
-  listInstanceRoles: vi.fn(),
   listGroups: vi.fn(),
   batchGetGroups: vi.fn(),
   getGroup: vi.fn(),
@@ -220,9 +215,6 @@ vi.mock("@/api", () => ({
   releaseServiceClientConnect: {
     listReleases: mocks.listReleases,
     getRelease: mocks.getRelease,
-    updateRelease: mocks.updateRelease,
-    deleteRelease: mocks.deleteRelease,
-    undeleteRelease: mocks.undeleteRelease,
   },
   revisionServiceClientConnect: {
     listRevisions: mocks.listRevisions,
@@ -253,9 +245,6 @@ vi.mock("@/api", () => ({
   sheetServiceClientConnect: {
     getSheet: mocks.getSheet,
     createSheet: mocks.createSheet,
-  },
-  instanceRoleServiceClientConnect: {
-    listInstanceRoles: mocks.listInstanceRoles,
   },
   groupServiceClientConnect: {
     listGroups: mocks.listGroups,
@@ -1685,12 +1674,11 @@ describe("useAppStore", () => {
     expect(store.getState().usersByName[userA.name]).toBe(userA);
   });
 
-  test("lists releases and marks cached release deleted", async () => {
+  test("lists releases by project", async () => {
     mocks.listReleases.mockResolvedValue({
       releases: [releaseA, releaseB],
       nextPageToken: "next-release",
     });
-    mocks.deleteRelease.mockResolvedValue({});
     const store = createAppStore();
 
     const result = await store
@@ -1700,10 +1688,6 @@ describe("useAppStore", () => {
     expect(result.releases).toEqual([releaseA, releaseB]);
     expect(result.nextPageToken).toBe("next-release");
     expect(store.getState().releasesByName[releaseA.name]).toBe(releaseA);
-    expect(store.getState().getReleasesByProject("projects/a")).toEqual([
-      releaseA,
-      releaseB,
-    ]);
     expect(mocks.listReleases).toHaveBeenCalledWith(
       expect.objectContaining({
         parent: "projects/a",
@@ -1711,12 +1695,6 @@ describe("useAppStore", () => {
         showDeleted: true,
         filter: "x",
       })
-    );
-
-    await store.getState().deleteRelease(releaseA.name);
-
-    expect(store.getState().releasesByName[releaseA.name].state).toBe(
-      State.DELETED
     );
   });
 
@@ -1753,9 +1731,6 @@ describe("useAppStore", () => {
     expect(
       store.getState().getDBGroupByName("projects/p/databaseGroups/miss")
     ).toBe(store.getState().getDBGroupByName("projects/p/databaseGroups/miss"));
-    expect(store.getState().getRolloutByName("projects/p/rollouts/miss")).toBe(
-      store.getState().getRolloutByName("projects/p/rollouts/miss")
-    );
     expect(store.getState().getEnvironmentByName("environments/missing")).toBe(
       store.getState().getEnvironmentByName("environments/missing")
     );
@@ -1820,9 +1795,6 @@ describe("useAppStore", () => {
         pageToken: "next-revision",
       }),
     ]);
-    expect(
-      store.getState().getRevisionsByDatabase("instances/i1/databases/db1")
-    ).toEqual([revisionA, revisionB]);
   });
 
   test("deleteRevision removes the cached revision", async () => {
@@ -1850,9 +1822,6 @@ describe("useAppStore", () => {
     });
 
     expect(changelogs.changelogs).toEqual([changelogA]);
-    expect(
-      store.getState().changelogListByDatabase("instances/i1/databases/db1")
-    ).toEqual([changelogA]);
     expect(store.getState().getChangelogByName(changelogA.name)).toBe(
       changelogA
     );
@@ -1867,56 +1836,6 @@ describe("useAppStore", () => {
     expect(store.getState().getChangelogByName(changelogA.name)).toBe(
       fullChangelog
     );
-  });
-
-  test("keeps changelog list cache isolated by request dimensions", async () => {
-    mocks.listChangelogs
-      .mockResolvedValueOnce({ changelogs: [changelogA] })
-      .mockResolvedValueOnce({ changelogs: [changelogB] });
-    const store = createAppStore();
-
-    await store.getState().listChangelogs({
-      parent: "instances/i1/databases/db1",
-      pageSize: 20,
-      view: ChangelogView.BASIC,
-    });
-    const full = await store
-      .getState()
-      .getOrFetchChangelogListOfDatabase(
-        "instances/i1/databases/db1",
-        20,
-        ChangelogView.FULL
-      );
-
-    expect(full).toEqual([changelogB]);
-    expect(mocks.listChangelogs).toHaveBeenCalledTimes(2);
-    expect(
-      store.getState().changelogListByDatabase("instances/i1/databases/db1")
-    ).toEqual([changelogA]);
-
-    mocks.listChangelogs.mockReset();
-    mocks.listChangelogs
-      .mockResolvedValueOnce({ changelogs: [changelogB] })
-      .mockResolvedValueOnce({ changelogs: [changelogA, changelogB] });
-    const filteredStore = createAppStore();
-
-    await filteredStore.getState().listChangelogs({
-      parent: "instances/i1/databases/db1",
-      pageSize: 20,
-      view: ChangelogView.BASIC,
-      filter: 'status == "DONE"',
-    });
-    const unfiltered = await filteredStore
-      .getState()
-      .getOrFetchChangelogListOfDatabase("instances/i1/databases/db1", 20);
-
-    expect(unfiltered).toEqual([changelogA, changelogB]);
-    expect(mocks.listChangelogs).toHaveBeenCalledTimes(2);
-    expect(
-      filteredStore
-        .getState()
-        .changelogListByDatabase("instances/i1/databases/db1")
-    ).toEqual([changelogA, changelogB]);
   });
 
   test("deduplicates changelog fetches and skips unknown changelog names", async () => {
@@ -3034,9 +2953,9 @@ describe("useAppStore", () => {
     const store = createAppStore();
 
     const [first, second, third] = await Promise.all([
-      store.getState().fetchDatabase(dbName),
-      store.getState().fetchDatabase(dbName),
-      store.getState().fetchDatabase(dbName),
+      store.getState().getOrFetchDatabaseByName(dbName),
+      store.getState().getOrFetchDatabaseByName(dbName),
+      store.getState().getOrFetchDatabaseByName(dbName),
     ]);
 
     expect(first).toEqual(database);
@@ -3171,24 +3090,6 @@ describe("useAppStore", () => {
     expect(first).toEqual(sheet);
     expect(second).toEqual(sheet);
     expect(mocks.getSheet).toHaveBeenCalledTimes(1);
-  });
-
-  test("deduplicates instance role fetches per instance", async () => {
-    const instance = "instances/i1";
-    const roles = [
-      createProto(InstanceRoleSchema, { name: `${instance}/roles/admin` }),
-    ];
-    mocks.listInstanceRoles.mockResolvedValueOnce({ roles });
-    const store = createAppStore();
-
-    const [first, second] = await Promise.all([
-      store.getState().fetchInstanceRoles(instance),
-      store.getState().fetchInstanceRoles(instance),
-    ]);
-
-    expect(first).toEqual(roles);
-    expect(second).toEqual(roles);
-    expect(mocks.listInstanceRoles).toHaveBeenCalledTimes(1);
   });
 
   test("notify() routes to the React toast manager", async () => {

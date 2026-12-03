@@ -77,32 +77,6 @@
   "disabled": "SQL review is disabled",
   "enable-description": "Enabling this policy will start enforcing its rules on the attached resources.",
   "enabled-rules": "Enabled rules",
-  "engine": {
-    "bigquery": "BigQuery",
-    "cassandra": "Cassandra",
-    "clickhouse": "ClickHouse",
-    "cockroachdb": "CockroachDB",
-    "cosmosdb": "Cosmos DB",
-    "databricks": "Databricks",
-    "doris": "Doris",
-    "dynamodb": "DynamoDB",
-    "elasticsearch": "Elasticsearch",
-    "hive": "Hive",
-    "mariadb": "MariaDB",
-    "mongodb": "MongoDB",
-    "mssql": "SQL Server",
-    "mysql": "MySQL",
-    "oceanbase": "OceanBase",
-    "oracle": "Oracle",
-    "postgres": "PostgreSQL",
-    "redis": "Redis",
-    "redshift": "Redshift",
-    "snowflake": "Snowflake",
-    "spanner": "Spanner",
-    "starrocks": "StarRocks",
-    "tidb": "TiDB",
-    "trino": "Trino"
-  },
   "finding-code": {
     "dc101": "Drops a constraint",
     "do101": "Drops data",
@@ -147,7 +121,6 @@
   },
   "input-then-press-enter": "Input the value then press enter to add",
   "level": {
-    "disabled": "Disabled",
     "name": "Priority"
   },
   "no-permission": "Only DBA or Admin has permission to create or update review policy.",
@@ -798,8 +771,7 @@
       },
       "description": "This rule limits the amount of data a table can hold, preventing excessive storage usage.",
       "title": "Restrict the total length of text fields in a table"
-    },
-    "self": "SQL Review Rule"
+    }
   },
   "select-all": "Select all",
   "select-review-rules": "Select SQL review rules",

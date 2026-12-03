@@ -1158,13 +1158,8 @@ export function InstanceFormBody({
     parent,
   } = ctx;
   const connectionDataSource = editingDataSource ?? adminDataSource;
-  const {
-    isEngineBeta,
-    defaultPort,
-    instanceLink,
-    allowEditPort,
-    allowUsingEmptyPassword,
-  } = specs;
+  const { defaultPort, instanceLink, allowEditPort, allowUsingEmptyPassword } =
+    specs;
 
   const hasUnifiedInstanceLicense = useAppStore((s) =>
     s.hasUnifiedInstanceLicense()
@@ -1641,13 +1636,6 @@ export function InstanceFormBody({
                 key={eng}
                 value={String(eng)}
                 icon={<EngineIcon engine={eng} className="size-5" />}
-                badge={
-                  isEngineBeta(eng) ? (
-                    <span className="rounded-xs border border-transparent bg-accent/10 px-1.5 py-0.5 text-xs text-accent">
-                      Beta
-                    </span>
-                  ) : undefined
-                }
               >
                 {engineNameV1(eng)}
               </TileRadioItem>

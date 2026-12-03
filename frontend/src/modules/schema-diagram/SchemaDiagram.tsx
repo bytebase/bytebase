@@ -1,11 +1,8 @@
 import { LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-  ColumnMetadata,
   Database,
   DatabaseMetadata,
-  SchemaMetadata,
-  TableMetadata,
 } from "@/types/proto-es/v1/database_service_pb";
 import { extractDatabaseResourceName } from "@/utils";
 import { Canvas } from "./Canvas/Canvas";
@@ -20,22 +17,10 @@ import {
 } from "./ER/libs/autoLayout/useAutoLayout";
 import { TableNode } from "./ER/TableNode";
 import { Navigator } from "./Navigator/Navigator";
-import type { EditStatus } from "./types";
 
 interface SchemaDiagramProps {
   database: Database;
   databaseMetadata: DatabaseMetadata;
-  editable?: boolean;
-  schemaStatus?: (schema: SchemaMetadata) => EditStatus;
-  tableStatus?: (table: TableMetadata) => EditStatus;
-  columnStatus?: (column: ColumnMetadata) => EditStatus;
-  onEditTable?: (schema: SchemaMetadata, table: TableMetadata) => void;
-  onEditColumn?: (
-    schema: SchemaMetadata,
-    table: TableMetadata,
-    column: ColumnMetadata,
-    target: "name" | "type"
-  ) => void;
 }
 
 /**
@@ -46,38 +31,22 @@ interface SchemaDiagramProps {
 export function SchemaDiagram({
   database,
   databaseMetadata,
-  editable = false,
-  schemaStatus,
-  tableStatus,
-  columnStatus,
-  onEditTable,
-  onEditColumn,
 }: SchemaDiagramProps) {
   return (
     <SchemaDiagramProvider
       database={database}
       databaseMetadata={databaseMetadata}
-      editable={editable}
-      schemaStatus={schemaStatus}
-      tableStatus={tableStatus}
-      columnStatus={columnStatus}
     >
-      <Body
-        databaseName={database.name}
-        onEditTable={onEditTable}
-        onEditColumn={onEditColumn}
-      />
+      <Body databaseName={database.name} />
     </SchemaDiagramProvider>
   );
 }
 
 interface BodyProps {
   databaseName: string;
-  onEditTable?: SchemaDiagramProps["onEditTable"];
-  onEditColumn?: SchemaDiagramProps["onEditColumn"];
 }
 
-function Body({ databaseName, onEditTable, onEditColumn }: BodyProps) {
+function Body({ databaseName }: BodyProps) {
   const ctx = useSchemaDiagramContext();
   const {
     busy,
@@ -133,8 +102,6 @@ function Body({ databaseName, onEditTable, onEditColumn }: BodyProps) {
     sizeOfTable,
   });
 
-  // Drive the layout when (a) selectedSchemas changes, (b) the diagram
-  // emits "layout" via the context (e.g. external trigger).
   const driveLayout = useCallback(async () => {
     setFocusedTables(new Set());
     // Defer one frame so newly-mounted TableNodes have laid out their
@@ -160,40 +127,6 @@ function Body({ databaseName, onEditTable, onEditColumn }: BodyProps) {
     void driveLayout();
     void selectedSchemas;
   }, [selectedSchemas, selectedSchemaNames, driveLayout]);
-
-  // External `layout` trigger.
-  useEffect(() => {
-    const off = events.on("layout", () => {
-      void driveLayout();
-    });
-    return () => {
-      off();
-    };
-  }, [events, driveLayout]);
-
-  // External `edit-table` / `edit-column` events bridge to caller props.
-  useEffect(() => {
-    if (!onEditTable) return;
-    const off = events.on("edit-table", ({ data: { schema, table } }) => {
-      onEditTable(schema, table);
-    });
-    return () => {
-      off();
-    };
-  }, [events, onEditTable]);
-
-  useEffect(() => {
-    if (!onEditColumn) return;
-    const off = events.on(
-      "edit-column",
-      ({ data: { schema, table, column, target } }) => {
-        onEditColumn(schema, table, column, target);
-      }
-    );
-    return () => {
-      off();
-    };
-  }, [events, onEditColumn]);
 
   const screenshotFilename = useCallback(() => {
     const { databaseName: shortName } =

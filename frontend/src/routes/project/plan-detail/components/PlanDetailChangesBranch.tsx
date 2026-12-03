@@ -94,7 +94,7 @@ import {
   isValidReleaseName,
   unknownDatabaseGroup,
 } from "@/types";
-import { Engine, State } from "@/types/proto-es/v1/common_pb";
+import { State } from "@/types/proto-es/v1/common_pb";
 import type { DatabaseGroup } from "@/types/proto-es/v1/database_group_service_pb";
 import { DatabaseGroupView } from "@/types/proto-es/v1/database_group_service_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
@@ -112,12 +112,12 @@ import { unknownDatabase } from "@/types/v1/database";
 import {
   extractDatabaseResourceName,
   getDatabaseEnvironment,
-  getDefaultTransactionMode,
   getInstanceResource,
   hasProjectPermissionV2,
 } from "@/utils";
 import { getStatementSize } from "@/utils/sheet";
 import { extractDatabaseGroupName } from "@/utils/v1/databaseGroup";
+import { BACKUP_AVAILABLE_ENGINES } from "@/utils/v1/instance";
 import { sheetNameOfSpec } from "@/utils/v1/issue/plan";
 import { extractSheetUID, getSheetStatement } from "@/utils/v1/sheet";
 import { usePlanChangeReferenceData } from "../hooks/usePlanChangeReferenceData";
@@ -189,15 +189,6 @@ type DraftCheckResultState = {
   results: CheckReleaseResponse_CheckResult[];
   content: Uint8Array | undefined;
 };
-
-const BACKUP_AVAILABLE_ENGINES = [
-  Engine.MYSQL,
-  Engine.MARIADB,
-  Engine.TIDB,
-  Engine.MSSQL,
-  Engine.ORACLE,
-  Engine.POSTGRES,
-];
 
 export function PlanDetailChangesBranch({
   selectedSpecId,
@@ -886,10 +877,7 @@ function OptionsSection({
   );
   const selectedRole = parsed.role ?? "";
   const selectedIsolation = parsed.isolationLevel ?? "";
-  const transactionModeChecked =
-    parsed.transactionMode !== undefined
-      ? parsed.transactionMode === "on"
-      : getDefaultTransactionMode();
+  const transactionModeChecked = parsed.transactionMode !== "off";
   const ghostEnabled = parsed.ghostEnabled;
   const preBackupEnabled =
     selectedSpec.config?.case === "changeDatabaseConfig"

@@ -3,10 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, test } from "vitest";
 import { ExprSchema as ConditionExprSchema } from "@/types/proto-es/google/type/expr_pb";
 import { BindingSchema } from "@/types/proto-es/v1/iam_policy_pb";
-import {
-  getProjectRoleBindingKey,
-  groupProjectRoleBindings,
-} from "./memberBindings";
+import { groupProjectRoleBindings } from "./memberBindings";
 
 describe("groupProjectRoleBindings", () => {
   test("groups repeated roles without dropping distinct bindings", () => {
@@ -40,18 +37,5 @@ describe("groupProjectRoleBindings", () => {
       expiredProjectDeveloper,
       activeProjectDeveloper,
     ]);
-  });
-});
-
-describe("getProjectRoleBindingKey", () => {
-  test("keeps repeated same-role bindings unique", () => {
-    const binding = create(BindingSchema, {
-      role: "roles/projectDeveloper",
-      members: ["user:test@example.com"],
-    });
-
-    expect(getProjectRoleBindingKey(binding, 0)).not.toEqual(
-      getProjectRoleBindingKey(binding, 1)
-    );
   });
 });

@@ -51,7 +51,3 @@ export function computePasswordValidation(
     checks,
   };
 }
-
-export function passwordCheckMinLength(minLength: number): number {
-  return minLength;
-}

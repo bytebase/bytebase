@@ -53,7 +53,6 @@ import {
 import { SchemaNameDialog } from "../Modals/SchemaNameDialog";
 import { TableNamePopover } from "../Modals/TableNamePopover";
 import type { EditStatus } from "../types";
-import { NodeCheckbox } from "./NodeCheckbox";
 import type { TreeNode, TreeNodeForTable } from "./tree-builder";
 import { buildTree } from "./tree-builder";
 import { useContextMenu } from "./useContextMenu";
@@ -61,16 +60,7 @@ import { useContextMenu } from "./useContextMenu";
 export function AsideTree() {
   const { t } = useTranslation();
   const context = useSchemaEditorContext();
-  const {
-    targets,
-    readonly,
-    tabs,
-    editStatus,
-    selection,
-    scrollStatus,
-    rebuildTree,
-    treeBuildVersion,
-  } = context;
+  const { targets, tabs, editStatus, rebuildTree, treeBuildVersion } = context;
 
   const [searchPattern, setSearchPattern] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
@@ -171,28 +161,28 @@ export function AsideTree() {
           },
         });
         if (tab) tabs.closeTab(tab.id);
-        rebuildTree(false);
+        rebuildTree();
       } else if (key === "restore-table" && node.type === "table") {
         editStatus.removeEditStatus(
           node.db,
           { schema: node.metadata.schema, table: node.metadata.table },
           false
         );
-        rebuildTree(false);
+        rebuildTree();
       } else if (key === "drop-schema" && node.type === "schema") {
         editStatus.markEditStatus(
           node.db,
           { schema: node.metadata.schema },
           "dropped"
         );
-        rebuildTree(false);
+        rebuildTree();
       } else if (key === "restore-schema" && node.type === "schema") {
         editStatus.removeEditStatus(
           node.db,
           { schema: node.metadata.schema },
           false
         );
-        rebuildTree(false);
+        rebuildTree();
       } else if (
         key === "create-view" &&
         node.type === "group" &&
@@ -217,7 +207,7 @@ export function AsideTree() {
             view,
           },
         });
-        rebuildTree(false);
+        rebuildTree();
       } else if (
         key === "create-procedure" &&
         node.type === "group" &&
@@ -242,7 +232,7 @@ export function AsideTree() {
             procedure,
           },
         });
-        rebuildTree(false);
+        rebuildTree();
       } else if (
         key === "create-function" &&
         node.type === "group" &&
@@ -267,7 +257,7 @@ export function AsideTree() {
             function: func,
           },
         });
-        rebuildTree(false);
+        rebuildTree();
       } else if (
         key.startsWith("drop-") &&
         (node.type === "view" ||
@@ -279,7 +269,7 @@ export function AsideTree() {
           { schema: node.metadata.schema, ...getResourceKey(node) },
           "dropped"
         );
-        rebuildTree(false);
+        rebuildTree();
       } else if (
         key.startsWith("restore-") &&
         (node.type === "view" ||
@@ -291,7 +281,7 @@ export function AsideTree() {
           { schema: node.metadata.schema, ...getResourceKey(node) },
           false
         );
-        rebuildTree(false);
+        rebuildTree();
       }
     },
     [
@@ -355,13 +345,9 @@ export function AsideTree() {
             table: node.metadata.table,
           },
         });
-        scrollStatus.queuePendingScrollToColumn({
-          db: node.db,
-          metadata: node.metadata,
-        });
       }
     },
-    [tabs, scrollStatus]
+    [tabs]
   );
 
   const getNodeStatus = useCallback(
@@ -389,7 +375,7 @@ export function AsideTree() {
   // plan-detail); power users with multi-schema setups can still
   // right-click a specific schema.
   const createActions = useMemo(() => {
-    if (readonly || targets.length === 0) return [];
+    if (targets.length === 0) return [];
     const target = targets[0];
     const engine = getDatabaseEngine(target.database);
     const firstSchema = target.metadata.schemas[0];
@@ -440,7 +426,7 @@ export function AsideTree() {
               view,
             },
           });
-          rebuildTree(false);
+          rebuildTree();
         },
       });
     }
@@ -469,7 +455,7 @@ export function AsideTree() {
               procedure,
             },
           });
-          rebuildTree(false);
+          rebuildTree();
         },
       });
     }
@@ -498,7 +484,7 @@ export function AsideTree() {
               function: func,
             },
           });
-          rebuildTree(false);
+          rebuildTree();
         },
       });
     }
@@ -518,7 +504,7 @@ export function AsideTree() {
     }
 
     return actions;
-  }, [readonly, targets, t, editStatus, tabs, rebuildTree]);
+  }, [targets, t, editStatus, tabs, rebuildTree]);
 
   const treeSurface = (
     <div ref={containerRef} className="flex-1 overflow-hidden">
@@ -554,9 +540,8 @@ export function AsideTree() {
               {...props}
               nodeMap={nodeMap}
               onNodeClick={handleNodeClick}
-              onContextMenu={readonly ? undefined : showMenu}
+              onContextMenu={showMenu}
               getNodeStatus={getNodeStatus}
-              selection={selection}
             />
           )}
         </Tree>
@@ -595,29 +580,25 @@ export function AsideTree() {
           </DropdownMenu>
         )}
       </div>
-      {readonly ? (
-        treeSurface
-      ) : (
-        <ContextMenu
-          onOpenChange={(open) => {
-            if (!open) hideMenu();
-          }}
-        >
-          <ContextMenuTrigger render={treeSurface} />
-          {menuState.show && menuOptions.length > 0 && (
-            <ContextMenuContent>
-              {menuOptions.map((opt) => (
-                <ContextMenuItem
-                  key={opt.key}
-                  onClick={() => handleMenuSelect(opt.key)}
-                >
-                  {opt.label}
-                </ContextMenuItem>
-              ))}
-            </ContextMenuContent>
-          )}
-        </ContextMenu>
-      )}
+      <ContextMenu
+        onOpenChange={(open) => {
+          if (!open) hideMenu();
+        }}
+      >
+        <ContextMenuTrigger render={treeSurface} />
+        {menuState.show && menuOptions.length > 0 && (
+          <ContextMenuContent>
+            {menuOptions.map((opt) => (
+              <ContextMenuItem
+                key={opt.key}
+                onClick={() => handleMenuSelect(opt.key)}
+              >
+                {opt.label}
+              </ContextMenuItem>
+            ))}
+          </ContextMenuContent>
+        )}
+      </ContextMenu>
 
       {/* Modals */}
       {tableNameModalCtx && (
@@ -745,20 +726,12 @@ function NodeRenderer(
   props: NodeRendererProps<ArboristNode> & {
     nodeMap: Map<string, TreeNode>;
     onNodeClick: (node: TreeNode) => void;
-    onContextMenu?: (e: React.MouseEvent, node: TreeNode) => void;
+    onContextMenu: (e: React.MouseEvent, node: TreeNode) => void;
     getNodeStatus: (node: TreeNode) => EditStatus;
-    selection: ReturnType<typeof useSchemaEditorContext>["selection"];
   }
 ) {
-  const {
-    node,
-    style,
-    nodeMap,
-    onNodeClick,
-    onContextMenu,
-    getNodeStatus,
-    selection,
-  } = props;
+  const { node, style, nodeMap, onNodeClick, onContextMenu, getNodeStatus } =
+    props;
   const treeNode = nodeMap.get(node.data.id);
 
   if (!treeNode) return null;
@@ -788,7 +761,7 @@ function NodeRenderer(
         if (hasChildren) node.toggle();
         onNodeClick(treeNode);
       }}
-      onContextMenu={(e) => onContextMenu?.(e, treeNode)}
+      onContextMenu={(e) => onContextMenu(e, treeNode)}
     >
       {hasChildren ? (
         <span className="flex size-4 shrink-0 items-center justify-center">
@@ -801,7 +774,6 @@ function NodeRenderer(
       ) : (
         <span className="size-4 shrink-0" />
       )}
-      <NodeCheckbox node={treeNode} selection={selection} />
       <NodeIcon node={treeNode} />
       <span className={cn("truncate", statusClassName(status))}>
         {treeNode.label || "(empty)"}

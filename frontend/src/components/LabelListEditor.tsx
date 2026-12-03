@@ -31,7 +31,6 @@ export interface LabelListEditorProps {
   readonly: boolean;
   showErrors?: boolean;
   onErrorsChange?: (errors: string[]) => void;
-  onFlattenErrorsChange?: (errors: LabelListEditorFlattenedError[]) => void;
 }
 
 export function LabelListEditor({
@@ -41,7 +40,6 @@ export function LabelListEditor({
   readonly,
   showErrors = true,
   onErrorsChange,
-  onFlattenErrorsChange,
 }: LabelListEditorProps) {
   const { t } = useTranslation();
   const rowRefs = useMemo(
@@ -117,8 +115,7 @@ export function LabelListEditor({
 
   useEffect(() => {
     onErrorsChange?.(flatErrors);
-    onFlattenErrorsChange?.(flattenedErrors);
-  }, [flatErrors, flattenedErrors, onErrorsChange, onFlattenErrorsChange]);
+  }, [flatErrors, flattenedErrors, onErrorsChange]);
 
   const allowAddLabel = flatErrors.length === 0;
 

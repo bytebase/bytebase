@@ -1,10 +1,8 @@
-import { Diamond, Key, Pencil } from "lucide-react";
-import { useCallback, useMemo } from "react";
-import { Button } from "@/components/ui/button";
+import { Diamond, Key } from "lucide-react";
+import { useMemo } from "react";
 import { Table } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import type {
-  ColumnMetadata,
   SchemaMetadata,
   TableMetadata,
 } from "@/types/proto-es/v1/database_service_pb";
@@ -39,55 +37,17 @@ const COLOR_LIST = [
 ];
 
 /**
- * One table card with title bar, FK focus button, optional edit pencil, and
- * a column list with PK / index glyphs and edit-on-click affordances when
- * `editable` is on.
+ * One table card with title bar, FK focus button, and a column list with
+ * PK / index glyphs.
  */
 export function TableNode({ schema, table }: TableNodeProps) {
   const ctx = useSchemaDiagramContext();
-  const {
-    dummy,
-    editable,
-    focusedTables,
-    foreignKeys,
-    idOfTable,
-    rectOfTable,
-    schemaStatus,
-    tableStatus,
-    columnStatus,
-    panning,
-    events,
-  } = ctx;
+  const { focusedTables, foreignKeys, idOfTable, rectOfTable } = ctx;
 
   const tableColor = useMemo(() => {
     const index = (hashCode(table.name) & 0xfffffff) % COLOR_LIST.length;
     return COLOR_LIST[index];
   }, [table.name]);
-
-  const isTableDropped = useMemo(
-    () =>
-      schemaStatus(schema) === "dropped" || tableStatus(table) === "dropped",
-    [schema, table, schemaStatus, tableStatus]
-  );
-
-  const isTableCreated = useMemo(
-    () =>
-      schemaStatus(schema) === "created" || tableStatus(table) === "created",
-    [schema, table, schemaStatus, tableStatus]
-  );
-
-  const isTableChanged = useMemo(
-    () => tableStatus(table) === "changed",
-    [table, tableStatus]
-  );
-
-  const tableStatusText = isTableCreated
-    ? "Created"
-    : isTableDropped
-      ? "Dropped"
-      : isTableChanged
-        ? "Changed"
-        : "";
 
   const tableClasses = useMemo(() => {
     if (focusedTables.size === 0) return "";
@@ -97,29 +57,6 @@ export function TableNode({ schema, table }: TableNodeProps) {
     }
     return "opacity-20 hover:opacity-100";
   }, [table, focusedTables, foreignKeys]);
-
-  const columnClasses = useCallback(
-    (column: ColumnMetadata) => {
-      const classes: string[] = [];
-      if (editable) classes.push("cursor-pointer");
-      const status = columnStatus(column);
-      if (status === "changed") classes.push("bg-warning/10 text-warning");
-      else if (status === "created") classes.push("bg-success/10 text-success");
-      else if (status === "dropped")
-        classes.push("bg-error/10 text-error line-through");
-      return classes.join(" ");
-    },
-    [editable, columnStatus]
-  );
-
-  const handleClickColumn = useCallback(
-    (column: ColumnMetadata, target: "name" | "type") => {
-      if (!editable) return;
-      if (panning) return;
-      void events.emit("edit-column", { schema, table, column, target });
-    },
-    [editable, panning, events, schema, table]
-  );
 
   const id = idOfTable(table);
   const rect = rectOfTable(table);
@@ -134,8 +71,7 @@ export function TableNode({ schema, table }: TableNodeProps) {
         tableClasses
       )}
       data-bb-node-type="table"
-      data-bb-node-id={dummy ? `dummy-${id}` : id}
-      data-bb-status={tableStatus(table)}
+      data-bb-node-id={id}
       style={{ left: `${rect.x}px`, top: `${rect.y}px` }}
     >
       <h3
@@ -153,41 +89,17 @@ export function TableNode({ schema, table }: TableNodeProps) {
 
         {schema.name !== "" && (
           <>
-            <span className={cn(isTableDropped && "line-through")}>
-              {schema.name}
-            </span>
+            <span>{schema.name}</span>
             <span>.</span>
           </>
         )}
-        <span className={cn(isTableDropped && "line-through")}>
-          {table.name}
-        </span>
-        {tableStatusText && (
-          <span className="ml-1 text-sm">({tableStatusText})</span>
-        )}
-
-        {editable && (
-          <Button
-            appearance="secondary"
-            size="xs"
-            type="button"
-            className="invisible group-hover:visible absolute top-[50%] -mt-[9px] right-1 text-control bg-background/70 hover:bg-control-bg p-0.5 rounded-sm"
-            onClick={() => events.emit("edit-table", { schema, table })}
-          >
-            <Pencil className="size-4" />
-          </Button>
-        )}
+        <span>{table.name}</span>
       </h3>
 
       <Table className="table-fixed">
         <tbody>
           {table.columns.map((column, i) => (
-            <tr
-              key={i}
-              data-bb-column-name={dummy ? `dummy-${column.name}` : column.name}
-              data-bb-status={columnStatus(column)}
-              className={columnClasses(column)}
-            >
+            <tr key={i} data-bb-column-name={column.name}>
               <td className="w-5 py-1.5 relative">
                 {isPrimaryKey(table, column) ? (
                   <Key className="size-3 mx-auto text-warning" />
@@ -196,29 +108,12 @@ export function TableNode({ schema, table }: TableNodeProps) {
                 ) : null}
               </td>
               <td className="w-auto text-xs py-1.5">
-                <div
-                  className={cn(
-                    "whitespace-pre-wrap break-words pr-1.5",
-                    editable && "hover:!text-accent"
-                  )}
-                  onClick={() => handleClickColumn(column, "name")}
-                >
+                <div className="whitespace-pre-wrap break-words pr-1.5">
                   {column.name}
-                  {columnStatus(column) !== "normal" && (
-                    <span className="inline-block rounded-full ml-0.5 h-1.5 w-1.5 bg-accent opacity-75 -translate-y-px" />
-                  )}
                 </div>
               </td>
               <td className="w-24 text-xs text-control-light py-1.5 text-right">
-                <div
-                  className={cn(
-                    "truncate pr-1.5",
-                    editable && "hover:!text-accent"
-                  )}
-                  onClick={() => handleClickColumn(column, "type")}
-                >
-                  {column.type}
-                </div>
+                <div className="truncate pr-1.5">{column.type}</div>
               </td>
             </tr>
           ))}

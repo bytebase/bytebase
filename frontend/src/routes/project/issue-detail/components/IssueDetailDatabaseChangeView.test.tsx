@@ -121,7 +121,6 @@ const mocks = vi.hoisted(() => {
       engine: 0,
     })),
     instanceV1SupportsTransactionMode: vi.fn(() => false),
-    getDefaultTransactionMode: vi.fn(() => false),
     getStatementSize: vi.fn(() => 0),
     getLocalSheetByName: vi.fn(() => ({
       contentSize: 0,
@@ -271,7 +270,6 @@ vi.mock("@/utils", () => ({
   extractInstanceResourceName: mocks.extractInstanceResourceName,
   extractPlanUID: mocks.extractPlanUID,
   extractProjectResourceName: mocks.extractProjectResourceName,
-  getDefaultTransactionMode: mocks.getDefaultTransactionMode,
   getInstanceResource: mocks.getInstanceResource,
 }));
 
@@ -284,6 +282,7 @@ vi.mock("@/utils/v1/databaseGroup", () => ({
 }));
 
 vi.mock("@/utils/v1/instance", () => ({
+  BACKUP_AVAILABLE_ENGINES: [],
   instanceV1SupportsTransactionMode: mocks.instanceV1SupportsTransactionMode,
 }));
 
@@ -306,7 +305,6 @@ vi.mock("../hooks/useIssueDetailSpecValidation", () => ({
 
 vi.mock("../utils/databaseChange", () => ({
   allowGhostForDatabase: mocks.allowGhostForDatabase,
-  BACKUP_AVAILABLE_ENGINES: [],
   getGhostConfig: mocks.getGhostConfig,
   isDatabaseChangeSpec: () => true,
   parseStatement: mocks.parseStatement,

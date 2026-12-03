@@ -3,8 +3,7 @@ import dayjs from "dayjs";
 import dayOfYear from "dayjs/plugin/dayOfYear";
 import duration from "dayjs/plugin/duration";
 import utc from "dayjs/plugin/utc";
-import DOMPurify from "dompurify";
-import { escape as escapeHtml, escapeRegExp, round } from "lodash-es";
+import { round } from "lodash-es";
 import semver from "semver";
 
 dayjs.extend(dayOfYear);
@@ -106,22 +105,6 @@ export function arraySwap(arr: unknown[], oldIndex: number, newIndex: number) {
   arr.splice(newIndex, 0, arr.splice(oldIndex, 1)[0]);
 }
 
-export function sizeToFit(
-  el: HTMLTextAreaElement | undefined,
-  padding = 2,
-  max = -1,
-  min = -1
-) {
-  if (!el) return;
-
-  el.style.height = "auto";
-  // Extra several pixels are to prevent jiggling upon entering the text
-  let height = el.scrollHeight + padding;
-  if (max >= 0 && height > max) height = max;
-  if (min >= 0 && height < min) height = min;
-  el.style.height = `${height}px`;
-}
-
 export function isValidEmail(email: string) {
   // Rather than using esoteric regex complying RFC 822/2822, we just use a naive but readable version
   // which should work most of the time.
@@ -142,84 +125,6 @@ export function randomString(
     result += candidate.charAt(Math.floor(Math.random() * charactersLength));
   }
   return result;
-}
-
-/**
- * Safely highlights search keywords in text by escaping HTML and wrapping matches
- * in <b> tags. Follows OWASP XSS prevention guidelines with defense-in-depth:
- * 1. HTML escape to convert any special characters to entities
- * 2. Apply highlighting with safe markup
- * 3. Sanitize with DOMPurify to ensure only allowed tags/attributes remain
- *
- * This prevents DOM XSS attacks from malicious input in search highlighting.
- *
- * @param s - The text to search in
- * @param k - The keyword to highlight (case-sensitive)
- * @returns HTML-safe string with highlighted keywords
- */
-export function getHighlightHTMLByKeyWords(s: string, k: string) {
-  // Step 1: Escape HTML entities to prevent XSS (converts <, >, &, ", ', ` to entities)
-  const escapedText = escapeHtml(s);
-  if (!k) return escapedText;
-
-  // Step 2: Escape the search keyword and apply highlighting
-  const escapedKeyword = escapeHtml(k);
-  const highlighted = escapedText.replaceAll(
-    escapedKeyword,
-    `<b class="text-accent">${escapedKeyword}</b>`
-  );
-
-  // Step 3: Sanitize with DOMPurify as defense-in-depth (allowlist-based)
-  return DOMPurify.sanitize(highlighted, {
-    ALLOWED_TAGS: ["b"],
-    ALLOWED_ATTR: ["class"],
-  });
-}
-
-/**
- * Safely highlights text matching a regex pattern by escaping HTML and wrapping
- * matches in <b> tags. Follows OWASP XSS prevention guidelines with defense-in-depth.
- *
- * This prevents DOM XSS attacks from malicious input in search highlighting.
- *
- * @param s - The text to search in
- * @param pattern - String(s) to highlight (converted to escaped regex pattern)
- * @param caseSensitive - Whether the search should be case-sensitive
- * @param className - CSS class for the highlight tag (sanitized by DOMPurify)
- * @returns HTML-safe string with highlighted matches
- */
-export function getHighlightHTMLByRegExp(
-  target: string,
-  pattern: string | string[],
-  caseSensitive = false,
-  className = "text-accent"
-) {
-  // Step 1: Escape HTML entities to prevent XSS
-  const escapedText = escapeHtml(target);
-  if (!pattern || (Array.isArray(pattern) && pattern.length === 0)) {
-    return escapedText;
-  }
-
-  // Step 2: Build safe regex pattern and apply highlighting.
-  // The keyword is HTML-escaped first so it matches `escapedText` (otherwise a
-  // keyword containing `"`, `'`, `<`, `>` or `&` — e.g. a quoted SQL identifier
-  // like `"public"` — would search for a literal char the escaped text no
-  // longer contains, and silently fail to highlight).
-  pattern = Array.isArray(pattern)
-    ? pattern.map((kw) => escapeRegExp(escapeHtml(kw))).join("|")
-    : escapeRegExp(escapeHtml(pattern));
-  const flags = caseSensitive ? "g" : "gi";
-  const re = new RegExp(pattern, flags);
-  const highlighted = escapedText.replaceAll(
-    re,
-    (k) => `<b class="${escapeHtml(className)}">${k}</b>`
-  );
-
-  // Step 3: Sanitize with DOMPurify as defense-in-depth (allowlist-based)
-  return DOMPurify.sanitize(highlighted, {
-    ALLOWED_TAGS: ["b"],
-    ALLOWED_ATTR: ["class"],
-  });
 }
 
 export type Defer<T> = {
@@ -322,13 +227,4 @@ export const isNullOrUndefined = (value: unknown) => {
 
 export const onlyAllowNumber = (value: string) => {
   return value === "" || /^\d+$/.test(value);
-};
-
-export const allEqual = <T>(...values: T[]) => {
-  if (values.length <= 1) return true;
-  const first = values[0];
-  for (let i = 1; i < values.length; i++) {
-    if (values[i] !== first) return false;
-  }
-  return true;
 };

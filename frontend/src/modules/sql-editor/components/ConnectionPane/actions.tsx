@@ -28,7 +28,6 @@ import {
   extractDatabaseResourceName,
   getInstanceResource,
   instanceV1HasAlterSchema,
-  instanceV1HasReadonlyMode,
 } from "@/utils";
 
 type ActionKey =
@@ -129,8 +128,7 @@ export function useConnectionMenu(node: SQLEditorTreeNode | null) {
 
     if (isConnectableSQLEditorTreeNode(node)) {
       const database = target as Database;
-      const instance = instanceOfSQLEditorTreeNode(node);
-      if (instance && instanceV1HasReadonlyMode(instance)) {
+      if (instanceOfSQLEditorTreeNode(node)) {
         out.push({
           key: "connect",
           label: t("database.select"),

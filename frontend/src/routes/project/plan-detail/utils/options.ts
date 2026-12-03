@@ -1,14 +1,9 @@
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
-
-const BACKUP_AVAILABLE_ENGINES = [
-  Engine.MYSQL,
-  Engine.MARIADB,
-  Engine.TIDB,
-  Engine.MSSQL,
-  Engine.ORACLE,
-  Engine.POSTGRES,
-];
+import {
+  BACKUP_AVAILABLE_ENGINES,
+  instanceV1SupportsTransactionMode,
+} from "@/utils/v1/instance";
 
 export const getPlanOptionVisibility = ({
   databases,
@@ -23,8 +18,10 @@ export const getPlanOptionVisibility = ({
   const showTransactionMode =
     hasDatabases &&
     isSheetBasedDatabaseChange &&
-    databases.every((database) =>
-      instanceSupportsTransactionMode(database.instanceResource?.engine)
+    databases.every(
+      ({ instanceResource }) =>
+        instanceResource &&
+        instanceV1SupportsTransactionMode(instanceResource.engine)
     );
   const showInstanceRole =
     hasDatabases &&
@@ -78,15 +75,3 @@ export function allowGhostForDatabase(engine: Engine, engineVersion: string) {
   if (engine === Engine.MARIADB) return engineVersion >= "10.6.0";
   return false;
 }
-
-const instanceSupportsTransactionMode = (engine?: Engine): boolean => {
-  if (engine === undefined) return false;
-  return ![
-    Engine.MONGODB,
-    Engine.REDIS,
-    Engine.DYNAMODB,
-    Engine.COSMOSDB,
-    Engine.CASSANDRA,
-    Engine.ELASTICSEARCH,
-  ].includes(engine);
-};

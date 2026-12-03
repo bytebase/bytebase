@@ -28,12 +28,7 @@ import {
   formFieldStyle,
   formFieldTitleStyle,
   formLabelStyle,
-  interactiveRowStyle,
-  listRowIconStyle,
-  listRowPrimaryTextStyle,
-  listRowSecondaryTextStyle,
   listRowStateClassName,
-  listRowStyle,
   menuRowStateClassName,
   menuRowStyle,
   overlaySurfaceClassName,
@@ -85,7 +80,6 @@ describe("StyleX common UI style contracts", () => {
     expectStyleXClass(stylex.props(controlSizeStyle("sm")).className);
     expectStyleXClass(stylex.props(controlMinHeightStyle("lg")).className);
     expectStyleXClass(stylex.props(controlMultilineSizeStyle("md")).className);
-    expectStyleXClass(stylex.props(interactiveRowStyle("md")).className);
   });
 
   test("returns StyleX props for shared form, menu, and list row styles", () => {
@@ -96,10 +90,6 @@ describe("StyleX common UI style contracts", () => {
     expectStyleXClass(stylex.props(formLabelStyle()).className);
     expectStyleXClass(stylex.props(formErrorStyle()).className);
     expectStyleXClass(stylex.props(menuRowStyle("md")).className);
-    expectStyleXClass(stylex.props(listRowStyle("sm")).className);
-    expectStyleXClass(stylex.props(listRowIconStyle()).className);
-    expectStyleXClass(stylex.props(listRowPrimaryTextStyle()).className);
-    expectStyleXClass(stylex.props(listRowSecondaryTextStyle()).className);
     expectClasses(
       menuRowStateClassName,
       "data-highlighted:bg-control-bg data-disabled:pointer-events-none data-disabled:opacity-50 data-selected:bg-accent/5 aria-selected:bg-accent/5 aria-disabled:pointer-events-none aria-disabled:opacity-50"

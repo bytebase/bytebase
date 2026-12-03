@@ -279,27 +279,6 @@ export const memberMapToRolesInProjectIAM = (
   return rolesMapByName;
 };
 
-export const filterBindingsByUserName = ({
-  policy,
-  name,
-  ignoreGroup,
-}: {
-  policy: IamPolicy;
-  name: string; // the name should be the fullname
-  ignoreGroup: boolean;
-}): Binding[] => {
-  return policy.bindings.filter((binding) => {
-    if (isBindingPolicyExpired(binding)) {
-      return false;
-    }
-    const fullnameList = getUserListInBinding({ binding, ignoreGroup });
-    return (
-      fullnameList.includes(`${userNamePrefix}${ALL_USERS_USER_EMAIL}`) ||
-      fullnameList.includes(name)
-    );
-  });
-};
-
 // Project-level IAM permission check. Reads the app store (project IAM policy +
 // roles) via the util bridge.
 const checkProjectIAMPolicyWithExpr = (

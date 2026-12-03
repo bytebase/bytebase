@@ -51,7 +51,6 @@ import { MonacoThemeContext } from "./theme";
 import type {
   AdviceOption,
   AutoCompleteContext,
-  FormatContentOptions,
   IStandaloneCodeEditor,
   IStandaloneEditorConstructionOptions,
   ITextModel,
@@ -103,7 +102,6 @@ export interface MonacoEditorProps {
   className?: string;
   content: string;
   cornerPrefix?: ReactNode;
-  cornerSuffix?: ReactNode;
   dialect?: SQLDialect;
   enableDecorations?: boolean;
   filename?: string;
@@ -116,10 +114,8 @@ export interface MonacoEditorProps {
   onSelectContent?: (content: string) => void;
   onSelectionChange?: (selection: Selection | null) => void;
   options?: IStandaloneEditorConstructionOptions;
-  placeholder?: string;
   readOnly?: boolean;
   lineHighlights?: LineHighlightOption[];
-  formatContentOptions?: FormatContentOptions;
 }
 
 // Marker class for the active-statement highlight. Used both to render the
@@ -138,7 +134,6 @@ export function MonacoEditor({
   className = "",
   content,
   cornerPrefix,
-  cornerSuffix,
   dialect,
   enableDecorations = false,
   filename,
@@ -152,9 +147,7 @@ export function MonacoEditor({
   onSelectContent,
   onSelectionChange,
   options,
-  placeholder,
   readOnly = false,
-  formatContentOptions,
 }: MonacoEditorProps) {
   const { t } = useTranslation();
   const inheritedTheme = useContext(MonacoThemeContext);
@@ -406,7 +399,6 @@ export function MonacoEditor({
             monaco,
             editor,
             () => dialect,
-            () => formatContentOptions ?? { disabled: false },
             t("sql-editor.format-sql")
           );
           suggestStyle = ensureSuggestOverrideStyle();
@@ -473,7 +465,6 @@ export function MonacoEditor({
     autoFocus,
     dialect,
     enableDecorations,
-    formatContentOptions,
     generatedFilename,
     shouldEnableLSP,
     t,
@@ -742,17 +733,6 @@ export function MonacoEditor({
             <Loader2 className="h-5 w-5 animate-spin text-control-light" />
           </div>
         ))}
-      {ready && !content && placeholder && (
-        <div
-          className={cn(
-            "pointer-events-none absolute inset-0",
-            MONACO_TEXT_OVERLAY_CLASS,
-            "text-control-placeholder"
-          )}
-        >
-          {placeholder}
-        </div>
-      )}
       <div className="absolute right-[18px] top-[3px] z-30 flex items-center justify-end gap-1">
         {cornerPrefix}
         {ready && !readOnly && shouldEnableLSP && (
@@ -772,7 +752,6 @@ export function MonacoEditor({
             </div>
           </Tooltip>
         )}
-        {cornerSuffix}
       </div>
     </div>
   );
@@ -863,17 +842,9 @@ const attachFormatAction = (
   monaco: MonacoModule,
   editor: IStandaloneCodeEditor,
   getDialect: () => SQLDialect | undefined,
-  getOptions: () => FormatContentOptions | undefined,
   label: string
 ) => {
   if (editor.getModel()?.getLanguageId() !== "sql") {
-    return null;
-  }
-  const opts = {
-    disabled: false,
-    ...getOptions(),
-  };
-  if (opts.disabled) {
     return null;
   }
   return editor.addAction({
@@ -885,10 +856,6 @@ const attachFormatAction = (
     contextMenuGroupId: "operation",
     contextMenuOrder: 1,
     run: async () => {
-      if (opts.callback) {
-        opts.callback(monaco, editor);
-        return;
-      }
       const readonly = editor.getOption(monaco.editor.EditorOption.readOnly);
       if (readonly) return;
       await formatEditorContent(editor, getDialect());

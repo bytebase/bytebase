@@ -1,12 +1,10 @@
 import type Emittery from "emittery";
 import type {
-  ColumnMetadata,
   Database,
   DatabaseMetadata,
   SchemaMetadata,
   TableMetadata,
 } from "@/types/proto-es/v1/database_service_pb";
-import type { EditStatus } from "./edit";
 import type { Geometry, Point, Rect } from "./geometry";
 import type { ForeignKey } from "./schema";
 
@@ -23,11 +21,9 @@ export type SchemaDiagramContext = {
   // Props (set once by the SchemaDiagram root from its own props)
   database: Database;
   databaseMetadata: DatabaseMetadata;
-  editable: boolean;
 
   // Reactive state (mutates over time, drives renders)
   foreignKeys: ForeignKey[];
-  dummy: boolean;
   busy: boolean;
   zoom: number;
   position: Point;
@@ -53,11 +49,6 @@ export type SchemaDiagramContext = {
   addGeometry: (g: Geometry) => void;
   removeGeometry: (g: Geometry) => void;
   /**
-   * Replace one table's rect (e.g. after a per-table drag). The first
-   * argument is the table id from `idOfTable(table)`.
-   */
-  updateTableRect: (id: string, rect: Rect) => void;
-  /**
    * Bulk-merge rects after auto-layout resolves. Updates state in a
    * single pass so descendants re-render once.
    */
@@ -66,13 +57,6 @@ export type SchemaDiagramContext = {
   // Pure helpers (do not depend on context state)
   idOfTable: (table: TableMetadata) => string;
   rectOfTable: (table: TableMetadata) => Rect;
-  schemaStatus: (schema: SchemaMetadata) => EditStatus;
-  tableStatus: (table: TableMetadata) => EditStatus;
-  columnStatus: (column: ColumnMetadata) => EditStatus;
-
-  // Imperative actions (fire-and-forget)
-  render: () => void;
-  layout: () => void;
 
   // Event bus (per-instance Emittery — see design doc §4 / §8)
   events: Emittery<SchemaDiagramEvents>;
@@ -80,17 +64,9 @@ export type SchemaDiagramContext = {
 
 export type SchemaDiagramEvents = {
   render: undefined;
-  layout: undefined;
   // Carries the laid-out rects: the table nodes register them only after
   // React commits, which can be later than the fit.
   "fit-view": { geometries: Geometry[] };
-  "edit-table": { schema: SchemaMetadata; table: TableMetadata };
-  "edit-column": {
-    schema: SchemaMetadata;
-    table: TableMetadata;
-    column: ColumnMetadata;
-    target: "name" | "type";
-  };
   "set-center": CenterTarget;
 };
 

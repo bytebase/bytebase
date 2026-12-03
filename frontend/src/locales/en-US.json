@@ -1144,7 +1144,6 @@
           "request-role": "Request Role"
         },
         "risk-level": {
-          "default": "Default",
           "high": "High",
           "low": "Low",
           "moderate": "Moderate"
@@ -3812,7 +3811,6 @@
       "type": "Type"
     },
     "columns": "Columns",
-    "create-foreign-key": "Create Foreign Key",
     "database": {
       "collation": "Collation",
       "comment": "Comment",
@@ -3821,13 +3819,6 @@
     },
     "default": {
       "placeholder": "Enter default value or leave empty for no default"
-    },
-    "edit-foreign-key": "Edit Foreign Key",
-    "foreign-key": {
-      "name": "Foreign Key Name",
-      "referenced-column": "Referenced Column",
-      "referenced-schema": "Referenced Schema",
-      "referenced-table": "Referenced Table"
     },
     "index": {
       "columns": "Columns",
@@ -3872,9 +3863,6 @@
     "classification": {
       "search": "Search classification"
     }
-  },
-  "sensitive-data": {
-    "self": "Sensitive Data"
   },
   "setting": {
     "label": {
@@ -4403,8 +4391,6 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "Add algorithm",
-        "edit": "Edit algorithm",
         "error": {
           "salt-required": "Salt is required",
           "slice-invalid-number": "Slice start or end is not a valid number",
@@ -4536,7 +4522,6 @@
       "mcp": "MCP",
       "members": "Members",
       "members-and-groups": "Members & Groups",
-      "profile": "Profile",
       "security-and-policy": "Security & Policy",
       "sso": "SSO",
       "subscription": "Subscription",
@@ -4681,7 +4666,6 @@
       "exit": "Exit admin mode",
       "self": "Admin mode"
     },
-    "allow-admin-mode-only": "Instance <instance></instance> is accessible in admin mode only.",
     "and-more-grant": "… and {{count}} more grant",
     "and-more-grants": "… and {{count}} more grants",
     "and-n-more-databases": "and {{n}} more databases",
@@ -5113,21 +5097,14 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> on {{currentPlan}} will be restricted. Upgrade now to ensure continued access.",
     "plan": {
       "enterprise": {
-        "desc": "Extra security, compliance, and permission features. Dedicated support with SLA.",
-        "label": "",
         "title": "Enterprise"
       },
       "free": {
-        "desc": "Team essentials to manage database development lifecycle.",
-        "label": "",
         "title": "Community"
       },
       "team": {
-        "desc": "More policies to standardize and facilitate collaboration across teams.",
-        "label": "",
         "title": "Pro"
       },
-      "title": "Community",
       "try": "Start free trial"
     },
     "plan-compare": "Compare features between different plans",

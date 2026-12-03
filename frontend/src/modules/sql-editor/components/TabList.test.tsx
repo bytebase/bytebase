@@ -139,10 +139,6 @@ vi.mock("./TabContextMenu", () => ({
   TabContextMenu: () => <div data-testid="tab-context-menu" />,
 }));
 
-vi.mock("@/components/HeaderProfileMenuMount", () => ({
-  HeaderProfileMenuMount: () => <div data-testid="header-profile-menu" />,
-}));
-
 vi.mock("@/components/ui/alert-dialog", () => ({
   AlertDialog: ({
     open,
@@ -424,16 +420,6 @@ describe("TabList", () => {
     });
     expect(mocks.createSavedQuery).not.toHaveBeenCalled();
     expect(mocks.addTab).toHaveBeenCalled();
-    unmount();
-  });
-
-  test("does not render the profile dropdown in the tab list", () => {
-    setup([makeTab("a")]);
-    const { container, render, unmount } = renderIntoContainer(<TabList />);
-    render();
-    expect(
-      container.querySelector("[data-testid='header-profile-menu']")
-    ).toBeNull();
     unmount();
   });
 

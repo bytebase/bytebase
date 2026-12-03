@@ -181,7 +181,6 @@ async function updateLocalizationFiles() {
     "src/locales",
     "src/locales/dynamic",
     "src/locales/sql-review",
-    "src/locales/subscription",
   ];
 
   for (const folder of folders) {

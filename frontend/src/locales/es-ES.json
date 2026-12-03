@@ -1144,7 +1144,6 @@
           "request-role": "Solicitar rol"
         },
         "risk-level": {
-          "default": "Por defecto",
           "high": "Alto",
           "low": "Bajo",
           "moderate": "Moderado"
@@ -3812,7 +3811,6 @@
       "type": "Tipo"
     },
     "columns": "Columnas",
-    "create-foreign-key": "Crear clave foránea",
     "database": {
       "collation": "Colación",
       "comment": "Comentario",
@@ -3821,13 +3819,6 @@
     },
     "default": {
       "placeholder": "Introduzca un valor predeterminado o déjelo vacío si no hay ningún valor predeterminado"
-    },
-    "edit-foreign-key": "Editar clave foránea",
-    "foreign-key": {
-      "name": "Nombre de la clave foránea",
-      "referenced-column": "Columna referenciada",
-      "referenced-schema": "Esquema referenciado",
-      "referenced-table": "Tabla referenciada"
     },
     "index": {
       "columns": "Columnas",
@@ -3872,9 +3863,6 @@
     "classification": {
       "search": "Clasificación de búsqueda"
     }
-  },
-  "sensitive-data": {
-    "self": "Datos Sensibles"
   },
   "setting": {
     "label": {
@@ -4403,8 +4391,6 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "Agregar algoritmo",
-        "edit": "Editar algoritmo",
         "error": {
           "salt-required": "Se requiere sal",
           "slice-invalid-number": "El inicio o el final del segmento no es un número válido",
@@ -4536,7 +4522,6 @@
       "mcp": "MCP",
       "members": "Miembros",
       "members-and-groups": "Miembros y grupos",
-      "profile": "Perfil",
       "security-and-policy": "Seguridad y Política",
       "sso": "SSO",
       "subscription": "Suscripción",
@@ -4681,7 +4666,6 @@
       "exit": "Salir del modo administrador",
       "self": "Modo administrador"
     },
-    "allow-admin-mode-only": "La instancia <instance></instance> solo es accesible en modo administrador.",
     "and-more-grant": "… y {{count}} concesión más",
     "and-more-grants": "… y {{count}} concesiones más",
     "and-n-more-databases": "y {{n}} bases de datos más",
@@ -5113,21 +5097,14 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> puede estar restringido en {{currentPlan}}, actualice ahora para asegurar un uso adecuado.",
     "plan": {
       "enterprise": {
-        "desc": "Funciones adicionales de seguridad, cumplimiento y permisos. Soporte dedicado con SLA.",
-        "label": "",
         "title": "Empresarial"
       },
       "free": {
-        "desc": "Elementos esenciales del equipo para centralizar la gestión del ciclo de vida de la base de datos.",
-        "label": "",
         "title": "Comunitario"
       },
       "team": {
-        "desc": "Más políticas para estandarizar y facilitar la colaboración entre equipos.",
-        "label": "",
         "title": "Pro"
       },
-      "title": "Plan",
       "try": "Empezar la prueba gratuita"
     },
     "plan-compare": "Compara características entre los diferentes planes",

@@ -53,7 +53,6 @@ const mocks = vi.hoisted(() => ({
   listRoles: vi.fn(async () => undefined),
   batchGetOrFetchGroups: vi.fn(async () => undefined),
   fetchCurrentUser: vi.fn(),
-  setIsSelfEmailUpdate: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -107,7 +106,6 @@ vi.mock("@/stores/app", async () => {
     currentUser: initialUser,
     currentUserName: initialUser.name,
     unauthenticatedOccurred: false,
-    isSelfEmailUpdate: false,
     isLoggedIn: () => mocks.session.isLoggedIn,
     loadSubscription: mocks.loadSubscription,
     fetchWorkspaceIamPolicy: mocks.fetchWorkspaceIamPolicy,
@@ -115,7 +113,6 @@ vi.mock("@/stores/app", async () => {
     listRoles: mocks.listRoles,
     batchGetOrFetchGroups: mocks.batchGetOrFetchGroups,
     fetchCurrentUser: mocks.fetchCurrentUser,
-    setIsSelfEmailUpdate: mocks.setIsSelfEmailUpdate,
   }));
   return { useAppStore };
 });

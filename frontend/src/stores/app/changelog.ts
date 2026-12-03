@@ -16,40 +16,12 @@ const changelogCacheKey = (name: string, view: ChangelogView) =>
 
 const normalizeView = (view?: ChangelogView) => view ?? ChangelogView.BASIC;
 
-const changelogListCacheKey = (params: {
-  parent: string;
-  view?: ChangelogView;
-  pageSize?: number;
-  pageToken?: string;
-  filter?: string;
-}) =>
-  [
-    params.parent,
-    normalizeView(params.view),
-    params.pageSize ?? 0,
-    params.pageToken ?? "",
-    params.filter ?? "",
-  ].join("|");
-
 export const createChangelogSlice: AppSliceCreator<ChangelogSlice> = (
   set,
   get
 ) => ({
   changelogsByCacheKey: {},
-  changelogsByDatabase: {},
   changelogRequests: {},
-
-  clearChangelogCache: (parent) => {
-    set((state) => {
-      return {
-        changelogsByDatabase: Object.fromEntries(
-          Object.entries(state.changelogsByDatabase).filter(
-            ([key]) => !key.startsWith(`${parent}|`)
-          )
-        ),
-      };
-    });
-  },
 
   listChangelogs: async (params) => {
     const { parent } = params;
@@ -58,13 +30,6 @@ export const createChangelogSlice: AppSliceCreator<ChangelogSlice> = (
     }
 
     const view = normalizeView(params.view);
-    const listCacheKey = changelogListCacheKey({
-      parent,
-      pageSize: params.pageSize,
-      pageToken: params.pageToken,
-      view,
-      filter: params.filter,
-    });
     const response = await changelogServiceClientConnect.listChangelogs(
       createProto(ListChangelogsRequestSchema, {
         parent,
@@ -75,10 +40,6 @@ export const createChangelogSlice: AppSliceCreator<ChangelogSlice> = (
       })
     );
     set((state) => ({
-      changelogsByDatabase: {
-        ...state.changelogsByDatabase,
-        [listCacheKey]: response.changelogs,
-      },
       changelogsByCacheKey: {
         ...state.changelogsByCacheKey,
         ...Object.fromEntries(
@@ -94,35 +55,6 @@ export const createChangelogSlice: AppSliceCreator<ChangelogSlice> = (
       nextPageToken: response.nextPageToken,
     };
   },
-
-  getOrFetchChangelogListOfDatabase: async (database, pageSize, view) => {
-    const cached =
-      get().changelogsByDatabase[
-        changelogListCacheKey({
-          parent: database,
-          pageSize,
-          view: normalizeView(view),
-        })
-      ];
-    if (cached) return cached;
-    const response = await get().listChangelogs({
-      parent: database,
-      pageSize,
-      view: normalizeView(view),
-    });
-    return response.changelogs;
-  },
-
-  changelogListByDatabase: (database) =>
-    Object.entries(get().changelogsByDatabase).find(([key]) => {
-      const [parent, view, , pageToken, filter] = key.split("|");
-      return (
-        parent === database &&
-        view === String(ChangelogView.BASIC) &&
-        pageToken === "" &&
-        filter === ""
-      );
-    })?.[1] ?? [],
 
   fetchChangelog: async (params) => {
     if (!params.name) return undefined;

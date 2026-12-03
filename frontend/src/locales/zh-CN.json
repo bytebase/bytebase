@@ -1144,7 +1144,6 @@
           "request-role": "申请角色"
         },
         "risk-level": {
-          "default": "默认",
           "high": "高",
           "low": "低",
           "moderate": "中"
@@ -3812,7 +3811,6 @@
       "type": "类型"
     },
     "columns": "列",
-    "create-foreign-key": "创建外键",
     "database": {
       "collation": "字符排序规则",
       "comment": "注释",
@@ -3821,13 +3819,6 @@
     },
     "default": {
       "placeholder": "输入默认值或留空以不使用默认值"
-    },
-    "edit-foreign-key": "编辑外键",
-    "foreign-key": {
-      "name": "外键名称",
-      "referenced-column": "引用列",
-      "referenced-schema": "引用 Schema",
-      "referenced-table": "引用表"
     },
     "index": {
       "columns": "列",
@@ -3872,9 +3863,6 @@
     "classification": {
       "search": "搜索分类"
     }
-  },
-  "sensitive-data": {
-    "self": "敏感数据"
   },
   "setting": {
     "label": {
@@ -4403,8 +4391,6 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "添加算法",
-        "edit": "编辑算法",
         "error": {
           "salt-required": "请填写盐值",
           "slice-invalid-number": "遮掩范围起始值和结束值必须是数字",
@@ -4536,7 +4522,6 @@
       "mcp": "MCP",
       "members": "成员",
       "members-and-groups": "成员和群组",
-      "profile": "个人信息",
       "security-and-policy": "安全 & 策略",
       "sso": "SSO",
       "subscription": "订阅",
@@ -4681,7 +4666,6 @@
       "exit": "退出管理员模式",
       "self": "管理员模式"
     },
-    "allow-admin-mode-only": "实例<instance></instance>只能通过管理员模式访问。",
     "and-more-grant": "… 还有 {{count}} 个授权",
     "and-more-grants": "… 还有 {{count}} 个授权",
     "and-n-more-databases": "及其他 {{n}} 个数据库",
@@ -5113,21 +5097,14 @@
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan>在{{currentPlan}}将会受限，请尽快升级以确保正常使用。",
     "plan": {
       "enterprise": {
-        "desc": "额外的安全，合规，权限功能，SLA 支持。",
-        "label": "",
         "title": "企业版"
       },
       "free": {
-        "desc": "团队中心化管理数据库生命周期的核心能力。",
-        "label": "",
         "title": "社区版"
       },
       "team": {
-        "desc": "更多协同和管控能力，进阶的数据库生命周期管理。",
-        "label": "",
         "title": "专业版"
       },
-      "title": "版本",
       "try": "免费试用"
     },
     "plan-compare": "比较不同版本的功能，寻找适合您的方案",

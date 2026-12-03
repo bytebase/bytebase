@@ -11,7 +11,6 @@ import { createIamSlice } from "./iam";
 import { createIdentityProviderSlice } from "./identityProvider";
 import { createIssueCommentSlice } from "./issueComment";
 import { createInstanceSlice } from "./instance";
-import { createInstanceRoleSlice } from "./instanceRole";
 import { createIssueSlice } from "./issue";
 import { createPolicySlice } from "./policy";
 import { createNotificationSlice } from "./notification";
@@ -33,11 +32,9 @@ import { createWorkloadIdentitySlice } from "./workloadIdentity";
 
 export type { AppStoreState } from "./types";
 export {
-  getProjectResourceId,
   isConnectAlreadyExists,
   projectResourceNameFromId,
 } from "./utils";
-export type { ProjectListParams } from "./types";
 import { registerAppStoreUtilBridge } from "@/utils/app-store-bridge";
 import { registerPermissionCheckers } from "@/utils/iam/permission";
 import type { AppStoreState } from "./types";
@@ -54,7 +51,6 @@ export const createAppStore = () =>
     ...createDBSchemaSlice(...args),
     ...createSheetSlice(...args),
     ...createSavedQuerySlice(...args),
-    ...createInstanceRoleSlice(...args),
     ...createGroupSlice(...args),
     ...createServiceAccountSlice(...args),
     ...createWorkloadIdentitySlice(...args),
@@ -114,7 +110,3 @@ registerAppStoreUtilBridge({
   getProjectIamPolicy: (project) =>
     useAppStore.getState().getProjectIamPolicy(project),
 });
-
-export function isDefaultProjectName(name: string) {
-  return name === useAppStore.getState().serverInfo?.defaultProject;
-}

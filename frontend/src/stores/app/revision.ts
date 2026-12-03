@@ -8,8 +8,6 @@ import {
 } from "@/types/proto-es/v1/revision_service_pb";
 import type { AppSliceCreator, RevisionSlice } from "./types";
 
-const revisionNamePrefix = "revisions/";
-
 export const createRevisionSlice: AppSliceCreator<RevisionSlice> = (
   set,
   get
@@ -62,12 +60,6 @@ export const createRevisionSlice: AppSliceCreator<RevisionSlice> = (
       revisionsByName: { ...state.revisionsByName, [revision.name]: revision },
     }));
     return revision;
-  },
-
-  getRevisionsByDatabase: (database) => {
-    return Object.values(get().revisionsByName).filter((revision) =>
-      revision.name.startsWith(`${database}/${revisionNamePrefix}`)
-    );
   },
 
   getRevisionByName: (name) => get().revisionsByName[name],

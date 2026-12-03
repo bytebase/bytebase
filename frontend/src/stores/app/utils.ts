@@ -9,7 +9,6 @@ export const isMissingOrForbidden = (error: unknown) =>
 
 import type { DatabaseFilter } from "@/lib/databaseFilter";
 import {
-  getProjectName,
   getUserName,
   isValidProjectName,
   projectNamePrefix,
@@ -17,7 +16,6 @@ import {
 } from "@/lib/resourceName";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { Binding } from "@/types/proto-es/v1/iam_policy_pb";
-import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import type { User } from "@/types/proto-es/v1/user_service_pb";
 import {
   isValidEnvironmentName,
@@ -297,8 +295,4 @@ export function toError(error: unknown): Error {
 
 export function projectResourceNameFromId(projectId: string | undefined) {
   return projectId ? `${projectNamePrefix}${projectId}` : "";
-}
-
-export function getProjectResourceId(project: Project) {
-  return getProjectName(project.name);
 }

@@ -77,32 +77,6 @@
   "disabled": "La revisión de SQL está deshabilitada",
   "enable-description": "Habilitar esta política comenzará a aplicar sus reglas a los recursos adjuntos.",
   "enabled-rules": "Reglas habilitadas",
-  "engine": {
-    "bigquery": "BigQuery",
-    "cassandra": "Cassandra",
-    "clickhouse": "ClickHouse",
-    "cockroachdb": "CockroachDB",
-    "cosmosdb": "Cosmos DB",
-    "databricks": "Databricks",
-    "doris": "Doris",
-    "dynamodb": "DynamoDB",
-    "elasticsearch": "Elasticsearch",
-    "hive": "Hive",
-    "mariadb": "MariaDB",
-    "mongodb": "MongoDB",
-    "mssql": "SQL Server",
-    "mysql": "MySQL",
-    "oceanbase": "OceanBase",
-    "oracle": "Oracle",
-    "postgres": "PostgreSQL",
-    "redis": "Redis",
-    "redshift": "Redshift",
-    "snowflake": "Snowflake",
-    "spanner": "Spanner",
-    "starrocks": "StarRocks",
-    "tidb": "TiDB",
-    "trino": "Trino"
-  },
   "finding-code": {
     "dc101": "Elimina una restricción",
     "do101": "Elimina datos",
@@ -147,7 +121,6 @@
   },
   "input-then-press-enter": "Ingrese el valor y luego presione enter para agregar",
   "level": {
-    "disabled": "Deshabilitado",
     "name": "Prioridad"
   },
   "no-permission": "Solo el DBA o el administrador tiene permiso para crear o actualizar la política de revisión.",
@@ -798,8 +771,7 @@
       },
       "description": "Esta regla limita la cantidad de datos que una tabla puede almacenar, evitando un uso excesivo de almacenamiento.",
       "title": "Limitar la longitud total de los campos de texto en una tabla"
-    },
-    "self": "Regla de revisión SQL"
+    }
   },
   "select-all": "Seleccionar todo",
   "select-review-rules": "Seleccionar reglas de revisión de SQL",

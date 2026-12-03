@@ -1,17 +1,13 @@
 import { useCallback, useEffect } from "react";
 import { useExecuteSQL } from "@/hooks/useExecuteSQL";
-import { ReadonlyModeNotSupported } from "@/modules/sql-editor/components/ReadonlyModeNotSupported";
-import { useConnectionOfCurrentSQLEditorTab } from "@/modules/sql-editor/hooks/useSQLEditorState";
 import { sqlEditorEvents } from "@/modules/sql-editor/model/events";
 import {
   getSQLEditorTabsState,
-  useIsDisconnected,
   useSQLEditorTabState,
 } from "@/modules/sql-editor/store/tab";
 import { useAppStore } from "@/stores/app";
 import type { SQLEditorQueryParams } from "@/types";
-import { Engine } from "@/types/proto-es/v1/common_pb";
-import { getInstanceResource, instanceV1HasReadonlyMode } from "@/utils";
+import { getInstanceResource } from "@/utils";
 import { EditorAction } from "../EditorAction";
 import { ExecutingHintModal } from "../ExecutingHintModal";
 import { SaveSheetModal } from "../SaveSheetModal";
@@ -33,14 +29,7 @@ interface EditorMainProps {
  * The AI side pane lives in `StandardPanel`.
  */
 export function EditorMain({ onChangeConnection }: EditorMainProps) {
-  const { instance } = useConnectionOfCurrentSQLEditorTab();
-
   const tabId = useSQLEditorTabState((s) => s.tabsById.get(s.currentTabId)?.id);
-  const isDisconnected = useIsDisconnected();
-  const engine = instance.engine;
-
-  const allowReadonlyMode =
-    !isDisconnected && instanceV1HasReadonlyMode(engine ?? Engine.MYSQL);
 
   const { execute } = useExecuteSQL();
 
@@ -100,12 +89,6 @@ export function EditorMain({ onChangeConnection }: EditorMainProps) {
       off();
     };
   }, [execute]);
-
-  if (!isDisconnected && !allowReadonlyMode) {
-    // Connected to an instance without a read-only data source —
-    // surface the admin-mode CTA.
-    return <ReadonlyModeNotSupported />;
-  }
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
