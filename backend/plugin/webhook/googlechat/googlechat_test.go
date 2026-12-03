@@ -22,7 +22,6 @@ func TestBuildMessageIssueApproved(t *testing.T) {
 		ActorEmail:  "bob@example.com",
 		Project:     &webhook.Project{Name: "projects/proj-1", Title: "My Project"},
 		Issue: &webhook.Issue{
-			ID:          42,
 			Name:        "Grant read access to prod",
 			Description: "Need access for release verification",
 			Creator:     webhook.Creator{Name: "Alice", Email: "alice@example.com"},
@@ -65,7 +64,7 @@ func TestBuildMessageRolloutFailed(t *testing.T) {
 		Description: "Rollout failed",
 		Link:        "https://bb.example.com/projects/proj-1/plans/10/rollout",
 		Project:     &webhook.Project{Name: "projects/proj-1", Title: "My Project"},
-		Rollout:     &webhook.Rollout{UID: 10, Title: "Deploy v2"},
+		Rollout:     &webhook.Rollout{Title: "Deploy v2"},
 		Environment: "environments/prod",
 	}
 

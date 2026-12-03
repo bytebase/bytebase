@@ -679,7 +679,11 @@ func (s *RolloutService) GetTaskRunSession(ctx context.Context, req *connect.Req
 	defer driver.Close(ctx)
 
 	appName := fmt.Sprintf("bytebase-taskrun-%d", taskRunUID)
-	session, err := getSession(ctx, instance.Metadata.GetEngine(), driver, appName)
+	reader, ok := db.As[db.TaskRunSessionReader](driver)
+	if !ok {
+		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get session: session monitoring is only supported for PostgreSQL and CockroachDB"))
+	}
+	session, err := reader.TaskRunSession(ctx, appName)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get session"))
 	}
@@ -687,17 +691,6 @@ func (s *RolloutService) GetTaskRunSession(ctx context.Context, req *connect.Req
 	session.Name = request.Parent + "/session"
 
 	return connect.NewResponse(session), nil
-}
-
-func getSession(ctx context.Context, engine storepb.Engine, driver db.Driver, appName string) (*v1pb.TaskRunSession, error) {
-	if engine != storepb.Engine_POSTGRES && engine != storepb.Engine_COCKROACHDB {
-		return nil, errors.Errorf("session monitoring is only supported for PostgreSQL and CockroachDB")
-	}
-	reader, ok := db.As[db.TaskRunSessionReader](driver)
-	if !ok {
-		return nil, errors.Errorf("session monitoring for engine %v requires a driver implementing TaskRunSessionReader", engine.String())
-	}
-	return reader.TaskRunSession(ctx, appName)
 }
 
 // BatchRunTasks runs tasks in batch.
@@ -1216,12 +1209,7 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 
 	var results []string
 	for _, item := range backupDetail.Items {
-		restore, err := parserbase.GenerateRestoreSQL(ctx, instance.Metadata.GetEngine(), parserbase.RestoreContext{
-			InstanceID:              instance.ResourceID,
-			GetDatabaseMetadataFunc: parsercontext.BuildGetDatabaseMetadataFunc(s.store),
-			ListDatabaseNamesFunc:   parsercontext.BuildListDatabaseNamesFunc(s.store),
-			IsCaseSensitive:         store.IsObjectCaseSensitive(instance),
-		}, statements, item)
+		restore, err := parserbase.GenerateRestoreSQL(ctx, instance.Metadata.GetEngine(), parsercontext.Catalog(s.store, instance), store.IsObjectCaseSensitive(instance), statements, item)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate restore sql"))
 		}

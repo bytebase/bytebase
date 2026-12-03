@@ -88,7 +88,6 @@ type Server struct {
 	lspServer  *lsp.Server
 	store      *store.Store
 	dbFactory  *dbfactory.DBFactory
-	startedTS  int64
 
 	// PG server stoppers.
 	stopper []func()
@@ -103,8 +102,7 @@ type Server struct {
 // NewServer creates a server.
 func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	s := &Server{
-		profile:   profile,
-		startedTS: time.Now().Unix(),
+		profile: profile,
 	}
 
 	// Display config
@@ -269,7 +267,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	// LSP server.
 	s.lspServer = lsp.NewServer(s.store, profile, secret, s.bus, s.iamManager, s.licenseService)
 
-	directorySyncServer := directorysync.NewService(s.store, s.licenseService, s.iamManager, profile)
+	directorySyncServer := directorysync.NewService(s.store, s.licenseService, s.iamManager)
 	oauth2Service := oauth2.NewService(stores, profile, secret)
 
 	stripeWebhookHandler := stripeapi.NewWebhookHandler(s.store, s.licenseService, profile.StripeWebhookSecret)

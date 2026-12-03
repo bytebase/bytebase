@@ -25,10 +25,7 @@ var pgSpec = spec{
 	explainFormats: pgdriver.ExplainFormats(),
 	config:         pgConfig,
 	open: func(ctx context.Context, cfg odriver.Config, config db.ConnectionConfig) (odriver.Driver, error) {
-		return pgdriver.Open(ctx, cfg, pgdriver.Options{
-			TenantMode: config.ConnectionContext.TenantMode,
-			Neon:       config.ConnectionContext.Vendor == storepb.Vendor_NEON,
-		})
+		return pgdriver.Open(ctx, cfg, pgOptions(config.ConnectionContext))
 	},
 	fillZeroAffectedRows: true,
 	formatTimestamp:      pgdriver.FormatTimestamp,
@@ -42,6 +39,13 @@ var pgSpec = spec{
 		}
 		return dumper.Dump(ctx, out, withoutSchema(metadata, common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)))
 	},
+}
+
+func pgOptions(connectionCtx db.ConnectionContext) pgdriver.Options {
+	return pgdriver.Options{
+		TenantMode: connectionCtx.TenantMode,
+		Neon:       connectionCtx.Vendor == storepb.Vendor_NEON,
+	}
 }
 
 func pgConfig(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Config, error) {
@@ -77,9 +81,6 @@ func pgConfig(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriv
 func pgFamilyConfig(config db.ConnectionConfig) (odriver.Config, error) {
 	cfg := baseConfig(config)
 	cfg.Database = resolveDatabaseName(config)
-	if cfg.User == "" {
-		return cfg, errors.New("user must be set")
-	}
 	return cfg, util.ValidateTLSCertKeyPair(config.DataSource)
 }
 

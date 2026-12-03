@@ -10,12 +10,12 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
+	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/component/sheet"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
@@ -135,8 +135,7 @@ func (e *StatementAdviseExecutor) runReview(
 		EnablePriorBackup:     enablePriorBackup,
 		EnableGhost:           enableGhost,
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
-		ListDatabaseNamesFunc: e.buildListDatabaseNamesFunc(),
-		InstanceID:            instance.ResourceID,
+		ListDatabaseNamesFunc: parsercontext.BuildListDatabaseNamesFunc(e.store, instance.ResourceID),
 		IsObjectCaseSensitive: originMetadata.GetIsObjectCaseSensitive(),
 	})
 	if err != nil {
@@ -184,20 +183,4 @@ func (e *StatementAdviseExecutor) runReview(
 	}
 
 	return results, nil
-}
-
-func (e *StatementAdviseExecutor) buildListDatabaseNamesFunc() parserbase.ListDatabaseNamesFunc {
-	return func(ctx context.Context, instanceID string) ([]string, error) {
-		databases, err := e.store.ListDatabases(ctx, &store.FindDatabaseMessage{
-			InstanceID: &instanceID,
-		})
-		if err != nil {
-			return nil, err
-		}
-		names := make([]string, 0, len(databases))
-		for _, database := range databases {
-			names = append(names, database.DatabaseName)
-		}
-		return names, nil
-	}
 }

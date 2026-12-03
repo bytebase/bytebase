@@ -18,113 +18,88 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/webhook"
 )
 
-// getFeishuConfig extracts the Feishu configuration from the AppIMSetting.
-func getFeishuConfig(setting *storepb.AppIMSetting) *storepb.AppIMSetting_Feishu {
-	if setting == nil {
-		return nil
-	}
-	for _, s := range setting.Settings {
-		if s.Type == storepb.WebhookType_FEISHU {
-			return s.GetFeishu()
+// appCredentials returns the platform's app from the AppIMSetting.
+func (p *Platform) appCredentials(setting *storepb.AppIMSetting) (id, secret string, ok bool) {
+	for _, s := range setting.GetSettings() {
+		if s.Type != p.webhookType {
+			continue
 		}
+		if p.webhookType == storepb.WebhookType_LARK {
+			return s.GetLark().GetAppId(), s.GetLark().GetAppSecret(), s.GetLark() != nil
+		}
+		return s.GetFeishu().GetAppId(), s.GetFeishu().GetAppSecret(), s.GetFeishu() != nil
 	}
-	return nil
+	return "", "", false
 }
 
-// WebhookResponse is the API message for Feishu webhook response.
+// WebhookResponse is the API message for Feishu and Lark webhook response.
 type WebhookResponse struct {
 	Code    int    `json:"code"`
 	Message string `json:"msg"`
 }
 
-// WebhookPostSection is the API message for Feishu webhook POST section.
-type WebhookPostSection struct {
-	Tag  string `json:"tag"`
-	Text string `json:"text"`
-	Href string `json:"href,omitempty"`
-}
-
-// WebhookPost is the API message for Feishu webhook POST.
-type WebhookPost struct {
-	Title       string                 `json:"title"`
-	ContentList [][]WebhookPostSection `json:"content"`
-}
-
-// WebhookPostLanguage is the API message for Feishu webhook POST language.
-type WebhookPostLanguage struct {
-	English WebhookPost `json:"en_us"`
-}
-
-// WebhookContent is the API message for Feishu webhook content.
-type WebhookContent struct {
-	Post WebhookPostLanguage `json:"post"`
-}
-
-// WebhookCardConfig is the API message for Feishu webhook card config.
+// WebhookCardConfig is the API message for Feishu and Lark webhook card config.
 type WebhookCardConfig struct {
 	WideScreenMode bool `json:"wide_screen_mode,omitempty"`
 	EnableForward  bool `json:"enable_forward,omitempty"`
 }
 
-// WebhookMarkdownSection is the API message for Feishu webhook card i18n content markdown.
+// WebhookMarkdownSection is the API message for Feishu and Lark webhook card i18n content markdown.
 type WebhookMarkdownSection struct {
 	Tag     string `json:"tag,omitempty"`
 	Content string `json:"content,omitempty"`
 }
 
-// WebhookCardI18nElements is the API message for Feishu webhook card i18n content.
+// WebhookCardI18nElements is the API message for Feishu and Lark webhook card i18n content.
 type WebhookCardI18nElements struct {
 	English []WebhookMarkdownSection `json:"en_us"`
 }
 
-// WebhookCardHeaderTitle is the API message for Feishu webhook card header title.
+// WebhookCardHeaderTitle is the API message for Feishu and Lark webhook card header title.
 type WebhookCardHeaderTitle struct {
 	Content string `json:"content"`
 	Tag     string `json:"tag"`
 }
 
-// WebhookCardHeader is the API message for Feishu webhook card header.
+// WebhookCardHeader is the API message for Feishu and Lark webhook card header.
 type WebhookCardHeader struct {
 	Title WebhookCardHeaderTitle `json:"title"`
 }
 
-// WebhookCard is the API message for Feishu webhook card.
+// WebhookCard is the API message for Feishu and Lark webhook card.
 type WebhookCard struct {
 	Config       WebhookCardConfig       `json:"config"`
 	Header       WebhookCardHeader       `json:"header"`
 	I18nElements WebhookCardI18nElements `json:"i18n_elements"`
 }
 
-// Webhook is the API message for Feishu webhook.
+// Webhook is the API message for Feishu and Lark webhooks.
 type Webhook struct {
-	MessageType string          `json:"msg_type"`
-	Content     *WebhookContent `json:"content,omitempty"`
-	Card        *WebhookCard    `json:"card,omitempty"`
+	MessageType string       `json:"msg_type"`
+	Card        *WebhookCard `json:"card,omitempty"`
 }
 
 func init() {
-	webhook.Register(storepb.WebhookType_FEISHU, &feishuReceiver{})
+	webhook.Register(storepb.WebhookType_FEISHU, Feishu)
+	webhook.Register(storepb.WebhookType_LARK, Lark)
 }
 
-// feishuReceiver is the receiver for Feishu.
-type feishuReceiver struct {
-}
-
-func (*feishuReceiver) Post(context webhook.Context) error {
+// Post implements webhook.Receiver.
+func (p *Platform) Post(context webhook.Context) error {
 	if context.DirectMessage && len(context.MentionEndUsers) > 0 {
-		if postDirectMessage(context) {
+		if p.postDirectMessage(context) {
 			return nil
 		}
 	}
 	return postMessage(context)
 }
 
-func postDirectMessage(webhookCtx webhook.Context) bool {
-	feishu := getFeishuConfig(webhookCtx.IMSetting)
-	if feishu == nil {
+func (p *Platform) postDirectMessage(webhookCtx webhook.Context) bool {
+	id, secret, ok := p.appCredentials(webhookCtx.IMSetting)
+	if !ok {
 		return false
 	}
-	p := newProvider(feishu.AppId, feishu.AppSecret)
+	provider := p.newProvider(id, secret)
 
 	ctx := context.Background()
 
@@ -141,7 +116,7 @@ func postDirectMessage(webhookCtx webhook.Context) bool {
 			emails = append(emails, u.Email)
 		}
 
-		idByEmail, err := p.getIDByEmail(ctx, emails)
+		idByEmail, err := provider.getIDByEmail(ctx, emails)
 		if err != nil {
 			return errors.Wrapf(err, "failed to get id by email")
 		}
@@ -154,7 +129,7 @@ func postDirectMessage(webhookCtx webhook.Context) bool {
 			if !ok {
 				continue
 			}
-			err := p.sendMessage(ctx, id, getMessageCard(webhookCtx))
+			err := provider.sendMessage(ctx, id, getMessageCard(webhookCtx))
 			if err != nil {
 				err = errors.Wrapf(err, "failed to send message")
 				multierr.AppendInto(&errs, err)
@@ -163,7 +138,7 @@ func postDirectMessage(webhookCtx webhook.Context) bool {
 		}
 		return errs
 	}); err != nil {
-		slog.Warn("failed to send direct message to feishu user", log.BBError(err))
+		slog.Warn("failed to send direct message to "+strings.ToLower(p.webhookType.String())+" user", log.BBError(err))
 		return false
 	}
 

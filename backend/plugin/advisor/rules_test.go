@@ -116,7 +116,7 @@ func TestRules(t *testing.T) {
 			EnablePriorBackup:     true,
 			SessionUser:           tc.user,
 			NoAppendBuiltin:       true,
-			ListDatabaseNamesFunc: func(context.Context, string) ([]string, error) { return []string{tc.databases}, nil },
+			ListDatabaseNamesFunc: func(context.Context) ([]string, error) { return []string{tc.databases}, nil },
 		})
 		require.NoError(t, err)
 		var got []string

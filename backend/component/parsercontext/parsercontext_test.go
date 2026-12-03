@@ -14,7 +14,7 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func TestBuildGetLinkedDatabaseMetadataFunc(t *testing.T) {
+func TestCatalogLinkedDatabase(t *testing.T) {
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
 	db, s, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
@@ -77,8 +77,8 @@ func TestBuildGetLinkedDatabaseMetadataFunc(t *testing.T) {
 	_, err = s.UpsertDatabase(ctx, &store.DatabaseMessage{ProjectID: "project-a", InstanceID: "ora-unsynced", DatabaseName: "SECRET_SCHEMA", Metadata: &storepb.DatabaseMetadata{}})
 	require.NoError(t, err)
 
-	resolve := BuildGetLinkedDatabaseMetadataFunc(s, storepb.Engine_ORACLE)
-	require.Nil(t, BuildGetLinkedDatabaseMetadataFunc(s, storepb.Engine_POSTGRES))
+	resolve := Catalog(s, &store.InstanceMessage{ResourceID: "ora-a", Metadata: &storepb.Instance{Engine: storepb.Engine_ORACLE}}).GetLinkedDatabase
+	require.Nil(t, Catalog(s, &store.InstanceMessage{Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}).GetLinkedDatabase)
 
 	tests := []struct {
 		name         string
@@ -102,27 +102,25 @@ func TestBuildGetLinkedDatabaseMetadataFunc(t *testing.T) {
 		{"unknown link", "NOSUCHLINK", "", "", ""},
 	}
 	for _, tc := range tests {
-		instanceID, databaseName, meta, err := resolve(ctx, "ora-a", tc.link, tc.schema)
+		database, err := resolve(ctx, "ora-a", tc.link, tc.schema)
 		require.NoError(t, err, tc.name)
-		require.Equal(t, tc.wantInstance, instanceID, tc.name)
-		require.Equal(t, tc.wantDatabase, databaseName, tc.name)
 		if tc.wantInstance == "" {
-			require.Nil(t, meta, tc.name)
+			require.Nil(t, database, tc.name)
 			continue
 		}
-		require.NotNil(t, meta, tc.name)
-		require.NotNil(t, meta.GetSchemaMetadata("").GetTable("SECRET_T"), tc.name)
+		require.Equal(t, tc.wantInstance, database.Instance, tc.name)
+		require.Equal(t, tc.wantDatabase, database.Name, tc.name)
+		require.Equal(t, "SECRET_T", database.Metadata.Schemas[0].Tables[0].Name, tc.name)
 	}
 
 	// A second instance whose data source reaches the same listener and service makes the link ambiguous.
 	seedInstance("ora-a-twin", &storepb.DataSource{Id: "admin", Type: storepb.DataSourceType_ADMIN, Host: "LOCALHOST", Port: "1521", ServiceName: "freepdb1"}, "SECRET_SCHEMA")
-	instanceID, _, meta, err := resolve(ctx, "ora-a", "REMOTE", "")
+	database, err := resolve(ctx, "ora-a", "REMOTE", "")
 	require.NoError(t, err)
-	require.Empty(t, instanceID)
-	require.Nil(t, meta)
+	require.Nil(t, database)
 }
 
-func TestBuildGetDatabaseMetadataFunc(t *testing.T) {
+func TestCatalogDatabases(t *testing.T) {
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
 	db, s, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
@@ -149,17 +147,17 @@ func TestBuildGetDatabaseMetadataFunc(t *testing.T) {
 	}, nil, time.Now())
 	require.NoError(t, err)
 
-	get := BuildGetDatabaseMetadataFunc(s)
-
-	name, meta, err := get(ctx, "mssql", "synced")
+	catalog := Catalog(s, &store.InstanceMessage{ResourceID: "mssql"})
+	database, err := catalog.GetDatabase(ctx, "synced")
 	require.NoError(t, err)
-	require.Equal(t, "synced", name)
-	require.NotNil(t, meta.GetSchemaMetadata("dbo").GetTable("t"))
-
-	for _, database := range []string{"unsynced", "untracked"} {
-		name, meta, err := get(ctx, "mssql", database)
-		require.NoError(t, err, database)
-		require.Empty(t, name, database)
-		require.Nil(t, meta, database)
+	require.Equal(t, "synced", database.Name)
+	require.Equal(t, "t", database.Metadata.Schemas[0].Tables[0].Name)
+	for _, name := range []string{"unsynced", "untracked"} {
+		database, err := catalog.GetDatabase(ctx, name)
+		require.NoError(t, err, name)
+		require.Nil(t, database, name)
 	}
+	names, err := catalog.ListDatabaseNames(ctx)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"synced", "unsynced"}, names)
 }

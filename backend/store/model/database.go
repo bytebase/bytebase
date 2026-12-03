@@ -82,6 +82,9 @@ func NewDatabaseMetadata(
 }
 
 func (d *DatabaseMetadata) GetProto() *metadatapb.DatabaseSchemaMetadata {
+	if d == nil {
+		return nil
+	}
 	return d.proto
 }
 
@@ -120,10 +123,15 @@ func (d *DatabaseMetadata) GetSchemaMetadata(name string) *SchemaMetadata {
 }
 
 func (d *DatabaseMetadata) DatabaseName() string {
-	if d.proto == nil {
-		return ""
+	return d.GetProto().GetName()
+}
+
+// Omni is the database as omni reads it, nil when it is not synced.
+func (d *DatabaseMetadata) Omni() *omnianalysis.Database {
+	if d == nil {
+		return nil
 	}
-	return d.proto.Name
+	return &omnianalysis.Database{Name: d.DatabaseName(), Metadata: d.proto, ObjectCaseSensitive: d.isObjectCaseSensitive}
 }
 
 func (d *DatabaseMetadata) GetIsObjectCaseSensitive() bool {
@@ -160,11 +168,6 @@ func (s *SchemaMetadata) GetSequencesByOwnerTable(name string) []*metadatapb.Seq
 		}
 	}
 	return result
-}
-
-// GetProto gets the proto of SchemaMetadata.
-func (s *SchemaMetadata) GetProto() *metadatapb.SchemaMetadata {
-	return s.Proto()
 }
 
 // GetColumn gets the column by name.

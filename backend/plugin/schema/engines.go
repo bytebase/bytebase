@@ -1,23 +1,16 @@
 package schema
 
 import (
-	"slices"
-
 	"github.com/bytebase/omni/clickhouse/deparse"
 	crdbcatalog "github.com/bytebase/omni/cockroachdb/catalog"
-	mariadbanalysis "github.com/bytebase/omni/mariadb/analysis"
 	mariadbcatalog "github.com/bytebase/omni/mariadb/catalog"
 	metadatapb "github.com/bytebase/omni/metadata"
 	mssqlcatalog "github.com/bytebase/omni/mssql/catalog"
-	mysqlanalysis "github.com/bytebase/omni/mysql/analysis"
 	mysqlcatalog "github.com/bytebase/omni/mysql/catalog"
-	oceanbaseanalysis "github.com/bytebase/omni/oceanbase/analysis"
 	oceanbasecatalog "github.com/bytebase/omni/oceanbase/catalog"
 	oraclecatalog "github.com/bytebase/omni/oracle/catalog"
-	pganalysis "github.com/bytebase/omni/pg/analysis"
 	pgcatalog "github.com/bytebase/omni/pg/catalog"
 	redshiftcatalog "github.com/bytebase/omni/redshift/catalog"
-	tidbanalysis "github.com/bytebase/omni/tidb/analysis"
 	tidbcatalog "github.com/bytebase/omni/tidb/catalog"
 	trinodeparse "github.com/bytebase/omni/trino/deparse"
 
@@ -25,8 +18,8 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
-// capabilities holds the schema capabilities of one engine. A nil definition
-// is one the engine does not have.
+// capabilities holds the definitions of one engine. A nil definition is one the
+// engine does not have.
 type capabilities struct {
 	Database          func(GetDefinitionContext, *metadatapb.DatabaseSchemaMetadata) (string, error)
 	MultiFileDatabase func(*metadatapb.DatabaseSchemaMetadata) ([]File, error)
@@ -37,34 +30,12 @@ type capabilities struct {
 	Function          func(string, *metadatapb.FunctionMetadata) (string, error)
 	Procedure         func(string, *metadatapb.ProcedureMetadata) (string, error)
 	Sequence          func(string, *metadatapb.SequenceMetadata) (string, error)
-	// omni implements the engine's metadata, migration, SDL and walk-through
-	// capabilities.
-	omni any
 	// backupSchemas are the schemas holding Bytebase's backups, which
 	// migrations and SDL leave out.
 	backupSchemas []string
 }
 
-// withoutBackupSchema returns metadata without the backup schemas when ctx skips them.
-func (c capabilities) withoutBackupSchema(ctx GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) *metadatapb.DatabaseSchemaMetadata {
-	if !ctx.SkipBackupSchema || len(c.backupSchemas) == 0 {
-		return metadata
-	}
-	filtered := &metadatapb.DatabaseSchemaMetadata{
-		Extensions:          metadata.Extensions,
-		ForeignDataWrappers: metadata.ForeignDataWrappers,
-		ForeignServers:      metadata.ForeignServers,
-		EventTriggers:       metadata.EventTriggers,
-	}
-	for _, schema := range metadata.Schemas {
-		if !slices.Contains(c.backupSchemas, schema.Name) {
-			filtered.Schemas = append(filtered.Schemas, schema)
-		}
-	}
-	return filtered
-}
-
-// engines maps each engine to the schema capabilities omni gives it.
+// engines maps each engine to the definitions omni renders for it.
 var engines = map[storepb.Engine]capabilities{
 	storepb.Engine_POSTGRES: {
 		Database:          databaseDefinition(pgcatalog.DatabaseDefinition),
@@ -75,7 +46,6 @@ var engines = map[storepb.Engine]capabilities{
 		MaterializedView:  pgcatalog.MaterializedViewDefinition,
 		Function:          pgcatalog.FunctionDefinition,
 		Sequence:          pgcatalog.SequenceDefinition,
-		omni:              pganalysis.Engine,
 		backupSchemas:     []string{common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)},
 	},
 	storepb.Engine_COCKROACHDB: {
@@ -87,7 +57,6 @@ var engines = map[storepb.Engine]capabilities{
 		MaterializedView:  crdbcatalog.MaterializedViewDefinition,
 		Function:          crdbcatalog.FunctionDefinition,
 		Sequence:          crdbcatalog.SequenceDefinition,
-		omni:              crdbcatalog.Engine,
 	},
 	storepb.Engine_MYSQL: {
 		Database: databaseDefinition(mysqlcatalog.DatabaseDefinition),
@@ -98,7 +67,6 @@ var engines = map[storepb.Engine]capabilities{
 		View:              ignoreScope(mysqlcatalog.ViewDefinition),
 		Function:          ignoreScope(mysqlcatalog.FunctionDefinition),
 		Procedure:         ignoreScope(mysqlcatalog.ProcedureDefinition),
-		omni:              mysqlanalysis.Engine,
 	},
 	storepb.Engine_MARIADB: {
 		Database:  databaseDefinition(mariadbcatalog.DatabaseDefinition),
@@ -107,7 +75,6 @@ var engines = map[storepb.Engine]capabilities{
 		Function:  ignoreScope(mariadbcatalog.FunctionDefinition),
 		Procedure: ignoreScope(mariadbcatalog.ProcedureDefinition),
 		Sequence:  ignoreScope(mariadbcatalog.SequenceDefinition),
-		omni:      mariadbanalysis.Engine,
 	},
 	storepb.Engine_OCEANBASE: {
 		Database:  databaseDefinition(oceanbasecatalog.DatabaseDefinition),
@@ -115,7 +82,6 @@ var engines = map[storepb.Engine]capabilities{
 		View:      ignoreScope(oceanbasecatalog.ViewDefinition),
 		Function:  ignoreScope(oceanbasecatalog.FunctionDefinition),
 		Procedure: ignoreScope(oceanbasecatalog.ProcedureDefinition),
-		omni:      oceanbaseanalysis.Engine,
 	},
 	// TiDB has no SDL form, so its dump ignores SDLFormat.
 	storepb.Engine_TIDB: {
@@ -126,7 +92,6 @@ var engines = map[storepb.Engine]capabilities{
 		View:      ignoreScope(tidbcatalog.ViewDefinition),
 		Function:  ignoreScope(tidbcatalog.FunctionDefinition),
 		Procedure: ignoreScope(tidbcatalog.ProcedureDefinition),
-		omni:      tidbanalysis.Engine,
 	},
 	// Oracle schemas map 1:1 to database users, so Schema is left out, and
 	// sequences are not rendered on their own.
@@ -137,7 +102,6 @@ var engines = map[storepb.Engine]capabilities{
 		MaterializedView: oraclecatalog.GetMaterializedViewDefinition,
 		Function:         oraclecatalog.GetFunctionDefinition,
 		Procedure:        oraclecatalog.GetProcedureDefinition,
-		omni:             oraclecatalog.Engine,
 	},
 	// SQL Server's modules keep their stored text, with GO after each.
 	storepb.Engine_MSSQL: {
@@ -154,7 +118,6 @@ var engines = map[storepb.Engine]capabilities{
 		Procedure: func(_ string, procedure *metadatapb.ProcedureMetadata) (string, error) {
 			return procedure.GetDefinition() + "\n\nGO\n\n", nil
 		},
-		omni: mssqlcatalog.Engine,
 	},
 	storepb.Engine_REDSHIFT: {
 		Database: ignoreContext(redshiftcatalog.DatabaseDefinition),

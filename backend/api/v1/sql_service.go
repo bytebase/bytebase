@@ -315,8 +315,6 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 		if err := validateExplainStatements(instance, statement, request.GetQueryOption().GetExplainFormat()); err != nil {
 			return nil, err
 		}
-	}
-	if request.Explain {
 		if err := validateExplainFormat(instance.Metadata.GetEngine(), request.GetQueryOption().GetExplainFormat()); err != nil {
 			return nil, err
 		}
@@ -932,11 +930,9 @@ func buildQuerySpans(
 	spans, err := parserbase.GetQuerySpan(
 		ctx,
 		parserbase.GetQuerySpanContext{
-			InstanceID:                    instance.ResourceID,
-			GetDatabaseMetadataFunc:       parsercontext.BuildGetDatabaseMetadataFunc(stores),
-			ListDatabaseNamesFunc:         parsercontext.BuildListDatabaseNamesFunc(stores),
-			GetLinkedDatabaseMetadataFunc: parsercontext.BuildGetLinkedDatabaseMetadataFunc(stores, instance.Metadata.GetEngine()),
-			CaseSensitiveDatabaseNames:    store.IsDatabaseNameCaseSensitive(instance),
+			Instance:                   instance.ResourceID,
+			Catalog:                    parsercontext.Catalog(stores, instance),
+			CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
 		},
 		instance.Metadata.GetEngine(),
 		statements,
@@ -1260,12 +1256,7 @@ func doExport(
 	queryContext := buildExportQueryContext(queryRestriction, user.Email, request.Schema, request.GetContainer(), skipMasking)
 	queryContext.DataSourceType = dataSource.GetType()
 
-	// Split the statement for span analysis
-	statements, err := parserbase.SplitMultiSQL(instance.Metadata.GetEngine(), request.Statement)
-	if err != nil {
-		// Fall back to single statement for engines without splitter support
-		statements = []parserbase.Statement{{Text: request.Statement}}
-	}
+	statements := splitStatements(instance.Metadata.GetEngine(), request.Statement)
 
 	// queryRetry masks the results.
 	results, _, duration, queryErr := queryRetry(
@@ -1328,17 +1319,7 @@ func exportSQLWithContext(
 	result *v1pb.QueryResult,
 	request *v1pb.ExportRequest,
 ) error {
-	resourceList, err := export.GetResources(
-		ctx,
-		stores,
-		instance.Metadata.GetEngine(),
-		database.DatabaseName,
-		request.Statement,
-		instance,
-		parsercontext.BuildGetDatabaseMetadataFunc(stores),
-		parsercontext.BuildListDatabaseNamesFunc(stores),
-		parsercontext.BuildGetLinkedDatabaseMetadataFunc(stores, instance.Metadata.GetEngine()),
-	)
+	resourceList, err := export.GetResources(ctx, stores, instance, database.DatabaseName, request.Statement)
 	if err != nil {
 		return errors.Wrapf(err, "failed to extract resource list")
 	}
@@ -1631,15 +1612,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 				return err
 			}
 			if len(deniedResources) > 0 {
-				setPermissionDenied(ctx)
-				return &queryError{
-					err: connect.NewError(
-						connect.CodePermissionDenied,
-						errors.Errorf("permission denied to access resources: %v", deniedResources),
-					),
-					resources:  deniedResources,
-					permission: perm,
-				}
+				return deniedResourcesError(ctx, deniedResources, perm)
 			}
 			continue
 		}
@@ -1701,33 +1674,31 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 				return connect.NewError(connect.CodeInternal, errors.Errorf("failed to check access control for database: %q, error %v", column.Database, err))
 			}
 			if !ok {
-				resource, ok := attributes[common.CELAttributeResourceDatabase].(string)
-				if !ok {
-					resource = ""
+				resource := columnDatabaseFullName
+				if column.Schema != "" {
+					resource = fmt.Sprintf("%s/schemas/%s", resource, column.Schema)
 				}
-				if schema, ok := attributes[common.CELAttributeResourceSchemaName]; ok && schema != "" {
-					resource = fmt.Sprintf("%s/schemas/%s", resource, schema)
-				}
-				if table, ok := attributes[common.CELAttributeResourceTableName]; ok && table != "" {
-					resource = fmt.Sprintf("%s/tables/%s", resource, table)
+				if column.Table != "" {
+					resource = fmt.Sprintf("%s/tables/%s", resource, column.Table)
 				}
 				deniedResources = append(deniedResources, resource)
 			}
 		}
 		if len(deniedResources) > 0 {
-			setPermissionDenied(ctx)
-			return &queryError{
-				err: connect.NewError(
-					connect.CodePermissionDenied,
-					errors.Errorf("permission denied to access resources: %v", deniedResources),
-				),
-				resources:  deniedResources,
-				permission: perm,
-			}
+			return deniedResourcesError(ctx, deniedResources, perm)
 		}
 	}
 
 	return nil
+}
+
+func deniedResourcesError(ctx context.Context, resources []string, perm permission.Permission) error {
+	setPermissionDenied(ctx)
+	return &queryError{
+		err:        connect.NewError(connect.CodePermissionDenied, errors.Errorf("permission denied to access resources: %v", resources)),
+		resources:  resources,
+		permission: perm,
+	}
 }
 
 // checkExplainAccess requires bb.sql.explain on every database a plan of the
@@ -1768,15 +1739,7 @@ func (s *SQLService) checkExplainAccess(
 		return err
 	}
 	if len(deniedResources) > 0 {
-		setPermissionDenied(ctx)
-		return &queryError{
-			err: connect.NewError(
-				connect.CodePermissionDenied,
-				errors.Errorf("permission denied to access resources: %v", deniedResources),
-			),
-			resources:  deniedResources,
-			permission: permission.SQLExplain,
-		}
+		return deniedResourcesError(ctx, deniedResources, permission.SQLExplain)
 	}
 	return nil
 }
@@ -1994,8 +1957,7 @@ func (s *SQLService) resolveWriteTargets(
 		//nolint:nilerr // unparseable here → fall back to database-level check (already parsed once for the span)
 		return nil, nil
 	}
-	asts := parserbase.ExtractASTs(stmts)
-	if len(asts) == 0 {
+	if len(stmts) == 0 {
 		return nil, nil
 	}
 
@@ -2011,7 +1973,7 @@ func (s *SQLService) resolveWriteTargets(
 
 	targetSchema := schemaForWriteTargetResolution(engine, database.DatabaseName, requestSchema, dbMeta)
 	changeSummary, err := parserbase.ExtractChangedResources(
-		engine, database.DatabaseName, targetSchema, dbMeta, asts, statement,
+		engine, database.DatabaseName, targetSchema, dbMeta, stmts, statement,
 	)
 	if err != nil {
 		//nolint:nilerr // unsupported engine → fall back to database-level check
@@ -2021,9 +1983,9 @@ func (s *SQLService) resolveWriteTargets(
 }
 
 // writeTargetsFromChangeSummary returns the write targets changeSummary records. It returns
-// nil when there are none, or when the extractor skipped a statement, which may write any table.
+// nil when there are none.
 func writeTargetsFromChangeSummary(changeSummary *parserbase.ChangeSummary) []writeTargetResource {
-	if changeSummary == nil || changeSummary.ChangedResources == nil || changeSummary.SkippedStatements > 0 {
+	if changeSummary == nil || changeSummary.ChangedResources == nil {
 		return nil
 	}
 
@@ -2212,14 +2174,9 @@ func validateExplainStatements(instance *store.InstanceMessage, statement string
 	if !parserbase.HasExplainStatement(engine) {
 		return nil
 	}
-	statements, err := parserbase.SplitMultiSQL(engine, statement)
-	if err != nil {
-		// No splitter for this engine: validate the whole statement planned once.
-		// Execution goes through the same splitter, so a request that fails to split
-		// here fails there too rather than executing.
-		statements = []parserbase.Statement{{Text: statement}}
-	}
-	for _, stmt := range statements {
+	// Execution goes through the same splitter, so a request that fails to split
+	// here fails there too rather than executing.
+	for _, stmt := range splitStatements(engine, statement) {
 		if stmt.Empty {
 			continue
 		}

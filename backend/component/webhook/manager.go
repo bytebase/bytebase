@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
@@ -197,7 +196,6 @@ func (m *Manager) getWebhookContextFromEvent(ctx context.Context, e *Event, even
 
 	// Set actor information if available
 	if actor != nil {
-		webhookCtx.ActorID = 0 // We don't have ID in User struct
 		webhookCtx.ActorName = actor.Name
 		webhookCtx.ActorEmail = actor.Email
 	}
@@ -216,10 +214,7 @@ func (m *Manager) getWebhookContextFromEvent(ctx context.Context, e *Event, even
 			}
 		}
 		webhookCtx.Issue = &webhook.Issue{
-			ID:          issue.UID,
 			Name:        issue.Title,
-			Status:      issue.Status,
-			Type:        issue.Type,
 			Description: issue.Description,
 			Creator: webhook.Creator{
 				Name:  creatorName,
@@ -231,7 +226,6 @@ func (m *Manager) getWebhookContextFromEvent(ctx context.Context, e *Event, even
 	// Set rollout information if available
 	if rollout != nil {
 		webhookCtx.Rollout = &webhook.Rollout{
-			UID:   rollout.UID,
 			Title: rollout.Title,
 		}
 	}
@@ -251,7 +245,6 @@ func (m *Manager) postWebhookList(ctx context.Context, webhookCtx *webhook.Conte
 	for _, hook := range webhookList {
 		webhookCtx := *webhookCtx
 		webhookCtx.URL = hook.Payload.GetUrl()
-		webhookCtx.CreatedTS = time.Now().Unix()
 		webhookCtx.DirectMessage = hook.Payload.GetDirectMessage()
 		go func(webhookCtx *webhook.Context, hook *store.ProjectWebhookMessage) {
 			if err := webhook.Retry(ctx, func() error {

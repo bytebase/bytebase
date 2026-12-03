@@ -98,52 +98,14 @@ func TestSQLExport(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startProject(ctx, t)
 
-	pgContainer := sharedPgTarget(t)
-
-	pgInstanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "pgInstance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres", Password: "root-password", Id: "admin"}},
-		},
-	}))
-	a.NoError(err)
-	pgInstance := pgInstanceResp.Msg
+	instance := createPgInstance(ctx, t, ctl, "instance")
 
 	for _, tt := range tests {
-		instance := pgInstance
-		databaseOwner := "postgres"
-		err = ctl.createDatabase(ctx, ctl.project, instance, nil /* environment */, tt.databaseName, databaseOwner)
-		a.NoError(err)
-
 		instanceID, err := common.GetInstanceID(instance.Name)
 		a.NoError(err)
-
-		databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-			Name: fmt.Sprintf("%s/databases/%s", instance.Name, tt.databaseName),
-		}))
-		a.NoError(err)
-		database := databaseResp.Msg
-
-		sheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-			Parent: ctl.project.Name,
-			Sheet: &v1pb.Sheet{
-				Content: []byte(tt.prepareStatement),
-			},
-		}))
-		a.NoError(err)
-		sheet := sheetResp.Msg
-
-		a.NotNil(database.InstanceResource)
-		a.Equal(1, len(database.InstanceResource.DataSources))
+		database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, tt.databaseName)
 		dataSource := database.InstanceResource.DataSources[0]
-
-		err = ctl.changeDatabase(ctx, ctl.project, database, sheet, false)
-		a.NoError(err)
+		ctl.changeDatabase(ctx, t, ctl.project, database, tt.prepareStatement)
 
 		for _, exportTest := range tt.exportTests {
 			request := &v1pb.ExportRequest{

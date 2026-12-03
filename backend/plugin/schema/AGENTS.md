@@ -6,13 +6,13 @@ database metadata and DDL that Bytebase offers per engine. Follow
 
 ## Where the engine code lives
 
-`engines.go` maps each engine to the omni functions behind each capability:
-`GetDatabaseDefinition` and the per-object definitions (metadata to DDL),
-`GetDatabaseMetadata` (schema text to metadata), the metadata and SDL
-migrations, the SDL check and drop warnings, and the DDL walk-through. Every one runs
-in omni (`<engine>/catalog`, `<engine>/analysis`, `clickhouse/deparse`,
-`trino/deparse`), and their golden corpora and record process live beside those
-packages in omni.
+`engines.go` maps each engine to the omni functions behind `GetDatabaseDefinition`
+and the per-object definitions (metadata to DDL). `GetDatabaseMetadata` (schema
+text to metadata), the metadata and SDL migrations, the SDL check and drop
+warnings, and the DDL walk-through are omni contracts, looked up through
+`base.Capability`. Every one runs in omni (`<engine>/catalog`,
+`<engine>/analysis`, `clickhouse/deparse`, `trino/deparse`), and their golden
+corpora and record process live beside those packages in omni.
 
 What stays here is Bytebase's own decisions:
 

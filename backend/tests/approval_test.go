@@ -3,9 +3,9 @@ package tests
 import (
 	"context"
 	"fmt"
+	"path"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
@@ -21,131 +21,92 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-// TestDirectApprovalRuleMatching tests the new direct approval rule API
-// where rules are created via WorkspaceApprovalSetting without the risk layer.
-func TestDirectApprovalRuleMatching(t *testing.T) {
+// TestApprovalRuleMatching pins which workspace approval rule an issue gets its
+// approval template from.
+//
+//nolint:tparallel // Subtests rewrite one workspace's approval rules.
+func TestApprovalRuleMatching(t *testing.T) {
 	t.Parallel()
-	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startWorkspace(ctx, t)
+	ctl, ctx := startWorkspace(context.Background(), t)
+	instance := createPgInstance(ctx, t, ctl, "instance")
+	prodDatabase := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, uniqueDB("approval_prod")).Name
+	testEnvironment, err := ctl.getEnvironment(ctx, "test")
+	require.NoError(t, err)
+	testDatabase := dbTargetName(instance, uniqueDB("approval_test"))
+	require.NoError(t, ctl.createDatabase(ctx, ctl.project, instance, testEnvironment, path.Base(testDatabase), ""))
 
-	// Create instance in prod environment
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "Prod Instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
+	const (
+		changeDatabase = v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE
+		fallback       = v1pb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED
+		prod           = `resource.environment_id == "prod"`
+	)
+	project := fmt.Sprintf(`resource.project_id == "%s"`, path.Base(ctl.project.Name))
+
+	for _, tc := range []struct {
+		name   string
+		target string
+		rules  []*v1pb.WorkspaceApprovalSetting_Rule
+		want   string // the template's title, "" for no template
+	}{
+		{
+			name:   "a condition on the engine",
+			target: prodDatabase,
+			rules:  []*v1pb.WorkspaceApprovalSetting_Rule{approvalRule(changeDatabase, `resource.db_engine == "POSTGRES"`, "engine")},
+			want:   "engine",
 		},
-	}))
-	a.NoError(err)
-
-	// Create database
-	dbName := generateRandomString("db")
-	err = ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, dbName, "")
-	a.NoError(err)
-
-	// Create approval rule directly via WorkspaceApprovalSetting
-	// This tests the new direct approval rule API (without risk layer)
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
-		AllowMissing: true,
-		Setting: &v1pb.Setting{
-			Name: "settings/WORKSPACE_APPROVAL",
-			Value: &v1pb.SettingValue{
-				Value: &v1pb.SettingValue_WorkspaceApproval{
-					WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{
-						Rules: []*v1pb.WorkspaceApprovalSetting_Rule{
-							{
-								Source: v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE,
-								Condition: &expr.Expr{
-									Expression: `resource.db_engine == "POSTGRES"`, // Use db_engine to test CEL with variables
-								},
-								Template: &v1pb.ApprovalTemplate{
-									Title:       "Prod Change Database Approval",
-									Description: "Requires workspace owner approval for database changes in prod",
-									Flow: &v1pb.ApprovalFlow{
-										Roles: []string{"roles/workspaceOwner"},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
+		{
+			name:   "the first matching rule wins",
+			target: prodDatabase,
+			rules:  []*v1pb.WorkspaceApprovalSetting_Rule{approvalRule(changeDatabase, prod, "first"), approvalRule(changeDatabase, `true`, "catch-all")},
+			want:   "first",
 		},
-	}))
-	a.NoError(err, "Setting update should succeed")
-
-	// Create sheet with DDL statement
-	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte("CREATE TABLE approval_test (id INTEGER PRIMARY KEY);"),
+		{
+			name:   "no rule matches",
+			target: testDatabase,
+			rules:  []*v1pb.WorkspaceApprovalSetting_Rule{approvalRule(changeDatabase, prod, "prod only")},
 		},
-	}))
-	a.NoError(err)
-
-	// Create plan
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
-		Parent: ctl.project.Name,
-		Plan: &v1pb.Plan{
-			Title: "Test DDL Plan for Direct Approval",
-			Specs: []*v1pb.Plan_Spec{{
-				Id: uuid.NewString(),
-				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
-					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets: []string{fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, dbName)},
-						Sheet:   sheet.Msg.Name,
-					},
-				},
-			}},
+		{
+			name:   "the fallback applies when no source rule matches",
+			target: testDatabase,
+			rules:  []*v1pb.WorkspaceApprovalSetting_Rule{approvalRule(changeDatabase, prod, "prod only"), approvalRule(fallback, project, "fallback")},
+			want:   "fallback",
 		},
-	}))
-	a.NoError(err)
-
-	// Create issue - this triggers approval rule matching
-	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
-		Parent: ctl.project.Name,
-		Issue: &v1pb.Issue{
-			Title:       "Test Issue for Direct Approval Rule",
-			Type:        v1pb.Issue_DATABASE_CHANGE,
-			Description: "Testing direct approval rule matching",
-			Plan:        planResp.Msg.Name,
+		{
+			name:   "a source rule wins over a fallback listed before it",
+			target: prodDatabase,
+			rules:  []*v1pb.WorkspaceApprovalSetting_Rule{approvalRule(fallback, project, "fallback"), approvalRule(changeDatabase, prod, "source")},
+			want:   "source",
 		},
-	}))
-	a.NoError(err)
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := require.New(t)
+			writeWorkspaceApproval(ctx, t, ctl, &v1pb.WorkspaceApprovalSetting{Rules: tc.rules})
+			sheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("CREATE TABLE approval_test (id INTEGER PRIMARY KEY);"))
+			plan := createPlanWithSpecs(ctx, t, ctl, ctl.project, []taskSpec{{sheet, tc.target}})
+			issue := createIssueForPlan(ctx, t, ctl, ctl.project, plan, tc.name)
+			waitForApprovalFindingDone(ctx, t, ctl, issue)
 
-	// Wait for approval finding to complete
-	var issue *v1pb.Issue
-	for i := 0; i < 5; i++ {
-		if i > 0 {
-			time.Sleep(3 * time.Second)
-		}
-
-		issueGetResp, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{
-			Name: issueResp.Msg.Name,
-		}))
-		a.NoError(err)
-		issue = issueGetResp.Msg
-
-		if issue.ApprovalStatus != v1pb.ApprovalStatus_CHECKING {
-			break
-		}
+			got, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: issue.Name}))
+			a.NoError(err)
+			a.Equal(tc.want, got.Msg.GetApprovalTemplate().GetTitle())
+			if tc.want == "" {
+				a.Nil(got.Msg.ApprovalTemplate)
+				a.Contains([]v1pb.ApprovalStatus{v1pb.ApprovalStatus_APPROVED, v1pb.ApprovalStatus_SKIPPED}, got.Msg.ApprovalStatus)
+			}
+		})
 	}
+}
 
-	// Verify approval finding completed successfully
-	a.NotNil(issue)
-	a.NotEqual(v1pb.ApprovalStatus_CHECKING, issue.ApprovalStatus, "Approval finding should complete")
-
-	// Verify that the approval template was correctly assigned
-	// Note: The status may be SKIPPED/APPROVED if the user is a workspace owner
-	// who can self-approve, but the template should still be assigned
-	a.NotNil(issue.ApprovalTemplate, "Approval template should be assigned")
-	a.Equal("Prod Change Database Approval", issue.GetApprovalTemplate().GetTitle(), "Correct approval template should be applied")
+// approvalRule is a rule whose template a workspace owner approves.
+func approvalRule(source v1pb.WorkspaceApprovalSetting_Rule_Source, condition, title string) *v1pb.WorkspaceApprovalSetting_Rule {
+	return &v1pb.WorkspaceApprovalSetting_Rule{
+		Source:    source,
+		Condition: &expr.Expr{Expression: condition},
+		Template: &v1pb.ApprovalTemplate{
+			Title: title,
+			Flow:  &v1pb.ApprovalFlow{Roles: []string{"roles/workspaceOwner"}},
+		},
+	}
 }
 
 func TestApprovalFindingRerunsPlanCheckForStaleApprovalInputVersion(t *testing.T) {
@@ -154,79 +115,13 @@ func TestApprovalFindingRerunsPlanCheckForStaleApprovalInputVersion(t *testing.T
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "Approval Input Version Instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-
-	dbName := generateRandomString("db")
-	err = ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, dbName, "")
-	a.NoError(err)
-	databaseName := fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, dbName)
-
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
-		AllowMissing: true,
-		Setting: &v1pb.Setting{
-			Name: "settings/WORKSPACE_APPROVAL",
-			Value: &v1pb.SettingValue{
-				Value: &v1pb.SettingValue_WorkspaceApproval{
-					WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{
-						Rules: []*v1pb.WorkspaceApprovalSetting_Rule{
-							{
-								Source: v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE,
-								Condition: &expr.Expr{
-									Expression: `statement.text.contains("stale_approval_b")`,
-								},
-								Template: &v1pb.ApprovalTemplate{
-									Title: "Postgres change approval B",
-									Flow: &v1pb.ApprovalFlow{
-										Roles: []string{"roles/workspaceOwner"},
-									},
-								},
-							},
-							{
-								Source: v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE,
-								Condition: &expr.Expr{
-									Expression: `statement.text.contains("stale_approval_a")`,
-								},
-								Template: &v1pb.ApprovalTemplate{
-									Title: "Postgres change approval A",
-									Flow: &v1pb.ApprovalFlow{
-										Roles: []string{"roles/workspaceOwner"},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}))
-	a.NoError(err)
-
-	sheet1, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte("CREATE TABLE stale_approval_a (id INTEGER PRIMARY KEY);"),
-		},
-	}))
-	a.NoError(err)
-	sheet2, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte("CREATE TABLE stale_approval_b (id INTEGER PRIMARY KEY);"),
-		},
-	}))
-	a.NoError(err)
+	databaseName := ctl.createTestDatabase(ctx, t).Name
+	writeWorkspaceApproval(ctx, t, ctl, &v1pb.WorkspaceApprovalSetting{Rules: []*v1pb.WorkspaceApprovalSetting_Rule{
+		approvalRule(v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE, `statement.text.contains("stale_approval_b")`, "Postgres change approval B"),
+		approvalRule(v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE, `statement.text.contains("stale_approval_a")`, "Postgres change approval A"),
+	}})
+	sheet1 := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("CREATE TABLE stale_approval_a (id INTEGER PRIMARY KEY);"))
+	sheet2 := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("CREATE TABLE stale_approval_b (id INTEGER PRIMARY KEY);"))
 
 	specID := uuid.NewString()
 	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
@@ -238,7 +133,7 @@ func TestApprovalFindingRerunsPlanCheckForStaleApprovalInputVersion(t *testing.T
 				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 						Targets: []string{databaseName},
-						Sheet:   sheet1.Msg.Name,
+						Sheet:   sheet1,
 					},
 				},
 			}},
@@ -272,7 +167,7 @@ func TestApprovalFindingRerunsPlanCheckForStaleApprovalInputVersion(t *testing.T
 				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 						Targets: []string{databaseName},
-						Sheet:   sheet2.Msg.Name,
+						Sheet:   sheet2,
 					},
 				},
 			}},
@@ -365,23 +260,7 @@ func createStaleApprovalInputVersionIssue(ctx context.Context, t *testing.T, ctl
 	t.Helper()
 	project := ctl.createTestProject(ctx, t, suffix)
 
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "Stale Approval Instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	require.NoError(t, err)
-
-	dbName := generateRandomString("db")
-	require.NoError(t, ctl.createDatabase(ctx, project, instanceResp.Msg, nil, dbName, ""))
-	target := dbTargetName(instanceResp.Msg, dbName)
+	target := createPgDatabaseOn(ctx, t, ctl, project, createPgInstance(ctx, t, ctl, "instance"), uniqueDB("db")).Name
 
 	disableSelfApproval(ctx, t, ctl, project)
 	installWorkspaceApprovalRule(ctx, t, ctl, project, []string{"roles/projectOwner"})
@@ -430,11 +309,11 @@ func createStaleApprovalInputVersionIssue(ctx context.Context, t *testing.T, ctl
 	storeProject, err := stores.GetProjectByResourceID(ctx, projectID)
 	require.NoError(t, err)
 	require.NotNil(t, storeProject)
-	_, err = review.NewWorkflow(stores).UpdatePlanSpecs(ctx, review.UpdatePlanSpecsInput{
+	_, err = review.NewWorkflow(stores).UpdatePlan(ctx, review.UpdatePlanInput{
 		Workspace: storeProject.Workspace,
 		PlanUID:   plan.UID,
 		ProjectID: plan.ProjectID,
-		Specs:     proto.CloneOf(plan.Config).GetSpecs(),
+		Specs:     new(proto.CloneOf(plan.Config).GetSpecs()),
 	})
 	require.NoError(t, err)
 
@@ -477,270 +356,6 @@ func requireApprovalPayloadApproverCount(ctx context.Context, t *testing.T, stor
 	require.Len(t, issue.Payload.GetApproval().GetApprovers(), count)
 }
 
-// TestApprovalRuleFirstMatchWins tests that the first matching approval rule is applied
-// when multiple rules could potentially match.
-func TestApprovalRuleFirstMatchWins(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startWorkspace(ctx, t)
-
-	// Create instance in prod environment
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "Prod Instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-
-	// Create database
-	dbName := generateRandomString("db")
-	err = ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, dbName, "")
-	a.NoError(err)
-
-	// Create multiple approval rules - first one should match
-	// Rule 1: Specific condition (should match first)
-	// Rule 2: Catch-all condition (would also match, but shouldn't be used)
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
-		AllowMissing: true,
-		Setting: &v1pb.Setting{
-			Name: "settings/WORKSPACE_APPROVAL",
-			Value: &v1pb.SettingValue{
-				Value: &v1pb.SettingValue_WorkspaceApproval{
-					WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{
-						Rules: []*v1pb.WorkspaceApprovalSetting_Rule{
-							{
-								// Rule 1: Specific - prod environment
-								Source: v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE,
-								Condition: &expr.Expr{
-									Expression: `resource.environment_id == "prod"`,
-								},
-								Template: &v1pb.ApprovalTemplate{
-									Title: "Prod Change Database - First Rule",
-									Flow: &v1pb.ApprovalFlow{
-										Roles: []string{"roles/workspaceOwner"},
-									},
-								},
-							},
-							{
-								// Rule 2: Catch-all - matches everything
-								Source: v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE,
-								Condition: &expr.Expr{
-									Expression: `true`,
-								},
-								Template: &v1pb.ApprovalTemplate{
-									Title: "Catch-all Change Database - Second Rule",
-									Flow: &v1pb.ApprovalFlow{
-										Roles: []string{"roles/projectOwner", "roles/workspaceOwner"},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}))
-	a.NoError(err)
-
-	// Create sheet with DDL statement
-	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte("CREATE TABLE first_match_test (id INTEGER PRIMARY KEY);"),
-		},
-	}))
-	a.NoError(err)
-
-	// Create plan
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
-		Parent: ctl.project.Name,
-		Plan: &v1pb.Plan{
-			Title: "Test First Match Plan",
-			Specs: []*v1pb.Plan_Spec{{
-				Id: uuid.NewString(),
-				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
-					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets: []string{fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, dbName)},
-						Sheet:   sheet.Msg.Name,
-					},
-				},
-			}},
-		},
-	}))
-	a.NoError(err)
-
-	// Create issue
-	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
-		Parent: ctl.project.Name,
-		Issue: &v1pb.Issue{
-			Title:       "Test Issue for First Match Wins",
-			Type:        v1pb.Issue_DATABASE_CHANGE,
-			Description: "Testing first match wins behavior",
-			Plan:        planResp.Msg.Name,
-		},
-	}))
-	a.NoError(err)
-
-	// Wait for approval finding to complete
-	var issue *v1pb.Issue
-	for i := 0; i < 5; i++ {
-		if i > 0 {
-			time.Sleep(3 * time.Second)
-		}
-
-		issueGetResp, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{
-			Name: issueResp.Msg.Name,
-		}))
-		a.NoError(err)
-		issue = issueGetResp.Msg
-
-		if issue.ApprovalStatus != v1pb.ApprovalStatus_CHECKING {
-			break
-		}
-	}
-
-	// Verify approval finding completed
-	a.NotNil(issue)
-	a.NotEqual(v1pb.ApprovalStatus_CHECKING, issue.ApprovalStatus)
-
-	// Verify the first rule was applied (not the catch-all)
-	a.Equal("Prod Change Database - First Rule", issue.GetApprovalTemplate().GetTitle(), "First matching rule should be applied")
-}
-
-// TestApprovalRuleNoMatch tests that issues without matching approval rules
-// are automatically approved (no approval required).
-func TestApprovalRuleNoMatch(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startWorkspace(ctx, t)
-
-	// Create instance in test environment (not prod)
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "Test Instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/test"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-
-	// Create database
-	dbName := generateRandomString("db")
-	err = ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, dbName, "")
-	a.NoError(err)
-
-	// Create approval rule only for prod environment
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
-		AllowMissing: true,
-		Setting: &v1pb.Setting{
-			Name: "settings/WORKSPACE_APPROVAL",
-			Value: &v1pb.SettingValue{
-				Value: &v1pb.SettingValue_WorkspaceApproval{
-					WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{
-						Rules: []*v1pb.WorkspaceApprovalSetting_Rule{
-							{
-								Source: v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE,
-								Condition: &expr.Expr{
-									Expression: `resource.environment_id == "prod"`,
-								},
-								Template: &v1pb.ApprovalTemplate{
-									Title: "Prod Only Rule",
-									Flow: &v1pb.ApprovalFlow{
-										Roles: []string{"roles/workspaceOwner"},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}))
-	a.NoError(err)
-
-	// Create sheet with DDL statement
-	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte("CREATE TABLE no_match_test (id INTEGER PRIMARY KEY);"),
-		},
-	}))
-	a.NoError(err)
-
-	// Create plan targeting test environment (not prod)
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
-		Parent: ctl.project.Name,
-		Plan: &v1pb.Plan{
-			Title: "Test No Match Plan",
-			Specs: []*v1pb.Plan_Spec{{
-				Id: uuid.NewString(),
-				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
-					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets: []string{fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, dbName)},
-						Sheet:   sheet.Msg.Name,
-					},
-				},
-			}},
-		},
-	}))
-	a.NoError(err)
-
-	// Create issue
-	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
-		Parent: ctl.project.Name,
-		Issue: &v1pb.Issue{
-			Title:       "Test Issue No Matching Rule",
-			Type:        v1pb.Issue_DATABASE_CHANGE,
-			Description: "Testing no matching approval rule",
-			Plan:        planResp.Msg.Name,
-		},
-	}))
-	a.NoError(err)
-
-	// Wait for approval finding to complete
-	var issue *v1pb.Issue
-	for i := 0; i < 5; i++ {
-		if i > 0 {
-			time.Sleep(3 * time.Second)
-		}
-
-		issueGetResp, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{
-			Name: issueResp.Msg.Name,
-		}))
-		a.NoError(err)
-		issue = issueGetResp.Msg
-
-		if issue.ApprovalStatus != v1pb.ApprovalStatus_CHECKING {
-			break
-		}
-	}
-
-	// Verify approval finding completed
-	a.NotNil(issue)
-	a.NotEqual(v1pb.ApprovalStatus_CHECKING, issue.ApprovalStatus)
-
-	// Since no rule matches test environment, no approval template should be assigned
-	// and the issue should be auto-approved (or skipped)
-	a.Nil(issue.ApprovalTemplate, "No approval template should be assigned when no rule matches")
-	// Status should be APPROVED or SKIPPED (auto-approved)
-	a.True(issue.ApprovalStatus == v1pb.ApprovalStatus_APPROVED || issue.ApprovalStatus == v1pb.ApprovalStatus_SKIPPED,
-		"Issue should be auto-approved when no rule matches, got status: %v", issue.ApprovalStatus)
-}
-
 // TestFallbackRuleValidation tests that SOURCE_UNSPECIFIED rules
 // can only use resource.project_id in conditions.
 func TestFallbackRuleValidation(t *testing.T) {
@@ -749,323 +364,26 @@ func TestFallbackRuleValidation(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	// Test 1: Valid fallback rule with project_id should succeed
-	_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
-		AllowMissing: true,
-		Setting: &v1pb.Setting{
-			Name: "settings/WORKSPACE_APPROVAL",
-			Value: &v1pb.SettingValue{
-				Value: &v1pb.SettingValue_WorkspaceApproval{
-					WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{
-						Rules: []*v1pb.WorkspaceApprovalSetting_Rule{
-							{
-								Source: v1pb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED,
-								Condition: &expr.Expr{
-									Expression: `resource.project_id == "proj-123"`,
-								},
-								Template: &v1pb.ApprovalTemplate{
-									Title: "Valid Fallback Rule",
-									Flow:  &v1pb.ApprovalFlow{Roles: []string{"roles/workspaceOwner"}},
-								},
+	write := func(condition string) error {
+		_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+			AllowMissing: true,
+			Setting: &v1pb.Setting{
+				Name: "settings/WORKSPACE_APPROVAL",
+				Value: &v1pb.SettingValue{
+					Value: &v1pb.SettingValue_WorkspaceApproval{
+						WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{
+							Rules: []*v1pb.WorkspaceApprovalSetting_Rule{
+								approvalRule(v1pb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED, condition, "Fallback Rule"),
 							},
 						},
 					},
 				},
 			},
-		},
-	}))
-	a.NoError(err, "Fallback rule with project_id should be valid")
-
-	// Test 2: Invalid fallback rule with environment_id should fail
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
-		AllowMissing: true,
-		Setting: &v1pb.Setting{
-			Name: "settings/WORKSPACE_APPROVAL",
-			Value: &v1pb.SettingValue{
-				Value: &v1pb.SettingValue_WorkspaceApproval{
-					WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{
-						Rules: []*v1pb.WorkspaceApprovalSetting_Rule{
-							{
-								Source: v1pb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED,
-								Condition: &expr.Expr{
-									Expression: `resource.environment_id == "prod"`,
-								},
-								Template: &v1pb.ApprovalTemplate{
-									Title: "Invalid Fallback Rule",
-									Flow:  &v1pb.ApprovalFlow{Roles: []string{"roles/workspaceOwner"}},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}))
-	a.Error(err, "Fallback rule with environment_id should be rejected")
-	a.Contains(err.Error(), "fallback rules can only use resource.project_id")
-}
-
-// TestFallbackRuleMatchesWhenSourceSpecificDoesNot tests that
-// SOURCE_UNSPECIFIED rules are used as fallback when no source-specific rules match.
-func TestFallbackRuleMatchesWhenSourceSpecificDoesNot(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startWorkspace(ctx, t)
-
-	// Create instance in TEST environment (not prod)
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "Test Instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/test"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-
-	// Create database
-	dbName := generateRandomString("db")
-	err = ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, dbName, "")
-	a.NoError(err)
-
-	// Create rules:
-	// 1. Source-specific rule for prod only (won't match test environment)
-	// 2. Fallback rule for this project (should match)
-	projectID := strings.TrimPrefix(ctl.project.Name, "projects/")
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
-		AllowMissing: true,
-		Setting: &v1pb.Setting{
-			Name: "settings/WORKSPACE_APPROVAL",
-			Value: &v1pb.SettingValue{
-				Value: &v1pb.SettingValue_WorkspaceApproval{
-					WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{
-						Rules: []*v1pb.WorkspaceApprovalSetting_Rule{
-							{
-								// Source-specific: only matches prod
-								Source: v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE,
-								Condition: &expr.Expr{
-									Expression: `resource.environment_id == "prod"`,
-								},
-								Template: &v1pb.ApprovalTemplate{
-									Title: "Prod Only Rule",
-									Flow:  &v1pb.ApprovalFlow{Roles: []string{"roles/workspaceOwner"}},
-								},
-							},
-							{
-								// Fallback: matches this project
-								Source: v1pb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED,
-								Condition: &expr.Expr{
-									Expression: fmt.Sprintf(`resource.project_id == "%s"`, projectID),
-								},
-								Template: &v1pb.ApprovalTemplate{
-									Title: "Fallback Rule",
-									Flow:  &v1pb.ApprovalFlow{Roles: []string{"roles/projectOwner"}},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}))
-	a.NoError(err)
-
-	// Create sheet with DDL statement
-	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte("CREATE TABLE fallback_test (id INTEGER PRIMARY KEY);"),
-		},
-	}))
-	a.NoError(err)
-
-	// Create plan targeting test environment
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
-		Parent: ctl.project.Name,
-		Plan: &v1pb.Plan{
-			Title: "Test Fallback Plan",
-			Specs: []*v1pb.Plan_Spec{{
-				Id: uuid.NewString(),
-				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
-					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets: []string{fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, dbName)},
-						Sheet:   sheet.Msg.Name,
-					},
-				},
-			}},
-		},
-	}))
-	a.NoError(err)
-
-	// Create issue
-	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
-		Parent: ctl.project.Name,
-		Issue: &v1pb.Issue{
-			Title:       "Test Issue for Fallback Rule",
-			Type:        v1pb.Issue_DATABASE_CHANGE,
-			Description: "Testing fallback rule matching",
-			Plan:        planResp.Msg.Name,
-		},
-	}))
-	a.NoError(err)
-
-	// Wait for approval finding to complete
-	var issue *v1pb.Issue
-	for i := 0; i < 5; i++ {
-		if i > 0 {
-			time.Sleep(3 * time.Second)
-		}
-		issueGetResp, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{
-			Name: issueResp.Msg.Name,
 		}))
-		a.NoError(err)
-		issue = issueGetResp.Msg
-		if issue.ApprovalStatus != v1pb.ApprovalStatus_CHECKING {
-			break
-		}
+		return err
 	}
-
-	// Verify fallback rule was applied
-	a.NotNil(issue)
-	a.NotEqual(v1pb.ApprovalStatus_CHECKING, issue.ApprovalStatus)
-	a.NotNil(issue.ApprovalTemplate, "Fallback approval template should be assigned")
-	a.Equal("Fallback Rule", issue.GetApprovalTemplate().GetTitle(), "Fallback rule should be applied")
-}
-
-// TestSourceSpecificRuleTakesPriorityOverFallback verifies that
-// source-specific rules are always tried before fallback rules.
-func TestSourceSpecificRuleTakesPriorityOverFallback(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startWorkspace(ctx, t)
-
-	// Create instance in prod environment
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "Prod Instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-
-	// Create database
-	dbName := generateRandomString("db")
-	err = ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, dbName, "")
-	a.NoError(err)
-
-	// Create rules with fallback FIRST in the list, but source-specific should still win
-	projectID := strings.TrimPrefix(ctl.project.Name, "projects/")
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
-		AllowMissing: true,
-		Setting: &v1pb.Setting{
-			Name: "settings/WORKSPACE_APPROVAL",
-			Value: &v1pb.SettingValue{
-				Value: &v1pb.SettingValue_WorkspaceApproval{
-					WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{
-						Rules: []*v1pb.WorkspaceApprovalSetting_Rule{
-							{
-								// Fallback rule FIRST in list
-								Source: v1pb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED,
-								Condition: &expr.Expr{
-									Expression: fmt.Sprintf(`resource.project_id == "%s"`, projectID),
-								},
-								Template: &v1pb.ApprovalTemplate{
-									Title: "Fallback Rule (should NOT be used)",
-									Flow:  &v1pb.ApprovalFlow{Roles: []string{"roles/projectOwner"}},
-								},
-							},
-							{
-								// Source-specific rule SECOND in list
-								Source: v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE,
-								Condition: &expr.Expr{
-									Expression: `resource.environment_id == "prod"`,
-								},
-								Template: &v1pb.ApprovalTemplate{
-									Title: "Source Specific Rule (should be used)",
-									Flow:  &v1pb.ApprovalFlow{Roles: []string{"roles/workspaceOwner"}},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}))
-	a.NoError(err)
-
-	// Create sheet with DDL statement
-	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte("CREATE TABLE priority_test (id INTEGER PRIMARY KEY);"),
-		},
-	}))
-	a.NoError(err)
-
-	// Create plan
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
-		Parent: ctl.project.Name,
-		Plan: &v1pb.Plan{
-			Title: "Test Priority Plan",
-			Specs: []*v1pb.Plan_Spec{{
-				Id: uuid.NewString(),
-				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
-					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets: []string{fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, dbName)},
-						Sheet:   sheet.Msg.Name,
-					},
-				},
-			}},
-		},
-	}))
-	a.NoError(err)
-
-	// Create issue
-	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
-		Parent: ctl.project.Name,
-		Issue: &v1pb.Issue{
-			Title:       "Test Issue for Priority",
-			Type:        v1pb.Issue_DATABASE_CHANGE,
-			Description: "Testing source-specific priority over fallback",
-			Plan:        planResp.Msg.Name,
-		},
-	}))
-	a.NoError(err)
-
-	// Wait for approval finding to complete
-	var issue *v1pb.Issue
-	for i := 0; i < 5; i++ {
-		if i > 0 {
-			time.Sleep(3 * time.Second)
-		}
-		issueGetResp, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{
-			Name: issueResp.Msg.Name,
-		}))
-		a.NoError(err)
-		issue = issueGetResp.Msg
-		if issue.ApprovalStatus != v1pb.ApprovalStatus_CHECKING {
-			break
-		}
-	}
-
-	// Verify source-specific rule was applied, NOT the fallback
-	a.NotNil(issue)
-	a.NotEqual(v1pb.ApprovalStatus_CHECKING, issue.ApprovalStatus)
-	a.NotNil(issue.ApprovalTemplate)
-	a.Equal("Source Specific Rule (should be used)", issue.GetApprovalTemplate().GetTitle(),
-		"Source-specific rule should take priority over fallback even when fallback is first in list")
+	a.NoError(write(`resource.project_id == "proj-123"`))
+	a.ErrorContains(write(`resource.environment_id == "prod"`), "fallback rules can only use resource.project_id")
 }
 
 // TestSelfApprovalBlocked tests that when a project has allowSelfApproval disabled,
@@ -1076,135 +394,21 @@ func TestSelfApprovalBlocked(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	// Create a dedicated project (initially with self-approval enabled for database creation)
-	projectID := generateRandomString("self-approval-test")
-	projectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Name:              fmt.Sprintf("projects/%s", projectID),
-			Title:             projectID,
-			AllowSelfApproval: true,
-		},
-		ProjectId: projectID,
-	}))
-	a.NoError(err)
-	project := projectResp.Msg
-
-	// Create instance
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "Prod Instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-
-	// Create database in the dedicated project
-	dbName := generateRandomString("db")
-	err = ctl.createDatabase(ctx, project, instanceResp.Msg, nil, dbName, "")
-	a.NoError(err)
-
-	// Now disable self-approval for the test
-	_, err = ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
-		Project: &v1pb.Project{
-			Name:              project.Name,
-			AllowSelfApproval: false,
-		},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_self_approval"}},
-	}))
-	a.NoError(err)
-
-	// Create approval rule requiring projectOwner for this project
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
-		AllowMissing: true,
-		Setting: &v1pb.Setting{
-			Name: "settings/WORKSPACE_APPROVAL",
-			Value: &v1pb.SettingValue{
-				Value: &v1pb.SettingValue_WorkspaceApproval{
-					WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{
-						Rules: []*v1pb.WorkspaceApprovalSetting_Rule{
-							{
-								Source: v1pb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED,
-								Condition: &expr.Expr{
-									Expression: fmt.Sprintf(`resource.project_id == "%s"`, projectID),
-								},
-								Template: &v1pb.ApprovalTemplate{
-									Title: "Project Owner Approval",
-									Flow: &v1pb.ApprovalFlow{
-										Roles: []string{"roles/projectOwner"},
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}))
-	a.NoError(err)
+	project := ctl.createTestProject(ctx, t, "self-approval-test")
+	instance := createPgInstance(ctx, t, ctl, "instance")
+	database := createPgDatabaseOn(ctx, t, ctl, project, instance, uniqueDB("self_approval"))
+	disableSelfApproval(ctx, t, ctl, project)
+	clearWorkspaceApprovalRules(ctx, t, ctl)
+	installWorkspaceApprovalRule(ctx, t, ctl, project, []string{"roles/projectOwner"})
 
 	// demo@example.com creates the issue (already has projectOwner role as project creator)
-	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte("CREATE TABLE self_approval_test (id INTEGER PRIMARY KEY);"),
-		},
-	}))
-	a.NoError(err)
-
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
-		Parent: project.Name,
-		Plan: &v1pb.Plan{
-			Title: "Self Approval Test Plan",
-			Specs: []*v1pb.Plan_Spec{{
-				Id: uuid.NewString(),
-				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
-					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets: []string{fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, dbName)},
-						Sheet:   sheet.Msg.Name,
-					},
-				},
-			}},
-		},
-	}))
-	a.NoError(err)
-
-	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
-		Parent: project.Name,
-		Issue: &v1pb.Issue{
-			Title:       "Self Approval Test Issue",
-			Type:        v1pb.Issue_DATABASE_CHANGE,
-			Description: "Testing self-approval is blocked",
-			Plan:        planResp.Msg.Name,
-		},
-	}))
-	a.NoError(err)
-
-	// Wait for approval finding to complete
-	var issue *v1pb.Issue
-	for i := 0; i < 5; i++ {
-		if i > 0 {
-			time.Sleep(3 * time.Second)
-		}
-		issueGetResp, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{
-			Name: issueResp.Msg.Name,
-		}))
-		a.NoError(err)
-		issue = issueGetResp.Msg
-		if issue.ApprovalStatus != v1pb.ApprovalStatus_CHECKING {
-			break
-		}
-	}
-	a.NotNil(issue)
-	a.Equal(v1pb.ApprovalStatus_PENDING, issue.ApprovalStatus)
+	sheet := createSheetWithContent(ctx, t, ctl, project, []byte("CREATE TABLE self_approval_test (id INTEGER PRIMARY KEY);"))
+	plan := createPlanWithSpecs(ctx, t, ctl, project, []taskSpec{{sheet, database.Name}})
+	issue := createIssueForPlan(ctx, t, ctl, project, plan, "self approval")
+	waitForIssuePending(ctx, t, ctl, issue)
 
 	// Try to approve as creator (should fail due to self-approval restriction)
-	_, err = ctl.issueServiceClient.ApproveIssue(ctx, connect.NewRequest(&v1pb.ApproveIssueRequest{
+	_, err := ctl.issueServiceClient.ApproveIssue(ctx, connect.NewRequest(&v1pb.ApproveIssueRequest{
 		Name: issue.Name,
 	}))
 	a.Error(err, "Self-approval should be blocked")
@@ -1217,53 +421,9 @@ func TestSelfApprovalBlocked(t *testing.T) {
 	a.Error(err, "Self-reject should be blocked")
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
 
-	// Create another project owner who can approve
-	approverEmail := fmt.Sprintf("approver-%s@example.com", projectID)
-	approverPassword := "1024bytebase"
-	newUser, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
-		User: &v1pb.User{
-			Email:    approverEmail,
-			Password: approverPassword,
-			Title:    "Approver",
-		},
-	}))
-	a.NoError(err)
-
-	// Add to workspace IAM so the user can login.
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, newUser.Msg.Workspace, fmt.Sprintf("user:%s", approverEmail), "roles/workspaceMember")
-	a.NoError(err)
-
-	// Grant approver projectOwner role via project IAM
-	approverPolicyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
-		Resource: project.Name,
-	}))
-	a.NoError(err)
-	approverPolicy := approverPolicyResp.Msg
-	approverPolicy.Bindings = append(approverPolicy.Bindings, &v1pb.Binding{
-		Role:    "roles/projectOwner",
-		Members: []string{fmt.Sprintf("user:%s", approverEmail)},
-	})
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
-		Resource: project.Name,
-		Policy:   approverPolicy,
-	}))
-	a.NoError(err)
-
-	// Login as approver
-	loginResp, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
-		Email:    approverEmail,
-		Password: approverPassword,
-	}))
-	a.NoError(err)
-	ctl.authInterceptor.token = loginResp.Msg.Token
-
-	// Approve as different user (should succeed)
-	_, err = ctl.issueServiceClient.ApproveIssue(ctx, connect.NewRequest(&v1pb.ApproveIssueRequest{
-		Name: issue.Name,
-	}))
-	a.NoError(err, "Approval by different user should succeed")
-
-	// Verify the issue is now approved
+	// Another project owner can approve.
+	approver := provisionApprover(ctx, t, ctl, project, "self-approval", "roles/projectOwner")
+	approveIssueAs(ctx, t, ctl, issue, approver)
 	issueGetResp, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{
 		Name: issue.Name,
 	}))

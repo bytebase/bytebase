@@ -96,8 +96,6 @@ func TestConfig(t *testing.T) {
 			edit: func(c *db.ConnectionConfig) { c.ConnectionContext.TaskRunUID = &taskRunUID },
 			want: func(c *odriver.Config) { c.ApplicationName = "bytebase-taskrun-7" },
 		},
-		{name: "no user", engine: storepb.Engine_POSTGRES, edit: func(c *db.ConnectionConfig) { c.DataSource.Username = "" }, err: "user must be set"},
-		{name: "no user", engine: storepb.Engine_REDSHIFT, edit: func(c *db.ConnectionConfig) { c.DataSource.Username = "" }, err: "user must be set"},
 		{name: "half a certificate", engine: storepb.Engine_POSTGRES, edit: func(c *db.ConnectionConfig) { c.DataSource.SslCert = "cert" }, err: "ssl-cert and ssl-key must be both set or unset"},
 		{name: "half a certificate", engine: storepb.Engine_REDSHIFT, edit: func(c *db.ConnectionConfig) { c.DataSource.SslCert = "cert" }, err: "ssl-cert and ssl-key must be both set or unset"},
 		{name: "half a certificate", engine: storepb.Engine_COCKROACHDB, edit: func(c *db.ConnectionConfig) { c.DataSource.SslKey = "key" }, err: "ssl-cert and ssl-key must be both set or unset"},

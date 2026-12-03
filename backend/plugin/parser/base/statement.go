@@ -10,39 +10,22 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
-// NodeAST wraps an engine's AST node with its original SQL text and 1-based
-// start position.
-type NodeAST struct {
-	Node          any
-	Text          string
-	StartPosition *storepb.Position
-}
-
-// AST is a parsed statement's wrapped node.
-type AST = *NodeAST
-
-// ExtractNode unwraps the engine's AST node. It reports false for the nil node
-// of a statement an engine's parse tolerates without parsing.
-func ExtractNode[N any](a AST) (N, bool) {
-	if a == nil {
-		var zero N
-		return zero, false
-	}
-	node, ok := a.Node.(N)
-	return node, ok
-}
-
-// OmniParsedStatements converts parsed ASTs into the statements an omni engine reads.
-func OmniParsedStatements(asts []AST) []omnianalysis.ParsedStatement {
-	statements := make([]omnianalysis.ParsedStatement, 0, len(asts))
-	for _, a := range asts {
-		statements = append(statements, omnianalysis.ParsedStatement{Statement: omnianalysis.Statement{Text: a.Text}, Node: a.Node})
+// OmniParsedStatements converts parsed statements into the ones an omni engine reads.
+func OmniParsedStatements(parsed []ParsedStatement) []omnianalysis.ParsedStatement {
+	statements := make([]omnianalysis.ParsedStatement, 0, len(parsed))
+	for _, p := range parsed {
+		statements = append(statements, omnianalysis.ParsedStatement{Statement: omnianalysis.Statement{Text: p.Text}, Node: p.Node})
 	}
 	return statements
 }
 
 // SyntaxError is a statement the engine rejects, positioned in the script.
 type SyntaxError = omnianalysis.SyntaxError
+
+// StorePosition is an omni position as Bytebase stores and reports it.
+func StorePosition(p omnianalysis.Position) *storepb.Position {
+	return &storepb.Position{Line: int32(p.Line), Column: int32(p.Column)}
+}
 
 // Statement is the result of splitting SQL (text + positions, no AST).
 type Statement struct {
@@ -63,15 +46,6 @@ type Statement struct {
 	Range *storepb.Range
 }
 
-// BaseLine returns the 0-based line number of the first line of the SQL.
-// This is derived from Start.Line - 1 and is used for advisor code compatibility.
-func (s *Statement) BaseLine() int {
-	if s.Start == nil {
-		return 0
-	}
-	return int(s.Start.Line) - 1
-}
-
 // newStatement is the omni statement s of sql.
 func newStatement(sql string, positions *omnianalysis.Positions, s omnianalysis.Statement) Statement {
 	return Statement{
@@ -83,26 +57,16 @@ func newStatement(sql string, positions *omnianalysis.Positions, s omnianalysis.
 	}
 }
 
-// ParsedStatement is the result of parsing SQL. An empty statement has no AST.
+// ParsedStatement is a statement and its engine's AST node, which is nil for
+// one the engine's parse tolerates without parsing.
 type ParsedStatement struct {
 	Statement
-	AST AST
-}
-
-// ExtractASTs returns the statements' non-nil ASTs, nil when there are none.
-func ExtractASTs(stmts []ParsedStatement) []AST {
-	var asts []AST
-	for _, stmt := range stmts {
-		if stmt.AST != nil {
-			asts = append(asts, stmt.AST)
-		}
-	}
-	return asts
+	Node any
 }
 
 // SplitMultiSQL splits statement into a slice of the single SQL.
 func SplitMultiSQL(engine storepb.Engine, statement string) ([]Statement, error) {
-	if splitter, ok := capability[omnianalysis.StrictSplitter](engine); ok {
+	if splitter, ok := Capability[omnianalysis.StrictSplitter](engine); ok {
 		statements, err := splitter.SplitStrict(statement)
 		if err != nil {
 			return nil, err
@@ -114,7 +78,7 @@ func SplitMultiSQL(engine storepb.Engine, statement string) ([]Statement, error)
 		}
 		return omniStatements(statement, statements), nil
 	}
-	if splitter, ok := capability[omnianalysis.Splitter](engine); ok {
+	if splitter, ok := Capability[omnianalysis.Splitter](engine); ok {
 		return omniStatements(statement, splitter.Split(statement)), nil
 	}
 	return nil, unsupported(engine)
@@ -132,38 +96,36 @@ func omniStatements(script string, statements []omnianalysis.Statement) []Statem
 	return result
 }
 
-// ParseStatements parses the SQL statement and returns ParsedStatement objects with both text and AST.
+// ParseStatements parses the script and returns its non-empty statements.
 func ParseStatements(engine storepb.Engine, statement string) ([]ParsedStatement, error) {
-	parser, ok := capability[omnianalysis.Parser](engine)
+	parser, ok := Capability[omnianalysis.Parser](engine)
 	if !ok {
 		return nil, errors.Errorf("engine %s is not supported for ParseStatements", engine)
 	}
 	parsed, err := parser.Parse(statement)
-	if err != nil || parsed == nil {
+	if err != nil {
 		return nil, err
 	}
 	positions := omnianalysis.NewPositions(statement)
-	result := make([]ParsedStatement, 0, len(parsed))
+	var result []ParsedStatement
 	for _, p := range parsed {
-		ps := ParsedStatement{Statement: newStatement(statement, positions, p.Statement)}
 		if !p.Empty {
-			ps.AST = &NodeAST{Node: p.Node, Text: ps.Text, StartPosition: ps.Start}
+			result = append(result, ParsedStatement{Statement: newStatement(statement, positions, p.Statement), Node: p.Node})
 		}
-		result = append(result, ps)
 	}
 	return result, nil
 }
 
-// GetStatementTypes returns each type of the statements in the ASTs once, in
-// the order it first appears. A statement the engine does not name is
+// GetStatementTypes returns each type of the statements once, in the order it
+// first appears. A statement the engine does not name is
 // STATEMENT_TYPE_UNSPECIFIED, so it fails closed.
-func GetStatementTypes(engine storepb.Engine, asts []AST) ([]storepb.StatementType, error) {
-	classifier, ok := capability[omnianalysis.StatementClassifier](engine)
+func GetStatementTypes(engine storepb.Engine, statements []ParsedStatement) ([]storepb.StatementType, error) {
+	classifier, ok := Capability[omnianalysis.StatementClassifier](engine)
 	if !ok {
 		return nil, unsupported(engine)
 	}
 	var types []storepb.StatementType
-	for _, statement := range OmniParsedStatements(asts) {
+	for _, statement := range OmniParsedStatements(statements) {
 		for _, t := range classifier.StatementTypes(statement) {
 			// omni names its statement types after storepb's.
 			statementType := storepb.StatementType(storepb.StatementType_value[t.String()])

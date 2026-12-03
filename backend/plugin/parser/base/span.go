@@ -3,7 +3,6 @@ package base
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
 	cosmosanalysis "github.com/bytebase/omni/cosmosdb/analysis"
@@ -13,7 +12,6 @@ import (
 	mongoanalysis "github.com/bytebase/omni/mongo/analysis"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 // QueryType is the permission class of a query.
@@ -70,42 +68,12 @@ type QuerySpanResult = omnianalysis.QuerySpanResult
 // ColumnResource is the resource key for a column, or a whole table when Column is empty.
 type ColumnResource = omnianalysis.ColumnResource
 
-type GetQuerySpanContext struct {
-	InstanceID                    string
-	GetDatabaseMetadataFunc       GetDatabaseMetadataFunc
-	ListDatabaseNamesFunc         ListDatabaseNamesFunc
-	GetLinkedDatabaseMetadataFunc GetLinkedDatabaseMetadataFunc
-	// CaseSensitiveDatabaseNames matches database names as written even when
-	// the span ignores case.
-	CaseSensitiveDatabaseNames bool
-}
+// GetQuerySpanContext is the session query spans are resolved in. GetQuerySpan
+// sets its default database, schema and case rule.
+type GetQuerySpanContext = omnianalysis.QuerySpanRequest
 
-// GetDatabaseMetadataFunc is the function to get database metadata.
-// It may return nil metadata and a nil error when Bytebase has not synced the
-// database's schema, as in the window after an instance is added; callers must
-// check for nil before use.
-type GetDatabaseMetadataFunc func(context.Context, string, string) (string, *model.DatabaseMetadata, error)
-
-// ListDatabaseNamesFunc is the function to list database names.
-type ListDatabaseNamesFunc func(context.Context, string) ([]string, error)
-
-type GetLinkedDatabaseMetadataFunc func(context.Context, string, string, string) (string, string, *model.DatabaseMetadata, error)
-
-// SchemaResource is the resource of the schema.
-type SchemaResource struct {
-	Database string
-	Schema   string
-	Table    string
-
-	// LinkedServer is the remote reference as the statement wrote it: an MSSQL linked server or
-	// an Oracle database link. Empty for a table on the connected server.
-	LinkedServer string
-}
-
-// String implements fmt.Stringer interface.
-func (r SchemaResource) String() string {
-	return fmt.Sprintf("%s.%s.%s", r.Database, r.Schema, r.Table)
-}
+// SchemaResource is a ColumnResource that names a whole table.
+type SchemaResource = omnianalysis.ColumnResource
 
 // GetQuerySpan gets the span of a query from pre-split statements.
 // The interface will return the query spans with non-critical errors, or return an error if the query is invalid.
@@ -131,7 +99,7 @@ func GetQuerySpan(ctx context.Context, gCtx GetQuerySpanContext, engine storepb.
 		}
 		return results, nil
 	}
-	resolver, ok := capability[omnianalysis.QuerySpanResolver](engine)
+	resolver, ok := Capability[omnianalysis.QuerySpanResolver](engine)
 	if !ok {
 		return nil, nil
 	}
@@ -143,14 +111,23 @@ func GetQuerySpan(ctx context.Context, gCtx GetQuerySpanContext, engine storepb.
 		}
 		omniStatements = append(omniStatements, omnianalysis.QuerySpanStatement{Text: stmt.Text, Start: start})
 	}
-	spans, err := resolver.QuerySpans(ctx, omnianalysis.QuerySpanRequest{
-		Instance:                   gCtx.InstanceID,
-		DefaultDatabase:            database,
-		DefaultSchema:              schema,
-		IgnoreCaseSensitive:        ignoreCaseSensitive,
-		CaseSensitiveDatabaseNames: gCtx.CaseSensitiveDatabaseNames,
-		Catalog:                    omniSpanCatalog(gCtx),
-	}, omniStatements)
+	gCtx.DefaultDatabase, gCtx.DefaultSchema, gCtx.IgnoreCaseSensitive = database, schema, ignoreCaseSensitive
+	if get := gCtx.Catalog.GetDatabase; get != nil {
+		// Each database is read once per script.
+		databases := map[string]*omnianalysis.Database{}
+		gCtx.Catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
+			if database, ok := databases[name]; ok {
+				return database, nil
+			}
+			database, err := get(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			databases[name] = database
+			return database, nil
+		}
+	}
+	spans, err := resolver.QuerySpans(ctx, gCtx, omniStatements)
 	if err != nil {
 		return nil, querySpanError(err)
 	}
@@ -201,79 +178,6 @@ func querySpanError(err error) error {
 		return typeNotSupported
 	}
 	return err
-}
-
-// omniCatalog gives omni the instance's synced databases.
-func omniCatalog(instanceID string, getDatabase GetDatabaseMetadataFunc, listDatabaseNames ListDatabaseNamesFunc) omnianalysis.Catalog {
-	var catalog omnianalysis.Catalog
-	if listDatabaseNames != nil {
-		catalog.ListDatabaseNames = func(ctx context.Context) ([]string, error) {
-			return listDatabaseNames(ctx, instanceID)
-		}
-	}
-	if getDatabase != nil {
-		catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
-			resolved, database, err := getDatabase(ctx, instanceID, name)
-			if err != nil {
-				return nil, err
-			}
-			return omniDatabase(resolved, database), nil
-		}
-	}
-	return catalog
-}
-
-// omniDatabase is a synced database as omni reads it, nil when it is not synced.
-func omniDatabase(name string, database *model.DatabaseMetadata) *omnianalysis.Database {
-	if database == nil {
-		return nil
-	}
-	return &omnianalysis.Database{
-		Name:                name,
-		Metadata:            database.GetProto(),
-		ObjectCaseSensitive: database.GetIsObjectCaseSensitive(),
-	}
-}
-
-// omniSpanCatalog gives omni the instance's synced databases for one script,
-// each read once.
-func omniSpanCatalog(gCtx GetQuerySpanContext) omnianalysis.Catalog {
-	catalog := omniCatalog(gCtx.InstanceID, gCtx.GetDatabaseMetadataFunc, gCtx.ListDatabaseNamesFunc)
-	if get := catalog.GetDatabase; get != nil {
-		databases := map[string]*omnianalysis.Database{}
-		catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
-			if database, ok := databases[name]; ok {
-				return database, nil
-			}
-			database, err := get(ctx, name)
-			if err != nil {
-				return nil, err
-			}
-			databases[name] = database
-			return database, nil
-		}
-	}
-	if getDatabase := gCtx.GetDatabaseMetadataFunc; getDatabase != nil {
-		catalog.GetInstanceDatabase = func(ctx context.Context, instance, name string) (*omnianalysis.Database, error) {
-			resolved, database, err := getDatabase(ctx, instance, name)
-			if err != nil {
-				return nil, err
-			}
-			return omniDatabase(resolved, database), nil
-		}
-	}
-	if getLinked := gCtx.GetLinkedDatabaseMetadataFunc; getLinked != nil {
-		catalog.GetLinkedDatabase = func(ctx context.Context, instance, link, schema string) (*omnianalysis.Database, error) {
-			linkedInstance, name, database, err := getLinked(ctx, instance, link, schema)
-			if err != nil || database == nil {
-				return nil, err
-			}
-			linked := omniDatabase(name, database)
-			linked.Instance = linkedInstance
-			return linked, nil
-		}
-	}
-	return catalog
 }
 
 // omniResolvedSpan is an omni span as GetQuerySpan returns it.

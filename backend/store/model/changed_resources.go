@@ -5,152 +5,80 @@ import (
 	"slices"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
+// ChangedResources is the objects a script run in dbMetadata's database writes.
 type ChangedResources struct {
-	databases map[string]*ChangedDatabase
-
-	// databaseOnly holds databases changed by a statement whose write target is a non-table
-	// object (e.g. a qualified CREATE VIEW/PROCEDURE/... in another database) — there is no
-	// table to scope, only the target database. It is auth-only: it is NOT included in Build()
-	// (the changed-resource report stays table-shaped), and is consumed by the SQL-editor
-	// write-authorization path to gate a qualified cross-database object DDL by its own database.
-	databaseOnly map[string]bool
-
+	resources  []omnianalysis.ChangedResource
 	dbMetadata *DatabaseMetadata
 }
 
-type ChangedDatabase struct {
-	schemas map[string]*ChangedSchema
+func NewChangedResources(dbMetadata *DatabaseMetadata, resources ...omnianalysis.ChangedResource) *ChangedResources {
+	return &ChangedResources{resources: resources, dbMetadata: dbMetadata}
 }
 
-type ChangedSchema struct {
-	tables map[string]*ChangedTable
-}
-
-type ChangedTable struct {
-	table         *storepb.ChangedResourceTable
-	affectedTable bool
-}
-
-func NewChangedResources(dbMetadata *DatabaseMetadata) *ChangedResources {
-	return &ChangedResources{
-		databases:    make(map[string]*ChangedDatabase),
-		databaseOnly: make(map[string]bool),
-		dbMetadata:   dbMetadata,
-	}
-}
-
+// Build returns the changed tables. It leaves out the databases GetDatabaseOnlyTargets returns.
 func (r *ChangedResources) Build() *storepb.ChangedResources {
-	changedResources := &storepb.ChangedResources{}
-	for name, database := range r.databases {
-		d := database.build()
-		d.Name = name
-		for _, schema := range d.Schemas {
-			for _, table := range schema.Tables {
-				if tableMetadata := r.getTableMetadata(name, schema.GetName(), table.GetName()); tableMetadata != nil {
-					table.TableRows = tableMetadata.GetProto().GetRowCount()
-				}
-			}
+	var tables []omnianalysis.ChangedResource
+	for _, resource := range r.resources {
+		if !resource.DatabaseOnly {
+			tables = append(tables, omnianalysis.ChangedResource{Database: resource.Database, Schema: resource.Schema, Table: resource.Table})
 		}
-		changedResources.Databases = append(changedResources.Databases, d)
+	}
+	slices.SortFunc(tables, func(a, b omnianalysis.ChangedResource) int {
+		return cmp.Or(cmp.Compare(a.Database, b.Database), cmp.Compare(a.Schema, b.Schema), cmp.Compare(a.Table, b.Table))
+	})
+
+	changedResources := &storepb.ChangedResources{}
+	var database *storepb.ChangedResourceDatabase
+	var schema *storepb.ChangedResourceSchema
+	for _, table := range slices.Compact(tables) {
+		if database == nil || database.Name != table.Database {
+			database, schema = &storepb.ChangedResourceDatabase{Name: table.Database}, nil
+			changedResources.Databases = append(changedResources.Databases, database)
+		}
+		if schema == nil || schema.Name != table.Schema {
+			schema = &storepb.ChangedResourceSchema{Name: table.Schema}
+			database.Schemas = append(database.Schemas, schema)
+		}
+		schema.Tables = append(schema.Tables, &storepb.ChangedResourceTable{Name: table.Table, TableRows: r.tableMetadata(table).GetRowCount()})
 	}
 	return changedResources
 }
 
-// getTableMetadata returns the synced metadata of a changed table. The metadata only
+// tableMetadata returns the synced metadata of a changed table. The metadata only
 // describes the reviewed database, so a table qualified with another database has none,
 // even when the reviewed database has a table of the same name.
-func (r *ChangedResources) getTableMetadata(database, schema, table string) *TableMetadata {
+func (r *ChangedResources) tableMetadata(resource omnianalysis.ChangedResource) *metadatapb.TableMetadata {
 	if r.dbMetadata == nil {
 		return nil
 	}
-	if name := r.dbMetadata.DatabaseName(); name != "" {
-		if r.dbMetadata.isDatabaseNameCaseSensitive {
-			if database != name {
-				return nil
-			}
-		} else if !strings.EqualFold(database, name) {
+	if name := r.dbMetadata.DatabaseName(); name != "" && resource.Database != name {
+		if r.dbMetadata.isDatabaseNameCaseSensitive || !strings.EqualFold(resource.Database, name) {
 			return nil
 		}
 	}
-	return r.dbMetadata.GetSchemaMetadata(schema).GetTable(table)
+	if table := r.dbMetadata.GetSchemaMetadata(resource.Schema).GetTable(resource.Table); table != nil {
+		return table.GetProto()
+	}
+	return nil
 }
 
-func (d *ChangedDatabase) build() *storepb.ChangedResourceDatabase {
-	changedResourceDatabase := &storepb.ChangedResourceDatabase{}
-	for name, schema := range d.schemas {
-		s := schema.build()
-		s.Name = name
-		changedResourceDatabase.Schemas = append(changedResourceDatabase.Schemas, s)
-	}
-	slices.SortFunc(changedResourceDatabase.Schemas, func(a, b *storepb.ChangedResourceSchema) int {
-		return cmp.Compare(a.GetName(), b.GetName())
-	})
-	return changedResourceDatabase
-}
-
-func (s *ChangedSchema) build() *storepb.ChangedResourceSchema {
-	changedResourceSchema := &storepb.ChangedResourceSchema{}
-	for _, table := range s.tables {
-		changedResourceSchema.Tables = append(changedResourceSchema.Tables, table.table)
-	}
-	slices.SortFunc(changedResourceSchema.Tables, func(a, b *storepb.ChangedResourceTable) int {
-		return cmp.Compare(a.GetName(), b.GetName())
-	})
-
-	return changedResourceSchema
-}
-
-func (r *ChangedResources) AddTable(database string, schema string, change *storepb.ChangedResourceTable, affectedTable bool) {
-	if _, ok := r.databases[database]; !ok {
-		r.databases[database] = &ChangedDatabase{
-			schemas: make(map[string]*ChangedSchema),
-		}
-	}
-	if _, ok := r.databases[database].schemas[schema]; !ok {
-		r.databases[database].schemas[schema] = &ChangedSchema{
-			tables: make(map[string]*ChangedTable),
-		}
-	}
-	if r.databases[database].schemas[schema].tables == nil {
-		r.databases[database].schemas[schema].tables = make(map[string]*ChangedTable)
-	}
-	v, ok := r.databases[database].schemas[schema].tables[change.GetName()]
-	if !ok {
-		r.databases[database].schemas[schema].tables[change.GetName()] = &ChangedTable{
-			table:         change,
-			affectedTable: affectedTable,
-		}
-		return
-	}
-	if affectedTable {
-		v.affectedTable = true
-	}
-}
-
-// AddDatabase records a database changed by a non-table-object write (Tier 2): a qualified
-// object DDL (CREATE/ALTER/DROP VIEW/PROCEDURE/FUNCTION/TRIGGER/...) whose only auth-relevant
-// identity is its target database. Auth-only; not surfaced in Build().
-func (r *ChangedResources) AddDatabase(database string) {
-	if r.databaseOnly == nil {
-		r.databaseOnly = make(map[string]bool)
-	}
-	r.databaseOnly[database] = true
-}
-
-// GetDatabaseOnlyTargets returns the databases recorded via AddDatabase (non-table-object
-// write targets). Used by the SQL-editor write-authorization path.
+// GetDatabaseOnlyTargets returns the databases a qualified object DDL (CREATE VIEW, DROP
+// PROCEDURE, ...) writes, whose only identity for authorization is its database.
 func (r *ChangedResources) GetDatabaseOnlyTargets() []string {
-	result := make([]string, 0, len(r.databaseOnly))
-	for database := range r.databaseOnly {
-		result = append(result, database)
+	var databases []string
+	for _, resource := range r.resources {
+		if resource.DatabaseOnly {
+			databases = append(databases, resource.Database)
+		}
 	}
-	slices.Sort(result)
-	return result
+	slices.Sort(databases)
+	return slices.Compact(databases)
 }
 
 // CountAffectedTableRows sums the synced row counts of the tables changed by DDL. Partitions
@@ -158,19 +86,13 @@ func (r *ChangedResources) GetDatabaseOnlyTargets() []string {
 func (r *ChangedResources) CountAffectedTableRows() int64 {
 	counted := make(map[*metadatapb.TableMetadata]bool)
 	var totalAffectedRows int64
-	for databaseName, d := range r.databases {
-		for schemaName, schema := range d.schemas {
-			for tableName, table := range schema.tables {
-				if !table.affectedTable {
-					continue
-				}
-				tableMeta := r.getTableMetadata(databaseName, schemaName, tableName)
-				if tableMeta == nil || counted[tableMeta.GetProto()] {
-					continue
-				}
-				counted[tableMeta.GetProto()] = true
-				totalAffectedRows += tableMeta.GetProto().GetRowCount()
-			}
+	for _, resource := range r.resources {
+		if resource.DatabaseOnly || !resource.AffectsData {
+			continue
+		}
+		if table := r.tableMetadata(resource); table != nil && !counted[table] {
+			counted[table] = true
+			totalAffectedRows += table.GetRowCount()
 		}
 	}
 	return totalAffectedRows

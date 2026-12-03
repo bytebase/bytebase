@@ -26,10 +26,3 @@ type Config struct {
 	Mode      Mode
 	Isolation IsolationLevel
 }
-
-// DefaultMode returns the default transaction mode.
-// All engines default to "on" (transactional) for safety and backward compatibility.
-// Users can explicitly set "-- txn-mode = off" when needed for engines with limited transactional DDL support.
-func DefaultMode() Mode {
-	return ModeOn
-}

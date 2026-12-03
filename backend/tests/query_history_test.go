@@ -26,32 +26,10 @@ func TestListQueryHistories(t *testing.T) {
 	ownerToken := ctl.authInterceptor.token
 	const ownerEmail = "demo@example.com"
 
-	pgContainer := sharedPgTarget(t)
-
-	// 1. Create a Postgres instance + database as the owner.
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			Title:         "pgInstance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			SyncDatabases: &v1pb.SyncDatabases{},
-			DataSources:   []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres", Password: "root-password", Id: "admin"}},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := createPgInstance(ctx, t, ctl, "instance")
 
 	databaseName := uniqueDB("history_db")
-	err = ctl.createDatabase(ctx, ctl.project, instance, nil, databaseName, "postgres")
-	a.NoError(err)
-
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
-	a.NoError(err)
-	database := databaseResp.Msg
+	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, databaseName)
 
 	// 2. Run queries as the owner to generate query histories.
 	for _, statement := range []string{"SELECT 1;", "SELECT 2;"} {
@@ -66,27 +44,9 @@ func TestListQueryHistories(t *testing.T) {
 
 	// 2b. Create a second project with its own database and history so we can
 	// assert that listing is scoped to the parent project.
-	otherProjectID := generateRandomString("qh-other")
-	otherProjectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-		Project: &v1pb.Project{
-			Name:              fmt.Sprintf("projects/%s", otherProjectID),
-			Title:             otherProjectID,
-			AllowSelfApproval: true,
-		},
-		ProjectId: otherProjectID,
-	}))
-	a.NoError(err)
-	otherProject := otherProjectResp.Msg
-
+	otherProject := ctl.createTestProject(ctx, t, "qh-other")
 	otherDatabaseName := uniqueDB("history_db_other")
-	err = ctl.createDatabase(ctx, otherProject, instance, nil, otherDatabaseName, "postgres")
-	a.NoError(err)
-
-	otherDatabaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instance.Name, otherDatabaseName),
-	}))
-	a.NoError(err)
-	otherDatabase := otherDatabaseResp.Msg
+	otherDatabase := createPgDatabaseOn(ctx, t, ctl, otherProject, instance, otherDatabaseName)
 
 	const otherStatement = "SELECT 33;"
 	otherQueryResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{

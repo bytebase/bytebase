@@ -1128,15 +1128,10 @@ func (s *ProjectService) TestWebhook(ctx context.Context, req *connect.Request[v
 			TitleZh:     fmt.Sprintf("测试 webhook %q", webhook.Payload.GetTitle()),
 			Description: "This is a test",
 			Link:        fmt.Sprintf("%s/projects/%s/webhooks/%s", externalURL, project.ResourceID, fmt.Sprintf("%s-%s", slug.Make(webhook.Payload.GetTitle()), webhook.ResourceID)),
-			ActorID:     userMessage.ID,
 			ActorName:   userMessage.Name,
 			ActorEmail:  userMessage.Email,
-			CreatedTS:   time.Now().Unix(),
 			Issue: &webhookplugin.Issue{
-				ID:          1,
 				Name:        "Test issue",
-				Status:      "OPEN",
-				Type:        "bb.issue.database.create",
 				Description: "This is a test issue",
 				Creator: webhookplugin.Creator{
 					Name:  userMessage.Name,

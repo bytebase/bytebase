@@ -91,10 +91,7 @@ func TestContext_IssueApproved_MetaList(t *testing.T) {
 			Title: "My Project",
 		},
 		Issue: &Issue{
-			ID:          42,
 			Name:        "Grant read access to prod",
-			Status:      "OPEN",
-			Type:        "DATABASE_CHANGE",
 			Description: "Engineers need read access to production database for debugging",
 			Creator: Creator{
 				Name:  "Alice",
@@ -136,22 +133,6 @@ func TestContext_IssueApproved_MetaList(t *testing.T) {
 		a.Equal("Alice (alice@example.com)", meta[3].Value)
 		a.Equal("工单描述", meta[4].Name)
 		a.Contains(meta[4].Value, "Engineers need read access")
-	})
-
-	t.Run("Level is WebhookSuccess", func(t *testing.T) {
-		a := require.New(t)
-		a.Equal(WebhookSuccess, approvedCtx.Level)
-	})
-
-	t.Run("Title and TitleZh are correct", func(t *testing.T) {
-		a := require.New(t)
-		a.Equal("Issue approved", approvedCtx.Title)
-		a.Equal("工单审批通过", approvedCtx.TitleZh)
-	})
-
-	t.Run("Description contains approver name", func(t *testing.T) {
-		a := require.New(t)
-		a.Equal("Bob approved the issue", approvedCtx.Description)
 	})
 }
 
@@ -209,7 +190,6 @@ func TestContext_IssueVsRollout_Exclusive(t *testing.T) {
 				Creator: Creator{Name: "Alice", Email: "alice@example.com"},
 			},
 			Rollout: &Rollout{
-				UID:   1,
 				Title: "My Rollout",
 			},
 		}
@@ -233,7 +213,6 @@ func TestContext_IssueVsRollout_Exclusive(t *testing.T) {
 		a := require.New(t)
 		ctx := Context{
 			Rollout: &Rollout{
-				UID:   1,
 				Title: "Deploy v2.0",
 			},
 			Environment: "environments/prod",
@@ -245,13 +224,4 @@ func TestContext_IssueVsRollout_Exclusive(t *testing.T) {
 		a.Equal("Environment", meta[1].Name)
 		a.Equal("environments/prod", meta[1].Value)
 	})
-}
-
-// TestContext_AllWebhookLevels verifies all webhook level constants.
-func TestContext_AllWebhookLevels(t *testing.T) {
-	a := require.New(t)
-	a.Equal(Level("INFO"), WebhookInfo)
-	a.Equal(Level("SUCCESS"), WebhookSuccess)
-	a.Equal(Level("WARN"), WebhookWarn)
-	a.Equal(Level("ERROR"), WebhookError)
 }

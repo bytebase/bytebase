@@ -1,10 +1,12 @@
 package drivers
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"maps"
 	"net"
+	"net/netip"
 	"strings"
 
 	odriver "github.com/bytebase/omni/driver"
@@ -32,18 +34,13 @@ func baseConfig(config db.ConnectionConfig) odriver.Config {
 
 // extraParams is a copy of the data source's extra connection parameters.
 func extraParams(config db.ConnectionConfig) map[string]string {
-	params := make(map[string]string)
-	maps.Copy(params, config.DataSource.GetExtraConnectionParameters())
-	return params
+	return maps.Collect(maps.All(config.DataSource.GetExtraConnectionParameters()))
 }
 
 // resolveDatabaseName returns the connection's database, falling back to the
 // data source's.
 func resolveDatabaseName(config db.ConnectionConfig) string {
-	if config.ConnectionContext.DatabaseName != "" {
-		return config.ConnectionContext.DatabaseName
-	}
-	return config.DataSource.GetDatabase()
+	return cmp.Or(config.ConnectionContext.DatabaseName, config.DataSource.GetDatabase())
 }
 
 // staticTLS is a Config.TLS that answers every host with the data source's TLS
@@ -67,9 +64,27 @@ func hostTLS(ds *storepb.DataSource) func(string) (*tls.Config, error) {
 	}
 }
 
-// joinHostPort joins host and port, accepting a host already in brackets.
-func joinHostPort(host, port string) string {
-	return net.JoinHostPort(strings.TrimPrefix(strings.TrimSuffix(host, "]"), "["), port)
+// hostList is the data source's host, then every additional address, each with
+// its own port.
+func hostList(ds *storepb.DataSource) string {
+	hosts := []string{hostPort(ds.GetHost(), ds.GetPort())}
+	for _, address := range ds.GetAdditionalAddresses() {
+		hosts = append(hosts, hostPort(address.GetHost(), address.GetPort()))
+	}
+	return strings.Join(hosts, ",")
+}
+
+// hostPort joins host and port, which may be empty, bracketing an IPv6 host that
+// is not already.
+func hostPort(host, port string) string {
+	bare := strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")
+	if port != "" {
+		return net.JoinHostPort(bare, port)
+	}
+	if ip, err := netip.ParseAddr(bare); err == nil && ip.Is6() {
+		return "[" + bare + "]"
+	}
+	return host
 }
 
 // tunnel dials through the data source's SSH server when it names one. A

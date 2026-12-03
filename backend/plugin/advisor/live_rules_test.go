@@ -69,8 +69,8 @@ func liveRule(engine storepb.Engine, ruleType storepb.SQLReviewRule_Type, number
 func TestLiveRules(t *testing.T) {
 	const update = "UPDATE t SET c = 1;"
 	withTable := &metadatapb.DatabaseSchemaMetadata{Name: "db", Owner: "carol", Schemas: []*metadatapb.SchemaMetadata{{Tables: []*metadatapb.TableMetadata{{Name: "t", RowCount: 1000}}}}}
-	lists := func(names ...string) func(context.Context, string) ([]string, error) {
-		return func(context.Context, string) ([]string, error) { return names, nil }
+	lists := func(names ...string) func(context.Context) ([]string, error) {
+		return func(context.Context) ([]string, error) { return names, nil }
 	}
 	for _, tc := range []struct {
 		name      string

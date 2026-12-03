@@ -3,7 +3,6 @@ package tests
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"testing"
 	"time"
 
@@ -23,44 +22,10 @@ func TestBatchRunTasks_Idempotent(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startProject(ctx, t)
 
-	// Provision an instance
-	instanceName := "testInstanceIdempotent"
-	pgContainer := sharedPgTarget(t)
-
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         instanceName,
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
-
-	// Create a database
-	databaseName := "testIdempotentDb"
-	err = ctl.createDatabase(ctx, ctl.project, instance, nil /* environment */, databaseName, "")
-	a.NoError(err)
-
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
-	a.NoError(err)
-	database := databaseResp.Msg
+	database := ctl.createTestDatabase(ctx, t)
 
 	// Create a sheet with SQL
-	sheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte("SELECT 1;"),
-		},
-	}))
-	a.NoError(err)
-	sheet := sheetResp.Msg
+	sheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("SELECT 1;"))
 
 	// Create a plan with change database config
 	spec := &v1pb.Plan_Spec{
@@ -68,7 +33,7 @@ func TestBatchRunTasks_Idempotent(t *testing.T) {
 		Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 			ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 				Targets: []string{database.Name},
-				Sheet:   sheet.Name,
+				Sheet:   sheet,
 			},
 		},
 	}
@@ -166,39 +131,16 @@ func TestBatchRunTasks_ConcurrentSkipCannotBothWin(t *testing.T) {
 	defer cancel()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "testInstanceConcurrentRunSkip",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-
-	const databaseName = "testConcurrentRunSkipDb"
-	a.NoError(ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil /* environment */, databaseName, ""))
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, databaseName),
-	}))
-	a.NoError(err)
-	sheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte("SELECT 1;")},
-	}))
-	a.NoError(err)
+	database := ctl.createTestDatabase(ctx, t)
+	sheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("SELECT 1;"))
 	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{Specs: []*v1pb.Plan_Spec{{
 			Id: uuid.NewString(),
 			Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 				ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-					Targets: []string{databaseResp.Msg.Name},
-					Sheet:   sheetResp.Msg.Name,
+					Targets: []string{database.Name},
+					Sheet:   sheet,
 				},
 			},
 		}}},
@@ -318,33 +260,9 @@ func TestBatchRunTasks_RejectsSkippedTasks(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startProject(ctx, t)
 
-	pgContainer := sharedPgTarget(t)
+	database := ctl.createTestDatabase(ctx, t)
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "testInstanceSkippedTask",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-
-	const databaseName = "testSkippedTaskDb"
-	a.NoError(ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil /* environment */, databaseName, ""))
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, databaseName),
-	}))
-	a.NoError(err)
-
-	sheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte("SELECT 1;")},
-	}))
-	a.NoError(err)
+	sheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("SELECT 1;"))
 
 	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
@@ -352,8 +270,8 @@ func TestBatchRunTasks_RejectsSkippedTasks(t *testing.T) {
 			Id: uuid.NewString(),
 			Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 				ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-					Targets: []string{databaseResp.Msg.Name},
-					Sheet:   sheetResp.Msg.Name,
+					Targets: []string{database.Name},
+					Sheet:   sheet,
 				},
 			},
 		}}},

@@ -344,8 +344,9 @@ func validateSQLReviewRule(rule *v1pb.SQLReviewRule) error {
 	ruleType := storepb.SQLReviewRule_Type(rule.Type)
 
 	switch ruleType {
-	// Naming rules with regex validation
-	case storepb.SQLReviewRule_NAMING_TABLE, storepb.SQLReviewRule_NAMING_COLUMN, storepb.SQLReviewRule_NAMING_COLUMN_AUTO_INCREMENT:
+	// Naming rules, whose format is a pattern or a template
+	case storepb.SQLReviewRule_NAMING_TABLE, storepb.SQLReviewRule_NAMING_COLUMN, storepb.SQLReviewRule_NAMING_COLUMN_AUTO_INCREMENT,
+		storepb.SQLReviewRule_NAMING_INDEX_FK, storepb.SQLReviewRule_NAMING_INDEX_IDX, storepb.SQLReviewRule_NAMING_INDEX_UK, storepb.SQLReviewRule_NAMING_INDEX_PK, storepb.SQLReviewRule_TABLE_DROP_NAMING_CONVENTION:
 		payload := rule.GetNamingPayload()
 		if payload == nil {
 			return errors.Errorf("rule %s requires naming payload", ruleType)
@@ -354,29 +355,12 @@ func validateSQLReviewRule(rule *v1pb.SQLReviewRule) error {
 		if payload.Format == "" && payload.MaxLength <= 0 {
 			return errors.Errorf("naming rule must specify either format or max_length for rule %s", ruleType)
 		}
-		// If format is set, validate it compiles
-		if payload.Format != "" {
+		switch ruleType {
+		case storepb.SQLReviewRule_NAMING_TABLE, storepb.SQLReviewRule_NAMING_COLUMN, storepb.SQLReviewRule_NAMING_COLUMN_AUTO_INCREMENT:
 			if _, err := regexp.Compile(payload.Format); err != nil {
 				return errors.Wrapf(err, "invalid naming rule format pattern %q for rule %s", payload.Format, ruleType)
 			}
-		}
-		// If maxLength is set, validate it's positive (maxLength == 0 means not set)
-		if payload.MaxLength < 0 {
-			return errors.Errorf("naming rule max_length cannot be negative for rule %s, got %d", ruleType, payload.MaxLength)
-		}
-
-	// Naming rules with template token validation
-	case storepb.SQLReviewRule_NAMING_INDEX_FK, storepb.SQLReviewRule_NAMING_INDEX_IDX, storepb.SQLReviewRule_NAMING_INDEX_UK, storepb.SQLReviewRule_NAMING_INDEX_PK, storepb.SQLReviewRule_TABLE_DROP_NAMING_CONVENTION:
-		payload := rule.GetNamingPayload()
-		if payload == nil {
-			return errors.Errorf("rule %s requires naming payload", ruleType)
-		}
-		// At least one of format or maxLength must be set
-		if payload.Format == "" && payload.MaxLength <= 0 {
-			return errors.Errorf("naming rule must specify either format or max_length for rule %s", ruleType)
-		}
-		// If format is set, validate template tokens
-		if payload.Format != "" {
+		default:
 			if token := v1review.UnknownTemplateToken(ruleType.String(), payload.Format); token != "" {
 				return errors.Errorf("invalid template token %s for rule %s", token, ruleType)
 			}
@@ -445,86 +429,13 @@ func validateSQLReviewRule(rule *v1pb.SQLReviewRule) error {
 		}
 		// Upper field is boolean, no value validation needed
 
-	// Rules that explicitly should NOT have payloads
-	case storepb.SQLReviewRule_NAMING_FULLY_QUALIFIED,
-		storepb.SQLReviewRule_STATEMENT_MAX_EXECUTION_TIME,
-		storepb.SQLReviewRule_COLUMN_CURRENT_TIME_COUNT_LIMIT,
-		storepb.SQLReviewRule_ENGINE_MYSQL_USE_INNODB,
-		storepb.SQLReviewRule_NAMING_TABLE_NO_KEYWORD,
-		storepb.SQLReviewRule_NAMING_IDENTIFIER_NO_KEYWORD,
-		storepb.SQLReviewRule_STATEMENT_SELECT_NO_SELECT_ALL,
-		storepb.SQLReviewRule_STATEMENT_WHERE_REQUIRE_SELECT,
-		storepb.SQLReviewRule_STATEMENT_WHERE_REQUIRE_UPDATE_DELETE,
-		storepb.SQLReviewRule_STATEMENT_WHERE_NO_LEADING_WILDCARD_LIKE,
-		storepb.SQLReviewRule_STATEMENT_DISALLOW_ON_DEL_CASCADE,
-		storepb.SQLReviewRule_STATEMENT_DISALLOW_RM_TBL_CASCADE,
-		storepb.SQLReviewRule_STATEMENT_DISALLOW_TRUNCATE,
-		storepb.SQLReviewRule_STATEMENT_DISALLOW_COMMIT,
-		storepb.SQLReviewRule_STATEMENT_DISALLOW_LIMIT,
-		storepb.SQLReviewRule_STATEMENT_DISALLOW_ORDER_BY,
-		storepb.SQLReviewRule_STATEMENT_MERGE_ALTER_TABLE,
-		storepb.SQLReviewRule_STATEMENT_INSERT_MUST_SPECIFY_COLUMN,
-		storepb.SQLReviewRule_STATEMENT_INSERT_DISALLOW_ORDER_BY_RAND,
-		storepb.SQLReviewRule_STATEMENT_DML_DRY_RUN,
-		storepb.SQLReviewRule_STATEMENT_DISALLOW_ADD_COLUMN_WITH_DEFAULT,
-		storepb.SQLReviewRule_STATEMENT_ADD_CHECK_NOT_VALID,
-		storepb.SQLReviewRule_STATEMENT_ADD_FOREIGN_KEY_NOT_VALID,
-		storepb.SQLReviewRule_STATEMENT_DISALLOW_ADD_NOT_NULL,
-		storepb.SQLReviewRule_STATEMENT_CREATE_SPECIFY_SCHEMA,
-		storepb.SQLReviewRule_STATEMENT_CHECK_SET_ROLE_VARIABLE,
-		storepb.SQLReviewRule_STATEMENT_WHERE_NO_EQUAL_NULL,
-		storepb.SQLReviewRule_STATEMENT_WHERE_DISALLOW_FUNCTIONS_AND_CALCULATIONS,
-		storepb.SQLReviewRule_STATEMENT_NON_TRANSACTIONAL,
-		storepb.SQLReviewRule_STATEMENT_ADD_COLUMN_WITHOUT_POSITION,
-		storepb.SQLReviewRule_STATEMENT_DISALLOW_OFFLINE_DDL,
-		storepb.SQLReviewRule_STATEMENT_DISALLOW_CROSS_DB_QUERIES,
-		storepb.SQLReviewRule_STATEMENT_REQUIRE_ALGORITHM_OPTION,
-		storepb.SQLReviewRule_STATEMENT_REQUIRE_LOCK_OPTION,
-		storepb.SQLReviewRule_STATEMENT_OBJECT_OWNER_CHECK,
-		storepb.SQLReviewRule_TABLE_REQUIRE_PK,
-		storepb.SQLReviewRule_TABLE_NO_FOREIGN_KEY,
-		storepb.SQLReviewRule_TABLE_DISALLOW_PARTITION,
-		storepb.SQLReviewRule_TABLE_DISALLOW_TRIGGER,
-		storepb.SQLReviewRule_TABLE_NO_DUPLICATE_INDEX,
-		storepb.SQLReviewRule_TABLE_DISALLOW_SET_CHARSET,
-		storepb.SQLReviewRule_TABLE_REQUIRE_CHARSET,
-		storepb.SQLReviewRule_TABLE_REQUIRE_COLLATION,
-		storepb.SQLReviewRule_COLUMN_NO_NULL,
-		storepb.SQLReviewRule_COLUMN_DISALLOW_CHANGE_TYPE,
-		storepb.SQLReviewRule_COLUMN_SET_DEFAULT_FOR_NOT_NULL,
-		storepb.SQLReviewRule_COLUMN_DISALLOW_CHANGE,
-		storepb.SQLReviewRule_COLUMN_DISALLOW_CHANGING_ORDER,
-		storepb.SQLReviewRule_COLUMN_DISALLOW_DROP,
-		storepb.SQLReviewRule_COLUMN_DISALLOW_DROP_IN_INDEX,
-		storepb.SQLReviewRule_COLUMN_AUTO_INCREMENT_MUST_INTEGER,
-		storepb.SQLReviewRule_COLUMN_DISALLOW_SET_CHARSET,
-		storepb.SQLReviewRule_COLUMN_AUTO_INCREMENT_MUST_UNSIGNED,
-		storepb.SQLReviewRule_COLUMN_REQUIRE_DEFAULT,
-		storepb.SQLReviewRule_COLUMN_DEFAULT_DISALLOW_VOLATILE,
-		storepb.SQLReviewRule_COLUMN_ADD_NOT_NULL_REQUIRE_DEFAULT,
-		storepb.SQLReviewRule_COLUMN_REQUIRE_CHARSET,
-		storepb.SQLReviewRule_COLUMN_REQUIRE_COLLATION,
-		storepb.SQLReviewRule_SCHEMA_BACKWARD_COMPATIBILITY,
-		storepb.SQLReviewRule_DATABASE_DROP_EMPTY_DATABASE,
-		storepb.SQLReviewRule_INDEX_NO_DUPLICATE_COLUMN,
-		storepb.SQLReviewRule_INDEX_PK_TYPE_LIMIT,
-		storepb.SQLReviewRule_INDEX_TYPE_NO_BLOB,
-		storepb.SQLReviewRule_INDEX_CREATE_CONCURRENTLY,
-		storepb.SQLReviewRule_INDEX_NOT_REDUNDANT,
-		storepb.SQLReviewRule_SYSTEM_PROCEDURE_DISALLOW_CREATE,
-		storepb.SQLReviewRule_SYSTEM_EVENT_DISALLOW_CREATE,
-		storepb.SQLReviewRule_SYSTEM_VIEW_DISALLOW_CREATE,
-		storepb.SQLReviewRule_SYSTEM_FUNCTION_DISALLOW_CREATE,
-		storepb.SQLReviewRule_BUILTIN_PRIOR_BACKUP_CHECK,
-		storepb.SQLReviewRule_BUILTIN_WALK_THROUGH_CHECK:
-		// These rules should not have any payload
+	default:
+		if _, ok := storepb.SQLReviewRule_Type_name[int32(ruleType)]; !ok {
+			return errors.Errorf("unknown rule type %s", ruleType)
+		}
 		if rule.Payload != nil {
 			return errors.Errorf("rule %s should not have a payload", ruleType)
 		}
-
-	default:
-		// Unknown rule type - should not happen if proto is in sync
-		return errors.Errorf("unknown rule type %s", ruleType)
 	}
 
 	return nil

@@ -78,21 +78,7 @@ func setupCollidingProjects(
 	}))
 	a.NoError(err)
 
-	pgContainer := sharedPgTarget(t)
-
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("col-inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "collision-instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := createPgInstance(ctx, t, ctl, "instance")
 
 	dbNameA := uniqueDB("collision_db_a")
 	err = ctl.createDatabase(ctx, projectA.Msg, instance, nil, dbNameA, "")
@@ -239,26 +225,18 @@ func setupCollidingProjectsSeparateInstances(
 	instB := createPgInstance(ctx, t, ctl, "col-inst-b")
 
 	dbNameA := uniqueDB("collision_db_a")
-	a.NoError(ctl.createDatabase(ctx, projectA.Msg, instA, nil, dbNameA, ""))
-	dbA, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instA.Name, dbNameA),
-	}))
-	a.NoError(err)
+	dbA := createPgDatabaseOn(ctx, t, ctl, projectA.Msg, instA, dbNameA)
 
 	dbNameB := uniqueDB("collision_db_b")
-	a.NoError(ctl.createDatabase(ctx, projectB.Msg, instB, nil, dbNameB, ""))
-	dbB, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instB.Name, dbNameB),
-	}))
-	a.NoError(err)
+	dbB := createPgDatabaseOn(ctx, t, ctl, projectB.Msg, instB, dbNameB)
 
-	planA, issueA, rolloutA := createPlanIssueRollout(ctx, t, ctl, projectA.Msg, dbA.Msg, "Collision test A")
+	planA, issueA, rolloutA := createPlanIssueRollout(ctx, t, ctl, projectA.Msg, dbA, "Collision test A")
 	a.NoError(ctl.waitRollout(ctx, issueA.Name, rolloutA.Name))
 
 	// Snapshot A BEFORE creating project B's plan — see note in setupCollidingProjects.
 	baselineA := snapshotProject(ctx, t, ctl, projectA.Msg)
 
-	planB, issueB := createPlanAndIssue(ctx, t, ctl, projectB.Msg, dbB.Msg, "Collision test B")
+	planB, issueB := createPlanAndIssue(ctx, t, ctl, projectB.Msg, dbB, "Collision test B")
 
 	waitPlanCheckRunSettled(ctx, t, ctl, planB.Name)
 
@@ -267,8 +245,8 @@ func setupCollidingProjectsSeparateInstances(
 		ProjectB:  projectB.Msg,
 		InstanceA: instA,
 		InstanceB: instB,
-		DatabaseA: dbA.Msg,
-		DatabaseB: dbB.Msg,
+		DatabaseA: dbA,
+		DatabaseB: dbB,
 		PlanA:     planA,
 		PlanB:     planB,
 		IssueA:    issueA,
@@ -459,8 +437,7 @@ func listTaskRunAndTaskUIDs(ctx context.Context, t *testing.T, ctl *controller, 
 	return taskRunUIDs, taskUIDs
 }
 
-// createPgInstance provisions a dedicated Postgres container and registers it
-// as an instance for test use.
+// createPgInstance registers the shared target Postgres as a prod instance.
 func createPgInstance(ctx context.Context, t *testing.T, ctl *controller, titlePrefix string) *v1pb.Instance {
 	t.Helper()
 	a := require.New(t)
@@ -478,6 +455,24 @@ func createPgInstance(ctx context.Context, t *testing.T, ctl *controller, titleP
 	}))
 	a.NoError(err)
 	return resp.Msg
+}
+
+// createPgDatabaseOn is createDatabase for a test that goes on to use the database.
+func createPgDatabaseOn(ctx context.Context, t *testing.T, ctl *controller, project *v1pb.Project, instance *v1pb.Instance, name string) *v1pb.Database {
+	t.Helper()
+	require.NoError(t, ctl.createDatabase(ctx, project, instance, nil, name, ""))
+	resp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+		Name: dbTargetName(instance, name),
+	}))
+	require.NoError(t, err)
+	return resp.Msg
+}
+
+// createTestDatabase creates a database in the project on a prod instance of
+// its own.
+func (ctl *controller) createTestDatabase(ctx context.Context, t *testing.T) *v1pb.Database {
+	t.Helper()
+	return createPgDatabaseOn(ctx, t, ctl, ctl.project, createPgInstance(ctx, t, ctl, "instance"), uniqueDB("db"))
 }
 
 // createPlanAndIssue creates a plan + issue for a DML change targeting the given

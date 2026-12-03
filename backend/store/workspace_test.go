@@ -62,7 +62,7 @@ func TestCreateWorkspaceInitializesDefaults(t *testing.T) {
 	require.NoError(t, err)
 	environments, ok := environmentSetting.Value.(*storepb.EnvironmentSetting)
 	require.True(t, ok)
-	require.Equal(t, []string{common.DefaultTestEnvironmentID, common.DefaultProdEnvironmentID}, []string{
+	require.Equal(t, []string{"test", "prod"}, []string{
 		environments.Environments[0].Id,
 		environments.Environments[1].Id,
 	})

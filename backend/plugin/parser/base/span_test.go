@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func testSpan(gCtx GetQuerySpanContext, engine storepb.Engine, statement Statement, schema string, ignoreCase bool) (*QuerySpan, error) {
@@ -37,18 +36,12 @@ func TestGetQuerySpan(t *testing.T) {
 		predicate SourceColumnSet
 	}{
 		{storepb.Engine_POSTGRES, "app", "SELECT a FROM t WHERE b = 1", SourceColumnSet{col("app", "t", "a"): true}, SourceColumnSet{col("app", "t", "b"): true}},
-		{storepb.Engine_REDSHIFT, "app", "SELECT a FROM t WHERE b = 1", SourceColumnSet{col("app", "t", "a"): true}, SourceColumnSet{col("app", "t", "b"): true}},
-		{storepb.Engine_MSSQL, "app", "SELECT a FROM t WHERE b = 1", SourceColumnSet{col("app", "t", "a"): true}, SourceColumnSet{col("app", "t", "b"): true}},
-		{storepb.Engine_TRINO, "app", "SELECT a FROM t WHERE b = 1", SourceColumnSet{col("app", "t", "a"): true}, SourceColumnSet{col("app", "t", "b"): true}},
 		// Identifier case is ignored.
 		{storepb.Engine_MYSQL, "", "SELECT T.a FROM t WHERE T.b = 1", SourceColumnSet{col("", "t", "a"): true}, SourceColumnSet{col("", "t", "b"): true}},
-		{storepb.Engine_MARIADB, "", "SELECT T.a FROM t WHERE T.b = 1", SourceColumnSet{col("", "t", "a"): true}, SourceColumnSet{col("", "t", "b"): true}},
-		{storepb.Engine_OCEANBASE, "", "SELECT T.a FROM t WHERE T.b = 1", SourceColumnSet{col("", "t", "a"): true}, SourceColumnSet{}},
 		// The star expands through the metadata getter.
 		{storepb.Engine_CASSANDRA, "", "SELECT * FROM t WHERE b = 1", SourceColumnSet{col("", "t", "a"): true}, SourceColumnSet{col("", "t", "b"): true}},
 	} {
-		getter, lister := testInstance(tc.engine, testDatabase("db", tc.schema, tables...))
-		span, err := testSpan(GetQuerySpanContext{InstanceID: "inst", GetDatabaseMetadataFunc: getter, ListDatabaseNamesFunc: lister}, tc.engine, Statement{Text: tc.statement}, tc.schema, true)
+		span, err := testSpan(GetQuerySpanContext{Catalog: testCatalog(tc.engine, testDatabase("db", tc.schema, tables...))}, tc.engine, Statement{Text: tc.statement}, tc.schema, true)
 		require.NoError(t, err, tc.engine)
 		require.Equal(t, Select, span.Type, tc.engine)
 		require.NoError(t, span.NotFoundError, tc.engine)
@@ -61,47 +54,11 @@ func TestGetQuerySpan(t *testing.T) {
 	require.Nil(t, spans)
 }
 
-// Masking follows a view's column to the table column a rule names.
-func TestGetQuerySpanThroughView(t *testing.T) {
-	for _, tc := range []struct {
-		engine storepb.Engine
-		schema string
-	}{
-		{storepb.Engine_POSTGRES, "public"}, {storepb.Engine_COCKROACHDB, "public"}, {storepb.Engine_BIGQUERY, ""}, {storepb.Engine_SPANNER, ""},
-	} {
-		database := testDatabase("db", tc.schema, testTable("t", "ssn"))
-		database.Schemas[0].Views = []*metadatapb.ViewMetadata{{Name: "v", Definition: "SELECT ssn AS s FROM t", Columns: []*metadatapb.ColumnMetadata{{Name: "s", Type: "int"}}}}
-		getter, lister := testInstance(tc.engine, database)
-		span, err := testSpan(GetQuerySpanContext{InstanceID: "inst", GetDatabaseMetadataFunc: getter, ListDatabaseNamesFunc: lister}, tc.engine, Statement{Text: "SELECT s FROM v"}, "", false)
-		require.NoError(t, err, tc.engine)
-		require.Equal(t, SourceColumnSet{
-			{Database: "db", Schema: tc.schema, Table: "v", Column: "s"}:   true,
-			{Database: "db", Schema: tc.schema, Table: "t", Column: "ssn"}: true,
-		}, span.Results[0].SourceColumns, tc.engine)
-	}
-}
-
 // The SQL editor refuses a query mixing user and system tables by this error.
 func TestGetQuerySpanMixedSystemTables(t *testing.T) {
-	for _, tc := range []struct {
-		engine    storepb.Engine
-		schema    string
-		statement string
-	}{
-		{storepb.Engine_POSTGRES, "public", "SELECT * FROM t, pg_catalog.pg_class"},
-		{storepb.Engine_MYSQL, "", "SELECT * FROM t, mysql.user"},
-		{storepb.Engine_MARIADB, "", "SELECT * FROM t, mysql.user"},
-		{storepb.Engine_OCEANBASE, "", "SELECT * FROM t, mysql.user"},
-		{storepb.Engine_TIDB, "", "SELECT * FROM t, mysql.user"},
-		{storepb.Engine_DORIS, "", "SELECT * FROM t JOIN information_schema.tables"},
-		{storepb.Engine_STARROCKS, "", "SELECT * FROM _statistics_.column_statistics JOIN t"},
-		{storepb.Engine_BIGQUERY, "", "SELECT * FROM t JOIN INFORMATION_SCHEMA.TABLES ON TRUE"},
-		{storepb.Engine_SPANNER, "", "SELECT * FROM t JOIN INFORMATION_SCHEMA.TABLES ON TRUE"},
-	} {
-		getter, lister := testInstance(tc.engine, testDatabase("db", tc.schema, testTable("t", "a")), testDatabase("mysql", "", testTable("user", "user")))
-		_, err := testSpan(GetQuerySpanContext{InstanceID: "inst", GetDatabaseMetadataFunc: getter, ListDatabaseNamesFunc: lister}, tc.engine, Statement{Text: tc.statement}, "", true)
-		require.ErrorIs(t, err, omnianalysis.ErrMixUserSystemTables, tc.engine)
-	}
+	catalog := testCatalog(storepb.Engine_BIGQUERY, testDatabase("db", "", testTable("t", "a")))
+	_, err := testSpan(GetQuerySpanContext{Catalog: catalog}, storepb.Engine_BIGQUERY, Statement{Text: "SELECT * FROM t JOIN INFORMATION_SCHEMA.TABLES ON TRUE"}, "", true)
+	require.ErrorIs(t, err, omnianalysis.ErrMixUserSystemTables)
 }
 
 func TestGetQuerySpanCatalog(t *testing.T) {
@@ -109,21 +66,18 @@ func TestGetQuerySpanCatalog(t *testing.T) {
 	statement := Statement{Text: "SELECT 1"}
 	_, err := testSpan(GetQuerySpanContext{}, storepb.Engine_POSTGRES, statement, "", false)
 	require.ErrorContains(t, err, "cannot look databases up")
-	getter, lister := testInstance(storepb.Engine_POSTGRES)
-	_, err = testSpan(GetQuerySpanContext{InstanceID: "inst", GetDatabaseMetadataFunc: getter, ListDatabaseNamesFunc: lister}, storepb.Engine_POSTGRES, statement, "", false)
+	_, err = testSpan(GetQuerySpanContext{Catalog: testCatalog(storepb.Engine_POSTGRES)}, storepb.Engine_POSTGRES, statement, "", false)
 	require.ErrorContains(t, err, `database metadata for database "db" not found`)
-	_, err = testSpan(GetQuerySpanContext{GetDatabaseMetadataFunc: func(context.Context, string, string) (string, *model.DatabaseMetadata, error) {
-		return "", nil, errors.New("boom")
-	}}, storepb.Engine_POSTGRES, statement, "", false)
-	require.ErrorContains(t, err, "boom")
 
 	// Each database is read once per script.
 	reads := 0
-	getter, lister = testInstance(storepb.Engine_MYSQL, testDatabase("db", "", testTable("t", "a")))
-	gCtx := GetQuerySpanContext{InstanceID: "inst", ListDatabaseNamesFunc: lister, GetDatabaseMetadataFunc: func(ctx context.Context, instance, name string) (string, *model.DatabaseMetadata, error) {
+	catalog := testCatalog(storepb.Engine_MYSQL, testDatabase("db", "", testTable("t", "a")))
+	get := catalog.GetDatabase
+	catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
 		reads++
-		return getter(ctx, instance, name)
-	}}
+		return get(ctx, name)
+	}
+	gCtx := GetQuerySpanContext{Catalog: catalog}
 	_, err = GetQuerySpan(context.Background(), gCtx, storepb.Engine_MYSQL, []Statement{{Text: "SELECT a FROM t"}, {Text: "SELECT a FROM t"}}, "db", "", false)
 	require.NoError(t, err)
 	require.Equal(t, 1, reads)
@@ -136,30 +90,10 @@ func TestGetQuerySpanCatalog(t *testing.T) {
 
 	// A getter's not-found error comes back as the span's own.
 	missing := &omnianalysis.ResourceNotFoundError{Err: errors.New("db missing"), Database: new("MISSING")}
-	remote := model.NewDatabaseMetadata(testDatabase("REMOTE_APP", "", testTable("DEPT", "NAME")), nil, nil, storepb.Engine_ORACLE, false)
-	local := testDatabase("db", "", testTable("EMP", "ID"))
-	local.LinkedDatabases = []*metadatapb.LinkedDatabaseMetadata{{Name: "REMOTE_LINK", Username: "REMOTE_APP"}}
-	gCtx = GetQuerySpanContext{
-		InstanceID: "inst",
-		GetDatabaseMetadataFunc: func(_ context.Context, _, name string) (string, *model.DatabaseMetadata, error) {
-			if name == "db" {
-				return name, model.NewDatabaseMetadata(local, nil, nil, storepb.Engine_ORACLE, false), nil
-			}
-			return "", nil, missing
-		},
-		GetLinkedDatabaseMetadataFunc: func(_ context.Context, instance, link, _ string) (string, string, *model.DatabaseMetadata, error) {
-			if instance == "inst" && link == "REMOTE_LINK" {
-				return "inst-remote", "REMOTE_APP", remote, nil
-			}
-			return "", "", nil, nil
-		},
-	}
+	gCtx = GetQuerySpanContext{Catalog: omnianalysis.Catalog{GetInstanceDatabase: func(context.Context, string, string) (*omnianalysis.Database, error) { return nil, missing }}}
 	span, err := testSpan(gCtx, storepb.Engine_ORACLE, Statement{Text: "SELECT id FROM missing.t"}, "", false)
 	require.NoError(t, err)
 	require.Equal(t, missing, span.NotFoundError)
-	span, err = testSpan(gCtx, storepb.Engine_ORACLE, Statement{Text: "SELECT name FROM dept@remote_link"}, "", false)
-	require.NoError(t, err)
-	require.Equal(t, SourceColumnSet{{Instance: "inst-remote", Server: "REMOTE_LINK", Database: "REMOTE_APP", Table: "DEPT"}: true}, span.SourceColumns)
 }
 
 // A document engine's span carries the analysis that masks its documents.

@@ -43,7 +43,7 @@ const (
 // all. Those drivers produce a plan on their own and never ask; a caller that
 // cannot tell which kind of engine it holds asks HasExplainStatement first.
 func ExplainStatement(engine storepb.Engine, statement string, format ExplainFormat) (string, error) {
-	explainer, ok := capability[omnianalysis.Explainer](engine)
+	explainer, ok := Capability[omnianalysis.Explainer](engine)
 	if !ok {
 		return "", errors.Errorf("%s does not plan a statement by prefixing EXPLAIN", engine)
 	}

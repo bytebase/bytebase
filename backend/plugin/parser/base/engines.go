@@ -6,6 +6,7 @@ import (
 	clickhouseanalysis "github.com/bytebase/omni/clickhouse/analysis"
 	clickhousecompletion "github.com/bytebase/omni/clickhouse/completion"
 	cockroachdbanalysis "github.com/bytebase/omni/cockroachdb/analysis"
+	cockroachdbcatalog "github.com/bytebase/omni/cockroachdb/catalog"
 	cockroachdbcompletion "github.com/bytebase/omni/cockroachdb/completion"
 	cosmosdbanalysis "github.com/bytebase/omni/cosmosdb/analysis"
 	databricksanalysis "github.com/bytebase/omni/databricks/analysis"
@@ -20,12 +21,14 @@ import (
 	mongoanalysis "github.com/bytebase/omni/mongo/analysis"
 	mongocompletion "github.com/bytebase/omni/mongo/completion"
 	mssqlanalysis "github.com/bytebase/omni/mssql/analysis"
+	mssqlcatalog "github.com/bytebase/omni/mssql/catalog"
 	mssqlcompletion "github.com/bytebase/omni/mssql/completion"
 	mysqlanalysis "github.com/bytebase/omni/mysql/analysis"
 	mysqlcompletion "github.com/bytebase/omni/mysql/completion"
 	oceanbaseanalysis "github.com/bytebase/omni/oceanbase/analysis"
 	oceanbasecompletion "github.com/bytebase/omni/oceanbase/completion"
 	oracleanalysis "github.com/bytebase/omni/oracle/analysis"
+	oraclecatalog "github.com/bytebase/omni/oracle/catalog"
 	oraclecompletion "github.com/bytebase/omni/oracle/completion"
 	pganalysis "github.com/bytebase/omni/pg/analysis"
 	pgcompletion "github.com/bytebase/omni/pg/completion"
@@ -47,12 +50,13 @@ import (
 )
 
 // engines maps each engine to the omni values whose contracts it implements:
-// its analysis package's and, where it has one, its completion package's.
+// its analysis package's and, where it has them, its catalog and completion
+// packages'.
 var engines = map[storepb.Engine][]any{
 	storepb.Engine_BIGQUERY:      {bigqueryanalysis.Engine},
 	storepb.Engine_CASSANDRA:     {cassandraanalysis.Engine},
 	storepb.Engine_CLICKHOUSE:    {clickhouseanalysis.Engine, clickhousecompletion.Engine},
-	storepb.Engine_COCKROACHDB:   {cockroachdbanalysis.Engine, cockroachdbcompletion.Engine},
+	storepb.Engine_COCKROACHDB:   {cockroachdbanalysis.Engine, cockroachdbcatalog.Engine, cockroachdbcompletion.Engine},
 	storepb.Engine_COSMOSDB:      {cosmosdbanalysis.Engine},
 	storepb.Engine_DATABRICKS:    {databricksanalysis.Engine},
 	storepb.Engine_DORIS:         {dorisanalysis.Engine, doriscompletion.Engine},
@@ -61,10 +65,10 @@ var engines = map[storepb.Engine][]any{
 	storepb.Engine_HIVE:          {hiveanalysis.Engine},
 	storepb.Engine_MARIADB:       {mariadbanalysis.Engine, mariadbcompletion.Engine},
 	storepb.Engine_MONGODB:       {mongoanalysis.Engine, mongocompletion.Engine},
-	storepb.Engine_MSSQL:         {mssqlanalysis.Engine, mssqlcompletion.Engine},
+	storepb.Engine_MSSQL:         {mssqlanalysis.Engine, mssqlcatalog.Engine, mssqlcompletion.Engine},
 	storepb.Engine_MYSQL:         {mysqlanalysis.Engine, mysqlcompletion.Engine},
 	storepb.Engine_OCEANBASE:     {oceanbaseanalysis.Engine, oceanbasecompletion.Engine},
-	storepb.Engine_ORACLE:        {oracleanalysis.Engine, oraclecompletion.Engine},
+	storepb.Engine_ORACLE:        {oracleanalysis.Engine, oraclecatalog.Engine, oraclecompletion.Engine},
 	storepb.Engine_POSTGRES:      {pganalysis.Engine, pgcompletion.Engine},
 	storepb.Engine_REDIS:         {redisanalysis.Engine},
 	storepb.Engine_REDSHIFT:      {redshiftanalysis.Engine, redshiftcompletion.Engine},
@@ -75,8 +79,8 @@ var engines = map[storepb.Engine][]any{
 	storepb.Engine_TRINO:         {trinoanalysis.Engine, trinocompletion.Engine},
 }
 
-// capability returns engine's implementation of an omni contract.
-func capability[T any](engine storepb.Engine) (T, bool) {
+// Capability returns engine's implementation of an omni contract.
+func Capability[T any](engine storepb.Engine) (T, bool) {
 	for _, value := range engines[engine] {
 		if c, ok := value.(T); ok {
 			return c, true
@@ -87,7 +91,7 @@ func capability[T any](engine storepb.Engine) (T, bool) {
 }
 
 func has[T any](engine storepb.Engine) bool {
-	_, ok := capability[T](engine)
+	_, ok := Capability[T](engine)
 	return ok
 }
 

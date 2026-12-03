@@ -19,7 +19,6 @@ import (
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/review"
-	"github.com/bytebase/bytebase/backend/component/webhook"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -33,19 +32,17 @@ type PlanService struct {
 	store          *store.Store
 	bus            *bus.Bus
 	iamManager     *iam.Manager
-	webhookManager *webhook.Manager
 	licenseService *enterprise.LicenseService
 	profile        *config.Profile
 	reviewWorkflow *review.Workflow
 }
 
 // NewPlanService returns a plan service instance.
-func NewPlanService(store *store.Store, bus *bus.Bus, iamManager *iam.Manager, webhookManager *webhook.Manager, licenseService *enterprise.LicenseService, profile *config.Profile) *PlanService {
+func NewPlanService(store *store.Store, bus *bus.Bus, iamManager *iam.Manager, licenseService *enterprise.LicenseService, profile *config.Profile) *PlanService {
 	return &PlanService{
 		store:          store,
 		bus:            bus,
 		iamManager:     iamManager,
-		webhookManager: webhookManager,
 		licenseService: licenseService,
 		profile:        profile,
 		reviewWorkflow: review.NewWorkflow(store),

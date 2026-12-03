@@ -3,6 +3,8 @@ package advisor
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"slices"
 
 	bigqueryv1review "github.com/bytebase/omni/bigquery/v1review"
 	mariadbv1review "github.com/bytebase/omni/mariadb/v1review"
@@ -18,9 +20,9 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
@@ -76,15 +78,11 @@ func v1Statements[N any](checkCtx Context) ([]v1review.Statement[N], []N) {
 	}
 	var c v1Nodes[N]
 	for _, stmt := range checkCtx.ParsedStatements {
-		node, ok := base.ExtractNode[N](stmt.AST)
-		if !ok || any(node) == nil {
+		node, ok := stmt.Node.(N)
+		if !ok {
 			continue
 		}
-		var start *v1review.Position
-		if stmt.Start != nil {
-			start = &v1review.Position{Line: stmt.Start.Line, Column: stmt.Start.Column}
-		}
-		c.stmts = append(c.stmts, v1review.Statement[N]{Node: node, Text: stmt.Text, BaseLine: stmt.BaseLine(), Start: start})
+		c.stmts = append(c.stmts, v1review.Statement[N]{Node: node, Text: stmt.Text, BaseLine: int(stmt.Start.Line) - 1, Start: &v1review.Position{Line: stmt.Start.Line, Column: stmt.Start.Column}})
 		c.nodes = append(c.nodes, node)
 	}
 	if checkCtx.memo != nil {
@@ -214,6 +212,21 @@ func priorBackupFacts(ctx context.Context, checkCtx Context) *v1review.PriorBack
 		Database:       database,
 		DatabaseExists: exists,
 	}
+}
+
+// databaseExists reports whether the reviewed instance has database.
+func databaseExists(ctx context.Context, checkCtx Context, database string) bool {
+	if checkCtx.ListDatabaseNamesFunc == nil {
+		return false
+	}
+
+	names, err := checkCtx.ListDatabaseNamesFunc(ctx)
+	if err != nil {
+		slog.Debug("failed to list databases", log.BBError(err))
+		return false
+	}
+
+	return slices.Contains(names, database)
 }
 
 func v1PositionPB(p *v1review.Position) *storepb.Position {

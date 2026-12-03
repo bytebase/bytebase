@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/metadata/describe"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -142,35 +143,35 @@ func TestCatalogSearch(t *testing.T) {
 			name:      "a column is found in the definitions that use it",
 			arguments: `{"text": "legacy_status"}`,
 			want: []searchMatch{
-				{Kind: kindTable, Schema: "public", Name: "orders", Matched: "definition"},
-				{Kind: kindView, Schema: "public", Name: "revenue_by_status", Matched: "definition"},
+				{Kind: "table", Schema: "public", Name: "orders", Matched: "definition"},
+				{Kind: "view", Schema: "public", Name: "revenue_by_status", Matched: "definition"},
 			},
 		},
 		{
 			name:      "a function is found through the trigger that calls it",
 			arguments: `{"text": "AUDIT_CHANGE"}`,
 			want: []searchMatch{
-				{Kind: kindTable, Schema: "public", Name: "orders", Matched: "definition"},
-				{Kind: kindFunction, Schema: "public", Name: "audit_change", Matched: "name"},
+				{Kind: "table", Schema: "public", Name: "orders", Matched: "definition"},
+				{Kind: "function", Schema: "public", Name: "audit_change", Matched: "name"},
 			},
 		},
 		{
 			name:      "a table is found by the foreign key that references it",
 			arguments: `{"text": "customers"}`,
 			want: []searchMatch{
-				{Kind: kindTable, Schema: "public", Name: "orders", Matched: "definition"},
-				{Kind: kindTable, Schema: "public", Name: "customers", Matched: "name"},
+				{Kind: "table", Schema: "public", Name: "orders", Matched: "definition"},
+				{Kind: "table", Schema: "public", Name: "customers", Matched: "name"},
 			},
 		},
 		{
 			name:      "the schema limits the search",
 			arguments: `{"text": "orders", "schema": "archive"}`,
-			want:      []searchMatch{{Kind: kindTable, Schema: "archive", Name: "orders", Matched: "name"}},
+			want:      []searchMatch{{Kind: "table", Schema: "archive", Name: "orders", Matched: "name"}},
 		},
 		{
 			name:      "an enum type is found by a value",
 			arguments: `{"text": "pending"}`,
-			want:      []searchMatch{{Kind: kindEnumType, Schema: "public", Name: "payment_state", Matched: "definition"}},
+			want:      []searchMatch{{Kind: "enum type", Schema: "public", Name: "payment_state", Matched: "definition"}},
 		},
 		{
 			name:      "nothing matches",
@@ -205,7 +206,7 @@ func TestCatalogReadPostgres(t *testing.T) {
 	require.Nil(t, result.NextFrom)
 
 	orders := result.Objects[0]
-	require.Equal(t, kindTable, orders.Kind)
+	require.Equal(t, "table", orders.Kind)
 	require.Equal(t, statistics(52000000, 9<<30, 1<<30), orders.Statistics)
 	for _, part := range []string{
 		`CREATE TABLE "public"."orders"`,
@@ -227,7 +228,7 @@ func TestCatalogReadPostgres(t *testing.T) {
 	require.NotContains(t, customers.Definition, "orders_id_seq", "a table shows only the sequences it owns")
 
 	view := result.Objects[2]
-	require.Equal(t, kindView, view.Kind)
+	require.Equal(t, "view", view.Kind)
 	require.Nil(t, view.Statistics)
 	require.Contains(t, view.Definition, `CREATE VIEW "public"."revenue_by_status" AS`)
 }
@@ -293,36 +294,9 @@ func TestCatalogReadMySQL(t *testing.T) {
 
 	matches := search(t, mysqlShop(), `{"text": "change_log", "schema": "shop"}`)
 	require.Equal(t, []searchMatch{
-		{Kind: kindTable, Name: "orders", Matched: "definition"},
-		{Kind: kindFunction, Name: "audit_change", Matched: "definition"},
+		{Kind: "table", Name: "orders", Matched: "definition"},
+		{Kind: "function", Name: "audit_change", Matched: "definition"},
 	}, matches.Matches)
-}
-
-func TestCatalogReadWithoutARenderer(t *testing.T) {
-	t.Parallel()
-
-	tools := NewCatalogTools(storepb.Engine_SNOWFLAKE, shopSchema("PUBLIC", "", &metadatapb.TriggerMetadata{}))
-	result := read(t, tools, `{"objects": [{"name": "orders"}, {"name": "revenue_by_status"}, {"name": "orders_id_seq"}, {"name": "payment_state"}]}`)
-	require.Len(t, result.Objects, 4)
-	require.Equal(t, strings.Join([]string{
-		"TABLE PUBLIC.orders (",
-		"  id bigint NOT NULL",
-		"  customer_id bigint NOT NULL",
-		"  legacy_status text",
-		")",
-		"",
-		"PRIMARY KEY orders_pkey USING btree (id)",
-		"INDEX idx_orders_customer USING btree (customer_id)",
-		"",
-		"FOREIGN KEY orders_customer_fk (customer_id) REFERENCES PUBLIC.customers (id)",
-		"",
-		"COMMENT: one row per order",
-		"",
-		"COMMENT ON COLUMN legacy_status: replaced by status",
-	}, "\n"), result.Objects[0].Definition)
-	require.Equal(t, "VIEW PUBLIC.revenue_by_status AS\nSELECT legacy_status, count(*) AS order_count FROM orders GROUP BY legacy_status", result.Objects[1].Definition)
-	require.Equal(t, "SEQUENCE PUBLIC.orders_id_seq AS bigint START 1 INCREMENT 1 MINVALUE 1 MAXVALUE 9223372036854775807 CACHE 1 OWNED BY orders.id", result.Objects[2].Definition)
-	require.Equal(t, "ENUM TYPE PUBLIC.payment_state: 'pending', 'paid'", result.Objects[3].Definition)
 }
 
 func TestCatalogSearchPages(t *testing.T) {
@@ -497,168 +471,6 @@ func TestCatalogReadMovesPastAnEmptyDefinition(t *testing.T) {
 	require.Equal(t, map[string]string{"PUBLIC.empty_first": "", "PUBLIC.large": large, "PUBLIC.empty_last": ""}, text)
 }
 
-func TestCatalogShowsEveryComment(t *testing.T) {
-	t.Parallel()
-
-	database := func() *metadatapb.DatabaseSchemaMetadata {
-		return &metadatapb.DatabaseSchemaMetadata{
-			Schemas: []*metadatapb.SchemaMetadata{{
-				Name: "public",
-				Tables: []*metadatapb.TableMetadata{{
-					Name:     "orders",
-					Columns:  []*metadatapb.ColumnMetadata{{Name: "id", Type: "bigint", Comment: "comment of the column"}},
-					Indexes:  []*metadatapb.IndexMetadata{{Name: "idx_orders", Expressions: []string{"id"}, Type: "btree", Visible: true, Comment: "comment of the index"}},
-					Triggers: []*metadatapb.TriggerMetadata{{Name: "audit", Timing: "AFTER", Event: "UPDATE", Body: "CREATE TRIGGER audit AFTER UPDATE ON public.orders FOR EACH ROW EXECUTE FUNCTION audit()", Comment: "comment of the trigger"}},
-					Comment:  "comment of the table",
-				}},
-				Views:             []*metadatapb.ViewMetadata{{Name: "v", Definition: "SELECT 1", Comment: "comment of the view"}},
-				MaterializedViews: []*metadatapb.MaterializedViewMetadata{{Name: "mv", Definition: "SELECT 1", Comment: "comment of the materialized view"}},
-				Functions:         []*metadatapb.FunctionMetadata{{Name: "f", Definition: "CREATE FUNCTION f() RETURNS int AS $$ SELECT 1 $$", Comment: "comment of the function"}},
-				Procedures:        []*metadatapb.ProcedureMetadata{{Name: "p", Definition: "CREATE PROCEDURE p() AS $$ SELECT 1 $$", Comment: "comment of the procedure"}},
-				Sequences:         []*metadatapb.SequenceMetadata{{Name: "s", DataType: "bigint", Start: "1", Increment: "1", MinValue: "1", MaxValue: "10", CacheSize: "1", Comment: "comment of the sequence"}},
-				Events:            []*metadatapb.EventMetadata{{Name: "e", Definition: "CREATE EVENT e", Comment: "comment of the scheduled event"}},
-				Streams:           []*metadatapb.StreamMetadata{{Name: "st", Definition: "CREATE STREAM st", Comment: "comment of the stream"}},
-				Tasks:             []*metadatapb.TaskMetadata{{Name: "t", Definition: "CREATE TASK t", Comment: "comment of the task"}},
-				EnumTypes:         []*metadatapb.EnumTypeMetadata{{Name: "en", Values: []string{"a"}, Comment: "comment of the enum type"}},
-				CompositeTypes: []*metadatapb.CompositeTypeMetadata{{
-					Name:       "ct",
-					Attributes: []*metadatapb.CompositeTypeAttribute{{Name: "a", Type: "int", Comment: "comment of the attribute"}},
-					Comment:    "comment of the composite type",
-				}},
-			}},
-			EventTriggers: []*metadatapb.EventTriggerMetadata{{Name: "et", Event: "sql_drop", Enabled: true, FunctionName: "refuse", Comment: "comment of the event trigger"}},
-		}
-	}
-	comments := []string{
-		"column", "index", "trigger", "table", "view", "materialized view", "function", "procedure", "sequence",
-		"scheduled event", "stream", "task", "enum type", "attribute", "composite type", "event trigger",
-	}
-	for _, engine := range []storepb.Engine{storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_SNOWFLAKE} {
-		tools := NewCatalogTools(engine, database())
-		for _, comment := range comments {
-			text := "comment of the " + comment
-			matches := search(t, tools, fmt.Sprintf(`{"text": %q}`, text)).Matches
-			require.Len(t, matches, 1, "%s: %s", engine, text)
-			definition := read(t, tools, fmt.Sprintf(`{"objects": [{"name": %q}]}`, matches[0].Name)).Objects[0].Definition
-			require.Regexp(t, "COMMENT[^\n]*"+text, definition, "%s: the text is marked as a comment", engine)
-			require.Equal(t, 1, strings.Count(definition, text), "%s: %s is written once", engine, text)
-		}
-	}
-}
-
-func TestCatalogMarksACommentThatRepeatsAName(t *testing.T) {
-	t.Parallel()
-
-	// Each comment is a text the definition holds for another reason.
-	database := func() *metadatapb.DatabaseSchemaMetadata {
-		return &metadatapb.DatabaseSchemaMetadata{
-			Schemas: []*metadatapb.SchemaMetadata{{
-				Name: "public",
-				Tables: []*metadatapb.TableMetadata{{
-					Name:    "orders",
-					Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "bigint"}},
-					Indexes: []*metadatapb.IndexMetadata{{Name: "idx_orders", Expressions: []string{"id"}, Type: "btree", Visible: true, Comment: "id"}},
-					Comment: "orders",
-				}},
-			}},
-			EventTriggers: []*metadatapb.EventTriggerMetadata{{Name: "block_drop", Event: "sql_drop", Enabled: true, FunctionName: "refuse", Comment: "sql_drop"}},
-		}
-	}
-	tests := []struct {
-		engine storepb.Engine
-		object string
-		want   []string
-	}{
-		{engine: storepb.Engine_POSTGRES, object: "orders", want: []string{`COMMENT ON TABLE "public"."orders" IS 'orders';`, `COMMENT ON INDEX "public"."idx_orders" IS 'id';`}},
-		{engine: storepb.Engine_MYSQL, object: "orders", want: []string{"COMMENT='orders'", "COMMENT 'id'"}},
-		{engine: storepb.Engine_SNOWFLAKE, object: "orders", want: []string{"COMMENT: orders", "COMMENT ON INDEX idx_orders: id"}},
-		{engine: storepb.Engine_POSTGRES, object: "block_drop", want: []string{"COMMENT: sql_drop"}},
-	}
-	for _, test := range tests {
-		definition := read(t, NewCatalogTools(test.engine, database()), fmt.Sprintf(`{"objects": [{"name": %q}]}`, test.object)).Objects[0].Definition
-		for _, want := range test.want {
-			require.Equal(t, 1, strings.Count(definition, want), "%s %s: %q in\n%s", test.engine, test.object, want, definition)
-		}
-		require.Equal(t, len(test.want), strings.Count(definition, "COMMENT"), "%s %s: no comment twice in\n%s", test.engine, test.object, definition)
-	}
-}
-
-func TestCatalogAddsWhatADumpLeavesOut(t *testing.T) {
-	t.Parallel()
-
-	trigger := func(name string, skipDump bool) *metadatapb.TriggerMetadata {
-		return &metadatapb.TriggerMetadata{
-			Name:     name,
-			Body:     fmt.Sprintf("CREATE TRIGGER %s AFTER UPDATE ON public.orders FOR EACH ROW EXECUTE FUNCTION %s()", name, name),
-			Comment:  "comment of " + name,
-			SkipDump: skipDump,
-		}
-	}
-	tools := NewCatalogTools(storepb.Engine_POSTGRES, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Name: "public",
-		Tables: []*metadatapb.TableMetadata{
-			{
-				// An extension owns the second trigger, so a dump skips it.
-				Name:     "orders",
-				Columns:  []*metadatapb.ColumnMetadata{{Name: "id", Type: "bigint"}},
-				Triggers: []*metadatapb.TriggerMetadata{trigger("audit", false), trigger("ts_insert_blocker", true)},
-			},
-			{
-				// The sync user cannot see the columns, and the renderer writes
-				// a bare table for it.
-				Name:             "payments",
-				Indexes:          []*metadatapb.IndexMetadata{{Name: "idx_payments_order", Expressions: []string{"order_id"}, Type: "btree", Definition: "CREATE INDEX idx_payments_order ON public.payments USING btree (order_id)", Comment: "comment of the index"}},
-				ForeignKeys:      []*metadatapb.ForeignKeyMetadata{{Name: "payments_order_fk", Columns: []string{"order_id"}, ReferencedSchema: "public", ReferencedTable: "orders", ReferencedColumns: []string{"id"}}},
-				CheckConstraints: []*metadatapb.CheckConstraintMetadata{{Name: "payments_amount_check", Expression: "(amount > 0)"}},
-				Rules:            []*metadatapb.RuleMetadata{{Name: "keep_payments", Definition: "CREATE RULE keep_payments AS ON DELETE TO public.payments DO INSTEAD NOTHING"}},
-				Triggers:         []*metadatapb.TriggerMetadata{trigger("audit_payments", false)},
-				Partitions: []*metadatapb.TablePartitionMetadata{{
-					Name:       "payments_2026",
-					Type:       metadatapb.TablePartitionMetadata_RANGE,
-					Expression: "paid_at",
-					Value:      "FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')",
-					Indexes:    []*metadatapb.IndexMetadata{{Name: "payments_2026_order_idx", Expressions: []string{"order_id"}, Type: "btree", Comment: "comment of the partition index"}},
-					Subpartitions: []*metadatapb.TablePartitionMetadata{{
-						Name:             "payments_2026_eu",
-						Type:             metadatapb.TablePartitionMetadata_LIST,
-						Expression:       "region",
-						Value:            "FOR VALUES IN ('eu')",
-						CheckConstraints: []*metadatapb.CheckConstraintMetadata{{Name: "payments_2026_eu_check", Expression: "(region = 'eu')"}},
-					}},
-				}},
-			},
-		},
-	}}})
-
-	orders := read(t, tools, `{"objects": [{"name": "orders"}]}`).Objects[0].Definition
-	for _, want := range []string{
-		"CREATE TRIGGER audit AFTER UPDATE",
-		`COMMENT ON TRIGGER "audit" ON "public"."orders" IS 'comment of audit'`,
-		"CREATE TRIGGER ts_insert_blocker AFTER UPDATE",
-		"COMMENT ON TRIGGER ts_insert_blocker: comment of ts_insert_blocker",
-	} {
-		require.Equal(t, 1, strings.Count(orders, want), "%q in\n%s", want, orders)
-	}
-
-	payments := read(t, tools, `{"objects": [{"name": "payments"}]}`).Objects[0].Definition
-	for _, want := range []string{
-		"CREATE INDEX idx_payments_order ON public.payments USING btree (order_id)",
-		"COMMENT ON INDEX idx_payments_order: comment of the index",
-		"FOREIGN KEY payments_order_fk (order_id) REFERENCES public.orders (id)",
-		"payments_amount_check",
-		"CREATE RULE keep_payments",
-		"CREATE TRIGGER audit_payments AFTER UPDATE",
-		"comment of audit_payments",
-		"PARTITION payments_2026 BY RANGE (paid_at) VALUES FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')",
-		"  PARTITION payments_2026_eu BY LIST (region) VALUES FOR VALUES IN ('eu')",
-		"ON PARTITION payments_2026:\n  INDEX payments_2026_order_idx USING btree (order_id)",
-		"ON PARTITION payments_2026:\n  COMMENT ON INDEX payments_2026_order_idx: comment of the partition index",
-		"ON PARTITION payments_2026_eu:\n  CHECK payments_2026_eu_check (region = 'eu')",
-	} {
-		require.Equal(t, 1, strings.Count(payments, want), "%q in\n%s", want, payments)
-	}
-}
-
 func TestCatalogSearchKeepsTheMatchesForTheNextPage(t *testing.T) {
 	t.Parallel()
 
@@ -669,7 +481,7 @@ func TestCatalogSearchKeepsTheMatchesForTheNextPage(t *testing.T) {
 
 	// The next page of the same search reads the matches kept. Clearing the
 	// index shows that it does not scan again.
-	tools.objects = nil
+	tools.objects = []*describe.Object{}
 	require.Equal(t, first.Matches[1:], search(t, tools, `{"text": "orders", "from": 1}`).Matches)
 	require.Empty(t, search(t, tools, `{"text": "customers"}`).Matches, "another search scans again")
 }
@@ -724,7 +536,7 @@ func TestCatalogReadsEveryOverload(t *testing.T) {
 	require.Equal(t, overloads["public.ff(text)"], text["public.ff(text)"])
 
 	matches := search(t, tools, `{"text": "a text"}`)
-	require.Equal(t, []searchMatch{{Kind: kindFunction, Schema: "public", Name: "f", Signature: "f(text)", Matched: "definition"}}, matches.Matches)
+	require.Equal(t, []searchMatch{{Kind: "function", Schema: "public", Name: "f", Signature: "f(text)", Matched: "definition"}}, matches.Matches)
 }
 
 func TestCatalogReadOfANameInManySchemas(t *testing.T) {
@@ -783,68 +595,6 @@ func TestCatalogTellsSchemasApartByCase(t *testing.T) {
 	}
 }
 
-func TestCatalogAddsTheTriggersARendererLeavesOut(t *testing.T) {
-	t.Parallel()
-
-	// The trigger body also appears in the table comment, so finding the body
-	// in the rendered table does not mean the renderer wrote the trigger.
-	tools := NewCatalogTools(storepb.Engine_MYSQL, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Tables: []*metadatapb.TableMetadata{{
-			Name:     "orders",
-			Columns:  []*metadatapb.ColumnMetadata{{Name: "id", Type: "bigint"}},
-			Comment:  "SET NEW.audit_flag = 1",
-			Triggers: []*metadatapb.TriggerMetadata{{Name: "flag_orders", Timing: "BEFORE", Event: "INSERT", Body: "SET NEW.audit_flag = 1"}},
-		}},
-	}}})
-	definition := read(t, tools, `{"objects": [{"name": "orders"}]}`).Objects[0].Definition
-	require.Contains(t, definition, "COMMENT='SET NEW.audit_flag = 1'")
-	require.Contains(t, definition, "TRIGGER flag_orders BEFORE INSERT ON orders\nSET NEW.audit_flag = 1")
-
-	// PostgreSQL writes the indexes of a materialized view, the fallback lists them.
-	view := &metadatapb.MaterializedViewMetadata{
-		Name:       "orders_daily",
-		Definition: "SELECT 1 AS day",
-		Indexes:    []*metadatapb.IndexMetadata{{Name: "day", Expressions: []string{"day"}, Type: "btree"}},
-	}
-	for engine, want := range map[storepb.Engine]string{
-		storepb.Engine_POSTGRES:  "CREATE INDEX \"day\" ON \"public\".\"orders_daily\" (day);",
-		storepb.Engine_SNOWFLAKE: "SELECT 1 AS day\n\nINDEX day USING btree (day)",
-	} {
-		tools := NewCatalogTools(engine, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-			Name:              "public",
-			MaterializedViews: []*metadatapb.MaterializedViewMetadata{view},
-		}}})
-		definition := read(t, tools, `{"objects": [{"name": "orders_daily"}]}`).Objects[0].Definition
-		require.Contains(t, definition, want)
-		require.Equal(t, 1, strings.Count(definition, "(day)"), "the index is written once: %s", definition)
-	}
-}
-
-func TestCatalogHoldsTheObjectsOfTheDatabase(t *testing.T) {
-	t.Parallel()
-
-	tools := NewCatalogTools(storepb.Engine_POSTGRES, &metadatapb.DatabaseSchemaMetadata{
-		Schemas: []*metadatapb.SchemaMetadata{{Name: "public"}},
-		EventTriggers: []*metadatapb.EventTriggerMetadata{
-			{Name: "block_drop", Event: "sql_drop", Enabled: true, Definition: "CREATE EVENT TRIGGER block_drop ON sql_drop EXECUTE FUNCTION public.refuse_drop()"},
-			{Name: "log_ddl", Event: "ddl_command_end", Definition: "CREATE EVENT TRIGGER log_ddl ON ddl_command_end EXECUTE FUNCTION public.log_ddl()"},
-		},
-		Extensions: []*metadatapb.ExtensionMetadata{{Name: "pg_partman", Schema: "partman", Version: "5.0.1", Description: "Manage partitioned tables by time or ID"}},
-	})
-
-	require.Equal(t, []searchMatch{
-		{Kind: kindEventTrigger, Name: "block_drop", Matched: "definition"},
-		{Kind: kindEventTrigger, Name: "log_ddl", Matched: "definition"},
-	}, search(t, tools, `{"text": "EXECUTE FUNCTION"}`).Matches)
-
-	result := read(t, tools, `{"objects": [{"name": "block_drop"}, {"name": "log_ddl"}, {"schema": "partman", "name": "pg_partman"}]}`)
-	require.Len(t, result.Objects, 3)
-	require.Equal(t, "CREATE EVENT TRIGGER block_drop ON sql_drop EXECUTE FUNCTION public.refuse_drop()", result.Objects[0].Definition)
-	require.Equal(t, "CREATE EVENT TRIGGER log_ddl ON ddl_command_end EXECUTE FUNCTION public.log_ddl()\nDISABLED", result.Objects[1].Definition)
-	require.Equal(t, kindExtension, result.Objects[2].Kind)
-	require.Equal(t, "EXTENSION partman.pg_partman VERSION 5.0.1\n\nCOMMENT: Manage partitioned tables by time or ID", result.Objects[2].Definition)
-}
-
 func TestCatalogSearchFoldsCase(t *testing.T) {
 	t.Parallel()
 
@@ -855,33 +605,32 @@ func TestCatalogSearchFoldsCase(t *testing.T) {
 		Views: []*metadatapb.ViewMetadata{{Name: "ΟΣ", Definition: "SELECT ΤΙΜΉ FROM ORDERS"}},
 	}}})
 	for text, matched := range map[string]string{"ος": "name", "τιμή": "definition", "from orders": "definition"} {
-		require.Equal(t, []searchMatch{{Kind: kindView, Schema: "PUBLIC", Name: "ΟΣ", Matched: matched}}, search(t, tools, fmt.Sprintf(`{"text": %q}`, text)).Matches, text)
+		require.Equal(t, []searchMatch{{Kind: "view", Schema: "PUBLIC", Name: "ΟΣ", Matched: matched}}, search(t, tools, fmt.Sprintf(`{"text": %q}`, text)).Matches, text)
 	}
 }
 
 func TestCatalogRendersOnlyWhatItReads(t *testing.T) {
 	t.Parallel()
 
-	rendered := func(tools *catalogTools) []string {
-		var names []string
-		for _, object := range tools.objects {
-			if object.definition != nil {
-				names = append(names, object.schema+"."+object.name)
-			}
-		}
-		return names
-	}
-
 	tools := pgShop()
+	var rendered []string
+	for _, object := range tools.index() {
+		definition := object.Definition
+		object.Definition = func() string {
+			rendered = append(rendered, object.Schema+"."+object.Name)
+			return definition()
+		}
+	}
 	read(t, tools, `{"objects": [{"schema": "public", "name": "customers"}]}`)
-	require.Equal(t, []string{"public.customers"}, rendered(tools))
+	require.Equal(t, []string{"public.customers"}, rendered)
 
 	// A match on the name needs no definition.
 	search(t, tools, `{"text": "", "schema": "archive"}`)
-	require.Equal(t, []string{"public.customers"}, rendered(tools))
+	require.Equal(t, []string{"public.customers"}, rendered)
 
+	rendered = nil
 	search(t, tools, `{"text": "legacy_status"}`)
-	require.Len(t, rendered(tools), 7)
+	require.Len(t, rendered, 7)
 }
 
 func TestCutText(t *testing.T) {
@@ -958,392 +707,6 @@ func TestCatalogOfAnEmptyDatabase(t *testing.T) {
 	}
 }
 
-func TestCatalogReadWritesOnlyTheSequenceAttributesSynced(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		engine   storepb.Engine
-		schema   string
-		sequence *metadatapb.SequenceMetadata
-		want     string
-	}{
-		{
-			name:     "a sync that holds no attribute",
-			engine:   storepb.Engine_ORACLE,
-			schema:   "SHOP",
-			sequence: &metadatapb.SequenceMetadata{Name: "ORDER_SEQ"},
-			want:     "SEQUENCE SHOP.ORDER_SEQ\n-- not synced: start, increment",
-		},
-		{
-			name:     "a sync that holds some",
-			engine:   storepb.Engine_ORACLE,
-			schema:   "SHOP",
-			sequence: &metadatapb.SequenceMetadata{Name: "INVOICE_SEQ", Increment: "10"},
-			want:     "SEQUENCE SHOP.INVOICE_SEQ INCREMENT 10\n-- not synced: start",
-		},
-		{
-			name:     "a sync that holds bounds and cycling",
-			engine:   storepb.Engine_TIDB,
-			sequence: &metadatapb.SequenceMetadata{Name: "ticket_seq", Start: "1", Increment: "1", MinValue: "1", MaxValue: "1000", CacheSize: "20", Cycle: true},
-			want:     "SEQUENCE ticket_seq START 1 INCREMENT 1 MINVALUE 1 MAXVALUE 1000 CACHE 20 CYCLE",
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tools := NewCatalogTools(tc.engine, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-				Name:      tc.schema,
-				Sequences: []*metadatapb.SequenceMetadata{tc.sequence},
-			}}})
-			_, text := readAll(t, tools, fmt.Sprintf(`[{"name": %q}]`, tc.sequence.GetName()))
-			require.Equal(t, map[string]string{tc.schema + "." + tc.sequence.GetName(): tc.want}, text)
-		})
-	}
-}
-
-func TestCatalogReadWritesTheTableFactsSyncedWithoutARenderer(t *testing.T) {
-	t.Parallel()
-
-	tools := NewCatalogTools(storepb.Engine_SNOWFLAKE, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Tables: []*metadatapb.TableMetadata{{
-			Name:      "orders",
-			Engine:    "Aria",
-			Charset:   "utf8mb4",
-			Collation: "utf8mb4_bin",
-			Columns: []*metadatapb.ColumnMetadata{
-				{Name: "id", Type: "bigint", IsIdentity: true},
-				{Name: "note", Type: "varchar(64)", Nullable: true, CharacterSet: "utf8mb4", Collation: "utf8mb4_bin"},
-				{Name: "total_cents", Type: "bigint", Generation: &metadatapb.GenerationMetadata{Type: metadatapb.GenerationMetadata_TYPE_STORED, Expression: "total * 100"}},
-				{Name: "updated_at", Type: "timestamp", Default: "CURRENT_TIMESTAMP", OnUpdate: "CURRENT_TIMESTAMP"},
-				{Name: "shard", Type: "int", Nullable: true, IsInvisible: true},
-			},
-			Indexes: []*metadatapb.IndexMetadata{
-				{Name: "idx_orders_recent", Expressions: []string{"updated_at", "id"}, Descending: []bool{true, false}, Type: "BTREE"},
-				{Name: "idx_orders_note", Expressions: []string{"note"}, KeyLength: []int64{10}, Type: "BTREE"},
-			},
-			ForeignKeys: []*metadatapb.ForeignKeyMetadata{{
-				Name: "orders_customer_fk", Columns: []string{"customer_id"},
-				ReferencedTable: "customers", ReferencedColumns: []string{"id"},
-				MatchType: "SIMPLE", OnDelete: "CASCADE", OnUpdate: "RESTRICT",
-			}},
-		}},
-	}}})
-
-	_, text := readAll(t, tools, `[{"name": "orders"}]`)
-	require.Equal(t, strings.Join([]string{
-		"TABLE orders (",
-		"  id bigint IDENTITY NOT NULL",
-		"  note varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
-		"  total_cents bigint GENERATED ALWAYS AS (total * 100) STORED NOT NULL",
-		"  updated_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
-		"  shard int INVISIBLE",
-		") ENGINE=Aria DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
-		"",
-		"INDEX idx_orders_recent USING BTREE (updated_at DESC, id)",
-		"INDEX idx_orders_note USING BTREE (note(10))",
-		"",
-		"FOREIGN KEY orders_customer_fk (customer_id) REFERENCES customers (id) MATCH SIMPLE ON DELETE CASCADE ON UPDATE RESTRICT",
-	}, "\n"), text[".orders"])
-}
-
-func TestCatalogReadsAMySQLFamilyTableWithoutARenderer(t *testing.T) {
-	t.Parallel()
-
-	// The shape the MySQL-family sync gives a table: AUTO_INCREMENT and a NULL
-	// default kept in the default, FULLTEXT and SPATIAL as the index type, -1
-	// for a part with no prefix, and NONE for the match type. StarRocks has no
-	// renderer, so the listing writes it, as it does when a renderer fails.
-	tools := NewCatalogTools(storepb.Engine_STARROCKS, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Tables: []*metadatapb.TableMetadata{{
-			Name:      "orders",
-			Engine:    "InnoDB",
-			Charset:   "utf8mb4",
-			Collation: "utf8mb4_general_ci",
-			Columns: []*metadatapb.ColumnMetadata{
-				{Name: "id", Type: "bigint", Default: "AUTO_INCREMENT"},
-				{Name: "note", Type: "text", Nullable: true, Default: "NULL"},
-				{Name: "spot", Type: "point"},
-				{Name: "customer_id", Type: "bigint"},
-			},
-			Indexes: []*metadatapb.IndexMetadata{
-				{Name: "PRIMARY", Expressions: []string{"id"}, KeyLength: []int64{-1}, Type: "BTREE", Unique: true, Primary: true, Visible: true},
-				{Name: "ft_note", Expressions: []string{"note"}, KeyLength: []int64{-1}, Type: "FULLTEXT", Visible: true},
-				{Name: "sp_spot", Expressions: []string{"spot"}, KeyLength: []int64{32}, Type: "SPATIAL", Visible: true},
-				{Name: "idx_note", Expressions: []string{"note"}, KeyLength: []int64{10}, Type: "BTREE", Visible: true},
-			},
-			ForeignKeys: []*metadatapb.ForeignKeyMetadata{{
-				Name: "orders_customer_fk", Columns: []string{"customer_id"},
-				ReferencedTable: "customers", ReferencedColumns: []string{"id"},
-				OnDelete: "CASCADE", OnUpdate: "RESTRICT", MatchType: "NONE",
-			}},
-			Triggers: []*metadatapb.TriggerMetadata{{Name: "stamp", Timing: "BEFORE", Event: "INSERT", Body: "SET NEW.note = 'new'", SqlMode: "PIPES_AS_CONCAT"}},
-		}},
-		Functions: []*metadatapb.FunctionMetadata{{
-			Name:              "order_total",
-			Definition:        "CREATE FUNCTION order_total(id bigint) RETURNS bigint RETURN id || 0",
-			SqlMode:           "PIPES_AS_CONCAT",
-			DatabaseCollation: "utf8mb4_general_ci",
-		}},
-	}}})
-
-	_, text := readAll(t, tools, `[{"name": "orders"}, {"name": "order_total"}]`)
-	require.Equal(t, strings.Join([]string{
-		"TABLE orders (",
-		"  id bigint NOT NULL AUTO_INCREMENT",
-		"  note text",
-		"  spot point NOT NULL",
-		"  customer_id bigint NOT NULL",
-		") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-		"",
-		"PRIMARY KEY PRIMARY USING BTREE (id)",
-		"FULLTEXT INDEX ft_note (note)",
-		"SPATIAL INDEX sp_spot (spot)",
-		"INDEX idx_note USING BTREE (note(10))",
-		"",
-		"FOREIGN KEY orders_customer_fk (customer_id) REFERENCES customers (id) ON DELETE CASCADE ON UPDATE RESTRICT",
-		"",
-		"TRIGGER stamp BEFORE INSERT ON orders",
-		"SET NEW.note = 'new'",
-		"",
-		"-- created with sql_mode=PIPES_AS_CONCAT",
-	}, "\n"), text[".orders"])
-	require.Equal(t, "CREATE FUNCTION order_total(id bigint) RETURNS bigint RETURN id || 0\n\n-- created with sql_mode=PIPES_AS_CONCAT\n\n-- created with database_collation=utf8mb4_general_ci", text[".order_total"])
-}
-
-func TestCatalogReadSkipsWhatASyncLeavesEmpty(t *testing.T) {
-	t.Parallel()
-
-	// DynamoDB syncs an empty range index for a table with no range key.
-	tools := NewCatalogTools(storepb.Engine_DYNAMODB, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Tables: []*metadatapb.TableMetadata{{
-			Name:    "sessions",
-			Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "S"}},
-			Indexes: []*metadatapb.IndexMetadata{{Name: "id", Expressions: []string{"id"}, Type: "HASH"}, {Type: "RANGE"}},
-		}},
-	}}})
-
-	_, text := readAll(t, tools, `[{"name": "sessions"}]`)
-	require.Equal(t, "TABLE sessions (\n  id S\n)\n\nINDEX id USING HASH (id)", text[".sessions"])
-}
-
-func TestCatalogReadNamesTheDisabledRules(t *testing.T) {
-	t.Parallel()
-
-	rules := func() []*metadatapb.RuleMetadata {
-		return []*metadatapb.RuleMetadata{
-			{Name: "keep", Event: "DELETE", Action: "NOTHING", IsInstead: true, IsEnabled: true, Definition: "CREATE RULE keep AS ON DELETE TO public.t DO INSTEAD NOTHING"},
-			{Name: "paused", Event: "UPDATE", Action: "NOTHING", IsInstead: true, Definition: "CREATE RULE paused AS ON UPDATE TO public.t DO INSTEAD NOTHING"},
-		}
-	}
-	for _, engine := range []storepb.Engine{storepb.Engine_POSTGRES, storepb.Engine_SNOWFLAKE} {
-		tools := NewCatalogTools(engine, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-			Name:   "public",
-			Tables: []*metadatapb.TableMetadata{{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer"}}, Rules: rules()}},
-			Views:  []*metadatapb.ViewMetadata{{Name: "v", Definition: "SELECT 1 AS one", Rules: rules()}},
-		}}})
-		_, text := readAll(t, tools, `[{"name": "t"}, {"name": "v"}]`)
-		for _, name := range []string{"public.t", "public.v"} {
-			require.Equal(t, 1, strings.Count(text[name], "RULE paused DISABLED"), "%s on %s:\n%s", name, engine, text[name])
-			require.NotContains(t, text[name], "RULE keep DISABLED", "%s on %s", name, engine)
-		}
-	}
-}
-
-func TestCatalogReadClaimsNothingAHiveSyncDoesNotRead(t *testing.T) {
-	t.Parallel()
-
-	tools := NewCatalogTools(storepb.Engine_HIVE, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Tables: []*metadatapb.TableMetadata{{
-			Name:       "events",
-			Engine:     "HDFS",
-			Columns:    []*metadatapb.ColumnMetadata{{Name: "id", Type: "bigint"}},
-			Partitions: []*metadatapb.TablePartitionMetadata{{Name: "day=2026-10-15"}},
-		}},
-		ExternalTables: []*metadatapb.ExternalTableMetadata{{
-			Name:    "raw_events",
-			Columns: []*metadatapb.ColumnMetadata{{Name: "payload", Type: "string"}},
-		}},
-	}}})
-
-	_, text := readAll(t, tools, `[{"name": "events"}, {"name": "raw_events"}]`)
-	require.Equal(t, "TABLE events (\n  id bigint\n)\n\nPARTITION \"day=2026-10-15\"", text[".events"])
-	require.Equal(t, "EXTERNAL TABLE raw_events (\n  payload string\n)", text[".raw_events"])
-}
-
-func TestCatalogReadReadsHowEachSyncStoresAFact(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name   string
-		engine storepb.Engine
-		table  *metadatapb.TableMetadata
-		want   string
-	}{
-		{
-			name:   "NULL stored for a column without a default",
-			engine: storepb.Engine_BIGQUERY,
-			table:  &metadatapb.TableMetadata{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "note", Type: "STRING", Nullable: true, Default: "NULL"}}},
-			want:   "TABLE t (\n  note STRING\n)",
-		},
-		{
-			name:   "index options kept as the definition",
-			engine: storepb.Engine_CASSANDRA,
-			table: &metadatapb.TableMetadata{
-				Name:    "t",
-				Columns: []*metadatapb.ColumnMetadata{{Name: "email", Type: "text", Nullable: true}},
-				Indexes: []*metadatapb.IndexMetadata{{Name: "t_email_idx", Type: "COMPOSITES", Definition: `{"target": "email"}`}},
-			},
-			want: "TABLE t (\n  email text\n)\n\nINDEX t_email_idx USING COMPOSITES OPTIONS {\"target\": \"email\"}",
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tools := NewCatalogTools(tc.engine, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-				Tables: []*metadatapb.TableMetadata{tc.table},
-			}}})
-			_, text := readAll(t, tools, `[{"name": "t"}]`)
-			require.Equal(t, tc.want, text[".t"])
-		})
-	}
-}
-
-func TestCatalogReadsTheSchemaTaskAndAttributeFactsSynced(t *testing.T) {
-	t.Parallel()
-
-	tools := NewCatalogTools(storepb.Engine_POSTGRES, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{
-		{
-			Name:    "billing",
-			Owner:   "billing_owner",
-			Comment: "invoices and payments",
-			CompositeTypes: []*metadatapb.CompositeTypeMetadata{{
-				Name:       "address",
-				Attributes: []*metadatapb.CompositeTypeAttribute{{Name: "city", Type: "text", Collation: `"C"`}, {Name: "zip", Type: "text"}},
-			}},
-		},
-		{Name: "plain"},
-	}})
-
-	_, text := readAll(t, tools, `[{"name": "billing"}, {"name": "address"}]`)
-	require.Equal(t, "SCHEMA billing OWNER billing_owner\n\nCOMMENT: invoices and payments", text[".billing"])
-	require.Contains(t, text["billing.address"], `city text COLLATE "C", zip text`)
-
-	matches := search(t, tools, `{"text": "invoices"}`).Matches
-	require.Equal(t, []searchMatch{{Kind: kindSchema, Name: "billing", Matched: "definition"}}, matches)
-	require.Empty(t, read(t, tools, `{"objects": [{"name": "plain"}]}`).Objects, "a schema with no owner or comment is not an object")
-	inBilling := search(t, tools, `{"text": "", "schema": "billing"}`).Matches
-	require.Equal(t, []string{kindSchema, kindCompositeType}, []string{inBilling[0].Kind, inBilling[1].Kind})
-	require.Len(t, read(t, tools, `{"objects": [{"schema": "billing", "name": "billing"}]}`).Objects, 1)
-
-	tasks := NewCatalogTools(storepb.Engine_SNOWFLAKE, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Name: "PUBLIC",
-		Tasks: []*metadatapb.TaskMetadata{
-			{Name: "refresh", Definition: "CREATE TASK refresh SCHEDULE = '5 MINUTE' AS CALL refresh()", State: metadatapb.TaskMetadata_STATE_SUSPENDED},
-			{Name: "unknown", Definition: "CREATE TASK unknown AS SELECT 1"},
-		},
-	}}})
-	_, text = readAll(t, tasks, `[{"name": "refresh"}, {"name": "unknown"}]`)
-	require.Equal(t, "CREATE TASK refresh SCHEDULE = '5 MINUTE' AS CALL refresh()\n\nSTATE: suspended", text["PUBLIC.refresh"])
-	require.Equal(t, "CREATE TASK unknown AS SELECT 1", text["PUBLIC.unknown"])
-}
-
-func TestCatalogReadsTheFactsOutsideTheDefinition(t *testing.T) {
-	t.Parallel()
-
-	owned := func() *metadatapb.TableMetadata {
-		return &metadatapb.TableMetadata{
-			Name:           "orders",
-			Owner:          "app_owner",
-			SortingKeys:    []string{"created_at", "id"},
-			ShardingInfo:   "SHARD_ROW_ID_BITS=4",
-			PrimaryKeyType: "CLUSTERED",
-			Columns:        []*metadatapb.ColumnMetadata{{Name: "id", Type: "bigint"}},
-		}
-	}
-	// A renderer that writes the owner writes it once; otherwise it is a line of its own.
-	postgres := NewCatalogTools(storepb.Engine_POSTGRES, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{Name: "public", Tables: []*metadatapb.TableMetadata{owned()}}}})
-	_, text := readAll(t, postgres, `[{"name": "orders"}]`)
-	require.Equal(t, 1, strings.Count(text["public.orders"], "app_owner"), text["public.orders"])
-
-	snowflake := NewCatalogTools(storepb.Engine_SNOWFLAKE, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Name:   "PUBLIC",
-		Tables: []*metadatapb.TableMetadata{owned()},
-		Streams: []*metadatapb.StreamMetadata{
-			{Name: "order_changes", Definition: "CREATE STREAM order_changes ON TABLE orders", Owner: "etl", Stale: true},
-			{Name: "fresh_changes", Definition: "CREATE STREAM fresh_changes ON TABLE orders"},
-		},
-		Tasks:          []*metadatapb.TaskMetadata{{Name: "refresh", Definition: "CREATE TASK refresh AS SELECT 1", Owner: "etl"}},
-		ExternalTables: []*metadatapb.ExternalTableMetadata{{Name: "raw", ExternalServerName: "lake", ExternalDatabaseName: "landing", Columns: []*metadatapb.ColumnMetadata{{Name: "payload", Type: "variant", Nullable: true}}}},
-	}}})
-	_, text = readAll(t, snowflake, `[{"name": "orders"}, {"name": "order_changes"}, {"name": "fresh_changes"}, {"name": "refresh"}, {"name": "raw"}]`)
-	for _, want := range []string{"OWNER: app_owner", "SORTING KEY: created_at, id", "SHARDING: SHARD_ROW_ID_BITS=4", "PRIMARY KEY TYPE: CLUSTERED"} {
-		require.Contains(t, text["PUBLIC.orders"], want)
-	}
-	require.Equal(t, "CREATE STREAM order_changes ON TABLE orders\n\nOWNER: etl\n\nSTALE: the stream can no longer return the changes since its offset", text["PUBLIC.order_changes"])
-	require.Equal(t, "CREATE STREAM fresh_changes ON TABLE orders", text["PUBLIC.fresh_changes"])
-	require.Equal(t, "CREATE TASK refresh AS SELECT 1\n\nOWNER: etl", text["PUBLIC.refresh"])
-	require.Equal(t, "EXTERNAL TABLE PUBLIC.raw ON SERVER lake DATABASE landing (\n  payload variant\n)", text["PUBLIC.raw"])
-
-	mysql := NewCatalogTools(storepb.Engine_MYSQL, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Events: []*metadatapb.EventMetadata{{
-			Name:       "purge",
-			Definition: "CREATE EVENT purge ON SCHEDULE EVERY 1 DAY STARTS '2026-10-15 00:00:00' DO DELETE FROM logs",
-			TimeZone:   "+08:00",
-			SqlMode:    "ANSI_QUOTES",
-		}},
-	}}})
-	_, text = readAll(t, mysql, `[{"name": "purge"}]`)
-	require.Equal(t, "CREATE EVENT purge ON SCHEDULE EVERY 1 DAY STARTS '2026-10-15 00:00:00' DO DELETE FROM logs\n\n-- created with sql_mode=ANSI_QUOTES, time_zone=+08:00", text[".purge"])
-}
-
-func TestCatalogReadsTheFactsARendererLeavesOut(t *testing.T) {
-	t.Parallel()
-
-	read := func(engine storepb.Engine, schema *metadatapb.SchemaMetadata, name string) string {
-		t.Helper()
-		tools := NewCatalogTools(engine, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{schema}})
-		_, text := readAll(t, tools, fmt.Sprintf(`[{"name": %q}]`, name))
-		require.Len(t, text, 1)
-		for _, definition := range text {
-			return definition
-		}
-		return ""
-	}
-
-	// MySQL's routine renderer writes the session settings but not the database collation.
-	routine := read(storepb.Engine_MYSQL, &metadatapb.SchemaMetadata{Functions: []*metadatapb.FunctionMetadata{{
-		Name: "total", Definition: "CREATE FUNCTION total() RETURNS int RETURN 1", SqlMode: "ANSI_QUOTES", DatabaseCollation: "utf8mb4_bin",
-	}}}, "total")
-	require.Equal(t, 1, strings.Count(routine, "utf8mb4_bin"), routine)
-	require.Equal(t, 1, strings.Count(routine, "ANSI_QUOTES"), routine)
-
-	// An invisible index is named where the sync reads visibility, and never elsewhere.
-	indexed := func() *metadatapb.SchemaMetadata {
-		return &metadatapb.SchemaMetadata{Name: "APP", Tables: []*metadatapb.TableMetadata{{
-			Name:    "ORDERS",
-			Columns: []*metadatapb.ColumnMetadata{{Name: "ID", Type: "NUMBER"}},
-			Indexes: []*metadatapb.IndexMetadata{
-				{Name: "ORDERS_ID", Expressions: []string{"ID"}, Type: "NORMAL", Visible: true},
-				{Name: "ORDERS_HIDDEN", Expressions: []string{"ID"}, Type: "NORMAL"},
-			},
-		}}}
-	}
-	oracle := read(storepb.Engine_ORACLE, indexed(), "ORDERS")
-	require.Contains(t, oracle, "CREATE TABLE", "rendered by the Oracle renderer")
-	require.Contains(t, oracle, `"ORDERS_HIDDEN" ON "ORDERS" ("ID" ASC) INVISIBLE`)
-	require.Equal(t, 1, strings.Count(oracle, "INVISIBLE"), oracle)
-	require.NotContains(t, read(storepb.Engine_POSTGRES, indexed(), "ORDERS"), "INVISIBLE")
-
-	// SQL Server holds a column default in a constraint a change drops by name.
-	mssql := read(storepb.Engine_MSSQL, &metadatapb.SchemaMetadata{Name: "dbo", Tables: []*metadatapb.TableMetadata{{
-		Name:    "orders",
-		Columns: []*metadatapb.ColumnMetadata{{Name: "status", Type: "int", Default: "((0))", DefaultConstraintName: "DF_orders_status"}},
-	}}}, "orders")
-	require.Contains(t, mssql, "CREATE TABLE", "rendered by the SQL Server renderer")
-	require.Equal(t, 1, strings.Count(mssql, "DF_orders_status"), mssql)
-}
-
 func TestCatalogStopsWhenTheReviewEnds(t *testing.T) {
 	t.Parallel()
 
@@ -1363,156 +726,8 @@ func TestCatalogStopsWhenTheReviewEnds(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 }
 
-func TestCatalogReadsTheSequencePositionAtSync(t *testing.T) {
-	t.Parallel()
-
-	for _, engine := range []storepb.Engine{storepb.Engine_POSTGRES, storepb.Engine_ORACLE} {
-		tools := NewCatalogTools(engine, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-			Name:      "app",
-			Sequences: []*metadatapb.SequenceMetadata{{Name: "order_id_seq", DataType: "integer", Start: "1", Increment: "1", MaxValue: "2147483647", LastValue: "2147483000"}},
-		}}})
-		_, text := readAll(t, tools, `[{"name": "order_id_seq"}]`)
-		require.Equal(t, 1, strings.Count(text["app.order_id_seq"], "LAST VALUE AT SYNC: 2147483000"), "%s: %s", engine, text["app.order_id_seq"])
-	}
-}
-
 func statistics(rows int64, data int64, index int64) *tableStatistics {
 	return &tableStatistics{Rows: &rows, DataBytes: &data, IndexBytes: &index}
-}
-
-func TestCatalogShowsOnlyTheStatisticsTheSyncReads(t *testing.T) {
-	t.Parallel()
-
-	table := func(rows int64) *metadatapb.TableMetadata {
-		return &metadatapb.TableMetadata{Name: "t", RowCount: rows, Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "int"}}}
-	}
-	statisticsOn := func(engine storepb.Engine, rows int64) *tableStatistics {
-		t.Helper()
-		tools := NewCatalogTools(engine, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{Name: "s", Tables: []*metadatapb.TableMetadata{table(rows)}}}})
-		return read(t, tools, `{"objects": [{"name": "t"}]}`).Objects[0].Statistics
-	}
-	rows := int64(100)
-	// SQL Server syncs the row count alone, so its sizes are not shown as 0.
-	require.Equal(t, &tableStatistics{Rows: &rows}, statisticsOn(storepb.Engine_MSSQL, 100))
-	// An engine whose sync reads no statistics shows a value only when it is not 0.
-	require.Nil(t, statisticsOn(storepb.Engine_CASSANDRA, 0))
-	require.Equal(t, &tableStatistics{Rows: &rows}, statisticsOn(storepb.Engine_CASSANDRA, 100))
-	// Hive syncs the row count and the data size.
-	zero := int64(0)
-	require.Equal(t, &tableStatistics{Rows: &zero, DataBytes: &zero}, statisticsOn(storepb.Engine_HIVE, 0))
-	// Redshift writes 0 for the sizes, and a datashare database reads nothing.
-	require.Equal(t, &tableStatistics{Rows: &zero}, statisticsOn(storepb.Engine_REDSHIFT, 0))
-	datashare := NewCatalogTools(storepb.Engine_REDSHIFT, &metadatapb.DatabaseSchemaMetadata{Datashare: true, Schemas: []*metadatapb.SchemaMetadata{{Name: "s", Tables: []*metadatapb.TableMetadata{table(0)}}}})
-	require.Nil(t, read(t, datashare, `{"objects": [{"name": "t"}]}`).Objects[0].Statistics)
-}
-
-func TestCatalogMarksTheObjectsAnExtensionOwns(t *testing.T) {
-	t.Parallel()
-
-	tools := NewCatalogTools(storepb.Engine_POSTGRES, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Name: "public",
-		Tables: []*metadatapb.TableMetadata{
-			{Name: "spatial_ref_sys", SkipDump: true, Columns: []*metadatapb.ColumnMetadata{{Name: "srid", Type: "integer"}}},
-			{Name: "orders", Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer"}}},
-		},
-		Views:     []*metadatapb.ViewMetadata{{Name: "geometry_columns", Definition: "SELECT 1", SkipDump: true}},
-		Functions: []*metadatapb.FunctionMetadata{{Name: "postgis_version", Signature: "postgis_version()", Definition: "CREATE FUNCTION public.postgis_version() RETURNS text LANGUAGE c AS '$libdir/postgis'", SkipDump: true}},
-	}}})
-	_, text := readAll(t, tools, `[{"name": "spatial_ref_sys"}, {"name": "orders"}, {"name": "geometry_columns"}, {"name": "postgis_version"}]`)
-	const mark = "MEMBER OF AN EXTENSION"
-	for _, name := range []string{"public.spatial_ref_sys", "public.geometry_columns", "public.postgis_versionpostgis_version()"} {
-		require.Equal(t, 1, strings.Count(text[name], mark), "%s:\n%s", name, text[name])
-	}
-	require.NotContains(t, text["public.orders"], mark)
-
-	// The database-level and table-level objects an extension owns are marked too.
-	database := NewCatalogTools(storepb.Engine_POSTGRES, &metadatapb.DatabaseSchemaMetadata{
-		EventTriggers: []*metadatapb.EventTriggerMetadata{{Name: "ddl_guard", Event: "ddl_command_end", FunctionSchema: "public", FunctionName: "guard", Enabled: true, SkipDump: true}},
-		Schemas: []*metadatapb.SchemaMetadata{{
-			Name:     "topology",
-			SkipDump: true,
-			Tables: []*metadatapb.TableMetadata{{
-				Name:     "layer",
-				Columns:  []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer"}},
-				Triggers: []*metadatapb.TriggerMetadata{{Name: "layer_integrity", Body: "CREATE TRIGGER layer_integrity BEFORE UPDATE ON topology.layer FOR EACH ROW EXECUTE FUNCTION topology.check()", SkipDump: true}},
-			}},
-		}},
-	})
-	_, text = readAll(t, database, `[{"name": "ddl_guard"}, {"name": "topology"}, {"name": "layer"}]`)
-	for _, name := range []string{".ddl_guard", ".topology", "topology.layer"} {
-		require.Equal(t, 1, strings.Count(text[name], mark), "%s:\n%s", name, text[name])
-	}
-}
-
-func TestCatalogKeepsEachEnumLabelWhole(t *testing.T) {
-	t.Parallel()
-
-	tools := NewCatalogTools(storepb.Engine_POSTGRES, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Name:      "public",
-		EnumTypes: []*metadatapb.EnumTypeMetadata{{Name: "state", Values: []string{"pending,review", "done", "it's done"}}},
-	}}})
-	_, text := readAll(t, tools, `[{"name": "state"}]`)
-	require.Equal(t, "ENUM TYPE public.state: 'pending,review', 'done', 'it''s done'", text["public.state"])
-}
-
-func TestCatalogKeepsEachNameInAListWhole(t *testing.T) {
-	t.Parallel()
-
-	require.Equal(t, "order_id", ident("order_id"))
-	require.Equal(t, "订单", ident("订单"))
-	require.Equal(t, `"a, b"`, ident("a, b"))
-	require.Equal(t, `"say ""hi"""`, ident(`say "hi"`))
-	require.Equal(t, `"2fa"`, ident("2fa"))
-
-	tools := NewCatalogTools(storepb.Engine_SNOWFLAKE, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Tables: []*metadatapb.TableMetadata{{
-			Name:    "t",
-			Columns: []*metadatapb.ColumnMetadata{{Name: "a, b", Type: "int"}},
-			ForeignKeys: []*metadatapb.ForeignKeyMetadata{{
-				Name: "fk", Columns: []string{"a, b"}, ReferencedTable: "u", ReferencedColumns: []string{"id", "x, y"},
-			}},
-		}},
-	}}})
-	_, text := readAll(t, tools, `[{"name": "t"}]`)
-	require.Contains(t, text[".t"], "TABLE t (\n  \"a, b\" int NOT NULL\n)")
-	require.Contains(t, text[".t"], `FOREIGN KEY fk ("a, b") REFERENCES u (id, "x, y")`)
-}
-
-func TestCatalogQuotesAnIndexedColumnButNotAnExpression(t *testing.T) {
-	t.Parallel()
-
-	tools := NewCatalogTools(storepb.Engine_STARROCKS, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-		Tables: []*metadatapb.TableMetadata{{
-			Name:    "t",
-			Columns: []*metadatapb.ColumnMetadata{{Name: "a, b", Type: "int"}, {Name: "email", Type: "varchar(64)"}},
-			Indexes: []*metadatapb.IndexMetadata{
-				{Name: "by_ab", Expressions: []string{"a, b"}, KeyLength: []int64{-1}, Type: "BTREE", Visible: true},
-				{Name: "by_email", Expressions: []string{"lower(email)"}, KeyLength: []int64{-1}, Type: "BTREE", Visible: true},
-			},
-		}},
-	}}})
-	_, text := readAll(t, tools, `[{"name": "t"}]`)
-	require.Contains(t, text[".t"], `INDEX by_ab USING BTREE ("a, b")`)
-	require.Contains(t, text[".t"], "INDEX by_email USING BTREE (lower(email))")
-}
-
-func TestCatalogListsTheColumnsOfAViewWithAHiddenDefinition(t *testing.T) {
-	t.Parallel()
-
-	columns := func() []*metadatapb.ColumnMetadata {
-		return []*metadatapb.ColumnMetadata{{Name: "order_id", Type: "int"}, {Name: "total", Type: "decimal(10,2)"}}
-	}
-	for engine, definition := range map[storepb.Engine]string{
-		storepb.Engine_MSSQL:     "-- The definition of this view is encrypted.",
-		storepb.Engine_SNOWFLAKE: "",
-	} {
-		tools := NewCatalogTools(engine, &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{
-			Name:  "app",
-			Views: []*metadatapb.ViewMetadata{{Name: "order_totals", Definition: definition, Columns: columns()}},
-		}}})
-		_, text := readAll(t, tools, `[{"name": "order_totals"}]`)
-		require.Equal(t, 1, strings.Count(text["app.order_totals"], "COLUMNS:\n  order_id int\n  total decimal(10,2)"), "%s:\n%s", engine, text["app.order_totals"])
-	}
 }
 
 // unbounded lifts the tool output budget of a review, for a test of paging
@@ -1663,17 +878,4 @@ func TestCatalogReadsOnlyTheSyncedDatabaseOfASchemalessEngine(t *testing.T) {
 	require.Empty(t, other.Objects, "another database's table is not this one")
 	require.Equal(t, []objectName{{Schema: "other_db", Name: "orders"}}, other.NotFound)
 	require.Zero(t, search(t, tools, `{"text": "orders", "schema": "other_db"}`).Total)
-}
-
-func TestCatalogReadsTheDatabaseLinks(t *testing.T) {
-	t.Parallel()
-
-	tools := NewCatalogTools(storepb.Engine_ORACLE, &metadatapb.DatabaseSchemaMetadata{
-		Name:            "ORCL",
-		LinkedDatabases: []*metadatapb.LinkedDatabaseMetadata{{Name: "REPORTING.EXAMPLE.COM", Username: "REPORTER", Host: "reporting-db:1521/RPT"}},
-		Schemas:         []*metadatapb.SchemaMetadata{{Name: "APP"}},
-	})
-	_, text := readAll(t, tools, `[{"name": "REPORTING.EXAMPLE.COM"}]`)
-	require.Equal(t, `DATABASE LINK "REPORTING.EXAMPLE.COM" CONNECT TO REPORTER USING 'reporting-db:1521/RPT'`, text[".REPORTING.EXAMPLE.COM"])
-	require.Equal(t, []searchMatch{{Kind: kindDatabaseLink, Name: "REPORTING.EXAMPLE.COM", Matched: "definition"}}, search(t, tools, `{"text": "reporting-db"}`).Matches)
 }

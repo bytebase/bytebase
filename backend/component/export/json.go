@@ -30,45 +30,34 @@ func JSONToWriter(w io.Writer, result *v1pb.QueryResult) error {
 	if err != nil {
 		return errors.Errorf("failed to encode JSON: %v", err)
 	}
-	if _, err := w.Write(jsonBytes); err != nil {
-		return err
-	}
-	return nil
+	_, err = w.Write(jsonBytes)
+	return err
 }
 
 func convertValueToJSONValue(value *v1pb.RowValue) any {
-	if value == nil || value.Kind == nil {
-		return nil
-	}
-
-	switch value.Kind.(type) {
-	case *v1pb.RowValue_StringValue:
-		return value.GetStringValue()
+	switch kind := value.GetKind().(type) {
 	case *v1pb.RowValue_Int32Value:
-		return value.GetInt32Value()
+		return kind.Int32Value
 	case *v1pb.RowValue_Int64Value:
-		return value.GetInt64Value()
+		return kind.Int64Value
 	case *v1pb.RowValue_Uint32Value:
-		return value.GetUint32Value()
+		return kind.Uint32Value
 	case *v1pb.RowValue_Uint64Value:
-		return value.GetUint64Value()
+		return kind.Uint64Value
 	case *v1pb.RowValue_FloatValue:
-		return value.GetFloatValue()
+		return kind.FloatValue
 	case *v1pb.RowValue_DoubleValue:
-		return value.GetDoubleValue()
+		return kind.DoubleValue
 	case *v1pb.RowValue_BoolValue:
-		return value.GetBoolValue()
+		return kind.BoolValue
 	case *v1pb.RowValue_BytesValue:
-		return base64.StdEncoding.EncodeToString(value.GetBytesValue())
-	case *v1pb.RowValue_NullValue:
-		return nil
-	case *v1pb.RowValue_TimestampValue:
-		return formatTimestamp(value.GetTimestampValue())
-	case *v1pb.RowValue_TimestampTzValue:
-		return formatTimestampTz(value.GetTimestampTzValue())
+		return base64.StdEncoding.EncodeToString(kind.BytesValue)
 	case *v1pb.RowValue_ValueValue:
-		return value.GetValueValue().String()
+		return kind.ValueValue.String()
 	default:
+		if text, _, ok := scalarText(value); ok {
+			return text
+		}
 		return nil
 	}
 }

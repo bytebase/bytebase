@@ -200,22 +200,7 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 	a.Contains(accessGrantIssue.Error, "request_access_grant", "and the tool an agent files it with")
 	a.NotContains(accessGrantIssue.Error, "Bytebase console")
 
-	pgContainer := sharedPgTarget(t)
-	instance, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "MCP access grant instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	dbName := generateRandomString("db")
-	a.NoError(ctl.createDatabase(ctx, project.Msg, instance.Msg, nil, dbName, ""))
-	target := fmt.Sprintf("%s/databases/%s", instance.Msg.Name, dbName)
+	target := createPgDatabaseOn(ctx, t, ctl, project.Msg, createPgInstance(ctx, t, ctl, "instance"), uniqueDB("db")).Name
 	requestAccess := map[string]any{
 		"parent": projectName,
 		"accessGrant": map[string]any{
@@ -407,21 +392,9 @@ func TestMCPDeveloperApprovesTheirOwnAccessRequest(t *testing.T) {
 	}))
 	a.NoError(err)
 
-	pgContainer := sharedPgTarget(t)
-	instance, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "MCP developer grant instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
+	instance := createPgInstance(ctx, t, ctl, "instance")
 	dbName := generateRandomString("db")
-	a.NoError(ctl.createDatabase(ctx, project.Msg, instance.Msg, nil, dbName, ""))
+	a.NoError(ctl.createDatabase(ctx, project.Msg, instance, nil, dbName, ""))
 
 	email, password := "developer@example.com", "1024bytebase"
 	developer, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
@@ -449,7 +422,7 @@ func TestMCPDeveloperApprovesTheirOwnAccessRequest(t *testing.T) {
 	filed := callAPIOnSession(ctx, t, session, "AccessGrantService/CreateAccessGrant", map[string]any{
 		"parent": project.Msg.Name,
 		"accessGrant": map[string]any{
-			"targets": []string{fmt.Sprintf("%s/databases/%s", instance.Msg.Name, dbName)},
+			"targets": []string{fmt.Sprintf("%s/databases/%s", instance.Name, dbName)},
 			"query":   "SELECT 1",
 			"reason":  "the agent needs one read",
 			"ttl":     "3600s",
@@ -504,22 +477,7 @@ func TestMCPCannotRunAnIssuelessRollout(t *testing.T) {
 	// resolved default.
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
 
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "MCP rollout instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	dbName := generateRandomString("db")
-	a.NoError(ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, dbName, ""))
-	target := fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, dbName)
+	target := ctl.createTestDatabase(ctx, t).Name
 
 	// The project requires issue approval, which is the whole point: the
 	// customer turned the gate on.
@@ -629,22 +587,10 @@ func TestMCPGrantsAndRevokesAMaskingExemption(t *testing.T) {
 	}))
 	a.NoError(err)
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
-	pgContainer := sharedPgTarget(t)
-	instance, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("inst"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "MCP exemption instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
+	instance := createPgInstance(ctx, t, ctl, "instance")
 	dbName := generateRandomString("db")
-	a.NoError(ctl.createDatabase(ctx, project.Msg, instance.Msg, nil, dbName, ""))
-	database := fmt.Sprintf("%s/databases/%s", instance.Msg.Name, dbName)
+	a.NoError(ctl.createDatabase(ctx, project.Msg, instance, nil, dbName, ""))
+	database := fmt.Sprintf("%s/databases/%s", instance.Name, dbName)
 	policyName := project.Msg.Name + "/policies/masking_exemption"
 
 	var asked atomic.Int32
@@ -676,7 +622,7 @@ func TestMCPGrantsAndRevokesAMaskingExemption(t *testing.T) {
 	a.Equal([]string{"user:demo@example.com"}, exemptions[0].Members)
 	condition := exemptions[0].GetCondition().GetExpression()
 	a.Equal(fmt.Sprintf(`request.time < timestamp("2099-01-01T00:00:00.000Z") && (resource.instance_id == %q && resource.database_name == %q && resource.table_name == "employee" && resource.column_name in ["salary", "bonus"])`,
-		strings.TrimPrefix(instance.Msg.Name, "instances/"), dbName), condition)
+		strings.TrimPrefix(instance.Name, "instances/"), dbName), condition)
 
 	failed, revoked := callToolOnSession(ctx, t, session, "revoke_masking_exemption", map[string]any{
 		"project": project.Msg.Name, "member": "user:demo@example.com", "condition": condition,

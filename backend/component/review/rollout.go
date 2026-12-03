@@ -24,11 +24,9 @@ type RolloutTaskBuilder func(context.Context, *store.PlanMessage, *store.Project
 
 // CreateRolloutResult is the committed rollout state and its follow-up effects.
 type CreateRolloutResult struct {
-	Plan    *store.PlanMessage
-	Issue   *store.IssueMessage
-	Project *store.ProjectMessage
-	Tasks   []*store.TaskMessage
-	Events  []Event
+	Issue  *store.IssueMessage
+	Tasks  []*store.TaskMessage
+	Events []Event
 }
 
 // IssueRequiredForRollout reports whether a rollout for plan needs a linked
@@ -175,7 +173,7 @@ func (w *Workflow) CreateRollout(ctx context.Context, input CreateRolloutInput) 
 	if err := tx.Commit(); err != nil {
 		return nil, workflowWrap(ErrorInternal, err, "failed to commit rollout transaction")
 	}
-	result := &CreateRolloutResult{Plan: lockedPlan, Issue: lockedIssue, Project: project, Tasks: tasks}
+	result := &CreateRolloutResult{Issue: lockedIssue, Tasks: tasks}
 	if lockedIssue != nil {
 		result.Events = []Event{CompleteRolloutIssueEvent{}}
 	}
