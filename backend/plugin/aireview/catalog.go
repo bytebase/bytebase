@@ -17,6 +17,7 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 )
 
@@ -545,7 +546,7 @@ func (c *catalogTools) schemaless() bool {
 // index lists every object of the database on the first call.
 func (c *catalogTools) index() []*describe.Object {
 	if c.objects == nil {
-		c.objects = describe.Objects(c.engine.String(), c.schema, describe.Renderers{
+		c.objects = describe.Objects(base.OmniKind(c.engine), c.schema, describe.Renderers{
 			Table: func(schemaName string, table *metadatapb.TableMetadata, owned []*metadatapb.SequenceMetadata) (string, error) {
 				return schema.GetTableDefinition(c.engine, schemaName, table, owned)
 			},

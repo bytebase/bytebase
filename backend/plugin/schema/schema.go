@@ -242,7 +242,7 @@ func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser
 		SessionUser: sessionUser,
 	}, statements)
 	if result.Database != nil {
-		d.ReplaceFrom(model.NewDatabaseMetadata(result.Database.Metadata, nil, d.GetConfig(), engine, result.Database.ObjectCaseSensitive))
+		d.ReplaceFrom(model.NewDatabaseMetadata(result.Database.Metadata, nil, d.GetConfig(), base.OmniKind(engine), result.Database.ObjectCaseSensitive))
 	}
 	finding := result.Finding
 	if finding == nil {

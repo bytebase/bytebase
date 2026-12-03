@@ -731,7 +731,7 @@ func TestRemapBackupTableColumns(t *testing.T) {
 			Name:   common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES),
 			Tables: []*metadatapb.TableMetadata{{Name: "bak_t", Comment: "bytebase, source table (public, t)"}},
 		}},
-	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true /* caseSensitive */)
+	}, []byte{}, &storepb.DatabaseConfig{}, parserbase.OmniKind(storepb.Engine_POSTGRES), true /* caseSensitive */)
 	backup := omnianalysis.ColumnResource{Database: "db", Schema: common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES), Table: "bak_t", Column: "secret"}
 	source := omnianalysis.ColumnResource{Database: "db", Schema: "public", Table: "t", Column: "secret"}
 	span := &omnianalysis.ResolvedSpan{
@@ -756,7 +756,7 @@ func TestRemapBackupTableColumnsMSSQLReadsOnlyDbo(t *testing.T) {
 			Name:   "dbo",
 			Tables: []*metadatapb.TableMetadata{{Name: "t", Comment: "bytebase, source table (db, dbo, src)"}},
 		}},
-	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_MSSQL, false /* caseSensitive */)
+	}, []byte{}, &storepb.DatabaseConfig{}, parserbase.OmniKind(storepb.Engine_MSSQL), false /* caseSensitive */)
 	backup := omnianalysis.ColumnResource{Database: backupDB, Schema: "dbo", Table: "t", Column: "c"}
 	otherSchema := omnianalysis.ColumnResource{Database: backupDB, Schema: "other", Table: "t", Column: "c"}
 	span := &omnianalysis.ResolvedSpan{SourceColumns: omnianalysis.ColumnSet{backup: true, otherSchema: true}}

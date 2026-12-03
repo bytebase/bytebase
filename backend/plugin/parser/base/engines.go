@@ -16,6 +16,7 @@ import (
 	dynamodbanalysis "github.com/bytebase/omni/dynamodb/analysis"
 	dynamodbcompletion "github.com/bytebase/omni/dynamodb/completion"
 	"github.com/bytebase/omni/elasticsearch"
+	omniengine "github.com/bytebase/omni/engine"
 	hiveanalysis "github.com/bytebase/omni/hive/analysis"
 	mariadbanalysis "github.com/bytebase/omni/mariadb/analysis"
 	mariadbcompletion "github.com/bytebase/omni/mariadb/completion"
@@ -68,34 +69,35 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
-// engines maps each engine to the omni values whose contracts it implements:
-// its analysis package's and, where it has them, its catalog, completion,
-// deparse, SQL Review V2 (review) and SQL Review V1 (v1review) packages'.
+// engines maps each engine to its omni identity and the omni values whose
+// contracts it implements: its analysis package's and, where it has them, its
+// catalog, completion, deparse, SQL Review V2 (review) and SQL Review V1
+// (v1review) packages'.
 var engines = map[storepb.Engine][]any{
-	storepb.Engine_BIGQUERY:      {bigqueryanalysis.Engine, bigqueryv1review.Engine},
-	storepb.Engine_CASSANDRA:     {cassandraanalysis.Engine},
-	storepb.Engine_CLICKHOUSE:    {clickhouseanalysis.Engine, clickhousecompletion.Engine},
-	storepb.Engine_COCKROACHDB:   {cockroachdbanalysis.Engine, cockroachdbcatalog.Engine, cockroachdbcompletion.Engine},
-	storepb.Engine_COSMOSDB:      {cosmosdbanalysis.Engine},
-	storepb.Engine_DATABRICKS:    {databricksanalysis.Engine},
-	storepb.Engine_DORIS:         {dorisanalysis.Engine, doriscompletion.Engine},
-	storepb.Engine_DYNAMODB:      {dynamodbanalysis.Engine, dynamodbcompletion.Engine},
-	storepb.Engine_ELASTICSEARCH: {elasticsearch.Engine},
-	storepb.Engine_HIVE:          {hiveanalysis.Engine},
-	storepb.Engine_MARIADB:       {mariadbanalysis.Engine, mariadbcompletion.Engine, mariadbreview.Engine, mariadbv1review.Engine},
-	storepb.Engine_MONGODB:       {mongoanalysis.Engine, mongocompletion.Engine},
-	storepb.Engine_MSSQL:         {mssqlanalysis.Engine, mssqlcatalog.Engine, mssqlcompletion.Engine, mssqlreview.Engine, mssqlv1review.Engine},
-	storepb.Engine_MYSQL:         {mysqlanalysis.Engine, mysqlcompletion.Engine, mysqlreview.Engine, mysqlv1review.Engine},
-	storepb.Engine_OCEANBASE:     {oceanbaseanalysis.Engine, oceanbasecompletion.Engine, oceanbasereview.Engine, oceanbasev1review.Engine},
-	storepb.Engine_ORACLE:        {oracleanalysis.Engine, oraclecatalog.Engine, oraclecompletion.Engine, oraclereview.Engine, oraclev1review.Engine},
-	storepb.Engine_POSTGRES:      {pganalysis.Engine, pgcompletion.Engine, pgreview.Engine, pgv1review.Engine},
-	storepb.Engine_REDIS:         {redisanalysis.Engine},
-	storepb.Engine_REDSHIFT:      {redshiftanalysis.Engine, redshiftcompletion.Engine, redshiftv1review.Engine},
-	storepb.Engine_SNOWFLAKE:     {snowflakeanalysis.Engine, snowflakecompletion.Engine, snowflakereview.Engine, snowflakev1review.Engine},
-	storepb.Engine_SPANNER:       {spanneranalysis.Engine},
-	storepb.Engine_STARROCKS:     {starrocksanalysis.Engine, starrockscompletion.Engine},
-	storepb.Engine_TIDB:          {tidbanalysis.Engine, tidbcompletion.Engine, tidbreview.Engine, tidbv1review.Engine},
-	storepb.Engine_TRINO:         {trinoanalysis.Engine, trinocompletion.Engine, trinodeparse.Engine},
+	storepb.Engine_BIGQUERY:      {omniengine.BigQuery, bigqueryanalysis.Engine, bigqueryv1review.Engine},
+	storepb.Engine_CASSANDRA:     {omniengine.Cassandra, cassandraanalysis.Engine},
+	storepb.Engine_CLICKHOUSE:    {omniengine.ClickHouse, clickhouseanalysis.Engine, clickhousecompletion.Engine},
+	storepb.Engine_COCKROACHDB:   {omniengine.CockroachDB, cockroachdbanalysis.Engine, cockroachdbcatalog.Engine, cockroachdbcompletion.Engine},
+	storepb.Engine_COSMOSDB:      {omniengine.CosmosDB, cosmosdbanalysis.Engine},
+	storepb.Engine_DATABRICKS:    {omniengine.Databricks, databricksanalysis.Engine},
+	storepb.Engine_DORIS:         {omniengine.Doris, dorisanalysis.Engine, doriscompletion.Engine},
+	storepb.Engine_DYNAMODB:      {omniengine.DynamoDB, dynamodbanalysis.Engine, dynamodbcompletion.Engine},
+	storepb.Engine_ELASTICSEARCH: {omniengine.Elasticsearch, elasticsearch.Engine},
+	storepb.Engine_HIVE:          {omniengine.Hive, hiveanalysis.Engine},
+	storepb.Engine_MARIADB:       {omniengine.MariaDB, mariadbanalysis.Engine, mariadbcompletion.Engine, mariadbreview.Engine, mariadbv1review.Engine},
+	storepb.Engine_MONGODB:       {omniengine.MongoDB, mongoanalysis.Engine, mongocompletion.Engine},
+	storepb.Engine_MSSQL:         {omniengine.MSSQL, mssqlanalysis.Engine, mssqlcatalog.Engine, mssqlcompletion.Engine, mssqlreview.Engine, mssqlv1review.Engine},
+	storepb.Engine_MYSQL:         {omniengine.MySQL, mysqlanalysis.Engine, mysqlcompletion.Engine, mysqlreview.Engine, mysqlv1review.Engine},
+	storepb.Engine_OCEANBASE:     {omniengine.OceanBase, oceanbaseanalysis.Engine, oceanbasecompletion.Engine, oceanbasereview.Engine, oceanbasev1review.Engine},
+	storepb.Engine_ORACLE:        {omniengine.Oracle, oracleanalysis.Engine, oraclecatalog.Engine, oraclecompletion.Engine, oraclereview.Engine, oraclev1review.Engine},
+	storepb.Engine_POSTGRES:      {omniengine.Postgres, pganalysis.Engine, pgcompletion.Engine, pgreview.Engine, pgv1review.Engine},
+	storepb.Engine_REDIS:         {omniengine.Redis, redisanalysis.Engine},
+	storepb.Engine_REDSHIFT:      {omniengine.Redshift, redshiftanalysis.Engine, redshiftcompletion.Engine, redshiftv1review.Engine},
+	storepb.Engine_SNOWFLAKE:     {omniengine.Snowflake, snowflakeanalysis.Engine, snowflakecompletion.Engine, snowflakereview.Engine, snowflakev1review.Engine},
+	storepb.Engine_SPANNER:       {omniengine.Spanner, spanneranalysis.Engine},
+	storepb.Engine_STARROCKS:     {omniengine.StarRocks, starrocksanalysis.Engine, starrockscompletion.Engine},
+	storepb.Engine_TIDB:          {omniengine.TiDB, tidbanalysis.Engine, tidbcompletion.Engine, tidbreview.Engine, tidbv1review.Engine},
+	storepb.Engine_TRINO:         {omniengine.Trino, trinoanalysis.Engine, trinocompletion.Engine, trinodeparse.Engine},
 }
 
 // Capability returns engine's implementation of an omni contract.
@@ -107,6 +109,13 @@ func Capability[T any](engine storepb.Engine) (T, bool) {
 	}
 	var zero T
 	return zero, false
+}
+
+// OmniKind returns omni's identity for engine, the zero Kind for an engine omni
+// does not know.
+func OmniKind(engine storepb.Engine) omniengine.Kind {
+	kind, _ := Capability[omniengine.Kind](engine)
+	return kind
 }
 
 func has[T any](engine storepb.Engine) bool {

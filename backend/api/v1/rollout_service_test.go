@@ -18,6 +18,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	_ "github.com/bytebase/bytebase/backend/plugin/db/drivers"
+	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
@@ -356,7 +357,7 @@ func TestGenerateRestoreSQL(t *testing.T) {
 		Indexes: []*metadatapb.IndexMetadata{{Name: "pk", Primary: true, Unique: true, Expressions: []string{"id"}}},
 	}}}}}
 	catalog := omnianalysis.Catalog{GetDatabase: func(context.Context, string) (*omnianalysis.Database, error) {
-		return model.NewDatabaseMetadata(database, nil, nil, storepb.Engine_POSTGRES, false).Omni(), nil
+		return model.NewDatabaseMetadata(database, nil, nil, base.OmniKind(storepb.Engine_POSTGRES), false).Omni(), nil
 	}}
 	item := &storepb.PriorBackupDetail_Item{
 		SourceTable:   &storepb.PriorBackupDetail_Item_Table{Database: "projects/p1/instances/i1/databases/db", Table: "t"},

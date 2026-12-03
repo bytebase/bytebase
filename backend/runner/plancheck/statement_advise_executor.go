@@ -16,6 +16,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
+	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
@@ -107,14 +108,14 @@ func (e *StatementAdviseExecutor) runReview(
 	}
 
 	// Create original metadata as read-only
-	originMetadata := model.NewDatabaseMetadata(dbMetadata.GetProto(), nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
+	originMetadata := model.NewDatabaseMetadata(dbMetadata.GetProto(), nil, nil, base.OmniKind(instance.Metadata.GetEngine()), store.IsObjectCaseSensitive(instance))
 
 	// Clone metadata for final to avoid modifying the original
 	clonedMetadata, ok := proto.Clone(dbMetadata.GetProto()).(*metadatapb.DatabaseSchemaMetadata)
 	if !ok {
 		return nil, common.Wrapf(errors.New("failed to clone database schema metadata"), common.Internal, "failed to create a catalog")
 	}
-	finalMetadata := model.NewDatabaseMetadata(clonedMetadata, nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
+	finalMetadata := model.NewDatabaseMetadata(clonedMetadata, nil, nil, base.OmniKind(instance.Metadata.GetEngine()), store.IsObjectCaseSensitive(instance))
 
 	project, err := e.store.GetProject(ctx, &store.FindProjectMessage{Workspace: instance.Workspace, ResourceID: &database.ProjectID})
 	if err != nil {

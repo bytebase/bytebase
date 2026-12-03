@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
+	omniengine "github.com/bytebase/omni/engine"
 	"github.com/bytebase/omni/review"
 	"github.com/bytebase/omni/v1review"
 	"github.com/stretchr/testify/require"
@@ -23,6 +24,9 @@ func TestEnginesAreTheirOwn(t *testing.T) {
 			tree = strings.ToLower(engine.String())
 		}
 		for _, value := range values {
+			if _, ok := value.(omniengine.Kind); ok {
+				continue
+			}
 			typ := reflect.TypeOf(value)
 			if typ.Kind() == reflect.Pointer {
 				typ = typ.Elem()
@@ -31,6 +35,18 @@ func TestEnginesAreTheirOwn(t *testing.T) {
 			path := typ.PkgPath() + "/" + typ.Name()
 			require.True(t, strings.HasPrefix(path, "github.com/bytebase/omni/"+tree+"/") || strings.HasPrefix(path, "github.com/bytebase/omni/v1review/Engine[github.com/bytebase/omni/"+tree+"/"), "%s reads %s", engine, path)
 		}
+	}
+}
+
+// Every engine but ENGINE_UNSPECIFIED has the omni identity of its own name.
+func TestOmniKind(t *testing.T) {
+	for number, name := range storepb.Engine_name {
+		engine := storepb.Engine(number)
+		if engine == storepb.Engine_ENGINE_UNSPECIFIED {
+			require.Zero(t, OmniKind(engine))
+			continue
+		}
+		require.Equal(t, name, OmniKind(engine).String())
 	}
 }
 

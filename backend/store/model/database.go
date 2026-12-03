@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
+	omniengine "github.com/bytebase/omni/engine"
 	metadatapb "github.com/bytebase/omni/metadata"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -66,10 +67,10 @@ func NewDatabaseMetadata(
 	metadata *metadatapb.DatabaseSchemaMetadata,
 	schema []byte,
 	config *storepb.DatabaseConfig,
-	engine storepb.Engine,
+	engine omniengine.Kind,
 	isObjectCaseSensitive bool,
 ) *DatabaseMetadata {
-	objects, details := omnianalysis.DatabaseNameCase(engine.String(), isObjectCaseSensitive, metadata)
+	objects, details := omnianalysis.DatabaseNameCase(engine, isObjectCaseSensitive, metadata)
 	return &DatabaseMetadata{
 		proto:                       metadata,
 		rawDump:                     schema,

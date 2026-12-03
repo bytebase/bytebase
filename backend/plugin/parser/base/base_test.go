@@ -21,7 +21,7 @@ func testCatalog(engine storepb.Engine, databases ...*metadatapb.DatabaseSchemaM
 	byName := map[string]*omnianalysis.Database{}
 	for _, database := range databases {
 		names = append(names, database.Name)
-		byName[database.Name] = model.NewDatabaseMetadata(database, nil, nil, engine, false).Omni()
+		byName[database.Name] = model.NewDatabaseMetadata(database, nil, nil, OmniKind(engine), false).Omni()
 	}
 	return omnianalysis.Catalog{
 		ListDatabaseNames: func(context.Context) ([]string, error) { return names, nil },
@@ -248,7 +248,7 @@ func TestExtractChangedResources(t *testing.T) {
 	database := testDatabase("app", testTable("t1", "a"))
 	database.SearchPath = `"$user", public`
 	database.Schemas = append(database.Schemas, &metadatapb.SchemaMetadata{Name: "public", Tables: []*metadatapb.TableMetadata{testTable("t1", "a")}})
-	dbMetadata := model.NewDatabaseMetadata(database, nil, nil, storepb.Engine_POSTGRES, true)
+	dbMetadata := model.NewDatabaseMetadata(database, nil, nil, OmniKind(storepb.Engine_POSTGRES), true)
 	const script = "SET search_path TO app;\nUPDATE t1 SET a = 1;\nINSERT INTO public.t1 VALUES (1), (2);"
 	stmts, err := ParseStatements(storepb.Engine_POSTGRES, script)
 	require.NoError(t, err)

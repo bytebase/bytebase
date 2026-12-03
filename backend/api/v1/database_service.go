@@ -23,6 +23,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
@@ -876,7 +877,7 @@ func (s *DatabaseService) DiffMetadata(ctx context.Context, req *connect.Request
 	}
 
 	storeTargetMetadata := convertV1DatabaseMetadata(sourceDBSchema.GetProto(), request.TargetMetadata)
-	targetDBSchema := model.NewDatabaseMetadata(storeTargetMetadata, nil, nil, engine, store.IsObjectCaseSensitive(instance))
+	targetDBSchema := model.NewDatabaseMetadata(storeTargetMetadata, nil, nil, base.OmniKind(engine), store.IsObjectCaseSensitive(instance))
 
 	migrationSQL, err := schema.DiffMigration(engine, sourceDBSchema, targetDBSchema)
 	if err != nil {
@@ -1007,7 +1008,7 @@ func (s *DatabaseService) getChangelogMetadata(ctx context.Context, name string)
 		syncHistory.Metadata,
 		[]byte(syncHistory.Schema),
 		&storepb.DatabaseConfig{},
-		instance.Metadata.GetEngine(),
+		base.OmniKind(instance.Metadata.GetEngine()),
 		store.IsObjectCaseSensitive(instance),
 	), nil
 }
@@ -1068,7 +1069,7 @@ func (s *DatabaseService) getTargetDBMetadata(ctx context.Context, request *v1pb
 			metadata,
 			[]byte(schemaStr),
 			&storepb.DatabaseConfig{},
-			engine,
+			base.OmniKind(engine),
 			store.IsObjectCaseSensitive(instance),
 		), nil
 	}

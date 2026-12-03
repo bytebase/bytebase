@@ -86,7 +86,7 @@ func TestCheck(t *testing.T) {
 
 	backup.Level = storepb.SQLReviewRule_WARNING
 	r.EnablePriorBackup = true
-	r.OriginalMetadata = model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{Name: "bbdataarchive"}}}, nil, nil, storepb.Engine_POSTGRES, true)
+	r.OriginalMetadata = model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{Name: "bbdataarchive"}}}, nil, nil, base.OmniKind(storepb.Engine_POSTGRES), true)
 	_, err = r.check(context.Background(), backup)
 	require.NoError(t, err)
 	require.Equal(t, &v1review.PriorBackupFacts{TotalSize: 42, MaxSize: 2 * 1024 * 1024, Database: "bbdataarchive", DatabaseExists: true}, got.PriorBackup)
@@ -186,7 +186,7 @@ func TestRules(t *testing.T) {
 			schema = one
 		}
 		snapshot := func() *model.DatabaseMetadata {
-			return model.NewDatabaseMetadata(proto.CloneOf(schema), nil, nil, tc.engine, true)
+			return model.NewDatabaseMetadata(proto.CloneOf(schema), nil, nil, base.OmniKind(tc.engine), true)
 		}
 		rule := &storepb.SQLReviewRule{Type: tc.rule, Level: warning, Engine: tc.engine, Payload: tc.payload.GetPayload()}
 		advices, err := SQLReviewCheck(context.Background(), sheet.NewManager(), tc.statement, []*storepb.SQLReviewRule{rule}, Context{
