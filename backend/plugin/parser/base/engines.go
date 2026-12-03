@@ -44,14 +44,15 @@ import (
 	tidbcompletion "github.com/bytebase/omni/tidb/completion"
 	trinoanalysis "github.com/bytebase/omni/trino/analysis"
 	trinocompletion "github.com/bytebase/omni/trino/completion"
+	trinodeparse "github.com/bytebase/omni/trino/deparse"
 	"github.com/pkg/errors"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
 // engines maps each engine to the omni values whose contracts it implements:
-// its analysis package's and, where it has them, its catalog and completion
-// packages'.
+// its analysis package's and, where it has them, its catalog, completion and
+// deparse packages'.
 var engines = map[storepb.Engine][]any{
 	storepb.Engine_BIGQUERY:      {bigqueryanalysis.Engine},
 	storepb.Engine_CASSANDRA:     {cassandraanalysis.Engine},
@@ -76,7 +77,7 @@ var engines = map[storepb.Engine][]any{
 	storepb.Engine_SPANNER:       {spanneranalysis.Engine},
 	storepb.Engine_STARROCKS:     {starrocksanalysis.Engine, starrockscompletion.Engine},
 	storepb.Engine_TIDB:          {tidbanalysis.Engine, tidbcompletion.Engine},
-	storepb.Engine_TRINO:         {trinoanalysis.Engine, trinocompletion.Engine},
+	storepb.Engine_TRINO:         {trinoanalysis.Engine, trinocompletion.Engine, trinodeparse.Engine},
 }
 
 // Capability returns engine's implementation of an omni contract.
