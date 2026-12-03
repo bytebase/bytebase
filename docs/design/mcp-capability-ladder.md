@@ -202,9 +202,10 @@ that classifies as a read can still call a function that writes. The proto calls
 "classifier-enforced, not proven", and the row says so in the admin's words.
 
 Approval is stated as the project's policy, never as a promise. The backend requires an approved
-issue before a rollout only when the project has `require_issue_approval` on and an issue is linked
-(`backend/api/v1/rollout_service.go`); the MCP-origin guard there refuses an issueless rollout only
-under that same flag, and an issue whose approval finding produced no template counts as approved
+issue before a rollout only when the project has `require_issue_approval` on, and even then a
+release-backed (GitOps) plan with no issue deploys without one (`IssueRequiredForRollout` in
+`backend/component/review/rollout.go`). The MCP-origin guard in `backend/api/v1/rollout_service.go`
+refuses that exception too. An issue whose approval finding produced no template counts as approved
 with no human acting. The console turns the flag on for new projects; the API default is off. A row
 that said "of an approved change" would therefore promise more than the gate enforces, and the
 wording an admin reads while choosing Read-write is the wrong place to be generous. What holds
@@ -221,7 +222,7 @@ client, not as proof that a person clicked: a hook in the user's own client can 
 that is the user's choice. Re-checking an issue's approval and activating an access grant directly
 stay FORBIDDEN, because each can let a request pass with no approver deciding it. That is the half
 the rows state. Whether MCP-originated rollouts should require approval regardless of the project
-flag is a product question tracked separately (BOT-71), not one this doc decides.
+flag is a product question, not one this doc decides.
 
 Access requests are the exception, and the request row states the approval unconditionally. An
 approved access grant is active at once, so an MCP session's request that would count as approved

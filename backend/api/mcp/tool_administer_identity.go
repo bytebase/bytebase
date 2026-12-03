@@ -402,8 +402,9 @@ func identityDescription(c *identityCreation, repository identityRepository) str
 	}
 	fmt.Fprintf(&sb, "It signs in as %s with tokens from %s for audience %q. It lasts until it is removed.", c.email, c.config().GetIssuerUrl(), identityAudience)
 	// The role holds bb.taskRuns.create, which runs tasks in every environment,
-	// and no issue permission, so its rollouts carry no issue; approval checks
-	// apply only to a rollout with an issue (RolloutService.CreateRollout).
+	// and no issue permission, so its rollouts carry no issue; a release-backed
+	// plan needs none even where the project requires issue approval
+	// (review.IssueRequiredForRollout).
 	fmt.Fprintf(&sb, "\n%s lets it create plans, releases and rollouts in this project and run their tasks in every environment. Its rollouts carry no issue, so no approval rule holds them.", identityRoleTitle)
 	fmt.Fprintf(&sb, " Titled %q.", c.request.GetWorkloadIdentity().GetTitle())
 	return sb.String()

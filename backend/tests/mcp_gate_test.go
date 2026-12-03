@@ -491,7 +491,8 @@ func callToolOnSession(ctx context.Context, t *testing.T, session *mcp.ClientSes
 }
 
 // TestMCPCannotRunAnIssuelessRollout pins rejectMCPOriginatedIssuelessRollout
-// over a live session, and that a console user doing the same is unaffected.
+// over a live session on a release-backed plan, the one issueless plan a
+// console user may still deploy when the project requires issue approval.
 func TestMCPCannotRunAnIssuelessRollout(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
@@ -531,10 +532,16 @@ func TestMCPCannotRunAnIssuelessRollout(t *testing.T) {
 	a.NoError(err)
 	a.True(updated.Msg.RequireIssueApproval)
 
-	// A plan with no issue, created the way an agent would.
-	sheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
+	releaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, connect.NewRequest(&v1pb.CreateReleaseRequest{
 		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte("CREATE TABLE mcp_rollout_guard(id INT);")},
+		Release: &v1pb.Release{
+			Type: v1pb.Release_VERSIONED,
+			Files: []*v1pb.Release_File{{
+				Path:      "migrations/001__mcp_rollout_guard.sql",
+				Version:   "001",
+				Statement: []byte("CREATE TABLE mcp_rollout_guard(id INT);"),
+			}},
+		},
 	}))
 	a.NoError(err)
 	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
@@ -544,7 +551,7 @@ func TestMCPCannotRunAnIssuelessRollout(t *testing.T) {
 			Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 				ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 					Targets: []string{target},
-					Sheet:   sheetResp.Msg.Name,
+					Release: releaseResp.Msg.Name,
 				},
 			},
 		}}},
@@ -562,9 +569,9 @@ func TestMCPCannotRunAnIssuelessRollout(t *testing.T) {
 	a.Contains(rollout.Error, "plan with no issue")
 	a.Contains(rollout.Error, "Bytebase console", "the denial must name where the human can do it instead")
 
-	// The control that makes the handler guard safe: the same call, same plan,
-	// same setting, on the public chain. A human — and the GitOps agent, which
-	// holds no issue permission at all — must be unaffected.
+	// The control: the same call, same plan, same setting, on the public
+	// chain. The GitOps agent holds no issue permission at all, so it must be
+	// unaffected.
 	consoleRollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
 		Parent: planResp.Msg.Name,
 	}))
