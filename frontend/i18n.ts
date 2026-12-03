@@ -173,7 +173,41 @@ async function addMissingKeysFromSource(
     }
   }
 
+  if (lang === "ar") {
+    fillArabicPluralForms(merged);
+  }
+
   return merged;
+}
+
+// Arabic has six CLDR plural categories, but the source only has _one and
+// _other, and i18next falls back to English rather than _other for the
+// missing ones. Fill any missing category from the translated _other (zero,
+// two, few) or _one (many, other). Existing values are never overwritten, so
+// a reviewed translation stays in place.
+function fillArabicPluralForms(merged: JsonObject): void {
+  for (const key of Object.keys(merged)) {
+    const match = key.match(/^(.*)_one$/);
+    if (!match) {
+      continue;
+    }
+    const base = match[1];
+    const other = merged[`${base}_other`];
+    const one = merged[key];
+    if (typeof other !== "string" || typeof one !== "string") {
+      continue;
+    }
+    for (const category of ["zero", "two", "few"]) {
+      if (!(`${base}_${category}` in merged)) {
+        merged[`${base}_${category}`] = other;
+      }
+    }
+    for (const category of ["many", "other"]) {
+      if (!(`${base}_${category}` in merged)) {
+        merged[`${base}_${category}`] = one;
+      }
+    }
+  }
 }
 
 // Main function to load the source file and update each target file
