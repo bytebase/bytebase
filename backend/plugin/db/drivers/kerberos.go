@@ -1,17 +1,58 @@
-//nolint:revive
-package util
+package drivers
 
 import (
+	"cmp"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
 	"sync"
 
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/pkg/errors"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 )
+
+// hiveParams asks HiveServer2 for a Kerberos login when the data source has
+// one; the extra parameters override it. Hive's client cannot dial through a
+// tunnel.
+func hiveParams(o *opening) error {
+	ds := o.ds
+	if ds.GetSshHost() != "" {
+		return errors.Errorf("an SSH data source is not supported for Hive: forward a local port to %s:%s and use the forwarded host and port instead", ds.GetHost(), cmp.Or(ds.GetPort(), "10000"))
+	}
+	if krb := ds.GetSaslConfig().GetKrbConfig(); krb != nil {
+		o.setParam("auth", "KERBEROS")
+		if krb.Primary != "" {
+			o.setParam("service", krb.Primary)
+		}
+	}
+	return mergeExtraParams(o)
+}
+
+// hiveOpen opens and pings HiveServer2. With Kerberos, kerberosLock is held from
+// the environment bootstrap until the ping answers.
+func hiveOpen(ctx context.Context, engine odriver.Engine, cfg odriver.Config, config db.ConnectionConfig) (odriver.Driver, error) {
+	if krb, ok := config.DataSource.GetSaslConfig().GetMechanism().(*storepb.SASLConfig_KrbConfig); ok {
+		kerberosLock.Lock()
+		defer kerberosLock.Unlock()
+		if err := bootKerberosEnv(krb); err != nil {
+			return nil, errors.Wrapf(err, "failed to init SASL environment")
+		}
+	}
+	impl, err := engine.Open(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := impl.Ping(ctx); err != nil {
+		_ = impl.Close()
+		return nil, errors.Wrap(err, "failed to ping hive server")
+	}
+	return impl, nil
+}
 
 // There are two places where the KRB5_CONFIG is needed:
 //  1. The 'kinit' command in the subprocess.
@@ -23,7 +64,7 @@ func init() {
 }
 
 var (
-	Lock = sync.Mutex{}
+	kerberosLock = sync.Mutex{}
 
 	// The principal is in {primary}/{instance}@{realm} or {primary}@{realm} format, for example:
 	// 'root/admin@EXAMPLE.COM' or 'root@EXAMPLE.COM'.
@@ -34,7 +75,7 @@ var (
 	tmpKeytabPath  = "/tmp/tmp.keytab"
 )
 
-func BootKerberosEnv(cfg *storepb.SASLConfig_KrbConfig) error {
+func bootKerberosEnv(cfg *storepb.SASLConfig_KrbConfig) error {
 	// Create a krb5.conf file.
 	// content format of a krb5.conf file:
 	// [libdefaults]

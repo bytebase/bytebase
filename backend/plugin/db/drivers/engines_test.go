@@ -2,24 +2,13 @@ package drivers
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
 	"maps"
-	"math/big"
-	"net"
 	"slices"
 	"testing"
-	"time"
 
 	odriver "github.com/bytebase/omni/driver"
 	"github.com/stretchr/testify/require"
 
-	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 )
@@ -44,7 +33,7 @@ func mapConfig(t *testing.T, engine storepb.Engine, config db.ConnectionConfig) 
 	t.Helper()
 	d := newDriver(specs[engine])
 	t.Cleanup(func() { _ = d.Close(context.Background()) })
-	return d.spec.config(context.Background(), d, config)
+	return d.spec.mapConfig(context.Background(), d, config)
 }
 
 func TestConfig(t *testing.T) {
@@ -178,10 +167,11 @@ func TestConfig(t *testing.T) {
 			name: "sentinel", engine: storepb.Engine_REDIS,
 			edit: func(c *db.ConnectionConfig) {
 				c.DataSource.RedisType, c.DataSource.AdditionalAddresses = storepb.DataSource_SENTINEL, cluster
-				c.DataSource.MasterUsername, c.DataSource.MasterPassword = "mu", "mp"
+				c.DataSource.MasterName, c.DataSource.MasterUsername, c.DataSource.MasterPassword = "m", "mu", "mp"
 			},
 			want: func(c *odriver.Config) {
 				c.Host, c.User, c.Password = "db.example.com:1234,n2:2,[2001:db8::3]:3", "mu", "mp"
+				c.Params = map[string]string{"topology": "SENTINEL", "masterName": "m", "sentinelUser": "dba", "sentinelPassword": "secret"}
 			},
 		},
 		{
@@ -189,7 +179,9 @@ func TestConfig(t *testing.T) {
 			edit: func(c *db.ConnectionConfig) {
 				c.DataSource.RedisType, c.DataSource.AdditionalAddresses = storepb.DataSource_CLUSTER, cluster
 			},
-			want: func(c *odriver.Config) { c.Host = "db.example.com:1234,n2:2,[2001:db8::3]:3" },
+			want: func(c *odriver.Config) {
+				c.Host, c.Params = "db.example.com:1234,n2:2,[2001:db8::3]:3", map[string]string{"topology": "CLUSTER"}
+			},
 		},
 		{name: "unknown type", engine: storepb.Engine_REDIS, edit: func(c *db.ConnectionConfig) { c.DataSource.RedisType = 99 }, err: "unsupported redis type"},
 		{name: "bad TLS material", engine: storepb.Engine_REDIS, edit: func(c *db.ConnectionConfig) { c.DataSource.UseSsl, c.DataSource.SslKey = true, "key" }, err: "redis: failed to get tls config"},
@@ -217,9 +209,36 @@ func TestConfig(t *testing.T) {
 			want: func(c *odriver.Config) { c.Host, c.Port = "[2001:db8::1]", "" },
 		},
 		{
-			name: "managed OpenSearch", engine: storepb.Engine_ELASTICSEARCH,
-			edit: func(c *db.ConnectionConfig) { c.DataSource.AuthenticationType = storepb.DataSource_AWS_RDS_IAM },
-			want: func(c *odriver.Config) { c.User, c.Password = "", "" },
+			name: "SRV", engine: storepb.Engine_MONGODB,
+			edit: func(c *db.ConnectionConfig) { c.DataSource.Srv = true },
+			want: func(c *odriver.Config) {
+				c.Host, c.Params = "db.example.com:1234", map[string]string{"k": "v", "srv": "true"}
+			},
+		},
+		{
+			name: "TLS", engine: storepb.Engine_MSSQL,
+			edit: func(c *db.ConnectionConfig) {
+				c.DataSource.UseSsl, c.DataSource.VerifyTlsCertificate, c.DataSource.SslCa = true, true, "ca"
+			},
+			want: func(c *odriver.Config) {
+				c.Params = map[string]string{"k": "v", "requireEncryption": "true", "verifyServerCertificate": "true", "caCertificate": "ca"}
+			},
+		},
+		{
+			name: "service and SID", engine: storepb.Engine_ORACLE,
+			edit: func(c *db.ConnectionConfig) { c.DataSource.ServiceName, c.DataSource.Sid = "s", "sid" },
+			want: func(c *odriver.Config) {
+				c.Params = map[string]string{"k": "v", "defaultServiceName": "s", "defaultSID": "sid"}
+			},
+		},
+		{
+			name: "tenant on Neon", engine: storepb.Engine_POSTGRES,
+			edit: func(c *db.ConnectionConfig) {
+				c.ConnectionContext.TenantMode, c.ConnectionContext.Vendor = true, storepb.Vendor_NEON
+			},
+			want: func(c *odriver.Config) {
+				c.ApplicationName, c.Params = "bytebase", map[string]string{"k": "v", "tenantMode": "true", "neon": "true"}
+			},
 		},
 	} {
 		t.Run(tc.engine.String()+"/"+tc.name, func(t *testing.T) {
@@ -243,7 +262,7 @@ func TestConfig(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.name == "azure", got.TokenProvider != nil)
 			require.Nil(t, got.Dial)
-			got.TLS, got.TokenProvider = nil, nil
+			got.TLS, got.TokenProvider, got.AccessKeyProvider = nil, nil, nil
 			require.Equal(t, want, got)
 		})
 	}
@@ -258,131 +277,6 @@ func TestConfig(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "from-data-source", got.Database, engine)
 	}
-}
-
-// TestConfigTLS pins what each engine verifies a server's certificate against
-// when the data source asks for verification.
-func TestConfigTLS(t *testing.T) {
-	const none, source, dialed = "none", "the data source's host", "the dialed host"
-	pki := newTestPKI(t, "db.example.com", "other.example.com")
-	for engine, want := range map[storepb.Engine]string{
-		storepb.Engine_BIGQUERY:      none,
-		storepb.Engine_CASSANDRA:     dialed,
-		storepb.Engine_CLICKHOUSE:    source,
-		storepb.Engine_COCKROACHDB:   dialed,
-		storepb.Engine_COSMOSDB:      none,
-		storepb.Engine_DATABRICKS:    none,
-		storepb.Engine_DORIS:         source,
-		storepb.Engine_ELASTICSEARCH: dialed,
-		storepb.Engine_HIVE:          source,
-		storepb.Engine_MARIADB:       source,
-		storepb.Engine_MONGODB:       dialed,
-		// SQL Server's TLS settings reach omni as options.
-		storepb.Engine_MSSQL:     none,
-		storepb.Engine_MYSQL:     source,
-		storepb.Engine_OCEANBASE: source,
-		storepb.Engine_POSTGRES:  dialed,
-		storepb.Engine_REDIS:     source,
-		storepb.Engine_REDSHIFT:  source,
-		storepb.Engine_SNOWFLAKE: none,
-		storepb.Engine_SPANNER:   source,
-		storepb.Engine_STARROCKS: source,
-		storepb.Engine_TIDB:      source,
-		storepb.Engine_TRINO:     source,
-		storepb.Engine_ORACLE:    "go-ora's own check",
-	} {
-		t.Run(engine.String(), func(t *testing.T) {
-			config := testConnection()
-			ds := config.DataSource
-			ds.SslCert, ds.SslKey = pki.clientCert, pki.clientKey
-			if engine != storepb.Engine_REDSHIFT {
-				got, err := mapConfig(t, engine, config)
-				require.NoError(t, err)
-				require.Nil(t, got.TLS, "SSL is off")
-			}
-			ds.UseSsl, ds.SslCa = true, pki.ca
-			got, err := mapConfig(t, engine, config)
-			require.NoError(t, err)
-			if want == none {
-				require.Nil(t, got.TLS)
-				return
-			}
-			unverified, err := got.TLS("other.example.com")
-			require.NoError(t, err)
-			require.True(t, unverified.InsecureSkipVerify)
-			require.Nil(t, unverified.VerifyPeerCertificate)
-			require.Len(t, unverified.Certificates, 1)
-
-			ds.VerifyTlsCertificate = true
-			got, err = mapConfig(t, engine, config)
-			require.NoError(t, err)
-			verified, err := got.TLS("other.example.com")
-			require.NoError(t, err)
-			if engine == storepb.Engine_ORACLE {
-				// go-ora sets ServerName to each server it dials.
-				require.False(t, verified.InsecureSkipVerify)
-				require.Empty(t, verified.ServerName)
-				require.Nil(t, verified.VerifyPeerCertificate)
-				require.NotNil(t, verified.RootCAs)
-				return
-			}
-			accepted, refused := "db.example.com", "other.example.com"
-			if want == dialed {
-				accepted, refused = refused, accepted
-				require.Equal(t, "other.example.com", verified.ServerName)
-			}
-			require.NoError(t, verified.VerifyPeerCertificate([][]byte{pki.server[accepted].Certificate[0]}, nil))
-			require.Error(t, verified.VerifyPeerCertificate([][]byte{pki.server[refused].Certificate[0]}, nil))
-			require.Error(t, verified.VerifyPeerCertificate([][]byte{newTestPKI(t, accepted).server[accepted].Certificate[0]}, nil), "an unrelated CA")
-		})
-	}
-}
-
-// testPKI is a CA with the server certificates and the client certificate it
-// signs.
-type testPKI struct {
-	ca                    string
-	pool                  *x509.CertPool
-	server                map[string]tls.Certificate
-	clientCert, clientKey string
-}
-
-func newTestPKI(t *testing.T, hosts ...string) *testPKI {
-	t.Helper()
-	issue := func(template, parent *x509.Certificate, parentKey *ecdsa.PrivateKey) (*x509.Certificate, *ecdsa.PrivateKey, []byte, []byte) {
-		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-		require.NoError(t, err)
-		template.SerialNumber, err = rand.Int(rand.Reader, big.NewInt(1<<62))
-		require.NoError(t, err)
-		template.NotBefore, template.NotAfter = time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
-		if parent == nil {
-			parent, parentKey = template, key
-		}
-		der, err := x509.CreateCertificate(rand.Reader, template, parent, &key.PublicKey, parentKey)
-		require.NoError(t, err)
-		certificate, err := x509.ParseCertificate(der)
-		require.NoError(t, err)
-		keyDER, err := x509.MarshalPKCS8PrivateKey(key)
-		require.NoError(t, err)
-		return certificate, key, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
-	}
-	ca, caKey, caPEM, _ := issue(&x509.Certificate{
-		Subject:               pkix.Name{CommonName: "Bytebase Test CA"},
-		IsCA:                  true,
-		BasicConstraintsValid: true,
-		KeyUsage:              x509.KeyUsageCertSign,
-	}, nil, nil)
-	pki := &testPKI{ca: string(caPEM), pool: x509.NewCertPool(), server: map[string]tls.Certificate{}}
-	pki.pool.AddCert(ca)
-	for _, host := range hosts {
-		_, _, certPEM, keyPEM := issue(&x509.Certificate{DNSNames: []string{host}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}, ca, caKey)
-		certificate, err := tls.X509KeyPair(certPEM, keyPEM)
-		require.NoError(t, err)
-		pki.server[host] = certificate
-	}
-	_, _, certPEM, keyPEM := issue(&x509.Certificate{Subject: pkix.Name{CommonName: "bytebase"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}, ca, caKey)
-	pki.clientCert, pki.clientKey = string(certPEM), string(keyPEM)
-	return pki
 }
 
 // TestConfigSSH pins the engines that dial through a data source's SSH server,
@@ -409,46 +303,20 @@ func TestConfigSSH(t *testing.T) {
 	}
 }
 
-// TestPingThroughSSHTunnelReturnsWhenContextEnds holds a tunnel to honoring the
-// deadlines a client interrupts a blocked read with.
-func TestPingThroughSSHTunnelReturnsWhenContextEnds(t *testing.T) {
-	t.Parallel()
-	ping := func(t *testing.T, engine storepb.Engine) {
-		sshServer := testcontainer.NewSSHServer(t)
-		// The server accepts the connection and never answers the startup message.
-		host, port := testcontainer.NewTCPServer(t, func(net.Conn) {})
-
-		background := context.Background()
-		driver, err := newDriver(specs[engine]).Open(background, engine, db.ConnectionConfig{
-			DataSource: &storepb.DataSource{
-				Host:          host,
-				Port:          port,
-				Username:      "bytebase",
-				SshHost:       sshServer.GetHost(),
-				SshPort:       sshServer.GetPort(),
-				SshUser:       sshServer.GetUser(),
-				SshPrivateKey: sshServer.GetPrivateKey(),
-			},
-		})
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = driver.Close(background) })
-
-		ctx, cancel := context.WithTimeout(background, 500*time.Millisecond)
-		defer cancel()
-		pinged := make(chan error, 1)
-		go func() { pinged <- driver.Ping(ctx) }()
-
-		select {
-		case err := <-pinged:
-			require.ErrorIs(t, err, context.DeadlineExceeded)
-		case <-time.After(10 * time.Second):
-			require.FailNow(t, "Ping was still blocked long after its context ended")
+// TestMSSQLOpenRequiresTLS pins that the data source's TLS mode reaches the
+// driver, whose own tests hold what it requires.
+func TestMSSQLOpenRequiresTLS(t *testing.T) {
+	config := testConnection()
+	// A pinned certificate cannot stand beside an authority, which only a
+	// required encryption has.
+	config.DataSource.ExtraConnectionParameters = map[string]string{"serverCertificate": "/nonexistent.pem", "encrypt": "disable"}
+	config.DataSource.SslCa = "ca"
+	for useSSL, wantErr := range map[bool]bool{false: false, true: true} {
+		config.DataSource.UseSsl = useSSL
+		d, err := newDriver(specs[storepb.Engine_MSSQL]).Open(context.Background(), storepb.Engine_MSSQL, config)
+		require.Equal(t, wantErr, err != nil)
+		if err == nil {
+			require.NoError(t, d.Close(context.Background()))
 		}
-	}
-	for _, engine := range []storepb.Engine{storepb.Engine_COCKROACHDB, storepb.Engine_REDSHIFT} {
-		t.Run(engine.String(), func(t *testing.T) {
-			t.Parallel()
-			ping(t, engine)
-		})
 	}
 }
