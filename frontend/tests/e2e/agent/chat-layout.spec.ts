@@ -20,6 +20,7 @@ import {
 } from "../agent-token-budget/token-budget.fixture";
 import { loadTestEnv } from "../framework/env";
 import { loginBrowserContext } from "../framework/sign-in";
+import { captureSoftActionStates, expectUntintedHeaderAgent } from "./alert-soft-actions";
 
 const chatId = "agent-chat-layout-e2e";
 const chatTitle = "Chat layout regression";
@@ -439,7 +440,9 @@ async function openLayoutFixture(
     ).toBeVisible();
     return agent;
   }
-  const title = agent.getByRole("button", { name: chatTitle, exact: true });
+  const title = agent.locator(`[data-agent-chat-row="${chatId}"]`).getByRole("button").filter({
+    has: page.locator("[data-agent-chat-title]"),
+  });
   if ((await title.count()) === 0)
     await agent.getByRole("button", { name: "Chats", exact: true }).click();
   await title.click();
@@ -482,7 +485,8 @@ async function expectAIConfigurationSpacing(
 async function expectBottomActions(
   group: Locator,
   container: Locator,
-  preceding: Locator[]
+  preceding: Locator[],
+  alignment: "start" | "end" = "end"
 ) {
   await expectContained(group, container);
   await expect(group).toHaveCSS("display", "flex");
@@ -503,10 +507,12 @@ async function expectBottomActions(
       await expect(control).toBeFocused();
     }
   }
-  const lastBounds = (await controls.last().boundingBox())!;
+  const edgeBounds = (await (alignment === "start" ? controls.first() : controls.last()).boundingBox())!;
   expect(
     Math.abs(
-      lastBounds.x + lastBounds.width - groupBounds.x - groupBounds.width
+      alignment === "start"
+        ? edgeBounds.x - groupBounds.x
+        : edgeBounds.x + edgeBounds.width - groupBounds.x - groupBounds.width
     )
   ).toBeLessThanOrEqual(1);
 }
@@ -610,7 +616,7 @@ for (const width of widths) {
         await expect(recovery).toHaveCount(0);
       } else {
         await expect(recovery).toBeVisible();
-        await expectBottomActions(actions, alert, [summary, details]);
+        await expectBottomActions(actions, alert, [summary, details], "start");
       }
       await captureScenario(
         page,
@@ -633,7 +639,7 @@ for (const width of widths) {
           summary,
           details,
           diagnostics,
-        ]);
+        ], "start");
       await captureScenario(
         page,
         alert,
@@ -703,7 +709,7 @@ for (const width of widths) {
         await expect(actions).toHaveCount(0);
         await expect(status.getByRole("button")).toHaveCount(0);
       } else {
-        await expectBottomActions(actions, status, [title, hint]);
+        await expectBottomActions(actions, status, [title, hint], "start");
         await expect(
           actions.getByRole("button", { name: "Retry", exact: true })
         ).toBeEnabled();
@@ -807,7 +813,7 @@ for (const width of widths) {
       alert.getByText("AI is not configured for this workspace.", {
         exact: true,
       }),
-    ]);
+    ], "start");
     await expect(
       actions.getByRole("link", { name: "Configure", exact: true })
     ).toBeVisible();
@@ -831,11 +837,16 @@ for (const width of widths) {
       alert.getByText("AI is not configured for this workspace.", {
         exact: true,
       }),
-    ]);
+    ], "start");
     await expect(
       actions.getByRole("link", { name: "Configure", exact: true })
     ).toBeVisible();
     await expect(actions.getByRole("button")).toHaveCount(0);
+    await expectUntintedHeaderAgent(page);
+    await captureSoftActionStates(
+      page, actions.getByRole("link", { name: "Configure", exact: true }),
+      alert, `synthetic-contextual-configure-${width}`, testInfo
+    );
     await captureScenario(
       page,
       alert,
@@ -881,6 +892,7 @@ for (const width of widths) {
       await expect(actions).toHaveCount(0);
       await expect(alert.getByRole("link")).toHaveCount(0);
       await expect(alert.getByRole("button")).toHaveCount(0);
+      await expectUntintedHeaderAgent(page);
       await captureScenario(
         page,
         alert,
@@ -1007,7 +1019,8 @@ for (const width of widths) {
         status,
         await content
           .locator(":scope > :not([data-agent-token-budget-actions])")
-          .all()
+          .all(),
+        "start"
       );
       await expect(actions.getByRole("button")).toHaveCount(
         scenario === "token-warning" || scenario === "token-reached" ? 1 : 2
@@ -1034,7 +1047,7 @@ for (const width of widths) {
             .locator(":scope > :not([data-agent-token-budget-actions])")
             .all()),
           status.locator("pre"),
-        ]);
+        ], "start");
       }
       await captureScenario(page, status, scenario, width, testInfo);
       if (scenario === "token-exhausted") {

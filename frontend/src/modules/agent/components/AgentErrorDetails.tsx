@@ -1,13 +1,13 @@
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { AlertActions } from "@/components/ui/alert";
 import {
   Collapsible,
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
-import { AgentActionGroup } from "./AgentActionGroup";
 
 export function AgentErrorDetails({
   error,
@@ -35,7 +35,9 @@ export function AgentErrorDetails({
   return actions ? (
     <div className="mt-2 flex min-w-0 flex-col gap-2" data-agent-error-footer>
       {details}
-      <AgentActionGroup data-agent-error-actions>{actions}</AgentActionGroup>
+      <AlertActions className="mt-0" data-agent-error-actions>
+        {actions}
+      </AlertActions>
     </div>
   ) : (
     details

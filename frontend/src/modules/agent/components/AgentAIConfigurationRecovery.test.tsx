@@ -83,10 +83,14 @@ describe("AgentAIConfigurationRecovery", () => {
       "whitespace-normal",
       "wrap-anywhere",
       "text-xs",
-      "bg-transparent",
-      "text-accent",
-      "hover:bg-accent/10"
+      "border",
+      "border-control-border",
+      "bg-background",
+      "text-control",
+      "hover:bg-control-bg-hover",
+      "hover:text-control-hover"
     );
+    expect(link).not.toHaveClass("bg-transparent", "bg-accent/10", "text-accent", "hover:bg-accent/20", "-ml-2", "-ms-2");
     expect(link.textContent).toBe("agent.ai-not-configured.configure");
     expect(link.lastElementChild).toHaveClass(
       "lucide-arrow-up-right",
@@ -112,14 +116,15 @@ describe("AgentAIConfigurationRecovery", () => {
     );
   });
 
-  test("places only Configure in the final full-width, right-aligned wrapping row", () => {
+  test("places only Configure in the final full-width, left-aligned wrapping row", () => {
     const container = render(<AgentAIConfigurationRecovery />);
     const alert = container.querySelector('[role="alert"]')!;
     const link = container.querySelector("a")!;
     const actions = link.parentElement!;
 
     expect(alert).not.toHaveClass("max-w-[80%]");
-    expect(actions).toHaveClass("flex", "w-full", "flex-wrap", "justify-end", "gap-2");
+    expect(actions).toHaveClass("flex", "w-full", "flex-wrap", "justify-start", "gap-2");
+    expect(actions).not.toHaveClass("justify-end");
     expect(actions.children).toHaveLength(1);
     expect(actions.lastElementChild).toBe(link);
     expect(container.querySelector("button")).toBeNull();
@@ -134,5 +139,9 @@ describe("AgentAIConfigurationRecovery", () => {
     expect(container.querySelector("[data-agent-ai-configuration-actions]")).toBeNull();
     expect(container.querySelector("button")).toBeNull();
     expect(container.querySelector("a")).toBeNull();
+    const guidance = [...container.querySelectorAll("div")].find(
+      (element) => element.textContent === "agent.ai-not-configured.contact-admin"
+    );
+    expect(guidance).not.toHaveClass("text-warning");
   });
 });

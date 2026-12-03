@@ -5350,6 +5350,10 @@
       }
     },
     "run-number": "Lần chạy #{{number}}",
+    "session-blocking-detected": "Phát hiện phiên bị chặn",
+    "session-refresh-failed": "Không thể làm mới thông tin phiên.",
+    "session-snapshot-at": "Ảnh chụp được ghi nhận lúc {{time}}",
+    "session-stale": "Thông tin phiên đã cũ.",
     "spine": {
       "already-applied_one": "{{count}} tệp đã được áp dụng cho cơ sở dữ liệu này",
       "already-applied_other": "{{count}} tệp đã được áp dụng cho cơ sở dữ liệu này",

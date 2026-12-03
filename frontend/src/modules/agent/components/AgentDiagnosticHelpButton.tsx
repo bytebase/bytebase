@@ -43,10 +43,12 @@ export function AgentDiagnosticHelpButton({
   context,
   iconOnly = false,
   className,
+  getContext,
 }: {
   context: AgentDiagnosticContext;
   iconOnly?: boolean;
   className?: string;
+  getContext?: () => AgentDiagnosticContext | undefined;
 }) {
   const { t } = useTranslation();
   const available = useAgentDiagnosticHelpAvailable();
@@ -56,7 +58,10 @@ export function AgentDiagnosticHelpButton({
       size="sm"
       iconOnly={iconOnly}
       className={className}
-      onClick={() => openAgentDiagnosticHelp(context)}
+      onClick={() => {
+        const current = getContext ? getContext() : context;
+        if (current) void openAgentDiagnosticHelp(current);
+      }}
     >
       {t("agent.diagnostic-help.ask-agent")}
     </AgentHelpButton>

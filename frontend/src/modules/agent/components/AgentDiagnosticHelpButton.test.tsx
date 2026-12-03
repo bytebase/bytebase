@@ -59,6 +59,22 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("AgentDiagnosticHelpButton", () => {
+  test("does not open a diagnostic when its evidence expires before the click", () => {
+    render(<AgentDiagnosticHelpButton context={context} getContext={() => undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ask Agent" }));
+    expect(useAgentStore.getState().chats).toHaveLength(0);
+    expect(useAgentStore.getState().visible).toBe(false);
+  });
+
+  test("resolves the latest eligible snapshot at click time", () => {
+    const fresh = { ...context, summary: "Fresh blocking snapshot" };
+    render(<AgentDiagnosticHelpButton context={context} getContext={() => fresh} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ask Agent" }));
+    const store = useAgentStore.getState();
+    expect(store.chats).toHaveLength(1);
+    expect(store.queuedUserMessagesByChatId[store.chats[0].id].text).toContain(fresh.summary);
+  });
+
   test("does no work on render and queues exactly one bound diagnostic on click", () => {
     render(<AgentDiagnosticHelpButton context={context} />);
     expect(useAgentStore.getState().chats).toEqual([]);

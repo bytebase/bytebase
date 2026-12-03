@@ -1,13 +1,12 @@
 import { useTranslation } from "react-i18next";
 import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import {
   AI_ASSISTANT_PRODUCT_INTRO,
   PRODUCT_INTRO_QUERY_KEY,
 } from "@/lib/productIntro";
 import { hasWorkspacePermissionV2 } from "@/utils";
 import { useAgentStore } from "../store/agent";
-import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentPrimaryActionLink } from "./AgentPrimaryAction";
 
 export function AgentAIConfigurationRecovery() {
@@ -30,12 +29,10 @@ export function AgentAIConfigurationRecovery() {
       data-agent-ai-configuration
     >
       {!allowConfigure && (
-        <div className="mt-1 text-warning">
-          {t("agent.ai-not-configured.contact-admin")}
-        </div>
+        <div className="mt-1">{t("agent.ai-not-configured.contact-admin")}</div>
       )}
       {allowConfigure && (
-        <AgentActionGroup
+        <AlertActions
           className="mt-2 sm:mt-3"
           data-agent-ai-configuration-actions
         >
@@ -51,7 +48,7 @@ export function AgentAIConfigurationRecovery() {
           >
             {t("agent.ai-not-configured.configure")}
           </AgentPrimaryActionLink>
-        </AgentActionGroup>
+        </AlertActions>
       )}
     </Alert>
   );

@@ -5350,6 +5350,10 @@
       }
     },
     "run-number": "Ejecución n.º {{number}}",
+    "session-blocking-detected": "Bloqueo de sesiones detectado",
+    "session-refresh-failed": "No se pudo actualizar la información de la sesión.",
+    "session-snapshot-at": "Captura realizada {{time}}",
+    "session-stale": "La información de la sesión está desactualizada.",
     "spine": {
       "already-applied_one": "{{count}} archivo ya aplicado a esta base de datos",
       "already-applied_other": "{{count}} archivos ya aplicados a esta base de datos",

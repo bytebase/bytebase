@@ -49,6 +49,8 @@ test("keeps the save receipt when checking is unavailable", async () => {
   await act(async () => clickCheck());
   expect(mocks.record.mock.calls[0]?.[3]).toMatchObject({status: "UNAVAILABLE"});
   expect(screen.getByRole("alert").textContent).toBe("agent.action-receipt.status-unavailable");
+  expect(screen.getByRole("alert")).toHaveClass("text-main");
+  expect(screen.getByRole("alert")).not.toHaveClass("text-warning");
   expect(receipt.observation).toBeUndefined();
   expect(mocks.check).toHaveBeenCalledOnce();
 });

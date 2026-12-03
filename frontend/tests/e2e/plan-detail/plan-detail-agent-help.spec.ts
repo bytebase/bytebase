@@ -41,6 +41,11 @@ import { execSql, getInstancePgPort, querySql, spawnPsql } from "../framework/ps
 import { loginBrowserContext } from "../framework/sign-in";
 import { waitForPlanChecksDone } from "./plan-helpers";
 import { PlanDetailPage } from "./plan-detail.page";
+import {
+  captureSoftActionStates,
+  expectUntintedAction,
+  expectUntintedHeaderAgent,
+} from "../agent/alert-soft-actions";
 
 test.setTimeout(180_000);
 
@@ -1045,4 +1050,126 @@ for (const viewport of executionViewports) {
       }
     });
   }
+}
+
+async function expectLeftAlertAction(
+  page: Page,
+  actions: Locator,
+  copy: Locator
+) {
+  await expect(actions).toBeVisible();
+  await expect(actions).toHaveCSS("display", "flex");
+  await expect(actions).toHaveCSS("flex-wrap", "wrap");
+  const help = actions.getByRole("button", { name: "Ask Agent", exact: true });
+  await assertFits(page, help);
+  const buttonBounds = (await help.boundingBox())!;
+  const copyBounds = (await copy.boundingBox())!;
+  expect(Math.abs(buttonBounds.x - copyBounds.x)).toBeLessThanOrEqual(1);
+  expect(buttonBounds.y).toBeGreaterThanOrEqual(copyBounds.y + copyBounds.height);
+  for (const content of await actions.locator("..").locator(':scope > :not([data-slot="alert-actions"])').all()) {
+    const bounds = (await content.boundingBox())!;
+    expect(buttonBounds.y).toBeGreaterThanOrEqual(bounds.y + bounds.height - 1);
+  }
+  await help.focus();
+  await expect(help).toBeFocused();
+}
+
+for (const viewport of [
+  { label: "desktop", width: 1440, height: 1000 },
+  { label: "mobile", width: 390, height: 844 },
+] as const) {
+  test(`${viewport.label} SQL check alert-action layout follows its diagnostic copy`, async ({
+    page,
+  }, testInfo) => {
+    const env = loadTestEnv();
+    const fixture = await createFixture(env, "ERROR");
+    try {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      const requests = await stubAI(page, true, fixture.plan);
+      const drawer = await openChecks(page, env, fixture);
+      const help = drawer.getByRole("button", { name: "Ask Agent", exact: true });
+      await expect(help).toHaveCount(1);
+      const actions = help.locator(
+        'xpath=ancestor::*[@data-slot="alert-actions"][1]'
+      );
+      const copy = actions.locator("..").locator(":scope > div").first();
+      await expectLeftAlertAction(page, actions, copy);
+      await expect.poll(
+        () => actions.locator("..").evaluate((node) => node.scrollWidth - node.clientWidth),
+        { message: "SQL check evidence must remain within its content column" }
+      ).toBeLessThanOrEqual(0);
+      await expectUntintedHeaderAgent(page);
+      await captureSoftActionStates(
+        page, help, drawer, `${viewport.label}-sql-check-ask-agent`, testInfo
+      );
+      await captureExecution(page, testInfo, `layout-${viewport.label}-sql-check`, drawer);
+      await captureExecution(page, testInfo, `layout-${viewport.label}-sql-check-context`);
+      expect(requests).toEqual([]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  for (const surface of ["latest-failed-plain", "historical-failed-run"] as const) {
+    test(`${viewport.label} ${surface} alert-action layout follows its error copy`, async ({
+      page,
+    }, testInfo) => {
+      const env = loadTestEnv();
+      const fixture = await createExecutionFixture(env, surface);
+      try {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        const requests = await stubAI(page, true, fixture.plan);
+        await page.goto(`${env.baseURL}/${fixture.task.name}`);
+        await new PlanDetailPage(page, env.baseURL).dismissModals();
+        let owner: Page | Locator = page;
+        if (surface === "historical-failed-run") {
+          await page.getByRole("button", { name: "History (4)", exact: true }).click();
+          const history = page.getByRole("dialog", { name: "History", exact: true });
+          await expect(history).toBeVisible();
+          await history.getByRole("button", { name: /Run #1\b/ }).click();
+          owner = history;
+        }
+        const alert = owner.getByRole("alert").filter({
+          has: page.getByTestId("task-run-diagnostic-help"),
+        });
+        await expect(alert).toHaveCount(1);
+        const actions = alert.locator('[data-slot="alert-actions"]');
+        await expectLeftAlertAction(page, actions, alert.getByRole("heading", { name: "Error", exact: true }));
+        await expect(alert).toContainText(fixture.selected.detail!);
+        await expectUntintedHeaderAgent(page);
+        await captureSoftActionStates(
+          page, actions.getByRole("button", { name: "Ask Agent", exact: true }),
+          alert, `${viewport.label}-${surface}-ask-agent`, testInfo
+        );
+        await captureExecution(page, testInfo, `layout-${viewport.label}-${surface}`, alert);
+        await captureExecution(page, testInfo, `layout-${viewport.label}-${surface}-context`);
+        expect(requests).toEqual([]);
+        expect(await fixture.runs()).toEqual(fixture.expectedRuns);
+      } finally {
+        await fixture.cleanup();
+      }
+    });
+  }
+
+  test(`${viewport.label} non-alert table Agent action keeps its original appearance`, async ({
+    page,
+  }, testInfo) => {
+    const env = loadTestEnv();
+    const fixture = await createExecutionFixture(env, "create-database-failed");
+    try {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await stubAI(page, true, fixture.plan);
+      await page.goto(`${env.baseURL}/${fixture.issue}`);
+      const wrapper = page.getByTestId("task-run-diagnostic-help");
+      const help = wrapper.getByRole("button", { name: "Ask Agent", exact: true });
+      await expect(help).toBeVisible();
+      await help.scrollIntoViewIfNeeded();
+      expect(await help.evaluate((node) => Boolean(node.closest('[data-slot="alert-actions"]')))).toBe(false);
+      await expectUntintedAction(help);
+      await expectUntintedHeaderAgent(page);
+      await captureExecution(page, testInfo, `soft-${viewport.label}-table-unchanged`);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 }

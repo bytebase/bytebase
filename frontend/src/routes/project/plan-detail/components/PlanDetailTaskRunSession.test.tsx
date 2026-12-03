@@ -13,6 +13,8 @@ import { PlanDetailTaskRunSession } from "./PlanDetailTaskRunSession";
 
 const mocks = vi.hoisted(() => ({
   getTaskRunSession: vi.fn(),
+  available: true,
+  openDiagnostic: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -22,6 +24,21 @@ vi.mock("react-i18next", () => ({
 
 vi.mock("@/api", () => ({
   rolloutServiceClientConnect: { getTaskRunSession: mocks.getTaskRunSession },
+}));
+
+vi.mock("@/modules/agent/components/AgentDiagnosticHelpButton", () => ({
+  AgentDiagnosticHelpButton: ({ context, getContext }: {
+    context: unknown;
+    getContext?: () => unknown;
+  }) =>
+    mocks.available ? (
+      <button type="button" onClick={() => {
+        const current = getContext ? getContext() : context;
+        if (current) mocks.openDiagnostic(current);
+      }}>
+        Ask Agent
+      </button>
+    ) : null,
 }));
 
 // The component's live-session poll interval (module-private constant).
@@ -37,7 +54,7 @@ const responseWithPid = (pid: string) => ({
         pid,
         query: `select ${pid}`,
         state: "active",
-        blockedByPids: [],
+        blockedByPids: [] as string[],
       },
       blockingSessions: [],
       blockedSessions: [],
@@ -46,7 +63,7 @@ const responseWithPid = (pid: string) => ({
 });
 
 const runningTaskRun = {
-  name: "projects/p/rollouts/1/stages/s/tasks/t/taskRuns/1",
+  name: "projects/example/plans/1/rollout/stages/test/tasks/1/taskRuns/1",
   status: TaskRun_Status.RUNNING,
 } as unknown as TaskRun;
 
@@ -205,5 +222,229 @@ describe("PlanDetailTaskRunSession", () => {
     expect(mocks.getTaskRunSession.mock.calls.length).toBe(callsWhileActive);
 
     act(() => root.unmount());
+  });
+});
+
+describe("blocking diagnostic help", () => {
+  let container: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+  const blockedResponse = () => {
+    const response = responseWithPid("111");
+    response.session.value.session.blockedByPids = ["222"];
+    return response;
+  };
+  const askButton = () =>
+    Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Ask Agent"
+    );
+  const render = async (props: {
+    taskRun?: TaskRun;
+    active?: boolean;
+  } = {}) => {
+    await act(async () => {
+      root.render(
+        <PlanDetailTaskRunSession taskRun={runningTaskRun} {...props} />
+      );
+    });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-27T03:00:00Z"));
+    vi.clearAllMocks();
+    mocks.available = true;
+    container = document.createElement("div");
+    root = createRoot(container);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    vi.useRealTimers();
+  });
+
+  test("places one action inside the blocking alert, outside table cells", async () => {
+    mocks.getTaskRunSession.mockResolvedValue(blockedResponse());
+    await render();
+    const button = askButton();
+    expect(button).toBeDefined();
+    expect(button?.closest('[role="alert"]')).not.toBeNull();
+    expect(button?.parentElement).toHaveClass("justify-start", "flex-wrap");
+    expect(button?.closest("td")).toBeNull();
+    await act(async () => button?.click());
+    expect(mocks.openDiagnostic).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "session-blocking",
+        sourceId: runningTaskRun.name,
+        resource: expect.objectContaining({ name: "projects/example/plans/1" }),
+      })
+    );
+  });
+
+  test("a failed refresh preserves rows but removes the action until recovery", async () => {
+    mocks.getTaskRunSession
+      .mockResolvedValueOnce(blockedResponse())
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValue(blockedResponse());
+    await render();
+    expect(askButton()).toBeDefined();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(container.textContent).toContain("111");
+    expect(container.textContent).toContain("task-run.session-refresh-failed");
+    expect(askButton()).toBeUndefined();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(askButton()).toBeDefined();
+    expect(container.textContent).not.toContain("task-run.session-refresh-failed");
+  });
+
+  test("hung refreshes expire the action without dropping the last snapshot", async () => {
+    mocks.getTaskRunSession
+      .mockResolvedValueOnce(blockedResponse())
+      .mockReturnValue(new Promise(() => {}));
+    await render();
+    expect(askButton()).toBeDefined();
+    await act(() => vi.advanceTimersByTimeAsync(15001));
+    expect(askButton()).toBeUndefined();
+    expect(container.textContent).toContain("task-run.session-stale");
+    expect(container.textContent).toContain("111");
+  });
+
+  test("a delayed response cannot renew expired blocking evidence", async () => {
+    let resolveRefresh!: (value: ReturnType<typeof blockedResponse>) => void;
+    mocks.getTaskRunSession
+      .mockResolvedValueOnce(blockedResponse())
+      .mockReturnValueOnce(new Promise((resolve) => { resolveRefresh = resolve; }))
+      .mockReturnValue(new Promise(() => {}));
+    await render();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await act(() => vi.advanceTimersByTimeAsync(15001));
+    expect(askButton()).toBeUndefined();
+
+    await act(async () => resolveRefresh(blockedResponse()));
+
+    expect(container.textContent).toContain("111");
+    expect(container.textContent).toContain("task-run.session-stale");
+    expect(askButton()).toBeUndefined();
+  });
+
+  test("response latency counts toward the snapshot lifetime", async () => {
+    let resolveRefresh!: (value: ReturnType<typeof blockedResponse>) => void;
+    mocks.getTaskRunSession
+      .mockResolvedValueOnce(blockedResponse())
+      .mockReturnValueOnce(new Promise((resolve) => { resolveRefresh = resolve; }))
+      .mockReturnValue(new Promise(() => {}));
+    await render();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    const requestedAt = Date.now();
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    await act(async () => resolveRefresh(blockedResponse()));
+
+    const button = askButton();
+    expect(button).toBeDefined();
+    await act(async () => button?.click());
+    expect(mocks.openDiagnostic).toHaveBeenCalledWith(
+      expect.objectContaining({
+        facts: expect.arrayContaining([
+          { label: "Captured at", value: new Date(requestedAt).toISOString() },
+        ]),
+      })
+    );
+
+    mocks.openDiagnostic.mockClear();
+    vi.setSystemTime(requestedAt + 15001);
+    await act(async () => button?.click());
+    expect(mocks.openDiagnostic).not.toHaveBeenCalled();
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(container.textContent).toContain("task-run.session-stale");
+    expect(askButton()).toBeUndefined();
+  });
+
+  test("a refreshed unblocked session removes the action", async () => {
+    mocks.getTaskRunSession
+      .mockResolvedValueOnce(blockedResponse())
+      .mockResolvedValue(responseWithPid("111"));
+    await render();
+    expect(askButton()).toBeDefined();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(askButton()).toBeUndefined();
+  });
+
+  test("returning to a visible tab invalidates an expired snapshot immediately", async () => {
+    mocks.getTaskRunSession.mockResolvedValue(blockedResponse());
+    await render();
+    expect(askButton()).toBeDefined();
+    vi.setSystemTime(Date.now() + 15001);
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(askButton()).toBeUndefined();
+    expect(container.textContent).toContain("task-run.session-stale");
+  });
+
+  test("a throttled expiry timer cannot launch stale evidence", async () => {
+    mocks.getTaskRunSession.mockResolvedValue(blockedResponse());
+    await render();
+    const button = askButton();
+    expect(button).toBeDefined();
+    vi.setSystemTime(Date.now() + 15001);
+    await act(async () => button?.click());
+    expect(mocks.openDiagnostic).not.toHaveBeenCalled();
+  });
+
+  test("changing runs hides old evidence and ignores the old run's late read", async () => {
+    let resolveOld!: (value: ReturnType<typeof blockedResponse>) => void;
+    mocks.getTaskRunSession
+      .mockResolvedValueOnce(blockedResponse())
+      .mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }))
+      .mockResolvedValue(responseWithPid("333"));
+    await render();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await render({ taskRun: { ...runningTaskRun, name: `${runningTaskRun.name}2` } });
+    await act(async () => resolveOld(blockedResponse()));
+    expect(container.textContent).toContain("333");
+    expect(container.textContent).not.toContain("111");
+    expect(askButton()).toBeUndefined();
+  });
+
+  test("hiding a stage invalidates its in-flight read and waits for a new snapshot", async () => {
+    let resolveOld!: (value: ReturnType<typeof blockedResponse>) => void;
+    mocks.getTaskRunSession
+      .mockResolvedValueOnce(blockedResponse())
+      .mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }))
+      .mockReturnValue(new Promise(() => {}));
+    await render();
+    expect(askButton()).toBeDefined();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await render({ active: false });
+    await act(async () => resolveOld(blockedResponse()));
+    expect(askButton()).toBeUndefined();
+    await render({ active: true });
+    expect(askButton()).toBeUndefined();
+  });
+
+  test("finishing a run clears evidence and cannot be undone by a late response", async () => {
+    let resolveOld!: (value: ReturnType<typeof blockedResponse>) => void;
+    mocks.getTaskRunSession
+      .mockResolvedValueOnce(blockedResponse())
+      .mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }));
+    await render();
+    expect(askButton()).toBeDefined();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await render({ taskRun: { ...runningTaskRun, status: TaskRun_Status.DONE } });
+    await act(async () => resolveOld(blockedResponse()));
+    expect(askButton()).toBeUndefined();
+    expect(container.textContent).not.toContain("111");
+  });
+
+  test("AI unavailability hides only the action, not blocking evidence", async () => {
+    mocks.available = false;
+    mocks.getTaskRunSession.mockResolvedValue(blockedResponse());
+    await render();
+    expect(container.textContent).toContain("111");
+    expect(askButton()).toBeUndefined();
+  });
+
+  test("initial read failure shows an error instead of claiming no session exists", async () => {
+    mocks.getTaskRunSession.mockRejectedValue(new Error("permission denied"));
+    await render();
+    expect(container.textContent).toContain("task-run.session-refresh-failed");
+    expect(container.textContent).not.toContain("task-run.no-session-found");
+    expect(askButton()).toBeUndefined();
   });
 });

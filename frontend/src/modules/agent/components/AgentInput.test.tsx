@@ -4508,7 +4508,8 @@ describe("AgentInput", () => {
         const scope = within(view.container);
         const confirm = scope.getByRole("button", { name: confirmLabel });
         const cancel = scope.getByRole("button", { name: cancelLabel });
-        expect(view.container.querySelector("[data-agent-pending-preview]")).toHaveClass("min-h-0", "overflow-y-auto");
+        expect(view.container.querySelector("[data-agent-pending-preview]")).toHaveClass("min-h-0", "overflow-y-auto", "text-main");
+        expect(view.container.querySelector("[data-agent-pending-preview]")).not.toHaveClass("text-warning");
         const actions = confirm.closest("[data-agent-confirmation-actions]");
         expect(actions).toHaveClass("flex-wrap", "justify-end", "w-full");
         expect(actions).toContainElement(cancel);
@@ -15702,6 +15703,8 @@ describe("AgentInput", () => {
     view.render();
     expect(view.container.textContent).toContain("bytebase.v1.ProjectService.UpdateProject");
     expect(view.container.textContent).toContain("projects/orders");
+    expect(view.container.querySelector("[data-agent-pending-preview]")).toHaveClass("text-main");
+    expect(view.container.querySelector("[data-agent-pending-preview]")).not.toHaveClass("text-warning");
     expect(mocks.resolvePendingApiCall).not.toHaveBeenCalled();
     for (const label of ["agent.api-permission-allow", "agent.api-permission-deny"]) {
       const button = [...view.container.querySelectorAll("button")].find(
@@ -15709,6 +15712,7 @@ describe("AgentInput", () => {
       );
       expect(button).toHaveClass("h-auto", "min-h-7", "text-xs");
       expect(button).not.toHaveClass("h-7");
+      expect(button?.closest("[data-agent-confirmation-actions]")).toHaveClass("justify-end");
     }
 
     await act(async () => {

@@ -23,7 +23,8 @@ test("keeps multiple actions in a dedicated bottom row below diagnostics", () =>
   expect(footer).toContainElement(retry);
   expect(footer).toContainElement(screen.getByRole("button", { name: "End run" }));
   expect(footer).not.toContainElement(details);
-  expect(footer).toHaveClass("flex-wrap", "justify-end", "w-full");
+  expect(footer).toHaveClass("flex-wrap", "justify-start", "w-full");
+  expect(footer).not.toHaveClass("justify-end");
   expect(details.compareDocumentPosition(retry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByText("Connection failed")).toBeNull();
 

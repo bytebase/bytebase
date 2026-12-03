@@ -5350,6 +5350,10 @@
       }
     },
     "run-number": "実行 #{{number}}",
+    "session-blocking-detected": "セッションのブロックを検出しました",
+    "session-refresh-failed": "セッション情報を更新できませんでした。",
+    "session-snapshot-at": "取得日時: {{time}}",
+    "session-stale": "セッション情報が古くなっています。",
     "spine": {
       "already-applied_one": "{{count}} ファイルはこのデータベースに適用済み",
       "already-applied_other": "{{count}} ファイルはこのデータベースに適用済み",

@@ -1,6 +1,7 @@
 import { ArrowUpRight, Check, Loader2 } from "lucide-react";
 import type { ComponentProps } from "react";
 import { RouterLink, type RouterLinkProps } from "@/components/RouterLink";
+import { useAlertActionClassName } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -91,6 +92,7 @@ export function AgentPrimaryActionLink({
   onClick,
   ...props
 }: AgentPrimaryActionLinkProps) {
+  const alertActionClassName = useAlertActionClassName();
   const unavailable = loading || completed;
   return (
     <RouterLink
@@ -101,6 +103,7 @@ export function AgentPrimaryActionLink({
         className: cn(
           actionClassName,
           "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
+          alertActionClassName,
           className
         ),
       })}

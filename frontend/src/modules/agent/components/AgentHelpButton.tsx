@@ -1,4 +1,5 @@
 import { Bot } from "lucide-react";
+import { useAlertActionClassName } from "@/components/ui/alert";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { type ControlSize, controlSize } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
@@ -24,6 +25,7 @@ export function AgentHelpButton({
   type = "button",
   ...props
 }: AgentHelpButtonProps) {
+  const alertActionClassName = useAlertActionClassName();
   return (
     <Button
       {...props}
@@ -35,6 +37,7 @@ export function AgentHelpButton({
       className={cn(
         "max-w-full min-w-0",
         iconOnly && [iconOnlyWidth[size], "shrink-0 px-0"],
+        appearance === "ghost" && alertActionClassName,
         className
       )}
     >

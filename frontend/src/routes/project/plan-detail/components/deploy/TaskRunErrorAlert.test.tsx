@@ -26,6 +26,7 @@ test("places diagnostic help after the full error inside the alert", () => {
   const alert = screen.getByRole("alert");
   const action = within(alert).getByRole("button", { name: "Ask Agent" });
   const error = within(alert).getByText(/ERROR: missing table/);
+  expect(action.parentElement).toHaveClass("justify-start", "flex-wrap");
   expect(error.textContent).toBe("ERROR: missing table\nDETAIL: execution stopped");
   expect(error.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

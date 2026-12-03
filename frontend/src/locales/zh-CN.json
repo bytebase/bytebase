@@ -5350,6 +5350,10 @@
       }
     },
     "run-number": "第 {{number}} 次运行",
+    "session-blocking-detected": "检测到会话阻塞",
+    "session-refresh-failed": "无法刷新会话信息。",
+    "session-snapshot-at": "快照采集时间：{{time}}",
+    "session-stale": "会话信息已过期。",
     "spine": {
       "already-applied_one": "{{count}} 个文件此前已应用到此数据库",
       "already-applied_other": "{{count}} 个文件此前已应用到此数据库",

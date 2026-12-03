@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test } from "vitest";
 import * as alertModule from "./alert";
 import { Alert } from "./alert";
+import { Button } from "./button";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -126,5 +127,28 @@ describe("Alert", () => {
     } finally {
       unmount();
     }
+  });
+
+  test("provides a neutral secondary presentation only to opted-in alert actions", () => {
+    expect(alertModule.useAlertActionClassName).toBeTypeOf("function");
+    function HelpAction() {
+      const className = alertModule.useAlertActionClassName();
+      return createElement(Button, { appearance: "ghost", className }, "Help");
+    }
+    const { container, unmount } = renderIntoContainer(
+      createElement("div", {},
+        createElement(HelpAction),
+        createElement(alertModule.AlertActions, {},
+          createElement(HelpAction),
+          createElement(Button, { appearance: "outline" }, "Retry")))
+    );
+    const [outside, inside, retry] = container.querySelectorAll("button");
+    expect(outside).toHaveClass("bg-transparent", "hover:bg-accent/10");
+    expect(outside).not.toHaveClass("bg-accent/10");
+    expect(inside).toHaveClass("border", "border-control-border", "bg-background", "text-control", "hover:bg-control-bg-hover", "hover:text-control-hover");
+    expect(inside).not.toHaveClass("bg-transparent", "bg-accent/10", "text-accent", "hover:bg-accent/20");
+    expect(retry).toHaveClass("border", "bg-transparent", "text-control");
+    expect(retry).not.toHaveClass("bg-accent/10");
+    unmount();
   });
 });

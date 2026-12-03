@@ -172,6 +172,23 @@ Use semantic utilities backed by CSS custom properties:
   in `frontend/AGENTS.md`. Feature code MUST NOT establish global stacking with
   raw z-index values or portal directly to `document.body`.
 
+## Alerts And Recovery Messages
+
+- Actions belonging to an alert or diagnostic result MUST appear below its
+  message and evidence, aligned with the leading edge of the copy. Use
+  `AlertActions` from `components/ui/alert.tsx` for the wrapping action row.
+- Contextual help and configuration actions in that row use a neutral surface
+  and subtle control border so their padded bounds read as aligned without
+  competing with the alert's severity color. Opt in through
+  `useAlertActionClassName`; other commands keep their existing appearances.
+- Warning body text MUST use neutral text colors rather than the warning
+  background/accent color. Let the shared `Alert` own its warning text and icon
+  treatment; custom warning previews use `text-main` for body copy.
+- This layout applies to contextual help and recovery controls, not dialog,
+  popover, approval, or form decision footers. Preserve those workflows' action
+  ordering and alignment. Table, comment, and section-header actions keep their
+  contextual placement.
+
 ## Choosing A Workflow Surface
 
 | Need | Surface |

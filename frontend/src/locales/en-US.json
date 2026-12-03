@@ -5350,6 +5350,10 @@
       }
     },
     "run-number": "Run #{{number}}",
+    "session-blocking-detected": "Session blocking detected",
+    "session-refresh-failed": "Session information could not be refreshed.",
+    "session-snapshot-at": "Snapshot captured {{time}}",
+    "session-stale": "Session information is out of date.",
     "spine": {
       "already-applied_one": "{{count}} file already applied to this database",
       "already-applied_other": "{{count}} files already applied to this database",

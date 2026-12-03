@@ -244,7 +244,7 @@ export function AgentActionReceiptActions({
     >
       {title && <p className="text-xs font-medium wrap-anywhere">{title}</p>}
       {openFailed || status === "UNAVAILABLE" || status === "UNKNOWN" ? (
-        <p role="alert" className="text-xs text-warning wrap-anywhere">
+        <p role="alert" className="text-xs text-main wrap-anywhere">
           {openFailed
             ? isGrant
               ? t("agent.submitted-access-grant.open-unavailable")
