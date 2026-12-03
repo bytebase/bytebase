@@ -436,6 +436,7 @@ func schemaObjectCount(s *metadatapb.SchemaMetadata) int {
 // to run there. A policy that switches the standard review off turns none on.
 func aiReviewStandardRules(policy *storepb.ReviewRulePolicy, engine storepb.Engine, runs bool) []aireview.StandardRule {
 	rules := make([]aireview.StandardRule, 0, len(policy.GetRules()))
+	reviewer, ok := base.Capability[review.Reviewer](engine)
 	for _, rule := range policy.GetRules() {
 		rules = append(rules, aireview.StandardRule{
 			Type:     rule,
@@ -443,7 +444,7 @@ func aiReviewStandardRules(policy *storepb.ReviewRulePolicy, engine storepb.Engi
 			// The walk stops at a statement it cannot follow, such as a DO
 			// block, and says nothing of the statements after it, so the
 			// model checks WALK_THROUGH's condition too.
-			Reviewed: runs && rule != storepb.ReviewRuleType_WALK_THROUGH && reviewsRule(engine, rule),
+			Reviewed: runs && rule != storepb.ReviewRuleType_WALK_THROUGH && ok && slices.Contains(reviewer.Rules(), review.Rule(rule.String())),
 		})
 	}
 	return rules
@@ -952,6 +953,22 @@ func aiReviewCommentParts(comment string) (rule, fix string) {
 		rule = comment[i+len(aiReviewRuleLabel):]
 	}
 	return rule, fix
+}
+
+// statementBodies returns the body of each statement of sql as the standard
+// rule review reads it, or false for an engine it does not cover. omni gives
+// the bodies only with a review, and a review with no rules splits and parses
+// and nothing more.
+func statementBodies(ctx context.Context, engine storepb.Engine, sql string) ([]review.Range, bool) {
+	reviewer, ok := base.Capability[review.Reviewer](engine)
+	if !ok {
+		return nil, false
+	}
+	result, err := reviewer.Review(ctx, sql, review.Options{Rules: []review.Rule{}}, nil)
+	if err != nil {
+		return nil, false
+	}
+	return result.Bodies, true
 }
 
 // sheetStatements splits a sheet into the merge's blocks and gives each its

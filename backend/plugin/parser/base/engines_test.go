@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
+	"github.com/bytebase/omni/review"
+	"github.com/bytebase/omni/v1review"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -21,8 +23,13 @@ func TestEnginesAreTheirOwn(t *testing.T) {
 			tree = strings.ToLower(engine.String())
 		}
 		for _, value := range values {
-			path := reflect.TypeOf(value).PkgPath() + "/"
-			require.True(t, strings.HasPrefix(path, "github.com/bytebase/omni/"+tree+"/"), "%s reads %s", engine, path)
+			typ := reflect.TypeOf(value)
+			if typ.Kind() == reflect.Pointer {
+				typ = typ.Elem()
+			}
+			// A contract's generic type is the engine's when its type argument is.
+			path := typ.PkgPath() + "/" + typ.Name()
+			require.True(t, strings.HasPrefix(path, "github.com/bytebase/omni/"+tree+"/") || strings.HasPrefix(path, "github.com/bytebase/omni/v1review/Engine[github.com/bytebase/omni/"+tree+"/"), "%s reads %s", engine, path)
 		}
 	}
 }
@@ -50,6 +57,8 @@ func TestEngineCapabilities(t *testing.T) {
 		{"DatabaseCreator", has[omnianalysis.DatabaseCreator], "CLICKHOUSE COCKROACHDB DORIS HIVE MARIADB MONGODB MSSQL MYSQL OCEANBASE ORACLE POSTGRES REDSHIFT SNOWFLAKE SPANNER STARROCKS TIDB"},
 		{"LiteralWriter", has[omnianalysis.LiteralWriter], "CLICKHOUSE MARIADB MSSQL MYSQL OCEANBASE ORACLE POSTGRES REDSHIFT SNOWFLAKE SPANNER TIDB"},
 		{"Completer", HasCompleter, "CLICKHOUSE COCKROACHDB DORIS DYNAMODB MARIADB MONGODB MSSQL MYSQL OCEANBASE ORACLE POSTGRES REDSHIFT SNOWFLAKE STARROCKS TIDB TRINO"},
+		{"review.Reviewer", has[review.Reviewer], "MARIADB MSSQL MYSQL OCEANBASE ORACLE POSTGRES SNOWFLAKE TIDB"},
+		{"v1review.Reviewer", has[v1review.Reviewer], "BIGQUERY MARIADB MSSQL MYSQL OCEANBASE ORACLE POSTGRES REDSHIFT SNOWFLAKE TIDB"},
 	} {
 		var got []string
 		for number, name := range storepb.Engine_name {
