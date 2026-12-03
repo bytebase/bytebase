@@ -16,8 +16,6 @@ import {
   DatabaseTableView,
 } from "./DatabaseTableView";
 
-export type { DatabaseTableMode } from "./DatabaseTableView";
-
 export interface DatabaseTableProps {
   filter: DatabaseFilter;
   parent?: string;

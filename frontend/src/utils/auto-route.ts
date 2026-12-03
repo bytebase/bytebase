@@ -2,12 +2,10 @@ import {
   PROJECT_V1_ROUTE_DATABASE_CHANGELOG_DETAIL,
   PROJECT_V1_ROUTE_DATABASE_DETAIL,
   PROJECT_V1_ROUTE_DATABASE_REVISION_DETAIL,
-  PROJECT_V1_ROUTE_DATABASES,
   SETTING_ROUTE_WORKSPACE_SUBSCRIPTION,
   SQL_EDITOR_DATABASE_MODULE,
 } from "@/app/router/handles";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
-import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { extractDatabaseResourceName } from "./v1/database";
 import { extractProjectResourceName } from "./v1/project";
 
@@ -75,15 +73,6 @@ export const autoSQLEditorDatabaseRoute = (
       project: extractProjectResourceName(database.project),
       instance: instanceName,
       database: databaseName,
-    },
-  };
-};
-
-export const autoProjectRoute = (project: Project) => {
-  return {
-    name: PROJECT_V1_ROUTE_DATABASES,
-    params: {
-      projectId: extractProjectResourceName(project.name),
     },
   };
 };

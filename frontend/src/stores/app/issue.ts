@@ -1,11 +1,7 @@
 import { create as createProto } from "@bufbuild/protobuf";
 import { createContextValues } from "@connectrpc/connect";
 import { uniq } from "lodash-es";
-import {
-  issueServiceClientConnect,
-  planServiceClientConnect,
-  rolloutServiceClientConnect,
-} from "@/api";
+import { issueServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import type { IssueFilter } from "@/types";
 import {
@@ -14,18 +10,10 @@ import {
   RiskLevel,
 } from "@/types/proto-es/v1/common_pb";
 import {
-  CreateIssueRequestSchema,
   GetIssueRequestSchema,
-  type Issue,
   Issue_Type,
   SearchIssuesRequestSchema,
 } from "@/types/proto-es/v1/issue_service_pb";
-import {
-  CreatePlanRequestSchema,
-  type Plan,
-} from "@/types/proto-es/v1/plan_service_pb";
-import type { Project } from "@/types/proto-es/v1/project_service_pb";
-import { CreateRolloutRequestSchema } from "@/types/proto-es/v1/rollout_service_pb";
 import {
   celString,
   celStringList,
@@ -78,50 +66,6 @@ export const buildIssueFilter = (find: IssueFilter): string => {
     filter.push(`labels in ${celStringList(find.labels)}`);
   }
   return filter.join(" && ");
-};
-
-export interface CreateIssueByPlanOptions {
-  skipRollout?: boolean;
-}
-
-/**
- * Creates a plan, then an issue referencing it, and (unless skipped) a rollout.
- * A stateless orchestration helper over the plan/issue/rollout services.
- */
-export const experimentalCreateIssueByPlan = async (
-  project: Project,
-  issueCreate: Issue,
-  planCreate: Plan,
-  options?: CreateIssueByPlanOptions
-) => {
-  const createdPlan = await planServiceClientConnect.createPlan(
-    createProto(CreatePlanRequestSchema, {
-      parent: project.name,
-      plan: planCreate,
-    })
-  );
-  issueCreate.plan = createdPlan.name;
-
-  const createdIssue = await issueServiceClientConnect.createIssue(
-    createProto(CreateIssueRequestSchema, {
-      parent: project.name,
-      issue: issueCreate,
-    })
-  );
-
-  // Skip rollout creation for plans that create rollout on-demand
-  // (e.g., database creation).
-  if (options?.skipRollout) {
-    return { createdPlan, createdIssue, createdRollout: undefined };
-  }
-
-  const createdRollout = await rolloutServiceClientConnect.createRollout(
-    createProto(CreateRolloutRequestSchema, {
-      parent: createdPlan.name,
-    })
-  );
-
-  return { createdPlan, createdIssue, createdRollout };
 };
 
 /**

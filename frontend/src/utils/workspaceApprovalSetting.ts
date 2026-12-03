@@ -87,14 +87,6 @@ export const buildWorkspaceApprovalSetting = async (
   });
 };
 
-// Helper: Get rules filtered by source
-export const getRulesBySource = (
-  config: LocalApprovalConfig,
-  source: WorkspaceApprovalSetting_Rule_Source
-): LocalApprovalRule[] => {
-  return config.rules.filter((r) => r.source === source);
-};
-
 // Helper: Format approval flow for display
 export const formatApprovalFlow = (flow: ApprovalFlow): string => {
   if (!flow.roles || flow.roles.length === 0) {

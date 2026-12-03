@@ -13,6 +13,8 @@ import {
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import { appStoreUtilBridge } from "@/utils/app-store-bridge";
 
+type InstanceOrEngine = Instance | InstanceResource | Engine;
+
 export function instanceV1Name(instance: Instance | InstanceResource) {
   const currentPlan = appStoreUtilBridge()?.currentPlan() ?? PlanType.FREE;
   let name = instance.title;
@@ -74,7 +76,7 @@ export const hostPortOfInstanceV1 = (instance: Instance | InstanceResource) => {
 };
 
 export const supportedEngineV1List = () => {
-  const engines: Engine[] = [
+  return [
     Engine.MYSQL,
     Engine.POSTGRES,
     Engine.ORACLE,
@@ -100,22 +102,12 @@ export const supportedEngineV1List = () => {
     Engine.TRINO,
     Engine.DORIS,
   ];
-  return engines;
 };
 
 export const instanceV1HasAlterSchema = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ): boolean => {
-  const engine = engineOfInstanceV1(instanceOrEngine);
-  if (engine === Engine.REDIS) return false;
-  return true;
-};
-
-export const instanceV1HasReadonlyMode = (
-  _instanceOrEngine: Instance | InstanceResource | Engine
-): boolean => {
-  // For MongoDB and Redis, we rely on users setting up read-only data source for queries.
-  return true;
+  return engineOfInstanceV1(instanceOrEngine) !== Engine.REDIS;
 };
 
 export const enginesSupportCreateDatabase = () => {
@@ -137,15 +129,8 @@ export const enginesSupportCreateDatabase = () => {
   ];
 };
 
-export const instanceV1HasCreateDatabase = (
-  instanceOrEngine: Instance | InstanceResource | Engine
-): boolean => {
-  const engine = engineOfInstanceV1(instanceOrEngine);
-  return enginesSupportCreateDatabase().includes(engine);
-};
-
 export const instanceV1HasSSL = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ): boolean => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return [
@@ -169,7 +154,7 @@ export const instanceV1HasSSL = (
 };
 
 export const instanceV1HasSSH = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ): boolean => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return [
@@ -183,7 +168,7 @@ export const instanceV1HasSSH = (
 };
 
 export const instanceV1HasExtraParameters = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ): boolean => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return [
@@ -199,7 +184,7 @@ export const instanceV1HasExtraParameters = (
 };
 
 export const instanceV1HasCollationAndCharacterSet = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ) => {
   const engine = engineOfInstanceV1(instanceOrEngine);
 
@@ -216,7 +201,7 @@ export const instanceV1HasCollationAndCharacterSet = (
 };
 
 export const instanceV1AllowsCrossDatabaseQuery = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ) => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return [
@@ -230,9 +215,7 @@ export const instanceV1AllowsCrossDatabaseQuery = (
   ].includes(engine);
 };
 
-export const instanceV1AllowsExplain = (
-  instanceOrEngine: Instance | InstanceResource | Engine
-) => {
+export const instanceV1AllowsExplain = (instanceOrEngine: InstanceOrEngine) => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return [
     Engine.MYSQL,
@@ -257,57 +240,48 @@ export const instanceV1AllowsExplain = (
   ].includes(engine);
 };
 
-export const instanceV1AllowsReorderColumns = (
-  instanceOrEngine: Instance | InstanceResource | Engine
-) => {
-  const engine = engineOfInstanceV1(instanceOrEngine);
-  return [Engine.MYSQL, Engine.TIDB].includes(engine);
-};
-
 export const instanceV1SupportsExternalTable = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ) => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return [Engine.POSTGRES, Engine.HIVE].includes(engine);
 };
 
 export const instanceV1SupportsPackage = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ) => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return [Engine.ORACLE].includes(engine);
 };
 
 export const instanceV1SupportsSequence = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ) => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return [Engine.POSTGRES].includes(engine);
 };
 
 export const instanceV1SupportsTrigger = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ) => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return [Engine.MYSQL].includes(engine);
 };
 
 export const instanceV1SupportsColumn = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ) => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return ![Engine.MONGODB, Engine.COSMOSDB].includes(engine);
 };
 
-export const instanceV1SupportsIndex = (
-  instanceOrEngine: Instance | InstanceResource | Engine
-) => {
+export const instanceV1SupportsIndex = (instanceOrEngine: InstanceOrEngine) => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return ![Engine.SNOWFLAKE].includes(engine);
 };
 
 export const instanceV1MaskingForNoSQL = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ) => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return [Engine.MONGODB, Engine.COSMOSDB, Engine.ELASTICSEARCH].includes(
@@ -316,7 +290,7 @@ export const instanceV1MaskingForNoSQL = (
 };
 
 export const engineOfInstanceV1 = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ): Engine => {
   if (typeof instanceOrEngine === "number") {
     return instanceOrEngine;
@@ -324,83 +298,56 @@ export const engineOfInstanceV1 = (
   return instanceOrEngine.engine;
 };
 
-export const engineNameV1 = (type: Engine): string => {
-  switch (type) {
-    case Engine.CLICKHOUSE:
-      return "ClickHouse";
-    case Engine.MYSQL:
-      return "MySQL";
-    case Engine.POSTGRES:
-      return "PostgreSQL";
-    case Engine.COCKROACHDB:
-      return "CockroachDB";
-    case Engine.SNOWFLAKE:
-      return "Snowflake";
-    case Engine.TIDB:
-      return "TiDB";
-    case Engine.MONGODB:
-      return "MongoDB";
-    case Engine.SPANNER:
-      return "Spanner";
-    case Engine.REDIS:
-      return "Redis";
-    case Engine.ORACLE:
-      return "Oracle";
-    case Engine.MSSQL:
-      return "MSSQL";
-    case Engine.REDSHIFT:
-      return "Redshift";
-    case Engine.MARIADB:
-      return "MariaDB";
-    case Engine.OCEANBASE:
-      return "OceanBase (MySQL)";
-    case Engine.STARROCKS:
-      return "StarRocks";
-    case Engine.DORIS:
-      return "Doris";
-    case Engine.HIVE:
-      return "Hive";
-    case Engine.ELASTICSEARCH:
-      return "Elasticsearch";
-    case Engine.BIGQUERY:
-      return "BigQuery";
-    case Engine.DYNAMODB:
-      return "DynamoDB";
-    case Engine.DATABRICKS:
-      return "Databricks";
-    case Engine.COSMOSDB:
-      return "CosmosDB";
-    case Engine.CASSANDRA:
-      return "Cassandra";
-    case Engine.TRINO:
-      return "Trino";
-  }
-  return "";
+const ENGINE_NAMES: Partial<Record<Engine, string>> = {
+  [Engine.CLICKHOUSE]: "ClickHouse",
+  [Engine.MYSQL]: "MySQL",
+  [Engine.POSTGRES]: "PostgreSQL",
+  [Engine.COCKROACHDB]: "CockroachDB",
+  [Engine.SNOWFLAKE]: "Snowflake",
+  [Engine.TIDB]: "TiDB",
+  [Engine.MONGODB]: "MongoDB",
+  [Engine.SPANNER]: "Spanner",
+  [Engine.REDIS]: "Redis",
+  [Engine.ORACLE]: "Oracle",
+  [Engine.MSSQL]: "MSSQL",
+  [Engine.REDSHIFT]: "Redshift",
+  [Engine.MARIADB]: "MariaDB",
+  [Engine.OCEANBASE]: "OceanBase (MySQL)",
+  [Engine.STARROCKS]: "StarRocks",
+  [Engine.DORIS]: "Doris",
+  [Engine.HIVE]: "Hive",
+  [Engine.ELASTICSEARCH]: "Elasticsearch",
+  [Engine.BIGQUERY]: "BigQuery",
+  [Engine.DYNAMODB]: "DynamoDB",
+  [Engine.DATABRICKS]: "Databricks",
+  [Engine.COSMOSDB]: "CosmosDB",
+  [Engine.CASSANDRA]: "Cassandra",
+  [Engine.TRINO]: "Trino",
 };
 
+export const engineNameV1 = (type: Engine): string => ENGINE_NAMES[type] ?? "";
+
 export const hasSchemaProperty = (databaseEngine: Engine) => {
-  return (
-    databaseEngine === Engine.POSTGRES ||
-    databaseEngine === Engine.SNOWFLAKE ||
-    databaseEngine === Engine.MSSQL ||
-    databaseEngine === Engine.REDSHIFT ||
-    databaseEngine === Engine.COCKROACHDB ||
-    databaseEngine === Engine.SPANNER ||
-    databaseEngine === Engine.TRINO ||
-    databaseEngine === Engine.DATABRICKS
-  );
+  return [
+    Engine.POSTGRES,
+    Engine.SNOWFLAKE,
+    Engine.MSSQL,
+    Engine.REDSHIFT,
+    Engine.COCKROACHDB,
+    Engine.SPANNER,
+    Engine.TRINO,
+    Engine.DATABRICKS,
+  ].includes(databaseEngine);
 };
 
 export const instanceAllowsSchemaScopedQuery = (
-  instanceOrEngine: Instance | InstanceResource | Engine
+  instanceOrEngine: InstanceOrEngine
 ) => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return engine !== Engine.MSSQL && hasSchemaProperty(engine);
 };
 
-export const hasTableEngineProperty = (
-  instanceOrEngine: Instance | InstanceResource | Engine
-) => {
+export const hasTableEngineProperty = (instanceOrEngine: InstanceOrEngine) => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return ![
     Engine.POSTGRES,
@@ -411,30 +358,13 @@ export const hasTableEngineProperty = (
   ].includes(engine);
 };
 
-export const hasIndexSizeProperty = (
-  instanceOrEngine: Instance | InstanceResource | Engine
-) => {
+export const hasIndexSizeProperty = (instanceOrEngine: InstanceOrEngine) => {
   const engine = engineOfInstanceV1(instanceOrEngine);
   return ![Engine.CLICKHOUSE, Engine.SNOWFLAKE].includes(engine);
 };
 
 export const RE_GCP_PROJECT_ID = /^[a-z\d.:-]+$/;
 export const RE_GCP_INSTANCE_ID = /^[a-z\d-]+$/;
-
-export const isValidSpannerDataSource = (
-  ds: Pick<DataSource, "projectId" | "instanceId">
-) => {
-  return (
-    RE_GCP_PROJECT_ID.test(ds.projectId) &&
-    RE_GCP_INSTANCE_ID.test(ds.instanceId)
-  );
-};
-
-export const isValidBigQueryDataSource = (
-  ds: Pick<DataSource, "projectId">
-) => {
-  return RE_GCP_PROJECT_ID.test(ds.projectId);
-};
 
 export const getFixedPrimaryKey = (engine: Engine) => {
   // For MySQL and TiDB, the name of a primary key is always PRIMARY.
@@ -473,15 +403,6 @@ export const instanceV1SupportsTransactionMode = (engine: Engine): boolean => {
   return !noSQLEngines.includes(engine);
 };
 
-// getDefaultTransactionMode returns the default transaction mode.
-// This mirrors the backend logic in backend/common/engine.go
-// All engines default to "on" (transactional) for safety and backward compatibility.
-// Users can explicitly set "-- txn-mode = off" when needed for engines with limited transactional DDL support.
-export const getDefaultTransactionMode = (): boolean => {
-  // All engines default to "on" for safety and backward compatibility
-  return true;
-};
-
 // Engines that support schema diff rollback (generate reverse DDL via schema comparison)
 // These engines compute a metadata diff in backend via schema.DiffMigration
 export const instanceV1SupportsSchemaRollback = (engine: Engine): boolean => {
@@ -494,3 +415,13 @@ export const instanceV1SupportsSchemaRollback = (engine: Engine): boolean => {
     Engine.MSSQL,
   ].includes(engine);
 };
+
+// Engines whose prior backup a change can request.
+export const BACKUP_AVAILABLE_ENGINES = [
+  Engine.MYSQL,
+  Engine.MARIADB,
+  Engine.TIDB,
+  Engine.MSSQL,
+  Engine.ORACLE,
+  Engine.POSTGRES,
+];

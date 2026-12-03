@@ -260,14 +260,6 @@ export function getGhostConfig(
 }
 
 /**
- * Checks if ghost is enabled for a statement (directive is present).
- */
-export function isGhostEnabled(statement: string): boolean {
-  const parsed = parseStatement(statement);
-  return parsed.ghostConfig !== undefined;
-}
-
-/**
  * Returns the default ghost configuration.
  * Empty object {} means "use default config" - will be rendered as -- gh-ost = {} /*default config*\/
  */

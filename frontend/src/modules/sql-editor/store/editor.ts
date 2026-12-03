@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from "react";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { immer } from "zustand/middleware/immer";
 import { useAppStore } from "@/stores/app";
@@ -172,14 +171,3 @@ export const getSQLEditorEditorState = (): SQLEditorEditorState =>
 export const subscribeSQLEditorEditorState = (
   listener: (state: SQLEditorEditorState) => void
 ): (() => void) => useSQLEditorEditorStore.subscribe(listener);
-
-/**
- * useSyncExternalStore-friendly helpers for callers that want to read
- * the full state object without a selector (e.g. tests).
- */
-export const useSQLEditorEditorSnapshot = (): SQLEditorEditorState =>
-  useSyncExternalStore(
-    useSQLEditorEditorStore.subscribe,
-    useSQLEditorEditorStore.getState,
-    useSQLEditorEditorStore.getState
-  );

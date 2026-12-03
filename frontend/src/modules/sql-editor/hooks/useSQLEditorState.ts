@@ -189,19 +189,6 @@ export const useSQLEditorDatabasesWithExport = (
 };
 
 /**
- * React access to the workspace-wide "list projects" permission.
- */
-export const useSQLEditorAllowViewAllProjects = (): boolean => {
-  const loadWorkspacePermissionState = useAppStore(
-    (s) => s.loadWorkspacePermissionState
-  );
-  useEffect(() => {
-    void loadWorkspacePermissionState();
-  }, [loadWorkspacePermissionState]);
-  return useAppStore((s) => s.hasWorkspacePermission("bb.projects.list"));
-};
-
-/**
  * React access to the database/instance/environment triple derived from
  * a SQL editor connection. Values update with the underlying Zustand state.
  */

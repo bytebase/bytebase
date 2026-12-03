@@ -1,11 +1,9 @@
-import { cloneDeep } from "lodash-es";
 import { Loader2 } from "lucide-react";
 import {
   forwardRef,
   useCallback,
   useImperativeHandle,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import {
@@ -13,7 +11,6 @@ import {
   Group as PanelGroup,
   Separator as PanelResizeHandle,
 } from "react-resizable-panels";
-import type { DatabaseMetadata } from "@/types/proto-es/v1/database_service_pb";
 import { AsideTree } from "./Aside/AsideTree";
 import { SchemaEditorProvider } from "./context";
 import { EditorPanel } from "./EditorPanel";
@@ -26,24 +23,13 @@ import type {
 } from "./types";
 import { useAlgorithm } from "./useAlgorithm";
 import { useEditStatus } from "./useEditStatus";
-import { useScrollStatus } from "./useScrollStatus";
-import { useSelection } from "./useSelection";
 import { useTabs } from "./useTabs";
 
 export const SchemaEditorLite = forwardRef<
   SchemaEditorHandle,
   SchemaEditorProps
 >(function SchemaEditorLite(props, ref) {
-  const {
-    project,
-    readonly = false,
-    selectedRolloutObjects,
-    targets: targetsProp,
-    loading = false,
-    hidePreview = false,
-    options,
-    onSelectedRolloutObjectsChange,
-  } = props;
+  const { targets: targetsProp, loading = false } = props;
 
   const targets = useMemo(() => targetsProp ?? [], [targetsProp]);
   const ready = targets.length > 0;
@@ -51,29 +37,13 @@ export const SchemaEditorLite = forwardRef<
 
   // Tree rebuild trigger — version bumps cause AsideTree to re-derive tree data
   const [treeBuildVersion, setTreeBuildVersion] = useState(0);
-  const rebuildTreeCallbackRef = useRef<
-    ((openFirstChild: boolean) => void) | null
-  >(null);
-
-  const rebuildTree = useCallback((openFirstChild: boolean) => {
+  const rebuildTree = useCallback(() => {
     setTreeBuildVersion((v) => v + 1);
-    rebuildTreeCallbackRef.current?.(openFirstChild);
-  }, []);
-
-  // Preview refresh trigger — version bumps cause PreviewPane to re-generate DDL
-  const [, setPreviewVersion] = useState(0);
-  const refreshPreview = useCallback(() => {
-    setPreviewVersion((v) => v + 1);
   }, []);
 
   // Sub-hooks
   const tabs = useTabs();
   const editStatus = useEditStatus();
-  const selection = useSelection(
-    selectedRolloutObjects,
-    onSelectedRolloutObjectsChange
-  );
-  const scrollStatus = useScrollStatus();
 
   // Algorithm layer
   const algorithmCallbacks = useMemo(
@@ -86,26 +56,6 @@ export const SchemaEditorLite = forwardRef<
   const { rebuildMetadataEdit, applyMetadataEdit } = useAlgorithm(
     editStatus,
     algorithmCallbacks
-  );
-
-  // Merge metadata callback (replaces Emittery "merge-metadata" event)
-  const mergeMetadata = useCallback(
-    (metadatas: DatabaseMetadata[]) => {
-      for (const metadata of metadatas) {
-        const target = targets.find((t) => t.metadata.name === metadata.name);
-        if (!target) continue;
-
-        mergeTableMetadataToTarget({
-          metadata,
-          mergeTo: target.metadata,
-        });
-        mergeTableMetadataToTarget({
-          metadata,
-          mergeTo: target.baselineMetadata,
-        });
-      }
-    },
-    [targets]
   );
 
   // Rebuild edit status callback
@@ -123,53 +73,25 @@ export const SchemaEditorLite = forwardRef<
   // Compose context value
   const contextValue = useMemo<SchemaEditorContextValue>(
     () => ({
-      readonly,
-      project,
       targets,
-      hidePreview,
-      options,
       treeBuildVersion,
       tabs,
       editStatus,
-      selection,
-      scrollStatus,
       rebuildTree,
       rebuildEditStatus: rebuildEditStatusCallback,
-      refreshPreview,
-      mergeMetadata,
-      applyMetadataEdit,
-      rebuildMetadataEdit,
     }),
     [
-      readonly,
-      project,
       targets,
-      hidePreview,
-      options,
       treeBuildVersion,
       tabs,
       editStatus,
-      selection,
-      scrollStatus,
       rebuildTree,
       rebuildEditStatusCallback,
-      refreshPreview,
-      mergeMetadata,
-      applyMetadataEdit,
-      rebuildMetadataEdit,
     ]
   );
 
   // Imperative handle
-  useImperativeHandle(
-    ref,
-    () => ({
-      applyMetadataEdit,
-      refreshPreview,
-      isDirty: editStatus.isDirty,
-    }),
-    [applyMetadataEdit, refreshPreview, editStatus.isDirty]
-  );
+  useImperativeHandle(ref, () => ({ applyMetadataEdit }), [applyMetadataEdit]);
 
   return (
     <SchemaEditorProvider value={contextValue}>
@@ -200,23 +122,3 @@ export const SchemaEditorLite = forwardRef<
     </SchemaEditorProvider>
   );
 });
-
-function mergeTableMetadataToTarget({
-  metadata,
-  mergeTo,
-}: {
-  metadata: DatabaseMetadata;
-  mergeTo: DatabaseMetadata;
-}) {
-  for (const schema of metadata.schemas) {
-    if (schema.tables.length === 0) continue;
-    const targetSchema = mergeTo.schemas.find((s) => s.name === schema.name);
-    if (!targetSchema) continue;
-
-    for (const table of schema.tables) {
-      if (!targetSchema.tables.find((t) => t.name === table.name)) {
-        targetSchema.tables.push(cloneDeep(table));
-      }
-    }
-  }
-}

@@ -7,19 +7,6 @@ import {
   skipErrorNotificationContextKey,
 } from "../context-key";
 
-export type SilentRequestOptions = {
-  /**
-   * If set to true, will NOT show push notifications when request error occurs.
-   */
-  silent?: boolean;
-
-  /**
-   * If set, will NOT handle specified status codes is this array.
-   * Default to [NOT_FOUND], can be override.
-   */
-  ignoredCodes?: Code[];
-};
-
 export const errorNotificationInterceptor: Interceptor =
   (next) => async (req) => {
     try {

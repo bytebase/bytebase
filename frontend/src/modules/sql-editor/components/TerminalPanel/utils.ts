@@ -39,26 +39,3 @@ export const checkCursorAtFirst = (
   const cursor = editor.getPosition();
   return cursor?.lineNumber === 1 && cursor?.column === 1;
 };
-
-export const checkCursorAtFirstLine = (
-  editor: Editor.IStandaloneCodeEditor
-): boolean => {
-  const model = editor.getModel();
-  if (model) {
-    const cursor = editor.getPosition();
-    if (cursor?.lineNumber === 1) return true;
-  }
-  return false;
-};
-
-export const checkCursorAtLastLine = (
-  editor: Editor.IStandaloneCodeEditor
-): boolean => {
-  const model = editor.getModel();
-  if (model) {
-    const maxLine = model.getLineCount();
-    const cursor = editor.getPosition();
-    if (cursor?.lineNumber === maxLine) return true;
-  }
-  return false;
-};

@@ -143,7 +143,6 @@ export function RuleLevelBadge({ level, suffix }: RuleLevelBadgeProps) {
 interface RuleConfigProps {
   rule: RuleTemplateV2;
   disabled: boolean;
-  payloadRef?: React.RefObject<PayloadValueType[]>;
   onPayloadChange?: (payload: PayloadValueType[]) => void;
 }
 
@@ -166,7 +165,6 @@ function configTooltip(
 export function RuleConfig({
   rule,
   disabled,
-  payloadRef,
   onPayloadChange,
 }: RuleConfigProps) {
   const [payload, setPayload] = useState<PayloadValueType[]>(() =>
@@ -179,11 +177,8 @@ export function RuleConfig({
 
   // Expose payload to parent consumers that need to validate or submit it.
   useEffect(() => {
-    if (payloadRef) {
-      payloadRef.current = payload;
-    }
     onPayloadChange?.(payload);
-  }, [payload, payloadRef, onPayloadChange]);
+  }, [payload, onPayloadChange]);
 
   const updatePayload = (index: number, value: PayloadValueType) => {
     setPayload((prev) => {

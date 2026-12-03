@@ -8,6 +8,7 @@ import {
   DataSourceExternalSecret_SecretType as SecretType,
   Vendor,
 } from "@/types/proto-es/v1/instance_service_pb";
+import { RE_GCP_INSTANCE_ID, RE_GCP_PROJECT_ID } from "@/utils/v1/instance";
 import { isIAMAuthentication } from "./authentication";
 import { type EditDataSource, getDataSourceSecretValue } from "./common";
 import { isNeonPooledHost } from "./neon-import";
@@ -60,8 +61,8 @@ export function validateDataSource(
   };
   const gcpEngine = engine === Engine.BIGQUERY || engine === Engine.SPANNER;
   if (gcpEngine) {
-    if (!/^[a-z\d.:-]+$/.test(ds.projectId)) errors.projectId = "gcp-project";
-    if (engine === Engine.SPANNER && !/^[a-z\d-]+$/.test(ds.instanceId))
+    if (!RE_GCP_PROJECT_ID.test(ds.projectId)) errors.projectId = "gcp-project";
+    if (engine === Engine.SPANNER && !RE_GCP_INSTANCE_ID.test(ds.instanceId))
       errors.instanceId = "gcp-instance";
   } else if (engine !== Engine.DYNAMODB) {
     require("host", ds.host);

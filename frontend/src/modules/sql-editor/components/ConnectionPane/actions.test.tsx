@@ -88,7 +88,6 @@ vi.mock("@/utils", () => ({
   extractProjectResourceName: () => "p",
   getInstanceResource: () => ({ engine: "MYSQL" }),
   instanceV1HasAlterSchema: () => true,
-  instanceV1HasReadonlyMode: () => true,
 }));
 
 vi.mock("@/types", async () => {

@@ -4,15 +4,6 @@ import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import type { Plan_Spec } from "@/types/proto-es/v1/plan_service_pb";
 import { getInstanceResource, semverCompare } from "@/utils";
 
-export const BACKUP_AVAILABLE_ENGINES = [
-  Engine.MYSQL,
-  Engine.MARIADB,
-  Engine.TIDB,
-  Engine.MSSQL,
-  Engine.ORACLE,
-  Engine.POSTGRES,
-];
-
 const MIN_GHOST_SUPPORT_MYSQL_VERSION = "5.6.0";
 const MIN_GHOST_SUPPORT_MARIADB_VERSION = "10.6.0";
 

@@ -14,13 +14,11 @@ import type {
 } from "./types";
 
 export interface DiffMonacoProps {
-  autoHeightAlignment?: "original" | "modified";
   className?: string;
   language?: Language;
   max?: number;
   min?: number;
   modified?: string;
-  onModifiedChange?: (modified: string) => void;
   onReady?: (monaco: MonacoModule, editor: IStandaloneDiffEditor) => void;
   options?: IStandaloneDiffEditorConstructionOptions;
   original?: string;
@@ -28,13 +26,11 @@ export interface DiffMonacoProps {
 }
 
 export function DiffMonaco({
-  autoHeightAlignment = "modified",
   className = "",
   language = "sql",
   max = 600,
   min = 120,
   modified = "",
-  onModifiedChange,
   onReady,
   options,
   original = "",
@@ -97,19 +93,13 @@ export function DiffMonaco({
       if (disposed) return;
       await setMonacoModelLanguage(modifiedModel, language);
       if (disposed) return;
-      const alignedEditor =
-        autoHeightAlignment === "original"
-          ? editor.getOriginalEditor()
-          : editor.getModifiedEditor();
+      const alignedEditor = editor.getModifiedEditor();
       contentSizeSubscription = alignedEditor.onDidContentSizeChange(
         (event) => {
           if (!event.contentHeightChanged) return;
           setContentHeight(event.contentHeight);
         }
       );
-      editor.onDidUpdateDiff(() => {
-        onModifiedChange?.(editor.getModel()?.modified.getValue() ?? "");
-      });
       setContentHeight(alignedEditor.getContentHeight());
       setReady(true);
       onReady?.(monaco, editor);
@@ -128,11 +118,9 @@ export function DiffMonaco({
       host.remove();
     };
   }, [
-    autoHeightAlignment,
     language,
     normalizedModified,
     normalizedOriginal,
-    onModifiedChange,
     onReady,
     options,
     readOnly,

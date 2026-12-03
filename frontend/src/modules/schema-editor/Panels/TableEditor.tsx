@@ -46,8 +46,7 @@ export function TableEditor({
   searchPattern,
 }: Props) {
   const { t } = useTranslation();
-  const { readonly, editStatus, scrollStatus, rebuildTree, options } =
-    useSchemaEditorContext();
+  const { editStatus, rebuildTree } = useSchemaEditorContext();
 
   const [mode, setMode] = useState<EditorMode>("COLUMNS");
   const engine = getDatabaseEngine(db);
@@ -65,12 +64,9 @@ export function TableEditor({
 
   const allowChangePrimaryKeys = tableStatus === "created";
 
-  const showIndexes =
-    engineSupportsEditIndexes(engine) || (options?.forceShowIndexes ?? false);
+  const showIndexes = engineSupportsEditIndexes(engine);
 
-  const showPartitions =
-    engineSupportsEditTablePartitions(engine) ||
-    (options?.forceShowPartitions ?? false);
+  const showPartitions = engineSupportsEditTablePartitions(engine);
 
   const handleAddColumn = useCallback(() => {
     const column = create(ColumnMetadataSchema, {
@@ -84,12 +80,8 @@ export function TableEditor({
     markUUID(column);
     table.columns.push(column);
     editStatus.markEditStatus(db, { schema, table, column }, "created");
-    rebuildTree(false);
-    scrollStatus.queuePendingScrollToColumn({
-      db,
-      metadata: { database, schema, table, column },
-    });
-  }, [db, database, schema, table, editStatus, rebuildTree, scrollStatus]);
+    rebuildTree();
+  }, [db, database, schema, table, editStatus, rebuildTree]);
 
   // Add-index / add-partition handlers live at the TableEditor level so the
   // three "Add …" actions can share a single right-aligned slot in the
@@ -121,7 +113,7 @@ export function TableEditor({
   }, [table, editStatus, db, schema]);
 
   const addAction = useMemo(() => {
-    if (readonly || disableChangeTable) return null;
+    if (disableChangeTable) return null;
     if (mode === "COLUMNS") {
       return {
         label: t("schema-editor.actions.add-column"),
@@ -139,7 +131,6 @@ export function TableEditor({
       onClick: handleAddPartition,
     };
   }, [
-    readonly,
     disableChangeTable,
     mode,
     t,
@@ -199,7 +190,6 @@ export function TableEditor({
             schema={schema}
             table={table}
             engine={engine}
-            readonly={readonly}
             disableChangeTable={disableChangeTable}
             allowChangePrimaryKeys={allowChangePrimaryKeys}
             searchPattern={searchPattern}
@@ -211,7 +201,6 @@ export function TableEditor({
             database={database}
             schema={schema}
             table={table}
-            readonly={readonly}
           />
         )}
         {mode === "PARTITIONS" && (
@@ -220,7 +209,6 @@ export function TableEditor({
             database={database}
             schema={schema}
             table={table}
-            readonly={readonly}
           />
         )}
       </div>

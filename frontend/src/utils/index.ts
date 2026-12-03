@@ -8,7 +8,6 @@ export * from "./label";
 export * from "./string";
 export * from "./sqlEditor";
 export * from "./queryPlanEngines";
-export * from "./web-storage";
 export * from "./dom";
 export * from "./schemaEditor";
 export * from "./sso";

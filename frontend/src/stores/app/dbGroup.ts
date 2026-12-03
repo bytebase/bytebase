@@ -129,15 +129,6 @@ export const createDBGroupSlice: AppSliceCreator<DBGroupSlice> = (set, get) => {
       return request;
     },
 
-    listDBGroupsForProject: async (project) => {
-      const response =
-        await databaseGroupServiceClientConnect.listDatabaseGroups(
-          createProto(ListDatabaseGroupsRequestSchema, { parent: project })
-        );
-      cacheGroups(response.databaseGroups, DatabaseGroupView.BASIC);
-      return response.databaseGroups;
-    },
-
     getDBGroupByName: (name, view = DatabaseGroupView.UNSPECIFIED) => {
       const { dbGroupsByName, dbGroupViewByName } = get();
       const group = dbGroupsByName[name];

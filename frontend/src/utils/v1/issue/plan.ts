@@ -45,12 +45,6 @@ export const isValidPlanName = (name: string | undefined) => {
   return Boolean(planUID && planUID !== String(UNKNOWN_ID));
 };
 
-export const extractPlanCheckRunUID = (name: string) => {
-  const pattern = /(?:^|\/)planCheckRuns\/(\d+)(?:$|\/)/;
-  const matches = name.match(pattern);
-  return matches?.[1] ?? "";
-};
-
 const extractSpecId = (name: string) => {
   const pattern = /(?:^|\/)specs\/([^/]+)(?:$|\/)/;
   const matches = name.match(pattern);

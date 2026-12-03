@@ -7,9 +7,7 @@ import {
   defaultPlacementDeps,
   type PlacementDeps,
 } from "./placementSlice";
-import { createPollingSlice } from "./pollingSlice";
 import { createSelectionSlice } from "./selectionSlice";
-import { createSnapshotSlice } from "./snapshotSlice";
 import { createThreadFocusSlice } from "./threadFocusSlice";
 import type { PlanDetailStore } from "./types";
 
@@ -17,11 +15,9 @@ export const createPlanDetailStore = (
   placement: PlacementDeps = defaultPlacementDeps()
 ) =>
   create<PlanDetailStore>()((...args) => ({
-    ...createSnapshotSlice(...args),
     ...createPhaseSlice(...args),
     ...createEditingSlice(...args),
     ...createSelectionSlice(...args),
-    ...createPollingSlice(...args),
     ...createThreadFocusSlice(...args),
     ...createPlacementSlice(placement)(...args),
   }));

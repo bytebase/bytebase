@@ -45,7 +45,7 @@ export function TableNamePopover({
   table,
 }: Props) {
   const { t } = useTranslation();
-  const { tabs, editStatus, rebuildTree, rebuildEditStatus, scrollStatus } =
+  const { tabs, editStatus, rebuildTree, rebuildEditStatus } =
     useSchemaEditorContext();
   const engine = getDatabaseEngine(db);
 
@@ -97,11 +97,7 @@ export function TableNamePopover({
         database: db,
         metadata: { database, schema, table: newTable },
       });
-      scrollStatus.queuePendingScrollToTable({
-        db,
-        metadata: { database, schema, table: newTable },
-      });
-      rebuildTree(false);
+      rebuildTree();
     } else {
       table.name = tableName;
       rebuildEditStatus(["tree"]);
@@ -118,7 +114,6 @@ export function TableNamePopover({
     database,
     engine,
     tabs,
-    scrollStatus,
     rebuildTree,
     rebuildEditStatus,
     table,

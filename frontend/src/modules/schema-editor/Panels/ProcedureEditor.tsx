@@ -23,7 +23,7 @@ export function ProcedureEditor({
   schema,
   procedure,
 }: Props) {
-  const { readonly, editStatus } = useSchemaEditorContext();
+  const { editStatus } = useSchemaEditorContext();
   const engine = getDatabaseEngine(db);
   const language = languageOfEngineV1(engine);
 
@@ -37,8 +37,7 @@ export function ProcedureEditor({
     [editStatus, db, schema]
   );
 
-  const disallowChange =
-    readonly || schemaStatus === "dropped" || status === "dropped";
+  const disallowChange = schemaStatus === "dropped" || status === "dropped";
 
   const handleUpdateDefinition = useCallback(
     (code: string) => {

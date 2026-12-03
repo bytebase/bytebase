@@ -104,8 +104,3 @@ export type SQLEditorTab = {
   };
   viewState: EditorPanelViewState;
 };
-
-export type CoreSQLEditorTab = Pick<
-  SQLEditorTab,
-  "savedQuery" | "connection" | "mode"
->;

@@ -1,16 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { type Color, ColorSchema } from "@/types/proto-es/google/type/color_pb";
 
-// Tailwind CSS default breakpoints
-// https://tailwindcss.com/docs/responsive-design
-export const TailwindBreakpoints = {
-  sm: 640,
-  md: 768,
-  lg: 1024,
-  xl: 1280,
-  "2xl": 1536,
-} as const;
-
 export const rgbToHex = (r: number, g: number, b: number) => {
   const hex = [r, g, b]
     .map((decimal) => decimal.toString(16).padStart(2, "0"))
@@ -43,9 +33,6 @@ export const colorToHex = (color: Color): string =>
     channelToByte(color.green),
     channelToByte(color.blue)
   );
-
-export const colorToRgbString = (color: Color): string =>
-  [color.red, color.green, color.blue].map(channelToByte).join(" ");
 
 export const hexToColor = (hex: string): Color => {
   const [red, green, blue] = hexToRgb(hex);
