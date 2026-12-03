@@ -42,7 +42,7 @@ var (
 // that must REFUSE a write has to ask HasQueryValidator first, because here the
 // answer for such an engine is a default rather than a verdict.
 func ValidateSQLForEditor(engine storepb.Engine, statement string) (bool, bool, error) {
-	validator, ok := capability[omnianalysis.QueryValidator](engine)
+	validator, ok := Capability[omnianalysis.QueryValidator](engine)
 	if !ok {
 		return true, true, nil
 	}
@@ -58,7 +58,7 @@ func HasQueryValidator(engine storepb.Engine) bool {
 
 // GetLiteralWriter returns the writer of engine's SQL literals, or nil.
 func GetLiteralWriter(engine storepb.Engine) omnianalysis.LiteralWriter {
-	writer, _ := capability[omnianalysis.LiteralWriter](engine)
+	writer, _ := Capability[omnianalysis.LiteralWriter](engine)
 	return writer
 }
 
@@ -69,7 +69,7 @@ type CreateDatabaseRequest = omnianalysis.CreateDatabaseRequest
 // for request. An engine with no creator requires a character set and a
 // collation.
 func CheckCreateDatabase(engine storepb.Engine, request CreateDatabaseRequest) error {
-	creator, ok := capability[omnianalysis.DatabaseCreator](engine)
+	creator, ok := Capability[omnianalysis.DatabaseCreator](engine)
 	if !ok {
 		return omnianalysis.RequireCharacterSetAndCollation(engine.String(), request)
 	}
@@ -79,7 +79,7 @@ func CheckCreateDatabase(engine storepb.Engine, request CreateDatabaseRequest) e
 // CreateDatabaseStatement returns the name of the database engine creates for
 // request and the script that creates it.
 func CreateDatabaseStatement(engine storepb.Engine, request CreateDatabaseRequest) (string, string, error) {
-	creator, ok := capability[omnianalysis.DatabaseCreator](engine)
+	creator, ok := Capability[omnianalysis.DatabaseCreator](engine)
 	if !ok {
 		return "", "", errors.Errorf("unsupported database type %s", engine)
 	}
@@ -92,7 +92,7 @@ type BackupCommentRequest = omnianalysis.BackupCommentRequest
 // BackupCommentStatement returns the statement that records a backup table's
 // source in its comment, or "" for an engine that records none.
 func BackupCommentStatement(engine storepb.Engine, request BackupCommentRequest) (string, error) {
-	commenter, ok := capability[omnianalysis.BackupCommenter](engine)
+	commenter, ok := Capability[omnianalysis.BackupCommenter](engine)
 	if !ok {
 		return "", nil
 	}
@@ -100,47 +100,28 @@ func BackupCommentStatement(engine storepb.Engine, request BackupCommentRequest)
 }
 
 // ExtractChangedResources extracts the changed resources from the SQL.
-func ExtractChangedResources(engine storepb.Engine, currentDatabase string, currentSchema string, dbMetadata *model.DatabaseMetadata, asts []AST, statement string) (*ChangeSummary, error) {
-	extractor, ok := capability[omnianalysis.ChangeExtractor](engine)
+func ExtractChangedResources(engine storepb.Engine, currentDatabase string, currentSchema string, dbMetadata *model.DatabaseMetadata, statements []ParsedStatement, script string) (*ChangeSummary, error) {
+	extractor, ok := Capability[omnianalysis.ChangeExtractor](engine)
 	if !ok {
 		return nil, unsupported(engine)
 	}
-	return omniChanges(extractor, currentDatabase, currentSchema, dbMetadata, asts, statement)
-}
-
-func omniChanges(extractor omnianalysis.ChangeExtractor, database, schema string, dbMetadata *model.DatabaseMetadata, asts []AST, script string) (*ChangeSummary, error) {
-	request := omnianalysis.ChangeRequest{DefaultDatabase: database, DefaultSchema: schema, Script: script}
-	if dbMetadata != nil {
-		request.Database = omniDatabase(dbMetadata.DatabaseName(), dbMetadata)
-	}
-	changes, err := extractor.ExtractChanges(request, OmniParsedStatements(asts))
+	changes, err := extractor.ExtractChanges(omnianalysis.ChangeRequest{
+		DefaultDatabase: currentDatabase,
+		DefaultSchema:   currentSchema,
+		Database:        dbMetadata.Omni(),
+		Script:          script,
+	}, OmniParsedStatements(statements))
 	if err != nil {
 		return nil, err
 	}
-	summary := &ChangeSummary{
-		ChangedResources: model.NewChangedResources(dbMetadata),
-		DMLCount:         changes.DMLCount,
-		InsertCount:      changes.InsertCount,
-	}
-	for _, resource := range changes.Resources {
-		if resource.DatabaseOnly {
-			summary.ChangedResources.AddDatabase(resource.Database)
-			continue
-		}
-		summary.ChangedResources.AddTable(resource.Database, resource.Schema, &storepb.ChangedResourceTable{Name: resource.Table}, resource.AffectsData)
-	}
-	for _, dml := range changes.DMLStatements {
-		summary.DMLStatements = append(summary.DMLStatements, dml.Text)
-		summary.DMLShapes = append(summary.DMLShapes, dml.Shape)
-	}
-	return summary, nil
+	return &ChangeSummary{Changes: *changes, ChangedResources: model.NewChangedResources(dbMetadata, changes.Resources...)}, nil
 }
 
 // Diagnose returns the script's diagnostics, never nil: publishing them as JSON
 // null instead of an empty array does not clear the LSP client's earlier ones.
 func Diagnose(engine storepb.Engine, script string) []lsp.Diagnostic {
 	result := []lsp.Diagnostic{}
-	if diagnoser, ok := capability[omnianalysis.Diagnoser](engine); ok {
+	if diagnoser, ok := Capability[omnianalysis.Diagnoser](engine); ok {
 		for _, d := range diagnoser.Diagnose(script) {
 			result = append(result, lsp.Diagnostic{
 				Range:    lspRange(d.LSPRange(script)),
@@ -157,7 +138,7 @@ func Diagnose(engine storepb.Engine, script string) []lsp.Diagnostic {
 // Start is inclusive and end is exclusive. Character is 0-based UTF-16 code unit offset, Line is 0-based line number.
 func GetStatementRanges(engine storepb.Engine, script string) []lsp.Range {
 	var result []lsp.Range
-	if ranger, ok := capability[omnianalysis.StatementRanger](engine); ok {
+	if ranger, ok := Capability[omnianalysis.StatementRanger](engine); ok {
 		for _, r := range ranger.StatementRanges(script) {
 			result = append(result, lspRange(r))
 		}
@@ -191,7 +172,7 @@ func isAllDMLImpl(engine storepb.Engine, statement string) bool {
 	if err != nil {
 		return false
 	}
-	types, err := GetStatementTypes(engine, ExtractASTs(stmts))
+	types, err := GetStatementTypes(engine, stmts)
 	if err != nil || len(types) == 0 {
 		return false
 	}
@@ -206,20 +187,8 @@ func isAllDMLImpl(engine storepb.Engine, statement string) bool {
 	return true
 }
 
+// ChangeSummary is what a script changes.
 type ChangeSummary struct {
+	omnianalysis.Changes
 	ChangedResources *model.ChangedResources
-	// DMLStatements holds the text of every DML statement whose rows can be estimated, in order.
-	// A statement that runs after the sheet changes the search path starts with the statement
-	// that restores it, which the driver splits off and runs before the EXPLAIN.
-	DMLStatements []string
-	// DMLShapes holds the shape of each DMLStatements entry: statements of one
-	// shape differ only in literals, spacing, and comments.
-	DMLShapes []string
-	// DMLCount counts the DML statements, including those DMLStatements omits.
-	DMLCount int
-	// InsertCount counts the rows of INSERT ... VALUES statements.
-	InsertCount int
-	// SkippedStatements counts the statements the extractor could not read, whose
-	// changes ChangedResources misses.
-	SkippedStatements int
 }

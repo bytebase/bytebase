@@ -73,33 +73,18 @@ func (c Candidate) String() string {
 	return fmt.Sprintf("%s (%s) %s", c.Text, c.Type, c.Definition)
 }
 
-type CompletionContext struct {
-	// ReadOnly completes only statements that read.
-	ReadOnly          bool
-	InstanceID        string
-	DefaultDatabase   string
-	DefaultSchema     string
-	Metadata          GetDatabaseMetadataFunc
-	ListDatabaseNames ListDatabaseNamesFunc
-}
-
 // HasCompleter reports whether engine completes statements.
 func HasCompleter(engine storepb.Engine) bool {
 	return has[omnianalysis.Completer](engine)
 }
 
 // Completion returns the completion candidates for the statement.
-func Completion(ctx context.Context, engine storepb.Engine, cCtx CompletionContext, statement string, caretLine int, caretOffset int) ([]Candidate, error) {
-	completer, ok := capability[omnianalysis.Completer](engine)
+func Completion(ctx context.Context, engine storepb.Engine, request omnianalysis.CompletionRequest, statement string, caretLine int, caretOffset int) ([]Candidate, error) {
+	completer, ok := Capability[omnianalysis.Completer](engine)
 	if !ok {
 		return nil, unsupported(engine)
 	}
-	return editorCandidates(completer.Complete(ctx, omnianalysis.CompletionRequest{
-		ReadOnly:        cCtx.ReadOnly,
-		DefaultDatabase: cCtx.DefaultDatabase,
-		DefaultSchema:   cCtx.DefaultSchema,
-		Catalog:         omniCatalog(cCtx.InstanceID, cCtx.Metadata, cCtx.ListDatabaseNames),
-	}, statement, caretLine, caretOffset)), nil
+	return editorCandidates(completer.Complete(ctx, request, statement, caretLine, caretOffset)), nil
 }
 
 // editorCandidates sorts the candidates of a type the editor shows. Of

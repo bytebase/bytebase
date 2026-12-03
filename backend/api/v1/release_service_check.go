@@ -377,30 +377,8 @@ loop:
 		}
 
 		// Batch AI linting for all files in this database (if custom rules provided)
-		var aiAdvicesMap map[string][]*v1pb.Advice
-		if customRules != "" {
-			var filesToLint []fileSchema
-			for _, file := range files {
-				// Skip files that have already been applied
-				if _, ok := revisionMap[file.Version]; !ok {
-					filesToLint = append(filesToLint, fileSchema{
-						Path:    file.Path,
-						Content: string(file.Statement),
-					})
-				}
-			}
-			if len(filesToLint) > 0 {
-				slog.Info("Running batch AI-powered linting for versioned files", "database", database.DatabaseName, "filesCount", len(filesToLint))
-				var err error
-				aiAdvicesMap, err = s.runAIPoweredLintBatch(ctx, filesToLint, customRules)
-				if err != nil {
-					slog.Error("Batch AI linting failed for versioned files", "database", database.DatabaseName, "error", err)
-					// Continue processing even if AI linting fails
-				} else {
-					slog.Info("Batch AI linting completed for versioned files", "database", database.DatabaseName, "filesWithAdvices", len(aiAdvicesMap))
-				}
-			}
-		}
+		unappliedFiles := slices.DeleteFunc(slices.Clone(files), func(file *v1pb.Release_File) bool { return revisionMap[file.Version] != nil })
+		aiAdvicesMap := s.lintReleaseFiles(ctx, "versioned", database, unappliedFiles, customRules)
 
 		for _, file := range files {
 			// Check if file has been applied to database.
@@ -483,11 +461,9 @@ loop:
 				}
 
 				// Add AI-powered linting results from batch processing (if available)
-				if aiAdvicesMap != nil {
-					if aiAdvices, ok := aiAdvicesMap[file.Path]; ok && len(aiAdvices) > 0 {
-						slog.Info("Adding AI linting results for versioned file", "file", file.Path, "advicesCount", len(aiAdvices))
-						checkResult.Advices = append(checkResult.Advices, aiAdvices...)
-					}
+				if aiAdvices := aiAdvicesMap[file.Path]; len(aiAdvices) > 0 {
+					slog.Info("Adding AI linting results for versioned file", "file", file.Path, "advicesCount", len(aiAdvices))
+					checkResult.Advices = append(checkResult.Advices, aiAdvices...)
 				}
 
 				return checkResult, nil
@@ -509,19 +485,7 @@ loop:
 			}
 
 			resp.Results = append(resp.Results, checkResult)
-			for _, advice := range checkResult.Advices {
-				switch advice.Status {
-				case v1pb.Advice_ERROR:
-					if errorAdviceCount < common.MaximumAdvicePerStatus {
-						errorAdviceCount++
-					}
-				case v1pb.Advice_WARNING:
-					if warningAdviceCount < common.MaximumAdvicePerStatus {
-						warningAdviceCount++
-					}
-				default:
-				}
-			}
+			countAdvices(checkResult.Advices, &errorAdviceCount, &warningAdviceCount)
 			// Check if we need to stop checking for the rest of files.
 			// If we have reached the maximum number of advices for both error and warning, we will stop checking.
 			if errorAdviceCount >= common.MaximumAdvicePerStatus && warningAdviceCount >= common.MaximumAdvicePerStatus {
@@ -623,27 +587,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 		}
 
 		// Batch AI linting for all declarative files (if custom rules provided)
-		var aiAdvicesMap map[string][]*v1pb.Advice
-		if customRules != "" {
-			var filesToLint []fileSchema
-			for _, file := range files {
-				filesToLint = append(filesToLint, fileSchema{
-					Path:    file.Path,
-					Content: string(file.Statement),
-				})
-			}
-			if len(filesToLint) > 0 {
-				slog.Info("Running batch AI-powered linting for declarative files", "database", database.DatabaseName, "filesCount", len(filesToLint))
-				var err error
-				aiAdvicesMap, err = s.runAIPoweredLintBatch(ctx, filesToLint, customRules)
-				if err != nil {
-					slog.Error("Batch AI linting failed for declarative files", "database", database.DatabaseName, "error", err)
-					// Continue processing even if AI linting fails
-				} else {
-					slog.Info("Batch AI linting completed for declarative files", "database", database.DatabaseName, "filesWithAdvices", len(aiAdvicesMap))
-				}
-			}
-		}
+		aiAdvicesMap := s.lintReleaseFiles(ctx, "declarative", database, files, customRules)
 
 		// Perform syntax check and statement type check for declarative files
 		for i, file := range files {
@@ -681,29 +625,15 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 			}
 
 			// Add AI-powered linting results from batch processing (if available)
-			if aiAdvicesMap != nil {
-				if aiAdvices, ok := aiAdvicesMap[file.Path]; ok && len(aiAdvices) > 0 {
-					slog.Info("Adding AI linting results for declarative file", "file", file.Path, "advicesCount", len(aiAdvices))
-					checkResult.Advices = append(checkResult.Advices, aiAdvices...)
-				}
+			if aiAdvices := aiAdvicesMap[file.Path]; len(aiAdvices) > 0 {
+				slog.Info("Adding AI linting results for declarative file", "file", file.Path, "advicesCount", len(aiAdvices))
+				checkResult.Advices = append(checkResult.Advices, aiAdvices...)
 			}
 
 			// Only add to results if there are advices
 			if len(checkResult.Advices) > 0 {
 				results = append(results, checkResult)
-				for _, advice := range checkResult.Advices {
-					switch advice.Status {
-					case v1pb.Advice_ERROR:
-						if errorAdviceCount < common.MaximumAdvicePerStatus {
-							errorAdviceCount++
-						}
-					case v1pb.Advice_WARNING:
-						if warningAdviceCount < common.MaximumAdvicePerStatus {
-							warningAdviceCount++
-						}
-					default:
-					}
-				}
+				countAdvices(checkResult.Advices, &errorAdviceCount, &warningAdviceCount)
 				// Check if we need to stop checking for the rest of files.
 				// If we have reached the maximum number of advices for both error and warning, we will stop checking.
 				if errorAdviceCount >= common.MaximumAdvicePerStatus && warningAdviceCount >= common.MaximumAdvicePerStatus {
@@ -715,6 +645,38 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 	return &v1pb.CheckReleaseResponse{
 		Results: results,
 	}, nil
+}
+
+// lintReleaseFiles returns the AI-powered lint's advices by file path. A failed lint is logged.
+func (s *ReleaseService) lintReleaseFiles(ctx context.Context, releaseType string, database *store.DatabaseMessage, files []*v1pb.Release_File, customRules string) map[string][]*v1pb.Advice {
+	if customRules == "" || len(files) == 0 {
+		return nil
+	}
+	var filesToLint []fileSchema
+	for _, file := range files {
+		filesToLint = append(filesToLint, fileSchema{Path: file.Path, Content: string(file.Statement)})
+	}
+	slog.Info("Running batch AI-powered linting for "+releaseType+" files", "database", database.DatabaseName, "filesCount", len(filesToLint))
+	advices, err := s.runAIPoweredLintBatch(ctx, filesToLint, customRules)
+	if err != nil {
+		slog.Error("Batch AI linting failed for "+releaseType+" files", "database", database.DatabaseName, "error", err)
+		return nil
+	}
+	slog.Info("Batch AI linting completed for "+releaseType+" files", "database", database.DatabaseName, "filesWithAdvices", len(advices))
+	return advices
+}
+
+// countAdvices adds the advices to the counts of their status, up to the maximum.
+func countAdvices(advices []*v1pb.Advice, errorCount, warningCount *int) {
+	for _, advice := range advices {
+		switch advice.Status {
+		case v1pb.Advice_ERROR:
+			*errorCount = min(*errorCount+1, common.MaximumAdvicePerStatus)
+		case v1pb.Advice_WARNING:
+			*warningCount = min(*warningCount+1, common.MaximumAdvicePerStatus)
+		default:
+		}
+	}
 }
 
 func getRiskLevelFromStatementTypes(statementTypes []storepb.StatementType) v1pb.RiskLevel {
@@ -774,8 +736,7 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 		Prober:                db.ProberOf(driver),
 		CurrentDatabase:       database.DatabaseName,
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
-		ListDatabaseNamesFunc: parsercontext.BuildListDatabaseNamesFunc(s.store),
-		InstanceID:            instance.ResourceID,
+		ListDatabaseNamesFunc: parsercontext.BuildListDatabaseNamesFunc(s.store, instance.ResourceID),
 		IsObjectCaseSensitive: originMetadata.GetIsObjectCaseSensitive(),
 	}
 

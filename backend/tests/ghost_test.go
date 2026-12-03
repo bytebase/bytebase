@@ -91,17 +91,7 @@ func TestGhostSchemaUpdate(t *testing.T) {
 	a.NoError(err)
 	database := databaseResponse.Msg
 
-	sheet1Response, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte(mysqlMigrationStatement),
-		},
-	}))
-	a.NoError(err)
-	sheet1 := sheet1Response.Msg
-
-	err = ctl.changeDatabase(ctx, ctl.project, database, sheet1, false)
-	a.NoError(err)
+	ctl.changeDatabase(ctx, t, ctl.project, database, mysqlMigrationStatement)
 
 	dbMetadataResponse, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{Name: fmt.Sprintf("%s/schema", database.Name)}))
 	a.NoError(err)

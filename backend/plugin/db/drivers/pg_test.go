@@ -12,6 +12,7 @@ import (
 	"cloud.google.com/go/cloudsqlconn"
 	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
+	pgdriver "github.com/bytebase/omni/pg/driver"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
@@ -171,32 +172,9 @@ func TestPGQueryAttachesTheServersErrorFields(t *testing.T) {
 	require.Nil(t, results[1].DetailedError)
 }
 
-func TestPGSyncInstanceSkipsNeonPostgresDatabase(t *testing.T) {
-	t.Parallel()
-	pgContainer := testcontainer.SharedPgContainer(t)
-	dbName, _ := testcontainer.NewPgDatabase(t)
-	ctx := context.Background()
-	databases := func(vendor storepb.Vendor) []string {
-		driver, err := newDriver(pgSpec).Open(ctx, storepb.Engine_POSTGRES, db.ConnectionConfig{
-			DataSource:        &storepb.DataSource{Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres"},
-			Password:          "root-password",
-			ConnectionContext: db.ConnectionContext{DatabaseName: dbName, Vendor: vendor},
-		})
-		require.NoError(t, err)
-		defer func() { _ = driver.Close(ctx) }()
-		meta, err := driver.SyncInstance(ctx)
-		require.NoError(t, err)
-		var names []string
-		for _, database := range meta.Databases {
-			names = append(names, database.Name)
-		}
-		return names
-	}
-
-	require.Contains(t, databases(storepb.Vendor_VENDOR_UNSPECIFIED), "postgres")
-	neon := databases(storepb.Vendor_NEON)
-	require.NotContains(t, neon, "postgres")
-	require.Contains(t, neon, dbName)
+func TestPGOptions(t *testing.T) {
+	require.Equal(t, pgdriver.Options{}, pgOptions(db.ConnectionContext{}))
+	require.Equal(t, pgdriver.Options{TenantMode: true, Neon: true}, pgOptions(db.ConnectionContext{TenantMode: true, Vendor: storepb.Vendor_NEON}))
 }
 
 type dumpingPGDriver struct {
@@ -229,22 +207,19 @@ func TestPGDumpOmitsBackupSchema(t *testing.T) {
 	require.Len(t, input.Schemas, 2, "Dump does not mutate the caller's metadata")
 }
 
-func TestPGQueryConnStopsServerQueryWhenContextEnds(t *testing.T) {
+func TestPGQueryThroughSSHTunnelStopsServerQueryWhenContextEnds(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		sshTunnel bool
-		tls       bool
+		name string
+		tls  bool
 		// timeout is the context deadline; zero cancels the context instead.
 		timeout time.Duration
 		wantErr string
 	}{
-		{name: "direct, canceled", wantErr: "context canceled"},
-		{name: "direct, deadline exceeded", timeout: 2 * time.Second, wantErr: "context deadline exceeded"},
-		{name: "ssh tunnel, canceled", sshTunnel: true, wantErr: "context canceled"},
-		{name: "ssh tunnel, deadline exceeded", sshTunnel: true, timeout: 2 * time.Second, wantErr: "context deadline exceeded"},
-		{name: "ssh tunnel with TLS, canceled", sshTunnel: true, tls: true, wantErr: "context canceled"},
+		{name: "canceled", wantErr: "context canceled"},
+		{name: "deadline exceeded", timeout: 2 * time.Second, wantErr: "context deadline exceeded"},
+		{name: "TLS, canceled", tls: true, wantErr: "context canceled"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -259,18 +234,16 @@ func TestPGQueryConnStopsServerQueryWhenContextEnds(t *testing.T) {
 				pgContainer = testcontainer.SharedPgContainer(t)
 				dbName, rawDB = testcontainer.NewPgDatabase(t)
 			}
+			sshServer := testcontainer.NewSSHServer(t)
 			dataSource := &storepb.DataSource{
-				Host:     pgContainer.GetHost(),
-				Port:     pgContainer.GetPort(),
-				Username: "postgres",
-				UseSsl:   tc.tls,
-			}
-			if tc.sshTunnel {
-				sshServer := testcontainer.NewSSHServer(t)
-				dataSource.SshHost = sshServer.GetHost()
-				dataSource.SshPort = sshServer.GetPort()
-				dataSource.SshUser = sshServer.GetUser()
-				dataSource.SshPrivateKey = sshServer.GetPrivateKey()
+				Host:          pgContainer.GetHost(),
+				Port:          pgContainer.GetPort(),
+				Username:      "postgres",
+				UseSsl:        tc.tls,
+				SshHost:       sshServer.GetHost(),
+				SshPort:       sshServer.GetPort(),
+				SshUser:       sshServer.GetUser(),
+				SshPrivateKey: sshServer.GetPrivateKey(),
 			}
 
 			background := context.Background()

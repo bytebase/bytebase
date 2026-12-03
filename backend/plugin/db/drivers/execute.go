@@ -70,90 +70,24 @@ func errorString(err error) string {
 }
 
 // directiveShift maps the byte range a driver reports on cleaned back to the
-// caller's script, dropping the byte order mark and directive lines removed by
-// ParseTransactionConfig.
+// caller's script. ParseTransactionConfig removes a byte order mark and the
+// directive lines above the first statement, so every range ends the same
+// distance further in script, and one that began above a directive begins after it.
 func directiveShift(script, cleaned string) func(int, int) (int, int) {
-	identity := func(start, end int) (int, int) { return start, end }
-	if cleaned == script {
-		return identity
+	script = strings.TrimRightFunc(script, unicode.IsSpace)
+	cleaned = strings.TrimRightFunc(cleaned, unicode.IsSpace)
+	shift := len(script) - len(cleaned)
+	lines := strings.Split(strings.TrimPrefix(script, base.ByteOrderMark), "\n")
+	kept := strings.Split(cleaned, "\n")
+	body := len(script) + 1
+	for len(kept) > 0 && strings.TrimSpace(lines[len(lines)-1]) == strings.TrimSpace(kept[len(kept)-1]) {
+		body -= len(lines[len(lines)-1]) + 1
+		lines, kept = lines[:len(lines)-1], kept[:len(kept)-1]
 	}
-	if body, ok := strings.CutPrefix(script, base.ByteOrderMark); ok && !strings.HasPrefix(cleaned, base.ByteOrderMark) {
-		shift := directiveShift(body, cleaned)
-		return func(start, end int) (int, int) {
-			start, end = shift(start, end)
-			return start + len(base.ByteOrderMark), end + len(base.ByteOrderMark)
-		}
-	}
-	scriptLines := strings.Split(script, "\n")
-	scriptStarts := make([]int, len(scriptLines))
-	cursor := 0
-	for i, line := range scriptLines {
-		scriptStarts[i] = cursor
-		cursor += len(line) + 1
-	}
-	cleanedLines := strings.Split(cleaned, "\n")
-	cleanedStarts := make([]int, len(cleanedLines))
-	sourceStarts := make([]int, len(cleanedLines))
-	cursor = 0
-	for i, line := range cleanedLines {
-		cleanedStarts[i] = cursor
-		cursor += len(line) + 1
-	}
-	kept := make([]bool, len(scriptLines))
-	next := 0
-	for i, line := range cleanedLines {
-		first, last := i == 0, i == len(cleanedLines)-1
-		for next < len(scriptLines) && !sameLine(scriptLines[next], line, first, last) {
-			next++
-		}
-		if next == len(scriptLines) {
-			return identity
-		}
-		kept[next] = true
-		sourceStarts[i] = scriptStarts[next]
-		if i == 0 {
-			sourceStarts[i] += len(scriptLines[next]) - len(strings.TrimLeftFunc(scriptLines[next], unicode.IsSpace))
-		}
-		next++
-	}
-	var removed [][2]int
-	for i, line := range scriptLines {
-		if !kept[i] {
-			removed = append(removed, [2]int{scriptStarts[i], scriptStarts[i] + len(line) + 1})
-		}
-	}
-	sourceOffset := func(at int) int {
-		if at < 0 || at > len(cleaned) {
-			return at
-		}
-		i := 0
-		for i+1 < len(cleanedStarts) && cleanedStarts[i+1] <= at {
-			i++
-		}
-		return sourceStarts[i] + (at - cleanedStarts[i])
+	if len(kept) == 0 {
+		body = 0
 	}
 	return func(start, end int) (int, int) {
-		sourceStart, sourceEnd := sourceOffset(start), sourceOffset(end)
-		for _, span := range removed {
-			if sourceStart < span[1] && sourceEnd > span[0] && span[1] > sourceStart {
-				sourceStart = span[1]
-			}
-		}
-		if sourceStart > sourceEnd {
-			sourceStart = sourceEnd
-		}
-		return sourceStart, sourceEnd
+		return min(max(start+shift, body), end+shift), end + shift
 	}
-}
-
-// sameLine reports whether a cleaned line matches the caller's line.
-func sameLine(scriptLine, cleanedLine string, first, last bool) bool {
-	candidate := scriptLine
-	if first {
-		candidate = strings.TrimLeftFunc(candidate, unicode.IsSpace)
-	}
-	if last {
-		candidate = strings.TrimRightFunc(candidate, unicode.IsSpace)
-	}
-	return candidate == cleanedLine
 }

@@ -236,7 +236,6 @@ func (s *Scheduler) promoteTaskRun(ctx context.Context, taskRun *store.TaskRunMe
 	if _, err := s.store.UpdateTaskRunStatus(ctx, &store.TaskRunStatusPatch{
 		ID:        taskRun.ID,
 		ProjectID: taskRun.ProjectID,
-		Updater:   "",
 		Status:    storepb.TaskRun_AVAILABLE,
 		AllowedStatuses: []storepb.TaskRun_Status{
 			storepb.TaskRun_PENDING,

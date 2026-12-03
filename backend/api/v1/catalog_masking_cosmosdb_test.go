@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/bytebase/omni/document"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/masker"
@@ -12,52 +13,12 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
-// cosmosDBTestSchema returns a schema for a container with:
-//
-//	name (string), email (string, masked), country (string), population (number),
-//	_ts (number), location (object, masked), contact.phone (string, masked), contact.city (string)
-func cosmosDBTestSchema() *storepb.ObjectSchema {
-	return &storepb.ObjectSchema{
-		Type: storepb.ObjectSchema_OBJECT,
-		Kind: &storepb.ObjectSchema_StructKind_{
-			StructKind: &storepb.ObjectSchema_StructKind{
-				Properties: map[string]*storepb.ObjectSchema{
-					"name":       {Type: storepb.ObjectSchema_STRING},
-					"email":      {Type: storepb.ObjectSchema_STRING, SemanticType: masker.DefaultSemanticTypeID},
-					"country":    {Type: storepb.ObjectSchema_STRING},
-					"population": {Type: storepb.ObjectSchema_NUMBER},
-					"status":     {Type: storepb.ObjectSchema_STRING},
-					"age":        {Type: storepb.ObjectSchema_NUMBER},
-					"score":      {Type: storepb.ObjectSchema_NUMBER},
-					"_ts":        {Type: storepb.ObjectSchema_NUMBER},
-					"_etag":      {Type: storepb.ObjectSchema_STRING},
-					"location": {
-						Type:         storepb.ObjectSchema_OBJECT,
-						SemanticType: masker.DefaultSemanticTypeID,
-						Kind: &storepb.ObjectSchema_StructKind_{
-							StructKind: &storepb.ObjectSchema_StructKind{
-								Properties: map[string]*storepb.ObjectSchema{
-									"type":        {Type: storepb.ObjectSchema_STRING},
-									"coordinates": {Type: storepb.ObjectSchema_ARRAY},
-								},
-							},
-						},
-					},
-					"contact": {
-						Type: storepb.ObjectSchema_OBJECT,
-						Kind: &storepb.ObjectSchema_StructKind_{
-							StructKind: &storepb.ObjectSchema_StructKind{
-								Properties: map[string]*storepb.ObjectSchema{
-									"phone": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.DefaultSemanticTypeID},
-									"city":  {Type: storepb.ObjectSchema_STRING},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}
+// cosmosDBTestSchema masks email and contact.phone.
+func cosmosDBTestSchema() *document.Schema {
+	return &document.Schema{Type: document.Object, Properties: map[string]*document.Schema{
+		"email":   {Tag: masker.DefaultSemanticTypeID},
+		"contact": {Type: document.Object, Properties: map[string]*document.Schema{"phone": {Tag: masker.DefaultSemanticTypeID}}},
+	}}
 }
 
 func cosmosDBMaskers() map[string]masker.Masker {
@@ -89,7 +50,7 @@ func TestCosmosDBMaskResults(t *testing.T) {
 		t.Run(tc.query, func(t *testing.T) {
 			t.Parallel()
 			result := &v1pb.QueryResult{Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: tc.value}}}}}}
-			require.NoError(t, maskCosmosDBResults(getCosmosDBQuerySpan(t, tc.query).CosmosDBAnalysis, []*v1pb.QueryResult{result}, documentSchema(cosmosDBTestSchema()), cosmosDBMaskers()))
+			require.NoError(t, maskCosmosDBResults(getCosmosDBQuerySpan(t, tc.query).CosmosDBAnalysis, []*v1pb.QueryResult{result}, cosmosDBTestSchema(), cosmosDBMaskers()))
 			require.Equal(t, tc.want, result.Rows[0].Values[0].GetStringValue())
 		})
 	}
@@ -109,7 +70,7 @@ func TestCosmosDBPredicateRefusal(t *testing.T) {
 		t.Run(tc.query, func(t *testing.T) {
 			t.Parallel()
 			result := &v1pb.QueryResult{Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: `{"name":"Alice"}`}}}}}, RowsCount: 1}
-			require.NoError(t, maskCosmosDBResults(getCosmosDBQuerySpan(t, tc.query).CosmosDBAnalysis, []*v1pb.QueryResult{result}, documentSchema(cosmosDBTestSchema()), cosmosDBMaskers()))
+			require.NoError(t, maskCosmosDBResults(getCosmosDBQuerySpan(t, tc.query).CosmosDBAnalysis, []*v1pb.QueryResult{result}, cosmosDBTestSchema(), cosmosDBMaskers()))
 			if tc.want == "" {
 				require.Empty(t, result.Error)
 				require.Len(t, result.Rows, 1)

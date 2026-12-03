@@ -25,25 +25,12 @@ func TestCreateDatabaseKeepsEarlierDatabasesRegistered(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startProject(ctx, t)
 
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "sync list instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := createPgInstance(ctx, t, ctl, "instance")
 
 	first, second := uniqueDB("sync_list_first"), uniqueDB("sync_list_second")
 	a.NoError(ctl.createDatabase(ctx, ctl.project, instance, nil, first, "postgres"))
 
-	_, err = ctl.instanceServiceClient.UpdateInstance(ctx, connect.NewRequest(&v1pb.UpdateInstanceRequest{
+	_, err := ctl.instanceServiceClient.UpdateInstance(ctx, connect.NewRequest(&v1pb.UpdateInstanceRequest{
 		Instance: &v1pb.Instance{
 			Name:          instance.Name,
 			SyncDatabases: &v1pb.SyncDatabases{},

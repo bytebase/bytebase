@@ -2,6 +2,8 @@ package v1
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
@@ -26,28 +28,36 @@ func NewQueryResultMasker(store *store.Store) *QueryResultMasker {
 	}
 }
 
-// MaskResults masks the result in-place based on the dynamic masking policy, query-span, instance and action.
-func (s *QueryResultMasker) MaskResults(ctx context.Context, spans []*parserbase.QuerySpan, results []*v1pb.QueryResult, instance *store.InstanceMessage, user *store.UserMessage) error {
-	maskerWorkspaceID := common.GetWorkspaceIDFromContext(ctx)
-	classificationSetting, err := s.store.GetDataClassificationSetting(ctx, maskerWorkspaceID)
+// newEvaluator returns an evaluator of the workspace's masking settings.
+func (s *QueryResultMasker) newEvaluator(ctx context.Context) (*maskingLevelEvaluator, error) {
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	classificationSetting, err := s.store.GetDataClassificationSetting(ctx, workspaceID)
 	if err != nil {
-		return errors.Wrapf(err, "failed to find classification setting")
+		return nil, errors.Wrapf(err, "failed to find classification setting")
 	}
 
-	maskingRulePolicy, err := s.store.GetMaskingRulePolicy(ctx, maskerWorkspaceID)
+	maskingRulePolicy, err := s.store.GetMaskingRulePolicy(ctx, workspaceID)
 	if err != nil {
-		return errors.Wrapf(err, "failed to find masking rule policy")
+		return nil, errors.Wrapf(err, "failed to find masking rule policy")
 	}
 
 	semanticTypesSetting, err := getSemanticTypesSettingWithBuiltins(ctx, s.store)
 	if err != nil {
-		return errors.Wrapf(err, "failed to find semantic types setting")
+		return nil, errors.Wrapf(err, "failed to find semantic types setting")
 	}
 
-	m := newEmptyMaskingLevelEvaluator().
+	return newEmptyMaskingLevelEvaluator().
 		withMaskingRulePolicy(maskingRulePolicy).
 		withDataClassificationSetting(classificationSetting).
-		withSemanticTypeSetting(semanticTypesSetting)
+		withSemanticTypeSetting(semanticTypesSetting), nil
+}
+
+// MaskResults masks the result in-place based on the dynamic masking policy, query-span, instance and action.
+func (s *QueryResultMasker) MaskResults(ctx context.Context, spans []*parserbase.QuerySpan, results []*v1pb.QueryResult, instance *store.InstanceMessage, user *store.UserMessage) error {
+	m, err := s.newEvaluator(ctx)
+	if err != nil {
+		return err
+	}
 
 	// We expect the len(spans) == len(results), but to avoid NPE, we use the min(len(spans), len(results)) here.
 	loopBoundary := min(len(spans), len(results))
@@ -202,35 +212,15 @@ type maskingDataProvider struct {
 }
 
 func newMaskingDataProvider(ctx context.Context, s *store.Store, instance *store.InstanceMessage, span *parserbase.QuerySpan) (*maskingDataProvider, error) {
-	if instance == nil || span == nil {
+	if span == nil {
 		return newEmptyMaskingDataProvider(), nil
 	}
 
-	dbNameSet := make(map[string]struct{})
+	columns := make(parserbase.SourceColumnSet)
 	for _, r := range span.Results {
-		for col := range r.SourceColumns {
-			if col.Database != "" {
-				dbNameSet[col.Database] = struct{}{}
-			}
-		}
+		maps.Copy(columns, r.SourceColumns)
 	}
-
-	return newMaskingDataProviderFromDBNames(ctx, s, instance, dbNameSet)
-}
-
-func newMaskingDataProviderFromColumns(ctx context.Context, s *store.Store, instance *store.InstanceMessage, columns parserbase.SourceColumnSet) (*maskingDataProvider, error) {
-	if instance == nil || len(columns) == 0 {
-		return newEmptyMaskingDataProvider(), nil
-	}
-
-	dbNameSet := make(map[string]struct{})
-	for col := range columns {
-		if col.Database != "" {
-			dbNameSet[col.Database] = struct{}{}
-		}
-	}
-
-	return newMaskingDataProviderFromDBNames(ctx, s, instance, dbNameSet)
+	return newMaskingDataProviderFromColumns(ctx, s, instance, columns)
 }
 
 func newEmptyMaskingDataProvider() *maskingDataProvider {
@@ -242,16 +232,22 @@ func newEmptyMaskingDataProvider() *maskingDataProvider {
 	}
 }
 
-func newMaskingDataProviderFromDBNames(ctx context.Context, s *store.Store, instance *store.InstanceMessage, dbNameSet map[string]struct{}) (*maskingDataProvider, error) {
+func newMaskingDataProviderFromColumns(ctx context.Context, s *store.Store, instance *store.InstanceMessage, columns parserbase.SourceColumnSet) (*maskingDataProvider, error) {
 	p := newEmptyMaskingDataProvider()
-	if len(dbNameSet) == 0 {
+	if instance == nil {
 		return p, nil
 	}
 
-	dbNames := make([]string, 0, len(dbNameSet))
-	for name := range dbNameSet {
-		dbNames = append(dbNames, name)
+	dbNameSet := make(map[string]struct{})
+	for col := range columns {
+		if col.Database != "" {
+			dbNameSet[col.Database] = struct{}{}
+		}
 	}
+	if len(dbNameSet) == 0 {
+		return p, nil
+	}
+	dbNames := slices.Collect(maps.Keys(dbNameSet))
 
 	databases, err := s.ListDatabases(ctx, &store.FindDatabaseMessage{
 		Workspace:     common.GetWorkspaceIDFromContext(ctx),
@@ -393,37 +389,15 @@ func (s *QueryResultMasker) getMaskersForQuerySpan(ctx context.Context, m *maski
 			// If there is only one source column, and comes from the expression, we fall back to the default full masker.
 			if !spanResult.IsPlainField && common.EngineSupportQuerySpanPlainField(instance.Metadata.GetEngine()) {
 				maskers = append(maskers, masker.NewDefaultFullMasker())
-				// For expression-based columns, add a generic reason
-				if len(effectiveReasons) > 0 {
-					reason := effectiveReasons[0]
-					masked = append(masked, &v1pb.MaskingReason{
-						SemanticTypeId:      reason.SemanticTypeID,
-						SemanticTypeTitle:   reason.SemanticTypeTitle,
-						SemanticTypeIcon:    reason.SemanticTypeIcon,
-						MaskingRuleId:       reason.MaskingRuleID,
-						Algorithm:           "Full mask",
-						Context:             "Expression-based column",
-						ClassificationLevel: reason.ClassificationLevel,
-					})
-				} else {
-					masked = append(masked, nil)
+				reason := maskingReason(effectiveReasons)
+				if reason != nil {
+					reason.Algorithm = "Full mask"
+					reason.Context = "Expression-based column"
 				}
+				masked = append(masked, reason)
 			} else {
 				maskers = append(maskers, effectiveMaskers[0])
-				if len(effectiveReasons) > 0 {
-					reason := effectiveReasons[0]
-					masked = append(masked, &v1pb.MaskingReason{
-						SemanticTypeId:      reason.SemanticTypeID,
-						SemanticTypeTitle:   reason.SemanticTypeTitle,
-						SemanticTypeIcon:    reason.SemanticTypeIcon,
-						MaskingRuleId:       reason.MaskingRuleID,
-						Algorithm:           reason.Algorithm,
-						Context:             reason.Context,
-						ClassificationLevel: reason.ClassificationLevel,
-					})
-				} else {
-					masked = append(masked, nil)
-				}
+				masked = append(masked, maskingReason(effectiveReasons))
 			}
 		default:
 			// If there are more than one source columns, we fall back to the default full masker,
@@ -436,6 +410,23 @@ func (s *QueryResultMasker) getMaskersForQuerySpan(ctx context.Context, m *maski
 		}
 	}
 	return maskers, masked, nil
+}
+
+// maskingReason reports the first evaluation, or nil when there is none.
+func maskingReason(evaluations []*MaskingEvaluation) *v1pb.MaskingReason {
+	if len(evaluations) == 0 {
+		return nil
+	}
+	e := evaluations[0]
+	return &v1pb.MaskingReason{
+		SemanticTypeId:      e.SemanticTypeID,
+		SemanticTypeTitle:   e.SemanticTypeTitle,
+		SemanticTypeIcon:    e.SemanticTypeIcon,
+		MaskingRuleId:       e.MaskingRuleID,
+		Algorithm:           e.Algorithm,
+		Context:             e.Context,
+		ClassificationLevel: e.ClassificationLevel,
+	}
 }
 
 // exemptionsForPrincipal is the one seam the caller's own masking provisioning
@@ -508,18 +499,6 @@ func (s *QueryResultMasker) getMaskerForColumnResource(
 }
 
 func doMaskResult(maskers []masker.Masker, reasons []*v1pb.MaskingReason, result *v1pb.QueryResult) {
-	sensitive := make([]bool, len(result.ColumnNames))
-	for i := range result.ColumnNames {
-		if i < len(maskers) {
-			switch maskers[i].(type) {
-			case *masker.NoneMasker:
-				sensitive[i] = false
-			default:
-				sensitive[i] = true
-			}
-		}
-	}
-
 	for i, row := range result.Rows {
 		for j, value := range row.Values {
 			if value == nil {

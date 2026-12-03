@@ -8,7 +8,6 @@ import (
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
 
-	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
@@ -41,27 +40,10 @@ func sensitivePredicateRefusal(ctx context.Context, stores *store.Store, spans [
 }
 
 func (s *QueryResultMasker) ExtractSensitivePredicateColumns(ctx context.Context, spans []*base.QuerySpan, instance *store.InstanceMessage, user *store.UserMessage) ([][]base.ColumnResource, error) {
-	var result [][]base.ColumnResource
-
-	classificationSetting, err := s.store.GetDataClassificationSetting(ctx, common.GetWorkspaceIDFromContext(ctx))
+	m, err := s.newEvaluator(ctx)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to find classification setting")
+		return nil, err
 	}
-
-	maskingRulePolicy, err := s.store.GetMaskingRulePolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to find masking rule policy")
-	}
-
-	semanticTypesSetting, err := getSemanticTypesSettingWithBuiltins(ctx, s.store)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to find semantic types setting")
-	}
-
-	m := newEmptyMaskingLevelEvaluator().
-		withMaskingRulePolicy(maskingRulePolicy).
-		withDataClassificationSetting(classificationSetting).
-		withSemanticTypeSetting(semanticTypesSetting)
 
 	// Collect all predicate columns from all spans for batch fetching.
 	allColumns := make(base.SourceColumnSet)
@@ -76,6 +58,7 @@ func (s *QueryResultMasker) ExtractSensitivePredicateColumns(ctx context.Context
 		return nil, errors.Wrapf(err, "failed to initialize masking data provider")
 	}
 
+	var result [][]base.ColumnResource
 	for _, span := range spans {
 		sensitiveColumns, err := s.getSensitiveColumnsForPredicate(
 			ctx,

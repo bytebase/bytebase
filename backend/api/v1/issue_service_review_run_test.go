@@ -17,7 +17,6 @@ import (
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
-	"github.com/bytebase/bytebase/backend/component/webhook"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -447,7 +446,7 @@ func TestReviewStartsWhenTheSQLIsSubmittedOrChanged(t *testing.T) {
 	issueService := newIssueServiceForTest(t, stores)
 	iamManager, err := iam.NewManager(stores, nil, false)
 	require.NoError(t, err)
-	planService := NewPlanService(stores, issueService.bus, iamManager, webhook.NewManager(stores, nil), nil, &config.Profile{SQLReviewV2: true})
+	planService := NewPlanService(stores, issueService.bus, iamManager, nil, &config.Profile{SQLReviewV2: true})
 	getRun := func(issueUID int64) *store.ReviewRunMessage {
 		t.Helper()
 		run, err := stores.GetReviewRun(ctx, projectID, issueUID)
@@ -512,7 +511,7 @@ func TestAIReviewStartsOnADraft(t *testing.T) {
 	issueService.licenseService = newEnterpriseLicenseService(ctx, t, stores)
 	iamManager, err := iam.NewManager(stores, nil, false)
 	require.NoError(t, err)
-	planService := NewPlanService(stores, issueService.bus, iamManager, webhook.NewManager(stores, nil), issueService.licenseService, &config.Profile{})
+	planService := NewPlanService(stores, issueService.bus, iamManager, issueService.licenseService, &config.Profile{})
 	getRun := func(issueUID int64) *store.ReviewRunMessage {
 		t.Helper()
 		run, err := stores.GetReviewRun(ctx, projectID, issueUID)
@@ -816,7 +815,7 @@ func TestUpdatePlanStartsTheReviewBeforeTheChecks(t *testing.T) {
 	require.NoError(t, err)
 	iamManager, err := iam.NewManager(stores, nil, false)
 	require.NoError(t, err)
-	service := NewPlanService(stores, b, iamManager, webhook.NewManager(stores, nil), nil, &config.Profile{SQLReviewV2: true})
+	service := NewPlanService(stores, b, iamManager, nil, &config.Profile{SQLReviewV2: true})
 	// Unbuffered and not yet received, so either signal blocks the update: a
 	// slot not reset before the first signal stays DONE until the listener
 	// takes it.

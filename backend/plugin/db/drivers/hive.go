@@ -1,6 +1,7 @@
 package drivers
 
 import (
+	"cmp"
 	"context"
 	"maps"
 
@@ -43,16 +44,11 @@ func hiveConfig(_ context.Context, _ *Driver, config db.ConnectionConfig) (odriv
 	ds := config.DataSource
 	cfg := baseConfig(config)
 	if ds.GetSshHost() != "" {
-		port := ds.GetPort()
-		if port == "" {
-			port = "10000"
-		}
-		return cfg, errors.Errorf("an SSH data source is not supported for Hive: forward a local port to %s:%s and use the forwarded host and port instead", ds.GetHost(), port)
+		return cfg, errors.Errorf("an SSH data source is not supported for Hive: forward a local port to %s:%s and use the forwarded host and port instead", ds.GetHost(), cmp.Or(ds.GetPort(), "10000"))
 	}
 	cfg.Params = map[string]string{}
 	if krb := ds.GetSaslConfig().GetKrbConfig(); krb != nil {
 		cfg.Params["auth"] = "KERBEROS"
-		cfg.Params["service"] = "hive"
 		if krb.Primary != "" {
 			cfg.Params["service"] = krb.Primary
 		}

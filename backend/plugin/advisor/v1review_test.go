@@ -27,7 +27,7 @@ func TestV1Rule(t *testing.T) {
 	checkCtx := Context{
 		DBType: storepb.Engine_POSTGRES,
 		ParsedStatements: []base.ParsedStatement{
-			{Statement: base.Statement{Text: "DROP TABLE t;", Start: &storepb.Position{Line: 2, Column: 3}}, AST: &base.NodeAST{Node: 7}},
+			{Statement: base.Statement{Text: "DROP TABLE t;", Start: &storepb.Position{Line: 2, Column: 3}}, Node: 7},
 			{Statement: base.Statement{Text: ";"}},
 		},
 		Rule: &storepb.SQLReviewRule{
@@ -75,7 +75,7 @@ func TestV1Rule(t *testing.T) {
 	require.Equal(t, &v1review.PriorBackupFacts{TotalSize: 42, MaxSize: 2 * 1024 * 1024, Database: "bbdataarchive", DatabaseExists: true}, got.PriorBackup)
 
 	checkCtx.DBType = storepb.Engine_MYSQL
-	checkCtx.ListDatabaseNamesFunc = func(context.Context, string) ([]string, error) { return []string{"bbdataarchive"}, nil }
+	checkCtx.ListDatabaseNamesFunc = func(context.Context) ([]string, error) { return []string{"bbdataarchive"}, nil }
 	_, err = check(context.Background(), checkCtx)
 	require.NoError(t, err)
 	require.True(t, got.PriorBackup.DatabaseExists)

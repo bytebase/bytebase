@@ -26,11 +26,3 @@ func (ctl *controller) removeLicense(ctx context.Context) error {
 	}
 	return nil
 }
-
-func (ctl *controller) getSubscription(ctx context.Context) (*v1pb.Subscription, error) {
-	resp, err := ctl.subscriptionServiceClient.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
-	if err != nil {
-		return nil, err
-	}
-	return resp.Msg, nil
-}

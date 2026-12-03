@@ -108,7 +108,6 @@ func (s *Scheduler) executeTaskRun(ctx context.Context, projectID string, taskRu
 		taskRunStatusPatch := &store.TaskRunStatusPatch{
 			ID:        taskRunUID,
 			ProjectID: task.ProjectID,
-			Updater:   "",
 			Status:    storepb.TaskRun_FAILED,
 			AllowedStatuses: []storepb.TaskRun_Status{
 				storepb.TaskRun_RUNNING,
@@ -168,7 +167,6 @@ func (s *Scheduler) runTaskRunOnce(ctx context.Context, taskRunUID int64, task *
 		taskRunStatusPatch := &store.TaskRunStatusPatch{
 			ID:        taskRunUID,
 			ProjectID: task.ProjectID,
-			Updater:   "",
 			Status:    storepb.TaskRun_CANCELED,
 			AllowedStatuses: []storepb.TaskRun_Status{
 				storepb.TaskRun_RUNNING,
@@ -190,7 +188,6 @@ func (s *Scheduler) runTaskRunOnce(ctx context.Context, taskRunUID int64, task *
 		taskRunStatusPatch := &store.TaskRunStatusPatch{
 			ID:        taskRunUID,
 			ProjectID: task.ProjectID,
-			Updater:   "",
 			Status:    storepb.TaskRun_FAILED,
 			AllowedStatuses: []storepb.TaskRun_Status{
 				storepb.TaskRun_RUNNING,
@@ -243,7 +240,6 @@ func (s *Scheduler) runTaskRunOnce(ctx context.Context, taskRunUID int64, task *
 	taskRunStatusPatch := &store.TaskRunStatusPatch{
 		ID:        taskRunUID,
 		ProjectID: task.ProjectID,
-		Updater:   "",
 		Status:    storepb.TaskRun_DONE,
 		AllowedStatuses: []storepb.TaskRun_Status{
 			storepb.TaskRun_RUNNING,

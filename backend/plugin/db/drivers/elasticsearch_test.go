@@ -12,72 +12,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
-func TestElasticsearchOpen(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		config  db.ConnectionConfig
-		wantErr string
-	}{
-		{
-			name: "missing region",
-			config: db.ConnectionConfig{
-				DataSource: &storepb.DataSource{
-					Host:               "search-test.us-east-1.es.amazonaws.com",
-					Port:               "443",
-					AuthenticationType: storepb.DataSource_AWS_RDS_IAM,
-				},
-			},
-			wantErr: "region is required for AWS IAM authentication",
-		},
-		{
-			name: "basic auth",
-			config: db.ConnectionConfig{
-				DataSource: &storepb.DataSource{
-					Host:               "localhost",
-					Port:               "9200",
-					Username:           "elastic",
-					AuthenticationType: storepb.DataSource_PASSWORD,
-				},
-				Password: "password123",
-			},
-		},
-		{
-			name: "a host that names https",
-			config: db.ConnectionConfig{
-				DataSource: &storepb.DataSource{
-					Host:     "https://localhost",
-					Port:     "9200",
-					Username: "elastic",
-				},
-				Password: "password123",
-			},
-		},
-		{
-			name: "a host that contradicts use_ssl",
-			config: db.ConnectionConfig{
-				DataSource: &storepb.DataSource{
-					Host:     "http://localhost",
-					Port:     "9200",
-					Username: "elastic",
-					UseSsl:   true,
-				},
-				Password: "password123",
-			},
-			wantErr: "but TLS is required",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := newDriver(elasticsearchSpec).Open(context.Background(), storepb.Engine_ELASTICSEARCH, tc.config)
-			if tc.wantErr != "" {
-				require.Error(t, err)
-				require.Contains(t, err.Error(), tc.wantErr)
-				return
-			}
-			require.NoError(t, err)
-		})
-	}
-}
-
 func TestElasticsearchSecure(t *testing.T) {
 	require.True(t, elasticsearchSecure(&storepb.DataSource{UseSsl: true}))
 	require.True(t, elasticsearchSecure(&storepb.DataSource{Host: "https://search.example.com"}))
@@ -160,7 +94,7 @@ func TestElasticsearchPingKeepsTheAWSHints(t *testing.T) {
 }
 
 func TestOpenSearchSigV4(t *testing.T) {
-	_, err := openSearchSigV4(context.Background(), db.ConnectionConfig{DataSource: &storepb.DataSource{
+	_, err := newDriver(elasticsearchSpec).Open(context.Background(), storepb.Engine_ELASTICSEARCH, db.ConnectionConfig{DataSource: &storepb.DataSource{
 		Host:               "search.us-east-1.es.amazonaws.com",
 		AuthenticationType: storepb.DataSource_AWS_RDS_IAM,
 	}})

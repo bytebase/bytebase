@@ -3,7 +3,6 @@ package drivers
 import (
 	"context"
 	"net"
-	"strings"
 	"time"
 
 	odriver "github.com/bytebase/omni/driver"
@@ -32,17 +31,14 @@ func redisConfig(_ context.Context, d *Driver, config db.ConnectionConfig) (odri
 	if cfg.TLS, err = staticTLS(ds); err != nil {
 		return cfg, errors.Wrap(err, "redis: failed to get tls config")
 	}
-	addresses := []string{joinHostPort(ds.GetHost(), ds.GetPort())}
 	switch ds.GetRedisType() {
 	case storepb.DataSource_REDIS_TYPE_UNSPECIFIED, storepb.DataSource_STANDALONE:
+		cfg.Host = hostPort(ds.GetHost(), ds.GetPort())
 	case storepb.DataSource_SENTINEL, storepb.DataSource_CLUSTER:
-		for _, addr := range ds.GetAdditionalAddresses() {
-			addresses = append(addresses, joinHostPort(addr.Host, addr.Port))
-		}
+		cfg.Host = hostList(ds)
 	default:
 		return cfg, errors.Errorf("unsupported redis type %s", ds.GetRedisType().String())
 	}
-	cfg.Host = strings.Join(addresses, ",")
 	if ds.GetRedisType() == storepb.DataSource_SENTINEL {
 		// The data source's login is the sentinels'.
 		cfg.User, cfg.Password = ds.GetMasterUsername(), ds.GetMasterPassword()

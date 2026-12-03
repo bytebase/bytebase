@@ -33,8 +33,7 @@ type Context struct {
 	DBSchema              *metadatapb.DatabaseSchemaMetadata
 	EnablePriorBackup     bool
 	EnableGhost           bool
-	ListDatabaseNamesFunc base.ListDatabaseNamesFunc
-	InstanceID            string
+	ListDatabaseNamesFunc func(context.Context) ([]string, error)
 	IsObjectCaseSensitive bool
 
 	// SQL review rule special fields.

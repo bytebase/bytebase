@@ -3,7 +3,6 @@ package export
 import (
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
@@ -21,31 +20,18 @@ func SQLToWriter(w io.Writer, engine storepb.Engine, statementPrefix string, res
 		return err
 	}
 	for i, row := range result.Rows {
-		if _, err := w.Write([]byte(statementPrefix)); err != nil {
-			return err
-		}
+		literals := make([]string, len(row.Values))
 		for j, value := range row.Values {
-			if j != 0 {
-				if _, err := w.Write([]byte{','}); err != nil {
-					return err
-				}
-			}
-			literal, err := convertValueToBytesInSQL(writer, value)
-			if err != nil {
-				return err
-			}
-			if _, err := w.Write(literal); err != nil {
+			if literals[j], err = sqlLiteral(writer, value); err != nil {
 				return err
 			}
 		}
+		statement := statementPrefix + strings.Join(literals, ",") + ");"
 		if i != len(result.Rows)-1 {
-			if _, err := w.Write([]byte(");\n")); err != nil {
-				return err
-			}
-		} else {
-			if _, err := w.Write([]byte(");")); err != nil {
-				return err
-			}
+			statement += "\n"
+		}
+		if _, err := io.WriteString(w, statement); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -86,46 +72,21 @@ func literalWriter(engine storepb.Engine) (omnianalysis.LiteralWriter, error) {
 	return nil, errors.Errorf("unsupported engine %v for exporting as SQL", engine)
 }
 
-func convertValueToBytesInSQL(writer omnianalysis.LiteralWriter, value *v1pb.RowValue) ([]byte, error) {
-	if value == nil || value.Kind == nil {
-		return []byte(""), nil
+func sqlLiteral(writer omnianalysis.LiteralWriter, value *v1pb.RowValue) (string, error) {
+	if text, quoted, ok := scalarText(value); ok {
+		if quoted {
+			return writer.StringLiteral(text)
+		}
+		return text, nil
 	}
-	switch value.Kind.(type) {
-	case *v1pb.RowValue_StringValue:
-		return stringLiteral(writer, value.GetStringValue())
-	case *v1pb.RowValue_Int32Value:
-		return []byte(strconv.FormatInt(int64(value.GetInt32Value()), 10)), nil
-	case *v1pb.RowValue_Int64Value:
-		return []byte(strconv.FormatInt(value.GetInt64Value(), 10)), nil
-	case *v1pb.RowValue_Uint32Value:
-		return []byte(strconv.FormatUint(uint64(value.GetUint32Value()), 10)), nil
-	case *v1pb.RowValue_Uint64Value:
-		return []byte(strconv.FormatUint(value.GetUint64Value(), 10)), nil
-	case *v1pb.RowValue_FloatValue:
-		return []byte(strconv.FormatFloat(float64(value.GetFloatValue()), 'f', -1, 32)), nil
-	case *v1pb.RowValue_DoubleValue:
-		return []byte(strconv.FormatFloat(value.GetDoubleValue(), 'f', -1, 64)), nil
-	case *v1pb.RowValue_BoolValue:
-		return []byte(strconv.FormatBool(value.GetBoolValue())), nil
+	switch kind := value.GetKind().(type) {
 	case *v1pb.RowValue_BytesValue:
-		return []byte(writer.BytesLiteral(value.GetBytesValue())), nil
+		return writer.BytesLiteral(kind.BytesValue), nil
 	case *v1pb.RowValue_NullValue:
-		return []byte("NULL"), nil
-	case *v1pb.RowValue_TimestampValue:
-		return stringLiteral(writer, formatTimestamp(value.GetTimestampValue()))
-	case *v1pb.RowValue_TimestampTzValue:
-		return stringLiteral(writer, formatTimestampTz(value.GetTimestampTzValue()))
+		return "NULL", nil
 	case *v1pb.RowValue_ValueValue:
-		return convertValueValueToBytes(value.GetValueValue()), nil
+		return structText(kind.ValueValue), nil
 	default:
-		return []byte(""), nil
+		return "", nil
 	}
-}
-
-func stringLiteral(writer omnianalysis.LiteralWriter, s string) ([]byte, error) {
-	literal, err := writer.StringLiteral(s)
-	if err != nil {
-		return nil, err
-	}
-	return []byte(literal), nil
 }

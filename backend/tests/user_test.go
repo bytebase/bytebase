@@ -465,19 +465,7 @@ func TestUpdateUserEmail(t *testing.T) {
 	}))
 	a.NoError(err)
 
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("email-update"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "email-update",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
+	instance := createPgInstance(ctx, t, ctl, "instance")
 
 	// 2. Login as user and create resources
 	loginResp, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
@@ -522,7 +510,7 @@ func TestUpdateUserEmail(t *testing.T) {
 			Id: uuid.NewString(),
 			Config: &v1pb.Plan_Spec_CreateDatabaseConfig{
 				CreateDatabaseConfig: &v1pb.Plan_CreateDatabaseConfig{
-					Target:   instanceResp.Msg.Name,
+					Target:   instance.Name,
 					Database: "email_update_test",
 				},
 			},

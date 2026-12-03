@@ -239,8 +239,7 @@ func configureClientCertificates(ds *storepb.DataSource, cfg *tls.Config) error 
 	return nil
 }
 
-// rdsCertBundleURL is a variable so tests can point it at a local server.
-var rdsCertBundleURL = "https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem"
+const rdsCertBundleURL = "https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem"
 
 // rdsCertFetchTimeout bounds the download so a stalled fetch cannot hold a
 // connection attempt open indefinitely.

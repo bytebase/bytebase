@@ -50,22 +50,9 @@ func TestSQLQueryDataSourceResolution(t *testing.T) {
 	instance := instanceResp.Msg
 
 	const databaseName = "QueryDataSourceResolution"
-	err = ctl.createDatabase(ctx, ctl.project, instance, nil, databaseName, "postgres")
-	a.NoError(err)
+	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, databaseName)
 
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
-	a.NoError(err)
-	database := databaseResp.Msg
-
-	setupSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte(`CREATE TABLE books(id INT PRIMARY KEY, name VARCHAR(64)); INSERT INTO books VALUES (1, 'Bytebase');`)},
-	}))
-	a.NoError(err)
-	err = ctl.changeDatabase(ctx, ctl.project, database, setupSheetResp.Msg, false)
-	a.NoError(err)
+	ctl.changeDatabase(ctx, t, ctl.project, database, `CREATE TABLE books(id INT PRIMARY KEY, name VARCHAR(64)); INSERT INTO books VALUES (1, 'Bytebase');`)
 
 	grantDB, err := sql.Open("pgx", fmt.Sprintf("postgresql://postgres:root-password@%s:%s/%s?sslmode=disable", pgContainer.GetHost(), pgContainer.GetPort(), databaseName))
 	a.NoError(err)

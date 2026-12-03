@@ -29,7 +29,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/mailer"
 	"github.com/bytebase/bytebase/backend/plugin/webhook/dingtalk"
 	"github.com/bytebase/bytebase/backend/plugin/webhook/feishu"
-	"github.com/bytebase/bytebase/backend/plugin/webhook/lark"
 	"github.com/bytebase/bytebase/backend/plugin/webhook/slack"
 	"github.com/bytebase/bytebase/backend/plugin/webhook/teams"
 	"github.com/bytebase/bytebase/backend/plugin/webhook/wecom"
@@ -908,11 +907,11 @@ func validateIMSetting(ctx context.Context, setting *storepb.AppIMSetting_IMSett
 	case storepb.WebhookType_SLACK:
 		err = slack.ValidateToken(ctx, setting.GetSlack().GetToken())
 	case storepb.WebhookType_FEISHU:
-		err = feishu.Validate(ctx, setting.GetFeishu().GetAppId(), setting.GetFeishu().GetAppSecret(), user.Email)
+		err = feishu.Feishu.Validate(ctx, setting.GetFeishu().GetAppId(), setting.GetFeishu().GetAppSecret(), user.Email)
 	case storepb.WebhookType_WECOM:
 		err = wecom.Validate(ctx, setting.GetWecom().GetCorpId(), setting.GetWecom().GetAgentId(), setting.GetWecom().GetSecret())
 	case storepb.WebhookType_LARK:
-		err = lark.Validate(ctx, setting.GetLark().GetAppId(), setting.GetLark().GetAppSecret(), user.Email)
+		err = feishu.Lark.Validate(ctx, setting.GetLark().GetAppId(), setting.GetLark().GetAppSecret(), user.Email)
 	case storepb.WebhookType_DINGTALK:
 		err = dingtalk.Validate(ctx, setting.GetDingtalk().GetClientId(), setting.GetDingtalk().GetClientSecret(), setting.GetDingtalk().GetRobotCode(), user.Phone)
 	case storepb.WebhookType_TEAMS:

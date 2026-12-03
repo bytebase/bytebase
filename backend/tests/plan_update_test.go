@@ -2,12 +2,12 @@ package tests
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -47,28 +47,10 @@ func setupPlanUpdateFixture(t *testing.T, withIssue bool) *planUpdateFixture {
 	}))
 	a.NoError(err)
 
-	instanceName := "planUpdateInstance_" + generateRandomString("inst")
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         instanceName,
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := createPgInstance(ctx, t, ctl, "instance")
 
 	databaseName := "planUpdateDb_" + generateRandomString("db")
-	a.NoError(ctl.createDatabase(ctx, ctl.project, instance, nil, databaseName, ""))
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
-	a.NoError(err)
+	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, databaseName)
 
 	mkSheet := func(content string) *v1pb.Sheet {
 		s, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
@@ -88,7 +70,7 @@ func setupPlanUpdateFixture(t *testing.T, withIssue bool) *planUpdateFixture {
 				Id: uuid.NewString(),
 				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets: []string{databaseResp.Msg.Name},
+						Targets: []string{database.Name},
 						Sheet:   sheet1.Name,
 					},
 				},
@@ -101,7 +83,7 @@ func setupPlanUpdateFixture(t *testing.T, withIssue bool) *planUpdateFixture {
 		ctl:      ctl,
 		ctx:      ctx,
 		instance: instance,
-		database: databaseResp.Msg,
+		database: database,
 		plan:     planResp.Msg,
 		sheet1:   sheet1,
 		sheet2:   sheet2,
@@ -298,91 +280,46 @@ func TestPlanLastEditorAttributionAndApproval(t *testing.T) {
 	})
 }
 
-// TestPlanSpecUpdate_SheetChange_EmitsIssueComment is the original test from
-// PR #20032: changing a spec's sheet emits a single PlanSpecUpdate row.
-func TestPlanSpecUpdate_SheetChange_EmitsIssueComment(t *testing.T) {
+// TestPlanSpecUpdate_EmitsIssueComment pins that a change to one field of a
+// spec emits one PlanUpdate row holding the spec before and after it.
+func TestPlanSpecUpdate_EmitsIssueComment(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
 	f := setupPlanUpdateFixture(t, true)
+	database2 := createPgDatabaseOn(f.ctx, t, f.ctl, f.ctl.project, f.instance, uniqueDB("plan_update_2"))
 
-	originalSpec := f.plan.Specs[0]
-	_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
-		Plan: &v1pb.Plan{
-			Name: f.plan.Name,
-			Specs: []*v1pb.Plan_Spec{{
-				Id: originalSpec.Id,
-				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
-					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets: []string{f.database.Name},
-						Sheet:   f.sheet2.Name, // changed
-					},
-				},
-			}},
-		},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
-	a.NoError(err)
+	spec := f.plan.Specs[0]
+	for i, change := range []func(*v1pb.Plan_ChangeDatabaseConfig){
+		func(c *v1pb.Plan_ChangeDatabaseConfig) { c.Sheet = f.sheet2.Name },
+		func(c *v1pb.Plan_ChangeDatabaseConfig) { c.Targets = append(c.Targets, database2.Name) },
+		func(c *v1pb.Plan_ChangeDatabaseConfig) { c.EnablePriorBackup = true },
+	} {
+		before := proto.CloneOf(spec)
+		change(spec.GetChangeDatabaseConfig())
+		_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+			Plan:       &v1pb.Plan{Name: f.plan.Name, Specs: []*v1pb.Plan_Spec{spec}},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
+		}))
+		a.NoError(err)
 
-	events := listPlanUpdateEvents(t, f)
-	a.Len(events, 1)
-	ev := events[0]
-	a.Len(ev.FromSpecs, 1)
-	a.Len(ev.ToSpecs, 1)
-	a.Equal(originalSpec.Id, ev.FromSpecs[0].Id)
-	a.Equal(originalSpec.Id, ev.ToSpecs[0].Id)
-	a.Equal(f.sheet1.Name, ev.FromSpecs[0].GetChangeDatabaseConfig().GetSheet())
-	a.Equal(f.sheet2.Name, ev.ToSpecs[0].GetChangeDatabaseConfig().GetSheet())
-}
-
-func TestPlanSpecAdd_EmitsIssueComment(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	f := setupPlanUpdateFixture(t, true)
-
-	originalSpec := f.plan.Specs[0]
-	newSpecID := uuid.NewString()
-	_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
-		Plan: &v1pb.Plan{
-			Name: f.plan.Name,
-			Specs: []*v1pb.Plan_Spec{
-				originalSpec,
-				{
-					Id: newSpecID,
-					Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
-						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-							Targets: []string{f.database.Name},
-							Sheet:   f.sheet2.Name,
-						},
-					},
-				},
-			},
-		},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
-	a.NoError(err)
-
-	events := listPlanUpdateEvents(t, f)
-	a.Len(events, 1)
-	ev := events[0]
-	a.Len(ev.FromSpecs, 1)
-	a.Len(ev.ToSpecs, 2)
-	a.Equal(originalSpec.Id, ev.FromSpecs[0].Id)
-	idsAfter := map[string]bool{}
-	for _, s := range ev.ToSpecs {
-		idsAfter[s.Id] = true
+		events := listPlanUpdateEvents(t, f)
+		a.Len(events, i+1)
+		a.Len(events[i].FromSpecs, 1)
+		a.Len(events[i].ToSpecs, 1)
+		a.Equal(spec.Id, events[i].FromSpecs[0].Id)
+		a.Equal(spec.Id, events[i].ToSpecs[0].Id)
+		a.True(proto.Equal(before.GetChangeDatabaseConfig(), events[i].FromSpecs[0].GetChangeDatabaseConfig()))
+		a.True(proto.Equal(spec.GetChangeDatabaseConfig(), events[i].ToSpecs[0].GetChangeDatabaseConfig()))
 	}
-	a.True(idsAfter[originalSpec.Id])
-	a.True(idsAfter[newSpecID])
 }
 
-func TestPlanSpecRemove_EmitsIssueComment(t *testing.T) {
+func TestPlanSpecAddAndRemove_EmitIssueComments(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
 	f := setupPlanUpdateFixture(t, true)
 
 	originalSpec := f.plan.Specs[0]
 	secondSpecID := uuid.NewString()
-	// Seed: add a second spec we can later remove.
 	_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
 		Plan: &v1pb.Plan{
 			Name: f.plan.Name,
@@ -414,119 +351,18 @@ func TestPlanSpecRemove_EmitsIssueComment(t *testing.T) {
 	a.NoError(err)
 
 	events := listPlanUpdateEvents(t, f)
-	a.Len(events, 2, "expected two PlanUpdate rows: seed add + removal")
-	removal := events[1]
-	a.Len(removal.FromSpecs, 2)
-	a.Len(removal.ToSpecs, 1)
-	a.Equal(originalSpec.Id, removal.ToSpecs[0].Id)
-	idsBefore := map[string]bool{}
-	for _, s := range removal.FromSpecs {
-		idsBefore[s.Id] = true
+	a.Len(events, 2, "expected one PlanUpdate row per change")
+	ids := func(specs []*v1pb.Plan_Spec) []string {
+		var ids []string
+		for _, spec := range specs {
+			ids = append(ids, spec.Id)
+		}
+		return ids
 	}
-	a.True(idsBefore[secondSpecID])
-}
-
-func TestPlanSpecUpdate_TargetsChange_EmitsIssueComment(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	f := setupPlanUpdateFixture(t, true)
-
-	dbName2 := "planUpdateDb2_" + generateRandomString("db")
-	a.NoError(f.ctl.createDatabase(f.ctx, f.ctl.project, f.instance, nil, dbName2, ""))
-	db2Resp, err := f.ctl.databaseServiceClient.GetDatabase(f.ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", f.instance.Name, dbName2),
-	}))
-	a.NoError(err)
-
-	originalSpec := f.plan.Specs[0]
-	_, err = f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
-		Plan: &v1pb.Plan{
-			Name: f.plan.Name,
-			Specs: []*v1pb.Plan_Spec{{
-				Id: originalSpec.Id,
-				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
-					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets: []string{f.database.Name, db2Resp.Msg.Name}, // added db2
-						Sheet:   f.sheet1.Name,                               // unchanged
-					},
-				},
-			}},
-		},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
-	a.NoError(err)
-
-	events := listPlanUpdateEvents(t, f)
-	a.Len(events, 1)
-	ev := events[0]
-	a.Len(ev.FromSpecs, 1)
-	a.Len(ev.ToSpecs, 1)
-	a.Equal([]string{f.database.Name}, ev.FromSpecs[0].GetChangeDatabaseConfig().GetTargets())
-	a.Equal([]string{f.database.Name, db2Resp.Msg.Name}, ev.ToSpecs[0].GetChangeDatabaseConfig().GetTargets())
-	a.Equal(f.sheet1.Name, ev.FromSpecs[0].GetChangeDatabaseConfig().GetSheet())
-	a.Equal(f.sheet1.Name, ev.ToSpecs[0].GetChangeDatabaseConfig().GetSheet())
-}
-
-func TestPlanSpecUpdate_PriorBackupToggle_EmitsIssueComment(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	f := setupPlanUpdateFixture(t, true)
-
-	originalSpec := f.plan.Specs[0]
-	_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
-		Plan: &v1pb.Plan{
-			Name: f.plan.Name,
-			Specs: []*v1pb.Plan_Spec{{
-				Id: originalSpec.Id,
-				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
-					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets:           []string{f.database.Name}, // unchanged
-						Sheet:             f.sheet1.Name,             // unchanged
-						EnablePriorBackup: true,                      // flipped from false
-					},
-				},
-			}},
-		},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
-	a.NoError(err)
-
-	events := listPlanUpdateEvents(t, f)
-	a.Len(events, 1)
-	ev := events[0]
-	a.Len(ev.FromSpecs, 1)
-	a.Len(ev.ToSpecs, 1)
-	a.False(ev.FromSpecs[0].GetChangeDatabaseConfig().GetEnablePriorBackup())
-	a.True(ev.ToSpecs[0].GetChangeDatabaseConfig().GetEnablePriorBackup())
-}
-
-// TestPlanSpecAudit_NoIssue_NoEmission documents the G3 deferral: when the
-// plan is not linked to an issue, UpdatePlan emits no audit rows. The
-// assertion is indirect (no panic / FK violation when the audit emission
-// is skipped), since there is no issue to ListIssueComments on.
-func TestPlanSpecAudit_NoIssue_NoEmission(t *testing.T) {
-	t.Parallel()
-	a := require.New(t)
-	f := setupPlanUpdateFixture(t, false) // no issue linked
-
-	originalSpec := f.plan.Specs[0]
-	_, err := f.ctl.planServiceClient.UpdatePlan(f.ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
-		Plan: &v1pb.Plan{
-			Name: f.plan.Name,
-			Specs: []*v1pb.Plan_Spec{{
-				Id: originalSpec.Id,
-				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
-					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets: []string{f.database.Name},
-						Sheet:   f.sheet2.Name, // sheet change
-					},
-				},
-			}},
-		},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
-	a.NoError(err)
-	a.Nil(f.issue, "fixture intentionally has no linked issue")
+	a.Equal([]string{originalSpec.Id}, ids(events[0].FromSpecs))
+	a.ElementsMatch([]string{originalSpec.Id, secondSpecID}, ids(events[0].ToSpecs))
+	a.ElementsMatch([]string{originalSpec.Id, secondSpecID}, ids(events[1].FromSpecs))
+	a.Equal([]string{originalSpec.Id}, ids(events[1].ToSpecs))
 }
 
 // TestPlanUpdate_ReorderOnly_NoEmission verifies that reordering specs

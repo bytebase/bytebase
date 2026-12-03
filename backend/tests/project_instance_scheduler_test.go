@@ -32,18 +32,14 @@ func TestProjectInstancePlanCheckSchedulingFollowsProjectLifecycle(t *testing.T)
 	_, err = ctl.databaseServiceClient.SyncDatabase(ctx, connect.NewRequest(&v1pb.SyncDatabaseRequest{Name: databaseName}))
 	a.NoError(err)
 
-	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte("SELECT 1;")},
-	}))
-	a.NoError(err)
+	sheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("SELECT 1;"))
 	plan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{Specs: []*v1pb.Plan_Spec{{
 			Id: uuid.NewString(),
 			Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 				Targets: []string{databaseName},
-				Sheet:   sheet.Msg.Name,
+				Sheet:   sheet,
 			}},
 		}}},
 	}))

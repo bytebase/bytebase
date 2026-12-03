@@ -1,8 +1,10 @@
 package model
 
 import (
+	"fmt"
 	"testing"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 
@@ -10,57 +12,53 @@ import (
 )
 
 func TestCountAffectedTableRows(t *testing.T) {
-	type change struct {
-		database, schema, table string
-		affected                bool
+	change := func(database, table string, affected bool) omnianalysis.ChangedResource {
+		return omnianalysis.ChangedResource{Database: database, Schema: "public", Table: table, AffectsData: affected}
 	}
 	for _, tc := range []struct {
 		name    string
 		engine  storepb.Engine
-		changes []change
+		changes []omnianalysis.ChangedResource
 		want    int64
 	}{
 		{
 			name:    "reviewed_database_table",
 			engine:  storepb.Engine_POSTGRES,
-			changes: []change{{"db", "public", "t", true}},
+			changes: []omnianalysis.ChangedResource{change("db", "t", true)},
 			want:    1_000_000,
 		},
 		{
 			name:    "same_named_table_in_another_database",
 			engine:  storepb.Engine_POSTGRES,
-			changes: []change{{"other_db", "public", "t", true}},
+			changes: []omnianalysis.ChangedResource{change("other_db", "t", true)},
 			want:    0,
 		},
 		{
 			name:    "table_changed_without_ddl",
 			engine:  storepb.Engine_POSTGRES,
-			changes: []change{{"db", "public", "t", false}},
+			changes: []omnianalysis.ChangedResource{change("db", "t", false)},
 			want:    0,
 		},
 		{
 			name: "partitions_count_their_table_once",
 			// The metadata has no per-partition row counts.
 			engine: storepb.Engine_POSTGRES,
-			changes: []change{
-				{"db", "public", "events", true},
-				{"db", "public", "events_2020", true},
-				{"db", "public", "events_2021", true},
+			changes: []omnianalysis.ChangedResource{
+				change("db", "events", true),
+				change("db", "events_2020", true),
+				change("db", "events_2021", true),
 			},
 			want: 50_000_000,
 		},
 		{
 			name:    "case_insensitive_database_name",
 			engine:  storepb.Engine_MYSQL,
-			changes: []change{{"DB", "public", "t", true}},
+			changes: []omnianalysis.ChangedResource{change("DB", "t", true)},
 			want:    1_000_000,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			changedResources := NewChangedResources(newChangedResourcesTestMetadata(tc.engine))
-			for _, c := range tc.changes {
-				changedResources.AddTable(c.database, c.schema, &storepb.ChangedResourceTable{Name: c.table}, c.affected)
-			}
+			changedResources := NewChangedResources(newChangedResourcesTestMetadata(tc.engine), tc.changes...)
 			require.Equal(t, tc.want, changedResources.CountAffectedTableRows())
 		})
 	}
@@ -88,27 +86,32 @@ func TestCountAffectedTableRowsMSSQLDatabaseNameCase(t *testing.T) {
 				}},
 			}, nil, nil, storepb.Engine_MSSQL, false)
 			metadata.SetDatabaseNameCaseSensitive(tc.serverDatabaseNamesCaseSensitive)
-			changedResources := NewChangedResources(metadata)
-			changedResources.AddTable("DB", "dbo", &storepb.ChangedResourceTable{Name: "t"}, true)
+			changedResources := NewChangedResources(metadata, omnianalysis.ChangedResource{Database: "DB", Schema: "dbo", Table: "t", AffectsData: true})
 			require.Equal(t, tc.want, changedResources.CountAffectedTableRows())
 		})
 	}
 }
 
-func TestBuildTableRows(t *testing.T) {
-	changedResources := NewChangedResources(newChangedResourcesTestMetadata(storepb.Engine_POSTGRES))
-	changedResources.AddTable("db", "public", &storepb.ChangedResourceTable{Name: "t"}, false)
-	changedResources.AddTable("other_db", "public", &storepb.ChangedResourceTable{Name: "t"}, false)
-
-	tableRows := map[string]int64{}
+func TestBuildChangedResources(t *testing.T) {
+	changedResources := NewChangedResources(newChangedResourcesTestMetadata(storepb.Engine_POSTGRES),
+		omnianalysis.ChangedResource{Database: "other_db", Schema: "public", Table: "t"},
+		omnianalysis.ChangedResource{Database: "db", Schema: "public", Table: "t"},
+		omnianalysis.ChangedResource{Database: "db", Schema: "public", Table: "events"},
+		omnianalysis.ChangedResource{Database: "db", Schema: "app", Table: "t"},
+		omnianalysis.ChangedResource{Database: "db", Schema: "public", Table: "t", AffectsData: true},
+		omnianalysis.ChangedResource{Database: "view_db", DatabaseOnly: true},
+		omnianalysis.ChangedResource{Database: "view_db", DatabaseOnly: true},
+	)
+	var got []string
 	for _, database := range changedResources.Build().GetDatabases() {
 		for _, schema := range database.GetSchemas() {
 			for _, table := range schema.GetTables() {
-				tableRows[database.GetName()+"."+table.GetName()] = table.GetTableRows()
+				got = append(got, fmt.Sprintf("%s.%s.%s %d", database.GetName(), schema.GetName(), table.GetName(), table.GetTableRows()))
 			}
 		}
 	}
-	require.Equal(t, map[string]int64{"db.t": 1_000_000, "other_db.t": 0}, tableRows)
+	require.Equal(t, []string{"db.app.t 0", "db.public.events 50000000", "db.public.t 1000000", "other_db.public.t 0"}, got)
+	require.Equal(t, []string{"view_db"}, changedResources.GetDatabaseOnlyTargets())
 }
 
 // newChangedResourcesTestMetadata is the reviewed database "db". MySQL metadata is built

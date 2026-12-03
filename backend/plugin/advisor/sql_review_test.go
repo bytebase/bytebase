@@ -80,5 +80,9 @@ func TestBuiltinRules(t *testing.T) {
 			got = append(got, rule.Type)
 		}
 		require.ElementsMatch(t, offered[engine], got[1:], engine)
+
+		// Review is offered for exactly the engines with rules, and a plan check skips it without the second list.
+		require.Equal(t, len(advisors[engine]) > 0, common.EngineSupportSQLReview(engine), engine)
+		require.True(t, len(advisors[engine]) == 0 || common.EngineSupportStatementAdvise(engine), engine)
 	}
 }

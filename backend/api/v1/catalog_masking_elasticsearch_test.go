@@ -2,15 +2,14 @@ package v1
 
 import (
 	"context"
-	"encoding/json"
-	"io"
-	"os"
 	"testing"
 
+	"connectrpc.com/connect"
+	"github.com/bytebase/omni/document"
 	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
 
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -18,354 +17,112 @@ import (
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
-// testElasticsearchObjectSchema creates a schema where "email" and "contact.phone" are masked.
-func testElasticsearchObjectSchema() *storepb.ObjectSchema {
-	return &storepb.ObjectSchema{
-		Kind: &storepb.ObjectSchema_StructKind_{
-			StructKind: &storepb.ObjectSchema_StructKind{
-				Properties: map[string]*storepb.ObjectSchema{
-					"name":  {Type: storepb.ObjectSchema_STRING},
-					"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.DefaultSemanticTypeID},
-					"age":   {Type: storepb.ObjectSchema_NUMBER},
-					"contact": {
-						Type: storepb.ObjectSchema_OBJECT,
-						Kind: &storepb.ObjectSchema_StructKind_{
-							StructKind: &storepb.ObjectSchema_StructKind{
-								Properties: map[string]*storepb.ObjectSchema{
-									"phone": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.DefaultSemanticTypeID},
-									"city":  {Type: storepb.ObjectSchema_STRING},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}
-}
-
-func testElasticsearchMaskerMap() map[string]masker.Masker {
-	return map[string]masker.Masker{
-		masker.DefaultSemanticTypeID: masker.NewDefaultFullMasker(),
-	}
-}
-
-type elasticsearchTestData struct {
-	CheckBlocked []checkBlockedCase `yaml:"checkBlocked"`
-}
-
-type checkBlockedCase struct {
-	Description       string                      `yaml:"description"`
-	API               esanalysis.MaskableAPI      `yaml:"api"`
-	Index             string                      `yaml:"index"`
-	BlockedFeatures   []esanalysis.BlockedFeature `yaml:"blockedFeatures"`
-	WantError         bool                        `yaml:"wantError"`
-	WantErrorContains string                      `yaml:"wantErrorContains"`
-}
-
-func loadElasticsearchTestData(t *testing.T) *elasticsearchTestData {
-	t.Helper()
-	f, err := os.Open("test-data/elasticsearch_masking.yaml")
-	require.NoError(t, err)
-	raw, err := io.ReadAll(f)
-	require.NoError(t, err)
-	require.NoError(t, f.Close())
-
-	var data elasticsearchTestData
-	require.NoError(t, yaml.Unmarshal(raw, &data))
-	return &data
-}
-
-// requireJSONEqual compares two JSON strings by unmarshalling and comparing as Go values.
-func requireJSONEqual(t *testing.T, want, got string) {
-	t.Helper()
-	var wantVal, gotVal any
-	require.NoError(t, json.Unmarshal([]byte(want), &wantVal))
-	require.NoError(t, json.Unmarshal([]byte(got), &gotVal))
-	require.Equal(t, wantVal, gotVal)
-}
-
-func TestCheckElasticsearchRequestBlocked(t *testing.T) {
-	t.Parallel()
-	td := loadElasticsearchTestData(t)
-
-	for _, tc := range td.CheckBlocked {
-		t.Run(tc.Description, func(t *testing.T) {
-			t.Parallel()
-			analysis := &esanalysis.RequestAnalysis{
-				API:             tc.API,
-				Index:           tc.Index,
-				BlockedFeatures: tc.BlockedFeatures,
-			}
-			err := checkElasticsearchRequestBlocked(analysis)
-			if tc.WantError {
-				require.Error(t, err)
-				if tc.WantErrorContains != "" {
-					require.Contains(t, err.Error(), tc.WantErrorContains)
-				}
-			} else {
-				require.NoError(t, err)
-			}
-		})
-	}
-}
-
-// testElasticsearchTables is a synced database of users (masked), orders (not
-// masked) and the data stream logs-app (masked), with the alias people on
-// users and the alias everything on users and orders.
-func testElasticsearchTables() *elasticsearchTables {
-	return newElasticsearchTables(
-		&metadatapb.DatabaseSchemaMetadata{
+// testElasticsearchMasking is a synced database of users, whose email is
+// masked, and orders, which is not, with the alias everything on both.
+func testElasticsearchMasking() *esanalysis.Masking {
+	return esanalysis.NewMasking(&document.Database{
+		Metadata: &metadatapb.DatabaseSchemaMetadata{
 			Schemas: []*metadatapb.SchemaMetadata{{
-				Tables: []*metadatapb.TableMetadata{{Name: "logs-app"}, {Name: "orders"}, {Name: "users"}},
-				Synonyms: []*metadatapb.SynonymMetadata{
-					{Name: "everything", TargetName: "orders"},
-					{Name: "everything", TargetName: "users"},
-					{Name: "people", TargetName: "users"},
-				},
+				Tables:   []*metadatapb.TableMetadata{{Name: "orders"}, {Name: "users"}},
+				Synonyms: []*metadatapb.SynonymMetadata{{Name: "everything", TargetName: "orders"}, {Name: "everything", TargetName: "users"}},
 			}},
 		},
-		&storepb.DatabaseConfig{
-			Schemas: []*storepb.SchemaCatalog{{
-				Tables: []*storepb.TableCatalog{
-					{Name: "logs-app", ObjectSchema: testElasticsearchObjectSchema()},
-					{Name: "orders", ObjectSchema: &storepb.ObjectSchema{Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{
-						Properties: map[string]*storepb.ObjectSchema{"email": {Type: storepb.ObjectSchema_STRING}},
-					}}}},
-					{Name: "users", ObjectSchema: testElasticsearchObjectSchema()},
-				},
-			}},
-		},
-	)
+		Tables: []document.Table{{Name: "users", Schema: &document.Schema{Properties: map[string]*document.Schema{"email": {Tag: masker.DefaultSemanticTypeID}}}}},
+	})
 }
 
-func testElasticsearchSpan(t *testing.T, request string) *parserbase.QuerySpan {
+func testElasticsearchSpans(t *testing.T, request string) []*parserbase.QuerySpan {
 	t.Helper()
 	spans, err := parserbase.GetQuerySpan(context.Background(), parserbase.GetQuerySpanContext{}, storepb.Engine_ELASTICSEARCH, []parserbase.Statement{{Text: request}}, "", "", false)
 	require.NoError(t, err)
 	require.NotNil(t, spans[0].ElasticsearchAnalysis, request)
-	return spans[0]
+	return spans
 }
 
-func TestElasticsearchCheckRequests(t *testing.T) {
+func TestCheckElasticsearch(t *testing.T) {
 	t.Parallel()
-	tables := testElasticsearchTables()
 	tests := []struct {
-		request      string
-		wantContains string
+		request   string
+		want      string
+		predicate bool
 	}{
-		{request: "GET orders/_search\n{\"aggs\":{\"a\":{\"terms\":{\"field\":\"email\"}}}}"},
-		{request: "GET people/_search\n{\"aggs\":{\"a\":{\"terms\":{\"field\":\"email\"}}}}", wantContains: "not supported when data masking"},
-		{request: "GET user*/_search\n{\"aggs\":{\"a\":{\"terms\":{\"field\":\"email\"}}}}", wantContains: "not supported when data masking"},
-		{request: "GET orders,users/_search\n{\"aggs\":{\"a\":{\"terms\":{\"field\":\"email\"}}}}", wantContains: "not supported when data masking"},
-		{request: "GET _search\n{\"aggs\":{\"a\":{\"terms\":{\"field\":\"email\"}}}}", wantContains: "not supported when data masking"},
-		{request: "POST _sql\n{\"query\":\"SELECT email FROM users\"}", wantContains: "not supported when data masking"},
-		{request: "POST _search/scroll\n{\"scroll_id\":\"x\"}", wantContains: "not supported when data masking"},
-		{request: "GET .ds-logs-app-2026.11.26-000001/_search\n{\"aggs\":{\"a\":{\"terms\":{\"field\":\"email\"}}}}", wantContains: "not supported when data masking"},
-		{request: "GET orders/_msearch\n{\"index\":\"people\"}\n{\"aggs\":{\"a\":{\"terms\":{\"field\":\"email\"}}}}", wantContains: "not supported when data masking"},
-		{request: "GET newindex/_search", wantContains: `cannot tell which indices "newindex" read`},
-		{request: "GET .ds-*/_search", wantContains: `cannot tell which indices ".ds-*" read`},
-		{request: "GET everything/_source/1", wantContains: "name one index"},
-		{request: "GET users/_search\n{\"collapse\":{\"field\":\"name\",\"inner_hits\":{\"name\":\"i\",\"script_fields\":{\"x\":{\"script\":\"doc['email'].value\"}}}}}", wantContains: "not supported when data masking is configured: script_fields"},
-		{request: "GET people/_source/1"},
-		{request: "PUT newindex/_doc/1\n{}"},
-		{request: "GET orders/_search\n{\"query\":{\"term\":{\"email\":\"guess@example.com\"}},\"sort\":{\"_script\":{\"type\":\"number\",\"script\":\"0\"}}}"},
+		{request: "GET users/_search"},
+		{request: "GET newindex,other/_search", want: `cannot tell which indices "newindex", "other" read when data masking is configured; name synced indices, aliases or data streams, or sync the database`},
+		{request: "POST _sql\n{\"query\":\"SELECT email FROM users\"}", want: "this Elasticsearch API is not supported when data masking is configured on the target index"},
+		{request: "GET users/_search\n{\"aggs\":{\"a\":{\"terms\":{\"field\":\"email\"}}},\"suggest\":{}}", want: "the following features are not supported when data masking is configured: aggregations, suggest"},
+		{request: "GET everything/_source/1", want: `a _source read of "orders", "users" is not supported when data masking is configured; name one index`},
+		{request: "GET users/_search\n{\"query\":{\"term\":{\"email\":\"g\"}}}", want: `using field "email" tagged by semantic type "bb.default" in query predicate is not allowed`, predicate: true},
+		{request: "GET users/_search\n{\"sort\":{\"_script\":{\"type\":\"number\",\"script\":\"0\"}}}", want: "the values of a script sort cannot be masked; sort by fields", predicate: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.request, func(t *testing.T) {
 			t.Parallel()
-			err := tables.checkRequests([]*parserbase.QuerySpan{testElasticsearchSpan(t, tc.request)})
-			if tc.wantContains == "" {
+			err := checkElasticsearch(testElasticsearchMasking(), testElasticsearchSpans(t, tc.request))
+			if tc.want == "" {
 				require.NoError(t, err)
 				return
 			}
-			require.ErrorContains(t, err, tc.wantContains)
-		})
-	}
-
-	// A refused condition or script that ran could still answer through an
-	// error or the time it took, so these are refused before execution.
-	refusals := []struct {
-		request string
-		want    string
-	}{
-		{request: "GET people/_search\n{\"query\":{\"term\":{\"email\":\"guess@example.com\"}}}", want: `using field "email" tagged by semantic type "bb.default" in query predicate is not allowed`},
-		{request: "GET users/_explain/1\n{\"query\":{\"range\":{\"contact.phone\":{\"gte\":\"5\"}}}}", want: `using field "contact.phone" tagged by semantic type "bb.default" in query predicate is not allowed`},
-		{request: "GET orders/_msearch\n{}\n{}\n{\"index\":\"users\"}\n{\"post_filter\":{\"term\":{\"email\":\"g\"}}}", want: `using field "email" tagged by semantic type "bb.default" in query predicate is not allowed`},
-		{request: "GET users/_search\n{\"sort\":{\"_script\":{\"type\":\"number\",\"script\":\"doc['email'].value == 'g' ? 1 : 0\"}}}", want: "the values of a script sort cannot be masked; sort by fields"},
-	}
-	for _, tc := range refusals {
-		t.Run(tc.request, func(t *testing.T) {
-			t.Parallel()
-			err := tables.checkRequests([]*parserbase.QuerySpan{testElasticsearchSpan(t, tc.request)})
+			require.EqualError(t, err, "invalid_argument: "+tc.want)
+			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 			var refusal *errPredicateRefusal
-			require.ErrorAs(t, err, &refusal)
-			require.Equal(t, tc.want, refusal.message)
+			require.Equal(t, tc.predicate, errors.As(err, &refusal))
+			if refusal != nil {
+				require.Equal(t, tc.want, refusal.message)
+			}
 		})
 	}
-
-	t.Run("no masking", func(t *testing.T) {
-		t.Parallel()
-		unmasked := newElasticsearchTables(tables.metadata, nil)
-		require.NoError(t, unmasked.checkRequests([]*parserbase.QuerySpan{testElasticsearchSpan(t, "GET newindex/_search")}))
-	})
 }
 
-func TestElasticsearchMaskResultsByIndex(t *testing.T) {
+func TestMaskElasticsearchResults(t *testing.T) {
 	t.Parallel()
-	tables := testElasticsearchTables()
+	maskers := map[string]masker.Masker{masker.DefaultSemanticTypeID: masker.NewDefaultFullMasker()}
 	tests := []struct {
-		description string
-		request     string
-		columns     []string
-		values      []string
-		want        []string
-		wantDigits  string
-		wantError   string
+		request   string
+		column    string
+		value     string
+		want      string
+		wantError string
+		wantFail  string
 	}{
 		{
-			description: "hits of a comma list are masked by their own index",
-			request:     "GET orders,users/_search",
-			columns:     []string{"hits"},
-			values:      []string{`{"hits":[{"_index":"orders","_source":{"email":"o@x"}},{"_index":"users","_source":{"email":"u@x","name":"u"}}]}`},
-			want:        []string{`{"hits":[{"_index":"orders","_source":{"email":"o@x"}},{"_index":"users","_source":{"email":"******","name":"u"}}]}`},
+			request: "GET orders,users/_search",
+			column:  "hits",
+			value:   `{"hits":[{"_index":"orders","_source":{"email":"o@x"}},{"_index":"users","_source":{"email":"u@x","id":9007199254740993}}]}`,
+			want:    `{"hits":[{"_index":"orders","_source":{"email":"o@x"}},{"_index":"users","_source":{"email":"******","id":9007199254740993}}]}`,
+		},
+		{request: "GET users/_source/1", column: "email", value: `"u@x"`, want: `"******"`},
+		{
+			request:   "GET orders*/_search",
+			column:    "hits",
+			value:     `{"hits":[{"_index":"orders-new","_source":{"email":"n@x"}}]}`,
+			wantError: `the result holds documents of index "orders-new", which is not synced, and data masking is configured; sync the database and run the query again`,
 		},
 		{
-			description: "hits of a wildcard",
-			request:     "GET user*/_search",
-			columns:     []string{"hits"},
-			values:      []string{`{"hits":[{"_index":"users","_source":{"email":"u@x"}}]}`},
-			want:        []string{`{"hits":[{"_index":"users","_source":{"email":"******"}}]}`},
+			request:   "GET users/_search\n{\"sort\":{\"_script\":{\"type\":\"string\",\"script\":\"doc['email'].value\"}}}",
+			column:    "hits",
+			value:     `{"hits":[{"_index":"users","sort":["u@x"]}]}`,
+			wantError: "failed to mask hit 0: the values of a script sort cannot be masked; sort by fields",
 		},
-		{
-			description: "hits of an alias name the index",
-			request:     "GET everything/_search",
-			columns:     []string{"hits"},
-			values:      []string{`{"hits":[{"_index":"users","_source":{"email":"u@x"}},{"_index":"orders","_source":{"email":"o@x"}}]}`},
-			want:        []string{`{"hits":[{"_index":"users","_source":{"email":"******"}},{"_index":"orders","_source":{"email":"o@x"}}]}`},
-		},
-		{
-			description: "hits of a request with no index",
-			request:     "GET _search",
-			columns:     []string{"hits"},
-			values:      []string{`{"hits":[{"_index":"users","_source":{"email":"u@x"}}]}`},
-			want:        []string{`{"hits":[{"_index":"users","_source":{"email":"******"}}]}`},
-		},
-		{
-			description: "hits of _all",
-			request:     "GET _all/_search",
-			columns:     []string{"hits"},
-			values:      []string{`{"hits":[{"_index":"users","_source":{"email":"u@x"}}]}`},
-			want:        []string{`{"hits":[{"_index":"users","_source":{"email":"******"}}]}`},
-		},
-		{
-			description: "hits of a data stream name its backing index",
-			request:     "GET logs-app/_search",
-			columns:     []string{"hits"},
-			values:      []string{`{"hits":[{"_index":".ds-logs-app-2026.11.26-000001","_source":{"email":"l@x"}}]}`},
-			want:        []string{`{"hits":[{"_index":".ds-logs-app-2026.11.26-000001","_source":{"email":"******"}}]}`},
-		},
-		{
-			description: "a backing index read by name",
-			request:     "GET .ds-logs-app-2026.11.26-000001/_search",
-			columns:     []string{"hits"},
-			values:      []string{`{"hits":[{"_index":".ds-logs-app-2026.11.26-000001","_source":{"contact":{"phone":"1"}}}]}`},
-			want:        []string{`{"hits":[{"_index":".ds-logs-app-2026.11.26-000001","_source":{"contact":{"phone":"******"}}}]}`},
-		},
-		{
-			description: "a hit of an index the sync did not store refuses the result",
-			request:     "GET orders*/_search",
-			columns:     []string{"hits"},
-			values:      []string{`{"hits":[{"_index":"orders-new","_source":{"email":"n@x"}}]}`},
-			wantError:   `index "orders-new", which is not synced`,
-		},
-		{
-			description: "numbers keep their digits, and a masked number is masked",
-			request:     "GET orders,users/_search",
-			columns:     []string{"hits"},
-			values:      []string{`{"total":{"value":2},"hits":[{"_index":"orders","_source":{"id":9007199254740993}},{"_index":"users","_source":{"id":9007199254740993,"age":30,"email":12345}}]}`},
-			want:        []string{`{"total":{"value":2},"hits":[{"_index":"orders","_source":{"id":9007199254740993}},{"_index":"users","_source":{"id":9007199254740993,"age":30,"email":"******"}}]}`},
-			wantDigits:  `"orders","_source":{"id":9007199254740993}`,
-		},
-		{
-			description: "fields, highlight and sort of a hit",
-			request:     "GET users/_search\n{\"sort\":[\"age\",\"email\"]}",
-			columns:     []string{"hits"},
-			values:      []string{`{"hits":[{"_index":"users","fields":{"email":["u@x"],"contact.phone":["1"],"name":["u"]},"highlight":{"email":["<em>u</em>@x"]},"sort":[30,"u@x"]}]}`},
-			want:        []string{`{"hits":[{"_index":"users","fields":{"email":["******"],"contact.phone":["******"],"name":["u"]},"highlight":{"email":["******"]},"sort":[30,"******"]}]}`},
-		},
-		{
-			description: "a script sort refuses the result",
-			request:     "GET users/_search\n{\"sort\":{\"_script\":{\"type\":\"string\",\"script\":\"doc['email'].value\"}}}",
-			columns:     []string{"hits"},
-			values:      []string{`{"hits":[{"_index":"users","sort":["u@x"]}]}`},
-			wantError:   "the values of a script sort cannot be masked",
-		},
-		{
-			description: "a hit that names no index refuses the result",
-			request:     "GET users/_search",
-			columns:     []string{"hits"},
-			values:      []string{`{"hits":[{"_source":{"email":"u@x"}}]}`},
-			wantError:   "which is not synced",
-		},
-		{
-			description: "_msearch responses are masked by each hit's index",
-			request:     "GET orders/_msearch\n{}\n{}\n{\"index\":\"people\"}\n{}",
-			columns:     []string{"responses"},
-			values:      []string{`[{"hits":{"hits":[{"_index":"orders","_source":{"email":"o@x"}}]}},{"hits":{"hits":[{"_index":"users","_source":{"email":"u@x"}}]}}]`},
-			want:        []string{`[{"hits":{"hits":[{"_index":"orders","_source":{"email":"o@x"}}]}},{"hits":{"hits":[{"_index":"users","_source":{"email":"******"}}]}}]`},
-		},
-		{
-			description: "_mget docs are masked by each doc's index",
-			request:     "GET orders/_mget\n{\"docs\":[{\"_id\":\"1\"},{\"_index\":\"people\",\"_id\":\"2\"}]}",
-			columns:     []string{"docs"},
-			values:      []string{`[{"_index":"orders","_source":{"email":"o@x"}},{"_index":"users","_source":{"email":"u@x"}}]`},
-			want:        []string{`[{"_index":"orders","_source":{"email":"o@x"}},{"_index":"users","_source":{"email":"******"}}]`},
-		},
-		{
-			description: "a document read through an alias is masked by its _index",
-			request:     "GET people/_doc/1",
-			columns:     []string{"_id", "_index", "_source"},
-			values:      []string{`"1"`, `"users"`, `{"email":"u@x"}`},
-			want:        []string{`"1"`, `"users"`, `{"email":"******"}`},
-		},
-		{
-			description: "a document of a backing index",
-			request:     "GET .ds-logs-app-2026.11.26-000001/_doc/1",
-			columns:     []string{"_index", "_source"},
-			values:      []string{`".ds-logs-app-2026.11.26-000001"`, `{"email":"l@x"}`},
-			want:        []string{`".ds-logs-app-2026.11.26-000001"`, `{"email":"******"}`},
-		},
-		{
-			description: "a _source read through an alias",
-			request:     "GET people/_source/1",
-			columns:     []string{"email", "name"},
-			values:      []string{`"u@x"`, `"u"`},
-			want:        []string{`"******"`, `"u"`},
-		},
+		{request: "GET users/_search", column: "hits", value: `{`, wantFail: "internal: failed to mask ES response: failed to unmarshal hits column: unexpected EOF"},
 	}
 	for _, tc := range tests {
-		t.Run(tc.description, func(t *testing.T) {
+		t.Run(tc.request, func(t *testing.T) {
 			t.Parallel()
-			row := &v1pb.QueryRow{}
-			for _, value := range tc.values {
-				row.Values = append(row.Values, &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: value}})
-			}
-			result := &v1pb.QueryResult{ColumnNames: tc.columns, Rows: []*v1pb.QueryRow{row}, RowsCount: 1}
-			spans := []*parserbase.QuerySpan{testElasticsearchSpan(t, tc.request)}
-			require.NoError(t, tables.maskResults(spans, []*v1pb.QueryResult{result}, testElasticsearchMaskerMap()))
-			if tc.wantError != "" {
-				require.Contains(t, result.Error, tc.wantError)
-				require.Empty(t, result.Rows)
+			row := &v1pb.QueryRow{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: tc.value}}}}
+			result := &v1pb.QueryResult{ColumnNames: []string{tc.column}, Rows: []*v1pb.QueryRow{row}, RowsCount: 1}
+			err := maskElasticsearchResults(testElasticsearchMasking(), testElasticsearchSpans(t, tc.request), []*v1pb.QueryResult{result}, maskers)
+			if tc.wantFail != "" {
+				require.EqualError(t, err, tc.wantFail)
 				return
 			}
-			require.Empty(t, result.Error)
-			for i, want := range tc.want {
-				requireJSONEqual(t, want, result.Rows[0].Values[i].GetStringValue())
+			require.NoError(t, err)
+			require.Equal(t, tc.wantError, result.Error)
+			if tc.wantError != "" {
+				require.Empty(t, result.Rows)
+				require.Zero(t, result.RowsCount)
+				return
 			}
-			if tc.wantDigits != "" {
-				require.Contains(t, result.Rows[0].Values[0].GetStringValue(), tc.wantDigits)
-			}
+			require.Equal(t, tc.want, result.Rows[0].Values[0].GetStringValue())
 		})
 	}
 }

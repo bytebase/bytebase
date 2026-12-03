@@ -2,7 +2,6 @@ package tests
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -21,22 +20,7 @@ func TestIssueApprovalAppliesToIssuelessPlans(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startProject(ctx, t)
 
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "issue approval instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	databaseName := generateRandomString("db")
-	a.NoError(ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, databaseName, ""))
-	target := fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, databaseName)
+	target := ctl.createTestDatabase(ctx, t).Name
 
 	createPlan := func(config *v1pb.Plan_ChangeDatabaseConfig) *v1pb.Plan {
 		config.Targets = []string{target}
@@ -51,12 +35,8 @@ func TestIssueApprovalAppliesToIssuelessPlans(t *testing.T) {
 		return resp.Msg
 	}
 	createSheetPlan := func() *v1pb.Plan {
-		sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-			Parent: ctl.project.Name,
-			Sheet:  &v1pb.Sheet{Content: []byte("CREATE TABLE issueless_sheet(id INT);")},
-		}))
-		a.NoError(err)
-		return createPlan(&v1pb.Plan_ChangeDatabaseConfig{Sheet: sheet.Msg.Name})
+		sheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("CREATE TABLE issueless_sheet(id INT);"))
+		return createPlan(&v1pb.Plan_ChangeDatabaseConfig{Sheet: sheet})
 	}
 	createRollout := func(plan *v1pb.Plan) (*v1pb.Rollout, error) {
 		resp, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{Parent: plan.Name}))

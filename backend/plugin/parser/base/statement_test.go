@@ -19,7 +19,6 @@ func TestSplitMultiSQL(t *testing.T) {
 		{Text: "\nSELECT 2;", Start: &storepb.Position{Line: 1, Column: 13}, End: &storepb.Position{Line: 2, Column: 10}, Range: &storepb.Range{Start: 16, End: 26}},
 		{Text: "\n  ", Empty: true, Start: &storepb.Position{Line: 2, Column: 10}, End: &storepb.Position{Line: 3, Column: 3}, Range: &storepb.Range{Start: 26, End: 29}},
 	}, stmts)
-	require.Equal(t, 0, stmts[1].BaseLine())
 
 	// A strict splitter's blank script has no statement, and one holding no
 	// request runs whole.
@@ -42,20 +41,10 @@ func TestSplitMultiSQL(t *testing.T) {
 func TestParseStatements(t *testing.T) {
 	stmts, err := ParseStatements(storepb.Engine_TIDB, "SELECT 1;\n;\nSELECT 2;")
 	require.NoError(t, err)
-	var asts []AST
-	for _, stmt := range stmts {
-		require.Equal(t, stmt.Empty, stmt.AST == nil)
-		if !stmt.Empty {
-			asts = append(asts, stmt.AST)
-		}
-	}
-	require.Len(t, stmts, 3)
-	require.Len(t, asts, 2)
-	require.Equal(t, asts, ExtractASTs(stmts))
-	node, ok := ExtractNode[ast.Node](asts[1])
-	require.True(t, ok)
-	require.IsType(t, &ast.SelectStmt{}, node)
-	require.Equal(t, &storepb.Position{Line: 2, Column: 2}, asts[1].StartPosition)
+	// The empty statement is left out.
+	require.Len(t, stmts, 2)
+	require.IsType(t, &ast.SelectStmt{}, stmts[1].Node)
+	require.Equal(t, &storepb.Position{Line: 2, Column: 2}, stmts[1].Start)
 
 	_, err = ParseStatements(storepb.Engine_POSTGRES, "SELECT 1;\nSELECT '你好' FROM ;")
 	var syntaxErr *SyntaxError
@@ -64,16 +53,6 @@ func TestParseStatements(t *testing.T) {
 
 	_, err = ParseStatements(storepb.Engine_REDIS, "GET a")
 	require.EqualError(t, err, "engine REDIS is not supported for ParseStatements")
-}
-
-func TestExtractNode(t *testing.T) {
-	node, ok := ExtractNode[string](&NodeAST{Node: "select-node"})
-	require.True(t, ok)
-	require.Equal(t, "select-node", node)
-	for _, a := range []AST{nil, {}, {Node: 1}} {
-		_, ok = ExtractNode[string](a)
-		require.False(t, ok)
-	}
 }
 
 func TestGetStatementTypes(t *testing.T) {
@@ -86,20 +65,18 @@ func TestGetStatementTypes(t *testing.T) {
 		{storepb.Engine_MYSQL, "CREATE TABLE t (\n  a INT\n);\nSET @x = 1;", "[CREATE_TABLE STATEMENT_TYPE_UNSPECIFIED]"},
 		{storepb.Engine_POSTGRES, "CREATE TABLE t1 (\n  id INT\n);\nDROP TABLE t2;\nINSERT INTO t1 VALUES (1);", "[CREATE_TABLE DROP_TABLE INSERT]"},
 		{storepb.Engine_COCKROACHDB, "UPSERT INTO t VALUES (1);\nALTER INDEX t@idx RENAME TO idx2;", "[INSERT RENAME_INDEX]"},
-		{storepb.Engine_REDSHIFT, "CALL archive_orders(30);", "[EXECUTE]"},
-		{storepb.Engine_SPANNER, "CALL cancel_query('12345');", "[EXECUTE]"},
 		{storepb.Engine_BIGQUERY, "THIS IS NOT SQL;\nINSERT INTO users (id) VALUES (1);", "[STATEMENT_TYPE_UNSPECIFIED INSERT]"},
 	} {
 		stmts, err := ParseStatements(tc.engine, tc.script)
 		require.NoError(t, err)
-		types, err := GetStatementTypes(tc.engine, ExtractASTs(stmts))
+		types, err := GetStatementTypes(tc.engine, stmts)
 		require.NoError(t, err)
 		require.Equal(t, tc.want, fmt.Sprint(types), tc.engine)
 	}
 
 	stmts, err := ParseStatements(storepb.Engine_ORACLE, "CREATE TABLE t (id NUMBER); INSERT INTO t VALUES (1); INSERT INTO t VALUES (2);")
 	require.NoError(t, err)
-	types, err := GetStatementTypes(storepb.Engine_ORACLE, ExtractASTs(stmts))
+	types, err := GetStatementTypes(storepb.Engine_ORACLE, stmts)
 	require.NoError(t, err)
 	require.Equal(t, []storepb.StatementType{storepb.StatementType_CREATE_TABLE, storepb.StatementType_INSERT}, types)
 

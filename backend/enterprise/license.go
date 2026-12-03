@@ -87,8 +87,6 @@ type Config struct {
 	Issuer string
 	// Audience is the license audience, it should always be "bb.license".
 	Audience string
-	// Mode can be "prod" or "dev"
-	Mode common.ReleaseMode
 }
 
 const (
@@ -117,7 +115,6 @@ func NewConfig(mode common.ReleaseMode) (*Config, error) {
 		Version:   keyID,
 		Issuer:    issuer,
 		Audience:  audience,
-		Mode:      mode,
 	}, nil
 }
 

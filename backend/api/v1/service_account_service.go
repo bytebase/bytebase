@@ -13,7 +13,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
-	"github.com/bytebase/bytebase/backend/component/iam"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
@@ -22,17 +21,15 @@ import (
 // ServiceAccountService implements the service account service.
 type ServiceAccountService struct {
 	v1connect.UnimplementedServiceAccountServiceHandler
-	store      *store.Store
-	profile    *config.Profile
-	iamManager *iam.Manager
+	store   *store.Store
+	profile *config.Profile
 }
 
 // NewServiceAccountService creates a new ServiceAccountService.
-func NewServiceAccountService(store *store.Store, profile *config.Profile, iamManager *iam.Manager) *ServiceAccountService {
+func NewServiceAccountService(store *store.Store, profile *config.Profile) *ServiceAccountService {
 	return &ServiceAccountService{
-		store:      store,
-		profile:    profile,
-		iamManager: iamManager,
+		store:   store,
+		profile: profile,
 	}
 }
 

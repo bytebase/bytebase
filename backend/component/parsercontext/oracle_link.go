@@ -22,7 +22,6 @@ import (
 // string says why.
 func resolveOracleLink(ctx context.Context, s *store.Store, instanceID, linkName, schemaName string) (*store.DatabaseMessage, string, error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	getDatabaseMetadata := BuildGetDatabaseMetadataFunc(s)
 	databases, err := s.ListDatabases(ctx, &store.FindDatabaseMessage{
 		Workspace:  workspaceID,
 		InstanceID: &instanceID,
@@ -34,14 +33,14 @@ func resolveOracleLink(ctx context.Context, s *store.Store, instanceID, linkName
 	// first one that names the link has every definition of it.
 	var link *metadatapb.LinkedDatabaseMetadata
 	for _, database := range databases {
-		_, meta, err := getDatabaseMetadata(ctx, database.InstanceID, database.DatabaseName)
+		meta, err := getDatabase(ctx, s, database.InstanceID, database.DatabaseName)
 		if err != nil {
 			return nil, "", err
 		}
 		if meta == nil {
 			continue
 		}
-		candidate, found := oracleanalysis.SelectDatabaseLink(linkName, meta.GetProto().GetLinkedDatabases())
+		candidate, found := oracleanalysis.SelectDatabaseLink(linkName, meta.Metadata.GetLinkedDatabases())
 		if !found {
 			continue
 		}

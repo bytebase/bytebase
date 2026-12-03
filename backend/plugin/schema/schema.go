@@ -81,7 +81,10 @@ func GetDatabaseDefinition(engine storepb.Engine, ctx GetDefinitionContext, meta
 	if f == nil {
 		return "", notSupportedError(engine, "")
 	}
-	return f(ctx, engines[engine].withoutBackupSchema(ctx, metadata))
+	if ctx.SkipBackupSchema {
+		metadata = omnianalysis.WithoutSchemas(metadata, engines[engine].backupSchemas)
+	}
+	return f(ctx, metadata)
 }
 
 func GetMultiFileDatabaseDefinition(engine storepb.Engine, ctx GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) ([]File, error) {
@@ -89,11 +92,14 @@ func GetMultiFileDatabaseDefinition(engine storepb.Engine, ctx GetDefinitionCont
 	if f == nil {
 		return nil, notSupportedError(engine, "multi-file database definition")
 	}
-	return f(engines[engine].withoutBackupSchema(ctx, metadata))
+	if ctx.SkipBackupSchema {
+		metadata = omnianalysis.WithoutSchemas(metadata, engines[engine].backupSchemas)
+	}
+	return f(metadata)
 }
 
 func GetDatabaseMetadata(engine storepb.Engine, schemaText string) (*metadatapb.DatabaseSchemaMetadata, error) {
-	extractor, ok := engines[engine].omni.(omnianalysis.MetadataExtractor)
+	extractor, ok := base.Capability[omnianalysis.MetadataExtractor](engine)
 	if !ok {
 		return nil, notSupportedError(engine, "")
 	}
@@ -103,7 +109,7 @@ func GetDatabaseMetadata(engine storepb.Engine, schemaText string) (*metadatapb.
 // CheckSDL returns the advices on each declarative schema file, or nil for an
 // engine whose declarative releases are not checked.
 func CheckSDL(engine storepb.Engine, files []omnianalysis.SDLFile) [][]*storepb.Advice {
-	checker, ok := engines[engine].omni.(omnianalysis.SDLChecker)
+	checker, ok := base.Capability[omnianalysis.SDLChecker](engine)
 	if !ok {
 		return nil
 	}
@@ -131,7 +137,7 @@ func SDLMigration(engine storepb.Engine, userSDLText string, currentSchema *mode
 // engineVersion is the target server's version string; MySQL reports a server older
 // than 8.0 as an error advice, and other engines ignore it.
 func SDLDropAdvices(engine storepb.Engine, userSDLText string, currentSchema *model.DatabaseMetadata, engineVersion string) ([]*storepb.Advice, error) {
-	migrator, ok := engines[engine].omni.(omnianalysis.SDLMigrator)
+	migrator, ok := base.Capability[omnianalysis.SDLMigrator](engine)
 	if !ok {
 		return nil, notSupportedError(engine, "SDL drop advices")
 	}
@@ -142,7 +148,7 @@ func SDLDropAdvices(engine storepb.Engine, userSDLText string, currentSchema *mo
 	findings, err := migrator.SDLChanges(context.Background(), omnianalysis.SDLMigrationRequest{
 		Source:        sourceSDL,
 		Target:        userSDLText,
-		Current:       omniDatabase(currentSchema),
+		Current:       currentSchema.Omni(),
 		EngineVersion: engineVersion,
 		SkipSchemas:   engines[engine].backupSchemas,
 	})
@@ -178,20 +184,20 @@ func adviceStatus(isError bool) storepb.Advice_Status {
 
 // DiffMigration computes the migration SQL between two database metadata states.
 func DiffMigration(engine storepb.Engine, oldSchema, newSchema *model.DatabaseMetadata) (string, error) {
-	migrator, ok := engines[engine].omni.(omnianalysis.MetadataMigrator)
+	migrator, ok := base.Capability[omnianalysis.MetadataMigrator](engine)
 	if !ok {
 		return "", notSupportedError(engine, "")
 	}
 	return migrator.MetadataMigration(context.Background(), omnianalysis.MetadataMigrationRequest{
-		From:        omniDatabase(oldSchema),
-		To:          omniDatabase(newSchema),
+		From:        oldSchema.Omni(),
+		To:          newSchema.Omni(),
 		SkipSchemas: engines[engine].backupSchemas,
 	})
 }
 
 // MetadataToSDL converts database metadata to SDL text using the registered Database definition renderer.
 func MetadataToSDL(engine storepb.Engine, meta *model.DatabaseMetadata) (string, error) {
-	if meta == nil || meta.GetProto() == nil {
+	if meta.GetProto() == nil {
 		return "", nil
 	}
 	return GetDatabaseDefinition(engine, GetDefinitionContext{
@@ -208,49 +214,38 @@ func DiffSDLMigration(engine storepb.Engine, sourceSDL, targetSDL, engineVersion
 }
 
 func runSDLMigration(engine storepb.Engine, sourceSDL, targetSDL, engineVersion string, current *model.DatabaseMetadata) (string, error) {
-	migrator, ok := engines[engine].omni.(omnianalysis.SDLMigrator)
+	migrator, ok := base.Capability[omnianalysis.SDLMigrator](engine)
 	if !ok {
 		return "", notSupportedError(engine, "SDL diff migration")
 	}
 	return migrator.SDLMigration(context.Background(), omnianalysis.SDLMigrationRequest{
 		Source:        sourceSDL,
 		Target:        targetSDL,
-		Current:       omniDatabase(current),
+		Current:       current.Omni(),
 		EngineVersion: engineVersion,
 		SkipSchemas:   engines[engine].backupSchemas,
 	})
 }
 
-func omniDatabase(d *model.DatabaseMetadata) *omnianalysis.Database {
-	if d == nil {
-		return nil
-	}
-	return &omnianalysis.Database{
-		Name:                d.DatabaseName(),
-		Metadata:            d.GetProto(),
-		ObjectCaseSensitive: d.GetIsObjectCaseSensitive(),
-	}
-}
-
 // HasWalkThrough reports whether WalkThrough simulates engine's scripts.
 func HasWalkThrough(engine storepb.Engine) bool {
-	_, ok := engines[engine].omni.(omnianalysis.WalkThrougher)
+	_, ok := base.Capability[omnianalysis.WalkThrougher](engine)
 	return ok
 }
 
-// WalkThrough simulates script, whose statements are asts, on d, and returns
+// WalkThrough simulates script, whose statements are given parsed, on d, and returns
 // the first problem it finds. It replaces d with the schema after the script
 // when the walk-through returns one.
-func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser string, d *model.DatabaseMetadata, asts []base.AST) *storepb.Advice {
-	walker, ok := engines[engine].omni.(omnianalysis.WalkThrougher)
+func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser string, d *model.DatabaseMetadata, statements []base.ParsedStatement) *storepb.Advice {
+	walker, ok := base.Capability[omnianalysis.WalkThrougher](engine)
 	if !ok {
 		return nil
 	}
 	result := walker.WalkThrough(ctx, omnianalysis.WalkThroughRequest{
-		Database:    omniDatabase(d),
+		Database:    d.Omni(),
 		Script:      script,
 		SessionUser: sessionUser,
-	}, base.OmniParsedStatements(asts))
+	}, base.OmniParsedStatements(statements))
 	if result.Database != nil {
 		d.ReplaceFrom(model.NewDatabaseMetadata(result.Database.Metadata, nil, d.GetConfig(), engine, result.Database.ObjectCaseSensitive))
 	}
@@ -258,15 +253,12 @@ func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser
 	if finding == nil {
 		return nil
 	}
-	// A finding at a statement starts where that statement's AST does, at line
-	// 0 when the AST has no position.
-	start := &storepb.Position{Line: int32(finding.Start.Line), Column: int32(finding.Start.Column)}
+	start := base.StorePosition(finding.Start)
 	if finding.Statement >= 0 {
 		start = &storepb.Position{}
-		if finding.Statement < len(asts) {
-			if p := asts[finding.Statement].StartPosition; p != nil {
-				start = &storepb.Position{Line: p.Line, Column: p.Column}
-			}
+		if finding.Statement < len(statements) {
+			at := statements[finding.Statement].Start
+			start = &storepb.Position{Line: at.GetLine(), Column: at.GetColumn()}
 		}
 	}
 	return &storepb.Advice{

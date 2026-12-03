@@ -3,6 +3,7 @@ package export
 import (
 	"encoding/hex"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,145 +19,65 @@ func CSV(result *v1pb.QueryResult) ([]byte, error) {
 }
 
 // CSVToWriter streams query results as CSV directly to the writer.
-// This minimizes memory usage by avoiding intermediate buffering.
 func CSVToWriter(w io.Writer, result *v1pb.QueryResult) error {
-	if _, err := w.Write([]byte(strings.Join(result.ColumnNames, ","))); err != nil {
-		return err
-	}
-	if _, err := w.Write([]byte{'\n'}); err != nil {
+	if _, err := io.WriteString(w, strings.Join(result.ColumnNames, ",")+"\n"); err != nil {
 		return err
 	}
 	for i, row := range result.Rows {
+		values := make([]string, len(row.Values))
 		for j, value := range row.Values {
-			if j != 0 {
-				if _, err := w.Write([]byte{','}); err != nil {
-					return err
-				}
-			}
-			if _, err := w.Write(convertValueToBytesInCSV(value)); err != nil {
-				return err
-			}
+			values[j] = csvText(value)
 		}
+		line := strings.Join(values, ",")
 		if i != len(result.Rows)-1 {
-			if _, err := w.Write([]byte{'\n'}); err != nil {
-				return err
-			}
+			line += "\n"
+		}
+		if _, err := io.WriteString(w, line); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func convertValueToBytesInCSV(value *v1pb.RowValue) []byte {
-	if value == nil || value.Kind == nil {
-		return []byte("")
+func csvText(value *v1pb.RowValue) string {
+	if text, quoted, ok := scalarText(value); ok {
+		if quoted {
+			return `"` + strings.ReplaceAll(text, `"`, `""`) + `"`
+		}
+		return text
 	}
-	switch value.Kind.(type) {
-	case *v1pb.RowValue_StringValue:
-		return quoteCSVString(value.GetStringValue())
-	case *v1pb.RowValue_Int32Value:
-		return []byte(strconv.FormatInt(int64(value.GetInt32Value()), 10))
-	case *v1pb.RowValue_Int64Value:
-		return []byte(strconv.FormatInt(value.GetInt64Value(), 10))
-	case *v1pb.RowValue_Uint32Value:
-		return []byte(strconv.FormatUint(uint64(value.GetUint32Value()), 10))
-	case *v1pb.RowValue_Uint64Value:
-		return []byte(strconv.FormatUint(value.GetUint64Value(), 10))
-	case *v1pb.RowValue_FloatValue:
-		return []byte(strconv.FormatFloat(float64(value.GetFloatValue()), 'f', -1, 32))
-	case *v1pb.RowValue_DoubleValue:
-		return []byte(strconv.FormatFloat(value.GetDoubleValue(), 'f', -1, 64))
-	case *v1pb.RowValue_BoolValue:
-		return []byte(strconv.FormatBool(value.GetBoolValue()))
+	switch kind := value.GetKind().(type) {
 	case *v1pb.RowValue_BytesValue:
-		hexStr := "0x" + hex.EncodeToString(value.GetBytesValue())
-		return quoteCSVString(hexStr)
-	case *v1pb.RowValue_NullValue:
-		return []byte("")
-	case *v1pb.RowValue_TimestampValue:
-		return quoteCSVString(formatTimestamp(value.GetTimestampValue()))
-	case *v1pb.RowValue_TimestampTzValue:
-		return quoteCSVString(formatTimestampTz(value.GetTimestampTzValue()))
+		return `"0x` + hex.EncodeToString(kind.BytesValue) + `"`
 	case *v1pb.RowValue_ValueValue:
-		return convertValueValueToBytes(value.GetValueValue())
+		return structText(kind.ValueValue)
 	default:
-		return []byte("")
+		return ""
 	}
 }
 
-// quoteCSVString wraps a string in double quotes and escapes internal quotes.
-func quoteCSVString(s string) []byte {
-	escaped := escapeCSVString(s)
-	result := make([]byte, 0, len(escaped)+2)
-	result = append(result, '"')
-	result = append(result, []byte(escaped)...)
-	result = append(result, '"')
-	return result
-}
-
-func escapeCSVString(str string) string {
-	return strings.ReplaceAll(str, `"`, `""`)
-}
-
-func convertValueValueToBytes(value *structpb.Value) []byte {
-	if value == nil || value.Kind == nil {
-		return []byte("")
-	}
-	switch value.Kind.(type) {
-	case *structpb.Value_NullValue:
-		return []byte("")
+func structText(value *structpb.Value) string {
+	switch kind := value.GetKind().(type) {
 	case *structpb.Value_StringValue:
-		var result []byte
-		result = append(result, '"')
-		result = append(result, []byte(value.GetStringValue())...)
-		result = append(result, '"')
-		return result
+		return `"` + kind.StringValue + `"`
 	case *structpb.Value_NumberValue:
-		return []byte(strconv.FormatFloat(value.GetNumberValue(), 'f', -1, 64))
+		return strconv.FormatFloat(kind.NumberValue, 'f', -1, 64)
 	case *structpb.Value_BoolValue:
-		return []byte(strconv.FormatBool(value.GetBoolValue()))
+		return strconv.FormatBool(kind.BoolValue)
 	case *structpb.Value_ListValue:
-		var buf [][]byte
-		for _, v := range value.GetListValue().Values {
-			buf = append(buf, convertValueValueToBytes(v))
+		var items []string
+		for _, item := range kind.ListValue.GetValues() {
+			items = append(items, structText(item))
 		}
-		var result []byte
-		result = append(result, '"')
-		result = append(result, '[')
-		result = append(result, []byte(strings.Join(toStringSlice(buf), ","))...)
-		result = append(result, ']')
-		result = append(result, '"')
-		return result
+		return `"[` + strings.Join(items, ",") + `]"`
 	case *structpb.Value_StructValue:
-		fields := value.GetStructValue().Fields
-		keys := make([]string, 0, len(fields))
-		for k := range fields {
-			keys = append(keys, k)
+		fields := kind.StructValue.GetFields()
+		var items []string
+		for _, key := range slices.Sorted(maps.Keys(fields)) {
+			items = append(items, key+":"+structText(fields[key]))
 		}
-		slices.Sort(keys)
-		first := true
-		var buf []byte
-		buf = append(buf, '"')
-		for _, k := range keys {
-			if first {
-				first = false
-			} else {
-				buf = append(buf, ',')
-			}
-			buf = append(buf, []byte(k)...)
-			buf = append(buf, ':')
-			buf = append(buf, convertValueValueToBytes(fields[k])...)
-		}
-		buf = append(buf, '"')
-		return buf
+		return `"` + strings.Join(items, ",") + `"`
 	default:
-		return []byte("")
+		return ""
 	}
-}
-
-func toStringSlice(bufs [][]byte) []string {
-	result := make([]string, len(bufs))
-	for i, buf := range bufs {
-		result[i] = string(buf)
-	}
-	return result
 }

@@ -104,12 +104,8 @@ func nonReadReason(engine storepb.Engine, statement string) string {
 // MSSQL differs in the safe direction: split for analysis, sent to the driver
 // whole to keep variable scope, so the clamp is stricter than the executor.
 func mcpClampUnits(engine storepb.Engine, statement string) []string {
-	statements, err := parserbase.SplitMultiSQL(engine, statement)
-	if err != nil {
-		return []string{statement}
-	}
 	var units []string
-	for _, s := range statements {
+	for _, s := range splitStatements(engine, statement) {
 		if s.Empty {
 			continue
 		}

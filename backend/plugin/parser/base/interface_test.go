@@ -7,7 +7,6 @@ import (
 	lsp "github.com/bytebase/lsp-protocol"
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -78,72 +77,20 @@ func TestExtractChangedResources(t *testing.T) {
 	const script = "SET search_path TO app;\nUPDATE t1 SET a = 1;\nINSERT INTO public.t1 VALUES (1), (2);"
 	stmts, err := ParseStatements(storepb.Engine_POSTGRES, script)
 	require.NoError(t, err)
-	summary, err := ExtractChangedResources(storepb.Engine_POSTGRES, "db", "", dbMetadata, ExtractASTs(stmts), script)
+	summary, err := ExtractChangedResources(storepb.Engine_POSTGRES, "db", "", dbMetadata, stmts, script)
 	require.NoError(t, err)
-	want := model.NewChangedResources(dbMetadata)
-	want.AddTable("db", "app", &storepb.ChangedResourceTable{Name: "t1"}, false)
-	want.AddTable("db", "public", &storepb.ChangedResourceTable{Name: "t1"}, false)
-	require.Equal(t, want, summary.ChangedResources)
+	require.Equal(t, model.NewChangedResources(dbMetadata,
+		omnianalysis.ChangedResource{Database: "db", Schema: "app", Table: "t1"},
+		omnianalysis.ChangedResource{Database: "db", Schema: "public", Table: "t1"},
+	), summary.ChangedResources)
 	require.Equal(t, 1, summary.DMLCount)
 	require.Equal(t, 2, summary.InsertCount)
 	// A DML statement replays the search path it ran under.
-	require.Equal(t, []string{"SET LOCAL search_path TO \"app\";\nUPDATE t1 SET a = 1;"}, summary.DMLStatements)
+	require.Len(t, summary.DMLStatements, 1)
+	require.Equal(t, "SET LOCAL search_path TO \"app\";\nUPDATE t1 SET a = 1;", summary.DMLStatements[0].Text)
 
 	_, err = ExtractChangedResources(storepb.Engine_REDIS, "db", "", nil, nil, "")
 	require.EqualError(t, err, "engine REDIS is not supported")
-}
-
-// changeExtractorFunc is an omni ChangeExtractor in a function.
-type changeExtractorFunc func(omnianalysis.ChangeRequest, []omnianalysis.ParsedStatement) (*omnianalysis.Changes, error)
-
-func (f changeExtractorFunc) ExtractChanges(request omnianalysis.ChangeRequest, statements []omnianalysis.ParsedStatement) (*omnianalysis.Changes, error) {
-	return f(request, statements)
-}
-
-func TestOmniChanges(t *testing.T) {
-	dbMetadata := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "db1"}, nil, nil, storepb.Engine_POSTGRES, true)
-	asts := []AST{{Node: "node", Text: "DELETE FROM t1"}}
-	var gotRequest omnianalysis.ChangeRequest
-	var gotStatements []omnianalysis.ParsedStatement
-	extract := changeExtractorFunc(func(request omnianalysis.ChangeRequest, statements []omnianalysis.ParsedStatement) (*omnianalysis.Changes, error) {
-		gotRequest, gotStatements = request, statements
-		return &omnianalysis.Changes{
-			Resources: []omnianalysis.ChangedResource{
-				{Database: "db1", Schema: "public", Table: "t1", AffectsData: true},
-				{Database: "db2", DatabaseOnly: true},
-			},
-			DMLStatements: []omnianalysis.DMLStatement{{Text: "DELETE FROM t1;", Shape: "DELETE FROM t1 ;"}, {Text: "UPDATE t2 SET a = 1;", Shape: "UPDATE t2 SET a = ? ;"}},
-			DMLCount:      2,
-			InsertCount:   3,
-		}, nil
-	})
-	summary, err := omniChanges(extract, "db1", "public", dbMetadata, asts, "the script")
-	require.NoError(t, err)
-
-	require.Equal(t, omnianalysis.ChangeRequest{
-		DefaultDatabase: "db1",
-		DefaultSchema:   "public",
-		Database:        &omnianalysis.Database{Name: "db1", Metadata: dbMetadata.GetProto(), ObjectCaseSensitive: true},
-		Script:          "the script",
-	}, gotRequest)
-	require.Equal(t, []omnianalysis.ParsedStatement{
-		{Statement: omnianalysis.Statement{Text: "DELETE FROM t1"}, Node: "node"},
-	}, gotStatements)
-
-	want := model.NewChangedResources(dbMetadata)
-	want.AddTable("db1", "public", &storepb.ChangedResourceTable{Name: "t1"}, true)
-	want.AddDatabase("db2")
-	require.Equal(t, want, summary.ChangedResources)
-	require.Equal(t, []string{"DELETE FROM t1;", "UPDATE t2 SET a = 1;"}, summary.DMLStatements)
-	require.Equal(t, []string{"DELETE FROM t1 ;", "UPDATE t2 SET a = ? ;"}, summary.DMLShapes)
-	require.Equal(t, 2, summary.DMLCount)
-	require.Equal(t, 3, summary.InsertCount)
-
-	_, err = omniChanges(changeExtractorFunc(func(request omnianalysis.ChangeRequest, _ []omnianalysis.ParsedStatement) (*omnianalysis.Changes, error) {
-		require.Nil(t, request.Database)
-		return nil, errors.New("boom")
-	}), "db1", "", nil, nil, "")
-	require.EqualError(t, err, "boom")
 }
 
 // computeNeedDump skips the schema dump of an all-DML sheet.

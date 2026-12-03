@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,16 +29,7 @@ func NewVersion(v string) (*Version, error) {
 }
 
 func (v *Version) LessThan(other *Version) bool {
-	l := min(len(other.parts), len(v.parts))
-	for i := range l {
-		if v.parts[i] > other.parts[i] {
-			return false
-		}
-		if v.parts[i] < other.parts[i] {
-			return true
-		}
-	}
-	return len(v.parts) < len(other.parts)
+	return slices.Compare(v.parts, other.parts) < 0
 }
 
 func (v *Version) LessThanOrEqual(other *Version) bool {

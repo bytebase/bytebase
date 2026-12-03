@@ -10,7 +10,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 )
 
@@ -34,22 +33,23 @@ func SQLReviewCheck(
 		}
 	}
 
-	preParseAdvices := sqlReviewCheckPreParseRules(statements, ruleList, checkContext)
-	if len(preParseAdvices) > 0 {
-		// The maximum SQL size rule guards parser-based review. Once it fires,
-		// stop here so large SQL does not continue into parsing.
-		return preParseAdvices, nil
+	// The maximum SQL size rule guards parser-based review. Once it fires,
+	// stop here so large SQL does not continue into parsing.
+	if i := slices.IndexFunc(ruleList, func(rule *storepb.SQLReviewRule) bool {
+		return rule.Engine != storepb.Engine_ENGINE_UNSPECIFIED && rule.Engine == checkContext.DBType && rule.Type == storepb.SQLReviewRule_BUILTIN_STATEMENT_MAXIMUM_SQL_SIZE
+	}); i >= 0 {
+		if advice := checkStatementMaximumSQLSize(statements, ruleList[i]); advice != nil {
+			return []*storepb.Advice{advice}, nil
+		}
 	}
 
 	stmts, parseResult := sm.GetStatementsForChecks(checkContext.DBType, statements)
-	asts := base.ExtractASTs(stmts)
-
-	if asts == nil || len(ruleList) == 0 {
+	if len(stmts) == 0 || len(ruleList) == 0 {
 		return parseResult, nil
 	}
 
 	if checkContext.FinalMetadata != nil {
-		if advice := schema.WalkThrough(ctx, checkContext.DBType, statements, checkContext.SessionUser, checkContext.FinalMetadata, asts); advice != nil {
+		if advice := schema.WalkThrough(ctx, checkContext.DBType, statements, checkContext.SessionUser, checkContext.FinalMetadata, stmts); advice != nil {
 			for _, rule := range ruleList {
 				if rule.Engine == checkContext.DBType && rule.Type == storepb.SQLReviewRule_BUILTIN_WALK_THROUGH_CHECK {
 					if status, err := NewStatusBySQLReviewRuleLevel(rule.Level); err == nil {
@@ -120,51 +120,23 @@ func SQLReviewCheck(
 	return advices, nil
 }
 
-func sqlReviewCheckPreParseRules(statements string, ruleList []*storepb.SQLReviewRule, checkContext Context) []*storepb.Advice {
-	for _, rule := range ruleList {
-		if rule.Engine == storepb.Engine_ENGINE_UNSPECIFIED || rule.Engine != checkContext.DBType {
-			continue
-		}
-		if rule.Type == storepb.SQLReviewRule_BUILTIN_STATEMENT_MAXIMUM_SQL_SIZE {
-			advice := checkStatementMaximumSQLSize(statements, rule)
-			if advice != nil {
-				return []*storepb.Advice{advice}
-			}
-			return nil
-		}
-	}
-	return nil
-}
-
 func checkStatementMaximumSQLSize(statements string, rule *storepb.SQLReviewRule) *storepb.Advice {
+	advice := &storepb.Advice{Status: storepb.Advice_ERROR, Code: int32(code.Internal), Title: rule.Type.String()}
 	status, err := NewStatusBySQLReviewRuleLevel(rule.Level)
 	if err != nil {
-		return &storepb.Advice{
-			Status:  storepb.Advice_ERROR,
-			Code:    int32(code.Internal),
-			Title:   rule.Type.String(),
-			Content: fmt.Sprintf("Rule check failed: %v", err),
-		}
+		advice.Content = fmt.Sprintf("Rule check failed: %v", err)
+		return advice
 	}
-	numberPayload := rule.GetNumberPayload()
-	if numberPayload == nil {
-		return &storepb.Advice{
-			Status:  storepb.Advice_ERROR,
-			Code:    int32(code.Internal),
-			Title:   rule.Type.String(),
-			Content: "number_payload is required for this rule",
-		}
+	payload := rule.GetNumberPayload()
+	if payload == nil {
+		advice.Content = "number_payload is required for this rule"
+		return advice
 	}
-
-	size := len(statements)
-	maximum := int(numberPayload.Number)
+	size, maximum := len(statements), int(payload.Number)
 	if size <= maximum {
 		return nil
 	}
-	return &storepb.Advice{
-		Status:  status,
-		Code:    int32(code.StatementExceedMaximumSQLSize),
-		Title:   rule.Type.String(),
-		Content: fmt.Sprintf("The SQL size is %d bytes, which exceeds the maximum SQL size of %d bytes.", size, maximum),
-	}
+	advice.Status, advice.Code = status, int32(code.StatementExceedMaximumSQLSize)
+	advice.Content = fmt.Sprintf("The SQL size is %d bytes, which exceeds the maximum SQL size of %d bytes.", size, maximum)
+	return advice
 }

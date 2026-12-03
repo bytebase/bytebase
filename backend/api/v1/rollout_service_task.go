@@ -173,7 +173,7 @@ func getTaskCreatesFromChangeDatabaseConfig(
 			if err != nil {
 				return nil, errors.Wrapf(err, "failed to parse ghost directive")
 			}
-			if _, err := ghost.GetUserFlags(ghostFlags); err != nil {
+			if err := ghost.ValidateFlags(ghostFlags); err != nil {
 				return nil, errors.Wrapf(err, "invalid ghost flags %q", ghostFlags)
 			}
 		}
