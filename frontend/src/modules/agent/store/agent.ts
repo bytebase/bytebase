@@ -42,6 +42,7 @@ import {
   normalizeAgentDiagnosticCapability,
   sameAgentDiagnosticCapability,
 } from "../logic/diagnosticCapability";
+import type { DraftHandoffFailure } from "../logic/draftHandoffError";
 import type {
   AgentExpressionDraftMode,
   AgentExpressionDraftTarget,
@@ -1533,6 +1534,16 @@ export interface AgentState {
   userEmail: string | null;
   chats: AgentChat[];
   messagesByChatId: Record<string, AgentMessage[]>;
+  // Volatile feedback survives response remounts without entering chat history.
+  draftActionFailuresByChatId: Record<
+    string,
+    Record<string, DraftHandoffFailure>
+  >;
+  setDraftActionFailure: (
+    chatId: string,
+    key: string,
+    failure?: DraftHandoffFailure
+  ) => void;
   pendingAskByChatId: Record<string, AgentPendingAsk>;
   draftsByChatId: Record<string, AgentDraft>;
   landingDraft: AgentDraft;
@@ -2946,6 +2957,7 @@ export const createAgentStore = () => {
         userEmail: null,
         chats: initial.chats,
         messagesByChatId: initial.messagesByChatId,
+        draftActionFailuresByChatId: {},
         pendingAskByChatId: initial.pendingAskByChatId,
         draftsByChatId: initial.draftsByChatId,
         landingDraft: { text: "" },
@@ -3722,6 +3734,7 @@ export const createAgentStore = () => {
           set((state) => {
             state.chats = state.chats.filter((c) => c.id !== chatId);
             delete state.messagesByChatId[chatId];
+            delete state.draftActionFailuresByChatId[chatId];
             delete state.pendingAskByChatId[chatId];
             delete state.draftsByChatId[chatId];
             delete state.abortControllersByChatId[chatId];
@@ -3781,6 +3794,7 @@ export const createAgentStore = () => {
             );
             for (const chatId of deletedChatIds) {
               delete state.messagesByChatId[chatId];
+              delete state.draftActionFailuresByChatId[chatId];
               delete state.pendingAskByChatId[chatId];
               delete state.draftsByChatId[chatId];
               delete state.abortControllersByChatId[chatId];
@@ -3806,6 +3820,39 @@ export const createAgentStore = () => {
             }
           });
           return deletedCount;
+        },
+
+        setDraftActionFailure: (chatId, key, failure) => {
+          const state = get();
+          const scope = currentScopeKey(state);
+          const chat = _getChat(chatId);
+          if (
+            !scope ||
+            !ownsApiScope(state, scope) ||
+            !chat ||
+            chat.archived ||
+            chat.legacySqlImport ||
+            (chat.workspaceName &&
+              chat.workspaceName !== state.workspaceName) ||
+            !key ||
+            (failure !== undefined &&
+              failure !== "blocked" &&
+              failure !== "retryable") ||
+            state.draftActionFailuresByChatId[chatId]?.[key] === failure
+          )
+            return;
+          set((draft) => {
+            if (failure) {
+              draft.draftActionFailuresByChatId[chatId] ??= {};
+              draft.draftActionFailuresByChatId[chatId][key] = failure;
+            } else {
+              const entries = draft.draftActionFailuresByChatId[chatId];
+              if (!entries) return;
+              delete entries[key];
+              if (!Object.keys(entries).length)
+                delete draft.draftActionFailuresByChatId[chatId];
+            }
+          });
         },
 
         setSqlFixSource: (chatId, source) => {
@@ -5449,6 +5496,7 @@ export const createAgentStore = () => {
               draft.chats = empty.chats;
               draft.legacySqlSourceIds = undefined;
               draft.messagesByChatId = empty.messagesByChatId;
+              draft.draftActionFailuresByChatId = {};
               draft.pendingAskByChatId = empty.pendingAskByChatId;
               draft.draftsByChatId = empty.draftsByChatId;
               draft.landingDraft = { text: "" };
@@ -5578,6 +5626,7 @@ export const createAgentStore = () => {
             draft.chats = persistedState.chats;
             draft.legacySqlSourceIds = persistedState.legacySqlSourceIds;
             draft.messagesByChatId = persistedState.messagesByChatId;
+            draft.draftActionFailuresByChatId = {};
             draft.pendingAskByChatId = persistedState.pendingAskByChatId;
             draft.draftsByChatId = persistedState.draftsByChatId;
             draft.landingDraft = { text: "" };
@@ -5720,6 +5769,7 @@ export const createAgentStore = () => {
           const state = ensureCurrentChat(
             loadedState ?? createEmptyPersistedState()
           );
+          const chatIds = new Set(state.chats.map((chat) => chat.id));
           snapshotsByScope.set(key, state);
           storageSnapshotsByScope.delete(key);
           lastSerializedByScope.delete(key);
@@ -5728,6 +5778,9 @@ export const createAgentStore = () => {
             if (serialized) lastSerializedByScope.set(key, serialized);
           }
           set((draft) => {
+            for (const chatId of Object.keys(draft.draftActionFailuresByChatId))
+              if (!chatIds.has(chatId))
+                delete draft.draftActionFailuresByChatId[chatId];
             draft.chats = state.chats;
             draft.legacySqlSourceIds = state.legacySqlSourceIds;
             draft.messagesByChatId = state.messagesByChatId;
@@ -6712,6 +6765,9 @@ export const createAgentStore = () => {
     applyingSnapshot = true;
     try {
       store.setState((draft) => {
+        for (const chatId of Object.keys(draft.draftActionFailuresByChatId))
+          if (!ids.has(chatId) || chatId === reclamation?.resetChatId)
+            delete draft.draftActionFailuresByChatId[chatId];
         if (
           !samePersistedValue(
             draft.legacySqlSourceIds,

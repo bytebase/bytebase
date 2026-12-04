@@ -183,6 +183,13 @@ Use semantic utilities backed by CSS custom properties:
   body copy still uses neutral text with a warning-colored icon.
 - Retry commands in response and recovery rows use the neutral `outline`
   appearance. This does not change primary decisions in dialogs or forms.
+- Known stale or incompatible draft suggestions MUST disable their apply
+  action and explain that a new suggestion is needed. Temporary failures MAY
+  offer an enabled Retry command with matching recovery guidance; do not label
+  that command as a normal Apply action. Block only the rejected mode when a
+  suggestion has another valid application mode.
+- Keep recovery feedback scoped to its proposal across response remounts. A
+  freshly prepared proposal must not inherit an older proposal's failure.
 - Actions belonging to an alert or diagnostic result MUST appear below its
   message and evidence, aligned with the leading edge of the copy. Use
   `AlertActions` from `components/ui/alert.tsx` for the wrapping action row.
@@ -198,7 +205,9 @@ Use semantic utilities backed by CSS custom properties:
   apply commands. Keep those commands in the response action row.
 - Use `AgentPrimaryAction` or `AgentPrimaryActionLink` for response commands.
   They own the persistent accent-soft surface, wrapping labels, and trailing
-  icons. Secondary response commands use the shared neutral `soft` appearance.
+  icons. Use the regular `md` command contract: 14/20px text, 16px icons, 8px
+  internal gap, and a 36px minimum height that grows for wrapped labels.
+  Secondary response commands use the shared neutral `soft` appearance.
   Do not compensate for button padding with negative margins.
 - Contextual help and configuration actions in that row use a neutral surface
   and subtle control border so their padded bounds read as aligned without

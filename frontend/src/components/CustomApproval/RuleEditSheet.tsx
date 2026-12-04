@@ -33,6 +33,7 @@ import {
   canStartApprovalRuleHelp,
   startApprovalRuleHelp,
 } from "@/modules/agent/logic/approvalRuleHelp";
+import { DraftHandoffBlockedError } from "@/modules/agent/logic/draftHandoffError";
 import { useAgentStore } from "@/modules/agent/store/agent";
 import type { ConditionGroupExpr } from "@/modules/cel";
 import {
@@ -302,15 +303,20 @@ export function RuleEditSheet({
         const props = currentProps.current;
         if (
           !current ||
+          !props.allowAdmin ||
+          !props.hasFeature ||
+          savingRef.current
+        )
+          throw new Error("The approval rule editor is unavailable or busy.");
+        if (
           !isEqual(current, expected) ||
           current.mode !== "create" ||
           current.source !== draft.source ||
-          !props.allowAdmin ||
-          !props.hasFeature ||
-          savingRef.current ||
           (current.chatId && current.chatId !== origin.chatId)
         )
-          throw new Error("The approval rule editor changed.");
+          throw new DraftHandoffBlockedError(
+            "The approval rule editor changed."
+          );
         appliedDraft.current = { draft, origin };
         updateFields({
           title: draft.title,

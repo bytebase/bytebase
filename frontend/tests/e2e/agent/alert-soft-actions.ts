@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expectAgentResponseActionSize } from "./agent-action-appearance";
 
 async function actionColors(control: Locator) {
   return control.evaluate((node) => {
@@ -39,8 +40,10 @@ export async function expectAlertSoftAction(control: Locator, hover = false) {
       && colors.color === (hover ? colors.hoverForeground : colors.foreground)
       && colors.actualBorder === colors.border;
   }, { message: JSON.stringify(await actionColors(control)) }).toBe(true);
+  const responseCommand = (await control.getAttribute("data-agent-primary-action")) !== null;
+  if (responseCommand) await expectAgentResponseActionSize(control);
   for (const side of ["left", "right"]) {
-    await expect(control).toHaveCSS(`padding-${side}`, "8px");
+    await expect(control).toHaveCSS(`padding-${side}`, responseCommand ? "12px" : "8px");
     await expect(control).toHaveCSS(`margin-${side}`, "0px");
   }
   for (const side of ["left", "right", "top", "bottom"])

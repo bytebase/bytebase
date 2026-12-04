@@ -8,6 +8,7 @@ import type {
   ApprovalRuleDraft,
   ApprovalRuleDraftContext,
 } from "./approvalRuleDraft";
+import { DraftHandoffBlockedError } from "./draftHandoffError";
 
 export interface ApprovalRuleDraftEditorSnapshot
   extends ApprovalRuleEditorSnapshot {
@@ -83,7 +84,9 @@ function assertContext(context: ApprovalRuleDraftContext): void {
     agent.currentChatId !== context.chatId ||
     agent.getChat(context.chatId)?.workspaceName !== context.workspaceName
   ) {
-    throw new Error("The approval rule draft context is no longer current.");
+    throw new DraftHandoffBlockedError(
+      "The approval rule draft context is no longer current."
+    );
   }
   if (
     !state.hasWorkspacePermission("bb.settings.get") ||
@@ -144,7 +147,8 @@ async function readSnapshot(
   owner: Editor
 ): Promise<ApprovalRuleDraftEditorSnapshot> {
   const snapshot = await owner.target.getSnapshot();
-  if (editor !== owner) throw new Error("The approval rule editor changed.");
+  if (editor !== owner)
+    throw new DraftHandoffBlockedError("The approval rule editor changed.");
   if (
     !snapshot ||
     typeof snapshot.sessionId !== "string" ||
@@ -217,7 +221,9 @@ export async function applyApprovalRuleDraftInEditor(
     expected.source !== draft.source ||
     (expected.chatId && expected.chatId !== context.chatId)
   )
-    throw new Error("The approval rule editor changed. Prepare a new draft.");
+    throw new DraftHandoffBlockedError(
+      "The approval rule editor changed. Prepare a new draft."
+    );
   busy = true;
   try {
     const current = await readSnapshot(owner);
@@ -229,7 +235,9 @@ export async function applyApprovalRuleDraftInEditor(
       current.source !== draft.source ||
       (current.chatId && current.chatId !== context.chatId)
     )
-      throw new Error("The approval rule editor changed. Prepare a new draft.");
+      throw new DraftHandoffBlockedError(
+        "The approval rule editor changed. Prepare a new draft."
+      );
     await owner.target.apply(
       structuredClone(draft),
       structuredClone(expected),

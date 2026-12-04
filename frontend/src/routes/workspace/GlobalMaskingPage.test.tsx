@@ -1163,7 +1163,7 @@ describe("GlobalMaskingPage", () => {
     await act(async () => {
       await expect(
         applyMaskingRuleDraftInEditor(agentDraft, original!, agentContext)
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
     });
     expect(name).toHaveValue("Manual update");
     const current = await getMaskingRuleEditorSnapshot(agentContext);
@@ -1331,7 +1331,7 @@ describe("GlobalMaskingPage", () => {
     await act(async () => {
       await expect(
         applyMaskingRuleDraftInEditor(agentDraft, snapshot!, agentContext)
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
     });
     expect(replacement).toHaveValue("Manual draft");
   });
@@ -1378,12 +1378,40 @@ describe("GlobalMaskingPage", () => {
         },
         agentContext
       )
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
     expect(name).toHaveValue(fixtures[0].condition.title);
     expect(parseDraftCondition).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("button", { name: "agent.masking-rule-draft.review" })
     ).not.toBeInTheDocument();
+    expect(state.upsertPolicy).not.toHaveBeenCalled();
+  });
+
+  it("keeps same-source handle changes during parsing retryable without overwriting fields", async () => {
+    const name = await createManualDraft();
+    const snapshot = await getMaskingRuleEditorSnapshot(agentContext);
+    let complete!: (expr: typeof parsedExpr) => void;
+    parseDraftCondition.mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
+    let pending!: Promise<void>;
+    await act(async () => { pending = applyMaskingRuleDraftInEditor(agentDraft, snapshot!, agentContext); });
+    await expect(applyMaskingRuleDraftInEditor(agentDraft, snapshot!, agentContext)).rejects.toMatchObject({ name: "Error", message: "The masking rule editor is busy." });
+    await act(async () => {
+      complete(parsedExpr);
+      await expect(pending).rejects.toMatchObject({ name: "Error", message: "The masking rule editor has changed." });
+    });
+    expect(name).toHaveValue("Manual draft");
+    expect(state.upsertPolicy).not.toHaveBeenCalled();
+    await act(async () => applyMaskingRuleDraftInEditor(agentDraft, snapshot!, agentContext));
+    expect(name).toHaveValue(agentDraft.title);
+    expect(state.upsertPolicy).not.toHaveBeenCalled();
+  });
+
+  it("keeps a missing source-bound editor retryable without parsing or saving", async () => {
+    await createManualDraft();
+    const snapshot = await getMaskingRuleEditorSnapshot(agentContext);
+    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    await expect(applyMaskingRuleDraftInEditor(agentDraft, snapshot!, agentContext)).rejects.toMatchObject({ name: "Error" });
+    expect(parseDraftCondition).not.toHaveBeenCalled();
     expect(state.upsertPolicy).not.toHaveBeenCalled();
   });
 

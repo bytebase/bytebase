@@ -1,13 +1,13 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
-import { Alert } from "@/components/ui/alert";
 import { useAppStore } from "@/stores/app";
 import {
   assertCurrentContext,
   assertCurrentTarget,
   waitForTarget,
 } from "../logic/draftHandoff";
+import { DraftHandoffBlockedError } from "../logic/draftHandoffError";
 import { resolveAgentHandoffRoute } from "../logic/handoff";
 import {
   captureAgentPageHandoffContext,
@@ -25,8 +25,8 @@ import {
   openSemanticTypeDraftInEditor,
 } from "../logic/semanticTypeDraftTarget";
 import { useAgentStore } from "../store/agent";
-import { AgentActionGroup } from "./AgentActionGroup";
-import { AgentPrimaryAction } from "./AgentPrimaryAction";
+import { AgentDraftAction } from "./AgentDraftAction";
+import { useAgentDraftFailure } from "./useAgentDraftFailure";
 
 export function SemanticTypeDraftButton({
   draftId,
@@ -58,7 +58,11 @@ export function SemanticTypeDraftButton({
       : undefined;
   });
   const [loading, setLoading] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
+  const [failure, setFailure] = useAgentDraftFailure(
+    chatId,
+    messageId,
+    `semantic-type:${draftId}`
+  );
   const inFlight = useRef(false);
   const context =
     userName && workspaceName && ownsSelectedChat
@@ -81,14 +85,16 @@ export function SemanticTypeDraftButton({
         : t("agent.semantic-type-draft.open");
 
   const openDraft = async () => {
-    if (inFlight.current || completed) return;
+    if (inFlight.current || completed || failure === "blocked") return;
     const handoffContext = captureAgentPageHandoffContext(chatId);
     inFlight.current = true;
     setLoading(true);
-    setUnavailable(false);
+    setFailure(undefined);
     try {
       if (!context || !getSemanticTypeDraft(draftId, context))
-        throw new Error("The semantic type draft is unavailable.");
+        throw new DraftHandoffBlockedError(
+          "The semantic type draft is unavailable."
+        );
       assertCurrentContext(context);
       const expected = getSemanticTypeDraftSource(draftId, context);
       const validated = await revalidateSemanticTypeDraft(draftId, context);
@@ -117,8 +123,10 @@ export function SemanticTypeDraftButton({
         .recordSemanticTypeDraftHandoff(chatId, messageId, draftId, "opened");
       consumeSemanticTypeDraft(draftId, context);
       minimizeAgentAfterPageHandoff(handoffContext);
-    } catch {
-      setUnavailable(true);
+    } catch (error) {
+      setFailure(
+        error instanceof DraftHandoffBlockedError ? "blocked" : "retryable"
+      );
     } finally {
       inFlight.current = false;
       setLoading(false);
@@ -156,26 +164,21 @@ export function SemanticTypeDraftButton({
       <p className="text-xs text-control-light">
         {completed === "created"
           ? t("agent.semantic-type-draft.saved")
-          : !draft && !completed && !unavailable
+          : !draft && !completed && !failure
             ? t("agent.semantic-type-draft.inactive")
             : t("agent.semantic-type-draft.unsaved")}
       </p>
-      {!completed && unavailable && (
-        <Alert variant="warning">
-          {t("agent.semantic-type-draft.unavailable")}
-        </Alert>
-      )}
-      <AgentActionGroup align="start">
-        <AgentPrimaryAction
-          data-agent-action-draft-semantic-type
-          loading={loading}
-          completed={Boolean(completed)}
-          disabled={!draft}
-          onClick={() => void openDraft()}
-        >
-          {label}
-        </AgentPrimaryAction>
-      </AgentActionGroup>
+      <AgentDraftAction
+        data-agent-action-draft-semantic-type
+        loading={loading}
+        completed={Boolean(completed)}
+        disabled={!draft}
+        failure={failure}
+        blockedMessage={t("agent.semantic-type-draft.unavailable")}
+        onClick={() => void openDraft()}
+      >
+        {label}
+      </AgentDraftAction>
     </div>
   );
 }

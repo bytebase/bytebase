@@ -79,18 +79,22 @@ describe("AgentAIConfigurationRecovery", () => {
     expect(alert.contains(actions)).toBe(true);
   });
 
-  test("uses the compact neutral alert action for configuration without changing navigation", () => {
+  test("uses the regular neutral alert action for configuration without changing navigation", () => {
     const container = render(<AgentAIConfigurationRecovery />);
     const link = container.querySelector("a")!;
 
     expect(link).toHaveAttribute("data-agent-primary-action");
     expect(link).toHaveClass(
       "h-auto",
-      "min-h-7",
+      "min-h-9",
       "max-w-full",
       "whitespace-normal",
       "wrap-anywhere",
-      "text-xs",
+      "text-sm",
+      "leading-5",
+      "px-3",
+      "py-1.5",
+      "gap-2",
       "border",
       "border-control-border",
       "bg-background",
@@ -101,9 +105,11 @@ describe("AgentAIConfigurationRecovery", () => {
     expect(link).not.toHaveClass("bg-transparent", "bg-accent/10", "text-accent");
     expect(link.textContent).toBe("agent.ai-not-configured.configure");
     expect(link.lastElementChild).toHaveClass(
-      "lucide-arrow-up-right",
-      "size-4"
+      "lucide-arrow-up-right"
     );
+    expect(link.lastElementChild).toHaveAttribute("width", "16");
+    expect(link.lastElementChild).toHaveAttribute("height", "16");
+    expect(link.lastElementChild).not.toHaveClass("size-4");
     act(() => link.click());
     expect(mocks.clearError).toHaveBeenCalledWith("chat-1");
     expect(mocks.toggle).toHaveBeenCalledOnce();

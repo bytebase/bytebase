@@ -1,5 +1,24 @@
 import { expect, type Locator } from "@playwright/test";
 
+export async function expectAgentResponseActionSize(control: Locator) {
+  await expect(control).toHaveCSS("font-size", "14px");
+  await expect(control).toHaveCSS("line-height", "20px");
+  await expect(control).toHaveCSS("min-height", "36px");
+  await expect(control).toHaveCSS("padding-left", "12px");
+  await expect(control).toHaveCSS("padding-right", "12px");
+  await expect(control).toHaveCSS("column-gap", "8px");
+  for (const icon of await control.locator(":scope > svg").all()) {
+    await expect(icon).toHaveCSS("width", "16px");
+    await expect(icon).toHaveCSS("height", "16px");
+    const offset = await icon.evaluate((node) => {
+      const icon = node.getBoundingClientRect();
+      const button = node.parentElement!.getBoundingClientRect();
+      return Math.abs((icon.top + icon.bottom - button.top - button.bottom) / 2);
+    });
+    expect(offset, "Response action icons must remain vertically centered").toBeLessThanOrEqual(1);
+  }
+}
+
 export async function expectAgentResponseActionAlignment(control: Locator) {
   await expect(control).toBeVisible();
   const geometry = await control.evaluate((node) => {
@@ -59,6 +78,7 @@ export async function expectAgentActionAppearance(
   await control.scrollIntoViewIfNeeded();
   await control.page().mouse.move(0, 0);
   await expectAgentResponseActionAlignment(control);
+  if (tone === "primary") await expectAgentResponseActionSize(control);
   await expect
     .poll(async () => control.evaluate((node, tone) => {
       const sample = document.createElement("span");

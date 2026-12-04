@@ -751,7 +751,7 @@ describe("ProjectMaskingExemptionCreatePage builder (BYT-9788)", () => {
     const draft = { project: "projects/proj1", scope: { kind: "project" as const }, members: ["user:member@example.com"], condition: 'resource.column_name == "email"', description: "Draft", expirationTimestamp: null };
     const { container, unmount } = render();
     await click(container.querySelector<HTMLElement>('[data-testid="account-multi-select"]')!);
-    await expect(openMaskingExemptionDraftInEditor(draft, context)).rejects.toThrow();
+    await expect(openMaskingExemptionDraftInEditor(draft, context)).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
     const snapshot = await getMaskingExemptionEditorSnapshot(context);
     expect(snapshot).toBeTruthy();
     let finish!: (value: unknown) => void;
@@ -760,7 +760,7 @@ describe("ProjectMaskingExemptionCreatePage builder (BYT-9788)", () => {
     await flush();
     await click(container.querySelector<HTMLElement>('[data-testid="account-multi-select"]')!);
     finish({ type: "ConditionGroup", args: ["draft"] });
-    await expect(pending).rejects.toThrow();
+    await expect(pending).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
     expect(mocks.upsertPolicy).not.toHaveBeenCalled();
     unmount();
   });

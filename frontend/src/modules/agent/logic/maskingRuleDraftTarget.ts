@@ -1,3 +1,4 @@
+import { DraftHandoffBlockedError } from "./draftHandoffError";
 import type {
   MaskingRuleDraft,
   MaskingRuleDraftContext,
@@ -135,7 +136,9 @@ export async function applyMaskingRuleDraftInEditor(
   action?: MaskingRuleDraftAction
 ): Promise<void> {
   if (expected.mode === "edit")
-    throw new Error("Existing masking rule editors are review-only.");
+    throw new DraftHandoffBlockedError(
+      "Existing masking rule editors are review-only."
+    );
   await withTarget(context, (target) =>
     action
       ? target.apply(draft, expected, context.chatId, { ...context, ...action })

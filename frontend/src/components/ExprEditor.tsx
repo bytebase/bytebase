@@ -30,6 +30,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
+import { DraftHandoffBlockedError } from "@/modules/agent/logic/draftHandoffError";
 import {
   type AgentExpressionDraftMode,
   registerAgentExpressionTarget,
@@ -1723,23 +1724,28 @@ export function ExprEditor({
           });
         } else {
           const selector = wrapAsGroup(resolveCELExpr(parsed));
-          if (!isSupportedSelector(selector)) return false;
+          if (!isSupportedSelector(selector)) {
+            throw new DraftHandoffBlockedError(
+              "The expression cannot be represented safely by this selector."
+            );
+          }
           const rebuilt = await buildCELExpr(selector);
           if (!rebuilt?.exprKind?.case || !isEditable()) return false;
           const [originalCEL, rebuiltCEL] =
             await batchConvertParsedExprToCELString([parsed, rebuilt]);
-          if (
-            !originalCEL ||
-            originalCEL !== rebuiltCEL ||
-            !isEditable() ||
-            !isSupportedSelector(selector)
-          ) {
+          if (!originalCEL || !rebuiltCEL || !isEditable()) {
             return false;
+          }
+          if (originalCEL !== rebuiltCEL || !isSupportedSelector(selector)) {
+            throw new DraftHandoffBlockedError(
+              "The expression cannot be represented safely by this selector."
+            );
           }
           onUpdateRef.current(selector);
         }
         return true;
-      } catch {
+      } catch (error) {
+        if (error instanceof DraftHandoffBlockedError) throw error;
         return false;
       }
     },

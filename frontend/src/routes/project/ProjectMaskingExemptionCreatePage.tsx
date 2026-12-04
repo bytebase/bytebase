@@ -29,6 +29,7 @@ import {
 } from "@/lib/sensitive-data/maskingExemption";
 import { AgentPageHelpButton } from "@/modules/agent/components/AgentPageHelpButton";
 import { createMaskingExemptionActionReceipt } from "@/modules/agent/logic/actionReceipt";
+import { DraftHandoffBlockedError } from "@/modules/agent/logic/draftHandoffError";
 import {
   type MaskingExemptionDraft,
   parseMaskingExemptionDraftCondition,
@@ -236,24 +237,40 @@ export function ProjectMaskingExemptionCreatePage({
     },
     apply: async (draft, expected, originatingChatId, active, origin) => {
       assertAvailable(originatingChatId, active);
-      if (
-        draftOperation.current ||
-        draft.project !== currentFields.current.projectName
-      )
+      if (draftOperation.current)
         throw new Error(
+          "The masking exemption editor is busy or belongs to another project."
+        );
+      if (draft.project !== currentFields.current.projectName)
+        throw new DraftHandoffBlockedError(
           "The masking exemption editor is busy or belongs to another project."
         );
       const before = currentFields.current;
       if (expected) {
-        if (
-          expected.sessionId !== sessionId ||
-          expected.revision !== before.revision ||
-          expected.project !== before.projectName ||
-          expected.chatId !== before.chatId ||
-          !isEqual(expected, await draftCallbacks.current.getSnapshot())
-        )
-          throw new Error(
+        const matchesExpectedIdentity = () => {
+          const current = currentFields.current;
+          return (
+            expected.sessionId === sessionId &&
+            expected.revision === current.revision &&
+            expected.project === current.projectName &&
+            expected.chatId === current.chatId
+          );
+        };
+        if (!matchesExpectedIdentity())
+          throw new DraftHandoffBlockedError(
             "The masking exemption draft has changed. Prepare it again."
+          );
+        const snapshot = await draftCallbacks.current.getSnapshot();
+        if (
+          !matchesExpectedIdentity() ||
+          (snapshot && !isEqual(expected, snapshot))
+        )
+          throw new DraftHandoffBlockedError(
+            "The masking exemption draft has changed. Prepare it again."
+          );
+        if (!snapshot)
+          throw new Error(
+            "The masking exemption editor is unavailable or busy."
           );
       } else if (
         before.radioValue !== "ALL" ||
@@ -263,7 +280,7 @@ export function ProjectMaskingExemptionCreatePage({
         before.databaseResources.length ||
         !isEqual(before.expr, wrapAsGroup(emptySimpleExpr()))
       )
-        throw new Error(
+        throw new DraftHandoffBlockedError(
           "The masking exemption form has unsaved edits. Prepare a draft for the current form."
         );
       draftOperation.current = true;
@@ -289,7 +306,7 @@ export function ProjectMaskingExemptionCreatePage({
           before.revision !== currentFields.current.revision ||
           before.chatId !== currentFields.current.chatId
         )
-          throw new Error(
+          throw new DraftHandoffBlockedError(
             "The masking exemption form has changed. Prepare it again."
           );
         setRadioValue(nextMode);

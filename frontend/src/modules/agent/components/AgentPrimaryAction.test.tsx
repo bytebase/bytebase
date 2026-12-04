@@ -2,6 +2,7 @@ import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { AlertActions } from "@/components/ui/alert";
+import { controlSize } from "@/components/ui/styles.stylex";
 import { AgentPrimaryAction, AgentPrimaryActionLink } from "./AgentPrimaryAction";
 
 const mocks = vi.hoisted(() => ({ push: vi.fn() }));
@@ -23,23 +24,49 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+function expectResponseCommand(action: Element) {
+  expect(action).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2");
+  expect(action).not.toHaveClass("h-7", "h-9", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5");
+}
+
+function expectTrailingIcon(action: Element, iconClass: string) {
+  const icon = action.lastElementChild!;
+  expect(icon).toHaveClass(iconClass, "shrink-0");
+  expect(icon).toHaveAttribute("width", String(controlSize.md.iconSize));
+  expect(icon).toHaveAttribute("height", String(controlSize.md.iconSize));
+  expect(Array.from(icon.classList).filter((name) => name.startsWith("size-"))).toEqual([]);
+}
+
 describe("AgentPrimaryAction", () => {
-  test("uses a compact trailing preview icon for view actions", () => {
+  test("uses a neutral retry command with a trailing retry icon", () => {
+    const click = vi.fn();
+    const container = render(<AgentPrimaryAction actionKind="retry" onClick={click}>Retry</AgentPrimaryAction>);
+    const button = container.querySelector("button")!;
+    expectResponseCommand(button);
+    expect(button).toHaveClass("border", "bg-transparent", "text-control");
+    expect(button).not.toHaveClass("bg-accent/10", "text-accent");
+    expectTrailingIcon(button, "lucide-refresh-cw");
+    act(() => button.click());
+    expect(click).toHaveBeenCalledOnce();
+  });
+  test("uses the regular response-command contract for view actions", () => {
     const container = render(<AgentPrimaryAction actionKind="view">View suggestion</AgentPrimaryAction>);
     const button = container.querySelector("button")!;
+    expectResponseCommand(button);
     expect(button.firstElementChild).toHaveTextContent("View suggestion");
-    expect(button.lastElementChild).toHaveClass("lucide-eye", "size-4", "shrink-0");
+    expectTrailingIcon(button, "lucide-eye");
   });
-  test("uses a compact persistent accent tint with a trailing navigation icon", () => {
+  test("uses a regular response command with a persistent accent tint and navigation icon", () => {
     const click = vi.fn();
     const container = render(<AgentPrimaryAction onClick={click}>Open rule draft</AgentPrimaryAction>);
     const button = container.querySelector("button")!;
-    expect(button).toHaveClass("h-auto", "min-h-7", "py-1", "text-xs", "text-accent", "bg-accent/10", "hover:bg-accent/15", "gap-1.5");
-    expect(button).not.toHaveClass("bg-transparent", "border", "h-7", "hover:underline");
+    expectResponseCommand(button);
+    expect(button).toHaveClass("text-accent", "bg-accent/10", "hover:bg-accent/15");
+    expect(button).not.toHaveClass("bg-transparent", "border", "hover:underline");
     expect(button.title).toBe("Open rule draft");
     expect(button.querySelector("span")).toHaveClass("min-w-0", "wrap-anywhere");
     expect(button.querySelector("span")).not.toHaveClass("truncate");
-    expect(button.lastElementChild).toHaveClass("lucide-arrow-up-right", "size-4", "shrink-0");
+    expectTrailingIcon(button, "lucide-arrow-up-right");
     act(() => button.click());
     expect(click).toHaveBeenCalledOnce();
   });
@@ -52,8 +79,8 @@ describe("AgentPrimaryAction", () => {
     const click = vi.fn();
     const container = render(<AgentPrimaryAction {...presentation} onClick={click}>Apply to draft</AgentPrimaryAction>);
     const button = container.querySelector("button")!;
-    expect(button).toHaveClass("h-auto", "min-h-7", "py-1", "text-xs");
-    if (icon) expect(button.querySelector("svg")).toHaveClass(icon, "size-4");
+    expectResponseCommand(button);
+    if (icon) expectTrailingIcon(button, icon);
     else expect(button.querySelector("svg")).toBeNull();
     expect(button.disabled).toBe(disabled);
     act(() => button.click());
@@ -63,6 +90,7 @@ describe("AgentPrimaryAction", () => {
   test("renders an idle Apply link as text only without changing navigation", () => {
     const container = render(<AgentPrimaryActionLink actionKind="apply" to="/settings/global-masking">Apply to draft</AgentPrimaryActionLink>);
     const link = container.querySelector("a")!;
+    expectResponseCommand(link);
     expect(link).toHaveTextContent("Apply to draft");
     expect(link.title).toBe("Apply to draft");
     expect(link.querySelector("svg")).toBeNull();
@@ -76,7 +104,8 @@ describe("AgentPrimaryAction", () => {
   ])("preserves $icon feedback for Apply links", ({ icon, ...presentation }) => {
     const container = render(<AgentPrimaryActionLink actionKind="apply" {...presentation} to="/settings/global-masking">Apply to draft</AgentPrimaryActionLink>);
     const link = container.querySelector("a")!;
-    expect(link.querySelector("svg")).toHaveClass(icon, "size-4");
+    expectResponseCommand(link);
+    expectTrailingIcon(link, icon);
     expect(link.getAttribute("aria-disabled")).toBe("true");
     act(() => link.click());
     expect(mocks.push).not.toHaveBeenCalled();
@@ -91,12 +120,24 @@ describe("AgentPrimaryAction", () => {
     const container = render(<AgentPrimaryActionLink to="/settings/global-masking">Open masking settings</AgentPrimaryActionLink>);
     const link = container.querySelector("a")!;
     expect(link.getAttribute("href")).toBe("/settings/global-masking");
-    expect(link).toHaveClass("h-auto", "min-h-7", "py-1", "text-accent", "bg-accent/10", "hover:bg-accent/15");
+    expectResponseCommand(link);
+    expect(link).toHaveClass("text-accent", "bg-accent/10", "hover:bg-accent/15");
     expect(link).not.toHaveClass("bg-transparent", "border");
     expect(link.title).toBe("Open masking settings");
-    expect(link.lastElementChild).toHaveClass("lucide-arrow-up-right", "size-4");
+    expectTrailingIcon(link, "lucide-arrow-up-right");
     act(() => link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true })));
     expect(mocks.push).not.toHaveBeenCalled();
+    act(() => link.click());
+    expect(mocks.push).toHaveBeenCalledWith("/settings/global-masking");
+  });
+
+  test("uses the same regular command and neutral retry presentation for links", () => {
+    const container = render(<AgentPrimaryActionLink actionKind="retry" to="/settings/global-masking">Retry</AgentPrimaryActionLink>);
+    const link = container.querySelector("a")!;
+    expectResponseCommand(link);
+    expect(link).toHaveClass("border", "bg-transparent", "text-control");
+    expect(link).not.toHaveClass("bg-accent/10", "text-accent");
+    expectTrailingIcon(link, "lucide-refresh-cw");
     act(() => link.click());
     expect(mocks.push).toHaveBeenCalledWith("/settings/global-masking");
   });
@@ -133,11 +174,12 @@ describe("AgentPrimaryAction", () => {
     const action = container.querySelector("button, a")!;
     const content = action.querySelector("span")!;
 
-    expect(action).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "py-1", "whitespace-normal");
+    expectResponseCommand(action);
+    expect(action).toHaveClass("min-w-0", "max-w-full", "whitespace-normal");
     expect(action).not.toHaveClass("whitespace-nowrap");
     expect(content).toHaveTextContent(label);
     expect(content).toHaveClass("min-w-0", "wrap-anywhere");
     expect(content).not.toHaveClass("truncate");
-    expect(action.lastElementChild).toHaveClass("size-4", "shrink-0");
+    expectTrailingIcon(action, "lucide-arrow-up-right");
   });
 });

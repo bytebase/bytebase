@@ -55,6 +55,7 @@ import { cn } from "@/lib/utils";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
 import { createMaskingRuleActionReceipt } from "@/modules/agent/logic/actionReceipt";
 import { openAgentPageHelp } from "@/modules/agent/logic/contextualHelp";
+import { DraftHandoffBlockedError } from "@/modules/agent/logic/draftHandoffError";
 import { openAgentWithPrompt } from "@/modules/agent/logic/instanceConnectionHelp";
 import {
   type MaskingRuleDraft,
@@ -130,6 +131,7 @@ interface MaskingRuleEditorHandle {
   };
   openHelp: () => void;
   getSnapshot: () => Promise<MaskingRuleEditorSnapshot | undefined>;
+  assertSource: (expected: MaskingRuleEditorSnapshot, chatId: string) => void;
   apply: (
     draft: MaskingRuleDraft,
     expr: ConditionGroupExpr,
@@ -335,6 +337,22 @@ function MaskingRuleEditor({
   useEffect(() => {
     for (const listener of helpReadinessListeners.current) listener();
   }, [locked, chatId]);
+  const assertSource = useCallback(
+    (expected: MaskingRuleEditorSnapshot, originatingChatId: string) => {
+      const fields = currentFields.current;
+      if (
+        mode !== "CREATE" ||
+        expected.sessionId !== sessionId ||
+        expected.revision !== fields.revision ||
+        expected.chatId !== fields.chatId ||
+        (fields.chatId && fields.chatId !== originatingChatId)
+      )
+        throw new DraftHandoffBlockedError(
+          "The masking rule draft has changed. Prepare it again."
+        );
+    },
+    [mode, sessionId]
+  );
   useImperativeHandle(
     editorRef,
     () => ({
@@ -444,17 +462,10 @@ function MaskingRuleEditor({
           ...(incomplete ? { conditionStatus: "incomplete" as const } : {}),
         };
       },
+      assertSource,
       apply: async (draft, nextExpr, expected, originatingChatId) => {
+        assertSource(expected, originatingChatId);
         const fields = currentFields.current;
-        if (
-          expected.sessionId !== sessionId ||
-          expected.revision !== fields.revision ||
-          expected.chatId !== fields.chatId ||
-          (fields.chatId && fields.chatId !== originatingChatId)
-        )
-          throw new Error(
-            "The masking rule draft has changed. Prepare it again."
-          );
         setTitle(draft.title);
         setSemanticType(draft.semanticType);
         setExpr(nextExpr);
@@ -481,7 +492,7 @@ function MaskingRuleEditor({
         };
       },
     }),
-    [helpOwner, maskingRule, mode, sessionId, t]
+    [assertSource, helpOwner, maskingRule, mode, sessionId, t]
   );
   const showConditionError = !parsing && (invalidCondition || conversionError);
   const showSemanticError = !parsing && invalidSemanticType;
@@ -1007,7 +1018,12 @@ export function GlobalMaskingPage() {
       }
     },
     apply: async (draft, expected, chatId, active, origin) => {
-      assertDraftAvailable(active, true, chatId);
+      const assertApplyAvailable = () => {
+        assertDraftAvailable(active, true, chatId, true);
+        editorRef.current?.assertSource(expected, chatId);
+        assertDraftAvailable(active, true, chatId);
+      };
+      assertApplyAvailable();
       if (draftOperation.current)
         throw new Error("The masking rule editor is busy.");
       const editor = editorRef.current;
@@ -1016,7 +1032,7 @@ export function GlobalMaskingPage() {
       setDraftPreparing(true);
       try {
         const expr = await parseMaskingRuleDraftCondition(draft.condition);
-        assertDraftAvailable(active, true, chatId);
+        assertApplyAvailable();
         if (editor !== editorRef.current)
           throw new Error("The masking rule editor has changed.");
         await editor.apply(draft, expr, expected, chatId);
