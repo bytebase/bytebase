@@ -7,6 +7,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { EmptySchema, FieldMask } from "@bufbuild/protobuf/wkt";
 import type { ReviewRuleType } from "./review_rule_pb";
 import type { Expr } from "../google/type/expr_pb";
+import type { Algorithm } from "./setting_service_pb";
 
 /**
  * Describes the file v1/org_policy_service.proto.
@@ -519,8 +520,10 @@ export declare type MaskingRulePolicy_MaskingRule = Message<"bytebase.v1.Masking
    * resource.project_id: the project resource id.
    * resource.instance_id: the instance resource id.
    * resource.database_name: the database name.
+   * resource.schema_name: the schema name.
    * resource.table_name: the table name.
    * resource.column_name: the column name.
+   * resource.semantic_type: the column semantic type id.
    * resource.classification_level: the classification level (integer).
    *
    * Each variable support following operations:
@@ -541,11 +544,19 @@ export declare type MaskingRulePolicy_MaskingRule = Message<"bytebase.v1.Masking
   condition?: Expr | undefined;
 
   /**
-   * The semantic type of data to mask (e.g., "SSN", "EMAIL").
+   * Deprecated: use algorithm instead. Retained for backward compatibility.
    *
-   * @generated from field: string semantic_type = 3;
+   * @generated from field: string semantic_type = 3 [deprecated = true];
+   * @deprecated
    */
   semanticType: string;
+
+  /**
+   * The algorithm applied when condition matches.
+   *
+   * @generated from field: bytebase.v1.Algorithm algorithm = 4;
+   */
+  algorithm?: Algorithm | undefined;
 };
 
 /**

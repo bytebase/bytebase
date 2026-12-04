@@ -489,6 +489,8 @@ message SemanticTypeSetting {
     // the description of the semantic type, it can be empty.
     string description = 3;
 
+    // Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead.
+    // Retained as an optional fallback for backward compatibility.
     Algorithm algorithm = 6;
 
     // icon is the icon for semantic type, it can be emoji or base64 encoded image.
@@ -522,6 +524,7 @@ message Algorithm {
     repeated Slice slices = 1;
   }
 
+  // Deprecated for new rules; retained for backward compatibility.
   message MD5Mask {
     // salt is the salt value to generate a different hash that with the word alone.
     string salt = 1;
@@ -539,14 +542,21 @@ message Algorithm {
 
     MaskType type = 3;
 
+    // substitution is the string used to replace the masked portion, the
+    // max length of the string is 16 bytes.
     string substitution = 4;
   }
+
+  // Replaces values with their lowercase hex-encoded SHA-256 digest using a
+  // cryptographically random salt generated once per query execution.
+  message SHA256Mask {}
 
   oneof mask {
     FullMask full_mask = 1;
     RangeMask range_mask = 2;
     MD5Mask md5_mask = 3;
     InnerOuterMask inner_outer_mask = 4;
+    SHA256Mask sha256_mask = 5;
   }
 }
 
