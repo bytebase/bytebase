@@ -36,7 +36,7 @@ function protectedDecisions(page: Page) {
   return requests;
 }
 
-for (const width of [320, 390]) {
+for (const width of [320, 390, 1440]) {
   test(`Issue decision previews retain consequences and final actions at ${width}px without approving`, async ({ page, context, provider }, testInfo) => {
     const env = loadTestEnv();
     await env.api.login(env.adminEmail, env.adminPassword);
@@ -104,8 +104,53 @@ for (const width of [320, 390]) {
           ? "This is the final approval step. Approval may immediately grant the requested project role, without a rollout."
           : "Rejecting this issue stops its current approval flow. The rejection must be addressed before approval can continue.";
         await expect(agent.getByText(consequence, { exact: true })).toBeVisible();
+        const warning = agent.getByRole("alert").filter({ hasText: title });
+        const heading = warning.getByRole("heading", { name: title, exact: true });
+        await expect(heading).toBeVisible();
+        await expect(warning).toContainText(issue.name);
+        await expect(warning).toContainText(consequence);
+        await expect(warning.locator(":scope > svg")).toHaveCSS("width", "20px");
+        await expect(warning.locator(":scope > svg")).toHaveCSS("height", "20px");
+        expect(await warning.evaluate((node) => {
+          const neutral = document.createElement("span");
+          neutral.className = "text-main";
+          const amber = document.createElement("span");
+          amber.className = "text-warning-hover";
+          node.append(neutral, amber);
+          const style = getComputedStyle(node);
+          const appearance = {
+            neutralBody: style.color === getComputedStyle(neutral).color,
+            warningIcon: getComputedStyle(node.querySelector(":scope > svg")!).color === getComputedStyle(amber).color,
+            borderWidth: style.borderTopWidth,
+            padding: style.padding,
+          };
+          neutral.remove();
+          amber.remove();
+          return appearance;
+        })).toEqual({ neutralBody: true, warningIcon: true, borderWidth: "1px", padding: "12px 16px" });
         const preview = agent.locator("pre").filter({ hasText: issue.name });
+        const previewBody = agent.locator("[data-agent-pending-preview]");
         await expect(preview).toContainText(`"name": "${issue.name}"`);
+        await expect(previewBody).toHaveCSS("overflow-y", "auto");
+        const warningBounds = (await warning.boundingBox())!;
+        const bodyBounds = (await previewBody.boundingBox())!;
+        expect(warningBounds.x).toBeGreaterThanOrEqual(bodyBounds.x - 1);
+        expect(warningBounds.x + warningBounds.width).toBeLessThanOrEqual(bodyBounds.x + bodyBounds.width + 1);
+        expect(await warning.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+        await heading.scrollIntoViewIfNeeded();
+        await expectContained(heading, previewBody);
+        const warningFile = `issue-${suffix}-warning-${width}.png`;
+        await previewBody.screenshot({ path: testInfo.outputPath(warningFile) });
+        screenshots.push({ file: warningFile, label: `Shared warning title in the scrollable Issue ${suffix} preview` });
+        for (const part of [warning.getByText(issue.name, { exact: true }), warning.getByText(consequence, { exact: true })]) {
+          await part.scrollIntoViewIfNeeded();
+          await expectContained(part, previewBody);
+        }
+        const warningDetailFile = `issue-${suffix}-warning-consequence-${width}.png`;
+        await previewBody.screenshot({ path: testInfo.outputPath(warningDetailFile) });
+        screenshots.push({ file: warningDetailFile, label: `Issue ${suffix} consequence remains readable through preview scrolling` });
+        await preview.scrollIntoViewIfNeeded();
+        await expectContained(preview, previewBody);
         const actions = allow.locator("xpath=ancestor::*[@data-agent-action-group][1]");
         await expect(actions).toHaveCSS("flex-wrap", "wrap");
         await expect.poll(async () => {
@@ -113,14 +158,14 @@ for (const width of [320, 390]) {
           const last = await actions.getByRole("button").last().boundingBox();
           return group !== null && last !== null && Math.abs(last.x + last.width - group.x - group.width) <= 1;
         }).toBe(true);
-        for (const element of [preview, allow, deny]) {
+        for (const element of [previewBody, allow, deny]) {
           await expectContained(element, agent);
         }
         expect(requests).toEqual([]);
         expect((await env.api.getIssue(issue.name)).approvalStatus).toBe("PENDING");
         const file = `issue-${suffix}-impact-${width}.png`;
         await agent.screenshot({ path: testInfo.outputPath(file) });
-        screenshots.push({ file, label: `Issue ${suffix} consequences and exact request` });
+        screenshots.push({ file, label: `Issue ${suffix} final actions and exact request after reviewing its consequence` });
         writeFileSync(testInfo.outputPath("screenshots.json"), JSON.stringify({ title: testInfo.title, width, screenshots }, null, 2));
         await deny.click();
         await expect(agent.getByText(completed, { exact: true })).toBeVisible();

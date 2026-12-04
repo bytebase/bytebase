@@ -161,7 +161,7 @@ export function SemanticTypeDraftButton({
             : t("agent.semantic-type-draft.unsaved")}
       </p>
       {!completed && unavailable && (
-        <Alert appearance="caption" variant="error">
+        <Alert variant="warning">
           {t("agent.semantic-type-draft.unavailable")}
         </Alert>
       )}

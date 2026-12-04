@@ -275,6 +275,7 @@ function TokenBudgetStatus({
         )}
         {showRetry && (
           <Button
+            appearance="outline"
             size="sm"
             className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
             disabled={busy || !canResume}

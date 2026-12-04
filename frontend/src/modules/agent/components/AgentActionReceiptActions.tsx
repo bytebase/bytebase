@@ -1,9 +1,17 @@
 import { isEqual } from "lodash-es";
-import { Loader2, RefreshCw } from "lucide-react";
+import {
+  Circle,
+  CircleAlert,
+  CircleCheck,
+  CircleX,
+  Loader2,
+  RefreshCw,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_ISSUE_DETAIL } from "@/app/router/handles";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useTimeReading } from "@/hooks/useTimeReading";
@@ -230,6 +238,14 @@ export function AgentActionReceiptActions({
     : status === "SAVED" || status === "MATCHING"
       ? "success"
       : "warning";
+  const StatusIcon =
+    tagType === "success"
+      ? CircleCheck
+      : tagType === "warning"
+        ? CircleAlert
+        : tagType === "error"
+          ? CircleX
+          : Circle;
   const title =
     receipt.kind === "masking-rule" &&
     typeof receipt.rule.condition === "object" &&
@@ -245,7 +261,7 @@ export function AgentActionReceiptActions({
     >
       {title && <p className="text-xs font-medium wrap-anywhere">{title}</p>}
       {openFailed || status === "UNAVAILABLE" || status === "UNKNOWN" ? (
-        <p role="alert" className="text-xs text-main wrap-anywhere">
+        <Alert variant="warning">
           {openFailed
             ? isGrant
               ? t("agent.submitted-access-grant.open-unavailable")
@@ -253,7 +269,7 @@ export function AgentActionReceiptActions({
             : isGrant
               ? t("agent.submitted-access-grant.status-unavailable")
               : t("agent.action-receipt.status-unavailable")}
-        </p>
+        </Alert>
       ) : (
         <div
           className="flex max-w-full flex-wrap items-center gap-2"
@@ -261,9 +277,11 @@ export function AgentActionReceiptActions({
         >
           <Badge
             variant={tagType === "error" ? "destructive" : tagType}
+            className="rounded-full"
             data-agent-action-status={status}
             data-agent-access-grant-status={isGrant ? status : undefined}
           >
+            <StatusIcon className="size-3 shrink-0" aria-hidden="true" />
             {statusText}
           </Badge>
           <span className="text-xs text-control-placeholder wrap-anywhere">

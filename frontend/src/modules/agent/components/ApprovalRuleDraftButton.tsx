@@ -186,7 +186,7 @@ export function ApprovalRuleDraftButton({
             : t("agent.approval-rule-draft.unsaved")}
       </p>
       {!completed && unavailable && (
-        <Alert appearance="caption" variant="error">
+        <Alert variant="warning">
           {t("agent.approval-rule-draft.unavailable")}
         </Alert>
       )}

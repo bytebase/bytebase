@@ -249,7 +249,11 @@ describe("SemanticTypeDraftButton", () => {
     expect(mocks.open).not.toHaveBeenCalled();
     expect(mocks.consume).not.toHaveBeenCalled();
     expect(mocks.minimize).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    const warning = container.querySelector('[role="alert"]')!;
+    expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "px-4", "py-3", "text-main");
+    expect(warning).not.toHaveClass("text-error", "border-0", "bg-transparent");
+    expect(warning.querySelector("button")).toBeNull();
+    expect(button.closest("[data-agent-action-group]")?.previousElementSibling).toBe(warning);
   });
 
   test.each(["user", "workspace", "chat", "chat-owner"])("rejects a changed %s while validation is pending", async changed => {

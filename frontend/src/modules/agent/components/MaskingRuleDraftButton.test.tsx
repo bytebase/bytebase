@@ -401,6 +401,11 @@ describe("MaskingRuleDraftButton", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "agent.masking-rule-draft.unavailable"
     );
+    const warning = container.querySelector('[role="alert"]')!;
+    expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "px-4", "py-3", "text-main");
+    expect(warning).not.toHaveClass("text-error", "border-0", "bg-transparent");
+    expect(warning.querySelector("button")).toBeNull();
+    expect(button.closest("[data-agent-action-group]")?.previousElementSibling).toBe(warning);
     expect(container.textContent).not.toContain("Internal sensitive context");
     expect(mocks.consume).not.toHaveBeenCalled();
     expect(mocks.recordHandoff).not.toHaveBeenCalled();

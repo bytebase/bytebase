@@ -283,7 +283,11 @@ export function AgentSqlFixReviewAction({
               </div>
             )}
             {status !== "ready" && (
-              <Alert variant={status === "loading" ? "info" : "warning"}>
+              <Alert
+                variant={
+                  status === "busy" || status === "loading" ? "info" : "warning"
+                }
+              >
                 {statusMessage}
               </Alert>
             )}

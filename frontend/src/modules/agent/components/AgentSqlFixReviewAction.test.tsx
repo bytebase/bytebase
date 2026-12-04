@@ -80,6 +80,21 @@ const show = () => render(<AgentSqlFixReviewAction action={{ kind: "review-sql-f
 const open = () => fireEvent.click(screen.getByRole("button", { name: "agent.sql-fix.review" }));
 
 describe("AgentSqlFixReviewAction", () => {
+  test.each(["busy", "loading", "stale", "readonly", "permission-denied", "unavailable"] as const)("uses the semantic alert color for a %s review without changing Apply behavior", async (status) => {
+    show(); open();
+    await screen.findByLabelText("original SQL");
+    act(() => {
+      if (status === "busy") useAgentStore.setState({ remoteBusyChatIds: { [chatId]: true } });
+      else { targetStatus = status; notifyAgentSqlFixTargetChanged(); }
+    });
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(`agent.sql-fix.${status}`);
+    expect(alert).toHaveClass(status === "busy" || status === "loading" ? "border-info/40" : "border-warning/40");
+    expect(screen.getByRole("button", { name: "agent.sql-fix.apply" })).toBeDisabled();
+    expect(currentSql).toBe(original);
+    expect(applyCount).toBe(0);
+  });
+
   test("keeps review commands in the final action row after the unsaved notice", () => {
     show(); open();
     const apply = screen.getByRole("button", { name: "agent.sql-fix.apply" });

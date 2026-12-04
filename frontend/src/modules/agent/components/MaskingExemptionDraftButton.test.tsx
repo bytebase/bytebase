@@ -275,6 +275,11 @@ describe("MaskingExemptionDraftButton", () => {
     expect(mocks.recordHandoff).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain("Internal sensitive details");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Couldn't apply this draft.");
+    const warning = container.querySelector('[role="alert"]')!;
+    expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "px-4", "py-3", "text-main");
+    expect(warning).not.toHaveClass("text-error", "border-0", "bg-transparent");
+    expect(warning.querySelector("button")).toBeNull();
+    expect(button.closest("[data-agent-action-group]")?.previousElementSibling).toBe(warning);
     await act(async () => button.click());
     expect(mocks.consume).toHaveBeenCalledOnce();
     expect(mocks.minimize).toHaveBeenCalledOnce();

@@ -178,7 +178,7 @@ export function MaskingExemptionDraftButton({
         </p>
       )}
       {!completed && unavailable && (
-        <Alert appearance="caption" variant="error">
+        <Alert variant="warning">
           {t("agent.masking-exemption-draft.unavailable")}
         </Alert>
       )}

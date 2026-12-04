@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
 import {
   TaskRun_Status,
   TaskRunSchema,
@@ -20,7 +21,7 @@ test("places diagnostic help after the full error inside the alert", () => {
         status: TaskRun_Status.FAILED,
         detail: "ERROR: missing table\nDETAIL: execution stopped",
       })}
-      action={<button type="button">Ask Agent</button>}
+      action={<AgentHelpButton size="sm">Ask Agent</AgentHelpButton>}
     />
   );
   const alert = screen.getByRole("alert");
@@ -28,6 +29,15 @@ test("places diagnostic help after the full error inside the alert", () => {
   const error = within(alert).getByText(/ERROR: missing table/);
   expect(error.textContent).toBe("ERROR: missing table\nDETAIL: execution stopped");
   expect(error.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const footer = alert.querySelector('[data-slot="alert-footer"]');
+  const actions = action.closest('[data-slot="alert-actions"]');
+  expect(footer).not.toBeNull();
+  expect(footer?.parentElement).toBe(alert);
+  expect(footer).toBe(alert.lastElementChild);
+  expect(actions?.parentElement).toBe(footer);
+  expect(actions).toHaveClass("justify-start", "w-full", "flex-wrap");
+  expect(action).toHaveClass("bg-background", "border-control-border", "text-control");
+  expect(action).not.toHaveClass("text-accent", "bg-transparent");
 });
 
 test("keeps failed-run help inside an alert even without an error detail", () => {
@@ -38,6 +48,14 @@ test("keeps failed-run help inside an alert even without an error detail", () =>
     />
   );
   expect(within(screen.getByRole("alert")).getByRole("button", { name: "Ask Agent" })).toBeTruthy();
+});
+
+test("keeps the error visible without an empty action footer when help is unavailable", () => {
+  render(<TaskRunErrorAlert taskRun={create(TaskRunSchema, { status: TaskRun_Status.FAILED, detail: "Execution stopped" })} />);
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent("Execution stopped");
+  expect(alert.querySelector('[data-slot="alert-footer"]')).toBeNull();
+  expect(within(alert).queryByRole("button")).toBeNull();
 });
 
 test("does not invent an empty error alert without detail or help", () => {

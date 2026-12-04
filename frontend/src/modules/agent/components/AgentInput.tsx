@@ -1,5 +1,5 @@
 import { isEqual } from "lodash-es";
-import { AlertTriangle, ChevronRight, Send } from "lucide-react";
+import { ChevronRight, Send } from "lucide-react";
 import {
   type RefObject,
   useCallback,
@@ -17,7 +17,7 @@ import { router } from "@/app/router";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { FormField, FormLabel } from "@/components/ui/form";
+import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { projectNamePrefix } from "@/lib/resourceName";
 import type { AccessGrantDraft } from "@/modules/sql-editor/model/accessGrantDraft";
@@ -4998,24 +4998,12 @@ export function AgentInput({
         </Alert>
       )}
       {feedback === "continuation-unavailable" && currentChat && (
-        <Alert
-          appearance="caption"
-          variant="warning"
-          role="alert"
-          showIcon={false}
-        >
+        <Alert appearance="caption" variant="warning" role="alert">
           <Collapsible className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <div className="flex min-w-0 max-w-full items-start gap-1">
-                <AlertTriangle
-                  size={14}
-                  className="shrink-0"
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 break-words">
-                  {t("agent.token-budget.continuation-unavailable")}
-                </span>
-              </div>
+              <span className="min-w-0 break-words">
+                {t("agent.token-budget.continuation-unavailable")}
+              </span>
               {currentChat.lastError && (
                 <CollapsibleTrigger
                   render={<Button size="xs" appearance="secondary" />}
@@ -5031,7 +5019,9 @@ export function AgentInput({
                 </CollapsibleTrigger>
               )}
               {currentContinuationFailure?.endFailed && (
-                <span>{t("agent.token-budget.action-failed")}</span>
+                <FormError role="presentation">
+                  {t("agent.token-budget.action-failed")}
+                </FormError>
               )}
             </div>
             {currentChat.lastError && (
@@ -5225,19 +5215,25 @@ export function AgentInput({
                           </Alert>
                         )}
                         {apiPermissionPreview.issueDecision && (
-                          <div className="mt-2 border-l-2 border-warning pl-2">
-                            <div className="font-medium">
-                              {apiPermissionPreview.issueDecision.issueTitle}
-                            </div>
-                            <div className="font-mono break-all text-control-light">
-                              {apiPermissionPreview.issueDecision.issueName}
-                            </div>
-                            <div className="mt-1">
-                              {issueDecisionPermissionText(
-                                apiPermissionPreview.issueDecision.impact
-                              )}
-                            </div>
-                          </div>
+                          <Alert
+                            variant="warning"
+                            className="mt-2"
+                            title={
+                              apiPermissionPreview.issueDecision.issueTitle
+                            }
+                            description={
+                              <>
+                                <div className="font-mono break-all text-control-light">
+                                  {apiPermissionPreview.issueDecision.issueName}
+                                </div>
+                                <div className="mt-1">
+                                  {issueDecisionPermissionText(
+                                    apiPermissionPreview.issueDecision.impact
+                                  )}
+                                </div>
+                              </>
+                            }
+                          />
                         )}
                         <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-xs border bg-background p-2 font-mono text-control">
                           {JSON.stringify(

@@ -1,11 +1,23 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { AgentHelpButton } from "./AgentHelpButton";
 
 afterEach(cleanup);
 
 describe("AgentHelpButton", () => {
+  test.each([false, true])("uses neutral alert action styling with iconOnly=%s", (iconOnly) => {
+    const click = vi.fn();
+    render(<AlertActions><AgentHelpButton size="sm" iconOnly={iconOnly} onClick={click}>Ask Agent</AgentHelpButton></AlertActions>);
+    const help = screen.getByRole("button", { name: "Ask Agent" });
+    expect(help).toHaveClass("border", "border-control-border", "bg-background", "text-control", "hover:bg-control-bg-hover", "hover:text-control-hover");
+    expect(help).not.toHaveClass("bg-transparent", "text-accent", "hover:bg-accent/10");
+    if (iconOnly) expect(help).toHaveClass("w-7", "px-0");
+    fireEvent.click(help);
+    expect(click).toHaveBeenCalledOnce();
+  });
+
   test.each([false, true])(
     "supports neutral outline styling with iconOnly=%s",
     (iconOnly) => {

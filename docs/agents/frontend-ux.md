@@ -174,6 +174,15 @@ Use semantic utilities backed by CSS custom properties:
 
 ## Alerts And Recovery Messages
 
+- Use one severity rule for the same condition across response, editor, and
+  dialog surfaces. Ordinary progress is informational; blocked local drafts
+  and recovery that needs verification are warnings; confirmed operation
+  failures are errors. Do not choose severity from placement alone.
+- Use the shared alert and its semantic icon rather than nested alerts or
+  custom colored callouts. Keep compact status bands compact; their warning
+  body copy still uses neutral text with a warning-colored icon.
+- Retry commands in response and recovery rows use the neutral `outline`
+  appearance. This does not change primary decisions in dialogs or forms.
 - Actions belonging to an alert or diagnostic result MUST appear below its
   message and evidence, aligned with the leading edge of the copy. Use
   `AlertActions` from `components/ui/alert.tsx` for the wrapping action row.

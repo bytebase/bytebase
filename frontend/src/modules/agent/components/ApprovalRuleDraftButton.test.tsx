@@ -194,7 +194,11 @@ describe("ApprovalRuleDraftButton", () => {
     else mocks.apply.mockRejectedValueOnce(new Error("Sensitive details"));
     const { button, container } = renderButton(); await act(async () => button.click());
     expect(button.disabled).toBe(false); expect(container.textContent).not.toContain("Sensitive details");
-    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    const warning = container.querySelector('[role="alert"]')!;
+    expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "px-4", "py-3", "text-main");
+    expect(warning).not.toHaveClass("text-error", "border-0", "bg-transparent");
+    expect(warning.querySelector("button")).toBeNull();
+    expect(button.closest("[data-agent-action-group]")?.previousElementSibling).toBe(warning);
     expect(mocks.recordHandoff).not.toHaveBeenCalled(); expect(mocks.consume).not.toHaveBeenCalled(); expect(mocks.minimize).not.toHaveBeenCalled();
   });
   test("blocks duplicate clicks and minimizes only after the native form finishes filling", async () => {

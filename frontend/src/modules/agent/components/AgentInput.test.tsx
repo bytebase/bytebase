@@ -2607,6 +2607,11 @@ describe("AgentInput", () => {
     try {
       expect(screen.queryByRole("button", { name: "agent.token-budget.end-run" })).toBeNull();
       expect(view.container.textContent).toContain("agent.token-budget.continuation-unavailable");
+      const notice = screen.getByRole("alert");
+      const icon = notice.querySelector(":scope > svg");
+      expect(icon).not.toBeNull();
+      expect(icon).toHaveClass("text-warning-hover", "size-3.5");
+      expect(icon).toHaveAttribute("aria-hidden", "true");
       expect(view.container.querySelector("[data-agent-token-budget]")).toBeNull();
       expect(store.getChat(chat.id)).toMatchObject({ status: "error", runId, totalTokensUsed, runBudget: budget });
       expect(store.getChat(chat.id)?.runCheckpoint).toBeDefined();
@@ -2763,6 +2768,37 @@ describe("AgentInput", () => {
       expect(store.getMessages(chat.id)).toEqual(history);
       expect(store.getDraft(chat.id).text).toBe("Keep my next question");
       expect(mocks.runAgentLoop).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      useAgentStore.setState({ endPausedRun: store.endPausedRun });
+    }
+  });
+
+  test("uses shared error feedback when ending a run loses its continuation", async () => {
+    const { store, chat } = await seedPausedRun();
+    store.setChatStatus(chat.id, "error", { lastError: "Connection lost" });
+    const retryActionRef = createRef<(() => void) | null>();
+    const view = renderIntoContainer(<AgentInput retryActionRef={retryActionRef} />);
+    view.render();
+    const history = store.getMessages(chat.id);
+    const endPausedRun = vi.fn(async () => {
+      useAgentStore.setState((state) => ({ chats: state.chats.map((candidate) => candidate.id === chat.id ? { ...candidate, runCheckpoint: undefined } : candidate) }));
+      return false;
+    });
+    useAgentStore.setState({ endPausedRun });
+    try {
+      await act(async () => { retryActionRef.current?.(); });
+      await act(async () => screen.getByRole("button", { name: "agent.token-budget.end-run" }).click());
+      const error = screen.getByText("agent.token-budget.action-failed");
+      expect(error).toHaveAttribute("data-slot", "form-error");
+      expect(error).toHaveAttribute("role", "presentation");
+      expect(within(view.container).getAllByRole("alert")).toHaveLength(1);
+      expect(view.container.textContent).toContain("agent.token-budget.continuation-unavailable");
+      expect(endPausedRun).toHaveBeenCalledOnce();
+      expect(store.getMessages(chat.id)).toEqual(history);
+      expect(store.getDraft(chat.id).text).toBe("Keep my next question");
+      expect(mocks.runAgentLoop).not.toHaveBeenCalled();
+      expect(mocks.executeTool).not.toHaveBeenCalled();
     } finally {
       view.unmount();
       useAgentStore.setState({ endPausedRun: store.endPausedRun });
@@ -16141,11 +16177,20 @@ describe("AgentInput", () => {
 
     const view = renderIntoContainer(<AgentInput />);
     view.render();
-    expect(view.container.textContent).toContain("Update orders schema");
-    expect(view.container.textContent).toContain("projects/orders/issues/42");
-    expect(view.container.textContent).toContain(messageKey);
-    expect(mocks.resolvePendingApiCall).not.toHaveBeenCalled();
-    view.unmount();
+    try {
+      expect(view.container.textContent).toContain("Update orders schema");
+      expect(view.container.textContent).toContain("projects/orders/issues/42");
+      expect(view.container.textContent).toContain(messageKey);
+      const warning = within(view.container).getByText(messageKey).closest('[role="alert"]');
+      expect(warning).not.toBeNull();
+      expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "text-main", "px-4", "py-3");
+      expect(warning).not.toHaveClass("border-l-2");
+      expect(warning).toHaveTextContent("Update orders schema");
+      expect(warning).toHaveTextContent("projects/orders/issues/42");
+      expect(mocks.resolvePendingApiCall).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+    }
   });
 
   test("does not allow approval after the pending API request is lost", () => {

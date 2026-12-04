@@ -130,6 +130,25 @@ for (const kind of ["masking-rule", "masking-exemption"] as const) {
       for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
         await page.setViewportSize(viewport);
         await restoreSource();
+        const statusStamp = receipt.locator("[data-agent-action-status]");
+        const presentation = await statusStamp.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return {
+            tag: element.tagName,
+            tabIndex: (element as HTMLElement).tabIndex,
+            interactiveAncestor: !!element.closest("button, a"),
+            radius: Number.parseFloat(style.borderRadius),
+            height: element.getBoundingClientRect().height,
+            cursor: style.cursor,
+          };
+        });
+        expect(presentation.tag).toBe("SPAN");
+        expect(presentation.tabIndex).toBe(-1);
+        expect(presentation.interactiveAncestor).toBe(false);
+        expect(presentation.cursor).not.toBe("pointer");
+        expect(presentation.radius).toBeGreaterThanOrEqual(presentation.height / 2);
+        await expect(statusStamp.locator("svg")).toHaveAttribute("aria-hidden", "true");
+        expect(await statusStamp.locator("svg").evaluate((icon) => ({ width: getComputedStyle(icon).width, height: getComputedStyle(icon).height }))).toEqual({ width: "12px", height: "12px" });
         for (const action of ["[data-agent-action-open-receipt]", "[data-agent-action-check-receipt]"]) {
           const control = receipt.locator(action);
           await expect(control).toBeVisible();

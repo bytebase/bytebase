@@ -179,7 +179,7 @@ export function MaskingRuleDraftButton({
           : t("agent.masking-rule-draft.unsaved")}
       </p>
       {!completed && unavailable && (
-        <Alert appearance="caption" variant="error">
+        <Alert variant="warning">
           {t("agent.masking-rule-draft.unavailable")}
         </Alert>
       )}
