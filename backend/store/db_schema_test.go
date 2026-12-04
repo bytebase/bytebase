@@ -9,6 +9,7 @@ import (
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -202,7 +203,13 @@ func TestUpsertDBSchemaKeepsCatalogConfig(t *testing.T) {
 	require.True(t, stored)
 
 	config := &storepb.DatabaseConfig{
-		Schemas: []*storepb.SchemaCatalog{{Name: "public", Tables: []*storepb.TableCatalog{{Name: "t", Classification: "1-1"}}}},
+		Schemas: []*storepb.SchemaCatalog{{
+			Name: "public",
+			Tables: []*storepb.TableCatalog{{
+				Name:    "t",
+				Columns: []*storepb.ColumnCatalog{{Name: "email", Classification: "1-1"}},
+			}},
+		}},
 	}
 	require.NoError(t, s.UpdateDBSchema(ctx, "instance-a", "db", &store.UpdateDBSchemaMessage{Config: config}))
 
@@ -212,7 +219,13 @@ func TestUpsertDBSchemaKeepsCatalogConfig(t *testing.T) {
 
 	schema, err := s.GetDBSchema(ctx, &store.FindDBSchemaMessage{Workspace: "default", InstanceID: "instance-a", DatabaseName: "db"})
 	require.NoError(t, err)
-	require.Equal(t, "1-1", schema.GetConfig().GetSchemas()[0].GetTables()[0].GetClassification())
+	require.Equal(t, "1-1", schema.GetConfig().GetSchemas()[0].GetTables()[0].GetColumns()[0].GetClassification())
+
+	// Legacy JSONB rows containing the removed TableCatalog.classification key still unmarshal cleanly.
+	var legacyCfg storepb.DatabaseConfig
+	err = common.ProtojsonUnmarshaler.Unmarshal([]byte(`{"schemas":[{"name":"public","tables":[{"name":"t","classification":"1-3","columns":[{"name":"email","classification":"1-1"}]}]}]}`), &legacyCfg)
+	require.NoError(t, err)
+	require.Equal(t, "1-1", legacyCfg.GetSchemas()[0].GetTables()[0].GetColumns()[0].GetClassification())
 }
 
 func schemaWithTable(table string) *metadatapb.DatabaseSchemaMetadata {

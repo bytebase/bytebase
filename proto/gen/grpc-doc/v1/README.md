@@ -7414,7 +7414,6 @@ Table metadata within a schema.
 | name | [string](#string) |  | The table name. |
 | columns | [TableCatalog.Columns](#bytebase-v1-TableCatalog-Columns) |  | Regular table columns. |
 | object_schema | [ObjectSchema](#bytebase-v1-ObjectSchema) |  | Object schema for JSON/XML columns. |
-| classification | [string](#string) |  | The data classification level for this table. |
 
 
 

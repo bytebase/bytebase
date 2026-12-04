@@ -1217,7 +1217,6 @@ InstanceRoleMetadata is the message for instance role.
 | name | [string](#string) |  | The name of the table. |
 | columns | [ColumnCatalog](#bytebase-store-ColumnCatalog) | repeated | The column_configs is the ordered list of configs for columns in a table. |
 | object_schema | [ObjectSchema](#bytebase-store-ObjectSchema) | optional |  |
-| classification | [string](#string) |  |  |
 
 
 
