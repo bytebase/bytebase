@@ -16,7 +16,7 @@
     "workload-identities-description": "تتيح هويات أعباء العمل لمهام CI تسجيل الدخول برمز قصير الأمد خاص بها، لذلك لا يوجد سر يجب تخزينه. تحدد كل هوية المهام التي تثق بها والدور الذي تحصل عليه."
   },
   "activity": {
-    "n-similar-activities": "{{count}} أنشطة مشابهة",
+    "n-similar-activities": "أنشطة مشابهة: {{count}}",
     "sentence": {
       "added-spec": "أضاف",
       "canceled-issue": "أغلق الطلب",
@@ -316,7 +316,7 @@
         "review": "مراجعة",
         "title": "مسودات للمراجعة ({{count}})"
       },
-      "review-many": "مراجعة {{count}} مسودة قاعدة",
+      "review-many": "مراجعة مسودات القواعد ({{count}})",
       "scope": "نطاق قاعدة البيانات",
       "semantic-type": "النوع الدلالي",
       "unavailable": "تعذّر تطبيق هذه المسودة. ربما تغيّر المحرر أو الصلاحيات أو الإعدادات. راجع النموذج الحالي واطلب من الوكيل تحضيره مرة أخرى.",
@@ -1114,7 +1114,7 @@
       }
     },
     "issue-review": {
-      "and-n-other-users": "{{names}} و{{count}} مستخدمين آخرين",
+      "and-n-other-users": "{{names}} وآخرون ({{count}})",
       "approved-by": "وافق عليه",
       "approved-issue": "وافق على الطلب",
       "disallow-approve-reason": {
@@ -3216,7 +3216,7 @@
       "run-again-description": "يُجري التشغيل استدعاءات للنموذج لكل قاعدة بيانات يراجعها، وقد يجد مشكلات مختلفة. يحتفظ الملاحظة التي يعيد الإبلاغ عنها بسلسلتها، والملاحظة التي لم يعد يبلغ عنها تُعدّ محلولة.",
       "run-again-title": "إعادة تشغيل المراجعة؟",
       "running": "قيد التشغيل",
-      "sampled": "غطّت المراجعة عيّنة من {{count}} قواعد بيانات من أصل {{total}}",
+      "sampled": "غطّت المراجعة عيّنة من قواعد البيانات: {{count}} من أصل {{total}}",
       "save-first": "احفظ تعديلاتك أو ألغِها لتشغيل المراجعة.",
       "scope": "تمت مراجعة {{databases}}",
       "scope-label": "ما الذي غطّته هذه المراجعة",
@@ -3362,7 +3362,7 @@
       "gate-checks-failed": "لم تنجح بعض الفحوص",
       "gate-checks-failed-sub": "{{failing}} فاشل، {{passed}} ناجح",
       "gate-checks-passed": "نجحت كل الفحوص",
-      "gate-checks-passed-sub": "{{count}} ناجح",
+      "gate-checks-passed-sub": "ناجح: {{count}}",
       "gate-checks-running": "الفحوص قيد التشغيل",
       "gate-checks-running-sub": "{{running}} قيد التشغيل، {{passed}} ناجح",
       "gate-no-open-discussions": "لا توجد نقاشات مفتوحة",
@@ -4043,7 +4043,7 @@
     "new-project": "مشروع جديد"
   },
   "release": {
-    "and-n-more-files": "و{{count}} ملفات أخرى",
+    "and-n-more-files": "وملفات أخرى ({{count}})",
     "change-tip": "هذا التغيير مرتبط بعنصر إصدار.",
     "changes": {
       "load-all": "تحميل الكل ({{count}})",
@@ -5178,7 +5178,7 @@
     "explain-hint": "عرض الخطة دون تشغيل الاستعلام",
     "explore-data": "استكشاف البيانات",
     "export-available-via-issue": "التصدير متاح عبر الطلب \"{{title}}\"",
-    "export-available-via-n-grants": "التصدير متاح عبر {{count}} منح وصول:",
+    "export-available-via-n-grants": "التصدير متاح عبر منح الوصول ({{count}}):",
     "export-enabled-by-grant": "التصدير مفعّل بمنح الوصول",
     "export-grant-lookup-failed": "تعذّر التحقق من صلاحية التصدير.",
     "export-grant-lookup-loading": "جارٍ التحقق من صلاحية التصدير…",
@@ -5256,12 +5256,12 @@
       },
       "diagram": {
         "actual-rows": "الصفوف الفعلية {{count}}",
-        "collapse": "طيّ {{count}} عقد ضمن {{node}}",
+        "collapse": "طيّ العُقد ضمن {{node}} ({{count}})",
         "cost": "التكلفة {{cost}}",
-        "estimated-rows": "{{count}} صفوف مقدّرة",
-        "expand": "توسيع {{count}} عقد ضمن {{node}}",
+        "estimated-rows": "الصفوف المقدّرة: {{count}}",
+        "expand": "توسيع العُقد ضمن {{node}} ({{count}})",
         "fit": "ملاءمة للعرض",
-        "nodes-hidden": "{{count}} عقد مخفية",
+        "nodes-hidden": "العُقد المخفية: {{count}}",
         "plan-cost-share": "{{share}} من تكلفة الخطة",
         "plan-time-share": "{{share}} من زمن الخطة",
         "rows": "الصفوف {{count}}",
@@ -5378,7 +5378,7 @@
         "no-added-time": "لم تستغرق أي عقدة في هذه الخطة زمناً قابلاً للقياس بمفردها.",
         "no-ranking": "لا تُبلغ هذه الخطة عن تكلفة أو زمن، لذلك لا يمكن ترتيب عواملها.",
         "slowest-measured": "الأبطأ حسب الزمن المقاس",
-        "warning-operators": "{{count}} عوامل تشغيل",
+        "warning-operators": "عوامل التشغيل: {{count}}",
         "warnings": "التحذيرات"
       },
       "tab": {
@@ -5391,13 +5391,13 @@
         "indexes": "الفهارس",
         "no-indexes": "لا توجد فهارس في هذا الجدول.",
         "primary": "أساسي",
-        "rows": "{{count}} صفوف عند آخر مزامنة",
+        "rows": "عدد الصفوف عند آخر مزامنة: {{count}}",
         "unique": "فريد"
       },
       "totals": {
         "estimated-cost": "التكلفة المقدّرة {{cost}}",
         "measured-time": "الزمن المقاس {{time}} مللي ثانية",
-        "nodes": "{{count}} عقد"
+        "nodes": "عدد العُقد: {{count}}"
       },
       "warning": {
         "data-redistribution": {
@@ -5631,7 +5631,7 @@
         "title": "حد عدد المثيلات"
       },
       "user-count": {
-        "remaining": "إجمالي حصة المستخدمين لديك هو {{total}}، ولم يتبقَّ سوى {{count}} مستخدمين.",
+        "remaining": "إجمالي حصة المستخدمين لديك هو {{total}}، ولم يتبقَّ منها سوى {{count}}.",
         "runoutof": "لقد استنفدت حصتك البالغة {{total}} مستخدمين.",
         "title": "حد عدد المستخدمين",
         "upgrade": "قم بالترقية للحصول على حصة مستخدمين أكبر."
@@ -5752,7 +5752,7 @@
     "latest": "الأحدث",
     "log-detail": {
       "backing-up": "جارٍ النسخ الاحتياطي...",
-      "backup-completed": "اكتمل ({{count}} جداول)",
+      "backup-completed": "اكتمل (الجداول: {{count}})",
       "completed": "اكتمل",
       "computing": "جارٍ الحساب...",
       "dumping": "جارٍ التفريغ...",
@@ -5822,9 +5822,9 @@
       "load": {
         "all": "تحميل الكل ({{count}})",
         "applied": "تحميل {{count}} مُطبَّق",
-        "files": "تحميل {{count}} ملفات",
+        "files": "تحميل الملفات ({{count}})",
         "more-applied": "تحميل {{count}} مُطبَّق إضافي",
-        "more-files": "تحميل {{count}} ملفات إضافية",
+        "more-files": "تحميل ملفات إضافية ({{count}})",
         "more-pending": "تحميل {{count}} بانتظار إضافي",
         "pending": "تحميل {{count}} بانتظار"
       },
