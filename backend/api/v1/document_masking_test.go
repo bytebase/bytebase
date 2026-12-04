@@ -8,7 +8,6 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/bytebase/omni/document"
-	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
@@ -78,7 +77,7 @@ func TestCheckDocumentMasking(t *testing.T) {
 
 type failingMappingReader struct{}
 
-func (failingMappingReader) FieldMappings(context.Context, []string) (esanalysis.Mappings, error) {
+func (failingMappingReader) FieldMappings(context.Context, []string) (document.Mappings, error) {
 	return nil, errors.New("connection refused")
 }
 

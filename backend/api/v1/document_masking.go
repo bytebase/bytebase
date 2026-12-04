@@ -8,10 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
-	cosmosanalysis "github.com/bytebase/omni/cosmosdb/analysis"
 	"github.com/bytebase/omni/document"
-	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
-	mongoanalysis "github.com/bytebase/omni/mongo/analysis"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -19,6 +16,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
+	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -33,50 +31,31 @@ func newDocumentMasking(
 	spans []*omnianalysis.ResolvedSpan,
 	container string,
 ) (document.Masking, error) {
-	load := func(name string) (*document.Database, error) {
-		return loadDocumentDatabase(ctx, stores, database.InstanceID, name)
-	}
-	switch engine {
-	case storepb.Engine_COSMOSDB:
-		documents, err := load(database.DatabaseName)
-		if err != nil {
-			return nil, err
-		}
-		return cosmosanalysis.NewMasking(spanAnalyses[*cosmosanalysis.QueryAnalysis](spans), documents.Schema(container)), nil
-	case storepb.Engine_MONGODB:
-		return mongoanalysis.NewMasking(database.DatabaseName, load).Statements(spanAnalyses[*mongoanalysis.StatementAnalysis](spans)), nil
-	case storepb.Engine_ELASTICSEARCH:
-		documents, err := load(database.DatabaseName)
-		if err != nil {
-			return nil, err
-		}
-		reader, ok := db.As[esanalysis.MappingReader](driver)
-		if !ok {
-			return nil, errors.New("the Elasticsearch driver reads no field mappings")
-		}
-		return esanalysis.NewMasking(documents).Requests(spanAnalyses[*esanalysis.RequestAnalysis](spans), mappingReader{reader}), nil
-	default:
+	masker, ok := parserbase.Capability[omnianalysis.DocumentMasker](engine)
+	if !ok {
 		return nil, nil
 	}
-}
-
-func spanAnalyses[T any](spans []*omnianalysis.ResolvedSpan) []T {
-	analyses := make([]T, len(spans))
-	for i, span := range spans {
-		if analysis, ok := span.Document.(T); ok {
-			analyses[i] = analysis
-		}
+	request := omnianalysis.DocumentMaskingRequest{
+		Spans:    spans,
+		Database: database.DatabaseName,
+		Load: func(name string) (*document.Database, error) {
+			return loadDocumentDatabase(ctx, stores, database.InstanceID, name)
+		},
+		Container: container,
 	}
-	return analyses
+	if reader, ok := db.As[document.MappingReader](driver); ok {
+		request.Mappings = mappingReader{reader}
+	}
+	return masker.DocumentMasking(request)
 }
 
 // mappingReader reads the field mappings Elasticsearch masking asks for. A
 // mapping it cannot read fails the request before it runs.
 type mappingReader struct {
-	esanalysis.MappingReader
+	document.MappingReader
 }
 
-func (r mappingReader) FieldMappings(ctx context.Context, tables []string) (esanalysis.Mappings, error) {
+func (r mappingReader) FieldMappings(ctx context.Context, tables []string) (document.Mappings, error) {
 	mappings, err := r.MappingReader.FieldMappings(ctx, tables)
 	if err != nil {
 		quoted := make([]string, len(tables))

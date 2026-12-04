@@ -12,7 +12,6 @@ import (
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
-	mysqlcatalog "github.com/bytebase/omni/mysql/catalog"
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 
@@ -26,6 +25,7 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
+	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
@@ -599,8 +599,8 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 
 			// statement is guaranteed to be populated by loadReleaseFileStatements
 			statement := string(file.Statement)
-			if engine == storepb.Engine_MYSQL {
-				statement = mysqlcatalog.SDLParseText(statement)
+			if texter, ok := parserbase.Capability[omnianalysis.SDLParseTexter](engine); ok {
+				statement = texter.SDLParseText(statement)
 			}
 
 			// Check if any syntax error in the statement.
