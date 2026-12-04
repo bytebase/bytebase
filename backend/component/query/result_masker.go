@@ -158,25 +158,17 @@ func (s *resultMasker) spanTouchesMaskedColumns(ctx context.Context, m *maskingL
 		return false
 	}
 
-	semanticTypesToMasker, err := buildSemanticTypeToMaskerMap(ctx, s.store)
-	if err != nil {
-		return false
-	}
-
-	data, err := newMaskingDataProvider(ctx, s.store, instance, span)
+	data, err := newMaskingDataProviderFromColumns(ctx, s.store, instance, allColumns)
 	if err != nil {
 		return false
 	}
 
 	for column := range allColumns {
-		mk, _, err := s.getMaskerForColumnResource(ctx, m, instance, column, data, user, semanticTypesToMasker)
+		mk, _, err := s.getMaskerForColumnResource(ctx, m, instance, column, data, user)
 		if err != nil {
 			continue
 		}
-		if mk == nil {
-			continue
-		}
-		if _, isNone := mk.(*masker.NoneMasker); !isNone {
+		if masker.MasksValues(mk) {
 			return true
 		}
 	}
@@ -191,26 +183,6 @@ func SemanticTypesSetting(ctx context.Context, stores *store.Store) (*storepb.Se
 		return nil, err
 	}
 	return &storepb.SemanticTypeSetting{Types: masker.WithBuiltinSemanticTypes(setting.GetTypes())}, nil
-}
-
-func buildSemanticTypeToMaskerMap(ctx context.Context, stores *store.Store) (map[string]masker.Masker, error) {
-	semanticTypesSetting, err := SemanticTypesSetting(ctx, stores)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to get semantic types setting")
-	}
-	semanticTypeToMasker := make(map[string]masker.Masker)
-	for _, semanticType := range semanticTypesSetting.GetTypes() {
-		m, err := masker.ForSemanticType(semanticType)
-		if err != nil {
-			return nil, err
-		}
-		// Only add semantic types that have actual masking configured (not NoneMasker)
-		if _, isNoneMasker := m.(*masker.NoneMasker); !isNoneMasker {
-			semanticTypeToMasker[semanticType.GetId()] = m
-		}
-	}
-
-	return semanticTypeToMasker, nil
 }
 
 // maskingDataProvider provides cached access to databases, projects, schemas, and policies.
@@ -231,6 +203,7 @@ func newMaskingDataProvider(ctx context.Context, s *store.Store, instance *store
 	for _, r := range span.Results {
 		maps.Copy(columns, r.SourceColumns)
 	}
+	maps.Copy(columns, span.PredicateColumns)
 	return newMaskingDataProviderFromColumns(ctx, s, instance, columns)
 }
 
@@ -323,15 +296,20 @@ func (p *maskingDataProvider) getProject(projectID string) *store.ProjectMessage
 }
 
 func (p *maskingDataProvider) getColumn(col *omnianalysis.ColumnResource) (*metadatapb.ColumnMetadata, *storepb.ColumnCatalog) {
+	if p == nil || col == nil {
+		return nil, nil
+	}
 	schema := p.schemas[col.Database]
 	if schema == nil {
 		return nil, nil
 	}
-	s := schema.GetSchemaMetadata(col.Schema)
-	if s == nil {
-		return nil, nil
+	var t *model.TableMetadata
+	if s := schema.GetSchemaMetadata(col.Schema); s != nil {
+		t = s.GetTable(col.Table)
 	}
-	t := s.GetTable(col.Table)
+	if t == nil {
+		t = schema.GetPartitionTable(col.Schema, col.Table)
+	}
 	if t == nil {
 		return nil, nil
 	}
@@ -340,6 +318,11 @@ func (p *maskingDataProvider) getColumn(col *omnianalysis.ColumnResource) (*meta
 		return nil, nil
 	}
 	return c.GetProto(), c.GetCatalog()
+}
+
+func (p *maskingDataProvider) hasColumn(col *omnianalysis.ColumnResource) bool {
+	colMeta, _ := p.getColumn(col)
+	return colMeta != nil
 }
 
 func (p *maskingDataProvider) getMaskingExemptionPolicy(projectID string) *storepb.MaskingExemptionPolicy {
@@ -353,11 +336,6 @@ func (s *resultMasker) getMaskersForQuerySpan(ctx context.Context, m *maskingLev
 	}
 	maskers := make([]masker.Masker, 0, len(span.Results))
 	masked := make([]*v1pb.MaskingReason, 0, len(span.Results))
-
-	semanticTypesToMasker, err := buildSemanticTypeToMaskerMap(ctx, s.store)
-	if err != nil {
-		return nil, nil, errors.Wrapf(err, "failed to build semantic type to masker map")
-	}
 
 	// Pre-fetch all required data to avoid N+1 queries in the loop.
 	data, err := newMaskingDataProvider(ctx, s.store, instance, span)
@@ -376,14 +354,11 @@ func (s *resultMasker) getMaskersForQuerySpan(ctx context.Context, m *maskingLev
 		var effectiveMaskers []masker.Masker
 		var effectiveReasons []*MaskingEvaluation
 		for column := range spanResult.SourceColumns {
-			newMasker, reason, err := s.getMaskerForColumnResource(ctx, m, instance, column, data, user, semanticTypesToMasker)
+			newMasker, reason, err := s.getMaskerForColumnResource(ctx, m, instance, column, data, user)
 			if err != nil {
 				return nil, nil, err
 			}
-			if newMasker == nil {
-				continue
-			}
-			if _, ok := newMasker.(*masker.NoneMasker); ok {
+			if !masker.MasksValues(newMasker) {
 				continue
 			}
 			effectiveMaskers = append(effectiveMaskers, newMasker)
@@ -469,7 +444,6 @@ func (s *resultMasker) getMaskerForColumnResource(
 	sourceColumn omnianalysis.ColumnResource,
 	data *maskingDataProvider,
 	currentPrincipal *store.UserMessage,
-	semanticTypeToMasker map[string]masker.Masker,
 ) (masker.Masker, *MaskingEvaluation, error) {
 	if instance != nil && !engines.Supports(instance.Metadata.GetEngine(), engines.Masking) {
 		return masker.NewNoneMasker(), nil, nil
@@ -485,28 +459,23 @@ func (s *resultMasker) getMaskerForColumnResource(
 		return masker.NewNoneMasker(), nil, nil
 	}
 
-	columnMeta, config := data.getColumn(&sourceColumn)
+	columnMeta, colConfig := data.getColumn(&sourceColumn)
 	if columnMeta == nil {
 		return masker.NewNoneMasker(), nil, nil
 	}
 
 	exemptions := s.exemptionsForPrincipal(ctx, data, database.ProjectID, currentPrincipal)
 
-	evaluation, err := m.evaluateSemanticTypeOfColumn(database, sourceColumn.Schema, sourceColumn.Table, sourceColumn.Column, project.Setting.DataClassificationConfigId, config, exemptions)
+	mk, evaluation, err := m.evaluateColumnMasking(database, sourceColumn.Schema, sourceColumn.Table, sourceColumn.Column, project.Setting.DataClassificationConfigId, colConfig, exemptions)
 	if err != nil {
 		return nil, nil, errors.Wrapf(err, "failed to evaluate masking level of database %q, schema %q, table %q, column %q", sourceColumn.Database, sourceColumn.Schema, sourceColumn.Table, sourceColumn.Column)
 	}
 
-	if evaluation == nil || evaluation.SemanticTypeID == "" {
+	if !masker.MasksValues(mk) {
 		return masker.NewNoneMasker(), nil, nil
 	}
 
-	result, ok := semanticTypeToMasker[evaluation.SemanticTypeID]
-	if !ok {
-		return masker.NewNoneMasker(), nil, nil
-	}
-
-	return result, evaluation, nil
+	return mk, evaluation, nil
 }
 
 func doMaskResult(maskers []masker.Masker, reasons []*v1pb.MaskingReason, result *v1pb.QueryResult) {

@@ -141,8 +141,9 @@ func (e Env) RunStatements(
 		}
 		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 	}
-	// check masks the results of a document database's statements.
+	// check and documentMaskFn mask the results of a document database's statements.
 	var check document.Masking
+	var documentMaskFn document.MaskFunc
 	maskingEnabled := !queryContext.Explain && !queryContext.SkipMasking &&
 		e.License.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance) == nil
 	queryContext.MaskingEnabled = maskingEnabled
@@ -167,7 +168,7 @@ func (e Env) RunStatements(
 		if refusal != "" {
 			return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
 		}
-		if check, err = preExecuteMaskingCheck(ctx, e.Store, instance.Metadata.GetEngine(), database, driver, spans, queryContext.Container); err != nil {
+		if check, documentMaskFn, err = preExecuteMaskingCheck(ctx, e.Store, instance.Metadata.GetEngine(), database, user, driver, spans, queryContext.Container); err != nil {
 			var refusal *document.Refusal
 			if errors.As(err, &refusal) {
 				return refusedQueryResults(refusal.Message, originalStatement), nil, time.Duration(0), nil
@@ -240,11 +241,7 @@ func (e Env) RunStatements(
 	if maskingEnabled {
 		slog.Debug("mask query results", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 		if check != nil {
-			semanticTypeToMaskerMap, err := buildSemanticTypeToMaskerMap(ctx, e.Store)
-			if err != nil {
-				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
-			}
-			if err := maskDocumentResults(check, results, semanticTypeToMaskerMap); err != nil {
+			if err := maskDocumentResults(check, results, documentMaskFn); err != nil {
 				return nil, nil, duration, err
 			}
 		} else {

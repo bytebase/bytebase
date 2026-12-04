@@ -55,6 +55,7 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock("react-i18next", () => ({
+  initReactI18next: { type: "3rdParty", init: () => {} },
   useTranslation: () => ({
     t: (key: string) => key,
   }),
@@ -263,12 +264,14 @@ vi.mock("@/stores/app", () => ({
     (
       selector: (state: {
         settingsByName: Record<string, unknown>;
+        getSettingByName: () => unknown;
         hasInstanceFeature: () => boolean;
         workspaceResourceName: () => string;
       }) => unknown
     ) =>
       selector({
         settingsByName: {},
+        getSettingByName: () => undefined,
         hasInstanceFeature: () => mocks.featureToRef().value,
         workspaceResourceName: () => "workspaces/default",
       }),

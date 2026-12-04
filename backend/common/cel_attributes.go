@@ -17,6 +17,8 @@ const (
 	CELAttributeResourceTableName = "resource.table_name"
 	// CELAttributeResourceColumnName is the column name of the resource.
 	CELAttributeResourceColumnName = "resource.column_name"
+	// CELAttributeResourceSemanticType is the semantic type ID of the resource.
+	CELAttributeResourceSemanticType = "resource.semantic_type"
 	// CELAttributeResourceDBEngine is the database engine of the resource.
 	CELAttributeResourceDBEngine = "resource.db_engine"
 	// CELAttributeResourceDatabase is the full database name of the resource (used in IAM policy conditions).

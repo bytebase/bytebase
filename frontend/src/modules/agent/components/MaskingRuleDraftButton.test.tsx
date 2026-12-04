@@ -374,6 +374,25 @@ describe("MaskingRuleDraftButton", () => {
     expect(container.querySelector("code")?.textContent).toBe(draft.condition);
   });
 
+  test("shows the direct algorithm summary on v1.1 rule drafts", () => {
+    mocks.getDraft.mockReturnValue({
+      title: "Hash emails",
+      condition: 'resource.semantic_type == "bb.email"',
+      algorithm: {
+        mask: { case: "sha256Mask", value: {} },
+      },
+      scope: { kind: "workspace" as const },
+    });
+    const { container } = renderButton();
+
+    expect(container.textContent).toContain(
+      "settings.sensitive-data.global-rules.algorithm"
+    );
+    expect(container.textContent).toContain(
+      "settings.sensitive-data.algorithms.sha256-mask.self"
+    );
+  });
+
   test("applies a source-bound draft without opening another editor or navigating", async () => {
     mocks.getSource.mockReturnValue(source);
     const { button } = renderButton();

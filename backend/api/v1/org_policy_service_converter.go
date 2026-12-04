@@ -234,15 +234,20 @@ func convertToStorePBReviewAIPolicy(policy *v1pb.ReviewAIPolicy) *storepb.Review
 func convertToStorePBMskingRulePolicy(policy *v1pb.MaskingRulePolicy) *storepb.MaskingRulePolicy {
 	var rules []*storepb.MaskingRulePolicy_MaskingRule
 	for _, rule := range policy.Rules {
-		rules = append(rules, &storepb.MaskingRulePolicy_MaskingRule{
-			Id: rule.Id,
-			Condition: &expr.Expr{
+		var condition *expr.Expr
+		if rule.Condition != nil {
+			condition = &expr.Expr{
 				Title:       rule.Condition.Title,
 				Expression:  rule.Condition.Expression,
 				Description: rule.Condition.Description,
 				Location:    rule.Condition.Location,
-			},
-			SemanticType: rule.SemanticType, //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+			}
+		}
+		rules = append(rules, &storepb.MaskingRulePolicy_MaskingRule{
+			Id:           rule.Id,
+			Condition:    condition,
+			SemanticType: rule.SemanticType, //nolint:staticcheck // verbatim round-trip for legacy semantic_type rules
+			Algorithm:    convertAlgorithm(rule.Algorithm),
 		})
 	}
 
@@ -254,15 +259,20 @@ func convertToStorePBMskingRulePolicy(policy *v1pb.MaskingRulePolicy) *storepb.M
 func convertToV1PBMaskingRulePolicy(policy *storepb.MaskingRulePolicy) *v1pb.MaskingRulePolicy {
 	var rules []*v1pb.MaskingRulePolicy_MaskingRule
 	for _, rule := range policy.Rules {
-		rules = append(rules, &v1pb.MaskingRulePolicy_MaskingRule{
-			Id: rule.Id,
-			Condition: &expr.Expr{
+		var condition *expr.Expr
+		if rule.Condition != nil {
+			condition = &expr.Expr{
 				Title:       rule.Condition.Title,
 				Expression:  rule.Condition.Expression,
 				Description: rule.Condition.Description,
 				Location:    rule.Condition.Location,
-			},
-			SemanticType: rule.SemanticType, //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+			}
+		}
+		rules = append(rules, &v1pb.MaskingRulePolicy_MaskingRule{
+			Id:           rule.Id,
+			Condition:    condition,
+			SemanticType: rule.SemanticType, //nolint:staticcheck // verbatim round-trip for legacy semantic_type rules
+			Algorithm:    convertToAlgorithm(rule.Algorithm),
 		})
 	}
 

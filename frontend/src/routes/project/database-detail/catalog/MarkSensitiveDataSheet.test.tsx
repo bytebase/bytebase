@@ -94,7 +94,7 @@ test("applies the semantic type to multiple selected columns in one save", async
     schema: "public",
     table: "customers",
     column: ["email", "phone"],
-    columnCatalog: { semanticType: "bb.default" },
+    columnCatalog: { semanticType: "bb.sensitive" },
     notification: "common.updated",
   });
 });
@@ -187,9 +187,9 @@ test("renders the semantic type title and explains a custom masking effect", asy
     "settings.sensitive-data.semantic-types.table.semantic-type"
   );
   expect(select.textContent).toContain(
-    "dynamic.settings.sensitive-data.semantic-types.template.bb-default.title"
+    "dynamic.settings.sensitive-data.semantic-types.template.bb-sensitive.title"
   );
-  expect(select.textContent).not.toContain("bb.default");
+  expect(select.textContent).not.toContain("bb.sensitive");
 
   fireEvent.click(select);
   const option = await screen.findByRole("option", { name: /Email/ });
@@ -217,20 +217,25 @@ test("explains the masking effect for built-in semantic types", async () => {
   );
   fireEvent.click(select);
 
-  const defaultOption = await screen.findByRole("option", {
-    name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-default\.title/,
+  const emailOption = await screen.findByRole("option", {
+    name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-email\.title/,
   });
-  expect(defaultOption.textContent).toContain(
-    "dynamic.settings.sensitive-data.semantic-types.template.bb-default.algorithm.description"
+  expect(emailOption.textContent).toContain(
+    "dynamic.settings.sensitive-data.semantic-types.template.bb-email.description"
   );
-  const partialOption = await screen.findByRole("option", {
-    name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-default-partial\.title/,
+  const sensitiveOption = await screen.findByRole("option", {
+    name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-sensitive\.title/,
   });
-  const partialDescription = screen.getByText(
-    "dynamic.settings.sensitive-data.semantic-types.template.bb-default-partial.algorithm.description"
+  const sensitiveDescription = screen.getByText(
+    "dynamic.settings.sensitive-data.semantic-types.template.bb-sensitive.description"
   );
-  expect(partialDescription).toHaveClass("whitespace-normal");
-  expect(partialOption).toContainElement(partialDescription);
+  expect(sensitiveDescription).toHaveClass("whitespace-normal");
+  expect(sensitiveOption).toContainElement(sensitiveDescription);
+  expect(
+    screen.queryByRole("option", {
+      name: /bb-default\.title/,
+    })
+  ).not.toBeInTheDocument();
 });
 
 test("defaults when metadata arrives and preserves a manual selection until reopened", async () => {

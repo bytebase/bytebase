@@ -2857,6 +2857,13 @@
     }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "全遮掩",
+      "hash-md5": "哈希（MD5）",
+      "hash-sha256": "哈希（SHA-256）",
+      "inner-outer-mask": "内外遮掩",
+      "partial-mask": "部分遮掩"
+    },
     "reason": {
       "algorithm": "遮盖方法",
       "classification": "分类级别",
@@ -4439,6 +4446,7 @@
     "sensitive-data": {
       "algorithms": {
         "error": {
+          "outer-margin-required": "前缀长度或后缀长度必须大于 0",
           "salt-required": "请填写盐值",
           "slice-invalid-number": "遮掩范围起始值和结束值必须是数字",
           "slice-overlap": "遮掩范围不能有重叠",
@@ -4461,6 +4469,7 @@
           "suffix-length": "后缀长度",
           "type": "遮掩类型"
         },
+        "legacy": "旧版",
         "md5-mask": {
           "salt": "盐值 (Salt)",
           "salt-label": "盐值 (Salt) 用于通过原始值生成哈希值。",
@@ -4473,11 +4482,15 @@
           "slice-start": "起始位置",
           "substitution": "遮掩字符串"
         },
+        "sha256-mask": {
+          "description": "使用每次查询随机生成的盐值，将原值替换为小写十六进制 SHA-256 摘要。",
+          "self": "哈希（SHA-256）"
+        },
         "table": {
           "masking-type": "算法类型"
         }
       },
-      "apply-masking": "应用脱敏",
+      "apply-masking": "标记为敏感",
       "classification": {
         "empty-classification": "\"classification\" 字段为空",
         "guide-classification": "\"classification\" 以 ID 为键映射各分类。叶子分类必须引用级别编号，父分类省略级别。",
@@ -4488,43 +4501,60 @@
         "missing-classification": "缺少 \"classification\" 字段",
         "missing-levels": "缺少 \"levels\" 字段"
       },
-      "columns-to-mask": "要脱敏的列",
+      "columns-to-mask": "要标记的列",
       "global-rules": {
+        "algorithm": "脱敏算法",
+        "change-algorithm": "更改算法",
         "condition": "规则条件",
         "condition-order": "条件序列",
+        "configure-algorithm": "配置算法",
         "create-rule": "创建规则",
+        "default-rules-banner": {
+          "action": "添加默认规则",
+          "description": "当前没有全局脱敏规则匹配 resource.semantic_type。添加 4 条默认规则以脱敏邮箱、手机号、银行卡号以及其他已标记语义类型的列。",
+          "title": "尚未配置默认语义类型脱敏规则"
+        },
         "delete-rule": "删除规则",
         "delete-rule-tip": "删除这条规则？",
-        "description": "使用全局规则批量脱敏，例如所有名为「电子邮件」的列将被脱敏成特定语义类型，并应用对应的脱敏算法。",
+        "description": "定义工作区级全局脱敏规则，根据列名、语义类型或分类分级等规则条件直接对匹配的列应用脱敏算法。",
         "edit-rule": "编辑 {{name}}",
         "edit-rule-tooltip": "编辑规则",
         "error": {
           "invalid-condition": "规则的条件无效",
-          "missing-semantic-type": "需要指定语义类型",
+          "missing-algorithm": "请配置脱敏算法。",
           "save-failed": "无法保存更改。草稿已保留，请重试。"
         },
+        "legacy-migration-notice": "保存此规则后，将迁移为使用所配置的脱敏算法，并清除已弃用的语义类型引用。",
+        "legacy-rule-badge": "旧版语义类型规则",
         "move-down": "下移规则",
         "move-up": "上移规则",
         "name": "规则名称",
+        "no-algorithm": "未选择脱敏算法",
         "re-order": "排序",
         "rule-count": "规则（{{count}}）",
         "save-order": "保存顺序",
-        "save-rule": "保存规则",
-        "semantic-type": "语义类型"
+        "save-rule": "保存规则"
       },
       "grant-access": "授予访问权限",
       "mark-sensitive-data": "标记敏感数据",
-      "mark-sensitive-data-description": "选择要在查询结果中隐藏其值的列。",
+      "mark-sensitive-data-description": "选择要标记语义类型的列，以便全局脱敏规则和治理策略进行匹配。",
       "never-expires": "无过期时间",
       "remove-sensitive-column-tips": "不再对此列数据脱敏？",
-      "semantic-type-description": "语义类型对含义相同的列进行分组，以便 Bytebase 应用一致的脱敏方式。",
+      "semantic-type-description": "语义类型对同一类数据进行归类标记，以便全局脱敏规则进行一致匹配。",
       "semantic-types": {
+        "built-in": "内置",
+        "edit-fallback-algorithm": "编辑回退算法",
         "error": {
+          "icon-too-large": "图标文件大小不能超过 2 MiB。",
           "no-changes-to-save": "没有需要保存的更改",
+          "save-failed": "无法保存更改。草稿已保留，请重试。",
           "title-required": "标题为必填项"
         },
-        "label": "具有相同语义类型的列会使用相同的脱敏算法。",
+        "label": "语义类型按数据类别（例如邮箱或手机号）标记列，用于数据分类并在全局脱敏规则中按条件匹配。",
+        "legacy-fallback-algorithm": "旧版回退算法",
+        "managed-by-rules": "由全局脱敏规则管理",
         "masking-effect": "脱敏效果：{{effect}}",
+        "remove-fallback-algorithm": "移除回退算法",
         "select": "选择语义类型",
         "self": "语义类型",
         "table": {

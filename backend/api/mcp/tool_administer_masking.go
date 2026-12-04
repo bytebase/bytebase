@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
@@ -26,7 +27,7 @@ import (
 const (
 	// maskingRulesApply is the fixed text of the masking form. It is one line,
 	// so it goes in the message whenever a line is left.
-	maskingRulesApply = "First matching rule decides; unmatched columns keep their own type."
+	maskingRulesApply = "First matching rule decides; unmatched columns keep their own mask."
 
 	// maskingRulesEffect is the change's effect on the user: masking applies to
 	// their own queries too.
@@ -54,21 +55,37 @@ const maskingRulesPath = "policy.masking_rule_policy.rules"
 // request that sets any other field is refused before the form, since the form
 // could not state it.
 var maskingRequestFields = map[string]bool{
-	"policy":                                   true,
-	"policy.name":                              true,
-	"policy.type":                              true,
-	"policy.enforce":                           true,
-	"policy.resource_type":                     true,
-	"policy.masking_rule_policy":               true,
-	maskingRulesPath:                           true,
-	maskingRulesPath + ".id":                   true,
-	maskingRulesPath + ".condition":            true,
-	maskingRulesPath + ".condition.expression": true,
-	maskingRulesPath + ".condition.title":      true,
-	maskingRulesPath + ".semantic_type":        true,
-	"update_mask":                              true,
-	"update_mask.paths":                        true,
-	"allow_missing":                            true,
+	"policy":                                                       true,
+	"policy.name":                                                  true,
+	"policy.type":                                                  true,
+	"policy.enforce":                                               true,
+	"policy.resource_type":                                         true,
+	"policy.masking_rule_policy":                                   true,
+	maskingRulesPath:                                               true,
+	maskingRulesPath + ".id":                                       true,
+	maskingRulesPath + ".condition":                                true,
+	maskingRulesPath + ".condition.expression":                     true,
+	maskingRulesPath + ".condition.title":                          true,
+	maskingRulesPath + ".semantic_type":                            true,
+	maskingRulesPath + ".algorithm":                                true,
+	maskingRulesPath + ".algorithm.full_mask":                      true,
+	maskingRulesPath + ".algorithm.full_mask.substitution":         true,
+	maskingRulesPath + ".algorithm.range_mask":                     true,
+	maskingRulesPath + ".algorithm.range_mask.slices":              true,
+	maskingRulesPath + ".algorithm.range_mask.slices.start":        true,
+	maskingRulesPath + ".algorithm.range_mask.slices.end":          true,
+	maskingRulesPath + ".algorithm.range_mask.slices.substitution": true,
+	maskingRulesPath + ".algorithm.md5_mask":                       true,
+	maskingRulesPath + ".algorithm.md5_mask.salt":                  true,
+	maskingRulesPath + ".algorithm.inner_outer_mask":               true,
+	maskingRulesPath + ".algorithm.inner_outer_mask.prefix_len":    true,
+	maskingRulesPath + ".algorithm.inner_outer_mask.suffix_len":    true,
+	maskingRulesPath + ".algorithm.inner_outer_mask.type":          true,
+	maskingRulesPath + ".algorithm.inner_outer_mask.substitution":  true,
+	maskingRulesPath + ".algorithm.sha256_mask":                    true,
+	"update_mask":       true,
+	"update_mask.paths": true,
+	"allow_missing":     true,
 }
 
 // maskingRulesChange is a request to replace the workspace's masking rules.
@@ -196,7 +213,7 @@ func parseMaskingRulesChange(body map[string]any, workspace, link string) (*mask
 		return nil, &toolError{
 			Code:       "FIELD_NOT_SUPPORTED",
 			Message:    fmt.Sprintf("the request sets %s, which administer_workspace does not change", field),
-			Suggestion: "send policy.name, policy.type, updateMask, allowMissing and each rule's id, condition.expression, condition.title and semanticType only, or change the rules signed in to the Bytebase console: " + link,
+			Suggestion: "send policy.name, policy.type, updateMask, allowMissing and each rule's id, condition.expression, condition.title and algorithm (or preserved legacy semanticType) only, or change the rules signed in to the Bytebase console: " + link,
 		}
 	}
 	if err := checkMaskingRules(request.GetPolicy().GetMaskingRulePolicy().GetRules()); err != nil {
@@ -231,14 +248,129 @@ func checkMaskingRules(rules []*v1pb.MaskingRulePolicy_MaskingRule) error {
 				Message:    fmt.Sprintf("rule %d has no condition", i+1),
 				Suggestion: "give each rule a condition.expression, the CEL the console's rule editor writes",
 			}
+		case rule.GetAlgorithm() != nil && legacyRuleSemanticType(rule) != "":
+			return &toolError{
+				Code:       "INVALID_REQUEST",
+				Message:    fmt.Sprintf("rule %d sets both algorithm and semanticType", i+1),
+				Suggestion: "set algorithm only (semanticType is deprecated); to migrate a legacy rule, set algorithm and clear semanticType",
+			}
 		}
 		ids[rule.GetId()] = true
 		if _, err := common.ValidateMaskingRuleCELExpr(rule.GetCondition().GetExpression()); err != nil {
 			return &toolError{
 				Code:       "INVALID_REQUEST",
 				Message:    fmt.Sprintf("rule %d's condition %q is not a masking rule condition: %v", i+1, rule.GetCondition().GetExpression(), err),
-				Suggestion: "use the variables the masking rule condition takes, such as resource.environment_id, resource.database_name, resource.table_name and resource.column_name",
+				Suggestion: "use the variables the masking rule condition takes, such as resource.environment_id, resource.database_name, resource.schema_name, resource.table_name, resource.column_name, resource.semantic_type and resource.classification_level",
 			}
+		}
+	}
+	return nil
+}
+
+// checkMaskingAlgorithm validates a masking algorithm authored on a new or
+// changed rule. Untouched stored rules are not run through it so legacy md5Mask
+// or imperfect stored algorithms can be preserved verbatim while other rules change.
+func checkMaskingAlgorithm(ruleNumber int, algorithm *v1pb.Algorithm) error {
+	if algorithm == nil || algorithm.GetMask() == nil {
+		return &toolError{
+			Code:       "INVALID_REQUEST",
+			Message:    fmt.Sprintf("rule %d has no algorithm", ruleNumber),
+			Suggestion: "set algorithm.fullMask, algorithm.rangeMask, algorithm.innerOuterMask, or algorithm.sha256Mask",
+		}
+	}
+	switch m := algorithm.GetMask().(type) {
+	case *v1pb.Algorithm_FullMask_:
+		if len(m.FullMask.GetSubstitution()) > 16 {
+			return &toolError{
+				Code:       "INVALID_REQUEST",
+				Message:    fmt.Sprintf("rule %d's fullMask.substitution exceeds the 16-byte limit", ruleNumber),
+				Suggestion: "use a substitution of at most 16 bytes, or leave it empty for the default ******",
+			}
+		}
+	case *v1pb.Algorithm_RangeMask_:
+		slices := m.RangeMask.GetSlices()
+		if len(slices) == 0 {
+			return &toolError{
+				Code:       "INVALID_REQUEST",
+				Message:    fmt.Sprintf("rule %d's rangeMask has no slices", ruleNumber),
+				Suggestion: "add at least one slice with start, end and substitution, or use fullMask, innerOuterMask, or sha256Mask",
+			}
+		}
+		for j, sl := range slices {
+			if sl == nil {
+				return &toolError{
+					Code:       "INVALID_REQUEST",
+					Message:    fmt.Sprintf("rule %d's rangeMask slice %d is empty", ruleNumber, j+1),
+					Suggestion: "give each slice start, end and substitution",
+				}
+			}
+			start, end := sl.GetStart(), sl.GetEnd()
+			if (start >= 0 && end >= 0 && start >= end) || (start < 0 && end < 0 && start >= end) {
+				return &toolError{
+					Code:       "INVALID_REQUEST",
+					Message:    fmt.Sprintf("rule %d's rangeMask slice %d must have start (%d) less than end (%d)", ruleNumber, j+1, start, end),
+					Suggestion: "ensure start is less than end in each rangeMask slice",
+				}
+			}
+			if start < 0 && end >= 0 {
+				return &toolError{
+					Code:       "INVALID_REQUEST",
+					Message:    fmt.Sprintf("rule %d's rangeMask slice %d cannot have negative start (%d) with non-negative end (%d)", ruleNumber, j+1, start, end),
+					Suggestion: "use non-negative bounds or negative bounds for both start and end",
+				}
+			}
+		}
+	case *v1pb.Algorithm_InnerOuterMask_:
+		switch m.InnerOuterMask.GetType() {
+		case v1pb.Algorithm_InnerOuterMask_INNER, v1pb.Algorithm_InnerOuterMask_OUTER:
+		default:
+			return &toolError{
+				Code:       "INVALID_REQUEST",
+				Message:    fmt.Sprintf("rule %d's innerOuterMask.type must be INNER or OUTER", ruleNumber),
+				Suggestion: "set innerOuterMask.type to INNER or OUTER",
+			}
+		}
+		if m.InnerOuterMask.GetPrefixLen() < 0 || m.InnerOuterMask.GetSuffixLen() < 0 {
+			return &toolError{
+				Code:       "INVALID_REQUEST",
+				Message:    fmt.Sprintf("rule %d's innerOuterMask prefixLen and suffixLen must be non-negative", ruleNumber),
+				Suggestion: "set prefixLen and suffixLen to 0 or greater",
+			}
+		}
+		if m.InnerOuterMask.GetType() == v1pb.Algorithm_InnerOuterMask_OUTER &&
+			m.InnerOuterMask.GetPrefixLen() == 0 && m.InnerOuterMask.GetSuffixLen() == 0 {
+			return &toolError{
+				Code:       "INVALID_REQUEST",
+				Message:    fmt.Sprintf("rule %d's outer innerOuterMask requires prefixLen or suffixLen greater than 0", ruleNumber),
+				Suggestion: "set prefixLen or suffixLen to at least 1, or use INNER or fullMask",
+			}
+		}
+		if m.InnerOuterMask.GetSubstitution() == "" {
+			return &toolError{
+				Code:       "INVALID_REQUEST",
+				Message:    fmt.Sprintf("rule %d's innerOuterMask.substitution cannot be empty", ruleNumber),
+				Suggestion: "set innerOuterMask.substitution to a non-empty string of at most 16 bytes (e.g. \"*\")",
+			}
+		}
+		if len(m.InnerOuterMask.GetSubstitution()) > 16 {
+			return &toolError{
+				Code:       "INVALID_REQUEST",
+				Message:    fmt.Sprintf("rule %d's innerOuterMask.substitution exceeds the 16-byte limit", ruleNumber),
+				Suggestion: "use a substitution of at most 16 bytes",
+			}
+		}
+	case *v1pb.Algorithm_Sha256Mask:
+	case *v1pb.Algorithm_Md5Mask:
+		return &toolError{
+			Code:       "INVALID_REQUEST",
+			Message:    fmt.Sprintf("rule %d uses deprecated md5Mask", ruleNumber),
+			Suggestion: "use algorithm.sha256Mask instead; md5Mask is only preserved on untouched stored rules",
+		}
+	default:
+		return &toolError{
+			Code:       "INVALID_REQUEST",
+			Message:    fmt.Sprintf("rule %d has an unsupported algorithm", ruleNumber),
+			Suggestion: "set algorithm.fullMask, algorithm.rangeMask, algorithm.innerOuterMask, or algorithm.sha256Mask",
 		}
 	}
 	return nil
@@ -319,6 +451,23 @@ func storeSemanticType(semanticType *v1pb.SemanticTypeSetting_SemanticType) (*st
 	return stored, nil
 }
 
+// storeAlgorithm converts an API algorithm to the store's message, which has
+// the same fields, so the masker builds it as masking does.
+func storeAlgorithm(algorithm *v1pb.Algorithm) (*storepb.Algorithm, error) {
+	if algorithm == nil {
+		return nil, nil
+	}
+	encoded, err := protojson.Marshal(algorithm)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to read an algorithm")
+	}
+	stored := &storepb.Algorithm{}
+	if err := common.ProtojsonUnmarshaler.Unmarshal(encoded, stored); err != nil {
+		return nil, errors.Wrap(err, "failed to read an algorithm")
+	}
+	return stored, nil
+}
+
 // maskingRulesDiff is how a request changes the masking rules.
 type maskingRulesDiff struct {
 	// changes are the form's change lines: the removed rules, then the
@@ -329,20 +478,21 @@ type maskingRulesDiff struct {
 	// each whether it is new, changed or kept as stored.
 	requested []*v1pb.MaskingRulePolicy_MaskingRule
 	marks     []string
-	// types describe each rule's semantic type, and typeLabels memoizes how
-	// the form names each of them.
+	// types describe each legacy rule's semantic type, and typeLabels memoizes
+	// how the form names each of them.
 	types      map[string]*storepb.SemanticTypeSetting_SemanticType
 	typeLabels map[string]string
 	// moves counts the kept rules the change lines call moved.
 	moves int
 	// conditions are the conditions of the stored and the requested rules, each
 	// once. scopes memoizes their parses and texts how the form states them;
-	// literals and unruled find the conditions that may read as one scope
-	// (indexLiterals).
+	// literals, byAttr and unruled find the conditions that may read as one
+	// scope (indexLiterals).
 	conditions []string
-	scopes     map[string]maskingScope
+	scopes     map[string]*maskingScope
 	texts      map[string]string
 	literals   map[string][]string
+	byAttr     map[string][]string
 	unruled    []string
 }
 
@@ -382,12 +532,40 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 			Suggestion: "keep one rule per condition",
 		}
 	}
-	for _, rule := range requested {
-		if before := storedByCondition[rule.GetCondition().GetExpression()]; before != nil && before.GetId() != rule.GetId() {
+	for i, rule := range requested {
+		condition := rule.GetCondition().GetExpression()
+		before := storedByCondition[condition]
+		if before != nil && before.GetId() != rule.GetId() {
 			return nil, &toolError{
 				Code:       "INVALID_REQUEST",
-				Message:    fmt.Sprintf("the rule for %q has the id %q, and the stored rule for that condition has the id %q", rule.GetCondition().GetExpression(), rule.GetId(), before.GetId()),
+				Message:    fmt.Sprintf("the rule for %q has the id %q, and the stored rule for that condition has the id %q", condition, rule.GetId(), before.GetId()),
 				Suggestion: "keep each stored rule's id, and give each new rule a new UUID",
+			}
+		}
+		if rule.GetAlgorithm() != nil && legacyRuleSemanticType(rule) != "" {
+			return nil, &toolError{
+				Code:       "INVALID_REQUEST",
+				Message:    fmt.Sprintf("rule %d sets both algorithm and semanticType", i+1),
+				Suggestion: "set algorithm only (semanticType is deprecated); to migrate a legacy rule, set algorithm and clear semanticType",
+			}
+		}
+		if before == nil && hasUnguardedClassificationUpperBound(condition) {
+			return nil, &toolError{
+				Code:       "INVALID_REQUEST",
+				Message:    fmt.Sprintf("rule %d's condition %q compares resource.classification_level with an upper bound without excluding unclassified columns (level 0)", i+1, condition),
+				Suggestion: "add resource.classification_level > 0 && ... so unclassified columns (level 0) do not match",
+			}
+		}
+		if before == nil || ruleMaskChanged(before, rule) {
+			if st := legacyRuleSemanticType(rule); st != "" {
+				return nil, &toolError{
+					Code:       "INVALID_REQUEST",
+					Message:    fmt.Sprintf("rule %d sets deprecated semanticType %q", i+1, st),
+					Suggestion: "set algorithm (fullMask, rangeMask, innerOuterMask, or sha256Mask) instead; to match columns tagged with a semantic type, use resource.semantic_type in condition.expression",
+				}
+			}
+			if err := checkMaskingAlgorithm(i+1, rule.GetAlgorithm()); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -411,7 +589,7 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 			continue
 		}
 		diff.changes = append(diff.changes, formChange{
-			text:   fmt.Sprintf("Remove, %s: %s", diff.typePhrase(rule.GetSemanticType()), diff.conditionText(condition)), //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+			text:   fmt.Sprintf("Remove, %s: %s", diff.rulePhrase(rule), diff.conditionText(condition)),
 			effect: true,
 		})
 	}
@@ -424,19 +602,18 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 			continue
 		}
 		requestedKept = append(requestedKept, condition)
-		// A type's masker is built once for every rule that gives the type.
-		ruleSemanticType := rule.GetSemanticType() //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
-		entry, ok := kinds[ruleSemanticType]
+		key := ruleMaskKey(rule)
+		entry, ok := kinds[key]
 		if !ok {
-			entry = keptRule{kind: len(kinds), weak: !diff.masksEveryValue(ruleSemanticType)}
-			kinds[ruleSemanticType] = entry
+			entry = keptRule{kind: len(kinds), weak: !diff.masksEveryValue(rule)}
+			kinds[key] = entry
 		}
 		entry.was = storedPlace[condition]
 		entry.name = func() string {
 			if rule.GetCondition().GetTitle() == "" {
-				return fmt.Sprintf("rule %d (%s)", i+1, diff.typePhrase(ruleSemanticType))
+				return fmt.Sprintf("rule %d (%s)", i+1, diff.rulePhrase(rule))
 			}
-			return fmt.Sprintf("%s (%s)", maskingRuleTitle(rule), diff.typePhrase(ruleSemanticType))
+			return fmt.Sprintf("%s (%s)", maskingRuleTitle(rule), diff.rulePhrase(rule))
 		}
 		entry.line = func(moved bool, passed string) string { return diff.keptRuleLine(before, rule, moved, i+1, passed) }
 		kept = append(kept, entry)
@@ -445,7 +622,7 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 	// either one moved, so each rule that traded order is priced as moved and
 	// the common order leaves the cheapest moves. Nothing comes before a
 	// masking form's rule list, so its changes have every row.
-	inPlace, moved, costs := keptRuleLines(kept, descriptionLines, typesPassed)
+	inPlace, moved, costs := keptRuleLines(kept, descriptionLines, masksPassed)
 	inOrder := longestCommonOrder(storedKept, requestedKept, costs)
 	next := 0
 	for i, rule := range requested {
@@ -459,13 +636,12 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 			if title := rule.GetCondition().GetTitle(); title != "" {
 				line += fmt.Sprintf(" %q", title)
 			}
-			ruleSemanticType := rule.GetSemanticType() //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
-			line += fmt.Sprintf(", %s: %s", diff.typePhrase(ruleSemanticType), diff.conditionText(condition))
-			diff.changes = append(diff.changes, formChange{text: line, effect: !diff.masksEveryValue(ruleSemanticType)})
+			line += fmt.Sprintf(", %s: %s", diff.rulePhrase(rule), diff.conditionText(condition))
+			diff.changes = append(diff.changes, formChange{text: line, effect: !diff.masksEveryValue(rule)})
 			diff.marks = append(diff.marks, "new")
 			continue
 		}
-		change := formChange{text: inPlace[next], effect: rule.GetSemanticType() != before.GetSemanticType() && !diff.masksEveryValue(rule.GetSemanticType())} //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+		change := formChange{text: inPlace[next], effect: ruleMaskChanged(before, rule) && !diff.masksEveryValue(rule)}
 		if !inOrder[next] {
 			change = formChange{text: moved[next], effect: true}
 			diff.moves++
@@ -481,28 +657,32 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 	return diff, nil
 }
 
-// typesPassed counts the rules a masking rule's move passes. Only a full mask
-// hides every value, so a rule of another type with none is counted apart.
-var typesPassed = passedWords{same: "with the same type", weak: "with no full mask", other: "with other types"}
+// masksPassed counts the rules a masking rule's move passes. Only a full mask
+// hides every value, so a rule with none is counted apart.
+var masksPassed = passedWords{same: "with the same mask", weak: "with no full mask", other: "with other masks"}
 
 // keptRuleLine states how a kept rule changes, one clause per field the form
-// shows: the type, the place and the title. It is empty for a rule that does
-// not change. A move gives the rule's type, unless the line states a change of
+// shows: the mask, the place and the title. It is empty for a rule that does
+// not change. A move gives the rule's mask, unless the line states a change of
 // it, and passed, what rulesPassed says of the rules it traded order with: the
 // first matching rule decides a column's mask, and the rule list under the
 // choice can be cut.
 func (d *maskingRulesDiff) keptRuleLine(before, rule *v1pb.MaskingRulePolicy_MaskingRule, moved bool, position int, passed string) string {
 	var clauses []string
-	beforeType := before.GetSemanticType() //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
-	ruleType := rule.GetSemanticType()     //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
-	typeChanged := ruleType != beforeType
-	if typeChanged {
-		clauses = append(clauses, fmt.Sprintf("change type, %s to %s", d.typePhrase(beforeType), d.typePhrase(ruleType)))
+	maskChanged := ruleMaskChanged(before, rule)
+	if maskChanged {
+		beforePhrase := d.rulePhrase(before)
+		// Disambiguate migrating a legacy built-in semantic type (e.g. bb.default)
+		// to an explicit algorithm when both read as "Full mask".
+		if beforeST := legacyRuleSemanticType(before); beforeST != "" && masker.IsLegacyBuiltinSemanticTypeID(beforeST) && rule.GetAlgorithm() != nil {
+			beforePhrase = fmt.Sprintf("legacy %q (%s)", beforeST, beforePhrase)
+		}
+		clauses = append(clauses, fmt.Sprintf("change mask, %s to %s", beforePhrase, d.rulePhrase(rule)))
 	}
 	if moved {
 		clause := fmt.Sprintf("move to rule %d", position)
-		if !typeChanged {
-			clause += ", " + d.typePhrase(ruleType)
+		if !maskChanged {
+			clause += ", " + d.rulePhrase(rule)
 		}
 		clauses = append(clauses, clause+passed)
 	}
@@ -514,6 +694,70 @@ func (d *maskingRulesDiff) keptRuleLine(before, rule *v1pb.MaskingRulePolicy_Mas
 	}
 	line := strings.Join(clauses, "; ")
 	return fmt.Sprintf("%s%s: %s", strings.ToUpper(line[:1]), line[1:], d.conditionText(rule.GetCondition().GetExpression()))
+}
+
+func legacyRuleSemanticType(rule *v1pb.MaskingRulePolicy_MaskingRule) string {
+	return rule.GetSemanticType() //nolint:staticcheck // backward compatibility for legacy semantic_type rules
+}
+
+func ruleMaskChanged(before, rule *v1pb.MaskingRulePolicy_MaskingRule) bool {
+	return legacyRuleSemanticType(rule) != legacyRuleSemanticType(before) || !proto.Equal(rule.GetAlgorithm(), before.GetAlgorithm())
+}
+
+func ruleMaskKey(rule *v1pb.MaskingRulePolicy_MaskingRule) string {
+	if alg := rule.GetAlgorithm(); alg != nil {
+		if encoded, err := (proto.MarshalOptions{Deterministic: true}).Marshal(alg); err == nil {
+			return "alg:" + string(encoded)
+		}
+	}
+	return "type:" + legacyRuleSemanticType(rule)
+}
+
+// rulePhrase names what rule applies to matching columns: its algorithm when
+// set, or its legacy semantic type otherwise.
+func (d *maskingRulesDiff) rulePhrase(rule *v1pb.MaskingRulePolicy_MaskingRule) string {
+	if alg := rule.GetAlgorithm(); alg != nil {
+		return algorithmPhrase(alg)
+	}
+	return d.typePhrase(legacyRuleSemanticType(rule))
+}
+
+// algorithmPhrase describes an explicit masking algorithm with every parameter
+// that determines its masking output, so two distinct algorithms read apart.
+func algorithmPhrase(alg *v1pb.Algorithm) string {
+	switch m := alg.GetMask().(type) {
+	case *v1pb.Algorithm_FullMask_:
+		if sub := m.FullMask.GetSubstitution(); sub != "" {
+			return fmt.Sprintf("Full mask (%q)", sub)
+		}
+		return "Full mask"
+	case *v1pb.Algorithm_RangeMask_:
+		slices := m.RangeMask.GetSlices()
+		if len(slices) == 0 {
+			return "Partial mask (no slices, masks nothing)"
+		}
+		parts := make([]string, 0, len(slices))
+		for _, sl := range slices {
+			parts = append(parts, fmt.Sprintf("[%d:%d]=%q", sl.GetStart(), sl.GetEnd(), sl.GetSubstitution()))
+		}
+		return fmt.Sprintf("Partial mask (%s)", strings.Join(parts, ", "))
+	case *v1pb.Algorithm_InnerOuterMask_:
+		name := "Inner/Outer mask"
+		switch m.InnerOuterMask.GetType() {
+		case v1pb.Algorithm_InnerOuterMask_INNER:
+			name = "Inner mask"
+		case v1pb.Algorithm_InnerOuterMask_OUTER:
+			name = "Outer mask"
+		default:
+		}
+		return fmt.Sprintf("%s (prefix %d, suffix %d, %q)", name, m.InnerOuterMask.GetPrefixLen(), m.InnerOuterMask.GetSuffixLen(), m.InnerOuterMask.GetSubstitution())
+	case *v1pb.Algorithm_Sha256Mask:
+		return "Hash (SHA-256)"
+	case *v1pb.Algorithm_Md5Mask:
+		return "Hash (MD5)"
+	default:
+		return "no algorithm (masks nothing)"
+	}
 }
 
 // typePhrase names a rule's semantic type and what masking does with it. A
@@ -563,10 +807,27 @@ func (d *maskingRulesDiff) customTypeLabels() map[string]string {
 	return labels
 }
 
-// masksEveryValue reports whether the semantic type id hides every value of
-// the columns a rule gives it.
-func (d *maskingRulesDiff) masksEveryValue(id string) bool {
-	return masker.MasksEveryValue(d.typeMasker(id))
+// masksEveryValue reports whether rule hides every value of the columns it
+// matches.
+func (d *maskingRulesDiff) masksEveryValue(rule *v1pb.MaskingRulePolicy_MaskingRule) bool {
+	return masker.MasksEveryValue(d.ruleMasker(rule))
+}
+
+// ruleMasker returns the masker that rule applies, or nil for no mask, an
+// unknown semantic type, or an algorithm masking cannot build.
+func (d *maskingRulesDiff) ruleMasker(rule *v1pb.MaskingRulePolicy_MaskingRule) masker.Masker {
+	if alg := rule.GetAlgorithm(); alg != nil {
+		stored, err := storeAlgorithm(alg)
+		if err != nil {
+			return nil
+		}
+		m, err := masker.ForAlgorithm(stored, nil)
+		if err != nil {
+			return nil
+		}
+		return m
+	}
+	return d.typeMasker(legacyRuleSemanticType(rule))
 }
 
 // typeMasker returns the masker the semantic type id applies, or nil for no
@@ -626,11 +887,11 @@ func maskingRulesForm(ctx context.Context, diff *maskingRulesDiff, link string) 
 // changes itself, right above it.
 func maskingRuleSection(diff *maskingRulesDiff) ruleSection {
 	if len(diff.requested) == 0 {
-		return ruleSection{empty: "No masking rule is left, so each column keeps its own semantic type."}
+		return ruleSection{empty: "No masking rule is left, so each column keeps its own mask."}
 	}
 	return ruleSection{name: "Masking rules", header: "The masking rules, in the order masking tries them:", total: len(diff.requested), rule: func(i int, listed bool) string {
 		rule := diff.requested[i]
-		line := fmt.Sprintf("%d. %s (%s), %s", i+1, maskingRuleTitle(rule), diff.marks[i], diff.typePhrase(rule.GetSemanticType())) //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+		line := fmt.Sprintf("%d. %s (%s), %s", i+1, maskingRuleTitle(rule), diff.marks[i], diff.rulePhrase(rule))
 		switch {
 		case diff.marks[i] == "kept":
 			line += ": " + diff.conditionText(rule.GetCondition().GetExpression())

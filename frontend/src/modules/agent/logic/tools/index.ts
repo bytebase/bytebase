@@ -1183,7 +1183,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
     {
       name: "prepare_masking_rule_draft",
       description:
-        "Prepare a NEW unsaved global rule or refine its CREATE editor after confirming database scope. EDIT is review-only. Runtime validates conditions, semantic types, scope, permissions, features, and editor revision, and returns compact target metadata evidence. A current no-match requires member clarification before retrying. No opening or saving occurs; finish with done for the member-clicked draft action. Follow the loaded rule guide.",
+        "Prepare a NEW unsaved global rule or refine its CREATE editor after confirming database scope. EDIT is review-only. Runtime validates conditions, algorithms (full-mask, range-mask, inner-outer-mask, sha256-mask), scope, permissions, features, and editor revision, automatically guards classification_level < K / <= K with classification_level > 0, and returns compact target metadata evidence. A current no-match requires member clarification before retrying. No opening or saving occurs; finish with done for the member-clicked draft action. Follow the loaded rule guide.",
       parametersSchema: {
         type: "object",
         properties: {
@@ -1192,12 +1192,78 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
             type: "string",
             maxLength: 20000,
             description:
-              "Selector-compatible predicate for the confirmed resources, including table breadth. Supports environment, project, instance, database, table, column and numeric classification-level factors; no named column is required for table-wide or classification rules. Use plain resource fields with equality, in, contains, startsWith, endsWith, matches, &&/|| and parentheses. Never lowerAscii(), arbitrary functions, or raw-only CEL.",
+              'Selector-compatible predicate for the confirmed resources, including table breadth. Supports environment_id, project_id, instance_id, database_name, schema_name, table_name, column_name, semantic_type (==, !=, in, !(in), and != "" for any tagged column), and numeric classification_level (upper bounds < K / <= K are automatically guarded with resource.classification_level > 0). Use plain resource fields with equality, in, contains, startsWith, endsWith, matches, &&/|| and parentheses. Never lowerAscii(), arbitrary functions, or raw-only CEL.',
+          },
+          algorithm: {
+            description:
+              "Masking algorithm applied when condition matches. Supports full-mask, range-mask, inner-outer-mask, or sha256-mask (MD5 is deprecated for new rules).",
+            oneOf: [
+              {
+                type: "object",
+                properties: {
+                  kind: { type: "string", enum: ["full-mask"] },
+                  substitution: {
+                    type: "string",
+                    description:
+                      "Nonempty substitution, at most 16 UTF-8 bytes.",
+                  },
+                },
+                required: ["kind", "substitution"],
+                additionalProperties: false,
+              },
+              {
+                type: "object",
+                properties: {
+                  kind: { type: "string", enum: ["range-mask"] },
+                  slices: {
+                    type: "array",
+                    minItems: 1,
+                    maxItems: 20,
+                    items: {
+                      type: "object",
+                      properties: {
+                        start: { type: "integer", minimum: 0 },
+                        end: { type: "integer", minimum: 0 },
+                        substitution: { type: "string" },
+                      },
+                      required: ["start", "end", "substitution"],
+                      additionalProperties: false,
+                    },
+                  },
+                },
+                required: ["kind", "slices"],
+                additionalProperties: false,
+              },
+              {
+                type: "object",
+                properties: {
+                  kind: { type: "string", enum: ["inner-outer-mask"] },
+                  type: { type: "string", enum: ["inner", "outer"] },
+                  prefixLen: { type: "integer", minimum: 0 },
+                  suffixLen: { type: "integer", minimum: 0 },
+                  substitution: { type: "string" },
+                },
+                required: [
+                  "kind",
+                  "type",
+                  "prefixLen",
+                  "suffixLen",
+                  "substitution",
+                ],
+                additionalProperties: false,
+              },
+              {
+                type: "object",
+                properties: { kind: { type: "string", enum: ["sha256-mask"] } },
+                required: ["kind"],
+                additionalProperties: false,
+              },
+            ],
           },
           semanticType: {
             type: "string",
             description:
-              "Exact semantic type ID observed in the fresh masking overview.",
+              "Deprecated legacy field; prefer algorithm for new rules.",
           },
           allowUnmatchedTarget: {
             type: "boolean",
@@ -1218,7 +1284,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
             additionalProperties: false,
           },
         },
-        required: ["title", "condition", "semanticType", "scope"],
+        required: ["title", "condition", "algorithm", "scope"],
         additionalProperties: false,
       },
     },
@@ -1317,7 +1383,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
             type: "string",
             maxLength: 20000,
             description:
-              "Selector-compatible column/table/schema/classification predicate. Runtime adds the confirmed database constraint independently.",
+              "Selector-compatible column/table/schema/semantic_type/classification_level predicate. Runtime adds the confirmed database constraint independently.",
           },
           description: { type: "string", maxLength: 2000 },
           allowUnmatchedTarget: {
@@ -1371,13 +1437,15 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
     {
       name: "prepare_semantic_type_draft",
       description:
-        "Prepare a NEW unsaved semantic type after the member chooses creation and confirms its title and desired masking algorithm. Duplicated titles/configurations are allowed; never search for a substitute or ask the member to reuse another type. Runtime generates a unique ID and local MD5 salt, validates current settings/permissions/feature and rejects active or stale editors. No API write, page navigation, or form opening occurs. Finish with done; runtime supplies a member-clicked Open semantic type draft action. Only native Create saves. After the member saves, refresh masking overview and continue their original masking-rule task with the actual saved ID. Never provide or ask for a hash salt or real data. For inner/outer masks, short values can remain unchanged when preserved lengths cover the entire value.",
+        "Prepare a NEW unsaved semantic type entity tag after the member chooses creation and confirms its title (and optional description). Semantic types are algorithm-free column tags by default; masking algorithms are configured on Global Masking Rules. Omit algorithm for new custom semantic types unless an explicit legacy fallback algorithm was requested. Duplicated titles are allowed; never search for a substitute or ask the member to reuse another type. Runtime generates a unique ID, validates current settings/permissions/feature and rejects active or stale editors. No API write, page navigation, or form opening occurs. Finish with done; runtime supplies a member-clicked Open semantic type draft action. Only native Create saves.",
       parametersSchema: {
         type: "object",
         properties: {
           title: { type: "string" },
           description: { type: "string" },
           algorithm: {
+            description:
+              "Optional legacy fallback algorithm; omit for new algorithm-free semantic types.",
             oneOf: [
               {
                 type: "object",
@@ -1417,6 +1485,12 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
               },
               {
                 type: "object",
+                properties: { kind: { type: "string", enum: ["sha256-mask"] } },
+                required: ["kind"],
+                additionalProperties: false,
+              },
+              {
+                type: "object",
                 properties: { kind: { type: "string", enum: ["md5-mask"] } },
                 required: ["kind"],
                 additionalProperties: false,
@@ -1442,7 +1516,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
             ],
           },
         },
-        required: ["title", "algorithm"],
+        required: ["title"],
         additionalProperties: false,
       },
     }

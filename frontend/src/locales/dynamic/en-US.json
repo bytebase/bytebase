@@ -3,6 +3,18 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
+          "bb-address": {
+            "description": "Physical street or mailing address",
+            "title": "Address"
+          },
+          "bb-birth_date": {
+            "description": "Date of birth",
+            "title": "Birth Date"
+          },
+          "bb-credit_card": {
+            "description": "Payment card number",
+            "title": "Credit Card"
+          },
           "bb-default": {
             "algorithm": {
               "description": "All values will be masked as \"******\"",
@@ -18,6 +30,34 @@
             },
             "description": "Default partial type with partial masking",
             "title": "Default Partial"
+          },
+          "bb-email": {
+            "description": "Email address",
+            "title": "Email"
+          },
+          "bb-full_name": {
+            "description": "Personal name",
+            "title": "Full Name"
+          },
+          "bb-ip_address": {
+            "description": "IPv4 or IPv6 network address",
+            "title": "IP Address"
+          },
+          "bb-phone": {
+            "description": "Telephone or mobile number",
+            "title": "Phone"
+          },
+          "bb-secret": {
+            "description": "Password, API key, token, or private credential",
+            "title": "Secret"
+          },
+          "bb-sensitive": {
+            "description": "General sensitive data",
+            "title": "Sensitive"
+          },
+          "bb-ssn": {
+            "description": "Social Security Number or national ID",
+            "title": "SSN"
           }
         }
       }
