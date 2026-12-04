@@ -27,7 +27,9 @@ Use `AgentPrimaryAction` / `AgentPrimaryActionLink` and a start-aligned
 `AgentActionGroup` for response commands. Caption warnings may have a sibling
 command row; framed alerts keep actions inside through `Alert.actions`, aligned
 with the alert's inner padding rather than its icon column. Use the
-regular `md` command contract for response, permission, and recovery actions.
+compact `sm` command contract (28px minimum) for response, alert, and recovery
+actions. Native form, input, permission, dialog, and popover decisions retain
+their established sizing.
 Each command row has at most one filled action; other commands use neutral,
 transparent outlines (`emphasis="secondary"` on the shared response action).
 Keep compact icon toolbars and table-row help compact. Follow the

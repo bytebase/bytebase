@@ -359,9 +359,14 @@ const renderIntoContainer = (element: ReactElement) => {
   };
 };
 
-function expectRegularAgentCommand(button: Element | null | undefined) {
-  expect(button).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
-  expect(button).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
+function expectRegularAgentCommand(button: Element | null | undefined, compact = false) {
+  if (compact) {
+    expect(button).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+    expect(button).not.toHaveClass("h-7", "min-h-9", "text-sm", "whitespace-nowrap");
+  } else {
+    expect(button).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
+    expect(button).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
+  }
   for (const icon of button?.querySelectorAll("svg") ?? []) {
     expect(icon).toHaveClass("size-4", "shrink-0");
   }
@@ -1237,7 +1242,7 @@ describe("SQL Editor scoped history", () => {
       expect(store.getChat(project.id)?.context).toBe("projects/orders");
       expect(screen.getByText("common.read-only")).toBeVisible();
       const newChat = screen.getByText("common.read-only").parentElement?.querySelector("button");
-      expectRegularAgentCommand(newChat);
+      expectRegularAgentCommand(newChat, true);
       expect(newChat).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
       expect(screen.queryByTestId("agent-input")).toBeNull();
       expect(store.getMessages(project.id)).toEqual(messages);
@@ -5745,7 +5750,7 @@ describe("AgentWindow", () => {
       expect(notice).toHaveTextContent("agent.chat-archived-notice");
       const restoreButton = notice.parentElement?.querySelector<HTMLButtonElement>("button");
       expect(restoreButton).toHaveAccessibleName("agent.unarchive-chat");
-      expectRegularAgentCommand(restoreButton);
+      expectRegularAgentCommand(restoreButton, true);
       expect(restoreButton).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
       expect.soft(restoreButton?.querySelector("svg")).toHaveClass("size-4");
       expect(store.getMessages(archivedChat.id)).toEqual(messages);

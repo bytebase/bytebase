@@ -512,7 +512,7 @@ async function expectBottomActions(
   for (const control of await controls.all()) {
     await expectContained(control, group);
     await expect(control).toBeInViewport();
-    await expectAgentResponseActionSize(control);
+    await expectAgentResponseActionSize(control, align === "start" ? "sm" : "md");
     const bounds = (await control.boundingBox())!;
     const center = Math.round(bounds.y + bounds.height / 2);
     const row = rows.get(center);
@@ -806,7 +806,7 @@ for (const width of widths) {
           .getByRole("textbox", { name: "Details", exact: true })
           .fill("development_orders");
       await expect(reply).toBeEnabled();
-      await expectAgentResponseActionSize(reply);
+      await expectAgentResponseActionSize(reply, "md");
       await expectContained(reply, composer);
       await expectContained(composer, agent);
       if (scenario !== "input")
@@ -976,7 +976,7 @@ for (const width of widths) {
     const metadata = composer.locator("[data-agent-composer-footer] > div").first();
     await expect(metadata).toHaveCSS("flex-basis", "160px");
     await expect.poll(async () => (await metadata.boundingBox())!.width).toBeGreaterThanOrEqual(160);
-    await expectAgentResponseActionSize(send);
+    await expectAgentResponseActionSize(send, "md");
     await expectAgentActionGroupHierarchy(send.locator(".."));
     await expectContained(send, composer);
     await captureScenario(page, composer, "composer-send", width, testInfo);
@@ -997,7 +997,7 @@ for (const width of widths) {
       await input.fill("Check the production database access policy next.");
       for (const control of [stop, queue]) {
         await expect(control).toBeEnabled();
-        await expectAgentResponseActionSize(control);
+        await expectAgentResponseActionSize(control, "md");
         await expectContained(control, composer);
       }
       await expectAgentActionGroupHierarchy(stop.locator(".."));

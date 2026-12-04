@@ -200,8 +200,8 @@ export function AgentPreferences() {
                 <Button
                   ref={resetTriggerRef}
                   appearance="outline"
-                  size="md"
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  size="sm"
+                  className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
                 />
               }
             >

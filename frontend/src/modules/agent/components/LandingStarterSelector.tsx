@@ -38,8 +38,8 @@ export function LandingStarterSelector<T extends string = LandingStarterId>({
       <Button
         type="button"
         appearance="outline"
-        size="md"
-        className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 text-left whitespace-normal wrap-anywhere"
+        size="sm"
+        className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 text-left whitespace-normal wrap-anywhere"
         disabled={disabled}
         data-testid="landing-starter-primary"
         onClick={() => onSelect(primary)}

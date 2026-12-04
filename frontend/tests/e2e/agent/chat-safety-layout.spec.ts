@@ -62,7 +62,7 @@ async function expectBottomActions(surface: Locator, width: number) {
   const row = (await actions.boundingBox())!;
   const buttons = actions.getByRole("button");
   for (const button of await buttons.all()) {
-    await expectAgentResponseActionSize(button);
+    await expectAgentResponseActionSize(button, "md");
     const box = (await button.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(row.x - 1);
     expect(box.x + box.width).toBeLessThanOrEqual(row.x + row.width + 1);

@@ -327,7 +327,7 @@ describe("MaskingRuleDraftButton", () => {
   test("minimizes only after a member opens the filled local draft without saving", async () => {
     const { button, container } = renderButton();
     expect(button.textContent).toContain("agent.masking-rule-draft.open");
-    expect(button).toHaveClass("text-accent", "bg-accent/10", "h-auto", "min-h-9", "text-sm", "gap-2");
+    expect(button).toHaveClass("text-accent", "bg-accent/10", "h-auto", "min-h-7", "text-xs", "gap-1.5");
     expect(button.querySelector("svg")).toHaveClass("lucide-arrow-up-right");
     expect(button.querySelector("svg")).toHaveAttribute("width", "16");
     expect(button.querySelector("svg")).toHaveAttribute("height", "16");

@@ -55,7 +55,7 @@ const render = (props: React.ComponentProps<typeof LandingStarterSelector>) => {
 };
 
 describe("LandingStarterSelector", () => {
-  test("uses a regular neutral command for the direct starter without enlarging the overflow menu", () => {
+  test("uses a compact neutral command for the direct starter without enlarging the overflow menu", () => {
     const view = render({
       starterIds: ["project-next", "project-propose-change"],
       disabled: false,
@@ -63,7 +63,7 @@ describe("LandingStarterSelector", () => {
     });
     try {
       const primary = view.container.querySelector('[data-testid="landing-starter-primary"]');
-      expect(primary).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere", "border", "border-control-border", "bg-transparent", "text-control");
+      expect(primary).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere", "border", "border-control-border", "bg-transparent", "text-control");
       expect(primary).not.toHaveClass("px-0", "h-6", "text-xs", "text-accent", "hover:underline");
       expect(primary?.parentElement).toHaveClass("gap-2", "items-center");
       const overflow = view.container.querySelector('[data-testid="landing-starter-overflow"]');

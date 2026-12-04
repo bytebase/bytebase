@@ -177,7 +177,7 @@ describe("MaskingExemptionDraftButton", () => {
   test("opens the exact project create form only after a member click and never saves", async () => {
     const { button, container } = renderButton();
     expect(button.textContent).toBe("Open exemption draft");
-    expect(button).toHaveClass("text-accent", "bg-accent/10", "h-auto", "min-h-9", "text-sm", "gap-2");
+    expect(button).toHaveClass("text-accent", "bg-accent/10", "h-auto", "min-h-7", "text-xs", "gap-1.5");
     expect(button.querySelector("svg")).toHaveClass("lucide-arrow-up-right");
     expect(button.querySelector("svg")).toHaveAttribute("width", "16");
     expect(button.querySelector("svg")).toHaveAttribute("height", "16");

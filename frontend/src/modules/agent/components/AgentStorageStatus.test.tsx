@@ -13,7 +13,12 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const pressure = { reason: "unavailable" as const, phase: "saving" as const, bytes: 3145728, limitBytes: 3145728 };
 const fullPressure = { ...pressure, reason: "budget" as const };
 
-function expectRegularCommand(command: Element) {
+function expectRegularCommand(command: Element, compact = true) {
+  if (compact) {
+    expect(command).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+    expect(command).not.toHaveClass("h-7", "h-9", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-1", "gap-2");
+    return;
+  }
   expect(command).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
   expect(command).not.toHaveClass("h-7", "h-9", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1", "gap-1.5");
 }
@@ -165,8 +170,8 @@ describe("AgentStorageStatus", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     const cancel = within(dialog).getByRole("button", { name: "common.cancel" });
     const confirm = within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" });
-    expectRegularCommand(cancel);
-    expectRegularCommand(confirm);
+    expectRegularCommand(cancel, false);
+    expectRegularCommand(confirm, false);
     expect(cancel).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
     expect(confirm).toHaveClass("bg-error", "text-accent-text");
     expect(confirm.parentElement).toHaveClass("flex-wrap", "gap-2");

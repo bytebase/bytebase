@@ -15,13 +15,16 @@ export async function expectAgentActionGroupHierarchy(scope: Locator) {
   }), { message: "An Agent command row has at most one filled action" }).toBeLessThanOrEqual(1);
 }
 
-export async function expectAgentResponseActionSize(control: Locator) {
-  await expect(control).toHaveCSS("font-size", "14px");
-  await expect(control).toHaveCSS("line-height", "20px");
-  await expect(control).toHaveCSS("min-height", "36px");
-  await expect(control).toHaveCSS("padding-left", "12px");
-  await expect(control).toHaveCSS("padding-right", "12px");
-  await expect(control).toHaveCSS("column-gap", "8px");
+export async function expectAgentResponseActionSize(
+  control: Locator,
+  size: "sm" | "md" = "sm"
+) {
+  await expect(control).toHaveCSS("font-size", size === "sm" ? "12px" : "14px");
+  await expect(control).toHaveCSS("line-height", size === "sm" ? "16px" : "20px");
+  await expect(control).toHaveCSS("min-height", size === "sm" ? "28px" : "36px");
+  await expect(control).toHaveCSS("padding-left", size === "sm" ? "8px" : "12px");
+  await expect(control).toHaveCSS("padding-right", size === "sm" ? "8px" : "12px");
+  await expect(control).toHaveCSS("column-gap", size === "sm" ? "6px" : "8px");
   for (const icon of await control.locator(":scope > svg").all()) {
     await expect(icon).toHaveCSS("width", "16px");
     await expect(icon).toHaveCSS("height", "16px");

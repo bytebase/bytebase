@@ -26,8 +26,8 @@ export function AgentHelpButton({
   ...props
 }: AgentHelpButtonProps) {
   const alertActionClassName = useAlertActionClassName();
-  const regularAlertCommand = Boolean(alertActionClassName) && !iconOnly;
-  const resolvedSize = regularAlertCommand ? "md" : size;
+  const compactAlertCommand = Boolean(alertActionClassName) && !iconOnly;
+  const resolvedSize = compactAlertCommand ? "sm" : size;
   return (
     <Button
       {...props}
@@ -39,8 +39,8 @@ export function AgentHelpButton({
       className={cn(
         "max-w-full min-w-0",
         alertActionClassName,
-        regularAlertCommand &&
-          "h-auto min-h-9 gap-2 py-1.5 whitespace-normal wrap-anywhere",
+        compactAlertCommand &&
+          "h-auto min-h-7 gap-1.5 py-1 whitespace-normal wrap-anywhere",
         iconOnly && [iconOnlyWidth[resolvedSize], "shrink-0 px-0"],
         className
       )}
@@ -54,7 +54,7 @@ export function AgentHelpButton({
         <span
           className={cn(
             "min-w-0",
-            regularAlertCommand ? "wrap-anywhere" : "truncate"
+            compactAlertCommand ? "wrap-anywhere" : "truncate"
           )}
         >
           {children}

@@ -7,14 +7,14 @@ import { AgentHelpButton } from "./AgentHelpButton";
 afterEach(cleanup);
 
 describe("AgentHelpButton", () => {
-  test("uses the regular wrapping size for a labeled alert footer without enlarging compact icon help", () => {
+  test("uses compact wrapping commands in alert footers without changing icon help", () => {
     render(<AlertActions>
       <AgentHelpButton size="sm">Ask Agent about this failure</AgentHelpButton>
       <AgentHelpButton size="sm" iconOnly>Compact help</AgentHelpButton>
     </AlertActions>);
     const help = screen.getByRole("button", { name: "Ask Agent about this failure" });
-    expect(help).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
-    expect(help).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
+    expect(help).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+    expect(help).not.toHaveClass("h-7", "min-h-9", "text-sm", "whitespace-nowrap");
     expect(help.querySelector("span")).toHaveClass("wrap-anywhere");
     expect(help.querySelector("span")).not.toHaveClass("truncate");
     expect(help.querySelector("svg")).toHaveAttribute("width", "16");

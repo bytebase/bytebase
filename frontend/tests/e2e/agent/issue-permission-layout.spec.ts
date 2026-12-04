@@ -157,7 +157,7 @@ for (const width of [320, 390, 1440]) {
         await expectContained(preview, previewBody);
         const actions = allow.locator("xpath=ancestor::*[@data-agent-action-group][1]");
         for (const control of [deny, allow]) {
-          await expectAgentResponseActionSize(control);
+          await expectAgentResponseActionSize(control, "md");
         }
         await expectAgentActionGroupHierarchy(actions);
         await expect(deny).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

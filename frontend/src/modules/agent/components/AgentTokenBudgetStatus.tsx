@@ -160,8 +160,8 @@ function TokenBudgetStatus({
       <AlertActions className="mt-0" data-agent-token-budget-actions>
         {paused && (
           <Button
-            size="md"
-            className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+            size="sm"
+            className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
             appearance="outline"
             disabled={busy}
             onClick={() => void perform(onEndRun)}
@@ -182,8 +182,8 @@ function TokenBudgetStatus({
             <AgentPopoverTrigger
               render={
                 <Button
-                  size="md"
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  size="sm"
+                  className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
                   appearance={paused ? "solid" : "outline"}
                   disabled={busy}
                 />
@@ -276,8 +276,8 @@ function TokenBudgetStatus({
         {showRetry && (
           <Button
             appearance="outline"
-            size="md"
-            className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+            size="sm"
+            className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
             disabled={busy || !canResume}
             onClick={() => void perform(onResume)}
           >

@@ -725,7 +725,7 @@ describe("InstanceFormButtons", () => {
     expect(askAgentButton).toBeDefined();
 
     expect(askAgentButton).toHaveAttribute("data-appearance", "ghost");
-    expect(askAgentButton).toHaveAttribute("data-size", "md");
+    expect(askAgentButton).toHaveAttribute("data-size", "sm");
     expect(askAgentButton?.querySelector(".lucide-bot")).not.toBeNull();
     const alert = container.querySelector('[role="alert"]');
     const footer = alert?.querySelector('[data-slot="alert-footer"]');

@@ -79,22 +79,22 @@ describe("AgentAIConfigurationRecovery", () => {
     expect(alert.contains(actions)).toBe(true);
   });
 
-  test("uses the regular neutral alert action for configuration without changing navigation", () => {
+  test("uses the compact neutral alert action for configuration without changing navigation", () => {
     const container = render(<AgentAIConfigurationRecovery />);
     const link = container.querySelector("a")!;
 
     expect(link).toHaveAttribute("data-agent-primary-action");
     expect(link).toHaveClass(
       "h-auto",
-      "min-h-9",
+      "min-h-7",
       "max-w-full",
       "whitespace-normal",
       "wrap-anywhere",
-      "text-sm",
-      "leading-5",
-      "px-3",
-      "py-1.5",
-      "gap-2",
+      "text-xs",
+      "leading-4",
+      "px-2",
+      "py-1",
+      "gap-1.5",
       "border",
       "border-control-border",
       "bg-background",

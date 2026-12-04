@@ -60,11 +60,11 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("AgentDiagnosticHelpButton", () => {
-  test("uses a regular wrapping diagnostic command only when an alert owns its footer", () => {
+  test("uses a compact wrapping diagnostic command when an alert owns its footer", () => {
     render(<AlertActions><AgentDiagnosticHelpButton context={context} /></AlertActions>);
     const help = screen.getByRole("button", { name: "Ask Agent" });
-    expect(help).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
-    expect(help).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
+    expect(help).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+    expect(help).not.toHaveClass("h-7", "min-h-9", "text-sm", "whitespace-nowrap");
     expect(help.querySelector("span")).not.toHaveClass("truncate");
     fireEvent.click(help);
     const store = useAgentStore.getState();

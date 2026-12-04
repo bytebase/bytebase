@@ -91,9 +91,9 @@ export function AgentStorageStatus({
           actions={
             <Button
               ref={recoveryRef}
-              size="md"
+              size="sm"
               appearance="outline"
-              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+              className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
               disabled={disabled || pending || (full && !onFreeSpaceAndRetry)}
               aria-busy={pending}
               aria-haspopup={full ? "dialog" : undefined}

@@ -963,8 +963,8 @@ describe("AgentInput", () => {
           name: "agent.new-chat",
         });
         expect(newChat).toHaveClass(
-          "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5",
-          "gap-2", "whitespace-normal", "wrap-anywhere",
+          "h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4",
+          "gap-1.5", "whitespace-normal", "wrap-anywhere",
           "border-control-border", "bg-transparent"
         );
         act(() =>

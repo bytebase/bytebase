@@ -76,8 +76,8 @@ test("uses one filled primary and an equally sized transparent secondary command
   expect(check).toHaveClass("border", "bg-transparent", "text-control");
   expect(check).not.toHaveClass("bg-control-bg", "text-accent", "hover:underline");
   for (const action of [open, check]) {
-    expect(action).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2");
-    expect(action).not.toHaveClass("h-7", "min-h-7", "text-xs", "truncate");
+    expect(action).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5");
+    expect(action).not.toHaveClass("h-7", "min-h-9", "text-sm", "truncate");
   }
   expect(check.lastElementChild).toHaveClass("lucide-refresh-cw", "shrink-0");
   expect(check.lastElementChild).toHaveAttribute("width", "16");

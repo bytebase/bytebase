@@ -37,11 +37,11 @@ describe("AgentPreferences", () => {
     expect(screen.queryByText(/query preview/i)).toBeNull();
   });
 
-  test("uses regular wrapping reset commands with one filled confirmation action", async () => {
+  test("uses a compact reset trigger and regular confirmation decisions", async () => {
     render(<AgentPreferences />);
     const trigger = screen.getByRole("button", { name: "agent.preferences.reset" });
-    expect(trigger).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere", "border", "border-control-border", "bg-transparent", "text-control");
-    expect(trigger).not.toHaveClass("-ml-2", "h-7", "text-xs", "whitespace-nowrap");
+    expect(trigger).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere", "border", "border-control-border", "bg-transparent", "text-control");
+    expect(trigger).not.toHaveClass("-ml-2", "h-7", "min-h-9", "whitespace-nowrap");
     expect(trigger.querySelector("svg")).toHaveClass("size-4", "shrink-0");
     await act(async () => fireEvent.click(trigger));
     const confirmation = screen.getByRole("dialog", { name: "agent.preferences.reset-confirmation" });

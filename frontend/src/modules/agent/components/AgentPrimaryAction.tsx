@@ -15,7 +15,7 @@ interface ActionPresentation {
 }
 
 const actionClassName =
-  "h-auto min-h-9 min-w-0 max-w-full justify-start gap-2 py-1.5 text-left whitespace-normal wrap-anywhere";
+  "h-auto min-h-7 min-w-0 max-w-full justify-start gap-1.5 py-1 text-left whitespace-normal wrap-anywhere";
 
 function ActionContent({
   children,
@@ -39,7 +39,7 @@ function ActionContent({
       <span className="min-w-0 wrap-anywhere">{children}</span>
       {Icon && (
         <Icon
-          size={controlSize.md.iconSize}
+          size={controlSize.sm.iconSize}
           className={cn("shrink-0", loading && "animate-spin")}
           aria-hidden="true"
         />
@@ -73,7 +73,7 @@ export function AgentPrimaryAction({
           ? "outline"
           : "soft-accent"
       }
-      size="md"
+      size="sm"
       className={cn(actionClassName, className)}
       title={title ?? children}
       data-agent-primary-action={emphasis === "primary" || undefined}
@@ -116,7 +116,7 @@ export function AgentPrimaryActionLink({
           emphasis === "secondary" || actionKind === "retry"
             ? "outline"
             : "soft-accent",
-        size: "md",
+        size: "sm",
         className: cn(
           actionClassName,
           "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",

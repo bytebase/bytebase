@@ -25,15 +25,15 @@ afterEach(() => {
 });
 
 function expectResponseCommand(action: Element) {
-  expect(action).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2");
-  expect(action).not.toHaveClass("h-7", "h-9", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5");
+  expect(action).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5");
+  expect(action).not.toHaveClass("h-7", "h-9", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2");
 }
 
 function expectTrailingIcon(action: Element, iconClass: string) {
   const icon = action.lastElementChild!;
   expect(icon).toHaveClass(iconClass, "shrink-0");
-  expect(icon).toHaveAttribute("width", String(controlSize.md.iconSize));
-  expect(icon).toHaveAttribute("height", String(controlSize.md.iconSize));
+  expect(icon).toHaveAttribute("width", String(controlSize.sm.iconSize));
+  expect(icon).toHaveAttribute("height", String(controlSize.sm.iconSize));
   expect(Array.from(icon.classList).filter((name) => name.startsWith("size-"))).toEqual([]);
 }
 
