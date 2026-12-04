@@ -100,8 +100,10 @@ async function assertResponseActionLayout(
   recovery: Locator
 ) {
   const actions = recovery.locator(
-    "xpath=ancestor::*[@data-agent-action-group or @data-slot='alert-actions'][1]"
+    "xpath=ancestor::*[@data-slot='alert-actions'][1]"
   );
+  const alert = response.getByRole("alert");
+  await expect(alert.locator("[data-slot='alert-actions']")).toHaveCount(1);
   await expectAgentResponseActionAlignment(recovery);
   await expect(actions.getByRole("button")).toHaveText([
     "Review current SQL",
@@ -118,6 +120,7 @@ async function assertResponseActionLayout(
       flexWrap: style.flexWrap,
       rowGap: style.rowGap,
       columnGap: style.columnGap,
+      owner: node.closest("[role='alert']")?.getBoundingClientRect().toJSON(),
       buttons: Array.from(node.querySelectorAll("button"), (button) => {
         const rect = button.getBoundingClientRect();
         return {
@@ -132,6 +135,9 @@ async function assertResponseActionLayout(
   });
   const responseBounds = (await response.boundingBox())!;
   const reasonBounds = (await reason.boundingBox())!;
+  const alertBounds = (await alert.boundingBox())!;
+  expect(geometry.owner).toBeDefined();
+  expect(geometry.owner!.left).toBe(alertBounds.x);
   expect(geometry.final).toBe(true);
   expect(geometry.flexWrap).toBe("wrap");
   expect(geometry.rowGap).toBe("8px");
@@ -143,6 +149,8 @@ async function assertResponseActionLayout(
   expect(geometry.right).toBeLessThanOrEqual(
     responseBounds.x + responseBounds.width + 1
   );
+  expect(geometry.left).toBeGreaterThan(alertBounds.x);
+  expect(geometry.right).toBeLessThan(alertBounds.x + alertBounds.width);
   const rows = new Map<number, number>();
   for (const button of geometry.buttons) {
     expect(button.left).toBeGreaterThanOrEqual(geometry.left - 1);

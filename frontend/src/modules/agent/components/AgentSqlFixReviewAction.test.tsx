@@ -134,19 +134,22 @@ describe("AgentSqlFixReviewAction", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  test.each(["stale", "readonly", "permission-denied", "unavailable", "busy"] as const)("keeps %s response commands outside the embedded status alert", (status) => {
+  test.each(["stale", "readonly", "permission-denied", "unavailable", "busy"] as const)("keeps %s recovery commands inside the framed status alert footer", (status) => {
     targetStatus = status === "busy" ? "ready" : status;
     if (status === "busy") useAgentStore.setState({ remoteBusyChatIds: { [chatId]: true } });
     const { container } = show();
     const reason = screen.getByRole("alert");
     const commands = screen.getAllByRole("button");
-    const row = commands[0].closest("[data-agent-action-group]");
+    const row = commands[0].closest("[data-slot='alert-actions']");
+    const footer = reason.querySelector("[data-slot='alert-footer']");
     expect(row).not.toBeNull();
-    expect(row?.parentElement).toBe(container.firstElementChild);
-    expect(row?.previousElementSibling).toBe(reason);
-    expect(row?.parentElement?.lastElementChild).toBe(row);
+    expect(footer).not.toBeNull();
+    expect(row?.parentElement).toBe(footer);
+    expect(reason.lastElementChild).toBe(footer);
+    expect(reason.parentElement).toBe(container.firstElementChild);
+    expect(reason.parentElement?.lastElementChild).toBe(reason);
     expect(row).toHaveClass("justify-start", "flex-wrap", "gap-2");
-    expect(within(reason).queryByRole("button")).toBeNull();
+    expect(within(reason).getAllByRole("button")).toEqual(commands);
     for (const command of commands) expect(command.parentElement).toBe(row);
   });
 
@@ -167,7 +170,7 @@ describe("AgentSqlFixReviewAction", () => {
     expect(preview).toHaveTextContent(`agent.sql-fix.${status}`);
     expect(entry).toHaveClass("border", "px-4", "py-3", "text-sm");
     expect(entry).not.toHaveClass("bg-transparent", "border-0", "p-0", "text-xs");
-    expect(preview.className).toBe(entry.className);
+    expect(preview.className.split(" ")).toEqual(entry.className.split(" ").filter((token) => token !== "flex-wrap"));
     expect(preview).toHaveClass(status === "busy" ? "border-info/40" : "border-warning/40");
     expect(preview.querySelector("svg")?.getAttribute("class")).toBe(entry.querySelector("svg")?.getAttribute("class"));
   });

@@ -8,8 +8,9 @@ export async function expectAgentResponseActionAlignment(control: Locator) {
       "[data-agent-action-group], [data-slot='alert-actions']"
     );
     if (!response || !row) return undefined;
-    const bounds = response.getBoundingClientRect();
-    const style = getComputedStyle(response);
+    const owner = row.closest("[role='alert']") ?? response;
+    const bounds = owner.getBoundingClientRect();
+    const style = getComputedStyle(owner);
     const actions = row.getBoundingClientRect();
     return {
       contentLeft:
@@ -35,7 +36,7 @@ export async function expectAgentResponseActionAlignment(control: Locator) {
       }).filter((action) => action.width > 0 && action.height > 0),
     };
   });
-  expect(geometry, "Agent response actions must have a response-owned row").toBeDefined();
+  expect(geometry, "Agent actions must align with their response or alert owner").toBeDefined();
   if (!geometry) return;
   expect(Math.abs(geometry.left - geometry.contentLeft)).toBeLessThanOrEqual(1);
   expect(geometry.right).toBeLessThanOrEqual(geometry.contentRight + 1);

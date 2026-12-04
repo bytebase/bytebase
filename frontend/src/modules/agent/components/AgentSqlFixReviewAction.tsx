@@ -14,7 +14,7 @@ import {
   PROJECT_V1_ROUTE_PLAN_DETAIL,
   PROJECT_V1_ROUTE_PLAN_DETAIL_SPEC_DETAIL,
 } from "@/app/router/handles";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { controlSize } from "@/components/ui/styles.stylex";
 import { pushNotification } from "@/stores";
@@ -434,14 +434,18 @@ export function AgentSqlFixReviewAction({
   return (
     <>
       <div ref={entryRoot} className="flex w-full min-w-0 flex-col gap-2">
-        {showEntryReason && (
-          <Alert variant={statusVariant}>
+        {showEntryReason ? (
+          <Alert
+            variant={statusVariant}
+            actions={
+              entryCommands && <AlertActions>{entryCommands}</AlertActions>
+            }
+          >
             <span id={entryReasonId}>{statusMessage}</span>
           </Alert>
-        )}
-        {entryCommands && (
+        ) : entryCommands ? (
           <AgentActionGroup align="start">{entryCommands}</AgentActionGroup>
-        )}
+        ) : null}
       </div>
       <AgentDialog onOpenChange={setOpen} open={open}>
         <AgentDialogContent
