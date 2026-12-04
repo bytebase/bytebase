@@ -300,27 +300,27 @@ export function AgentSqlFixReviewAction({
             <AgentActionGroup>
               {draft && status === "stale" && (
                 <Button
-                  appearance="link"
-                  className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+                  appearance="outline"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   onClick={reviewCurrent}
-                  size="sm"
+                  size="md"
                 >
                   {t("agent.sql-fix.review-current")}
-                  <ArrowRight size={controlSize.sm.iconSize} />
+                  <ArrowRight size={controlSize.md.iconSize} />
                 </Button>
               )}
               <AgentDialogClose
                 render={
                   <Button
                     appearance="outline"
-                    className="h-auto min-h-9 min-w-0 max-w-full py-2 whitespace-normal wrap-anywhere"
+                    className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   />
                 }
               >
                 {t("common.cancel")}
               </AgentDialogClose>
               <Button
-                className="h-auto min-h-9 min-w-0 max-w-full py-2 whitespace-normal wrap-anywhere"
+                className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                 disabled={!ready}
                 onClick={apply}
               >

@@ -26,7 +26,11 @@ Keep agent-only UI and state inside this module. Shared application primitives s
 Use `AgentPrimaryAction` / `AgentPrimaryActionLink` and a start-aligned
 `AgentActionGroup` for response commands. Caption warnings may have a sibling
 command row; framed alerts keep actions inside through `Alert.actions`, aligned
-with the alert's inner padding rather than its icon column. Follow the
+with the alert's inner padding rather than its icon column. Use the
+regular `md` command contract for response, permission, and recovery actions.
+Each command row has at most one filled action; other commands use neutral,
+transparent outlines (`emphasis="secondary"` on the shared response action).
+Keep compact icon toolbars and table-row help compact. Follow the
 response-action and alert styling
 rules in [`../../../../docs/agents/frontend-ux.md`](../../../../docs/agents/frontend-ux.md);
 dialog, popover, and native form decision footers keep their existing alignment.

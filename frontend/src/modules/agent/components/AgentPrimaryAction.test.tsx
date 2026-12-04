@@ -38,6 +38,20 @@ function expectTrailingIcon(action: Element, iconClass: string) {
 }
 
 describe("AgentPrimaryAction", () => {
+  test.each([false, true])("keeps a secondary view action transparent with regular sizing for link=%s", (link) => {
+    const control = link
+      ? <AgentPrimaryActionLink emphasis="secondary" actionKind="view" to="/settings/global-masking">View suggestion</AgentPrimaryActionLink>
+      : <AgentPrimaryAction emphasis="secondary" actionKind="view">View suggestion</AgentPrimaryAction>;
+    const container = render(<AlertActions>{control}</AlertActions>);
+    const action = container.querySelector("button, a")!;
+    expectResponseCommand(action);
+    expect(action).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(action).not.toHaveClass("bg-accent/10", "bg-control-bg", "bg-background", "text-accent");
+    expect(action).not.toHaveAttribute("data-agent-primary-action");
+    expect(action).toHaveAttribute("data-agent-secondary-action");
+    expectTrailingIcon(action, "lucide-eye");
+  });
+
   test("uses a neutral retry command with a trailing retry icon", () => {
     const click = vi.fn();
     const container = render(<AgentPrimaryAction actionKind="retry" onClick={click}>Retry</AgentPrimaryAction>);

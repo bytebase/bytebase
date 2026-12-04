@@ -149,31 +149,32 @@ export function AgentChatbox({
     <AgentComposer
       footer={footer}
       action={
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
           {processing && (
             <Button
-              variant="destructive"
-              size="sm"
-              className="shrink-0 whitespace-nowrap"
+              variant={queueing ? "default" : "destructive"}
+              appearance={queueing ? "outline" : "solid"}
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               disabled={stopDisabled}
               onClick={onStop}
             >
-              <Square className="size-4" />
+              <Square className="size-4 shrink-0" />
               {t("agent.stop")}
             </Button>
           )}
           {(!processing || queueing) && (
             <Button
-              size="sm"
-              className="shrink-0 whitespace-nowrap"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               data-agent-send
               disabled={sendDisabled}
               onClick={onSend}
             >
               {queueing ? (
-                <ListPlus className="size-4" />
+                <ListPlus className="size-4 shrink-0" />
               ) : (
-                <Send className="size-4" />
+                <Send className="size-4 shrink-0" />
               )}
               {sendLabel ??
                 t(queueing ? "agent.follow-up-queue.enqueue" : "agent.send")}

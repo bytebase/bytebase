@@ -157,7 +157,7 @@ describe("SQL Editor starters", () => {
     const rows = [...document.querySelectorAll<HTMLButtonElement>("[data-agent-contextual-suggestion]")];
     expect(rows.map(row => row.textContent)).toEqual(questions);
     expect(rows.every(row => row.dataset.agentSqlStarter === "database-question")).toBe(true);
-    expect(rows[0]).toHaveClass("h-auto", "whitespace-normal", "text-xs");
+    expect(rows[0]).toHaveClass("h-auto", "min-h-9", "whitespace-normal", "text-sm", "leading-5");
     fireEvent.click(rows[0]);
     expect(onStart).toHaveBeenCalledWith(questions[0], undefined, "default", undefined, "database-question", source);
     expect(document.querySelector("textarea")).toHaveValue("Keep my question");
@@ -242,13 +242,14 @@ test("shows Continue last chat as the localized primary action", async () => {
   const button = screen.getByRole("button", {
     name: "Continue last chat",
   });
-  expect(button).toHaveClass("bg-accent", "text-accent-text", "h-7", "px-2", "text-xs");
+  expect(button).toHaveClass("bg-accent", "text-accent-text", "h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
+  expect(button).not.toHaveClass("h-7", "px-2", "text-xs", "whitespace-nowrap");
   fireEvent.click(button);
   expect(onContinue).toHaveBeenCalledOnce();
   expect(onStart).not.toHaveBeenCalled();
 });
 
-test("uses compact wrapping actions for contextual suggestions and resource mentions", () => {
+test("uses regular wrapping list actions for contextual suggestions and resource mentions", () => {
   const name = "instances/primary/databases/app";
   renderContext(
     { kind: "database", project: "projects/sample", names: [name] },
@@ -257,8 +258,8 @@ test("uses compact wrapping actions for contextual suggestions and resource ment
   const buttons = document.querySelectorAll("[data-agent-contextual-suggestion], [data-agent-contextual-mention]");
   expect(buttons.length).toBeGreaterThan(1);
   for (const button of buttons) {
-    expect(button).toHaveClass("h-auto", "px-2", "py-1.5", "text-xs", "whitespace-normal");
-    expect(button).not.toHaveClass("py-2", "text-sm");
+    expect(button).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
+    expect(button).not.toHaveClass("h-7", "text-xs", "bg-accent", "bg-accent/10", "bg-control-bg");
     expect(button.querySelector("svg:last-child")).toHaveClass("size-4");
   }
 });

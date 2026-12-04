@@ -26,27 +26,40 @@ export function AgentHelpButton({
   ...props
 }: AgentHelpButtonProps) {
   const alertActionClassName = useAlertActionClassName();
+  const regularAlertCommand = Boolean(alertActionClassName) && !iconOnly;
+  const resolvedSize = regularAlertCommand ? "md" : size;
   return (
     <Button
       {...props}
       type={type}
       appearance={appearance}
-      size={size}
+      size={resolvedSize}
       title={title ?? children}
       aria-label={props["aria-label"] ?? children}
       className={cn(
         "max-w-full min-w-0",
         alertActionClassName,
-        iconOnly && [iconOnlyWidth[size], "shrink-0 px-0"],
+        regularAlertCommand &&
+          "h-auto min-h-9 gap-2 py-1.5 whitespace-normal wrap-anywhere",
+        iconOnly && [iconOnlyWidth[resolvedSize], "shrink-0 px-0"],
         className
       )}
     >
       <Bot
-        size={controlSize[size].iconSize}
+        size={controlSize[resolvedSize].iconSize}
         className="shrink-0"
         aria-hidden="true"
       />
-      {!iconOnly && <span className="min-w-0 truncate">{children}</span>}
+      {!iconOnly && (
+        <span
+          className={cn(
+            "min-w-0",
+            regularAlertCommand ? "wrap-anywhere" : "truncate"
+          )}
+        >
+          {children}
+        </span>
+      )}
     </Button>
   );
 }

@@ -91,9 +91,9 @@ export function AgentStorageStatus({
           actions={
             <Button
               ref={recoveryRef}
-              size="sm"
+              size="md"
               appearance="outline"
-              className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               disabled={disabled || pending || (full && !onFreeSpaceAndRetry)}
               aria-busy={pending}
               aria-haspopup={full ? "dialog" : undefined}
@@ -142,8 +142,8 @@ export function AgentStorageStatus({
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               appearance="outline"
-              size="sm"
-              className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               disabled={pending}
               onClick={() => setConfirmationOpen(false)}
             >
@@ -151,8 +151,8 @@ export function AgentStorageStatus({
             </Button>
             <Button
               variant="destructive"
-              size="sm"
-              className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               disabled={disabled || pending || !onFreeSpaceAndRetry}
               aria-busy={pending}
               onClick={() => void freeSpaceAndRetry()}

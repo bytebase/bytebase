@@ -199,13 +199,13 @@ export function AgentPreferences() {
               render={
                 <Button
                   ref={resetTriggerRef}
-                  appearance="secondary"
-                  size="sm"
-                  className="-ml-2 text-control-light pointer-coarse:min-h-11"
+                  appearance="outline"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                 />
               }
             >
-              <RotateCcw className="size-4" aria-hidden="true" />
+              <RotateCcw className="size-4 shrink-0" aria-hidden="true" />
               {t("agent.preferences.reset")}
             </AgentPopoverTrigger>
             <AgentPopoverContent
@@ -218,16 +218,18 @@ export function AgentPreferences() {
               <AgentPopoverTitle className="mb-3 font-normal">
                 {t("agent.preferences.reset-confirmation")}
               </AgentPopoverTitle>
-              <div className="flex justify-end gap-2">
+              <div className="flex min-w-0 flex-wrap justify-end gap-2">
                 <Button
                   appearance="outline"
-                  size="sm"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   onClick={() => setResetOpen(false)}
                 >
                   {t("common.cancel")}
                 </Button>
                 <Button
-                  size="sm"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   onClick={() => {
                     setResetOpen(false);
                     useAgentStore.getState().resetPreferences();

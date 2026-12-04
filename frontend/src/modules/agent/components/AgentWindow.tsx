@@ -2661,7 +2661,12 @@ export function AgentWindow() {
                 <span className="text-sm text-control-light">
                   {t("common.read-only")}
                 </span>
-                <Button appearance="secondary" size="sm" onClick={createChat}>
+                <Button
+                  appearance="outline"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  onClick={createChat}
+                >
                   {t("agent.new-chat")}
                 </Button>
               </div>
@@ -2671,11 +2676,12 @@ export function AgentWindow() {
                   {t("agent.chat-archived-notice")}
                 </p>
                 <Button
-                  appearance="secondary"
-                  size="sm"
+                  appearance="outline"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   onClick={restoreCurrentChat}
                 >
-                  <Undo2 className="size-4" aria-hidden="true" />
+                  <Undo2 className="size-4 shrink-0" aria-hidden="true" />
                   {t("agent.unarchive-chat")}
                 </Button>
               </div>
@@ -2839,12 +2845,22 @@ export function AgentWindow() {
           </div>
           <div className="flex flex-wrap justify-end gap-2">
             <AgentDialogClose
-              render={<Button appearance="outline">{t("common.close")}</Button>}
+              render={
+                <Button
+                  appearance="outline"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                >
+                  {t("common.close")}
+                </Button>
+              }
             />
             <Button
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               onClick={() => setInitializationAttempt((attempt) => attempt + 1)}
             >
-              <RefreshCw aria-hidden="true" />
+              <RefreshCw className="size-4 shrink-0" aria-hidden="true" />
               {t("agent.storage.retry-loading")}
             </Button>
           </div>
@@ -2941,14 +2957,24 @@ export function AgentWindow() {
           <AgentActionGroup className="mt-6">
             <AgentDialogClose
               render={
-                <Button appearance="outline" type="button">
+                <Button
+                  appearance="outline"
+                  type="button"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                >
                   {t("common.cancel")}
                 </Button>
               }
             />
             <AgentDialogClose
               render={
-                <Button type="button" variant="destructive">
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                >
                   {t("common.confirm")}
                 </Button>
               }
@@ -3697,13 +3723,15 @@ function ChatListMenu({
           <AgentActionGroup>
             <Button
               appearance="outline"
-              size="sm"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               onClick={() => setPendingAction(null)}
             >
               {t("common.cancel")}
             </Button>
             <Button
-              size="sm"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               variant="destructive"
               disabled={disabled}
               onClick={() => {
@@ -3847,13 +3875,15 @@ function ChatRowMenu({
           <AgentActionGroup>
             <Button
               appearance="outline"
-              size="sm"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               onClick={() => setArchiveOpen(false)}
             >
               {t("common.cancel")}
             </Button>
             <Button
-              size="sm"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               variant="destructive"
               onClick={() => {
                 setArchiveOpen(false);

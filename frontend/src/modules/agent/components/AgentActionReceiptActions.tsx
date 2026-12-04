@@ -1,21 +1,12 @@
 import { isEqual } from "lodash-es";
-import {
-  Circle,
-  CircleAlert,
-  CircleCheck,
-  CircleX,
-  Loader2,
-  RefreshCw,
-} from "lucide-react";
+import { Circle, CircleAlert, CircleCheck, CircleX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_ISSUE_DETAIL } from "@/app/router/handles";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { useTimeReading } from "@/hooks/useTimeReading";
-import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import {
   getAccessGrantDisplayStatusText,
@@ -217,7 +208,6 @@ export function AgentActionReceiptActions({
     !message
   )
     return null;
-  const CheckIcon = checking ? Loader2 : RefreshCw;
   const customStatus = {
     SAVED: t("agent.action-receipt.saved"),
     MATCHING: t("agent.action-receipt.matching"),
@@ -306,24 +296,16 @@ export function AgentActionReceiptActions({
               ? t("agent.action-receipt.open-rule")
               : t("agent.action-receipt.open-exemption")}
         </AgentPrimaryAction>
-        <Button
-          appearance="soft"
-          size="sm"
-          className="max-w-full min-w-0 gap-1.5"
-          disabled={checking}
-          aria-busy={checking || undefined}
+        <AgentPrimaryAction
+          emphasis="secondary"
+          actionKind="retry"
+          loading={checking}
           onClick={() => void checkStatus()}
           data-agent-action-check-access-grant={isGrant ? "" : undefined}
           data-agent-action-check-receipt
         >
-          <CheckIcon
-            className={cn("size-4 shrink-0", checking && "animate-spin")}
-            aria-hidden="true"
-          />
-          <span className="min-w-0 truncate">
-            {t("agent.submitted-access-grant.check-status")}
-          </span>
-        </Button>
+          {t("agent.submitted-access-grant.check-status")}
+        </AgentPrimaryAction>
       </AgentActionGroup>
     </div>
   );

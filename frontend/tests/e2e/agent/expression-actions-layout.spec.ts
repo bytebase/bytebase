@@ -9,7 +9,11 @@ import {
   test,
 } from "../agent-token-budget/token-budget.fixture";
 import { loadTestEnv } from "../framework/env";
-import { expectAgentResponseActionSize } from "./agent-action-appearance";
+import {
+  expectAgentActionAppearance,
+  expectAgentActionGroupHierarchy,
+  expectAgentResponseActionSize,
+} from "./agent-action-appearance";
 
 const expression = 'resource.column_name\n  == "email"';
 const response = `Review this proposed column condition:\n\n\`\`\`cel\n${expression}\n\`\`\``;
@@ -59,6 +63,9 @@ async function openRecoveryProposal(page: Page, provider: DeterministicProvider,
   const raw = draft.locator('[data-agent-expression-draft="raw"]');
   await expect(selector).toBeEnabled();
   await expect(raw).toBeEnabled();
+  await expectAgentActionAppearance(selector, "primary");
+  await expectAgentActionAppearance(raw, "secondary");
+  await expectAgentActionGroupHierarchy(draft.locator("[data-agent-action-group]"));
   return { env, policyName, beforePolicy, effects, reason, memberReason, editor, originalEditor, agent, generated, draft, selector, raw };
 }
 
@@ -129,6 +136,9 @@ for (const width of [320, 390, 1440]) {
     await expect(selector).toBeEnabled();
     await expect(raw).toBeEnabled();
     await expect(actions.getByRole("button")).toHaveCount(2);
+    await expectAgentActionAppearance(selector, "primary");
+    await expectAgentActionAppearance(raw, "secondary");
+    await expectAgentActionGroupHierarchy(actions);
     await actions.scrollIntoViewIfNeeded();
     const geometry = await actions.evaluate((node) => {
       const bounds = node.getBoundingClientRect();
@@ -192,6 +202,9 @@ for (const width of [390, 1440]) {
     await expect(selector).toHaveAttribute("title", await warning.innerText());
     await expect(raw).toBeEnabled();
     await expect(raw).toHaveText("Apply as raw CEL");
+    await expectAgentResponseActionSize(selector);
+    await expectAgentActionAppearance(raw, "secondary");
+    await expectAgentActionGroupHierarchy(draft.locator("[data-agent-action-group]"));
     expect(await editor.textContent()).toBe(originalEditor);
     await expect(reason).toHaveValue(memberReason);
     expect(effects).toEqual([]);
@@ -233,6 +246,9 @@ for (const width of [390, 1440]) {
     await expect(selector).toHaveCSS("border-left-width", "1px");
     await expect(raw).toBeEnabled();
     await expect(raw).toHaveText("Apply as raw CEL");
+    await expectAgentActionAppearance(raw, "secondary");
+    await expectAgentActionGroupHierarchy(draft.locator("[data-agent-action-group]"));
+    await expect(selector).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     expect(reads).toBe(1);
     expect(await editor.textContent()).toBe(originalEditor);
     await expect(reason).toHaveValue(memberReason);

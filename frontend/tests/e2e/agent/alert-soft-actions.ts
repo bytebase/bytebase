@@ -41,9 +41,12 @@ export async function expectAlertSoftAction(control: Locator, hover = false) {
       && colors.actualBorder === colors.border;
   }, { message: JSON.stringify(await actionColors(control)) }).toBe(true);
   const responseCommand = (await control.getAttribute("data-agent-primary-action")) !== null;
-  if (responseCommand) await expectAgentResponseActionSize(control);
+  const labelBearing = await control.evaluate((node) => Boolean(node.textContent?.trim()));
+  const regularCommand = responseCommand || labelBearing;
+  const iconOnly = !labelBearing && (await control.locator(":scope > svg").count()) > 0;
+  if (regularCommand) await expectAgentResponseActionSize(control);
   for (const side of ["left", "right"]) {
-    await expect(control).toHaveCSS(`padding-${side}`, responseCommand ? "12px" : "8px");
+    await expect(control).toHaveCSS(`padding-${side}`, regularCommand ? "12px" : iconOnly ? "0px" : "8px");
     await expect(control).toHaveCSS(`margin-${side}`, "0px");
   }
   for (const side of ["left", "right", "top", "bottom"])

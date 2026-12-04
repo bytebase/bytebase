@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 interface ActionPresentation {
   children: string;
   actionKind?: "open" | "apply" | "view" | "retry";
+  emphasis?: "primary" | "secondary";
   loading?: boolean;
   completed?: boolean;
 }
@@ -56,6 +57,7 @@ type AgentPrimaryActionProps = Omit<
 export function AgentPrimaryAction({
   children,
   actionKind,
+  emphasis = "primary",
   loading,
   completed,
   disabled,
@@ -66,11 +68,16 @@ export function AgentPrimaryAction({
   return (
     <Button
       {...props}
-      appearance={actionKind === "retry" ? "outline" : "soft-accent"}
+      appearance={
+        emphasis === "secondary" || actionKind === "retry"
+          ? "outline"
+          : "soft-accent"
+      }
       size="md"
       className={cn(actionClassName, className)}
       title={title ?? children}
-      data-agent-primary-action
+      data-agent-primary-action={emphasis === "primary" || undefined}
+      data-agent-secondary-action={emphasis === "secondary" || undefined}
       aria-busy={loading || undefined}
       disabled={disabled || loading || completed}
     >
@@ -91,6 +98,7 @@ type AgentPrimaryActionLinkProps = Omit<RouterLinkProps, "children"> &
 export function AgentPrimaryActionLink({
   children,
   actionKind,
+  emphasis = "primary",
   loading,
   completed,
   className,
@@ -104,17 +112,23 @@ export function AgentPrimaryActionLink({
     <RouterLink
       {...props}
       className={buttonVariants({
-        appearance: actionKind === "retry" ? "outline" : "soft-accent",
+        appearance:
+          emphasis === "secondary" || actionKind === "retry"
+            ? "outline"
+            : "soft-accent",
         size: "md",
         className: cn(
           actionClassName,
           "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
-          alertActionClassName,
+          emphasis === "primary" &&
+            actionKind !== "retry" &&
+            alertActionClassName,
           className
         ),
       })}
       title={title ?? children}
-      data-agent-primary-action
+      data-agent-primary-action={emphasis === "primary" || undefined}
+      data-agent-secondary-action={emphasis === "secondary" || undefined}
       aria-busy={loading || undefined}
       aria-disabled={unavailable || undefined}
       onClick={(event) => {

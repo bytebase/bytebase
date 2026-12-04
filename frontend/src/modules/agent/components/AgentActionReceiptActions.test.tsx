@@ -68,18 +68,26 @@ test.each([
   expect(mocks.check).not.toHaveBeenCalled();
 });
 
-test("shows aligned persistent primary and secondary action surfaces", () => {
+test("uses one filled primary and an equally sized transparent secondary command", () => {
   const { container } = show();
   const open = container.querySelector("[data-agent-action-open-receipt]")!;
   const check = container.querySelector("[data-agent-action-check-receipt]")!;
   expect(open).toHaveClass("bg-accent/10", "text-accent");
-  expect(check).toHaveClass("bg-control-bg", "text-control", "hover:bg-control-bg-hover");
-  expect(check).not.toHaveClass("bg-transparent", "text-accent", "hover:underline");
+  expect(check).toHaveClass("border", "bg-transparent", "text-control");
+  expect(check).not.toHaveClass("bg-control-bg", "text-accent", "hover:underline");
+  for (const action of [open, check]) {
+    expect(action).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2");
+    expect(action).not.toHaveClass("h-7", "min-h-7", "text-xs", "truncate");
+  }
+  expect(check.lastElementChild).toHaveClass("lucide-refresh-cw", "shrink-0");
+  expect(check.lastElementChild).toHaveAttribute("width", "16");
+  expect(check.lastElementChild).toHaveAttribute("height", "16");
   expect(open.parentElement).toBe(check.parentElement);
   expect(open.parentElement).toHaveAttribute("data-agent-action-group");
   expect(open.parentElement).toHaveClass("justify-start", "w-full", "min-w-0", "flex-wrap", "gap-2");
   expect(open.parentElement?.parentElement?.lastElementChild).toBe(open.parentElement);
   expect(open.parentElement).not.toHaveClass("-ml-2");
+  expect(open.parentElement?.querySelectorAll("[data-agent-primary-action]")).toHaveLength(1);
 });
 
 test("shows saved outcome without polling and records only an explicit status check", async () => {

@@ -7,6 +7,10 @@ import {
 } from "../agent-token-budget/token-budget.fixture";
 import { loadTestEnv } from "../framework/env";
 import { loginBrowserContext } from "../framework/sign-in";
+import {
+  expectAgentActionGroupHierarchy,
+  expectAgentResponseActionSize,
+} from "./agent-action-appearance";
 
 test.setTimeout(90_000);
 
@@ -152,6 +156,13 @@ for (const width of [320, 390, 1440]) {
         await preview.scrollIntoViewIfNeeded();
         await expectContained(preview, previewBody);
         const actions = allow.locator("xpath=ancestor::*[@data-agent-action-group][1]");
+        for (const control of [deny, allow]) {
+          await expectAgentResponseActionSize(control);
+        }
+        await expectAgentActionGroupHierarchy(actions);
+        await expect(deny).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await expect(deny).toHaveCSS("border-left-width", "1px");
+        await expect(allow).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
         await expect(actions).toHaveCSS("flex-wrap", "wrap");
         await expect.poll(async () => {
           const group = await actions.boundingBox();

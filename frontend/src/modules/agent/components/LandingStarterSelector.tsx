@@ -34,12 +34,12 @@ export function LandingStarterSelector<T extends string = LandingStarterId>({
     getLabel?.(starterId) ?? t(`agent.landing-starters.${starterId}`);
 
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 items-center gap-2">
       <Button
         type="button"
-        appearance="link"
-        size="xs"
-        className="h-auto min-w-0 max-w-full px-0 text-left whitespace-normal"
+        appearance="outline"
+        size="md"
+        className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 text-left whitespace-normal wrap-anywhere"
         disabled={disabled}
         data-testid="landing-starter-primary"
         onClick={() => onSelect(primary)}

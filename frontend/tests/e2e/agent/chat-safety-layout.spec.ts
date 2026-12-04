@@ -1,6 +1,10 @@
 import { writeFileSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loadTestEnv } from "../framework/env";
+import {
+  expectAgentActionGroupHierarchy,
+  expectAgentResponseActionSize,
+} from "./agent-action-appearance";
 
 test.use({ hasTouch: true, isMobile: true });
 
@@ -58,11 +62,16 @@ async function expectBottomActions(surface: Locator, width: number) {
   const row = (await actions.boundingBox())!;
   const buttons = actions.getByRole("button");
   for (const button of await buttons.all()) {
+    await expectAgentResponseActionSize(button);
     const box = (await button.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(row.x - 1);
     expect(box.x + box.width).toBeLessThanOrEqual(row.x + row.width + 1);
     expect(await button.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   }
+  await expectAgentActionGroupHierarchy(actions);
+  const cancel = actions.getByRole("button", { name: "Cancel", exact: true });
+  await expect(cancel).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(cancel).toHaveCSS("border-left-width", "1px");
   const last = (await buttons.last().boundingBox())!;
   expect(Math.abs(last.x + last.width - row.x - row.width)).toBeLessThanOrEqual(1);
   await expect(actions).toHaveCSS("flex-wrap", "wrap");

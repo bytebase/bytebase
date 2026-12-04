@@ -359,6 +359,23 @@ const renderIntoContainer = (element: ReactElement) => {
   };
 };
 
+function expectRegularAgentCommand(button: Element | null | undefined) {
+  expect(button).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
+  expect(button).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
+  for (const icon of button?.querySelectorAll("svg") ?? []) {
+    expect(icon).toHaveClass("size-4", "shrink-0");
+  }
+}
+
+function expectRegularAgentConfirmation(surface: HTMLElement) {
+  const actions = surface.querySelector("[data-agent-action-group]")!;
+  const buttons = within(actions as HTMLElement).getAllByRole("button");
+  for (const button of buttons) expectRegularAgentCommand(button);
+  expect(actions).toHaveClass("flex-wrap", "gap-2");
+  expect(buttons.filter(button => button.classList.contains("bg-accent") || button.classList.contains("bg-error"))).toHaveLength(1);
+  expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+}
+
 const getCurrentQueuedUserMessage = () => {
   const store = useAgentStore.getState();
   return store.currentChatId
@@ -547,6 +564,7 @@ test("offers non-destructive recovery when saved conversations cannot initialize
     const recovery = screen.getByRole("dialog", {
       name: "agent.storage.load-unavailable",
     });
+    for (const button of within(recovery).getAllByRole("button")) expectRegularAgentCommand(button);
     expect(document.querySelector("[data-agent-window]")).toBeNull();
     expect(screen.queryByTestId("agent-chat")).not.toBeInTheDocument();
     expect(localStorage.getItem(key)).toBe(saved);
@@ -1218,6 +1236,9 @@ describe("SQL Editor scoped history", () => {
       expect(useAgentStore.getState().currentChatId).toBe(project.id);
       expect(store.getChat(project.id)?.context).toBe("projects/orders");
       expect(screen.getByText("common.read-only")).toBeVisible();
+      const newChat = screen.getByText("common.read-only").parentElement?.querySelector("button");
+      expectRegularAgentCommand(newChat);
+      expect(newChat).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
       expect(screen.queryByTestId("agent-input")).toBeNull();
       expect(store.getMessages(project.id)).toEqual(messages);
       expect(store.addMessage({ chatId: project.id, role: "user", content: "Do not execute" })).toBeNull();
@@ -1278,6 +1299,7 @@ describe("SQL Editor scoped history", () => {
       });
       if (action !== "unarchive") {
         const confirmation = getLayerRoot("agent").querySelector<HTMLElement>(`[data-agent-${action}-all-chats-confirmation]`)!;
+        expectRegularAgentConfirmation(confirmation);
         expect(confirmation).toHaveTextContent(`agent.${action}-all-chats-confirmation (2)`);
         if (action === "delete") expect(confirmation).not.toHaveTextContent("agent.api-recovery.delete-warning");
         act(() => within(confirmation).getByRole("button", { name: `common.${action}` }).click());
@@ -5723,6 +5745,8 @@ describe("AgentWindow", () => {
       expect(notice).toHaveTextContent("agent.chat-archived-notice");
       const restoreButton = notice.parentElement?.querySelector<HTMLButtonElement>("button");
       expect(restoreButton).toHaveAccessibleName("agent.unarchive-chat");
+      expectRegularAgentCommand(restoreButton);
+      expect(restoreButton).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
       expect.soft(restoreButton?.querySelector("svg")).toHaveClass("size-4");
       expect(store.getMessages(archivedChat.id)).toEqual(messages);
       expect(store.getDraft(archivedChat.id)?.text).toBe("Saved unsent question");
@@ -6202,6 +6226,7 @@ describe("AgentWindow", () => {
       expect(confirmation?.textContent).toContain(
         "agent.delete-chat-confirmation"
       );
+      expectRegularAgentConfirmation(confirmation);
       const confirmButton = Array.from(confirmation.querySelectorAll("button")).find(
         (button) => button.textContent === "common.confirm"
       );
@@ -7808,6 +7833,7 @@ describe("AgentWindow", () => {
           "[data-agent-archive-chat-confirmation]"
         ) as HTMLElement;
         expect(confirmation).toHaveAttribute("role", "dialog");
+        expectRegularAgentConfirmation(confirmation);
         expect(confirmation.textContent).toContain("agent.archive-chat-confirmation");
         expect(within(confirmation).getByRole("button", { name: "common.archive" })).toHaveClass("bg-error");
         expect(

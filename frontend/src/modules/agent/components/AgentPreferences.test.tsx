@@ -37,6 +37,24 @@ describe("AgentPreferences", () => {
     expect(screen.queryByText(/query preview/i)).toBeNull();
   });
 
+  test("uses regular wrapping reset commands with one filled confirmation action", async () => {
+    render(<AgentPreferences />);
+    const trigger = screen.getByRole("button", { name: "agent.preferences.reset" });
+    expect(trigger).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere", "border", "border-control-border", "bg-transparent", "text-control");
+    expect(trigger).not.toHaveClass("-ml-2", "h-7", "text-xs", "whitespace-nowrap");
+    expect(trigger.querySelector("svg")).toHaveClass("size-4", "shrink-0");
+    await act(async () => fireEvent.click(trigger));
+    const confirmation = screen.getByRole("dialog", { name: "agent.preferences.reset-confirmation" });
+    const buttons = within(confirmation).getAllByRole("button");
+    for (const button of buttons) {
+      expect(button).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
+      expect(button).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
+    }
+    expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(buttons.filter(button => button.classList.contains("bg-accent"))).toHaveLength(1);
+    expect(buttons[0].parentElement).toHaveClass("flex-wrap", "gap-2");
+  });
+
   test("saves valid changes locally for the current owner", () => {
     render(<AgentPreferences />);
     fireEvent.click(screen.getByRole("switch", { name: "agent.preferences.send-with-enter" }));

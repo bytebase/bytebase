@@ -803,6 +803,7 @@ function AgentExpressionDraftActions({
             type="button"
             actionKind="apply"
             data-agent-expression-draft="raw"
+            emphasis={canApplySelector ? "secondary" : "primary"}
             failure={failures.raw}
             blockedMessage={t("cel.agent-help.invalid")}
             retryLabel={t("cel.agent-help.retry-raw")}
@@ -1467,8 +1468,8 @@ export function AgentChat({
                   <Button
                     key={starterId}
                     appearance="secondary"
-                    size="sm"
-                    className="h-auto w-full min-w-0 justify-between rounded-xs py-1.5 text-left whitespace-normal hover:text-accent"
+                    size="md"
+                    className="h-auto min-h-9 w-full min-w-0 justify-between gap-2 rounded-xs bg-transparent py-1.5 text-left whitespace-normal hover:text-accent"
                     onClick={() => onSelectSuggestion?.(starterId)}
                     data-agent-empty-suggestion
                     data-starter-id={starterId}
@@ -1952,9 +1953,9 @@ export function AgentChat({
                         <Button
                           key={action.prompt}
                           type="button"
-                          appearance="secondary"
-                          size="sm"
-                          className="h-auto max-w-full justify-start bg-control-bg py-1.5 text-left whitespace-normal text-main hover:bg-control-bg-hover"
+                          appearance="outline"
+                          size="md"
+                          className="h-auto min-h-9 max-w-full justify-start gap-2 py-1.5 text-left whitespace-normal"
                           data-agent-action-continue
                           disabled={
                             !onContinueAction ||
@@ -2032,8 +2033,8 @@ export function AgentChat({
                   >
                     <Button
                       appearance="outline"
-                      size="sm"
-                      className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+                      size="md"
+                      className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                       onClick={onRetry}
                     >
                       {t("agent.retry-last-chat-turn")}
@@ -2096,8 +2097,8 @@ export function AgentChat({
                 canRetryError ? (
                   <Button
                     appearance="outline"
-                    size="sm"
-                    className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+                    size="md"
+                    className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                     data-agent-retry
                     onClick={onRetry}
                   >

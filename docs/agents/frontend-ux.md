@@ -207,7 +207,14 @@ Use semantic utilities backed by CSS custom properties:
   They own the persistent accent-soft surface, wrapping labels, and trailing
   icons. Use the regular `md` command contract: 14/20px text, 16px icons, 8px
   internal gap, and a 36px minimum height that grows for wrapped labels.
-  Secondary response commands use the shared neutral `soft` appearance.
+  Each Agent command row MUST have at most one filled or soft-background action.
+  Secondary response commands use the shared neutral `outline` appearance with
+  a transparent resting background, including inside alerts. Use
+  `emphasis="secondary"` on `AgentPrimaryAction` or `AgentPrimaryActionLink`;
+  the same command sizing and wrapping rules apply to both priorities.
+  Permission decisions, recovery footers, and confirmation commands use this
+  regular size too. Compact icon toolbars, menus, and repeated table-row help
+  retain their contextual size contract.
   Do not compensate for button padding with negative margins.
 - Contextual help and configuration actions in that row use a neutral surface
   and subtle control border so their padded bounds read as aligned without

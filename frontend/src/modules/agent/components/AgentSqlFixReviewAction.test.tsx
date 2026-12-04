@@ -103,6 +103,10 @@ describe("AgentSqlFixReviewAction", () => {
     expect(actions?.parentElement?.lastElementChild).toBe(actions);
     expect(actions?.previousElementSibling?.textContent).toContain("agent.sql-fix.unsaved-only");
     expect(screen.getByRole("button", { name: "common.cancel" }).parentElement).toBe(actions);
+    for (const command of actions!.querySelectorAll("button")) {
+      expect(command).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "gap-2", "text-sm", "leading-5");
+      expect(command).not.toHaveClass("py-2", "text-xs");
+    }
   });
 
   test("keeps the stale SQL handoff beside the other final review commands", () => {
@@ -111,6 +115,8 @@ describe("AgentSqlFixReviewAction", () => {
     const current = screen.getByRole("button", { name: "agent.sql-fix.review-current" });
     const apply = screen.getByRole("button", { name: "agent.sql-fix.apply" });
     expect(current.closest("[data-agent-action-group]")).toBe(apply.closest("[data-agent-action-group]"));
+    expect(current).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "gap-2", "text-sm", "leading-5", "border", "bg-transparent", "text-control");
+    expect(current).not.toHaveClass("text-accent", "text-xs");
   });
 
   test("reviews exact original/proposed SQL without changing the editor until Apply", async () => {

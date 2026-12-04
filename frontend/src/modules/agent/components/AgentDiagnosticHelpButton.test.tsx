@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { AlertActions } from "@/components/ui/alert";
 import { useAppStore } from "@/stores/app";
 import { SettingSchema } from "@/types/proto-es/v1/setting_service_pb";
 import { useAgentStore } from "../store/agent";
@@ -59,6 +60,18 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("AgentDiagnosticHelpButton", () => {
+  test("uses a regular wrapping diagnostic command only when an alert owns its footer", () => {
+    render(<AlertActions><AgentDiagnosticHelpButton context={context} /></AlertActions>);
+    const help = screen.getByRole("button", { name: "Ask Agent" });
+    expect(help).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
+    expect(help).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
+    expect(help.querySelector("span")).not.toHaveClass("truncate");
+    fireEvent.click(help);
+    const store = useAgentStore.getState();
+    expect(store.chats).toHaveLength(1);
+    expect(store.queuedUserMessagesByChatId[store.chats[0].id]?.runMode).toBe("read-only");
+  });
+
   test("does no work on render and queues exactly one bound diagnostic on click", () => {
     render(<AgentDiagnosticHelpButton context={context} />);
     expect(useAgentStore.getState().chats).toEqual([]);

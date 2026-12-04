@@ -4,6 +4,10 @@ import { AIChatRequestSchema, type AIChatRequest } from "../../../src/types/prot
 import { GetPolicyRequestSchema, PolicySchema } from "../../../src/types/proto-es/v1/org_policy_service_pb";
 import { answer, test } from "../agent-token-budget/token-budget.fixture";
 import { loadTestEnv } from "../framework/env";
+import {
+  expectAgentActionGroupHierarchy,
+  expectAgentResponseActionSize,
+} from "./agent-action-appearance";
 
 test.setTimeout(90_000);
 
@@ -74,6 +78,7 @@ for (const kind of ["masking-rule", "masking-exemption"] as const) {
       await expect(windowOf(page).getByText(prepared, { exact: true })).toBeVisible();
       const draft = windowOf(page).locator(isRule ? "[data-agent-action-draft-masking-rule]" : "[data-agent-action-draft-masking-exemption]");
       await expect(draft).toBeVisible();
+      await expectAgentResponseActionSize(draft);
       expect(writes).toEqual([]);
       expect(provider.calls).toBe(3);
       const sourceChat = await windowOf(page).locator('[data-agent-chat-row]:has(button[aria-current="true"])').getAttribute("data-agent-chat-row");
@@ -152,8 +157,15 @@ for (const kind of ["masking-rule", "masking-exemption"] as const) {
         for (const action of ["[data-agent-action-open-receipt]", "[data-agent-action-check-receipt]"]) {
           const control = receipt.locator(action);
           await expect(control).toBeVisible();
+          await expectAgentResponseActionSize(control);
           await expect.poll(() => control.locator("svg").evaluate((icon) => ({ width: getComputedStyle(icon).width, height: getComputedStyle(icon).height }))).toEqual({ width: "16px", height: "16px" });
         }
+        await expectAgentActionGroupHierarchy(receipt.locator("[data-agent-action-group]"));
+        const open = receipt.locator("[data-agent-action-open-receipt]");
+        const check = receipt.locator("[data-agent-action-check-receipt]");
+        await expect(open).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await expect(check).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await expect(check).toHaveCSS("border-left-width", "1px");
         expect(await receipt.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
         await receipt.screenshot({ path: test.info().outputPath(`${kind}-${viewport.width}.png`) });
       }
@@ -161,6 +173,7 @@ for (const kind of ["masking-rule", "masking-exemption"] as const) {
       await receipt.getByRole("button", { name: "Check status", exact: true }).click();
       await expect(receipt.locator("[data-agent-action-status]")).toHaveText(isRule ? "Saved" : "Matching configuration found");
       await expect(receipt.getByRole("button", { name: "Check status", exact: true })).toBeEnabled();
+      await expectAgentActionGroupHierarchy(receipt.locator("[data-agent-action-group]"));
       expect(reads).toBe(readsBeforeView + 1);
       expect(writes).toHaveLength(1);
       expect(provider.calls).toBe(3);

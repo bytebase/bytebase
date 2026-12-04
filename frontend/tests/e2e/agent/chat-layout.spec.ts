@@ -20,6 +20,10 @@ import {
 } from "../agent-token-budget/token-budget.fixture";
 import { loadTestEnv } from "../framework/env";
 import { loginBrowserContext } from "../framework/sign-in";
+import {
+  expectAgentActionGroupHierarchy,
+  expectAgentResponseActionSize,
+} from "./agent-action-appearance";
 
 const chatId = "agent-chat-layout-e2e";
 const chatTitle = "Chat layout regression";
@@ -439,9 +443,13 @@ async function openLayoutFixture(
     ).toBeVisible();
     return agent;
   }
-  const title = agent.getByRole("button", { name: chatTitle, exact: true });
-  if ((await title.count()) === 0)
+  const row = agent.locator(`[data-agent-chat-row="${chatId}"]`);
+  const title = row.getByRole("button").filter({
+    has: page.locator("[data-agent-chat-title]"),
+  });
+  if (!(await row.isVisible()))
     await agent.getByRole("button", { name: "Chats", exact: true }).click();
+  await expect(row.getByText(chatTitle, { exact: true })).toBeVisible();
   await title.click();
   return agent;
 }
@@ -482,11 +490,16 @@ async function expectAIConfigurationSpacing(
 async function expectBottomActions(
   group: Locator,
   container: Locator,
-  preceding: Locator[]
+  preceding: Locator[],
+  align: "start" | "end" = "end"
 ) {
   await expectContained(group, container);
   await expect(group).toHaveCSS("display", "flex");
   await expect(group).toHaveCSS("flex-wrap", "wrap");
+  await expect(group).toHaveCSS(
+    "justify-content",
+    align === "start" ? /^(?:flex-|flow-)?start$/ : /^(?:flex-|flow-)?end$/
+  );
   const groupBounds = (await group.boundingBox())!;
   for (const content of preceding) {
     await expectContained(content, container);
@@ -495,20 +508,29 @@ async function expectBottomActions(
   }
   const controls = group.getByRole("button").or(group.getByRole("link"));
   expect(await controls.count()).toBeGreaterThan(0);
+  const rows = new Map<number, { left: number; right: number }>();
   for (const control of await controls.all()) {
     await expectContained(control, group);
     await expect(control).toBeInViewport();
+    await expectAgentResponseActionSize(control);
+    const bounds = (await control.boundingBox())!;
+    const center = Math.round(bounds.y + bounds.height / 2);
+    const row = rows.get(center);
+    rows.set(center, {
+      left: Math.min(row?.left ?? Infinity, bounds.x),
+      right: Math.max(row?.right ?? -Infinity, bounds.x + bounds.width),
+    });
     if (await control.isEnabled()) {
       await control.focus();
       await expect(control).toBeFocused();
     }
   }
-  const lastBounds = (await controls.last().boundingBox())!;
-  expect(
-    Math.abs(
-      lastBounds.x + lastBounds.width - groupBounds.x - groupBounds.width
-    )
-  ).toBeLessThanOrEqual(1);
+  await expectAgentActionGroupHierarchy(group);
+  for (const row of rows.values()) {
+    const edge = align === "start" ? row.left : row.right;
+    const expected = groupBounds.x + (align === "start" ? 0 : groupBounds.width);
+    expect(Math.abs(edge - expected)).toBeLessThanOrEqual(1);
+  }
 }
 
 async function expectGroupedConfirmation(agent: Locator, actions: Locator) {
@@ -610,7 +632,7 @@ for (const width of widths) {
         await expect(recovery).toHaveCount(0);
       } else {
         await expect(recovery).toBeVisible();
-        await expectBottomActions(actions, alert, [summary, details]);
+        await expectBottomActions(actions, alert, [summary, details], "start");
       }
       await captureScenario(
         page,
@@ -633,7 +655,7 @@ for (const width of widths) {
           summary,
           details,
           diagnostics,
-        ]);
+        ], "start");
       await captureScenario(
         page,
         alert,
@@ -703,7 +725,7 @@ for (const width of widths) {
         await expect(actions).toHaveCount(0);
         await expect(status.getByRole("button")).toHaveCount(0);
       } else {
-        await expectBottomActions(actions, status, [title, hint]);
+        await expectBottomActions(actions, status, [title, hint], "start");
         await expect(
           actions.getByRole("button", { name: "Retry", exact: true })
         ).toBeEnabled();
@@ -784,6 +806,7 @@ for (const width of widths) {
           .getByRole("textbox", { name: "Details", exact: true })
           .fill("development_orders");
       await expect(reply).toBeEnabled();
+      await expectAgentResponseActionSize(reply);
       await expectContained(reply, composer);
       await expectContained(composer, agent);
       if (scenario !== "input")
@@ -807,7 +830,7 @@ for (const width of widths) {
       alert.getByText("AI is not configured for this workspace.", {
         exact: true,
       }),
-    ]);
+    ], "start");
     await expect(
       actions.getByRole("link", { name: "Configure", exact: true })
     ).toBeVisible();
@@ -831,7 +854,7 @@ for (const width of widths) {
       alert.getByText("AI is not configured for this workspace.", {
         exact: true,
       }),
-    ]);
+    ], "start");
     await expect(
       actions.getByRole("link", { name: "Configure", exact: true })
     ).toBeVisible();
@@ -950,6 +973,11 @@ for (const width of widths) {
     await input.fill("Review the development database access policy.");
     const send = composer.getByRole("button", { name: "Send", exact: true });
     await expect(send).toBeEnabled();
+    const metadata = composer.locator("[data-agent-composer-footer] > div").first();
+    await expect(metadata).toHaveCSS("flex-basis", "160px");
+    await expect.poll(async () => (await metadata.boundingBox())!.width).toBeGreaterThanOrEqual(160);
+    await expectAgentResponseActionSize(send);
+    await expectAgentActionGroupHierarchy(send.locator(".."));
     await expectContained(send, composer);
     await captureScenario(page, composer, "composer-send", width, testInfo);
     const release = provider.hold(
@@ -969,8 +997,20 @@ for (const width of widths) {
       await input.fill("Check the production database access policy next.");
       for (const control of [stop, queue]) {
         await expect(control).toBeEnabled();
+        await expectAgentResponseActionSize(control);
         await expectContained(control, composer);
       }
+      await expectAgentActionGroupHierarchy(stop.locator(".."));
+      await expect.poll(async () => (await metadata.boundingBox())!.width).toBeGreaterThanOrEqual(160);
+      const metadataBounds = (await metadata.boundingBox())!;
+      const commandBounds = (await stop.locator("..").boundingBox())!;
+      if (commandBounds.y >= metadataBounds.y + metadataBounds.height - 1) {
+        expect(commandBounds.x).toBeGreaterThanOrEqual(metadataBounds.x - 1);
+        expect(Math.abs(commandBounds.x + commandBounds.width - metadataBounds.x - metadataBounds.width)).toBeLessThanOrEqual(1);
+      }
+      await expect(stop).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(stop).toHaveCSS("border-left-width", "1px");
+      await expect(queue).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await captureScenario(
         page,
         composer,
@@ -1007,7 +1047,8 @@ for (const width of widths) {
         status,
         await content
           .locator(":scope > :not([data-agent-token-budget-actions])")
-          .all()
+          .all(),
+        "start"
       );
       await expect(actions.getByRole("button")).toHaveCount(
         scenario === "token-warning" || scenario === "token-reached" ? 1 : 2
@@ -1034,7 +1075,7 @@ for (const width of widths) {
             .locator(":scope > :not([data-agent-token-budget-actions])")
             .all()),
           status.locator("pre"),
-        ]);
+        ], "start");
       }
       await captureScenario(page, status, scenario, width, testInfo);
       if (scenario === "token-exhausted") {
@@ -1051,6 +1092,9 @@ for (const width of widths) {
           exact: true,
         });
         await expect(input).toHaveValue("2");
+        await expect(input).toHaveCSS("height", "36px");
+        await expect(input).toHaveCSS("font-size", "14px");
+        await expect(input).toHaveCSS("line-height", "20px");
         const confirm = dialog.getByRole("button", {
           name: "Increase and resume",
           exact: true,

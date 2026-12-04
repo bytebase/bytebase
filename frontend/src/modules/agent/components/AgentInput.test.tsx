@@ -959,6 +959,14 @@ describe("AgentInput", () => {
           view.container.querySelector<HTMLButtonElement>("[data-agent-send]")
             ?.disabled
         ).toBe(true);
+        const newChat = within(view.container).getByRole("button", {
+          name: "agent.new-chat",
+        });
+        expect(newChat).toHaveClass(
+          "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5",
+          "gap-2", "whitespace-normal", "wrap-anywhere",
+          "border-control-border", "bg-transparent"
+        );
         act(() =>
           fireEvent.keyDown(view.container.querySelector("textarea")!, {
             key: "Enter",
@@ -4550,9 +4558,18 @@ describe("AgentInput", () => {
         expect(actions).toContainElement(cancel);
         expect(cancel.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         for (const button of [confirm, cancel]) {
-          expect(button).toHaveClass("max-w-full", "min-w-0", "whitespace-normal", "wrap-anywhere", "h-auto", "min-h-7", "py-1");
-          expect(button).not.toHaveClass("whitespace-nowrap", "h-7", "truncate");
+          expect(button).toHaveClass(
+            "max-w-full", "min-w-0", "whitespace-normal", "wrap-anywhere",
+            "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5",
+            "gap-2"
+          );
+          expect(button).not.toHaveClass(
+            "whitespace-nowrap", "h-9", "h-7", "min-h-7", "text-xs", "truncate"
+          );
         }
+        expect(cancel).toHaveClass("border-control-border", "bg-transparent");
+        expect(cancel).not.toHaveClass("bg-accent", "bg-control-bg");
+        expect(confirm).toHaveClass("bg-accent");
         expect(confirm).toHaveTextContent(confirmLabel);
         expect(cancel).toHaveTextContent(cancelLabel);
         expect(store.getPendingAsk(chat.id)?.toolCallId).toBe("confirm-long-labels");
@@ -5117,7 +5134,12 @@ describe("AgentInput", () => {
     const choices = view.container.querySelectorAll<HTMLElement>('[role="radio"]');
     expect(choices).toHaveLength(3);
     for (const choice of choices) {
-      expect(choice.closest("label")?.classList.contains("items-start")).toBe(true);
+      expect(choice.closest("label")).toHaveClass(
+        "items-start", "min-h-9", "px-3", "py-1.5", "gap-2"
+      );
+      expect(choice.parentElement?.querySelector(".text-sm")).toHaveClass(
+        "min-w-0", "text-sm", "leading-5", "wrap-anywhere"
+      );
       expect(choice.classList.contains("mt-0.5")).toBe(true);
     }
     view.unmount();
@@ -5144,6 +5166,15 @@ describe("AgentInput", () => {
       (button) => button.textContent === "agent.reply"
     );
     expect(reply).toBeDefined();
+    expect(reply).toHaveClass(
+      "h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5",
+      "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere"
+    );
+    expect(reply).not.toHaveClass(
+      "h-9", "h-7", "text-xs", "whitespace-nowrap"
+    );
+    expect(reply?.querySelector("svg")).toHaveClass("size-4", "shrink-0");
+    expect(reply?.parentElement).toHaveClass("flex-wrap");
     expect(reply?.disabled).toBe(true);
     const choices = view.container.querySelectorAll<HTMLElement>('[role="radio"]');
     expect(choices).toHaveLength(2);
@@ -15562,8 +15593,10 @@ describe("AgentInput", () => {
       const button = [...container.querySelectorAll("button")].find(
         (button) => button.textContent === label
       );
-      expect(button).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs");
-      expect(button).not.toHaveClass("h-9", "h-7");
+      expect(button).toHaveClass(
+        "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2"
+      );
+      expect(button).not.toHaveClass("h-9", "h-7", "min-h-7", "text-xs");
     }
 
     unmount();
@@ -15598,6 +15631,14 @@ describe("AgentInput", () => {
         (button) => button.textContent === "agent.cancel-request"
       );
       expect(cancel).toBeDefined();
+      expect(cancel).toHaveClass(
+        "h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5",
+        "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere",
+        "border-control-border", "bg-transparent"
+      );
+      expect(cancel).not.toHaveClass(
+        "h-9", "h-7", "text-xs", "whitespace-nowrap", "bg-accent", "bg-control-bg"
+      );
       if (kind === "confirm") {
         expect(view.container.textContent).toContain("agent.cancel");
       }
@@ -15743,9 +15784,17 @@ describe("AgentInput", () => {
       const button = [...view.container.querySelectorAll("button")].find(
         (button) => button.textContent === label
       );
-      expect(button).toHaveClass("h-auto", "min-h-7", "text-xs");
-      expect(button).not.toHaveClass("h-7");
+      expect(button).toHaveClass(
+        "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2"
+      );
+      expect(button).not.toHaveClass("h-9", "h-7", "min-h-7", "text-xs");
     }
+    expect(
+      screen.getByRole("button", { name: "agent.api-permission-deny" })
+    ).toHaveClass("border-control-border", "bg-transparent");
+    expect(
+      screen.getByRole("button", { name: "agent.api-permission-allow" })
+    ).toHaveClass("bg-accent");
 
     await act(async () => {
       const confirm = [...view.container.querySelectorAll("button")].find(

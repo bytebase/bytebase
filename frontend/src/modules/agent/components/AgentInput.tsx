@@ -4981,9 +4981,9 @@ export function AgentInput({
       />
       {foreignChat && onNewChat && (
         <Button
-          appearance="secondary"
-          size="sm"
-          className="self-start"
+          appearance="outline"
+          size="md"
+          className="h-auto min-h-9 min-w-0 max-w-full self-start gap-2 py-1.5 whitespace-normal wrap-anywhere"
           onClick={onNewChat}
         >
           {t("agent.new-chat")}
@@ -5263,9 +5263,9 @@ export function AgentInput({
                   {canCancelPendingRequest && (
                     <AgentActionGroup className="mt-2">
                       <Button
-                        appearance="secondary"
-                        size="sm"
-                        className="rounded-xs border text-control hover:bg-control-bg"
+                        appearance="outline"
+                        size="md"
+                        className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                         onClick={cancelPendingRequest}
                       >
                         {t("agent.cancel-request")}
@@ -5281,9 +5281,9 @@ export function AgentInput({
                 data-agent-confirmation-actions
               >
                 <Button
-                  appearance="secondary"
-                  size="sm"
-                  className="h-auto min-h-7 min-w-0 max-w-full rounded-xs border py-1 text-control whitespace-normal wrap-anywhere hover:bg-control-bg disabled:opacity-50"
+                  appearance="outline"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   disabled={isCurrentChatRunning || localLeasePending}
                   onClick={() => submitConfirmation(false)}
                 >
@@ -5294,9 +5294,8 @@ export function AgentInput({
                     : cancelLabel}
                 </Button>
                 <Button
-                  appearance="secondary"
-                  size="sm"
-                  className="h-auto min-h-7 min-w-0 max-w-full rounded-xs bg-accent py-1 text-accent-text whitespace-normal wrap-anywhere hover:bg-accent-hover disabled:opacity-50"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   disabled={
                     isCurrentChatRunning ||
                     localLeasePending ||
@@ -5346,8 +5345,8 @@ export function AgentInput({
                 <RadioGroupItem
                   key={option.value}
                   value={option.value}
-                  className="items-start rounded-xs p-2 hover:bg-control-bg"
-                  contentClassName="min-w-0 break-words"
+                  className="min-h-9 items-start gap-2 rounded-xs px-3 py-1.5 hover:bg-control-bg"
+                  contentClassName="min-w-0 text-sm leading-5 wrap-anywhere"
                   radioClassName="mt-0.5"
                 >
                   <div className="font-medium text-main">{option.label}</div>
@@ -5367,11 +5366,11 @@ export function AgentInput({
                 {chatbox}
               </FormField>
             ) : (
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {inputFooter}
                 <Button
-                  size="sm"
-                  className="shrink-0"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   disabled={
                     !selectedChoice ||
                     needsChoiceInput ||
@@ -5380,8 +5379,8 @@ export function AgentInput({
                   }
                   onClick={() => void submitChoice()}
                 >
-                  <Send className="size-4" />
-                  {t("agent.reply")}
+                  <Send className="size-4 shrink-0" />
+                  <span className="min-w-0">{t("agent.reply")}</span>
                 </Button>
               </div>
             )}
