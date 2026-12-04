@@ -417,15 +417,15 @@ export function AgentSqlFixReviewAction({
       </AgentPrimaryAction>
       {(recovery || openFailed || rejected) && entryAction !== "view" && (
         <Button
-          appearance="soft"
-          size="md"
-          className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+          appearance="outline"
+          size="sm"
+          className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
           data-agent-action-view-sql-fix
           disabled={!available || revealing}
           onClick={viewSuggestion}
         >
           {t("agent.sql-fix.view-suggestion")}
-          <Eye size={controlSize.md.iconSize} className="shrink-0" />
+          <Eye size={controlSize.sm.iconSize} className="shrink-0" />
         </Button>
       )}
     </>
@@ -544,7 +544,7 @@ export function AgentSqlFixReviewAction({
                 render={
                   <Button
                     appearance="outline"
-                    className="h-auto min-h-9 min-w-0 max-w-full py-2 whitespace-normal wrap-anywhere"
+                    className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   />
                 }
               >
@@ -552,7 +552,7 @@ export function AgentSqlFixReviewAction({
               </AgentDialogClose>
               {canApply ? (
                 <Button
-                  className="h-auto min-h-9 min-w-0 max-w-full py-2 whitespace-normal wrap-anywhere"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   onClick={apply}
                 >
                   <Check size={controlSize.md.iconSize} />
@@ -563,7 +563,7 @@ export function AgentSqlFixReviewAction({
                   aria-describedby={
                     status !== "ready" ? dialogReasonId : undefined
                   }
-                  className="h-auto min-h-9 min-w-0 max-w-full py-2 whitespace-normal wrap-anywhere"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   disabled={!available || revealing}
                   onClick={() => {
                     void recover();
@@ -577,7 +577,7 @@ export function AgentSqlFixReviewAction({
                   status === "apply-failed" ||
                   status === "open-failed") ? (
                 <Button
-                  className="h-auto min-h-9 min-w-0 max-w-full py-2 whitespace-normal wrap-anywhere"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   disabled={!available || revealing}
                   onClick={() => review()}
                 >

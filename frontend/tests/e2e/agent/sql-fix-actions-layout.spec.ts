@@ -9,6 +9,7 @@ import { PlanDetailPage } from "../plan-detail/plan-detail.page";
 import {
   expectAgentActionAppearance,
   expectAgentResponseActionAlignment,
+  expectCompactAgentResponseAction,
   expectTrailingAgentViewIcon,
 } from "./agent-action-appearance";
 import {
@@ -91,6 +92,14 @@ async function assertDialogActionLayout(
   }
   for (const right of rows.values()) {
     expect(Math.abs(right - geometry.right)).toBeLessThanOrEqual(1);
+  }
+  for (const command of await actions.getByRole("button").all()) {
+    await expect(command).toHaveCSS("font-size", "14px");
+    await expect(command).toHaveCSS("line-height", "20px");
+    await expect(command).toHaveCSS("min-height", "36px");
+    await expect(command).toHaveCSS("padding-top", "6px");
+    await expect(command).toHaveCSS("padding-bottom", "6px");
+    await expect(command).toHaveCSS("column-gap", "8px");
   }
 }
 
@@ -216,6 +225,7 @@ for (const width of [320, 390, 1440]) {
       const review = agent.locator("[data-agent-action-review-sql-fix]");
       await expect(review).toBeEnabled({ timeout: 30_000 });
       await expectAgentActionAppearance(review, "primary");
+      await expectCompactAgentResponseAction(review);
       await review.click();
       const dialog = page.getByRole("dialog", {
         name: "Review SQL fix",
@@ -268,14 +278,10 @@ for (const width of [320, 390, 1440]) {
       await expect(view).toBeEnabled();
       await assertResponseActionLayout(response, reason, recovery);
       await expectAgentActionAppearance(recovery, "primary");
-      await expectAgentActionAppearance(view, "secondary");
+      await expectAgentActionAppearance(view, "secondary-outline");
+      await expectCompactAgentResponseAction(recovery);
+      await expectCompactAgentResponseAction(view);
       await expectTrailingAgentViewIcon(view);
-      await expect(view).toHaveCSS("font-size", "14px");
-      await expect(view).toHaveCSS("line-height", "20px");
-      await expect(view).toHaveCSS("min-height", "36px");
-      await expect(view).toHaveCSS("padding-left", "12px");
-      await expect(view).toHaveCSS("padding-right", "12px");
-      await expect(view).toHaveCSS("column-gap", "8px");
       const iconOffset = await view.locator("svg").evaluate((icon) => {
         const child = icon.getBoundingClientRect();
         const button = icon.parentElement!.getBoundingClientRect();
