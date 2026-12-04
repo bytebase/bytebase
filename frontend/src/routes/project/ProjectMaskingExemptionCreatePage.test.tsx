@@ -213,6 +213,7 @@ vi.mock("@/stores/app", () => ({
       selector: (state: {
         projectsByName: Record<string, unknown>;
         settingsByName: Record<string, unknown>;
+        getSettingByName: () => unknown;
         hasFeature: () => boolean;
         workspaceResourceName: () => string;
         currentUser: { name: string; email: string };
@@ -221,6 +222,7 @@ vi.mock("@/stores/app", () => ({
       selector({
         projectsByName: {},
         settingsByName: {},
+        getSettingByName: () => undefined,
         hasFeature: () => true,
         workspaceResourceName: () => mocks.identity.workspaceName,
         currentUser: { name: mocks.identity.userName, email: mocks.identity.userName.slice("users/".length) },
@@ -255,6 +257,7 @@ vi.mock("@/utils/cel-attributes", () => ({
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID: "resource.instance_id",
   CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME: "resource.schema_name",
   CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME: "resource.column_name",
+  CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE: "resource.semantic_type",
   CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL: "resource.classification_level",
 }));
 

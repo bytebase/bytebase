@@ -53,6 +53,7 @@ import {
   isConditionExpr,
   isConditionGroupExpr,
   isNumberFactor,
+  isPresenceOperator,
   isRawStringExpr,
   isStringFactor,
   isStringOperator,
@@ -103,6 +104,13 @@ const VALUE_MULTI_FIELD_CLASS =
 const VALUE_TAG_CLASS =
   "inline-flex min-w-0 max-w-full items-center gap-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs";
 
+function buildConditionArgs(
+  factor: Factor,
+  operator: ConditionOperator
+): unknown[] {
+  if (isPresenceOperator(operator)) return [factor];
+  return [factor, getDefaultValue(factor, operator)];
+}
 // Clone root, apply a mutation to the clone, return the clone.
 function updateExpr(
   root: ConditionGroupExpr,
@@ -887,7 +895,10 @@ function FactorSelect({
         if (operators.length > 0 && !operators.includes(cond.operator)) {
           cond.operator = operators[0] as ConditionOperator;
         }
-        (cond.args as unknown[])[1] = getDefaultValue(newFactor, cond.operator);
+        cond.args = buildConditionArgs(
+          newFactor,
+          cond.operator
+        ) as ConditionExpr["args"];
       });
     }
   }, [factor, factorList]);
@@ -899,17 +910,16 @@ function FactorSelect({
       onValueChange={(val) => {
         doUpdate((group) => {
           const cond = group.args[operandIndex] as ConditionExpr;
-          (cond.args as unknown[])[0] = val as Factor;
           // Reset operator when factor changes
           const newFactor = val as Factor;
           const operators = getOperatorListByFactor(newFactor, overrideMap);
           if (operators.length > 0 && !operators.includes(cond.operator)) {
             cond.operator = operators[0] as ConditionOperator;
           }
-          (cond.args as unknown[])[1] = getDefaultValue(
+          cond.args = buildConditionArgs(
             newFactor,
             cond.operator
-          );
+          ) as ConditionExpr["args"];
         });
       }}
     >
@@ -958,10 +968,10 @@ function OperatorSelect({
       doUpdate((group) => {
         const cond = group.args[operandIndex] as ConditionExpr;
         cond.operator = operators[0] as ConditionOperator;
-        (cond.args as unknown[])[1] = getDefaultValue(
+        cond.args = buildConditionArgs(
           cond.args[0] as Factor,
           cond.operator
-        );
+        ) as ConditionExpr["args"];
       });
     }
   }, [operators, expr.operator]);
@@ -975,10 +985,10 @@ function OperatorSelect({
         doUpdate((group) => {
           const cond = group.args[operandIndex] as ConditionExpr;
           cond.operator = val as ConditionOperator;
-          (cond.args as unknown[])[1] = getDefaultValue(
+          cond.args = buildConditionArgs(
             cond.args[0] as Factor,
             cond.operator
-          );
+          ) as ConditionExpr["args"];
         });
       }}
     >
@@ -1270,7 +1280,8 @@ function ConditionRow({
       <Trash2 className="size-4" />
     </Button>
   );
-  const valueInput = (
+  const isValueless = isPresenceOperator(expr.operator);
+  const valueInput = isValueless ? null : (
     <ValueInput expr={expr} groupPath={groupPath} operandIndex={operandIndex} />
   );
 
@@ -1286,10 +1297,14 @@ function ConditionRow({
         groupPath={groupPath}
         operandIndex={operandIndex}
       />
-      <div className="flex min-w-0 max-w-sm flex-1 basis-48 items-center gap-2">
-        <div className="min-w-0 flex-1">{valueInput}</div>
-        {deleteButton}
-      </div>
+      {isValueless ? (
+        deleteButton
+      ) : (
+        <div className="flex min-w-0 max-w-sm flex-1 basis-48 items-center gap-2">
+          <div className="min-w-0 flex-1">{valueInput}</div>
+          {deleteButton}
+        </div>
+      )}
     </div>
   );
 }
@@ -1394,7 +1409,7 @@ function ConditionGroup({
       group.args.push({
         type: ExprType.Condition,
         operator: op,
-        args: [factor, getDefaultValue(factor, op)],
+        args: buildConditionArgs(factor, op),
       } as ConditionExpr);
     });
   };
@@ -1624,6 +1639,7 @@ export interface ExprEditorProps {
   readonly?: boolean;
   bordered?: boolean;
   enableRawExpression?: boolean;
+  guardClassificationUpperBound?: boolean;
   factorList: Factor[];
   optionConfigMap?: Map<Factor, OptionConfig>;
   factorOperatorOverrideMap?: Map<Factor, Operator[]>;
@@ -1673,6 +1689,7 @@ export function ExprEditor({
   readonly = false,
   bordered = true,
   enableRawExpression = true,
+  guardClassificationUpperBound = false,
   factorList,
   optionConfigMap = new Map(),
   factorOperatorOverrideMap: overrideMap,
@@ -1681,8 +1698,16 @@ export function ExprEditor({
   const { t } = useTranslation();
   const onUpdateRef = useRef(onUpdate);
   onUpdateRef.current = onUpdate;
-  const selectorConfigRef = useRef({ factorList, overrideMap });
-  selectorConfigRef.current = { factorList, overrideMap };
+  const selectorConfigRef = useRef({
+    factorList,
+    overrideMap,
+    guardClassificationUpperBound,
+  });
+  selectorConfigRef.current = {
+    factorList,
+    overrideMap,
+    guardClassificationUpperBound,
+  };
   const unregisterExpressionTargetsRef = useRef(new Map<string, () => void>());
   const editSessionRef = useRef({ readonly });
 
@@ -1722,9 +1747,17 @@ export function ExprEditor({
             args: [{ type: ExprType.RawString, content: expression }],
           });
         } else {
-          const selector = wrapAsGroup(resolveCELExpr(parsed));
+          const guardUpperBound =
+            selectorConfigRef.current.guardClassificationUpperBound;
+          const selector = wrapAsGroup(
+            resolveCELExpr(parsed, {
+              collapseClassificationUpperBoundGuard: guardUpperBound,
+            })
+          );
           if (!isSupportedSelector(selector)) return false;
-          const rebuilt = await buildCELExpr(selector);
+          const rebuilt = await buildCELExpr(selector, {
+            guardClassificationUpperBound: guardUpperBound,
+          });
           if (!rebuilt?.exprKind?.case || !isEditable()) return false;
           const [originalCEL, rebuiltCEL] =
             await batchConvertParsedExprToCELString([parsed, rebuilt]);

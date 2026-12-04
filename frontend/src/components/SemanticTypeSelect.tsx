@@ -21,8 +21,10 @@ import { getMaskingType } from "@/lib/sensitive-data/components-utils";
 import { cn } from "@/lib/utils";
 import type { SemanticTypeSetting_SemanticType } from "@/types/proto-es/v1/setting_service_pb";
 import {
+  filterSelectableSemanticTypes,
   getSemanticTypeListWithBuiltins,
   isBuiltinSemanticTypeId,
+  isLegacyBuiltinSemanticTypeId,
 } from "@/types/semanticTypes";
 
 const EMPTY_SELECT_VALUE = "__EMPTY__";
@@ -31,10 +33,13 @@ function getSemanticTypeDescription(
   semanticType: SemanticTypeSetting_SemanticType,
   t: ReturnType<typeof useTranslation>["t"]
 ) {
-  if (isBuiltinSemanticTypeId(semanticType.id)) {
+  if (isLegacyBuiltinSemanticTypeId(semanticType.id)) {
     return t(
       `dynamic.settings.sensitive-data.semantic-types.template.${semanticType.id.split(".").join("-")}.algorithm.description`
     );
+  }
+  if (isBuiltinSemanticTypeId(semanticType.id)) {
+    return semanticType.description;
   }
 
   const maskingType = getMaskingType(semanticType.algorithm);
@@ -76,7 +81,7 @@ export function SemanticTypeOption({
                   type="button"
                   appearance="secondary"
                   size="xs"
-                  className="shrink-0"
+                  className="relative shrink-0 after:absolute after:-inset-1.5 after:content-['']"
                   aria-label={t("common.description")}
                 />
               }
@@ -129,9 +134,17 @@ export function SemanticTypeSelect({
 }) {
   const { t } = useTranslation();
   const { semanticTypes: workspaceSemanticTypes } = useSemanticTypes();
-  const semanticTypes = semanticTypeList
+  const allSemanticTypes = semanticTypeList
     ? getSemanticTypeListWithBuiltins(semanticTypeList, t)
     : workspaceSemanticTypes;
+  const semanticTypes = useMemo(
+    () =>
+      filterSelectableSemanticTypes(
+        allSemanticTypes,
+        value ? [value] : undefined
+      ),
+    [allSemanticTypes, value]
+  );
   const selectedSemanticType = semanticTypes.find(
     (semanticType) => semanticType.id === value
   );
@@ -181,9 +194,11 @@ export function SemanticTypeSelect({
 }
 
 export function SemanticTypePicker({
+  currentValue,
   onSelect,
   testId,
 }: {
+  currentValue?: string;
   onSelect: (semanticTypeId: string) => void;
   testId: string;
 }) {
@@ -198,25 +213,34 @@ export function SemanticTypePicker({
     }
   }, [open]);
 
+  const selectableSemanticTypes = useMemo(
+    () =>
+      filterSelectableSemanticTypes(
+        semanticTypes,
+        currentValue ? [currentValue] : undefined
+      ),
+    [semanticTypes, currentValue]
+  );
+
   const filteredSemanticTypes = useMemo(() => {
     const normalizedSearch = searchText.trim().toLowerCase();
     if (!normalizedSearch) {
-      return semanticTypes;
+      return selectableSemanticTypes;
     }
 
-    return semanticTypes.filter((semanticType) =>
+    return selectableSemanticTypes.filter((semanticType) =>
       [semanticType.id, semanticType.title, semanticType.description].some(
         (value) => value?.toLowerCase().includes(normalizedSearch)
       )
     );
-  }, [searchText, semanticTypes]);
+  }, [searchText, selectableSemanticTypes]);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         aria-label={t("common.edit")}
         data-testid={testId}
-        className="inline-flex size-5 items-center justify-center rounded-xs text-control transition-colors hover:bg-control-bg hover:text-main focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent [&_svg]:pointer-events-none"
+        className="relative inline-flex size-5 items-center justify-center rounded-xs text-control transition-colors hover:bg-control-bg hover:text-main focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent after:absolute after:-inset-2 after:content-[''] [&_svg]:pointer-events-none"
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
             event.stopPropagation();

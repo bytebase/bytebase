@@ -2836,6 +2836,13 @@
     }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "Full mask",
+      "hash-md5": "Hash (MD5)",
+      "hash-sha256": "Hash (SHA-256)",
+      "inner-outer-mask": "Inner/Outer mask",
+      "partial-mask": "Partial mask"
+    },
     "reason": {
       "algorithm": "Masking method",
       "classification": "Classification level",
@@ -4418,6 +4425,7 @@
     "sensitive-data": {
       "algorithms": {
         "error": {
+          "outer-margin-required": "Prefix length or suffix length must be greater than 0",
           "salt-required": "Salt is required",
           "slice-invalid-number": "Slice start or end is not a valid number",
           "slice-overlap": "The slice range cannot overlap",
@@ -4440,6 +4448,7 @@
           "suffix-length": "Suffix Length",
           "type": "Mask Type"
         },
+        "legacy": "Legacy",
         "md5-mask": {
           "salt": "Salt",
           "salt-label": "Salt is used to generate a hash from the original value.",
@@ -4452,11 +4461,15 @@
           "slice-start": "Slice start",
           "substitution": "Substitution"
         },
+        "sha256-mask": {
+          "description": "Replaces values with their lowercase hex-encoded SHA-256 digest using a random per-query salt.",
+          "self": "Hash (SHA-256)"
+        },
         "table": {
           "masking-type": "Masking Type"
         }
       },
-      "apply-masking": "Apply masking",
+      "apply-masking": "Mark sensitive",
       "classification": {
         "empty-classification": "The \"classification\" field is empty",
         "guide-classification": "\"classification\" maps each category by ID. Leaf categories must reference a level number; parent categories omit the level.",
@@ -4467,43 +4480,60 @@
         "missing-classification": "Missing \"classification\" field",
         "missing-levels": "Missing \"levels\" field"
       },
-      "columns-to-mask": "Columns to mask",
+      "columns-to-mask": "Columns to mark",
       "global-rules": {
+        "algorithm": "Masking algorithm",
+        "change-algorithm": "Change algorithm",
         "condition": "Rule condition",
         "condition-order": "Condition order",
+        "configure-algorithm": "Configure algorithm",
         "create-rule": "Create rule",
+        "default-rules-banner": {
+          "action": "Add default rules",
+          "description": "No global masking rule currently matches resource.semantic_type. Add the 4 default rules to mask Email, Phone, Credit Card, and any other tagged columns.",
+          "title": "Default semantic type masking rules not configured"
+        },
         "delete-rule": "Delete rule",
         "delete-rule-tip": "Delete this rule?",
-        "description": "Use global rule to apply masking in batch, e.g. all columns named as \"email\" will be masked with the specific semantic type and apply the masking algorithm.",
+        "description": "Define workspace-wide masking rules that apply a masking algorithm directly to columns matching conditions such as column name, semantic type, or classification level.",
         "edit-rule": "Edit {{name}}",
         "edit-rule-tooltip": "Edit rule",
         "error": {
           "invalid-condition": "Condition is invalid",
-          "missing-semantic-type": "Semantic type is required",
+          "missing-algorithm": "Configure a masking algorithm.",
           "save-failed": "Couldn't save changes. Your draft is kept; try again."
         },
+        "legacy-migration-notice": "Saving this rule migrates it to the configured masking algorithm and clears the deprecated semantic type reference.",
+        "legacy-rule-badge": "Legacy semantic type rule",
         "move-down": "Move rule down",
         "move-up": "Move rule up",
         "name": "Rule name",
+        "no-algorithm": "No masking algorithm selected",
         "re-order": "Reorder",
         "rule-count": "Rules ({{count}})",
         "save-order": "Save order",
-        "save-rule": "Save rule",
-        "semantic-type": "Semantic type"
+        "save-rule": "Save rule"
       },
       "grant-access": "Grant Access",
       "mark-sensitive-data": "Mark sensitive data",
-      "mark-sensitive-data-description": "Choose columns whose values should be hidden in query results.",
+      "mark-sensitive-data-description": "Choose columns to tag with a semantic type so masking rules and governance policies can match them.",
       "never-expires": "Never expires",
       "remove-sensitive-column-tips": "Expose this column?",
-      "semantic-type-description": "Semantic types group columns representing the same kind of data so Bytebase can apply consistent masking.",
+      "semantic-type-description": "Semantic types categorize columns representing the same kind of data so Global Masking Rules can match them consistently.",
       "semantic-types": {
+        "built-in": "Built-in",
+        "edit-fallback-algorithm": "Edit fallback algorithm",
         "error": {
+          "icon-too-large": "Icon file must be 2 MiB or smaller.",
           "no-changes-to-save": "No changes to save",
+          "save-failed": "Couldn't save changes. Your draft is kept; try again.",
           "title-required": "Title is required"
         },
-        "label": "Columns having the same semantic type will use the same masking algorithms.",
+        "label": "Semantic types tag columns by data category (such as email or phone) for classification and for matching in Global Masking Rules.",
+        "legacy-fallback-algorithm": "Legacy fallback algorithm",
+        "managed-by-rules": "Managed by Global Masking Rules",
         "masking-effect": "Masking effect: {{effect}}",
+        "remove-fallback-algorithm": "Remove fallback algorithm",
         "select": "Select semantic type",
         "self": "Semantic Types",
         "table": {

@@ -1,4 +1,8 @@
 import type { Expr as CELExpr } from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
+import {
+  CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
+  CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE,
+} from "@/utils/cel-attributes";
 import type {
   CollectionExpr,
   CollectionOperator,
@@ -12,6 +16,7 @@ import type {
   ListMembershipOperator,
   LogicalOperator,
   Operator,
+  PresenceExpr,
   RawStringExpr,
   SimpleExpr,
   StringExpr,
@@ -22,6 +27,7 @@ import {
   ExprType,
   isBooleanFactor,
   isCollectionOperator,
+  isCompareExpr,
   isCompareOperator,
   isConditionGroupExpr,
   isEqualityOperator,
@@ -34,6 +40,52 @@ import {
   isTimestampFactor,
 } from "../types";
 import stringifyExpr from "./stringify";
+
+export interface ResolveCELExprOptions {
+  /**
+   * Collapse `resource.classification_level > 0 && resource.classification_level <= K`
+   * (or `< K`) back to the single `< K` / `<= K` condition row for MaskingRulePolicy.
+   */
+  collapseClassificationUpperBoundGuard?: boolean;
+}
+
+const isPositiveClassificationGuard = (expr: SimpleExpr): boolean =>
+  isCompareExpr(expr) &&
+  expr.args[0] === CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL &&
+  expr.operator === "_>_" &&
+  expr.args[1] === 0;
+
+const isUpperBoundClassificationCompare = (expr: SimpleExpr): boolean =>
+  isCompareExpr(expr) &&
+  expr.args[0] === CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL &&
+  (expr.operator === "_<_" || expr.operator === "_<=_");
+
+const collapseClassificationGuards = (expr: SimpleExpr): SimpleExpr => {
+  if (!isConditionGroupExpr(expr)) {
+    return expr;
+  }
+  const collapsedArgs = expr.args.map(collapseClassificationGuards);
+  if (
+    expr.operator === "_&&_" &&
+    collapsedArgs.some(isUpperBoundClassificationCompare) &&
+    collapsedArgs.some(isPositiveClassificationGuard)
+  ) {
+    const filtered = collapsedArgs.filter(
+      (arg) => !isPositiveClassificationGuard(arg)
+    );
+    if (filtered.length === 1) {
+      return filtered[0];
+    }
+    return {
+      ...expr,
+      args: filtered,
+    };
+  }
+  return {
+    ...expr,
+    args: collapsedArgs,
+  };
+};
 
 // Helper functions to extract constant values from proto-es oneof patterns
 const getConstantInt64Value = (expr: CELExpr): number => {
@@ -87,7 +139,10 @@ export const wrapAsGroup = (
 };
 
 // Convert common expr to simple expr
-export const resolveCELExpr = (expr: CELExpr): SimpleExpr => {
+export const resolveCELExpr = (
+  expr: CELExpr,
+  options?: ResolveCELExprOptions
+): SimpleExpr => {
   const dfs = (expr: CELExpr): SimpleExpr => {
     if (expr.exprKind?.case !== "callExpr") {
       // If no callExpr, we treat it as a raw string.
@@ -157,7 +212,10 @@ export const resolveCELExpr = (expr: CELExpr): SimpleExpr => {
       return resolveRawStringExpr(expr);
     }
   };
-  return dfs(expr);
+  const resolved = dfs(expr);
+  return options?.collapseClassificationUpperBoundGuard
+    ? collapseClassificationGuards(resolved)
+    : resolved;
 };
 
 const isStringConstantExpr = (expr: CELExpr): boolean => {
@@ -184,7 +242,7 @@ const isListMembershipCall = (expr: CELExpr): boolean => {
   }
 };
 
-const resolveEqualityExpr = (expr: CELExpr): EqualityExpr => {
+const resolveEqualityExpr = (expr: CELExpr): EqualityExpr | PresenceExpr => {
   const callExpr =
     expr.exprKind?.case === "callExpr" ? expr.exprKind.value : null;
   if (!callExpr)
@@ -207,10 +265,22 @@ const resolveEqualityExpr = (expr: CELExpr): EqualityExpr => {
     };
   }
   if (isStringFactor(factor)) {
+    const value = getConstantStringValue(valueExpr);
+    if (
+      factor === CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE &&
+      operator === "_!=_" &&
+      value === ""
+    ) {
+      return {
+        type: ExprType.Condition,
+        operator: "@is_set",
+        args: [factor],
+      };
+    }
     return {
       type: ExprType.Condition,
       operator,
-      args: [factor, getConstantStringValue(valueExpr)],
+      args: [factor, value],
     };
   }
   throw new Error(`cannot resolve expr ${JSON.stringify(expr)}`);

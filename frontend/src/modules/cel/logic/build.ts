@@ -12,6 +12,7 @@ import {
   ExprSchema,
 } from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
 import { BatchParseRequestSchema } from "@/types/proto-es/v1/cel_service_pb";
+import { CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL } from "@/utils/cel-attributes";
 import type { ConditionExpr, ConditionGroupExpr, SimpleExpr } from "../types";
 import {
   ExprType,
@@ -21,9 +22,26 @@ import {
   isConditionGroupExpr,
   isEqualityExpr,
   isListMembershipExpr,
+  isPresenceExpr,
   isRawStringExpr,
   isStringExpr,
 } from "../types";
+
+export interface BuildCELExprOptions {
+  /**
+   * For MaskingRulePolicy, guard `< K` and `<= K` on
+   * `resource.classification_level` with `resource.classification_level > 0`
+   * so unclassified columns (level 0) are not matched.
+   */
+  guardClassificationUpperBound?: boolean;
+}
+
+const isPositiveClassificationGuard = (expr: SimpleExpr): boolean =>
+  isCompareExpr(expr) &&
+  expr.args[0] === CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL &&
+  typeof expr.args[1] === "number" &&
+  ((expr.operator === "_>_" && expr.args[1] >= 0) ||
+    (expr.operator === "_>=_" && expr.args[1] >= 1));
 
 const seq = {
   id: 1,
@@ -35,11 +53,26 @@ const seq = {
 // Build CEL expr according to simple expr
 export const buildCELExpr = async (
   expr: SimpleExpr,
-  parse?: (expressions: string[]) => Promise<CELExpr[]>
+  parseOrOptions?:
+    | ((expressions: string[]) => Promise<CELExpr[]>)
+    | BuildCELExprOptions
 ): Promise<CELExpr | undefined> => {
-  const convert = async (expr: SimpleExpr): Promise<CELExpr | undefined> => {
-    if (isConditionGroupExpr(expr)) return convertGroup(expr);
-    if (isConditionExpr(expr)) return convertCondition(expr);
+  const parse =
+    typeof parseOrOptions === "function" ? parseOrOptions : undefined;
+  const options =
+    typeof parseOrOptions === "function" ? undefined : parseOrOptions;
+  const guardUpperBound = options?.guardClassificationUpperBound === true;
+
+  const convert = async (
+    expr: SimpleExpr,
+    hasPositiveClassificationGuard = false
+  ): Promise<CELExpr | undefined> => {
+    if (isConditionGroupExpr(expr)) {
+      return convertGroup(expr, hasPositiveClassificationGuard);
+    }
+    if (isConditionExpr(expr)) {
+      return convertCondition(expr, hasPositiveClassificationGuard);
+    }
     if (isRawStringExpr(expr)) {
       if (!expr.content) {
         return undefined;
@@ -55,7 +88,14 @@ export const buildCELExpr = async (
     }
     throw new Error(`unexpected type "${String(expr)}"`);
   };
-  const convertCondition = (condition: ConditionExpr): CELExpr => {
+  const convertCondition = (
+    condition: ConditionExpr,
+    hasPositiveClassificationGuard: boolean
+  ): CELExpr => {
+    if (isPresenceExpr(condition)) {
+      const [factor] = condition.args;
+      return wrapCallExpr("_!=_", [wrapIdentExpr(factor), wrapConstExpr("")]);
+    }
     if (isEqualityExpr(condition)) {
       const { operator, args } = condition;
       const [factor, value] = args;
@@ -67,10 +107,23 @@ export const buildCELExpr = async (
     if (isCompareExpr(condition)) {
       const { operator, args } = condition;
       const [factor, value] = args;
-      return wrapCallExpr(operator, [
+      const compareCall = wrapCallExpr(operator, [
         wrapIdentExpr(factor),
         wrapConstExpr(value),
       ]);
+      if (
+        guardUpperBound &&
+        !hasPositiveClassificationGuard &&
+        factor === CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL &&
+        (operator === "_<_" || operator === "_<=_") &&
+        typeof value === "number"
+      ) {
+        return wrapCallExpr("_&&_", [
+          wrapCallExpr("_>_", [wrapIdentExpr(factor), wrapConstExpr(0)]),
+          compareCall,
+        ]);
+      }
+      return compareCall;
     }
     if (isListMembershipExpr(condition)) {
       const { operator, args } = condition;
@@ -118,26 +171,34 @@ export const buildCELExpr = async (
     throw new Error(`unsupported condition '${JSON.stringify(condition)}'`);
   };
   const convertGroup = async (
-    group: ConditionGroupExpr
+    group: ConditionGroupExpr,
+    inheritedPositiveGuard: boolean
   ): Promise<CELExpr | undefined> => {
     const { operator, args } = group;
     if (args.length === 0) {
       return undefined;
     }
+    const nextPositiveGuard =
+      operator === "_&&_"
+        ? inheritedPositiveGuard || args.some(isPositiveClassificationGuard)
+        : false;
     if (args.length === 1) {
       // A dangled Logical Group should be extracted as single condition
-      return await convert(args[0]);
+      return await convert(args[0], nextPositiveGuard);
     }
     const [left, ...rest] = args;
     return wrapCallExpr(
       operator,
       [
-        await convert(left),
-        await convertGroup({
-          type: ExprType.ConditionGroup,
-          operator,
-          args: rest,
-        }),
+        await convert(left, nextPositiveGuard),
+        await convertGroup(
+          {
+            type: ExprType.ConditionGroup,
+            operator,
+            args: rest,
+          },
+          nextPositiveGuard
+        ),
       ].filter(Boolean) as CELExpr[]
     );
   };

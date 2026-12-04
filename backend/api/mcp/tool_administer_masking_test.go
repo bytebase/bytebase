@@ -130,7 +130,33 @@ func signedMaskingState(t *testing.T, s *Server, stored []*v1pb.MaskingRulePolic
 }
 
 func maskingRule(id, title, condition, semanticType string) *v1pb.MaskingRulePolicy_MaskingRule {
-	return &v1pb.MaskingRulePolicy_MaskingRule{Id: id, Condition: &expr.Expr{Expression: condition, Title: title}, SemanticType: semanticType} //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+	return &v1pb.MaskingRulePolicy_MaskingRule{Id: id, Condition: &expr.Expr{Expression: condition, Title: title}, SemanticType: semanticType} //nolint:staticcheck // tests legacy semantic_type rules
+}
+
+func algMaskingRule(id, title, condition string, algorithm *v1pb.Algorithm) *v1pb.MaskingRulePolicy_MaskingRule {
+	return &v1pb.MaskingRulePolicy_MaskingRule{Id: id, Condition: &expr.Expr{Expression: condition, Title: title}, Algorithm: algorithm}
+}
+
+func fullMaskAlg(sub string) *v1pb.Algorithm {
+	return &v1pb.Algorithm{Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{Substitution: sub}}}
+}
+
+func rangeMaskAlg(slices ...*v1pb.Algorithm_RangeMask_Slice) *v1pb.Algorithm {
+	return &v1pb.Algorithm{Mask: &v1pb.Algorithm_RangeMask_{RangeMask: &v1pb.Algorithm_RangeMask{Slices: slices}}}
+}
+
+func innerOuterAlg(maskType v1pb.Algorithm_InnerOuterMask_MaskType, prefixLen, suffixLen int32, sub string) *v1pb.Algorithm {
+	return &v1pb.Algorithm{Mask: &v1pb.Algorithm_InnerOuterMask_{InnerOuterMask: &v1pb.Algorithm_InnerOuterMask{
+		Type: maskType, PrefixLen: prefixLen, SuffixLen: suffixLen, Substitution: sub,
+	}}}
+}
+
+func sha256Alg() *v1pb.Algorithm {
+	return &v1pb.Algorithm{Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}}}
+}
+
+func md5Alg(salt string) *v1pb.Algorithm {
+	return &v1pb.Algorithm{Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{Salt: salt}}}
 }
 
 func maskingRequest(allowMissing bool, rules ...*v1pb.MaskingRulePolicy_MaskingRule) *v1pb.UpdatePolicyRequest {
@@ -163,7 +189,7 @@ func TestAdministerMaskingRulesAsksForTheJourneyRuleOnAWorkspaceWithNone(t *test
 	mock := &maskingMock{}
 	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 	_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
-	body := maskingBody(t, maskingRequest(true, maskingRule("7d3c1a52-1f6e-4a5b-9d0e-2b8f4c6a1e09", "Personal data in prod", journeyCondition, "bb.default")))
+	body := maskingBody(t, maskingRequest(true, algMaskingRule("7d3c1a52-1f6e-4a5b-9d0e-2b8f4c6a1e09", "Personal data in prod", journeyCondition, fullMaskAlg(""))))
 
 	res := callAdminister(t, session, maskingParams(body))
 	require.False(t, res.IsError, resultText(t, res))
@@ -197,51 +223,194 @@ func TestAdministerMaskingRulesAsksForTheJourneyRuleOnAWorkspaceWithNone(t *test
 		"link":"https://bb.example.com/global-masking"}`, string(output))
 }
 
+func TestAdministerMaskingRulesAuthorsAllV11AlgorithmsAndScopes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rule        *v1pb.MaskingRulePolicy_MaskingRule
+		wantPhrase  string
+		wantScope   string
+		wantUnmasks bool
+	}{
+		"full mask default": {
+			rule:        algMaskingRule("r1", "All tagged", `resource.semantic_type != ""`, fullMaskAlg("")),
+			wantPhrase:  `Full mask`,
+			wantScope:   `semantic type is set`,
+			wantUnmasks: false,
+		},
+		"full mask custom substitution": {
+			rule:        algMaskingRule("r1", "SSN", `resource.semantic_type == "bb.ssn"`, fullMaskAlg("REDACTED")),
+			wantPhrase:  `Full mask ("REDACTED")`,
+			wantScope:   `semantic type "bb.ssn"`,
+			wantUnmasks: false,
+		},
+		"range mask with negative end": {
+			rule:        algMaskingRule("r1", "Card", `resource.semantic_type == "bb.credit_card"`, rangeMaskAlg(&v1pb.Algorithm_RangeMask_Slice{Start: 0, End: -4, Substitution: "*"})),
+			wantPhrase:  `Partial mask ([0:-4]="*")`,
+			wantScope:   `semantic type "bb.credit_card"`,
+			wantUnmasks: true,
+		},
+		"inner outer mask INNER": {
+			rule:        algMaskingRule("r1", "Email", `resource.semantic_type == "bb.email"`, innerOuterAlg(v1pb.Algorithm_InnerOuterMask_INNER, 2, 4, "*")),
+			wantPhrase:  `Inner mask (prefix 2, suffix 4, "*")`,
+			wantScope:   `semantic type "bb.email"`,
+			wantUnmasks: true,
+		},
+		"inner outer mask OUTER": {
+			rule:        algMaskingRule("r1", "Schema PII", `resource.schema_name == "pii" && resource.classification_level > 0 && resource.classification_level <= 2`, innerOuterAlg(v1pb.Algorithm_InnerOuterMask_OUTER, 1, 2, "#")),
+			wantPhrase:  `Outer mask (prefix 1, suffix 2, "#")`,
+			wantScope:   `any db, schema "pii", classification level > 0 and <= 2`,
+			wantUnmasks: true,
+		},
+		"sha256 hash": {
+			rule:        algMaskingRule("r1", "Phone", `resource.semantic_type == "bb.phone"`, sha256Alg()),
+			wantPhrase:  `Hash (SHA-256)`,
+			wantScope:   `semantic type "bb.phone"`,
+			wantUnmasks: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &maskingMock{}
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
+			body := maskingBody(t, maskingRequest(true, tc.rule))
+
+			res := callAdminister(t, session, maskingParams(body))
+			require.False(t, res.IsError, resultText(t, res))
+			asked := user.lastParams(t)
+			fullText := unwrapMessage(asked.Message + "\n" + choiceDescription(t, asked))
+			require.Contains(t, fullText, tc.wantPhrase)
+			require.Contains(t, fullText, tc.wantScope)
+			if tc.wantUnmasks {
+				require.Contains(t, asked.Message, maskingRulesEffect)
+			} else {
+				require.NotContains(t, asked.Message, maskingRulesEffect)
+			}
+			require.Len(t, mock.calls(), 1)
+			require.Equal(t, body, mock.calls()[0].body)
+		})
+	}
+}
+
+func TestAdministerMaskingRulesPreservesUntouchedLegacyRulesAndSupportsMigration(t *testing.T) {
+	legacyDefault := maskingRule("r-legacy-1", "Legacy default", `resource.environment_id == "prod"`, "bb.default")
+	legacyCustom := maskingRule("r-legacy-2", "Legacy email", `resource.column_name == "email"`, "email")
+	legacyMD5 := algMaskingRule("r-legacy-md5", "Legacy MD5", `resource.column_name == "token"`, md5Alg("keep-secret-salt"))
+	legacyUnguarded := maskingRule("r-legacy-level", "Legacy level", `resource.classification_level <= 2`, "bb.default-partial")
+
+	t.Run("untouched legacy rules are preserved verbatim alongside a new algorithm rule", func(t *testing.T) {
+		mock := &maskingMock{
+			types: []*v1pb.SemanticTypeSetting_SemanticType{semanticType("email", "Email", md5Alg(""))},
+		}
+		mock.setStored(legacyDefault, legacyCustom, legacyMD5, legacyUnguarded)
+		user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+		_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
+
+		newRule := algMaskingRule("r-new", "Mask Phone", `resource.semantic_type == "bb.phone"`, sha256Alg())
+		body := maskingBody(t, maskingRequest(false,
+			proto.CloneOf(legacyDefault),
+			proto.CloneOf(legacyCustom),
+			proto.CloneOf(legacyMD5),
+			proto.CloneOf(legacyUnguarded),
+			newRule,
+		))
+		res := callAdminister(t, session, maskingParams(body))
+		require.False(t, res.IsError, resultText(t, res))
+		asked := user.lastParams(t)
+		require.NotContains(t, asked.Message+choiceDescription(t, asked), "keep-secret-salt", "MD5 salt must never appear on the form")
+		require.Contains(t, unwrapMessage(asked.Message), `Add rule 5 "Mask Phone", Hash (SHA-256): semantic type "bb.phone"`)
+		require.Len(t, mock.calls(), 1)
+		require.Equal(t, body, mock.calls()[0].body)
+	})
+
+	t.Run("migrating a legacy semanticType rule to an explicit algorithm", func(t *testing.T) {
+		mock := &maskingMock{}
+		mock.setStored(legacyDefault, legacyUnguarded)
+		user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+		_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
+
+		migrated := algMaskingRule("r-legacy-1", "Legacy default", `resource.environment_id == "prod"`, fullMaskAlg(""))
+		body := maskingBody(t, maskingRequest(false, migrated, proto.CloneOf(legacyUnguarded)))
+		res := callAdminister(t, session, maskingParams(body))
+		require.False(t, res.IsError, resultText(t, res))
+		asked := user.lastParams(t)
+		require.Contains(t, unwrapMessage(asked.Message), `Change mask, legacy "bb.default" (Full mask) to Full mask: env "prod", every column`)
+		require.NotContains(t, asked.Message, maskingRulesEffect, "migrating to a full mask cannot unmask data")
+		require.Len(t, mock.calls(), 1)
+		require.Equal(t, body, mock.calls()[0].body)
+	})
+}
+
 // An added rule can take a column from a later rule or from the column's own
-// type, so any type but a full mask can unmask data.
-func TestAdministerMaskingRulesStatesWhatEachTypeDoes(t *testing.T) {
-	fullMask := &v1pb.Algorithm{Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{Substitution: "*"}}}
-	md5 := &v1pb.Algorithm{Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{}}}
-	noSlice := &v1pb.Algorithm{Mask: &v1pb.Algorithm_RangeMask_{RangeMask: &v1pb.Algorithm_RangeMask{}}}
-	// With no margins, strings stay as they are, and NULL and booleans are
-	// replaced.
-	noMargin := &v1pb.Algorithm{Mask: &v1pb.Algorithm_InnerOuterMask_{InnerOuterMask: &v1pb.Algorithm_InnerOuterMask{
-		Type: v1pb.Algorithm_InnerOuterMask_OUTER, Substitution: "*"}}}
+// mask, so any mask but a full mask can unmask data. Stored legacy semantic
+// types are also described accurately when removed or kept.
+func TestAdministerMaskingRulesStatesWhatEachMaskDoes(t *testing.T) {
+	fullMask := fullMaskAlg("*")
+	md5 := md5Alg("")
+	noSlice := rangeMaskAlg()
+	noMargin := innerOuterAlg(v1pb.Algorithm_InnerOuterMask_OUTER, 0, 0, "*")
+	outerMask := innerOuterAlg(v1pb.Algorithm_InnerOuterMask_OUTER, 1, 0, "*")
 	types, err := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{
 		semanticType("email", "Email", md5),
 		semanticType("plain", "Plain", nil),
 		semanticType("empty-range", "Empty range", noSlice),
-		semanticType("outer", "Outer", noMargin),
+		semanticType("outer-noop", "Outer noop", noMargin),
+		semanticType("outer", "Outer", outerMask),
 		semanticType("redacted", "Redacted", fullMask),
 		// A stored copy of a built-in type is ignored, as masking ignores it.
 		semanticType("bb.default", "Stored default", nil),
 	})
 	require.NoError(t, err)
-	for id, want := range map[string]struct {
+
+	// New algorithm rules: FullMask has effect=false; partial/inner-outer/hash have effect=true.
+	for name, tc := range map[string]struct {
+		alg     *v1pb.Algorithm
 		phrase  string
 		unmasks bool
 	}{
-		"bb.default":         {"Full mask", false},
-		"redacted":           {`"Redacted" (Full mask)`, false},
-		"bb.default-partial": {"Partial mask", true},
-		"email":              {`"Email" (Hash (MD5))`, true},
-		"plain":              {`"Plain" (masks nothing)`, true},
-		"empty-range":        {`"Empty range" (masks nothing)`, true},
-		"outer":              {`"Outer" (Inner/Outer mask)`, true},
-		"bb.typo":            {`"bb.typo" (no such type, masks nothing)`, true},
-		"":                   {"no type (each column's own type)", true},
+		"full default": {fullMaskAlg(""), `Full mask`, false},
+		"full custom":  {fullMaskAlg("#"), `Full mask ("#")`, false},
+		"range single": {rangeMaskAlg(&v1pb.Algorithm_RangeMask_Slice{Start: 0, End: 4, Substitution: "*"}), `Partial mask ([0:4]="*")`, true},
+		"inner":        {innerOuterAlg(v1pb.Algorithm_InnerOuterMask_INNER, 2, 4, "*"), `Inner mask (prefix 2, suffix 4, "*")`, true},
+		"outer":        {innerOuterAlg(v1pb.Algorithm_InnerOuterMask_OUTER, 1, 1, "#"), `Outer mask (prefix 1, suffix 1, "#")`, true},
+		"sha256":       {sha256Alg(), `Hash (SHA-256)`, true},
 	} {
-		diff, err := diffMaskingRules(nil, []*v1pb.MaskingRulePolicy_MaskingRule{maskingRule("r1", "", `resource.environment_id == "prod"`, id)}, types, "")
+		diff, err := diffMaskingRules(nil, []*v1pb.MaskingRulePolicy_MaskingRule{algMaskingRule("r1", "", `resource.environment_id == "prod"`, tc.alg)}, types, "")
+		require.NoError(t, err, name)
+		require.Equal(t, []formChange{{"Add rule 1, " + tc.phrase + ": env \"prod\", every column", tc.unmasks}}, diff.changes, name)
+	}
+
+	// Stored legacy semantic types (and built-in entity types with no algorithm)
+	// state what each type does when removed or kept.
+	for id, want := range map[string]struct {
+		phrase          string
+		masksEveryValue bool
+	}{
+		"bb.default":         {"Full mask", true},
+		"redacted":           {`"Redacted" (Full mask)`, true},
+		"bb.default-partial": {"Partial mask", false},
+		"email":              {`"Email" (Hash (MD5))`, false},
+		"plain":              {`"Plain" (masks nothing)`, false},
+		"empty-range":        {`"Empty range" (masks nothing)`, false},
+		"outer-noop":         {`"Outer noop" (masks nothing)`, false},
+		"outer":              {`"Outer" (Inner/Outer mask)`, false},
+		"bb.email":           {`"Email" (masks nothing)`, false},
+		"bb.typo":            {`"bb.typo" (no such type, masks nothing)`, false},
+		"":                   {"no type (each column's own type)", false},
+	} {
+		rule := maskingRule("r1", "", `resource.environment_id == "prod"`, id)
+		diff, err := diffMaskingRules([]*v1pb.MaskingRulePolicy_MaskingRule{rule}, nil, types, "")
 		require.NoError(t, err, id)
-		require.Equal(t, []formChange{{"Add rule 1, " + want.phrase + ": env \"prod\", every column", want.unmasks}}, diff.changes, id)
+		require.Equal(t, []formChange{{"Remove, " + want.phrase + ": env \"prod\", every column", true}}, diff.changes, id)
+		require.Equal(t, want.masksEveryValue, diff.masksEveryValue(rule), id)
 	}
 }
 
 func TestAdministerMaskingRulesStatesEachKindOfChange(t *testing.T) {
 	types, err := semanticTypesFromSetting(nil)
 	require.NoError(t, err)
-	prod := maskingRule("r1", "Prod", `resource.environment_id == "prod"`, "bb.default")
-	test := maskingRule("r2", "Test", `resource.environment_id == "test"`, "bb.default-partial")
+	partialAlg := rangeMaskAlg(&v1pb.Algorithm_RangeMask_Slice{Start: 0, End: 4, Substitution: "*"})
+	prod := algMaskingRule("r1", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))
+	test := algMaskingRule("r2", "Test", `resource.environment_id == "test"`, partialAlg)
+	legacyProd := maskingRule("r1", "Prod", `resource.environment_id == "prod"`, "bb.default")
 	with := func(rule *v1pb.MaskingRulePolicy_MaskingRule, change func(*v1pb.MaskingRulePolicy_MaskingRule)) *v1pb.MaskingRulePolicy_MaskingRule {
 		changed := proto.CloneOf(rule)
 		change(changed)
@@ -257,15 +426,21 @@ func TestAdministerMaskingRulesStatesEachKindOfChange(t *testing.T) {
 		"a full mask added before the kept rules": {stored: rules(test), requested: rules(prod, test),
 			want: []formChange{{"Add rule 1 \"Prod\", Full mask: env \"prod\", every column", false}}},
 		"a partial mask added after the kept rules": {stored: rules(prod), requested: rules(prod, test),
-			want: []formChange{{"Add rule 2 \"Test\", Partial mask: env \"test\", every column", true}}},
+			want: []formChange{{"Add rule 2 \"Test\", Partial mask ([0:4]=\"*\"): env \"test\", every column", true}}},
 		"moved": {stored: rules(prod, test), requested: rules(test, prod),
-			want: []formChange{{"Move to rule 2, Full mask, now behind \"Test\" (Partial mask): env \"prod\", every column", true}}},
+			want: []formChange{{"Move to rule 2, Full mask, now behind \"Test\" (Partial mask ([0:4]=\"*\")): env \"prod\", every column", true}}},
 		"given a partial mask": {stored: rules(prod),
-			requested: rules(with(prod, func(r *v1pb.MaskingRulePolicy_MaskingRule) { r.SemanticType = "bb.default-partial" })), //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
-			want:      []formChange{{"Change type, Full mask to Partial mask: env \"prod\", every column", true}}},
+			requested: rules(with(prod, func(r *v1pb.MaskingRulePolicy_MaskingRule) { r.Algorithm = proto.CloneOf(partialAlg) })),
+			want:      []formChange{{"Change mask, Full mask to Partial mask ([0:4]=\"*\"): env \"prod\", every column", true}}},
 		"given a full mask": {stored: rules(test),
-			requested: rules(with(test, func(r *v1pb.MaskingRulePolicy_MaskingRule) { r.SemanticType = "bb.default" })), //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
-			want:      []formChange{{"Change type, Partial mask to Full mask: env \"test\", every column", false}}},
+			requested: rules(with(test, func(r *v1pb.MaskingRulePolicy_MaskingRule) { r.Algorithm = fullMaskAlg("") })),
+			want:      []formChange{{"Change mask, Partial mask ([0:4]=\"*\") to Full mask: env \"test\", every column", false}}},
+		"legacy migrated to full mask": {stored: rules(legacyProd),
+			requested: rules(algMaskingRule("r1", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))),
+			want:      []formChange{{"Change mask, legacy \"bb.default\" (Full mask) to Full mask: env \"prod\", every column", false}}},
+		"legacy migrated to sha256": {stored: rules(legacyProd),
+			requested: rules(algMaskingRule("r1", "Prod", `resource.environment_id == "prod"`, sha256Alg())),
+			want:      []formChange{{"Change mask, legacy \"bb.default\" (Full mask) to Hash (SHA-256): env \"prod\", every column", true}}},
 		"renamed": {stored: rules(prod),
 			requested: rules(with(prod, func(r *v1pb.MaskingRulePolicy_MaskingRule) { r.Condition.Title = "Production" })),
 			want:      []formChange{{"Rename to \"Production\": env \"prod\", every column", false}}},
@@ -277,12 +452,12 @@ func TestAdministerMaskingRulesStatesEachKindOfChange(t *testing.T) {
 			want:      []formChange{{"Rename to untitled: env \"prod\", every column", false}}},
 		"given a full mask, moved and renamed": {stored: rules(test, prod),
 			requested: rules(prod, with(test, func(r *v1pb.MaskingRulePolicy_MaskingRule) {
-				r.SemanticType = "bb.default" //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+				r.Algorithm = fullMaskAlg("")
 				r.Condition.Title = "Testing"
 			})),
-			want: []formChange{{"Change type, Partial mask to Full mask; move to rule 2, now behind 1 rule with the same type; rename to \"Testing\": env \"test\", every column", true}}},
+			want: []formChange{{"Change mask, Partial mask ([0:4]=\"*\") to Full mask; move to rule 2, now behind 1 rule with the same mask; rename to \"Testing\": env \"test\", every column", true}}},
 		"condition changed": {stored: rules(prod),
-			requested: rules(maskingRule("r3", "Prod", `resource.environment_id == "production"`, "bb.default")),
+			requested: rules(algMaskingRule("r3", "Prod", `resource.environment_id == "production"`, fullMaskAlg(""))),
 			want: []formChange{
 				{"Remove, Full mask: env \"prod\", every column", true},
 				{"Add rule 1 \"Prod\", Full mask: env \"production\", every column", false},
@@ -311,7 +486,7 @@ func TestAdministerMaskingRulesSaysAChangeCanUnmaskData(t *testing.T) {
 		"Remove, Full mask: env \"prod\", every column",
 		maskingRulesUnmask,
 	}, "\n"), user.lastParams(t).Message)
-	require.Equal(t, "No masking rule is left, so each column keeps its own semantic type.", choiceDescription(t, user.lastParams(t)))
+	require.Equal(t, "No masking rule is left, so each column keeps its own mask.", choiceDescription(t, user.lastParams(t)))
 	require.Empty(t, mock.calls())
 }
 
@@ -325,9 +500,9 @@ func TestAdministerMaskingRulesLeavesTheFixedSentenceToAFullDescription(t *testi
 	_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
 
 	res := callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(false, proto.CloneOf(kept),
-		maskingRule("r2", "B", `resource.environment_id == "b"`, "bb.default"),
-		maskingRule("r3", "C", `resource.environment_id == "c"`, "bb.default"),
-		maskingRule("r4", "D", `resource.environment_id == "d"`, "bb.default")))))
+		algMaskingRule("r2", "B", `resource.environment_id == "b"`, fullMaskAlg("")),
+		algMaskingRule("r3", "C", `resource.environment_id == "c"`, fullMaskAlg("")),
+		algMaskingRule("r4", "D", `resource.environment_id == "d"`, fullMaskAlg(""))))))
 	require.Contains(t, resultText(t, res), "Not changed: the user declined")
 	require.Equal(t, strings.Join([]string{
 		`Change the masking rules, as alice@example.com?`,
@@ -382,56 +557,93 @@ func TestAdministerMaskingRulesMoveTellsWhichMaskWinsPastTheListsCut(t *testing.
 	require.NotContains(t, description, "Salary")
 	require.Contains(t, full, `Move to rule 11, Full mask, now behind "Employee table" (Partial mask): any db, "employee"."salary"`)
 	partial, _ := asked("bb.default-partial")
-	require.Contains(t, partial, `Move to rule 11, Partial mask, now behind 1 rule with the same type: any db, "employee"."salary"`)
+	require.Contains(t, partial, `Move to rule 11, Partial mask, now behind 1 rule with the same mask: any db, "employee"."salary"`)
 }
 
 // The rule list under the choice is cut, so the line that adds a rule states
 // every field the request sets on it, wherever the rule lands in the list.
 func TestAdministerMaskingRulesAddedRuleLineStatesEveryFieldOfTheRule(t *testing.T) {
-	// Each field a request can set on a rule, and the words that state it.
-	stated := map[string]string{
-		// A rule's ID names it to the API, and no line of a form shows one.
-		"id":                   "Add rule ",
-		"condition.expression": `any db, "payroll"."amount"`,
-		"condition.title":      `"Payroll numbers", `,
-		"semantic_type":        "Partial mask",
+	// Every leaf field under maskingRulesPath is accounted for: either stated
+	// on an added rule's line for its algorithm variant, or refused on new rules
+	// (deprecated semantic_type and md5_mask).
+	covered := map[string]bool{
+		"id":                                       true,
+		"condition.expression":                     true,
+		"condition.title":                          true,
+		"semantic_type":                            true,
+		"algorithm.full_mask.substitution":         true,
+		"algorithm.range_mask.slices.start":        true,
+		"algorithm.range_mask.slices.end":          true,
+		"algorithm.range_mask.slices.substitution": true,
+		"algorithm.md5_mask.salt":                  true,
+		"algorithm.inner_outer_mask.prefix_len":    true,
+		"algorithm.inner_outer_mask.suffix_len":    true,
+		"algorithm.inner_outer_mask.type":          true,
+		"algorithm.inner_outer_mask.substitution":  true,
+		"algorithm.sha256_mask":                    true,
 	}
-	require.ElementsMatch(t, requestRuleFields(maskingRequestFields, maskingRulesPath), slices.Collect(maps.Keys(stated)))
+	require.ElementsMatch(t, requestRuleFields(maskingRequestFields, maskingRulesPath), slices.Collect(maps.Keys(covered)))
+
 	types, err := semanticTypesFromSetting(nil)
 	require.NoError(t, err)
-	added := maskingRule("r-new", "Payroll numbers", `resource.table_name == "payroll" && resource.column_name == "amount"`, "bb.default-partial")
 	alice := withUserEmail(context.Background(), "alice@example.com")
-	for _, kept := range []int{0, 2, 9, 40} {
-		var stored []*v1pb.MaskingRulePolicy_MaskingRule
-		for i := range kept {
-			stored = append(stored, maskingRule(fmt.Sprintf("r%d", i), fmt.Sprintf("Rule %d", i+1), fmt.Sprintf(`resource.column_name == "column_%02d"`, i), "bb.default"))
-		}
-		for _, place := range []int{0, len(stored)} {
-			diff, err := diffMaskingRules(stored, slices.Insert(slices.Clone(stored), place, added), types, "")
-			require.NoError(t, err)
-			require.Len(t, diff.changes, 1)
-			for field, words := range stated {
-				require.Contains(t, diff.changes[0].text, words, "%s, %d kept rules", field, kept)
+
+	for name, tc := range map[string]struct {
+		alg   *v1pb.Algorithm
+		words []string
+	}{
+		"fullMask": {
+			alg:   fullMaskAlg("###"),
+			words: []string{"Add rule ", `any db, "payroll"."amount"`, `"Payroll numbers", `, `Full mask ("###")`},
+		},
+		"rangeMask": {
+			alg:   rangeMaskAlg(&v1pb.Algorithm_RangeMask_Slice{Start: 1, End: 5, Substitution: "X"}),
+			words: []string{"Add rule ", `any db, "payroll"."amount"`, `"Payroll numbers", `, `Partial mask ([1:5]="X")`},
+		},
+		"innerOuterMask": {
+			alg:   innerOuterAlg(v1pb.Algorithm_InnerOuterMask_INNER, 2, 4, "*"),
+			words: []string{"Add rule ", `any db, "payroll"."amount"`, `"Payroll numbers", `, `Inner mask (prefix 2, suffix 4, "*")`},
+		},
+		"sha256Mask": {
+			alg:   sha256Alg(),
+			words: []string{"Add rule ", `any db, "payroll"."amount"`, `"Payroll numbers", `, `Hash (SHA-256)`},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			added := algMaskingRule("r-new", "Payroll numbers", `resource.table_name == "payroll" && resource.column_name == "amount"`, tc.alg)
+			for _, kept := range []int{0, 2, 9, 40} {
+				var stored []*v1pb.MaskingRulePolicy_MaskingRule
+				for i := range kept {
+					stored = append(stored, algMaskingRule(fmt.Sprintf("r%d", i), fmt.Sprintf("Rule %d", i+1), fmt.Sprintf(`resource.column_name == "column_%02d"`, i), fullMaskAlg("")))
+				}
+				for _, place := range []int{0, len(stored)} {
+					diff, err := diffMaskingRules(stored, slices.Insert(slices.Clone(stored), place, added), types, "")
+					require.NoError(t, err)
+					require.Len(t, diff.changes, 1)
+					for _, words := range tc.words {
+						require.Contains(t, diff.changes[0].text, words, "%s, %d kept rules", words, kept)
+					}
+					form, err := maskingRulesForm(alice, diff, "")
+					require.NoError(t, err)
+					require.Contains(t, unwrapMessage(form.message+"\n"+form.description), diff.changes[0].text, "%d kept rules", kept)
+				}
 			}
-			form, err := maskingRulesForm(alice, diff, "")
-			require.NoError(t, err)
-			require.Contains(t, unwrapMessage(form.message+"\n"+form.description), diff.changes[0].text, "%d kept rules", kept)
-		}
+		})
 	}
 
 	// A rule with no title says nothing of one.
-	diff, err := diffMaskingRules(nil, []*v1pb.MaskingRulePolicy_MaskingRule{maskingRule("r-new", "", `resource.column_name == "ssn"`, "bb.default")}, types, "")
+	diff, err := diffMaskingRules(nil, []*v1pb.MaskingRulePolicy_MaskingRule{algMaskingRule("r-new", "", `resource.column_name == "ssn"`, fullMaskAlg(""))}, types, "")
 	require.NoError(t, err)
 	require.Equal(t, []formChange{{text: `Add rule 1, Full mask: any db, any table, column "ssn"`}}, diff.changes)
 }
 
 // A masking move counts the rules it passes as an approval move does. A rule
-// of the moved rule's type changes no mask. Only a full mask hides every
+// of the moved rule's mask changes no mask. Only a full mask hides every
 // value, so a rule with none is counted apart: a hash, a partial mask, a type
 // that masks nothing, an unknown type and no type. A moved rule with none can
-// pass rules of its own type, which have none either. A side where it passes
-// one of them and a rule of another type with none counts the rules of other
-// types, and gives in brackets how many of those have none.
+// pass rules of its own mask, which have none either. A side where it passes
+// one of them and a rule of another mask with none counts the rules of other
+// masks, and gives in brackets how many of those have none.
 func TestMaskingMoveCountsTheRulesItPasses(t *testing.T) {
 	types, err := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{
 		semanticType("email", "Email", &v1pb.Algorithm{Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{}}}),
@@ -444,23 +656,23 @@ func TestMaskingMoveCountsTheRulesItPasses(t *testing.T) {
 		passed []string
 		want   string
 	}{
-		"rules of its type":                   {"bb.default", []string{"bb.default", "bb.default"}, "Full mask, now behind 2 rules with the same type"},
+		"rules of its mask":                   {"bb.default", []string{"bb.default", "bb.default"}, "Full mask, now behind 2 rules with the same mask"},
 		"a hash and a partial mask":           {"bb.default", []string{"email", "bb.default-partial"}, "Full mask, now behind 2 rules with no full mask"},
 		"a type that masks nothing":           {"bb.default", []string{"plain", "bb.default", "bb.default"}, "Full mask, now behind 3 rules, 1 of them with no full mask"},
 		"an unknown type and no type":         {"redacted", []string{"bb.typo", ""}, `"Redacted" (Full mask), now behind 2 rules with no full mask`},
-		"another full mask":                   {"bb.default", []string{"redacted", "redacted"}, "Full mask, now behind 2 rules with other types"},
-		"another full mask among its type":    {"bb.default", []string{"redacted", "bb.default"}, "Full mask, now behind 2 rules, 1 of them with other types"},
-		"every kind":                          {"bb.default", []string{"bb.default", "email", "", "redacted"}, "Full mask, now behind 4 rules, 2 with no full mask and 1 with other types"},
-		"two rules with no type, as its own":  {"", []string{"", ""}, "no type (each column's own type), now behind 2 rules with the same type"},
-		"a partial mask behind full masks":    {"bb.default-partial", []string{"bb.default", "redacted"}, "Partial mask, now behind 2 rules with other types"},
+		"another full mask":                   {"bb.default", []string{"redacted", "redacted"}, "Full mask, now behind 2 rules with other masks"},
+		"another full mask among its mask":    {"bb.default", []string{"redacted", "bb.default"}, "Full mask, now behind 2 rules, 1 of them with other masks"},
+		"every kind":                          {"bb.default", []string{"bb.default", "email", "", "redacted"}, "Full mask, now behind 4 rules, 2 with no full mask and 1 with other masks"},
+		"two rules with no type, as its own":  {"", []string{"", ""}, "no type (each column's own type), now behind 2 rules with the same mask"},
+		"a partial mask behind full masks":    {"bb.default-partial", []string{"bb.default", "redacted"}, "Partial mask, now behind 2 rules with other masks"},
 		"a partial mask behind another's":     {"bb.default-partial", []string{"email", "email"}, "Partial mask, now behind 2 rules with no full mask"},
-		"a partial mask behind partial masks": {"bb.default-partial", []string{"bb.default-partial", "bb.default-partial"}, "Partial mask, now behind 2 rules with the same type"},
-		"a partial mask, its type and a hash": {"bb.default-partial", []string{"bb.default-partial", "email"}, "Partial mask, now behind 2 rules, 1 with other types (no full mask)"},
-		"a partial mask behind every kind":    {"bb.default-partial", []string{"bb.default-partial", "email", "bb.default"}, "Partial mask, now behind 3 rules, 2 with other types (1 with no full mask)"},
-		"a hash, its type and three types":    {"email", []string{"email", "plain", "bb.typo", ""}, `"Email" (Hash (MD5)), now behind 4 rules, 3 with other types (no full mask)`},
-		"two hashes among every kind":         {"email", []string{"email", "email", "plain", "", "bb.typo", "bb.default"}, `"Email" (Hash (MD5)), now behind 6 rules, 4 with other types (3 with no full mask)`},
-		"a partial mask, none of its type":    {"bb.default-partial", []string{"email", "bb.default", "plain"}, "Partial mask, now behind 3 rules, 2 with no full mask and 1 with other types"},
-		"a partial mask, its type and a full": {"bb.default-partial", []string{"bb.default-partial", "bb.default"}, "Partial mask, now behind 2 rules, 1 of them with other types"},
+		"a partial mask behind partial masks": {"bb.default-partial", []string{"bb.default-partial", "bb.default-partial"}, "Partial mask, now behind 2 rules with the same mask"},
+		"a partial mask, its mask and a hash": {"bb.default-partial", []string{"bb.default-partial", "email"}, "Partial mask, now behind 2 rules, 1 with other masks (no full mask)"},
+		"a partial mask behind every kind":    {"bb.default-partial", []string{"bb.default-partial", "email", "bb.default"}, "Partial mask, now behind 3 rules, 2 with other masks (1 with no full mask)"},
+		"a hash, its mask and three types":    {"email", []string{"email", "plain", "bb.typo", ""}, `"Email" (Hash (MD5)), now behind 4 rules, 3 with other masks (no full mask)`},
+		"two hashes among every kind":         {"email", []string{"email", "email", "plain", "", "bb.typo", "bb.default"}, `"Email" (Hash (MD5)), now behind 6 rules, 4 with other masks (3 with no full mask)`},
+		"a partial mask, none of its mask":    {"bb.default-partial", []string{"email", "bb.default", "plain"}, "Partial mask, now behind 3 rules, 2 with no full mask and 1 with other masks"},
+		"a partial mask, its mask and a full": {"bb.default-partial", []string{"bb.default-partial", "bb.default"}, "Partial mask, now behind 2 rules, 1 of them with other masks"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			mover := maskingRule("r-mover", "Mover", `resource.column_name == "mover"`, tc.mover)
@@ -511,8 +723,9 @@ func TestMaskingFormTellsRulesThatReadAsOneScopeApart(t *testing.T) {
 		"removed": func(rules []*v1pb.MaskingRulePolicy_MaskingRule, i int) []*v1pb.MaskingRulePolicy_MaskingRule {
 			return slices.Delete(rules, i, i+1)
 		},
-		"given another type": func(rules []*v1pb.MaskingRulePolicy_MaskingRule, i int) []*v1pb.MaskingRulePolicy_MaskingRule {
-			rules[i].SemanticType = "bb.default-partial" //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+		"given another mask": func(rules []*v1pb.MaskingRulePolicy_MaskingRule, i int) []*v1pb.MaskingRulePolicy_MaskingRule {
+			rules[i].SemanticType = "" //nolint:staticcheck // exercises legacy rule migration
+			rules[i].Algorithm = sha256Alg()
 			return rules
 		},
 		"renamed": func(rules []*v1pb.MaskingRulePolicy_MaskingRule, i int) []*v1pb.MaskingRulePolicy_MaskingRule {
@@ -547,16 +760,16 @@ func TestMaskingFormTellsRulesThatReadAsOneScopeApart(t *testing.T) {
 	// A new rule that reads as a stored one is stated as typed, and so is the
 	// stored one, in its row of the list.
 	one := []*v1pb.MaskingRulePolicy_MaskingRule{maskingRule("r-first", "", first, "bb.default")}
-	diff, err = diffMaskingRules(one, append(slices.Clone(one), maskingRule("r-second", "", second, "bb.default-partial")), types, "")
+	diff, err = diffMaskingRules(one, append(slices.Clone(one), algMaskingRule("r-second", "", second, sha256Alg())), types, "")
 	require.NoError(t, err)
-	require.Equal(t, []formChange{{text: "Add rule 2, Partial mask: " + conditionText(second), effect: true}}, diff.changes)
+	require.Equal(t, []formChange{{text: "Add rule 2, Hash (SHA-256): " + conditionText(second), effect: true}}, diff.changes)
 	form, err := maskingRulesForm(alice, diff, "")
 	require.NoError(t, err)
 	require.Contains(t, unwrapMessage(form.description), "1. untitled (kept), Full mask: "+conditionText(first))
 }
 
 // Two stored types can have one title and one algorithm, with other settings.
-// A rule can be given either, so each is named with its ID too. A type no
+// A stored rule can hold either, so each is named with its ID too. A type no
 // other reads as is named as before.
 func TestMaskingFormNamesATypeByItsIDWhenAnotherReadsTheSame(t *testing.T) {
 	rangeMask := func(end int32) *v1pb.Algorithm {
@@ -583,22 +796,21 @@ func TestMaskingFormNamesATypeByItsIDWhenAnotherReadsTheSame(t *testing.T) {
 	require.Equal(t, `"Default" (Full mask)`, diff.typePhrase("mine"))
 	require.Equal(t, "Full mask", diff.typePhrase("bb.default"))
 
-	// The two requests give one rule to the two types that read the same.
-	stored := []*v1pb.MaskingRulePolicy_MaskingRule{maskingRule("r1", "Cards", `resource.column_name == "pan"`, "bb.default")}
+	// Removing either stored legacy rule names it with its distinguishing ID.
 	var lines []string
 	for _, id := range []string{"card-4", "card-12"} {
-		diff, err := diffMaskingRules(stored, []*v1pb.MaskingRulePolicy_MaskingRule{maskingRule("r1", "Cards", `resource.column_name == "pan"`, id)}, types, "")
+		diff, err := diffMaskingRules([]*v1pb.MaskingRulePolicy_MaskingRule{maskingRule("r1", "Cards", `resource.column_name == "pan"`, id)}, nil, types, "")
 		require.NoError(t, err)
 		require.Len(t, diff.changes, 1)
 		lines = append(lines, diff.changes[0].text)
 	}
-	require.Equal(t, `Change type, Full mask to `+card4+`: any db, any table, column "pan"`, lines[0])
-	require.Equal(t, `Change type, Full mask to `+card12+`: any db, any table, column "pan"`, lines[1])
+	require.Equal(t, `Remove, `+card4+`: any db, any table, column "pan"`, lines[0])
+	require.Equal(t, `Remove, `+card12+`: any db, any table, column "pan"`, lines[1])
 }
 
 // A move names the one rule it passes on a side when that rule has another
-// type and its label is within passedNameWidth: by its title, or by its place
-// when it has none, with its type.
+// mask and its label is within passedNameWidth: by its title, or by its place
+// when it has none, with its mask.
 func TestMaskingMoveNamesAPassedRuleWithinItsWidth(t *testing.T) {
 	types, err := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{
 		semanticType("contact", "Customer contact data", &v1pb.Algorithm{Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{}}}),
@@ -617,7 +829,7 @@ func TestMaskingMoveNamesAPassedRuleWithinItsWidth(t *testing.T) {
 		"a label of 48 columns":     {strings.Repeat("T", 31), "bb.default-partial", `now ahead of "` + strings.Repeat("T", 31) + `" (Partial mask)`},
 		"a label of 49 columns":     {strings.Repeat("T", 32), "bb.default-partial", "now ahead of 1 rule with no full mask"},
 		"a type that takes it past": {"Emails here", "contact", "now ahead of 1 rule with no full mask"},
-		"its own type, any length":  {strings.Repeat("T", 60), "bb.default", "now ahead of 1 rule with the same type"},
+		"its own mask, any length":  {strings.Repeat("T", 60), "bb.default", "now ahead of 1 rule with the same mask"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			mover := maskingRule("r-mover", "Mover", `resource.column_name == "mover"`, "bb.default")
@@ -630,16 +842,18 @@ func TestMaskingMoveNamesAPassedRuleWithinItsWidth(t *testing.T) {
 }
 
 func TestAdministerMaskingRulesRefusesBeforeAsking(t *testing.T) {
-	prod := maskingRule("r1", "Prod", `resource.environment_id == "prod"`, "bb.default")
+	prod := algMaskingRule("r1", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))
 	withPolicy := func(change func(*v1pb.UpdatePolicyRequest)) *v1pb.UpdatePolicyRequest {
 		request := maskingRequest(true, proto.CloneOf(prod))
 		change(request)
 		return request
 	}
-	described := maskingRule("r9", "Stored", `resource.environment_id == "test"`, "bb.default")
+	described := algMaskingRule("r9", "Stored", `resource.environment_id == "test"`, fullMaskAlg(""))
 	described.Condition.Description = "set through the API"
-	located := maskingRule("r9", "Stored", `resource.environment_id == "test"`, "bb.default")
+	located := algMaskingRule("r9", "Stored", `resource.environment_id == "test"`, fullMaskAlg(""))
 	located.Condition.Location = "set through the API"
+	bothSet := algMaskingRule("r1", "Both", `resource.environment_id == "prod"`, fullMaskAlg(""))
+	bothSet.SemanticType = "bb.default" //nolint:staticcheck // tests rejecting both algorithm and legacy semantic_type
 	for name, tc := range map[string]struct {
 		stored  []*v1pb.MaskingRulePolicy_MaskingRule
 		none    bool
@@ -668,24 +882,70 @@ func TestAdministerMaskingRulesRefusesBeforeAsking(t *testing.T) {
 			want: "policy.masking_rule_policy.rules.condition.location"},
 		"a stored condition location": {stored: []*v1pb.MaskingRulePolicy_MaskingRule{located}, request: maskingRequest(true, prod),
 			want: "a stored masking rule sets policy.masking_rule_policy.rules.condition.location"},
-		"no id": {request: maskingRequest(true, maskingRule("", "Prod", `resource.environment_id == "prod"`, "bb.default")),
+		"no id": {request: maskingRequest(true, algMaskingRule("", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))),
 			want: "rule 1 has no id"},
-		"an id twice": {request: maskingRequest(true, prod, maskingRule("r1", "Test", `resource.environment_id == "test"`, "bb.default")),
+		"an id twice": {request: maskingRequest(true, prod, algMaskingRule("r1", "Test", `resource.environment_id == "test"`, fullMaskAlg(""))),
 			want: "two rules have the id"},
 		"a kept rule with a new id": {stored: []*v1pb.MaskingRulePolicy_MaskingRule{prod},
-			request: maskingRequest(true, maskingRule("r2", "Prod", `resource.environment_id == "prod"`, "bb.default")),
+			request: maskingRequest(true, algMaskingRule("r2", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))),
 			want:    "the stored rule for that condition has the id"},
-		"no condition": {request: maskingRequest(true, &v1pb.MaskingRulePolicy_MaskingRule{Id: "r1", SemanticType: "bb.default"}), //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+		"no condition": {request: maskingRequest(true, &v1pb.MaskingRulePolicy_MaskingRule{Id: "r1", Algorithm: fullMaskAlg("")}),
 			want: "rule 1 has no condition"},
-		"an invalid condition": {request: maskingRequest(true, maskingRule("r1", "", `resource.environment == "prod"`, "bb.default")),
+		"an invalid condition": {request: maskingRequest(true, algMaskingRule("r1", "", `resource.environment == "prod"`, fullMaskAlg(""))),
 			want: "is not a masking rule condition"},
-		"one condition twice": {request: maskingRequest(true, prod, maskingRule("r2", "Again", `resource.environment_id == "prod"`, "bb.default")),
+		"one condition twice": {request: maskingRequest(true, prod, algMaskingRule("r2", "Again", `resource.environment_id == "prod"`, fullMaskAlg(""))),
 			want: "two requested masking rules have the condition"},
-		"one stored condition twice": {stored: []*v1pb.MaskingRulePolicy_MaskingRule{prod, maskingRule("r2", "Again", `resource.environment_id == "prod"`, "bb.default")},
+		"one stored condition twice": {stored: []*v1pb.MaskingRulePolicy_MaskingRule{prod, algMaskingRule("r2", "Again", `resource.environment_id == "prod"`, fullMaskAlg(""))},
 			request: maskingRequest(true, prod),
 			want:    "two stored masking rules have the condition"},
 		"no stored policy and no allowMissing": {none: true, request: maskingRequest(false, prod),
 			want: "allowMissing"},
+		"both algorithm and semanticType": {request: maskingRequest(true, bothSet),
+			want: "sets both algorithm and semanticType"},
+		"new rule with deprecated semanticType": {request: maskingRequest(true, maskingRule("r1", "Legacy", `resource.environment_id == "prod"`, "bb.default")),
+			want: "sets deprecated semanticType"},
+		"changed rule setting deprecated semanticType": {
+			stored:  []*v1pb.MaskingRulePolicy_MaskingRule{maskingRule("r1", "Legacy", `resource.environment_id == "prod"`, "bb.default")},
+			request: maskingRequest(false, maskingRule("r1", "Legacy", `resource.environment_id == "prod"`, "bb.default-partial")),
+			want:    "sets deprecated semanticType",
+		},
+		"new rule with no algorithm": {request: maskingRequest(true, maskingRule("r1", "Empty", `resource.environment_id == "prod"`, "")),
+			want: "rule 1 has no algorithm"},
+		"new rule with empty algorithm message": {request: maskingRequest(true, algMaskingRule("r1", "Empty", `resource.environment_id == "prod"`, &v1pb.Algorithm{})),
+			want: "rule 1 has no algorithm"},
+		"new rule with deprecated md5Mask": {request: maskingRequest(true, algMaskingRule("r1", "MD5", `resource.environment_id == "prod"`, md5Alg(""))),
+			want: "uses deprecated md5Mask"},
+		"changed rule switching to md5Mask": {
+			stored:  []*v1pb.MaskingRulePolicy_MaskingRule{prod},
+			request: maskingRequest(false, algMaskingRule("r1", "Prod", `resource.environment_id == "prod"`, md5Alg("s"))),
+			want:    "uses deprecated md5Mask",
+		},
+		"fullMask substitution exceeds 16 bytes": {request: maskingRequest(true, algMaskingRule("r1", "Long", `resource.environment_id == "prod"`, fullMaskAlg("12345678901234567"))),
+			want: "fullMask.substitution exceeds the 16-byte limit"},
+		"rangeMask with no slices": {request: maskingRequest(true, algMaskingRule("r1", "NoSlices", `resource.environment_id == "prod"`, rangeMaskAlg())),
+			want: "rangeMask has no slices"},
+		"rangeMask with start >= end": {request: maskingRequest(true, algMaskingRule("r1", "BadSlice", `resource.environment_id == "prod"`, rangeMaskAlg(&v1pb.Algorithm_RangeMask_Slice{Start: 4, End: 2, Substitution: "*"}))),
+			want: "rangeMask slice 1 must have start (4) less than end (2)"},
+		"rangeMask with negative start >= end": {request: maskingRequest(true, algMaskingRule("r1", "BadNegSlice", `resource.environment_id == "prod"`, rangeMaskAlg(&v1pb.Algorithm_RangeMask_Slice{Start: -1, End: -4, Substitution: "*"}))),
+			want: "rangeMask slice 1 must have start (-1) less than end (-4)"},
+		"rangeMask with negative start and non-negative end": {request: maskingRequest(true, algMaskingRule("r1", "BadMixedSlice", `resource.environment_id == "prod"`, rangeMaskAlg(&v1pb.Algorithm_RangeMask_Slice{Start: -1, End: 2, Substitution: "*"}))),
+			want: "rangeMask slice 1 cannot have negative start (-1) with non-negative end (2)"},
+		"innerOuterMask unspecified type": {request: maskingRequest(true, algMaskingRule("r1", "Unspec", `resource.environment_id == "prod"`, innerOuterAlg(v1pb.Algorithm_InnerOuterMask_MASK_TYPE_UNSPECIFIED, 1, 1, "*"))),
+			want: "innerOuterMask.type must be INNER or OUTER"},
+		"innerOuterMask negative prefix": {request: maskingRequest(true, algMaskingRule("r1", "NegPrefix", `resource.environment_id == "prod"`, innerOuterAlg(v1pb.Algorithm_InnerOuterMask_INNER, -1, 2, "*"))),
+			want: "innerOuterMask prefixLen and suffixLen must be non-negative"},
+		"innerOuterMask negative suffix": {request: maskingRequest(true, algMaskingRule("r1", "NegSuffix", `resource.environment_id == "prod"`, innerOuterAlg(v1pb.Algorithm_InnerOuterMask_OUTER, 2, -1, "*"))),
+			want: "innerOuterMask prefixLen and suffixLen must be non-negative"},
+		"innerOuterMask outer zero margins": {request: maskingRequest(true, algMaskingRule("r1", "ZeroOuter", `resource.environment_id == "prod"`, innerOuterAlg(v1pb.Algorithm_InnerOuterMask_OUTER, 0, 0, "*"))),
+			want: "outer innerOuterMask requires prefixLen or suffixLen greater than 0"},
+		"innerOuterMask empty substitution": {request: maskingRequest(true, algMaskingRule("r1", "EmptyInner", `resource.environment_id == "prod"`, innerOuterAlg(v1pb.Algorithm_InnerOuterMask_INNER, 1, 1, ""))),
+			want: "innerOuterMask.substitution cannot be empty"},
+		"innerOuterMask substitution exceeds 16 bytes": {request: maskingRequest(true, algMaskingRule("r1", "LongInner", `resource.environment_id == "prod"`, innerOuterAlg(v1pb.Algorithm_InnerOuterMask_INNER, 1, 2, "12345678901234567"))),
+			want: "innerOuterMask.substitution exceeds the 16-byte limit"},
+		"unguarded classification_level < K": {request: maskingRequest(true, algMaskingRule("r1", "Low", `resource.classification_level < 3`, fullMaskAlg(""))),
+			want: "without excluding unclassified columns (level 0)"},
+		"unguarded classification_level <= K": {request: maskingRequest(true, algMaskingRule("r1", "Low", `resource.environment_id == "prod" && resource.classification_level <= 2`, fullMaskAlg(""))),
+			want: "without excluding unclassified columns (level 0)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			mock := &maskingMock{}
@@ -739,7 +999,7 @@ func TestAdministerMaskingRulesRefusesAnAnswerOverRulesThatChanged(t *testing.T)
 
 	res := callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(false,
 		maskingRule("r1", "Prod", `resource.environment_id == "prod"`, "bb.default"),
-		maskingRule("r2", "Test", `resource.environment_id == "test"`, "bb.default")))))
+		algMaskingRule("r2", "Test", `resource.environment_id == "test"`, fullMaskAlg(""))))))
 	require.True(t, res.IsError)
 	require.Contains(t, resultText(t, res), "STALE_CONFIRMATION")
 	require.Contains(t, resultText(t, res), maskingRules.reread())
@@ -763,7 +1023,7 @@ func TestAdministerMaskingRulesRefusesAnAnswerOverTypesThatChanged(t *testing.T)
 	_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
 
 	res := callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(false,
-		proto.CloneOf(kept), maskingRule("r2", "Prod", `resource.environment_id == "prod"`, "bb.default")))))
+		proto.CloneOf(kept), algMaskingRule("r2", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))))))
 	require.True(t, res.IsError, resultText(t, res))
 	require.Contains(t, resultText(t, res), "STALE_CONFIRMATION")
 	require.Empty(t, mock.calls())
@@ -784,7 +1044,7 @@ func TestAdministerMaskingRulesRefusesAnAnswerOverATypeNoRuleNames(t *testing.T)
 	_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
 
 	res := callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(false,
-		maskingRule("r1", "Prod", `resource.environment_id == "prod"`, "bb.default")))))
+		algMaskingRule("r1", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))))))
 	require.True(t, res.IsError, resultText(t, res))
 	require.Contains(t, resultText(t, res), "STALE_CONFIRMATION")
 	require.Empty(t, mock.calls())
@@ -812,10 +1072,10 @@ func TestAdministerMaskingRulesRefusesAnAnswerToAnotherRequest(t *testing.T) {
 	mock.setStored()
 	s, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: (&asker{}).handle})
 	state := signedMaskingState(t, s, nil, maskingBody(t, maskingRequest(false,
-		maskingRule("r1", "Prod", `resource.environment_id == "prod"`, "bb.default"))), time.Now())
+		algMaskingRule("r1", "Prod", `resource.environment_id == "prod"`, fullMaskAlg("")))), time.Now())
 	// The same form: an added rule's id is not in it.
 	params := maskingParams(maskingBody(t, maskingRequest(false,
-		maskingRule("r2", "Prod", `resource.environment_id == "prod"`, "bb.default"))))
+		algMaskingRule("r2", "Prod", `resource.environment_id == "prod"`, fullMaskAlg("")))))
 	params.InputResponses = mcp.InputResponseMap{confirmDecisionRequestID: confirmAnswer(confirmChoiceApply)}
 	params.RequestState = state
 	res := callAdminister(t, session, params)
@@ -832,7 +1092,7 @@ func TestAdministerMaskingRulesListsAChangeTooLongForTheMessageUnderTheChoice(t 
 	mock.setStored()
 	var rules []*v1pb.MaskingRulePolicy_MaskingRule
 	for _, environment := range []string{"a", "b", "c", "d"} {
-		rules = append(rules, maskingRule("r-"+environment, "", `resource.environment_id == "`+environment+`"`, "bb.default"))
+		rules = append(rules, algMaskingRule("r-"+environment, "", `resource.environment_id == "`+environment+`"`, fullMaskAlg("")))
 	}
 	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 	_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
@@ -866,7 +1126,7 @@ func TestAdministerMaskingRulesRefusesAChangeTooLongForTheDescription(t *testing
 	mock.setStored()
 	var rules []*v1pb.MaskingRulePolicy_MaskingRule
 	for i := range descriptionLines + 1 {
-		rules = append(rules, maskingRule(fmt.Sprintf("r-%d", i), "", fmt.Sprintf(`resource.environment_id == "e%d"`, i), "bb.default"))
+		rules = append(rules, algMaskingRule(fmt.Sprintf("r-%d", i), "", fmt.Sprintf(`resource.environment_id == "e%d"`, i), fullMaskAlg("")))
 	}
 	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 	_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
@@ -899,7 +1159,7 @@ func TestAdministerMaskingRulesReplacesARuleInOneForm(t *testing.T) {
 	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 	_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
 
-	res := callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(false, maskingRule("r1", "Personal data in prod", condition, "bb.default")))))
+	res := callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(false, algMaskingRule("r1", "Personal data in prod", condition, fullMaskAlg(""))))))
 	require.False(t, res.IsError, resultText(t, res))
 	asked := user.lastParams(t)
 	require.Equal(t, strings.Join([]string{
@@ -925,7 +1185,7 @@ func TestAdministerMaskingRulesRemovesALongRuleItAdded(t *testing.T) {
 	mock := &maskingMock{}
 	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 	_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
-	rule := maskingRule("r1", "Salary amounts", `resource.database_name == "hr_test" && resource.table_name == "salary" && (resource.column_name == "amount" || resource.column_name == "bonus")`, "bb.default")
+	rule := algMaskingRule("r1", "Salary amounts", `resource.database_name == "hr_test" && resource.table_name == "salary" && (resource.column_name == "amount" || resource.column_name == "bonus")`, fullMaskAlg(""))
 
 	res := callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(true, rule))))
 	require.False(t, res.IsError, resultText(t, res))
@@ -966,7 +1226,7 @@ func TestAdministerMaskingRulesPutsTheUnmaskEffectInTheQuestionWhenItsLineDoesNo
 func TestAdministerMaskingRulesReplacesALongRuleInOneForm(t *testing.T) {
 	mock := &maskingMock{}
 	long := maskingRule("r1", "Salary amounts", `resource.database_name == "hr_test" && resource.table_name == "salary" && (resource.column_name == "amount" || resource.column_name == "bonus")`, "bb.default")
-	short := maskingRule("r2", "Amounts", `resource.column_name == "amount"`, "bb.default")
+	short := algMaskingRule("r2", "Amounts", `resource.column_name == "amount"`, fullMaskAlg(""))
 	mock.setStored(long)
 	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 	_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
@@ -989,12 +1249,21 @@ func TestAdministerMaskingRulesReplacesALongRuleInOneForm(t *testing.T) {
 func TestAdministerMaskingRulesGivesEachChangedRuleOneLine(t *testing.T) {
 	types, err := semanticTypesFromSetting(nil)
 	require.NoError(t, err)
-	rule := func(id, title, column, semanticType string) *v1pb.MaskingRulePolicy_MaskingRule {
-		return maskingRule(id, title, `resource.column_name == "`+column+`"`, semanticType)
+	rule := func(id, title, column string, alg *v1pb.Algorithm) *v1pb.MaskingRulePolicy_MaskingRule {
+		return algMaskingRule(id, title, `resource.column_name == "`+column+`"`, alg)
 	}
-	stored := []*v1pb.MaskingRulePolicy_MaskingRule{rule("a", "A", "a", "bb.default"), rule("b", "B", "b", "bb.default"), rule("c", "C", "c", "bb.default"), rule("d", "D", "d", "bb.default")}
-	// b is retyped, renamed and moved at once; a and d are removed; c is kept.
-	requested := []*v1pb.MaskingRulePolicy_MaskingRule{rule("c", "C", "c", "bb.default"), rule("b", "B2", "b", "bb.default-partial"), rule("e", "E", "e", "bb.default")}
+	stored := []*v1pb.MaskingRulePolicy_MaskingRule{
+		rule("a", "A", "a", fullMaskAlg("")),
+		rule("b", "B", "b", fullMaskAlg("")),
+		rule("c", "C", "c", fullMaskAlg("")),
+		rule("d", "D", "d", fullMaskAlg("")),
+	}
+	// b changes mask, is renamed and moved at once; a and d are removed; c is kept.
+	requested := []*v1pb.MaskingRulePolicy_MaskingRule{
+		rule("c", "C", "c", fullMaskAlg("")),
+		rule("b", "B2", "b", sha256Alg()),
+		rule("e", "E", "e", fullMaskAlg("")),
+	}
 	diff, err := diffMaskingRules(stored, requested, types, "")
 	require.NoError(t, err)
 	require.Equal(t, []string{"kept", "changed", "new"}, diff.marks)
@@ -1028,7 +1297,7 @@ func TestAdministerMaskingRulesRemovesOrMovesEveryRuleOneFormAdds(t *testing.T) 
 		form, err := maskingRulesForm(alice, diff, "")
 		return err == nil, err == nil && !strings.Contains(form.message, "listed under Action"), len(wrapLine(diff.changes[0].text, descriptionLineWidth))
 	}
-	short := maskingRule("r-short", "Short", `resource.column_name == "ssn"`, "bb.default-partial")
+	short := algMaskingRule("r-short", "Short", `resource.column_name == "ssn"`, sha256Alg())
 	conditions := []func(name string) string{
 		func(name string) string {
 			return `resource.database_name == "hr_test" && resource.table_name == "salary" && resource.column_name == "` + name + `"`
@@ -1044,8 +1313,8 @@ func TestAdministerMaskingRulesRemovesOrMovesEveryRuleOneFormAdds(t *testing.T) 
 		condition := sweep.condition
 		added, addedWhole, noForm, listed := 0, 0, 0, 0
 		for n := 1; n <= 800; n++ {
-			for _, semanticType := range []string{"bb.default", "bb.default-partial"} {
-				rule := maskingRule("r1", sweep.title, condition(strings.Repeat("c", n)), semanticType)
+			for _, alg := range []*v1pb.Algorithm{fullMaskAlg(""), sha256Alg()} {
+				rule := algMaskingRule("r1", sweep.title, condition(strings.Repeat("c", n)), alg)
 				asked, whole, addRows := form(nil, []*v1pb.MaskingRulePolicy_MaskingRule{rule})
 				if !asked {
 					continue
@@ -1060,7 +1329,7 @@ func TestAdministerMaskingRulesRemovesOrMovesEveryRuleOneFormAdds(t *testing.T) 
 				}
 				// The other rule's move takes more rows, so this rule is the
 				// one that moved.
-				longer := maskingRule("r0", "Longer", condition(strings.Repeat("c", n+2*descriptionLineWidth)), semanticType)
+				longer := algMaskingRule("r0", "Longer", condition(strings.Repeat("c", n+2*descriptionLineWidth)), alg)
 				moved, movedWhole, moveRows := form([]*v1pb.MaskingRulePolicy_MaskingRule{rule, longer}, []*v1pb.MaskingRulePolicy_MaskingRule{longer, rule})
 				require.LessOrEqual(t, moveRows, addRows+1, "%q", rule.GetCondition().GetExpression())
 				require.Equal(t, moveRows <= descriptionLines, moved, "%q", rule.GetCondition().GetExpression())
@@ -1101,7 +1370,7 @@ func TestAdministerMaskingRulesListsARemovalTooLongForTheMessage(t *testing.T) {
 		`Remove 1 rule, listed under Action.`,
 		maskingRulesUnmask,
 	}, "\n"), asked.Message)
-	require.Equal(t, "Remove, Full mask: `"+condition+"`\nNo masking rule is left, so each column keeps its own semantic type.",
+	require.Equal(t, "Remove, Full mask: `"+condition+"`\nNo masking rule is left, so each column keeps its own mask.",
 		unwrapMessage(choiceDescription(t, asked)))
 	require.Len(t, mock.calls(), 1)
 }
@@ -1137,7 +1406,7 @@ func TestAdministerMaskingRulesCutsALongRuleListToTheDescription(t *testing.T) {
 	user := &asker{answer: &mcp.ElicitResult{Action: "decline"}}
 	_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
 
-	requested := append(slices.Clone(stored), maskingRule("r-new", "SSN", `resource.column_name == "ssn"`, "bb.default"))
+	requested := append(slices.Clone(stored), algMaskingRule("r-new", "SSN", `resource.column_name == "ssn"`, fullMaskAlg("")))
 	callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(false, requested...))))
 	asked := user.lastParams(t)
 	require.Equal(t, strings.Join([]string{
@@ -1164,7 +1433,7 @@ func TestMaskingFormParsesNoRuleItCannotShow(t *testing.T) {
 	for i := range 300 {
 		stored = append(stored, maskingRule(fmt.Sprintf("r%d", i), fmt.Sprintf("Rule %d", i+1), fmt.Sprintf(`resource.table_name == "t" && resource.column_name == "c%03d"`, i), "bb.default"))
 	}
-	requested := append(slices.Clone(stored), maskingRule("new", "New", `resource.column_name == "new"`, "bb.default"))
+	requested := append(slices.Clone(stored), algMaskingRule("new", "New", `resource.column_name == "new"`, fullMaskAlg("")))
 	build := func() {
 		diff, err := diffMaskingRules(stored, requested, types, "")
 		require.NoError(t, err)
@@ -1219,7 +1488,7 @@ func TestAdministerMaskingRulesSwapsBackWhatItSwaps(t *testing.T) {
 		many := maskingRule("r-many", "Many columns", columns(n), "bb.default")
 		message, refusal := swap([]*v1pb.MaskingRulePolicy_MaskingRule{short, many}, []*v1pb.MaskingRulePolicy_MaskingRule{many, short})
 		require.Empty(t, refusal, "%d columns", n)
-		require.Contains(t, unwrapMessage(message), `Move to rule 2, Full mask, now behind 1 rule with the same type: any db, any table, column "ssn"`)
+		require.Contains(t, unwrapMessage(message), `Move to rule 2, Full mask, now behind 1 rule with the same mask: any db, any table, column "ssn"`)
 		_, refusal = swap([]*v1pb.MaskingRulePolicy_MaskingRule{many, short}, []*v1pb.MaskingRulePolicy_MaskingRule{short, many})
 		require.Empty(t, refusal, "%d columns, swapped back", n)
 	}
@@ -1229,13 +1498,13 @@ func TestAdministerMaskingRulesSwapsBackWhatItSwaps(t *testing.T) {
 	for _, n := range []int{2, 30} {
 		many := maskingRule("r-many", "Many columns", columns(n), "bb.default")
 		message, _ := swap([]*v1pb.MaskingRulePolicy_MaskingRule{many, short}, []*v1pb.MaskingRulePolicy_MaskingRule{short, many})
-		require.Contains(t, unwrapMessage(message), `Move to rule 1, Full mask, now ahead of 1 rule with the same type: any db, any table, column "ssn"`, "%d columns", n)
+		require.Contains(t, unwrapMessage(message), `Move to rule 1, Full mask, now ahead of 1 rule with the same mask: any db, any table, column "ssn"`, "%d columns", n)
 	}
 	// Two moves that take the same rows: the earlier rule of the request
 	// stays in place, so the rule that ends second is the moved one.
 	email := maskingRule("r-email", "Email", `resource.column_name == "email"`, "bb.default")
 	message, _ := swap([]*v1pb.MaskingRulePolicy_MaskingRule{email, short}, []*v1pb.MaskingRulePolicy_MaskingRule{short, email})
-	require.Contains(t, unwrapMessage(message), `Move to rule 2, Full mask, now behind 1 rule with the same type: any db, any table, column "email"`)
+	require.Contains(t, unwrapMessage(message), `Move to rule 2, Full mask, now behind 1 rule with the same mask: any db, any table, column "email"`)
 	long := maskingRule("r-many", "Many columns", columns(30), "bb.default")
 	// Two rules that are each too long for any form cannot trade places in
 	// one, by either description or in steps.
@@ -1264,8 +1533,8 @@ func TestAdministerMaskingRulesDescribesAReorderByTheMovesThatFit(t *testing.T) 
 		require.Empty(t, refusal)
 		require.Contains(t, message, "Change 2 rules, listed under Action.")
 		rows := strings.Split(unwrapMessage(description), "\n")
-		require.Regexp(t, `^Move to rule [12], Full mask, now (behind|ahead of) 1 rule with the same type: any db, any table, column "ssn"$`, rows[0])
-		require.Regexp(t, `^Move to rule [34], Partial mask, now (behind|ahead of) 1 rule with the same type: any db, any table, column "email"$`, rows[1])
+		require.Regexp(t, `^Move to rule [12], Full mask, now (behind|ahead of) 1 rule with the same mask: any db, any table, column "ssn"$`, rows[0])
+		require.Regexp(t, `^Move to rule [34], Partial mask, now (behind|ahead of) 1 rule with the same mask: any db, any table, column "email"$`, rows[1])
 	}
 
 	// Swaps of a rule whose move takes three rows and a rule whose move takes
@@ -1280,7 +1549,7 @@ func TestAdministerMaskingRulesDescribesAReorderByTheMovesThatFit(t *testing.T) 
 		return pairs, traded
 	}
 	narrowMove := func(pair int) string {
-		return fmt.Sprintf(`Move to rule %d, Full mask, now ahead of 1 rule with the same type: any db, any table, column "s%d"`, 2*pair+1, pair)
+		return fmt.Sprintf(`Move to rule %d, Full mask, now ahead of 1 rule with the same mask: any db, any table, column "s%d"`, 2*pair+1, pair)
 	}
 	pairs, traded := swaps(5, 3)
 	message, description, refusal := askedMaskingChange(t, pairs, traded)
@@ -1337,7 +1606,7 @@ func TestMaskingReorderLeavesInPlaceARuleWhoseMoveFitsNoForm(t *testing.T) {
 
 	stays := diffOf(pad + 1)
 	require.Equal(t, []formChange{
-		{text: `Move to rule 1, Full mask, now ahead of 1 rule with the same type: any db, any table, column "ssn"`, effect: true},
+		{text: `Move to rule 1, Full mask, now ahead of 1 rule with the same mask: any db, any table, column "ssn"`, effect: true},
 		{text: `Move to rule 2, Partial mask, now ahead of rule 3 (Full mask): any db, any table, column "email"`, effect: true},
 	}, stays.changes)
 	form, err = maskingRulesForm(alice, stays, "")
@@ -1348,7 +1617,7 @@ func TestMaskingReorderLeavesInPlaceARuleWhoseMoveFitsNoForm(t *testing.T) {
 
 // wantMaskingMoveLine derives the change line of requested[moved] as a moved
 // rule that changes in no other way, from the two lists alone: a rule gives
-// its semantic type, and a weak rule's type is not a full mask.
+// its mask, and a weak rule's mask is not a full mask.
 func wantMaskingMoveLine(types map[string]*storepb.SemanticTypeSetting_SemanticType, stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, moved int) string {
 	diff := &maskingRulesDiff{types: types}
 	var conditions []string
@@ -1361,12 +1630,11 @@ func wantMaskingMoveLine(types map[string]*storepb.SemanticTypeSetting_SemanticT
 		if title := rule.GetCondition().GetTitle(); title != "" {
 			name = fmt.Sprintf("%q", title)
 		}
-		ruleType := rule.GetSemanticType() //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
-		rules = append(rules, passedRule{condition: rule.GetCondition().GetExpression(), gives: ruleType,
-			weak: !diff.masksEveryValue(ruleType), label: fmt.Sprintf("%s (%s)", name, diff.typePhrase(ruleType))})
+		rules = append(rules, passedRule{condition: rule.GetCondition().GetExpression(), gives: ruleMaskKey(rule),
+			weak: !diff.masksEveryValue(rule), label: fmt.Sprintf("%s (%s)", name, diff.rulePhrase(rule))})
 	}
-	passed, _, _ := wantPassedOf(conditions, rules, moved, "with the same type", "with no full mask", "with other types")
-	return fmt.Sprintf("Move to rule %d, %s, now %s: %s", moved+1, diff.typePhrase(requested[moved].GetSemanticType()), passed, scopeText(requested[moved].GetCondition().GetExpression())) //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+	passed, _, _ := wantPassedOf(conditions, rules, moved, "with the same mask", "with no full mask", "with other masks")
+	return fmt.Sprintf("Move to rule %d, %s, now %s: %s", moved+1, diff.rulePhrase(requested[moved]), passed, scopeText(requested[moved].GetCondition().GetExpression()))
 }
 
 // Of every description of a masking reorder, a form states one whose moves
@@ -1471,7 +1739,7 @@ func TestAdministerMaskingRulesOffersStepsWhenAListedChangeIsChangedInChat(t *te
 	mock.setStored()
 	var rules []*v1pb.MaskingRulePolicy_MaskingRule
 	for _, environment := range []string{"a", "b", "c", "d"} {
-		rules = append(rules, maskingRule("r-"+environment, "", `resource.environment_id == "`+environment+`"`, "bb.default"))
+		rules = append(rules, algMaskingRule("r-"+environment, "", `resource.environment_id == "`+environment+`"`, fullMaskAlg("")))
 	}
 	user := &asker{answer: confirmAnswer(confirmChoiceChange)}
 	_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
@@ -1494,7 +1762,7 @@ func TestAdministerMaskingRulesOffersStepsWhenAListedChangeIsChangedInChat(t *te
 	mock.setStored()
 
 	// Steps cannot put a rule in the message that fits no message alone.
-	long := maskingRule("r-long", "", `resource.environment_id == "prod" && resource.database_name == "hr_prod" && (resource.column_name == "amount" || resource.column_name == "bonus" || resource.column_name == "commission" || resource.column_name == "allowance")`, "bb.default")
+	long := algMaskingRule("r-long", "", `resource.environment_id == "prod" && resource.database_name == "hr_prod" && (resource.column_name == "amount" || resource.column_name == "bonus" || resource.column_name == "commission" || resource.column_name == "allowance")`, fullMaskAlg(""))
 	alone := resultText(t, callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(false, long)))))
 	require.Equal(t, changed, alone)
 	both := resultText(t, callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(false, long, rules[0])))))
@@ -1518,7 +1786,7 @@ func TestAdministerMaskingRulesOffersStepsWhenAListedChangeIsChangedInChat(t *te
 	require.Equal(t, changed, withMoves)
 	asked := user.lastParams(t)
 	require.Contains(t, asked.Message, "Change 4 rules, listed under Action.")
-	require.Contains(t, unwrapMessage(choiceDescription(t, asked)), `Move to rule 1, Full mask, now ahead of 1 rule with the same type: any db, any table, column "s0"`)
+	require.Contains(t, unwrapMessage(choiceDescription(t, asked)), `Move to rule 1, Full mask, now ahead of 1 rule with the same mask: any db, any table, column "s0"`)
 	require.Empty(t, mock.calls())
 }
 
@@ -1540,7 +1808,7 @@ func TestAdministerMaskingRulesAsksNothingWhenNothingChanges(t *testing.T) {
 func TestAdministerMaskingRulesSetsTheUpdateMask(t *testing.T) {
 	for _, key := range []string{"updateMask", "update_mask"} {
 		for _, mask := range []any{"masking_rule_policy", "maskingRulePolicy", nil} {
-			body := maskingBody(t, maskingRequest(true, maskingRule("r1", "", `resource.environment_id == "prod"`, "bb.default")))
+			body := maskingBody(t, maskingRequest(true, algMaskingRule("r1", "", `resource.environment_id == "prod"`, fullMaskAlg(""))))
 			delete(body, "updateMask")
 			if mask != nil {
 				body[key] = mask
@@ -1555,7 +1823,7 @@ func TestAdministerMaskingRulesSetsTheUpdateMask(t *testing.T) {
 // An agent may send the policy as GetPolicy returns it, with policy.enforce and
 // policy.resource_type, which the write ignores.
 func TestAdministerMaskingRulesTakesThePolicyAsGetPolicyReturnsIt(t *testing.T) {
-	request := maskingRequest(true, maskingRule("r1", "", `resource.environment_id == "prod"`, "bb.default"))
+	request := maskingRequest(true, algMaskingRule("r1", "", `resource.environment_id == "prod"`, fullMaskAlg("")))
 	request.Policy.Enforce = true
 	request.Policy.ResourceType = v1pb.PolicyResourceType_WORKSPACE
 	_, err := parseMaskingRulesChange(maskingBody(t, request), "ws-test", "")
@@ -1564,10 +1832,11 @@ func TestAdministerMaskingRulesTakesThePolicyAsGetPolicyReturnsIt(t *testing.T) 
 
 func TestStoreSemanticTypeKeepsEveryAlgorithmField(t *testing.T) {
 	for name, algorithm := range map[string]*v1pb.Algorithm{
-		"full":  {Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{Substitution: "#"}}},
-		"range": {Mask: &v1pb.Algorithm_RangeMask_{RangeMask: &v1pb.Algorithm_RangeMask{Slices: []*v1pb.Algorithm_RangeMask_Slice{{Start: 1, End: 3, Substitution: "*"}}}}},
-		"md5":   {Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{Salt: "s"}}},
-		"outer": {Mask: &v1pb.Algorithm_InnerOuterMask_{InnerOuterMask: &v1pb.Algorithm_InnerOuterMask{PrefixLen: 1, SuffixLen: 2, Type: v1pb.Algorithm_InnerOuterMask_OUTER, Substitution: "*"}}},
+		"full":   {Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{Substitution: "#"}}},
+		"range":  {Mask: &v1pb.Algorithm_RangeMask_{RangeMask: &v1pb.Algorithm_RangeMask{Slices: []*v1pb.Algorithm_RangeMask_Slice{{Start: 1, End: 3, Substitution: "*"}}}}},
+		"md5":    {Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{Salt: "s"}}},
+		"outer":  {Mask: &v1pb.Algorithm_InnerOuterMask_{InnerOuterMask: &v1pb.Algorithm_InnerOuterMask{PrefixLen: 1, SuffixLen: 2, Type: v1pb.Algorithm_InnerOuterMask_OUTER, Substitution: "*"}}},
+		"sha256": {Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}}},
 	} {
 		stored, err := storeSemanticType(semanticType("t", "T", algorithm))
 		require.NoError(t, err, name)
@@ -1577,6 +1846,13 @@ func TestStoreSemanticTypeKeepsEveryAlgorithmField(t *testing.T) {
 		require.NoError(t, err)
 		require.JSONEq(t, string(encodedAPI), string(encodedStore), name)
 		require.NotNil(t, stored.GetAlgorithm().GetMask(), name)
+
+		direct, err := storeAlgorithm(algorithm)
+		require.NoError(t, err, name)
+		encodedDirect, err := protojson.Marshal(direct)
+		require.NoError(t, err)
+		require.JSONEq(t, string(encodedAPI), string(encodedDirect), name)
+		require.NotNil(t, direct.GetMask(), name)
 	}
 }
 
@@ -1585,7 +1861,6 @@ func TestAdministerMaskingRulesClassifiesEveryRequestField(t *testing.T) {
 		"policy.inherit_from_parent":                true,
 		maskingRulesPath + ".condition.description": true,
 		maskingRulesPath + ".condition.location":    true,
-		maskingRulesPath + ".algorithm":             true,
 	})
 }
 
@@ -1603,7 +1878,7 @@ func TestAdministerMaskingRulesChangesNothingUnlessApplied(t *testing.T) {
 			mock := &maskingMock{}
 			mock.setStored()
 			_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: (&asker{answer: tc.answer}).handle})
-			res := callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(false, maskingRule("r1", "", `resource.environment_id == "prod"`, "bb.default")))))
+			res := callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(false, algMaskingRule("r1", "", `resource.environment_id == "prod"`, fullMaskAlg(""))))))
 			require.Contains(t, resultText(t, res), tc.want)
 			require.Empty(t, mock.calls())
 		})
@@ -1613,7 +1888,7 @@ func TestAdministerMaskingRulesChangesNothingUnlessApplied(t *testing.T) {
 func TestAdministerMaskingRulesRefusesAClientThatCannotConfirm(t *testing.T) {
 	mock := &maskingMock{}
 	_, session := connectToMaskingServer(t, mock, nil)
-	res := callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(true, maskingRule("r1", "", `resource.environment_id == "prod"`, "bb.default")))))
+	res := callAdminister(t, session, maskingParams(maskingBody(t, maskingRequest(true, algMaskingRule("r1", "", `resource.environment_id == "prod"`, fullMaskAlg(""))))))
 	require.True(t, res.IsError)
 	require.Contains(t, resultText(t, res), "CONFIRMATION_UNAVAILABLE")
 	require.Contains(t, resultText(t, res), "https://bb.example.com/global-masking")

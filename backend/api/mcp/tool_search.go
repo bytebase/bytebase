@@ -182,6 +182,9 @@ func endpointNote(ep *EndpointInfo) string {
 	case v1connect.OrgPolicyServiceUpdatePolicyProcedure:
 		return "MCP sessions change the workspace masking rules through the administer_workspace tool, and masking exemptions " +
 			"through grant_masking_exemption and revoke_masking_exemption; each asks the user to confirm first. " +
+			"For masking rules, author algorithm (fullMask, rangeMask, innerOuterMask, or sha256Mask) rather than deprecated semanticType or md5Mask " +
+			"(untouched stored legacy rules are preserved verbatim); conditions can match resource.semantic_type and resource.schema_name, " +
+			"and upper bounds on resource.classification_level (< or <=) must guard resource.classification_level > 0. " +
 			"call_api is refused for every policy."
 	case v1connect.InstanceServiceCreateInstanceProcedure:
 		return "MCP sessions add a PostgreSQL instance that signs in with a user name and password to a project, through the administer_workspace tool, " +
@@ -210,7 +213,8 @@ func endpointNote(ep *EndpointInfo) string {
 	return fmt.Sprintf("MCP sessions read only these settings: %s. The user's own Bytebase permissions still apply. "+
 		"A setting the workspace has never saved returns \"setting <NAME> not found\". "+
 		"SEMANTIC_TYPES lists the saved types only, without the MD5 masking salt. "+
-		"The built-in types bb.default (full mask) and bb.default-partial (partial mask) always exist as well, "+
+		"The built-in entity types (bb.email, bb.phone, bb.ssn, bb.credit_card, bb.ip_address, bb.full_name, bb.address, bb.birth_date, bb.secret, bb.sensitive) "+
+		"and legacy types bb.default (full mask) and bb.default-partial (partial mask) always exist as well, "+
 		"so \"not found\" for SEMANTIC_TYPES means only that no custom types are saved.", strings.Join(auth.MCPReadableSettingNames(), ", "))
 }
 

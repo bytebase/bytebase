@@ -100,6 +100,7 @@ vi.mock("@/modules/cel", async () => ({
   isConditionGroupExpr: (expr: { type: string }) =>
     expr.type === MockExprType.ConditionGroup,
   isNumberFactor: () => false,
+  isPresenceOperator: (operator: string) => operator === "@is_set",
   isRawStringExpr: (expr: { type: string }) =>
     expr.type === MockExprType.RawString,
   isStringFactor: () => true,

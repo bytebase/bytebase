@@ -75,6 +75,106 @@ func TestGetColumnCatalog(t *testing.T) {
 	require.Nil(t, database.GetSchemaMetadata("none"))
 }
 
+func TestPartitionCatalogInheritance(t *testing.T) {
+	database := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+		Schemas: []*metadatapb.SchemaMetadata{
+			{
+				Name: "public",
+				Tables: []*metadatapb.TableMetadata{{
+					Name:    "orders",
+					Columns: []*metadatapb.ColumnMetadata{{Name: "id"}, {Name: "email"}},
+					Partitions: []*metadatapb.TablePartitionMetadata{
+						{Name: "orders_2025"},
+						{Name: "orders_2026", Schema: "archive"},
+					},
+				}},
+			},
+			{Name: "archive"},
+		},
+	}, nil, &storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{
+		{
+			Name: "public",
+			Tables: []*storepb.TableCatalog{{
+				Name: "orders",
+				Columns: []*storepb.ColumnCatalog{
+					{Name: "email", SemanticType: "bb.email", Classification: "1-2"},
+				},
+			}},
+		},
+	}}, base.OmniKind(storepb.Engine_POSTGRES), true)
+
+	// Same-schema untagged partition inherits root column tags while keeping its own TableCatalog nil.
+	p2025 := database.GetSchemaMetadata("public").GetTable("orders_2025")
+	require.NotNil(t, p2025)
+	require.Nil(t, p2025.GetCatalog())
+	require.Equal(t, "bb.email", p2025.GetColumn("email").GetCatalog().GetSemanticType())
+	require.Equal(t, "1-2", p2025.GetColumn("email").GetCatalog().GetClassification())
+
+	// Cross-schema untagged partition inherits root column tags while keeping its own TableCatalog nil.
+	p2026 := database.GetPartitionTable("archive", "orders_2026")
+	require.NotNil(t, p2026)
+	require.Nil(t, p2026.GetCatalog())
+	require.Equal(t, "bb.email", p2026.GetColumn("email").GetCatalog().GetSemanticType())
+	require.Equal(t, "1-2", p2026.GetColumn("email").GetCatalog().GetClassification())
+
+	// Case-insensitive engines match a partition's own stricter column catalog regardless of caller casing
+	// while inheriting untagged columns from the root table.
+	ciDB := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+		Schemas: []*metadatapb.SchemaMetadata{
+			{
+				Name: "dbo",
+				Tables: []*metadatapb.TableMetadata{{
+					Name:    "events",
+					Columns: []*metadatapb.ColumnMetadata{{Name: "id"}, {Name: "email"}, {Name: "note"}},
+					Partitions: []*metadatapb.TablePartitionMetadata{
+						{Name: "events_2025"},
+						{Name: "events_2026", Schema: "part_schema"},
+					},
+				}},
+			},
+			{Name: "part_schema"},
+		},
+	}, nil, &storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{
+		{
+			Name: "dbo",
+			Tables: []*storepb.TableCatalog{
+				{
+					Name: "events",
+					Columns: []*storepb.ColumnCatalog{
+						{Name: "email", SemanticType: "bb.email", Classification: "1-1"},
+						{Name: "note", Classification: "1-2"},
+					},
+				},
+				{
+					Name:    "events_2025",
+					Columns: []*storepb.ColumnCatalog{{Name: "email", SemanticType: "bb.ssn", Classification: "1-3"}},
+				},
+			},
+		},
+		{
+			Name: "part_schema",
+			Tables: []*storepb.TableCatalog{
+				{
+					Name:    "events_2026",
+					Columns: []*storepb.ColumnCatalog{{Name: "email", SemanticType: "bb.ssn", Classification: "1-3"}},
+				},
+			},
+		},
+	}}, base.OmniKind(storepb.Engine_MSSQL), false)
+
+	ciSameSchema := ciDB.GetSchemaMetadata("DBO").GetTable("EVENTS_2025")
+	require.NotNil(t, ciSameSchema)
+	require.Equal(t, "bb.ssn", ciSameSchema.GetColumn("EMAIL").GetCatalog().GetSemanticType())
+	require.Equal(t, "1-3", ciSameSchema.GetColumn("EMAIL").GetCatalog().GetClassification())
+	require.Equal(t, "1-2", ciSameSchema.GetColumn("NOTE").GetCatalog().GetClassification())
+
+	ciCrossSchema := ciDB.GetPartitionTable("PART_SCHEMA", "EVENTS_2026")
+	require.NotNil(t, ciCrossSchema)
+	require.Equal(t, "bb.ssn", ciCrossSchema.GetColumn("EMAIL").GetCatalog().GetSemanticType())
+	require.Equal(t, "1-3", ciCrossSchema.GetColumn("EMAIL").GetCatalog().GetClassification())
+	require.Equal(t, "1-2", ciCrossSchema.GetColumn("NOTE").GetCatalog().GetClassification())
+}
+
 func TestNewDatabaseMetadataFollowsSQLServerNameCase(t *testing.T) {
 	table := func(name string, columns ...string) *metadatapb.TableMetadata {
 		table := &metadatapb.TableMetadata{Name: name}

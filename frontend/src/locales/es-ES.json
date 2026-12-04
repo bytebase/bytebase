@@ -2836,6 +2836,13 @@
     }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "Enmascaramiento completo",
+      "hash-md5": "Hash (MD5)",
+      "hash-sha256": "Hash (SHA-256)",
+      "inner-outer-mask": "Enmascaramiento interno/externo",
+      "partial-mask": "Enmascaramiento parcial"
+    },
     "reason": {
       "algorithm": "Método de enmascaramiento",
       "classification": "Nivel de clasificación",
@@ -4418,6 +4425,7 @@
     "sensitive-data": {
       "algorithms": {
         "error": {
+          "outer-margin-required": "La longitud del prefijo o del sufijo debe ser mayor que 0",
           "salt-required": "Se requiere sal",
           "slice-invalid-number": "El inicio o el final del segmento no es un número válido",
           "slice-overlap": "El rango de corte no puede superponerse",
@@ -4440,6 +4448,7 @@
           "suffix-length": "Longitud del sufijo",
           "type": "Tipo de máscara"
         },
+        "legacy": "Heredado",
         "md5-mask": {
           "salt": "Sal (Salt)",
           "salt-label": "La sal (Salt) se utiliza para generar un hash a partir del valor original.",
@@ -4452,11 +4461,15 @@
           "slice-start": "Inicio de corte",
           "substitution": "Sustitución"
         },
+        "sha256-mask": {
+          "description": "Reemplaza los valores por su resumen SHA-256 hexadecimal en minúsculas con una sal aleatoria por consulta.",
+          "self": "Hash (SHA-256)"
+        },
         "table": {
           "masking-type": "Tipo De Enmascaramiento"
         }
       },
-      "apply-masking": "Aplicar enmascaramiento",
+      "apply-masking": "Marcar como sensible",
       "classification": {
         "empty-classification": "El campo \"classification\" está vacío",
         "guide-classification": "\"classification\" asigna cada categoría por ID. Las categorías hoja deben referenciar un número de nivel; las categorías padre omiten el nivel.",
@@ -4467,43 +4480,60 @@
         "missing-classification": "Falta el campo \"classification\"",
         "missing-levels": "Falta el campo \"levels\""
       },
-      "columns-to-mask": "Columnas que se enmascararán",
+      "columns-to-mask": "Columnas para marcar",
       "global-rules": {
+        "algorithm": "Algoritmo de enmascaramiento",
+        "change-algorithm": "Cambiar algoritmo",
         "condition": "Condición de la regla",
         "condition-order": "Orden de condición",
+        "configure-algorithm": "Configurar algoritmo",
         "create-rule": "Crear regla",
+        "default-rules-banner": {
+          "action": "Agregar reglas predeterminadas",
+          "description": "Ninguna regla global de enmascaramiento coincide actualmente con resource.semantic_type. Agregue las 4 reglas predeterminadas para enmascarar correo electrónico, teléfono, tarjeta de crédito y otras columnas etiquetadas.",
+          "title": "Reglas predeterminadas de tipo semántico no configuradas"
+        },
         "delete-rule": "Eliminar regla",
         "delete-rule-tip": "¿Eliminar esta regla?",
-        "description": "Utilice una regla global para aplicar el enmascaramiento en lote, por ejemplo, todas las columnas denominadas \"correo electrónico\" se enmascararán con el tipo semántico específico y se aplicará el algoritmo de enmascaramiento.",
+        "description": "Define reglas globales de enmascaramiento que aplican un algoritmo de enmascaramiento directamente a las columnas que coincidan con condiciones como nombre de columna, tipo semántico o nivel de clasificación.",
         "edit-rule": "Editar {{name}}",
         "edit-rule-tooltip": "Editar regla",
         "error": {
           "invalid-condition": "La condición no es válida.",
-          "missing-semantic-type": "Se requiere el tipo semántico.",
+          "missing-algorithm": "Configure un algoritmo de enmascaramiento.",
           "save-failed": "No se pudieron guardar los cambios. El borrador se conserva; inténtelo de nuevo."
         },
+        "legacy-migration-notice": "Al guardar esta regla se migrará al algoritmo de enmascaramiento configurado y se eliminará la referencia obsoleta al tipo semántico.",
+        "legacy-rule-badge": "Regla heredada de tipo semántico",
         "move-down": "Bajar regla",
         "move-up": "Subir regla",
         "name": "Nombre de la regla",
+        "no-algorithm": "Ningún algoritmo de enmascaramiento seleccionado",
         "re-order": "Reordenar",
         "rule-count": "Reglas ({{count}})",
         "save-order": "Guardar orden",
-        "save-rule": "Guardar regla",
-        "semantic-type": "Tipo semántico"
+        "save-rule": "Guardar regla"
       },
       "grant-access": "Conceder acceso",
       "mark-sensitive-data": "Marcar datos confidenciales",
-      "mark-sensitive-data-description": "Selecciona las columnas cuyos valores deben ocultarse en los resultados de las consultas.",
+      "mark-sensitive-data-description": "Selecciona las columnas para etiquetarlas con un tipo semántico y que las reglas de enmascaramiento y políticas de gobierno puedan aplicarlas.",
       "never-expires": "Nunca expira",
       "remove-sensitive-column-tips": "¿Exponer esta columna?",
-      "semantic-type-description": "Los tipos semánticos agrupan columnas que representan la misma clase de datos para que Bytebase aplique un enmascaramiento coherente.",
+      "semantic-type-description": "Los tipos semánticos categorizan las columnas que representan el mismo tipo de datos para que las reglas globales de enmascaramiento las identifiquen de forma coherente.",
       "semantic-types": {
+        "built-in": "Integrado",
+        "edit-fallback-algorithm": "Editar algoritmo de respaldo",
         "error": {
+          "icon-too-large": "El archivo de icono debe pesar 2 MiB o menos.",
           "no-changes-to-save": "No hay cambios para guardar",
+          "save-failed": "No se pudieron guardar los cambios. El borrador se conserva; inténtelo de nuevo.",
           "title-required": "El título es obligatorio"
         },
-        "label": "Las columnas que tengan el mismo tipo semántico utilizarán los mismos algoritmos de enmascaramiento.",
+        "label": "Los tipos semánticos etiquetan columnas por categoría de datos (como correo electrónico o teléfono) para su clasificación y para coincidir con reglas globales de enmascaramiento.",
+        "legacy-fallback-algorithm": "Algoritmo de respaldo heredado",
+        "managed-by-rules": "Gestionado por reglas globales de enmascaramiento",
         "masking-effect": "Efecto de enmascaramiento: {{effect}}",
+        "remove-fallback-algorithm": "Eliminar algoritmo de respaldo",
         "select": "Seleccionar tipo semántico",
         "self": "Tipos Semánticos",
         "table": {

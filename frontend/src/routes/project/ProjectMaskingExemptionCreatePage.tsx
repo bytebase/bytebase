@@ -81,11 +81,17 @@ export function ProjectMaskingExemptionCreatePage({
   void projectsByName;
   const project = useProjectByName(projectName);
 
-  // Ensure classification config is loaded
+  // Ensure classification and semantic type configs are loaded
   useEffect(() => {
-    useAppStore
-      .getState()
-      .getOrFetchSettingByName(Setting_SettingName.DATA_CLASSIFICATION, true);
+    const store = useAppStore.getState();
+    void store.getOrFetchSettingByName(
+      Setting_SettingName.DATA_CLASSIFICATION,
+      true
+    );
+    void store.getOrFetchSettingByName(
+      Setting_SettingName.SEMANTIC_TYPES,
+      true
+    );
   }, []);
 
   const hasRequiredFeature = useAppStore((s) =>
