@@ -12,29 +12,46 @@ import (
 
 func TestWithBuiltinSemanticTypesDropsAStoredTypeWithABuiltinID(t *testing.T) {
 	stored := []*storepb.SemanticTypeSetting_SemanticType{
-		{Id: "email", Title: "Email"},
+		{Id: "custom_email", Title: "Custom Email"},
+		{Id: EmailSemanticTypeID, Title: "Stored email"},
 		{Id: DefaultSemanticTypeID, Title: "Stored default"},
 		{Id: DefaultPartialSemanticTypeID, Title: "Stored partial"},
 	}
 
 	got := WithBuiltinSemanticTypes(stored)
 
-	require.Equal(t, []string{"email", DefaultSemanticTypeID, DefaultPartialSemanticTypeID}, semanticTypeIDs(got))
-	require.Equal(t, "Default", got[1].GetTitle())
-	require.Equal(t, "Default Partial", got[2].GetTitle())
-	require.Equal(t, []string{"email", DefaultSemanticTypeID, DefaultPartialSemanticTypeID}, semanticTypeIDs(stored))
-	require.Equal(t, "Stored default", stored[1].GetTitle())
+	require.Equal(t, []string{
+		"custom_email",
+		EmailSemanticTypeID,
+		PhoneSemanticTypeID,
+		SSNSemanticTypeID,
+		CreditCardSemanticTypeID,
+		IPAddressSemanticTypeID,
+		FullNameSemanticTypeID,
+		AddressSemanticTypeID,
+		BirthDateSemanticTypeID,
+		SecretSemanticTypeID,
+		SensitiveSemanticTypeID,
+		DefaultSemanticTypeID,
+		DefaultPartialSemanticTypeID,
+	}, semanticTypeIDs(got))
+	require.Nil(t, got[1].GetAlgorithm(), "new built-in entity types carry no embedded algorithm")
+	require.Equal(t, "Email", got[1].GetTitle())
+	require.Equal(t, "Default", got[len(got)-2].GetTitle())
+	require.Equal(t, "Default Partial", got[len(got)-1].GetTitle())
+	require.Equal(t, "Stored default", stored[2].GetTitle())
 }
 
-// A built-in type masks by its ID: Default Partial stores a range mask with no
-// slices, which forAlgorithm alone would read as masking nothing.
+// Legacy built-ins mask by their ID; new built-in entity types carry no embedded algorithm.
 func TestForSemanticTypeMasksABuiltinTypeByItsID(t *testing.T) {
 	for _, semanticType := range builtinSemanticTypes() {
 		m, err := ForSemanticType(semanticType)
 		require.NoError(t, err)
-		require.True(t, MasksValues(m), semanticType.GetId())
+		wantMasks := IsLegacyBuiltinSemanticTypeID(semanticType.GetId())
+		require.Equal(t, wantMasks, MasksValues(m), semanticType.GetId())
 	}
-	stored, err := forAlgorithm(builtinSemanticTypes()[1].GetAlgorithm())
+	legacyPartial := builtinSemanticTypes()[len(builtinSemanticTypes())-1]
+	stored, err := ForAlgorithm(legacyPartial.GetAlgorithm(), nil)
 	require.NoError(t, err)
 	require.False(t, MasksValues(stored))
 }
@@ -42,6 +59,7 @@ func TestForSemanticTypeMasksABuiltinTypeByItsID(t *testing.T) {
 func TestForAlgorithmBuildsEachKindOfMask(t *testing.T) {
 	inner, err := NewInnerOuterMasker(storepb.Algorithm_InnerOuterMask_INNER, 2, 3, "#")
 	require.NoError(t, err)
+	salt := []byte("0123456789abcdef0123456789abcdef")
 	for name, tc := range map[string]struct {
 		algorithm *storepb.Algorithm
 		want      Masker
@@ -52,6 +70,8 @@ func TestForAlgorithmBuildsEachKindOfMask(t *testing.T) {
 		"empty": {&storepb.Algorithm{}, NewNoneMasker(), false, "Unknown"},
 		"full": {&storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{Substitution: "#"}}},
 			NewFullMasker("#"), true, "Full mask"},
+		"full empty substitution": {&storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}},
+			NewDefaultFullMasker(), true, "Full mask"},
 		"range": {&storepb.Algorithm{Mask: &storepb.Algorithm_RangeMask_{RangeMask: &storepb.Algorithm_RangeMask{
 			Slices: []*storepb.Algorithm_RangeMask_Slice{{Start: 0, End: 2, Substitution: "*"}}}}},
 			NewRangeMasker([]*MaskRangeSlice{{Start: 0, End: 2, Substitution: "*"}}), true, "Partial mask"},
@@ -59,11 +79,13 @@ func TestForAlgorithmBuildsEachKindOfMask(t *testing.T) {
 			NewRangeMasker([]*MaskRangeSlice{}), false, "Partial mask"},
 		"md5": {&storepb.Algorithm{Mask: &storepb.Algorithm_Md5Mask{Md5Mask: &storepb.Algorithm_MD5Mask{Salt: "s"}}},
 			NewMD5Masker("s"), true, "Hash (MD5)"},
+		"sha256": {&storepb.Algorithm{Mask: &storepb.Algorithm_Sha256Mask{Sha256Mask: &storepb.Algorithm_SHA256Mask{}}},
+			NewSHA256Masker(salt), true, "Hash (SHA-256)"},
 		"inner": {&storepb.Algorithm{Mask: &storepb.Algorithm_InnerOuterMask_{InnerOuterMask: &storepb.Algorithm_InnerOuterMask{
 			Type: storepb.Algorithm_InnerOuterMask_INNER, PrefixLen: 2, SuffixLen: 3, Substitution: "#"}}},
 			inner, true, "Inner/Outer mask"},
 	} {
-		m, err := forAlgorithm(tc.algorithm)
+		m, err := ForAlgorithm(tc.algorithm, salt)
 		require.NoError(t, err, name)
 		require.Equal(t, tc.want, m, name)
 		require.Equal(t, tc.masks, MasksValues(m), name)
@@ -89,13 +111,14 @@ func TestMasksValuesMatchesWhatEachMaskerReturns(t *testing.T) {
 		"none":                 {NewNoneMasker(), false},
 		"range with no slice":  {NewRangeMasker(nil), false},
 		"range with a slice":   {NewRangeMasker([]*MaskRangeSlice{{Start: 0, End: 1, Substitution: "*"}}), true},
-		"outer with no margin": {inner(storepb.Algorithm_InnerOuterMask_OUTER, 0, 0), true},
+		"outer with no margin": {inner(storepb.Algorithm_InnerOuterMask_OUTER, 0, 0), false},
 		"outer with a prefix":  {inner(storepb.Algorithm_InnerOuterMask_OUTER, 1, 0), true},
 		"inner with no margin": {inner(storepb.Algorithm_InnerOuterMask_INNER, 0, 0), true},
 		"full":                 {NewFullMasker("***"), true},
 		"default full":         {NewDefaultFullMasker(), true},
 		"default range":        {NewDefaultRangeMasker(), true},
 		"md5":                  {NewMD5Masker("salt"), true},
+		"sha256":               {NewSHA256Masker([]byte("salt")), true},
 	} {
 		changed := false
 		for _, sample := range samples {
@@ -104,6 +127,12 @@ func TestMasksValuesMatchesWhatEachMaskerReturns(t *testing.T) {
 		require.Equal(t, tc.want, MasksValues(tc.masker), name)
 		require.Equal(t, tc.want, changed, name)
 	}
+
+	// Empty substitution on legacy InnerOuterMasker defaults to "*" rather than stripping characters.
+	emptySubOuter, err := NewInnerOuterMasker(storepb.Algorithm_InnerOuterMask_OUTER, 2, 2, "")
+	require.NoError(t, err)
+	got := emptySubOuter.Mask(&MaskData{Data: &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: "12345678"}}})
+	require.Equal(t, "**3456**", got.GetStringValue())
 }
 
 func TestMasksEveryValueOnlyForAFullMask(t *testing.T) {
@@ -118,6 +147,7 @@ func TestMasksEveryValueOnlyForAFullMask(t *testing.T) {
 		"default range": {NewDefaultRangeMasker(), false},
 		"range":         {NewRangeMasker([]*MaskRangeSlice{{Start: 0, End: 2, Substitution: "*"}}), false},
 		"md5":           {NewMD5Masker("salt"), false},
+		"sha256":        {NewSHA256Masker([]byte("salt")), false},
 		"inner":         {inner, false},
 		"none":          {NewNoneMasker(), false},
 		"no masker":     {nil, false},

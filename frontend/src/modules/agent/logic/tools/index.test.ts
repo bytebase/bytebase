@@ -1507,8 +1507,16 @@ test("builds semantic type choices from current settings rather than model optio
   expect(result.kind).toBe("ask_user");
   if (result.kind !== "ask_user") return;
   expect(result.ask.options?.map((option) => option.value)).toEqual([
-    "semantic-type:bb.default",
-    "semantic-type:bb.default-partial",
+    "semantic-type:bb.email",
+    "semantic-type:bb.phone",
+    "semantic-type:bb.ssn",
+    "semantic-type:bb.credit_card",
+    "semantic-type:bb.ip_address",
+    "semantic-type:bb.full_name",
+    "semantic-type:bb.address",
+    "semantic-type:bb.birth_date",
+    "semantic-type:bb.secret",
+    "semantic-type:bb.sensitive",
     "action:create-semantic-type",
   ]);
   expect(result.ask.defaultValue).toBeUndefined();

@@ -201,7 +201,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 		{
 			name: "administer_workspace masking rules", api: &maskingMock{},
 			call: administer(maskingParams(maskingBody(t, maskingRequest(true,
-				maskingRule("r1", "", `resource.environment_id == "prod"`, "bb.default"))))),
+				algMaskingRule("r1", "", `resource.environment_id == "prod"`, fullMaskAlg("")))))),
 			procedure: v1connect.OrgPolicyServiceUpdatePolicyProcedure, resource: maskingPolicyName,
 			notDone: "the masking rules were not changed",
 			console: "https://bb.example.com/global-masking",
@@ -504,7 +504,7 @@ func ceilingIndependentCalls(t *testing.T) map[string]ceilingIndependentCall {
 	roleRequest.issue["type"] = "ROLE_GRANT"
 	approvals := &approvalMock{}
 	approvals.setStored(fallbackRule())
-	rule := maskingRule("r1", "", `resource.environment_id == "prod"`, "bb.default")
+	rule := algMaskingRule("r1", "", `resource.environment_id == "prod"`, fullMaskAlg(""))
 	maskings, twice := &maskingMock{}, &maskingMock{}
 	maskings.setStored(rule)
 	otherProject := salaryGrant()
@@ -533,7 +533,7 @@ func ceilingIndependentCalls(t *testing.T) map[string]ceilingIndependentCall {
 		},
 		"masking rules, the same condition twice": {
 			api: twice, call: administer(maskingParams(maskingBody(t, maskingRequest(true, rule,
-				maskingRule("r2", "", `resource.environment_id == "prod"`, "bb.default"))))), want: "DUPLICATE_CONDITION",
+				algMaskingRule("r2", "", `resource.environment_id == "prod"`, fullMaskAlg("")))))), want: "DUPLICATE_CONDITION",
 		},
 		"an instance, an unserved engine": {
 			api: newInstanceMock(), call: administer(instanceParams(instanceBody(t, func(_, instance, _ map[string]any) { instance["engine"] = "MYSQL" }))),

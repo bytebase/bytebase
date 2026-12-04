@@ -23,6 +23,7 @@ import { useAppDatabaseMetadata } from "@/hooks/useAppDatabaseMetadata";
 import { updateColumnCatalog } from "@/lib/column-data-table/utils";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import type { SemanticTypeSetting_SemanticType } from "@/types/proto-es/v1/setting_service_pb";
+import { DEFAULT_SEMANTIC_TYPE_ID } from "@/types/semanticTypes";
 
 interface MarkSensitiveDataSheetProps {
   database: Database;
@@ -42,7 +43,9 @@ export function MarkSensitiveDataSheet({
   const [schemaIndex, setSchemaIndex] = useState("0");
   const [tableIndex, setTableIndex] = useState("");
   const [columnNames, setColumnNames] = useState<string[]>([]);
-  const [semanticTypeId, setSemanticTypeId] = useState("bb.default");
+  const [semanticTypeId, setSemanticTypeId] = useState(
+    DEFAULT_SEMANTIC_TYPE_ID
+  );
   const [saving, setSaving] = useState(false);
 
   const selectedSchema =
@@ -63,7 +66,7 @@ export function MarkSensitiveDataSheet({
     setSchemaIndex("0");
     setTableIndex("");
     setColumnNames([]);
-    setSemanticTypeId("bb.default");
+    setSemanticTypeId(DEFAULT_SEMANTIC_TYPE_ID);
     setSaving(false);
   }, [database.name, open]);
 

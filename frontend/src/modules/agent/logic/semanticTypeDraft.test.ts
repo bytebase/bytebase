@@ -3,14 +3,20 @@ import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppStoreState } from "@/stores/app/types";
-import { SettingSchema } from "@/types/proto-es/v1/setting_service_pb";
+import {
+  Algorithm_InnerOuterMask_MaskType,
+  AlgorithmSchema,
+  SettingSchema,
+} from "@/types/proto-es/v1/setting_service_pb";
 import {
   consumeSemanticTypeDraft,
   getSafeSemanticTypeDraftSummary,
   getSemanticTypeDraft,
   getSemanticTypeDraftSource,
+  parseDraftAlgorithm,
   prepareSemanticTypeDraft,
   revalidateSemanticTypeDraft,
+  summarizeDraftAlgorithm,
   validateSemanticTypeDraft,
   validateSemanticTypeDraftForSave,
 } from "./semanticTypeDraft";
@@ -195,6 +201,7 @@ describe("semanticTypeDraft", () => {
       "rangeMask",
     ],
     [{ kind: "md5-mask" }, "md5Mask"],
+    [{ kind: "sha256-mask" }, "sha256Mask"],
     [
       {
         kind: "inner-outer-mask",
@@ -209,7 +216,7 @@ describe("semanticTypeDraft", () => {
       {
         kind: "inner-outer-mask",
         type: "outer",
-        prefixLen: 0,
+        prefixLen: 1,
         suffixLen: 0,
         substitution: "*",
       },
@@ -220,10 +227,19 @@ describe("semanticTypeDraft", () => {
       { ...proposal, algorithm },
       context
     );
-    expect(draft.algorithm.mask.case).toBe(expected);
+    expect(draft.algorithm?.mask.case).toBe(expected);
     expect(getSafeSemanticTypeDraftSummary(draft).algorithm).toMatchObject(
       algorithm
     );
+  });
+
+  it("prepares an algorithm-free semantic type draft when algorithm is omitted", async () => {
+    const { draft } = await prepareSemanticTypeDraft(
+      { title: "Customer ID", description: "Internal customer identifier" },
+      context
+    );
+    expect(draft.algorithm).toBeUndefined();
+    expect(getSafeSemanticTypeDraftSummary(draft).algorithm).toBeUndefined();
   });
 
   it("generates distinct MD5 salts without putting salt in the safe summary", async () => {
@@ -235,10 +251,10 @@ describe("semanticTypeDraft", () => {
       { ...proposal, algorithm: { kind: "md5-mask" } },
       context
     );
-    expect(first.draft.algorithm.mask.case).toBe("md5Mask");
+    expect(first.draft.algorithm?.mask.case).toBe("md5Mask");
     if (
-      first.draft.algorithm.mask.case !== "md5Mask" ||
-      second.draft.algorithm.mask.case !== "md5Mask"
+      first.draft.algorithm?.mask.case !== "md5Mask" ||
+      second.draft.algorithm?.mask.case !== "md5Mask"
     )
       throw new Error("Expected MD5");
     expect(first.draft.algorithm.mask.value.salt).toBeTruthy();
@@ -250,6 +266,19 @@ describe("semanticTypeDraft", () => {
     ).not.toContain(first.draft.algorithm.mask.value.salt);
     expect(getSafeSemanticTypeDraftSummary(first.draft).algorithm).toEqual({
       kind: "md5-mask",
+    });
+  });
+
+  it("falls back to ****** when summarizing an API-created empty FullMask substitution", () => {
+    const emptyFullMask = create(AlgorithmSchema, {
+      mask: {
+        case: "fullMask",
+        value: { substitution: "" },
+      },
+    });
+    expect(summarizeDraftAlgorithm(emptyFullMask)).toEqual({
+      kind: "full-mask",
+      substitution: "******",
     });
   });
 
@@ -492,5 +521,46 @@ describe("semanticTypeDraft", () => {
       /expired|unavailable/i
     );
     expect(getSemanticTypeDraft(draftId, context)).toBeUndefined();
+  });
+
+  it("rejects outer inner-outer-mask with zero prefix and suffix lengths", () => {
+    expect(() =>
+      parseDraftAlgorithm({
+        kind: "inner-outer-mask",
+        type: "outer",
+        prefixLen: 0,
+        suffixLen: 0,
+        substitution: "*",
+      })
+    ).toThrow(/greater than 0/i);
+
+    const zeroOuter = create(AlgorithmSchema, {
+      mask: {
+        case: "innerOuterMask",
+        value: {
+          type: Algorithm_InnerOuterMask_MaskType.OUTER,
+          prefixLen: 0,
+          suffixLen: 0,
+          substitution: "*",
+        },
+      },
+    });
+    expect(() => summarizeDraftAlgorithm(zeroOuter)).toThrow(/greater than 0/i);
+
+    expect(
+      parseDraftAlgorithm({
+        kind: "inner-outer-mask",
+        type: "outer",
+        prefixLen: 1,
+        suffixLen: 0,
+        substitution: "*",
+      })
+    ).toEqual({
+      kind: "inner-outer-mask",
+      type: "outer",
+      prefixLen: 1,
+      suffixLen: 0,
+      substitution: "*",
+    });
   });
 });

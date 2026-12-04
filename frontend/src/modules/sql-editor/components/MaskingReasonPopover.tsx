@@ -45,16 +45,28 @@ export function MaskingReasonPopover({
   const targets = useMemo(() => (database ? [database] : []), [database]);
 
   const formatAlgorithm = (algorithm: string): string => {
-    const algorithmKey = algorithm.toLowerCase().replace(/\s+/g, "-");
-    const key = `masking.algorithms.${algorithmKey}`;
-    const translated = t(key);
-    if (translated === key) {
-      return algorithm;
+    const normalized = algorithm.trim().toLowerCase();
+    switch (normalized) {
+      case "full mask":
+        return t("masking.algorithms.full-mask");
+      case "partial mask":
+        return t("masking.algorithms.partial-mask");
+      case "inner/outer mask":
+        return t("masking.algorithms.inner-outer-mask");
+      case "hash (md5)":
+        return t("masking.algorithms.hash-md5");
+      case "hash (sha-256)":
+        return t("masking.algorithms.hash-sha256");
+      default: {
+        const key = `masking.algorithms.${normalized.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+        const translated = t(key);
+        return translated === key ? algorithm : translated;
+      }
     }
-    return translated;
   };
 
-  const handleTriggerClick = () => {
+  const handleTriggerClick = (event: SyntheticEvent) => {
+    stopResultTableEvent(event);
     onClick?.();
   };
 
@@ -68,29 +80,20 @@ export function MaskingReasonPopover({
         <PopoverTrigger
           openOnHover
           delay={100}
-          // The trigger renders a <div>, not a native <button>; tell Base
-          // UI so it doesn't warn about missing native button semantics.
-          nativeButton={false}
-          render={
-            <div
-              className="inline-flex items-center gap-1 cursor-pointer"
-              onClick={stopResultTableEvent}
-              onPointerDown={stopResultTableEvent}
-            >
-              {reason.semanticTypeIcon && (
-                <img
-                  src={reason.semanticTypeIcon}
-                  className="size-3 object-contain"
-                  alt=""
-                />
-              )}
-              <EyeOff
-                className="size-3 text-control-placeholder hover:text-control"
-                onClick={handleTriggerClick}
-              />
-            </div>
-          }
-        />
+          aria-label={t("masking.reason.title")}
+          className="relative inline-flex cursor-pointer items-center gap-1 rounded-xs text-control-placeholder transition-colors hover:text-control focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent after:absolute after:-inset-2 after:content-['']"
+          onClick={handleTriggerClick}
+          onPointerDown={stopResultTableEvent}
+        >
+          {reason.semanticTypeIcon && (
+            <img
+              src={reason.semanticTypeIcon}
+              className="size-3 object-contain"
+              alt=""
+            />
+          )}
+          <EyeOff className="size-3" />
+        </PopoverTrigger>
         <PopoverContent
           side="bottom"
           align="start"

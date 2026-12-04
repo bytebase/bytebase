@@ -32,6 +32,31 @@ func TestMaskingScopePhrase(t *testing.T) {
 		`(resource.database_name == "hr" && (resource.table_name == "t")) && resource.column_name == "c"`: `db "hr", "t"."c"`,
 		`resource.table_name == "a.b" && resource.column_name == "c\"d"`:                                  `any db, "a.b"."c\"d"`,
 		`resource.schema_name == ""`:                                                                      `any db, schema "", every column`,
+		// semantic_type
+		`resource.semantic_type == "bb.email"`:                                                            `semantic type "bb.email"`,
+		`resource.semantic_type in ["bb.email", "bb.phone"]`:                                              `semantic types ("bb.email", "bb.phone")`,
+		`resource.semantic_type in ["bb.email"]`:                                                          `semantic type "bb.email"`,
+		`resource.semantic_type != ""`:                                                                    `semantic type is set`,
+		`resource.semantic_type == ""`:                                                                    `semantic type ""`,
+		`resource.environment_id == "prod" && resource.semantic_type == "bb.email"`:                       `env "prod", semantic type "bb.email"`,
+		`resource.database_name == "hr" && resource.schema_name == "pii" && resource.semantic_type != ""`: `db "hr", schema "pii", semantic type is set`,
+		`resource.table_name == "users" && resource.semantic_type == "bb.email"`:                          `any db, table "users", semantic type "bb.email"`,
+		`resource.database_name == "hr" && resource.table_name == "users" && resource.column_name == "email" && resource.semantic_type == "bb.email"`: `db "hr", "users"."email", semantic type "bb.email"`,
+		// classification_level
+		`resource.classification_level == 2`:                                                                      `classification level 2`,
+		`resource.classification_level in [2]`:                                                                    `classification level 2`,
+		`resource.classification_level in [2, 3]`:                                                                 `classification level (2, 3)`,
+		`resource.classification_level != 0`:                                                                      `classification level != 0`,
+		`resource.classification_level >= 2`:                                                                      `classification level >= 2`,
+		`resource.classification_level > 0`:                                                                       `classification level > 0`,
+		`resource.classification_level <= 2`:                                                                      `classification level <= 2`,
+		`resource.classification_level < 3`:                                                                       `classification level < 3`,
+		`resource.classification_level > 0 && resource.classification_level <= 2`:                                 `classification level > 0 and <= 2`,
+		`resource.classification_level <= 2 && resource.classification_level > 0`:                                 `classification level > 0 and <= 2`,
+		`resource.classification_level >= 1 && resource.classification_level < 3`:                                 `classification level >= 1 and < 3`,
+		`resource.environment_id == "prod" && resource.classification_level >= 2`:                                 `env "prod", classification level >= 2`,
+		`resource.environment_id == "prod" && resource.semantic_type != "" && resource.classification_level >= 2`: `env "prod", semantic type is set, classification level >= 2`,
+		`resource.database_name == "hr" && resource.schema_name == "public" && resource.classification_level > 0 && resource.classification_level <= 2`: `db "hr", schema "public", classification level > 0 and <= 2`,
 	} {
 		scope, ok := parseMaskingScope(condition)
 		require.True(t, ok, condition)
@@ -39,20 +64,27 @@ func TestMaskingScopePhrase(t *testing.T) {
 	}
 }
 
-// These shapes are not an && chain of string tests on distinct attributes, so
-// the form shows their CEL.
+// These shapes are not an && chain of supported attribute tests, so the form
+// shows their CEL.
 func TestMaskingScopeLeavesOtherConditionsAsCEL(t *testing.T) {
 	for _, condition := range []string{
 		`resource.table_name != "t"`,
+		`resource.semantic_type != "bb.email"`,
+		`resource.semantic_type == "bb.email" && resource.semantic_type != ""`,
 		`resource.column_name.startsWith("x")`,
 		`resource.table_name == "t" || resource.column_name == "c"`,
 		`resource.table_name == "t" && resource.table_name == "u"`,
 		`resource.column_name in []`,
+		`resource.classification_level in []`,
 		`"t" == resource.table_name`,
+		`2 <= resource.classification_level`,
 		`has(resource.table_name)`,
 		`.resource.table_name == "t"`,
-		`resource.classification_level >= 2`,
-		`resource.classification_level == 2`,
+		`resource.classification_level >= 2 || resource.classification_level == 1`,
+		`resource.classification_level > 0 && resource.classification_level >= 1`,
+		`resource.classification_level < 3 && resource.classification_level <= 2`,
+		`resource.classification_level == 2 && resource.classification_level <= 3`,
+		`resource.classification_level != 0 && resource.classification_level <= 2`,
 		`resource.environment_name == "prod"`,
 		`resource.table_name == b"t"`,
 		`resource.table_name == resource.column_name`,
@@ -64,6 +96,40 @@ func TestMaskingScopeLeavesOtherConditionsAsCEL(t *testing.T) {
 		_, ok := parseMaskingScope(condition)
 		require.False(t, ok, condition)
 		require.Equal(t, conditionText(condition), scopeText(condition), condition)
+	}
+}
+
+func TestHasUnguardedClassificationUpperBound(t *testing.T) {
+	for _, unguarded := range []string{
+		`resource.classification_level < 3`,
+		`resource.classification_level <= 2`,
+		`3 > resource.classification_level`,
+		`2 >= resource.classification_level`,
+		`resource.environment_id == "prod" && resource.classification_level <= 2`,
+		`resource.classification_level <= 2 || resource.semantic_type == "bb.email"`,
+		`resource.classification_level > -1 && resource.classification_level <= 2`,
+		`resource.classification_level >= 0 && resource.classification_level <= 2`,
+		`resource.classification_level in [0, 1] && resource.classification_level <= 2`,
+	} {
+		require.True(t, hasUnguardedClassificationUpperBound(unguarded), unguarded)
+	}
+	for _, guarded := range []string{
+		`resource.classification_level > 0 && resource.classification_level <= 2`,
+		`resource.classification_level <= 2 && resource.classification_level > 0`,
+		`0 < resource.classification_level && resource.classification_level <= 2`,
+		`resource.classification_level >= 1 && resource.classification_level < 3`,
+		`1 <= resource.classification_level && resource.classification_level < 3`,
+		`resource.classification_level != 0 && resource.classification_level <= 2`,
+		`resource.environment_id == "prod" && resource.classification_level > 0 && resource.classification_level <= 2`,
+		`resource.classification_level > 0 && (resource.classification_level <= 2 || resource.table_name == "t")`,
+		`resource.classification_level >= 2`,
+		`resource.classification_level == 2`,
+		`resource.classification_level == 0`,
+		`resource.classification_level <= 0`,
+		`!(resource.classification_level <= 2)`,
+		`resource.semantic_type == "bb.email"`,
+	} {
+		require.False(t, hasUnguardedClassificationUpperBound(guarded), guarded)
 	}
 }
 
@@ -156,6 +222,18 @@ func TestSharesScopeFindsEverySpellingOfAScope(t *testing.T) {
 	}
 	require.Greater(t, spelled, 150)
 
+	// Non-literal scopes (semantic_type != "", classification_level) must also
+	// detect colliding spellings.
+	for _, pair := range [][2]string{
+		{`resource.semantic_type != ""`, `resource.semantic_type != ''`},
+		{`resource.classification_level == 2`, `resource.classification_level in [2]`},
+		{`resource.classification_level > 0 && resource.classification_level <= 2`, `resource.classification_level <= 2 && resource.classification_level > 0`},
+	} {
+		diff := &maskingRulesDiff{conditions: []string{pair[0], pair[1]}}
+		require.Equal(t, conditionText(pair[0]), diff.conditionText(pair[0]), pair)
+		require.Equal(t, conditionText(pair[1]), diff.conditionText(pair[1]), pair)
+	}
+
 	// A condition with the same values in other places is another scope: the
 	// text test lets it through, and its parse tells the two apart. A
 	// condition that cannot hold the values is never parsed.
@@ -175,6 +253,7 @@ func TestSharesScopeFindsEverySpellingOfAScope(t *testing.T) {
 func TestMaskingScopePhraseAgreesWithMaskingEvaluation(t *testing.T) {
 	env, err := cel.NewEnv(common.MaskingRulePolicyCELAttributes...)
 	require.NoError(t, err)
+	allStringAttrs := append(append([]string(nil), maskingScopeAttributes...), "semantic_type")
 	for _, condition := range []string{
 		`resource.environment_id == "prod" && resource.database_name == "hr_prod" && resource.table_name == "employee" && resource.column_name == "birth_date"`,
 		`resource.environment_id == "prod" && resource.table_name == "employee" && resource.column_name in ["birth_date", "gender"]`,
@@ -188,6 +267,17 @@ func TestMaskingScopePhraseAgreesWithMaskingEvaluation(t *testing.T) {
 		`resource.column_name == "(c)" && resource.table_name == "名前"`,
 		`resource.column_name == "line\nbreak" && resource.database_name == "q\"uote"`,
 		`resource.environment_id == ""`,
+		`resource.semantic_type == "bb.email"`,
+		`resource.semantic_type in ["bb.email", "bb.phone"]`,
+		`resource.semantic_type != ""`,
+		`resource.semantic_type == ""`,
+		`resource.database_name == "hr" && resource.schema_name == "pii" && resource.semantic_type != ""`,
+		`resource.classification_level == 2`,
+		`resource.classification_level in [1, 3]`,
+		`resource.classification_level != 0`,
+		`resource.classification_level >= 2`,
+		`resource.classification_level > 0 && resource.classification_level <= 2`,
+		`resource.environment_id == "prod" && resource.semantic_type == "bb.ssn" && resource.classification_level >= 3`,
 	} {
 		scope, ok := parseMaskingScope(condition)
 		require.True(t, ok, condition)
@@ -198,23 +288,35 @@ func TestMaskingScopePhraseAgreesWithMaskingEvaluation(t *testing.T) {
 		require.NoError(t, err)
 		named := conditionValues(t, env, condition)
 		var values [][]string
-		for _, attribute := range maskingScopeAttributes {
-			values = append(values, append(append([]string{"zz", ""}, named[attribute]...), reach[attribute]...))
+		for _, attribute := range allStringAttrs {
+			values = append(values, append(append([]string{"zz", ""}, named[attribute]...), reach.attrs[attribute]...))
+		}
+		levels := []int64{0, 1, 2, 3, 4}
+		if reach.levelCheck == nil {
+			levels = []int64{0}
 		}
 		rows := 0
 		for row := range attributeRows(values) {
-			bound := map[string]any{common.CELAttributeResourceClassificationLevel: int64(0)}
-			matches := true
-			for i, attribute := range maskingScopeAttributes {
-				bound["resource."+attribute] = row[i]
-				if want, ok := reach[attribute]; ok && !containsString(want, row[i]) {
+			for _, level := range levels {
+				bound := map[string]any{common.CELAttributeResourceClassificationLevel: level}
+				matches := true
+				for i, attribute := range allStringAttrs {
+					bound["resource."+attribute] = row[i]
+					if want, ok := reach.attrs[attribute]; ok && !containsString(want, row[i]) {
+						matches = false
+					}
+				}
+				if reach.semanticTypeSet && bound[common.CELAttributeResourceSemanticType] == "" {
 					matches = false
 				}
+				if reach.levelCheck != nil && !reach.levelCheck(level) {
+					matches = false
+				}
+				out, _, err := program.Eval(bound)
+				require.NoError(t, err, condition)
+				require.Equal(t, out.Value(), matches, "%s\nphrase: %s\nrow: %v", condition, scope.phrase(), bound)
+				rows++
 			}
-			out, _, err := program.Eval(bound)
-			require.NoError(t, err, condition)
-			require.Equal(t, out.Value(), matches, "%s\nphrase: %s\nrow: %v", condition, scope.phrase(), bound)
-			rows++
 		}
 		require.Positive(t, rows)
 	}
@@ -238,18 +340,40 @@ func TestAdministerMaskingRulesNamesARuleByItsScope(t *testing.T) {
 	}, lines[:3])
 }
 
+type decodedScope struct {
+	attrs           map[string][]string
+	semanticTypeSet bool
+	levelCheck      func(int64) bool
+}
+
 // decodeScopePhrase reads a phrase back into the values each named attribute
 // may hold, by the grammar a user reads it with.
-func decodeScopePhrase(t *testing.T, phrase string) map[string][]string {
+func decodeScopePhrase(t *testing.T, phrase string) decodedScope {
 	t.Helper()
 	labels := map[string]string{"env": "environment_id", "project": "project_id", "instance": "instance_id", "db": "database_name", "schema": "schema_name", "table": "table_name", "column": "column_name", "columns": "column_name"}
-	reach := map[string][]string{}
+	reach := decodedScope{attrs: map[string][]string{}}
 	for _, part := range splitScope(t, phrase, ", ") {
 		if part == "any db" || part == "any table" || part == "every column" {
 			continue
 		}
+		if part == "semantic type is set" {
+			reach.semanticTypeSet = true
+			continue
+		}
+		if rest, ok := strings.CutPrefix(part, "semantic type "); ok {
+			reach.attrs["semantic_type"] = decodeScopeValues(t, rest)
+			continue
+		}
+		if rest, ok := strings.CutPrefix(part, "semantic types "); ok {
+			reach.attrs["semantic_type"] = decodeScopeValues(t, rest)
+			continue
+		}
+		if rest, ok := strings.CutPrefix(part, "classification level "); ok {
+			reach.levelCheck = decodeClassificationCheck(t, rest)
+			continue
+		}
 		if label, value, found := strings.Cut(part, " "); found && labels[label] != "" {
-			reach[labels[label]] = decodeScopeValues(t, value)
+			reach.attrs[labels[label]] = decodeScopeValues(t, value)
 			continue
 		}
 		path := splitScope(t, part, ".")
@@ -259,10 +383,65 @@ func decodeScopePhrase(t *testing.T, phrase string) map[string][]string {
 			levels = []string{"schema_name", "table_name", "column_name"}
 		}
 		for i, level := range levels {
-			reach[level] = decodeScopeValues(t, path[i])
+			reach.attrs[level] = decodeScopeValues(t, path[i])
 		}
 	}
 	return reach
+}
+
+func decodeClassificationCheck(t *testing.T, expr string) func(int64) bool {
+	t.Helper()
+	if inner, ok := strings.CutPrefix(expr, "("); ok {
+		inner = strings.TrimSuffix(inner, ")")
+		var want []int64
+		for _, item := range strings.Split(inner, ", ") {
+			v, err := strconv.ParseInt(item, 10, 64)
+			require.NoError(t, err, expr)
+			want = append(want, v)
+		}
+		return func(v int64) bool {
+			for _, w := range want {
+				if v == w {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	parts := strings.Split(expr, " and ")
+	var checks []func(int64) bool
+	for _, part := range parts {
+		if op, numStr, ok := strings.Cut(part, " "); ok {
+			n, err := strconv.ParseInt(numStr, 10, 64)
+			require.NoError(t, err, expr)
+			switch op {
+			case "!=":
+				checks = append(checks, func(v int64) bool { return v != n })
+			case ">":
+				checks = append(checks, func(v int64) bool { return v > n })
+			case ">=":
+				checks = append(checks, func(v int64) bool { return v >= n })
+			case "<":
+				checks = append(checks, func(v int64) bool { return v < n })
+			case "<=":
+				checks = append(checks, func(v int64) bool { return v <= n })
+			default:
+				require.Fail(t, "unexpected classification operator", part)
+			}
+		} else {
+			n, err := strconv.ParseInt(part, 10, 64)
+			require.NoError(t, err, expr)
+			checks = append(checks, func(v int64) bool { return v == n })
+		}
+	}
+	return func(v int64) bool {
+		for _, check := range checks {
+			if !check(v) {
+				return false
+			}
+		}
+		return true
+	}
 }
 
 func decodeScopeValues(t *testing.T, text string) []string {

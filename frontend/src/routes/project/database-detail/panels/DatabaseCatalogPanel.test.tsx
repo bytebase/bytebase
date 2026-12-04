@@ -929,10 +929,15 @@ describe("DatabaseCatalogPanel", () => {
 
     selects = Array.from(sheet?.querySelectorAll("select") ?? []);
     await changeSelect(selects[2] as HTMLSelectElement, "email");
-    expect(
-      Array.from(selects[3]?.options ?? []).map((option) => option.value)
-    ).toEqual(expect.arrayContaining(["bb.default", "bb.default-partial"]));
-    await changeSelect(selects[3] as HTMLSelectElement, "bb.default");
+    const semanticOptions = Array.from(selects[3]?.options ?? []).map(
+      (option) => option.value
+    );
+    expect(semanticOptions).toEqual(
+      expect.arrayContaining(["bb.email", "bb.sensitive"])
+    );
+    expect(semanticOptions).not.toContain("bb.default");
+    expect(semanticOptions).not.toContain("bb.default-partial");
+    await changeSelect(selects[3] as HTMLSelectElement, "bb.email");
 
     click(
       getButton(
@@ -948,7 +953,7 @@ describe("DatabaseCatalogPanel", () => {
       table: "book",
       column: "email",
       columnCatalog: {
-        semanticType: "bb.default",
+        semanticType: "bb.email",
       },
       notification: "common.updated",
     });
@@ -987,7 +992,20 @@ describe("DatabaseCatalogPanel", () => {
       Array.from(semanticTypeSelect?.options ?? []).map(
         (option) => option.value
       )
-    ).toEqual(["__EMPTY__", "bb.default", "bb.default-partial"]);
+    ).toEqual([
+      "__EMPTY__",
+      "bb.email",
+      "bb.phone",
+      "bb.ssn",
+      "bb.credit_card",
+      "bb.ip_address",
+      "bb.full_name",
+      "bb.address",
+      "bb.birth_date",
+      "bb.secret",
+      "bb.sensitive",
+      "bb.default",
+    ]);
     expect(
       container.querySelector('[data-testid="select-value"]')?.textContent
     ).not.toBe("common.empty");

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { Alert } from "@/components/ui/alert";
+import { formatAlgorithmSummary } from "@/lib/sensitive-data/components-utils";
 import { useAppStore } from "@/stores/app";
 import {
   assertCurrentContext,
@@ -161,12 +162,27 @@ export function MaskingRuleDraftButton({
                     : draft.scope.database}
               </dd>
             </div>
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              <dt className="text-control-light">
-                {t("agent.masking-rule-draft.semantic-type")}
-              </dt>
-              <dd className="min-w-0 wrap-anywhere">{draft.semanticType}</dd>
-            </div>
+            {draft.algorithm?.mask?.case ? (
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <dt className="text-control-light">
+                  {t("settings.sensitive-data.global-rules.algorithm")}
+                </dt>
+                <dd className="min-w-0 wrap-anywhere">
+                  {formatAlgorithmSummary(draft.algorithm, t)}
+                </dd>
+              </div>
+            ) : (
+              draft.semanticType && (
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <dt className="text-control-light">
+                    {t("agent.masking-rule-draft.semantic-type")}
+                  </dt>
+                  <dd className="min-w-0 wrap-anywhere">
+                    {draft.semanticType}
+                  </dd>
+                </div>
+              )
+            )}
           </dl>
           <code className="max-h-24 max-w-full overflow-y-auto whitespace-pre-wrap text-xs wrap-anywhere">
             {draft.condition}

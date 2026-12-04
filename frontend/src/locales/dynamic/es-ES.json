@@ -3,6 +3,18 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
+          "bb-address": {
+            "description": "Dirección postal o física",
+            "title": "Dirección"
+          },
+          "bb-birth_date": {
+            "description": "Fecha de nacimiento personal",
+            "title": "Fecha de nacimiento"
+          },
+          "bb-credit_card": {
+            "description": "Número de tarjeta de pago",
+            "title": "Tarjeta de crédito"
+          },
           "bb-default": {
             "algorithm": {
               "description": "Todos los valores se enmascararán como \"******\"",
@@ -18,6 +30,34 @@
             },
             "description": "Tipo parcial predeterminado con enmascaramiento parcial",
             "title": "Predeterminado Parcial"
+          },
+          "bb-email": {
+            "description": "Dirección de correo electrónico",
+            "title": "Correo electrónico"
+          },
+          "bb-full_name": {
+            "description": "Nombre personal",
+            "title": "Nombre completo"
+          },
+          "bb-ip_address": {
+            "description": "Dirección de red IPv4 o IPv6",
+            "title": "Dirección IP"
+          },
+          "bb-phone": {
+            "description": "Número de teléfono fijo o móvil",
+            "title": "Teléfono"
+          },
+          "bb-secret": {
+            "description": "Contraseña, clave API, token o credencial privada",
+            "title": "Secreto"
+          },
+          "bb-sensitive": {
+            "description": "Datos sensibles generales",
+            "title": "Sensible"
+          },
+          "bb-ssn": {
+            "description": "Número de Seguridad Social o identificación nacional",
+            "title": "SSN"
           }
         }
       }
