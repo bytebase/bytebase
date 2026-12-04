@@ -1230,6 +1230,9 @@ export declare type SemanticTypeSetting_SemanticType = Message<"bytebase.v1.Sema
   description: string;
 
   /**
+   * Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead.
+   * Retained as an optional fallback for backward compatibility.
+   *
    * @generated from field: bytebase.v1.Algorithm algorithm = 6;
    */
   algorithm?: Algorithm | undefined;
@@ -1279,6 +1282,12 @@ export declare type Algorithm = Message<"bytebase.v1.Algorithm"> & {
      */
     value: Algorithm_InnerOuterMask;
     case: "innerOuterMask";
+  } | {
+    /**
+     * @generated from field: bytebase.v1.Algorithm.SHA256Mask sha256_mask = 5;
+     */
+    value: Algorithm_SHA256Mask;
+    case: "sha256Mask";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1362,6 +1371,8 @@ export declare type Algorithm_RangeMask_Slice = Message<"bytebase.v1.Algorithm.R
 export declare const Algorithm_RangeMask_SliceSchema: GenMessage<Algorithm_RangeMask_Slice>;
 
 /**
+ * Deprecated for new rules; retained for backward compatibility.
+ *
  * @generated from message bytebase.v1.Algorithm.MD5Mask
  */
 export declare type Algorithm_MD5Mask = Message<"bytebase.v1.Algorithm.MD5Mask"> & {
@@ -1399,6 +1410,9 @@ export declare type Algorithm_InnerOuterMask = Message<"bytebase.v1.Algorithm.In
   type: Algorithm_InnerOuterMask_MaskType;
 
   /**
+   * substitution is the string used to replace the masked portion, the
+   * max length of the string is 16 bytes.
+   *
    * @generated from field: string substitution = 4;
    */
   substitution: string;
@@ -1434,6 +1448,21 @@ export enum Algorithm_InnerOuterMask_MaskType {
  * Describes the enum bytebase.v1.Algorithm.InnerOuterMask.MaskType.
  */
 export declare const Algorithm_InnerOuterMask_MaskTypeSchema: GenEnum<Algorithm_InnerOuterMask_MaskType>;
+
+/**
+ * Replaces values with their lowercase hex-encoded SHA-256 digest using a
+ * cryptographically random salt generated once per query execution.
+ *
+ * @generated from message bytebase.v1.Algorithm.SHA256Mask
+ */
+export declare type Algorithm_SHA256Mask = Message<"bytebase.v1.Algorithm.SHA256Mask"> & {
+};
+
+/**
+ * Describes the message bytebase.v1.Algorithm.SHA256Mask.
+ * Use `create(Algorithm_SHA256MaskSchema)` to create a new message.
+ */
+export declare const Algorithm_SHA256MaskSchema: GenMessage<Algorithm_SHA256Mask>;
 
 /**
  * @generated from message bytebase.v1.AISetting

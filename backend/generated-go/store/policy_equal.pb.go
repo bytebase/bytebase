@@ -129,6 +129,9 @@ func (x *MaskingRulePolicy_MaskingRule) Equal(y *MaskingRulePolicy_MaskingRule) 
 	if x.SemanticType != y.SemanticType {
 		return false
 	}
+	if !x.Algorithm.Equal(y.Algorithm) {
+		return false
+	}
 	return true
 }
 

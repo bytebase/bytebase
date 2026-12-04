@@ -118,8 +118,8 @@ func TestMaskingFormTellsEveryTwoWritesApart(t *testing.T) {
 	}
 	for _, id := range typeIDs {
 		changes = append(changes, func(rule *v1pb.MaskingRulePolicy_MaskingRule) bool {
-			changed := rule.GetSemanticType() != id
-			rule.SemanticType = id
+			changed := rule.GetSemanticType() != id //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+			rule.SemanticType = id                  //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 			return changed
 		})
 	}

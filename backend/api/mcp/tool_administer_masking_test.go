@@ -130,7 +130,7 @@ func signedMaskingState(t *testing.T, s *Server, stored []*v1pb.MaskingRulePolic
 }
 
 func maskingRule(id, title, condition, semanticType string) *v1pb.MaskingRulePolicy_MaskingRule {
-	return &v1pb.MaskingRulePolicy_MaskingRule{Id: id, Condition: &expr.Expr{Expression: condition, Title: title}, SemanticType: semanticType}
+	return &v1pb.MaskingRulePolicy_MaskingRule{Id: id, Condition: &expr.Expr{Expression: condition, Title: title}, SemanticType: semanticType} //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 }
 
 func maskingRequest(allowMissing bool, rules ...*v1pb.MaskingRulePolicy_MaskingRule) *v1pb.UpdatePolicyRequest {
@@ -261,10 +261,10 @@ func TestAdministerMaskingRulesStatesEachKindOfChange(t *testing.T) {
 		"moved": {stored: rules(prod, test), requested: rules(test, prod),
 			want: []formChange{{"Move to rule 2, Full mask, now behind \"Test\" (Partial mask): env \"prod\", every column", true}}},
 		"given a partial mask": {stored: rules(prod),
-			requested: rules(with(prod, func(r *v1pb.MaskingRulePolicy_MaskingRule) { r.SemanticType = "bb.default-partial" })),
+			requested: rules(with(prod, func(r *v1pb.MaskingRulePolicy_MaskingRule) { r.SemanticType = "bb.default-partial" })), //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 			want:      []formChange{{"Change type, Full mask to Partial mask: env \"prod\", every column", true}}},
 		"given a full mask": {stored: rules(test),
-			requested: rules(with(test, func(r *v1pb.MaskingRulePolicy_MaskingRule) { r.SemanticType = "bb.default" })),
+			requested: rules(with(test, func(r *v1pb.MaskingRulePolicy_MaskingRule) { r.SemanticType = "bb.default" })), //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 			want:      []formChange{{"Change type, Partial mask to Full mask: env \"test\", every column", false}}},
 		"renamed": {stored: rules(prod),
 			requested: rules(with(prod, func(r *v1pb.MaskingRulePolicy_MaskingRule) { r.Condition.Title = "Production" })),
@@ -277,7 +277,7 @@ func TestAdministerMaskingRulesStatesEachKindOfChange(t *testing.T) {
 			want:      []formChange{{"Rename to untitled: env \"prod\", every column", false}}},
 		"given a full mask, moved and renamed": {stored: rules(test, prod),
 			requested: rules(prod, with(test, func(r *v1pb.MaskingRulePolicy_MaskingRule) {
-				r.SemanticType = "bb.default"
+				r.SemanticType = "bb.default" //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 				r.Condition.Title = "Testing"
 			})),
 			want: []formChange{{"Change type, Partial mask to Full mask; move to rule 2, now behind 1 rule with the same type; rename to \"Testing\": env \"test\", every column", true}}},
@@ -512,7 +512,7 @@ func TestMaskingFormTellsRulesThatReadAsOneScopeApart(t *testing.T) {
 			return slices.Delete(rules, i, i+1)
 		},
 		"given another type": func(rules []*v1pb.MaskingRulePolicy_MaskingRule, i int) []*v1pb.MaskingRulePolicy_MaskingRule {
-			rules[i].SemanticType = "bb.default-partial"
+			rules[i].SemanticType = "bb.default-partial" //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 			return rules
 		},
 		"renamed": func(rules []*v1pb.MaskingRulePolicy_MaskingRule, i int) []*v1pb.MaskingRulePolicy_MaskingRule {
@@ -675,7 +675,7 @@ func TestAdministerMaskingRulesRefusesBeforeAsking(t *testing.T) {
 		"a kept rule with a new id": {stored: []*v1pb.MaskingRulePolicy_MaskingRule{prod},
 			request: maskingRequest(true, maskingRule("r2", "Prod", `resource.environment_id == "prod"`, "bb.default")),
 			want:    "the stored rule for that condition has the id"},
-		"no condition": {request: maskingRequest(true, &v1pb.MaskingRulePolicy_MaskingRule{Id: "r1", SemanticType: "bb.default"}),
+		"no condition": {request: maskingRequest(true, &v1pb.MaskingRulePolicy_MaskingRule{Id: "r1", SemanticType: "bb.default"}), //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 			want: "rule 1 has no condition"},
 		"an invalid condition": {request: maskingRequest(true, maskingRule("r1", "", `resource.environment == "prod"`, "bb.default")),
 			want: "is not a masking rule condition"},
@@ -1361,11 +1361,12 @@ func wantMaskingMoveLine(types map[string]*storepb.SemanticTypeSetting_SemanticT
 		if title := rule.GetCondition().GetTitle(); title != "" {
 			name = fmt.Sprintf("%q", title)
 		}
-		rules = append(rules, passedRule{condition: rule.GetCondition().GetExpression(), gives: rule.GetSemanticType(),
-			weak: !diff.masksEveryValue(rule.GetSemanticType()), label: fmt.Sprintf("%s (%s)", name, diff.typePhrase(rule.GetSemanticType()))})
+		ruleType := rule.GetSemanticType() //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+		rules = append(rules, passedRule{condition: rule.GetCondition().GetExpression(), gives: ruleType,
+			weak: !diff.masksEveryValue(ruleType), label: fmt.Sprintf("%s (%s)", name, diff.typePhrase(ruleType))})
 	}
 	passed, _, _ := wantPassedOf(conditions, rules, moved, "with the same type", "with no full mask", "with other types")
-	return fmt.Sprintf("Move to rule %d, %s, now %s: %s", moved+1, diff.typePhrase(requested[moved].GetSemanticType()), passed, scopeText(requested[moved].GetCondition().GetExpression()))
+	return fmt.Sprintf("Move to rule %d, %s, now %s: %s", moved+1, diff.typePhrase(requested[moved].GetSemanticType()), passed, scopeText(requested[moved].GetCondition().GetExpression())) //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 }
 
 // Of every description of a masking reorder, a form states one whose moves
@@ -1584,6 +1585,7 @@ func TestAdministerMaskingRulesClassifiesEveryRequestField(t *testing.T) {
 		"policy.inherit_from_parent":                true,
 		maskingRulesPath + ".condition.description": true,
 		maskingRulesPath + ".condition.location":    true,
+		maskingRulesPath + ".algorithm":             true,
 	})
 }
 

@@ -411,7 +411,7 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 			continue
 		}
 		diff.changes = append(diff.changes, formChange{
-			text:   fmt.Sprintf("Remove, %s: %s", diff.typePhrase(rule.GetSemanticType()), diff.conditionText(condition)),
+			text:   fmt.Sprintf("Remove, %s: %s", diff.typePhrase(rule.GetSemanticType()), diff.conditionText(condition)), //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 			effect: true,
 		})
 	}
@@ -425,17 +425,18 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 		}
 		requestedKept = append(requestedKept, condition)
 		// A type's masker is built once for every rule that gives the type.
-		entry, ok := kinds[rule.GetSemanticType()]
+		ruleSemanticType := rule.GetSemanticType() //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+		entry, ok := kinds[ruleSemanticType]
 		if !ok {
-			entry = keptRule{kind: len(kinds), weak: !diff.masksEveryValue(rule.GetSemanticType())}
-			kinds[rule.GetSemanticType()] = entry
+			entry = keptRule{kind: len(kinds), weak: !diff.masksEveryValue(ruleSemanticType)}
+			kinds[ruleSemanticType] = entry
 		}
 		entry.was = storedPlace[condition]
 		entry.name = func() string {
 			if rule.GetCondition().GetTitle() == "" {
-				return fmt.Sprintf("rule %d (%s)", i+1, diff.typePhrase(rule.GetSemanticType()))
+				return fmt.Sprintf("rule %d (%s)", i+1, diff.typePhrase(ruleSemanticType))
 			}
-			return fmt.Sprintf("%s (%s)", maskingRuleTitle(rule), diff.typePhrase(rule.GetSemanticType()))
+			return fmt.Sprintf("%s (%s)", maskingRuleTitle(rule), diff.typePhrase(ruleSemanticType))
 		}
 		entry.line = func(moved bool, passed string) string { return diff.keptRuleLine(before, rule, moved, i+1, passed) }
 		kept = append(kept, entry)
@@ -458,12 +459,13 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 			if title := rule.GetCondition().GetTitle(); title != "" {
 				line += fmt.Sprintf(" %q", title)
 			}
-			line += fmt.Sprintf(", %s: %s", diff.typePhrase(rule.GetSemanticType()), diff.conditionText(condition))
-			diff.changes = append(diff.changes, formChange{text: line, effect: !diff.masksEveryValue(rule.GetSemanticType())})
+			ruleSemanticType := rule.GetSemanticType() //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+			line += fmt.Sprintf(", %s: %s", diff.typePhrase(ruleSemanticType), diff.conditionText(condition))
+			diff.changes = append(diff.changes, formChange{text: line, effect: !diff.masksEveryValue(ruleSemanticType)})
 			diff.marks = append(diff.marks, "new")
 			continue
 		}
-		change := formChange{text: inPlace[next], effect: rule.GetSemanticType() != before.GetSemanticType() && !diff.masksEveryValue(rule.GetSemanticType())}
+		change := formChange{text: inPlace[next], effect: rule.GetSemanticType() != before.GetSemanticType() && !diff.masksEveryValue(rule.GetSemanticType())} //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 		if !inOrder[next] {
 			change = formChange{text: moved[next], effect: true}
 			diff.moves++
@@ -491,14 +493,16 @@ var typesPassed = passedWords{same: "with the same type", weak: "with no full ma
 // choice can be cut.
 func (d *maskingRulesDiff) keptRuleLine(before, rule *v1pb.MaskingRulePolicy_MaskingRule, moved bool, position int, passed string) string {
 	var clauses []string
-	typeChanged := rule.GetSemanticType() != before.GetSemanticType()
+	beforeType := before.GetSemanticType() //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+	ruleType := rule.GetSemanticType()     //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+	typeChanged := ruleType != beforeType
 	if typeChanged {
-		clauses = append(clauses, fmt.Sprintf("change type, %s to %s", d.typePhrase(before.GetSemanticType()), d.typePhrase(rule.GetSemanticType())))
+		clauses = append(clauses, fmt.Sprintf("change type, %s to %s", d.typePhrase(beforeType), d.typePhrase(ruleType)))
 	}
 	if moved {
 		clause := fmt.Sprintf("move to rule %d", position)
 		if !typeChanged {
-			clause += ", " + d.typePhrase(rule.GetSemanticType())
+			clause += ", " + d.typePhrase(ruleType)
 		}
 		clauses = append(clauses, clause+passed)
 	}
@@ -626,7 +630,7 @@ func maskingRuleSection(diff *maskingRulesDiff) ruleSection {
 	}
 	return ruleSection{name: "Masking rules", header: "The masking rules, in the order masking tries them:", total: len(diff.requested), rule: func(i int, listed bool) string {
 		rule := diff.requested[i]
-		line := fmt.Sprintf("%d. %s (%s), %s", i+1, maskingRuleTitle(rule), diff.marks[i], diff.typePhrase(rule.GetSemanticType()))
+		line := fmt.Sprintf("%d. %s (%s), %s", i+1, maskingRuleTitle(rule), diff.marks[i], diff.typePhrase(rule.GetSemanticType())) //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 		switch {
 		case diff.marks[i] == "kept":
 			line += ": " + diff.conditionText(rule.GetCondition().GetExpression())
