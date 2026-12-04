@@ -13,7 +13,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -29,7 +28,7 @@ func TestCheckSDL(t *testing.T) {
 				Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer"}},
 			}},
 		}},
-	}, nil, nil, base.OmniKind(storepb.Engine_POSTGRES), true)
+	}, nil, nil, storepb.Engine_POSTGRES, true)
 	sdl, err := MetadataToSDL(storepb.Engine_POSTGRES, meta)
 	require.NoError(t, err)
 	require.Contains(t, sdl, "ENABLE ROW LEVEL SECURITY")
@@ -58,7 +57,7 @@ func TestSDLDropAdvices(t *testing.T) {
 				Name: "calc", Signature: "calc()",
 				Definition: "CREATE FUNCTION public.calc() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$;",
 			}},
-		}}}, nil, nil, base.OmniKind(engine), false)
+		}}}, nil, nil, engine, false)
 		sdl, err := MetadataToSDL(engine, meta)
 		require.NoError(t, err)
 		advices, err := SDLDropAdvices(engine, sdl, meta, "")
@@ -92,7 +91,7 @@ func TestWalkThrough(t *testing.T) {
 			Status: storepb.Advice_WARNING, Code: int32(code.DatabaseIsDeleted), Title: "Database `test` is deleted", Content: "Database `test` is deleted", StartPosition: &storepb.Position{Line: 1, Column: 24},
 		}},
 	} {
-		state := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "test"}, nil, nil, base.OmniKind(tc.engine), true)
+		state := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "test"}, nil, nil, tc.engine, true)
 		stmts, _ := sheet.NewManager().GetStatementsForChecks(tc.engine, tc.statement)
 		require.Equal(t, tc.want, WalkThrough(context.Background(), tc.engine, tc.statement, "", state, stmts))
 	}
@@ -105,7 +104,7 @@ func TestWalkThrough(t *testing.T) {
 			Name:   "public",
 			Tables: []*metadatapb.TableMetadata{{Name: "test", Owner: "alice", Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer", Position: 1}}}},
 		}},
-	}, nil, cfg, base.OmniKind(storepb.Engine_POSTGRES), true)
+	}, nil, cfg, storepb.Engine_POSTGRES, true)
 	require.Nil(t, WalkThrough(context.Background(), storepb.Engine_POSTGRES, `ALTER TABLE public.test OWNER TO bob;`, "", state, nil))
 	require.Equal(t, "bob", state.GetSchemaMetadata("public").GetTable("test").GetProto().GetOwner())
 	require.Equal(t, cfg, state.GetConfig())
@@ -257,7 +256,7 @@ func TestPGBackupSchemaIsLeftOut(t *testing.T) {
 	require.Len(t, meta.Schemas, 2, "caller metadata must not be mutated")
 
 	snapshot := func(tables ...*metadatapb.TableMetadata) *model.DatabaseMetadata {
-		return model.NewDatabaseMetadata(metadata(tables...), nil, nil, base.OmniKind(storepb.Engine_POSTGRES), true)
+		return model.NewDatabaseMetadata(metadata(tables...), nil, nil, storepb.Engine_POSTGRES, true)
 	}
 	migration, err := DiffMigration(storepb.Engine_POSTGRES, snapshot(table("t")), snapshot(table("t"), table("u")))
 	require.NoError(t, err)

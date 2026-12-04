@@ -19,13 +19,13 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
@@ -351,14 +351,14 @@ loop:
 			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database schema not found for %s", database.DatabaseName))
 		}
 		// Create original metadata as read-only
-		originMetadata := model.NewDatabaseMetadata(dbMetadata.GetProto(), nil, nil, base.OmniKind(engine), store.IsObjectCaseSensitive(instance))
+		originMetadata := model.NewDatabaseMetadata(dbMetadata.GetProto(), nil, nil, engine, store.IsObjectCaseSensitive(instance))
 
 		// Clone metadata for final to avoid modifying the original
 		clonedMetadata, ok := proto.Clone(dbMetadata.GetProto()).(*metadatapb.DatabaseSchemaMetadata)
 		if !ok {
 			return nil, connect.NewError(connect.CodeInternal, errors.New("failed to clone database schema metadata"))
 		}
-		finalMetadata := model.NewDatabaseMetadata(clonedMetadata, nil, nil, base.OmniKind(engine), store.IsObjectCaseSensitive(instance))
+		finalMetadata := model.NewDatabaseMetadata(clonedMetadata, nil, nil, engine, store.IsObjectCaseSensitive(instance))
 		// Batch fetch all revisions for this database
 		revisions, err := s.store.ListRevisions(ctx, &store.FindRevisionMessage{
 			InstanceID:   database.InstanceID,
@@ -414,7 +414,7 @@ loop:
 				// statement is guaranteed to be populated by loadReleaseFileStatements
 				statement := string(file.Statement)
 				// Check if any syntax error in the statement.
-				if common.EngineSupportSyntaxCheck(engine) {
+				if engines.Supports(engine, engines.SyntaxCheck) {
 					_, syntaxAdvices := s.sheetManager.GetStatementsForChecks(engine, statement)
 					if len(syntaxAdvices) > 0 {
 						for _, advice := range syntaxAdvices {
@@ -446,7 +446,7 @@ loop:
 						Content: estimateWarning,
 					})
 				}
-				if common.EngineSupportSQLReview(engine) {
+				if engines.Supports(engine, engines.SQLReview) {
 					adviceStatus, sqlReviewAdvices, err := s.runSQLReviewCheckForFile(ctx, project, originMetadata, finalMetadata, instance, database, statement)
 					if err != nil {
 						return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check SQL review"))
@@ -604,7 +604,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 			}
 
 			// Check if any syntax error in the statement.
-			if common.EngineSupportSyntaxCheck(engine) {
+			if engines.Supports(engine, engines.SyntaxCheck) {
 				_, advices := s.sheetManager.GetStatementsForChecks(engine, statement)
 				if len(advices) == 0 && sdlAdvices != nil {
 					advices = sdlAdvices[i]

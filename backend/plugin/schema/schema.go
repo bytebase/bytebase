@@ -7,7 +7,7 @@ import (
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 
-	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store/model"
@@ -26,7 +26,7 @@ func backupSchemas(engine storepb.Engine) []string {
 	if engine != storepb.Engine_POSTGRES {
 		return nil
 	}
-	return []string{common.BackupDatabaseNameOfEngine(engine)}
+	return []string{engines.BackupDatabaseName(engine)}
 }
 
 func definition[D, O any](engine storepb.Engine, render func(D, string, O) (string, error), schemaName string, object O) (string, error) {
@@ -242,7 +242,7 @@ func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser
 		SessionUser: sessionUser,
 	}, statements)
 	if result.Database != nil {
-		d.ReplaceFrom(model.NewDatabaseMetadata(result.Database.Metadata, nil, d.GetConfig(), base.OmniKind(engine), result.Database.ObjectCaseSensitive))
+		d.ReplaceFrom(model.NewDatabaseMetadata(result.Database.Metadata, nil, d.GetConfig(), engine, result.Database.ObjectCaseSensitive))
 	}
 	finding := result.Finding
 	if finding == nil {

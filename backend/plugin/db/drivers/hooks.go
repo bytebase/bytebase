@@ -11,7 +11,7 @@ import (
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
@@ -108,7 +108,7 @@ func pgDump(ctx context.Context, d *Driver, out io.Writer, metadata *metadatapb.
 	if !ok {
 		return errors.Errorf("driver %T does not implement omni/driver.Dumper", d.Driver)
 	}
-	return dumper.Dump(ctx, out, withoutSchema(metadata, common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)))
+	return dumper.Dump(ctx, out, withoutSchema(metadata, engines.BackupDatabaseName(storepb.Engine_POSTGRES)))
 }
 
 // withoutSchema returns a copy of metadata without the named schema.

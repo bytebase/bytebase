@@ -92,8 +92,8 @@ The two generations stay completely separate, in omni as in Bytebase: `omni/v1re
 imports `omni/review` nor shares a type with it, and nothing V1 ported joins the V2 standard rule
 set.
 
-**Query analysis and completion — in omni.** One table,
-`backend/plugin/parser/base/engines.go`, maps each engine to the omni values that implement
+**Query analysis and completion — in omni.** omni's registry, `omni/engines`, maps each
+engine's `engine.Kind` (from Bytebase's one engine table, `backend/common/engines`) to the omni values that implement
 query span, statement splitting, changed resources, statement types and ranges, query
 classification, completion, diagnostics, explain generation, result-limit rewriting, DML→SELECT
 backup transforms, and restore SQL: those of `omni/<engine>/analysis` and
@@ -237,8 +237,8 @@ The contract style is the one `omni/review` already states:
 |---|---|
 | `advisor/<engine>` (~380 rule files, 58k lines) | one generic adapter over each engine's omni `v1review` `Engine` (10 engines, 0.6k lines total); judgment lives in `omni/<engine>/v1review` behind `omni/v1review` |
 | `advisor` root (registry, `sql_review.go`) | stays as V1's product shell (`v1review.go`, `builtin_rules.go`); deleted only if the review V2 track retires V1 |
-| `parser/<engine>` capability implementations (63k lines) | deleted; the table in `parser/base/engines.go` names each engine's omni `analysis` and `completion` values, and a capability is a contract those values implement |
-| `parser/base` | stays: the engine table (`engines.go`), dispatch, product/LSP conversions; shared semantic types (`QueryType`, `StatementType`, `CandidateType`, `WalkThroughStatement`, `ResolvedSpan`, `ColumnResource`, span errors, `ExplainFormat`, etc.) live in `omni/analysis` and are used directly; `common/engine.go` derives autocomplete and prior-backup support from the engine table (`HasCompleter`, `HasBackupGenerator`) |
+| `parser/<engine>` capability implementations (63k lines) | deleted; omni's registry `omni/engines` names each engine's omni `analysis` and `completion` values, and a capability is a contract those values implement |
+| `parser/base` | stays: `Capability[T]` over omni's registry (`engines.go`), dispatch, product/LSP conversions; shared semantic types (`QueryType`, `StatementType`, `CandidateType`, `WalkThroughStatement`, `ResolvedSpan`, `ColumnResource`, span errors, `ExplainFormat`, etc.) live in `omni/analysis` and are used directly |
 | `schema/<engine>` deparse/differ/migration (35k lines) | one table (`engines.go`, 0.5k lines total) mapping engines to `omni/<engine>/catalog` and `omni/{clickhouse,trino}/deparse` functions, plus the Bytebase decisions beside them |
 | `schema` comparers, `differ.go` | deleted; replaced by omni catalog diff via the `schema/engines.go` table |
 | `db/<engine>`, `db/transaction`, `db/util` engine helpers (38k lines) | one package, `db/drivers` (2.8k lines total including `db/util`): a single `Driver` over `omni/<engine>/driver`, configured by one `spec` value per engine that maps the data source onto `omni/driver.Config` and states the engine's execute, query, and probe options; capabilities pass through to the omni driver via `db.As` |

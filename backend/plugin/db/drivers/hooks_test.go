@@ -14,7 +14,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
-	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
@@ -88,7 +88,7 @@ func (d *dumpingPGDriver) Dump(_ context.Context, w io.Writer, meta *metadatapb.
 }
 
 func TestPGDumpOmitsBackupSchema(t *testing.T) {
-	backupSchema := common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)
+	backupSchema := engines.BackupDatabaseName(storepb.Engine_POSTGRES)
 	stub := &dumpingPGDriver{}
 	driver := fakeOmni(specs[storepb.Engine_POSTGRES], stub)
 

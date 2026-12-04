@@ -12,7 +12,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
-	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -27,7 +27,7 @@ func TestMaskersAreDisjoint(t *testing.T) {
 	values := storepb.Engine(0).Descriptor().Values()
 	for i := range values.Len() {
 		engine := storepb.Engine(values.Get(i).Number())
-		if !common.EngineSupportMasking(engine) {
+		if !engines.Supports(engine, engines.Masking) {
 			continue
 		}
 		masking, err := newDocumentMasking(context.Background(), nil, engine, &store.DatabaseMessage{}, nil, nil, "")

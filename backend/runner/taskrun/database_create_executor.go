@@ -8,6 +8,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -55,7 +56,7 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 		return nil, err
 	}
 
-	if !common.EngineSupportCreateDatabase(instance.Metadata.GetEngine()) {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.CreateDatabase) {
 		return nil, errors.Errorf("creating database is not supported for engine %v", instance.Metadata.GetEngine().String())
 	}
 

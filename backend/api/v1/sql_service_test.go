@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/iam"
@@ -728,11 +729,11 @@ func TestRemapBackupTableColumns(t *testing.T) {
 	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name: "db",
 		Schemas: []*metadatapb.SchemaMetadata{{
-			Name:   common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES),
+			Name:   engines.BackupDatabaseName(storepb.Engine_POSTGRES),
 			Tables: []*metadatapb.TableMetadata{{Name: "bak_t", Comment: "bytebase, source table (public, t)"}},
 		}},
-	}, []byte{}, &storepb.DatabaseConfig{}, parserbase.OmniKind(storepb.Engine_POSTGRES), true /* caseSensitive */)
-	backup := omnianalysis.ColumnResource{Database: "db", Schema: common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES), Table: "bak_t", Column: "secret"}
+	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true /* caseSensitive */)
+	backup := omnianalysis.ColumnResource{Database: "db", Schema: engines.BackupDatabaseName(storepb.Engine_POSTGRES), Table: "bak_t", Column: "secret"}
 	source := omnianalysis.ColumnResource{Database: "db", Schema: "public", Table: "t", Column: "secret"}
 	span := &omnianalysis.ResolvedSpan{
 		SourceColumns:    omnianalysis.ColumnSet{backup: true},
@@ -749,14 +750,14 @@ func TestRemapBackupTableColumns(t *testing.T) {
 }
 
 func TestRemapBackupTableColumnsMSSQLReadsOnlyDbo(t *testing.T) {
-	backupDB := common.BackupDatabaseNameOfEngine(storepb.Engine_MSSQL)
+	backupDB := engines.BackupDatabaseName(storepb.Engine_MSSQL)
 	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name: backupDB,
 		Schemas: []*metadatapb.SchemaMetadata{{
 			Name:   "dbo",
 			Tables: []*metadatapb.TableMetadata{{Name: "t", Comment: "bytebase, source table (db, dbo, src)"}},
 		}},
-	}, []byte{}, &storepb.DatabaseConfig{}, parserbase.OmniKind(storepb.Engine_MSSQL), false /* caseSensitive */)
+	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_MSSQL, false /* caseSensitive */)
 	backup := omnianalysis.ColumnResource{Database: backupDB, Schema: "dbo", Table: "t", Column: "c"}
 	otherSchema := omnianalysis.ColumnResource{Database: backupDB, Schema: "other", Table: "t", Column: "c"}
 	span := &omnianalysis.ResolvedSpan{SourceColumns: omnianalysis.ColumnSet{backup: true, otherSchema: true}}

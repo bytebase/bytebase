@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
@@ -301,7 +302,7 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	// Engines without the per-statement ACL rely on this read-only gate to refuse
 	// writes (they do not classify DML/DDL in the access check). New-ACL engines
 	// classify per statement instead.
-	if !request.Explain && !common.EngineSupportQueryNewACL(instance.Metadata.GetEngine()) {
+	if !request.Explain && !engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL) {
 		if err := validateQueryRequest(instance, statement); err != nil {
 			return nil, err
 		}
@@ -515,7 +516,7 @@ type accessCheckFunc func(context.Context, *store.InstanceMessage, *store.Databa
 func getSchemaMetadata(engine storepb.Engine, dbMetadata *model.DatabaseMetadata) *model.SchemaMetadata {
 	switch engine {
 	case storepb.Engine_POSTGRES:
-		return dbMetadata.GetSchemaMetadata(common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES))
+		return dbMetadata.GetSchemaMetadata(engines.BackupDatabaseName(storepb.Engine_POSTGRES))
 	case storepb.Engine_MSSQL:
 		return dbMetadata.GetSchemaMetadata("dbo")
 	default:
@@ -525,7 +526,7 @@ func getSchemaMetadata(engine storepb.Engine, dbMetadata *model.DatabaseMetadata
 
 func replaceBackupTableWithSource(ctx context.Context, stores *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, spans []*omnianalysis.ResolvedSpan) error {
 	// PostgreSQL keeps backup tables in a schema of the same database.
-	if engine := instance.Metadata.GetEngine(); engine != storepb.Engine_POSTGRES && database.DatabaseName != common.BackupDatabaseNameOfEngine(engine) {
+	if engine := instance.Metadata.GetEngine(); engine != storepb.Engine_POSTGRES && database.DatabaseName != engines.BackupDatabaseName(engine) {
 		return nil
 	}
 	dbMetadata, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
@@ -753,13 +754,13 @@ func remoteColumnRefusal(ctx context.Context, columns omnianalysis.ColumnSet, co
 func isBackupTable(engine storepb.Engine, column omnianalysis.ColumnResource) bool {
 	switch engine {
 	case storepb.Engine_POSTGRES:
-		return column.Schema == common.BackupDatabaseNameOfEngine(engine)
+		return column.Schema == engines.BackupDatabaseName(engine)
 	case storepb.Engine_MSSQL:
 		// Prior backups are written to the backup database's dbo schema, the
 		// only schema getSchemaMetadata reads their comments from.
-		return column.Database == common.BackupDatabaseNameOfEngine(engine) && (column.Schema == "" || strings.EqualFold(column.Schema, "dbo"))
+		return column.Database == engines.BackupDatabaseName(engine) && (column.Schema == "" || strings.EqualFold(column.Schema, "dbo"))
 	default:
-		return column.Database == common.BackupDatabaseNameOfEngine(engine)
+		return column.Database == engines.BackupDatabaseName(engine)
 	}
 }
 
@@ -1530,7 +1531,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 	for i, span := range spans {
 		var perm permission.Permission
 		// New query ACL experience.
-		if common.EngineSupportQueryNewACL(instance.Metadata.GetEngine()) {
+		if engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL) {
 			switch span.Type {
 			case omnianalysis.QueryTypeUnknown:
 				return connect.NewError(connect.CodePermissionDenied, errors.New("disallowed query type"))
@@ -1560,7 +1561,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// every database the statement references, not only the connected one.
 		// A plain EXPLAIN, typed or requested, executes nothing and is done here;
 		// an explain that executes is checked for what it executes, below.
-		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && common.EngineSupportQueryNewACL(instance.Metadata.GetEngine())) {
+		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL)) {
 			if err := s.checkExplainAccess(ctx, user, instance, database, span, workspacePolicy.Policy, projectPolicy.Policy); err != nil {
 				return err
 			}

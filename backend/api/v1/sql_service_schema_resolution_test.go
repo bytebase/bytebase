@@ -22,7 +22,7 @@ func TestSchemaForWriteTargetResolution(t *testing.T) {
 	const dbName = "ORADB"
 	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Schemas: []*metadatapb.SchemaMetadata{{Name: "other_schema"}},
-	}, []byte{}, &storepb.DatabaseConfig{}, parserbase.OmniKind(storepb.Engine_POSTGRES), true /* caseSensitive */)
+	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true /* caseSensitive */)
 	tests := []struct {
 		name          string
 		engine        storepb.Engine
@@ -89,7 +89,7 @@ func TestMSSQLDMLWriteTargetGrantConditions(t *testing.T) {
 			Name:   "dbo",
 			Tables: []*metadatapb.TableMetadata{{Name: "Orders"}, {Name: "Customers"}},
 		}},
-	}, nil, nil, parserbase.OmniKind(storepb.Engine_MSSQL), false /* isObjectCaseSensitive, as store.IsObjectCaseSensitive reports SQL Server */)
+	}, nil, nil, storepb.Engine_MSSQL, false /* isObjectCaseSensitive, as store.IsObjectCaseSensitive reports SQL Server */)
 	instance := &store.InstanceMessage{ResourceID: "i"}
 
 	targets := func(statement string) []writeTargetResource {

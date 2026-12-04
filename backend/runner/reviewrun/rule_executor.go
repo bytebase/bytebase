@@ -11,6 +11,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
@@ -207,7 +208,7 @@ func (e *RuleExecutor) backupDatabaseExists(ctx context.Context, instance *store
 	if _, ok := parserbase.Capability[omnianalysis.BackupGenerator](engine); !ok {
 		return false, nil
 	}
-	name := common.BackupDatabaseNameOfEngine(engine)
+	name := engines.BackupDatabaseName(engine)
 	if engine == storepb.Engine_POSTGRES {
 		for _, s := range schema.GetSchemas() {
 			if s.GetName() == name {

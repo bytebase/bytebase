@@ -17,6 +17,7 @@ import (
 	"github.com/zeebo/xxh3"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/config"
@@ -712,7 +713,7 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		return common.FormatDatabase(database.InstanceID, databaseName)
 	}
 	sourceDatabaseName := formatDatabase(database.DatabaseName)
-	backupDatabaseName := common.BackupDatabaseNameOfEngine(database.Engine)
+	backupDatabaseName := engines.BackupDatabaseName(database.Engine)
 	// PostgreSQL keeps backup tables in a schema of the database.
 	backupDatabase, backupSchema := database, backupDatabaseName
 	targetDatabaseName := sourceDatabaseName

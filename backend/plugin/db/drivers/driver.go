@@ -16,10 +16,12 @@ import (
 
 	"connectrpc.com/connect"
 	odriver "github.com/bytebase/omni/driver"
+	omnidrivers "github.com/bytebase/omni/engines/drivers"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"go.uber.org/multierr"
 
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
@@ -27,13 +29,15 @@ import (
 
 func init() {
 	for engine, s := range specs {
+		s.engine, _ = omnidrivers.Engine(engines.Kind(engine))
+		specs[engine] = s
 		db.Register(engine, func() db.Driver { return newDriver(s) })
 	}
 }
 
 // spec is what one engine's driver does beyond the shared adapter.
 type spec struct {
-	// engine is the engine's omni driver.
+	// engine is the engine's omni driver, which init looks up.
 	engine odriver.Engine
 	// config maps the connection onto the contract's Config, one step after
 	// another.

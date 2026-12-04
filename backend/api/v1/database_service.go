@@ -16,6 +16,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
@@ -23,7 +24,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
@@ -782,7 +782,7 @@ func (s *DatabaseService) GetDatabaseSDLSchema(ctx context.Context, req *connect
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("database metadata not found for database %q", databaseID))
 	}
 
-	if !common.EngineSupportSDLExport(database.Engine) {
+	if !engines.Supports(database.Engine, engines.SDLExport) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("SDL schema export is not supported for engine %s", database.Engine))
 	}
 
@@ -877,7 +877,7 @@ func (s *DatabaseService) DiffMetadata(ctx context.Context, req *connect.Request
 	}
 
 	storeTargetMetadata := convertV1DatabaseMetadata(sourceDBSchema.GetProto(), request.TargetMetadata)
-	targetDBSchema := model.NewDatabaseMetadata(storeTargetMetadata, nil, nil, base.OmniKind(engine), store.IsObjectCaseSensitive(instance))
+	targetDBSchema := model.NewDatabaseMetadata(storeTargetMetadata, nil, nil, engine, store.IsObjectCaseSensitive(instance))
 
 	migrationSQL, err := schema.DiffMigration(engine, sourceDBSchema, targetDBSchema)
 	if err != nil {
@@ -950,7 +950,7 @@ func (s *DatabaseService) getDiffSchemaDatabase(ctx context.Context, name string
 // oneof presence, should take the omni SDL diff path, which only engines that export SDL
 // have. Changelog targets fall through to the metadata diff.
 func shouldDiffSchemaViaSDL(engine storepb.Engine, req *v1pb.DiffSchemaRequest) bool {
-	if !common.EngineSupportSDLExport(engine) {
+	if !engines.Supports(engine, engines.SDLExport) {
 		return false
 	}
 	_, ok := req.GetTarget().(*v1pb.DiffSchemaRequest_Schema)
@@ -1008,7 +1008,7 @@ func (s *DatabaseService) getChangelogMetadata(ctx context.Context, name string)
 		syncHistory.Metadata,
 		[]byte(syncHistory.Schema),
 		&storepb.DatabaseConfig{},
-		base.OmniKind(instance.Metadata.GetEngine()),
+		instance.Metadata.GetEngine(),
 		store.IsObjectCaseSensitive(instance),
 	), nil
 }
@@ -1069,7 +1069,7 @@ func (s *DatabaseService) getTargetDBMetadata(ctx context.Context, request *v1pb
 			metadata,
 			[]byte(schemaStr),
 			&storepb.DatabaseConfig{},
-			base.OmniKind(engine),
+			engine,
 			store.IsObjectCaseSensitive(instance),
 		), nil
 	}

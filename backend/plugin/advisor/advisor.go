@@ -15,6 +15,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -230,7 +231,7 @@ func (r *review) check(ctx context.Context, rule *storepb.SQLReviewRule) (advice
 	}
 	if priorBackup {
 		// A PostgreSQL backup goes to a schema of the reviewed database.
-		database := common.BackupDatabaseNameOfEngine(r.DBType)
+		database := engines.BackupDatabaseName(r.DBType)
 		var exists bool
 		if r.DBType == storepb.Engine_POSTGRES {
 			exists = r.OriginalMetadata.GetSchemaMetadata(database) != nil
@@ -243,7 +244,7 @@ func (r *review) check(ctx context.Context, rule *storepb.SQLReviewRule) (advice
 		Prober:         r.Prober,
 		MaxProbes:      common.MaximumLintExplainSize,
 		EnableGhost:    r.EnableGhost,
-		GhostDatabase:  common.BackupDatabaseNameOfEngine(r.DBType),
+		GhostDatabase:  engines.BackupDatabaseName(r.DBType),
 		DatabaseExists: r.databaseExists,
 		TenantMode:     r.TenantMode,
 	}
