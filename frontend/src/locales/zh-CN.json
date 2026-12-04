@@ -493,16 +493,27 @@
       "busy": "请等待本次诊断完成后再应用建议。",
       "checked-sql": "已检查的 SQL",
       "loading": "正在加载原 SQL 编辑器...",
+      "open-failed": "无法打开原变更，未更改任何 SQL。",
+      "open-original": "打开原变更",
       "original-unavailable": "当前标签页中的原 SQL 已不可用，请从问题处重新发起诊断。",
       "permission-denied": "您没有编辑此 SQL 的权限。",
       "proposed-sql": "建议的 SQL",
+      "read-only-suggestion": "只读建议",
       "readonly": "此 SQL 为只读。",
       "review": "审阅 SQL 修复",
       "review-current": "查看当前 SQL",
-      "stale": "准备此修复后 SQL 已发生更改，请先查看当前 SQL 再生成新的修复。",
+      "stale": "此修复与当前 SQL 变更不再匹配，请先查看当前 SQL 再生成新的修复。",
+      "stale-reasons": {
+        "context-mismatch": "无法应用：此修复属于其他计划或编辑器上下文。",
+        "revision-mismatch": "无法应用：此修复基于不同的 SQL 版本。",
+        "spec-mismatch": "无法应用：用于生成此修复的 SQL 变更与当前编辑器不再匹配。",
+        "sql-mismatch": "无法应用：当前 SQL 与生成此修复时使用的 SQL 不同。",
+        "targets-mismatch": "无法应用：此修复的目标数据库与当前变更不匹配。"
+      },
       "unavailable": "原 SQL 编辑器不可用，请返回原变更以应用此建议。",
       "unsaved-checks": "未保存 SQL 的检查",
-      "unsaved-only": "仅应用到未保存的草稿"
+      "unsaved-only": "仅应用到未保存的草稿",
+      "view-suggestion": "查看建议"
     },
     "stop": "停止",
     "storage": {

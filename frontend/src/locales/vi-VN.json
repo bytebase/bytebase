@@ -493,16 +493,27 @@
       "busy": "Hãy đợi chẩn đoán này hoàn tất trước khi áp dụng đề xuất.",
       "checked-sql": "SQL đã kiểm tra",
       "loading": "Đang tải trình soạn thảo SQL gốc...",
+      "open-failed": "Không thể mở thay đổi gốc. Chưa có SQL nào được thay đổi.",
+      "open-original": "Mở thay đổi gốc",
       "original-unavailable": "SQL gốc không còn trong thẻ này. Hãy bắt đầu chẩn đoán mới từ vấn đề.",
       "permission-denied": "Bạn không có quyền chỉnh sửa SQL này.",
       "proposed-sql": "SQL được đề xuất",
+      "read-only-suggestion": "Đề xuất chỉ đọc",
       "readonly": "SQL này ở chế độ chỉ đọc.",
       "review": "Xem lại bản sửa SQL",
       "review-current": "Xem SQL hiện tại",
-      "stale": "SQL đã thay đổi kể từ khi chuẩn bị bản sửa này. Hãy xem SQL hiện tại trước khi chuẩn bị bản sửa mới.",
+      "stale": "Bản sửa này không còn khớp với thay đổi SQL hiện tại. Hãy xem SQL hiện tại trước khi chuẩn bị bản sửa mới.",
+      "stale-reasons": {
+        "context-mismatch": "Không thể áp dụng: bản sửa này thuộc một kế hoạch hoặc ngữ cảnh trình soạn thảo khác.",
+        "revision-mismatch": "Không thể áp dụng: bản sửa này được chuẩn bị từ một phiên bản SQL khác.",
+        "spec-mismatch": "Không thể áp dụng: thay đổi SQL dùng để chuẩn bị bản sửa này không còn khớp với trình soạn thảo hiện tại.",
+        "sql-mismatch": "Không thể áp dụng: SQL hiện tại khác với SQL dùng để chuẩn bị bản sửa này.",
+        "targets-mismatch": "Không thể áp dụng: các cơ sở dữ liệu đích của bản sửa này không khớp với thay đổi hiện tại."
+      },
       "unavailable": "Trình soạn thảo SQL gốc không khả dụng. Hãy quay lại thay đổi gốc để áp dụng đề xuất này.",
       "unsaved-checks": "Kiểm tra SQL chưa lưu",
-      "unsaved-only": "Chỉ áp dụng vào bản nháp chưa lưu"
+      "unsaved-only": "Chỉ áp dụng vào bản nháp chưa lưu",
+      "view-suggestion": "Xem đề xuất"
     },
     "stop": "Dừng",
     "storage": {
