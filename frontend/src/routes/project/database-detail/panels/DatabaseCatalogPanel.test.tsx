@@ -79,7 +79,6 @@ const makeDatabaseCatalog = (): DatabaseCatalog =>
                 columns: [makeColumn()],
               },
             },
-            classification: "",
           },
           {
             name: "profile",
@@ -87,7 +86,6 @@ const makeDatabaseCatalog = (): DatabaseCatalog =>
               case: "objectSchema",
               value: makeObjectSchema(),
             },
-            classification: "",
           },
         ],
       },
@@ -108,7 +106,6 @@ const makeSimpleCatalog = (): DatabaseCatalog =>
                 columns: [makeColumn()],
               },
             },
-            classification: "",
           },
         ],
       },
@@ -1307,6 +1304,53 @@ describe("DatabaseCatalogPanel", () => {
         'button[aria-label="settings.sensitive-data.remove-sensitive-column-tips"]'
       )
     ).toBeNull();
+
+    unmount();
+  });
+
+  test("only emits rows for sensitive columns and omits untagged tables", async () => {
+    mocks.useDatabaseCatalog.mockReturnValue({
+      schemas: [
+        {
+          name: "public",
+          tables: [
+            {
+              name: "book",
+              kind: {
+                case: "columns",
+                value: {
+                  columns: [makeColumn({ name: "email", classification: "" })],
+                },
+              },
+            },
+            {
+              name: "untagged_table",
+              kind: {
+                case: "columns",
+                value: {
+                  columns: [],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    } as DatabaseCatalog);
+
+    const { container, render, unmount } = renderIntoContainer(
+      createElement(DatabaseCatalogPanel, {
+        database: makeDatabase(),
+      })
+    );
+
+    render();
+    await flush();
+
+    const bodyRows = Array.from(container.querySelectorAll("tbody tr"));
+    expect(bodyRows).toHaveLength(1);
+    expect(bodyRows[0]?.textContent).toContain("public.book");
+    expect(bodyRows[0]?.textContent).toContain("email");
+    expect(container.textContent).not.toContain("untagged_table");
 
     unmount();
   });
