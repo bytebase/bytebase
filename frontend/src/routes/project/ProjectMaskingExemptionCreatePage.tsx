@@ -208,11 +208,11 @@ export function ProjectMaskingExemptionCreatePage({
         if (!incomplete) {
           try {
             const parsed = await buildCELExpr(fields.expr);
-            if (parsed)
-              [condition] = await batchConvertParsedExprToCELString([parsed]);
-            incomplete = !condition;
+            if (!parsed) return undefined;
+            [condition] = await batchConvertParsedExprToCELString([parsed]);
+            if (!condition) return undefined;
           } catch {
-            incomplete = true;
+            return undefined;
           }
         }
       }
