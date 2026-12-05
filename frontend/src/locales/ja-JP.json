@@ -3653,7 +3653,9 @@
       "load-more": "さらに {{count}} 件読み込む",
       "manifest_one": "{{count}} ファイル · 最新 {{version}}",
       "manifest_other": "{{count}} ファイル · 最新 {{version}}",
+      "open-full-schema": "スキーマ全体を開く",
       "schema": "スキーマ",
+      "schema-truncated": "このスキーマは大きすぎるため、全体を表示できません。",
       "show-fewer": "表示を減らす"
     },
     "empty": {
@@ -3801,7 +3803,8 @@
     "task": {
       "no-tasks": "このステージにはタスクがありません",
       "selected-count": "{{count}} 件のタスクを選択中",
-      "statement-truncated-hint": "サイズが大きいため、ステートメントは切り捨てられました。"
+      "statement-truncated-hint": "サイズが大きいため、ステートメントは切り捨てられました。",
+      "up-to-date": "最新です。データベースはスキーマと一致しています。"
     },
     "task-execution-errors": "タスク実行エラー"
   },
@@ -5392,7 +5395,8 @@
         "applied-again": "再適用済み",
         "canceled": "キャンセル済み",
         "failed": "失敗",
-        "running": "実行中"
+        "running": "実行中",
+        "up-to-date": "最新"
       },
       "will-apply": "適用予定",
       "will-apply-again": "再適用予定 · リビジョン削除済み"

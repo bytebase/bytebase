@@ -3653,7 +3653,9 @@
       "load-more": "Tải thêm {{count}}",
       "manifest_one": "{{count}} tệp · mới nhất {{version}}",
       "manifest_other": "{{count}} tệp · mới nhất {{version}}",
+      "open-full-schema": "Mở toàn bộ schema",
       "schema": "Schema",
+      "schema-truncated": "Schema này quá lớn để hiển thị đầy đủ.",
       "show-fewer": "Thu gọn"
     },
     "empty": {
@@ -3801,7 +3803,8 @@
     "task": {
       "no-tasks": "Không có tác vụ trong giai đoạn này",
       "selected-count": "Đã chọn {{count}} tác vụ",
-      "statement-truncated-hint": "Câu lệnh bị cắt bớt do kích thước lớn."
+      "statement-truncated-hint": "Câu lệnh bị cắt bớt do kích thước lớn.",
+      "up-to-date": "Đã cập nhật. Cơ sở dữ liệu khớp với schema."
     },
     "task-execution-errors": "Lỗi thực hiện tác vụ"
   },
@@ -5392,7 +5395,8 @@
         "applied-again": "Đã áp dụng lại",
         "canceled": "Đã hủy",
         "failed": "Thất bại",
-        "running": "Đang chạy"
+        "running": "Đang chạy",
+        "up-to-date": "Đã cập nhật"
       },
       "will-apply": "Sẽ áp dụng",
       "will-apply-again": "Sẽ áp dụng lại · bản sửa đổi đã bị xóa"

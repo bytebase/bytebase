@@ -3653,7 +3653,9 @@
       "load-more": "再加载 {{count}} 个",
       "manifest_one": "{{count}} 个文件 · 最新 {{version}}",
       "manifest_other": "{{count}} 个文件 · 最新 {{version}}",
+      "open-full-schema": "打开完整 Schema",
       "schema": "Schema",
+      "schema-truncated": "此 Schema 过大，无法完整显示。",
       "show-fewer": "收起"
     },
     "empty": {
@@ -3801,7 +3803,8 @@
     "task": {
       "no-tasks": "此阶段没有任务",
       "selected-count": "已选择 {{count}} 个任务",
-      "statement-truncated-hint": "由于语句过长，已被截断。"
+      "statement-truncated-hint": "由于语句过长，已被截断。",
+      "up-to-date": "已是最新。数据库与 Schema 一致。"
     },
     "task-execution-errors": "任务执行错误"
   },
@@ -5392,7 +5395,8 @@
         "applied-again": "已再次应用",
         "canceled": "已取消",
         "failed": "失败",
-        "running": "运行中"
+        "running": "运行中",
+        "up-to-date": "已是最新"
       },
       "will-apply": "将应用",
       "will-apply-again": "将再次应用 · 修订已删除"

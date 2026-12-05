@@ -200,7 +200,8 @@ table in States:
 
 A versioned release task whose stored to-apply list is empty says so before it runs: "Nothing to
 apply · 493 already applied" not started, and "Running · started 15:14" running. A declarative
-release has no list, so its task shows only its status in every state. A done versioned release task
+release has no list, so its folded card shows only its status in every state; what its opened
+task shows is in [plan-page-state-based.md](plan-page-state-based.md). A done versioned release task
 reads "All 493 applied · 0.3 s" whatever its stored list held: that is
 a statement about the database (D5), true after any successful run, while the stored list is a
 preview that a revision deleted between rollout creation and the run makes wrong, so "Nothing new"
@@ -596,6 +597,7 @@ The spine, per task status:
 | Skipped, after a run | As Failed | "Skipped by `<user>` · `<time>` · `<reason>`", then the last run as Failed |
 | Skipped, never run | Stored state | "Skipped by `<user>` · `<time>` · `<reason>`", then the planned list behind a closed "Planned at rollout creation · N files to apply" toggle; opened, it has no "re-checks" caption and marks each file to apply "Not applied" instead of "Will apply", since the task will not run |
 | Revision page, any run | The log and the release's file list | The sections of that run with the open and closed defaults of the run's status; no stored state, no Revisions link |
+| Declarative release, any run | The log and the release's one file | One file section and the task-level steps, with no count line, no fold and no Revisions link ([plan-page-state-based.md](plan-page-state-based.md) S2) |
 
 Every row starts with the count line and follows the long-list rule (D3): at most 20 file sections
 plus the running, failed or canceled one, the rest behind load rows.
@@ -619,7 +621,7 @@ Changes:
 |---|---|
 | Not started | Open: today's spec tab and Targets, then the manifest line, groups, 12 rows then "Load 12 more" and "Load all (N)", "Show fewer" once extended |
 | Started or finished | Collapsed: the targets per stage (the release facts are in the fact line, D10); opens on click to the same content |
-| Declarative release | One line: the schema folder at its version, with Open |
+| Declarative release | The schema's path and version, then the schema in a read-only editor ([plan-page-state-based.md](plan-page-state-based.md) S5) |
 
 The viewer, by the page's width:
 

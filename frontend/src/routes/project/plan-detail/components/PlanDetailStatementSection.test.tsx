@@ -24,6 +24,7 @@ import type { PlanSqlFixEditor, PlanSqlFixEditorSnapshot } from "../utils/sqlFix
 import { PlanDetailStatementSection } from "./PlanDetailStatementSection";
 
 const mocks = vi.hoisted(() => ({
+  phone: false,
   page: undefined as unknown,
   sheets: new Map<string, Sheet>(),
   groups: {} as Record<string, {matchedDatabases: {name: string}[]}>,
@@ -116,15 +117,21 @@ vi.mock("@/components/monaco", async () => ({
   ),
   ReadonlyMonaco: ({
     content,
+    max,
+    min,
     onReady,
     options,
   }: {
     content: string;
+    max?: number;
+    min?: number;
     onReady?: (monaco: unknown, editor: unknown) => void;
     options?: { stickyScroll?: { enabled?: boolean } };
   }) => (
     <>
       <div
+        data-max={max}
+        data-min={min}
         data-sticky-scroll={String(options?.stickyScroll?.enabled)}
         data-testid="statement"
       >
@@ -162,6 +169,9 @@ vi.mock("@/components/monaco", async () => ({
 vi.mock("@/stores", () => ({
   environmentNamePrefix: "environments/",
   pushNotification: vi.fn(),
+}));
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => mocks.phone,
 }));
 vi.mock("@/stores/app", () => {
   const getState = () => ({
@@ -221,6 +231,7 @@ afterEach(() => {
   mocks.workspace = "workspaces/demo";
   mocks.groups = {};
   mocks.sheets.clear();
+  mocks.phone = false;
   mocks.threadFocus = undefined;
   mocks.reader = undefined;
   mocks.failLocalWrite = false;
@@ -1185,13 +1196,48 @@ test("a row shows the file name, its folder muted and the version, and opens the
   expect((mocks.openedFile as { declarative?: boolean }).declarative).toBe(false);
 });
 
-test("a declarative release is one line: the schema at its version, with Open", async () => {
+test("a declarative release shows its schema in a read-only editor, with no Open", async () => {
+  const content = new TextEncoder().encode("CREATE TABLE t (id int);");
+  mocks.sheets.set(
+    "projects/p/sheets/20261005",
+    create(SheetSchema, { name: "projects/p/sheets/20261005", content, contentSize: BigInt(content.length) })
+  );
   const view = await renderRail([fileOf("20261005", "schema/schema.sql")], 2);
   expect(view.queryAllByTestId("release-change-row")).toHaveLength(0);
-  const line = view.getByTestId("release-changes");
-  expect(line.textContent).toContain("schema/schema.sql");
-  expect(line.textContent).toContain("20261005");
-  fireEvent.click(view.getByRole("button", { name: "common.open" }));
+  const changes = view.getByTestId("release-changes");
+  expect(changes.textContent).toContain("schema/schema.sql");
+  expect(changes.textContent).toContain("20261005");
+  expect(within(changes).getByTestId("statement").textContent).toBe("CREATE TABLE t (id int);");
+  expect(view.queryByRole("button", { name: "release.changes.open-full-schema" })).toBeNull();
+});
+
+test("the schema editor starts at the height its lines need, capped lower on a phone", async () => {
+  const content = new TextEncoder().encode("SELECT 1;\n".repeat(19) + "SELECT 1;");
+  mocks.sheets.set(
+    "projects/p/sheets/20261005",
+    create(SheetSchema, { name: "projects/p/sheets/20261005", content, contentSize: BigInt(content.length) })
+  );
+  const desktop = await renderRail([fileOf("20261005", "schema/schema.sql")], 2);
+  const wide = desktop.getByTestId("statement");
+  // 20 lines at the editor's 24px line height, plus its 16px of padding.
+  expect([wide.dataset.min, wide.dataset.max]).toEqual(["496", "600"]);
+  desktop.unmount();
+
+  mocks.phone = true;
+  const phone = await renderRail([fileOf("20261005", "schema/schema.sql")], 2);
+  const narrow = phone.getByTestId("statement");
+  expect([narrow.dataset.min, narrow.dataset.max]).toEqual(["320", "320"]);
+});
+
+test("a declarative schema cut to a preview says so and opens the whole file in the viewer", async () => {
+  const content = new TextEncoder().encode("CREATE TABLE t (id int);");
+  mocks.sheets.set(
+    "projects/p/sheets/20261005",
+    create(SheetSchema, { name: "projects/p/sheets/20261005", content, contentSize: BigInt(content.length + 1000) })
+  );
+  const view = await renderRail([fileOf("20261005", "schema/schema.sql")], 2);
+  expect(view.getByTestId("release-changes").textContent).toContain("release.changes.schema-truncated");
+  fireEvent.click(view.getByRole("button", { name: "release.changes.open-full-schema" }));
   expect((mocks.openedFile as { file: { path: string } }).file.path).toBe("schema/schema.sql");
   // Its path may be a pattern, which the viewer does not link.
   expect((mocks.openedFile as { declarative?: boolean }).declarative).toBe(true);

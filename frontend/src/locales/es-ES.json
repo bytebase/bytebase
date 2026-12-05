@@ -3653,7 +3653,9 @@
       "load-more": "Cargar {{count}} más",
       "manifest_one": "{{count}} archivo · más reciente {{version}}",
       "manifest_other": "{{count}} archivos · más reciente {{version}}",
+      "open-full-schema": "Abrir esquema completo",
       "schema": "Esquema",
+      "schema-truncated": "Este esquema es demasiado grande para mostrarse completo.",
       "show-fewer": "Mostrar menos"
     },
     "empty": {
@@ -3801,7 +3803,8 @@
     "task": {
       "no-tasks": "No hay tareas en esta etapa",
       "selected-count": "{{count}} tarea seleccionada",
-      "statement-truncated-hint": "Declaración truncada debido al gran tamaño."
+      "statement-truncated-hint": "Declaración truncada debido al gran tamaño.",
+      "up-to-date": "Ya actualizado. La base de datos coincide con el esquema."
     },
     "task-execution-errors": "Errores de ejecución de tareas"
   },
@@ -5392,7 +5395,8 @@
         "applied-again": "Aplicado de nuevo",
         "canceled": "Cancelado",
         "failed": "Fallido",
-        "running": "En ejecución"
+        "running": "En ejecución",
+        "up-to-date": "Ya actualizado"
       },
       "will-apply": "Se aplicará",
       "will-apply-again": "Se aplicará de nuevo · revisión eliminada"

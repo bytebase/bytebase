@@ -1,17 +1,22 @@
 import { ChevronRight, FileText } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ReadonlyMonaco } from "@/components/monaco";
+import { clampEditorHeight } from "@/components/monaco/height";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useSheetStatement } from "@/hooks/useSheetStatement";
 import { cn } from "@/lib/utils";
 import {
   type Release,
   Release_Type,
 } from "@/types/proto-es/v1/release_service_pb";
+import { PlanDetailFieldLabel } from "../PlanDetailFieldLabel";
 import { useOpenReleaseFile } from "../release/ReleaseFileViewer";
 import {
   CHANGES_ROW_LIMIT,
@@ -53,28 +58,10 @@ export function ReleaseChangesRail({
 
   if (release.type === Release_Type.DECLARATIVE) {
     const file = files[0];
-    return (
-      <div
-        className={cn("flex items-center gap-x-2 text-sm", className)}
-        data-testid="release-changes"
-      >
-        {file ? (
-          <>
-            <span className="text-control-light">
-              {t("release.changes.schema")}
-            </span>
-            <span className="truncate font-mono text-control">{file.path}</span>
-            <span className="shrink-0 font-mono tabular-nums text-control-light">
-              {file.version}
-            </span>
-            {open ? (
-              <Button size="xs" appearance="outline" onClick={() => open(file)}>
-                {t("common.open")}
-              </Button>
-            ) : null}
-          </>
-        ) : null}
-      </div>
+    return file ? (
+      <SchemaFile className={className} file={file} onOpen={open} />
+    ) : (
+      <div className={className} data-testid="release-changes" />
     );
   }
 
@@ -99,6 +86,109 @@ export function ReleaseChangesRail({
           />
         ))}
       </div>
+    </div>
+  );
+}
+
+const PHONE_MEDIA_QUERY = "(max-width: 639px)";
+// A normal plan's statement editor bounds, and a lower cap on a phone, where
+// 600px would leave the page little room to scroll past the editor.
+const SCHEMA_EDITOR_MIN = 120;
+const SCHEMA_EDITOR_MAX = 600;
+const SCHEMA_EDITOR_MAX_PHONE = 320;
+// The editor's line height and its top and bottom padding together
+// (defaultEditorOptions in monaco/core.ts).
+const SCHEMA_EDITOR_LINE_HEIGHT = 24;
+const SCHEMA_EDITOR_PADDING = 16;
+
+// A declarative release's one file, shown as a normal plan shows its
+// statement. The viewer holds the whole file when the preview is cut.
+function SchemaFile({
+  className,
+  file,
+  onOpen,
+}: {
+  className?: string;
+  file: ReleaseChangeFile;
+  onOpen?: (file: ReleaseChangeFile) => void;
+}) {
+  const { t } = useTranslation();
+  const { statement, isLoading, isTruncated } = useSheetStatement({
+    enabled: true,
+    sheetName: file.sheet,
+  });
+  const phone = useMediaQuery(PHONE_MEDIA_QUERY);
+  const max = phone ? SCHEMA_EDITOR_MAX_PHONE : SCHEMA_EDITOR_MAX;
+  // The editor mounts at its minimum and then grows to its content. Starting
+  // at the height its lines need keeps the page below from moving.
+  const reserved = useMemo(
+    () =>
+      Math.min(
+        max,
+        SCHEMA_EDITOR_PADDING +
+          clampEditorHeight({
+            lineCount: statement.split("\n").length,
+            lineHeight: SCHEMA_EDITOR_LINE_HEIGHT,
+            min: SCHEMA_EDITOR_MIN - SCHEMA_EDITOR_PADDING,
+            max,
+          })
+      ),
+    [statement, max]
+  );
+  return (
+    <div
+      className={cn("flex flex-col gap-y-1 text-sm", className)}
+      data-testid="release-changes"
+    >
+      <div className="flex flex-wrap items-center gap-x-2">
+        <PlanDetailFieldLabel
+          label={t("release.changes.schema")}
+          missing={false}
+        />
+        <span className="min-w-0 font-mono wrap-anywhere text-control-light">
+          {file.path}
+        </span>
+        <span className="shrink-0 font-mono tabular-nums text-control-light">
+          {file.version}
+        </span>
+      </div>
+      {isLoading ? (
+        // min-h-30 matches the editor's default min height.
+        <div className="flex min-h-30 items-center justify-center rounded-sm border p-3 text-control-light">
+          {t("common.loading")}
+        </div>
+      ) : statement ? (
+        <div>
+          <ReadonlyMonaco
+            className={cn(
+              "relative rounded-sm border text-sm",
+              isTruncated && "rounded-b-none"
+            )}
+            content={statement}
+            language="sql"
+            max={max}
+            min={reserved}
+          />
+          {isTruncated ? (
+            <div className="flex items-center gap-x-2 rounded-b-sm border border-t-0 bg-control-bg px-3 py-1.5 text-xs text-control-light">
+              {t("release.changes.schema-truncated")}
+              {onOpen ? (
+                <Button
+                  size="xs"
+                  appearance="outline"
+                  onClick={() => onOpen(file)}
+                >
+                  {t("release.changes.open-full-schema")}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <div className="rounded-sm border p-3 text-control-light">
+          {t("common.no-data")}
+        </div>
+      )}
     </div>
   );
 }
