@@ -14,14 +14,14 @@ import (
 
 	omnianalysis "github.com/bytebase/omni/analysis"
 
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 
 	"github.com/bytebase/bytebase/backend/common"
 )
 
-// Catalog returns the synced databases of instance and, for Oracle, those its
-// database links reach.
+// Catalog returns the synced databases of instance and, for an engine with
+// database links, those its links reach.
 func Catalog(s *store.Store, instance *store.InstanceMessage) omnianalysis.Catalog {
 	catalog := omnianalysis.Catalog{
 		ListDatabaseNames: BuildListDatabaseNamesFunc(s, instance.ResourceID),
@@ -29,13 +29,14 @@ func Catalog(s *store.Store, instance *store.InstanceMessage) omnianalysis.Catal
 			return getDatabase(ctx, s, instance.ResourceID, name)
 		},
 	}
-	if instance.Metadata.GetEngine() == storepb.Engine_ORACLE {
+	engine := instance.Metadata.GetEngine()
+	if linker, ok := base.Capability[omnianalysis.DatabaseLinker](engine); ok {
 		catalog.GetInstanceDatabase = func(ctx context.Context, instanceID, name string) (*omnianalysis.Database, error) {
 			return getDatabase(ctx, s, instanceID, name)
 		}
 		// A link whose database Bytebase cannot identify reaches none.
 		catalog.GetLinkedDatabase = func(ctx context.Context, instanceID, link, schema string) (*omnianalysis.Database, error) {
-			message, reason, err := resolveOracleLink(ctx, s, instanceID, link, schema)
+			message, reason, err := resolveLink(ctx, s, linker, engine, instanceID, link, schema)
 			if err != nil {
 				return nil, err
 			}

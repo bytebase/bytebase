@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
@@ -301,7 +302,7 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	// Engines without the per-statement ACL rely on this read-only gate to refuse
 	// writes (they do not classify DML/DDL in the access check). New-ACL engines
 	// classify per statement instead.
-	if !request.Explain && !common.EngineSupportQueryNewACL(instance.Metadata.GetEngine()) {
+	if !request.Explain && !engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL) {
 		if err := validateQueryRequest(instance, statement); err != nil {
 			return nil, err
 		}
@@ -513,19 +514,13 @@ func getEffectiveQueryDataPolicy(
 type accessCheckFunc func(context.Context, *store.InstanceMessage, *store.DatabaseMessage, *store.UserMessage, []*omnianalysis.ResolvedSpan, bool /* isExplain */, []omnianalysis.QuerySpanStatement, string /* requestSchema */, bool /* multiStatement */) error
 
 func getSchemaMetadata(engine storepb.Engine, dbMetadata *model.DatabaseMetadata) *model.SchemaMetadata {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		return dbMetadata.GetSchemaMetadata(common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES))
-	case storepb.Engine_MSSQL:
-		return dbMetadata.GetSchemaMetadata("dbo")
-	default:
-		return dbMetadata.GetSchemaMetadata("")
-	}
+	_, schema := engines.PriorBackup(engine)
+	return dbMetadata.GetSchemaMetadata(schema)
 }
 
 func replaceBackupTableWithSource(ctx context.Context, stores *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, spans []*omnianalysis.ResolvedSpan) error {
-	// PostgreSQL keeps backup tables in a schema of the same database.
-	if engine := instance.Metadata.GetEngine(); engine != storepb.Engine_POSTGRES && database.DatabaseName != common.BackupDatabaseNameOfEngine(engine) {
+	engine := instance.Metadata.GetEngine()
+	if location, _ := engines.PriorBackup(engine); location == engines.BackupInDatabase && database.DatabaseName != engines.BackupDatabaseName(engine) {
 		return nil
 	}
 	dbMetadata, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
@@ -536,13 +531,13 @@ func replaceBackupTableWithSource(ctx context.Context, stores *store.Store, inst
 	if err != nil {
 		return err
 	}
-	schema := getSchemaMetadata(instance.Metadata.GetEngine(), dbMetadata)
+	schema := getSchemaMetadata(engine, dbMetadata)
 	if schema == nil {
 		return nil
 	}
 
 	for _, span := range spans {
-		remapBackupTableColumns(instance.Metadata.GetEngine(), span, schema)
+		remapBackupTableColumns(engine, span, schema)
 	}
 	return nil
 }
@@ -580,9 +575,10 @@ func backupSourceColumn(engine storepb.Engine, column omnianalysis.ColumnResourc
 		slog.Debug("failed to extract source table", slog.String("comment", table.GetProto().GetComment()))
 		return column
 	}
-	// A PostgreSQL comment names the schema and the table, another engine's the
-	// database, its schema if it has any, and the table.
-	if engine == storepb.Engine_POSTGRES {
+	// A comment names the source schema and table of a backup in a schema, and
+	// the database, its schema if it has any, and the table of a backup in a
+	// database.
+	if location, _ := engines.PriorBackup(engine); location == engines.BackupInSchema {
 		column.Schema = names[0]
 	} else {
 		column.Database, column.Schema = names[0], ""
@@ -604,7 +600,7 @@ func backupSourceColumn(engine storepb.Engine, column omnianalysis.ColumnResourc
 // statement of the same request is seen. A failed check refuses.
 // BYT-10239 replaces this with resolution from the executing session's own links.
 func refuseLinkedReadsShadowedByPrivateLinks(ctx context.Context, driver db.Driver, instance *store.InstanceMessage, queryContext db.QueryContext, spans []*omnianalysis.ResolvedSpan) error {
-	if instance.Metadata.GetEngine() != storepb.Engine_ORACLE || queryContext.DataSourceType == storepb.DataSourceType_ADMIN {
+	if _, ok := parserbase.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); !ok || queryContext.DataSourceType == storepb.DataSourceType_ADMIN {
 		return nil
 	}
 	linked := linkedColumns(spans)
@@ -751,16 +747,13 @@ func remoteColumnRefusal(ctx context.Context, columns omnianalysis.ColumnSet, co
 }
 
 func isBackupTable(engine storepb.Engine, column omnianalysis.ColumnResource) bool {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		return column.Schema == common.BackupDatabaseNameOfEngine(engine)
-	case storepb.Engine_MSSQL:
-		// Prior backups are written to the backup database's dbo schema, the
-		// only schema getSchemaMetadata reads their comments from.
-		return column.Database == common.BackupDatabaseNameOfEngine(engine) && (column.Schema == "" || strings.EqualFold(column.Schema, "dbo"))
-	default:
-		return column.Database == common.BackupDatabaseNameOfEngine(engine)
+	location, schema := engines.PriorBackup(engine)
+	if location == engines.BackupInSchema {
+		return column.Schema == schema
 	}
+	// getSchemaMetadata reads backup comments from the backup database's
+	// schema only.
+	return column.Database == engines.BackupDatabaseName(engine) && (schema == "" || column.Schema == "" || strings.EqualFold(column.Schema, schema))
 }
 
 func queryRetry(
@@ -1033,9 +1026,10 @@ func queryRetryStopOnError(
 		// queryRetry returns nil spans (old behavior).
 		statements = []omnianalysis.QuerySpanStatement{{Text: statement}}
 	}
-	// A SQL Server variable lives as long as its batch ("DECLARE @meta int = 1; SELECT @meta"),
-	// so the script is split for its spans and executed whole.
-	if err != nil || instance.Metadata.GetEngine() == storepb.Engine_MSSQL {
+	// A script-scoped engine's statements share state, as a SQL Server variable lives as long
+	// as its batch ("DECLARE @meta int = 1; SELECT @meta"), so the script is split for its
+	// spans and executed whole.
+	if err != nil || parserbase.Execution(instance.Metadata.GetEngine()).ScriptScoped {
 		results, spans, duration, err := queryRetry(ctx, stores, user, instance, database, driver, statements, statement, queryContext, licenseService, optionalAccessCheck, schemaSyncer, len(statements) > 1)
 		if len(results) == 0 {
 			results = resultForTimeout(statement, err)
@@ -1163,7 +1157,7 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 
 	// Validate the request.
 	// New query ACL experience.
-	if instance.Metadata.GetEngine() != storepb.Engine_MYSQL {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.ExportUnvalidated) {
 		if err := validateQueryRequest(instance, statement); err != nil {
 			return nil, exportConnectError(err)
 		}
@@ -1530,7 +1524,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 	for i, span := range spans {
 		var perm permission.Permission
 		// New query ACL experience.
-		if common.EngineSupportQueryNewACL(instance.Metadata.GetEngine()) {
+		if engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL) {
 			switch span.Type {
 			case omnianalysis.QueryTypeUnknown:
 				return connect.NewError(connect.CodePermissionDenied, errors.New("disallowed query type"))
@@ -1560,15 +1554,15 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// every database the statement references, not only the connected one.
 		// A plain EXPLAIN, typed or requested, executes nothing and is done here;
 		// an explain that executes is checked for what it executes, below.
-		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && common.EngineSupportQueryNewACL(instance.Metadata.GetEngine())) {
+		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL)) {
 			if err := s.checkExplainAccess(ctx, user, instance, database, span, workspacePolicy.Policy, projectPolicy.Policy); err != nil {
 				return err
 			}
-			// Elasticsearch states a plan only for a search it ran: an explain
-			// request there profiles the search, so it reads what the search
-			// reads and needs that permission too, as EXPLAIN ANALYZE does.
+			// An engine that plans a statement only by running it, as
+			// Elasticsearch profiles a search, reads what the statement reads,
+			// so it needs that permission too, as EXPLAIN ANALYZE does.
 			explainRuns := span.ExplainAnalyze ||
-				(isExplain && instance.Metadata.GetEngine() == storepb.Engine_ELASTICSEARCH)
+				(isExplain && parserbase.Execution(instance.Metadata.GetEngine()).ExplainRuns)
 			if !explainRuns {
 				continue
 			}
@@ -1632,7 +1626,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// Before the JIT-grant skip below: an unresolved link can carry a local
 		// database name (ALLOWED_S.T@REMOTE2), which a grant on that database would otherwise
 		// authorize. A SQL Server linked-server reference keeps its pre-existing path (BYT-10235).
-		if instance.Metadata.GetEngine() == storepb.Engine_ORACLE {
+		if _, ok := parserbase.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); ok {
 			if qe := remoteColumnRefusal(ctx, linkReads(span), instance.ResourceID, perm); qe != nil {
 				return qe
 			}
@@ -2036,32 +2030,18 @@ func writeTargetsFromChangeSummary(changeSummary *parserbase.ChangeSummary) []wr
 const unresolvedSchemaSentinel = "\x00bb_unresolved_schema\x00"
 
 // schemaForWriteTargetResolution returns the schema an UNqualified write goes to, or the
-// sentinel when that can't be known before execution, so the schema_name attribute is omitted
-// and schema-scoped grants fail closed. Qualified targets keep their qualifier.
+// sentinel when the engine cannot say before execution or the request schema is not synced:
+// a guessed default, such as the synced search_path a pg-family extractor would fill in,
+// could wrongly match a schema-scoped grant. SUP-222 / BYT-9698.
 func schemaForWriteTargetResolution(engine storepb.Engine, databaseName, requestSchema string, dbMeta *model.DatabaseMetadata) string {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		// Execution uses QueryRequest.schema first when set; otherwise the connection
-		// user's default ($user, public) is not knowable here.
-		if requestSchema != "" && dbMeta.GetSchemaMetadata(requestSchema) != nil {
-			return requestSchema
-		}
-		return unresolvedSchemaSentinel
-	case storepb.Engine_ORACLE:
-		// The driver pins CURRENT_SCHEMA to the connection database when it opens, and the SQL
-		// Editor opens one per request. A mid-batch ALTER SESSION is covered by the
-		// multi-statement fallback. A driver that stops pinning it must get the sentinel.
-		return databaseName
-	case storepb.Engine_MYSQL, storepb.Engine_TIDB:
-		// No schema layer; the extractor emits an empty schema and resource.schema_name is omitted.
-		return ""
-	default:
-		// A SQL Server login's default_schema is not in synced metadata, and any other engine
-		// without an execution-verified mapping must not resolve against a guessed default: a
-		// pg-family extractor would fill in the metadata search_path, which a schema-scoped
-		// grant would then wrongly match. SUP-222 / BYT-9698.
+	resolver, ok := parserbase.Capability[omnianalysis.SessionSchemaResolver](engine)
+	if !ok || (requestSchema != "" && dbMeta.GetSchemaMetadata(requestSchema) == nil) {
 		return unresolvedSchemaSentinel
 	}
+	if schema, ok := resolver.SessionSchema(databaseName, requestSchema); ok {
+		return schema
+	}
+	return unresolvedSchemaSentinel
 }
 
 // sanitizeResults sanitizes the strings in the results by replacing all the invalid UTF-8 characters with its hexadecimal representation.

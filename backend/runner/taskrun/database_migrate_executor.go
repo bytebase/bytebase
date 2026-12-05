@@ -17,6 +17,7 @@ import (
 	"github.com/zeebo/xxh3"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/config"
@@ -324,7 +325,7 @@ func (exec *DatabaseMigrateExecutor) runStandardMigration(ctx context.Context, d
 // validateGhostEngine refuses engines gh-ost cannot drive.
 func validateGhostEngine(instance *store.InstanceMessage) error {
 	engine := instance.Metadata.GetEngine()
-	if !ghost.SupportsEngine(engine) {
+	if !engines.Supports(engine, engines.Ghost) {
 		return errors.Errorf("gh-ost migration is not supported for engine %v; gh-ost requires MySQL or MariaDB", engine.String())
 	}
 	return nil
@@ -712,11 +713,10 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		return common.FormatDatabase(database.InstanceID, databaseName)
 	}
 	sourceDatabaseName := formatDatabase(database.DatabaseName)
-	backupDatabaseName := common.BackupDatabaseNameOfEngine(database.Engine)
-	// PostgreSQL keeps backup tables in a schema of the database.
+	backupDatabaseName := engines.BackupDatabaseName(database.Engine)
 	backupDatabase, backupSchema := database, backupDatabaseName
 	targetDatabaseName := sourceDatabaseName
-	if database.Engine != storepb.Engine_POSTGRES {
+	if location, _ := engines.PriorBackup(database.Engine); location == engines.BackupInDatabase {
 		backupSchema, targetDatabaseName = "", formatDatabase(backupDatabaseName)
 		var err error
 		backupDatabase, err = exec.store.GetDatabase(ctx, &store.FindDatabaseMessage{InstanceID: &database.InstanceID, DatabaseName: &backupDatabaseName})

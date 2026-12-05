@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/ghost"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -86,7 +87,7 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 		return nil, err
 	}
 	engine := instance.Metadata.GetEngine()
-	if !common.EngineSupportCreateDatabase(engine) {
+	if !engines.Supports(engine, engines.CreateDatabase) {
 		return nil, errors.Errorf("creating database is not supported for engine %v", engine.String())
 	}
 	request := omnianalysis.CreateDatabaseRequest{

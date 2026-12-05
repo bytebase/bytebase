@@ -57,11 +57,10 @@ func splitStatements(engine storepb.Engine, statement string) []omnianalysis.Que
 	return statements
 }
 
+// shouldClassifyStatementByQuerySpan reports whether engine's reads are told
+// apart by their spans: an engine with no read-only validator, such as a
+// document engine, whose spans name what each statement does.
 func shouldClassifyStatementByQuerySpan(engine storepb.Engine) bool {
-	switch engine {
-	case storepb.Engine_MONGODB, storepb.Engine_ELASTICSEARCH:
-		return true
-	default:
-		return false
-	}
+	_, hasSpans := parserbase.Capability[omnianalysis.QuerySpanResolver](engine)
+	return hasSpans && !parserbase.HasQueryValidator(engine)
 }

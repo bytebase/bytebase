@@ -201,12 +201,3 @@ func TestExportCSV(t *testing.T) {
 		a.Equal(test.want, string(got))
 	}
 }
-
-func TestResolutionScope(t *testing.T) {
-	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB} {
-		_, keepOtherDatabases, ok := resolutionScope(engine)
-		require.True(t, ok && keepOtherDatabases, engine)
-	}
-	_, _, ok := resolutionScope(storepb.Engine_SPANNER)
-	require.False(t, ok)
-}

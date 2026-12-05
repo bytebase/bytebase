@@ -21,7 +21,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/productmetrics"
@@ -664,8 +664,8 @@ func (s *Syncer) databaseBackupAvailable(ctx context.Context, instance *store.In
 	if _, ok := parserbase.Capability[omnianalysis.BackupGenerator](engine); !ok {
 		return false
 	}
-	dbName := common.BackupDatabaseNameOfEngine(engine)
-	if engine == storepb.Engine_POSTGRES {
+	dbName := engines.BackupDatabaseName(engine)
+	if location, _ := engines.PriorBackup(engine); location == engines.BackupInSchema {
 		for _, schema := range dbMetadata.GetSchemas() {
 			if schema.GetName() == dbName {
 				return true

@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -86,7 +85,7 @@ func TestCountAffectedTableRowsMSSQLDatabaseNameCase(t *testing.T) {
 					Name:   "dbo",
 					Tables: []*metadatapb.TableMetadata{{Name: "t", RowCount: 1_000_000}},
 				}},
-			}, nil, nil, base.OmniKind(storepb.Engine_MSSQL), false)
+			}, nil, nil, storepb.Engine_MSSQL, false)
 			metadata.SetDatabaseNameCaseSensitive(tc.serverDatabaseNamesCaseSensitive)
 			changedResources := model.NewChangedResources(metadata, omnianalysis.ChangedResource{Database: "DB", Schema: "dbo", Table: "t", AffectsData: true})
 			require.Equal(t, tc.want, changedResources.CountAffectedTableRows())
@@ -132,5 +131,5 @@ func newChangedResourcesTestMetadata(engine storepb.Engine) *model.DatabaseMetad
 				},
 			},
 		}},
-	}, nil, nil, base.OmniKind(engine), engine != storepb.Engine_MYSQL)
+	}, nil, nil, engine, engine != storepb.Engine_MYSQL)
 }

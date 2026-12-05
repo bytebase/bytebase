@@ -10,18 +10,19 @@ import (
 	"strconv"
 	"strings"
 
-	mysqlparser "github.com/bytebase/omni/mysql/parser"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	ghostbase "github.com/github/gh-ost/go/base"
 	ghostsql "github.com/github/gh-ost/go/sql"
 	gomysql "github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
 	"github.com/pkg/errors"
 
-	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	secretcomp "github.com/bytebase/bytebase/backend/component/secret"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
+	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -196,7 +197,7 @@ func NewMigrationContext(ctx context.Context, taskID int64, database *store.Data
 	migrationContext.CliPassword = password
 	// GhostDatabaseName is our homemade parameter to allow creating temporary tables under another database.
 	// Use MySQL/TiDB backup database name for gh-ost
-	migrationContext.GhostDatabaseName = common.BackupDatabaseNameOfEngine(storepb.Engine_MYSQL)
+	migrationContext.GhostDatabaseName = engines.BackupDatabaseName(storepb.Engine_MYSQL)
 	migrationContext.DatabaseName = database.DatabaseName
 	migrationContext.OriginalTableName = tableName
 	alterStatement, err := singleLineStatement(statement)
@@ -381,73 +382,17 @@ func GetTableNameFromStatement(statement string) (string, error) {
 }
 
 // singleLineStatement returns statement on one line, as gh-ost's parser reads
-// the table name with single-line regular expressions: whitespace between
-// tokens collapses to one space and a line comment there is dropped, while
-// each token keeps its own text. A quoted value holding a line break cannot be
-// put on one line, so it is refused.
+// the table name with single-line regular expressions. A quoted value holding a
+// line break cannot be put on one line, so it is refused.
 func singleLineStatement(statement string) (string, error) {
-	lexer := mysqlparser.NewLexer(statement)
-	var b strings.Builder
-	end := 0
-	for token := lexer.NextToken(); token.Type != 0 && !lexer.Failed(); token = lexer.NextToken() {
-		b.WriteString(betweenTokens(statement[end:token.Loc]))
-		text := statement[token.Loc:token.End]
-		if strings.ContainsAny(text, "\r\n") {
-			return "", errors.Errorf("gh-ost cannot run a statement whose quoted value %s spans lines", text)
-		}
-		b.WriteString(text)
-		end = token.End
+	liner, ok := base.Capability[omnianalysis.SingleLiner](storepb.Engine_MYSQL)
+	if !ok {
+		return "", errors.New("MySQL statements cannot be written on one line")
 	}
-	if lexer.Failed() {
-		return strings.Join(strings.Fields(statement), " "), nil
+	line, err := liner.SingleLine(statement)
+	var lineBreak *omnianalysis.LineBreakError
+	if errors.As(err, &lineBreak) {
+		return "", errors.Errorf("gh-ost cannot run a statement whose quoted value %s spans lines", lineBreak.Token)
 	}
-	b.WriteString(betweenTokens(statement[end:]))
-	return strings.TrimSpace(b.String()), nil
-}
-
-// betweenTokens returns the whitespace and comments between two tokens with
-// each run of whitespace as one space and each line comment as one space. An
-// executable comment's opener and closer stay, as the tokens of its body are
-// read as code.
-func betweenTokens(gap string) string {
-	var b strings.Builder
-	space := false
-	for i := 0; i < len(gap); {
-		switch {
-		case gap[i] == '#' || strings.HasPrefix(gap[i:], "--"):
-			i += strings.IndexByte(gap[i:]+"\n", '\n')
-			space = true
-		case strings.HasPrefix(gap[i:], "/*"):
-			n := len(gap) - i
-			if j := strings.Index(gap[i+2:], "*/"); j >= 0 {
-				n = j + 4
-			} else if strings.HasPrefix(gap[i:], "/*!") {
-				// An executable comment's closer follows its body.
-				n = len("/*!")
-				for i+n < len(gap) && gap[i+n] >= '0' && gap[i+n] <= '9' {
-					n++
-				}
-			}
-			if space {
-				b.WriteByte(' ')
-				space = false
-			}
-			b.WriteString(strings.Join(strings.Fields(gap[i:i+n]), " "))
-			i += n
-		case strings.IndexByte(" \t\n\r\v\f", gap[i]) >= 0:
-			space = true
-			i++
-		default:
-			if space {
-				b.WriteByte(' ')
-				space = false
-			}
-			b.WriteByte(gap[i])
-			i++
-		}
-	}
-	if space {
-		b.WriteByte(' ')
-	}
-	return b.String()
+	return line, err
 }

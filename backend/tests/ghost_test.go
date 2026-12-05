@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -78,7 +78,7 @@ func TestGhostSchemaUpdate(t *testing.T) {
 	instance := instanceResponse.Msg
 
 	// Create backup database for MySQL.
-	backupDBName := common.BackupDatabaseNameOfEngine(storepb.Engine_MYSQL)
+	backupDBName := engines.BackupDatabaseName(storepb.Engine_MYSQL)
 	err = ctl.createDatabaseByRollout(ctx, ctl.project, instance, nil /* environment */, backupDBName)
 	a.NoError(err)
 

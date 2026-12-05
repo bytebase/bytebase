@@ -11,7 +11,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store/model"
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
@@ -231,7 +230,7 @@ func (s *Store) convertMetadataAndConfig(ctx context.Context, metadata, schema, 
 	if err != nil {
 		return nil, err
 	}
-	dbMetadata := model.NewDatabaseMetadata(&databaseSchema, schema, &databaseConfig, base.OmniKind(instance.Metadata.GetEngine()), IsObjectCaseSensitive(instance))
+	dbMetadata := model.NewDatabaseMetadata(&databaseSchema, schema, &databaseConfig, instance.Metadata.GetEngine(), IsObjectCaseSensitive(instance))
 	dbMetadata.SetDatabaseNameCaseSensitive(IsDatabaseNameCaseSensitive(instance))
 	return dbMetadata, nil
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
@@ -199,16 +200,14 @@ func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.P
 }
 
 // backupDatabaseExists reports whether the engine's backup location is in
-// place, as the schema syncer decides it: PostgreSQL keeps the archive as a
-// schema inside the database, the other engines with prior backup as a
-// database on the instance.
+// place, as the schema syncer decides it.
 func (e *RuleExecutor) backupDatabaseExists(ctx context.Context, instance *store.InstanceMessage, schema *metadatapb.DatabaseSchemaMetadata) (bool, error) {
 	engine := instance.Metadata.GetEngine()
 	if _, ok := parserbase.Capability[omnianalysis.BackupGenerator](engine); !ok {
 		return false, nil
 	}
-	name := common.BackupDatabaseNameOfEngine(engine)
-	if engine == storepb.Engine_POSTGRES {
+	name := engines.BackupDatabaseName(engine)
+	if location, _ := engines.PriorBackup(engine); location == engines.BackupInSchema {
 		for _, s := range schema.GetSchemas() {
 			if s.GetName() == name {
 				return true, nil
@@ -231,7 +230,7 @@ func (e *RuleExecutor) backupDatabaseExists(ctx context.Context, instance *store
 // project's PostgreSQL tenant mode switches to it, else the admin data
 // source's login user. Empty opts out of the engine's ownership checks.
 func sessionUser(project *store.ProjectMessage, instance *store.InstanceMessage, owner string) string {
-	if instance.Metadata.GetEngine() != storepb.Engine_POSTGRES {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.OwnershipChecks) {
 		return ""
 	}
 	if project.Setting.GetPostgresDatabaseTenantMode() {

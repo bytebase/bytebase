@@ -1,54 +1,17 @@
 package base
 
 import (
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
-	omniengine "github.com/bytebase/omni/engine"
 	"github.com/bytebase/omni/review"
 	"github.com/bytebase/omni/v1review"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
-
-// A forked engine reads only its own omni tree.
-func TestEnginesAreTheirOwn(t *testing.T) {
-	trees := map[storepb.Engine]string{storepb.Engine_POSTGRES: "pg", storepb.Engine_MONGODB: "mongo"}
-	for engine, values := range engines {
-		tree := trees[engine]
-		if tree == "" {
-			tree = strings.ToLower(engine.String())
-		}
-		for _, value := range values {
-			if _, ok := value.(omniengine.Kind); ok {
-				continue
-			}
-			typ := reflect.TypeOf(value)
-			if typ.Kind() == reflect.Pointer {
-				typ = typ.Elem()
-			}
-			// A contract's generic type is the engine's when its type argument is.
-			path := typ.PkgPath() + "/" + typ.Name()
-			require.True(t, strings.HasPrefix(path, "github.com/bytebase/omni/"+tree+"/") || strings.HasPrefix(path, "github.com/bytebase/omni/v1review/Engine[github.com/bytebase/omni/"+tree+"/"), "%s reads %s", engine, path)
-		}
-	}
-}
-
-// Every engine but ENGINE_UNSPECIFIED has the omni identity of its own name.
-func TestOmniKind(t *testing.T) {
-	for number, name := range storepb.Engine_name {
-		engine := storepb.Engine(number)
-		if engine == storepb.Engine_ENGINE_UNSPECIFIED {
-			require.Zero(t, OmniKind(engine))
-			continue
-		}
-		require.Equal(t, name, OmniKind(engine).String())
-	}
-}
 
 // A contract omni changes stops matching the engine's value without a build error.
 func TestEngineCapabilities(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -120,7 +121,7 @@ func maskingBlockedByUnresolvedColumns(span *omnianalysis.ResolvedSpan, instance
 	if span == nil || span.UnresolvedColumnsError == nil || instance == nil {
 		return false
 	}
-	return common.EngineSupportMasking(instance.Metadata.GetEngine())
+	return engines.Supports(instance.Metadata.GetEngine(), engines.Masking)
 }
 
 // columnsMisalignedWithSpan reports whether doMaskResult, which applies the
@@ -387,7 +388,7 @@ func (s *QueryResultMasker) getMaskersForQuerySpan(ctx context.Context, m *maski
 			masked = append(masked, nil)
 		case 1:
 			// If there is only one source column, and comes from the expression, we fall back to the default full masker.
-			if !spanResult.IsPlainField && common.EngineSupportQuerySpanPlainField(instance.Metadata.GetEngine()) {
+			if !spanResult.IsPlainField && engines.Supports(instance.Metadata.GetEngine(), engines.QuerySpanPlainField) {
 				maskers = append(maskers, masker.NewDefaultFullMasker())
 				reason := maskingReason(effectiveReasons)
 				if reason != nil {
@@ -460,7 +461,7 @@ func (s *QueryResultMasker) getMaskerForColumnResource(
 	currentPrincipal *store.UserMessage,
 	semanticTypeToMasker map[string]masker.Masker,
 ) (masker.Masker, *MaskingEvaluation, error) {
-	if instance != nil && !common.EngineSupportMasking(instance.Metadata.GetEngine()) {
+	if instance != nil && !engines.Supports(instance.Metadata.GetEngine(), engines.Masking) {
 		return masker.NewNoneMasker(), nil, nil
 	}
 

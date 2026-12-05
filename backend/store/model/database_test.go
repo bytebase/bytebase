@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -32,7 +31,7 @@ func TestGetTable_PartitionAliasDoesNotShadowRootTable(t *testing.T) {
 				},
 			},
 		}}},
-	}, nil, &storepb.DatabaseConfig{}, base.OmniKind(storepb.Engine_MYSQL), true)
+	}, nil, &storepb.DatabaseConfig{}, storepb.Engine_MYSQL, true)
 	schemaMetadata := dbMetadata.GetSchemaMetadata("")
 
 	for _, name := range []string{"archive", "events"} {
@@ -62,7 +61,7 @@ func TestGetColumnCatalog(t *testing.T) {
 			{Name: "T", Columns: []*storepb.ColumnCatalog{{Name: "ssn", SemanticType: "other"}, {Name: "Ssn", SemanticType: "ssn"}}},
 		}},
 		{Name: "s"},
-	}}, base.OmniKind(storepb.Engine_MYSQL), false)
+	}}, storepb.Engine_MYSQL, false)
 	schema := database.GetSchemaMetadata("")
 	for _, table := range []string{"T", "t", "p", "SUB"} {
 		for _, column := range []string{"Ssn", "SSN"} {
@@ -88,7 +87,7 @@ func TestNewDatabaseMetadataFollowsSQLServerNameCase(t *testing.T) {
 		Schemas: []*metadatapb.SchemaMetadata{
 			{Name: "dbo", Tables: []*metadatapb.TableMetadata{table("T", "pub"), table("t", "A", "a")}},
 		},
-	}, nil, nil, base.OmniKind(storepb.Engine_MSSQL), false)
+	}, nil, nil, storepb.Engine_MSSQL, false)
 	require.True(t, caseSensitive.GetIsObjectCaseSensitive())
 	schema := caseSensitive.GetSchemaMetadata("dbo")
 	require.Nil(t, caseSensitive.GetSchemaMetadata("DBO"))
@@ -100,7 +99,7 @@ func TestNewDatabaseMetadataFollowsSQLServerNameCase(t *testing.T) {
 		Schemas: []*metadatapb.SchemaMetadata{
 			{Name: "dbo", Tables: []*metadatapb.TableMetadata{table("t", "a")}},
 		},
-	}, nil, nil, base.OmniKind(storepb.Engine_MSSQL), false)
+	}, nil, nil, storepb.Engine_MSSQL, false)
 	require.False(t, caseInsensitive.GetIsObjectCaseSensitive())
 	require.Equal(t, "a", caseInsensitive.GetSchemaMetadata("DBO").GetTable("T").GetColumn("A").GetProto().Name)
 }
@@ -123,7 +122,7 @@ func TestNewDatabaseMetadataFoldsColumnNames(t *testing.T) {
 					Columns: []*metadatapb.ColumnMetadata{{Name: "ssn"}},
 				}},
 			}},
-		}, nil, nil, base.OmniKind(c.engine), c.isObjectCaseSensitive)
+		}, nil, nil, c.engine, c.isObjectCaseSensitive)
 		table := database.GetSchemaMetadata("").GetTable("t")
 		require.Equal(t, "ssn", table.GetColumn("SSN").GetProto().Name, c.engine)
 		require.Equal(t, !c.isObjectCaseSensitive, database.GetSchemaMetadata("").GetTable("T") != nil, c.engine)
