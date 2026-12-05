@@ -10,7 +10,11 @@ import { ProjectSchema } from "@/types/proto-es/v1/project_service_pb";
 import { SheetSchema } from "@/types/proto-es/v1/sheet_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
 import type { PlanDetailPageState } from "../shell/hooks/types";
-import { createPlanSqlFixTarget, type PlanSqlFixEditor } from "./sqlFixTarget";
+import {
+  createPlanSqlFixTarget,
+  type PlanSqlFixEditor,
+  type PlanSqlFixEditorSnapshot,
+} from "./sqlFixTarget";
 
 const sql = "DELETE FROM books;";
 const database = "instances/main/databases/books";
@@ -43,6 +47,7 @@ function fixture() {
   let currentSql = sql;
   let editorStatus: "ready" | "loading" = "ready";
   let mounted = true;
+  let editorSnapshot: Partial<PlanSqlFixEditorSnapshot> = {};
   const applied: string[] = [];
   const content = new TextEncoder().encode(sql);
   const fetchSheet = vi.fn(async (name: string) =>
@@ -64,6 +69,7 @@ function fixture() {
             targets: expandTargets(spec),
             currentSql,
             status: editorStatus,
+            ...editorSnapshot,
           }),
           apply: (expected, next) => {
             if (currentSql !== expected) return false;
@@ -96,6 +102,9 @@ function fixture() {
     fetchSheet,
     reveal,
     spec,
+    setEditorSnapshot: (snapshot: Partial<PlanSqlFixEditorSnapshot>) => {
+      editorSnapshot = snapshot;
+    },
     setSql: (value: string) => {
       currentSql = value;
     },
@@ -115,6 +124,63 @@ function fixture() {
 }
 
 describe("createPlanSqlFixTarget", () => {
+  test.each([
+    ["page", "context-mismatch"],
+    ["identity", "context-mismatch"],
+    ["spec", "spec-mismatch"],
+    ["revision", "revision-mismatch"],
+    ["targets", "targets-mismatch"],
+    ["sql", "sql-mismatch"],
+  ] as const)(
+    "explains a %s mismatch without applying SQL",
+    async (change, reason) => {
+      const f = fixture();
+      const source = await f.adapter.capture(f.context);
+      expect(source).toBeDefined();
+      if (change === "page") f.setPage({ pageKey: "another-editor" });
+      if (change === "identity")
+        f.setIdentity('["workspaces/example","users/other@example.com"]');
+      if (change === "spec") f.spec.id = "another-spec";
+      if (
+        change === "revision" &&
+        f.spec.config.case === "changeDatabaseConfig"
+      )
+        f.spec.config.value.sheet = `${project}/sheets/${"d".repeat(64)}`;
+      if (change === "targets" && f.spec.config.case === "changeDatabaseConfig")
+        f.spec.config.value.targets = ["instances/main/databases/other"];
+      if (change === "sql") f.setSql(`${sql}\n`);
+      expect(f.adapter.inspect(source!)).toEqual({
+        status: "stale",
+        staleReason: reason,
+      });
+      expect(f.adapter.apply(source!, "SELECT 1;")).toBe(false);
+      expect(f.applied).toEqual([]);
+    }
+  );
+
+  test.each([
+    [{ pageKey: "another-editor" }, "context-mismatch"],
+    [{ plan: `${project}/plans/99` }, "context-mismatch"],
+    [{ specId: "another-spec" }, "spec-mismatch"],
+    [{ sheet: `${project}/sheets/${"d".repeat(64)}` }, "revision-mismatch"],
+    [{ targets: ["instances/main/databases/other"] }, "targets-mismatch"],
+    [{ currentSql: `${sql}\n` }, "sql-mismatch"],
+  ] as const)(
+    "explains an editor snapshot mismatch %j",
+    async (snapshot, reason) => {
+      const f = fixture();
+      const source = await f.adapter.capture(f.context);
+      expect(source).toBeDefined();
+      f.setEditorSnapshot(snapshot);
+      expect(f.adapter.inspect(source!)).toEqual({
+        status: "stale",
+        staleReason: reason,
+      });
+      expect(f.adapter.apply(source!, "SELECT 1;")).toBe(false);
+      expect(f.applied).toEqual([]);
+    }
+  );
+
   test("does not capture a page still owned by the previous signed-in user", async () => {
     const f = fixture();
     f.setIdentity('["workspaces/example","users/other@example.com"]');
@@ -263,7 +329,10 @@ describe("createPlanSqlFixTarget", () => {
     const source = await f.adapter.capture(f.context);
     expect(source?.sheet).toBe(sheet);
     expect(source?.sql).toBe(sql);
-    expect(f.adapter.inspect(source!)).toEqual({ status: "stale" });
+    expect(f.adapter.inspect(source!)).toEqual({
+      status: "stale",
+      staleReason: "revision-mismatch",
+    });
     expect(f.adapter.apply(source!, "SELECT 1;")).toBe(false);
   });
 
@@ -290,7 +359,10 @@ describe("createPlanSqlFixTarget", () => {
       const source = await f.adapter.capture(f.context);
 
       expect(source?.targets).toEqual([database]);
-      expect(f.adapter.inspect(source!)).toEqual({ status: "stale" });
+      expect(f.adapter.inspect(source!)).toEqual({
+        status: "stale",
+        staleReason: "targets-mismatch",
+      });
       expect(f.adapter.apply(source!, "SELECT 1;")).toBe(false);
       expect(f.applied).toEqual([]);
     }
@@ -308,7 +380,10 @@ describe("createPlanSqlFixTarget", () => {
     const source = await f.adapter.capture(f.context);
 
     expect(source?.targets).toEqual([database]);
-    expect(f.adapter.inspect(source!)).toEqual({ status: "stale" });
+    expect(f.adapter.inspect(source!)).toEqual({
+      status: "stale",
+      staleReason: "targets-mismatch",
+    });
     expect(f.adapter.apply(source!, "SELECT 1;")).toBe(false);
     expect(f.applied).toEqual([]);
   });
@@ -355,7 +430,10 @@ describe("createPlanSqlFixTarget", () => {
       const source = await f.adapter.capture(f.context);
 
       expect(source?.targets).toEqual([database]);
-      expect(f.adapter.inspect(source!)).toEqual({ status: "stale" });
+      expect(f.adapter.inspect(source!)).toEqual({
+        status: "stale",
+        staleReason: "targets-mismatch",
+      });
       expect(f.adapter.apply(source!, "SELECT 1;")).toBe(false);
       expect(f.applied).toEqual([]);
     }

@@ -493,16 +493,27 @@
       "busy": "Wait for this diagnostic to finish before applying the suggestion.",
       "checked-sql": "Checked SQL",
       "loading": "Loading the original SQL editor...",
+      "open-failed": "Could not open the original change. No SQL was changed.",
+      "open-original": "Open original change",
       "original-unavailable": "The original SQL is no longer available in this tab. Start a new diagnosis from the problem.",
       "permission-denied": "You don't have permission to edit this SQL.",
       "proposed-sql": "Proposed SQL",
+      "read-only-suggestion": "Read-only suggestion",
       "readonly": "This SQL is read-only.",
       "review": "Review SQL fix",
       "review-current": "Review current SQL",
-      "stale": "SQL changed since this fix was prepared. Review the current SQL before preparing a new fix.",
+      "stale": "This fix no longer matches the current SQL change. Review the current SQL before preparing a new fix.",
+      "stale-reasons": {
+        "context-mismatch": "Cannot apply: this fix belongs to a different plan or editor context.",
+        "revision-mismatch": "Cannot apply: this fix was prepared from a different SQL revision.",
+        "spec-mismatch": "Cannot apply: the SQL change used to prepare this fix no longer matches the current editor.",
+        "sql-mismatch": "Cannot apply: the current SQL differs from the SQL used to prepare this fix.",
+        "targets-mismatch": "Cannot apply: this fix's target databases do not match the current change."
+      },
       "unavailable": "The original SQL editor is unavailable. Return to the original change to apply this suggestion.",
       "unsaved-checks": "Unsaved SQL checks",
-      "unsaved-only": "Unsaved draft only"
+      "unsaved-only": "Unsaved draft only",
+      "view-suggestion": "View suggestion"
     },
     "stop": "Stop",
     "storage": {

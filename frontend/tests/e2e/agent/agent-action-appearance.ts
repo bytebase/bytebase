@@ -8,8 +8,9 @@ export async function expectAgentResponseActionAlignment(control: Locator) {
       "[data-agent-action-group], [data-slot='alert-actions']"
     );
     if (!response || !row) return undefined;
-    const bounds = response.getBoundingClientRect();
-    const style = getComputedStyle(response);
+    const owner = row.closest("[role='alert']") ?? response;
+    const bounds = owner.getBoundingClientRect();
+    const style = getComputedStyle(owner);
     const actions = row.getBoundingClientRect();
     return {
       contentLeft:
@@ -35,7 +36,7 @@ export async function expectAgentResponseActionAlignment(control: Locator) {
       }).filter((action) => action.width > 0 && action.height > 0),
     };
   });
-  expect(geometry, "Agent response actions must have a response-owned row").toBeDefined();
+  expect(geometry, "Agent actions must align with their response or alert owner").toBeDefined();
   if (!geometry) return;
   expect(Math.abs(geometry.left - geometry.contentLeft)).toBeLessThanOrEqual(1);
   expect(geometry.right).toBeLessThanOrEqual(geometry.contentRight + 1);
@@ -53,7 +54,7 @@ export async function expectAgentResponseActionAlignment(control: Locator) {
 
 export async function expectAgentActionAppearance(
   control: Locator,
-  tone: "primary" | "secondary"
+  tone: "primary" | "secondary" | "secondary-outline"
 ) {
   await expect(control).toBeVisible();
   await control.scrollIntoViewIfNeeded();
@@ -64,7 +65,9 @@ export async function expectAgentActionAppearance(
       const sample = document.createElement("span");
       sample.className = tone === "primary"
         ? "bg-accent/10 text-accent"
-        : "bg-control-bg text-control";
+        : tone === "secondary-outline"
+          ? "bg-transparent text-control"
+          : "bg-control-bg text-control";
       node.appendChild(sample);
       const expected = getComputedStyle(sample);
       const actual = getComputedStyle(node);
@@ -76,10 +79,23 @@ export async function expectAgentActionAppearance(
       sample.remove();
       return appearance;
     }, tone))
-    .toEqual({ tinted: true, background: true, foreground: true });
+    .toEqual({ tinted: tone !== "secondary-outline", background: true, foreground: true });
   for (const side of ["left", "right", "top", "bottom"])
-    await expect(control).toHaveCSS(`border-${side}-width`, "0px");
+    await expect(control).toHaveCSS(`border-${side}-width`, tone === "secondary-outline" ? "1px" : "0px");
   await expect(control).toHaveCSS("box-shadow", "none");
+}
+
+export async function expectCompactAgentResponseAction(control: Locator) {
+  await expect(control).toHaveCSS("font-size", "12px");
+  await expect(control).toHaveCSS("line-height", "16px");
+  await expect(control).toHaveCSS("min-height", "28px");
+  await expect(control).toHaveCSS("padding-left", "8px");
+  await expect(control).toHaveCSS("padding-right", "8px");
+  await expect(control).toHaveCSS("column-gap", "6px");
+  for (const icon of await control.locator(":scope > svg").all()) {
+    await expect(icon).toHaveCSS("width", "16px");
+    await expect(icon).toHaveCSS("height", "16px");
+  }
 }
 
 export async function expectTrailingAgentViewIcon(control: Locator) {

@@ -505,21 +505,22 @@ describe("AgentChat", () => {
     unmount();
   });
 
-  test("offers a diagnostic SQL fix review without preparing or applying on render", async () => {
+  test("explains a missing diagnostic SQL source without offering a dead-end review", () => {
     const store = useAgentStore.getState();
     const resource = { kind: "plan" as const, name: "projects/sample/plans/9", project: "projects/sample", label: "projects/sample/plans/9" };
     const chat = store.createChat({ context: resource.project, capability: { kind: "diagnostic", resource } });
     store.addMessage({ chatId: chat.id, role: "assistant", content: "Review the SQL suggestion.", metadata: { actions: [{ kind: "review-sql-fix", draftId: "missing-local-source" }] } });
     const { container, render, unmount } = renderIntoContainer(<AgentChat />);
     render();
-    const button = container.querySelector<HTMLButtonElement>("[data-agent-action-review-sql-fix]");
-    expectCompactPrimaryAction(button, "agent.sql-fix.review");
-    expect(document.querySelector("[role=dialog]")).toBeNull();
-    await act(async () => button?.click());
-    expect(document.querySelector("[role=dialog]")?.textContent).toContain("agent.sql-fix.original-unavailable");
-    expect(mocks.applyPlanDraftToCurrent).not.toHaveBeenCalled();
-    expect(mocks.routerPush).not.toHaveBeenCalled();
-    unmount();
+    try {
+      expect(container).toHaveTextContent("agent.sql-fix.original-unavailable");
+      expect(container.querySelector("[data-agent-action-review-sql-fix], [data-agent-action-recover-sql-fix], [data-agent-action-view-sql-fix]")).toBeNull();
+      expect(document.querySelector("[role=dialog]")).toBeNull();
+      expect(mocks.applyPlanDraftToCurrent).not.toHaveBeenCalled();
+      expect(mocks.routerPush).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
   });
 
   test("does not turn a forged SQL fix action in a normal chat into a handoff", () => {

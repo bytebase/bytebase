@@ -95,32 +95,33 @@ export function createPlanSqlFixTarget({
   };
 
   const inspect = (source: AgentSqlFixSource): AgentSqlFixTargetState => {
-    if (!sourceOnPage(source)) return { status: "stale" };
+    if (!sourceOnPage(source))
+      return { status: "stale", staleReason: "context-mismatch" };
     const page = getPage();
     const status = editState(page);
     if (status !== "ready") return { status };
     const spec = page.plan.specs.find(
       (candidate) => candidate.id === source.specId
     );
-    if (
-      !spec ||
-      sheetOf(spec) !== source.sheet ||
-      !sameTargets(expandTargets(spec), source.targets)
-    )
-      return { status: "stale" };
+    if (!spec) return { status: "stale", staleReason: "spec-mismatch" };
+    if (sheetOf(spec) !== source.sheet)
+      return { status: "stale", staleReason: "revision-mismatch" };
+    if (!sameTargets(expandTargets(spec), source.targets))
+      return { status: "stale", staleReason: "targets-mismatch" };
     const editor = getEditor(source.specId);
     if (!editor) return { status: "loading" };
     const current = editor.getSnapshot();
-    if (
-      current.pageKey !== source.pageKey ||
-      current.plan !== source.plan ||
-      current.specId !== source.specId ||
-      current.sheet !== source.sheet ||
-      !sameTargets(current.targets, source.targets)
-    )
-      return { status: "stale" };
+    if (current.pageKey !== source.pageKey || current.plan !== source.plan)
+      return { status: "stale", staleReason: "context-mismatch" };
+    if (current.specId !== source.specId)
+      return { status: "stale", staleReason: "spec-mismatch" };
+    if (current.sheet !== source.sheet)
+      return { status: "stale", staleReason: "revision-mismatch" };
+    if (!sameTargets(current.targets, source.targets))
+      return { status: "stale", staleReason: "targets-mismatch" };
     if (current.status !== "ready") return { status: current.status };
-    if (current.currentSql !== source.sql) return { status: "stale" };
+    if (current.currentSql !== source.sql)
+      return { status: "stale", staleReason: "sql-mismatch" };
     return { status: "ready", currentSql: current.currentSql };
   };
 

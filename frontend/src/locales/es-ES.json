@@ -493,16 +493,27 @@
       "busy": "Espera a que termine este diagnóstico antes de aplicar la sugerencia.",
       "checked-sql": "SQL comprobado",
       "loading": "Cargando el editor SQL original...",
+      "open-failed": "No se pudo abrir el cambio original. No se ha modificado ningún SQL.",
+      "open-original": "Abrir cambio original",
       "original-unavailable": "El SQL original ya no está disponible en esta pestaña. Inicia un nuevo diagnóstico desde el problema.",
       "permission-denied": "No tienes permiso para editar este SQL.",
       "proposed-sql": "SQL propuesto",
+      "read-only-suggestion": "Sugerencia de solo lectura",
       "readonly": "Este SQL es de solo lectura.",
       "review": "Revisar corrección SQL",
       "review-current": "Revisar SQL actual",
-      "stale": "El SQL cambió desde que se preparó esta corrección. Revisa el SQL actual antes de preparar otra.",
+      "stale": "Esta corrección ya no coincide con el cambio SQL actual. Revisa el SQL actual antes de preparar otra.",
+      "stale-reasons": {
+        "context-mismatch": "No se puede aplicar: esta corrección pertenece a otro plan o contexto del editor.",
+        "revision-mismatch": "No se puede aplicar: esta corrección se preparó a partir de otra revisión del SQL.",
+        "spec-mismatch": "No se puede aplicar: el cambio SQL usado para preparar esta corrección ya no coincide con el editor actual.",
+        "sql-mismatch": "No se puede aplicar: el SQL actual difiere del SQL usado para preparar esta corrección.",
+        "targets-mismatch": "No se puede aplicar: las bases de datos de destino de esta corrección no coinciden con el cambio actual."
+      },
       "unavailable": "El editor SQL original no está disponible. Vuelve al cambio original para aplicar esta sugerencia.",
       "unsaved-checks": "Comprobaciones del SQL sin guardar",
-      "unsaved-only": "Solo en el borrador sin guardar"
+      "unsaved-only": "Solo en el borrador sin guardar",
+      "view-suggestion": "Ver sugerencia"
     },
     "stop": "Detener",
     "storage": {
