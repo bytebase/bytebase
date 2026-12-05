@@ -5,22 +5,21 @@ import (
 	"context"
 	"slices"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
-	oracleanalysis "github.com/bytebase/omni/oracle/analysis"
-	oracledriver "github.com/bytebase/omni/oracle/driver"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-// resolveOracleLink maps a database link named in a statement run against
-// instanceID to the Bytebase database it reaches. The result may decide which
-// grants apply to a linked table, so it never guesses: the link's connect
-// string must name one service at addresses that a data source of exactly one
-// candidate database matches exactly. Otherwise the database is nil and the
-// string says why.
-func resolveOracleLink(ctx context.Context, s *store.Store, instanceID, linkName, schemaName string) (*store.DatabaseMessage, string, error) {
+// resolveLink maps a database link named in a statement run against
+// instanceID to the Bytebase database of engine it reaches. The result may
+// decide which grants apply to a linked table, so it never guesses: the link's
+// connect string must name one service at addresses that a data source of
+// exactly one candidate database matches exactly. Otherwise the database is nil
+// and the string says why.
+func resolveLink(ctx context.Context, s *store.Store, linker omnianalysis.DatabaseLinker, engine storepb.Engine, instanceID, linkName, schemaName string) (*store.DatabaseMessage, string, error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	databases, err := s.ListDatabases(ctx, &store.FindDatabaseMessage{
 		Workspace:  workspaceID,
@@ -40,7 +39,7 @@ func resolveOracleLink(ctx context.Context, s *store.Store, instanceID, linkName
 		if meta == nil {
 			continue
 		}
-		candidate, found := oracleanalysis.SelectDatabaseLink(linkName, meta.Metadata.GetLinkedDatabases())
+		candidate, found := linker.SelectDatabaseLink(linkName, meta.Metadata.GetLinkedDatabases())
 		if !found {
 			continue
 		}
@@ -53,7 +52,7 @@ func resolveOracleLink(ctx context.Context, s *store.Store, instanceID, linkName
 	if link == nil {
 		return nil, "no synced database of the instance defines the link", nil
 	}
-	target, ok := oracledriver.ParseConnectString(link.GetHost())
+	target, ok := linker.LinkTarget(link.GetHost())
 	if !ok {
 		return nil, "the link's connect string names no single service and host", nil
 	}
@@ -62,7 +61,6 @@ func resolveOracleLink(ctx context.Context, s *store.Store, instanceID, linkName
 	if databaseName == "" {
 		return nil, "the link has no connect user and the statement names no schema", nil
 	}
-	engine := storepb.Engine_ORACLE
 	candidates, err := s.ListDatabases(ctx, &store.FindDatabaseMessage{
 		Workspace:    workspaceID,
 		DatabaseName: &databaseName,
