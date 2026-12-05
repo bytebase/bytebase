@@ -5,8 +5,11 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
+	lru "github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/pkg/errors"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -189,14 +192,44 @@ const (
 	InternalErrorCode        int32  = 1
 )
 
+type checksKey struct {
+	engine    storepb.Engine
+	statement string
+}
+
+type checksResult struct {
+	once       sync.Once
+	statements []omnianalysis.ParsedStatement
+	advices    []*storepb.Advice
+}
+
+// checksCache holds recent StatementsForChecks results, because a plan check's
+// review and report, and a release check, parse the same script moments apart.
+var (
+	checksMu    sync.Mutex
+	checksCache = lru.NewLRU[checksKey, *checksResult](8, nil, 3*time.Minute)
+)
+
 // StatementsForChecks parses statement for SQL review, or returns the advice
-// its parse error becomes.
+// its parse error becomes. Callers share the result and must not modify it.
 func StatementsForChecks(engine storepb.Engine, statement string) ([]omnianalysis.ParsedStatement, []*storepb.Advice) {
-	statements, err := ParseStatements(engine, statement)
-	if err != nil {
-		return nil, convertErrorToAdvice(err)
+	key := checksKey{engine: engine, statement: statement}
+	checksMu.Lock()
+	result, ok := checksCache.Get(key)
+	if !ok {
+		result = &checksResult{}
+		checksCache.Add(key, result)
 	}
-	return statements, nil
+	checksMu.Unlock()
+	result.once.Do(func() {
+		statements, err := ParseStatements(engine, statement)
+		if err != nil {
+			result.advices = convertErrorToAdvice(err)
+			return
+		}
+		result.statements = statements
+	})
+	return result.statements, result.advices
 }
 
 func convertErrorToAdvice(err error) []*storepb.Advice {

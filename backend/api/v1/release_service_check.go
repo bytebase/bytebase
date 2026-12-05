@@ -412,7 +412,7 @@ loop:
 				statement := string(file.Statement)
 				// Check if any syntax error in the statement.
 				if engines.Supports(engine, engines.SyntaxCheck) {
-					_, syntaxAdvices := s.sheetManager.GetStatementsForChecks(engine, statement)
+					_, syntaxAdvices := parser.StatementsForChecks(engine, statement)
 					if len(syntaxAdvices) > 0 {
 						for _, advice := range syntaxAdvices {
 							checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
@@ -423,7 +423,7 @@ loop:
 
 				// Get SQL summary report for the statement and target database.
 				// Including affected rows.
-				summaryReport, estimateWarning, err := plancheck.GetSQLSummaryReport(ctx, s.store, s.sheetManager, s.dbFactory, database, statement)
+				summaryReport, estimateWarning, err := plancheck.GetSQLSummaryReport(ctx, s.store, s.dbFactory, database, statement)
 				if err != nil {
 					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get SQL summary report"))
 				}
@@ -602,7 +602,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 
 			// Check if any syntax error in the statement.
 			if engines.Supports(engine, engines.SyntaxCheck) {
-				_, advices := s.sheetManager.GetStatementsForChecks(engine, statement)
+				_, advices := parser.StatementsForChecks(engine, statement)
 				if len(advices) == 0 && sdlAdvices != nil {
 					advices = sdlAdvices[i]
 					// The DROP warnings are about the whole migration, so they go to the first file.
@@ -748,7 +748,7 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 		}
 	}
 
-	res, err := parser.SQLReviewCheck(ctx, s.sheetManager.GetStatementsForChecks, statement, reviewConfig.SqlReviewRules, context)
+	res, err := parser.SQLReviewCheck(ctx, statement, reviewConfig.SqlReviewRules, context)
 	if err != nil {
 		return storepb.Advice_ERROR, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to exec SQL review"))
 	}

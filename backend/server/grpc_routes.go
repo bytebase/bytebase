@@ -28,7 +28,6 @@ import (
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/sample"
-	"github.com/bytebase/bytebase/backend/component/sheet"
 	"github.com/bytebase/bytebase/backend/component/webhook"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -41,7 +40,6 @@ func configureGrpcRouters(
 	ctx context.Context,
 	e *echo.Echo,
 	stores *store.Store,
-	sheetManager *sheet.Manager,
 	dbFactory *dbfactory.DBFactory,
 	licenseService *enterprise.LicenseService,
 	profile *config.Profile,
@@ -109,7 +107,7 @@ func configureGrpcRouters(
 	planService := apiv1.NewPlanService(stores, bus, iamManager, licenseService, profile)
 	projectService := apiv1.NewProjectService(stores, profile, iamManager, sampleManager, licenseService)
 	queryHistoryService := apiv1.NewQueryHistoryService(stores)
-	releaseService := apiv1.NewReleaseService(stores, sheetManager, dbFactory, licenseService)
+	releaseService := apiv1.NewReleaseService(stores, dbFactory, licenseService)
 	reviewConfigService := apiv1.NewReviewConfigService(stores)
 	revisionService := apiv1.NewRevisionService(stores)
 	roleService := apiv1.NewRoleService(stores, iamManager, licenseService)

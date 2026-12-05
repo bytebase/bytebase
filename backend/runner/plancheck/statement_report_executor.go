@@ -13,7 +13,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
-	"github.com/bytebase/bytebase/backend/component/sheet"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 
@@ -23,9 +22,8 @@ import (
 
 // StatementReportExecutor is the statement report executor.
 type StatementReportExecutor struct {
-	store        *store.Store
-	sheetManager *sheet.Manager
-	dbFactory    *dbfactory.DBFactory
+	store     *store.Store
+	dbFactory *dbfactory.DBFactory
 }
 
 // RunForTarget runs the statement report check for a single target.
@@ -64,7 +62,7 @@ func (e *StatementReportExecutor) RunForTarget(ctx context.Context, target *Chec
 	}
 
 	// Check statement syntax error.
-	_, syntaxAdvices := e.sheetManager.GetStatementsForChecks(instance.Metadata.GetEngine(), fullSheet.Statement)
+	_, syntaxAdvices := parser.StatementsForChecks(instance.Metadata.GetEngine(), fullSheet.Statement)
 	if len(syntaxAdvices) > 0 {
 		advice := syntaxAdvices[0]
 		return []*storepb.PlanCheckRunResult_Result{
@@ -88,7 +86,7 @@ func (e *StatementReportExecutor) RunForTarget(ctx context.Context, target *Chec
 		Code:   common.Ok.Int32(),
 		Title:  "OK",
 	}
-	summaryReport, estimateWarning, err := GetSQLSummaryReport(ctx, e.store, e.sheetManager, e.dbFactory, database, fullSheet.Statement)
+	summaryReport, estimateWarning, err := GetSQLSummaryReport(ctx, e.store, e.dbFactory, database, fullSheet.Statement)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +110,7 @@ const AffectedRowsEstimateIncompleteTitle = "Affected rows estimate is incomplet
 
 // GetSQLSummaryReport gets the SQL summary report for the given statement and database. The
 // returned warning is non-empty when some DML statements' affected rows could not be estimated.
-func GetSQLSummaryReport(ctx context.Context, stores *store.Store, sheetManager *sheet.Manager, dbFactory *dbfactory.DBFactory, database *store.DatabaseMessage, statement string) (*storepb.PlanCheckRunResult_Result_SqlSummaryReport, string, error) {
+func GetSQLSummaryReport(ctx context.Context, stores *store.Store, dbFactory *dbfactory.DBFactory, database *store.DatabaseMessage, statement string) (*storepb.PlanCheckRunResult_Result_SqlSummaryReport, string, error) {
 	instance, err := stores.GetInstanceByResourceID(ctx, database.InstanceID)
 	if err != nil {
 		return nil, "", err
@@ -135,7 +133,7 @@ func GetSQLSummaryReport(ctx context.Context, stores *store.Store, sheetManager 
 		return nil, "", errors.Errorf("database schema metadata %s not found", database.String())
 	}
 
-	stmts, syntaxAdvices := sheetManager.GetStatementsForChecks(instance.Metadata.GetEngine(), statement)
+	stmts, syntaxAdvices := parser.StatementsForChecks(instance.Metadata.GetEngine(), statement)
 	if len(syntaxAdvices) > 0 {
 		// Return nil as it should already be checked before running this function.
 		return nil, "", nil

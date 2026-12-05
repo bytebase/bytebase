@@ -11,7 +11,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
-	"github.com/bytebase/bytebase/backend/component/sheet"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -22,9 +21,8 @@ import (
 
 // StatementAdviseExecutor is the plan check statement advise executor.
 type StatementAdviseExecutor struct {
-	store        *store.Store
-	sheetManager *sheet.Manager
-	dbFactory    *dbfactory.DBFactory
+	store     *store.Store
+	dbFactory *dbfactory.DBFactory
 }
 
 // RunForTarget runs the statement advise check for a single target.
@@ -126,7 +124,7 @@ func (e *StatementAdviseExecutor) runReview(
 	}
 	defer driver.Close(ctx)
 
-	adviceList, err := parser.SQLReviewCheck(ctx, e.sheetManager.GetStatementsForChecks, statement, reviewConfig.SqlReviewRules, parser.Context{
+	adviceList, err := parser.SQLReviewCheck(ctx, statement, reviewConfig.SqlReviewRules, parser.Context{
 		DBSchema:              dbMetadata.GetProto(),
 		DBType:                instance.Metadata.GetEngine(),
 		OriginalMetadata:      originMetadata,

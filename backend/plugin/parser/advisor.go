@@ -48,12 +48,9 @@ type Context struct {
 	NoAppendBuiltin bool
 }
 
-// StatementParser parses a script for SQL review, as StatementsForChecks does.
-type StatementParser func(engine storepb.Engine, statements string) ([]omnianalysis.ParsedStatement, []*storepb.Advice)
-
-// SQLReviewCheck checks the statements with sql review rules. parse runs only
+// SQLReviewCheck checks the statements with sql review rules. It parses only
 // once the maximum SQL size rule passes.
-func SQLReviewCheck(ctx context.Context, parse StatementParser, statements string, ruleList []*storepb.SQLReviewRule, checkContext Context) ([]*storepb.Advice, error) {
+func SQLReviewCheck(ctx context.Context, statements string, ruleList []*storepb.SQLReviewRule, checkContext Context) ([]*storepb.Advice, error) {
 	if !checkContext.NoAppendBuiltin {
 		// Append builtin rules only if the user hasn't overridden them in their config.
 		for _, r := range GetBuiltinRules(checkContext.DBType) {
@@ -75,7 +72,7 @@ func SQLReviewCheck(ctx context.Context, parse StatementParser, statements strin
 		}
 	}
 
-	stmts, parseResult := parse(checkContext.DBType, statements)
+	stmts, parseResult := StatementsForChecks(checkContext.DBType, statements)
 	if len(stmts) == 0 || len(ruleList) == 0 {
 		return parseResult, nil
 	}

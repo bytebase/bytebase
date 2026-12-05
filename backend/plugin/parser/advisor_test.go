@@ -188,7 +188,7 @@ func TestRules(t *testing.T) {
 			return model.NewDatabaseMetadata(proto.CloneOf(schema), nil, nil, tc.engine, true)
 		}
 		rule := &storepb.SQLReviewRule{Type: tc.rule, Level: warning, Engine: tc.engine, Payload: tc.payload.GetPayload()}
-		advices, err := SQLReviewCheck(context.Background(), StatementsForChecks, tc.statement, []*storepb.SQLReviewRule{rule}, Context{
+		advices, err := SQLReviewCheck(context.Background(), tc.statement, []*storepb.SQLReviewRule{rule}, Context{
 			DBType:                tc.engine,
 			OriginalMetadata:      snapshot(),
 			FinalMetadata:         snapshot(),
@@ -348,7 +348,7 @@ func TestLiveRules(t *testing.T) {
 			if tc.prober != nil {
 				checkCtx.Prober = tc.prober(tc.conn)
 			}
-			got, err := SQLReviewCheck(context.Background(), StatementsForChecks, tc.statement, []*storepb.SQLReviewRule{tc.rule}, checkCtx)
+			got, err := SQLReviewCheck(context.Background(), tc.statement, []*storepb.SQLReviewRule{tc.rule}, checkCtx)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, got)
 			if tc.conn != nil {
@@ -427,7 +427,7 @@ func TestSQLReviewCheckMaximumSQLSize(t *testing.T) {
 		{name: "under the configured size", engine: storepb.Engine_ORACLE, statement: large, rules: []*storepb.SQLReviewRule{size(storepb.Engine_ORACLE, storepb.SQLReviewRule_ERROR, len(large)+1)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			advices, err := SQLReviewCheck(context.Background(), StatementsForChecks, tc.statement, tc.rules, Context{DBType: tc.engine, NoAppendBuiltin: tc.noBuiltin})
+			advices, err := SQLReviewCheck(context.Background(), tc.statement, tc.rules, Context{DBType: tc.engine, NoAppendBuiltin: tc.noBuiltin})
 			require.NoError(t, err)
 			require.NotEmpty(t, advices)
 			require.Equal(t, tc.want != storepb.Advice_STATUS_UNSPECIFIED, advices[0].Code == int32(code.StatementExceedMaximumSQLSize))
@@ -442,7 +442,7 @@ func TestSQLReviewCheckMaximumSQLSize(t *testing.T) {
 }
 
 func TestSQLReviewCheckSkipsEngineUnspecifiedRule(t *testing.T) {
-	adviceList, err := SQLReviewCheck(context.Background(), StatementsForChecks, "COMMIT;", []*storepb.SQLReviewRule{
+	adviceList, err := SQLReviewCheck(context.Background(), "COMMIT;", []*storepb.SQLReviewRule{
 		{Type: storepb.SQLReviewRule_STATEMENT_DISALLOW_COMMIT, Level: storepb.SQLReviewRule_ERROR, Engine: storepb.Engine_ENGINE_UNSPECIFIED},
 	}, Context{DBType: storepb.Engine_POSTGRES, NoAppendBuiltin: true})
 	require.NoError(t, err)
