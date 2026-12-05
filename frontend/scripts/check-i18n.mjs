@@ -125,7 +125,28 @@ const ROOT = resolve(__dirname, "..");
 const SOURCE_DIR = resolve(ROOT, "src");
 const LOCALES_DIR = resolve(ROOT, "src/locales");
 const SOURCE_SCAN_DIRS = [SOURCE_DIR];
-const LOCALES = ["en-US", "zh-CN", "es-ES", "ja-JP", "vi-VN"];
+const LOCALES = ["en-US", "zh-CN", "es-ES", "ja-JP", "vi-VN", "ar-SA"];
+
+// Plural categories each locale must provide for every en-US `_one`/`_other`
+// pair. Arabic needs all six CLDR forms; the rest use one/other.
+const PLURAL_CATEGORIES = {
+  "ar-SA": ["zero", "one", "two", "few", "many", "other"],
+};
+
+function expectedKeys(locale, enKeys) {
+  const categories = PLURAL_CATEGORIES[locale];
+  if (!categories) return new Set(enKeys);
+  const expected = new Set();
+  for (const key of enKeys) {
+    const match = key.match(/^(.*)_(one|other)$/);
+    if (!match) {
+      expected.add(key);
+      continue;
+    }
+    for (const category of categories) expected.add(`${match[1]}_${category}`);
+  }
+  return expected;
+}
 
 let errors = 0;
 
@@ -279,8 +300,9 @@ for (const locale of LOCALES) {
   if (locale === "en-US") continue;
   const localeKeys = loadLocaleKeys(locale);
 
-  const missingInLocale = [...enUSKeys].filter((k) => !localeKeys.has(k));
-  const extraInLocale = [...localeKeys].filter((k) => !enUSKeys.has(k));
+  const expected = expectedKeys(locale, enUSKeys);
+  const missingInLocale = [...expected].filter((k) => !localeKeys.has(k));
+  const extraInLocale = [...localeKeys].filter((k) => !expected.has(k));
 
   if (missingInLocale.length > 0) {
     console.error(`${locale}: missing ${missingInLocale.length} key(s) (present in en-US):\n`);
