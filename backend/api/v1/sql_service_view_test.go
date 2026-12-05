@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 
@@ -18,8 +17,8 @@ import (
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -95,7 +94,7 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 			}
 			check := func(statement string) (*omnianalysis.ResolvedSpan, error) {
 				statements := []omnianalysis.QuerySpanStatement{{Text: statement}}
-				spans, err := buildQuerySpans(ctx, stores, instance, reporting, statements, "")
+				spans, err := query.BuildSpans(ctx, stores, instance, reporting, statements, "")
 				require.NoError(t, err)
 				require.Len(t, spans, 1)
 				return spans[0], service.accessCheckWithGrant(nil, false)(ctx, instance, reporting, user, spans, false, statements, "", false)
@@ -175,49 +174,4 @@ func TestViewOverDatabaseLink(t *testing.T) {
 
 func instanceIDOf(engine storepb.Engine) string {
 	return "instance-" + strings.ToLower(engine.String())
-}
-
-func TestNotFoundSyncDatabases(t *testing.T) {
-	missing := func(database string) *omnianalysis.ResourceNotFoundError {
-		return &omnianalysis.ResourceNotFoundError{Database: &database}
-	}
-	viewSpan := &omnianalysis.ResolvedSpan{
-		SourceColumns:     omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true},
-		TablesBehindViews: omnianalysis.ColumnSet{{Database: "source", Table: "orders"}: true},
-		NotFoundError:     &omnianalysis.ResourceNotFoundError{Database: new("source"), Table: new("orders"), Column: new("reference_id")},
-	}
-	ok := &v1pb.QueryResult{}
-
-	require.Equal(t, map[string]bool{"reporting": true, "source": true},
-		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{ok}, nil),
-		"the databases a view reads are synced with the view's")
-	require.Equal(t, map[string]bool{"source": true},
-		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{ok}, map[string]bool{"reporting": true}),
-		"a database synced in an earlier round is not synced again")
-	require.Empty(t,
-		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{ok}, map[string]bool{"reporting": true, "source": true}),
-		"a round that finds no new database ends the retries")
-
-	// Before the view's own database is synced, its definition is unknown, so
-	// only the missing resource names the database to sync.
-	coldView := &omnianalysis.ResolvedSpan{
-		SourceColumns: omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true},
-		NotFoundError: missing("source"),
-	}
-	require.Equal(t, map[string]bool{"reporting": true, "source": true},
-		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{coldView}, []*v1pb.QueryResult{ok}, nil))
-
-	// A lookup that failed otherwise syncs what the statement names.
-	lookupFailed := &omnianalysis.ResolvedSpan{
-		SourceColumns: omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true},
-		LookupError:   errors.New(`column "nope" does not exist`),
-	}
-	require.Equal(t, map[string]bool{"reporting": true},
-		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{lookupFailed}, []*v1pb.QueryResult{ok}, nil))
-
-	resolved := &omnianalysis.ResolvedSpan{SourceColumns: omnianalysis.ColumnSet{{Database: "other", Table: "t"}: true}}
-	require.Empty(t, notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{resolved}, []*v1pb.QueryResult{ok}, nil),
-		"a span that found its metadata syncs nothing")
-	require.Empty(t, notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{{Error: "denied"}}, nil),
-		"a statement that failed returns no rows to mask")
 }

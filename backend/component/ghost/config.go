@@ -21,8 +21,7 @@ import (
 	secretcomp "github.com/bytebase/bytebase/backend/component/secret"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -32,7 +31,7 @@ type sshDialer interface {
 }
 
 var getSSHDialer = func(dataSource *storepb.DataSource) (sshDialer, error) {
-	return util.GetSSHClient(dataSource)
+	return db.GetSSHClient(dataSource)
 }
 
 // defaultFlags are the flag values used unless the directive sets its own.
@@ -154,7 +153,7 @@ func parseFlags(flags map[string]string) ([]apply, error) {
 
 // NewMigrationContext is the context for gh-ost migration.
 func NewMigrationContext(ctx context.Context, taskID int64, database *store.DatabaseMessage, dataSource *storepb.DataSource, tableName string, tmpTableNameSuffix string, statement string, noop bool, flags map[string]string, serverIDOffset uint) (*ghostbase.MigrationContext, func(), error) { // NOSONAR(go:S107) This existing internal API wires gh-ost configuration fields explicitly.
-	resolvedDataSource, err := util.ResolveTLSMaterial(dataSource)
+	resolvedDataSource, err := db.ResolveTLSMaterial(dataSource)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -223,8 +222,8 @@ func NewMigrationContext(ctx context.Context, taskID int64, database *store.Data
 	if migrationContext.AlterStatement == "" {
 		return nil, nil, errors.Errorf("alterStatement must be provided and must not be empty")
 	}
-	parser := ghostsql.NewParserFromAlterStatement(migrationContext.AlterStatement)
-	migrationContext.AlterStatementOptions = parser.GetAlterStatementOptions()
+	alter := ghostsql.NewParserFromAlterStatement(migrationContext.AlterStatement)
+	migrationContext.AlterStatementOptions = alter.GetAlterStatementOptions()
 
 	// Check for environment variable to limit auth retries
 	if maxAuthRetries := os.Getenv("GHOST_MAX_AUTH_RETRIES"); maxAuthRetries != "" {
@@ -374,18 +373,18 @@ func GetTableNameFromStatement(statement string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	parser := ghostsql.NewParserFromAlterStatement(statement)
-	if !parser.HasExplicitTable() {
+	alter := ghostsql.NewParserFromAlterStatement(statement)
+	if !alter.HasExplicitTable() {
 		return "", errors.Errorf("failed to parse table name from statement, statement: %v", statement)
 	}
-	return parser.GetExplicitTable(), nil
+	return alter.GetExplicitTable(), nil
 }
 
 // singleLineStatement returns statement on one line, as gh-ost's parser reads
 // the table name with single-line regular expressions. A quoted value holding a
 // line break cannot be put on one line, so it is refused.
 func singleLineStatement(statement string) (string, error) {
-	liner, ok := base.Capability[omnianalysis.SingleLiner](storepb.Engine_MYSQL)
+	liner, ok := parser.Capability[omnianalysis.SingleLiner](storepb.Engine_MYSQL)
 	if !ok {
 		return "", errors.New("MySQL statements cannot be written on one line")
 	}

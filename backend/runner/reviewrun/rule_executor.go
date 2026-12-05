@@ -13,7 +13,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
@@ -35,14 +35,14 @@ type RuleExecutor struct {
 
 // NewRuleExecutor creates the standard-rule review executor.
 func NewRuleExecutor(s *store.Store) *RuleExecutor {
-	return &RuleExecutor{store: s, reviewer: parserbase.Capability[review.Reviewer]}
+	return &RuleExecutor{store: s, reviewer: parser.Capability[review.Reviewer]}
 }
 
 // ReviewsEngine reports whether the standard rule review covers the engine.
 // An engine it does not cover has no standard rule review: a run skips its
 // targets, and the plan checks keep V1's statement advice for it.
 func ReviewsEngine(engine storepb.Engine) bool {
-	_, ok := parserbase.Capability[review.Reviewer](engine)
+	_, ok := parser.Capability[review.Reviewer](engine)
 	return ok
 }
 
@@ -203,7 +203,7 @@ func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.P
 // place, as the schema syncer decides it.
 func (e *RuleExecutor) backupDatabaseExists(ctx context.Context, instance *store.InstanceMessage, schema *metadatapb.DatabaseSchemaMetadata) (bool, error) {
 	engine := instance.Metadata.GetEngine()
-	if _, ok := parserbase.Capability[omnianalysis.BackupGenerator](engine); !ok {
+	if _, ok := parser.Capability[omnianalysis.BackupGenerator](engine); !ok {
 		return false, nil
 	}
 	name := engines.BackupDatabaseName(engine)

@@ -182,7 +182,7 @@ func TestExportRefusalIsPermissionDenied(t *testing.T) {
 	f := newExportAccessFixture(ctx, t)
 
 	denied := false
-	ctx = withSetPermissionDenied(ctx, func() { denied = true })
+	ctx = common.WithSetPermissionDenied(ctx, func() { denied = true })
 	refusal := f.check(ctx, "reader@example.com", true /* export */, nil, "SELECT * FROM t1", readsTable("db", "t1"))
 	require.Error(t, refusal)
 	require.True(t, denied, "the refusal marks the request for the audit log")

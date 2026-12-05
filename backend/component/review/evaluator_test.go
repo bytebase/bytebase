@@ -15,7 +15,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -1275,7 +1275,7 @@ func TestApprovalRuleMatchesOceanBaseSummaryReport(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a := require.New(t)
-			stmts, err := parserbase.ParseStatements(storepb.Engine_OCEANBASE, tt.statement)
+			stmts, err := parser.ParseStatements(storepb.Engine_OCEANBASE, tt.statement)
 			a.NoError(err)
 			statementTypes, err := plancheck.SummaryStatementTypes(storepb.Engine_OCEANBASE, stmts)
 			a.NoError(err)
@@ -1326,11 +1326,11 @@ func TestApprovalRuleMatchesMSSQLAliasTarget(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a := require.New(t)
-			stmts, err := parserbase.ParseStatements(storepb.Engine_MSSQL, tt.statement)
+			stmts, err := parser.ParseStatements(storepb.Engine_MSSQL, tt.statement)
 			a.NoError(err)
 			statementTypes, err := plancheck.SummaryStatementTypes(storepb.Engine_MSSQL, stmts)
 			a.NoError(err)
-			changeSummary, err := parserbase.ExtractChangedResources(storepb.Engine_MSSQL, "db", "dbo", nil, stmts, tt.statement)
+			changeSummary, err := parser.ExtractChangedResources(storepb.Engine_MSSQL, "db", "dbo", nil, stmts, tt.statement)
 			a.NoError(err)
 
 			report := &storepb.PlanCheckRunResult_Result_SqlSummaryReport{

@@ -1,0 +1,284 @@
+package query
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
+	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/pkg/errors"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/durationpb"
+
+	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/db"
+	"github.com/bytebase/bytebase/backend/store"
+	"github.com/bytebase/bytebase/backend/store/model"
+)
+
+func TestRemapBackupTableColumns(t *testing.T) {
+	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+		Name: "db",
+		Schemas: []*metadatapb.SchemaMetadata{{
+			Name:   engines.BackupDatabaseName(storepb.Engine_POSTGRES),
+			Tables: []*metadatapb.TableMetadata{{Name: "bak_t", Comment: "bytebase, source table (public, t)"}},
+		}},
+	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true /* caseSensitive */)
+	backup := omnianalysis.ColumnResource{Database: "db", Schema: engines.BackupDatabaseName(storepb.Engine_POSTGRES), Table: "bak_t", Column: "secret"}
+	source := omnianalysis.ColumnResource{Database: "db", Schema: "public", Table: "t", Column: "secret"}
+	span := &omnianalysis.ResolvedSpan{
+		SourceColumns:    omnianalysis.ColumnSet{backup: true},
+		PredicateColumns: omnianalysis.ColumnSet{backup: true},
+		Results:          []omnianalysis.QuerySpanResult{{Name: "secret", SourceColumns: omnianalysis.ColumnSet{backup: true}}},
+	}
+
+	remapBackupTableColumns(storepb.Engine_POSTGRES, span, getSchemaMetadata(storepb.Engine_POSTGRES, dbMeta))
+
+	want := omnianalysis.ColumnSet{source: true}
+	require.Equal(t, want, span.SourceColumns)
+	require.Equal(t, want, span.PredicateColumns)
+	require.Equal(t, want, span.Results[0].SourceColumns)
+}
+
+func TestRemapBackupTableColumnsMSSQLReadsOnlyDbo(t *testing.T) {
+	backupDB := engines.BackupDatabaseName(storepb.Engine_MSSQL)
+	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+		Name: backupDB,
+		Schemas: []*metadatapb.SchemaMetadata{{
+			Name:   "dbo",
+			Tables: []*metadatapb.TableMetadata{{Name: "t", Comment: "bytebase, source table (db, dbo, src)"}},
+		}},
+	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_MSSQL, false /* caseSensitive */)
+	backup := omnianalysis.ColumnResource{Database: backupDB, Schema: "dbo", Table: "t", Column: "c"}
+	otherSchema := omnianalysis.ColumnResource{Database: backupDB, Schema: "other", Table: "t", Column: "c"}
+	span := &omnianalysis.ResolvedSpan{SourceColumns: omnianalysis.ColumnSet{backup: true, otherSchema: true}}
+
+	remapBackupTableColumns(storepb.Engine_MSSQL, span, getSchemaMetadata(storepb.Engine_MSSQL, dbMeta))
+
+	source := omnianalysis.ColumnResource{Database: "db", Schema: "dbo", Table: "src", Column: "c"}
+	require.Equal(t, omnianalysis.ColumnSet{source: true, otherSchema: true}, span.SourceColumns)
+}
+
+func TestIsBackupTableOracleMatchesAnySchema(t *testing.T) {
+	backupDB := engines.BackupDatabaseName(storepb.Engine_ORACLE)
+	require.True(t, isBackupTable(storepb.Engine_ORACLE, omnianalysis.ColumnResource{Database: backupDB, Schema: backupDB, Table: "t", Column: "c"}))
+	require.False(t, isBackupTable(storepb.Engine_ORACLE, omnianalysis.ColumnResource{Database: "APP", Schema: backupDB, Table: "t", Column: "c"}))
+}
+
+func TestResultForTimeoutNamesTheStatementItCutOff(t *testing.T) {
+	t.Parallel()
+	results := resultForTimeout("SELECT * FROM t", &queryTimeoutError{timeout: 30 * time.Second})
+	require.Len(t, results, 1)
+	require.Equal(t, "SELECT * FROM t", results[0].Statement)
+	require.Equal(t, "timeout reached: 30s", results[0].Error)
+}
+
+func TestResultForTimeoutLeavesAnEngineErrorAlone(t *testing.T) {
+	t.Parallel()
+	// Only a run the server cut off has no result of its own; an engine error
+	// already reaches the editor as the driver reported it.
+	require.Nil(t, resultForTimeout("SELECT * FROM t", errors.New("syntax error")))
+	require.Nil(t, resultForTimeout("SELECT * FROM t", nil))
+}
+
+func TestResultForTimeoutUnwrapsAWrappedTimeout(t *testing.T) {
+	t.Parallel()
+	err := errors.Wrap(&queryTimeoutError{timeout: time.Second}, "failed to query")
+	results := resultForTimeout("SELECT 1", err)
+	require.Len(t, results, 1)
+	require.Equal(t, "SELECT 1", results[0].Statement)
+}
+
+// blockingQueryDriver runs a query until its context ends.
+type blockingQueryDriver struct {
+	db.Driver
+	// started runs once the query is running.
+	started func()
+}
+
+func (d blockingQueryDriver) QueryConn(ctx context.Context, _ string, _ db.QueryContext) ([]*v1pb.QueryResult, error) {
+	if d.started != nil {
+		d.started()
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestExecuteWithTimeoutTellsCancellationFromTimeout(t *testing.T) {
+	t.Parallel()
+
+	t.Run("caller cancels", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		driver := blockingQueryDriver{started: cancel}
+		_, _, err := ExecuteWithTimeout(ctx, driver, "SELECT 1", db.QueryContext{Timeout: durationpb.New(time.Hour)})
+		require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
+		require.Equal(t, "canceled: the request was canceled before the query finished", err.Error())
+		require.Nil(t, resultForTimeout("SELECT 1", err))
+	})
+
+	t.Run("query policy timeout", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := ExecuteWithTimeout(context.Background(), blockingQueryDriver{}, "SELECT 1", db.QueryContext{Timeout: durationpb.New(time.Millisecond)})
+		require.Equal(t, "timeout reached: 1ms", err.Error())
+		require.Len(t, resultForTimeout("SELECT 1", err), 1)
+	})
+
+	t.Run("caller deadline", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+		defer cancel()
+		_, _, err := ExecuteWithTimeout(ctx, blockingQueryDriver{}, "SELECT 1", db.QueryContext{})
+		var timedOut *queryTimeoutError
+		require.ErrorAs(t, err, &timedOut)
+	})
+}
+
+func TestPrivateLinkRefusal(t *testing.T) {
+	linked := []omnianalysis.ColumnResource{{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}}
+	marked := false
+	ctx := common.WithSetPermissionDenied(context.Background(), func() { marked = true })
+
+	require.NoError(t, privateLinkRefusal(ctx, linked, false, nil))
+	require.False(t, marked, "no refusal, no mark")
+
+	// An outage is not a verdict about the caller's permission.
+	failed := privateLinkRefusal(ctx, linked, false, errors.New("ORA-00942"))
+	require.Equal(t, connect.CodeInternal, connect.CodeOf(failed))
+	require.Contains(t, failed.Error(), "ORA-00942")
+	require.Contains(t, failed.Error(), `reached through database link "REMOTE" is not executed`)
+	require.False(t, marked, "a failed check must stay unmarked")
+
+	owns := privateLinkRefusal(ctx, linked, true, nil)
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(owns))
+	require.Contains(t, owns.Error(), `table SECRET_SCHEMA.SECRET_T reached through database link "REMOTE" cannot be authorized: the executing account owns private database links`)
+	require.True(t, marked, "the audit interceptor stamps a refusal WARNING only when the request is marked")
+}
+
+func TestLinkedColumns(t *testing.T) {
+	local := omnianalysis.ColumnResource{Database: "ALLOWED_S", Table: "ALLOWED_T"}
+	linkedB := omnianalysis.ColumnResource{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "B"}
+	linkedA := omnianalysis.ColumnResource{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "A"}
+	unresolved := omnianalysis.ColumnResource{Server: "REMOTE2", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
+	spans := []*omnianalysis.ResolvedSpan{
+		nil,
+		{SourceColumns: omnianalysis.ColumnSet{local: true, linkedB: true}},
+		{SourceColumns: omnianalysis.ColumnSet{linkedA: true, unresolved: true}},
+	}
+	require.Equal(t, []omnianalysis.ColumnResource{linkedA, linkedB}, LinkedColumns(spans))
+	behindView := []*omnianalysis.ResolvedSpan{{
+		SourceColumns:     omnianalysis.ColumnSet{local: true},
+		TablesBehindViews: omnianalysis.ColumnSet{linkedA: true},
+	}}
+	require.Equal(t, []omnianalysis.ColumnResource{linkedA}, LinkedColumns(behindView), "a link a view reads is read")
+	require.Empty(t, LinkedColumns(nil))
+	require.Empty(t, LinkedColumns([]*omnianalysis.ResolvedSpan{{SourceColumns: omnianalysis.ColumnSet{local: true, unresolved: true}}}))
+}
+
+// privateLinkDriver is the shape a driver over omni's contract has: a
+// private-link probe that asks with a session of its own.
+type privateLinkDriver struct {
+	db.Driver
+	owns bool
+	err  error
+}
+
+func (d *privateLinkDriver) OwnsPrivateDatabaseLink(context.Context) (bool, error) {
+	return d.owns, d.err
+}
+
+// plainDriver is a driver of the same shape without the private-link probe.
+type plainDriver struct {
+	db.Driver
+}
+
+// TestLinkedReadReachesTheStatementAfterTheCutover is the trap this cutover had
+// to disarm: the guard used to take the caller's *sql.Conn and refuse every
+// linked read when there was none, which a driver over omni's contract cannot
+// provide. The guard now asks the driver, so a linked read whose account owns no
+// private link reaches the statement.
+func TestLinkedReadReachesTheStatementAfterTheCutover(t *testing.T) {
+	instance := &store.InstanceMessage{ResourceID: "oracle-dblink", Metadata: &storepb.Instance{Engine: storepb.Engine_ORACLE}}
+	linked := []*omnianalysis.ResolvedSpan{{SourceColumns: omnianalysis.ColumnSet{
+		{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}: true,
+	}}}
+	nonAdmin := db.QueryContext{DataSourceType: storepb.DataSourceType_READ_ONLY}
+
+	guard := func(driver db.Driver, queryContext db.QueryContext, spans []*omnianalysis.ResolvedSpan) (error, bool) {
+		marked := false
+		ctx := common.WithSetPermissionDenied(context.Background(), func() { marked = true })
+		return refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, queryContext, spans), marked
+	}
+
+	got, marked := guard(&privateLinkDriver{}, nonAdmin, linked)
+	require.NoError(t, got, "the account owns no private link, so the linked read reaches the statement")
+	require.False(t, marked, "an allowed read must not be marked")
+
+	got, marked = guard(&privateLinkDriver{owns: true}, nonAdmin, linked)
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got))
+	require.True(t, marked)
+
+	got, _ = guard(&privateLinkDriver{err: errors.New("ORA-00942")}, nonAdmin, linked)
+	require.Equal(t, connect.CodeInternal, connect.CodeOf(got))
+
+	got, _ = guard(&privateLinkDriver{owns: true}, db.QueryContext{DataSourceType: storepb.DataSourceType_ADMIN}, linked)
+	require.NoError(t, got, "the admin data source is the account the sync recorded")
+
+	got, _ = guard(&privateLinkDriver{owns: true}, nonAdmin, nil)
+	require.NoError(t, got, "a read that reaches no linked database is not the guard's to refuse")
+
+	got, _ = guard(&plainDriver{}, nonAdmin, linked)
+	require.Equal(t, connect.CodeInternal, connect.CodeOf(got))
+	require.Contains(t, got.Error(), "cannot report the executing account's private database links")
+}
+
+func TestNotFoundSyncDatabases(t *testing.T) {
+	missing := func(database string) *omnianalysis.ResourceNotFoundError {
+		return &omnianalysis.ResourceNotFoundError{Database: &database}
+	}
+	viewSpan := &omnianalysis.ResolvedSpan{
+		SourceColumns:     omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true},
+		TablesBehindViews: omnianalysis.ColumnSet{{Database: "source", Table: "orders"}: true},
+		NotFoundError:     &omnianalysis.ResourceNotFoundError{Database: new("source"), Table: new("orders"), Column: new("reference_id")},
+	}
+	ok := &v1pb.QueryResult{}
+
+	require.Equal(t, map[string]bool{"reporting": true, "source": true},
+		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{ok}, nil),
+		"the databases a view reads are synced with the view's")
+	require.Equal(t, map[string]bool{"source": true},
+		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{ok}, map[string]bool{"reporting": true}),
+		"a database synced in an earlier round is not synced again")
+	require.Empty(t,
+		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{ok}, map[string]bool{"reporting": true, "source": true}),
+		"a round that finds no new database ends the retries")
+
+	// Before the view's own database is synced, its definition is unknown, so
+	// only the missing resource names the database to sync.
+	coldView := &omnianalysis.ResolvedSpan{
+		SourceColumns: omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true},
+		NotFoundError: missing("source"),
+	}
+	require.Equal(t, map[string]bool{"reporting": true, "source": true},
+		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{coldView}, []*v1pb.QueryResult{ok}, nil))
+
+	// A lookup that failed otherwise syncs what the statement names.
+	lookupFailed := &omnianalysis.ResolvedSpan{
+		SourceColumns: omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true},
+		LookupError:   errors.New(`column "nope" does not exist`),
+	}
+	require.Equal(t, map[string]bool{"reporting": true},
+		notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{lookupFailed}, []*v1pb.QueryResult{ok}, nil))
+
+	resolved := &omnianalysis.ResolvedSpan{SourceColumns: omnianalysis.ColumnSet{{Database: "other", Table: "t"}: true}}
+	require.Empty(t, notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{resolved}, []*v1pb.QueryResult{ok}, nil),
+		"a span that found its metadata syncs nothing")
+	require.Empty(t, notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{{Error: "denied"}}, nil),
+		"a statement that failed returns no rows to mask")
+}

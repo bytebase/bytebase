@@ -13,7 +13,7 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 func TestExecuteOptions(t *testing.T) {
@@ -116,7 +116,7 @@ func TestExecuteLogsCommandRangesInTheSheet(t *testing.T) {
 					},
 				})
 				require.NoError(t, err)
-				require.False(t, strings.HasPrefix(executor.script, base.ByteOrderMark), "the server must not receive the byte order mark")
+				require.False(t, strings.HasPrefix(executor.script, parser.ByteOrderMark), "the server must not receive the byte order mark")
 				require.Equal(t, statements, got)
 			})
 		}
@@ -142,7 +142,7 @@ func TestDirectiveShift(t *testing.T) {
 		{"\uFEFFSELECT 1", "SELECT 1"},
 	} {
 		t.Run(tc.script, func(t *testing.T) {
-			_, cleaned := base.ParseTransactionConfig(tc.script)
+			_, cleaned := parser.ParseTransactionConfig(tc.script)
 			start, end := directiveShift(tc.script, cleaned)(0, len(cleaned))
 			require.Equal(t, tc.want, tc.script[start:end])
 		})

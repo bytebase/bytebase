@@ -984,7 +984,7 @@ describe("generateGrantTitle", () => {
 // BYT-9788 — composite (OR) exemption precedence & read-path round-trip
 //
 // `&&` binds tighter than `||` in CEL, and the backend evaluates with stock
-// cel-go (backend/api/v1/masking_evaluator.go), so a masking exemption that ORs
+// cel-go (backend/component/query/masking_evaluator.go), so a masking exemption that ORs
 // several resources and ANDs a request.time bound must wrap the OR-group —
 //   request.time < T && ((c1) || (c2))
 // otherwise the expiry binds only to the last branch. PR #20683 (create page)

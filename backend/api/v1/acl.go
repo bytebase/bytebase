@@ -49,7 +49,7 @@ func (in *ACLInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 			// Keyed on the code because inside doACLCheck only a permission
 			// verdict answers PermissionDenied.
 			if connect.CodeOf(err) == connect.CodePermissionDenied {
-				setPermissionDenied(ctx)
+				common.SetPermissionDenied(ctx)
 			}
 			return nil, err
 		}

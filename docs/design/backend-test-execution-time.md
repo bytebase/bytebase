@@ -474,7 +474,7 @@ Sorting the expensive tests by that rule gave four outcomes rather than one:
   covers the execution half of the `-- txn-mode` directive:
   `executeInTransactionMode` and `executeInAutoCommitMode` appear in no test, so
   `txn-mode = on` could stop wrapping and every test would stay green. Parsing is
-  still covered by `plugin/parser/base`. Anyone reintroducing coverage should
+  still covered by `plugin/parser`. Anyone reintroducing coverage should
   guard the mode switch on one engine, and the case actually worth an engine
   matrix is DDL inside `txn-mode = on`, where MySQL and Oracle implicitly commit
   and defeat it — which is the reason the directive exists, and which no version
