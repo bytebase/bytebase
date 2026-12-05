@@ -4,26 +4,20 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
-	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func TestSQLIAMDatabaseResourceUsesCanonicalInstanceScope(t *testing.T) {
@@ -50,12 +44,12 @@ func TestSQLIAMDatabaseResourceUsesCanonicalInstanceScope(t *testing.T) {
 	)
 
 	attributes := map[string]any{common.CELAttributeResourceDatabase: projectDatabaseName}
-	allowed, err := evaluateQueryExportPolicyCondition(
+	allowed, err := query.EvaluateQueryExportPolicyCondition(
 		`resource.database == "projects/project-a/instances/instance-a/databases/app"`, attributes)
 	require.NoError(t, err)
 	require.True(t, allowed)
 
-	allowed, err = evaluateQueryExportPolicyCondition(
+	allowed, err = query.EvaluateQueryExportPolicyCondition(
 		`resource.database == "instances/instance-a/databases/app"`, attributes)
 	require.NoError(t, err)
 	require.False(t, allowed)
@@ -723,124 +717,4 @@ func TestExplainOfAWriteNamesItsTables(t *testing.T) {
 	call := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML, SourceColumns: omnianalysis.ColumnSet{}}
 	require.NoError(t, f.check(ctx, "explain-a@example.com", true, "CALL p()", call))
 	requireExplainDenied(t, f.check(ctx, "select-a@example.com", true, "CALL p()", call), permission.SQLExplain, "instances/test/databases/db_a")
-}
-
-func TestRemapBackupTableColumns(t *testing.T) {
-	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
-		Name: "db",
-		Schemas: []*metadatapb.SchemaMetadata{{
-			Name:   engines.BackupDatabaseName(storepb.Engine_POSTGRES),
-			Tables: []*metadatapb.TableMetadata{{Name: "bak_t", Comment: "bytebase, source table (public, t)"}},
-		}},
-	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true /* caseSensitive */)
-	backup := omnianalysis.ColumnResource{Database: "db", Schema: engines.BackupDatabaseName(storepb.Engine_POSTGRES), Table: "bak_t", Column: "secret"}
-	source := omnianalysis.ColumnResource{Database: "db", Schema: "public", Table: "t", Column: "secret"}
-	span := &omnianalysis.ResolvedSpan{
-		SourceColumns:    omnianalysis.ColumnSet{backup: true},
-		PredicateColumns: omnianalysis.ColumnSet{backup: true},
-		Results:          []omnianalysis.QuerySpanResult{{Name: "secret", SourceColumns: omnianalysis.ColumnSet{backup: true}}},
-	}
-
-	remapBackupTableColumns(storepb.Engine_POSTGRES, span, getSchemaMetadata(storepb.Engine_POSTGRES, dbMeta))
-
-	want := omnianalysis.ColumnSet{source: true}
-	require.Equal(t, want, span.SourceColumns)
-	require.Equal(t, want, span.PredicateColumns)
-	require.Equal(t, want, span.Results[0].SourceColumns)
-}
-
-func TestRemapBackupTableColumnsMSSQLReadsOnlyDbo(t *testing.T) {
-	backupDB := engines.BackupDatabaseName(storepb.Engine_MSSQL)
-	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
-		Name: backupDB,
-		Schemas: []*metadatapb.SchemaMetadata{{
-			Name:   "dbo",
-			Tables: []*metadatapb.TableMetadata{{Name: "t", Comment: "bytebase, source table (db, dbo, src)"}},
-		}},
-	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_MSSQL, false /* caseSensitive */)
-	backup := omnianalysis.ColumnResource{Database: backupDB, Schema: "dbo", Table: "t", Column: "c"}
-	otherSchema := omnianalysis.ColumnResource{Database: backupDB, Schema: "other", Table: "t", Column: "c"}
-	span := &omnianalysis.ResolvedSpan{SourceColumns: omnianalysis.ColumnSet{backup: true, otherSchema: true}}
-
-	remapBackupTableColumns(storepb.Engine_MSSQL, span, getSchemaMetadata(storepb.Engine_MSSQL, dbMeta))
-
-	source := omnianalysis.ColumnResource{Database: "db", Schema: "dbo", Table: "src", Column: "c"}
-	require.Equal(t, omnianalysis.ColumnSet{source: true, otherSchema: true}, span.SourceColumns)
-}
-
-func TestIsBackupTableOracleMatchesAnySchema(t *testing.T) {
-	backupDB := engines.BackupDatabaseName(storepb.Engine_ORACLE)
-	require.True(t, isBackupTable(storepb.Engine_ORACLE, omnianalysis.ColumnResource{Database: backupDB, Schema: backupDB, Table: "t", Column: "c"}))
-	require.False(t, isBackupTable(storepb.Engine_ORACLE, omnianalysis.ColumnResource{Database: "APP", Schema: backupDB, Table: "t", Column: "c"}))
-}
-
-func TestResultForTimeoutNamesTheStatementItCutOff(t *testing.T) {
-	t.Parallel()
-	results := resultForTimeout("SELECT * FROM t", &queryTimeoutError{timeout: 30 * time.Second})
-	require.Len(t, results, 1)
-	require.Equal(t, "SELECT * FROM t", results[0].Statement)
-	require.Equal(t, "timeout reached: 30s", results[0].Error)
-}
-
-func TestResultForTimeoutLeavesAnEngineErrorAlone(t *testing.T) {
-	t.Parallel()
-	// Only a run the server cut off has no result of its own; an engine error
-	// already reaches the editor as the driver reported it.
-	require.Nil(t, resultForTimeout("SELECT * FROM t", errors.New("syntax error")))
-	require.Nil(t, resultForTimeout("SELECT * FROM t", nil))
-}
-
-func TestResultForTimeoutUnwrapsAWrappedTimeout(t *testing.T) {
-	t.Parallel()
-	err := errors.Wrap(&queryTimeoutError{timeout: time.Second}, "failed to query")
-	results := resultForTimeout("SELECT 1", err)
-	require.Len(t, results, 1)
-	require.Equal(t, "SELECT 1", results[0].Statement)
-}
-
-// blockingQueryDriver runs a query until its context ends.
-type blockingQueryDriver struct {
-	db.Driver
-	// started runs once the query is running.
-	started func()
-}
-
-func (d blockingQueryDriver) QueryConn(ctx context.Context, _ string, _ db.QueryContext) ([]*v1pb.QueryResult, error) {
-	if d.started != nil {
-		d.started()
-	}
-	<-ctx.Done()
-	return nil, ctx.Err()
-}
-
-func TestExecuteWithTimeoutTellsCancellationFromTimeout(t *testing.T) {
-	t.Parallel()
-
-	t.Run("caller cancels", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		driver := blockingQueryDriver{started: cancel}
-		_, _, err := executeWithTimeout(ctx, driver, "SELECT 1", db.QueryContext{Timeout: durationpb.New(time.Hour)})
-		require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
-		require.Equal(t, "canceled: the request was canceled before the query finished", err.Error())
-		require.Nil(t, resultForTimeout("SELECT 1", err))
-		require.Equal(t, connect.CodeCanceled, exportConnectError(err).Code())
-	})
-
-	t.Run("query policy timeout", func(t *testing.T) {
-		t.Parallel()
-		_, _, err := executeWithTimeout(context.Background(), blockingQueryDriver{}, "SELECT 1", db.QueryContext{Timeout: durationpb.New(time.Millisecond)})
-		require.Equal(t, "timeout reached: 1ms", err.Error())
-		require.Len(t, resultForTimeout("SELECT 1", err), 1)
-	})
-
-	t.Run("caller deadline", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
-		defer cancel()
-		_, _, err := executeWithTimeout(ctx, blockingQueryDriver{}, "SELECT 1", db.QueryContext{})
-		var timedOut *queryTimeoutError
-		require.ErrorAs(t, err, &timedOut)
-	})
 }

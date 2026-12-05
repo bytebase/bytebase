@@ -7,6 +7,7 @@ import (
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
@@ -102,7 +103,7 @@ func TestMSSQLDMLWriteTargetGrantConditions(t *testing.T) {
 	}
 	authorized := func(grant string, target writeTargetResource) bool {
 		databaseFullName := formatDatabaseResourceName(instance, &store.DatabaseMessage{InstanceID: "i", DatabaseName: target.database})
-		ok, err := evaluateQueryExportPolicyCondition(grant, writeTargetAttributes(time.Now(), databaseFullName, "prod", target, false))
+		ok, err := query.EvaluateQueryExportPolicyCondition(grant, writeTargetAttributes(time.Now(), databaseFullName, "prod", target, false))
 		return err == nil && ok
 	}
 	const (

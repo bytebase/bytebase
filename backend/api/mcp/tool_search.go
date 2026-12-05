@@ -206,7 +206,7 @@ func endpointNote(ep *EndpointInfo) string {
 		return ""
 	}
 	// Masking adds the built-in types to the saved ones
-	// (getSemanticTypesSettingWithBuiltins, backend/api/v1/semantic_type.go).
+	// (SemanticTypesSetting, backend/component/query/result_masker.go).
 	return fmt.Sprintf("MCP sessions read only these settings: %s. The user's own Bytebase permissions still apply. "+
 		"A setting the workspace has never saved returns \"setting <NAME> not found\". "+
 		"SEMANTIC_TYPES lists the saved types only, without the MD5 masking salt. "+

@@ -92,7 +92,7 @@ func nonReadReason(engine storepb.Engine, statement string) string {
 	return ""
 }
 
-// mcpClampUnits splits a request the way queryRetryStopOnError does, including
+// mcpClampUnits splits a request the way query.Env.Run does, including
 // its whole-request fallback for an engine with no splitter (Redis) or a failed
 // split, so the clamp classifies the text that would execute.
 //

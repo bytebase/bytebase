@@ -1,4 +1,4 @@
-package v1
+package query
 
 import (
 	"fmt"
@@ -302,7 +302,9 @@ func evaluateMaskingRulePolicyCondition(expression string, attributes map[string
 	return boolVar, nil
 }
 
-func evaluateQueryExportPolicyCondition(expression string, attributes map[string]any) (bool, error) {
+// EvaluateQueryExportPolicyCondition evaluates a query and export policy
+// condition against attributes.
+func EvaluateQueryExportPolicyCondition(expression string, attributes map[string]any) (bool, error) {
 	if expression == "" {
 		return true, nil
 	}

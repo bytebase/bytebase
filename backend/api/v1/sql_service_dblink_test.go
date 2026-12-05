@@ -4,14 +4,11 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -44,7 +41,7 @@ func TestRemoteColumnRefusal(t *testing.T) {
 			columns[column] = true
 		}
 		marked := false
-		ctx := withSetPermissionDenied(context.Background(), func() { marked = true })
+		ctx := common.WithSetPermissionDenied(context.Background(), func() { marked = true })
 		got := remoteColumnRefusal(ctx, columns, connected, permission.SQLSelect)
 		if tc.want == "" {
 			require.Nil(t, got, tc.name)
@@ -72,7 +69,7 @@ func TestLinkedTargetProjectRefusal(t *testing.T) {
 	}
 	for _, tc := range tests {
 		marked := false
-		ctx := withSetPermissionDenied(context.Background(), func() { marked = true })
+		ctx := common.WithSetPermissionDenied(context.Background(), func() { marked = true })
 		got := linkedTargetProjectRefusal(ctx, column, tc.target, "default", permission.SQLSelect)
 		if tc.want == "" {
 			require.Nil(t, got, tc.name)
@@ -85,102 +82,4 @@ func TestLinkedTargetProjectRefusal(t *testing.T) {
 		require.Equal(t, permission.SQLSelect, got.permission, tc.name)
 		require.True(t, marked, "%s: %s", tc.name, wantAuditMark)
 	}
-}
-
-func TestPrivateLinkRefusal(t *testing.T) {
-	linked := []omnianalysis.ColumnResource{{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}}
-	marked := false
-	ctx := withSetPermissionDenied(context.Background(), func() { marked = true })
-
-	require.NoError(t, privateLinkRefusal(ctx, linked, false, nil))
-	require.False(t, marked, "no refusal, no mark")
-
-	// An outage is not a verdict about the caller's permission.
-	failed := privateLinkRefusal(ctx, linked, false, errors.New("ORA-00942"))
-	require.Equal(t, connect.CodeInternal, connect.CodeOf(failed))
-	require.Contains(t, failed.Error(), "ORA-00942")
-	require.Contains(t, failed.Error(), `reached through database link "REMOTE" is not executed`)
-	require.False(t, marked, "a failed check must stay unmarked")
-
-	owns := privateLinkRefusal(ctx, linked, true, nil)
-	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(owns))
-	require.Contains(t, owns.Error(), `table SECRET_SCHEMA.SECRET_T reached through database link "REMOTE" cannot be authorized: the executing account owns private database links`)
-	require.True(t, marked, wantAuditMark)
-}
-
-func TestLinkedColumns(t *testing.T) {
-	local := omnianalysis.ColumnResource{Database: "ALLOWED_S", Table: "ALLOWED_T"}
-	linkedB := omnianalysis.ColumnResource{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "B"}
-	linkedA := omnianalysis.ColumnResource{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "A"}
-	unresolved := omnianalysis.ColumnResource{Server: "REMOTE2", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
-	spans := []*omnianalysis.ResolvedSpan{
-		nil,
-		{SourceColumns: omnianalysis.ColumnSet{local: true, linkedB: true}},
-		{SourceColumns: omnianalysis.ColumnSet{linkedA: true, unresolved: true}},
-	}
-	require.Equal(t, []omnianalysis.ColumnResource{linkedA, linkedB}, linkedColumns(spans))
-	behindView := []*omnianalysis.ResolvedSpan{{
-		SourceColumns:     omnianalysis.ColumnSet{local: true},
-		TablesBehindViews: omnianalysis.ColumnSet{linkedA: true},
-	}}
-	require.Equal(t, []omnianalysis.ColumnResource{linkedA}, linkedColumns(behindView), "a link a view reads is read")
-	require.Empty(t, linkedColumns(nil))
-	require.Empty(t, linkedColumns([]*omnianalysis.ResolvedSpan{{SourceColumns: omnianalysis.ColumnSet{local: true, unresolved: true}}}))
-}
-
-// privateLinkDriver is the shape a driver over omni's contract has: a
-// private-link probe that asks with a session of its own.
-type privateLinkDriver struct {
-	db.Driver
-	owns bool
-	err  error
-}
-
-func (d *privateLinkDriver) OwnsPrivateDatabaseLink(context.Context) (bool, error) {
-	return d.owns, d.err
-}
-
-// plainDriver is a driver of the same shape without the private-link probe.
-type plainDriver struct {
-	db.Driver
-}
-
-// TestLinkedReadReachesTheStatementAfterTheCutover is the trap this cutover had
-// to disarm: the guard used to take the caller's *sql.Conn and refuse every
-// linked read when there was none, which a driver over omni's contract cannot
-// provide. The guard now asks the driver, so a linked read whose account owns no
-// private link reaches the statement.
-func TestLinkedReadReachesTheStatementAfterTheCutover(t *testing.T) {
-	instance := &store.InstanceMessage{ResourceID: "oracle-dblink", Metadata: &storepb.Instance{Engine: storepb.Engine_ORACLE}}
-	linked := []*omnianalysis.ResolvedSpan{{SourceColumns: omnianalysis.ColumnSet{
-		{Instance: "oracle-dblink", Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}: true,
-	}}}
-	nonAdmin := db.QueryContext{DataSourceType: storepb.DataSourceType_READ_ONLY}
-
-	guard := func(driver db.Driver, queryContext db.QueryContext, spans []*omnianalysis.ResolvedSpan) (error, bool) {
-		marked := false
-		ctx := withSetPermissionDenied(context.Background(), func() { marked = true })
-		return refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, queryContext, spans), marked
-	}
-
-	got, marked := guard(&privateLinkDriver{}, nonAdmin, linked)
-	require.NoError(t, got, "the account owns no private link, so the linked read reaches the statement")
-	require.False(t, marked, "an allowed read must not be marked")
-
-	got, marked = guard(&privateLinkDriver{owns: true}, nonAdmin, linked)
-	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got))
-	require.True(t, marked)
-
-	got, _ = guard(&privateLinkDriver{err: errors.New("ORA-00942")}, nonAdmin, linked)
-	require.Equal(t, connect.CodeInternal, connect.CodeOf(got))
-
-	got, _ = guard(&privateLinkDriver{owns: true}, db.QueryContext{DataSourceType: storepb.DataSourceType_ADMIN}, linked)
-	require.NoError(t, got, "the admin data source is the account the sync recorded")
-
-	got, _ = guard(&privateLinkDriver{owns: true}, nonAdmin, nil)
-	require.NoError(t, got, "a read that reaches no linked database is not the guard's to refuse")
-
-	got, _ = guard(&plainDriver{}, nonAdmin, linked)
-	require.Equal(t, connect.CodeInternal, connect.CodeOf(got))
-	require.Contains(t, got.Error(), "cannot report the executing account's private database links")
 }

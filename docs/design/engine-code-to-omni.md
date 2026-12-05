@@ -103,7 +103,7 @@ duplicated analysis/completion corpora have been deleted.
 
 **Document masking walks — in omni.** `omni/document` walks a JSON document against a schema that
 tags the fields to mask, and `omni/{mongo,cosmosdb,elasticsearch}/analysis` place a result's
-documents and a request's conditions on that schema. `backend/api/v1/document_masking.go` keeps the
+documents and a request's conditions on that schema. `backend/component/query/document_masking.go` keeps the
 product side: it builds the schema from the stored masking configuration, resolves the masker of
 each semantic type, and words the refusals.
 

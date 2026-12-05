@@ -1,4 +1,4 @@
-package v1
+package query
 
 import (
 	"context"
@@ -22,7 +22,7 @@ func sensitivePredicateRefusal(ctx context.Context, stores *store.Store, spans [
 	if !engines.Supports(instance.Metadata.GetEngine(), engines.PredicateColumnsCheck) {
 		return "", nil
 	}
-	sensitiveColumns, err := NewQueryResultMasker(stores).ExtractSensitivePredicateColumns(ctx, spans, instance, user)
+	sensitiveColumns, err := newResultMasker(stores).ExtractSensitivePredicateColumns(ctx, spans, instance, user)
 	if err != nil {
 		return "", connect.NewError(connect.CodeInternal, errors.New(err.Error()))
 	}
@@ -40,7 +40,7 @@ func sensitivePredicateRefusal(ctx context.Context, stores *store.Store, spans [
 	return "", nil
 }
 
-func (s *QueryResultMasker) ExtractSensitivePredicateColumns(ctx context.Context, spans []*omnianalysis.ResolvedSpan, instance *store.InstanceMessage, user *store.UserMessage) ([][]omnianalysis.ColumnResource, error) {
+func (s *resultMasker) ExtractSensitivePredicateColumns(ctx context.Context, spans []*omnianalysis.ResolvedSpan, instance *store.InstanceMessage, user *store.UserMessage) ([][]omnianalysis.ColumnResource, error) {
 	m, err := s.newEvaluator(ctx)
 	if err != nil {
 		return nil, err
@@ -78,7 +78,7 @@ func (s *QueryResultMasker) ExtractSensitivePredicateColumns(ctx context.Context
 	return result, nil
 }
 
-func (s *QueryResultMasker) getSensitiveColumnsForPredicate(
+func (s *resultMasker) getSensitiveColumnsForPredicate(
 	ctx context.Context,
 	m *maskingLevelEvaluator,
 	instance *store.InstanceMessage,

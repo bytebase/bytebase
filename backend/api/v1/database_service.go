@@ -205,7 +205,7 @@ func (s *DatabaseService) BatchGetDatabases(ctx context.Context, req *connect.Re
 			// Same code and message as a missing database: a different one would
 			// tell the caller a database exists in a project they cannot see. The
 			// mark records the refusal the caller is not told about.
-			setPermissionDenied(ctx)
+			common.SetPermissionDenied(ctx)
 			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", name))
 		}
 		database, err := s.convertToDatabase(ctx, databaseMessage)

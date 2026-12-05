@@ -1,4 +1,4 @@
-package v1
+package query
 
 import (
 	"context"
@@ -19,18 +19,18 @@ import (
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
-type QueryResultMasker struct {
+type resultMasker struct {
 	store *store.Store
 }
 
-func NewQueryResultMasker(store *store.Store) *QueryResultMasker {
-	return &QueryResultMasker{
+func newResultMasker(store *store.Store) *resultMasker {
+	return &resultMasker{
 		store: store,
 	}
 }
 
 // newEvaluator returns an evaluator of the workspace's masking settings.
-func (s *QueryResultMasker) newEvaluator(ctx context.Context) (*maskingLevelEvaluator, error) {
+func (s *resultMasker) newEvaluator(ctx context.Context) (*maskingLevelEvaluator, error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	classificationSetting, err := s.store.GetDataClassificationSetting(ctx, workspaceID)
 	if err != nil {
@@ -42,7 +42,7 @@ func (s *QueryResultMasker) newEvaluator(ctx context.Context) (*maskingLevelEval
 		return nil, errors.Wrapf(err, "failed to find masking rule policy")
 	}
 
-	semanticTypesSetting, err := getSemanticTypesSettingWithBuiltins(ctx, s.store)
+	semanticTypesSetting, err := SemanticTypesSetting(ctx, s.store)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to find semantic types setting")
 	}
@@ -54,7 +54,7 @@ func (s *QueryResultMasker) newEvaluator(ctx context.Context) (*maskingLevelEval
 }
 
 // MaskResults masks the result in-place based on the dynamic masking policy, query-span, instance and action.
-func (s *QueryResultMasker) MaskResults(ctx context.Context, spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, instance *store.InstanceMessage, user *store.UserMessage) error {
+func (s *resultMasker) MaskResults(ctx context.Context, spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, instance *store.InstanceMessage, user *store.UserMessage) error {
 	m, err := s.newEvaluator(ctx)
 	if err != nil {
 		return err
@@ -143,7 +143,7 @@ func columnsMisalignedWithSpan(span *omnianalysis.ResolvedSpan, result *v1pb.Que
 // span.PredicateColumns rather than span.SourceColumns, because some engines
 // (e.g. MySQL) populate span.SourceColumns with table-level entries only
 // (Column field is empty), which cannot be matched against column configs.
-func (s *QueryResultMasker) spanTouchesMaskedColumns(ctx context.Context, m *maskingLevelEvaluator, instance *store.InstanceMessage, user *store.UserMessage, span *omnianalysis.ResolvedSpan) bool {
+func (s *resultMasker) spanTouchesMaskedColumns(ctx context.Context, m *maskingLevelEvaluator, instance *store.InstanceMessage, user *store.UserMessage, span *omnianalysis.ResolvedSpan) bool {
 	// Collect all column-level source columns from SELECT results and predicates.
 	allColumns := make(omnianalysis.ColumnSet)
 	for _, r := range span.Results {
@@ -183,8 +183,18 @@ func (s *QueryResultMasker) spanTouchesMaskedColumns(ctx context.Context, m *mas
 	return false
 }
 
+// SemanticTypesSetting returns the workspace's semantic types with the built-in
+// ones added.
+func SemanticTypesSetting(ctx context.Context, stores *store.Store) (*storepb.SemanticTypeSetting, error) {
+	setting, err := stores.GetSemanticTypesSetting(ctx, common.GetWorkspaceIDFromContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	return &storepb.SemanticTypeSetting{Types: masker.WithBuiltinSemanticTypes(setting.GetTypes())}, nil
+}
+
 func buildSemanticTypeToMaskerMap(ctx context.Context, stores *store.Store) (map[string]masker.Masker, error) {
-	semanticTypesSetting, err := getSemanticTypesSettingWithBuiltins(ctx, stores)
+	semanticTypesSetting, err := SemanticTypesSetting(ctx, stores)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get semantic types setting")
 	}
@@ -337,7 +347,7 @@ func (p *maskingDataProvider) getMaskingExemptionPolicy(projectID string) *store
 }
 
 // getMaskersForQuerySpan returns the maskers for the query span.
-func (s *QueryResultMasker) getMaskersForQuerySpan(ctx context.Context, m *maskingLevelEvaluator, instance *store.InstanceMessage, user *store.UserMessage, span *omnianalysis.ResolvedSpan) ([]masker.Masker, []*v1pb.MaskingReason, error) {
+func (s *resultMasker) getMaskersForQuerySpan(ctx context.Context, m *maskingLevelEvaluator, instance *store.InstanceMessage, user *store.UserMessage, span *omnianalysis.ResolvedSpan) ([]masker.Masker, []*v1pb.MaskingReason, error) {
 	if span == nil {
 		return nil, nil, nil
 	}
@@ -435,7 +445,7 @@ func maskingReason(evaluations []*MaskingEvaluation) *v1pb.MaskingReason {
 // getSensitiveColumnsForPredicate both reach evaluateSemanticTypeOfColumn with
 // exactly this slice. Filtering only the output path would mask the value and
 // still answer whether a WHERE on it matched.
-func (s *QueryResultMasker) exemptionsForPrincipal(ctx context.Context, data *maskingDataProvider, projectID string, currentPrincipal *store.UserMessage) []*storepb.MaskingExemptionPolicy_Exemption {
+func (s *resultMasker) exemptionsForPrincipal(ctx context.Context, data *maskingDataProvider, projectID string, currentPrincipal *store.UserMessage) []*storepb.MaskingExemptionPolicy_Exemption {
 	policy := data.getMaskingExemptionPolicy(projectID)
 	if policy == nil {
 		return nil
@@ -452,7 +462,7 @@ func (s *QueryResultMasker) exemptionsForPrincipal(ctx context.Context, data *ma
 	return exemptions
 }
 
-func (s *QueryResultMasker) getMaskerForColumnResource(
+func (s *resultMasker) getMaskerForColumnResource(
 	ctx context.Context,
 	m *maskingLevelEvaluator,
 	instance *store.InstanceMessage,
