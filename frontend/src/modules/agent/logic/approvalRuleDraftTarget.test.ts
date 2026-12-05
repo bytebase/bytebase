@@ -153,6 +153,9 @@ describe("approval rule draft native targets", () => {
     await expect(
       applyApprovalRuleDraftInEditor(draft(), snapshot(), context, action)
     ).rejects.toThrow(/changed/i);
+    await expect(
+      applyApprovalRuleDraftInEditor(draft(), snapshot(), context, action)
+    ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
     expect(apply).toHaveBeenCalledOnce();
   });
 

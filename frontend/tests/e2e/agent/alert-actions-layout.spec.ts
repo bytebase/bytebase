@@ -36,6 +36,8 @@ const scenarios = [
   "interrupted",
   "stopped",
   "token-budget",
+  "token-budget-retry",
+  "continuation-unavailable",
   "receipt-unavailable",
 ] as const;
 type Scenario = (typeof scenarios)[number] | "idle";
@@ -89,8 +91,11 @@ async function openSeededChat(page: Page, scenario: Scenario) {
     ({ storageKey, workspace, project, scenario, chatId, chatTitle, runId }) => {
       const now = Date.now();
       const interruption = scenario === "interrupted" || scenario === "stopped";
-      const checkpoint = scenario === "stopped" || scenario === "token-budget";
-      const used = scenario === "token-budget" ? 1100 : 100;
+      const tokenBudget = scenario === "token-budget" || scenario === "token-budget-retry";
+      const continuationUnavailable = scenario === "continuation-unavailable";
+      const checkpoint = scenario === "stopped" || tokenBudget;
+      const hasRun = checkpoint || continuationUnavailable;
+      const used = scenario === "token-budget" ? 1100 : scenario === "token-budget-retry" ? 800 : 100;
       const messages = [
         { role: "user", content: "Review the disposable database configuration." },
         { role: "assistant", content: "The recorded context is ready for review." },
@@ -99,10 +104,10 @@ async function openSeededChat(page: Page, scenario: Scenario) {
         id: `${chatId}-${index}`,
         chatId,
         createdTs: now + index,
-        ...(interruption || checkpoint || (scenario === "receipt-unavailable" && index === 1)
+        ...(interruption || hasRun || (scenario === "receipt-unavailable" && index === 1)
           ? {
               metadata: {
-                ...(checkpoint ? { runId } : {}),
+                ...(hasRun ? { runId } : {}),
                 ...(interruption && index === 0
                   ? { interruptionReason: scenario === "stopped" ? "user" : "unexpected" }
                   : {}),
@@ -129,17 +134,18 @@ async function openSeededChat(page: Page, scenario: Scenario) {
         workspaceName: workspace,
         createdTs: now,
         updatedTs: now,
-        status: scenario === "token-budget"
+        status: tokenBudget
           ? "paused"
-          : ["request-error", "storage-error", "ai-configuration"].includes(scenario)
+          : ["request-error", "storage-error", "ai-configuration", "continuation-unavailable"].includes(scenario)
             ? "error"
             : "idle",
-        totalTokensUsed: checkpoint ? used : 0,
+        totalTokensUsed: hasRun ? used : 0,
         archived: false,
         ...(scenario === "request-error" ? { lastError: "Synthetic provider request failed" } : {}),
         ...(scenario === "storage-error"
           ? { lastError: "SecurityError: Browser storage is unavailable" }
           : {}),
+        ...(continuationUnavailable ? { runId, lastError: "Synthetic run has no resumable checkpoint" } : {}),
         ...(scenario === "ai-configuration" ? { requiresAIConfiguration: true } : {}),
         ...(interruption
           ? { interrupted: true, interruptionReason: scenario === "stopped" ? "user" : "unexpected" }
@@ -156,7 +162,7 @@ async function openSeededChat(page: Page, scenario: Scenario) {
           }],
           runCheckpoint: {
             version: 1, runId,
-            suspension: scenario === "token-budget" ? "token-limit" : "interrupted",
+            suspension: tokenBudget ? "token-limit" : "interrupted",
             rootUserMessageId: messages[0].id,
             throughMessageId: messages[1].id,
             bindings: {
@@ -255,15 +261,15 @@ async function capture(page: Page, surface: Locator, name: string, testInfo: Tes
   }
 }
 
-async function expectNeutralText(element: Locator) {
-  expect(await element.evaluate((node) => {
+async function expectSemanticTextColor(element: Locator, colorClass = "text-main") {
+  expect(await element.evaluate((node, colorClass) => {
     const sample = document.createElement("span");
-    sample.className = "text-main";
-    node.appendChild(sample);
+    sample.className = colorClass;
+    node.parentElement!.appendChild(sample);
     const neutral = getComputedStyle(sample).color;
     sample.remove();
     return getComputedStyle(node).color === neutral;
-  })).toBe(true);
+  }, colorClass)).toBe(true);
 }
 
 for (const viewport of [
@@ -276,11 +282,32 @@ for (const viewport of [
     }, testInfo) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       const agent = await openSeededChat(page, scenario);
+      if (scenario === "continuation-unavailable") {
+        const surface = agent.getByRole("alert").filter({ hasText: "This run cannot be resumed safely." });
+        const copy = surface.getByText("This run cannot be resumed safely. Your messages and draft are preserved. Start a new chat to continue.", { exact: true });
+        await expect(copy).toBeVisible();
+        const icon = surface.locator(":scope > svg");
+        await expect(icon).toHaveCount(1);
+        await expect(icon).toHaveAttribute("aria-hidden", "true");
+        await expect(icon).toHaveCSS("width", "14px");
+        await expect(icon).toHaveCSS("height", "14px");
+        await expectSemanticTextColor(icon, "text-warning-hover");
+        await expectSemanticTextColor(copy);
+        await expect(agent.getByRole("button", { name: "End run", exact: true })).toHaveCount(0);
+        await expect(agent.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
+        await surface.getByRole("button", { name: "Error details", exact: true }).click();
+        await expect(surface.locator("pre")).toHaveText("Synthetic run has no resumable checkpoint");
+        await expect(agent.getByText("The recorded context is ready for review.", { exact: true })).toBeVisible();
+        expect(await surface.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+        await capture(page, surface, `${viewport.label}-${scenario}`, testInfo);
+        expect(provider.calls).toBe(0);
+        return;
+      }
       if (scenario === "receipt-unavailable") {
         const receipt = agent.locator("[data-agent-action-receipt]");
         const status = receipt.getByRole("alert");
         await expect(status).toContainText("Couldn't check the current configuration.");
-        await expectNeutralText(status);
+        await expectSemanticTextColor(status);
         const open = receipt.getByRole("button", { name: "Open masking rules", exact: true });
         const check = receipt.getByRole("button", { name: "Check status", exact: true });
         await expectAgentResponseActionAlignment(open);
@@ -322,12 +349,21 @@ for (const viewport of [
         copy = surface.locator("[data-agent-error-summary]");
         actions = surface.locator("[data-agent-error-actions]");
         await expect(actions.getByRole("button", { name: "Retry", exact: true })).toBeEnabled();
-      } else if (scenario === "token-budget") {
+      } else if (scenario === "token-budget" || scenario === "token-budget-retry") {
         surface = agent.locator("[data-agent-token-budget]");
         copy = surface.locator('[data-agent-token-budget-content] > [role="status"]');
         actions = surface.locator("[data-agent-token-budget-actions]");
         await expect(copy).toHaveText("Run paused at its token limit.");
-        await expect(actions.getByRole("button", { name: "Increase limit", exact: true })).toBeEnabled();
+        if (scenario === "token-budget-retry") {
+          const retry = actions.getByRole("button", { name: "Retry", exact: true });
+          await expect(retry).toBeEnabled();
+          await expect(retry).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+          await expect(retry).toHaveCSS("border-left-width", "1px");
+          await expectSemanticTextColor(retry, "text-control");
+          await expect(actions.getByRole("button", { name: "Increase limit", exact: true })).toHaveCount(0);
+        } else {
+          await expect(actions.getByRole("button", { name: "Increase limit", exact: true })).toBeEnabled();
+        }
       } else {
         surface = agent.locator("[data-agent-interruption-status]");
         copy = surface.getByText(scenario === "stopped" ? "Request stopped by user" : "Interrupted", { exact: true });
@@ -336,7 +372,7 @@ for (const viewport of [
       }
       const preceding = scenario === "ai-configuration"
         ? [surface.getByText("AI is not configured for this workspace.", { exact: true })]
-        : scenario === "token-budget"
+        : scenario === "token-budget" || scenario === "token-budget-retry"
           ? await surface.locator('[data-agent-token-budget-content] > :not([data-agent-token-budget-actions])').all()
           : scenario === "interrupted" || scenario === "stopped"
             ? await surface.locator(':scope > div:not([data-agent-interruption-actions])').all()
@@ -425,7 +461,7 @@ for (const viewport of [
     await expect(actions.getByRole("button", { name: "Deny", exact: true })).toBeEnabled();
     for (const control of await actions.getByRole("button").all())
       await expectUntintedAction(control);
-    await expectNeutralText(preview);
+    await expectSemanticTextColor(preview);
     const bounds = (await actions.boundingBox())!;
     const previewBounds = (await preview.boundingBox())!;
     expect(bounds.y).toBeGreaterThanOrEqual(previewBounds.y + previewBounds.height);

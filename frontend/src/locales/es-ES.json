@@ -195,6 +195,9 @@
       "ask-agent": "Preguntar al Agente",
       "scope-mismatch": "Este chat de diagnóstico está vinculado a su recurso original. Abre una nueva solicitud de ayuda para otro recurso."
     },
+    "draft-handoff": {
+      "retry-hint": "No se pudo abrir o aplicar este borrador. Comprueba la página actual y los permisos, e inténtalo de nuevo."
+    },
     "empty-chat": {
       "project-heading": "¿Cómo puedo ayudar con este proyecto?",
       "suggestions": "Preguntas sugeridas",
@@ -744,6 +747,8 @@
       "mode-raw": "CEL sin procesar",
       "mode-selector": "selector",
       "no-attributes": "ninguno",
+      "retry-raw": "Reintentar CEL sin procesar",
+      "retry-selector": "Reintentar selector",
       "selector-instructions": "Prefiere CEL compatible con el selector. Campos, tipos de valores y plantillas de operaciones admitidos (los valores de ejemplo son marcadores): {{capabilities}}. Combina condiciones con &&, || y paréntesis. Para el selector, no transformes campos (como lowerAscii()), compares campos entre sí, uses funciones arbitrarias ni devuelvas constantes independientes o CEL sin procesar. Para ignorar mayúsculas y minúsculas, usa un patrón matches() equivalente solo si está admitido. Si la solicitud no puede representarse, explica la limitación y pregunta cómo continuar sin cambiar su significado. Ofrece CEL sin procesar solo si está permitido: {{allowRaw}}.",
       "starter": "Ayúdame a escribir una condición CEL para este editor. Primero hazme preguntas aclaratorias, de una en una. Modo: {{mode}}. Atributos disponibles: {{attributes}}. Usa solo estos atributos y no inspecciones datos ni ejecutes consultas. Cuando esté lista, explica la condición y proporciona exactamente un bloque `cel` delimitado por comillas invertidas. No afirmes que se aplicó ni se guardó; la revisaré antes de aplicarla.",
       "unsaved": "La aplicación reemplaza la expresión actual de este editor sin guardar. No guarda la regla."

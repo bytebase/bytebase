@@ -1,6 +1,8 @@
+import * as stylex from "@stylexjs/stylex";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { controlSizeStyle } from "@/components/ui/styles.stylex";
 import enUS from "@/locales/en-US.json";
 import type { AgentChat, AgentRunCheckpoint } from "../logic/types";
 import { AgentTokenBudgetStatus } from "./AgentTokenBudgetStatus";
@@ -48,7 +50,45 @@ async function openIncrease() {
   return screen.getByRole("spinbutton", { name: "This run's token limit" });
 }
 
+function expectRegularCommand(command: Element, compact = true) {
+  if (compact) {
+    expect(command).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+    expect(command).not.toHaveClass("h-7", "h-9", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-1", "gap-2");
+    return;
+  }
+  expect(command).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
+  expect(command).not.toHaveClass("h-7", "h-9", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1", "gap-1.5");
+}
+
 describe("AgentTokenBudgetStatus", () => {
+  test("uses compact recovery commands while keeping regular run-limit form decisions", async () => {
+    setup({ ...chat, status: "paused", runCheckpoint: checkpoint, runBudget: { ...chat.runBudget!, totalTokensUsed: 1100 } });
+    const endRun = screen.getByRole("button", { name: "End run" });
+    const increase = screen.getByRole("button", { name: "Increase limit" });
+    expectRegularCommand(endRun);
+    expectRegularCommand(increase);
+    expect(endRun).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(increase).toHaveClass("bg-accent", "text-accent-text");
+
+    const input = await openIncrease();
+    expect(input).toHaveClass(...(stylex.props(controlSizeStyle("md")).className ?? "").split(" "));
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    const confirm = screen.getByRole("button", { name: "Increase and resume" });
+    expectRegularCommand(cancel, false);
+    expectRegularCommand(confirm, false);
+    expect(cancel).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(confirm).toHaveClass("bg-accent", "text-accent-text");
+    expect(confirm.parentElement?.querySelectorAll(".bg-accent")).toHaveLength(1);
+  });
+
+  test("keeps the active-run limit command neutral and compact", () => {
+    setup();
+    const increase = screen.getByRole("button", { name: "Increase limit" });
+    expectRegularCommand(increase);
+    expect(increase).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(increase).not.toHaveClass("bg-accent", "text-accent-text");
+  });
+
   test("identifies the current run and uses the preference's K-token input units", async () => {
     setup({ ...chat, status: "paused", runCheckpoint: checkpoint, runBudget: { ...chat.runBudget!, limit: 6000, totalTokensUsed: 7202 } });
     const input = await openIncrease();
@@ -167,7 +207,7 @@ describe("AgentTokenBudgetStatus", () => {
       expect(content.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     }
     for (const command of actions.querySelectorAll("button")) {
-      expect(command).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "py-1", "whitespace-normal", "wrap-anywhere");
+      expectRegularCommand(command);
     }
   });
 
@@ -280,7 +320,7 @@ describe("AgentTokenBudgetStatus", () => {
     expect(actions.parentElement?.lastElementChild).toBe(actions);
     expect(screen.getByRole("alert").compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     for (const command of actions.querySelectorAll("button")) {
-      expect(command).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "py-1", "whitespace-normal", "wrap-anywhere");
+      expectRegularCommand(command, false);
     }
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
     expect(onResume).not.toHaveBeenCalled();
@@ -343,6 +383,8 @@ describe("AgentTokenBudgetStatus", () => {
     expect(screen.getByRole("status")).not.toHaveTextContent("Interrupted");
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Retry" })).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expect(screen.getByRole("button", { name: "Retry" })).not.toHaveClass("bg-accent", "text-accent-text");
     expect(screen.queryByRole("button", { name: "Increase limit" })).toBeNull();
     expect(screen.getAllByRole("button")).toHaveLength(2);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Retry" })));

@@ -80,6 +80,21 @@ const show = () => render(<AgentSqlFixReviewAction action={{ kind: "review-sql-f
 const open = () => fireEvent.click(screen.getByRole("button", { name: "agent.sql-fix.review" }));
 
 describe("AgentSqlFixReviewAction", () => {
+  test.each(["busy", "loading", "stale", "readonly", "permission-denied", "unavailable"] as const)("uses the semantic alert color for a %s review without changing Apply behavior", async (status) => {
+    show(); open();
+    await screen.findByLabelText("original SQL");
+    act(() => {
+      if (status === "busy") useAgentStore.setState({ remoteBusyChatIds: { [chatId]: true } });
+      else { targetStatus = status; notifyAgentSqlFixTargetChanged(); }
+    });
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(`agent.sql-fix.${status}`);
+    expect(alert).toHaveClass(status === "busy" || status === "loading" ? "border-info/40" : "border-warning/40");
+    expect(screen.getByRole("button", { name: "agent.sql-fix.apply" })).toBeDisabled();
+    expect(currentSql).toBe(original);
+    expect(applyCount).toBe(0);
+  });
+
   test("keeps review commands in the final action row after the unsaved notice", () => {
     show(); open();
     const apply = screen.getByRole("button", { name: "agent.sql-fix.apply" });
@@ -88,6 +103,10 @@ describe("AgentSqlFixReviewAction", () => {
     expect(actions?.parentElement?.lastElementChild).toBe(actions);
     expect(actions?.previousElementSibling?.textContent).toContain("agent.sql-fix.unsaved-only");
     expect(screen.getByRole("button", { name: "common.cancel" }).parentElement).toBe(actions);
+    for (const command of actions!.querySelectorAll("button")) {
+      expect(command).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "gap-2", "text-sm", "leading-5");
+      expect(command).not.toHaveClass("py-2", "text-xs");
+    }
   });
 
   test("keeps the stale SQL handoff beside the other final review commands", () => {
@@ -96,6 +115,8 @@ describe("AgentSqlFixReviewAction", () => {
     const current = screen.getByRole("button", { name: "agent.sql-fix.review-current" });
     const apply = screen.getByRole("button", { name: "agent.sql-fix.apply" });
     expect(current.closest("[data-agent-action-group]")).toBe(apply.closest("[data-agent-action-group]"));
+    expect(current).toHaveClass("h-auto", "min-h-9", "px-3", "py-1.5", "gap-2", "text-sm", "leading-5", "border", "bg-transparent", "text-control");
+    expect(current).not.toHaveClass("text-accent", "text-xs");
   });
 
   test("reviews exact original/proposed SQL without changing the editor until Apply", async () => {

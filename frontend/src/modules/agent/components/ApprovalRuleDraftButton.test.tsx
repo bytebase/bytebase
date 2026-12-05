@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { WORKSPACE_ROUTE_CUSTOM_APPROVAL } from "@/app/router/handles";
 import { WorkspaceApprovalSetting_Rule_Source as Source } from "@/types/proto-es/v1/setting_service_pb";
+import { DraftHandoffBlockedError } from "../logic/draftHandoffError";
 import { ApprovalRuleDraftButton } from "./ApprovalRuleDraftButton";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   getDraft: vi.fn(), getSource: vi.fn(), revalidate: vi.fn(), consume: vi.fn(),
   ready: vi.fn(), open: vi.fn(), apply: vi.fn(), push: vi.fn(),
   recordHandoff: vi.fn(), minimize: vi.fn(), updateSetting: vi.fn(),
+  failures: {} as Record<string, Record<string, "blocked" | "retryable">>,
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@/components/CustomApproval/utils", () => ({ approvalSourceText: () => "Database change" }));
@@ -27,8 +29,28 @@ vi.mock("@/stores/app", () => {
   useAppStore.getState = () => state;
   return { useAppStore };
 });
-vi.mock("../store/agent", () => {
+vi.mock("../store/agent", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const listeners = new Set<() => void>();
+  let revision = 0;
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  };
   const state = {
+    get draftActionFailuresByChatId() { return mocks.failures; },
+    setDraftActionFailure: (chatId: string, key: string, failure?: "blocked" | "retryable") => {
+      if (mocks.failures[chatId]?.[key] === failure) return;
+      const failures = { ...mocks.failures };
+      const entries = { ...failures[chatId] };
+      if (failure) entries[key] = failure;
+      else delete entries[key];
+      if (Object.keys(entries).length) failures[chatId] = entries;
+      else delete failures[chatId];
+      mocks.failures = failures;
+      revision++;
+      for (const notify of listeners) notify();
+    },
     get currentChatId() { return mocks.currentChatId; }, visible: true,
     get workspaceName() { return mocks.workspaceName; },
     get userEmail() { return mocks.userName; },
@@ -36,7 +58,10 @@ vi.mock("../store/agent", () => {
     getMessages: () => [{ id: "message-1", metadata: { approvalRuleDraftHandoff: mocks.handoff } }],
     recordApprovalRuleDraftHandoff: mocks.recordHandoff, minimize: mocks.minimize,
   };
-  const useAgentStore = <T,>(select: (value: typeof state) => T) => select(state);
+  const useAgentStore = <T,>(select: (value: typeof state) => T) => {
+    useSyncExternalStore(subscribe, () => revision);
+    return select(state);
+  };
   useAgentStore.getState = () => state;
   return { useAgentStore };
 });
@@ -62,14 +87,16 @@ const roots: Root[] = [];
 function renderButton() {
   const container = document.createElement("div");
   const root = createRoot(container); roots.push(root);
-  act(() => root.render(<ApprovalRuleDraftButton draftId="draft-1" chatId="chat-1" messageId="message-1" />));
+  const rerender = (draftId: string) => act(() => root.render(<ApprovalRuleDraftButton draftId={draftId} chatId="chat-1" messageId="message-1" />));
+  rerender("draft-1");
   const button = container.querySelector("button");
   if (!button) throw new Error("Missing draft button");
-  return { container, button, unmount: () => { act(() => root.unmount()); roots.splice(roots.indexOf(root), 1); } };
+  return { container, button, rerender, unmount: () => { act(() => root.unmount()); roots.splice(roots.indexOf(root), 1); } };
 }
 beforeEach(() => {
   vi.resetAllMocks();
   Object.assign(mocks, context, { currentChatId: context.chatId, chat: { id: context.chatId, workspaceName: context.workspaceName }, currentPath: "/initial", handoff: undefined });
+  mocks.failures = {};
   mocks.getDraft.mockReturnValue(draft); mocks.getSource.mockReturnValue(undefined);
   mocks.revalidate.mockResolvedValue(draft); mocks.ready.mockReturnValue(true);
   mocks.recordHandoff.mockImplementation((_chat, _message, draftId, outcome) => { mocks.handoff = { draftId, outcome }; });
@@ -186,7 +213,9 @@ describe("ApprovalRuleDraftButton", () => {
     await act(async () => finish(draft));
     expect(mocks.open).not.toHaveBeenCalled(); expect(mocks.apply).not.toHaveBeenCalled(); expect(mocks.push).not.toHaveBeenCalled();
     expect(mocks.recordHandoff).not.toHaveBeenCalled(); expect(mocks.consume).not.toHaveBeenCalled(); expect(mocks.minimize).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("agent.approval-rule-draft.unavailable");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(changed === "route"
+      ? "agent.draft-handoff.retry-hint"
+      : "agent.approval-rule-draft.unavailable");
   });
   test.each(["permission", "editor-revision"])("keeps %s failures unsaved and retryable", async (reason) => {
     mocks.getSource.mockReturnValue(source);
@@ -194,8 +223,74 @@ describe("ApprovalRuleDraftButton", () => {
     else mocks.apply.mockRejectedValueOnce(new Error("Sensitive details"));
     const { button, container } = renderButton(); await act(async () => button.click());
     expect(button.disabled).toBe(false); expect(container.textContent).not.toContain("Sensitive details");
-    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    const warning = container.querySelector('[role="alert"]')!;
+    expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "px-4", "py-3", "text-main");
+    expect(warning).not.toHaveClass("text-error", "border-0", "bg-transparent");
+    expect(warning.querySelector("button")).toBeNull();
+    expect(button.closest("[data-agent-action-group]")?.previousElementSibling).toBe(warning);
     expect(mocks.recordHandoff).not.toHaveBeenCalled(); expect(mocks.consume).not.toHaveBeenCalled(); expect(mocks.minimize).not.toHaveBeenCalled();
+  });
+  test("labels a temporary handoff failure as Retry and preserves the unsaved draft", async () => {
+    mocks.open.mockRejectedValueOnce(new Error("Temporary editor failure"));
+    const { button, container } = renderButton();
+    await act(async () => button.click());
+    const retry = container.querySelector("button")!;
+    expect(retry.textContent).toContain("common.retry");
+    expect(retry.disabled).toBe(false);
+    expect(container.textContent).not.toContain("agent.approval-rule-draft.unavailable");
+    expect(mocks.consume).not.toHaveBeenCalled();
+    await act(async () => retry.click());
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    expect(mocks.consume).toHaveBeenCalledOnce();
+    expect(mocks.recordHandoff).toHaveBeenCalledOnce();
+    expect(mocks.updateSetting).not.toHaveBeenCalled();
+  });
+  test.each(["validation", "apply"])("disables a stale approval proposal rejected during %s", async (stage) => {
+    mocks.getSource.mockReturnValue(source);
+    const blocked = new DraftHandoffBlockedError("Private stale details");
+    if (stage === "validation") mocks.revalidate.mockRejectedValueOnce(blocked);
+    else mocks.apply.mockRejectedValueOnce(blocked);
+    const { button, container } = renderButton();
+    await act(async () => button.click());
+    const action = container.querySelector("button")!;
+    expect(action.disabled).toBe(true);
+    expect(action.textContent).toContain("agent.approval-rule-draft.apply");
+    expect(container.textContent).toContain("agent.approval-rule-draft.unavailable");
+    expect(container.textContent).not.toContain("Private stale details");
+    await act(async () => action.click());
+    expect(mocks.revalidate).toHaveBeenCalledOnce();
+    expect(mocks.consume).not.toHaveBeenCalled();
+    expect(mocks.recordHandoff).not.toHaveBeenCalled();
+    expect(mocks.updateSetting).not.toHaveBeenCalled();
+  });
+  test("does not carry a blocked state into a newly prepared proposal", async () => {
+    mocks.revalidate.mockRejectedValueOnce(new DraftHandoffBlockedError("Stale"));
+    const { button, container, rerender } = renderButton();
+    await act(async () => button.click());
+    expect(button.disabled).toBe(true);
+    rerender("draft-2");
+    expect(button.disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => button.click());
+    expect(mocks.revalidate).toHaveBeenCalledTimes(2);
+    expect(mocks.consume).toHaveBeenCalledWith("draft-2", context);
+  });
+  test("retains the blocked state after its action remounts without blocking a fresh proposal", async () => {
+    mocks.revalidate.mockRejectedValueOnce(new DraftHandoffBlockedError("Stale"));
+    const initial = renderButton();
+    await act(async () => initial.button.click());
+    expect(initial.button.disabled).toBe(true);
+    initial.unmount();
+    const reopened = renderButton();
+    expect(reopened.button.disabled).toBe(true);
+    expect(reopened.container.querySelector('[role="alert"]')).not.toBeNull();
+    await act(async () => reopened.button.click());
+    expect(mocks.revalidate).toHaveBeenCalledOnce();
+    reopened.rerender("draft-2");
+    expect(reopened.button.disabled).toBe(false);
+    expect(reopened.container.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => reopened.button.click());
+    expect(mocks.consume).toHaveBeenCalledWith("draft-2", context);
   });
   test("blocks duplicate clicks and minimizes only after the native form finishes filling", async () => {
     let finish!: () => void;

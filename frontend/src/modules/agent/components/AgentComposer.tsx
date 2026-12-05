@@ -23,13 +23,13 @@ export function AgentComposer({
         {children}
       </div>
       <div
-        className="flex flex-wrap items-end justify-between gap-2 px-3 pb-3"
+        className="flex flex-wrap items-end justify-end gap-2 px-3 pb-3"
         data-agent-composer-footer
       >
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-control-light">
+        <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2 text-xs text-control-light empty:hidden">
           {footer}
         </div>
-        <div className="shrink-0">{action}</div>
+        <div className="min-w-0 max-w-full shrink-0">{action}</div>
       </div>
     </div>
   );

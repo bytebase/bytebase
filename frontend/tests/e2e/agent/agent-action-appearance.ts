@@ -1,5 +1,42 @@
 import { expect, type Locator } from "@playwright/test";
 
+export async function expectAgentActionGroupHierarchy(scope: Locator) {
+  await scope.page().mouse.move(0, 0);
+  await expect.poll(() => scope.evaluate((node) => {
+    return Array.from(node.querySelectorAll("button, a"))
+      .filter((control) => {
+        const bounds = control.getBoundingClientRect();
+        return bounds.width > 0 && bounds.height > 0;
+      })
+      .filter((control) => {
+        const color = getComputedStyle(control).backgroundColor;
+        return color !== "transparent" && color !== "rgba(0, 0, 0, 0)";
+      }).length;
+  }), { message: "An Agent command row has at most one filled action" }).toBeLessThanOrEqual(1);
+}
+
+export async function expectAgentResponseActionSize(
+  control: Locator,
+  size: "sm" | "md" = "sm"
+) {
+  await expect(control).toHaveCSS("font-size", size === "sm" ? "12px" : "14px");
+  await expect(control).toHaveCSS("line-height", size === "sm" ? "16px" : "20px");
+  await expect(control).toHaveCSS("min-height", size === "sm" ? "28px" : "36px");
+  await expect(control).toHaveCSS("padding-left", size === "sm" ? "8px" : "12px");
+  await expect(control).toHaveCSS("padding-right", size === "sm" ? "8px" : "12px");
+  await expect(control).toHaveCSS("column-gap", size === "sm" ? "6px" : "8px");
+  for (const icon of await control.locator(":scope > svg").all()) {
+    await expect(icon).toHaveCSS("width", "16px");
+    await expect(icon).toHaveCSS("height", "16px");
+    const offset = await icon.evaluate((node) => {
+      const icon = node.getBoundingClientRect();
+      const button = node.parentElement!.getBoundingClientRect();
+      return Math.abs((icon.top + icon.bottom - button.top - button.bottom) / 2);
+    });
+    expect(offset, "Response action icons must remain vertically centered").toBeLessThanOrEqual(1);
+  }
+}
+
 export async function expectAgentResponseActionAlignment(control: Locator) {
   await expect(control).toBeVisible();
   const geometry = await control.evaluate((node) => {
@@ -8,8 +45,9 @@ export async function expectAgentResponseActionAlignment(control: Locator) {
       "[data-agent-action-group], [data-slot='alert-actions']"
     );
     if (!response || !row) return undefined;
-    const bounds = response.getBoundingClientRect();
-    const style = getComputedStyle(response);
+    const owner = row.closest("[role='alert']") ?? response;
+    const bounds = owner.getBoundingClientRect();
+    const style = getComputedStyle(owner);
     const actions = row.getBoundingClientRect();
     return {
       contentLeft:
@@ -35,7 +73,7 @@ export async function expectAgentResponseActionAlignment(control: Locator) {
       }).filter((action) => action.width > 0 && action.height > 0),
     };
   });
-  expect(geometry, "Agent response actions must have a response-owned row").toBeDefined();
+  expect(geometry, "Agent actions must align with their response or alert owner").toBeDefined();
   if (!geometry) return;
   expect(Math.abs(geometry.left - geometry.contentLeft)).toBeLessThanOrEqual(1);
   expect(geometry.right).toBeLessThanOrEqual(geometry.contentRight + 1);
@@ -59,12 +97,13 @@ export async function expectAgentActionAppearance(
   await control.scrollIntoViewIfNeeded();
   await control.page().mouse.move(0, 0);
   await expectAgentResponseActionAlignment(control);
+  await expectAgentResponseActionSize(control);
   await expect
     .poll(async () => control.evaluate((node, tone) => {
       const sample = document.createElement("span");
       sample.className = tone === "primary"
         ? "bg-accent/10 text-accent"
-        : "bg-control-bg text-control";
+        : "bg-transparent text-control";
       node.appendChild(sample);
       const expected = getComputedStyle(sample);
       const actual = getComputedStyle(node);
@@ -76,9 +115,9 @@ export async function expectAgentActionAppearance(
       sample.remove();
       return appearance;
     }, tone))
-    .toEqual({ tinted: true, background: true, foreground: true });
+    .toEqual({ tinted: tone === "primary", background: true, foreground: true });
   for (const side of ["left", "right", "top", "bottom"])
-    await expect(control).toHaveCSS(`border-${side}-width`, "0px");
+    await expect(control).toHaveCSS(`border-${side}-width`, tone === "primary" ? "0px" : "1px");
   await expect(control).toHaveCSS("box-shadow", "none");
 }
 

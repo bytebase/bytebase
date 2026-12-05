@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { Alert } from "@/components/ui/alert";
 import type { SQLEditorQueryParams } from "@/types";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
@@ -114,10 +115,6 @@ vi.mock("@/hooks/useExecuteSQL", () => ({
 
 vi.mock("@/lib/clipboard", () => ({
   writeTextToClipboard,
-}));
-
-vi.mock("@/components/ui/alert", () => ({
-  Alert: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
 vi.mock("@/components/ui/button", () => ({
@@ -279,7 +276,7 @@ vi.mock("./EmptyView", () => ({
 }));
 
 vi.mock("./ErrorView", () => ({
-  ErrorView: () => <div data-testid="error-view" />,
+  ErrorView: ({ error }: { error: string }) => <Alert variant="error" data-testid="error-view">{error}</Alert>,
 }));
 
 vi.mock("./ResultStatusBar", () => ({
@@ -402,6 +399,16 @@ describe("SingleResultView document view", () => {
     findMatches.mockClear();
     revealRangeInCenter.mockClear();
     writeTextToClipboard.mockClear();
+  });
+
+  test("does not nest another alert around a partially failed result's ErrorView", () => {
+    const result = documentResult();
+    result.error = "Synthetic statement failure";
+    const { container } = render(<SingleResultView disallowCopyingData={false} params={{ ...params, engine: Engine.POSTGRES }} database={databaseForEngine(Engine.POSTGRES)} result={result} showExport={false} />);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(result.error);
+    expect(container.querySelector('[role="alert"] [role="alert"]')).toBeNull();
+    expect(screen.getByTestId("result-table")).toBeInTheDocument();
   });
 
   test.each([Engine.COSMOSDB, Engine.MONGODB])(
