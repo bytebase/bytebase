@@ -9,7 +9,7 @@ import (
 )
 
 // Feature is a Bytebase feature an engine is offered or not.
-type Feature uint16
+type Feature uint32
 
 const (
 	SQLReview Feature = 1 << iota
@@ -34,6 +34,17 @@ const (
 	DiffMetadata
 	// NeonVendor offers Neon as the instance's vendor.
 	NeonVendor
+	// OwnershipChecks makes SQL review check object ownership against the
+	// role a change runs as.
+	OwnershipChecks
+	// ExportResolvesTables resolves an exported statement to the tables it
+	// reads, for an export as SQL.
+	ExportResolvesTables
+	// ExportOtherDatabases keeps a resolved table of another database on the
+	// instance.
+	ExportOtherDatabases
+	// ExportUnvalidated exports without the read-only query validation.
+	ExportUnvalidated
 )
 
 type engine struct {
@@ -52,19 +63,19 @@ var engines = map[storepb.Engine]engine{
 	storepb.Engine_DYNAMODB:      {omniengine.DynamoDB, StatementAdvise | SyntaxCheck},
 	storepb.Engine_ELASTICSEARCH: {omniengine.Elasticsearch, QueryNewACL},
 	storepb.Engine_HIVE:          {omniengine.Hive, CreateDatabase},
-	storepb.Engine_MARIADB:       {omniengine.MariaDB, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck | Ghost | PredicateColumnsCheck},
+	storepb.Engine_MARIADB:       {omniengine.MariaDB, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck | Ghost | PredicateColumnsCheck | ExportResolvesTables | ExportOtherDatabases},
 	storepb.Engine_MONGODB:       {omniengine.MongoDB, QueryNewACL | CreateDatabase},
-	storepb.Engine_MSSQL:         {omniengine.MSSQL, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | PredicateColumnsCheck | DiffMetadata},
-	storepb.Engine_MYSQL:         {omniengine.MySQL, SQLReview | SDLExport | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck | Ghost | PredicateColumnsCheck | DiffMetadata},
-	storepb.Engine_OCEANBASE:     {omniengine.OceanBase, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck},
-	storepb.Engine_ORACLE:        {omniengine.Oracle, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | SyntaxCheck | DiffMetadata},
-	storepb.Engine_POSTGRES:      {omniengine.Postgres, SQLReview | SDLExport | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | PredicateColumnsCheck | DiffMetadata | NeonVendor},
+	storepb.Engine_MSSQL:         {omniengine.MSSQL, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | PredicateColumnsCheck | DiffMetadata | ExportResolvesTables},
+	storepb.Engine_MYSQL:         {omniengine.MySQL, SQLReview | SDLExport | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck | Ghost | PredicateColumnsCheck | DiffMetadata | ExportResolvesTables | ExportOtherDatabases | ExportUnvalidated},
+	storepb.Engine_OCEANBASE:     {omniengine.OceanBase, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck | ExportResolvesTables | ExportOtherDatabases},
+	storepb.Engine_ORACLE:        {omniengine.Oracle, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | SyntaxCheck | DiffMetadata | ExportResolvesTables},
+	storepb.Engine_POSTGRES:      {omniengine.Postgres, SQLReview | SDLExport | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | PredicateColumnsCheck | DiffMetadata | NeonVendor | ExportResolvesTables | OwnershipChecks},
 	storepb.Engine_REDIS:         {omniengine.Redis, 0},
-	storepb.Engine_REDSHIFT:      {omniengine.Redshift, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck},
-	storepb.Engine_SNOWFLAKE:     {omniengine.Snowflake, SQLReview | QueryNewACL | Masking | StatementAdvise | CreateDatabase | SyntaxCheck},
+	storepb.Engine_REDSHIFT:      {omniengine.Redshift, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | ExportResolvesTables},
+	storepb.Engine_SNOWFLAKE:     {omniengine.Snowflake, SQLReview | QueryNewACL | Masking | StatementAdvise | CreateDatabase | SyntaxCheck | ExportResolvesTables},
 	storepb.Engine_SPANNER:       {omniengine.Spanner, QueryNewACL | Masking},
 	storepb.Engine_STARROCKS:     {omniengine.StarRocks, CreateDatabase},
-	storepb.Engine_TIDB:          {omniengine.TiDB, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | DiffMetadata},
+	storepb.Engine_TIDB:          {omniengine.TiDB, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | DiffMetadata | ExportResolvesTables | ExportOtherDatabases},
 	storepb.Engine_TRINO:         {omniengine.Trino, Masking},
 }
 
@@ -87,6 +98,16 @@ func BackupDatabaseName(e storepb.Engine) string {
 		return "BBDATAARCHIVE"
 	}
 	return "bbdataarchive"
+}
+
+// ExportDefaultSchema returns the schema an exported statement's unqualified
+// names resolve in: public on PostgreSQL and Redshift rather than the synced
+// search_path, else the engine's own default.
+func ExportDefaultSchema(e storepb.Engine) string {
+	if e == storepb.Engine_POSTGRES || e == storepb.Engine_REDSHIFT {
+		return "public"
+	}
+	return ""
 }
 
 // BackupLocation is where Bytebase writes an engine's prior backups, under

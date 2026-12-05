@@ -1157,7 +1157,7 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 
 	// Validate the request.
 	// New query ACL experience.
-	if instance.Metadata.GetEngine() != storepb.Engine_MYSQL {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.ExportUnvalidated) {
 		if err := validateQueryRequest(instance, statement); err != nil {
 			return nil, exportConnectError(err)
 		}

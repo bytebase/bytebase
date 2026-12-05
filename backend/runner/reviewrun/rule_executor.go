@@ -230,7 +230,7 @@ func (e *RuleExecutor) backupDatabaseExists(ctx context.Context, instance *store
 // project's PostgreSQL tenant mode switches to it, else the admin data
 // source's login user. Empty opts out of the engine's ownership checks.
 func sessionUser(project *store.ProjectMessage, instance *store.InstanceMessage, owner string) string {
-	if instance.Metadata.GetEngine() != storepb.Engine_POSTGRES {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.OwnershipChecks) {
 		return ""
 	}
 	if project.Setting.GetPostgresDatabaseTenantMode() {
