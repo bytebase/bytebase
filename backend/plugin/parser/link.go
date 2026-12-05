@@ -1,4 +1,4 @@
-package parsercontext
+package parser
 
 import (
 	"cmp"

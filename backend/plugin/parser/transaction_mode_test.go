@@ -4,8 +4,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/bytebase/bytebase/backend/plugin/db/transaction"
 )
 
 func TestCleanDirectives(t *testing.T) {
@@ -32,43 +30,43 @@ func TestParseTransactionConfig(t *testing.T) {
 	tests := []struct {
 		name      string
 		script    string
-		mode      transaction.Mode
-		isolation transaction.IsolationLevel
+		mode      TransactionMode
+		isolation IsolationLevel
 		cleaned   string
 	}{
 		{
 			name:      "no directives",
 			script:    "-- header\nSELECT 1;",
-			mode:      transaction.ModeUnspecified,
-			isolation: transaction.IsolationLevelDefault,
+			mode:      TransactionModeUnspecified,
+			isolation: IsolationLevelDefault,
 			cleaned:   "-- header\nSELECT 1;",
 		},
 		{
 			name:      "both directives",
 			script:    "-- txn-mode = on\r\n-- txn-isolation = READ  COMMITTED\r\nSELECT 1;\r\n",
-			mode:      transaction.ModeOn,
-			isolation: transaction.IsolationLevel("READ COMMITTED"),
+			mode:      TransactionModeOn,
+			isolation: IsolationLevel("READ COMMITTED"),
 			cleaned:   "SELECT 1;",
 		},
 		{
 			name:      "byte order mark",
 			script:    "\uFEFF-- txn-mode = off\nSELECT 1;",
-			mode:      transaction.ModeOff,
-			isolation: transaction.IsolationLevelDefault,
+			mode:      TransactionModeOff,
+			isolation: IsolationLevelDefault,
 			cleaned:   "SELECT 1;",
 		},
 		{
 			name:      "byte order mark before a comment",
 			script:    "\uFEFF-- 说明\n\n-- txn-isolation = SERIALIZABLE\nSELECT 1;",
-			mode:      transaction.ModeUnspecified,
-			isolation: transaction.IsolationLevel("SERIALIZABLE"),
+			mode:      TransactionModeUnspecified,
+			isolation: IsolationLevel("SERIALIZABLE"),
 			cleaned:   "-- 说明\n\nSELECT 1;",
 		},
 		{
 			name:      "byte order mark without directives",
 			script:    "\uFEFF  SELECT 1;\n",
-			mode:      transaction.ModeUnspecified,
-			isolation: transaction.IsolationLevelDefault,
+			mode:      TransactionModeUnspecified,
+			isolation: IsolationLevelDefault,
 			cleaned:   "  SELECT 1;\n",
 		},
 	}

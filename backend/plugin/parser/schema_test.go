@@ -1,4 +1,4 @@
-package schema
+package parser
 
 import (
 	"context"
@@ -11,7 +11,6 @@ import (
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
-	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
@@ -92,7 +91,7 @@ func TestWalkThrough(t *testing.T) {
 		}},
 	} {
 		state := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "test"}, nil, nil, tc.engine, true)
-		stmts, _ := sheet.NewManager().GetStatementsForChecks(tc.engine, tc.statement)
+		stmts, _ := StatementsForChecks(tc.engine, tc.statement)
 		require.Equal(t, tc.want, WalkThrough(context.Background(), tc.engine, tc.statement, "", state, stmts))
 	}
 	require.Nil(t, WalkThrough(context.Background(), storepb.Engine_ORACLE, "DROP TABLE t", "", nil, nil))
@@ -134,7 +133,7 @@ func TestUnsupportedEngineErrors(t *testing.T) {
 }
 
 // TestEngineCapabilities pins which schema capabilities each engine offers.
-func TestEngineCapabilities(t *testing.T) {
+func TestDefinerCapabilities(t *testing.T) {
 	meta := &metadatapb.DatabaseSchemaMetadata{Name: "d", Schemas: []*metadatapb.SchemaMetadata{{Name: "s"}}}
 	capabilities := map[string]func(storepb.Engine) error{
 		"database": func(e storepb.Engine) error {

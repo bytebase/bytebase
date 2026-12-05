@@ -17,7 +17,6 @@ import (
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/iam"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/component/review"
 	"github.com/bytebase/bytebase/backend/component/webhook"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -1210,7 +1209,7 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 
 	var results []string
 	for _, item := range backupDetail.Items {
-		restore, err := generateRestoreSQL(ctx, instance.Metadata.GetEngine(), parsercontext.Catalog(s.store, instance), store.IsObjectCaseSensitive(instance), statements, item)
+		restore, err := generateRestoreSQL(ctx, instance.Metadata.GetEngine(), parser.Catalog(s.store, instance), store.IsObjectCaseSensitive(instance), statements, item)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate restore sql"))
 		}

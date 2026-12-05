@@ -15,7 +15,6 @@ import (
 	"github.com/sourcegraph/jsonrpc2"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
@@ -66,7 +65,7 @@ func (h *Handler) handleTextDocumentCompletion(ctx context.Context, params lsp.C
 			GetDatabase: func(ctx context.Context, name string) (*omnianalysis.Database, error) {
 				return h.getDatabase(ctx, instanceID, name)
 			},
-			ListDatabaseNames: parsercontext.BuildListDatabaseNamesFunc(h.store, instanceID),
+			ListDatabaseNames: parser.BuildListDatabaseNamesFunc(h.store, instanceID),
 		},
 	}, string(content), int(params.Position.Line)+1, int(params.Position.Character)))
 

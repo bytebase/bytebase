@@ -19,14 +19,11 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
-	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
@@ -568,7 +565,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 		for _, file := range files {
 			sdlFiles = append(sdlFiles, omnianalysis.SDLFile{Path: file.Path, Text: string(file.Statement)})
 		}
-		sdlAdvices := schema.CheckSDL(engine, sdlFiles)
+		sdlAdvices := parser.CheckSDL(engine, sdlFiles)
 		var sdlDropAdvices []*storepb.Advice
 		if sdlAdvices != nil {
 			// Run SDL DROP operation checks (all supported engines).
@@ -580,7 +577,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 			})
 			if err == nil && dbMetadata != nil {
 				// MySQL reports a server older than 8.0 as an error advice.
-				advices, err := schema.SDLDropAdvices(engine, combinedTargetSDL, dbMetadata, instance.Metadata.GetVersion())
+				advices, err := parser.SDLDropAdvices(engine, combinedTargetSDL, dbMetadata, instance.Metadata.GetVersion())
 				if err == nil {
 					sdlDropAdvices = advices
 				}
@@ -729,7 +726,7 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 	}
 	defer driver.Close(ctx)
 
-	context := advisor.Context{
+	context := parser.Context{
 		DBSchema:              dbMetadataProto,
 		DBType:                instance.Metadata.GetEngine(),
 		OriginalMetadata:      originMetadata,
@@ -737,7 +734,7 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 		Prober:                db.ProberOf(driver),
 		CurrentDatabase:       database.DatabaseName,
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
-		ListDatabaseNamesFunc: parsercontext.BuildListDatabaseNamesFunc(s.store, instance.ResourceID),
+		ListDatabaseNamesFunc: parser.BuildListDatabaseNamesFunc(s.store, instance.ResourceID),
 		IsObjectCaseSensitive: originMetadata.GetIsObjectCaseSensitive(),
 	}
 
@@ -751,7 +748,7 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 		}
 	}
 
-	res, err := advisor.SQLReviewCheck(ctx, s.sheetManager, statement, reviewConfig.SqlReviewRules, context)
+	res, err := parser.SQLReviewCheck(ctx, s.sheetManager.GetStatementsForChecks, statement, reviewConfig.SqlReviewRules, context)
 	if err != nil {
 		return storepb.Advice_ERROR, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to exec SQL review"))
 	}

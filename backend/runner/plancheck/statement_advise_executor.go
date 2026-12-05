@@ -11,11 +11,10 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/component/sheet"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
@@ -127,7 +126,7 @@ func (e *StatementAdviseExecutor) runReview(
 	}
 	defer driver.Close(ctx)
 
-	adviceList, err := advisor.SQLReviewCheck(ctx, e.sheetManager, statement, reviewConfig.SqlReviewRules, advisor.Context{
+	adviceList, err := parser.SQLReviewCheck(ctx, e.sheetManager.GetStatementsForChecks, statement, reviewConfig.SqlReviewRules, parser.Context{
 		DBSchema:              dbMetadata.GetProto(),
 		DBType:                instance.Metadata.GetEngine(),
 		OriginalMetadata:      originMetadata,
@@ -136,7 +135,7 @@ func (e *StatementAdviseExecutor) runReview(
 		EnablePriorBackup:     enablePriorBackup,
 		EnableGhost:           enableGhost,
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
-		ListDatabaseNamesFunc: parsercontext.BuildListDatabaseNamesFunc(e.store, instance.ResourceID),
+		ListDatabaseNamesFunc: parser.BuildListDatabaseNamesFunc(e.store, instance.ResourceID),
 		IsObjectCaseSensitive: originMetadata.GetIsObjectCaseSensitive(),
 	})
 	if err != nil {

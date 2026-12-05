@@ -27,7 +27,6 @@ import (
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/export"
 	"github.com/bytebase/bytebase/backend/component/iam"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -922,7 +921,7 @@ func buildQuerySpans(
 		DefaultSchema:              schema,
 		IgnoreCaseSensitive:        !store.IsObjectCaseSensitive(instance),
 		CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
-		Catalog:                    parsercontext.Catalog(stores, instance),
+		Catalog:                    parser.Catalog(stores, instance),
 	}, statements)
 	if err != nil {
 		return nil, err

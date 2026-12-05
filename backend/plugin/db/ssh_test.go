@@ -1,5 +1,5 @@
 //nolint:revive
-package util
+package db
 
 import (
 	"context"

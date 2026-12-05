@@ -1,4 +1,4 @@
-package advisor
+package parser
 
 import (
 	"context"
@@ -18,10 +18,8 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
-	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -41,7 +39,7 @@ func TestCheck(t *testing.T) {
 	engine.LiveRules["STATEMENT_AFFECTED_ROW_LIMIT"] = func(context.Context, *v1review.Input[any], *v1review.Live) ([]v1review.Advice, error) {
 		return nil, &v1review.UnsupportedError{Need: "estimate affected rows"}
 	}
-	r := &review{
+	r := &ruleReview{
 		Context:  Context{DBType: storepb.Engine_POSTGRES},
 		reviewer: engine,
 		script: newScript("\n  DROP TABLE t;;", []omnianalysis.ParsedStatement{
@@ -74,7 +72,7 @@ func TestCheck(t *testing.T) {
 	require.EqualError(t, err, "advisor: unknown advisor NAMING_TABLE for POSTGRES")
 	_, err = r.check(context.Background(), &storepb.SQLReviewRule{Type: storepb.SQLReviewRule_STATEMENT_AFFECTED_ROW_LIMIT, Level: storepb.SQLReviewRule_ERROR})
 	require.EqualError(t, err, "POSTGRES: the live connection cannot estimate affected rows, so this rule did not run")
-	_, err = (&review{Context: Context{DBType: storepb.Engine_CLICKHOUSE}}).check(context.Background(), naming)
+	_, err = (&ruleReview{Context: Context{DBType: storepb.Engine_CLICKHOUSE}}).check(context.Background(), naming)
 	require.EqualError(t, err, "advisor: unknown db advisor type CLICKHOUSE")
 
 	// Prior backup is skipped before the level is read, and otherwise gets the backup facts.
@@ -190,7 +188,7 @@ func TestRules(t *testing.T) {
 			return model.NewDatabaseMetadata(proto.CloneOf(schema), nil, nil, tc.engine, true)
 		}
 		rule := &storepb.SQLReviewRule{Type: tc.rule, Level: warning, Engine: tc.engine, Payload: tc.payload.GetPayload()}
-		advices, err := SQLReviewCheck(context.Background(), sheet.NewManager(), tc.statement, []*storepb.SQLReviewRule{rule}, Context{
+		advices, err := SQLReviewCheck(context.Background(), StatementsForChecks, tc.statement, []*storepb.SQLReviewRule{rule}, Context{
 			DBType:                tc.engine,
 			OriginalMetadata:      snapshot(),
 			FinalMetadata:         snapshot(),
@@ -350,7 +348,7 @@ func TestLiveRules(t *testing.T) {
 			if tc.prober != nil {
 				checkCtx.Prober = tc.prober(tc.conn)
 			}
-			got, err := SQLReviewCheck(context.Background(), sheet.NewManager(), tc.statement, []*storepb.SQLReviewRule{tc.rule}, checkCtx)
+			got, err := SQLReviewCheck(context.Background(), StatementsForChecks, tc.statement, []*storepb.SQLReviewRule{tc.rule}, checkCtx)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, got)
 			if tc.conn != nil {
@@ -397,7 +395,7 @@ func TestTemplateAdvisorRegistrations(t *testing.T) {
 			ruleType, ok := storepb.SQLReviewRule_Type_value[strings.TrimPrefix(r.Type, "storepb.SQLReviewRule_")]
 			require.True(t, ok, "%s: unknown rule type %s", file, r.Type)
 			engine := storepb.Engine(storepb.Engine_value[r.Engine])
-			reviewer, _ := parser.Capability[v1review.Reviewer](engine)
+			reviewer, _ := Capability[v1review.Reviewer](engine)
 			require.True(t, hasRule(reviewer, engine, storepb.SQLReviewRule_Type(ruleType)), "%s: %s has no rule %s", file, r.Engine, r.Type)
 		}
 	}
@@ -429,7 +427,7 @@ func TestSQLReviewCheckMaximumSQLSize(t *testing.T) {
 		{name: "under the configured size", engine: storepb.Engine_ORACLE, statement: large, rules: []*storepb.SQLReviewRule{size(storepb.Engine_ORACLE, storepb.SQLReviewRule_ERROR, len(large)+1)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			advices, err := SQLReviewCheck(context.Background(), sheet.NewManager(), tc.statement, tc.rules, Context{DBType: tc.engine, NoAppendBuiltin: tc.noBuiltin})
+			advices, err := SQLReviewCheck(context.Background(), StatementsForChecks, tc.statement, tc.rules, Context{DBType: tc.engine, NoAppendBuiltin: tc.noBuiltin})
 			require.NoError(t, err)
 			require.NotEmpty(t, advices)
 			require.Equal(t, tc.want != storepb.Advice_STATUS_UNSPECIFIED, advices[0].Code == int32(code.StatementExceedMaximumSQLSize))
@@ -444,7 +442,7 @@ func TestSQLReviewCheckMaximumSQLSize(t *testing.T) {
 }
 
 func TestSQLReviewCheckSkipsEngineUnspecifiedRule(t *testing.T) {
-	adviceList, err := SQLReviewCheck(context.Background(), sheet.NewManager(), "COMMIT;", []*storepb.SQLReviewRule{
+	adviceList, err := SQLReviewCheck(context.Background(), StatementsForChecks, "COMMIT;", []*storepb.SQLReviewRule{
 		{Type: storepb.SQLReviewRule_STATEMENT_DISALLOW_COMMIT, Level: storepb.SQLReviewRule_ERROR, Engine: storepb.Engine_ENGINE_UNSPECIFIED},
 	}, Context{DBType: storepb.Engine_POSTGRES, NoAppendBuiltin: true})
 	require.NoError(t, err)
@@ -472,7 +470,7 @@ func TestBuiltinRules(t *testing.T) {
 		require.ElementsMatch(t, offered[engine], got[1:], engine)
 
 		// Review is offered for exactly the engines with rules, and a plan check skips it without the second list.
-		_, reviewed := parser.Capability[v1review.Reviewer](engine)
+		_, reviewed := Capability[v1review.Reviewer](engine)
 		require.Equal(t, reviewed, engines.Supports(engine, engines.SQLReview), engine)
 		require.True(t, !reviewed || engines.Supports(engine, engines.StatementAdvise), engine)
 	}

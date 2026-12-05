@@ -8,7 +8,6 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common/engines"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
@@ -38,7 +37,7 @@ func GetResources(
 		DefaultSchema:              engines.ExportDefaultSchema(engine),
 		IgnoreCaseSensitive:        !store.IsObjectCaseSensitive(instance),
 		CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
-		Catalog:                    parsercontext.Catalog(storeInstance, instance),
+		Catalog:                    parser.Catalog(storeInstance, instance),
 	}, statements)
 	if err != nil {
 		return nil, err

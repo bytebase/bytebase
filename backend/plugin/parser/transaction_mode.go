@@ -4,8 +4,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/bytebase/bytebase/backend/plugin/db/transaction"
 )
 
 // ByteOrderMark is the UTF-8 byte order mark a stored sheet may start with.
@@ -35,10 +33,10 @@ var (
 // Returns the transaction configuration and the SQL script without the directives.
 // A leading byte order mark is encoding, not SQL: it does not hide the
 // directives, and the returned script never starts with it.
-func ParseTransactionConfig(script string) (transaction.Config, string) {
-	config := transaction.Config{
-		Mode:      transaction.ModeUnspecified,
-		Isolation: transaction.IsolationLevelDefault,
+func ParseTransactionConfig(script string) (TransactionConfig, string) {
+	config := TransactionConfig{
+		Mode:      TransactionModeUnspecified,
+		Isolation: IsolationLevelDefault,
 	}
 
 	body := strings.TrimPrefix(script, ByteOrderMark)
@@ -51,10 +49,10 @@ func ParseTransactionConfig(script string) (transaction.Config, string) {
 			break
 		}
 		if matches := txnModeDirectiveRegex.FindStringSubmatch(line); matches != nil {
-			config.Mode = transaction.Mode(strings.ToLower(matches[1]))
+			config.Mode = TransactionMode(strings.ToLower(matches[1]))
 		} else if matches := txnIsolationDirectiveRegex.FindStringSubmatch(line); matches != nil {
 			// A level the database does not support is the driver's to refuse.
-			config.Isolation = transaction.IsolationLevel(strings.ReplaceAll(strings.ToUpper(matches[1]), "  ", " "))
+			config.Isolation = IsolationLevel(strings.ReplaceAll(strings.ToUpper(matches[1]), "  ", " "))
 		} else {
 			remaining = append(remaining, line)
 		}
@@ -74,4 +72,30 @@ func CleanDirectives(script string) string {
 	return strings.Join(slices.DeleteFunc(lines, func(line string) bool {
 		return txnModeDirectiveRegex.MatchString(line) || txnIsolationDirectiveRegex.MatchString(line) || ghostDirectiveRegex.MatchString(line)
 	}), "\n")
+}
+
+// TransactionMode represents the transaction execution mode for a migration script.
+type TransactionMode string
+
+const (
+	// TransactionModeOn wraps the script in a single transaction.
+	TransactionModeOn TransactionMode = "on"
+	// TransactionModeOff executes the script's statements sequentially in auto-commit mode.
+	TransactionModeOff TransactionMode = "off"
+	// TransactionModeUnspecified means no explicit mode was specified.
+	TransactionModeUnspecified TransactionMode = ""
+)
+
+// IsolationLevel represents the transaction isolation level.
+type IsolationLevel string
+
+const (
+	// IsolationLevelDefault uses the database's default isolation level.
+	IsolationLevelDefault IsolationLevel = ""
+)
+
+// TransactionConfig represents the complete transaction configuration.
+type TransactionConfig struct {
+	Mode      TransactionMode
+	Isolation IsolationLevel
 }

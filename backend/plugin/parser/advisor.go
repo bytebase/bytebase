@@ -1,6 +1,6 @@
 // Package advisor runs SQL Review V1: a review config's rules over omni's V1
 // rules for the engine, which it finds as the engine's v1review.Reviewer.
-package advisor
+package parser
 
 import (
 	"context"
@@ -17,11 +17,8 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
-	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/parser"
-	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -51,8 +48,12 @@ type Context struct {
 	NoAppendBuiltin bool
 }
 
-// SQLReviewCheck checks the statements with sql review rules.
-func SQLReviewCheck(ctx context.Context, sm *sheet.Manager, statements string, ruleList []*storepb.SQLReviewRule, checkContext Context) ([]*storepb.Advice, error) {
+// StatementParser parses a script for SQL review, as StatementsForChecks does.
+type StatementParser func(engine storepb.Engine, statements string) ([]omnianalysis.ParsedStatement, []*storepb.Advice)
+
+// SQLReviewCheck checks the statements with sql review rules. parse runs only
+// once the maximum SQL size rule passes.
+func SQLReviewCheck(ctx context.Context, parse StatementParser, statements string, ruleList []*storepb.SQLReviewRule, checkContext Context) ([]*storepb.Advice, error) {
 	if !checkContext.NoAppendBuiltin {
 		// Append builtin rules only if the user hasn't overridden them in their config.
 		for _, r := range GetBuiltinRules(checkContext.DBType) {
@@ -74,13 +75,13 @@ func SQLReviewCheck(ctx context.Context, sm *sheet.Manager, statements string, r
 		}
 	}
 
-	stmts, parseResult := sm.GetStatementsForChecks(checkContext.DBType, statements)
+	stmts, parseResult := parse(checkContext.DBType, statements)
 	if len(stmts) == 0 || len(ruleList) == 0 {
 		return parseResult, nil
 	}
 
 	if checkContext.FinalMetadata != nil {
-		if advice := schema.WalkThrough(ctx, checkContext.DBType, statements, checkContext.SessionUser, checkContext.FinalMetadata, stmts); advice != nil {
+		if advice := WalkThrough(ctx, checkContext.DBType, statements, checkContext.SessionUser, checkContext.FinalMetadata, stmts); advice != nil {
 			for _, rule := range ruleList {
 				if rule.Engine == checkContext.DBType && rule.Type == storepb.SQLReviewRule_BUILTIN_WALK_THROUGH_CHECK {
 					if status, err := statusOf(rule.Level); err == nil {
@@ -92,8 +93,8 @@ func SQLReviewCheck(ctx context.Context, sm *sheet.Manager, statements string, r
 		}
 	}
 
-	reviewer, _ := parser.Capability[v1review.Reviewer](checkContext.DBType)
-	r := &review{Context: checkContext, reviewer: reviewer, script: newScript(statements, stmts), size: len(statements)}
+	reviewer, _ := Capability[v1review.Reviewer](checkContext.DBType)
+	r := &ruleReview{Context: checkContext, reviewer: reviewer, script: newScript(statements, stmts), size: len(statements)}
 
 	var errorAdvices, warningAdvices []*storepb.Advice
 	for _, rule := range ruleList {
@@ -140,7 +141,7 @@ func GetBuiltinRules(engine storepb.Engine) []*storepb.SQLReviewRule {
 		Engine:  engine,
 		Payload: &storepb.SQLReviewRule_NumberPayload{NumberPayload: &storepb.SQLReviewRule_NumberRulePayload{Number: common.MaxSheetCheckSize}},
 	}}
-	reviewer, _ := parser.Capability[v1review.Reviewer](engine)
+	reviewer, _ := Capability[v1review.Reviewer](engine)
 	for _, ruleType := range []storepb.SQLReviewRule_Type{storepb.SQLReviewRule_BUILTIN_PRIOR_BACKUP_CHECK, storepb.SQLReviewRule_BUILTIN_WALK_THROUGH_CHECK} {
 		if hasRule(reviewer, engine, ruleType) {
 			rules = append(rules, &storepb.SQLReviewRule{Type: ruleType, Level: storepb.SQLReviewRule_WARNING, Engine: engine})
@@ -157,7 +158,7 @@ func hasRule(reviewer v1review.Reviewer, engine storepb.Engine, ruleType storepb
 		return false
 	}
 	if ruleType == storepb.SQLReviewRule_BUILTIN_WALK_THROUGH_CHECK {
-		return schema.HasWalkThrough(engine)
+		return HasWalkThrough(engine)
 	}
 	return reviewer.HasRule(ruleType.String())
 }
@@ -185,14 +186,14 @@ func newScript(statements string, stmts []omnianalysis.ParsedStatement) *v1revie
 }
 
 // review is one SQLReviewCheck's context and statements.
-type review struct {
+type ruleReview struct {
 	Context
 	reviewer v1review.Reviewer
 	script   *v1review.Script
 	size     int
 }
 
-func (r *review) check(ctx context.Context, rule *storepb.SQLReviewRule) (adviceList []*storepb.Advice, err error) {
+func (r *ruleReview) check(ctx context.Context, rule *storepb.SQLReviewRule) (adviceList []*storepb.Advice, err error) {
 	defer func() {
 		if panicErr := recover(); panicErr != nil {
 			panicErr, ok := panicErr.(error)
@@ -272,7 +273,7 @@ func (r *review) check(ctx context.Context, rule *storepb.SQLReviewRule) (advice
 }
 
 // databaseExists reports whether the reviewed instance has database.
-func (r *review) databaseExists(ctx context.Context, database string) bool {
+func (r *ruleReview) databaseExists(ctx context.Context, database string) bool {
 	if r.ListDatabaseNamesFunc == nil {
 		return false
 	}

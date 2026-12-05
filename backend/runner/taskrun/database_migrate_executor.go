@@ -23,11 +23,9 @@ import (
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/ghost"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
-	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
@@ -742,7 +740,7 @@ func (exec *DatabaseMigrateExecutor) backupData(
 
 	// The catalog reads the workspace from the context, which a task run's lacks.
 	catalogCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, instance.Workspace)
-	catalog := parsercontext.Catalog(exec.store, instance)
+	catalog := parser.Catalog(exec.store, instance)
 	getDatabase := catalog.GetDatabase
 	catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
 		// A deleted database keeps its synced schema.
@@ -849,7 +847,7 @@ func diff(ctx context.Context, s *store.Store, instance *store.InstanceMessage, 
 
 	// MySQL rejects a declarative change on a server older than 8.0, so it needs the
 	// synced server version, which model.DatabaseMetadata does not carry.
-	migrationSQL, err := schema.SDLMigration(instance.Metadata.GetEngine(), sheetContent, dbMetadata, instance.Metadata.GetVersion())
+	migrationSQL, err := parser.SDLMigration(instance.Metadata.GetEngine(), sheetContent, dbMetadata, instance.Metadata.GetVersion())
 	if err != nil {
 		return "", errors.Wrapf(err, "failed to compute SDL migration")
 	}

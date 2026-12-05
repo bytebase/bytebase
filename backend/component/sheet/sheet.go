@@ -12,12 +12,7 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
-const (
-	// SyntaxErrorTitle is the error title for syntax error.
-	SyntaxErrorTitle         string = "Syntax error"
-	StatementSyntaxErrorCode int32  = 201
-	InternalErrorCode        int32  = 1
-)
+const ()
 
 // Manager is the coordinator for all sheets and SQL statements.
 type Manager struct {
@@ -66,34 +61,6 @@ func (sm *Manager) GetStatementsForChecks(dbType storepb.Engine, statement strin
 	if result.statements != nil || result.advices != nil {
 		return result.statements, result.advices
 	}
-	statements, err := parser.ParseStatements(dbType, statement)
-	if err != nil {
-		result.advices = convertErrorToAdvice(err)
-	} else {
-		result.statements = statements
-	}
+	result.statements, result.advices = parser.StatementsForChecks(dbType, statement)
 	return result.statements, result.advices
-}
-
-func convertErrorToAdvice(err error) []*storepb.Advice {
-	if syntaxErr, ok := err.(*omnianalysis.SyntaxError); ok {
-		return []*storepb.Advice{
-			{
-				Status:        storepb.Advice_ERROR,
-				Code:          StatementSyntaxErrorCode,
-				Title:         SyntaxErrorTitle,
-				Content:       syntaxErr.Message,
-				StartPosition: parser.StorePosition(syntaxErr.Position),
-			},
-		}
-	}
-	return []*storepb.Advice{
-		{
-			Status:        storepb.Advice_ERROR,
-			Code:          InternalErrorCode,
-			Title:         SyntaxErrorTitle,
-			Content:       err.Error(),
-			StartPosition: nil,
-		},
-	}
 }

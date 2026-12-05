@@ -181,3 +181,43 @@ func ExtractChangedResources(engine storepb.Engine, currentDatabase string, curr
 	}
 	return &ChangeSummary{Changes: *changes, ChangedResources: model.NewChangedResources(dbMetadata, changes.Resources...)}, nil
 }
+
+const (
+	// SyntaxErrorTitle is the error title for syntax error.
+	SyntaxErrorTitle         string = "Syntax error"
+	StatementSyntaxErrorCode int32  = 201
+	InternalErrorCode        int32  = 1
+)
+
+// StatementsForChecks parses statement for SQL review, or returns the advice
+// its parse error becomes.
+func StatementsForChecks(engine storepb.Engine, statement string) ([]omnianalysis.ParsedStatement, []*storepb.Advice) {
+	statements, err := ParseStatements(engine, statement)
+	if err != nil {
+		return nil, convertErrorToAdvice(err)
+	}
+	return statements, nil
+}
+
+func convertErrorToAdvice(err error) []*storepb.Advice {
+	if syntaxErr, ok := err.(*omnianalysis.SyntaxError); ok {
+		return []*storepb.Advice{
+			{
+				Status:        storepb.Advice_ERROR,
+				Code:          StatementSyntaxErrorCode,
+				Title:         SyntaxErrorTitle,
+				Content:       syntaxErr.Message,
+				StartPosition: StorePosition(syntaxErr.Position),
+			},
+		}
+	}
+	return []*storepb.Advice{
+		{
+			Status:        storepb.Advice_ERROR,
+			Code:          InternalErrorCode,
+			Title:         SyntaxErrorTitle,
+			Content:       err.Error(),
+			StartPosition: nil,
+		},
+	}
+}

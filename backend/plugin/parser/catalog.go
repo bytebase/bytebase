@@ -6,7 +6,7 @@
 // taskrun export executor) can use these without creating an import cycle
 // — `api/v1` imports the review workflow, so the workflow can't import
 // from `api/v1` in return.
-package parsercontext
+package parser
 
 import (
 	"context"
@@ -14,7 +14,6 @@ import (
 
 	omnianalysis "github.com/bytebase/omni/analysis"
 
-	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -30,7 +29,7 @@ func Catalog(s *store.Store, instance *store.InstanceMessage) omnianalysis.Catal
 		},
 	}
 	engine := instance.Metadata.GetEngine()
-	if linker, ok := parser.Capability[omnianalysis.DatabaseLinker](engine); ok {
+	if linker, ok := Capability[omnianalysis.DatabaseLinker](engine); ok {
 		catalog.GetInstanceDatabase = func(ctx context.Context, instanceID, name string) (*omnianalysis.Database, error) {
 			return getDatabase(ctx, s, instanceID, name)
 		}

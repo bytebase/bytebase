@@ -44,14 +44,11 @@ the boundary as implemented and the conventions that keep it clean.
 
 Non-test Go footprint under `backend/plugin`:
 
-- `backend/plugin/advisor`: 5 files, 565 lines (down from ~58k)
-- `backend/plugin/parser`: 9 files, 1,266 lines (down from ~63k; one package, `parser`, with
-  the engine table in `engines.go`)
-- `backend/plugin/schema`: 2 files, 503 lines (down from ~35k; one package, with the
-  engine table in `engines.go`)
-- `backend/plugin/db`: 32 files, 3,209 lines (down from ~38k; includes `db/util` at 795 lines
-  across 5 files, `db/drivers` at 2,029 lines across 23 files, `db/transaction` at 35 lines, and
-  root files)
+- `backend/plugin/parser`: Bytebase's glue to omni's analysis, schema and SQL review contracts
+  in one package (down from ~63k parser, ~58k advisor and ~35k schema lines), finding each
+  engine's capabilities through omni's registry (`engines.go`)
+- `backend/plugin/db`: the driver interface plus SSH and TLS helpers, and `db/drivers`, one
+  driver over omni configured by an engine table (down from ~38k)
 
 **Parsing and AST — in omni.** Every production parse goes through omni (25 `omni/<engine>/parser`
 packages plus `omni/cockroachdb/analysis`, which encapsulates `cockroachdb-parser` inside omni as

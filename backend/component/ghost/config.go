@@ -21,7 +21,6 @@ import (
 	secretcomp "github.com/bytebase/bytebase/backend/component/secret"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -32,7 +31,7 @@ type sshDialer interface {
 }
 
 var getSSHDialer = func(dataSource *storepb.DataSource) (sshDialer, error) {
-	return util.GetSSHClient(dataSource)
+	return db.GetSSHClient(dataSource)
 }
 
 // defaultFlags are the flag values used unless the directive sets its own.
@@ -154,7 +153,7 @@ func parseFlags(flags map[string]string) ([]apply, error) {
 
 // NewMigrationContext is the context for gh-ost migration.
 func NewMigrationContext(ctx context.Context, taskID int64, database *store.DatabaseMessage, dataSource *storepb.DataSource, tableName string, tmpTableNameSuffix string, statement string, noop bool, flags map[string]string, serverIDOffset uint) (*ghostbase.MigrationContext, func(), error) { // NOSONAR(go:S107) This existing internal API wires gh-ost configuration fields explicitly.
-	resolvedDataSource, err := util.ResolveTLSMaterial(dataSource)
+	resolvedDataSource, err := db.ResolveTLSMaterial(dataSource)
 	if err != nil {
 		return nil, nil, err
 	}

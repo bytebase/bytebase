@@ -1,13 +1,14 @@
-# Bytebase schema plugin
+# Bytebase parser plugin
 
-Additional guidance for `./backend/plugin/schema/`, the conversions between
-database metadata and DDL that Bytebase offers per engine. Follow
-`../../../AGENTS.md` first; this file adds to it.
+Additional guidance for `./backend/plugin/parser/`, Bytebase's glue to omni's
+analysis, schema and SQL review contracts. This file covers the conversions
+between database metadata and DDL that Bytebase offers per engine
+(`schema.go`). Follow `../../../AGENTS.md` first; this file adds to it.
 
 ## Where the engine code lives
 
 Every conversion here is an omni contract looked up through
-`base.Capability`: the database and per-object definitions (metadata to DDL,
+`Capability`: the database and per-object definitions (metadata to DDL,
 the `analysis.*Definer` interfaces), `GetDatabaseMetadata` (schema text to
 metadata), the metadata and SDL migrations, the SDL check and drop warnings,
 and the DDL walk-through. Every one runs in omni (`<engine>/catalog`,

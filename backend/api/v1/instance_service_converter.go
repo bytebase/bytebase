@@ -446,9 +446,9 @@ func convertDataSourceSaslConfig(saslConfig *storepb.SASLConfig) *v1pb.SASLConfi
 //
 // In. host and port, plus each additional_addresses entry, are the data
 // source's own endpoints. ssh_host and ssh_port are the tunnel every byte
-// transits when it is set (plugin/db/util/ssh.go dials that pair). The
+// transits when it is set (plugin/db/ssh.go dials that pair). The
 // krb_config kdc_host and kdc_port are where kinit presents the keytab itself
-// (plugin/db/util/sasl.go writes them into krb5.conf), and that is the only
+// (plugin/db/drivers/kerberos.go writes them into krb5.conf), and that is the only
 // peer the keytab material reaches — the database server gets a ticket derived
 // from it, not the keytab. extra_connection_parameters is spliced verbatim
 // into the connection string the driver then parses, and both parsers take the

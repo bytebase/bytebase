@@ -8,7 +8,6 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/transaction"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
@@ -23,7 +22,7 @@ func (s spec) executeOptions(statement string, opts db.ExecuteOptions) (string, 
 		// script the driver runs.
 		Log: &executeLogger{opts: opts, shift: directiveShift(statement, script)},
 	}
-	if config.Mode == transaction.ModeOff {
+	if config.Mode == parser.TransactionModeOff {
 		execOpts.Transaction = odriver.AutoCommit
 	}
 	if s.passIsolation {
