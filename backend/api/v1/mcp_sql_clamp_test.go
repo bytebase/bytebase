@@ -11,7 +11,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 // unclassifiedEngineWrites are the engines with no registered read-only
@@ -374,7 +374,7 @@ func TestMCPClampBatchTailIsClassifiedOnEveryEngine(t *testing.T) {
 	values := storepb.Engine(0).Descriptor().Values()
 	for i := range values.Len() {
 		engine := storepb.Engine(values.Get(i).Number())
-		if engine == storepb.Engine_ENGINE_UNSPECIFIED || !parserbase.HasQueryValidator(engine) {
+		if engine == storepb.Engine_ENGINE_UNSPECIFIED || !parser.HasQueryValidator(engine) {
 			continue
 		}
 		// Redis takes commands, not SQL, and separates them by newline, so
@@ -408,10 +408,10 @@ func TestMCPClampBatchTailIsClassifiedOnEveryEngine(t *testing.T) {
 func TestMCPClampRefusesEngineItCannotClassify(t *testing.T) {
 	for engine, statement := range unclassifiedEngineWrites {
 		t.Run(engine.String(), func(t *testing.T) {
-			require.False(t, parserbase.HasQueryValidator(engine),
+			require.False(t, parser.HasQueryValidator(engine),
 				"this test is about the engines with no classifier; %v has gained one", engine)
 
-			readOnly, _, err := parserbase.ValidateSQLForEditor(engine, statement)
+			readOnly, _, err := parser.ValidateSQLForEditor(engine, statement)
 			require.NoError(t, err)
 			require.True(t, readOnly,
 				"the bare call answers read-only here, which is the fail-open the wrapper exists to close")

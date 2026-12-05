@@ -9,7 +9,7 @@ import (
 	"github.com/zeebo/xxh3"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 const (
@@ -66,7 +66,7 @@ func (sm *Manager) GetStatementsForChecks(dbType storepb.Engine, statement strin
 	if result.statements != nil || result.advices != nil {
 		return result.statements, result.advices
 	}
-	statements, err := base.ParseStatements(dbType, statement)
+	statements, err := parser.ParseStatements(dbType, statement)
 	if err != nil {
 		result.advices = convertErrorToAdvice(err)
 	} else {
@@ -83,7 +83,7 @@ func convertErrorToAdvice(err error) []*storepb.Advice {
 				Code:          StatementSyntaxErrorCode,
 				Title:         SyntaxErrorTitle,
 				Content:       syntaxErr.Message,
-				StartPosition: base.StorePosition(syntaxErr.Position),
+				StartPosition: parser.StorePosition(syntaxErr.Position),
 			},
 		}
 	}

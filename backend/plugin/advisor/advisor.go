@@ -20,7 +20,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
@@ -92,7 +92,7 @@ func SQLReviewCheck(ctx context.Context, sm *sheet.Manager, statements string, r
 		}
 	}
 
-	reviewer, _ := base.Capability[v1review.Reviewer](checkContext.DBType)
+	reviewer, _ := parser.Capability[v1review.Reviewer](checkContext.DBType)
 	r := &review{Context: checkContext, reviewer: reviewer, script: newScript(statements, stmts), size: len(statements)}
 
 	var errorAdvices, warningAdvices []*storepb.Advice
@@ -140,7 +140,7 @@ func GetBuiltinRules(engine storepb.Engine) []*storepb.SQLReviewRule {
 		Engine:  engine,
 		Payload: &storepb.SQLReviewRule_NumberPayload{NumberPayload: &storepb.SQLReviewRule_NumberRulePayload{Number: common.MaxSheetCheckSize}},
 	}}
-	reviewer, _ := base.Capability[v1review.Reviewer](engine)
+	reviewer, _ := parser.Capability[v1review.Reviewer](engine)
 	for _, ruleType := range []storepb.SQLReviewRule_Type{storepb.SQLReviewRule_BUILTIN_PRIOR_BACKUP_CHECK, storepb.SQLReviewRule_BUILTIN_WALK_THROUGH_CHECK} {
 		if hasRule(reviewer, engine, ruleType) {
 			rules = append(rules, &storepb.SQLReviewRule{Type: ruleType, Level: storepb.SQLReviewRule_WARNING, Engine: engine})

@@ -9,7 +9,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -30,7 +30,7 @@ func backupSchemas(engine storepb.Engine) []string {
 }
 
 func definition[D, O any](engine storepb.Engine, render func(D, string, O) (string, error), schemaName string, object O) (string, error) {
-	definer, ok := base.Capability[D](engine)
+	definer, ok := parser.Capability[D](engine)
 	if !ok {
 		return "", notSupportedError(engine, "")
 	}
@@ -58,7 +58,7 @@ func GetViewDefinition(engine storepb.Engine, schemaName string, view *metadatap
 }
 
 func GetTableDefinition(engine storepb.Engine, schemaName string, table *metadatapb.TableMetadata, sequences []*metadatapb.SequenceMetadata) (string, error) {
-	definer, ok := base.Capability[omnianalysis.TableDefiner](engine)
+	definer, ok := parser.Capability[omnianalysis.TableDefiner](engine)
 	if !ok {
 		return "", notSupportedError(engine, "")
 	}
@@ -66,7 +66,7 @@ func GetTableDefinition(engine storepb.Engine, schemaName string, table *metadat
 }
 
 func GetSchemaDefinition(engine storepb.Engine, schema *metadatapb.SchemaMetadata) (string, error) {
-	definer, ok := base.Capability[omnianalysis.SchemaDefiner](engine)
+	definer, ok := parser.Capability[omnianalysis.SchemaDefiner](engine)
 	if !ok {
 		return "", notSupportedError(engine, "")
 	}
@@ -79,7 +79,7 @@ func GetDatabaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseS
 }
 
 func databaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata, options omnianalysis.DefinitionOptions) (string, error) {
-	definer, ok := base.Capability[omnianalysis.DatabaseDefiner](engine)
+	definer, ok := parser.Capability[omnianalysis.DatabaseDefiner](engine)
 	if !ok {
 		return "", notSupportedError(engine, "")
 	}
@@ -89,7 +89,7 @@ func databaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSche
 // GetMultiFileDatabaseDefinition returns the database's SDL as a file per object,
 // without the backup schema.
 func GetMultiFileDatabaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) ([]omnianalysis.DefinitionFile, error) {
-	definer, ok := base.Capability[omnianalysis.MultiFileDefiner](engine)
+	definer, ok := parser.Capability[omnianalysis.MultiFileDefiner](engine)
 	if !ok {
 		return nil, notSupportedError(engine, "multi-file database definition")
 	}
@@ -97,7 +97,7 @@ func GetMultiFileDatabaseDefinition(engine storepb.Engine, metadata *metadatapb.
 }
 
 func GetDatabaseMetadata(engine storepb.Engine, schemaText string) (*metadatapb.DatabaseSchemaMetadata, error) {
-	extractor, ok := base.Capability[omnianalysis.MetadataExtractor](engine)
+	extractor, ok := parser.Capability[omnianalysis.MetadataExtractor](engine)
 	if !ok {
 		return nil, notSupportedError(engine, "")
 	}
@@ -107,7 +107,7 @@ func GetDatabaseMetadata(engine storepb.Engine, schemaText string) (*metadatapb.
 // CheckSDL returns the advices on each declarative schema file, or nil for an
 // engine whose declarative releases are not checked.
 func CheckSDL(engine storepb.Engine, files []omnianalysis.SDLFile) [][]*storepb.Advice {
-	checker, ok := base.Capability[omnianalysis.SDLChecker](engine)
+	checker, ok := parser.Capability[omnianalysis.SDLChecker](engine)
 	if !ok {
 		return nil
 	}
@@ -135,7 +135,7 @@ func SDLMigration(engine storepb.Engine, userSDLText string, currentSchema *mode
 // engineVersion is the target server's version string; MySQL reports a server older
 // than 8.0 as an error advice, and other engines ignore it.
 func SDLDropAdvices(engine storepb.Engine, userSDLText string, currentSchema *model.DatabaseMetadata, engineVersion string) ([]*storepb.Advice, error) {
-	migrator, ok := base.Capability[omnianalysis.SDLMigrator](engine)
+	migrator, ok := parser.Capability[omnianalysis.SDLMigrator](engine)
 	if !ok {
 		return nil, notSupportedError(engine, "SDL drop advices")
 	}
@@ -182,7 +182,7 @@ func adviceStatus(isError bool) storepb.Advice_Status {
 
 // DiffMigration computes the migration SQL between two database metadata states.
 func DiffMigration(engine storepb.Engine, oldSchema, newSchema *model.DatabaseMetadata) (string, error) {
-	migrator, ok := base.Capability[omnianalysis.MetadataMigrator](engine)
+	migrator, ok := parser.Capability[omnianalysis.MetadataMigrator](engine)
 	if !ok {
 		return "", notSupportedError(engine, "")
 	}
@@ -209,7 +209,7 @@ func DiffSDLMigration(engine storepb.Engine, sourceSDL, targetSDL, engineVersion
 }
 
 func runSDLMigration(engine storepb.Engine, sourceSDL, targetSDL, engineVersion string, current *model.DatabaseMetadata) (string, error) {
-	migrator, ok := base.Capability[omnianalysis.SDLMigrator](engine)
+	migrator, ok := parser.Capability[omnianalysis.SDLMigrator](engine)
 	if !ok {
 		return "", notSupportedError(engine, "SDL diff migration")
 	}
@@ -224,7 +224,7 @@ func runSDLMigration(engine storepb.Engine, sourceSDL, targetSDL, engineVersion 
 
 // HasWalkThrough reports whether WalkThrough simulates engine's scripts.
 func HasWalkThrough(engine storepb.Engine) bool {
-	_, ok := base.Capability[omnianalysis.WalkThrougher](engine)
+	_, ok := parser.Capability[omnianalysis.WalkThrougher](engine)
 	return ok
 }
 
@@ -232,7 +232,7 @@ func HasWalkThrough(engine storepb.Engine) bool {
 // the first problem it finds. It replaces d with the schema after the script
 // when the walk-through returns one.
 func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser string, d *model.DatabaseMetadata, statements []omnianalysis.ParsedStatement) *storepb.Advice {
-	walker, ok := base.Capability[omnianalysis.WalkThrougher](engine)
+	walker, ok := parser.Capability[omnianalysis.WalkThrougher](engine)
 	if !ok {
 		return nil
 	}
@@ -248,11 +248,11 @@ func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser
 	if finding == nil {
 		return nil
 	}
-	start := base.StorePosition(finding.Start)
+	start := parser.StorePosition(finding.Start)
 	if finding.Statement >= 0 {
 		start = &storepb.Position{}
 		if finding.Statement < len(statements) {
-			start = base.StorePosition(omnianalysis.PositionAt(script, statements[finding.Statement].Start))
+			start = parser.StorePosition(omnianalysis.PositionAt(script, statements[finding.Statement].Start))
 		}
 	}
 	return &storepb.Advice{

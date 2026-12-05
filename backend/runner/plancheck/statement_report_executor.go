@@ -15,7 +15,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
@@ -171,7 +171,7 @@ func GetSQLSummaryReport(ctx context.Context, stores *store.Store, sheetManager 
 	// Database secrets feature has been removed
 	// To avoid leaking the rendered statement, the error message should use the original statement and not the rendered statement.
 	// Database secrets feature removed - using original statement directly
-	changeSummary, err := parserbase.ExtractChangedResources(instance.Metadata.GetEngine(), database.DatabaseName, "" /* currentSchema */, databaseSchema, stmts, statement)
+	changeSummary, err := parser.ExtractChangedResources(instance.Metadata.GetEngine(), database.DatabaseName, "" /* currentSchema */, databaseSchema, stmts, statement)
 	if err != nil {
 		return nil, "", errors.Wrapf(err, "failed to extract changed resources")
 	}
@@ -181,7 +181,7 @@ func GetSQLSummaryReport(ctx context.Context, stores *store.Store, sheetManager 
 
 // buildSQLSummaryReport returns the report of changeSummary and a warning about what it could not
 // estimate.
-func buildSQLSummaryReport(ctx context.Context, sqlTypes []storepb.StatementType, changeSummary *parserbase.ChangeSummary, explainCalculator getAffectedRowsFromExplain) (*storepb.PlanCheckRunResult_Result_SqlSummaryReport, string) {
+func buildSQLSummaryReport(ctx context.Context, sqlTypes []storepb.StatementType, changeSummary *parser.ChangeSummary, explainCalculator getAffectedRowsFromExplain) (*storepb.PlanCheckRunResult_Result_SqlSummaryReport, string) {
 	totalAffectedRows, estimateWarning := calculateAffectedRows(ctx, changeSummary, explainCalculator)
 	return &storepb.PlanCheckRunResult_Result_SqlSummaryReport{
 		StatementTypes:   sqlTypes,
@@ -197,7 +197,7 @@ func buildSQLSummaryReport(ctx context.Context, sqlTypes []storepb.StatementType
 // silently drops every statement.sql_type approval rule; classifier errors
 // propagate for the same reason.
 func SummaryStatementTypes(engine storepb.Engine, statements []omnianalysis.ParsedStatement) ([]storepb.StatementType, error) {
-	sqlTypes, err := parserbase.GetStatementTypes(engine, statements)
+	sqlTypes, err := parser.GetStatementTypes(engine, statements)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get statement types for %s", engine)
 	}
@@ -209,7 +209,7 @@ type getAffectedRowsFromExplain func(context.Context, string) (int64, error)
 // calculateAffectedRows adds the estimated rows of the DML statements, the inserted VALUES rows,
 // and the rows of tables changed by DDL. The returned warning describes DML statements whose rows
 // could not be estimated.
-func calculateAffectedRows(ctx context.Context, changeSummary *parserbase.ChangeSummary, explainCalculator getAffectedRowsFromExplain) (int64, string) {
+func calculateAffectedRows(ctx context.Context, changeSummary *parser.ChangeSummary, explainCalculator getAffectedRowsFromExplain) (int64, string) {
 	shapes := groupStatementsByShape(changeSummary.DMLStatements)
 	sampled := 0
 	var failures []error

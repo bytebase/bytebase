@@ -1,4 +1,4 @@
-package base
+package parser
 
 import (
 	"regexp"

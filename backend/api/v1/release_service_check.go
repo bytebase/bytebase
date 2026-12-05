@@ -25,7 +25,7 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
@@ -599,7 +599,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 
 			// statement is guaranteed to be populated by loadReleaseFileStatements
 			statement := string(file.Statement)
-			if texter, ok := parserbase.Capability[omnianalysis.SDLParseTexter](engine); ok {
+			if texter, ok := parser.Capability[omnianalysis.SDLParseTexter](engine); ok {
 				statement = texter.SDLParseText(statement)
 			}
 

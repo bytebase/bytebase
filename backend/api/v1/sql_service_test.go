@@ -21,7 +21,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
@@ -468,7 +468,7 @@ func TestExplainGateOnlyPlansOnDatabricks(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			explainer, ok := parserbase.Capability[omnianalysis.Explainer](storepb.Engine_DATABRICKS)
+			explainer, ok := parser.Capability[omnianalysis.Explainer](storepb.Engine_DATABRICKS)
 			require.True(t, ok)
 			planned, err := explainer.Explain(tc.statement, omnianalysis.ExplainFormatDefault)
 			require.NoError(t, err)
@@ -520,7 +520,7 @@ func TestExplainGateNeverAnalyzes(t *testing.T) {
 	for _, engine := range explainPrefixEngines {
 		t.Run(engine.String(), func(t *testing.T) {
 			t.Parallel()
-			explainer, ok := parserbase.Capability[omnianalysis.Explainer](engine)
+			explainer, ok := parser.Capability[omnianalysis.Explainer](engine)
 			require.True(t, ok)
 			planned, err := explainer.Explain("EXPLAIN ANALYZE DELETE FROM t", omnianalysis.ExplainFormatDefault)
 			if err != nil {

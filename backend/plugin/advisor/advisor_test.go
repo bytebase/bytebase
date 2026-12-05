@@ -21,7 +21,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -397,7 +397,7 @@ func TestTemplateAdvisorRegistrations(t *testing.T) {
 			ruleType, ok := storepb.SQLReviewRule_Type_value[strings.TrimPrefix(r.Type, "storepb.SQLReviewRule_")]
 			require.True(t, ok, "%s: unknown rule type %s", file, r.Type)
 			engine := storepb.Engine(storepb.Engine_value[r.Engine])
-			reviewer, _ := base.Capability[v1review.Reviewer](engine)
+			reviewer, _ := parser.Capability[v1review.Reviewer](engine)
 			require.True(t, hasRule(reviewer, engine, storepb.SQLReviewRule_Type(ruleType)), "%s: %s has no rule %s", file, r.Engine, r.Type)
 		}
 	}
@@ -472,7 +472,7 @@ func TestBuiltinRules(t *testing.T) {
 		require.ElementsMatch(t, offered[engine], got[1:], engine)
 
 		// Review is offered for exactly the engines with rules, and a plan check skips it without the second list.
-		_, reviewed := base.Capability[v1review.Reviewer](engine)
+		_, reviewed := parser.Capability[v1review.Reviewer](engine)
 		require.Equal(t, reviewed, engines.Supports(engine, engines.SQLReview), engine)
 		require.True(t, !reviewed || engines.Supports(engine, engines.StatementAdvise), engine)
 	}

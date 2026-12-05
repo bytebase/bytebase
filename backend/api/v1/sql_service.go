@@ -33,7 +33,7 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/plugin/sharepoint"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
@@ -461,7 +461,7 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 		} else if errors.As(queryErr, &pe) {
 			results[len(results)-1].DetailedError = &v1pb.QueryResult_SyntaxError_{
 				SyntaxError: &v1pb.QueryResult_SyntaxError{
-					StartPosition: convertToPosition(parserbase.StorePosition(pe.Position)),
+					StartPosition: convertToPosition(parser.StorePosition(pe.Position)),
 				},
 			}
 		}
@@ -600,7 +600,7 @@ func backupSourceColumn(engine storepb.Engine, column omnianalysis.ColumnResourc
 // statement of the same request is seen. A failed check refuses.
 // BYT-10239 replaces this with resolution from the executing session's own links.
 func refuseLinkedReadsShadowedByPrivateLinks(ctx context.Context, driver db.Driver, instance *store.InstanceMessage, queryContext db.QueryContext, spans []*omnianalysis.ResolvedSpan) error {
-	if _, ok := parserbase.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); !ok || queryContext.DataSourceType == storepb.DataSourceType_ADMIN {
+	if _, ok := parser.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); !ok || queryContext.DataSourceType == storepb.DataSourceType_ADMIN {
 		return nil
 	}
 	linked := linkedColumns(spans)
@@ -916,7 +916,7 @@ func buildQuerySpans(
 	statements []omnianalysis.QuerySpanStatement,
 	schema string,
 ) ([]*omnianalysis.ResolvedSpan, error) {
-	spans, err := parserbase.GetQuerySpan(ctx, instance.Metadata.GetEngine(), omnianalysis.QuerySpanRequest{
+	spans, err := parser.GetQuerySpan(ctx, instance.Metadata.GetEngine(), omnianalysis.QuerySpanRequest{
 		Instance:                   instance.ResourceID,
 		DefaultDatabase:            database.DatabaseName,
 		DefaultSchema:              schema,
@@ -1017,7 +1017,7 @@ func queryRetryStopOnError(
 	optionalAccessCheck accessCheckFunc,
 	schemaSyncer *schemasync.Syncer,
 ) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {
-	statements, err := parserbase.SplitMultiSQL(instance.Metadata.GetEngine(), statement)
+	statements, err := parser.SplitMultiSQL(instance.Metadata.GetEngine(), statement)
 	if err != nil {
 		// Engines without splitter support (e.g. Redis) and statements that fail to
 		// split (e.g. MongoDB parse errors) fall back to treating the entire
@@ -1029,7 +1029,7 @@ func queryRetryStopOnError(
 	// A script-scoped engine's statements share state, as a SQL Server variable lives as long
 	// as its batch ("DECLARE @meta int = 1; SELECT @meta"), so the script is split for its
 	// spans and executed whole.
-	if err != nil || parserbase.Execution(instance.Metadata.GetEngine()).ScriptScoped {
+	if err != nil || parser.Execution(instance.Metadata.GetEngine()).ScriptScoped {
 		results, spans, duration, err := queryRetry(ctx, stores, user, instance, database, driver, statements, statement, queryContext, licenseService, optionalAccessCheck, schemaSyncer, len(statements) > 1)
 		if len(results) == 0 {
 			results = resultForTimeout(statement, err)
@@ -1562,7 +1562,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 			// Elasticsearch profiles a search, reads what the statement reads,
 			// so it needs that permission too, as EXPLAIN ANALYZE does.
 			explainRuns := span.ExplainAnalyze ||
-				(isExplain && parserbase.Execution(instance.Metadata.GetEngine()).ExplainRuns)
+				(isExplain && parser.Execution(instance.Metadata.GetEngine()).ExplainRuns)
 			if !explainRuns {
 				continue
 			}
@@ -1626,7 +1626,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// Before the JIT-grant skip below: an unresolved link can carry a local
 		// database name (ALLOWED_S.T@REMOTE2), which a grant on that database would otherwise
 		// authorize. A SQL Server linked-server reference keeps its pre-existing path (BYT-10235).
-		if _, ok := parserbase.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); ok {
+		if _, ok := parser.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); ok {
 			if qe := remoteColumnRefusal(ctx, linkReads(span), instance.ResourceID, perm); qe != nil {
 				return qe
 			}
@@ -1948,7 +1948,7 @@ func (s *SQLService) resolveWriteTargets(
 ) ([]writeTargetResource, error) {
 	engine := instance.Metadata.GetEngine()
 
-	stmts, err := parserbase.ParseStatements(engine, statement)
+	stmts, err := parser.ParseStatements(engine, statement)
 	if err != nil {
 		//nolint:nilerr // unparseable here → fall back to database-level check (already parsed once for the span)
 		return nil, nil
@@ -1968,7 +1968,7 @@ func (s *SQLService) resolveWriteTargets(
 	}
 
 	targetSchema := schemaForWriteTargetResolution(engine, database.DatabaseName, requestSchema, dbMeta)
-	changeSummary, err := parserbase.ExtractChangedResources(
+	changeSummary, err := parser.ExtractChangedResources(
 		engine, database.DatabaseName, targetSchema, dbMeta, stmts, statement,
 	)
 	if err != nil {
@@ -1980,7 +1980,7 @@ func (s *SQLService) resolveWriteTargets(
 
 // writeTargetsFromChangeSummary returns the write targets changeSummary records. It returns
 // nil when there are none.
-func writeTargetsFromChangeSummary(changeSummary *parserbase.ChangeSummary) []writeTargetResource {
+func writeTargetsFromChangeSummary(changeSummary *parser.ChangeSummary) []writeTargetResource {
 	if changeSummary == nil || changeSummary.ChangedResources == nil {
 		return nil
 	}
@@ -2034,7 +2034,7 @@ const unresolvedSchemaSentinel = "\x00bb_unresolved_schema\x00"
 // a guessed default, such as the synced search_path a pg-family extractor would fill in,
 // could wrongly match a schema-scoped grant. SUP-222 / BYT-9698.
 func schemaForWriteTargetResolution(engine storepb.Engine, databaseName, requestSchema string, dbMeta *model.DatabaseMetadata) string {
-	resolver, ok := parserbase.Capability[omnianalysis.SessionSchemaResolver](engine)
+	resolver, ok := parser.Capability[omnianalysis.SessionSchemaResolver](engine)
 	if !ok || (requestSchema != "" && dbMeta.GetSchemaMetadata(requestSchema) == nil) {
 		return unresolvedSchemaSentinel
 	}
@@ -2153,7 +2153,7 @@ func validateExplainFormat(engine storepb.Engine, format v1pb.QueryOption_Explai
 // not execute the statement, and so has nothing registered to validate here.
 func validateExplainStatements(instance *store.InstanceMessage, statement string, format v1pb.QueryOption_ExplainFormat) error {
 	engine := instance.Metadata.GetEngine()
-	explainer, ok := parserbase.Capability[omnianalysis.Explainer](engine)
+	explainer, ok := parser.Capability[omnianalysis.Explainer](engine)
 	if !ok {
 		return nil
 	}
@@ -2172,7 +2172,7 @@ func validateExplainStatements(instance *store.InstanceMessage, statement string
 }
 
 func validateQueryRequest(instance *store.InstanceMessage, statement string) error {
-	ok, _, err := parserbase.ValidateSQLForEditor(instance.Metadata.GetEngine(), statement)
+	ok, _, err := parser.ValidateSQLForEditor(instance.Metadata.GetEngine(), statement)
 	if err != nil {
 		if syntaxErr, ok := err.(*omnianalysis.SyntaxError); ok {
 			err := connect.NewError(connect.CodeInvalidArgument, syntaxErr)
@@ -2183,7 +2183,7 @@ func validateQueryRequest(instance *store.InstanceMessage, statement string) err
 				Status:  v1pb.Advice_ERROR,
 				Report: &v1pb.PlanCheckRun_Result_SqlReviewReport_{
 					SqlReviewReport: &v1pb.PlanCheckRun_Result_SqlReviewReport{
-						StartPosition: convertToPosition(parserbase.StorePosition(syntaxErr.Position)),
+						StartPosition: convertToPosition(parser.StorePosition(syntaxErr.Position)),
 					},
 				},
 			}); detailErr == nil {
@@ -2306,7 +2306,7 @@ func routeDataSource(instance *store.InstanceMessage, allowAdminDataSource bool,
 }
 
 func requiresAdminDataSource(ctx context.Context, engine storepb.Engine, statement string) bool {
-	readOnly, _, err := parserbase.ValidateSQLForEditor(engine, statement)
+	readOnly, _, err := parser.ValidateSQLForEditor(engine, statement)
 	if err != nil {
 		return false
 	}

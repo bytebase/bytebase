@@ -10,7 +10,7 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -152,10 +152,10 @@ func TestReturnsPlan(t *testing.T) {
 				},
 				ListDatabaseNames: func(context.Context) ([]string, error) { return []string{"db"}, nil },
 			}}
-			statements, err := parserbase.SplitMultiSQL(tc.engine, tc.statement)
+			statements, err := parser.SplitMultiSQL(tc.engine, tc.statement)
 			require.NoError(t, err)
 			gCtx.DefaultDatabase, gCtx.DefaultSchema = "db", "public"
-			spans, err := parserbase.GetQuerySpan(context.Background(), tc.engine, gCtx, statements)
+			spans, err := parser.GetQuerySpan(context.Background(), tc.engine, gCtx, statements)
 			require.NoError(t, err)
 			require.Len(t, spans, 1)
 			require.Equal(t, tc.want, returnsPlan(spans[0]))

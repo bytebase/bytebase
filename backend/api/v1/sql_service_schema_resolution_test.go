@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
@@ -63,10 +63,10 @@ func TestUnresolvedSchemaSentinelIsImpossible(t *testing.T) {
 // target a MariaDB-only statement resolves to.
 func TestWriteTargetsFromChangeSummaryReadsMariaDBOnlyStatements(t *testing.T) {
 	t.Parallel()
-	extract := func(statement string) *parserbase.ChangeSummary {
-		stmts, err := parserbase.ParseStatements(storepb.Engine_MARIADB, statement)
+	extract := func(statement string) *parser.ChangeSummary {
+		stmts, err := parser.ParseStatements(storepb.Engine_MARIADB, statement)
 		require.NoError(t, err)
-		changeSummary, err := parserbase.ExtractChangedResources(storepb.Engine_MARIADB, "db", "", nil /* dbMetadata */, stmts, statement)
+		changeSummary, err := parser.ExtractChangedResources(storepb.Engine_MARIADB, "db", "", nil /* dbMetadata */, stmts, statement)
 		require.NoError(t, err)
 		return changeSummary
 	}
@@ -93,9 +93,9 @@ func TestMSSQLDMLWriteTargetGrantConditions(t *testing.T) {
 	instance := &store.InstanceMessage{ResourceID: "i"}
 
 	targets := func(statement string) []writeTargetResource {
-		stmts, err := parserbase.ParseStatements(storepb.Engine_MSSQL, statement)
+		stmts, err := parser.ParseStatements(storepb.Engine_MSSQL, statement)
 		require.NoError(t, err, statement)
-		changeSummary, err := parserbase.ExtractChangedResources(storepb.Engine_MSSQL, "db",
+		changeSummary, err := parser.ExtractChangedResources(storepb.Engine_MSSQL, "db",
 			schemaForWriteTargetResolution(storepb.Engine_MSSQL, "db", "", dbMeta), dbMeta, stmts, statement)
 		require.NoError(t, err, statement)
 		return writeTargetsFromChangeSummary(changeSummary)

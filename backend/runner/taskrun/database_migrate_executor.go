@@ -26,7 +26,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
@@ -259,7 +259,7 @@ func (exec *DatabaseMigrateExecutor) runStandardMigration(ctx context.Context, d
 			})
 
 			// Check if we should skip backup or not.
-			if generator, ok := parserbase.Capability[omnianalysis.BackupGenerator](database.Engine); ok {
+			if generator, ok := parser.Capability[omnianalysis.BackupGenerator](database.Engine); ok {
 				var backupErr error
 				priorBackupDetail, backupErr = exec.backupData(ctx, driverCtx, generator, sheet.Statement, task.Payload, task, instance, database)
 				if backupErr != nil {
@@ -352,7 +352,7 @@ func executeGhostMigration(ctx context.Context, driverCtx context.Context, task 
 	)
 
 	// Remove all Bytebase directives from statement before passing to gh-ost.
-	cleanedStatement := parserbase.CleanDirectives(sheet.Statement)
+	cleanedStatement := parser.CleanDirectives(sheet.Statement)
 	statement := strings.TrimSpace(cleanedStatement)
 	statement = strings.TrimRight(statement, ";")
 
@@ -785,7 +785,7 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		if _, err := driver.Execute(driverCtx, statement.Statement, db.ExecuteOptions{}); err != nil {
 			return nil, errors.Wrapf(err, "failed to execute backup statement %q", statement.Statement)
 		}
-		if commenter, ok := parserbase.Capability[omnianalysis.BackupCommenter](database.Engine); ok {
+		if commenter, ok := parser.Capability[omnianalysis.BackupCommenter](database.Engine); ok {
 			commentStatement, err := commenter.BackupComment(omnianalysis.BackupCommentRequest{
 				BackupDatabase: backupDatabaseName,
 				BackupTable:    statement.BackupTable,
@@ -831,7 +831,7 @@ func backupPosition(p omnianalysis.Position) *storepb.Position {
 	if p == (omnianalysis.Position{}) {
 		return nil
 	}
-	return parserbase.StorePosition(p)
+	return parser.StorePosition(p)
 }
 
 func diff(ctx context.Context, s *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, sheetContent string) (string, error) {
@@ -908,11 +908,11 @@ func isAllDML(engine storepb.Engine, statement string) bool {
 }
 
 func isAllDMLImpl(engine storepb.Engine, statement string) bool {
-	stmts, err := parserbase.ParseStatements(engine, statement)
+	stmts, err := parser.ParseStatements(engine, statement)
 	if err != nil {
 		return false
 	}
-	types, err := parserbase.GetStatementTypes(engine, stmts)
+	types, err := parser.GetStatementTypes(engine, stmts)
 	if err != nil || len(types) == 0 {
 		return false
 	}

@@ -28,7 +28,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -661,7 +661,7 @@ func (s *Syncer) SyncDatabaseSchema(ctx context.Context, database *store.Databas
 
 func (s *Syncer) databaseBackupAvailable(ctx context.Context, instance *store.InstanceMessage, dbMetadata *metadatapb.DatabaseSchemaMetadata) bool {
 	engine := instance.Metadata.GetEngine()
-	if _, ok := parserbase.Capability[omnianalysis.BackupGenerator](engine); !ok {
+	if _, ok := parser.Capability[omnianalysis.BackupGenerator](engine); !ok {
 		return false
 	}
 	dbName := engines.BackupDatabaseName(engine)

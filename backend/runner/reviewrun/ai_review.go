@@ -24,7 +24,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/aireview"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -437,7 +437,7 @@ func schemaObjectCount(s *metadatapb.SchemaMetadata) int {
 // to run there. A policy that switches the standard review off turns none on.
 func aiReviewStandardRules(policy *storepb.ReviewRulePolicy, engine storepb.Engine, runs bool) []aireview.StandardRule {
 	rules := make([]aireview.StandardRule, 0, len(policy.GetRules()))
-	reviewer, ok := base.Capability[review.Reviewer](engine)
+	reviewer, ok := parser.Capability[review.Reviewer](engine)
 	for _, rule := range policy.GetRules() {
 		rules = append(rules, aireview.StandardRule{
 			Type:     rule,
@@ -961,7 +961,7 @@ func aiReviewCommentParts(comment string) (rule, fix string) {
 // the bodies only with a review, and a review with no rules splits and parses
 // and nothing more.
 func statementBodies(ctx context.Context, engine storepb.Engine, sql string) ([]review.Range, bool) {
-	reviewer, ok := base.Capability[review.Reviewer](engine)
+	reviewer, ok := parser.Capability[review.Reviewer](engine)
 	if !ok {
 		return nil, false
 	}
@@ -1132,7 +1132,7 @@ func statementBlocks(engine storepb.Engine, statement string) ([]aireview.LineRa
 	if engine == storepb.Engine_ENGINE_UNSPECIFIED {
 		return whole, false
 	}
-	statements, err := base.SplitMultiSQL(engine, statement)
+	statements, err := parser.SplitMultiSQL(engine, statement)
 	if err != nil {
 		return whole, false
 	}

@@ -22,7 +22,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -223,8 +223,8 @@ func NewMigrationContext(ctx context.Context, taskID int64, database *store.Data
 	if migrationContext.AlterStatement == "" {
 		return nil, nil, errors.Errorf("alterStatement must be provided and must not be empty")
 	}
-	parser := ghostsql.NewParserFromAlterStatement(migrationContext.AlterStatement)
-	migrationContext.AlterStatementOptions = parser.GetAlterStatementOptions()
+	alter := ghostsql.NewParserFromAlterStatement(migrationContext.AlterStatement)
+	migrationContext.AlterStatementOptions = alter.GetAlterStatementOptions()
 
 	// Check for environment variable to limit auth retries
 	if maxAuthRetries := os.Getenv("GHOST_MAX_AUTH_RETRIES"); maxAuthRetries != "" {
@@ -374,18 +374,18 @@ func GetTableNameFromStatement(statement string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	parser := ghostsql.NewParserFromAlterStatement(statement)
-	if !parser.HasExplicitTable() {
+	alter := ghostsql.NewParserFromAlterStatement(statement)
+	if !alter.HasExplicitTable() {
 		return "", errors.Errorf("failed to parse table name from statement, statement: %v", statement)
 	}
-	return parser.GetExplicitTable(), nil
+	return alter.GetExplicitTable(), nil
 }
 
 // singleLineStatement returns statement on one line, as gh-ost's parser reads
 // the table name with single-line regular expressions. A quoted value holding a
 // line break cannot be put on one line, so it is refused.
 func singleLineStatement(statement string) (string, error) {
-	liner, ok := base.Capability[omnianalysis.SingleLiner](storepb.Engine_MYSQL)
+	liner, ok := parser.Capability[omnianalysis.SingleLiner](storepb.Engine_MYSQL)
 	if !ok {
 		return "", errors.New("MySQL statements cannot be written on one line")
 	}

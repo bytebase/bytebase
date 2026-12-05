@@ -10,7 +10,7 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 // SQLToWriter streams SQL INSERT statements directly to the writer.
@@ -66,7 +66,7 @@ func SQLStatementPrefix(engine storepb.Engine, database string, resourceList []o
 }
 
 func literalWriter(engine storepb.Engine) (omnianalysis.LiteralWriter, error) {
-	if writer, ok := base.Capability[omnianalysis.LiteralWriter](engine); ok {
+	if writer, ok := parser.Capability[omnianalysis.LiteralWriter](engine); ok {
 		return writer, nil
 	}
 	return nil, errors.Errorf("unsupported engine %v for exporting as SQL", engine)

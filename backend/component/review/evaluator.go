@@ -21,7 +21,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
@@ -1144,14 +1144,14 @@ func statementTypesFromParser(engine storepb.Engine, statement string) []storepb
 	if statement == "" || len(statement) > common.MaxSheetCheckSize {
 		return nil
 	}
-	stmts, err := parserbase.ParseStatements(engine, statement)
+	stmts, err := parser.ParseStatements(engine, statement)
 	if err != nil {
 		return nil
 	}
 	if len(stmts) == 0 {
 		return nil
 	}
-	statementTypes, err := parserbase.GetStatementTypes(engine, stmts)
+	statementTypes, err := parser.GetStatementTypes(engine, stmts)
 	if err != nil {
 		return nil
 	}

@@ -16,7 +16,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -31,7 +31,7 @@ func newDocumentMasking(
 	spans []*omnianalysis.ResolvedSpan,
 	container string,
 ) (document.Masking, error) {
-	masker, ok := parserbase.Capability[omnianalysis.DocumentMasker](engine)
+	masker, ok := parser.Capability[omnianalysis.DocumentMasker](engine)
 	if !ok {
 		return nil, nil
 	}
