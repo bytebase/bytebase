@@ -30,8 +30,10 @@ or adding a case here, look for it there.
 
 Do not call `driver.SyncDBSchema` here, and never use a live server's answer as
 the expected value: whether our output matches what an engine stores is engine
-conformance, and it belongs in omni. No test in this package starts a
-container.
+conformance, and it belongs in omni. No schema test starts a database
+container. The query catalog's tests (`catalog_test.go`) read Bytebase's own
+metadata through `testcontainer.NewMetadataDB`, the shared metadata fixture;
+nothing here starts a target engine.
 
 A metadata-to-DDL test takes metadata as its input, not a schema text. Deriving
 it by parsing caps the test at whatever the parser extracts, so any generator
