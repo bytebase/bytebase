@@ -600,7 +600,7 @@ func backupSourceColumn(engine storepb.Engine, column omnianalysis.ColumnResourc
 // statement of the same request is seen. A failed check refuses.
 // BYT-10239 replaces this with resolution from the executing session's own links.
 func refuseLinkedReadsShadowedByPrivateLinks(ctx context.Context, driver db.Driver, instance *store.InstanceMessage, queryContext db.QueryContext, spans []*omnianalysis.ResolvedSpan) error {
-	if instance.Metadata.GetEngine() != storepb.Engine_ORACLE || queryContext.DataSourceType == storepb.DataSourceType_ADMIN {
+	if _, ok := parserbase.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); !ok || queryContext.DataSourceType == storepb.DataSourceType_ADMIN {
 		return nil
 	}
 	linked := linkedColumns(spans)
@@ -1026,9 +1026,10 @@ func queryRetryStopOnError(
 		// queryRetry returns nil spans (old behavior).
 		statements = []omnianalysis.QuerySpanStatement{{Text: statement}}
 	}
-	// A SQL Server variable lives as long as its batch ("DECLARE @meta int = 1; SELECT @meta"),
-	// so the script is split for its spans and executed whole.
-	if err != nil || instance.Metadata.GetEngine() == storepb.Engine_MSSQL {
+	// A script-scoped engine's statements share state, as a SQL Server variable lives as long
+	// as its batch ("DECLARE @meta int = 1; SELECT @meta"), so the script is split for its
+	// spans and executed whole.
+	if err != nil || parserbase.Execution(instance.Metadata.GetEngine()).ScriptScoped {
 		results, spans, duration, err := queryRetry(ctx, stores, user, instance, database, driver, statements, statement, queryContext, licenseService, optionalAccessCheck, schemaSyncer, len(statements) > 1)
 		if len(results) == 0 {
 			results = resultForTimeout(statement, err)
@@ -1557,11 +1558,11 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 			if err := s.checkExplainAccess(ctx, user, instance, database, span, workspacePolicy.Policy, projectPolicy.Policy); err != nil {
 				return err
 			}
-			// Elasticsearch states a plan only for a search it ran: an explain
-			// request there profiles the search, so it reads what the search
-			// reads and needs that permission too, as EXPLAIN ANALYZE does.
+			// An engine that plans a statement only by running it, as
+			// Elasticsearch profiles a search, reads what the statement reads,
+			// so it needs that permission too, as EXPLAIN ANALYZE does.
 			explainRuns := span.ExplainAnalyze ||
-				(isExplain && instance.Metadata.GetEngine() == storepb.Engine_ELASTICSEARCH)
+				(isExplain && parserbase.Execution(instance.Metadata.GetEngine()).ExplainRuns)
 			if !explainRuns {
 				continue
 			}
@@ -1625,7 +1626,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// Before the JIT-grant skip below: an unresolved link can carry a local
 		// database name (ALLOWED_S.T@REMOTE2), which a grant on that database would otherwise
 		// authorize. A SQL Server linked-server reference keeps its pre-existing path (BYT-10235).
-		if instance.Metadata.GetEngine() == storepb.Engine_ORACLE {
+		if _, ok := parserbase.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); ok {
 			if qe := remoteColumnRefusal(ctx, linkReads(span), instance.ResourceID, perm); qe != nil {
 				return qe
 			}
@@ -2029,32 +2030,18 @@ func writeTargetsFromChangeSummary(changeSummary *parserbase.ChangeSummary) []wr
 const unresolvedSchemaSentinel = "\x00bb_unresolved_schema\x00"
 
 // schemaForWriteTargetResolution returns the schema an UNqualified write goes to, or the
-// sentinel when that can't be known before execution, so the schema_name attribute is omitted
-// and schema-scoped grants fail closed. Qualified targets keep their qualifier.
+// sentinel when the engine cannot say before execution or the request schema is not synced:
+// a guessed default, such as the synced search_path a pg-family extractor would fill in,
+// could wrongly match a schema-scoped grant. SUP-222 / BYT-9698.
 func schemaForWriteTargetResolution(engine storepb.Engine, databaseName, requestSchema string, dbMeta *model.DatabaseMetadata) string {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		// Execution uses QueryRequest.schema first when set; otherwise the connection
-		// user's default ($user, public) is not knowable here.
-		if requestSchema != "" && dbMeta.GetSchemaMetadata(requestSchema) != nil {
-			return requestSchema
-		}
-		return unresolvedSchemaSentinel
-	case storepb.Engine_ORACLE:
-		// The driver pins CURRENT_SCHEMA to the connection database when it opens, and the SQL
-		// Editor opens one per request. A mid-batch ALTER SESSION is covered by the
-		// multi-statement fallback. A driver that stops pinning it must get the sentinel.
-		return databaseName
-	case storepb.Engine_MYSQL, storepb.Engine_TIDB:
-		// No schema layer; the extractor emits an empty schema and resource.schema_name is omitted.
-		return ""
-	default:
-		// A SQL Server login's default_schema is not in synced metadata, and any other engine
-		// without an execution-verified mapping must not resolve against a guessed default: a
-		// pg-family extractor would fill in the metadata search_path, which a schema-scoped
-		// grant would then wrongly match. SUP-222 / BYT-9698.
+	resolver, ok := parserbase.Capability[omnianalysis.SessionSchemaResolver](engine)
+	if !ok || (requestSchema != "" && dbMeta.GetSchemaMetadata(requestSchema) == nil) {
 		return unresolvedSchemaSentinel
 	}
+	if schema, ok := resolver.SessionSchema(databaseName, requestSchema); ok {
+		return schema
+	}
+	return unresolvedSchemaSentinel
 }
 
 // sanitizeResults sanitizes the strings in the results by replacing all the invalid UTF-8 characters with its hexadecimal representation.

@@ -38,6 +38,13 @@ func init() {
 	}
 }
 
+// Capability returns engine's omni driver engine as T, the contract interface
+// of a capability.
+func Capability[T any](engine storepb.Engine) (T, bool) {
+	c, ok := specs[engine].engine.(T)
+	return c, ok
+}
+
 // spec is what one engine's driver does beyond the shared adapter.
 type spec struct {
 	// engine is the engine's omni driver, which init looks up.

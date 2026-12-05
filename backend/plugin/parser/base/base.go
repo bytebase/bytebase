@@ -150,6 +150,14 @@ func HasQueryValidator(engine storepb.Engine) bool {
 	return has[omnianalysis.QueryValidator](engine)
 }
 
+// Execution returns how engine runs what a caller sends it.
+func Execution(engine storepb.Engine) omnianalysis.Execution {
+	if describer, ok := Capability[omnianalysis.ExecutionDescriber](engine); ok {
+		return describer.Execution()
+	}
+	return omnianalysis.Execution{}
+}
+
 // ChangeSummary is what a script changes.
 type ChangeSummary struct {
 	omnianalysis.Changes
