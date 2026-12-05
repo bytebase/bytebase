@@ -200,16 +200,14 @@ func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.P
 }
 
 // backupDatabaseExists reports whether the engine's backup location is in
-// place, as the schema syncer decides it: PostgreSQL keeps the archive as a
-// schema inside the database, the other engines with prior backup as a
-// database on the instance.
+// place, as the schema syncer decides it.
 func (e *RuleExecutor) backupDatabaseExists(ctx context.Context, instance *store.InstanceMessage, schema *metadatapb.DatabaseSchemaMetadata) (bool, error) {
 	engine := instance.Metadata.GetEngine()
 	if _, ok := parserbase.Capability[omnianalysis.BackupGenerator](engine); !ok {
 		return false, nil
 	}
 	name := engines.BackupDatabaseName(engine)
-	if engine == storepb.Engine_POSTGRES {
+	if location, _ := engines.PriorBackup(engine); location == engines.BackupInSchema {
 		for _, s := range schema.GetSchemas() {
 			if s.GetName() == name {
 				return true, nil

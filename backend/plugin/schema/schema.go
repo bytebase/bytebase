@@ -21,12 +21,12 @@ func notSupportedError(engine storepb.Engine, feature string) error {
 }
 
 // backupSchemas are the schemas holding Bytebase's backups, which SDL and
-// migrations leave out. Only PostgreSQL backs up into a schema.
+// migrations leave out.
 func backupSchemas(engine storepb.Engine) []string {
-	if engine != storepb.Engine_POSTGRES {
-		return nil
+	if location, schema := engines.PriorBackup(engine); location == engines.BackupInSchema {
+		return []string{schema}
 	}
-	return []string{engines.BackupDatabaseName(engine)}
+	return nil
 }
 
 func definition[D, O any](engine storepb.Engine, render func(D, string, O) (string, error), schemaName string, object O) (string, error) {

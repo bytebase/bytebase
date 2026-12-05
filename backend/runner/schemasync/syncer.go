@@ -665,7 +665,7 @@ func (s *Syncer) databaseBackupAvailable(ctx context.Context, instance *store.In
 		return false
 	}
 	dbName := engines.BackupDatabaseName(engine)
-	if engine == storepb.Engine_POSTGRES {
+	if location, _ := engines.PriorBackup(engine); location == engines.BackupInSchema {
 		for _, schema := range dbMetadata.GetSchemas() {
 			if schema.GetName() == dbName {
 				return true

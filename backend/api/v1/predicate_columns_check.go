@@ -9,6 +9,7 @@ import (
 	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -18,7 +19,7 @@ import (
 // evaluates conditions on unmasked values, so the rows it returns, their
 // count, and the time it takes would reveal them.
 func sensitivePredicateRefusal(ctx context.Context, stores *store.Store, spans []*omnianalysis.ResolvedSpan, instance *store.InstanceMessage, user *store.UserMessage) (string, error) {
-	if !isPredicateColumnsCheckEnabled(instance.Metadata.GetEngine()) {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.PredicateColumnsCheck) {
 		return "", nil
 	}
 	sensitiveColumns, err := NewQueryResultMasker(stores).ExtractSensitivePredicateColumns(ctx, spans, instance, user)
@@ -85,7 +86,7 @@ func (s *QueryResultMasker) getSensitiveColumnsForPredicate(
 	data *maskingDataProvider,
 	currentPrincipal *store.UserMessage,
 ) ([]omnianalysis.ColumnResource, error) {
-	if instance != nil && !isPredicateColumnsCheckEnabled(instance.Metadata.GetEngine()) {
+	if instance != nil && !engines.Supports(instance.Metadata.GetEngine(), engines.PredicateColumnsCheck) {
 		return nil, nil
 	}
 
@@ -127,13 +128,4 @@ func (m *maskingLevelEvaluator) isSensitiveColumn(database *store.DatabaseMessag
 		return false, errors.Wrapf(err, "failed to evaluate semantic type of column")
 	}
 	return evaluation != nil && evaluation.SemanticTypeID != "", nil
-}
-
-func isPredicateColumnsCheckEnabled(engine storepb.Engine) bool {
-	switch engine {
-	case storepb.Engine_MSSQL, storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_MARIADB:
-		return true
-	default:
-		return false
-	}
 }

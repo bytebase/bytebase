@@ -230,10 +230,9 @@ func (r *review) check(ctx context.Context, rule *storepb.SQLReviewRule) (advice
 		SessionUser:         r.SessionUser,
 	}
 	if priorBackup {
-		// A PostgreSQL backup goes to a schema of the reviewed database.
 		database := engines.BackupDatabaseName(r.DBType)
 		var exists bool
-		if r.DBType == storepb.Engine_POSTGRES {
+		if location, _ := engines.PriorBackup(r.DBType); location == engines.BackupInSchema {
 			exists = r.OriginalMetadata.GetSchemaMetadata(database) != nil
 		} else {
 			exists = r.databaseExists(ctx, database)

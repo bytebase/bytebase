@@ -858,9 +858,7 @@ func (s *DatabaseService) DiffMetadata(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", instanceID))
 	}
 	engine := instance.Metadata.GetEngine()
-	switch engine {
-	case storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_TIDB, storepb.Engine_ORACLE, storepb.Engine_MSSQL:
-	default:
+	if !engines.Supports(engine, engines.DiffMetadata) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported engine: %v", engine))
 	}
 

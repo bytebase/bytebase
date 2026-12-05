@@ -514,19 +514,13 @@ func getEffectiveQueryDataPolicy(
 type accessCheckFunc func(context.Context, *store.InstanceMessage, *store.DatabaseMessage, *store.UserMessage, []*omnianalysis.ResolvedSpan, bool /* isExplain */, []omnianalysis.QuerySpanStatement, string /* requestSchema */, bool /* multiStatement */) error
 
 func getSchemaMetadata(engine storepb.Engine, dbMetadata *model.DatabaseMetadata) *model.SchemaMetadata {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		return dbMetadata.GetSchemaMetadata(engines.BackupDatabaseName(storepb.Engine_POSTGRES))
-	case storepb.Engine_MSSQL:
-		return dbMetadata.GetSchemaMetadata("dbo")
-	default:
-		return dbMetadata.GetSchemaMetadata("")
-	}
+	_, schema := engines.PriorBackup(engine)
+	return dbMetadata.GetSchemaMetadata(schema)
 }
 
 func replaceBackupTableWithSource(ctx context.Context, stores *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, spans []*omnianalysis.ResolvedSpan) error {
-	// PostgreSQL keeps backup tables in a schema of the same database.
-	if engine := instance.Metadata.GetEngine(); engine != storepb.Engine_POSTGRES && database.DatabaseName != engines.BackupDatabaseName(engine) {
+	engine := instance.Metadata.GetEngine()
+	if location, _ := engines.PriorBackup(engine); location == engines.BackupInDatabase && database.DatabaseName != engines.BackupDatabaseName(engine) {
 		return nil
 	}
 	dbMetadata, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
@@ -537,13 +531,13 @@ func replaceBackupTableWithSource(ctx context.Context, stores *store.Store, inst
 	if err != nil {
 		return err
 	}
-	schema := getSchemaMetadata(instance.Metadata.GetEngine(), dbMetadata)
+	schema := getSchemaMetadata(engine, dbMetadata)
 	if schema == nil {
 		return nil
 	}
 
 	for _, span := range spans {
-		remapBackupTableColumns(instance.Metadata.GetEngine(), span, schema)
+		remapBackupTableColumns(engine, span, schema)
 	}
 	return nil
 }
@@ -581,9 +575,10 @@ func backupSourceColumn(engine storepb.Engine, column omnianalysis.ColumnResourc
 		slog.Debug("failed to extract source table", slog.String("comment", table.GetProto().GetComment()))
 		return column
 	}
-	// A PostgreSQL comment names the schema and the table, another engine's the
-	// database, its schema if it has any, and the table.
-	if engine == storepb.Engine_POSTGRES {
+	// A comment names the source schema and table of a backup in a schema, and
+	// the database, its schema if it has any, and the table of a backup in a
+	// database.
+	if location, _ := engines.PriorBackup(engine); location == engines.BackupInSchema {
 		column.Schema = names[0]
 	} else {
 		column.Database, column.Schema = names[0], ""
@@ -752,16 +747,13 @@ func remoteColumnRefusal(ctx context.Context, columns omnianalysis.ColumnSet, co
 }
 
 func isBackupTable(engine storepb.Engine, column omnianalysis.ColumnResource) bool {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		return column.Schema == engines.BackupDatabaseName(engine)
-	case storepb.Engine_MSSQL:
-		// Prior backups are written to the backup database's dbo schema, the
-		// only schema getSchemaMetadata reads their comments from.
-		return column.Database == engines.BackupDatabaseName(engine) && (column.Schema == "" || strings.EqualFold(column.Schema, "dbo"))
-	default:
-		return column.Database == engines.BackupDatabaseName(engine)
+	location, schema := engines.PriorBackup(engine)
+	if location == engines.BackupInSchema {
+		return column.Schema == schema
 	}
+	// getSchemaMetadata reads backup comments from the backup database's
+	// schema only.
+	return column.Database == engines.BackupDatabaseName(engine) && (schema == "" || column.Schema == "" || strings.EqualFold(column.Schema, schema))
 }
 
 func queryRetry(

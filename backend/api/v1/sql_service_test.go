@@ -768,6 +768,12 @@ func TestRemapBackupTableColumnsMSSQLReadsOnlyDbo(t *testing.T) {
 	require.Equal(t, omnianalysis.ColumnSet{source: true, otherSchema: true}, span.SourceColumns)
 }
 
+func TestIsBackupTableOracleMatchesAnySchema(t *testing.T) {
+	backupDB := engines.BackupDatabaseName(storepb.Engine_ORACLE)
+	require.True(t, isBackupTable(storepb.Engine_ORACLE, omnianalysis.ColumnResource{Database: backupDB, Schema: backupDB, Table: "t", Column: "c"}))
+	require.False(t, isBackupTable(storepb.Engine_ORACLE, omnianalysis.ColumnResource{Database: "APP", Schema: backupDB, Table: "t", Column: "c"}))
+}
+
 func TestResultForTimeoutNamesTheStatementItCutOff(t *testing.T) {
 	t.Parallel()
 	results := resultForTimeout("SELECT * FROM t", &queryTimeoutError{timeout: 30 * time.Second})

@@ -30,6 +30,9 @@ import (
 func init() {
 	for engine, s := range specs {
 		s.engine, _ = omnidrivers.Engine(engines.Kind(engine))
+		if location, schema := engines.PriorBackup(engine); location == engines.BackupInSchema {
+			s.dump = dumpWithout(schema)
+		}
 		specs[engine] = s
 		db.Register(engine, func() db.Driver { return newDriver(s) })
 	}

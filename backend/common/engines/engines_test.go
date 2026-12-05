@@ -1,6 +1,7 @@
 package engines
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -37,5 +38,46 @@ func TestSupportsSDLExport(t *testing.T) {
 	for value := range storepb.Engine_name {
 		engine := storepb.Engine(value)
 		require.Equal(t, supported[engine], Supports(engine, SDLExport), engine)
+	}
+}
+
+func TestSupportsProductEngineLists(t *testing.T) {
+	supported := map[Feature][]storepb.Engine{
+		Ghost:                 {storepb.Engine_MYSQL, storepb.Engine_MARIADB},
+		PredicateColumnsCheck: {storepb.Engine_MSSQL, storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_MARIADB},
+		DiffMetadata:          {storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_TIDB, storepb.Engine_ORACLE, storepb.Engine_MSSQL},
+		NeonVendor:            {storepb.Engine_POSTGRES},
+	}
+	for feature, list := range supported {
+		for value := range storepb.Engine_name {
+			engine := storepb.Engine(value)
+			require.Equal(t, slices.Contains(list, engine), Supports(engine, feature), "%d %v", feature, engine)
+		}
+	}
+}
+
+func TestPriorBackup(t *testing.T) {
+	for value := range storepb.Engine_name {
+		engine := storepb.Engine(value)
+		location, schema := PriorBackup(engine)
+		switch engine {
+		case storepb.Engine_POSTGRES:
+			require.Equal(t, BackupInSchema, location)
+			require.Equal(t, "bbdataarchive", schema)
+		case storepb.Engine_MSSQL:
+			require.Equal(t, BackupInDatabase, location)
+			require.Equal(t, "dbo", schema)
+		default:
+			require.Equal(t, BackupInDatabase, location, engine)
+			require.Empty(t, schema, engine)
+		}
+	}
+}
+
+func TestLegacyHostOf(t *testing.T) {
+	for value := range storepb.Engine_name {
+		engine := storepb.Engine(value)
+		want := map[storepb.Engine]LegacyHost{storepb.Engine_SPANNER: LegacyHostSpannerInstance, storepb.Engine_BIGQUERY: LegacyHostProject}[engine]
+		require.Equal(t, want, LegacyHostOf(engine), engine)
 	}
 }

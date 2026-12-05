@@ -25,6 +25,15 @@ const (
 	// fully masking a masked column read through an expression.
 	QuerySpanPlainField
 	SyntaxCheck
+	// Ghost is gh-ost online migration; the frontend offers the ghost directive
+	// for the same engines.
+	Ghost
+	// PredicateColumnsCheck refuses a query whose WHERE clause reads a masked
+	// column.
+	PredicateColumnsCheck
+	DiffMetadata
+	// NeonVendor offers Neon as the instance's vendor.
+	NeonVendor
 )
 
 type engine struct {
@@ -43,19 +52,19 @@ var engines = map[storepb.Engine]engine{
 	storepb.Engine_DYNAMODB:      {omniengine.DynamoDB, StatementAdvise | SyntaxCheck},
 	storepb.Engine_ELASTICSEARCH: {omniengine.Elasticsearch, QueryNewACL},
 	storepb.Engine_HIVE:          {omniengine.Hive, CreateDatabase},
-	storepb.Engine_MARIADB:       {omniengine.MariaDB, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck},
+	storepb.Engine_MARIADB:       {omniengine.MariaDB, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck | Ghost | PredicateColumnsCheck},
 	storepb.Engine_MONGODB:       {omniengine.MongoDB, QueryNewACL | CreateDatabase},
-	storepb.Engine_MSSQL:         {omniengine.MSSQL, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck},
-	storepb.Engine_MYSQL:         {omniengine.MySQL, SQLReview | SDLExport | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck},
+	storepb.Engine_MSSQL:         {omniengine.MSSQL, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | PredicateColumnsCheck | DiffMetadata},
+	storepb.Engine_MYSQL:         {omniengine.MySQL, SQLReview | SDLExport | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck | Ghost | PredicateColumnsCheck | DiffMetadata},
 	storepb.Engine_OCEANBASE:     {omniengine.OceanBase, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck},
-	storepb.Engine_ORACLE:        {omniengine.Oracle, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | SyntaxCheck},
-	storepb.Engine_POSTGRES:      {omniengine.Postgres, SQLReview | SDLExport | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck},
+	storepb.Engine_ORACLE:        {omniengine.Oracle, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | SyntaxCheck | DiffMetadata},
+	storepb.Engine_POSTGRES:      {omniengine.Postgres, SQLReview | SDLExport | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | PredicateColumnsCheck | DiffMetadata | NeonVendor},
 	storepb.Engine_REDIS:         {omniengine.Redis, 0},
 	storepb.Engine_REDSHIFT:      {omniengine.Redshift, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck},
 	storepb.Engine_SNOWFLAKE:     {omniengine.Snowflake, SQLReview | QueryNewACL | Masking | StatementAdvise | CreateDatabase | SyntaxCheck},
 	storepb.Engine_SPANNER:       {omniengine.Spanner, QueryNewACL | Masking},
 	storepb.Engine_STARROCKS:     {omniengine.StarRocks, CreateDatabase},
-	storepb.Engine_TIDB:          {omniengine.TiDB, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck},
+	storepb.Engine_TIDB:          {omniengine.TiDB, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | DiffMetadata},
 	storepb.Engine_TRINO:         {omniengine.Trino, Masking},
 }
 
@@ -78,4 +87,53 @@ func BackupDatabaseName(e storepb.Engine) string {
 		return "BBDATAARCHIVE"
 	}
 	return "bbdataarchive"
+}
+
+// BackupLocation is where Bytebase writes an engine's prior backups, under
+// BackupDatabaseName.
+type BackupLocation uint8
+
+const (
+	// BackupInDatabase is a database on the instance.
+	BackupInDatabase BackupLocation = iota
+	// BackupInSchema is a schema of the changed database.
+	BackupInSchema
+)
+
+// PriorBackup returns where Bytebase writes e's prior backups and the schema
+// holding the backup tables: the backup schema itself, or the backup
+// database's schema, empty where e's metadata leaves it unnamed.
+func PriorBackup(e storepb.Engine) (BackupLocation, string) {
+	switch e {
+	case storepb.Engine_POSTGRES:
+		return BackupInSchema, BackupDatabaseName(e)
+	case storepb.Engine_MSSQL:
+		return BackupInDatabase, "dbo"
+	default:
+		return BackupInDatabase, ""
+	}
+}
+
+// LegacyHost is what a data source's host held before the project and the
+// instance had fields of their own.
+type LegacyHost uint8
+
+const (
+	LegacyHostNone LegacyHost = iota
+	// LegacyHostSpannerInstance is projects/<project>/instances/<instance>.
+	LegacyHostSpannerInstance
+	// LegacyHostProject is the project ID.
+	LegacyHostProject
+)
+
+// LegacyHostOf returns what a data source of e kept in host.
+func LegacyHostOf(e storepb.Engine) LegacyHost {
+	switch e {
+	case storepb.Engine_SPANNER:
+		return LegacyHostSpannerInstance
+	case storepb.Engine_BIGQUERY:
+		return LegacyHostProject
+	default:
+		return LegacyHostNone
+	}
 }
