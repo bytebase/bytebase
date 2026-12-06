@@ -1516,6 +1516,10 @@ describe("AgentChat", () => {
     const rawButton = container.querySelector('[data-agent-expression-draft="raw"]');
     expect(rawButton).toHaveClass("border", "bg-transparent", "text-control", "min-h-7", "px-2", "py-1", "gap-1.5", "text-xs", "leading-4");
     expect(rawButton).not.toHaveClass("bg-accent/10", "bg-control-bg");
+    expect(rawButton).toHaveAttribute("title", "cel.agent-help.apply-raw");
+    expect(rawButton?.firstElementChild?.textContent).toBe("cel.agent-help.apply-raw");
+    expect(rawButton?.firstElementChild).toHaveClass("wrap-anywhere");
+    expect(rawButton?.querySelector("svg")).toBeNull();
     expect(rawButton?.parentElement?.querySelectorAll("[data-agent-primary-action]")).toHaveLength(1);
     expect(selectorButton?.parentElement).toHaveClass("justify-start", "flex-wrap", "w-full", "gap-2");
     expect(selectorButton).not.toHaveClass("-ml-2");

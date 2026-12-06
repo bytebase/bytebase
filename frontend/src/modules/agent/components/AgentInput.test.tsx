@@ -543,6 +543,68 @@ const publishSqlEditor = (snapshot?: AgentSqlEditorSnapshot) =>
   });
 
 describe("AgentInput", () => {
+  test.each([
+    ["workspace-attention", "workspaces/demo", "What needs my attention?"],
+    ["workspace-recent", "workspaces/demo", "What changed recently in this workspace?"],
+    ["project-open-blockers", "projects/billing", "What needs my attention in this project?"],
+    ["project-open-recent", "projects/billing", "What changed recently in this project?"],
+  ])("keeps the %s shortcut inside the reviewer lookup policy", async (starterId, context, text) => {
+    mocks.useTranslation.mockReturnValue({
+      t: (key: string) => key === `agent.landing-starters.${starterId}` ? text : key,
+      i18n: { language: "en-US" },
+    });
+    mocks.currentContext = context;
+    mocks.getWorkspaceAttention.mockResolvedValue(JSON.stringify({ issues: [], partial: false }));
+    mocks.getProjectAttention.mockResolvedValue(JSON.stringify({ issues: [], partial: false }));
+    mocks.getRecentActivity.mockResolvedValue(JSON.stringify({ events: [], partial: false }));
+    const store = useAgentStore.getState();
+    const chat = store.createChat({ context, workspaceName: mocks.workspace.name, approvalReviewerLookup: true });
+    store.setDraft(chat.id, { text });
+    mocks.runAgentLoop.mockResolvedValue({ kind: "completed", success: true, text: "This chat only explains approval reviewers.", totalTokensUsed: 0 });
+    const view = renderIntoContainer(<AgentInput />);
+    try {
+      view.render();
+      await act(async () => {
+        view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click();
+        await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalledOnce());
+      });
+      expect(mocks.getWorkspaceAttention).not.toHaveBeenCalled();
+      expect(mocks.getProjectAttention).not.toHaveBeenCalled();
+      expect(mocks.getRecentActivity).not.toHaveBeenCalled();
+      const reply = useAgentStore.getState().getMessages(chat.id).findLast((message) => message.role === "assistant");
+      expect(reply?.metadata?.handoff).toBeUndefined();
+    } finally { view.unmount(); }
+  });
+
+  test.each([false, true])("keeps reviewer lookup policy on a normal Send with Project reference %s", async (referenced) => {
+    const store = useAgentStore.getState();
+    const chat = store.createChat({
+      context: "workspaces/demo",
+      workspaceName: mocks.workspace.name,
+      approvalReviewerLookup: true,
+    });
+    store.setDraft(chat.id, {
+      text: referenced ? "@Billing Who can review?" : "Explain the reviewer roles.",
+      ...(referenced ? { mentions: [{
+        range: { start: 0, end: 8 },
+        resource: { kind: "project" as const, name: "projects/billing", project: "projects/billing", label: "Billing" },
+      }] } : {}),
+    });
+    mocks.runAgentLoop.mockResolvedValue({ kind: "completed", success: true, text: "Visible role holders.", totalTokensUsed: 0 });
+    const view = renderIntoContainer(<AgentInput />);
+    try {
+      view.render();
+      await act(async () => {
+        view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click();
+        await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalledOnce());
+      });
+      expect(mocks.buildSystemPrompt).toHaveBeenCalledWith(expect.objectContaining({ approvalReviewerLookup: true, runMode: "read-only" }));
+      expect(mocks.getToolDefinitions).toHaveBeenCalledWith(expect.objectContaining({ approvalReviewerLookup: true, runMode: "read-only" }));
+      expect(mocks.createToolExecutor).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ approvalReviewerLookup: true, runMode: "read-only" }));
+      expect(useAgentStore.getState().getChat(chat.id)?.approvalReviewerLookup).toBe(true);
+    } finally { view.unmount(); }
+  });
+
   describe("SQL Editor submission", () => {
     const project = "projects/orders";
     const projectOnly: AgentSqlEditorSnapshot = { version: 1, project };
@@ -15746,6 +15808,36 @@ describe("AgentInput", () => {
       expect(locale.agent["cancel-request"].trim()).not.toBe("");
       expect(locale.agent["tool-request-canceled"].trim()).not.toBe("");
     }
+  });
+
+  test("does not approve a restored API ticket in a reviewer lookup chat", async () => {
+    const store = useAgentStore.getState();
+    const chat = store.createChat({
+      context: "workspaces/demo",
+      workspaceName: mocks.workspace.name,
+      approvalReviewerLookup: true,
+    });
+    useAgentStore.setState({
+      chats: useAgentStore.getState().chats.map((item) => item.id === chat.id ? { ...item, status: "awaiting_user" } : item),
+      pendingAskByChatId: { [chat.id]: {
+        toolCallId: "restored-write",
+        prompt: "bytebase.v1.ProjectService.UpdateProject",
+        kind: "confirm",
+        apiPermission: { actionId: "restored-ticket", operationId: "bytebase.v1.ProjectService.UpdateProject" },
+      } },
+    });
+    mocks.getPendingApiCallPreview.mockReturnValue({
+      operationId: "bytebase.v1.ProjectService.UpdateProject",
+      body: '{"project":{"name":"projects/orders","title":"Orders"}}',
+      expiresAt: Date.now() + 5 * 60_000,
+    });
+    mocks.runAgentLoop.mockResolvedValue({ kind: "completed", success: true, totalTokensUsed: 0 });
+    const view = renderIntoContainer(<AgentInput />);
+    try {
+      view.render();
+      await act(async () => screen.getByRole("button", { name: "agent.api-permission-allow" }).click());
+      expect(mocks.resolvePendingApiCall).not.toHaveBeenCalledWith(expect.objectContaining({ approved: true }));
+    } finally { view.unmount(); }
   });
 
   test("shows the exact pending API request and dispatches it only after approval", async () => {

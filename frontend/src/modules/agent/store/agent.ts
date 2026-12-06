@@ -216,6 +216,7 @@ export interface PersistedAgentState {
 }
 
 interface CreateChatOptions {
+  approvalReviewerLookup?: true;
   page?: AgentChatSnapshot;
   context?: string;
   workspaceName?: string;
@@ -312,6 +313,7 @@ const createChatRecord = (options: CreateChatOptions = {}): AgentChat => {
     requiresAIConfiguration: false,
     interrupted: false,
     runId: null,
+    ...(options.approvalReviewerLookup ? { approvalReviewerLookup: true } : {}),
     ...(capability ? { capability } : {}),
   };
 };
@@ -978,6 +980,9 @@ const normalizeChat = (raw: unknown): AgentChat => {
       chat.runMode === "read-only" || chat.runMode === "default"
         ? chat.runMode
         : undefined,
+    ...(chat.approvalReviewerLookup !== undefined
+      ? { approvalReviewerLookup: true }
+      : {}),
     ...(chat.capability !== undefined
       ? { capability: normalizeAgentDiagnosticCapability(chat.capability) }
       : {}),
@@ -2630,6 +2635,9 @@ const rebasePersistedChanges = (
     if (current?.capability || incoming?.capability) {
       chat.capability = current?.capability ?? incoming?.capability;
     }
+    if (current?.approvalReviewerLookup || incoming?.approvalReviewerLookup) {
+      chat.approvalReviewerLookup = true;
+    }
     if (current && incoming && previous) {
       for (const key of [
         "title",
@@ -3489,6 +3497,7 @@ export const createAgentStore = () => {
 
           const isReusable = (chat: AgentChat) =>
             !chat.legacySqlImport &&
+            !chat.approvalReviewerLookup &&
             !chat.archived &&
             !get().remoteBusyChatIds[chat.id] &&
             chat.capability === undefined &&

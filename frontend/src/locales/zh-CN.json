@@ -1153,6 +1153,11 @@
       "retry-approval-finding": "重试",
       "self-approval-not-allowed": "此项目不允许工单创建者审批。您无法以创建者身份批准。"
     },
+    "reviewers": {
+      "ask-agent": "谁可以审批？",
+      "help-prompt": "请告诉我这些审批流中谁可以审批，并一步步引导我。",
+      "help-unavailable": "无法开始查询审批人，请重试。"
+    },
     "risk": {
       "description": "风险评估会自动评估数据库变更，并根据操作类型分配风险等级。",
       "how-it-works": "工作原理",

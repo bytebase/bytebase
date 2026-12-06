@@ -332,6 +332,16 @@ const READ_ONLY_TOOL_NAMES = new Set([
   "ask_unmask_method",
   "done",
 ]);
+const APPROVAL_REVIEWER_TOOL_NAMES = new Set([
+  "get_approval_overview",
+  "get_approval_reviewers",
+  "get_project_overview",
+  "get_skill",
+  "ask_user",
+  "done",
+]);
+const APPROVAL_REVIEWER_TOOL_ERROR =
+  "This tool is not available in a read-only approval reviewer lookup. Start a separate chat for other work.";
 const REFERENCED_PROJECT_TOOL_NAMES = new Set([
   ...READ_ONLY_TOOL_NAMES,
   "search_api",
@@ -453,6 +463,7 @@ const targetsSelectedPlan = (
 };
 
 export interface AgentToolDefinitionOptions {
+  approvalReviewerLookup?: true;
   enableSqlEditorBlocks?: boolean;
   capability?: AgentDiagnosticCapability;
   runMode?: AgentRunMode;
@@ -1453,6 +1464,11 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
   const enabledTools = tools.filter((tool) =>
     isMaskingToolEnabled(tool.name, sections)
   );
+  if (options.approvalReviewerLookup) {
+    return enabledTools.filter((tool) =>
+      APPROVAL_REVIEWER_TOOL_NAMES.has(tool.name)
+    );
+  }
   if (isDiagnostic) {
     const allowed = capability
       ? DIAGNOSTIC_TOOL_NAMES
@@ -1487,6 +1503,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
 }
 
 interface CreateToolExecutorOptions {
+  approvalReviewerLookup?: true;
   approvalScope?: AgentActionOrigin;
   approvalProjectReference?: string;
   approvalRuleDraftHistory?: readonly Message[];
@@ -1858,6 +1875,16 @@ export function createToolExecutor(
       (name === "prepare_access_grant_draft" && canUseCurrentChat?.() === false)
     ) {
       return toToolResult(BACKGROUND_PAGE_TOOL_ERROR);
+    }
+    if (
+      options.approvalReviewerLookup &&
+      !APPROVAL_REVIEWER_TOOL_NAMES.has(name)
+    ) {
+      return toToolResult(
+        name === "call_api"
+          ? notSentApiResult(APPROVAL_REVIEWER_TOOL_ERROR, "preflight-rejected")
+          : JSON.stringify({ error: APPROVAL_REVIEWER_TOOL_ERROR })
+      );
     }
     const allowedTools = referencedProject
       ? REFERENCED_PROJECT_TOOL_NAMES
@@ -2634,10 +2661,20 @@ export function createToolExecutor(
         return parseAskUserArgs({ ...args, options: verified }, toolCallId);
       }
       case "done":
+        if (options.approvalReviewerLookup) {
+          args = {
+            ...args,
+            handoff: undefined,
+            actions: Array.isArray(args.actions)
+              ? args.actions.filter((action) => action?.kind === "continue")
+              : [],
+          };
+        }
         return parseDoneArgs(
           args,
           options.enableSqlEditorBlocks === true &&
             options.runMode !== "read-only" &&
+            !options.approvalReviewerLookup &&
             !isDiagnostic
         );
       default:

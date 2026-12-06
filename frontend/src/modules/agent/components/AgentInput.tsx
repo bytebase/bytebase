@@ -1648,8 +1648,12 @@ export function AgentInput({
       const bindings = managed
         ? store.getChat(chatId)?.runCheckpoint?.bindings
         : undefined;
+      const approvalReviewerLookup =
+        store.getChat(chatId)?.approvalReviewerLookup;
       page = bindings?.page ?? page;
-      runMode = bindings?.runMode ?? runMode;
+      runMode = approvalReviewerLookup
+        ? "read-only"
+        : (bindings?.runMode ?? runMode);
       const runContext = bindings
         ? bindings.context
         : store.getChat(chatId)?.context;
@@ -1796,6 +1800,7 @@ export function AgentInput({
         instanceName,
         maskingPage,
         runMode,
+        ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
         ...(capability ? { capability } : {}),
       });
       const messages = store.getMessages(chatId);
@@ -1821,6 +1826,7 @@ export function AgentInput({
         referencedProject,
         instanceName,
         maskingPage,
+        ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
         ...(capability ? { capability } : {}),
       };
       const resolveRequestContext = () => ({
@@ -1925,6 +1931,7 @@ export function AgentInput({
         referencedPlan,
         maskingPage,
         runMode,
+        ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
         ...(capability ? { capability } : {}),
         onSkillLoaded: (load) => {
           if (!capability && load.name === "data-masking" && load.section) {
@@ -2755,18 +2762,21 @@ export function AgentInput({
         }
 
         if (finalText && outcome.kind === "completed") {
-          let handoff = outcome.success
-            ? acceptAgentHandoff(finalHandoffProposal, handoffCandidates)
-            : undefined;
+          let handoff =
+            outcome.success && !approvalReviewerLookup
+              ? acceptAgentHandoff(finalHandoffProposal, handoffCandidates)
+              : undefined;
           const proposedActions =
-            capability && Array.isArray(outcome.actions)
-              ? outcome.actions.filter(
-                  (action) =>
-                    action !== null &&
-                    typeof action === "object" &&
-                    (action.kind === "open" || action.kind === "continue")
-                )
-              : outcome.actions;
+            approvalReviewerLookup && Array.isArray(outcome.actions)
+              ? outcome.actions.filter((action) => action?.kind === "continue")
+              : capability && Array.isArray(outcome.actions)
+                ? outcome.actions.filter(
+                    (action) =>
+                      action !== null &&
+                      typeof action === "object" &&
+                      (action.kind === "open" || action.kind === "continue")
+                  )
+                : outcome.actions;
           let actions = outcome.success
             ? acceptAgentResponseActions(
                 proposedActions,
@@ -2821,6 +2831,9 @@ export function AgentInput({
               t,
               queryMaskingEligibility
             );
+          }
+          if (approvalReviewerLookup) {
+            actions = actions.filter((action) => action.kind === "continue");
           }
           useAgentStore.getState().addMessage({
             chatId,
@@ -3157,7 +3170,11 @@ export function AgentInput({
                 reference.kind === "issue" ||
                 reference.kind === "plan"
             ) || currentStore.getChat(chatId)?.capability !== undefined;
-          let effectiveRunMode = hasResourceReference ? "read-only" : runMode;
+          let effectiveRunMode =
+            chat.approvalReviewerLookup || hasResourceReference
+              ? "read-only"
+              : runMode;
+          if (chat.approvalReviewerLookup) starterId = undefined;
           if (
             !hasResourceReference &&
             (starterId === "workspace-recent" ||
@@ -4493,6 +4510,7 @@ export function AgentInput({
               approved:
                 confirmed &&
                 requestAvailable &&
+                !active?.approvalReviewerLookup &&
                 (!deterministic || matchesSqlRoot),
               signal: approvalController.signal,
               ...(context && { context }),
