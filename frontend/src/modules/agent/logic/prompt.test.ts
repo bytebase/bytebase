@@ -212,6 +212,13 @@ describe("buildSystemPrompt", () => {
     { name: "normal", options: {} },
     { name: "read-only", options: { runMode: "read-only" as const } },
     {
+      name: "reviewer lookup",
+      options: {
+        approvalReviewerLookup: true as const,
+        referencedProject: "projects/orders",
+      },
+    },
+    {
       name: "diagnostic",
       options: {
         capability: {
@@ -236,6 +243,12 @@ describe("buildSystemPrompt", () => {
       expect(prompt.match(/does not prove rollback/g) ?? []).toHaveLength(1);
       expect(prompt).toContain("original request");
       expect(prompt).toContain("current tools and normal permissions");
+      expect(prompt).toContain(
+        "Do not claim the query or change succeeded or repeat the original request automatically"
+      );
+      expect(prompt).toContain(
+        "Without safe recovery, use done({ text, success: false, actions: [] })"
+      );
     }
   );
   test.each(["issue", "database", "plan"] as const)(

@@ -84,7 +84,11 @@ test("shows one reviewer entry in the existing guidance without settings-write o
   await renderPage();
   const buttons = screen.getAllByRole("button", { name: "Who can review?" });
   expect(buttons).toHaveLength(1);
-  expect(screen.getByRole("note")).toContainElement(buttons[0]);
+  const note = screen.getByRole("note");
+  const footer = buttons[0].closest('[data-slot="alert-footer"]');
+  expect(footer).not.toBeNull();
+  expect(footer?.parentElement).toBe(note);
+  expect(footer).not.toContainElement(screen.getByRole("list"));
   expect(useAgentStore.getState().chats).toHaveLength(0);
 });
 
@@ -203,7 +207,10 @@ test("does not open the Agent when the startup message was refused", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Who can review?" }));
   expect(useAgentStore.getState().visible).toBe(false);
   expect(useAgentStore.getState().queuedUserMessagesByChatId).toEqual({});
-  expect(screen.getByRole("alert")).toHaveTextContent("The reviewer lookup could not be started. Try again.");
+  const error = screen.getByRole("alert");
+  expect(error).toHaveTextContent("The reviewer lookup could not be started. Try again.");
+  const footer = screen.getByRole("button", { name: "Who can review?" }).closest('[data-slot="alert-footer"]');
+  expect(footer).toContainElement(error);
 });
 
 test("initializes a cold Agent before starting the read-only lookup", async () => {

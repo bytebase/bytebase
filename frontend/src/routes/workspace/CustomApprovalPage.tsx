@@ -69,7 +69,26 @@ export function CustomApprovalPage() {
       </div>
 
       {hasFeature && (
-        <WorkspacePageInfo>
+        <WorkspacePageInfo
+          actions={
+            ready && canReadReviewers && agentAvailable ? (
+              <AlertActions className="flex-col items-start">
+                <AgentHelpButton
+                  appearance="outline"
+                  size="md"
+                  onClick={handleReviewerHelp}
+                >
+                  {t("custom-approval.reviewers.ask-agent")}
+                </AgentHelpButton>
+                {helpError && (
+                  <Alert appearance="caption" variant="error">
+                    {t("custom-approval.reviewers.help-unavailable")}
+                  </Alert>
+                )}
+              </AlertActions>
+            ) : undefined
+          }
+        >
           <ul className="flex flex-col gap-y-1 list-disc pl-5">
             <li>
               {t(
@@ -81,22 +100,6 @@ export function CustomApprovalPage() {
             </li>
             <li>{t("custom-approval.rule.approval-rule-matching.priority")}</li>
           </ul>
-          {ready && canReadReviewers && agentAvailable && (
-            <AlertActions className="flex-col items-start">
-              <AgentHelpButton
-                appearance="outline"
-                size="md"
-                onClick={handleReviewerHelp}
-              >
-                {t("custom-approval.reviewers.ask-agent")}
-              </AgentHelpButton>
-              {helpError && (
-                <Alert appearance="caption" variant="error">
-                  {t("custom-approval.reviewers.help-unavailable")}
-                </Alert>
-              )}
-            </AlertActions>
-          )}
         </WorkspacePageInfo>
       )}
 
