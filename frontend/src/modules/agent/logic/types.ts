@@ -331,6 +331,7 @@ export interface AgentMessage extends Message {
 }
 
 export interface AgentChat {
+  approvalReviewerLookup?: true;
   legacySqlImport?: {
     version: 1;
     sourceId: string;

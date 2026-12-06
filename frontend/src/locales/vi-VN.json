@@ -1147,6 +1147,11 @@
       "retry-approval-finding": "Thử lại",
       "self-approval-not-allowed": "Không được phép tự phê duyệt cho dự án này. Bạn không thể phê duyệt với tư cách là người sáng tạo."
     },
+    "reviewers": {
+      "ask-agent": "Ai có thể đánh giá?",
+      "help-prompt": "Cho tôi biết ai có thể đánh giá trong các quy trình phê duyệt này. Hãy hướng dẫn tôi từng bước.",
+      "help-unavailable": "Không thể bắt đầu tra cứu người đánh giá. Vui lòng thử lại."
+    },
     "risk": {
       "description": "Đánh giá rủi ro tự động đánh giá các thay đổi cơ sở dữ liệu và phân loại mức độ rủi ro dựa trên loại thao tác được thực hiện.",
       "how-it-works": "Cách hoạt động",

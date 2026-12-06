@@ -4,6 +4,24 @@ import { Engine } from "@/types/proto-es/v1/common_pb";
 import { buildSystemPrompt } from "./prompt";
 import { getMaskingSkillGuidance, type MaskingSkillSection } from "./skills";
 
+test("reviewer lookup instructions stay read-only with a Project reference", () => {
+  const prompt = buildSystemPrompt({
+    path: "/custom-approval",
+    title: "Custom Approval",
+    context: "workspaces/example",
+    referencedProject: "projects/sample",
+    runMode: "default",
+    approvalReviewerLookup: true,
+  });
+  expect(prompt).toContain("read-only approval reviewer lookup");
+  expect(prompt).toContain("get_approval_reviewers");
+  expect(prompt).toContain("@Project");
+  expect(prompt).not.toContain(
+    "API calls use the member's existing permissions and may change data"
+  );
+  expect(prompt).not.toContain("prepare_approval_rule_draft");
+});
+
 test("routes approval configuration through its native-draft skill", () => {
   const prompt = buildSystemPrompt({
     path: "/settings/custom-approval",

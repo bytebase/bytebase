@@ -38,6 +38,92 @@ import { getHistoricalMaskingDatabase } from "../outboundHistory";
 import { getMaskingSkillGuidance } from "../skills";
 import type { AgentMessage, Message } from "../types";
 
+describe("approval reviewer lookup policy", () => {
+  test.each([undefined, "projects/sample"])(
+    "exposes only reviewer reads with Project reference %s",
+    (referencedProject) => {
+      const names = getToolDefinitions({
+        approvalReviewerLookup: true,
+        referencedProject,
+        runMode: "default",
+      }).map((tool) => tool.name);
+      expect(names).toEqual([
+        "get_approval_overview",
+        "get_approval_reviewers",
+        "get_project_overview",
+        "get_skill",
+        "ask_user",
+        "done",
+      ]);
+    }
+  );
+
+  test.each([
+    "call_api",
+    "search_api",
+    "navigate",
+    "dom_action",
+    "get_page_state",
+    "prepare_approval_rule_draft",
+    "prepare_masking_rule_draft",
+  ])("rejects %s even when a Project is referenced", async (name) => {
+    const execute = createToolExecutor({} as AppRouterInstance, {
+      approvalReviewerLookup: true,
+      referencedProject: "projects/sample",
+      runMode: "default",
+    });
+    expect(await execute(name, {}, "blocked")).toMatchObject({
+      kind: "tool_result",
+      result: expect.stringContaining("read-only approval reviewer lookup"),
+    });
+  });
+
+  test("does not restrict ordinary referenced-resource API discovery", () => {
+    const names = getToolDefinitions({
+      referencedProject: "projects/sample",
+      runMode: "read-only",
+    }).map((tool) => tool.name);
+    expect(names).toContain("search_api");
+    expect(names).toContain("call_api");
+  });
+
+  test("keeps completion explanatory without navigation or draft actions", async () => {
+    const execute = createToolExecutor({} as AppRouterInstance, {
+      approvalReviewerLookup: true,
+    });
+    expect(
+      await execute(
+        "done",
+        {
+          text: "These are visible role holders, not guaranteed approvers.",
+          success: true,
+          handoff: {
+            kind: "review-project-issues",
+            project: "projects/sample",
+          },
+          actions: [
+            {
+              kind: "open",
+              target: {
+                kind: "review-project-issues",
+                project: "projects/sample",
+              },
+            },
+            { kind: "draft-approval-rule", draftId: "invented" },
+            { kind: "continue", prompt: "Why these people?" },
+          ],
+        },
+        "complete"
+      )
+    ).toEqual({
+      kind: "done",
+      text: "These are visible role holders, not guaranteed approvers.",
+      success: true,
+      actions: [{ kind: "continue", prompt: "Why these people?" }],
+    });
+  });
+});
+
 describe.each(["ask_masking_rule_scope", "ask_masking_exemption_scope"])(
   "%s historical query candidates",
   (toolName) => {

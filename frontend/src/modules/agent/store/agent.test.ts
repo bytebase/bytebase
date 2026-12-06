@@ -139,6 +139,105 @@ const decodeReceiptGrant = (receipt: AgentActionReceipt | undefined) =>
       })
     : undefined;
 
+describe("approval reviewer lookup policy", () => {
+  const workspaceName = "workspaces/reviewer-lookup";
+
+  test.each(["current", "history"] as const)(
+    "keeps the %s reviewer lookup out of ordinary Workspace requests",
+    (location) => {
+      const store = createAgentStore();
+      s(store).setWorkspaceName(workspaceName);
+      const lookup = s(store).createChat({
+        context: workspaceName,
+        workspaceName,
+        approvalReviewerLookup: true,
+      });
+      s(store).addMessage({
+        chatId: lookup.id,
+        role: "user",
+        content: "Who can review?",
+      });
+      s(store).startChatRun(lookup.id, undefined, { runMode: "read-only" });
+      s(store).finishChatRun(lookup.id);
+      if (location === "history") {
+        s(store).createChat({ context: "projects/other", workspaceName });
+      }
+
+      const selected = s(store).selectOrCreateChatForContext(
+        workspaceName,
+        { path: "/landing", title: "Workspace" },
+        workspaceName
+      );
+
+      expect(selected?.id).not.toBe(lookup.id);
+      expect(selected?.context).toBe(workspaceName);
+      expect(selected?.approvalReviewerLookup).toBeUndefined();
+      expect(s(store).getChat(lookup.id)?.approvalReviewerLookup).toBe(true);
+      expect(s(store).getMessages(lookup.id)).toEqual([
+        expect.objectContaining({ role: "user", content: "Who can review?" }),
+      ]);
+    }
+  );
+
+  test("prefers an ordinary Workspace chat over the current reviewer lookup", () => {
+    const store = createAgentStore();
+    s(store).setWorkspaceName(workspaceName);
+    const ordinary = s(store).createChat({
+      context: workspaceName,
+      workspaceName,
+    });
+    const lookup = s(store).createChat({
+      context: workspaceName,
+      workspaceName,
+      approvalReviewerLookup: true,
+    });
+
+    const selected = s(store).selectOrCreateChatForContext(
+      workspaceName,
+      undefined,
+      workspaceName
+    );
+
+    expect(selected?.id).toBe(ordinary.id);
+    expect(s(store).currentChatId).toBe(ordinary.id);
+    expect(s(store).getChat(lookup.id)?.approvalReviewerLookup).toBe(true);
+  });
+
+  test("retains read-only lookup scope after completion, a new run, and reload", () => {
+    const store = createAgentStore();
+    s(store).setWorkspaceName(workspaceName);
+    const chat = s(store).createChat({ approvalReviewerLookup: true });
+    expect(chat.approvalReviewerLookup).toBe(true);
+    s(store).startChatRun(chat.id, undefined, { runMode: "read-only" });
+    s(store).finishChatRun(chat.id);
+    s(store).startChatRun(chat.id);
+    expect(s(store).getChat(chat.id)?.approvalReviewerLookup).toBe(true);
+    s(store).cancel(chat.id);
+    s(store).saveState();
+
+    const reloaded = createAgentStore();
+    s(reloaded).setWorkspaceName(workspaceName);
+    expect(s(reloaded).getChat(chat.id)?.approvalReviewerLookup).toBe(true);
+    expect(s(reloaded).createChat().approvalReviewerLookup).toBeUndefined();
+  });
+
+  test("does not downgrade a lookup when stale remote history omits its policy", () => {
+    const store = createAgentStore();
+    s(store).setWorkspaceName(workspaceName);
+    const chat = s(store).createChat({ approvalReviewerLookup: true });
+    s(store).saveState();
+    const key = getAgentStateKey(workspaceName);
+    const saved = JSON.parse(mockStorage.getItem(key)!);
+    const incoming = saved.chats.find((item: AgentChat) => item.id === chat.id);
+    delete incoming.approvalReviewerLookup;
+    incoming.title = "Remote title";
+    mockStorage.setItem(key, JSON.stringify(saved));
+    s(store).syncState();
+    expect(s(store).getChat(chat.id)?.title).toBe("Remote title");
+    expect(s(store).getChat(chat.id)?.approvalReviewerLookup).toBe(true);
+  });
+});
+
 describe("SQL Editor snapshot storage", () => {
   const workspace = "workspaces/sql-context";
   const project = "projects/example";

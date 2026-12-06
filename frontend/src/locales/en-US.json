@@ -1147,6 +1147,11 @@
       "retry-approval-finding": "Retry",
       "self-approval-not-allowed": "Self-approval is not allowed in this project. So you cannot approve your own issue."
     },
+    "reviewers": {
+      "ask-agent": "Who can review?",
+      "help-prompt": "Show me who can review in these approval flows. Guide me one step at a time.",
+      "help-unavailable": "The reviewer lookup could not be started. Try again."
+    },
     "risk": {
       "description": "Risk assessment automatically evaluates database changes and assigns risk levels based on the type of operation being performed.",
       "how-it-works": "How it works",
