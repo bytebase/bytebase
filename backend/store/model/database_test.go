@@ -1,4 +1,4 @@
-package model
+package model_test
 
 import (
 	"testing"
@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 // A partition of one table may share the name of a different root table; resolving that name
@@ -14,7 +15,7 @@ import (
 func TestGetTable_PartitionAliasDoesNotShadowRootTable(t *testing.T) {
 	a := require.New(t)
 
-	dbMetadata := NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+	dbMetadata := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name: "db",
 		Schemas: []*metadatapb.SchemaMetadata{{Name: "", Tables: []*metadatapb.TableMetadata{
 			{
@@ -46,7 +47,7 @@ func TestGetTable_PartitionAliasDoesNotShadowRootTable(t *testing.T) {
 // The catalog of a column is the one under its table's and its own exact names, whatever
 // name and case reached the column.
 func TestGetColumnCatalog(t *testing.T) {
-	database := NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+	database := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Schemas: []*metadatapb.SchemaMetadata{{Tables: []*metadatapb.TableMetadata{{
 			Name:    "T",
 			Columns: []*metadatapb.ColumnMetadata{{Name: "Ssn"}, {Name: "note"}},
@@ -81,7 +82,7 @@ func TestNewDatabaseMetadataFollowsSQLServerNameCase(t *testing.T) {
 		}
 		return table
 	}
-	caseSensitive := NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+	caseSensitive := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		CaseSensitiveNames: true,
 		Schemas: []*metadatapb.SchemaMetadata{
 			{Name: "dbo", Tables: []*metadatapb.TableMetadata{table("T", "pub"), table("t", "A", "a")}},
@@ -94,7 +95,7 @@ func TestNewDatabaseMetadataFollowsSQLServerNameCase(t *testing.T) {
 	require.Equal(t, "A", schema.GetTable("t").GetColumn("A").GetProto().Name)
 	require.Equal(t, "a", schema.GetTable("t").GetColumn("a").GetProto().Name)
 
-	caseInsensitive := NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+	caseInsensitive := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Schemas: []*metadatapb.SchemaMetadata{
 			{Name: "dbo", Tables: []*metadatapb.TableMetadata{table("t", "a")}},
 		},
@@ -113,7 +114,7 @@ func TestNewDatabaseMetadataFoldsColumnNames(t *testing.T) {
 		{storepb.Engine_SPANNER, false},
 		{storepb.Engine_BIGQUERY, true},
 	} {
-		database := NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+		database := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 			Schemas: []*metadatapb.SchemaMetadata{{
 				Name: "",
 				Tables: []*metadatapb.TableMetadata{{

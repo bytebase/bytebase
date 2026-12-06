@@ -1185,8 +1185,10 @@ type MaskingRulePolicy_MaskingRule struct {
 	// resource.project_id: the project resource id.
 	// resource.instance_id: the instance resource id.
 	// resource.database_name: the database name.
+	// resource.schema_name: the schema name.
 	// resource.table_name: the table name.
 	// resource.column_name: the column name.
+	// resource.semantic_type: the column semantic type id.
 	// resource.classification_level: the classification level (integer).
 	//
 	// Each variable support following operations:
@@ -1202,8 +1204,12 @@ type MaskingRulePolicy_MaskingRule struct {
 	// resource.environment_id != "test" || !(resource.project_id in ["poject1", "prject2"])
 	// resource.instance_id == "sample-instance" && (resource.database_name == "db1" || resource.database_name == "db2")
 	Condition *expr.Expr `protobuf:"bytes,2,opt,name=condition,proto3" json:"condition,omitempty"`
-	// The semantic type of data to mask (e.g., "SSN", "EMAIL").
-	SemanticType  string `protobuf:"bytes,3,opt,name=semantic_type,json=semanticType,proto3" json:"semantic_type,omitempty"`
+	// Deprecated: use algorithm instead. Retained for backward compatibility.
+	//
+	// Deprecated: Marked as deprecated in v1/org_policy_service.proto.
+	SemanticType string `protobuf:"bytes,3,opt,name=semantic_type,json=semanticType,proto3" json:"semantic_type,omitempty"`
+	// The algorithm applied when condition matches.
+	Algorithm     *Algorithm `protobuf:"bytes,4,opt,name=algorithm,proto3" json:"algorithm,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1252,6 +1258,7 @@ func (x *MaskingRulePolicy_MaskingRule) GetCondition() *expr.Expr {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in v1/org_policy_service.proto.
 func (x *MaskingRulePolicy_MaskingRule) GetSemanticType() string {
 	if x != nil {
 		return x.SemanticType
@@ -1259,11 +1266,18 @@ func (x *MaskingRulePolicy_MaskingRule) GetSemanticType() string {
 	return ""
 }
 
+func (x *MaskingRulePolicy_MaskingRule) GetAlgorithm() *Algorithm {
+	if x != nil {
+		return x.Algorithm
+	}
+	return nil
+}
+
 var File_v1_org_policy_service_proto protoreflect.FileDescriptor
 
 const file_v1_org_policy_service_proto_rawDesc = "" +
 	"\n" +
-	"\x1bv1/org_policy_service.proto\x12\vbytebase.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\x1a\x16google/type/expr.proto\x1a\x13v1/annotation.proto\x1a\x14v1/review_rule.proto\"\xab\x01\n" +
+	"\x1bv1/org_policy_service.proto\x12\vbytebase.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\x1a\x16google/type/expr.proto\x1a\x13v1/annotation.proto\x1a\x14v1/review_rule.proto\x1a\x18v1/setting_service.proto\"\xab\x01\n" +
 	"\x13CreatePolicyRequest\x124\n" +
 	"\x06parent\x18\x01 \x01(\tB\x1c\xe2A\x01\x02\xfaA\x15\x12\x13bytebase.com/PolicyR\x06parent\x121\n" +
 	"\x06policy\x18\x02 \x01(\v2\x13.bytebase.v1.PolicyB\x04\xe2A\x01\x02R\x06policy\x12+\n" +
@@ -1323,13 +1337,14 @@ const file_v1_org_policy_service_proto_rawDesc = "" +
 	"exemptions\x1aV\n" +
 	"\tExemption\x12\x18\n" +
 	"\amembers\x18\x01 \x03(\tR\amembers\x12/\n" +
-	"\tcondition\x18\x02 \x01(\v2\x11.google.type.ExprR\tcondition\"\xca\x01\n" +
+	"\tcondition\x18\x02 \x01(\v2\x11.google.type.ExprR\tcondition\"\x85\x02\n" +
 	"\x11MaskingRulePolicy\x12@\n" +
-	"\x05rules\x18\x01 \x03(\v2*.bytebase.v1.MaskingRulePolicy.MaskingRuleR\x05rules\x1as\n" +
+	"\x05rules\x18\x01 \x03(\v2*.bytebase.v1.MaskingRulePolicy.MaskingRuleR\x05rules\x1a\xad\x01\n" +
 	"\vMaskingRule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12/\n" +
-	"\tcondition\x18\x02 \x01(\v2\x11.google.type.ExprR\tcondition\x12#\n" +
-	"\rsemantic_type\x18\x03 \x01(\tR\fsemanticType\"z\n" +
+	"\tcondition\x18\x02 \x01(\v2\x11.google.type.ExprR\tcondition\x12'\n" +
+	"\rsemantic_type\x18\x03 \x01(\tB\x02\x18\x01R\fsemanticType\x124\n" +
+	"\talgorithm\x18\x04 \x01(\v2\x16.bytebase.v1.AlgorithmR\talgorithm\"z\n" +
 	"\tTagPolicy\x124\n" +
 	"\x04tags\x18\x01 \x03(\v2 .bytebase.v1.TagPolicy.TagsEntryR\x04tags\x1a7\n" +
 	"\tTagsEntry\x12\x10\n" +
@@ -1397,7 +1412,8 @@ var file_v1_org_policy_service_proto_goTypes = []any{
 	(*fieldmaskpb.FieldMask)(nil),            // 19: google.protobuf.FieldMask
 	(ReviewRuleType)(0),                      // 20: bytebase.v1.ReviewRuleType
 	(*expr.Expr)(nil),                        // 21: google.type.Expr
-	(*emptypb.Empty)(nil),                    // 22: google.protobuf.Empty
+	(*Algorithm)(nil),                        // 22: bytebase.v1.Algorithm
+	(*emptypb.Empty)(nil),                    // 23: google.protobuf.Empty
 }
 var file_v1_org_policy_service_proto_depIdxs = []int32{
 	8,  // 0: bytebase.v1.CreatePolicyRequest.policy:type_name -> bytebase.v1.Policy
@@ -1421,21 +1437,22 @@ var file_v1_org_policy_service_proto_depIdxs = []int32{
 	18, // 18: bytebase.v1.TagPolicy.tags:type_name -> bytebase.v1.TagPolicy.TagsEntry
 	21, // 19: bytebase.v1.MaskingExemptionPolicy.Exemption.condition:type_name -> google.type.Expr
 	21, // 20: bytebase.v1.MaskingRulePolicy.MaskingRule.condition:type_name -> google.type.Expr
-	5,  // 21: bytebase.v1.OrgPolicyService.GetPolicy:input_type -> bytebase.v1.GetPolicyRequest
-	6,  // 22: bytebase.v1.OrgPolicyService.ListPolicies:input_type -> bytebase.v1.ListPoliciesRequest
-	2,  // 23: bytebase.v1.OrgPolicyService.CreatePolicy:input_type -> bytebase.v1.CreatePolicyRequest
-	3,  // 24: bytebase.v1.OrgPolicyService.UpdatePolicy:input_type -> bytebase.v1.UpdatePolicyRequest
-	4,  // 25: bytebase.v1.OrgPolicyService.DeletePolicy:input_type -> bytebase.v1.DeletePolicyRequest
-	8,  // 26: bytebase.v1.OrgPolicyService.GetPolicy:output_type -> bytebase.v1.Policy
-	7,  // 27: bytebase.v1.OrgPolicyService.ListPolicies:output_type -> bytebase.v1.ListPoliciesResponse
-	8,  // 28: bytebase.v1.OrgPolicyService.CreatePolicy:output_type -> bytebase.v1.Policy
-	8,  // 29: bytebase.v1.OrgPolicyService.UpdatePolicy:output_type -> bytebase.v1.Policy
-	22, // 30: bytebase.v1.OrgPolicyService.DeletePolicy:output_type -> google.protobuf.Empty
-	26, // [26:31] is the sub-list for method output_type
-	21, // [21:26] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	22, // 21: bytebase.v1.MaskingRulePolicy.MaskingRule.algorithm:type_name -> bytebase.v1.Algorithm
+	5,  // 22: bytebase.v1.OrgPolicyService.GetPolicy:input_type -> bytebase.v1.GetPolicyRequest
+	6,  // 23: bytebase.v1.OrgPolicyService.ListPolicies:input_type -> bytebase.v1.ListPoliciesRequest
+	2,  // 24: bytebase.v1.OrgPolicyService.CreatePolicy:input_type -> bytebase.v1.CreatePolicyRequest
+	3,  // 25: bytebase.v1.OrgPolicyService.UpdatePolicy:input_type -> bytebase.v1.UpdatePolicyRequest
+	4,  // 26: bytebase.v1.OrgPolicyService.DeletePolicy:input_type -> bytebase.v1.DeletePolicyRequest
+	8,  // 27: bytebase.v1.OrgPolicyService.GetPolicy:output_type -> bytebase.v1.Policy
+	7,  // 28: bytebase.v1.OrgPolicyService.ListPolicies:output_type -> bytebase.v1.ListPoliciesResponse
+	8,  // 29: bytebase.v1.OrgPolicyService.CreatePolicy:output_type -> bytebase.v1.Policy
+	8,  // 30: bytebase.v1.OrgPolicyService.UpdatePolicy:output_type -> bytebase.v1.Policy
+	23, // 31: bytebase.v1.OrgPolicyService.DeletePolicy:output_type -> google.protobuf.Empty
+	27, // [27:32] is the sub-list for method output_type
+	22, // [22:27] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_v1_org_policy_service_proto_init() }
@@ -1445,6 +1462,7 @@ func file_v1_org_policy_service_proto_init() {
 	}
 	file_v1_annotation_proto_init()
 	file_v1_review_rule_proto_init()
+	file_v1_setting_service_proto_init()
 	file_v1_org_policy_service_proto_msgTypes[4].OneofWrappers = []any{}
 	file_v1_org_policy_service_proto_msgTypes[6].OneofWrappers = []any{
 		(*Policy_RolloutPolicy)(nil),

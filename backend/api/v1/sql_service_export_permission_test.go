@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -15,7 +16,6 @@ import (
 	"github.com/bytebase/bytebase/backend/component/iam"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -87,13 +87,13 @@ func newExportAccessFixture(ctx context.Context, t *testing.T) *exportAccessFixt
 	}
 }
 
-func (f *exportAccessFixture) check(ctx context.Context, email string, export bool, grant *store.AccessGrantMessage, statement string, spans ...*parserbase.QuerySpan) error {
+func (f *exportAccessFixture) check(ctx context.Context, email string, export bool, grant *store.AccessGrantMessage, statement string, spans ...*omnianalysis.ResolvedSpan) error {
 	user := &store.UserMessage{Email: email}
-	return f.service.accessCheckWithGrant(grant, export)(ctx, f.instance, f.database, user, spans, false, []parserbase.Statement{{Text: statement}}, "", false)
+	return f.service.accessCheckWithGrant(grant, export)(ctx, f.instance, f.database, user, spans, false, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", false)
 }
 
-func readsTable(database, table string) *parserbase.QuerySpan {
-	return &parserbase.QuerySpan{Type: parserbase.Select, SourceColumns: parserbase.SourceColumnSet{{Database: database, Table: table}: true}}
+func readsTable(database, table string) *omnianalysis.ResolvedSpan {
+	return &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: database, Table: table}: true}}
 }
 
 func requireDenied(t *testing.T, err error, perm permission.Permission, resources ...string) {
@@ -133,7 +133,7 @@ func TestExportRequiresExportPermission(t *testing.T) {
 
 	t.Run("info schema and engines without spans", func(t *testing.T) {
 		t.Parallel()
-		info := &parserbase.QuerySpan{Type: parserbase.SelectInfoSchema}
+		info := &omnianalysis.ResolvedSpan{Type: omnianalysis.SelectInfoSchema}
 		require.NoError(t, f.check(ctx, "reader@example.com", query, nil, "SHOW TABLES", info))
 		requireDenied(t, f.check(ctx, "reader@example.com", export, nil, "SHOW TABLES", info), permission.SQLExport, db)
 		require.NoError(t, f.check(ctx, "exporter@example.com", export, nil, "SHOW TABLES", info))
@@ -145,7 +145,7 @@ func TestExportRequiresExportPermission(t *testing.T) {
 
 	t.Run("explain keeps bb.sql.explain", func(t *testing.T) {
 		t.Parallel()
-		plan := &parserbase.QuerySpan{Type: parserbase.Explain, SourceColumns: parserbase.SourceColumnSet{{Database: "db", Table: "t1"}: true}}
+		plan := &omnianalysis.ResolvedSpan{Type: omnianalysis.Explain, SourceColumns: omnianalysis.ColumnSet{{Database: "db", Table: "t1"}: true}}
 		require.NoError(t, f.check(ctx, "reader@example.com", export, nil, "EXPLAIN SELECT * FROM t1", plan))
 		requireDenied(t, f.check(ctx, "exporter@example.com", export, nil, "EXPLAIN SELECT * FROM t1", plan), permission.SQLExplain, db)
 
@@ -168,7 +168,7 @@ func TestExportRequiresExportPermission(t *testing.T) {
 	t.Run("DML keeps bb.sql.dml", func(t *testing.T) {
 		t.Parallel()
 		const insert = "INSERT INTO t1 VALUES (1)"
-		write := &parserbase.QuerySpan{Type: parserbase.DML}
+		write := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML}
 		requireDenied(t, f.check(ctx, "exporter@example.com", export, nil, insert, write), permission.SQLDml, db)
 		require.NoError(t, f.check(ctx, "writer@example.com", export, nil, insert, write))
 		grant := &store.AccessGrantMessage{Payload: &storepb.AccessGrantPayload{Targets: []string{db}, Export: true}}

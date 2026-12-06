@@ -26869,6 +26869,13 @@ components:
                 - $ref: '#/components/schemas/bytebase.v1.Algorithm.RangeMask'
               title: range_mask
           title: range_mask
+        - type: object
+          properties:
+            sha256Mask:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.Algorithm.SHA256Mask'
+              title: sha256_mask
+          title: sha256_mask
       unevaluatedProperties: false
       not:
         allOf:
@@ -26881,6 +26888,8 @@ components:
                   - md5Mask
               - required:
                   - rangeMask
+              - required:
+                  - sha256Mask
           - not:
               oneOf:
                 - required:
@@ -26891,6 +26900,8 @@ components:
                     - md5Mask
                 - required:
                     - rangeMask
+                - required:
+                    - sha256Mask
       title: Algorithm
     bytebase.v1.Algorithm.FullMask:
       type: object
@@ -26921,6 +26932,9 @@ components:
         substitution:
           type: string
           title: substitution
+          description: |-
+            substitution is the string used to replace the masked portion, the
+             max length of the string is 16 bytes.
       title: InnerOuterMask
       additionalProperties: false
     bytebase.v1.Algorithm.InnerOuterMask.MaskType:
@@ -26939,6 +26953,7 @@ components:
           description: salt is the salt value to generate a different hash that with the word alone.
       title: MD5Mask
       additionalProperties: false
+      description: Deprecated for new rules; retained for backward compatibility.
     bytebase.v1.Algorithm.RangeMask:
       type: object
       properties:
@@ -26976,6 +26991,13 @@ components:
           description: substitution is the string used to replace the OriginalValue[start:end).
       title: Slice
       additionalProperties: false
+    bytebase.v1.Algorithm.SHA256Mask:
+      type: object
+      title: SHA256Mask
+      additionalProperties: false
+      description: |-
+        Replaces values with their lowercase hex-encoded SHA-256 digest using a
+         cryptographically random salt generated once per query execution.
     bytebase.v1.Announcement:
       type: object
       properties:
@@ -35406,8 +35428,10 @@ components:
              resource.project_id: the project resource id.
              resource.instance_id: the instance resource id.
              resource.database_name: the database name.
+             resource.schema_name: the schema name.
              resource.table_name: the table name.
              resource.column_name: the column name.
+             resource.semantic_type: the column semantic type id.
              resource.classification_level: the classification level (integer).
 
              Each variable support following operations:
@@ -35425,7 +35449,13 @@ components:
         semanticType:
           type: string
           title: semantic_type
-          description: The semantic type of data to mask (e.g., "SSN", "EMAIL").
+          description: 'Deprecated: use algorithm instead. Retained for backward compatibility.'
+          deprecated: true
+        algorithm:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.Algorithm'
+          title: algorithm
+          description: The algorithm applied when condition matches.
       title: MaskingRule
       additionalProperties: false
       description: A rule that defines when and how to mask data.
@@ -39798,6 +39828,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.Algorithm'
           title: algorithm
+          description: |-
+            Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead.
+             Retained as an optional fallback for backward compatibility.
         icon:
           type: string
           title: icon
@@ -40822,10 +40855,6 @@ components:
           type: string
           title: name
           description: The table name.
-        classification:
-          type: string
-          title: classification
-          description: The data classification level for this table.
       title: TableCatalog
       description: Table metadata within a schema.
     bytebase.v1.TableCatalog.Columns:
@@ -44417,10 +44446,15 @@ components:
       enum:
         - NULL_VALUE
       description: |-
-        `NullValue` is a singleton enumeration to represent the null value for the
-         `Value` type union.
+        Represents a JSON `null`.
 
-         The JSON representation for `NullValue` is JSON `null`.
+         `NullValue` is a sentinel, using an enum with only one value to represent
+         the null value for the `Value` type union.
+
+         A field of type `NullValue` with any value other than `0` is considered
+         invalid. Most ProtoJSON serializers will emit a `Value` with a `null_value`
+         set as a JSON `null` regardless of the integer value, and so will round trip
+         to a `0` value.
     google.protobuf.Struct:
       type: object
       additionalProperties:

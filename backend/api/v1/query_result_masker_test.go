@@ -21,11 +21,11 @@ func instanceOn(engine storepb.Engine) *store.InstanceMessage {
 	}
 }
 
-func unresolvedSpan() *parserbase.QuerySpan {
-	return &parserbase.QuerySpan{
-		Type: parserbase.Select,
-		UnresolvedColumnsError: &parserbase.UnresolvedColumnsError{
-			Relations: []parserbase.ColumnResource{
+func unresolvedSpan() *omnianalysis.ResolvedSpan {
+	return &omnianalysis.ResolvedSpan{
+		Type: omnianalysis.Select,
+		UnresolvedColumnsError: &omnianalysis.UnresolvedColumnsError{
+			Relations: []omnianalysis.ColumnResource{
 				{Database: "db", Schema: "public", Table: "t"},
 			},
 		},
@@ -35,7 +35,7 @@ func unresolvedSpan() *parserbase.QuerySpan {
 func TestMaskingBlockedByUnresolvedColumns(t *testing.T) {
 	testCases := []struct {
 		name     string
-		span     *parserbase.QuerySpan
+		span     *omnianalysis.ResolvedSpan
 		instance *store.InstanceMessage
 		want     bool
 	}{
@@ -54,7 +54,7 @@ func TestMaskingBlockedByUnresolvedColumns(t *testing.T) {
 		},
 		{
 			name:     "resolved span does not block",
-			span:     &parserbase.QuerySpan{Type: parserbase.Select},
+			span:     &omnianalysis.ResolvedSpan{Type: omnianalysis.Select},
 			instance: instanceOn(storepb.Engine_POSTGRES),
 			want:     false,
 		},
@@ -93,8 +93,8 @@ func TestMaskingEnginesAgreeWithSignalProducers(t *testing.T) {
 }
 
 func TestColumnsMisalignedWithSpan(t *testing.T) {
-	spanOf := func(n int) *parserbase.QuerySpan {
-		return &parserbase.QuerySpan{Type: parserbase.Select, Results: make([]parserbase.QuerySpanResult, n)}
+	spanOf := func(n int) *omnianalysis.ResolvedSpan {
+		return &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, Results: make([]omnianalysis.QuerySpanResult, n)}
 	}
 	resultOf := func(columns, rows int) *v1pb.QueryResult {
 		r := &v1pb.QueryResult{ColumnNames: make([]string, columns)}
@@ -105,7 +105,7 @@ func TestColumnsMisalignedWithSpan(t *testing.T) {
 	}
 	testCases := []struct {
 		name   string
-		span   *parserbase.QuerySpan
+		span   *omnianalysis.ResolvedSpan
 		result *v1pb.QueryResult
 		want   bool
 	}{
@@ -113,7 +113,7 @@ func TestColumnsMisalignedWithSpan(t *testing.T) {
 		{name: "more columns than the span resolved", span: spanOf(4), result: resultOf(5, 2), want: true},
 		{name: "fewer columns than the span resolved", span: spanOf(3), result: resultOf(2, 2), want: true},
 		{name: "no rows", span: spanOf(3), result: resultOf(0, 0), want: false},
-		{name: "DML affected rows", span: &parserbase.QuerySpan{Type: parserbase.DML}, result: resultOf(1, 1), want: false},
+		{name: "DML affected rows", span: &omnianalysis.ResolvedSpan{Type: omnianalysis.DML}, result: resultOf(1, 1), want: false},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -140,7 +140,7 @@ func TestReturnsPlan(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.engine.String()+" "+tc.statement, func(t *testing.T) {
-			gCtx := parserbase.GetQuerySpanContext{Catalog: omnianalysis.Catalog{
+			gCtx := omnianalysis.QuerySpanRequest{Catalog: omnianalysis.Catalog{
 				GetDatabase: func(_ context.Context, database string) (*omnianalysis.Database, error) {
 					table := &metadatapb.TableMetadata{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "ssn", Type: "text"}}}
 					schema := &metadatapb.SchemaMetadata{Name: "public", Tables: []*metadatapb.TableMetadata{table}}
@@ -154,7 +154,8 @@ func TestReturnsPlan(t *testing.T) {
 			}}
 			statements, err := parserbase.SplitMultiSQL(tc.engine, tc.statement)
 			require.NoError(t, err)
-			spans, err := parserbase.GetQuerySpan(context.Background(), gCtx, tc.engine, statements, "db", "public", false)
+			gCtx.DefaultDatabase, gCtx.DefaultSchema = "db", "public"
+			spans, err := parserbase.GetQuerySpan(context.Background(), tc.engine, gCtx, statements)
 			require.NoError(t, err)
 			require.Len(t, spans, 1)
 			require.Equal(t, tc.want, returnsPlan(spans[0]))

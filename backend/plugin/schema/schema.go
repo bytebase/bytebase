@@ -7,24 +7,11 @@ import (
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
-
-type GetDefinitionContext struct {
-	SkipBackupSchema bool
-	PrintHeader      bool
-	SDLFormat        bool
-}
-
-// File represents a single file in a multi-file schema output.
-type File struct {
-	// Name is the file path or name (e.g., "schemas/public/tables/users.sql")
-	Name string
-	// Content is the file content
-	Content string
-}
 
 func notSupportedError(engine storepb.Engine, feature string) error {
 	if feature == "" {
@@ -33,69 +20,80 @@ func notSupportedError(engine storepb.Engine, feature string) error {
 	return errors.Errorf("engine %s is not supported for %s", engine, feature)
 }
 
-func definition[T any](engine storepb.Engine, f func(string, T) (string, error), name string, object T) (string, error) {
-	if f == nil {
+// backupSchemas are the schemas holding Bytebase's backups, which SDL and
+// migrations leave out.
+func backupSchemas(engine storepb.Engine) []string {
+	if location, schema := engines.PriorBackup(engine); location == engines.BackupInSchema {
+		return []string{schema}
+	}
+	return nil
+}
+
+func definition[D, O any](engine storepb.Engine, render func(D, string, O) (string, error), schemaName string, object O) (string, error) {
+	definer, ok := base.Capability[D](engine)
+	if !ok {
 		return "", notSupportedError(engine, "")
 	}
-	return f(name, object)
+	return render(definer, schemaName, object)
 }
 
-func GetSequenceDefinition(engine storepb.Engine, sequenceName string, sequence *metadatapb.SequenceMetadata) (string, error) {
-	return definition(engine, engines[engine].Sequence, sequenceName, sequence)
+func GetSequenceDefinition(engine storepb.Engine, schemaName string, sequence *metadatapb.SequenceMetadata) (string, error) {
+	return definition(engine, omnianalysis.SequenceDefiner.SequenceDefinition, schemaName, sequence)
 }
 
-func GetFunctionDefinition(engine storepb.Engine, functionName string, function *metadatapb.FunctionMetadata) (string, error) {
-	return definition(engine, engines[engine].Function, functionName, function)
+func GetFunctionDefinition(engine storepb.Engine, schemaName string, function *metadatapb.FunctionMetadata) (string, error) {
+	return definition(engine, omnianalysis.FunctionDefiner.FunctionDefinition, schemaName, function)
 }
 
-func GetProcedureDefinition(engine storepb.Engine, procedureName string, procedure *metadatapb.ProcedureMetadata) (string, error) {
-	return definition(engine, engines[engine].Procedure, procedureName, procedure)
+func GetProcedureDefinition(engine storepb.Engine, schemaName string, procedure *metadatapb.ProcedureMetadata) (string, error) {
+	return definition(engine, omnianalysis.ProcedureDefiner.ProcedureDefinition, schemaName, procedure)
 }
 
-func GetMaterializedViewDefinition(engine storepb.Engine, viewName string, view *metadatapb.MaterializedViewMetadata) (string, error) {
-	return definition(engine, engines[engine].MaterializedView, viewName, view)
+func GetMaterializedViewDefinition(engine storepb.Engine, schemaName string, view *metadatapb.MaterializedViewMetadata) (string, error) {
+	return definition(engine, omnianalysis.MaterializedViewDefiner.MaterializedViewDefinition, schemaName, view)
 }
 
-func GetViewDefinition(engine storepb.Engine, viewName string, view *metadatapb.ViewMetadata) (string, error) {
-	return definition(engine, engines[engine].View, viewName, view)
+func GetViewDefinition(engine storepb.Engine, schemaName string, view *metadatapb.ViewMetadata) (string, error) {
+	return definition(engine, omnianalysis.ViewDefiner.ViewDefinition, schemaName, view)
 }
 
-func GetTableDefinition(engine storepb.Engine, tableName string, table *metadatapb.TableMetadata, sequences []*metadatapb.SequenceMetadata) (string, error) {
-	f := engines[engine].Table
-	if f == nil {
+func GetTableDefinition(engine storepb.Engine, schemaName string, table *metadatapb.TableMetadata, sequences []*metadatapb.SequenceMetadata) (string, error) {
+	definer, ok := base.Capability[omnianalysis.TableDefiner](engine)
+	if !ok {
 		return "", notSupportedError(engine, "")
 	}
-	return f(tableName, table, sequences)
+	return definer.TableDefinition(schemaName, table, sequences)
 }
 
 func GetSchemaDefinition(engine storepb.Engine, schema *metadatapb.SchemaMetadata) (string, error) {
-	f := engines[engine].Schema
-	if f == nil {
+	definer, ok := base.Capability[omnianalysis.SchemaDefiner](engine)
+	if !ok {
 		return "", notSupportedError(engine, "")
 	}
-	return f(schema)
+	return definer.SchemaDefinition(schema)
 }
 
-func GetDatabaseDefinition(engine storepb.Engine, ctx GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
-	f := engines[engine].Database
-	if f == nil {
+// GetDatabaseDefinition returns the DDL that recreates the database, backup schema included.
+func GetDatabaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
+	return databaseDefinition(engine, metadata, omnianalysis.DefinitionOptions{})
+}
+
+func databaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata, options omnianalysis.DefinitionOptions) (string, error) {
+	definer, ok := base.Capability[omnianalysis.DatabaseDefiner](engine)
+	if !ok {
 		return "", notSupportedError(engine, "")
 	}
-	if ctx.SkipBackupSchema {
-		metadata = omnianalysis.WithoutSchemas(metadata, engines[engine].backupSchemas)
-	}
-	return f(ctx, metadata)
+	return definer.DatabaseDefinition(metadata, options)
 }
 
-func GetMultiFileDatabaseDefinition(engine storepb.Engine, ctx GetDefinitionContext, metadata *metadatapb.DatabaseSchemaMetadata) ([]File, error) {
-	f := engines[engine].MultiFileDatabase
-	if f == nil {
+// GetMultiFileDatabaseDefinition returns the database's SDL as a file per object,
+// without the backup schema.
+func GetMultiFileDatabaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) ([]omnianalysis.DefinitionFile, error) {
+	definer, ok := base.Capability[omnianalysis.MultiFileDefiner](engine)
+	if !ok {
 		return nil, notSupportedError(engine, "multi-file database definition")
 	}
-	if ctx.SkipBackupSchema {
-		metadata = omnianalysis.WithoutSchemas(metadata, engines[engine].backupSchemas)
-	}
-	return f(metadata)
+	return definer.MultiFileDefinition(omnianalysis.WithoutSchemas(metadata, backupSchemas(engine)))
 }
 
 func GetDatabaseMetadata(engine storepb.Engine, schemaText string) (*metadatapb.DatabaseSchemaMetadata, error) {
@@ -150,7 +148,7 @@ func SDLDropAdvices(engine storepb.Engine, userSDLText string, currentSchema *mo
 		Target:        userSDLText,
 		Current:       currentSchema.Omni(),
 		EngineVersion: engineVersion,
-		SkipSchemas:   engines[engine].backupSchemas,
+		SkipSchemas:   backupSchemas(engine),
 	})
 	if err != nil {
 		return nil, err
@@ -191,19 +189,16 @@ func DiffMigration(engine storepb.Engine, oldSchema, newSchema *model.DatabaseMe
 	return migrator.MetadataMigration(context.Background(), omnianalysis.MetadataMigrationRequest{
 		From:        oldSchema.Omni(),
 		To:          newSchema.Omni(),
-		SkipSchemas: engines[engine].backupSchemas,
+		SkipSchemas: backupSchemas(engine),
 	})
 }
 
-// MetadataToSDL converts database metadata to SDL text using the registered Database definition renderer.
+// MetadataToSDL returns the database's SDL, without the backup schema.
 func MetadataToSDL(engine storepb.Engine, meta *model.DatabaseMetadata) (string, error) {
 	if meta.GetProto() == nil {
 		return "", nil
 	}
-	return GetDatabaseDefinition(engine, GetDefinitionContext{
-		SkipBackupSchema: true,
-		SDLFormat:        true,
-	}, meta.GetProto())
+	return databaseDefinition(engine, omnianalysis.WithoutSchemas(meta.GetProto(), backupSchemas(engine)), omnianalysis.DefinitionOptions{SDLFormat: true})
 }
 
 // DiffSDLMigration computes migration SQL between two SDL texts. engineVersion is the
@@ -223,7 +218,7 @@ func runSDLMigration(engine storepb.Engine, sourceSDL, targetSDL, engineVersion 
 		Target:        targetSDL,
 		Current:       current.Omni(),
 		EngineVersion: engineVersion,
-		SkipSchemas:   engines[engine].backupSchemas,
+		SkipSchemas:   backupSchemas(engine),
 	})
 }
 
@@ -236,7 +231,7 @@ func HasWalkThrough(engine storepb.Engine) bool {
 // WalkThrough simulates script, whose statements are given parsed, on d, and returns
 // the first problem it finds. It replaces d with the schema after the script
 // when the walk-through returns one.
-func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser string, d *model.DatabaseMetadata, statements []base.ParsedStatement) *storepb.Advice {
+func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser string, d *model.DatabaseMetadata, statements []omnianalysis.ParsedStatement) *storepb.Advice {
 	walker, ok := base.Capability[omnianalysis.WalkThrougher](engine)
 	if !ok {
 		return nil
@@ -245,7 +240,7 @@ func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser
 		Database:    d.Omni(),
 		Script:      script,
 		SessionUser: sessionUser,
-	}, base.OmniParsedStatements(statements))
+	}, statements)
 	if result.Database != nil {
 		d.ReplaceFrom(model.NewDatabaseMetadata(result.Database.Metadata, nil, d.GetConfig(), engine, result.Database.ObjectCaseSensitive))
 	}
@@ -257,8 +252,7 @@ func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser
 	if finding.Statement >= 0 {
 		start = &storepb.Position{}
 		if finding.Statement < len(statements) {
-			at := statements[finding.Statement].Start
-			start = &storepb.Position{Line: at.GetLine(), Column: at.GetColumn()}
+			start = base.StorePosition(omnianalysis.PositionAt(script, statements[finding.Statement].Start))
 		}
 	}
 	return &storepb.Advice{

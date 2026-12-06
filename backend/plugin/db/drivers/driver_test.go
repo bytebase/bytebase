@@ -46,11 +46,11 @@ func TestOpenClosesWhatConfigAcquired(t *testing.T) {
 	ctx := context.Background()
 	closed := 0
 	s := spec{
-		config: func(_ context.Context, d *Driver, _ db.ConnectionConfig) (odriver.Config, error) {
-			d.closers = append(d.closers, func() error { closed++; return nil })
-			return odriver.Config{}, nil
-		},
-		open: func(context.Context, odriver.Config, db.ConnectionConfig) (odriver.Driver, error) {
+		config: []step{func(o *opening) error {
+			o.d.closers = append(o.d.closers, func() error { closed++; return nil })
+			return nil
+		}},
+		open: func(context.Context, odriver.Engine, odriver.Config, db.ConnectionConfig) (odriver.Driver, error) {
 			return nil, errors.New("open failed")
 		},
 	}
@@ -59,7 +59,9 @@ func TestOpenClosesWhatConfigAcquired(t *testing.T) {
 	require.Equal(t, 1, closed)
 
 	fake, session := &fakeDriver{}, &fakeSession{}
-	s.open = func(context.Context, odriver.Config, db.ConnectionConfig) (odriver.Driver, error) { return fake, nil }
+	s.open = func(context.Context, odriver.Engine, odriver.Config, db.ConnectionConfig) (odriver.Driver, error) {
+		return fake, nil
+	}
 	opened, err := newDriver(s).Open(ctx, storepb.Engine_POSTGRES, db.ConnectionConfig{})
 	require.NoError(t, err)
 	opened.(*Driver).session = session

@@ -62,7 +62,8 @@ message SchemaCatalog {
 }
 
 message TableCatalog {
-  reserved 4 to 6;
+  reserved 3 to 6;
+  reserved "classification";
   // The name of the table.
   string name = 1;
 
@@ -70,8 +71,6 @@ message TableCatalog {
   repeated ColumnCatalog columns = 2;
 
   optional ObjectSchema object_schema = 7;
-
-  string classification = 3;
 }
 
 message ColumnCatalog {

@@ -1150,7 +1150,7 @@ describe("masking rule drafts", () => {
     expect(getMaskingRuleDraft(draftId, context)).toBeUndefined();
     await expect(
       revalidateMaskingRuleDraft(draftId, context)
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
   });
 
   it("consumes only the matching draft", async () => {

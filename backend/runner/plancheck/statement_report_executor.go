@@ -10,6 +10,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/sheet"
@@ -51,7 +52,7 @@ func (e *StatementReportExecutor) RunForTarget(ctx context.Context, target *Chec
 	if err != nil {
 		return nil, err
 	}
-	if !common.EngineSupportStatementReport(instance.Metadata.GetEngine()) {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.StatementReport) {
 		return []*storepb.PlanCheckRunResult_Result{
 			{
 				Status:  storepb.Advice_SUCCESS,
@@ -153,7 +154,7 @@ func GetSQLSummaryReport(ctx context.Context, stores *store.Store, sheetManager 
 	defer driver.Close(ctx)
 
 	// The release check calls this for every engine.
-	if !common.EngineSupportStatementReport(instance.Metadata.GetEngine()) {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.StatementReport) {
 		return nil, "", nil
 	}
 	estimator, ok := db.As[db.RowEstimator](driver)
@@ -195,7 +196,7 @@ func buildSQLSummaryReport(ctx context.Context, sqlTypes []storepb.StatementType
 // classifier is an error rather than an empty list, because an empty list
 // silently drops every statement.sql_type approval rule; classifier errors
 // propagate for the same reason.
-func SummaryStatementTypes(engine storepb.Engine, statements []parserbase.ParsedStatement) ([]storepb.StatementType, error) {
+func SummaryStatementTypes(engine storepb.Engine, statements []omnianalysis.ParsedStatement) ([]storepb.StatementType, error) {
 	sqlTypes, err := parserbase.GetStatementTypes(engine, statements)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get statement types for %s", engine)

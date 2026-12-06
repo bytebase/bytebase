@@ -144,13 +144,6 @@ export declare type TableCatalog = Message<"bytebase.v1.TableCatalog"> & {
     value: ObjectSchema;
     case: "objectSchema";
   } | { case: undefined; value?: undefined };
-
-  /**
-   * The data classification level for this table.
-   *
-   * @generated from field: string classification = 4;
-   */
-  classification: string;
 };
 
 /**

@@ -140,7 +140,10 @@ describe("maskingRuleDraftTarget", () => {
 
     await expect(
       applyMaskingRuleDraftInEditor(draft, editSnapshot, context)
-    ).rejects.toThrow(/existing.*review-only/i);
+    ).rejects.toMatchObject({
+      name: "DraftHandoffBlockedError",
+      message: expect.stringMatching(/existing.*review-only/i),
+    });
     expect(apply).not.toHaveBeenCalled();
   });
 

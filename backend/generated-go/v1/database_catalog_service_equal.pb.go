@@ -105,9 +105,6 @@ func (x *TableCatalog) Equal(y *TableCatalog) bool {
 	if !x.GetObjectSchema().Equal(y.GetObjectSchema()) {
 		return false
 	}
-	if x.Classification != y.Classification {
-		return false
-	}
 	return true
 }
 

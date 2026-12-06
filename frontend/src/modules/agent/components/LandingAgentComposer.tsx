@@ -249,12 +249,13 @@ export function LandingAgentComposer({
         action={
           <Button
             type="submit"
-            size="sm"
+            size="md"
+            className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
             disabled={
               !prompt.trim() || hasUnboundMention || hasInvalidReferences
             }
           >
-            <Send className="size-4" />
+            <Send className="size-4 shrink-0" />
             {t("agent.send")}
           </Button>
         }

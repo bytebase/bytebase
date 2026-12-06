@@ -886,7 +886,7 @@ func TestBuildLeavesEarlyDynamoDBFailureStatementUnavailable(t *testing.T) {
 	require.Len(t, statements, 2)
 	first := statements[0]
 	entry := failedCommandEntry("", "ResourceNotFoundException")
-	entry.CommandExecute.Range = &v1pb.Range{Start: first.Range.Start, End: first.Range.End}
+	entry.CommandExecute.Range = &v1pb.Range{Start: 0, End: int32(len(first.Text))}
 	task := buildStageWithSources(t, map[string][]byte{SourceKey(testReleaseName, "0001"): []byte(source)}, taskFixture{
 		id: "crm", status: v1pb.Task_FAILED, release: true,
 		runs: []v1pb.TaskRun_Status{v1pb.TaskRun_FAILED},

@@ -87,7 +87,7 @@ func refuseMaskedWriteSheetBatch(ctx context.Context, msg any) string {
 }
 
 // refuseMaskedWriteQuery guards the execution door. SQLService/Query is READ
-// class, but on the EngineSupportQueryNewACL engines it authorizes DML per
+// class, but on the engines.QueryNewACL engines it authorizes DML per
 // statement, and the read-only clamp only runs under a READ_ONLY ceiling — so
 // under READ_WRITE the placeholder goes straight at the table, no sheet needed.
 //

@@ -13,7 +13,7 @@ import (
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
-// SQLService/Query is classified READ, but on the EngineSupportQueryNewACL
+// SQLService/Query is classified READ, but on the engines.QueryNewACL
 // engines it authorizes DML and DDL per statement against the caller's own
 // RBAC — so its class depends on its argument, and a read-only session held by
 // someone who may write would write. The clamp is the point that reads the
@@ -106,9 +106,6 @@ func nonReadReason(engine storepb.Engine, statement string) string {
 func mcpClampUnits(engine storepb.Engine, statement string) []string {
 	var units []string
 	for _, s := range splitStatements(engine, statement) {
-		if s.Empty {
-			continue
-		}
 		units = append(units, s.Text)
 	}
 	if len(units) == 0 {

@@ -4,6 +4,7 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PROJECT_V1_ROUTE_MASKING_EXEMPTION_CREATE } from "@/app/router/handles";
 import i18n from "@/lib/i18n";
+import { DraftHandoffBlockedError } from "../logic/draftHandoffError";
 import { MaskingExemptionDraftButton } from "./MaskingExemptionDraftButton";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   getDraft: vi.fn(), getSource: vi.fn(), revalidate: vi.fn(), consume: vi.fn(),
   ready: vi.fn(), open: vi.fn(), apply: vi.fn(), minimize: vi.fn(),
   updatePolicy: vi.fn(), recordHandoff: vi.fn(),
+  failures: {} as Record<string, Record<string, "blocked" | "retryable">>,
   handoff: undefined as { draftId: string; outcome: "opened" | "applied"; created?: true } | undefined,
 }));
 
@@ -30,8 +32,28 @@ vi.mock("@/stores/app", () => {
   useAppStore.getState = () => state;
   return { useAppStore };
 });
-vi.mock("../store/agent", () => {
+vi.mock("../store/agent", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const listeners = new Set<() => void>();
+  let revision = 0;
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  };
   const state = {
+    get draftActionFailuresByChatId() { return mocks.failures; },
+    setDraftActionFailure: (chatId: string, key: string, failure?: "blocked" | "retryable") => {
+      if (mocks.failures[chatId]?.[key] === failure) return;
+      const failures = { ...mocks.failures };
+      const entries = { ...failures[chatId] };
+      if (failure) entries[key] = failure;
+      else delete entries[key];
+      if (Object.keys(entries).length) failures[chatId] = entries;
+      else delete failures[chatId];
+      mocks.failures = failures;
+      revision++;
+      for (const notify of listeners) notify();
+    },
     get currentChatId() { return mocks.currentChatId; },
     visible: true,
     get workspaceName() { return mocks.workspaceName; },
@@ -41,7 +63,10 @@ vi.mock("../store/agent", () => {
     recordMaskingExemptionDraftHandoff: mocks.recordHandoff,
     minimize: mocks.minimize,
   };
-  const useAgentStore = <T,>(selector: (value: typeof state) => T) => selector(state);
+  const useAgentStore = <T,>(selector: (value: typeof state) => T) => {
+    useSyncExternalStore(subscribe, () => revision);
+    return selector(state);
+  };
   useAgentStore.getState = () => state;
   return { useAgentStore };
 });
@@ -78,14 +103,15 @@ function renderButton(locale = "en-US") {
   const container = document.createElement("div");
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(
+  const rerender = (draftId: string) => act(() => root.render(
     <I18nextProvider i18n={i18n.cloneInstance({ lng: locale, initAsync: false })}>
-      <MaskingExemptionDraftButton draftId="draft-1" chatId="chat-1" messageId="message-1" />
+      <MaskingExemptionDraftButton draftId={draftId} chatId="chat-1" messageId="message-1" />
     </I18nextProvider>
   ));
+  rerender("draft-1");
   const button = container.querySelector("button");
   if (!button) throw new Error("Missing exemption draft action");
-  return { container, button, unmount: () => {
+  return { container, button, rerender, unmount: () => {
     act(() => root.unmount());
     roots.splice(roots.indexOf(root), 1);
   } };
@@ -99,6 +125,7 @@ beforeEach(() => {
   mocks.chat = { id: context.chatId, workspaceName: context.workspaceName };
   mocks.path = "/initial";
   mocks.handoff = undefined;
+  mocks.failures = {};
   mocks.getDraft.mockReturnValue(draft);
   mocks.getSource.mockReturnValue(undefined);
   mocks.revalidate.mockResolvedValue(draft);
@@ -150,8 +177,11 @@ describe("MaskingExemptionDraftButton", () => {
   test("opens the exact project create form only after a member click and never saves", async () => {
     const { button, container } = renderButton();
     expect(button.textContent).toBe("Open exemption draft");
-    expect(button).toHaveClass("text-accent", "bg-transparent", "h-auto", "min-h-7");
-    expect(button.querySelector("svg")).toHaveClass("size-4", "lucide-arrow-up-right");
+    expect(button).toHaveClass("text-accent", "bg-accent/10", "h-auto", "min-h-7", "text-xs", "gap-1.5");
+    expect(button.querySelector("svg")).toHaveClass("lucide-arrow-up-right");
+    expect(button.querySelector("svg")).toHaveAttribute("width", "16");
+    expect(button.querySelector("svg")).toHaveAttribute("height", "16");
+    expect(button.querySelector("svg")).not.toHaveClass("size-4");
     expect(container.textContent).toContain(draft.members.join(", "));
     expect(container.textContent).toContain(draft.scope.database);
     expect(container.textContent).toContain(draft.expirationTimestamp);
@@ -274,10 +304,69 @@ describe("MaskingExemptionDraftButton", () => {
     expect(mocks.consume).not.toHaveBeenCalled();
     expect(mocks.recordHandoff).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain("Internal sensitive details");
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Couldn't apply this draft.");
+    expect(button.textContent).toBe("Retry");
+    expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/try again/i);
+    expect(container.querySelector('[role="alert"]')?.textContent).not.toMatch(/prepare it again/i);
+    const warning = container.querySelector('[role="alert"]')!;
+    expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "px-4", "py-3", "text-main");
+    expect(warning).not.toHaveClass("text-error", "border-0", "bg-transparent");
+    expect(warning.querySelector("button")).toBeNull();
+    expect(button.closest("[data-agent-action-group]")?.previousElementSibling).toBe(warning);
     await act(async () => button.click());
     expect(mocks.consume).toHaveBeenCalledOnce();
     expect(mocks.minimize).toHaveBeenCalledOnce();
+  });
+
+  test.each(["open", "apply"] as const)("blocks a stale %s proposal without consuming or retrying it", async (action) => {
+    mocks.getSource.mockReturnValue(action === "apply" ? source : undefined);
+    mocks[action].mockRejectedValueOnce(new DraftHandoffBlockedError("Internal stale revision"));
+    const { container, button } = renderButton();
+    await act(async () => button.click());
+    const blocked = container.querySelector<HTMLButtonElement>("button")!;
+    expect(blocked.disabled).toBe(true);
+    expect(blocked.textContent).toBe(action === "apply" ? "Apply to draft" : "Open exemption draft");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("prepare it again");
+    expect(container.textContent).not.toContain("Internal stale revision");
+    await act(async () => blocked.click());
+    expect(mocks[action]).toHaveBeenCalledOnce();
+    expect(mocks.consume).not.toHaveBeenCalled();
+    expect(mocks.recordHandoff).not.toHaveBeenCalled();
+    expect(mocks.minimize).not.toHaveBeenCalled();
+    expect(mocks.updatePolicy).not.toHaveBeenCalled();
+  });
+
+  test("does not carry a blocked state into a newly prepared proposal", async () => {
+    mocks.getSource.mockReturnValue(source);
+    mocks.apply.mockRejectedValueOnce(new DraftHandoffBlockedError("Stale draft"));
+    const { container, button, rerender } = renderButton();
+    await act(async () => button.click());
+    expect(container.querySelector<HTMLButtonElement>("button")!.disabled).toBe(true);
+    rerender("draft-2");
+    const next = container.querySelector<HTMLButtonElement>("button")!;
+    expect(next.disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => next.click());
+    expect(mocks.revalidate).toHaveBeenLastCalledWith("draft-2", context);
+    expect(mocks.consume).toHaveBeenCalledWith("draft-2", context);
+  });
+
+  test("retains the blocked state after its action remounts without blocking a fresh proposal", async () => {
+    mocks.getSource.mockReturnValue(source);
+    mocks.revalidate.mockRejectedValueOnce(new DraftHandoffBlockedError("Stale"));
+    const initial = renderButton();
+    await act(async () => initial.button.click());
+    expect(initial.button.disabled).toBe(true);
+    initial.unmount();
+    const reopened = renderButton();
+    expect(reopened.button.disabled).toBe(true);
+    expect(reopened.container.querySelector('[role="alert"]')).not.toBeNull();
+    await act(async () => reopened.button.click());
+    expect(mocks.revalidate).toHaveBeenCalledOnce();
+    reopened.rerender("draft-2");
+    expect(reopened.button.disabled).toBe(false);
+    expect(reopened.container.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => reopened.button.click());
+    expect(mocks.consume).toHaveBeenCalledWith("draft-2", context);
   });
 
   test("allows only one concurrent handoff", async () => {

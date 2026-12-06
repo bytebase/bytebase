@@ -1054,6 +1054,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.Algorithm.SHA256Mask"><span class="badge">M</span>Algorithm.SHA256Mask</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.Announcement"><span class="badge">M</span>Announcement</a>
                 </li>
               
@@ -13084,6 +13088,13 @@ table statistics. </p></td>
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>sha256_mask</td>
+                  <td><a href="#bytebase.v1.Algorithm.SHA256Mask">Algorithm.SHA256Mask</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -13151,7 +13162,8 @@ max length of the string is 16 bytes. </p></td>
                   <td>substitution</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>substitution is the string used to replace the masked portion, the
+max length of the string is 16 bytes. </p></td>
                 </tr>
               
             </tbody>
@@ -13162,7 +13174,7 @@ max length of the string is 16 bytes. </p></td>
         
       
         <h3 id="bytebase.v1.Algorithm.MD5Mask">Algorithm.MD5Mask</h3>
-        <p></p>
+        <p>Deprecated for new rules; retained for backward compatibility.</p>
 
         
           <table class="field-table">
@@ -13248,6 +13260,13 @@ Uses character indices (not byte offsets) for display-oriented masking. </p></td
           </table>
 
           
+
+        
+      
+        <h3 id="bytebase.v1.Algorithm.SHA256Mask">Algorithm.SHA256Mask</h3>
+        <p>Replaces values with their lowercase hex-encoded SHA-256 digest using a</p><p>cryptographically random salt generated once per query execution.</p>
+
+        
 
         
       
@@ -14263,7 +14282,8 @@ it only reads. </p></td>
                   <td>algorithm</td>
                   <td><a href="#bytebase.v1.Algorithm">Algorithm</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead.
+Retained as an optional fallback for backward compatibility. </p></td>
                 </tr>
               
                 <tr>
@@ -21020,13 +21040,6 @@ Format: instances/{instance}/databases/{database}/catalog or projects/{project}/
                   <td><a href="#bytebase.v1.ObjectSchema">ObjectSchema</a></td>
                   <td></td>
                   <td><p>Object schema for JSON/XML columns. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>classification</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>The data classification level for this table. </p></td>
                 </tr>
               
             </tbody>
@@ -31866,8 +31879,10 @@ resource.environment_id: the environment resource id.
 resource.project_id: the project resource id.
 resource.instance_id: the instance resource id.
 resource.database_name: the database name.
+resource.schema_name: the schema name.
 resource.table_name: the table name.
 resource.column_name: the column name.
+resource.semantic_type: the column semantic type id.
 resource.classification_level: the classification level (integer).
 
 Each variable support following operations:
@@ -31888,12 +31903,40 @@ resource.instance_id == &#34;sample-instance&#34; &amp;&amp; (resource.database_
                   <td>semantic_type</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The semantic type of data to mask (e.g., &#34;SSN&#34;, &#34;EMAIL&#34;). </p></td>
+                  <td><p><strong>Deprecated.</strong> Deprecated: use algorithm instead. Retained for backward compatibility. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>algorithm</td>
+                  <td><a href="#bytebase.v1.Algorithm">Algorithm</a></td>
+                  <td></td>
+                  <td><p>The algorithm applied when condition matches. </p></td>
                 </tr>
               
             </tbody>
           </table>
 
+          
+            
+            
+            <h4>Fields with deprecated option</h4>
+            <table>
+              <thead>
+                <tr>
+                  <td>Name</td>
+                  <td>Option</td>
+                </tr>
+              </thead>
+              <tbody>
+              
+                <tr>
+                  <td>semantic_type</td>
+                  <td><p>true</p></td>
+                </tr>
+              
+              </tbody>
+            </table>
+            
           
 
         

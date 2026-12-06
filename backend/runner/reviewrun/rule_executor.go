@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/review"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
@@ -26,13 +28,22 @@ const maxBackupSize = common.MaxSheetCheckSize
 // contract: one Review call per (spec, engine), the caller resolving every
 // input that needs the store and the engine deriving the findings.
 type RuleExecutor struct {
-	store   *store.Store
-	reviews map[storepb.Engine]engineReview
+	store *store.Store
+	// reviewer finds an engine's omni review.
+	reviewer func(storepb.Engine) (review.Reviewer, bool)
 }
 
 // NewRuleExecutor creates the standard-rule review executor.
 func NewRuleExecutor(s *store.Store) *RuleExecutor {
-	return &RuleExecutor{store: s, reviews: engineReviews}
+	return &RuleExecutor{store: s, reviewer: parserbase.Capability[review.Reviewer]}
+}
+
+// ReviewsEngine reports whether the standard rule review covers the engine.
+// An engine it does not cover has no standard rule review: a run skips its
+// targets, and the plan checks keep V1's statement advice for it.
+func ReviewsEngine(engine storepb.Engine) bool {
+	_, ok := parserbase.Capability[review.Reviewer](engine)
+	return ok
 }
 
 // review returns the rules' results before they become comments, so that the
@@ -106,7 +117,8 @@ func (e *RuleExecutor) review(ctx context.Context, projectID string, issueUID in
 		for _, target := range unit.Targets {
 			inputs = append(inputs, target.Input)
 		}
-		result, err := e.reviews[unit.Engine].review(ctx, sql, unit.Options, inputs)
+		reviewer, _ := e.reviewer(unit.Engine)
+		result, err := reviewer.Review(ctx, sql, unit.Options, inputs)
 		if err != nil {
 			unitErrs = append(unitErrs, unit.failures(err)...)
 			continue
@@ -153,7 +165,7 @@ func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.P
 		return nil, err
 	}
 	engine := instance.Metadata.GetEngine()
-	if _, ok := e.reviews[engine]; !ok {
+	if _, ok := e.reviewer(engine); !ok {
 		return nil, errNoRuleReviewer
 	}
 	dbSchema, err := e.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
@@ -188,16 +200,14 @@ func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.P
 }
 
 // backupDatabaseExists reports whether the engine's backup location is in
-// place, as the schema syncer decides it: PostgreSQL keeps the archive as a
-// schema inside the database, the other engines with prior backup as a
-// database on the instance.
+// place, as the schema syncer decides it.
 func (e *RuleExecutor) backupDatabaseExists(ctx context.Context, instance *store.InstanceMessage, schema *metadatapb.DatabaseSchemaMetadata) (bool, error) {
 	engine := instance.Metadata.GetEngine()
-	if !parserbase.HasBackupGenerator(engine) {
+	if _, ok := parserbase.Capability[omnianalysis.BackupGenerator](engine); !ok {
 		return false, nil
 	}
-	name := common.BackupDatabaseNameOfEngine(engine)
-	if engine == storepb.Engine_POSTGRES {
+	name := engines.BackupDatabaseName(engine)
+	if location, _ := engines.PriorBackup(engine); location == engines.BackupInSchema {
 		for _, s := range schema.GetSchemas() {
 			if s.GetName() == name {
 				return true, nil
@@ -220,7 +230,7 @@ func (e *RuleExecutor) backupDatabaseExists(ctx context.Context, instance *store
 // project's PostgreSQL tenant mode switches to it, else the admin data
 // source's login user. Empty opts out of the engine's ownership checks.
 func sessionUser(project *store.ProjectMessage, instance *store.InstanceMessage, owner string) string {
-	if instance.Metadata.GetEngine() != storepb.Engine_POSTGRES {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.OwnershipChecks) {
 		return ""
 	}
 	if project.Setting.GetPostgresDatabaseTenantMode() {

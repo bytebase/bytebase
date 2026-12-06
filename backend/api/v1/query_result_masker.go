@@ -5,14 +5,15 @@ import (
 	"maps"
 	"slices"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
 	"github.com/bytebase/bytebase/backend/utils"
@@ -53,7 +54,7 @@ func (s *QueryResultMasker) newEvaluator(ctx context.Context) (*maskingLevelEval
 }
 
 // MaskResults masks the result in-place based on the dynamic masking policy, query-span, instance and action.
-func (s *QueryResultMasker) MaskResults(ctx context.Context, spans []*parserbase.QuerySpan, results []*v1pb.QueryResult, instance *store.InstanceMessage, user *store.UserMessage) error {
+func (s *QueryResultMasker) MaskResults(ctx context.Context, spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, instance *store.InstanceMessage, user *store.UserMessage) error {
 	m, err := s.newEvaluator(ctx)
 	if err != nil {
 		return err
@@ -68,8 +69,8 @@ func (s *QueryResultMasker) MaskResults(ctx context.Context, spans []*parserbase
 		if results[i].Error == "" && spans[i].FunctionNotSupportedError != nil {
 			return errors.Errorf("masking error: %v", spans[i].FunctionNotSupportedError)
 		}
-		if results[i].Error == "" && spans[i].NotFoundError != nil {
-			return errors.Errorf("masking error: %v", spans[i].NotFoundError)
+		if err := spans[i].LookupFailure(); results[i].Error == "" && err != nil {
+			return errors.Errorf("masking error: %v", err)
 		}
 		// Reject before error handling or masking: results may contain both partial
 		// rows and an error, and unresolved lineage cannot safely mask those rows.
@@ -110,17 +111,17 @@ func (s *QueryResultMasker) MaskResults(ctx context.Context, spans []*parserbase
 // returnsPlan reports whether the statement answers with a query plan, as the
 // engine's parser classifies it. A plan is not row data, so it has no columns to
 // trace to a masking policy.
-func returnsPlan(span *parserbase.QuerySpan) bool {
-	return span.Type == parserbase.Explain || span.ExplainAnalyze
+func returnsPlan(span *omnianalysis.ResolvedSpan) bool {
+	return span.Type == omnianalysis.Explain || span.ExplainAnalyze
 }
 
 // maskingBlockedByUnresolvedColumns keeps the re-sync trigger and masking
 // refusal on the same condition, so stale metadata gets a chance to recover.
-func maskingBlockedByUnresolvedColumns(span *parserbase.QuerySpan, instance *store.InstanceMessage) bool {
+func maskingBlockedByUnresolvedColumns(span *omnianalysis.ResolvedSpan, instance *store.InstanceMessage) bool {
 	if span == nil || span.UnresolvedColumnsError == nil || instance == nil {
 		return false
 	}
-	return common.EngineSupportMasking(instance.Metadata.GetEngine())
+	return engines.Supports(instance.Metadata.GetEngine(), engines.Masking)
 }
 
 // columnsMisalignedWithSpan reports whether doMaskResult, which applies the
@@ -128,8 +129,8 @@ func maskingBlockedByUnresolvedColumns(span *parserbase.QuerySpan, instance *sto
 // the last one. A DML or DDL result reports on the command (Affected Rows)
 // rather than projecting span.Results. A result without rows has no values to
 // misplace, and BigQuery returns no column names for one.
-func columnsMisalignedWithSpan(span *parserbase.QuerySpan, result *v1pb.QueryResult) bool {
-	if span.Type == parserbase.DML || span.Type == parserbase.DDL {
+func columnsMisalignedWithSpan(span *omnianalysis.ResolvedSpan, result *v1pb.QueryResult) bool {
+	if span.Type == omnianalysis.DML || span.Type == omnianalysis.DDL {
 		return false
 	}
 	return len(result.Rows) > 0 && len(result.ColumnNames) != len(span.Results)
@@ -142,9 +143,9 @@ func columnsMisalignedWithSpan(span *parserbase.QuerySpan, result *v1pb.QueryRes
 // span.PredicateColumns rather than span.SourceColumns, because some engines
 // (e.g. MySQL) populate span.SourceColumns with table-level entries only
 // (Column field is empty), which cannot be matched against column configs.
-func (s *QueryResultMasker) spanTouchesMaskedColumns(ctx context.Context, m *maskingLevelEvaluator, instance *store.InstanceMessage, user *store.UserMessage, span *parserbase.QuerySpan) bool {
+func (s *QueryResultMasker) spanTouchesMaskedColumns(ctx context.Context, m *maskingLevelEvaluator, instance *store.InstanceMessage, user *store.UserMessage, span *omnianalysis.ResolvedSpan) bool {
 	// Collect all column-level source columns from SELECT results and predicates.
-	allColumns := make(parserbase.SourceColumnSet)
+	allColumns := make(omnianalysis.ColumnSet)
 	for _, r := range span.Results {
 		for col := range r.SourceColumns {
 			allColumns[col] = true
@@ -211,12 +212,12 @@ type maskingDataProvider struct {
 	policies  map[string]*storepb.MaskingExemptionPolicy
 }
 
-func newMaskingDataProvider(ctx context.Context, s *store.Store, instance *store.InstanceMessage, span *parserbase.QuerySpan) (*maskingDataProvider, error) {
+func newMaskingDataProvider(ctx context.Context, s *store.Store, instance *store.InstanceMessage, span *omnianalysis.ResolvedSpan) (*maskingDataProvider, error) {
 	if span == nil {
 		return newEmptyMaskingDataProvider(), nil
 	}
 
-	columns := make(parserbase.SourceColumnSet)
+	columns := make(omnianalysis.ColumnSet)
 	for _, r := range span.Results {
 		maps.Copy(columns, r.SourceColumns)
 	}
@@ -232,7 +233,7 @@ func newEmptyMaskingDataProvider() *maskingDataProvider {
 	}
 }
 
-func newMaskingDataProviderFromColumns(ctx context.Context, s *store.Store, instance *store.InstanceMessage, columns parserbase.SourceColumnSet) (*maskingDataProvider, error) {
+func newMaskingDataProviderFromColumns(ctx context.Context, s *store.Store, instance *store.InstanceMessage, columns omnianalysis.ColumnSet) (*maskingDataProvider, error) {
 	p := newEmptyMaskingDataProvider()
 	if instance == nil {
 		return p, nil
@@ -311,7 +312,7 @@ func (p *maskingDataProvider) getProject(projectID string) *store.ProjectMessage
 	return p.projects[projectID]
 }
 
-func (p *maskingDataProvider) getColumn(col *parserbase.ColumnResource) (*metadatapb.ColumnMetadata, *storepb.ColumnCatalog) {
+func (p *maskingDataProvider) getColumn(col *omnianalysis.ColumnResource) (*metadatapb.ColumnMetadata, *storepb.ColumnCatalog) {
 	schema := p.schemas[col.Database]
 	if schema == nil {
 		return nil, nil
@@ -336,7 +337,7 @@ func (p *maskingDataProvider) getMaskingExemptionPolicy(projectID string) *store
 }
 
 // getMaskersForQuerySpan returns the maskers for the query span.
-func (s *QueryResultMasker) getMaskersForQuerySpan(ctx context.Context, m *maskingLevelEvaluator, instance *store.InstanceMessage, user *store.UserMessage, span *parserbase.QuerySpan) ([]masker.Masker, []*v1pb.MaskingReason, error) {
+func (s *QueryResultMasker) getMaskersForQuerySpan(ctx context.Context, m *maskingLevelEvaluator, instance *store.InstanceMessage, user *store.UserMessage, span *omnianalysis.ResolvedSpan) ([]masker.Masker, []*v1pb.MaskingReason, error) {
 	if span == nil {
 		return nil, nil, nil
 	}
@@ -387,7 +388,7 @@ func (s *QueryResultMasker) getMaskersForQuerySpan(ctx context.Context, m *maski
 			masked = append(masked, nil)
 		case 1:
 			// If there is only one source column, and comes from the expression, we fall back to the default full masker.
-			if !spanResult.IsPlainField && common.EngineSupportQuerySpanPlainField(instance.Metadata.GetEngine()) {
+			if !spanResult.IsPlainField && engines.Supports(instance.Metadata.GetEngine(), engines.QuerySpanPlainField) {
 				maskers = append(maskers, masker.NewDefaultFullMasker())
 				reason := maskingReason(effectiveReasons)
 				if reason != nil {
@@ -455,12 +456,12 @@ func (s *QueryResultMasker) getMaskerForColumnResource(
 	ctx context.Context,
 	m *maskingLevelEvaluator,
 	instance *store.InstanceMessage,
-	sourceColumn parserbase.ColumnResource,
+	sourceColumn omnianalysis.ColumnResource,
 	data *maskingDataProvider,
 	currentPrincipal *store.UserMessage,
 	semanticTypeToMasker map[string]masker.Masker,
 ) (masker.Masker, *MaskingEvaluation, error) {
-	if instance != nil && !common.EngineSupportMasking(instance.Metadata.GetEngine()) {
+	if instance != nil && !engines.Supports(instance.Metadata.GetEngine(), engines.Masking) {
 		return masker.NewNoneMasker(), nil, nil
 	}
 

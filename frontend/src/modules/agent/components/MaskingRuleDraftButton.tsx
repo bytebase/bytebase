@@ -1,13 +1,13 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
-import { Alert } from "@/components/ui/alert";
 import { useAppStore } from "@/stores/app";
 import {
   assertCurrentContext,
   assertCurrentTarget,
   waitForTarget,
 } from "../logic/draftHandoff";
+import { DraftHandoffBlockedError } from "../logic/draftHandoffError";
 import { resolveAgentHandoffRoute } from "../logic/handoff";
 import {
   consumeMaskingRuleDraft,
@@ -27,8 +27,8 @@ import {
   minimizeAgentAfterPageHandoff,
 } from "../logic/pageHandoff";
 import { useAgentStore } from "../store/agent";
-import { AgentActionGroup } from "./AgentActionGroup";
-import { AgentPrimaryAction } from "./AgentPrimaryAction";
+import { AgentDraftAction } from "./AgentDraftAction";
+import { useAgentDraftFailure } from "./useAgentDraftFailure";
 
 export function MaskingRuleDraftButton({
   draftId,
@@ -48,7 +48,11 @@ export function MaskingRuleDraftButton({
       state.getChat(chatId)?.workspaceName === workspaceName
   );
   const [loading, setLoading] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
+  const [failure, setFailure] = useAgentDraftFailure(
+    chatId,
+    messageId,
+    `masking-rule:${draftId}`
+  );
   const completed = useAgentStore((state) => {
     if (!ownsSelectedChat || !userName || !workspaceName) return undefined;
     const handoff = state
@@ -79,24 +83,30 @@ export function MaskingRuleDraftButton({
             : t("agent.masking-rule-draft.open");
 
   const openDraft = async () => {
-    if (inFlight.current || completed) return;
+    if (inFlight.current || completed || failure === "blocked") return;
     const handoffContext = captureAgentPageHandoffContext(chatId);
     inFlight.current = true;
     setLoading(true);
-    setUnavailable(false);
+    setFailure(undefined);
     try {
       if (!context || !getMaskingRuleDrafts(draftId, context)?.length)
-        throw new Error("The masking rule draft is unavailable.");
+        throw new DraftHandoffBlockedError(
+          "The masking rule draft is unavailable."
+        );
       assertCurrentContext(context);
       const expected = getMaskingRuleDraftSource(draftId, context);
       if (isBatch && expected)
-        throw new Error("Rule batches cannot replace an existing draft.");
+        throw new DraftHandoffBlockedError(
+          "Rule batches cannot replace an existing draft."
+        );
       const validatedDrafts = isBatch
         ? await revalidateMaskingRuleDrafts(draftId, context)
         : [await revalidateMaskingRuleDraft(draftId, context)];
       const validatedDraft = validatedDrafts[0];
       if (!validatedDraft)
-        throw new Error("The masking rule draft is unavailable.");
+        throw new DraftHandoffBlockedError(
+          "The masking rule draft is unavailable."
+        );
       assertCurrentContext(context);
       const action = { draftId, messageId };
       if (expected) {
@@ -133,8 +143,10 @@ export function MaskingRuleDraftButton({
         );
       consumeMaskingRuleDraft(draftId, context);
       minimizeAgentAfterPageHandoff(handoffContext);
-    } catch {
-      setUnavailable(true);
+    } catch (error) {
+      setFailure(
+        error instanceof DraftHandoffBlockedError ? "blocked" : "retryable"
+      );
     } finally {
       inFlight.current = false;
       setLoading(false);
@@ -174,27 +186,22 @@ export function MaskingRuleDraftButton({
         </div>
       ))}
       <p className="text-xs text-control-light">
-        {!drafts?.length && !completed && !unavailable
+        {!drafts?.length && !completed && !failure
           ? t("agent.masking-rule-draft.inactive")
           : t("agent.masking-rule-draft.unsaved")}
       </p>
-      {!completed && unavailable && (
-        <Alert appearance="caption" variant="error">
-          {t("agent.masking-rule-draft.unavailable")}
-        </Alert>
-      )}
-      <AgentActionGroup align="start">
-        <AgentPrimaryAction
-          data-agent-action-draft-masking-rule
-          actionKind={source ? "apply" : "open"}
-          loading={loading}
-          completed={Boolean(completed)}
-          disabled={!drafts?.length}
-          onClick={() => void openDraft()}
-        >
-          {label}
-        </AgentPrimaryAction>
-      </AgentActionGroup>
+      <AgentDraftAction
+        data-agent-action-draft-masking-rule
+        failure={failure}
+        blockedMessage={t("agent.masking-rule-draft.unavailable")}
+        actionKind={source ? "apply" : "open"}
+        loading={loading}
+        completed={Boolean(completed)}
+        disabled={!drafts?.length}
+        onClick={() => void openDraft()}
+      >
+        {label}
+      </AgentDraftAction>
     </div>
   );
 }

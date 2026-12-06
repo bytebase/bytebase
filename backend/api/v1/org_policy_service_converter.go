@@ -242,7 +242,7 @@ func convertToStorePBMskingRulePolicy(policy *v1pb.MaskingRulePolicy) *storepb.M
 				Description: rule.Condition.Description,
 				Location:    rule.Condition.Location,
 			},
-			SemanticType: rule.SemanticType,
+			SemanticType: rule.SemanticType, //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 		})
 	}
 
@@ -262,7 +262,7 @@ func convertToV1PBMaskingRulePolicy(policy *storepb.MaskingRulePolicy) *v1pb.Mas
 				Description: rule.Condition.Description,
 				Location:    rule.Condition.Location,
 			},
-			SemanticType: rule.SemanticType,
+			SemanticType: rule.SemanticType, //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 		})
 	}
 

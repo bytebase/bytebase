@@ -1071,7 +1071,7 @@ func setupApprovalDatabaseGroupFixture(ctx context.Context, t *testing.T, s *sto
 }
 
 // TestApprovalTemplateMatchesOnEngineWithoutStatementReport is the BYT-10131
-// regression. BigQuery is outside common.EngineSupportStatementReport, so no
+// regression. BigQuery is outside engines.StatementReport, so no
 // SQL summary report exists and statement.sql_type used to be absent from the
 // activation; cel-go resolved it to an unknown and the rule was dropped as a
 // non-match, so the issue reported "No approval required". Both polarities are

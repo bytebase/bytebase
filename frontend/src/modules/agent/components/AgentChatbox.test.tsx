@@ -66,6 +66,26 @@ function renderChatbox(overrides: Partial<ComponentProps<typeof AgentChatbox>> =
 }
 
 describe("AgentChatbox", () => {
+  test.each([
+    { processing: false, allowQueue: false, commands: ["Send"] },
+    { processing: true, allowQueue: false, commands: ["Stop"] },
+    { processing: true, allowQueue: true, commands: ["Stop", "Queue"] },
+  ])("uses regular wrapping commands with one filled action for $commands", ({ processing, allowQueue, commands }) => {
+    renderChatbox({ processing, allowQueue, sendLabel: allowQueue ? "Queue" : undefined });
+    const buttons = commands.map(name => screen.getByRole("button", { name }));
+    for (const button of buttons) {
+      expect(button).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
+      expect(button.querySelector("svg")).toHaveClass("size-4", "shrink-0");
+      expect(button).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
+    }
+    expect(buttons.filter(button => button.classList.contains("bg-accent") || button.classList.contains("bg-error"))).toHaveLength(1);
+    if (allowQueue) {
+      expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+      expect(buttons[0]).not.toHaveClass("border-error", "text-error");
+      expect(buttons[1]).toHaveClass("bg-accent");
+    }
+  });
+
   test("reserves padded sibling space and intrinsic footer height when a long draft shrinks its container", () => {
     let resize: ResizeObserverCallback | undefined;
     vi.stubGlobal("ResizeObserver", class {

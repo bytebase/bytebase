@@ -41,7 +41,7 @@ func SQLToWriter(w io.Writer, engine storepb.Engine, statementPrefix string, res
 // table is not resolved to exactly one table writes a placeholder table name. A
 // table with no schema is qualified with its database when that is not
 // database, the one the query ran in.
-func SQLStatementPrefix(engine storepb.Engine, database string, resourceList []base.SchemaResource, columnNames []string) (string, error) {
+func SQLStatementPrefix(engine storepb.Engine, database string, resourceList []omnianalysis.ColumnResource, columnNames []string) (string, error) {
 	writer, err := literalWriter(engine)
 	if err != nil {
 		return "", err
@@ -66,7 +66,7 @@ func SQLStatementPrefix(engine storepb.Engine, database string, resourceList []b
 }
 
 func literalWriter(engine storepb.Engine) (omnianalysis.LiteralWriter, error) {
-	if writer := base.GetLiteralWriter(engine); writer != nil {
+	if writer, ok := base.Capability[omnianalysis.LiteralWriter](engine); ok {
 		return writer, nil
 	}
 	return nil, errors.Errorf("unsupported engine %v for exporting as SQL", engine)

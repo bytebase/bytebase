@@ -14,12 +14,14 @@ import (
 
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
+	"github.com/bytebase/omni/document"
 	omnidriver "github.com/bytebase/omni/driver"
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
@@ -295,16 +297,12 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	accessGrant := s.preCheckAccess(ctx, request.Statement, instance, database, request.Schema, request.GetContainer(), false /* requireExport */)
 
 	statement := request.Statement
-	// In Redshift datashare, Rewrite query used for parser.
-	if database.Metadata.GetDatashare() {
-		statement = strings.ReplaceAll(statement, fmt.Sprintf("%s.", database.DatabaseName), "")
-	}
 
 	// Validate the request.
 	// Engines without the per-statement ACL rely on this read-only gate to refuse
 	// writes (they do not classify DML/DDL in the access check). New-ACL engines
 	// classify per statement instead.
-	if !request.Explain && !common.EngineSupportQueryNewACL(instance.Metadata.GetEngine()) {
+	if !request.Explain && !engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL) {
 		if err := validateQueryRequest(instance, statement); err != nil {
 			return nil, err
 		}
@@ -442,7 +440,7 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 		}
 		// populate the detailed_error field of the last query result
 		var qe *queryError
-		var pe *parserbase.SyntaxError
+		var pe *omnianalysis.SyntaxError
 		if errors.As(queryErr, &qe) {
 			if len(qe.resources) > 0 {
 				results[len(results)-1].DetailedError = &v1pb.QueryResult_PermissionDenied{
@@ -513,39 +511,16 @@ func getEffectiveQueryDataPolicy(
 	return value
 }
 
-type accessCheckFunc func(context.Context, *store.InstanceMessage, *store.DatabaseMessage, *store.UserMessage, []*parserbase.QuerySpan, bool /* isExplain */, []parserbase.Statement, string /* requestSchema */, bool /* multiStatement */) error
-
-// hasMultipleStatements reports whether a batch has more than one non-empty statement.
-// Multi-statement batches can change the session's default schema mid-batch (e.g. Postgres
-// `SET search_path`), so DML/DDL in them falls back to the database-level check. SUP-222.
-func hasMultipleStatements(statements []parserbase.Statement) bool {
-	n := 0
-	for _, st := range statements {
-		if st.Empty {
-			continue
-		}
-		n++
-		if n > 1 {
-			return true
-		}
-	}
-	return false
-}
+type accessCheckFunc func(context.Context, *store.InstanceMessage, *store.DatabaseMessage, *store.UserMessage, []*omnianalysis.ResolvedSpan, bool /* isExplain */, []omnianalysis.QuerySpanStatement, string /* requestSchema */, bool /* multiStatement */) error
 
 func getSchemaMetadata(engine storepb.Engine, dbMetadata *model.DatabaseMetadata) *model.SchemaMetadata {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		return dbMetadata.GetSchemaMetadata(common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES))
-	case storepb.Engine_MSSQL:
-		return dbMetadata.GetSchemaMetadata("dbo")
-	default:
-		return dbMetadata.GetSchemaMetadata("")
-	}
+	_, schema := engines.PriorBackup(engine)
+	return dbMetadata.GetSchemaMetadata(schema)
 }
 
-func replaceBackupTableWithSource(ctx context.Context, stores *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, spans []*parserbase.QuerySpan) error {
-	// PostgreSQL keeps backup tables in a schema of the same database.
-	if engine := instance.Metadata.GetEngine(); engine != storepb.Engine_POSTGRES && database.DatabaseName != common.BackupDatabaseNameOfEngine(engine) {
+func replaceBackupTableWithSource(ctx context.Context, stores *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, spans []*omnianalysis.ResolvedSpan) error {
+	engine := instance.Metadata.GetEngine()
+	if location, _ := engines.PriorBackup(engine); location == engines.BackupInDatabase && database.DatabaseName != engines.BackupDatabaseName(engine) {
 		return nil
 	}
 	dbMetadata, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
@@ -556,20 +531,20 @@ func replaceBackupTableWithSource(ctx context.Context, stores *store.Store, inst
 	if err != nil {
 		return err
 	}
-	schema := getSchemaMetadata(instance.Metadata.GetEngine(), dbMetadata)
+	schema := getSchemaMetadata(engine, dbMetadata)
 	if schema == nil {
 		return nil
 	}
 
 	for _, span := range spans {
-		remapBackupTableColumns(instance.Metadata.GetEngine(), span, schema)
+		remapBackupTableColumns(engine, span, schema)
 	}
 	return nil
 }
 
 // remapBackupTableColumns points the columns span reads from backup tables at
 // the source columns, whose masking policies apply to the backups too.
-func remapBackupTableColumns(engine storepb.Engine, span *parserbase.QuerySpan, schema *model.SchemaMetadata) {
+func remapBackupTableColumns(engine storepb.Engine, span *omnianalysis.ResolvedSpan, schema *model.SchemaMetadata) {
 	span.SourceColumns = generateNewSourceColumnSet(engine, span.SourceColumns, schema)
 	span.PredicateColumns = generateNewSourceColumnSet(engine, span.PredicateColumns, schema)
 	for i := range span.Results {
@@ -577,8 +552,8 @@ func remapBackupTableColumns(engine storepb.Engine, span *parserbase.QuerySpan, 
 	}
 }
 
-func generateNewSourceColumnSet(engine storepb.Engine, origin parserbase.SourceColumnSet, schema *model.SchemaMetadata) parserbase.SourceColumnSet {
-	result := make(parserbase.SourceColumnSet)
+func generateNewSourceColumnSet(engine storepb.Engine, origin omnianalysis.ColumnSet, schema *model.SchemaMetadata) omnianalysis.ColumnSet {
+	result := make(omnianalysis.ColumnSet)
 	for column := range origin {
 		if isBackupTable(engine, column) {
 			column = backupSourceColumn(engine, column, schema)
@@ -590,7 +565,7 @@ func generateNewSourceColumnSet(engine storepb.Engine, origin parserbase.SourceC
 
 // backupSourceColumn returns the source column of a backup table's column, or
 // the column itself when the table's comment names no source.
-func backupSourceColumn(engine storepb.Engine, column parserbase.ColumnResource, schema *model.SchemaMetadata) parserbase.ColumnResource {
+func backupSourceColumn(engine storepb.Engine, column omnianalysis.ColumnResource, schema *model.SchemaMetadata) omnianalysis.ColumnResource {
 	table := schema.GetTable(column.Table)
 	if table == nil {
 		return column
@@ -600,9 +575,10 @@ func backupSourceColumn(engine storepb.Engine, column parserbase.ColumnResource,
 		slog.Debug("failed to extract source table", slog.String("comment", table.GetProto().GetComment()))
 		return column
 	}
-	// A PostgreSQL comment names the schema and the table, another engine's the
-	// database, its schema if it has any, and the table.
-	if engine == storepb.Engine_POSTGRES {
+	// A comment names the source schema and table of a backup in a schema, and
+	// the database, its schema if it has any, and the table of a backup in a
+	// database.
+	if location, _ := engines.PriorBackup(engine); location == engines.BackupInSchema {
 		column.Schema = names[0]
 	} else {
 		column.Database, column.Schema = names[0], ""
@@ -623,8 +599,8 @@ func backupSourceColumn(engine storepb.Engine, column parserbase.ColumnResource,
 // account and is exempt. Runs right before execution, so a link created by an earlier
 // statement of the same request is seen. A failed check refuses.
 // BYT-10239 replaces this with resolution from the executing session's own links.
-func refuseLinkedReadsShadowedByPrivateLinks(ctx context.Context, driver db.Driver, instance *store.InstanceMessage, queryContext db.QueryContext, spans []*parserbase.QuerySpan) error {
-	if instance.Metadata.GetEngine() != storepb.Engine_ORACLE || queryContext.DataSourceType == storepb.DataSourceType_ADMIN {
+func refuseLinkedReadsShadowedByPrivateLinks(ctx context.Context, driver db.Driver, instance *store.InstanceMessage, queryContext db.QueryContext, spans []*omnianalysis.ResolvedSpan) error {
+	if _, ok := parserbase.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); !ok || queryContext.DataSourceType == storepb.DataSourceType_ADMIN {
 		return nil
 	}
 	linked := linkedColumns(spans)
@@ -639,26 +615,39 @@ func refuseLinkedReadsShadowedByPrivateLinks(ctx context.Context, driver db.Driv
 	return privateLinkRefusal(ctx, linked, owns, err)
 }
 
+// linkReads returns the tables span reads, named or behind a view. A refusal
+// that keeps masking on the instance a link reaches holds wherever the link is
+// read, as a view over a link still returns the rows the link reaches.
+func linkReads(span *omnianalysis.ResolvedSpan) omnianalysis.ColumnSet {
+	reads := make(omnianalysis.ColumnSet, len(span.SourceColumns)+len(span.TablesBehindViews))
+	for _, tables := range []omnianalysis.ColumnSet{span.SourceColumns, span.TablesBehindViews} {
+		for column := range tables {
+			reads[column] = true
+		}
+	}
+	return reads
+}
+
 // linkedColumns lists the columns reached through a resolved database link, in a stable order.
-func linkedColumns(spans []*parserbase.QuerySpan) []parserbase.ColumnResource {
-	var linked []parserbase.ColumnResource
+func linkedColumns(spans []*omnianalysis.ResolvedSpan) []omnianalysis.ColumnResource {
+	var linked []omnianalysis.ColumnResource
 	for _, span := range spans {
 		if span == nil {
 			continue
 		}
-		for column := range span.SourceColumns {
+		for column := range linkReads(span) {
 			if column.Instance != "" {
 				linked = append(linked, column)
 			}
 		}
 	}
-	slices.SortFunc(linked, func(a, b parserbase.ColumnResource) int { return strings.Compare(a.String(), b.String()) })
+	slices.SortFunc(linked, func(a, b omnianalysis.ColumnResource) int { return strings.Compare(a.String(), b.String()) })
 	return linked
 }
 
 // privateLinkRefusal is the verdict of refuseLinkedReadsShadowedByPrivateLinks: nil only when
 // the check ran and found no private link.
-func privateLinkRefusal(ctx context.Context, linked []parserbase.ColumnResource, owns bool, err error) error {
+func privateLinkRefusal(ctx context.Context, linked []omnianalysis.ColumnResource, owns bool, err error) error {
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check the executing account's private database links; %s", linkedTableRefusal(linked[0], "is not executed")))
 	}
@@ -672,9 +661,9 @@ func privateLinkRefusal(ctx context.Context, linked []parserbase.ColumnResource,
 // evaluates the session project's IAM policy only, so a target in another project is
 // refused. Runs after remoteColumnRefusal, so every linked column is on the connected
 // instance. SUP-222 / BYT-9698, BYT-10226.
-func (s *SQLService) refuseLinkedTargetsOutsideProject(ctx context.Context, columns parserbase.SourceColumnSet, instance *store.InstanceMessage, database *store.DatabaseMessage, perm permission.Permission) (*queryError, error) {
+func (s *SQLService) refuseLinkedTargetsOutsideProject(ctx context.Context, columns omnianalysis.ColumnSet, instance *store.InstanceMessage, database *store.DatabaseMessage, perm permission.Permission) (*queryError, error) {
 	targets := map[string]*store.DatabaseMessage{}
-	for _, column := range linkedColumns([]*parserbase.QuerySpan{{SourceColumns: columns}}) {
+	for _, column := range linkedColumns([]*omnianalysis.ResolvedSpan{{SourceColumns: columns}}) {
 		target, seen := targets[column.Database]
 		if !seen {
 			databaseName := column.Database
@@ -698,7 +687,7 @@ func (s *SQLService) refuseLinkedTargetsOutsideProject(ctx context.Context, colu
 
 // linkedTargetProjectRefusal decides refuseLinkedTargetsOutsideProject for one column, given
 // the database the link resolved to (nil when Bytebase does not track it).
-func linkedTargetProjectRefusal(ctx context.Context, column parserbase.ColumnResource, target *store.DatabaseMessage, requestProjectID string, perm permission.Permission) *queryError {
+func linkedTargetProjectRefusal(ctx context.Context, column omnianalysis.ColumnResource, target *store.DatabaseMessage, requestProjectID string, perm permission.Permission) *queryError {
 	var message string
 	switch {
 	case target == nil:
@@ -716,7 +705,7 @@ func linkedTargetProjectRefusal(ctx context.Context, column parserbase.ColumnRes
 
 // linkedTableRefusal names the linked table as written (an unqualified unresolved reference
 // has no database) followed by the reason.
-func linkedTableRefusal(column parserbase.ColumnResource, reason string) string {
+func linkedTableRefusal(column omnianalysis.ColumnResource, reason string) string {
 	table := column.Table
 	if column.Database != "" {
 		table = column.Database + "." + table
@@ -728,14 +717,14 @@ func linkedTableRefusal(column parserbase.ColumnResource, reason string) string 
 // resolves to another instance. The error carries no resource: a placeholder would satisfy
 // a negated condition (table_name != "x") and request-access would offer a grant that
 // cannot help. BYT-10226.
-func remoteColumnRefusal(ctx context.Context, columns parserbase.SourceColumnSet, connectedInstanceID string, perm permission.Permission) *queryError {
-	var remote []parserbase.ColumnResource
+func remoteColumnRefusal(ctx context.Context, columns omnianalysis.ColumnSet, connectedInstanceID string, perm permission.Permission) *queryError {
+	var remote []omnianalysis.ColumnResource
 	for column := range columns {
 		if column.Server != "" {
 			remote = append(remote, column)
 		}
 	}
-	slices.SortFunc(remote, func(a, b parserbase.ColumnResource) int { return strings.Compare(a.String(), b.String()) })
+	slices.SortFunc(remote, func(a, b omnianalysis.ColumnResource) int { return strings.Compare(a.String(), b.String()) })
 	for _, column := range remote {
 		var message string
 		switch {
@@ -757,11 +746,14 @@ func remoteColumnRefusal(ctx context.Context, columns parserbase.SourceColumnSet
 	return nil
 }
 
-func isBackupTable(engine storepb.Engine, column parserbase.ColumnResource) bool {
-	if engine == storepb.Engine_POSTGRES {
-		return column.Schema == common.BackupDatabaseNameOfEngine(engine)
+func isBackupTable(engine storepb.Engine, column omnianalysis.ColumnResource) bool {
+	location, schema := engines.PriorBackup(engine)
+	if location == engines.BackupInSchema {
+		return column.Schema == schema
 	}
-	return column.Database == common.BackupDatabaseNameOfEngine(engine)
+	// getSchemaMetadata reads backup comments from the backup database's
+	// schema only.
+	return column.Database == engines.BackupDatabaseName(engine) && (schema == "" || column.Schema == "" || strings.EqualFold(column.Schema, schema))
 }
 
 func queryRetry(
@@ -771,14 +763,14 @@ func queryRetry(
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
 	driver db.Driver,
-	statements []parserbase.Statement,
+	statements []omnianalysis.QuerySpanStatement,
 	originalStatement string,
 	queryContext db.QueryContext,
 	licenseService *enterprise.LicenseService,
 	optionalAccessCheck accessCheckFunc,
 	schemaSyncer *schemasync.Syncer,
 	multiStatement bool,
-) ([]*v1pb.QueryResult, []*parserbase.QuerySpan, time.Duration, error) {
+) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {
 	// An explain request carries the bare statements the driver will wrap, so
 	// their spans name the databases the plan describes.
 	spans, err := buildQuerySpans(ctx, stores, instance, database, statements, queryContext.Schema)
@@ -793,6 +785,8 @@ func queryRetry(
 		}
 		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 	}
+	// check masks the results of a document database's statements.
+	var check document.Masking
 	maskingEnabled := !queryContext.Explain && !queryContext.SkipMasking &&
 		licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance) == nil
 	queryContext.MaskingEnabled = maskingEnabled
@@ -817,10 +811,10 @@ func queryRetry(
 		if refusal != "" {
 			return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
 		}
-		if err := preExecuteMaskingCheck(ctx, stores, instance.Metadata.GetEngine(), database, spans); err != nil {
-			var refusal *errPredicateRefusal
+		if check, err = preExecuteMaskingCheck(ctx, stores, instance.Metadata.GetEngine(), database, driver, spans, queryContext.Container); err != nil {
+			var refusal *document.Refusal
 			if errors.As(err, &refusal) {
-				return refusedQueryResults(refusal.message, originalStatement), nil, time.Duration(0), nil
+				return refusedQueryResults(refusal.Message, originalStatement), nil, time.Duration(0), nil
 			}
 			return nil, nil, time.Duration(0), err
 		}
@@ -844,40 +838,35 @@ func queryRetry(
 		return results, nil, duration, nil
 	}
 
-	syncDatabaseMap := make(map[string]bool)
-	for i, r := range results {
-		if i >= len(spans) || r.Error != "" {
-			continue
+	// Each round reaches one more level of views over views, so resolve again
+	// until no span misses metadata or a round finds no database left to sync.
+	synced := make(map[string]bool)
+	for {
+		pending := notFoundSyncDatabases(spans, results, synced)
+		if len(pending) == 0 {
+			break
 		}
-		if spans[i].NotFoundError != nil {
-			for k := range spans[i].SourceColumns {
-				slog.Debug("database metadata need to sync", slog.String("instance", instance.ResourceID), slog.String("database", k.Database), slog.String("schema", k.Schema), slog.String("table", k.Table), slog.String("column", k.Column))
-				syncDatabaseMap[k.Database] = true
-			}
+		if err := syncDatabaseMetadata(ctx, stores, schemaSyncer, instance, pending); err != nil {
+			return nil, nil, duration, err
 		}
-	}
-
-	if err := syncDatabaseMetadata(ctx, stores, schemaSyncer, instance, syncDatabaseMap); err != nil {
-		return nil, nil, duration, err
-	}
-
-	// Retry getting query span.
-	if len(syncDatabaseMap) > 0 {
+		for name := range pending {
+			synced[name] = true
+		}
 		slog.Debug("retry query after sync metadata", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 		spans, err = buildQuerySpans(ctx, stores, instance, database, statements, queryContext.Schema)
 		if err != nil {
 			return nil, nil, time.Duration(0), err
 		}
-		// A table the first span did not find may surface a condition the
-		// pre-execution check could not see.
-		if maskingEnabled {
-			refusal, err := sensitivePredicateRefusal(ctx, stores, spans, instance, user)
-			if err != nil {
-				return nil, nil, duration, err
-			}
-			if refusal != "" {
-				return refusedQueryResults(refusal, originalStatement), nil, duration, nil
-			}
+	}
+	// A table the first span did not find may surface a condition the
+	// pre-execution check could not see.
+	if len(synced) > 0 && maskingEnabled {
+		refusal, err := sensitivePredicateRefusal(ctx, stores, spans, instance, user)
+		if err != nil {
+			return nil, nil, duration, err
+		}
+		if refusal != "" {
+			return refusedQueryResults(refusal, originalStatement), nil, duration, nil
 		}
 	}
 	// The second query span should not tolerate any error, but we should retail the original error from database if possible.
@@ -886,20 +875,20 @@ func queryRetry(
 			if spans[i].FunctionNotSupportedError != nil {
 				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.Errorf("failed to mask data: %v", spans[i].FunctionNotSupportedError))
 			}
-			if spans[i].NotFoundError != nil {
-				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.Errorf("failed to mask data: %v", spans[i].NotFoundError))
+			if err := spans[i].LookupFailure(); err != nil {
+				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.Errorf("failed to mask data: %v", err))
 			}
 		}
 	}
 
 	if maskingEnabled {
 		slog.Debug("mask query results", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
-		if dm := getDocumentMasker(instance.Metadata.GetEngine()); dm != nil {
+		if check != nil {
 			semanticTypeToMaskerMap, err := buildSemanticTypeToMaskerMap(ctx, stores)
 			if err != nil {
 				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
 			}
-			if err := dm(ctx, stores, database, spans, results, semanticTypeToMaskerMap, queryContext); err != nil {
+			if err := maskDocumentResults(check, results, semanticTypeToMaskerMap); err != nil {
 				return nil, nil, duration, err
 			}
 		} else {
@@ -924,22 +913,17 @@ func buildQuerySpans(
 	stores *store.Store,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
-	statements []parserbase.Statement,
+	statements []omnianalysis.QuerySpanStatement,
 	schema string,
-) ([]*parserbase.QuerySpan, error) {
-	spans, err := parserbase.GetQuerySpan(
-		ctx,
-		parserbase.GetQuerySpanContext{
-			Instance:                   instance.ResourceID,
-			Catalog:                    parsercontext.Catalog(stores, instance),
-			CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
-		},
-		instance.Metadata.GetEngine(),
-		statements,
-		database.DatabaseName,
-		schema,
-		!store.IsObjectCaseSensitive(instance),
-	)
+) ([]*omnianalysis.ResolvedSpan, error) {
+	spans, err := parserbase.GetQuerySpan(ctx, instance.Metadata.GetEngine(), omnianalysis.QuerySpanRequest{
+		Instance:                   instance.ResourceID,
+		DefaultDatabase:            database.DatabaseName,
+		DefaultSchema:              schema,
+		IgnoreCaseSensitive:        !store.IsObjectCaseSensitive(instance),
+		CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
+		Catalog:                    parsercontext.Catalog(stores, instance),
+	}, statements)
 	if err != nil {
 		return nil, err
 	}
@@ -951,9 +935,36 @@ func buildQuerySpans(
 	return spans, nil
 }
 
+// notFoundSyncDatabases returns the databases not in synced that a span missing
+// metadata reads: those the statement names, those behind the views it reads,
+// and the one the missing resource is in. A statement whose result failed is
+// skipped, since its rows need no masking.
+func notFoundSyncDatabases(spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, synced map[string]bool) map[string]bool {
+	databases := make(map[string]bool)
+	add := func(name string) {
+		if name != "" && !synced[name] {
+			databases[name] = true
+		}
+	}
+	for i, result := range results {
+		if i >= len(spans) || result.Error != "" || spans[i].LookupFailure() == nil {
+			continue
+		}
+		for _, tables := range []omnianalysis.ColumnSet{spans[i].SourceColumns, spans[i].TablesBehindViews} {
+			for table := range tables {
+				add(table.Database)
+			}
+		}
+		if notFound := spans[i].NotFoundError; notFound != nil && notFound.Database != nil {
+			add(*notFound.Database)
+		}
+	}
+	return databases
+}
+
 // unresolvedColumnDatabases returns the databases whose stale metadata keeps
 // masking from resolving a span's columns.
-func unresolvedColumnDatabases(spans []*parserbase.QuerySpan, instance *store.InstanceMessage) map[string]bool {
+func unresolvedColumnDatabases(spans []*omnianalysis.ResolvedSpan, instance *store.InstanceMessage) map[string]bool {
 	databases := make(map[string]bool)
 	for _, span := range spans {
 		if !maskingBlockedByUnresolvedColumns(span, instance) {
@@ -1005,7 +1016,7 @@ func queryRetryStopOnError(
 	licenseService *enterprise.LicenseService,
 	optionalAccessCheck accessCheckFunc,
 	schemaSyncer *schemasync.Syncer,
-) ([]*v1pb.QueryResult, []*parserbase.QuerySpan, time.Duration, error) {
+) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {
 	statements, err := parserbase.SplitMultiSQL(instance.Metadata.GetEngine(), statement)
 	if err != nil {
 		// Engines without splitter support (e.g. Redis) and statements that fail to
@@ -1013,12 +1024,13 @@ func queryRetryStopOnError(
 		// statement as a single unit. Where GetQuerySpan is supported (e.g. MongoDB),
 		// it re-parses the raw text and surfaces the parse error; otherwise
 		// queryRetry returns nil spans (old behavior).
-		statements = []parserbase.Statement{{Text: statement}}
+		statements = []omnianalysis.QuerySpanStatement{{Text: statement}}
 	}
-	// A SQL Server variable lives as long as its batch ("DECLARE @meta int = 1; SELECT @meta"),
-	// so the script is split for its spans and executed whole.
-	if err != nil || instance.Metadata.GetEngine() == storepb.Engine_MSSQL {
-		results, spans, duration, err := queryRetry(ctx, stores, user, instance, database, driver, statements, statement, queryContext, licenseService, optionalAccessCheck, schemaSyncer, hasMultipleStatements(statements))
+	// A script-scoped engine's statements share state, as a SQL Server variable lives as long
+	// as its batch ("DECLARE @meta int = 1; SELECT @meta"), so the script is split for its
+	// spans and executed whole.
+	if err != nil || parserbase.Execution(instance.Metadata.GetEngine()).ScriptScoped {
+		results, spans, duration, err := queryRetry(ctx, stores, user, instance, database, driver, statements, statement, queryContext, licenseService, optionalAccessCheck, schemaSyncer, len(statements) > 1)
 		if len(results) == 0 {
 			results = resultForTimeout(statement, err)
 		}
@@ -1028,19 +1040,14 @@ func queryRetryStopOnError(
 	// A multi-statement batch can change the session schema mid-batch (e.g. SET search_path),
 	// which the per-statement access check below cannot track; flag it so DML/DDL falls back
 	// to the database-level check. SUP-222.
-	multiStatement := hasMultipleStatements(statements)
+	multiStatement := len(statements) > 1
 
 	var allResults []*v1pb.QueryResult
-	var allSpans []*parserbase.QuerySpan
+	var allSpans []*omnianalysis.ResolvedSpan
 	var totalDuration time.Duration
 
 	for _, stmt := range statements {
-		// Skip empty statements
-		if stmt.Empty {
-			continue
-		}
-
-		results, spans, duration, err := queryRetry(ctx, stores, user, instance, database, driver, []parserbase.Statement{stmt}, stmt.Text, queryContext, licenseService, optionalAccessCheck, schemaSyncer, multiStatement)
+		results, spans, duration, err := queryRetry(ctx, stores, user, instance, database, driver, []omnianalysis.QuerySpanStatement{stmt}, stmt.Text, queryContext, licenseService, optionalAccessCheck, schemaSyncer, multiStatement)
 		totalDuration += duration
 
 		if err != nil {
@@ -1136,10 +1143,6 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 	}
 
 	statement := request.Statement
-	// In Redshift datashare, Rewrite query used for parser.
-	if database.Metadata.GetDatashare() {
-		statement = strings.ReplaceAll(statement, fmt.Sprintf("%s.", database.DatabaseName), "")
-	}
 
 	// requireExport=true narrows the CEL filter to grants with export=true,
 	// so a tied unmask-only grant can't shadow a separately-active export
@@ -1154,7 +1157,7 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 
 	// Validate the request.
 	// New query ACL experience.
-	if instance.Metadata.GetEngine() != storepb.Engine_MYSQL {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.ExportUnvalidated) {
 		if err := validateQueryRequest(instance, statement); err != nil {
 			return nil, exportConnectError(err)
 		}
@@ -1272,7 +1275,7 @@ func doExport(
 		licenseService,
 		optionalAccessCheck,
 		schemaSyncer,
-		hasMultipleStatements(statements),
+		len(statements) > 1,
 	)
 	if queryErr != nil {
 		return nil, duration, queryErr
@@ -1403,7 +1406,7 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 			grantedTargets[t] = struct{}{}
 		}
 	}
-	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*parserbase.QuerySpan, isExplain bool, statements []parserbase.Statement, requestSchema string, multiStatement bool) error {
+	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error {
 		return s.accessCheckWithGrantedTargets(ctx, instance, database, user, spans, isExplain, statements, grantedTargets, export, requestSchema, multiStatement)
 	}
 }
@@ -1416,9 +1419,9 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
 	user *store.UserMessage,
-	spans []*parserbase.QuerySpan,
+	spans []*omnianalysis.ResolvedSpan,
 	isExplain bool,
-	statements []parserbase.Statement,
+	statements []omnianalysis.QuerySpanStatement,
 	grantedTargets map[string]struct{},
 	export bool,
 	requestSchema string,
@@ -1518,34 +1521,26 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		return checkDatabaseAccess(perm)
 	}
 
-	// Spans align with non-empty statements (GetQuerySpan skips Empty statements).
-	nonEmptyStatements := make([]parserbase.Statement, 0, len(statements))
-	for _, st := range statements {
-		if !st.Empty {
-			nonEmptyStatements = append(nonEmptyStatements, st)
-		}
-	}
-
 	for i, span := range spans {
 		var perm permission.Permission
 		// New query ACL experience.
-		if common.EngineSupportQueryNewACL(instance.Metadata.GetEngine()) {
+		if engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL) {
 			switch span.Type {
-			case parserbase.QueryTypeUnknown:
+			case omnianalysis.QueryTypeUnknown:
 				return connect.NewError(connect.CodePermissionDenied, errors.New("disallowed query type"))
-			case parserbase.DDL:
+			case omnianalysis.DDL:
 				perm = permission.SQLDdl
-			case parserbase.DML:
+			case omnianalysis.DML:
 				perm = permission.SQLDml
-			case parserbase.Explain:
+			case omnianalysis.Explain:
 				perm = permission.SQLExplain
-			case parserbase.SelectInfoSchema:
+			case omnianalysis.SelectInfoSchema:
 				perm = permission.SQLInfo
-			case parserbase.Select:
+			case omnianalysis.Select:
 				perm = permission.SQLSelect
 			default:
 			}
-		} else if span.Type == parserbase.Select {
+		} else if span.Type == omnianalysis.Select {
 			perm = permission.SQLSelect
 		}
 
@@ -1559,23 +1554,22 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// every database the statement references, not only the connected one.
 		// A plain EXPLAIN, typed or requested, executes nothing and is done here;
 		// an explain that executes is checked for what it executes, below.
-		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && common.EngineSupportQueryNewACL(instance.Metadata.GetEngine())) {
+		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL)) {
 			if err := s.checkExplainAccess(ctx, user, instance, database, span, workspacePolicy.Policy, projectPolicy.Policy); err != nil {
 				return err
 			}
-			// Elasticsearch states a plan only for a search it ran: an explain
-			// request there profiles the search, so it reads what the search
-			// reads and needs that permission too, as EXPLAIN ANALYZE does.
+			// An engine that plans a statement only by running it, as
+			// Elasticsearch profiles a search, reads what the statement reads,
+			// so it needs that permission too, as EXPLAIN ANALYZE does.
 			explainRuns := span.ExplainAnalyze ||
-				(isExplain && instance.Metadata.GetEngine() == storepb.Engine_ELASTICSEARCH)
+				(isExplain && parserbase.Execution(instance.Metadata.GetEngine()).ExplainRuns)
 			if !explainRuns {
 				continue
 			}
 		}
 
 		// DML/DDL: authorize per write-target so table/schema-scoped grants work. Resolve the
-		// write targets of the statement aligned with this span (spans skip Empty statements, so
-		// nonEmptyStatements is indexed in lockstep).
+		// write targets of the statement aligned with this span.
 		//
 		// A single statement is authorized at full per-(schema,table) precision. A multi-statement
 		// batch can rebind the session's default schema (SET search_path) or database (USE) mid-
@@ -1586,8 +1580,8 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// database must not authorize it. SUP-222 / BYT-9698.
 		if perm == permission.SQLDml || perm == permission.SQLDdl {
 			stmtText := ""
-			if i < len(nonEmptyStatements) {
-				stmtText = nonEmptyStatements[i].Text
+			if i < len(statements) {
+				stmtText = statements[i].Text
 			}
 			targets, err := s.resolveWriteTargets(ctx, instance, database, stmtText, requestSchema)
 			if err != nil {
@@ -1601,7 +1595,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 				}
 				continue
 			}
-			databaseLevelOnly := multiStatement || len(nonEmptyStatements) != 1
+			databaseLevelOnly := multiStatement || len(statements) != 1
 			writeGrantedTargets := grantedTargets
 			if export {
 				// An export grant satisfies only bb.sql.export; see grantSatisfies.
@@ -1619,7 +1613,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 
 		// For non-SELECT queries or SELECT queries with no source columns (e.g., SELECT 1),
 		// check at database level and skip column-level checks
-		if span.Type != parserbase.Select || len(span.SourceColumns) == 0 {
+		if span.Type != omnianalysis.Select || len(span.SourceColumns) == 0 {
 			if err := checkDatabaseAccess(perm); err != nil {
 				return err
 			}
@@ -1632,10 +1626,12 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// Before the JIT-grant skip below: an unresolved link can carry a local
 		// database name (ALLOWED_S.T@REMOTE2), which a grant on that database would otherwise
 		// authorize. A SQL Server linked-server reference keeps its pre-existing path (BYT-10235).
-		if instance.Metadata.GetEngine() == storepb.Engine_ORACLE {
-			if qe := remoteColumnRefusal(ctx, span.SourceColumns, instance.ResourceID, perm); qe != nil {
+		if _, ok := parserbase.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); ok {
+			if qe := remoteColumnRefusal(ctx, linkReads(span), instance.ResourceID, perm); qe != nil {
 				return qe
 			}
+			// An authorization, so like the grant check below it reads only what the
+			// statement names.
 			if qe, err := s.refuseLinkedTargetsOutsideProject(ctx, span.SourceColumns, instance, database, perm); err != nil {
 				return err
 			} else if qe != nil {
@@ -1713,7 +1709,7 @@ func (s *SQLService) checkExplainAccess(
 	user *store.UserMessage,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
-	span *parserbase.QuerySpan,
+	span *omnianalysis.ResolvedSpan,
 	workspacePolicy *storepb.IamPolicy,
 	projectPolicy *storepb.IamPolicy,
 ) error {
@@ -2034,32 +2030,18 @@ func writeTargetsFromChangeSummary(changeSummary *parserbase.ChangeSummary) []wr
 const unresolvedSchemaSentinel = "\x00bb_unresolved_schema\x00"
 
 // schemaForWriteTargetResolution returns the schema an UNqualified write goes to, or the
-// sentinel when that can't be known before execution, so the schema_name attribute is omitted
-// and schema-scoped grants fail closed. Qualified targets keep their qualifier.
+// sentinel when the engine cannot say before execution or the request schema is not synced:
+// a guessed default, such as the synced search_path a pg-family extractor would fill in,
+// could wrongly match a schema-scoped grant. SUP-222 / BYT-9698.
 func schemaForWriteTargetResolution(engine storepb.Engine, databaseName, requestSchema string, dbMeta *model.DatabaseMetadata) string {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		// Execution uses QueryRequest.schema first when set; otherwise the connection
-		// user's default ($user, public) is not knowable here.
-		if requestSchema != "" && dbMeta.GetSchemaMetadata(requestSchema) != nil {
-			return requestSchema
-		}
-		return unresolvedSchemaSentinel
-	case storepb.Engine_ORACLE:
-		// The driver pins CURRENT_SCHEMA to the connection database when it opens, and the SQL
-		// Editor opens one per request. A mid-batch ALTER SESSION is covered by the
-		// multi-statement fallback. A driver that stops pinning it must get the sentinel.
-		return databaseName
-	case storepb.Engine_MYSQL, storepb.Engine_TIDB:
-		// No schema layer; the extractor emits an empty schema and resource.schema_name is omitted.
-		return ""
-	default:
-		// A SQL Server login's default_schema is not in synced metadata, and any other engine
-		// without an execution-verified mapping must not resolve against a guessed default: a
-		// pg-family extractor would fill in the metadata search_path, which a schema-scoped
-		// grant would then wrongly match. SUP-222 / BYT-9698.
+	resolver, ok := parserbase.Capability[omnianalysis.SessionSchemaResolver](engine)
+	if !ok || (requestSchema != "" && dbMeta.GetSchemaMetadata(requestSchema) == nil) {
 		return unresolvedSchemaSentinel
 	}
+	if schema, ok := resolver.SessionSchema(databaseName, requestSchema); ok {
+		return schema
+	}
+	return unresolvedSchemaSentinel
 }
 
 // sanitizeResults sanitizes the strings in the results by replacing all the invalid UTF-8 characters with its hexadecimal representation.
@@ -2171,16 +2153,14 @@ func validateExplainFormat(engine storepb.Engine, format v1pb.QueryOption_Explai
 // not execute the statement, and so has nothing registered to validate here.
 func validateExplainStatements(instance *store.InstanceMessage, statement string, format v1pb.QueryOption_ExplainFormat) error {
 	engine := instance.Metadata.GetEngine()
-	if !parserbase.HasExplainStatement(engine) {
+	explainer, ok := parserbase.Capability[omnianalysis.Explainer](engine)
+	if !ok {
 		return nil
 	}
 	// Execution goes through the same splitter, so a request that fails to split
 	// here fails there too rather than executing.
 	for _, stmt := range splitStatements(engine, statement) {
-		if stmt.Empty {
-			continue
-		}
-		planned, err := parserbase.ExplainStatement(engine, stmt.Text, db.ExplainFormat(format))
+		planned, err := explainer.Explain(stmt.Text, db.ExplainFormat(format))
 		if err != nil {
 			return connect.NewError(connect.CodeInvalidArgument, err)
 		}
@@ -2194,7 +2174,7 @@ func validateExplainStatements(instance *store.InstanceMessage, statement string
 func validateQueryRequest(instance *store.InstanceMessage, statement string) error {
 	ok, _, err := parserbase.ValidateSQLForEditor(instance.Metadata.GetEngine(), statement)
 	if err != nil {
-		if syntaxErr, ok := err.(*parserbase.SyntaxError); ok {
+		if syntaxErr, ok := err.(*omnianalysis.SyntaxError); ok {
 			err := connect.NewError(connect.CodeInvalidArgument, syntaxErr)
 			if detail, detailErr := connect.NewErrorDetail(&v1pb.PlanCheckRun_Result{
 				Code:    int32(code.StatementSyntaxError),
@@ -2345,7 +2325,7 @@ func requiresAdminDataSource(ctx context.Context, engine storepb.Engine, stateme
 		if span == nil {
 			continue
 		}
-		if span.Type == parserbase.DDL || span.Type == parserbase.DML {
+		if span.Type == omnianalysis.DDL || span.Type == omnianalysis.DML {
 			return true
 		}
 	}

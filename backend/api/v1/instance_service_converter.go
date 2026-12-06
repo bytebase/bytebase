@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -135,14 +136,14 @@ var legacySpannerHostRegexp = regexp.MustCompile(`^projects/([^/]+)/instances/([
 // host/port optionally override the default Google API endpoint.
 func normalizeGCPDataSources(engine storepb.Engine, dataSources []*storepb.DataSource) {
 	for _, ds := range dataSources {
-		switch engine {
-		case storepb.Engine_SPANNER:
+		switch engines.LegacyHostOf(engine) {
+		case engines.LegacyHostSpannerInstance:
 			if m := legacySpannerHostRegexp.FindStringSubmatch(ds.GetHost()); m != nil {
 				ds.ProjectId = m[1]
 				ds.InstanceId = m[2]
 				ds.Host = ""
 			}
-		case storepb.Engine_BIGQUERY:
+		case engines.LegacyHostProject:
 			if ds.GetProjectId() == "" && ds.GetHost() != "" {
 				ds.ProjectId = ds.GetHost()
 				ds.Host = ""
@@ -681,7 +682,7 @@ func validateInstanceVendor(instance *storepb.Instance) error {
 	case storepb.Vendor_VENDOR_UNSPECIFIED:
 		return nil
 	case storepb.Vendor_NEON:
-		if instance.Engine != storepb.Engine_POSTGRES {
+		if !engines.Supports(instance.Engine, engines.NeonVendor) {
 			return errors.New("Neon requires PostgreSQL")
 		}
 		for _, ds := range instance.DataSources {

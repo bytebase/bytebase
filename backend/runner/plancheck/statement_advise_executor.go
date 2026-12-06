@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/component/sheet"
@@ -43,7 +44,7 @@ func (e *StatementAdviseExecutor) RunForTarget(ctx context.Context, target *Chec
 	if err != nil {
 		return nil, err
 	}
-	if !common.EngineSupportStatementAdvise(instance.Metadata.GetEngine()) {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.StatementAdvise) {
 		return []*storepb.PlanCheckRunResult_Result{
 			{
 				Status:  storepb.Advice_SUCCESS,

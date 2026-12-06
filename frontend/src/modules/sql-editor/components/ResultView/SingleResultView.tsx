@@ -27,7 +27,6 @@ import {
   DataExportButton,
   type DataExportRequest,
 } from "@/components/DataExportButton";
-import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   SegmentedControl,
@@ -665,9 +664,9 @@ function SingleResultViewInner({
       {viewMode === "RESULT" && !showInlinePlan && (
         <>
           {result.error && (
-            <Alert variant="error" className="w-full mb-2">
+            <div className="w-full mb-2">
               <ErrorView error={result.error} />
-            </Alert>
+            </div>
           )}
 
           {/* Toolbar */}

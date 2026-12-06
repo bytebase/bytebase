@@ -311,3 +311,25 @@ func (d *fakeSSHDialer) Close() error {
 	d.closeCount++
 	return nil
 }
+
+func TestGetTableNameFromStatement(t *testing.T) {
+	testCases := []struct {
+		statement, table string
+	}{
+		{statement: "ALTER TABLE\n  t\n  ADD COLUMN c INT,\n\tADD COLUMN d INT", table: "t"},
+		{statement: "ALTER TABLE `db`.`my  t`\nADD `c  1` INT", table: "my  t"},
+		{statement: "ALTER TABLE t ADD a INT -- note\n, ADD b INT", table: "t"},
+	}
+	for _, tc := range testCases {
+		table, err := GetTableNameFromStatement(tc.statement)
+		require.NoError(t, err)
+		require.Equal(t, tc.table, table)
+	}
+
+	_, err := GetTableNameFromStatement("ALTER TABLE t ADD c VARCHAR(9) DEFAULT 'a\nb'")
+	require.EqualError(t, err, "gh-ost cannot run a statement whose quoted value 'a\nb' spans lines")
+}
+
+func TestBackquote(t *testing.T) {
+	require.Equal(t, "`_a``b_gho`", backquote("_a`b_gho"))
+}

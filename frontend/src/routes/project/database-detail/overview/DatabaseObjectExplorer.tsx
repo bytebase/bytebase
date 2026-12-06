@@ -17,10 +17,7 @@ import {
 } from "@/lib/productIntro";
 import { getColumnDefaultValuePlaceholder } from "@/modules/schema-editor/core/columnDefaultValue";
 import { useAppStore } from "@/stores/app";
-import {
-  getColumnCatalog,
-  getTableCatalog,
-} from "@/stores/app/databaseCatalog";
+import { getColumnCatalog } from "@/stores/app/databaseCatalog";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type {
   Database,
@@ -154,9 +151,6 @@ export function DatabaseObjectExplorer({
   const selectedTable = tableList.find(
     (table) => table.name === selectedTableName
   );
-  const selectedTableCatalog = selectedTable
-    ? getTableCatalog(catalog, selectedSchemaName, selectedTable.name)
-    : undefined;
   const showSemanticTypeColumn =
     hasSensitiveDataFeature &&
     [
@@ -176,7 +170,6 @@ export function DatabaseObjectExplorer({
     ? {
         database,
         editable: canUpdateCatalog,
-        classification: selectedTableCatalog?.classification,
         classificationConfig,
         collation: selectedTable.collation,
         columns: selectedTable.columns.map((column) => {

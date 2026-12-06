@@ -1,5 +1,6 @@
 import { isEqual } from "lodash-es";
 import type { DatabaseResource } from "@/types";
+import { DraftHandoffBlockedError } from "./draftHandoffError";
 import type { MaskingExemptionDraft } from "./maskingExemptionDraft";
 import type { MaskingRuleDraftContext } from "./maskingRuleDraft";
 
@@ -104,12 +105,13 @@ export async function openMaskingExemptionDraftInEditor(
 ): Promise<void> {
   await withTarget(context, async (target) => {
     const snapshot = await target.getSnapshot();
+    if (!snapshot)
+      throw new Error("The masking exemption editor is unavailable or busy.");
     if (
-      !snapshot ||
       snapshot.project !== draft.project ||
       (snapshot.chatId && snapshot.chatId !== context.chatId)
     )
-      throw new Error(
+      throw new DraftHandoffBlockedError(
         "The masking exemption editor project or chat has changed."
       );
     await target.open(
@@ -129,10 +131,16 @@ export async function applyMaskingExemptionDraftInEditor(
   await withTarget(context, async (target) => {
     if (
       expected.project !== draft.project ||
-      (expected.chatId && expected.chatId !== context.chatId) ||
-      !isEqual(expected, await target.getSnapshot())
+      (expected.chatId && expected.chatId !== context.chatId)
     )
-      throw new Error(
+      throw new DraftHandoffBlockedError(
+        "The masking exemption draft has changed. Prepare it again."
+      );
+    const snapshot = await target.getSnapshot();
+    if (!snapshot)
+      throw new Error("The masking exemption editor is unavailable or busy.");
+    if (!isEqual(expected, snapshot))
+      throw new DraftHandoffBlockedError(
         "The masking exemption draft has changed. Prepare it again."
       );
     await target.apply(

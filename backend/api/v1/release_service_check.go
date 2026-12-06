@@ -12,19 +12,20 @@ import (
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
-	mysqlcatalog "github.com/bytebase/omni/mysql/catalog"
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
+	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/plugin/schema"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
@@ -413,7 +414,7 @@ loop:
 				// statement is guaranteed to be populated by loadReleaseFileStatements
 				statement := string(file.Statement)
 				// Check if any syntax error in the statement.
-				if common.EngineSupportSyntaxCheck(engine) {
+				if engines.Supports(engine, engines.SyntaxCheck) {
 					_, syntaxAdvices := s.sheetManager.GetStatementsForChecks(engine, statement)
 					if len(syntaxAdvices) > 0 {
 						for _, advice := range syntaxAdvices {
@@ -445,7 +446,7 @@ loop:
 						Content: estimateWarning,
 					})
 				}
-				if common.EngineSupportSQLReview(engine) {
+				if engines.Supports(engine, engines.SQLReview) {
 					adviceStatus, sqlReviewAdvices, err := s.runSQLReviewCheckForFile(ctx, project, originMetadata, finalMetadata, instance, database, statement)
 					if err != nil {
 						return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check SQL review"))
@@ -598,12 +599,12 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 
 			// statement is guaranteed to be populated by loadReleaseFileStatements
 			statement := string(file.Statement)
-			if engine == storepb.Engine_MYSQL {
-				statement = mysqlcatalog.SDLParseText(statement)
+			if texter, ok := parserbase.Capability[omnianalysis.SDLParseTexter](engine); ok {
+				statement = texter.SDLParseText(statement)
 			}
 
 			// Check if any syntax error in the statement.
-			if common.EngineSupportSyntaxCheck(engine) {
+			if engines.Supports(engine, engines.SyntaxCheck) {
 				_, advices := s.sheetManager.GetStatementsForChecks(engine, statement)
 				if len(advices) == 0 && sdlAdvices != nil {
 					advices = sdlAdvices[i]

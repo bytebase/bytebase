@@ -8,7 +8,7 @@ import { behaviorAnalytics } from "@/app/analytics/provider";
 import { router } from "@/app/router";
 import { INSTANCE_ROUTE_DETAIL } from "@/app/router/handles";
 import { useHasInvalidSecretInputs } from "@/components/SecretInput";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import {
   PREPARE_DATABASE_PRODUCT_INTRO,
   PREPARE_DATABASE_TRANSFER_TIP,
@@ -619,24 +619,26 @@ export function InstanceFormButtons({
         variant="error"
         title={t("instance.create-failed")}
         description={<span data-agent-sensitive>{createFailure.message}</span>}
-      >
-        {onAskAgent && (
-          <AgentHelpButton
-            size="md"
-            className="mt-3"
-            onClick={() =>
-              askAgentAboutFailure(
-                "instance creation",
-                undefined,
-                createFailure.failureCode,
-                createFailure.message
-              )
-            }
-          >
-            {t("instance.ask-agent-about-error")}
-          </AgentHelpButton>
-        )}
-      </Alert>
+        actions={
+          onAskAgent ? (
+            <AlertActions>
+              <AgentHelpButton
+                size="md"
+                onClick={() =>
+                  askAgentAboutFailure(
+                    "instance creation",
+                    undefined,
+                    createFailure.failureCode,
+                    createFailure.message
+                  )
+                }
+              >
+                {t("instance.ask-agent-about-error")}
+              </AgentHelpButton>
+            </AlertActions>
+          ) : undefined
+        }
+      />
     </div>
   );
 

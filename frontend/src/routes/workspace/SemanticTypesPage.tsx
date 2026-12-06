@@ -39,6 +39,7 @@ import {
 import { useSemanticTypes } from "@/hooks/useSemanticTypes";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { AgentPageHelpButton } from "@/modules/agent/components/AgentPageHelpButton";
+import { DraftHandoffBlockedError } from "@/modules/agent/logic/draftHandoffError";
 import {
   type SemanticTypeDraft,
   validateSemanticTypeDraft,
@@ -225,7 +226,9 @@ export function SemanticTypesPage() {
               chat.archived ||
               chat.workspaceName !== workspaceName
             ) {
-              throw new Error("The semantic type draft chat has changed.");
+              throw new DraftHandoffBlockedError(
+                "The semantic type draft chat has changed."
+              );
             }
           };
           const expectedRevision = revision.current.value;
@@ -235,15 +238,19 @@ export function SemanticTypesPage() {
             context.userName !== userName ||
             context.chatId !== chatId
           ) {
-            throw new Error("The semantic type draft context has changed.");
+            throw new DraftHandoffBlockedError(
+              "The semantic type draft context has changed."
+            );
           }
           assertSource();
           const validated = await validateSemanticTypeDraft(draft, context);
+          if (revision.current.value !== expectedRevision) {
+            throw new DraftHandoffBlockedError(
+              "The semantic type editor has changed."
+            );
+          }
           assertAvailable();
           assertSource();
-          if (revision.current.value !== expectedRevision) {
-            throw new Error("The semantic type editor has changed.");
-          }
           setDraftSaveError(false);
           setItems((current) => [
             ...current,

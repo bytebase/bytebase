@@ -1,6 +1,7 @@
 import { router } from "@/app/router";
 import { useAppStore } from "@/stores/app";
 import { useAgentStore } from "../store/agent";
+import { DraftHandoffBlockedError } from "./draftHandoffError";
 import type { MaskingRuleDraftContext } from "./maskingRuleDraft";
 
 export function assertCurrentContext(context: MaskingRuleDraftContext): void {
@@ -12,7 +13,9 @@ export function assertCurrentContext(context: MaskingRuleDraftContext): void {
     agent.currentChatId !== context.chatId ||
     agent.getChat(context.chatId)?.workspaceName !== context.workspaceName
   ) {
-    throw new Error("The draft handoff context is no longer current.");
+    throw new DraftHandoffBlockedError(
+      "The draft handoff context is no longer current."
+    );
   }
 }
 

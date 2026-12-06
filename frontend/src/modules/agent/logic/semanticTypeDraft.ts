@@ -8,6 +8,7 @@ import {
   AlgorithmSchema,
   type SemanticTypeSetting_SemanticType,
 } from "@/types/proto-es/v1/setting_service_pb";
+import { DraftHandoffBlockedError } from "./draftHandoffError";
 import type { MaskingRuleDraftContext } from "./maskingRuleDraft";
 import {
   getSemanticTypeDraftEditorSnapshot,
@@ -253,7 +254,9 @@ function assertContext(context: MaskingRuleDraftContext): void {
     state.currentUser?.name !== context.userName ||
     state.serverInfo?.workspace !== context.workspaceName
   )
-    throw new Error("The semantic type draft context is no longer current.");
+    throw new DraftHandoffBlockedError(
+      "The semantic type draft context is no longer current."
+    );
 }
 
 export async function validateSemanticTypeDraft(
@@ -309,7 +312,7 @@ export async function validateSemanticTypeDraftForSave(
   if (value?.case !== "semanticType")
     throw new Error("The semantic type setting could not be verified.");
   if (value.value.types.some((existing) => existing.id === draft.id))
-    throw new Error(
+    throw new DraftHandoffBlockedError(
       "The semantic type ID already exists. Prepare a new draft."
     );
   return { draft: structuredClone(draft), types: value.value.types };
@@ -339,10 +342,19 @@ function assertSource(
   source: SemanticTypeDraftEditorSnapshot | undefined,
   current: SemanticTypeDraftEditorSnapshot | undefined
 ): void {
-  if (!isEqual(source, current))
-    throw new Error("The semantic type page changed. Prepare a new draft.");
-  if (current?.busy)
+  const sourceChanged =
+    source &&
+    current &&
+    (source.sessionId !== current.sessionId ||
+      source.revision !== current.revision);
+  if (current?.busy && !sourceChanged)
     throw new Error("The semantic type page has unsaved changes or is busy.");
+  if (source && !current)
+    throw new Error("The semantic type page is unavailable.");
+  if (!isEqual(source, current))
+    throw new DraftHandoffBlockedError(
+      "The semantic type page changed. Prepare a new draft."
+    );
 }
 
 export async function prepareSemanticTypeDraft(
@@ -401,12 +413,16 @@ export async function revalidateSemanticTypeDraft(
 ): Promise<SemanticTypeDraft> {
   const entry = getEntry(id, context);
   if (!entry)
-    throw new Error("The semantic type draft is unavailable or expired.");
+    throw new DraftHandoffBlockedError(
+      "The semantic type draft is unavailable or expired."
+    );
   assertSource(entry.source, await getSemanticTypeDraftEditorSnapshot(context));
   const draft = await validateSemanticTypeDraft(entry.draft, context);
   assertSource(entry.source, await getSemanticTypeDraftEditorSnapshot(context));
   if (getEntry(id, context) !== entry)
-    throw new Error("The semantic type draft is unavailable or expired.");
+    throw new DraftHandoffBlockedError(
+      "The semantic type draft is unavailable or expired."
+    );
   return draft;
 }
 

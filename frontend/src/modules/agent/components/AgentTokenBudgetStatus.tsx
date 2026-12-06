@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   FormControlGroup,
@@ -122,165 +122,169 @@ function TokenBudgetStatus({
   };
 
   return (
-    <Alert
-      appearance="caption"
-      variant={(paused && !showRetry) || showThreshold ? "warning" : "info"}
+    <div
+      className="flex w-full min-w-0 flex-col gap-2"
       role="region"
       aria-label={t("agent.token-budget.title")}
       data-agent-token-budget
     >
-      <div
-        className="flex min-w-0 flex-col gap-2"
-        data-agent-token-budget-content
+      <Alert
+        appearance="caption"
+        variant={(paused && !showRetry) || showThreshold ? "warning" : "info"}
+        role="presentation"
       >
-        <span role="status" aria-live="polite" aria-atomic="true">
-          {title}
-        </span>
-        {budget && (
-          <span className="tabular-nums">
-            {t("agent.token-budget.usage", {
-              used,
-              limit: formatter.format(budget.limit),
-            })}
+        <div
+          className="flex min-w-0 flex-col gap-2"
+          data-agent-token-budget-content
+        >
+          <span role="status" aria-live="polite" aria-atomic="true">
+            {title}
           </span>
-        )}
-        <AgentErrorDetails error={error} />
-        {hasUnreportedUsage && (paused || showThreshold) && (
-          <span>{t("agent.token-budget.partial")}</span>
-        )}
-        {failed && !open && (
-          <FormError>{t("agent.token-budget.action-failed")}</FormError>
-        )}
-        <AgentActionGroup data-agent-token-budget-actions>
-          {paused && (
-            <Button
-              size="sm"
-              className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
-              appearance="secondary"
-              disabled={busy}
-              onClick={() => void perform(onEndRun)}
-            >
-              {t("agent.token-budget.end-run")}
-            </Button>
+          {budget && (
+            <span className="tabular-nums">
+              {t("agent.token-budget.usage", {
+                used,
+                limit: formatter.format(budget.limit),
+              })}
+            </span>
           )}
-          {(canIncrease || open) && (
-            <AgentPopover
-              open={open}
-              onOpenChange={(nextOpen) => {
-                if (pending) return;
-                setOpen(nextOpen);
-                setFailed(false);
-                if (nextOpen) setDraft(defaultLimit);
-              }}
+          <AgentErrorDetails error={error} />
+          {hasUnreportedUsage && (paused || showThreshold) && (
+            <span>{t("agent.token-budget.partial")}</span>
+          )}
+          {failed && !open && (
+            <FormError>{t("agent.token-budget.action-failed")}</FormError>
+          )}
+        </div>
+      </Alert>
+      <AlertActions className="mt-0" data-agent-token-budget-actions>
+        {paused && (
+          <Button
+            size="sm"
+            className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+            appearance="outline"
+            disabled={busy}
+            onClick={() => void perform(onEndRun)}
+          >
+            {t("agent.token-budget.end-run")}
+          </Button>
+        )}
+        {(canIncrease || open) && (
+          <AgentPopover
+            open={open}
+            onOpenChange={(nextOpen) => {
+              if (pending) return;
+              setOpen(nextOpen);
+              setFailed(false);
+              if (nextOpen) setDraft(defaultLimit);
+            }}
+          >
+            <AgentPopoverTrigger
+              render={
+                <Button
+                  size="sm"
+                  className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+                  appearance={paused ? "solid" : "outline"}
+                  disabled={busy}
+                />
+              }
             >
-              <AgentPopoverTrigger
-                render={
-                  <Button
-                    size="sm"
-                    className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
-                    appearance={paused ? "solid" : "outline"}
-                    disabled={busy}
-                  />
-                }
-              >
-                {t("agent.token-budget.increase")}
-              </AgentPopoverTrigger>
-              <AgentPopoverContent className="w-80 max-w-[calc(100vw-2rem)] p-4">
-                <div className="flex flex-col gap-4">
-                  <AgentPopoverTitle className="font-medium">
-                    {t("agent.token-budget.increase-title")}
-                  </AgentPopoverTitle>
-                  <FormControlGroup>
-                    <FormLabel htmlFor={`${id}-limit`}>
-                      {t("agent.token-budget.run-limit")}
-                    </FormLabel>
-                    <FormControlRow>
-                      <Input
-                        id={`${id}-limit`}
-                        type="number"
-                        inputMode="decimal"
-                        min={minimumLimit}
-                        max={formatTokenLimit(Number.MAX_SAFE_INTEGER)}
-                        step="0.001"
-                        required
-                        size="sm"
-                        className="min-w-0"
-                        value={draft}
-                        disabled={busy}
-                        aria-invalid={invalid}
-                        aria-describedby={
-                          invalid ? `${id}-unit ${id}-error` : `${id}-unit`
-                        }
-                        onChange={(event) => {
-                          setDraft(event.target.value);
-                          setFailed(false);
-                        }}
-                      />
-                      <span
-                        id={`${id}-unit`}
-                        className="shrink-0 text-sm text-control-light"
-                      >
-                        {t("agent.preferences.thousand-tokens")}
-                      </span>
-                    </FormControlRow>
-                    {invalid && (
-                      <FormError id={`${id}-error`}>
-                        {t("agent.token-budget.invalid-limit", {
-                          minimum: formatTokenLimit(minimum),
-                        })}
-                      </FormError>
-                    )}
-                  </FormControlGroup>
-                  {failed && (
-                    <FormError>
-                      {t("agent.token-budget.action-failed")}
+              {t("agent.token-budget.increase")}
+            </AgentPopoverTrigger>
+            <AgentPopoverContent className="w-80 max-w-[calc(100vw-2rem)] p-4">
+              <div className="flex flex-col gap-4">
+                <AgentPopoverTitle className="font-medium">
+                  {t("agent.token-budget.increase-title")}
+                </AgentPopoverTitle>
+                <FormControlGroup>
+                  <FormLabel htmlFor={`${id}-limit`}>
+                    {t("agent.token-budget.run-limit")}
+                  </FormLabel>
+                  <FormControlRow>
+                    <Input
+                      id={`${id}-limit`}
+                      type="number"
+                      inputMode="decimal"
+                      min={minimumLimit}
+                      max={formatTokenLimit(Number.MAX_SAFE_INTEGER)}
+                      step="0.001"
+                      required
+                      size="md"
+                      className="min-w-0"
+                      value={draft}
+                      disabled={busy}
+                      aria-invalid={invalid}
+                      aria-describedby={
+                        invalid ? `${id}-unit ${id}-error` : `${id}-unit`
+                      }
+                      onChange={(event) => {
+                        setDraft(event.target.value);
+                        setFailed(false);
+                      }}
+                    />
+                    <span
+                      id={`${id}-unit`}
+                      className="shrink-0 text-sm text-control-light"
+                    >
+                      {t("agent.preferences.thousand-tokens")}
+                    </span>
+                  </FormControlRow>
+                  {invalid && (
+                    <FormError id={`${id}-error`}>
+                      {t("agent.token-budget.invalid-limit", {
+                        minimum: formatTokenLimit(minimum),
+                      })}
                     </FormError>
                   )}
-                  <AgentActionGroup data-agent-token-budget-popover-actions>
-                    <Button
-                      size="sm"
-                      className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
-                      appearance="secondary"
-                      disabled={pending}
-                      onClick={() => setOpen(false)}
-                    >
-                      {t("common.cancel")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
-                      disabled={busy || invalid}
-                      onClick={() => {
-                        if (invalid || parsed === null) return;
-                        void perform(async () => {
-                          const saved = await onIncreaseLimit(parsed);
-                          if (saved === false) return false;
-                          setOpen(false);
-                          if (increaseAndResume) return await onResume();
-                        });
-                      }}
-                    >
-                      {increaseAndResume
-                        ? t("agent.token-budget.increase-and-resume")
-                        : t("agent.token-budget.apply")}
-                    </Button>
-                  </AgentActionGroup>
-                </div>
-              </AgentPopoverContent>
-            </AgentPopover>
-          )}
-          {showRetry && (
-            <Button
-              size="sm"
-              className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
-              disabled={busy || !canResume}
-              onClick={() => void perform(onResume)}
-            >
-              {t("agent.retry-last-chat-turn")}
-            </Button>
-          )}
-        </AgentActionGroup>
-      </div>
-    </Alert>
+                </FormControlGroup>
+                {failed && (
+                  <FormError>{t("agent.token-budget.action-failed")}</FormError>
+                )}
+                <AgentActionGroup data-agent-token-budget-popover-actions>
+                  <Button
+                    size="md"
+                    className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                    appearance="outline"
+                    disabled={pending}
+                    onClick={() => setOpen(false)}
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                  <Button
+                    size="md"
+                    className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                    disabled={busy || invalid}
+                    onClick={() => {
+                      if (invalid || parsed === null) return;
+                      void perform(async () => {
+                        const saved = await onIncreaseLimit(parsed);
+                        if (saved === false) return false;
+                        setOpen(false);
+                        if (increaseAndResume) return await onResume();
+                      });
+                    }}
+                  >
+                    {increaseAndResume
+                      ? t("agent.token-budget.increase-and-resume")
+                      : t("agent.token-budget.apply")}
+                  </Button>
+                </AgentActionGroup>
+              </div>
+            </AgentPopoverContent>
+          </AgentPopover>
+        )}
+        {showRetry && (
+          <Button
+            appearance="outline"
+            size="sm"
+            className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+            disabled={busy || !canResume}
+            onClick={() => void perform(onResume)}
+          >
+            {t("agent.retry-last-chat-turn")}
+          </Button>
+        )}
+      </AlertActions>
+    </div>
   );
 }

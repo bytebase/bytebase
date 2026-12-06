@@ -235,6 +235,15 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+test("uses the regular wrapping primary command for landing Send", () => {
+  renderComposer(project.name);
+  const send = screen.getByRole("button", { name: "agent.send" });
+  expect(send).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere", "bg-accent");
+  expect(send).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
+  expect(send.querySelector("svg")).toHaveClass("size-4", "shrink-0");
+  expect(send).toBeDisabled();
+});
+
 describe("LandingAgentComposer", () => {
   const renderSqlComposer = () => render(<LandingAgentComposer sqlEditor contextName={project.name} contextTitle="Current context" workspaceName={workspaceName} placeholder="Ask a question" compact />);
   const renderWorkspaceSqlComposer = () => {

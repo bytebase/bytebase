@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
@@ -73,4 +74,22 @@ func TestWrappedContextCanceledMatchesErrorsIs(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorIs(t, err, context.Canceled)
 	require.Contains(t, err.Error(), "task canceled")
+}
+
+// computeNeedDump skips the schema dump of an all-DML sheet.
+func TestIsAllDML(t *testing.T) {
+	require.True(t, isAllDML(storepb.Engine_BIGQUERY, "MERGE INTO users t USING staging s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.name = s.name;"))
+	// The unparsed statement classifies as UNSPECIFIED rather than vanishing, so
+	// a sheet whose DDL omni cannot parse still dumps.
+	for range 2 {
+		require.False(t, isAllDML(storepb.Engine_BIGQUERY, "THIS IS NOT SQL;\nINSERT INTO users (id) VALUES (1);"))
+	}
+	require.False(t, isAllDML(storepb.Engine_POSTGRES, "-- nothing"))
+	require.False(t, isAllDML(storepb.Engine_REDIS, "SET a b"))
+}
+
+func TestBackupPosition(t *testing.T) {
+	// The start column is 0-based to match the restore convention.
+	require.Equal(t, &storepb.Position{Line: 1, Column: 0}, backupPosition(omnianalysis.Position{Line: 1}))
+	require.Nil(t, backupPosition(omnianalysis.Position{}))
 }

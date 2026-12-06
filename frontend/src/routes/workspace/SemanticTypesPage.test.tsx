@@ -599,7 +599,7 @@ describe("SemanticTypesPage", () => {
         ...originFixture(),
         userName: "users/another@example.com",
       })
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
     expect(mocks.validateDraft).not.toHaveBeenCalled();
     expect((await mocks.target?.getSnapshot())?.busy).toBe(false);
   });
@@ -635,7 +635,7 @@ describe("SemanticTypesPage", () => {
         ?.click()
     );
     resolve(draftFixture());
-    await expect(opening).rejects.toThrow();
+    await expect(opening).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
     expect(
       container.querySelectorAll(
         'input[placeholder="settings.sensitive-data.semantic-types.table.title"]'

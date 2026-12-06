@@ -10,17 +10,19 @@ import (
 	"strconv"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	ghostbase "github.com/github/gh-ost/go/base"
 	ghostsql "github.com/github/gh-ost/go/sql"
 	gomysql "github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
 	"github.com/pkg/errors"
 
-	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	secretcomp "github.com/bytebase/bytebase/backend/component/secret"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/db/util"
+	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -195,10 +197,14 @@ func NewMigrationContext(ctx context.Context, taskID int64, database *store.Data
 	migrationContext.CliPassword = password
 	// GhostDatabaseName is our homemade parameter to allow creating temporary tables under another database.
 	// Use MySQL/TiDB backup database name for gh-ost
-	migrationContext.GhostDatabaseName = common.BackupDatabaseNameOfEngine(storepb.Engine_MYSQL)
+	migrationContext.GhostDatabaseName = engines.BackupDatabaseName(storepb.Engine_MYSQL)
 	migrationContext.DatabaseName = database.DatabaseName
 	migrationContext.OriginalTableName = tableName
-	migrationContext.AlterStatement = strings.TrimRight(strings.Join(strings.Fields(statement), " "), "; ")
+	alterStatement, err := singleLineStatement(statement)
+	if err != nil {
+		return nil, nil, err
+	}
+	migrationContext.AlterStatement = strings.TrimRight(alterStatement, "; ")
 	migrationContext.Noop = noop
 	// On the source and each replica, you must set the server_id system variable to establish a unique replication ID. For each server, you should pick a unique positive integer in the range from 1 to 2^32 − 1, and each ID must be different from every other ID in use by any other source or replica in the replication topology. Example: server-id=3.
 	// https://dev.mysql.com/doc/refman/5.7/en/replication-options-source.html
@@ -351,21 +357,42 @@ func writeTLSMaterialTempFiles(dataSource *storepb.DataSource, migrationContext 
 
 // DropTempTables drops the tables gh-ost leaves in the ghost database.
 func DropTempTables(ctx context.Context, driver db.Driver, migrationContext *ghostbase.MigrationContext) error {
-	_, err := driver.Execute(ctx, fmt.Sprintf("DROP TABLE IF EXISTS `%s`.`%s`; DROP TABLE IF EXISTS `%s`.`%s`;",
-		migrationContext.GhostDatabaseName, migrationContext.GetGhostTableName(),
-		migrationContext.GhostDatabaseName, migrationContext.GetChangelogTableName(),
+	_, err := driver.Execute(ctx, fmt.Sprintf("DROP TABLE IF EXISTS %s.%s; DROP TABLE IF EXISTS %s.%s;",
+		backquote(migrationContext.GhostDatabaseName), backquote(migrationContext.GetGhostTableName()),
+		backquote(migrationContext.GhostDatabaseName), backquote(migrationContext.GetChangelogTableName()),
 	), db.ExecuteOptions{})
 	return err
 }
 
+func backquote(name string) string {
+	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
+}
+
 // GetTableNameFromStatement gets the table name from statement for gh-ost.
 func GetTableNameFromStatement(statement string) (string, error) {
-	// Trim the statement for the parser.
-	// This in effect removes all leading and trailing spaces, substitute multiple spaces with one.
-	statement = strings.Join(strings.Fields(statement), " ")
+	statement, err := singleLineStatement(statement)
+	if err != nil {
+		return "", err
+	}
 	parser := ghostsql.NewParserFromAlterStatement(statement)
 	if !parser.HasExplicitTable() {
 		return "", errors.Errorf("failed to parse table name from statement, statement: %v", statement)
 	}
 	return parser.GetExplicitTable(), nil
+}
+
+// singleLineStatement returns statement on one line, as gh-ost's parser reads
+// the table name with single-line regular expressions. A quoted value holding a
+// line break cannot be put on one line, so it is refused.
+func singleLineStatement(statement string) (string, error) {
+	liner, ok := base.Capability[omnianalysis.SingleLiner](storepb.Engine_MYSQL)
+	if !ok {
+		return "", errors.New("MySQL statements cannot be written on one line")
+	}
+	line, err := liner.SingleLine(statement)
+	var lineBreak *omnianalysis.LineBreakError
+	if errors.As(err, &lineBreak) {
+		return "", errors.Errorf("gh-ost cannot run a statement whose quoted value %s spans lines", lineBreak.Token)
+	}
+	return line, err
 }

@@ -305,11 +305,9 @@ type TableCatalog struct {
 	//
 	//	*TableCatalog_Columns_
 	//	*TableCatalog_ObjectSchema
-	Kind isTableCatalog_Kind `protobuf_oneof:"kind"`
-	// The data classification level for this table.
-	Classification string `protobuf:"bytes,4,opt,name=classification,proto3" json:"classification,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	Kind          isTableCatalog_Kind `protobuf_oneof:"kind"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TableCatalog) Reset() {
@@ -372,13 +370,6 @@ func (x *TableCatalog) GetObjectSchema() *ObjectSchema {
 		}
 	}
 	return nil
-}
-
-func (x *TableCatalog) GetClassification() string {
-	if x != nil {
-		return x.Classification
-	}
-	return ""
 }
 
 type isTableCatalog_Kind interface {
@@ -738,15 +729,14 @@ const file_v1_database_catalog_service_proto_rawDesc = "" +
 	"\x1cbytebase.com/DatabaseCatalog\x121instances/{instance}/databases/{database}/catalog\x12Dprojects/{project}/instances/{instance}/databases/{database}/catalog\"V\n" +
 	"\rSchemaCatalog\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x121\n" +
-	"\x06tables\x18\x02 \x03(\v2\x19.bytebase.v1.TableCatalogR\x06tables\"\x94\x02\n" +
+	"\x06tables\x18\x02 \x03(\v2\x19.bytebase.v1.TableCatalogR\x06tables\"\x82\x02\n" +
 	"\fTableCatalog\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12=\n" +
 	"\acolumns\x18\x02 \x01(\v2!.bytebase.v1.TableCatalog.ColumnsH\x00R\acolumns\x12@\n" +
-	"\robject_schema\x18\x03 \x01(\v2\x19.bytebase.v1.ObjectSchemaH\x00R\fobjectSchema\x12&\n" +
-	"\x0eclassification\x18\x04 \x01(\tR\x0eclassification\x1a?\n" +
+	"\robject_schema\x18\x03 \x01(\v2\x19.bytebase.v1.ObjectSchemaH\x00R\fobjectSchema\x1a?\n" +
 	"\aColumns\x124\n" +
 	"\acolumns\x18\x01 \x03(\v2\x1a.bytebase.v1.ColumnCatalogR\acolumnsB\x06\n" +
-	"\x04kind\"\xc2\x02\n" +
+	"\x04kindJ\x04\b\x04\x10\x05R\x0eclassification\"\xc2\x02\n" +
 	"\rColumnCatalog\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
 	"\rsemantic_type\x18\x02 \x01(\tR\fsemanticType\x12>\n" +

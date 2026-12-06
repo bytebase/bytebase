@@ -98,6 +98,9 @@ message SchemaCatalog {
 
 // Table metadata within a schema.
 message TableCatalog {
+  reserved 4;
+  reserved "classification";
+
   // The table name.
   string name = 1;
 
@@ -112,9 +115,6 @@ message TableCatalog {
     // Object schema for JSON/XML columns.
     ObjectSchema object_schema = 3;
   }
-
-  // The data classification level for this table.
-  string classification = 4;
 }
 
 // Column metadata within a table.

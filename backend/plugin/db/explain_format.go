@@ -1,27 +1,26 @@
 package db
 
 import (
+	omnianalysis "github.com/bytebase/omni/analysis"
+
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 )
 
-// ExplainFormat maps the plan format a caller asked for onto the format the
-// parsers take. The statement an explain request runs is built there — see
-// base.ExplainStatement — and this is the only part of that which speaks the
-// API's enum.
-func ExplainFormat(format v1pb.QueryOption_ExplainFormat) base.ExplainFormat {
+// ExplainFormat maps the plan format a caller asked for onto the format omni's
+// Explainer takes.
+func ExplainFormat(format v1pb.QueryOption_ExplainFormat) omnianalysis.ExplainFormat {
 	switch format {
 	case v1pb.QueryOption_TEXT:
-		return base.ExplainFormatText
+		return omnianalysis.ExplainFormatText
 	case v1pb.QueryOption_JSON:
-		return base.ExplainFormatJSON
+		return omnianalysis.ExplainFormatJSON
 	case v1pb.QueryOption_XML:
-		return base.ExplainFormatXML
+		return omnianalysis.ExplainFormatXML
 	case v1pb.QueryOption_YAML:
-		return base.ExplainFormatYAML
+		return omnianalysis.ExplainFormatYAML
 	default:
-		return base.ExplainFormatDefault
+		return omnianalysis.ExplainFormatDefault
 	}
 }
 

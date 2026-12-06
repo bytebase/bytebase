@@ -145,7 +145,7 @@ func main() {
 		Host:     endpoint,
 		Database: db,
 		Password: key,
-		Params:   map[string]string{omnicosmosdb.ParamAuth: omnicosmosdb.AuthMasterKey},
+		Options:  omnicosmosdb.Options{Auth: omnicosmosdb.AuthMasterKey},
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Open: %v\n", err)

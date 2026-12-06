@@ -1021,6 +1021,14 @@ describe("AgentInput", () => {
           view.container.querySelector<HTMLButtonElement>("[data-agent-send]")
             ?.disabled
         ).toBe(true);
+        const newChat = within(view.container).getByRole("button", {
+          name: "agent.new-chat",
+        });
+        expect(newChat).toHaveClass(
+          "h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4",
+          "gap-1.5", "whitespace-normal", "wrap-anywhere",
+          "border-control-border", "bg-transparent"
+        );
         act(() =>
           fireEvent.keyDown(view.container.querySelector("textarea")!, {
             key: "Enter",
@@ -2669,6 +2677,11 @@ describe("AgentInput", () => {
     try {
       expect(screen.queryByRole("button", { name: "agent.token-budget.end-run" })).toBeNull();
       expect(view.container.textContent).toContain("agent.token-budget.continuation-unavailable");
+      const notice = screen.getByRole("alert");
+      const icon = notice.querySelector(":scope > svg");
+      expect(icon).not.toBeNull();
+      expect(icon).toHaveClass("text-warning-hover", "size-3.5");
+      expect(icon).toHaveAttribute("aria-hidden", "true");
       expect(view.container.querySelector("[data-agent-token-budget]")).toBeNull();
       expect(store.getChat(chat.id)).toMatchObject({ status: "error", runId, totalTokensUsed, runBudget: budget });
       expect(store.getChat(chat.id)?.runCheckpoint).toBeDefined();
@@ -2825,6 +2838,37 @@ describe("AgentInput", () => {
       expect(store.getMessages(chat.id)).toEqual(history);
       expect(store.getDraft(chat.id).text).toBe("Keep my next question");
       expect(mocks.runAgentLoop).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      useAgentStore.setState({ endPausedRun: store.endPausedRun });
+    }
+  });
+
+  test("uses shared error feedback when ending a run loses its continuation", async () => {
+    const { store, chat } = await seedPausedRun();
+    store.setChatStatus(chat.id, "error", { lastError: "Connection lost" });
+    const retryActionRef = createRef<(() => void) | null>();
+    const view = renderIntoContainer(<AgentInput retryActionRef={retryActionRef} />);
+    view.render();
+    const history = store.getMessages(chat.id);
+    const endPausedRun = vi.fn(async () => {
+      useAgentStore.setState((state) => ({ chats: state.chats.map((candidate) => candidate.id === chat.id ? { ...candidate, runCheckpoint: undefined } : candidate) }));
+      return false;
+    });
+    useAgentStore.setState({ endPausedRun });
+    try {
+      await act(async () => { retryActionRef.current?.(); });
+      await act(async () => screen.getByRole("button", { name: "agent.token-budget.end-run" }).click());
+      const error = screen.getByText("agent.token-budget.action-failed");
+      expect(error).toHaveAttribute("data-slot", "form-error");
+      expect(error).toHaveAttribute("role", "presentation");
+      expect(within(view.container).getAllByRole("alert")).toHaveLength(1);
+      expect(view.container.textContent).toContain("agent.token-budget.continuation-unavailable");
+      expect(endPausedRun).toHaveBeenCalledOnce();
+      expect(store.getMessages(chat.id)).toEqual(history);
+      expect(store.getDraft(chat.id).text).toBe("Keep my next question");
+      expect(mocks.runAgentLoop).not.toHaveBeenCalled();
+      expect(mocks.executeTool).not.toHaveBeenCalled();
     } finally {
       view.unmount();
       useAgentStore.setState({ endPausedRun: store.endPausedRun });
@@ -4576,9 +4620,18 @@ describe("AgentInput", () => {
         expect(actions).toContainElement(cancel);
         expect(cancel.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         for (const button of [confirm, cancel]) {
-          expect(button).toHaveClass("max-w-full", "min-w-0", "whitespace-normal", "wrap-anywhere", "h-auto", "min-h-7", "py-1");
-          expect(button).not.toHaveClass("whitespace-nowrap", "h-7", "truncate");
+          expect(button).toHaveClass(
+            "max-w-full", "min-w-0", "whitespace-normal", "wrap-anywhere",
+            "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5",
+            "gap-2"
+          );
+          expect(button).not.toHaveClass(
+            "whitespace-nowrap", "h-9", "h-7", "min-h-7", "text-xs", "truncate"
+          );
         }
+        expect(cancel).toHaveClass("border-control-border", "bg-transparent");
+        expect(cancel).not.toHaveClass("bg-accent", "bg-control-bg");
+        expect(confirm).toHaveClass("bg-accent");
         expect(confirm).toHaveTextContent(confirmLabel);
         expect(cancel).toHaveTextContent(cancelLabel);
         expect(store.getPendingAsk(chat.id)?.toolCallId).toBe("confirm-long-labels");
@@ -5143,7 +5196,12 @@ describe("AgentInput", () => {
     const choices = view.container.querySelectorAll<HTMLElement>('[role="radio"]');
     expect(choices).toHaveLength(3);
     for (const choice of choices) {
-      expect(choice.closest("label")?.classList.contains("items-start")).toBe(true);
+      expect(choice.closest("label")).toHaveClass(
+        "items-start", "min-h-9", "px-3", "py-1.5", "gap-2"
+      );
+      expect(choice.parentElement?.querySelector(".text-sm")).toHaveClass(
+        "min-w-0", "text-sm", "leading-5", "wrap-anywhere"
+      );
       expect(choice.classList.contains("mt-0.5")).toBe(true);
     }
     view.unmount();
@@ -5170,6 +5228,15 @@ describe("AgentInput", () => {
       (button) => button.textContent === "agent.reply"
     );
     expect(reply).toBeDefined();
+    expect(reply).toHaveClass(
+      "h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5",
+      "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere"
+    );
+    expect(reply).not.toHaveClass(
+      "h-9", "h-7", "text-xs", "whitespace-nowrap"
+    );
+    expect(reply?.querySelector("svg")).toHaveClass("size-4", "shrink-0");
+    expect(reply?.parentElement).toHaveClass("flex-wrap");
     expect(reply?.disabled).toBe(true);
     const choices = view.container.querySelectorAll<HTMLElement>('[role="radio"]');
     expect(choices).toHaveLength(2);
@@ -15588,8 +15655,10 @@ describe("AgentInput", () => {
       const button = [...container.querySelectorAll("button")].find(
         (button) => button.textContent === label
       );
-      expect(button).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs");
-      expect(button).not.toHaveClass("h-9", "h-7");
+      expect(button).toHaveClass(
+        "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2"
+      );
+      expect(button).not.toHaveClass("h-9", "h-7", "min-h-7", "text-xs");
     }
 
     unmount();
@@ -15624,6 +15693,14 @@ describe("AgentInput", () => {
         (button) => button.textContent === "agent.cancel-request"
       );
       expect(cancel).toBeDefined();
+      expect(cancel).toHaveClass(
+        "h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5",
+        "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere",
+        "border-control-border", "bg-transparent"
+      );
+      expect(cancel).not.toHaveClass(
+        "h-9", "h-7", "text-xs", "whitespace-nowrap", "bg-accent", "bg-control-bg"
+      );
       if (kind === "confirm") {
         expect(view.container.textContent).toContain("agent.cancel");
       }
@@ -15799,9 +15876,17 @@ describe("AgentInput", () => {
       const button = [...view.container.querySelectorAll("button")].find(
         (button) => button.textContent === label
       );
-      expect(button).toHaveClass("h-auto", "min-h-7", "text-xs");
-      expect(button).not.toHaveClass("h-7");
+      expect(button).toHaveClass(
+        "h-auto", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2"
+      );
+      expect(button).not.toHaveClass("h-9", "h-7", "min-h-7", "text-xs");
     }
+    expect(
+      screen.getByRole("button", { name: "agent.api-permission-deny" })
+    ).toHaveClass("border-control-border", "bg-transparent");
+    expect(
+      screen.getByRole("button", { name: "agent.api-permission-allow" })
+    ).toHaveClass("bg-accent");
 
     await act(async () => {
       const confirm = [...view.container.querySelectorAll("button")].find(
@@ -16233,11 +16318,20 @@ describe("AgentInput", () => {
 
     const view = renderIntoContainer(<AgentInput />);
     view.render();
-    expect(view.container.textContent).toContain("Update orders schema");
-    expect(view.container.textContent).toContain("projects/orders/issues/42");
-    expect(view.container.textContent).toContain(messageKey);
-    expect(mocks.resolvePendingApiCall).not.toHaveBeenCalled();
-    view.unmount();
+    try {
+      expect(view.container.textContent).toContain("Update orders schema");
+      expect(view.container.textContent).toContain("projects/orders/issues/42");
+      expect(view.container.textContent).toContain(messageKey);
+      const warning = within(view.container).getByText(messageKey).closest('[role="alert"]');
+      expect(warning).not.toBeNull();
+      expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "text-main", "px-4", "py-3");
+      expect(warning).not.toHaveClass("border-l-2");
+      expect(warning).toHaveTextContent("Update orders schema");
+      expect(warning).toHaveTextContent("projects/orders/issues/42");
+      expect(mocks.resolvePendingApiCall).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+    }
   });
 
   test("does not allow approval after the pending API request is lost", () => {

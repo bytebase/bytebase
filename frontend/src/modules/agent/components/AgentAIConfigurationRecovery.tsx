@@ -1,13 +1,12 @@
 import { useTranslation } from "react-i18next";
 import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import {
   AI_ASSISTANT_PRODUCT_INTRO,
   PRODUCT_INTRO_QUERY_KEY,
 } from "@/lib/productIntro";
 import { hasWorkspacePermissionV2 } from "@/utils";
 import { useAgentStore } from "../store/agent";
-import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentPrimaryActionLink } from "./AgentPrimaryAction";
 
 export function AgentAIConfigurationRecovery() {
@@ -28,30 +27,30 @@ export function AgentAIConfigurationRecovery() {
       title={t("agent.ai-not-configured.title")}
       description={t("agent.ai-not-configured.description")}
       data-agent-ai-configuration
+      actions={
+        allowConfigure ? (
+          <AlertActions
+            className="mt-2 sm:mt-3"
+            data-agent-ai-configuration-actions
+          >
+            <AgentPrimaryActionLink
+              to={{
+                name: SETTING_ROUTE_WORKSPACE_GENERAL,
+                hash: "#ai-assistant",
+                query: {
+                  [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
+                },
+              }}
+              onClick={goConfigure}
+            >
+              {t("agent.ai-not-configured.configure")}
+            </AgentPrimaryActionLink>
+          </AlertActions>
+        ) : undefined
+      }
     >
       {!allowConfigure && (
-        <div className="mt-1 text-warning">
-          {t("agent.ai-not-configured.contact-admin")}
-        </div>
-      )}
-      {allowConfigure && (
-        <AgentActionGroup
-          className="mt-2 sm:mt-3"
-          data-agent-ai-configuration-actions
-        >
-          <AgentPrimaryActionLink
-            to={{
-              name: SETTING_ROUTE_WORKSPACE_GENERAL,
-              hash: "#ai-assistant",
-              query: {
-                [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
-              },
-            }}
-            onClick={goConfigure}
-          >
-            {t("agent.ai-not-configured.configure")}
-          </AgentPrimaryActionLink>
-        </AgentActionGroup>
+        <div className="mt-1">{t("agent.ai-not-configured.contact-admin")}</div>
       )}
     </Alert>
   );
