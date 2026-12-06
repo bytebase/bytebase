@@ -42,6 +42,7 @@ import { usePlanReviewState } from "./hooks/usePlanReviewState";
 import { PlanSqlFixTargetProvider } from "./hooks/usePlanSqlFixTarget";
 import { PlanReviewProvider } from "./hooks/useSqlReviewV2";
 import { PlanDetailStoreProvider } from "./shared/stores/PlanDetailStoreProvider";
+import { usePlanDetailStore } from "./shared/stores/usePlanDetailStore";
 import { CommentLinkProvider } from "./shell/CommentLinkContext";
 import { planPhaseAnchorId } from "./shell/focusPhase";
 import { usePlanDetailPage } from "./shell/hooks/usePlanDetailPage";
@@ -98,6 +99,9 @@ function ProjectPlanDetailPageInner({
   stageId?: string;
   taskId?: string;
 }) {
+  const leaveConfirmLayer = usePlanDetailStore(
+    (state) => state.pendingLeaveConfirmLayer
+  );
   const { t } = useTranslation();
   const [pageHost, setPageHost] = useState<HTMLDivElement | null>(null);
   // The sticky title row only shows its bottom border once content scrolls
@@ -290,7 +294,7 @@ function ProjectPlanDetailPageInner({
                     }
                   }}
                 >
-                  <AlertDialogContent>
+                  <AlertDialogContent layer={leaveConfirmLayer}>
                     <AlertDialogTitle>
                       {t("common.leave-without-saving")}
                     </AlertDialogTitle>

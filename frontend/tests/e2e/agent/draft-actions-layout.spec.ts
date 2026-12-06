@@ -311,7 +311,7 @@ for (const width of [320, 390, 1440]) {
     expect(calls).toEqual([]);
   });
 
-  test(`a restored SQL-fix proposal stays unavailable with final review commands at ${width}px`, async ({ page, provider }, testInfo) => {
+  test(`a restored SQL-fix proposal stays unavailable without unusable commands at ${width}px`, async ({ page, provider }, testInfo) => {
     const capture = captureScreenshots(testInfo, width);
     await page.setViewportSize({ width, height: 900 });
     const env = loadTestEnv();
@@ -322,15 +322,22 @@ for (const width of [320, 390, 1440]) {
     }], {
       capability: { kind: "diagnostic", resource: { kind: "plan", name: `${env.project}/plans/42`, project: env.project, label: "Plan 42" } },
     });
-    await agent.locator("[data-agent-action-review-sql-fix]").click();
-    const dialog = page.getByRole("dialog", { name: "Review SQL fix", exact: true });
-    await expect(dialog).toBeVisible();
-    const apply = dialog.getByRole("button", { name: "Apply to draft", exact: true });
-    await expect(apply).toBeDisabled();
-    await expectFinalActionRow(apply, dialog, "end");
-    await expectContained(dialog, page.locator("body"));
-    await capture(dialog, `sql-fix-unavailable-${width}.png`, "Unavailable restored SQL-fix review");
-    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    const answer = agent.locator("[data-agent-answer]").filter({
+      hasText: "Review this saved SQL fix",
+    });
+    const reason = answer.getByText(
+      "The original SQL is no longer available in this tab. Start a new diagnosis from the problem.",
+      { exact: true }
+    );
+    await expect(reason).toBeVisible();
+    await expectContained(reason, answer);
+    await expect(answer.locator("[data-agent-action-review-sql-fix]")).toHaveCount(0);
+    await expect(answer.locator("[data-agent-action-view-sql-fix]")).toHaveCount(0);
+    await expect(answer.locator("[data-agent-action-recover-sql-fix]")).toHaveCount(0);
+    await expect(answer.getByRole("button", { name: "Apply to draft", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Review SQL fix", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "View suggestion", exact: true })).toHaveCount(0);
+    await capture(answer, `sql-fix-unavailable-${width}.png`, "Restored SQL-fix response explains its missing source without review, preview, or recovery commands");
     expect(provider.calls).toBe(0);
     expect(calls).toEqual([]);
   });
