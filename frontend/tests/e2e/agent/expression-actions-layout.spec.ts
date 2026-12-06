@@ -1,11 +1,19 @@
 import { writeFileSync } from "node:fs";
-import type { Locator, Page } from "@playwright/test";
+import { fromBinary, fromJsonString } from "@bufbuild/protobuf";
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import { BatchParseRequestSchema } from "../../../src/types/proto-es/v1/cel_service_pb";
 import {
   answer,
+  type DeterministicProvider,
   expect,
   test,
 } from "../agent-token-budget/token-budget.fixture";
 import { loadTestEnv } from "../framework/env";
+import {
+  expectAgentActionAppearance,
+  expectAgentActionGroupHierarchy,
+  expectAgentResponseActionSize,
+} from "./agent-action-appearance";
 
 const expression = 'resource.column_name\n  == "email"';
 const response = `Review this proposed column condition:\n\n\`\`\`cel\n${expression}\n\`\`\``;
@@ -20,6 +28,62 @@ function watchEffects(page: Page) {
     if (restWrite || rpcWrite) calls.push(path);
   });
   return calls;
+}
+
+async function openRecoveryProposal(page: Page, provider: DeterministicProvider, width: number, cel: string) {
+  const env = loadTestEnv();
+  await env.api.login(env.adminEmail, env.adminPassword);
+  const policyName = `${env.project}/policies/masking_exemption`;
+  const beforePolicy = await env.api.getPolicy(policyName);
+  await page.setViewportSize({ width, height: 900 });
+  await page.addInitScript(() => {
+    localStorage.setItem("bb.language", "en-US");
+    localStorage.setItem("bb.release", JSON.stringify({
+      ignoreRemindModalTillNextRelease: true,
+      nextCheckTs: Date.now() + 86_400_000,
+    }));
+  });
+  const effects = watchEffects(page);
+  await page.goto(`${env.baseURL}/${env.project}/masking-exemption/create`);
+  const reason = page.getByPlaceholder("Description", { exact: true });
+  const memberReason = "Member-reviewed reason remains unsaved";
+  await reason.fill(memberReason);
+  const mode = page.getByRole("radio", { name: /Use CEL Expression/ });
+  await mode.click();
+  await expect(mode).toBeChecked();
+  const editor = page.locator(".bb-risk-expr-editor");
+  const originalEditor = await editor.textContent();
+  const introduction = "Review this proposed recovery condition:";
+  provider.respond(answer(10, `${introduction}\n\n\`\`\`cel\n${cel}\n\`\`\``));
+  await editor.getByRole("button", { name: "Ask Agent to help build this expression", exact: true }).click();
+  const agent = page.locator("[data-agent-window]:not(button)");
+  const generated = agent.locator("[data-agent-answer]").filter({ hasText: introduction });
+  const draft = generated.getByRole("group", { name: "Apply generated expression", exact: true });
+  const selector = draft.locator('[data-agent-expression-draft="selector"]');
+  const raw = draft.locator('[data-agent-expression-draft="raw"]');
+  await expect(selector).toBeEnabled();
+  await expect(raw).toBeEnabled();
+  await expectAgentActionAppearance(selector, "primary");
+  await expectAgentActionAppearance(raw, "secondary");
+  await expectAgentActionGroupHierarchy(draft.locator("[data-agent-action-group]"));
+  return { env, policyName, beforePolicy, effects, reason, memberReason, editor, originalEditor, agent, generated, draft, selector, raw };
+}
+
+async function captureRecovery(page: Page, agent: Locator, generated: Locator, stem: string, width: number, testInfo: TestInfo) {
+  await generated.scrollIntoViewIfNeeded();
+  await page.mouse.move(0, 0);
+  for (const element of [generated.getByRole("alert"), ...await generated.locator('[data-agent-expression-draft] button, button[data-agent-expression-draft]').all()]) {
+    await expectContained(element, agent);
+  }
+  const screenshots = [];
+  for (const [surface, file, label] of [
+    [generated, `${stem}-response-${width}.png`, "Full CEL response, warning, and both mode-specific actions"],
+    [agent, `${stem}-window-${width}.png`, "Full Agent window with CEL recovery controls"],
+  ] as const) {
+    await surface.screenshot({ path: testInfo.outputPath(file) });
+    screenshots.push({ file, label });
+  }
+  writeFileSync(testInfo.outputPath("screenshots.json"), JSON.stringify({ title: testInfo.title, width, screenshots }, null, 2));
 }
 
 async function expectContained(element: Locator, container: Locator) {
@@ -72,6 +136,9 @@ for (const width of [320, 390, 1440]) {
     await expect(selector).toBeEnabled();
     await expect(raw).toBeEnabled();
     await expect(actions.getByRole("button")).toHaveCount(2);
+    await expectAgentActionAppearance(selector, "primary");
+    await expectAgentActionAppearance(raw, "secondary");
+    await expectAgentActionGroupHierarchy(actions);
     await actions.scrollIntoViewIfNeeded();
     const geometry = await actions.evaluate((node) => {
       const bounds = node.getBoundingClientRect();
@@ -119,5 +186,84 @@ for (const width of [320, 390, 1440]) {
     expect(await env.api.getPolicy(policyName)).toEqual(beforePolicy);
     expect(effects).toEqual([]);
     expect(provider.calls).toBe(1);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`an unsupported CEL selector is disabled while raw application remains unsaved at ${width}px`, async ({ page, provider }, testInfo) => {
+    const cel = 'resource.column_name.lowerAscii().contains("email")';
+    const scenario = await openRecoveryProposal(page, provider, width, cel);
+    const { env, policyName, beforePolicy, effects, reason, memberReason, editor, originalEditor, agent, generated, draft, selector, raw } = scenario;
+    await selector.click();
+    const warning = draft.getByRole("alert");
+    await expect(warning).toHaveText("Couldn't safely apply this CEL expression. Ask Agent to revise it or choose raw CEL if available.");
+    await expect(selector).toBeDisabled();
+    await expect(selector).toHaveText("Apply to selector");
+    await expect(selector).toHaveAttribute("title", await warning.innerText());
+    await expect(raw).toBeEnabled();
+    await expect(raw).toHaveText("Apply as raw CEL");
+    await expectAgentResponseActionSize(selector);
+    await expectAgentActionAppearance(raw, "secondary");
+    await expectAgentActionGroupHierarchy(draft.locator("[data-agent-action-group]"));
+    expect(await editor.textContent()).toBe(originalEditor);
+    await expect(reason).toHaveValue(memberReason);
+    expect(effects).toEqual([]);
+    await captureRecovery(page, agent, generated, "cel-blocked-selector", width, testInfo);
+
+    await raw.click();
+    await expect(agent).toBeHidden();
+    await expect(editor.getByPlaceholder("Enter raw CEL expression", { exact: true })).toHaveValue(cel);
+    await expect(reason).toHaveValue(memberReason);
+    expect(await env.api.getPolicy(policyName)).toEqual(beforePolicy);
+    expect(effects).toEqual([]);
+    expect(provider.calls).toBe(1);
+    expect(provider.unexpectedCalls).toBe(0);
+  });
+
+  test(`a temporary CEL conversion failure offers explicit selector retry without saving at ${width}px`, async ({ page, provider }, testInfo) => {
+    const cel = 'resource.column_name == "email"';
+    const scenario = await openRecoveryProposal(page, provider, width, cel);
+    const { env, policyName, beforePolicy, effects, reason, memberReason, editor, originalEditor, agent, generated, draft, selector, raw } = scenario;
+    let reads = 0;
+    await page.route("**/bytebase.v1.CelService/BatchParse", async (route) => {
+      const request = route.request();
+      const body = request.postDataBuffer()!;
+      const decoded = request.headers()["content-type"]?.includes("proto")
+        ? fromBinary(BatchParseRequestSchema, body)
+        : fromJsonString(BatchParseRequestSchema, body.toString());
+      if (!decoded.expressions.includes(cel)) return route.continue();
+      reads++;
+      if (reads > 1) return route.continue();
+      return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "Synthetic CEL parsing service unavailable" }) });
+    });
+    await selector.click();
+    await expect(draft.getByRole("alert")).toHaveText("Couldn't open or apply this draft. Check the current page and permissions, then try again.");
+    await expect(selector).toBeEnabled();
+    await expect(selector).toHaveText("Retry selector");
+    await expectAgentResponseActionSize(selector);
+    await expectAgentResponseActionSize(raw);
+    await expect(selector.locator("svg.lucide-refresh-cw")).toBeVisible();
+    await expect(selector).toHaveCSS("border-left-width", "1px");
+    await expect(raw).toBeEnabled();
+    await expect(raw).toHaveText("Apply as raw CEL");
+    await expectAgentActionAppearance(raw, "secondary");
+    await expectAgentActionGroupHierarchy(draft.locator("[data-agent-action-group]"));
+    await expect(selector).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    expect(reads).toBe(1);
+    expect(await editor.textContent()).toBe(originalEditor);
+    await expect(reason).toHaveValue(memberReason);
+    expect(effects).toEqual([]);
+    await captureRecovery(page, agent, generated, "cel-retry-selector", width, testInfo);
+    expect(reads).toBe(1);
+
+    await selector.click();
+    await expect(agent).toBeHidden();
+    await expect(editor.getByPlaceholder("Input value", { exact: true })).toHaveValue("email");
+    await expect(reason).toHaveValue(memberReason);
+    expect(reads).toBe(2);
+    expect(await env.api.getPolicy(policyName)).toEqual(beforePolicy);
+    expect(effects).toEqual([]);
+    expect(provider.calls).toBe(1);
+    expect(provider.unexpectedCalls).toBe(0);
   });
 }

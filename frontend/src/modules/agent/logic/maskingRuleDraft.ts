@@ -45,6 +45,7 @@ import {
   batchConvertCELStringToParsedExpr,
   batchConvertParsedExprToCELString,
 } from "@/utils/v1/cel";
+import { DraftHandoffBlockedError } from "./draftHandoffError";
 import { getMaskingDraftCELShape } from "./maskingDraftCEL";
 import {
   getMaskingRuleEditorSnapshot,
@@ -621,7 +622,9 @@ export async function revalidateMaskingRuleDrafts(
 ): Promise<MaskingRuleDraft[]> {
   const entry = getEntry(id, context);
   if (!entry)
-    throw new Error("The masking rule draft is unavailable or expired.");
+    throw new DraftHandoffBlockedError(
+      "The masking rule draft is unavailable or expired."
+    );
   assertContext(context);
   let subscriptionVerified = false;
   try {
@@ -640,7 +643,9 @@ export async function revalidateMaskingRuleDrafts(
   for (const proposal of entry.proposals)
     batch.push(await validateMaskingRuleDraft(proposal, context));
   if (getEntry(id, context) !== entry)
-    throw new Error("The masking rule draft is unavailable or expired.");
+    throw new DraftHandoffBlockedError(
+      "The masking rule draft is unavailable or expired."
+    );
   entry.drafts = batch;
   return structuredClone(batch);
 }

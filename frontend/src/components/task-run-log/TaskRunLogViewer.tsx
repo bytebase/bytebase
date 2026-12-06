@@ -422,8 +422,8 @@ export const TaskRunLogViewer = memo(function TaskRunLogViewer({
 
   const content = hasMultipleReplicas ? (
     <>
-      <div className="flex items-center gap-x-2 border-warning/40 border-b bg-warning/10 px-3 py-2 text-warning">
-        <AlertTriangle className="size-4 shrink-0" />
+      <div className="flex items-center gap-x-2 border-warning/40 border-b bg-warning/10 px-3 py-2 text-main">
+        <AlertTriangle className="size-4 shrink-0 text-warning-hover" />
         <span>{t("task-run.log-viewer.multiple-replicas-notice")}</span>
       </div>
       {replicaGroups.map((replicaGroup, replicaIdx) => (

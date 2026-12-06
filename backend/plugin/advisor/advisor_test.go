@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/sheet"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
@@ -86,7 +87,7 @@ func TestCheck(t *testing.T) {
 
 	backup.Level = storepb.SQLReviewRule_WARNING
 	r.EnablePriorBackup = true
-	r.OriginalMetadata = model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{Name: "bbdataarchive"}}}, nil, nil, base.OmniKind(storepb.Engine_POSTGRES), true)
+	r.OriginalMetadata = model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{Name: "bbdataarchive"}}}, nil, nil, storepb.Engine_POSTGRES, true)
 	_, err = r.check(context.Background(), backup)
 	require.NoError(t, err)
 	require.Equal(t, &v1review.PriorBackupFacts{TotalSize: 42, MaxSize: 2 * 1024 * 1024, Database: "bbdataarchive", DatabaseExists: true}, got.PriorBackup)
@@ -186,7 +187,7 @@ func TestRules(t *testing.T) {
 			schema = one
 		}
 		snapshot := func() *model.DatabaseMetadata {
-			return model.NewDatabaseMetadata(proto.CloneOf(schema), nil, nil, base.OmniKind(tc.engine), true)
+			return model.NewDatabaseMetadata(proto.CloneOf(schema), nil, nil, tc.engine, true)
 		}
 		rule := &storepb.SQLReviewRule{Type: tc.rule, Level: warning, Engine: tc.engine, Payload: tc.payload.GetPayload()}
 		advices, err := SQLReviewCheck(context.Background(), sheet.NewManager(), tc.statement, []*storepb.SQLReviewRule{rule}, Context{
@@ -472,7 +473,7 @@ func TestBuiltinRules(t *testing.T) {
 
 		// Review is offered for exactly the engines with rules, and a plan check skips it without the second list.
 		_, reviewed := base.Capability[v1review.Reviewer](engine)
-		require.Equal(t, reviewed, common.EngineSupportSQLReview(engine), engine)
-		require.True(t, !reviewed || common.EngineSupportStatementAdvise(engine), engine)
+		require.Equal(t, reviewed, engines.Supports(engine, engines.SQLReview), engine)
+		require.True(t, !reviewed || engines.Supports(engine, engines.StatementAdvise), engine)
 	}
 }

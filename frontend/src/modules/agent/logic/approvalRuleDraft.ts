@@ -62,6 +62,7 @@ import {
   type ApprovalRuleDraftEditorSnapshot,
   getApprovalRuleEditorSnapshot,
 } from "./approvalRuleDraftTarget";
+import { DraftHandoffBlockedError } from "./draftHandoffError";
 import { getMaskingDraftCELShape } from "./maskingDraftCEL";
 
 export interface ApprovalRuleDraftContext {
@@ -186,7 +187,9 @@ export function assertApprovalRuleDraftContext(
     agent.currentChatId !== context.chatId ||
     agent.getChat(context.chatId)?.workspaceName !== context.workspaceName
   )
-    throw new Error("The approval rule draft context is no longer current.");
+    throw new DraftHandoffBlockedError(
+      "The approval rule draft context is no longer current."
+    );
 }
 
 function assertAccess(
@@ -595,6 +598,8 @@ function assertSource(
   proposal: Pick<ApprovalRuleDraft, "source">,
   context: ApprovalRuleDraftContext
 ): void {
+  if (source && !current)
+    throw new Error("The approval rule editor is unavailable.");
   if (
     !isEqual(source, current) ||
     (current &&
@@ -602,7 +607,7 @@ function assertSource(
         current.source !== proposal.source ||
         (current.chatId && current.chatId !== context.chatId)))
   )
-    throw new Error(
+    throw new DraftHandoffBlockedError(
       "The approval rule editor changed or an unrelated form is open. Prepare a new draft."
     );
 }
@@ -667,7 +672,9 @@ export async function revalidateApprovalRuleDraft(
 ): Promise<ApprovalRuleDraft> {
   const entry = getEntry(id, context);
   if (!entry)
-    throw new Error("The approval rule draft is unavailable or expired.");
+    throw new DraftHandoffBlockedError(
+      "The approval rule draft is unavailable or expired."
+    );
   const source = await getApprovalRuleEditorSnapshot(context);
   assertSource(entry.source, source, entry.draft, context);
   const { conditionExpr: _, baseline: __, ...proposal } = entry.draft;
@@ -676,7 +683,7 @@ export async function revalidateApprovalRuleDraft(
     context
   );
   if (draft.baseline !== entry.draft.baseline)
-    throw new Error(
+    throw new DraftHandoffBlockedError(
       "The saved approval configuration changed. Prepare a newly reviewed draft."
     );
   assertSource(
@@ -687,7 +694,9 @@ export async function revalidateApprovalRuleDraft(
   );
   assertAccess(context);
   if (getEntry(id, context) !== entry)
-    throw new Error("The approval rule draft is unavailable or expired.");
+    throw new DraftHandoffBlockedError(
+      "The approval rule draft is unavailable or expired."
+    );
   entry.draft = draft;
   return structuredClone(draft);
 }

@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import i18n from "@/lib/i18n";
+import { DraftHandoffBlockedError } from "../logic/draftHandoffError";
 import { SemanticTypeDraftButton } from "./SemanticTypeDraftButton";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   getDraft: vi.fn(), getSource: vi.fn(), getSummary: vi.fn(),
   revalidate: vi.fn(), consume: vi.fn(), ready: vi.fn(), open: vi.fn(),
   minimize: vi.fn(), recordHandoff: vi.fn(),
+  failures: {} as Record<string, Record<string, "blocked" | "retryable">>,
   handoff: undefined as { draftId: string; outcome: "opened"; created?: true } | undefined,
 }));
 
@@ -29,8 +31,28 @@ vi.mock("@/stores/app", () => {
   useAppStore.getState = () => state;
   return { useAppStore };
 });
-vi.mock("../store/agent", () => {
+vi.mock("../store/agent", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const listeners = new Set<() => void>();
+  let revision = 0;
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  };
   const state = {
+    get draftActionFailuresByChatId() { return mocks.failures; },
+    setDraftActionFailure: (chatId: string, key: string, failure?: "blocked" | "retryable") => {
+      if (mocks.failures[chatId]?.[key] === failure) return;
+      const failures = { ...mocks.failures };
+      const entries = { ...failures[chatId] };
+      if (failure) entries[key] = failure;
+      else delete entries[key];
+      if (Object.keys(entries).length) failures[chatId] = entries;
+      else delete failures[chatId];
+      mocks.failures = failures;
+      revision++;
+      for (const notify of listeners) notify();
+    },
     get currentChatId() { return mocks.currentChatId; },
     visible: true,
     get workspaceName() { return mocks.workspaceName; },
@@ -40,7 +62,10 @@ vi.mock("../store/agent", () => {
     recordSemanticTypeDraftHandoff: mocks.recordHandoff,
     minimize: mocks.minimize,
   };
-  const useAgentStore = <T,>(selector: (value: typeof state) => T) => selector(state);
+  const useAgentStore = <T,>(selector: (value: typeof state) => T) => {
+    useSyncExternalStore(subscribe, () => revision);
+    return selector(state);
+  };
   useAgentStore.getState = () => state;
   return { useAgentStore };
 });
@@ -75,14 +100,15 @@ function renderButton(locale = "en-US") {
   const container = document.createElement("div");
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(
+  const rerender = (draftId: string) => act(() => root.render(
     <I18nextProvider i18n={i18n.cloneInstance({ lng: locale, initAsync: false })}>
-      <SemanticTypeDraftButton draftId="draft-1" chatId="chat-1" messageId="message-1" />
+      <SemanticTypeDraftButton draftId={draftId} chatId="chat-1" messageId="message-1" />
     </I18nextProvider>
   ));
+  rerender("draft-1");
   const button = container.querySelector("button");
   if (!button) throw new Error("Missing semantic type draft action");
-  return { container, button, unmount: () => {
+  return { container, button, rerender, unmount: () => {
     act(() => root.unmount());
     roots.splice(roots.indexOf(root), 1);
   } };
@@ -96,6 +122,7 @@ beforeEach(() => {
   mocks.chat = { id: context.chatId, workspaceName: context.workspaceName };
   mocks.path = "/initial";
   mocks.handoff = undefined;
+  mocks.failures = {};
   mocks.getDraft.mockReturnValue(draft);
   mocks.getSource.mockReturnValue(undefined);
   mocks.getSummary.mockReturnValue({ title: draft.title, description: draft.description, algorithm: { kind: "md5-mask" } });
@@ -155,8 +182,11 @@ describe("SemanticTypeDraftButton", () => {
 
   test("opens only after a member click and summarizes without a salt", async () => {
     const { button, container } = renderButton();
-    expect(button).toHaveClass("text-accent", "bg-accent/10", "h-auto", "min-h-7");
+    expect(button).toHaveClass("text-accent", "bg-accent/10", "h-auto", "min-h-7", "text-xs", "gap-1.5");
     expect(button.querySelector("svg")).toHaveClass("lucide-arrow-up-right");
+    expect(button.querySelector("svg")).toHaveAttribute("width", "16");
+    expect(button.querySelector("svg")).toHaveAttribute("height", "16");
+    expect(button.querySelector("svg")).not.toHaveClass("size-4");
     expect(container.textContent).toContain(draft.title);
     expect(container.textContent).toContain(draft.description);
     expect(container.textContent).toContain("MD5");
@@ -240,6 +270,66 @@ describe("SemanticTypeDraftButton", () => {
     expect(mocks.consume).toHaveBeenCalledOnce();
     expect(mocks.minimize).toHaveBeenCalledOnce();
   });
+  test("labels a temporary editor failure as Retry without exposing its details", async () => {
+    mocks.open.mockRejectedValueOnce(new Error("Private retry details"));
+    const { button, container } = renderButton();
+    await act(async () => button.click());
+    const retry = container.querySelector("button")!;
+    expect(retry.textContent).toBe("Retry");
+    expect(retry.disabled).toBe(false);
+    expect(container.textContent).not.toContain("Private retry details");
+    expect(container.textContent).not.toContain("ask Agent to prepare it again");
+    expect(mocks.consume).not.toHaveBeenCalled();
+    await act(async () => retry.click());
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    expect(mocks.consume).toHaveBeenCalledOnce();
+    expect(mocks.recordHandoff).toHaveBeenCalledOnce();
+  });
+  test.each(["validation", "open"])("disables a stale semantic type proposal rejected during %s", async (stage) => {
+    const blocked = new DraftHandoffBlockedError("Private stale details");
+    if (stage === "validation") mocks.revalidate.mockRejectedValueOnce(blocked);
+    else mocks.open.mockRejectedValueOnce(blocked);
+    const { button, container } = renderButton();
+    await act(async () => button.click());
+    const action = container.querySelector("button")!;
+    expect(action.disabled).toBe(true);
+    expect(action.textContent).toBe("Open semantic type draft");
+    expect(container.textContent).toContain("ask Agent to prepare it again");
+    expect(container.textContent).not.toContain("Private stale details");
+    await act(async () => action.click());
+    expect(mocks.revalidate).toHaveBeenCalledOnce();
+    expect(mocks.consume).not.toHaveBeenCalled();
+    expect(mocks.recordHandoff).not.toHaveBeenCalled();
+  });
+  test("does not carry a blocked state into a newly prepared proposal", async () => {
+    mocks.revalidate.mockRejectedValueOnce(new DraftHandoffBlockedError("Stale"));
+    const { button, container, rerender } = renderButton();
+    await act(async () => button.click());
+    expect(button.disabled).toBe(true);
+    rerender("draft-2");
+    expect(button.disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => button.click());
+    expect(mocks.revalidate).toHaveBeenCalledTimes(2);
+    expect(mocks.consume).toHaveBeenCalledWith("draft-2", context);
+  });
+  test("retains the blocked state after its action remounts without blocking a fresh proposal", async () => {
+    mocks.revalidate.mockRejectedValueOnce(new DraftHandoffBlockedError("Stale"));
+    const initial = renderButton();
+    await act(async () => initial.button.click());
+    expect(initial.button.disabled).toBe(true);
+    initial.unmount();
+    const reopened = renderButton();
+    expect(reopened.button.disabled).toBe(true);
+    expect(reopened.container.querySelector('[role="alert"]')).not.toBeNull();
+    await act(async () => reopened.button.click());
+    expect(mocks.revalidate).toHaveBeenCalledOnce();
+    reopened.rerender("draft-2");
+    expect(reopened.button.disabled).toBe(false);
+    expect(reopened.container.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => reopened.button.click());
+    expect(mocks.consume).toHaveBeenCalledWith("draft-2", context);
+  });
 
   test("rejects an unavailable typed destination", async () => {
     mocks.resolveHandoff.mockReturnValue(undefined);
@@ -249,7 +339,11 @@ describe("SemanticTypeDraftButton", () => {
     expect(mocks.open).not.toHaveBeenCalled();
     expect(mocks.consume).not.toHaveBeenCalled();
     expect(mocks.minimize).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    const warning = container.querySelector('[role="alert"]')!;
+    expect(warning).toHaveClass("border-warning/40", "bg-warning/10", "px-4", "py-3", "text-main");
+    expect(warning).not.toHaveClass("text-error", "border-0", "bg-transparent");
+    expect(warning.querySelector("button")).toBeNull();
+    expect(button.closest("[data-agent-action-group]")?.previousElementSibling).toBe(warning);
   });
 
   test.each(["user", "workspace", "chat", "chat-owner"])("rejects a changed %s while validation is pending", async changed => {

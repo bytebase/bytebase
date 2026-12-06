@@ -396,11 +396,10 @@ type TableCatalog struct {
 	// The name of the table.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The column_configs is the ordered list of configs for columns in a table.
-	Columns        []*ColumnCatalog `protobuf:"bytes,2,rep,name=columns,proto3" json:"columns,omitempty"`
-	ObjectSchema   *ObjectSchema    `protobuf:"bytes,7,opt,name=object_schema,json=objectSchema,proto3,oneof" json:"object_schema,omitempty"`
-	Classification string           `protobuf:"bytes,3,opt,name=classification,proto3" json:"classification,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	Columns       []*ColumnCatalog `protobuf:"bytes,2,rep,name=columns,proto3" json:"columns,omitempty"`
+	ObjectSchema  *ObjectSchema    `protobuf:"bytes,7,opt,name=object_schema,json=objectSchema,proto3,oneof" json:"object_schema,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TableCatalog) Reset() {
@@ -452,13 +451,6 @@ func (x *TableCatalog) GetObjectSchema() *ObjectSchema {
 		return x.ObjectSchema
 	}
 	return nil
-}
-
-func (x *TableCatalog) GetClassification() string {
-	if x != nil {
-		return x.Classification
-	}
-	return ""
 }
 
 type ColumnCatalog struct {
@@ -752,13 +744,12 @@ const file_store_database_proto_rawDesc = "" +
 	"\aschemas\x18\x02 \x03(\v2\x1d.bytebase.store.SchemaCatalogR\aschemasJ\x04\b\x03\x10\x04\"Y\n" +
 	"\rSchemaCatalog\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x124\n" +
-	"\x06tables\x18\x02 \x03(\v2\x1c.bytebase.store.TableCatalogR\x06tables\"\xe3\x01\n" +
+	"\x06tables\x18\x02 \x03(\v2\x1c.bytebase.store.TableCatalogR\x06tables\"\xcb\x01\n" +
 	"\fTableCatalog\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x127\n" +
 	"\acolumns\x18\x02 \x03(\v2\x1d.bytebase.store.ColumnCatalogR\acolumns\x12F\n" +
-	"\robject_schema\x18\a \x01(\v2\x1c.bytebase.store.ObjectSchemaH\x00R\fobjectSchema\x88\x01\x01\x12&\n" +
-	"\x0eclassification\x18\x03 \x01(\tR\x0eclassificationB\x10\n" +
-	"\x0e_object_schemaJ\x04\b\x04\x10\a\"\xc8\x02\n" +
+	"\robject_schema\x18\a \x01(\v2\x1c.bytebase.store.ObjectSchemaH\x00R\fobjectSchema\x88\x01\x01B\x10\n" +
+	"\x0e_object_schemaJ\x04\b\x03\x10\aR\x0eclassification\"\xc8\x02\n" +
 	"\rColumnCatalog\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
 	"\rsemantic_type\x18\x02 \x01(\tR\fsemanticType\x12A\n" +

@@ -157,7 +157,7 @@ func (m *maskingLevelEvaluator) evaluateGlobalMaskingLevelOfColumn(
 			return nil, errors.Wrapf(err, "failed to evaluate masking rule policy condition")
 		}
 		if pass {
-			semanticTypeID := maskingRule.GetSemanticType()
+			semanticTypeID := maskingRule.GetSemanticType() //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 			semanticType, ok := m.semanticTypesMap[semanticTypeID]
 
 			ruleTitle := ""

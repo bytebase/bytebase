@@ -7,33 +7,12 @@ import (
 	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/parsercontext"
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
-
-// resolutionScope returns the schema unqualified names resolve in, and whether
-// a table of another database on the instance is kept when that database has
-// it; otherwise only the connected database's tables are kept. ok is false for
-// an engine whose statements are not resolved to tables.
-func resolutionScope(engine storepb.Engine) (defaultSchema string, keepOtherDatabases bool, ok bool) {
-	switch engine {
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB:
-		return "", true, true
-	case storepb.Engine_POSTGRES, storepb.Engine_REDSHIFT:
-		// Resolve unqualified names in public rather than in the database's
-		// synced search_path, which an empty default schema would use.
-		return "public", false, true
-	case storepb.Engine_ORACLE, storepb.Engine_SNOWFLAKE, storepb.Engine_MSSQL:
-		// An empty default schema is the engine's own: the database for
-		// Oracle, PUBLIC for Snowflake and dbo for SQL Server.
-		return "", false, true
-	default:
-		return "", false, false
-	}
-}
 
 // GetResources extracts the resource list from the statement for exporting results as SQL.
 // It analyzes the SQL query to determine which database tables/views are being queried.
@@ -45,8 +24,7 @@ func GetResources(
 	statement string,
 ) ([]omnianalysis.ColumnResource, error) {
 	engine := instance.Metadata.GetEngine()
-	defaultSchema, keepOtherDatabases, ok := resolutionScope(engine)
-	if !ok {
+	if !engines.Supports(engine, engines.ExportResolvesTables) {
 		return []omnianalysis.ColumnResource{{Database: databaseName}}, nil
 	}
 
@@ -57,7 +35,7 @@ func GetResources(
 	spans, err := base.GetQuerySpan(ctx, engine, omnianalysis.QuerySpanRequest{
 		Instance:                   instance.ResourceID,
 		DefaultDatabase:            databaseName,
-		DefaultSchema:              defaultSchema,
+		DefaultSchema:              engines.ExportDefaultSchema(engine),
 		IgnoreCaseSensitive:        !store.IsObjectCaseSensitive(instance),
 		CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
 		Catalog:                    parsercontext.Catalog(storeInstance, instance),
@@ -91,7 +69,7 @@ func GetResources(
 		for sourceColumn := range span.SourceColumns {
 			resourceMetadata := dbMetadata
 			if sourceColumn.Database != dbMetadata.GetProto().Name {
-				if !keepOtherDatabases {
+				if !engines.Supports(engine, engines.ExportOtherDatabases) {
 					continue
 				}
 				resourceDB, err := storeInstance.GetDatabase(ctx, &store.FindDatabaseMessage{

@@ -137,7 +137,7 @@ func TestMCPAdministersTheMaskingRulesAfterAConfirmation(t *testing.T) {
 		return decoded
 	}
 	rule := func(id, title, condition, semanticType string) *v1pb.MaskingRulePolicy_MaskingRule {
-		return &v1pb.MaskingRulePolicy_MaskingRule{Id: id, Condition: &expr.Expr{Expression: condition, Title: title}, SemanticType: semanticType}
+		return &v1pb.MaskingRulePolicy_MaskingRule{Id: id, Condition: &expr.Expr{Expression: condition, Title: title}, SemanticType: semanticType} //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 	}
 	administer := func(body map[string]any) (bool, string) {
 		return callToolOnSession(ctx, t, session, "administer_workspace", map[string]any{
@@ -164,7 +164,7 @@ func TestMCPAdministersTheMaskingRulesAfterAConfirmation(t *testing.T) {
 	rules, found := stored()
 	a.True(found, "the first save creates the policy")
 	a.Len(rules, 1)
-	a.Equal("bb.default", rules[0].GetSemanticType())
+	a.Equal("bb.default", rules[0].GetSemanticType()) //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
 
 	test := rule("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "Test", `resource.environment_id == "test"`, "bb.default-partial")
 	failed, text = administer(body(false, append(rules, test)...))

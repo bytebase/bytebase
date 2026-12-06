@@ -351,7 +351,7 @@ export function AgentContextualStart({
                   <Button
                     appearance="secondary"
                     size="sm"
-                    className="h-auto w-full min-w-0 justify-between rounded-xs py-1.5 text-left whitespace-normal hover:text-accent"
+                    className="h-auto min-h-7 w-full min-w-0 justify-between gap-1.5 rounded-xs py-1 text-left whitespace-normal wrap-anywhere hover:text-accent"
                     disabled={
                       !canStart || contextPending || loading || !reference
                     }
@@ -379,7 +379,7 @@ export function AgentContextualStart({
                     key={source ? text : (starter ?? text)}
                     appearance="secondary"
                     size="sm"
-                    className="h-auto w-full min-w-0 justify-between rounded-xs py-1.5 text-left whitespace-normal hover:text-accent"
+                    className="h-auto min-h-7 w-full min-w-0 justify-between gap-1.5 rounded-xs py-1 text-left whitespace-normal wrap-anywhere hover:text-accent"
                     disabled={
                       !canStart ||
                       contextPending ||
@@ -433,7 +433,7 @@ export function AgentContextualStart({
             <Button
               appearance="solid"
               size="sm"
-              className="mt-4"
+              className="mt-4 h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
               onClick={onContinue}
               disabled={contextPending}
               data-agent-contextual-continue

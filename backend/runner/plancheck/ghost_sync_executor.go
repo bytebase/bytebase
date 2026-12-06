@@ -16,6 +16,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/ghost"
@@ -60,7 +61,7 @@ func (e *GhostSyncExecutor) RunForTarget(ctx context.Context, target *CheckTarge
 		return nil, err
 	}
 
-	if engine := instance.Metadata.GetEngine(); !ghost.SupportsEngine(engine) {
+	if engine := instance.Metadata.GetEngine(); !engines.Supports(engine, engines.Ghost) {
 		return []*storepb.PlanCheckRunResult_Result{
 			{
 				Status:  storepb.Advice_ERROR,

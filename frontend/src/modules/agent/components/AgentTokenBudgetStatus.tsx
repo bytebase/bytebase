@@ -161,8 +161,8 @@ function TokenBudgetStatus({
         {paused && (
           <Button
             size="sm"
-            className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
-            appearance="secondary"
+            className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+            appearance="outline"
             disabled={busy}
             onClick={() => void perform(onEndRun)}
           >
@@ -183,7 +183,7 @@ function TokenBudgetStatus({
               render={
                 <Button
                   size="sm"
-                  className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+                  className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
                   appearance={paused ? "solid" : "outline"}
                   disabled={busy}
                 />
@@ -209,7 +209,7 @@ function TokenBudgetStatus({
                       max={formatTokenLimit(Number.MAX_SAFE_INTEGER)}
                       step="0.001"
                       required
-                      size="sm"
+                      size="md"
                       className="min-w-0"
                       value={draft}
                       disabled={busy}
@@ -242,17 +242,17 @@ function TokenBudgetStatus({
                 )}
                 <AgentActionGroup data-agent-token-budget-popover-actions>
                   <Button
-                    size="sm"
-                    className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
-                    appearance="secondary"
+                    size="md"
+                    className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                    appearance="outline"
                     disabled={pending}
                     onClick={() => setOpen(false)}
                   >
                     {t("common.cancel")}
                   </Button>
                   <Button
-                    size="sm"
-                    className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+                    size="md"
+                    className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                     disabled={busy || invalid}
                     onClick={() => {
                       if (invalid || parsed === null) return;
@@ -275,8 +275,9 @@ function TokenBudgetStatus({
         )}
         {showRetry && (
           <Button
+            appearance="outline"
             size="sm"
-            className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+            className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
             disabled={busy || !canResume}
             onClick={() => void perform(onResume)}
           >

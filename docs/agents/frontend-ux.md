@@ -174,6 +174,22 @@ Use semantic utilities backed by CSS custom properties:
 
 ## Alerts And Recovery Messages
 
+- Use one severity rule for the same condition across response, editor, and
+  dialog surfaces. Ordinary progress is informational; blocked local drafts
+  and recovery that needs verification are warnings; confirmed operation
+  failures are errors. Do not choose severity from placement alone.
+- Use the shared alert and its semantic icon rather than nested alerts or
+  custom colored callouts. Keep compact status bands compact; their warning
+  body copy still uses neutral text with a warning-colored icon.
+- Retry commands in response and recovery rows use the neutral `outline`
+  appearance. This does not change primary decisions in dialogs or forms.
+- Known stale or incompatible draft suggestions MUST disable their apply
+  action and explain that a new suggestion is needed. Temporary failures MAY
+  offer an enabled Retry command with matching recovery guidance; do not label
+  that command as a normal Apply action. Block only the rejected mode when a
+  suggestion has another valid application mode.
+- Keep recovery feedback scoped to its proposal across response remounts. A
+  freshly prepared proposal must not inherit an older proposal's failure.
 - Actions belonging to an alert or diagnostic result MUST appear below its
   message and evidence, aligned with the leading edge of the copy. Use
   `AlertActions` from `components/ui/alert.tsx` for the wrapping action row.
@@ -189,7 +205,17 @@ Use semantic utilities backed by CSS custom properties:
   apply commands. Keep those commands in the response action row.
 - Use `AgentPrimaryAction` or `AgentPrimaryActionLink` for response commands.
   They own the persistent accent-soft surface, wrapping labels, and trailing
-  icons. Secondary response commands use the shared neutral `soft` appearance.
+  icons. Response, alert, and recovery actions use the compact `sm` command
+  contract: 12/16px text, 16px icons, 8px inline padding, a 6px internal gap,
+  and a 28px minimum height that grows for wrapped labels.
+  Each Agent command row MUST have at most one filled or soft-background action.
+  Secondary response commands use the shared neutral `outline` appearance with
+  a transparent resting background, including inside alerts. Use
+  `emphasis="secondary"` on `AgentPrimaryAction` or `AgentPrimaryActionLink`;
+  the same compact sizing and wrapping rules apply to both priorities.
+  Native form, input, permission, dialog, and popover decisions retain their
+  established sizing. Compact icon toolbars, menus, and repeated table-row
+  help retain their contextual size contract.
   Do not compensate for button padding with negative margins.
 - Contextual help and configuration actions in that row use a neutral surface
   and subtle control border so their padded bounds read as aligned without

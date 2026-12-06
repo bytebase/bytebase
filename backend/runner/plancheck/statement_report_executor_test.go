@@ -12,7 +12,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
-	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store/model"
@@ -157,7 +157,7 @@ func TestCalculateAffectedRows(t *testing.T) {
 	}
 }
 
-// reportEngines derives the list from common.EngineSupportStatementReport so a
+// reportEngines derives the list from engines.StatementReport so a
 // newly admitted engine is covered without editing this test.
 func reportEngines() []storepb.Engine {
 	values := make([]int32, 0, len(storepb.Engine_name))
@@ -166,13 +166,13 @@ func reportEngines() []storepb.Engine {
 	}
 	slices.Sort(values)
 
-	var engines []storepb.Engine
+	var reported []storepb.Engine
 	for _, v := range values {
-		if engine := storepb.Engine(v); common.EngineSupportStatementReport(engine) {
-			engines = append(engines, engine)
+		if engine := storepb.Engine(v); engines.Supports(engine, engines.StatementReport) {
+			reported = append(reported, engine)
 		}
 	}
-	return engines
+	return reported
 }
 
 func dedupeStatementTypes(types []storepb.StatementType) []storepb.StatementType {
@@ -198,10 +198,10 @@ func TestSummaryStatementTypesCoverEveryReportEngine(t *testing.T) {
 		storepb.StatementType_DROP_TABLE,
 	}
 
-	engines := reportEngines()
-	require.Contains(t, engines, storepb.Engine_OCEANBASE, "OceanBase must be a report engine for this test to guard it")
+	reported := reportEngines()
+	require.Contains(t, reported, storepb.Engine_OCEANBASE, "OceanBase must be a report engine for this test to guard it")
 
-	for _, engine := range engines {
+	for _, engine := range reported {
 		t.Run(engine.String(), func(t *testing.T) {
 			stmts, err := parserbase.ParseStatements(engine, sheet)
 			require.NoError(t, err)

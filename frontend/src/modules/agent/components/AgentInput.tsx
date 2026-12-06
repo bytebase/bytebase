@@ -1,5 +1,5 @@
 import { isEqual } from "lodash-es";
-import { AlertTriangle, ChevronRight, Send } from "lucide-react";
+import { ChevronRight, Send } from "lucide-react";
 import {
   type RefObject,
   useCallback,
@@ -17,7 +17,7 @@ import { router } from "@/app/router";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { FormField, FormLabel } from "@/components/ui/form";
+import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { projectNamePrefix } from "@/lib/resourceName";
 import type { AccessGrantDraft } from "@/modules/sql-editor/model/accessGrantDraft";
@@ -1648,8 +1648,12 @@ export function AgentInput({
       const bindings = managed
         ? store.getChat(chatId)?.runCheckpoint?.bindings
         : undefined;
+      const approvalReviewerLookup =
+        store.getChat(chatId)?.approvalReviewerLookup;
       page = bindings?.page ?? page;
-      runMode = bindings?.runMode ?? runMode;
+      runMode = approvalReviewerLookup
+        ? "read-only"
+        : (bindings?.runMode ?? runMode);
       const runContext = bindings
         ? bindings.context
         : store.getChat(chatId)?.context;
@@ -1796,6 +1800,7 @@ export function AgentInput({
         instanceName,
         maskingPage,
         runMode,
+        ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
         ...(capability ? { capability } : {}),
       });
       const messages = store.getMessages(chatId);
@@ -1821,6 +1826,7 @@ export function AgentInput({
         referencedProject,
         instanceName,
         maskingPage,
+        ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
         ...(capability ? { capability } : {}),
       };
       const resolveRequestContext = () => ({
@@ -1925,6 +1931,7 @@ export function AgentInput({
         referencedPlan,
         maskingPage,
         runMode,
+        ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
         ...(capability ? { capability } : {}),
         onSkillLoaded: (load) => {
           if (!capability && load.name === "data-masking" && load.section) {
@@ -2755,18 +2762,21 @@ export function AgentInput({
         }
 
         if (finalText && outcome.kind === "completed") {
-          let handoff = outcome.success
-            ? acceptAgentHandoff(finalHandoffProposal, handoffCandidates)
-            : undefined;
+          let handoff =
+            outcome.success && !approvalReviewerLookup
+              ? acceptAgentHandoff(finalHandoffProposal, handoffCandidates)
+              : undefined;
           const proposedActions =
-            capability && Array.isArray(outcome.actions)
-              ? outcome.actions.filter(
-                  (action) =>
-                    action !== null &&
-                    typeof action === "object" &&
-                    (action.kind === "open" || action.kind === "continue")
-                )
-              : outcome.actions;
+            approvalReviewerLookup && Array.isArray(outcome.actions)
+              ? outcome.actions.filter((action) => action?.kind === "continue")
+              : capability && Array.isArray(outcome.actions)
+                ? outcome.actions.filter(
+                    (action) =>
+                      action !== null &&
+                      typeof action === "object" &&
+                      (action.kind === "open" || action.kind === "continue")
+                  )
+                : outcome.actions;
           let actions = outcome.success
             ? acceptAgentResponseActions(
                 proposedActions,
@@ -2821,6 +2831,9 @@ export function AgentInput({
               t,
               queryMaskingEligibility
             );
+          }
+          if (approvalReviewerLookup) {
+            actions = actions.filter((action) => action.kind === "continue");
           }
           useAgentStore.getState().addMessage({
             chatId,
@@ -3157,7 +3170,11 @@ export function AgentInput({
                 reference.kind === "issue" ||
                 reference.kind === "plan"
             ) || currentStore.getChat(chatId)?.capability !== undefined;
-          let effectiveRunMode = hasResourceReference ? "read-only" : runMode;
+          let effectiveRunMode =
+            chat.approvalReviewerLookup || hasResourceReference
+              ? "read-only"
+              : runMode;
+          if (chat.approvalReviewerLookup) starterId = undefined;
           if (
             !hasResourceReference &&
             (starterId === "workspace-recent" ||
@@ -4493,6 +4510,7 @@ export function AgentInput({
               approved:
                 confirmed &&
                 requestAvailable &&
+                !active?.approvalReviewerLookup &&
                 (!deterministic || matchesSqlRoot),
               signal: approvalController.signal,
               ...(context && { context }),
@@ -4981,9 +4999,9 @@ export function AgentInput({
       />
       {foreignChat && onNewChat && (
         <Button
-          appearance="secondary"
+          appearance="outline"
           size="sm"
-          className="self-start"
+          className="h-auto min-h-7 min-w-0 max-w-full self-start gap-1.5 py-1 whitespace-normal wrap-anywhere"
           onClick={onNewChat}
         >
           {t("agent.new-chat")}
@@ -4998,24 +5016,12 @@ export function AgentInput({
         </Alert>
       )}
       {feedback === "continuation-unavailable" && currentChat && (
-        <Alert
-          appearance="caption"
-          variant="warning"
-          role="alert"
-          showIcon={false}
-        >
+        <Alert appearance="caption" variant="warning" role="alert">
           <Collapsible className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <div className="flex min-w-0 max-w-full items-start gap-1">
-                <AlertTriangle
-                  size={14}
-                  className="shrink-0"
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 break-words">
-                  {t("agent.token-budget.continuation-unavailable")}
-                </span>
-              </div>
+              <span className="min-w-0 break-words">
+                {t("agent.token-budget.continuation-unavailable")}
+              </span>
               {currentChat.lastError && (
                 <CollapsibleTrigger
                   render={<Button size="xs" appearance="secondary" />}
@@ -5031,7 +5037,9 @@ export function AgentInput({
                 </CollapsibleTrigger>
               )}
               {currentContinuationFailure?.endFailed && (
-                <span>{t("agent.token-budget.action-failed")}</span>
+                <FormError role="presentation">
+                  {t("agent.token-budget.action-failed")}
+                </FormError>
               )}
             </div>
             {currentChat.lastError && (
@@ -5225,19 +5233,25 @@ export function AgentInput({
                           </Alert>
                         )}
                         {apiPermissionPreview.issueDecision && (
-                          <div className="mt-2 border-l-2 border-warning pl-2">
-                            <div className="font-medium">
-                              {apiPermissionPreview.issueDecision.issueTitle}
-                            </div>
-                            <div className="font-mono break-all text-control-light">
-                              {apiPermissionPreview.issueDecision.issueName}
-                            </div>
-                            <div className="mt-1">
-                              {issueDecisionPermissionText(
-                                apiPermissionPreview.issueDecision.impact
-                              )}
-                            </div>
-                          </div>
+                          <Alert
+                            variant="warning"
+                            className="mt-2"
+                            title={
+                              apiPermissionPreview.issueDecision.issueTitle
+                            }
+                            description={
+                              <>
+                                <div className="font-mono break-all text-control-light">
+                                  {apiPermissionPreview.issueDecision.issueName}
+                                </div>
+                                <div className="mt-1">
+                                  {issueDecisionPermissionText(
+                                    apiPermissionPreview.issueDecision.impact
+                                  )}
+                                </div>
+                              </>
+                            }
+                          />
                         )}
                         <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-xs border bg-background p-2 font-mono text-control">
                           {JSON.stringify(
@@ -5267,9 +5281,9 @@ export function AgentInput({
                   {canCancelPendingRequest && (
                     <AgentActionGroup className="mt-2">
                       <Button
-                        appearance="secondary"
-                        size="sm"
-                        className="rounded-xs border text-control hover:bg-control-bg"
+                        appearance="outline"
+                        size="md"
+                        className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                         onClick={cancelPendingRequest}
                       >
                         {t("agent.cancel-request")}
@@ -5285,9 +5299,9 @@ export function AgentInput({
                 data-agent-confirmation-actions
               >
                 <Button
-                  appearance="secondary"
-                  size="sm"
-                  className="h-auto min-h-7 min-w-0 max-w-full rounded-xs border py-1 text-control whitespace-normal wrap-anywhere hover:bg-control-bg disabled:opacity-50"
+                  appearance="outline"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   disabled={isCurrentChatRunning || localLeasePending}
                   onClick={() => submitConfirmation(false)}
                 >
@@ -5298,9 +5312,8 @@ export function AgentInput({
                     : cancelLabel}
                 </Button>
                 <Button
-                  appearance="secondary"
-                  size="sm"
-                  className="h-auto min-h-7 min-w-0 max-w-full rounded-xs bg-accent py-1 text-accent-text whitespace-normal wrap-anywhere hover:bg-accent-hover disabled:opacity-50"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   disabled={
                     isCurrentChatRunning ||
                     localLeasePending ||
@@ -5350,8 +5363,8 @@ export function AgentInput({
                 <RadioGroupItem
                   key={option.value}
                   value={option.value}
-                  className="items-start rounded-xs p-2 hover:bg-control-bg"
-                  contentClassName="min-w-0 break-words"
+                  className="min-h-9 items-start gap-2 rounded-xs px-3 py-1.5 hover:bg-control-bg"
+                  contentClassName="min-w-0 text-sm leading-5 wrap-anywhere"
                   radioClassName="mt-0.5"
                 >
                   <div className="font-medium text-main">{option.label}</div>
@@ -5371,11 +5384,11 @@ export function AgentInput({
                 {chatbox}
               </FormField>
             ) : (
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {inputFooter}
                 <Button
-                  size="sm"
-                  className="shrink-0"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   disabled={
                     !selectedChoice ||
                     needsChoiceInput ||
@@ -5384,8 +5397,8 @@ export function AgentInput({
                   }
                   onClick={() => void submitChoice()}
                 >
-                  <Send className="size-4" />
-                  {t("agent.reply")}
+                  <Send className="size-4 shrink-0" />
+                  <span className="min-w-0">{t("agent.reply")}</span>
                 </Button>
               </div>
             )}

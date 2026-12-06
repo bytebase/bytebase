@@ -746,9 +746,14 @@ func (x *MaskingExemptionPolicy_Exemption) GetCondition() *expr.Expr {
 type MaskingRulePolicy_MaskingRule struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// A unique identifier for a node in UUID format.
-	Id            string     `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Condition     *expr.Expr `protobuf:"bytes,2,opt,name=condition,proto3" json:"condition,omitempty"`
-	SemanticType  string     `protobuf:"bytes,3,opt,name=semantic_type,json=semanticType,proto3" json:"semantic_type,omitempty"`
+	Id        string     `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Condition *expr.Expr `protobuf:"bytes,2,opt,name=condition,proto3" json:"condition,omitempty"`
+	// Deprecated: use algorithm instead. Retained for backward compatibility.
+	//
+	// Deprecated: Marked as deprecated in store/policy.proto.
+	SemanticType string `protobuf:"bytes,3,opt,name=semantic_type,json=semanticType,proto3" json:"semantic_type,omitempty"`
+	// The algorithm applied when condition matches.
+	Algorithm     *Algorithm `protobuf:"bytes,4,opt,name=algorithm,proto3" json:"algorithm,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -797,6 +802,7 @@ func (x *MaskingRulePolicy_MaskingRule) GetCondition() *expr.Expr {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in store/policy.proto.
 func (x *MaskingRulePolicy_MaskingRule) GetSemanticType() string {
 	if x != nil {
 		return x.SemanticType
@@ -804,11 +810,18 @@ func (x *MaskingRulePolicy_MaskingRule) GetSemanticType() string {
 	return ""
 }
 
+func (x *MaskingRulePolicy_MaskingRule) GetAlgorithm() *Algorithm {
+	if x != nil {
+		return x.Algorithm
+	}
+	return nil
+}
+
 var File_store_policy_proto protoreflect.FileDescriptor
 
 const file_store_policy_proto_rawDesc = "" +
 	"\n" +
-	"\x12store/policy.proto\x12\x0ebytebase.store\x1a\x16google/type/expr.proto\x1a\x17store/review_rule.proto\"\xf2\x01\n" +
+	"\x12store/policy.proto\x12\x0ebytebase.store\x1a\x16google/type/expr.proto\x1a\x17store/review_rule.proto\x1a\x13store/setting.proto\"\xf2\x01\n" +
 	"\x06Policy\"\x94\x01\n" +
 	"\x04Type\x12\x14\n" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\v\n" +
@@ -839,13 +852,14 @@ const file_store_policy_proto_rawDesc = "" +
 	"exemptions\x1aV\n" +
 	"\tExemption\x12\x18\n" +
 	"\amembers\x18\x01 \x03(\tR\amembers\x12/\n" +
-	"\tcondition\x18\x02 \x01(\v2\x11.google.type.ExprR\tcondition\"\xcd\x01\n" +
+	"\tcondition\x18\x02 \x01(\v2\x11.google.type.ExprR\tcondition\"\x8b\x02\n" +
 	"\x11MaskingRulePolicy\x12C\n" +
-	"\x05rules\x18\x01 \x03(\v2-.bytebase.store.MaskingRulePolicy.MaskingRuleR\x05rules\x1as\n" +
+	"\x05rules\x18\x01 \x03(\v2-.bytebase.store.MaskingRulePolicy.MaskingRuleR\x05rules\x1a\xb0\x01\n" +
 	"\vMaskingRule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12/\n" +
-	"\tcondition\x18\x02 \x01(\v2\x11.google.type.ExprR\tcondition\x12#\n" +
-	"\rsemantic_type\x18\x03 \x01(\tR\fsemanticType\"}\n" +
+	"\tcondition\x18\x02 \x01(\v2\x11.google.type.ExprR\tcondition\x12'\n" +
+	"\rsemantic_type\x18\x03 \x01(\tB\x02\x18\x01R\fsemanticType\x127\n" +
+	"\talgorithm\x18\x04 \x01(\v2\x19.bytebase.store.AlgorithmR\talgorithm\"}\n" +
 	"\tTagPolicy\x127\n" +
 	"\x04tags\x18\x01 \x03(\v2#.bytebase.store.TagPolicy.TagsEntryR\x04tags\x1a7\n" +
 	"\tTagsEntry\x12\x10\n" +
@@ -899,6 +913,7 @@ var file_store_policy_proto_goTypes = []any{
 	nil,                                      // 14: bytebase.store.TagPolicy.TagsEntry
 	(ReviewRuleType)(0),                      // 15: bytebase.store.ReviewRuleType
 	(*expr.Expr)(nil),                        // 16: google.type.Expr
+	(*Algorithm)(nil),                        // 17: bytebase.store.Algorithm
 }
 var file_store_policy_proto_depIdxs = []int32{
 	15, // 0: bytebase.store.ReviewRulePolicy.rules:type_name -> bytebase.store.ReviewRuleType
@@ -909,11 +924,12 @@ var file_store_policy_proto_depIdxs = []int32{
 	9,  // 5: bytebase.store.IamPolicy.bindings:type_name -> bytebase.store.Binding
 	16, // 6: bytebase.store.MaskingExemptionPolicy.Exemption.condition:type_name -> google.type.Expr
 	16, // 7: bytebase.store.MaskingRulePolicy.MaskingRule.condition:type_name -> google.type.Expr
-	8,  // [8:8] is the sub-list for method output_type
-	8,  // [8:8] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	17, // 8: bytebase.store.MaskingRulePolicy.MaskingRule.algorithm:type_name -> bytebase.store.Algorithm
+	9,  // [9:9] is the sub-list for method output_type
+	9,  // [9:9] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_store_policy_proto_init() }
@@ -922,6 +938,7 @@ func file_store_policy_proto_init() {
 		return
 	}
 	file_store_review_rule_proto_init()
+	file_store_setting_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -139,6 +139,105 @@ const decodeReceiptGrant = (receipt: AgentActionReceipt | undefined) =>
       })
     : undefined;
 
+describe("approval reviewer lookup policy", () => {
+  const workspaceName = "workspaces/reviewer-lookup";
+
+  test.each(["current", "history"] as const)(
+    "keeps the %s reviewer lookup out of ordinary Workspace requests",
+    (location) => {
+      const store = createAgentStore();
+      s(store).setWorkspaceName(workspaceName);
+      const lookup = s(store).createChat({
+        context: workspaceName,
+        workspaceName,
+        approvalReviewerLookup: true,
+      });
+      s(store).addMessage({
+        chatId: lookup.id,
+        role: "user",
+        content: "Who can review?",
+      });
+      s(store).startChatRun(lookup.id, undefined, { runMode: "read-only" });
+      s(store).finishChatRun(lookup.id);
+      if (location === "history") {
+        s(store).createChat({ context: "projects/other", workspaceName });
+      }
+
+      const selected = s(store).selectOrCreateChatForContext(
+        workspaceName,
+        { path: "/landing", title: "Workspace" },
+        workspaceName
+      );
+
+      expect(selected?.id).not.toBe(lookup.id);
+      expect(selected?.context).toBe(workspaceName);
+      expect(selected?.approvalReviewerLookup).toBeUndefined();
+      expect(s(store).getChat(lookup.id)?.approvalReviewerLookup).toBe(true);
+      expect(s(store).getMessages(lookup.id)).toEqual([
+        expect.objectContaining({ role: "user", content: "Who can review?" }),
+      ]);
+    }
+  );
+
+  test("prefers an ordinary Workspace chat over the current reviewer lookup", () => {
+    const store = createAgentStore();
+    s(store).setWorkspaceName(workspaceName);
+    const ordinary = s(store).createChat({
+      context: workspaceName,
+      workspaceName,
+    });
+    const lookup = s(store).createChat({
+      context: workspaceName,
+      workspaceName,
+      approvalReviewerLookup: true,
+    });
+
+    const selected = s(store).selectOrCreateChatForContext(
+      workspaceName,
+      undefined,
+      workspaceName
+    );
+
+    expect(selected?.id).toBe(ordinary.id);
+    expect(s(store).currentChatId).toBe(ordinary.id);
+    expect(s(store).getChat(lookup.id)?.approvalReviewerLookup).toBe(true);
+  });
+
+  test("retains read-only lookup scope after completion, a new run, and reload", () => {
+    const store = createAgentStore();
+    s(store).setWorkspaceName(workspaceName);
+    const chat = s(store).createChat({ approvalReviewerLookup: true });
+    expect(chat.approvalReviewerLookup).toBe(true);
+    s(store).startChatRun(chat.id, undefined, { runMode: "read-only" });
+    s(store).finishChatRun(chat.id);
+    s(store).startChatRun(chat.id);
+    expect(s(store).getChat(chat.id)?.approvalReviewerLookup).toBe(true);
+    s(store).cancel(chat.id);
+    s(store).saveState();
+
+    const reloaded = createAgentStore();
+    s(reloaded).setWorkspaceName(workspaceName);
+    expect(s(reloaded).getChat(chat.id)?.approvalReviewerLookup).toBe(true);
+    expect(s(reloaded).createChat().approvalReviewerLookup).toBeUndefined();
+  });
+
+  test("does not downgrade a lookup when stale remote history omits its policy", () => {
+    const store = createAgentStore();
+    s(store).setWorkspaceName(workspaceName);
+    const chat = s(store).createChat({ approvalReviewerLookup: true });
+    s(store).saveState();
+    const key = getAgentStateKey(workspaceName);
+    const saved = JSON.parse(mockStorage.getItem(key)!);
+    const incoming = saved.chats.find((item: AgentChat) => item.id === chat.id);
+    delete incoming.approvalReviewerLookup;
+    incoming.title = "Remote title";
+    mockStorage.setItem(key, JSON.stringify(saved));
+    s(store).syncState();
+    expect(s(store).getChat(chat.id)?.title).toBe("Remote title");
+    expect(s(store).getChat(chat.id)?.approvalReviewerLookup).toBe(true);
+  });
+});
+
 describe("SQL Editor snapshot storage", () => {
   const workspace = "workspaces/sql-context";
   const project = "projects/example";
@@ -1908,6 +2007,201 @@ describe("follow-up queues", () => {
       paused: true,
       messages: [{ id: head }, { id: tail }],
     });
+  });
+});
+
+describe("runtime draft action feedback", () => {
+  const key = JSON.stringify(["message-1", "draft-1"]);
+  const setup = () => {
+    const store = createAgentStore();
+    store
+      .getState()
+      .setWorkspaceName(
+        appIdentity().workspace,
+        useAppStore.getState().currentUser!.email
+      );
+    const chat = store
+      .getState()
+      .createChat({ workspaceName: appIdentity().workspace });
+    return { store, chat };
+  };
+
+  test("retains feedback across chat selection and same-owner hydration", () => {
+    const { store, chat } = setup();
+    store.getState().setDraftActionFailure(chat.id, key, "blocked");
+    const other = store
+      .getState()
+      .createChat({ workspaceName: appIdentity().workspace });
+    store.getState().syncState();
+    store.getState().loadState();
+    expect(store.getState().draftActionFailuresByChatId?.[chat.id]?.[key]).toBe(
+      "blocked"
+    );
+    store.getState().setDraftActionFailure(chat.id, key, "retryable");
+    expect(store.getState().currentChatId).toBe(other.id);
+    expect(store.getState().draftActionFailuresByChatId?.[chat.id]?.[key]).toBe(
+      "retryable"
+    );
+    store.getState().setDraftActionFailure(chat.id, key);
+    expect(store.getState().draftActionFailuresByChatId).toEqual({});
+  });
+
+  test("does not write history or change a chat when feedback changes", () => {
+    const { store, chat } = setup();
+    const before = store.getState().chats;
+    const messages = store.getState().messagesByChatId;
+    const writes = vi.spyOn(mockStorage, "setItem");
+    store.getState().setDraftActionFailure(chat.id, key, "blocked");
+    expect(store.getState().draftActionFailuresByChatId?.[chat.id]?.[key]).toBe(
+      "blocked"
+    );
+    expect(store.getState().chats).toBe(before);
+    expect(store.getState().messagesByChatId).toBe(messages);
+    expect(writes).not.toHaveBeenCalled();
+    store.getState().saveState();
+    expect(
+      JSON.parse(
+        mockStorage.getItem(
+          getScopedAgentStateKey(
+            appIdentity().workspace,
+            useAppStore.getState().currentUser!.email
+          )!
+        )!
+      )
+    ).not.toHaveProperty("draftActionFailuresByChatId");
+    expect(setup().store.getState().draftActionFailuresByChatId).toEqual({});
+  });
+
+  test("ignores unknown or read-only chats and writes after the app owner changes", () => {
+    const { store, chat } = setup();
+    store.getState().setDraftActionFailure("missing", key, "blocked");
+    expect(store.getState().draftActionFailuresByChatId).toEqual({});
+    const unbound = store.getState().createChat();
+    store.getState().setDraftActionFailure(unbound.id, key, "blocked");
+    expect(
+      store.getState().draftActionFailuresByChatId?.[unbound.id]?.[key]
+    ).toBe("blocked");
+    store.getState().setDraftActionFailure(unbound.id, key);
+    const foreign = store
+      .getState()
+      .createChat({ workspaceName: "workspaces/foreign" });
+    store.getState().setDraftActionFailure(foreign.id, key, "blocked");
+    const archived = store
+      .getState()
+      .createChat({ workspaceName: appIdentity().workspace });
+    store.getState().archiveChat(archived.id);
+    store.getState().setDraftActionFailure(archived.id, key, "blocked");
+    const imported = store
+      .getState()
+      .createChat({ workspaceName: appIdentity().workspace });
+    store.setState((state) => ({
+      chats: state.chats.map((item) =>
+        item.id === imported.id
+          ? {
+              ...item,
+              legacySqlImport: {
+                version: 1,
+                sourceId: "example",
+                readOnly: true,
+                instance: "instances/example",
+                database: "example",
+              },
+            }
+          : item
+      ),
+    }));
+    store.getState().setDraftActionFailure(imported.id, key, "blocked");
+    expect(store.getState().draftActionFailuresByChatId).toEqual({});
+    setAppIdentity({ user: "users/other@example.com" });
+    store.getState().setDraftActionFailure(chat.id, key, "blocked");
+    expect(store.getState().draftActionFailuresByChatId).toEqual({});
+  });
+
+  test("clears feedback on owner changes and logout but not same-owner setup", () => {
+    const { store, chat } = setup();
+    store.getState().setDraftActionFailure(chat.id, key, "blocked");
+    store
+      .getState()
+      .setWorkspaceName(
+        appIdentity().workspace,
+        useAppStore.getState().currentUser!.email
+      );
+    expect(store.getState().draftActionFailuresByChatId?.[chat.id]?.[key]).toBe(
+      "blocked"
+    );
+    setAppIdentity({ workspace: "workspaces/other" });
+    store
+      .getState()
+      .setWorkspaceName(
+        appIdentity().workspace,
+        useAppStore.getState().currentUser!.email
+      );
+    expect(store.getState().draftActionFailuresByChatId).toEqual({});
+    const other = store
+      .getState()
+      .createChat({ workspaceName: appIdentity().workspace });
+    store.getState().setDraftActionFailure(other.id, key, "blocked");
+    store.getState().setWorkspaceName(undefined);
+    expect(store.getState().draftActionFailuresByChatId).toEqual({});
+  });
+
+  test("clears deleted chat feedback without changing another proposal", () => {
+    const { store, chat } = setup();
+    const other = store
+      .getState()
+      .createChat({ workspaceName: appIdentity().workspace });
+    store.getState().setDraftActionFailure(chat.id, key, "blocked");
+    store.getState().setDraftActionFailure(other.id, key, "retryable");
+    store.getState().deleteChat(chat.id);
+    expect(store.getState().draftActionFailuresByChatId).toEqual({
+      [other.id]: { [key]: "retryable" },
+    });
+    store.getState().archiveChat(other.id);
+    store.getState().deleteAllArchivedChats();
+    expect(store.getState().draftActionFailuresByChatId).toEqual({});
+  });
+
+  test.each(["loadState", "syncState"] as const)(
+    "prunes deleted chat feedback during %s without losing retained feedback",
+    (hydrate) => {
+      const { store, chat } = setup();
+      const other = store
+        .getState()
+        .createChat({ workspaceName: appIdentity().workspace });
+      const follower = setup().store;
+      store.getState().setDraftActionFailure(chat.id, key, "blocked");
+      store.getState().setDraftActionFailure(other.id, key, "retryable");
+      follower.getState().deleteChat(chat.id);
+      store.getState()[hydrate]();
+      expect(store.getState().draftActionFailuresByChatId).toEqual({
+        [other.id]: { [key]: "retryable" },
+      });
+    }
+  );
+
+  test("clears feedback when the current chat content is explicitly reset", async () => {
+    vi.stubGlobal("sessionStorage", createMockStorage());
+    vi.stubGlobal("navigator", {
+      locks: {
+        request: async (
+          name: string,
+          options: LockOptions,
+          action: (lock: Lock | null) => unknown
+        ) => action({ name, mode: options.mode ?? "exclusive" }),
+        query: async () => ({ held: [], pending: [] }),
+      },
+    });
+    const { store, chat } = setup();
+    store.getState().setDraftActionFailure(chat.id, key, "blocked");
+    expect(store.getState().draftActionFailuresByChatId?.[chat.id]?.[key]).toBe(
+      "blocked"
+    );
+    await store.getState().flushRunPersistence();
+    expect(
+      await store.getState().freeAgentStorage({ resetCurrentChat: true })
+    ).toBe(true);
+    expect(store.getState().draftActionFailuresByChatId).toEqual({});
+    store.getState().setWorkspaceName(undefined);
   });
 });
 

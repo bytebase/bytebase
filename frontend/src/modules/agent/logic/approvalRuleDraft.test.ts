@@ -581,6 +581,9 @@ describe("validated approval rule drafts", () => {
     await expect(
       revalidateApprovalRuleDraft(prepared.draftId, context)
     ).rejects.toThrow(/expired/i);
+    await expect(
+      revalidateApprovalRuleDraft(prepared.draftId, context)
+    ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
   });
 
   it("evicts the oldest draft after one hundred proposals", async () => {
@@ -737,6 +740,9 @@ describe("validated approval rule drafts", () => {
     await expect(
       revalidateApprovalRuleDraft(prepared.draftId, context)
     ).rejects.toThrow(/configuration|changed/i);
+    await expect(
+      revalidateApprovalRuleDraft(prepared.draftId, context)
+    ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
     expect(getApprovalRuleDraft(prepared.draftId, context)?.baseline).toBe(
       canonicalApprovalRuleDraftBaseline(saved())
     );
@@ -745,6 +751,24 @@ describe("validated approval rule drafts", () => {
         ([request]) => request.validateOnly === true
       )
     ).toBe(true);
+  });
+
+  it("keeps a temporarily unavailable source retryable without consuming it", async () => {
+    mocks.getSnapshot.mockResolvedValue(snapshot());
+    const prepared = await prepareApprovalRuleDraft(input, context);
+    ids.push(prepared.draftId);
+    mocks.getSnapshot.mockResolvedValue(undefined);
+    const failure = await revalidateApprovalRuleDraft(
+      prepared.draftId,
+      context
+    ).catch((error) => error);
+    expect(failure).toMatchObject({ name: "Error" });
+    expect(failure.message).toMatch(/unavailable/i);
+    expect(getApprovalRuleDraft(prepared.draftId, context)).toBeDefined();
+    mocks.getSnapshot.mockResolvedValue(snapshot());
+    await expect(
+      revalidateApprovalRuleDraft(prepared.draftId, context)
+    ).resolves.toBeDefined();
   });
 
   it("exports a synchronous current-context assertion", () => {

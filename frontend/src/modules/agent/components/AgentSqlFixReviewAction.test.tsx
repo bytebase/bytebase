@@ -173,6 +173,22 @@ describe("AgentSqlFixReviewAction", () => {
     expect(preview.className.split(" ")).toEqual(entry.className.split(" ").filter((token) => token !== "flex-wrap"));
     expect(preview).toHaveClass(status === "busy" ? "border-info/40" : "border-warning/40");
     expect(preview.querySelector("svg")?.getAttribute("class")).toBe(entry.querySelector("svg")?.getAttribute("class"));
+    expect(dialog().queryByRole("button", { name: "agent.sql-fix.apply" })).toBeNull();
+    expect(currentSql).toBe(original);
+    expect(applyCount).toBe(0);
+  });
+
+  test("uses one informational alert while loading without offering Apply", async () => {
+    targetStatus = "loading";
+    show(); open();
+    await screen.findByLabelText("original SQL");
+    const alert = dialog().getByRole("alert");
+    expect(alert).toHaveTextContent("agent.sql-fix.loading");
+    expect(alert).toHaveClass("border-info/40");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(dialog().queryByRole("button", { name: "agent.sql-fix.apply" })).toBeNull();
+    expect(currentSql).toBe(original);
+    expect(applyCount).toBe(0);
   });
 
   test("keeps review commands in the final action row after the unsaved notice", () => {

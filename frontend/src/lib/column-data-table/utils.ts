@@ -2,10 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { cloneDeep } from "lodash-es";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
-import type {
-  ColumnCatalog,
-  TableCatalog,
-} from "@/types/proto-es/v1/database_catalog_service_pb";
+import type { ColumnCatalog } from "@/types/proto-es/v1/database_catalog_service_pb";
 import {
   ColumnCatalogSchema,
   SchemaCatalogSchema,
@@ -78,56 +75,6 @@ export const updateColumnCatalog = async ({
       };
     }
   }
-  await dbCatalogStore.updateDatabaseCatalog(pendingUpdateCatalog);
-
-  pushNotification({
-    module: "bytebase",
-    style: "SUCCESS",
-    title: notification,
-  });
-};
-
-export const updateTableCatalog = async ({
-  database,
-  schema,
-  table,
-  tableCatalog,
-  notification,
-}: {
-  database: string;
-  schema: string;
-  table: string;
-  tableCatalog: Partial<TableCatalog>;
-  notification: string;
-}) => {
-  const dbCatalogStore = useAppStore.getState();
-  const catalog = await dbCatalogStore.getOrFetchDatabaseCatalog({ database });
-
-  const pendingUpdateCatalog = cloneDeep(catalog);
-  let targetSchema = pendingUpdateCatalog.schemas.find(
-    (s) => s.name === schema
-  );
-  if (!targetSchema) {
-    targetSchema = create(SchemaCatalogSchema, { name: schema, tables: [] });
-    pendingUpdateCatalog.schemas.push(targetSchema);
-  }
-
-  const tableIndex = targetSchema.tables.findIndex((t) => t.name === table);
-  if (tableIndex < 0) {
-    targetSchema.tables.push(
-      create(TableCatalogSchema, {
-        name: table,
-        kind: tableCatalog.kind,
-        classification: tableCatalog.classification,
-      })
-    );
-  } else {
-    targetSchema.tables[tableIndex] = {
-      ...targetSchema.tables[tableIndex],
-      ...tableCatalog,
-    };
-  }
-
   await dbCatalogStore.updateDatabaseCatalog(pendingUpdateCatalog);
 
   pushNotification({

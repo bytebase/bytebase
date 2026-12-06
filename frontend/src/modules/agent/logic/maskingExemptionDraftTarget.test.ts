@@ -70,21 +70,21 @@ it("rejects wrong project, chat, and stale revisions before applying", async () 
       { ...snapshot, revision: "old" },
       context
     )
-  ).rejects.toThrow();
+  ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
   await expect(
     applyMaskingExemptionDraftInEditor(
       draft,
       { ...snapshot, project: "projects/other" },
       context
     )
-  ).rejects.toThrow();
+  ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
   await expect(
     applyMaskingExemptionDraftInEditor(
       draft,
       { ...snapshot, chatId: "other" },
       context
     )
-  ).rejects.toThrow();
+  ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
   expect(apply).not.toHaveBeenCalled();
   await applyMaskingExemptionDraftInEditor(draft, snapshot, context);
   expect(apply).toHaveBeenCalledWith(
@@ -93,6 +93,67 @@ it("rejects wrong project, chat, and stale revisions before applying", async () 
     context.chatId,
     undefined
   );
+});
+
+it("keeps a missing editor snapshot retryable and applies after it returns", async () => {
+  const getSnapshot = vi
+    .fn()
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce(snapshot);
+  const apply = vi.fn(async () => {});
+  cleanup = registerMaskingExemptionDraftTarget(context, {
+    getSnapshot,
+    open: async () => {},
+    apply,
+  });
+  await expect(
+    applyMaskingExemptionDraftInEditor(draft, snapshot, context)
+  ).rejects.not.toMatchObject({ name: "DraftHandoffBlockedError" });
+  expect(apply).not.toHaveBeenCalled();
+  await applyMaskingExemptionDraftInEditor(draft, snapshot, context);
+  expect(apply).toHaveBeenCalledOnce();
+});
+
+it.each([
+  { ...snapshot, project: "projects/other" },
+  { ...snapshot, chatId: "other" },
+])(
+  "blocks opening a proposal in an incompatible editor: %j",
+  async (current) => {
+    const open = vi.fn(async () => {});
+    cleanup = registerMaskingExemptionDraftTarget(context, {
+      getSnapshot: async () => current,
+      open,
+      apply: async () => {},
+    });
+    await expect(
+      openMaskingExemptionDraftInEditor(draft, context)
+    ).rejects.toMatchObject({
+      name: "DraftHandoffBlockedError",
+    });
+    expect(open).not.toHaveBeenCalled();
+  }
+);
+
+it("keeps an unavailable opening snapshot retryable", async () => {
+  const getSnapshot = vi
+    .fn()
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce(snapshot);
+  const open = vi.fn(async () => {});
+  cleanup = registerMaskingExemptionDraftTarget(context, {
+    getSnapshot,
+    open,
+    apply: async () => {},
+  });
+  await expect(
+    openMaskingExemptionDraftInEditor(draft, context)
+  ).rejects.not.toMatchObject({
+    name: "DraftHandoffBlockedError",
+  });
+  expect(open).not.toHaveBeenCalled();
+  await openMaskingExemptionDraftInEditor(draft, context);
+  expect(open).toHaveBeenCalledOnce();
 });
 
 it("forwards the exact originating action to the opened and refined form", async () => {

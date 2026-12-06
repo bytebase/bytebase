@@ -676,7 +676,10 @@ it("expires a proposal at thirty minutes without allowing it to revalidate", asy
   expect(getMaskingExemptionDraft(draftId, context)).toBeUndefined();
   await expect(
     revalidateMaskingExemptionDraft(draftId, context)
-  ).rejects.toThrow(/expired/i);
+  ).rejects.toMatchObject({
+    name: "DraftHandoffBlockedError",
+    message: expect.stringMatching(/expired/i),
+  });
   expect(mocks.refresh).not.toHaveBeenCalled();
 });
 

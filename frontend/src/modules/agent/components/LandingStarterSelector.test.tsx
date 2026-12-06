@@ -55,6 +55,26 @@ const render = (props: React.ComponentProps<typeof LandingStarterSelector>) => {
 };
 
 describe("LandingStarterSelector", () => {
+  test("uses a compact neutral command for the direct starter without enlarging the overflow menu", () => {
+    const view = render({
+      starterIds: ["project-next", "project-propose-change"],
+      disabled: false,
+      onSelect: vi.fn(),
+    });
+    try {
+      const primary = view.container.querySelector('[data-testid="landing-starter-primary"]');
+      expect(primary).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere", "border", "border-control-border", "bg-transparent", "text-control");
+      expect(primary).not.toHaveClass("px-0", "h-6", "text-xs", "text-accent", "hover:underline");
+      expect(primary?.parentElement).toHaveClass("gap-2", "items-center");
+      const overflow = view.container.querySelector('[data-testid="landing-starter-overflow"]');
+      expect(overflow).toHaveClass("h-6", "px-1.5", "text-xs", "shrink-0");
+      expect(overflow?.querySelector("svg")).toHaveClass("size-3.5");
+      expect(view.container.querySelector('[data-starter-id="project-propose-change"]')).not.toHaveClass("min-h-9", "px-3");
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("uses supplied SQL labels without changing their IDs", () => {
     const onSelect = vi.fn();
     const labels = { "write-query": "Help me write a query", "fix-error": "Help me fix a SQL error" };

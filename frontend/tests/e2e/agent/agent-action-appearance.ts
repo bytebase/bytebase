@@ -1,5 +1,42 @@
 import { expect, type Locator } from "@playwright/test";
 
+export async function expectAgentActionGroupHierarchy(scope: Locator) {
+  await scope.page().mouse.move(0, 0);
+  await expect.poll(() => scope.evaluate((node) => {
+    return Array.from(node.querySelectorAll("button, a"))
+      .filter((control) => {
+        const bounds = control.getBoundingClientRect();
+        return bounds.width > 0 && bounds.height > 0;
+      })
+      .filter((control) => {
+        const color = getComputedStyle(control).backgroundColor;
+        return color !== "transparent" && color !== "rgba(0, 0, 0, 0)";
+      }).length;
+  }), { message: "An Agent command row has at most one filled action" }).toBeLessThanOrEqual(1);
+}
+
+export async function expectAgentResponseActionSize(
+  control: Locator,
+  size: "sm" | "md" = "sm"
+) {
+  await expect(control).toHaveCSS("font-size", size === "sm" ? "12px" : "14px");
+  await expect(control).toHaveCSS("line-height", size === "sm" ? "16px" : "20px");
+  await expect(control).toHaveCSS("min-height", size === "sm" ? "28px" : "36px");
+  await expect(control).toHaveCSS("padding-left", size === "sm" ? "8px" : "12px");
+  await expect(control).toHaveCSS("padding-right", size === "sm" ? "8px" : "12px");
+  await expect(control).toHaveCSS("column-gap", size === "sm" ? "6px" : "8px");
+  for (const icon of await control.locator(":scope > svg").all()) {
+    await expect(icon).toHaveCSS("width", "16px");
+    await expect(icon).toHaveCSS("height", "16px");
+    const offset = await icon.evaluate((node) => {
+      const icon = node.getBoundingClientRect();
+      const button = node.parentElement!.getBoundingClientRect();
+      return Math.abs((icon.top + icon.bottom - button.top - button.bottom) / 2);
+    });
+    expect(offset, "Response action icons must remain vertically centered").toBeLessThanOrEqual(1);
+  }
+}
+
 export async function expectAgentResponseActionAlignment(control: Locator) {
   await expect(control).toBeVisible();
   const geometry = await control.evaluate((node) => {
@@ -60,14 +97,13 @@ export async function expectAgentActionAppearance(
   await control.scrollIntoViewIfNeeded();
   await control.page().mouse.move(0, 0);
   await expectAgentResponseActionAlignment(control);
+  await expectAgentResponseActionSize(control);
   await expect
     .poll(async () => control.evaluate((node, tone) => {
       const sample = document.createElement("span");
       sample.className = tone === "primary"
         ? "bg-accent/10 text-accent"
-        : tone === "secondary-outline"
-          ? "bg-transparent text-control"
-          : "bg-control-bg text-control";
+        : "bg-transparent text-control";
       node.appendChild(sample);
       const expected = getComputedStyle(sample);
       const actual = getComputedStyle(node);
@@ -79,23 +115,14 @@ export async function expectAgentActionAppearance(
       sample.remove();
       return appearance;
     }, tone))
-    .toEqual({ tinted: tone !== "secondary-outline", background: true, foreground: true });
+    .toEqual({ tinted: tone === "primary", background: true, foreground: true });
   for (const side of ["left", "right", "top", "bottom"])
-    await expect(control).toHaveCSS(`border-${side}-width`, tone === "secondary-outline" ? "1px" : "0px");
+    await expect(control).toHaveCSS(`border-${side}-width`, tone === "primary" ? "0px" : "1px");
   await expect(control).toHaveCSS("box-shadow", "none");
 }
 
 export async function expectCompactAgentResponseAction(control: Locator) {
-  await expect(control).toHaveCSS("font-size", "12px");
-  await expect(control).toHaveCSS("line-height", "16px");
-  await expect(control).toHaveCSS("min-height", "28px");
-  await expect(control).toHaveCSS("padding-left", "8px");
-  await expect(control).toHaveCSS("padding-right", "8px");
-  await expect(control).toHaveCSS("column-gap", "6px");
-  for (const icon of await control.locator(":scope > svg").all()) {
-    await expect(icon).toHaveCSS("width", "16px");
-    await expect(icon).toHaveCSS("height", "16px");
-  }
+  await expectAgentResponseActionSize(control, "sm");
 }
 
 export async function expectTrailingAgentViewIcon(control: Locator) {

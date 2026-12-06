@@ -11,6 +11,7 @@ import { PROJECT_V1_ROUTE_MASKING_EXEMPTION } from "@/app/router/handles";
 import { pushNotification } from "@/stores";
 import { actionReceiptKey } from "@/modules/agent/logic/actionReceipt";
 import { applyMaskingExemptionDraftInEditor, getMaskingExemptionEditorSnapshot, openMaskingExemptionDraftInEditor } from "@/modules/agent/logic/maskingExemptionDraftTarget";
+import { validateSimpleExpr } from "@/modules/cel";
 import { MaskingExemptionPolicy_ExemptionSchema } from "@/types/proto-es/v1/org_policy_service_pb";
 
 (
@@ -751,7 +752,7 @@ describe("ProjectMaskingExemptionCreatePage builder (BYT-9788)", () => {
     const draft = { project: "projects/proj1", scope: { kind: "project" as const }, members: ["user:member@example.com"], condition: 'resource.column_name == "email"', description: "Draft", expirationTimestamp: null };
     const { container, unmount } = render();
     await click(container.querySelector<HTMLElement>('[data-testid="account-multi-select"]')!);
-    await expect(openMaskingExemptionDraftInEditor(draft, context)).rejects.toThrow();
+    await expect(openMaskingExemptionDraftInEditor(draft, context)).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
     const snapshot = await getMaskingExemptionEditorSnapshot(context);
     expect(snapshot).toBeTruthy();
     let finish!: (value: unknown) => void;
@@ -760,10 +761,87 @@ describe("ProjectMaskingExemptionCreatePage builder (BYT-9788)", () => {
     await flush();
     await click(container.querySelector<HTMLElement>('[data-testid="account-multi-select"]')!);
     finish({ type: "ConditionGroup", args: ["draft"] });
-    await expect(pending).rejects.toThrow();
+    await expect(pending).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
     expect(mocks.upsertPolicy).not.toHaveBeenCalled();
     unmount();
   });
+
+  test.each(["build rejection", "missing build", "deparse rejection", "empty deparse"])("keeps an unchanged expression snapshot unavailable after %s and recovers", async failure => {
+    const context = { workspaceName: "workspaces/default", userName: "users/member@example.com", chatId: "chat" };
+    const condition = 'resource.column_name == "email"';
+    mocks.buildCELExpr.mockResolvedValue({ parsed: true });
+    mocks.batchConvertParsedExprToCELString.mockResolvedValue([condition]);
+    const { container } = render();
+    await selectResourceMode(container, "EXPRESSION");
+    await click(container.querySelector<HTMLElement>('[data-testid="set-expr"]')!);
+    const expected = await getMaskingExemptionEditorSnapshot(context);
+    expect(expected).toMatchObject({ radioValue: "EXPRESSION", condition });
+
+    if (failure === "build rejection") mocks.buildCELExpr.mockRejectedValueOnce(new Error("Service unavailable"));
+    else if (failure === "missing build") mocks.buildCELExpr.mockResolvedValueOnce(undefined);
+    else if (failure === "deparse rejection") mocks.batchConvertParsedExprToCELString.mockRejectedValueOnce(new Error("Service unavailable"));
+    else mocks.batchConvertParsedExprToCELString.mockResolvedValueOnce([""]);
+
+    expect(await getMaskingExemptionEditorSnapshot(context)).toBeUndefined();
+    expect(await getMaskingExemptionEditorSnapshot(context)).toEqual(expected);
+    expect(mocks.upsertPolicy).not.toHaveBeenCalled();
+  });
+
+  test.each(["target admission", "native admission"])("retries an unchanged exemption after transient conversion failure during %s without saving", async admission => {
+    const context = { workspaceName: "workspaces/default", userName: "users/member@example.com", chatId: "chat" };
+    const draft = { project: "projects/proj1", scope: { kind: "project" as const }, members: ["user:member@example.com"], condition: 'resource.column_name == "email"', description: "Retried draft", expirationTimestamp: null };
+    mocks.buildCELExpr.mockResolvedValue({ parsed: true });
+    mocks.batchConvertParsedExprToCELString.mockResolvedValue([draft.condition]);
+    const { container } = render();
+    await selectResourceMode(container, "EXPRESSION");
+    await click(container.querySelector<HTMLElement>('[data-testid="set-expr"]')!);
+    const expected = (await getMaskingExemptionEditorSnapshot(context))!;
+    if (admission === "native admission") mocks.batchConvertParsedExprToCELString.mockResolvedValueOnce([draft.condition]);
+    mocks.batchConvertParsedExprToCELString.mockResolvedValueOnce([""]);
+
+    await expect(applyMaskingExemptionDraftInEditor(draft, expected, context)).rejects.not.toMatchObject({ name: "DraftHandoffBlockedError" });
+    expect(await getMaskingExemptionEditorSnapshot(context)).toEqual(expected);
+    expect(container.querySelector<HTMLInputElement>('input[placeholder="common.description"]')?.value).toBe("");
+    expect(mocks.upsertPolicy).not.toHaveBeenCalled();
+
+    await act(async () => { await applyMaskingExemptionDraftInEditor(draft, expected, context); });
+    expect(await getMaskingExemptionEditorSnapshot(context)).toMatchObject({ description: draft.description, members: draft.members, chatId: context.chatId });
+    expect(mocks.upsertPolicy).not.toHaveBeenCalled();
+  });
+
+  test("retains an incomplete snapshot for a locally unfinished expression", async () => {
+    const context = { workspaceName: "workspaces/default", userName: "users/member@example.com", chatId: "chat" };
+    const { container } = render();
+    await selectResourceMode(container, "EXPRESSION");
+    vi.mocked(validateSimpleExpr).mockReturnValueOnce(false);
+
+    expect(await getMaskingExemptionEditorSnapshot(context)).toMatchObject({ radioValue: "EXPRESSION", condition: "", conditionStatus: "incomplete" });
+    expect(mocks.buildCELExpr).not.toHaveBeenCalled();
+    expect(mocks.upsertPolicy).not.toHaveBeenCalled();
+  });
+
+  test("blocks a member edit during an unavailable repeated expression snapshot without overwriting it", async () => {
+    const context = { workspaceName: "workspaces/default", userName: "users/member@example.com", chatId: "chat" };
+    const draft = { project: "projects/proj1", scope: { kind: "project" as const }, members: ["user:member@example.com"], condition: 'resource.column_name == "email"', description: "Draft", expirationTimestamp: null };
+    mocks.buildCELExpr.mockResolvedValue({ parsed: true });
+    mocks.batchConvertParsedExprToCELString.mockResolvedValue([draft.condition]);
+    const { container } = render();
+    await selectResourceMode(container, "EXPRESSION");
+    await click(container.querySelector<HTMLElement>('[data-testid="set-expr"]')!);
+    const expected = (await getMaskingExemptionEditorSnapshot(context))!;
+    let finish!: (value: string[]) => void;
+    mocks.batchConvertParsedExprToCELString.mockResolvedValueOnce([draft.condition]).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const pending = applyMaskingExemptionDraftInEditor(draft, expected, context);
+    const rejected = expect(pending).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
+    await flush();
+    await click(container.querySelector<HTMLElement>('[data-testid="account-multi-select"]')!);
+    finish([""]);
+    await rejected;
+
+    expect(await getMaskingExemptionEditorSnapshot(context)).toMatchObject({ members: ["users/alice"], description: "" });
+    expect(mocks.upsertPolicy).not.toHaveBeenCalled();
+  });
+
   test("uses ALL intentionally for an explicit project-wide true condition", async () => {
     const context = { workspaceName: "workspaces/default", userName: "users/member@example.com", chatId: "chat" };
     const draft = { project: "projects/proj1", scope: { kind: "project" as const }, members: ["user:member@example.com"], condition: "true", description: "All project columns", expirationTimestamp: null };

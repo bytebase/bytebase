@@ -23,7 +23,6 @@ const mocks = vi.hoisted(() => {
       semanticType: "",
       classification: "",
     })),
-    getTableCatalog: vi.fn(),
     featureToRef: vi.fn(() => ({ value: true })),
     dbSchemaStore: vi.fn(),
     getOrFetchSettingByName: vi.fn(),
@@ -118,7 +117,6 @@ vi.mock("@/lib/productIntro", async (importOriginal) => ({
 
 vi.mock("@/stores/app/databaseCatalog", () => ({
   getColumnCatalog: mocks.getColumnCatalog,
-  getTableCatalog: mocks.getTableCatalog,
 }));
 
 vi.mock("@/utils", () => ({
@@ -145,7 +143,6 @@ vi.mock("@/components/ui/input", () => ({
 }));
 
 vi.mock("./TableDetailSheet", () => ({
-  EditableClassificationCell: () => null,
   TableDetailSheet: (props: unknown) => {
     mocks.sheetProps.push(props);
     return null;
@@ -267,10 +264,6 @@ beforeEach(async () => {
   mocks.getColumnCatalog.mockReset();
   mocks.getColumnCatalog.mockReturnValue({
     semanticType: "",
-    classification: "",
-  });
-  mocks.getTableCatalog.mockReset();
-  mocks.getTableCatalog.mockReturnValue({
     classification: "",
   });
   mocks.featureToRef.mockReset();

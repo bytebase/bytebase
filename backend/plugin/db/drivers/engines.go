@@ -10,30 +10,16 @@ import (
 	"time"
 
 	bigquerydriver "github.com/bytebase/omni/bigquery/driver"
-	cassandradriver "github.com/bytebase/omni/cassandra/driver"
-	clickhousedriver "github.com/bytebase/omni/clickhouse/driver"
-	cockroachdbdriver "github.com/bytebase/omni/cockroachdb/driver"
-	cosmosdbdriver "github.com/bytebase/omni/cosmosdb/driver"
 	databricksdriver "github.com/bytebase/omni/databricks/driver"
-	dorisdriver "github.com/bytebase/omni/doris/driver"
 	odriver "github.com/bytebase/omni/driver"
-	dynamodbdriver "github.com/bytebase/omni/dynamodb/driver"
-	elasticsearchdriver "github.com/bytebase/omni/elasticsearch/driver"
-	hivedriver "github.com/bytebase/omni/hive/driver"
-	mariadbdriver "github.com/bytebase/omni/mariadb/driver"
 	mongodriver "github.com/bytebase/omni/mongo/driver"
 	mssqldriver "github.com/bytebase/omni/mssql/driver"
-	mysqldriver "github.com/bytebase/omni/mysql/driver"
-	oceanbasedriver "github.com/bytebase/omni/oceanbase/driver"
 	oracledriver "github.com/bytebase/omni/oracle/driver"
 	pgdriver "github.com/bytebase/omni/pg/driver"
 	redisdriver "github.com/bytebase/omni/redis/driver"
 	redshiftdriver "github.com/bytebase/omni/redshift/driver"
 	snowflakedriver "github.com/bytebase/omni/snowflake/driver"
 	spannerdriver "github.com/bytebase/omni/spanner/driver"
-	starrocksdriver "github.com/bytebase/omni/starrocks/driver"
-	tidbdriver "github.com/bytebase/omni/tidb/driver"
-	trinodriver "github.com/bytebase/omni/trino/driver"
 	"github.com/pkg/errors"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -44,56 +30,56 @@ import (
 // specs is every engine's driver. Its config steps run in order, so an engine
 // that fails two of them reports the first.
 var specs = map[storepb.Engine]spec{
-	storepb.Engine_BIGQUERY:   {engine: bigquerydriver.Engine, config: []step{gcpCredential, bigqueryProject}},
-	storepb.Engine_CASSANDRA:  {engine: cassandradriver.Engine, config: []step{allHosts, hostTLS, tunnel}},
-	storepb.Engine_CLICKHOUSE: {engine: clickhousedriver.Engine, config: []step{extraParams, staticTLS, tunnel}},
+	storepb.Engine_BIGQUERY:   {config: []step{gcpCredential, bigqueryProject}},
+	storepb.Engine_CASSANDRA:  {config: []step{allHosts, hostTLS, tunnel}},
+	storepb.Engine_CLICKHOUSE: {config: []step{extraParams, staticTLS, tunnel}},
 	// CockroachDB and Redshift print timestamps as PostgreSQL does.
 	storepb.Engine_COCKROACHDB: {
-		engine: cockroachdbdriver.Engine, config: []step{certKeyPair, fallbackDatabase, taskRunApplicationName, hostTLS, tunnel},
+		config:    []step{certKeyPair, fallbackDatabase, taskRunApplicationName, hostTLS, tunnel},
 		noRetries: true, fillZeroAffectedRows: true, formatTimestamp: pgdriver.FormatTimestamp,
 	},
 	// Cosmos DB executes nothing: the query language has no statement that
 	// changes data, and the omni driver has no Executor.
-	storepb.Engine_COSMOSDB:   {engine: cosmosdbdriver.Engine, config: []step{cosmosdbCredential}, query: cosmosdbQuery},
-	storepb.Engine_DATABRICKS: {engine: databricksdriver.Engine, config: []step{databricksToken}},
-	storepb.Engine_DORIS:      {engine: dorisdriver.Engine, config: []step{bytebaseApplicationName, plainTunnel, staticTLS}},
-	storepb.Engine_DYNAMODB:   {engine: dynamodbdriver.Engine, config: []step{dynamodbLogin}},
+	storepb.Engine_COSMOSDB:   {config: []step{cosmosdbCredential}, query: cosmosdbQuery},
+	storepb.Engine_DATABRICKS: {config: []step{databricksToken}},
+	storepb.Engine_DORIS:      {config: []step{bytebaseApplicationName, plainTunnel, staticTLS}},
+	storepb.Engine_DYNAMODB:   {config: []step{dynamodbLogin}},
 	storepb.Engine_ELASTICSEARCH: {
-		engine: elasticsearchdriver.Engine, config: []step{elasticsearchTLS, openSearchIAMOrTunnel},
-		query: elasticsearchQuery, ping: elasticsearchPing,
+		config: []step{elasticsearchTLS, openSearchIAMOrTunnel},
+		query:  elasticsearchQuery, ping: elasticsearchPing,
 	},
-	storepb.Engine_HIVE: {engine: hivedriver.Engine, config: []step{hiveParams, staticTLS}, open: hiveOpen, ephemeral: true},
+	storepb.Engine_HIVE: {config: []step{hiveParams, staticTLS}, open: hiveOpen, ephemeral: true},
 	storepb.Engine_MARIADB: {
-		engine: mariadbdriver.Engine, config: []step{bytebaseApplicationName, extraParams, mysqlLogin}, passIsolation: true,
+		config: []step{bytebaseApplicationName, extraParams, mysqlLogin}, passIsolation: true,
 	},
-	storepb.Engine_MONGODB: {engine: mongodriver.Engine, config: []step{allHosts, mongodbParams, hostTLS, tunnel}},
-	storepb.Engine_MSSQL: {engine: mssqldriver.Engine, config: []step{
+	storepb.Engine_MONGODB: {config: []step{allHosts, mongodbParams, hostTLS, tunnel}},
+	storepb.Engine_MSSQL: {config: []step{
 		fallbackDatabase, extraParams, mssqlEncryption, azureToken,
 	}},
 	storepb.Engine_MYSQL: {
-		engine: mysqldriver.Engine, config: []step{bytebaseApplicationName, extraParams, mysqlLogin}, passIsolation: true, noRetries: true,
+		config: []step{bytebaseApplicationName, extraParams, mysqlLogin}, passIsolation: true, noRetries: true,
 	},
 	storepb.Engine_OCEANBASE: {
-		engine: oceanbasedriver.Engine, config: []step{bytebaseApplicationName, extraParams, mysqlLogin}, passIsolation: true,
+		config: []step{bytebaseApplicationName, extraParams, mysqlLogin}, passIsolation: true,
 	},
-	storepb.Engine_ORACLE: {engine: oracledriver.Engine, config: []step{extraParams, oracleService, oracleTLS, tunnel}},
+	storepb.Engine_ORACLE: {config: []step{extraParams, oracleService, oracleTLS, tunnel}},
 	storepb.Engine_POSTGRES: {
-		engine: pgdriver.Engine, config: []step{certKeyPair, fallbackDatabase, extraParams, taskRunApplicationName, pgLogin, tunnel, pgMode},
-		fillZeroAffectedRows: true, formatTimestamp: pgdriver.FormatTimestamp, query: pgQuery, dump: pgDump,
+		config:               []step{certKeyPair, fallbackDatabase, extraParams, taskRunApplicationName, pgLogin, tunnel, pgMode},
+		fillZeroAffectedRows: true, formatTimestamp: pgdriver.FormatTimestamp, query: pgQuery,
 	},
-	storepb.Engine_REDIS: {engine: redisdriver.Engine, config: []step{redisTopology}, ephemeral: true, query: redisQuery},
+	storepb.Engine_REDIS: {config: []step{redisTopology}, ephemeral: true, query: redisQuery},
 	storepb.Engine_REDSHIFT: {
-		engine: redshiftdriver.Engine, config: []step{certKeyPair, fallbackDatabase, redshiftDatashare, clientCertTLS, tunnel},
+		config:          []step{certKeyPair, fallbackDatabase, redshiftDatashare, clientCertTLS, tunnel},
 		formatTimestamp: pgdriver.FormatTimestamp,
 	},
 	storepb.Engine_SNOWFLAKE: {
-		engine: snowflakedriver.Engine, config: []step{snowflakeKey}, fillZeroAffectedRows: true, formatTimestamp: snowflakeTimestamp,
+		config: []step{snowflakeKey}, fillZeroAffectedRows: true, formatTimestamp: snowflakeTimestamp,
 	},
-	storepb.Engine_SPANNER:   {engine: spannerdriver.Engine, config: []step{fallbackDatabase, gcpCredential, spannerOptions, spannerTLS}},
-	storepb.Engine_STARROCKS: {engine: starrocksdriver.Engine, config: []step{bytebaseApplicationName, plainTunnel, staticTLS}},
-	storepb.Engine_TIDB:      {engine: tidbdriver.Engine, config: []step{bytebaseApplicationName, extraParams, plainTunnel, staticTLS}},
+	storepb.Engine_SPANNER:   {config: []step{fallbackDatabase, gcpCredential, spannerOptions, spannerTLS}},
+	storepb.Engine_STARROCKS: {config: []step{bytebaseApplicationName, plainTunnel, staticTLS}},
+	storepb.Engine_TIDB:      {config: []step{bytebaseApplicationName, extraParams, plainTunnel, staticTLS}},
 	// Trino's database is the catalog.
-	storepb.Engine_TRINO: {engine: trinodriver.Engine, config: []step{fallbackDatabase, staticTLS}, fillZeroAffectedRows: true},
+	storepb.Engine_TRINO: {config: []step{fallbackDatabase, staticTLS}, fillZeroAffectedRows: true},
 }
 
 // step maps one part of a connection onto the contract's Config.

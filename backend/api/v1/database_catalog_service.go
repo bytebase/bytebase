@@ -156,8 +156,7 @@ func convertDatabaseConfig(instance *store.InstanceMessage, database *store.Data
 
 func convertTableCatalog(t *storepb.TableCatalog) *v1pb.TableCatalog {
 	tc := &v1pb.TableCatalog{
-		Name:           t.Name,
-		Classification: t.Classification,
+		Name: t.Name,
 	}
 	if t.ObjectSchema != nil && len(t.Columns) == 0 {
 		tc.Kind = &v1pb.TableCatalog_ObjectSchema{ObjectSchema: convertStoreObjectSchema(t.ObjectSchema)}
@@ -332,8 +331,7 @@ func hasEmptySchemaName[T interface{ GetName() string }](schemas []T) bool {
 
 func convertV1TableCatalog(t *v1pb.TableCatalog) *storepb.TableCatalog {
 	tc := &storepb.TableCatalog{
-		Name:           t.Name,
-		Classification: t.Classification,
+		Name: t.Name,
 	}
 	if t.GetObjectSchema() != nil && len(t.GetColumns().GetColumns()) == 0 {
 		tc.ObjectSchema = convertV1ObjectSchema(t.GetObjectSchema())

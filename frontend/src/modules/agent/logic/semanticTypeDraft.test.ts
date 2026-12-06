@@ -409,6 +409,11 @@ describe("semanticTypeDraft", () => {
     await expect(revalidateSemanticTypeDraft(draftId, context)).rejects.toThrow(
       /already|exists|collision/i
     );
+    await expect(
+      revalidateSemanticTypeDraft(draftId, context)
+    ).rejects.toMatchObject({
+      name: "DraftHandoffBlockedError",
+    });
     await expect(validateSemanticTypeDraft(draft, context)).rejects.toThrow(
       /already|exists|collision/i
     );
@@ -422,10 +427,52 @@ describe("semanticTypeDraft", () => {
     await expect(revalidateSemanticTypeDraft(draftId, context)).rejects.toThrow(
       /changed/i
     );
+    await expect(
+      revalidateSemanticTypeDraft(draftId, context)
+    ).rejects.toMatchObject({
+      name: "DraftHandoffBlockedError",
+    });
     mocks.getSnapshot.mockResolvedValue({ ...snapshot, busy: true });
     await expect(prepareSemanticTypeDraft(proposal, context)).rejects.toThrow(
       /busy|unsaved/i
     );
+  });
+
+  it.each(["busy", "unavailable"])(
+    "keeps a temporarily %s source retryable",
+    async (state) => {
+      mocks.getSnapshot.mockResolvedValue(snapshot);
+      const { draftId } = await prepareSemanticTypeDraft(proposal, context);
+      mocks.getSnapshot.mockResolvedValue(
+        state === "busy" ? { ...snapshot, busy: true } : undefined
+      );
+      const failure = await revalidateSemanticTypeDraft(draftId, context).catch(
+        (error) => error
+      );
+      expect(failure).toMatchObject({ name: "Error" });
+      expect(failure.message).toMatch(/busy|unavailable/i);
+      expect(getSemanticTypeDraft(draftId, context)).toBeDefined();
+      mocks.getSnapshot.mockResolvedValue(snapshot);
+      await expect(
+        revalidateSemanticTypeDraft(draftId, context)
+      ).resolves.toBeDefined();
+    }
+  );
+
+  it("requires a new proposal when a busy page has also changed revision", async () => {
+    mocks.getSnapshot.mockResolvedValue(snapshot);
+    const { draftId } = await prepareSemanticTypeDraft(proposal, context);
+    mocks.getSnapshot.mockResolvedValue({
+      ...snapshot,
+      revision: "2",
+      busy: true,
+    });
+    await expect(
+      revalidateSemanticTypeDraft(draftId, context)
+    ).rejects.toMatchObject({
+      name: "DraftHandoffBlockedError",
+    });
+    expect(getSemanticTypeDraft(draftId, context)).toBeDefined();
   });
 
   it("revalidates permissions on click and returns detached source snapshots", async () => {
@@ -491,6 +538,11 @@ describe("semanticTypeDraft", () => {
     await expect(revalidateSemanticTypeDraft(draftId, context)).rejects.toThrow(
       /expired|unavailable/i
     );
+    await expect(
+      revalidateSemanticTypeDraft(draftId, context)
+    ).rejects.toMatchObject({
+      name: "DraftHandoffBlockedError",
+    });
     expect(getSemanticTypeDraft(draftId, context)).toBeUndefined();
   });
 });
