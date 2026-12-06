@@ -21,7 +21,8 @@ export type EditingSlice = {
   pendingLeaveTarget: string | null;
   setPendingLeaveTarget: (target: string | null) => void;
   pendingLeaveConfirm: boolean;
-  setPendingLeaveConfirm: (open: boolean) => void;
+  pendingLeaveConfirmLayer: "overlay" | "agent";
+  setPendingLeaveConfirm: (open: boolean, layer?: "overlay" | "agent") => void;
 };
 
 export type SelectionSlice = {

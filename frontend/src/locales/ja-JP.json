@@ -496,16 +496,27 @@
       "busy": "この診断が完了してから提案を適用してください。",
       "checked-sql": "チェック済み SQL",
       "loading": "元の SQL エディターを読み込み中...",
+      "open-failed": "元の変更を開けませんでした。SQL は変更されていません。",
+      "open-original": "元の変更を開く",
       "original-unavailable": "このタブでは元の SQL を利用できません。問題の箇所から新しい診断を開始してください。",
       "permission-denied": "この SQL を編集する権限がありません。",
       "proposed-sql": "提案された SQL",
+      "read-only-suggestion": "読み取り専用の提案",
       "readonly": "この SQL は読み取り専用です。",
       "review": "SQL 修正を確認",
       "review-current": "現在の SQL を確認",
-      "stale": "この修正の作成後に SQL が変更されました。現在の SQL を確認してから新しい修正を作成してください。",
+      "stale": "この修正は現在の SQL 変更と一致しなくなりました。現在の SQL を確認してから新しい修正を作成してください。",
+      "stale-reasons": {
+        "context-mismatch": "適用できません。この修正は別のプランまたはエディターのコンテキストに属しています。",
+        "revision-mismatch": "適用できません。この修正は異なる SQL リビジョンから作成されています。",
+        "spec-mismatch": "適用できません。この修正の作成に使用した SQL 変更が現在のエディターと一致しなくなりました。",
+        "sql-mismatch": "適用できません。現在の SQL がこの修正の作成に使用した SQL と異なります。",
+        "targets-mismatch": "適用できません。この修正の対象データベースが現在の変更と一致しません。"
+      },
       "unavailable": "元の SQL エディターを利用できません。元の変更に戻って提案を適用してください。",
       "unsaved-checks": "未保存 SQL のチェック",
-      "unsaved-only": "未保存の下書きにのみ適用"
+      "unsaved-only": "未保存の下書きにのみ適用",
+      "view-suggestion": "提案を表示"
     },
     "stop": "停止",
     "storage": {

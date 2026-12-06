@@ -91,7 +91,7 @@ export async function expectAgentResponseActionAlignment(control: Locator) {
 
 export async function expectAgentActionAppearance(
   control: Locator,
-  tone: "primary" | "secondary"
+  tone: "primary" | "secondary" | "secondary-outline"
 ) {
   await expect(control).toBeVisible();
   await control.scrollIntoViewIfNeeded();
@@ -119,6 +119,10 @@ export async function expectAgentActionAppearance(
   for (const side of ["left", "right", "top", "bottom"])
     await expect(control).toHaveCSS(`border-${side}-width`, tone === "primary" ? "0px" : "1px");
   await expect(control).toHaveCSS("box-shadow", "none");
+}
+
+export async function expectCompactAgentResponseAction(control: Locator) {
+  await expectAgentResponseActionSize(control, "sm");
 }
 
 export async function expectTrailingAgentViewIcon(control: Locator) {
