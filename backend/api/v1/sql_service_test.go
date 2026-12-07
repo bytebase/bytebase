@@ -425,27 +425,18 @@ func TestValidateExplainFormat(t *testing.T) {
 // The engine parsers are registered for the whole v1 test binary by blank imports
 // elsewhere in the package, so each call below returns that engine's real verdict
 // rather than a no-parser default.
-//
-// Databricks prefixes EXPLAIN too and is left out: it is the one SQL engine with
-// no read-only validator registered, so the gate has nothing to classify the
-// planned form with — for an ordinary query as much as for an explain. What
-// keeps a write from running there is Spark's EXPLAIN, which compiles a
-// statement without executing it, and the planner reading the caller's comments
-// as Databricks does, so a write behind one is planned rather than preserved.
-// See TestExplainGateOnlyPlansOnDatabricks.
 var explainPrefixEngines = []storepb.Engine{
 	storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_MARIADB,
 	storepb.Engine_OCEANBASE, storepb.Engine_TIDB, storepb.Engine_REDSHIFT,
 	storepb.Engine_COCKROACHDB, storepb.Engine_SNOWFLAKE, storepb.Engine_CLICKHOUSE,
 	storepb.Engine_STARROCKS, storepb.Engine_DORIS, storepb.Engine_HIVE,
-	storepb.Engine_TRINO,
+	storepb.Engine_TRINO, storepb.Engine_DATABRICKS,
 }
 
-// TestExplainGateOnlyPlansOnDatabricks locks what stands in for the smuggle
-// defense on the one engine whose planned form the gate cannot classify: every
-// statement an explain request reaches the driver with begins with EXPLAIN, so
-// Spark compiles it rather than running it. A write the caller sends is planned,
-// not executed.
+// TestExplainGateOnlyPlansOnDatabricks locks Databricks' second smuggle
+// defense, behind its read-only gate: every statement an explain request
+// reaches the driver with begins with EXPLAIN, so Spark compiles it rather than
+// running it.
 func TestExplainGateOnlyPlansOnDatabricks(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -483,7 +474,7 @@ func TestExplainGateRejectsSmuggledWrite(t *testing.T) {
 		t.Run(engine.String(), func(t *testing.T) {
 			t.Parallel()
 			instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
-			require.Error(t, validateExplainStatements(instance, "ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED),
+			require.Error(t, validateExplainStatements(context.Background(), instance, "ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED),
 				"EXPLAIN ANALYZE DELETE must not pass the read-only gate")
 		})
 	}
@@ -498,7 +489,7 @@ func TestExplainGatePlansAPlanOnce(t *testing.T) {
 		t.Run(engine.String(), func(t *testing.T) {
 			t.Parallel()
 			instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
-			require.NoError(t, validateExplainStatements(instance, "EXPLAIN SELECT 1", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED))
+			require.NoError(t, validateExplainStatements(context.Background(), instance, "EXPLAIN SELECT 1", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED))
 		})
 	}
 }
@@ -519,7 +510,7 @@ func TestExplainGateNeverAnalyzes(t *testing.T) {
 			planned, err := explainer.Explain("EXPLAIN ANALYZE DELETE FROM t", omnianalysis.ExplainFormatDefault)
 			if err != nil {
 				instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
-				require.Error(t, validateExplainStatements(instance, "EXPLAIN ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED),
+				require.Error(t, validateExplainStatements(context.Background(), instance, "EXPLAIN ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED),
 					"a statement the parser will not plan must not reach the driver")
 				return
 			}
@@ -528,7 +519,7 @@ func TestExplainGateNeverAnalyzes(t *testing.T) {
 				// is what stands between it and the DELETE.
 				require.Equal(t, "EXPLAIN ANALYZE DELETE FROM t", planned)
 				instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
-				require.Error(t, validateExplainStatements(instance, "EXPLAIN ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED))
+				require.Error(t, validateExplainStatements(context.Background(), instance, "EXPLAIN ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED))
 				return
 			}
 			require.Equal(t, "EXPLAIN DELETE FROM t", planned)
@@ -549,21 +540,21 @@ func TestExplainGateAllowsPlans(t *testing.T) {
 	pg := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}
 	// Plain single-statement plans, read or write, are allowed.
 	for _, stmt := range []string{"SELECT 1", "DELETE FROM t"} {
-		require.NoError(t, validateExplainStatements(pg, stmt, v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), stmt)
+		require.NoError(t, validateExplainStatements(context.Background(), pg, stmt, v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), stmt)
 	}
 	// Engines that split on ';' plan each statement in its own non-executing EXPLAIN,
 	// so a batch of plain writes is allowed rather than over-rejected.
 	for _, engine := range []storepb.Engine{storepb.Engine_POSTGRES, storepb.Engine_MYSQL} {
 		instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
-		require.NoErrorf(t, validateExplainStatements(instance, "DELETE FROM hello; DELETE FROM hello", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), "%s: batch of plain writes", engine)
+		require.NoErrorf(t, validateExplainStatements(context.Background(), instance, "DELETE FROM hello; DELETE FROM hello", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), "%s: batch of plain writes", engine)
 	}
 	// A write smuggled into a batch is refused wherever it sits — on engines that
 	// split it (pg, mysql) and on one whose splitter keeps it whole and validates
 	// the unwrapped tail (clickhouse).
 	for _, engine := range []storepb.Engine{storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_CLICKHOUSE} {
 		instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
-		require.Errorf(t, validateExplainStatements(instance, "SELECT 1; ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), "%s: smuggle after a read", engine)
-		require.Errorf(t, validateExplainStatements(instance, "ANALYZE DELETE FROM t; SELECT 1", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), "%s: smuggle before a read", engine)
+		require.Errorf(t, validateExplainStatements(context.Background(), instance, "SELECT 1; ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), "%s: smuggle after a read", engine)
+		require.Errorf(t, validateExplainStatements(context.Background(), instance, "ANALYZE DELETE FROM t; SELECT 1", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), "%s: smuggle before a read", engine)
 	}
 }
 
