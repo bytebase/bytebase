@@ -9,6 +9,7 @@ import {
 import type { AppRouterInstance } from "@/app/router";
 import { silentContextKey } from "@/api/context-key";
 import i18n from "@/lib/i18n";
+import { useAppStore } from "@/stores/app";
 import {
   getNameParentTokens,
   issueNamePrefix,
@@ -20,6 +21,7 @@ import { GetDatabaseRequestSchema } from "@/types/proto-es/v1/database_service_p
 import { GetIssueRequestSchema } from "@/types/proto-es/v1/issue_service_pb";
 import { GetPlanRequestSchema } from "@/types/proto-es/v1/plan_service_pb";
 import { GetProjectRequestSchema } from "@/types/proto-es/v1/project_service_pb";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   type AgentDomContext,
   type CapturedDomMutation,
@@ -40,6 +42,11 @@ import { normalizeAgentResponseActions } from "../responseActions";
 import { extractAgentSqlBlocks } from "../sqlResponse";
 import { agentApiErrorResult } from "../apiResponse";
 import { createApprovalReadScope } from "../approvalReadScope";
+import {
+  type ApprovalReviewerEditorRef,
+  getApprovalReviewerEditorSnapshot,
+} from "../approvalReviewerEditor";
+import { APPROVAL_REVIEWER_PERMISSIONS } from "../approvalReviewerHelp";
 import { prepareApprovalRuleDraft } from "../approvalRuleDraft";
 import { getObservedApprovalRuleDraft } from "../approvalRuleDraftObservation";
 import {
@@ -269,6 +276,9 @@ const parseAskUserArgs = (
     prompt: args.prompt,
     kind: parseAskUserKind(args.kind, options),
   };
+  if (ask.kind === "input" && args.inputResourceKind === "project") {
+    ask.inputResourceKind = "project";
+  }
   if (
     verifiedResourceProject &&
     /^projects\/(?!-$)[A-Za-z0-9_-]+$/.test(verifiedResourceProject)
@@ -339,6 +349,12 @@ const APPROVAL_REVIEWER_TOOL_NAMES = new Set([
   "get_skill",
   "ask_user",
   "done",
+]);
+const APPROVAL_REVIEWER_FORM_READ_TOOL_NAMES = new Set([
+  "get_approval_overview",
+  "get_project_overview",
+  "get_approval_reviewers",
+  "get_approval_rule_draft",
 ]);
 const APPROVAL_REVIEWER_TOOL_ERROR =
   "This tool is not available in a read-only approval reviewer lookup. Start a separate chat for other work.";
@@ -464,6 +480,7 @@ const targetsSelectedPlan = (
 
 export interface AgentToolDefinitionOptions {
   approvalReviewerLookup?: true;
+  approvalReviewerEditor?: ApprovalReviewerEditorRef;
   enableSqlEditorBlocks?: boolean;
   capability?: AgentDiagnosticCapability;
   runMode?: AgentRunMode;
@@ -555,7 +572,7 @@ export function getToolDefinitions(
     },
     {
       name: "get_approval_reviewers",
-      description: `Read bounded, fresh role-holder evidence for one exact role in ${projectScope}, including visible group membership and symbolic allUsers. A Project must be bound to the chat or explicitly selected with @Project; this tool cannot select a different Project. Use a canonical role observed in approval configuration. Membership is not request-specific review or approval eligibility: the requester, last Plan editor, current step, and Project restrictions still matter. Partial, conditional, or unavailable evidence cannot prove there are no reviewers. This tool cannot grant roles or approve anything.`,
+      description: `Read bounded, fresh role-holder evidence for one exact role in ${projectScope}, including visible group membership and symbolic allUsers. A Project must be bound to the chat or selected through @Project or a verified typed Project ID or projects/<id> using direct GetProject without list access; this tool cannot select a different Project. Use a canonical role observed in approval configuration. Membership is not request-specific review or approval eligibility: the requester, last Plan editor, current step, and Project restrictions still matter. Partial, conditional, or unavailable evidence cannot prove there are no reviewers. This tool cannot grant roles or approve anything.`,
       parametersSchema: {
         type: "object",
         properties: {
@@ -928,6 +945,12 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
             enum: ["input", "confirm", "choose"],
             description:
               'Defaults to "input" when omitted without options. Non-empty options require kind="choose"; kind="choose" requires a non-empty options array.',
+          },
+          inputResourceKind: {
+            type: "string",
+            enum: ["project"],
+            description:
+              "Only for an input question asking for a Project. Allows an exact Project ID, projects/<id>, or a selected @Project; the submitted resource is verified through direct lookup without requiring list access. Omit options, defaults, and confirmation labels. This annotates answer interpretation, not access or authorization.",
           },
           resourceKind: {
             type: "string",
@@ -1465,8 +1488,11 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
     isMaskingToolEnabled(tool.name, sections)
   );
   if (options.approvalReviewerLookup) {
-    return enabledTools.filter((tool) =>
-      APPROVAL_REVIEWER_TOOL_NAMES.has(tool.name)
+    return enabledTools.filter(
+      (tool) =>
+        APPROVAL_REVIEWER_TOOL_NAMES.has(tool.name) ||
+        (options.approvalReviewerEditor !== undefined &&
+          tool.name === "get_approval_rule_draft")
     );
   }
   if (isDiagnostic) {
@@ -1504,6 +1530,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
 
 interface CreateToolExecutorOptions {
   approvalReviewerLookup?: true;
+  approvalReviewerEditor?: ApprovalReviewerEditorRef;
   approvalScope?: AgentActionOrigin;
   approvalProjectReference?: string;
   approvalRuleDraftHistory?: readonly Message[];
@@ -1581,6 +1608,10 @@ export function createToolExecutor(
   router: AppRouterInstance,
   options: CreateToolExecutorOptions = {}
 ): ToolExecutor {
+  const approvalReviewerEditor =
+    options.approvalReviewerEditor === undefined
+      ? undefined
+      : { ...options.approvalReviewerEditor };
   const isDiagnostic = options.capability !== undefined;
   const capability = normalizeAgentDiagnosticCapability(options.capability);
   if (isDiagnostic) {
@@ -1629,7 +1660,13 @@ export function createToolExecutor(
     `${projectNamePrefix}${referencedPlanTokens[0]}` === referencedProject
       ? options.referencedPlan
       : undefined;
-  const projectName = referencedProject ?? options.context;
+  const projectName =
+    approvalReviewerEditor !== undefined
+      ? referencedProject &&
+        options.approvalProjectReference === referencedProject
+        ? referencedProject
+        : undefined
+      : (referencedProject ?? options.context);
   // A resumed masking choice scopes its picker, not the chat's other tools.
   const databaseChoiceProject = isCanonicalProjectName(projectName)
     ? projectName
@@ -1679,15 +1716,28 @@ export function createToolExecutor(
     options.approvalScope,
     options.isApiScopeCurrent
   );
+  const isApprovalReadCurrent = () => {
+    if (!isApprovalScopeCurrent()) return false;
+    if (approvalReviewerEditor === undefined) return true;
+    const app = useAppStore.getState();
+    return (
+      app.serverInfo?.workspace === options.workspaceName &&
+      app.currentUser?.name === options.userName &&
+      APPROVAL_REVIEWER_PERMISSIONS.every(app.hasWorkspacePermission) &&
+      app.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW) &&
+      options.canUseCurrentChat?.() !== false &&
+      options.canUseCurrentPage?.() !== false
+    );
+  };
   const approvalOverviewTool = createApprovalOverviewTool({
     projectName: approvalProjectName,
-    isCurrent: isApprovalScopeCurrent,
+    isCurrent: isApprovalReadCurrent,
   });
   const approvalReviewersTool = createApprovalReviewersTool({
     projectName: approvalProjectName,
     workspaceName:
       options.approvalScope?.workspaceName ?? options.workspaceName,
-    isCurrent: isApprovalScopeCurrent,
+    isCurrent: isApprovalReadCurrent,
   });
   const issueOverviewTool = createIssueOverviewTool({
     projectName,
@@ -1846,6 +1896,37 @@ export function createToolExecutor(
       (name === "call_api" && targetsSelectedPlan(args, referencedPlan)));
   const canUseCurrentChat =
     options.canUseCurrentChat ?? options.canUseCurrentPage;
+  const readReviewerEditor = () => {
+    if (
+      !approvalReviewerEditor ||
+      !options.workspaceName ||
+      !options.userName
+    ) {
+      throw new Error("A signed-in Workspace chat is required.");
+    }
+    return getApprovalReviewerEditorSnapshot(
+      { workspaceName: options.workspaceName, userName: options.userName },
+      approvalReviewerEditor,
+      () =>
+        isApprovalReadCurrent() &&
+        canUseCurrentChat?.() !== false &&
+        options.canUseCurrentPage?.() !== false
+    );
+  };
+  const readWithReviewerEditor = async (read: () => Promise<string>) => {
+    if (approvalReviewerEditor === undefined) return read();
+    try {
+      await readReviewerEditor();
+      const result = await read();
+      await readReviewerEditor();
+      return result;
+    } catch (error) {
+      return skillReadErrorResult(
+        error,
+        "The approval rule preview is unavailable."
+      );
+    }
+  };
 
   return async (
     name: string,
@@ -1878,7 +1959,11 @@ export function createToolExecutor(
     }
     if (
       options.approvalReviewerLookup &&
-      !APPROVAL_REVIEWER_TOOL_NAMES.has(name)
+      !APPROVAL_REVIEWER_TOOL_NAMES.has(name) &&
+      !(
+        approvalReviewerEditor !== undefined &&
+        name === "get_approval_rule_draft"
+      )
     ) {
       return toToolResult(
         name === "call_api"
@@ -1891,7 +1976,12 @@ export function createToolExecutor(
       : READ_ONLY_TOOL_NAMES;
     if (
       (options.runMode === "read-only" || referencedProject) &&
-      !allowedTools.has(name)
+      !allowedTools.has(name) &&
+      !(
+        options.approvalReviewerLookup &&
+        approvalReviewerEditor !== undefined &&
+        name === "get_approval_rule_draft"
+      )
     ) {
       const error = referencedProject
         ? REFERENCED_PROJECT_TOOL_ERROR
@@ -1922,6 +2012,32 @@ export function createToolExecutor(
             "The approval explanation scope changed. Ask again in the current chat.",
         })
       );
+    }
+    if (
+      approvalReviewerEditor !== undefined &&
+      APPROVAL_REVIEWER_FORM_READ_TOOL_NAMES.has(name)
+    ) {
+      try {
+        const snapshot = await readReviewerEditor();
+        if (
+          name === "get_approval_reviewers" &&
+          (typeof args.role !== "string" || !snapshot.roles.includes(args.role))
+        ) {
+          return toToolResult(
+            JSON.stringify({
+              error:
+                "Select an exact reviewer role from the current approval rule.",
+            })
+          );
+        }
+      } catch (error) {
+        return toToolResult(
+          skillReadErrorResult(
+            error,
+            "The approval rule preview is unavailable."
+          )
+        );
+      }
     }
     if (
       referencedProject &&
@@ -1982,13 +2098,15 @@ export function createToolExecutor(
         );
       }
       case "get_project_overview":
-        return toToolResult(await projectOverviewTool());
+        return toToolResult(await readWithReviewerEditor(projectOverviewTool));
       case "get_project_governance_overview":
         return toToolResult(await projectGovernanceOverviewTool());
       case "get_approval_overview":
-        return toToolResult(await approvalOverviewTool());
+        return toToolResult(await readWithReviewerEditor(approvalOverviewTool));
       case "get_approval_reviewers":
-        return toToolResult(await approvalReviewersTool(args));
+        return toToolResult(
+          await readWithReviewerEditor(() => approvalReviewersTool(args))
+        );
       case "get_approval_rule_draft":
       case "prepare_approval_rule_draft": {
         if (!options.workspaceName || !options.userName || !options.chatId) {
@@ -2006,7 +2124,10 @@ export function createToolExecutor(
         if (name === "get_approval_rule_draft") {
           let snapshot: ApprovalRuleDraftEditorSnapshot | undefined;
           try {
-            snapshot = await getApprovalRuleEditorSnapshot(context);
+            snapshot =
+              approvalReviewerEditor !== undefined
+                ? await readReviewerEditor()
+                : await getApprovalRuleEditorSnapshot(context);
           } catch (error) {
             observedApprovalRuleDraft = undefined;
             return toToolResult(
@@ -2021,7 +2142,10 @@ export function createToolExecutor(
             return toToolResult(BACKGROUND_PAGE_TOOL_ERROR);
           }
           observedApprovalRuleDraft =
-            snapshot && (!snapshot.chatId || snapshot.chatId === context.chatId)
+            snapshot &&
+            (approvalReviewerEditor !== undefined ||
+              !snapshot.chatId ||
+              snapshot.chatId === context.chatId)
               ? structuredClone(snapshot)
               : undefined;
           return toToolResult(
@@ -2031,7 +2155,9 @@ export function createToolExecutor(
                     status: "unsaved",
                     provenance: "local-unsaved",
                     draft: observedApprovalRuleDraft,
-                    reviewOnly: observedApprovalRuleDraft.mode === "edit",
+                    reviewOnly:
+                      approvalReviewerEditor !== undefined ||
+                      observedApprovalRuleDraft.mode === "edit",
                   }
                 : { status: "unavailable" }
             )
@@ -2554,6 +2680,31 @@ export function createToolExecutor(
         );
       }
       case "ask_user": {
+        if (
+          args.inputResourceKind !== undefined &&
+          (args.inputResourceKind !== "project" ||
+            (args.kind !== undefined && args.kind !== "input") ||
+            args.options !== undefined ||
+            args.defaultValue !== undefined ||
+            args.defaultResource !== undefined ||
+            args.resourceProject !== undefined ||
+            args.apiPermission !== undefined ||
+            args.confirmLabel !== undefined ||
+            args.cancelLabel !== undefined ||
+            (args.resourceKind !== undefined && args.resourceKind !== "none"))
+        ) {
+          return toToolResult(
+            'Error: Project input requires inputResourceKind="project" with kind="input" or omitted, without options, defaults, confirmation labels, or another resource kind.'
+          );
+        }
+        if (
+          approvalReviewerEditor !== undefined &&
+          args.resourceKind === "database"
+        ) {
+          return toToolResult(
+            JSON.stringify({ error: APPROVAL_REVIEWER_TOOL_ERROR })
+          );
+        }
         if (args.purpose !== undefined) {
           return toToolResult(
             "Error: ask_user no longer accepts purpose and never substitutes scope options. For a missing database scope, use ask_masking_exemption_scope. For expiration, visibility, or other questions, retry ask_user without purpose and include options matching the prompt."

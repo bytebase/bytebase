@@ -39,6 +39,7 @@ import {
 } from "../logic/aiConfiguration";
 import { priorUncertainApiAttemptIds } from "../logic/apiAttempt";
 import { getAgentApiRecoveryGuidance } from "../logic/apiResponseGuidance";
+import { getApprovalReviewerEditorSnapshot } from "../logic/approvalReviewerEditor";
 import { parseCallApiResult } from "../logic/callApiResult";
 import { captureAgentPageSnapshot } from "../logic/capturePage";
 import {
@@ -70,6 +71,10 @@ import {
   buildOutboundHistory,
   getHistoricalMaskingDatabase,
 } from "../logic/outboundHistory";
+import {
+  getProjectReferenceInputName,
+  resolveProjectReferenceInput,
+} from "../logic/projectReferenceInput";
 import { buildSystemPrompt } from "../logic/prompt";
 import {
   getCurrentTurnQueryCalls,
@@ -1650,6 +1655,8 @@ export function AgentInput({
         : undefined;
       const approvalReviewerLookup =
         store.getChat(chatId)?.approvalReviewerLookup;
+      const approvalReviewerEditor =
+        store.getChat(chatId)?.approvalReviewerEditor;
       page = bindings?.page ?? page;
       runMode = approvalReviewerLookup
         ? "read-only"
@@ -1794,6 +1801,9 @@ export function AgentInput({
         ...page,
         context: runContext,
         referencedProject,
+        ...(approvalReviewerEditor !== undefined
+          ? { approvalProjectReference: projectReference?.name }
+          : {}),
         referencedDatabase,
         referencedIssue,
         referencedPlan,
@@ -1801,6 +1811,9 @@ export function AgentInput({
         maskingPage,
         runMode,
         ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
+        ...(approvalReviewerEditor !== undefined
+          ? { approvalReviewerEditor }
+          : {}),
         ...(capability ? { capability } : {}),
       });
       const messages = store.getMessages(chatId);
@@ -1827,6 +1840,9 @@ export function AgentInput({
         instanceName,
         maskingPage,
         ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
+        ...(approvalReviewerEditor !== undefined
+          ? { approvalReviewerEditor }
+          : {}),
         ...(capability ? { capability } : {}),
       };
       const resolveRequestContext = () => ({
@@ -1859,6 +1875,12 @@ export function AgentInput({
       const canUseCurrentChat = () =>
         isCurrentChatScope(store, chatId) &&
         useAgentStore.getState().currentChatId === chatId;
+      const canUseCurrentPage = () =>
+        !page.sqlEditor &&
+        !getRegisteredAgentSqlEditorHost() &&
+        canUseCurrentChat() &&
+        (pageToolPath === undefined ||
+          getCurrentPageSnapshot().path === pageToolPath);
       const executor = createToolExecutor(router, {
         ...(approvalRootIndex >= 0
           ? { approvalRuleDraftHistory: messages.slice(approvalRootIndex) }
@@ -1932,6 +1954,9 @@ export function AgentInput({
         maskingPage,
         runMode,
         ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
+        ...(approvalReviewerEditor !== undefined
+          ? { approvalReviewerEditor }
+          : {}),
         ...(capability ? { capability } : {}),
         onSkillLoaded: (load) => {
           if (!capability && load.name === "data-masking" && load.section) {
@@ -1939,12 +1964,7 @@ export function AgentInput({
           }
         },
         canUseCurrentChat,
-        canUseCurrentPage: () =>
-          !page.sqlEditor &&
-          !getRegisteredAgentSqlEditorHost() &&
-          canUseCurrentChat() &&
-          (pageToolPath === undefined ||
-            getCurrentPageSnapshot().path === pageToolPath),
+        canUseCurrentPage,
         onNavigate: () => {
           if (pageToolPath !== undefined)
             pageToolPath = getCurrentPageSnapshot().path;
@@ -2112,7 +2132,42 @@ export function AgentInput({
         }
       }
 
+      const verifyApprovalReviewerPreview = async () => {
+        if (approvalReviewerEditor === undefined) return true;
+        try {
+          await getApprovalReviewerEditorSnapshot(
+            {
+              workspaceName: workspace?.name ?? "",
+              userName: useAppStore.getState().currentUser?.name ?? "",
+            },
+            approvalReviewerEditor,
+            () => ownsInvocation() && canUseCurrentPage()
+          );
+          return true;
+        } catch {
+          if (ownsInvocation()) {
+            useAgentStore.getState().addMessage({
+              chatId,
+              role: "assistant",
+              content: t("custom-approval.reviewers.preview-unavailable", {
+                action: t("custom-approval.reviewers.ask-agent"),
+              }),
+              metadata: answerMetadata,
+            });
+            useAgentStore.getState().finishChatRun(chatId);
+          }
+          return false;
+        }
+      };
+
       try {
+        if (approvalReviewerEditor !== undefined) {
+          if (!(await admitExecution())) {
+            reportPersistenceFailure();
+            return;
+          }
+          if (!(await verifyApprovalReviewerPreview())) return;
+        }
         const history = buildChatHistory(chatId, systemPrompt);
         if (maskingResumeArgs && !resumeCheckpoint) {
           if (!(await admitExecution())) {
@@ -2175,6 +2230,7 @@ export function AgentInput({
         let prefetchedProjectOverview: string | undefined;
         if (
           !skipReferencePreflight &&
+          approvalReviewerEditor === undefined &&
           projectReference &&
           !databaseReference &&
           !issueReference &&
@@ -2707,6 +2763,11 @@ export function AgentInput({
         ) {
           return;
         }
+        if (
+          (outcome.kind === "completed" || outcome.kind === "awaiting_user") &&
+          !(await verifyApprovalReviewerPreview())
+        )
+          return;
         if (
           outcome.kind === "completed" &&
           resumeCheckpoint?.phase === "finalizing" &&
@@ -3698,6 +3759,73 @@ export function AgentInput({
     }
   }, [blockWhenAIIsNotConfigured, queuedUserMessagesByChatId, startChatRun]);
 
+  const resolveInputReferences = useCallback(
+    async (
+      chatId: string,
+      text: string,
+      references: AgentResourceReference[],
+      allowProjectId: boolean,
+      isCurrentInput: () => boolean,
+      sqlProject?: string,
+      inputProject?: string
+    ): Promise<AgentResourceReference[] | undefined> => {
+      if (
+        references.length ||
+        !getProjectReferenceInputName(text, allowProjectId)
+      )
+        return references;
+      const owner = useAgentStore.getState();
+      const inputValue = textareaRef.current?.value;
+      const current = () => {
+        const store = useAgentStore.getState();
+        return (
+          isCurrentChatScope(owner, chatId) &&
+          store.currentChatId === chatId &&
+          !store.getChat(chatId)?.archived &&
+          textareaRef.current?.value === inputValue &&
+          isCurrentInput()
+        );
+      };
+      try {
+        const rawCapability = owner.getChat(chatId)?.capability;
+        const capability = normalizeAgentDiagnosticCapability(rawCapability);
+        const requiredProjects = [
+          capability?.resource.project,
+          sqlProject,
+          inputProject,
+        ].filter((project): project is string => project !== undefined);
+        if (
+          (rawCapability !== undefined && !capability) ||
+          new Set(requiredProjects).size > 1
+        )
+          throw new Error(
+            "The Project input conflicts with the current scope."
+          );
+        const reference = await resolveProjectReferenceInput({
+          text,
+          allowProjectId,
+          workspaceName: owner.workspaceName ?? "",
+          userName: useAppStore.getState().currentUser?.name ?? "",
+          isCurrent: current,
+          requiredProject: requiredProjects[0],
+        });
+        if (!reference) return references;
+        if (!current()) return undefined;
+        return [reference];
+      } catch {
+        if (current()) {
+          useAgentStore.getState().addMessage({
+            chatId,
+            role: "assistant",
+            content: t("agent.project-reference-unavailable"),
+          });
+        }
+        return undefined;
+      }
+    },
+    [t]
+  );
+
   const send = useCallback(async () => {
     const store = useAgentStore.getState();
     const chat = selectCurrentChat(store);
@@ -3751,9 +3879,17 @@ export function AgentInput({
         (mentions.length > 0 && hasUnboundResourceMention(draft.text, mentions))
       )
         return;
-      const references = normalizeAgentResourceReferences(
-        mentions.map(({ resource }) => resource)
+      const references = await resolveInputReferences(
+        chat.id,
+        text,
+        normalizeAgentResourceReferences(
+          mentions.map(({ resource }) => resource)
+        ),
+        false,
+        () => useAgentStore.getState().getDraft(chat.id) === draft,
+        currentPage.sqlEditor?.project
       );
+      if (!references) return;
       const pageResource = getCurrentAgentPageResource();
       const queuedId = store.enqueueFollowUp({
         chatId: chat.id,
@@ -3866,9 +4002,19 @@ export function AgentInput({
           ) {
             return;
           }
-          const references = normalizeAgentResourceReferences(
-            mentions.map(({ resource }) => resource)
+          const references = await resolveInputReferences(
+            sourceChatId,
+            answer,
+            normalizeAgentResourceReferences(
+              mentions.map(({ resource }) => resource)
+            ),
+            pendingAsk.inputResourceKind === "project",
+            () =>
+              useAgentStore.getState().getPendingAsk(sourceChatId)
+                ?.toolCallId === pendingAsk.toolCallId,
+            currentPage.sqlEditor?.project
           );
+          if (!references) return;
           answered = currentStore.answerPendingAsk(
             sourceChatId,
             { kind: "input", answer },
@@ -3936,6 +4082,16 @@ export function AgentInput({
         useAgentStore.getState().isChatRunning(chatId)
       )
         return;
+      const resolvedReferences = await resolveInputReferences(
+        chatId,
+        text,
+        references,
+        false,
+        () => true,
+        currentPage.sqlEditor?.project
+      );
+      if (!resolvedReferences) return;
+      const resolvedReference = resolvedReferences[0];
       if (
         supportsAgentRunRecovery() &&
         latest.runId &&
@@ -3954,8 +4110,12 @@ export function AgentInput({
           ...(submittedDraft.followUpSourceId !== undefined
             ? { followUpSourceId: submittedDraft.followUpSourceId }
             : {}),
-          ...(stagedReference ? { resourceReference: stagedReference } : {}),
-          ...(references.length > 1 ? { resourceReferences: references } : {}),
+          ...(resolvedReference
+            ? { resourceReference: resolvedReference }
+            : {}),
+          ...(resolvedReferences.length > 1
+            ? { resourceReferences: resolvedReferences }
+            : {}),
         },
       });
       if (!submittedMessage) return;
@@ -3991,6 +4151,7 @@ export function AgentInput({
     blockWhenAIIsNotConfigured,
     canContinueChatRun,
     input,
+    resolveInputReferences,
     startChatRun,
     t,
     workspace?.name,
@@ -4753,10 +4914,25 @@ export function AgentInput({
       if (!canContinueChatRun(chatId)) return;
       currentStore.clearError(chatId);
       const references = isCustomChoice
-        ? normalizeAgentResourceReferences(
-            draftMentions.map(({ resource }) => resource)
+        ? await resolveInputReferences(
+            chatId,
+            input.trim(),
+            normalizeAgentResourceReferences(
+              draftMentions.map(({ resource }) => resource)
+            ),
+            false,
+            () =>
+              useAgentStore.getState().getPendingAsk(chatId)?.toolCallId ===
+                pendingAsk.toolCallId &&
+              choiceValueRef.current === selectedChoice.value,
+            currentStore
+              .getMessages(chatId)
+              .findLast((message) => message.role === "user")?.metadata
+              ?.sqlEditor?.project,
+            askProject
           )
         : [];
+      if (!references) return;
       const answered = currentStore.answerPendingAsk(
         chatId,
         {
@@ -4788,6 +4964,7 @@ export function AgentInput({
     });
   }, [
     blockWhenAIIsNotConfigured,
+    askProject,
     canContinueChatRun,
     choiceSelection,
     draftMentions,
@@ -4795,6 +4972,7 @@ export function AgentInput({
     input,
     isCustomChoice,
     needsChoiceInput,
+    resolveInputReferences,
     selectedChoice,
     startChatRun,
   ]);

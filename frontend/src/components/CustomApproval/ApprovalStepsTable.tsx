@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { RoleSelect } from "@/components/RoleSelect";
 import { PresetRoleType } from "@/types";
@@ -18,6 +19,7 @@ interface ApprovalStepsTableProps {
   editable: boolean;
   allowAdmin: boolean;
   onRolesChange: (roles: string[]) => void;
+  actions?: ReactNode;
 }
 
 export function ApprovalStepsTable({
@@ -25,6 +27,7 @@ export function ApprovalStepsTable({
   editable,
   allowAdmin,
   onRolesChange,
+  actions,
 }: ApprovalStepsTableProps) {
   const { t } = useTranslation();
 
@@ -118,12 +121,15 @@ export function ApprovalStepsTable({
           </TableBody>
         </Table>
       </div>
-      {editable && allowAdmin && (
-        <div className="mt-4">
-          <Button appearance="outline" onClick={addStep}>
-            <Plus className="size-4" />
-            {t("custom-approval.approval-flow.node.add")}
-          </Button>
+      {((editable && allowAdmin) || actions) && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {editable && allowAdmin && (
+            <Button appearance="outline" onClick={addStep}>
+              <Plus className="size-4" />
+              {t("custom-approval.approval-flow.node.add")}
+            </Button>
+          )}
+          {actions}
         </div>
       )}
     </div>

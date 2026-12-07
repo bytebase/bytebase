@@ -332,6 +332,7 @@ export interface AgentMessage extends Message {
 
 export interface AgentChat {
   approvalReviewerLookup?: true;
+  approvalReviewerEditor?: import("./approvalReviewerEditor").ApprovalReviewerEditorRef;
   legacySqlImport?: {
     version: 1;
     sourceId: string;
@@ -382,6 +383,7 @@ export interface AgentPendingAsk {
   toolCallId: string;
   prompt: string;
   kind: AgentAskUserKind;
+  inputResourceKind?: "project";
   resourceProject?: string;
   apiPermission?: {
     actionId: string;

@@ -20,6 +20,91 @@ test("reviewer lookup instructions stay read-only with a Project reference", () 
     "API calls use the member's existing permissions and may change data"
   );
   expect(prompt).not.toContain("prepare_approval_rule_draft");
+  expect(prompt).not.toContain("get_approval_rule_draft");
+});
+
+test("previews the exact unsaved form rather than choosing a saved rule", () => {
+  const prompt = buildSystemPrompt({
+    path: "/custom-approval",
+    title: "Custom Approval",
+    context: "workspaces/example",
+    referencedProject: "projects/sample",
+    approvalReviewerLookup: true,
+    approvalReviewerEditor: { sessionId: "editor-1", revision: "revision-1" },
+    approvalProjectReference: "projects/sample",
+  });
+  expect(prompt).toContain("current unsaved approval rule");
+  expect(prompt).toContain("get_approval_rule_draft on every turn");
+  expect(prompt).toContain("Do not ask which saved rule");
+  expect(prompt).toContain("never fall back to a saved rule");
+  expect(prompt).toContain("verified Project reference from the current turn");
+  expect(prompt).toContain("not guaranteed eligible approvers");
+  expect(prompt).not.toContain("prepare_approval_rule_draft");
+  expect(prompt.match(/does not prove rollback/g) ?? []).toHaveLength(1);
+});
+
+test("form preview prompts require a current-turn Project selection instead of context or a narrower resource", () => {
+  for (const resource of [
+    { context: "projects/sample" },
+    {
+      referencedProject: "projects/sample",
+      referencedDatabase: "instances/prod/databases/orders",
+    },
+  ]) {
+    const prompt = buildSystemPrompt({
+      path: "/custom-approval",
+      title: "Custom Approval",
+      ...resource,
+      approvalReviewerLookup: true,
+      approvalReviewerEditor: { sessionId: "editor-1", revision: "revision-1" },
+    });
+    expect(prompt).toContain("Current Project binding: none.");
+  }
+});
+
+test.each([undefined, { sessionId: "editor-1", revision: "revision-1" }])(
+  "both reviewer entries use interactive clarification with editor %j",
+  (approvalReviewerEditor) => {
+    const prompt = buildSystemPrompt({
+      path: "/custom-approval",
+      title: "Custom Approval",
+      context: "workspaces/example",
+      approvalReviewerLookup: true,
+      approvalReviewerEditor,
+    });
+    expect(prompt).toContain('get_skill(name="approval-configuration")');
+    expect(prompt).toContain(
+      'call ask_user(kind="input", inputResourceKind="project")'
+    );
+    expect(prompt).toContain("exact project ID or projects/<id>");
+    expect(prompt).toContain("bb.projects.list is not required");
+    expect(prompt).toContain("direct GetProject");
+    expect(prompt).not.toContain("Plain typed names");
+    expect(prompt).not.toContain("actual @Project");
+    expect(prompt).toContain(
+      "Do not finish with done while required input is missing"
+    );
+    expect(prompt).toContain("Ask one decision at a time");
+    expect(prompt).toContain('kind:"custom-input"');
+    expect(prompt).not.toContain("Preview reviewers");
+  }
+);
+
+test("shared clarification supports verified typed Project identities without listing", () => {
+  const prompt = buildSystemPrompt({
+    path: "/demo",
+    title: "Demo",
+    context: "workspaces/example",
+  });
+  expect(prompt).toContain(
+    'ask_user(kind="input", inputResourceKind="project")'
+  );
+  expect(prompt).toContain("exact project ID or projects/<id>");
+  expect(prompt).toContain("bb.projects.list is not required");
+  expect(prompt).toContain("display titles or ambiguous inputs");
+  expect(prompt).toContain("not configuration or CEL fields");
+  expect(prompt).toContain("never extract a target from prose");
+  expect(prompt).not.toContain('resourceKind="project"');
 });
 
 test("routes approval configuration through its native-draft skill", () => {

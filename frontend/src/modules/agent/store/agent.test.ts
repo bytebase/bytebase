@@ -236,6 +236,61 @@ describe("approval reviewer lookup policy", () => {
     expect(s(store).getChat(chat.id)?.title).toBe("Remote title");
     expect(s(store).getChat(chat.id)?.approvalReviewerLookup).toBe(true);
   });
+
+  test("retains the immutable form binding across a run and reload without borrowing the caller's object", () => {
+    const store = createAgentStore();
+    s(store).setWorkspaceName(workspaceName);
+    const binding = { sessionId: "form-session", revision: "form-revision" };
+    const chat = s(store).createChat({
+      approvalReviewerLookup: true,
+      approvalReviewerEditor: binding,
+    });
+    expect(chat.approvalReviewerEditor).toEqual(binding);
+    expect(chat.approvalReviewerEditor).not.toBe(binding);
+    s(store).startChatRun(chat.id);
+    s(store).cancel(chat.id);
+    s(store).saveState();
+    const reloaded = createAgentStore();
+    s(reloaded).setWorkspaceName(workspaceName);
+    expect(s(reloaded).getChat(chat.id)).toMatchObject({
+      approvalReviewerLookup: true,
+      approvalReviewerEditor: binding,
+    });
+  });
+
+  test.each(["omitted", "conflicting", "malformed"])(
+    "does not retarget a form preview with %s remote metadata",
+    (kind) => {
+      const store = createAgentStore();
+      s(store).setWorkspaceName(workspaceName);
+      const binding = { sessionId: "form-session", revision: "form-revision" };
+      const chat = s(store).createChat({
+        approvalReviewerLookup: true,
+        approvalReviewerEditor: binding,
+      });
+      s(store).saveState();
+      const key = getAgentStateKey(workspaceName);
+      const saved = JSON.parse(mockStorage.getItem(key)!);
+      const incoming = saved.chats.find(
+        (item: AgentChat) => item.id === chat.id
+      );
+      if (kind === "omitted") delete incoming.approvalReviewerEditor;
+      else
+        incoming.approvalReviewerEditor =
+          kind === "conflicting"
+            ? { sessionId: "other-form", revision: "other-revision" }
+            : { sessionId: 17 };
+      delete incoming.approvalReviewerLookup;
+      incoming.title = "Remote title";
+      mockStorage.setItem(key, JSON.stringify(saved));
+      s(store).syncState();
+      const current = s(store).getChat(chat.id)!;
+      expect(current.approvalReviewerLookup).toBe(true);
+      expect(current.approvalReviewerEditor).toEqual(
+        kind === "omitted" ? binding : { sessionId: "", revision: "" }
+      );
+    }
+  );
 });
 
 describe("SQL Editor snapshot storage", () => {
@@ -9630,6 +9685,86 @@ describe("useAgentStore (Zustand)", () => {
       expect(s(rehydrated).getChat(chat.id)?.status).toBe("awaiting_user");
       expect(s(rehydrated).getMessages(chat.id)).toHaveLength(
         referencedProject ? 1 : 0
+      );
+    }
+  );
+
+  test("preserves Project input interpretation after rehydration without preselecting a resource", () => {
+    const store = createAgentStore();
+    s(store).setWorkspaceName("workspaces/acme");
+    const chat = s(store).createChat({ context: "workspaces/acme" });
+    s(store).awaitUser(chat.id, {
+      toolCallId: "ask-project",
+      prompt: "Which project?",
+      kind: "input",
+      inputResourceKind: "project",
+    });
+    const restored = createAgentStore();
+    s(restored).setWorkspaceName("workspaces/acme");
+    expect(s(restored).getPendingAsk(chat.id)).toMatchObject({
+      kind: "input",
+      inputResourceKind: "project",
+    });
+    expect(s(restored).getPendingAsk(chat.id)?.defaultResource).toBeUndefined();
+    expect(s(restored).getPendingAsk(chat.id)?.resourceProject).toBeUndefined();
+    s(store).syncState();
+    expect(s(store).getPendingAsk(chat.id)).toMatchObject({
+      kind: "input",
+      inputResourceKind: "project",
+    });
+  });
+
+  test.each([
+    { kind: "confirm" },
+    { kind: "choose", options: [{ label: "Orders", value: "orders" }] },
+    { kind: "choose" },
+    { kind: "unknown" },
+    { inputResourceKind: "database" },
+    { inputResourceKind: null },
+    { options: [] },
+    { defaultValue: "projects/orders" },
+    {
+      defaultResource: {
+        kind: "project",
+        name: "projects/orders",
+        project: "projects/orders",
+        label: "Orders",
+      },
+    },
+    { resourceProject: "projects/orders" },
+    { apiPermission: { actionId: "action", operationId: "write" } },
+    { resourceKind: "database" },
+    { confirmLabel: "Continue" },
+    { cancelLabel: "Cancel" },
+  ])(
+    "drops malformed persisted Project input interpretation: %j",
+    (metadata) => {
+      localStorage.setItem(
+        getAgentStateKey("workspaces/acme"),
+        JSON.stringify({
+          currentChatId: "project-input",
+          chats: [
+            {
+              id: "project-input",
+              context: "workspaces/acme",
+              status: "awaiting_user",
+            },
+          ],
+          pendingAskByChatId: {
+            "project-input": {
+              toolCallId: "ask-project",
+              prompt: "Which project?",
+              kind: "input",
+              inputResourceKind: "project",
+              ...metadata,
+            },
+          },
+        })
+      );
+      const store = createAgentStore();
+      s(store).setWorkspaceName("workspaces/acme");
+      expect(s(store).getPendingAsk("project-input")).not.toHaveProperty(
+        "inputResourceKind"
       );
     }
   );

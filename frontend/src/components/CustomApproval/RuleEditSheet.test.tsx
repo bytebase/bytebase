@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { authInterceptor } from "@/api/middlewares/authInterceptorMiddleware";
 import { getApprovalRuleEditorContext } from "@/modules/agent/logic/approvalPageContext";
+import { APPROVAL_REVIEWER_PERMISSIONS } from "@/modules/agent/logic/approvalReviewerHelp";
 import type { ApprovalRuleDraft } from "@/modules/agent/logic/approvalRuleDraft";
 import { applyApprovalRuleDraftInEditor, getApprovalRuleEditorSnapshot } from "@/modules/agent/logic/approvalRuleDraftTarget";
 import { ExprType } from "@/modules/cel";
@@ -29,21 +30,31 @@ const identity = vi.hoisted(() => ({
 }));
 const cel = vi.hoisted(() => ({ build: vi.fn(), parse: vi.fn(), deparse: vi.fn(), legacyDeparse: vi.fn(), refresh: vi.fn() }));
 const help = vi.hoisted(() => ({ canStart: vi.fn(), start: vi.fn() }));
+const reviewer = vi.hoisted(() => ({ start: vi.fn() }));
+const availability = vi.hoisted(() => ({
+  missingPermission: "",
+  aiEnabled: true,
+  aiConfigured: true,
+  hasFeature: true,
+  agentEmail: "member@example.com",
+}));
 vi.mock("@/modules/agent/logic/approvalRuleHelp", () => ({ canStartApprovalRuleHelp: help.canStart, startApprovalRuleHelp: help.start }));
+vi.mock("@/modules/agent/logic/approvalReviewerHelp", async (original) => ({ ...await original<typeof import("@/modules/agent/logic/approvalReviewerHelp")>(), startApprovalReviewerHelp: reviewer.start }));
 vi.mock("@/modules/cel", async (original) => ({ ...await original<typeof import("@/modules/cel")>(), buildCELExpr: cel.build }));
 const appState = () => ({
-  currentUser: { name: identity.userName, workspace: identity.workspaceName },
-  serverInfo: { workspace: identity.workspaceName },
+  currentUser: { name: identity.userName, workspace: identity.workspaceName, email: "member@example.com" },
+  serverInfo: { workspace: identity.workspaceName, aiEnabled: availability.aiEnabled },
   workspace: { name: identity.workspaceName },
   workspaceResourceName: () => identity.workspaceName,
-  hasWorkspacePermission: () => true,
-  hasInstanceFeature: () => true,
+  hasWorkspacePermission: (permission: string) => permission !== availability.missingPermission,
+  hasInstanceFeature: () => availability.hasFeature,
+  settingsByName: { "settings/AI": { value: { value: { case: "ai", value: { enabled: availability.aiConfigured } } } } },
 });
 vi.mock("@/stores/app", () => ({
   useAppStore: Object.assign((select: (state: unknown) => unknown) => select(appState()), { getState: () => appState() }),
 }));
 vi.mock("@/modules/agent/store/agent", () => {
-  const getState = () => ({ workspaceName: identity.workspaceName, currentChatId: "chat", getChat: () => ({ workspaceName: identity.workspaceName }) });
+  const getState = () => ({ workspaceName: identity.workspaceName, userEmail: availability.agentEmail, currentChatId: "chat", getChat: () => ({ workspaceName: identity.workspaceName }) });
   return { useAgentStore: Object.assign((select: (state: unknown) => unknown) => select(getState()), { getState }) };
 });
 vi.mock("@/components/ExprEditor", () => ({ ExprEditor: ({ onUpdate }: any) => <button onClick={() => onUpdate({ type: "ConditionGroup", operator: "_&&_", args: [{ type: "RawString", content: "false" }] })}>Change condition</button> }));
@@ -51,18 +62,19 @@ vi.mock("@/modules/agent/logic/approvalRuleDraft", () => ({ assertApprovalRuleDr
 vi.mock("./approvalDraftSave", async (original) => ({ ...await original<typeof import("./approvalDraftSave")>() }));
 vi.mock("@/api", () => ({ celServiceClientConnect: { batchParse: cel.parse, batchDeparse: cel.deparse } }));
 vi.mock("@/api/refreshToken", () => ({ refreshTokens: cel.refresh }));
-vi.mock("@/app/router", () => ({ router: { currentRoute: { value: { name: "workspace.setting.approval" } }, push: vi.fn() } }));
+vi.mock("@/app/router", () => ({ router: { currentRoute: { value: { name: "workspace.custom-approval" } }, push: vi.fn() } }));
 vi.mock("@/stores", () => ({ pushNotification: vi.fn() }));
-vi.mock("./ApprovalStepsTable", () => ({ ApprovalStepsTable: ({ onRolesChange }: any) => <button onClick={() => onRolesChange(["roles/projectOwner"])}>Change roles</button> }));
+vi.mock("@/components/RoleSelect", () => ({ RoleSelect: ({ onChange }: any) => <button onClick={() => onChange(["roles/projectOwner"])}>Change roles</button> }));
 vi.mock("./utils", () => ({
   approvalSourceText: () => "Access request",
   approvalRuleTemplates: [],
   filterTemplatesBySource: () => [],
   getApprovalFactorList: () => [],
   getApprovalOptionConfigMap: () => new Map(),
-  isApprovalFlowValid: (roles: string[], noApproval: boolean) => roles.length > 0 || noApproval,
+  isApprovalFlowValid: (roles: string[], noApproval: boolean) => noApproval || (roles.length > 0 && roles.every((role) => role.trim() !== "")),
 }));
 vi.mock("@/utils", () => ({
+  displayRoleTitle: (role: string) => role,
   batchConvertCELStringToParsedExpr: vi.fn(async () => []),
   batchConvertParsedExprToCELString: cel.legacyDeparse,
 }));
@@ -70,6 +82,8 @@ afterEach(cleanup);
 const parsedTrue = () => create(ExprSchema, { exprKind: { case: "constExpr", value: { constantKind: { case: "boolValue", value: true } } } });
 beforeEach(() => {
   Object.assign(identity, scope);
+  Object.assign(availability, { missingPermission: "", aiEnabled: true, aiConfigured: true, hasFeature: true, agentEmail: "member@example.com" });
+  reviewer.start.mockReset().mockImplementation((_context, _prompt, preview) => preview.isCurrent());
   help.canStart.mockReset().mockReturnValue(true);
   help.start.mockReset().mockImplementation((options) => options.isCurrent() && options.bindChat(options.editor.chatId ?? "help-chat"));
   cel.build.mockReset().mockResolvedValue(parsedTrue());
@@ -86,6 +100,7 @@ const draft = (): ApprovalRuleDraft => ({
 });
 const origin = { ...scope, chatId: "chat", messageId: "message", draftId: "draft" };
 const baseProps = () => ({ open: true, onOpenChange: vi.fn(), mode: "create" as const, source: Source.REQUEST_ACCESS, allowAdmin: true, hasFeature: true, onShowFeatureModal: vi.fn(), onSave: vi.fn() });
+const changeRoles = () => fireEvent.click(screen.queryByRole("button", { name: "Change roles" }) ?? screen.getByRole("button", { name: "Add node" }));
 
 test("offers the labeled Agent action only in the new-rule sheet header", () => {
   render(<RuleEditSheet {...baseProps()} />);
@@ -114,7 +129,8 @@ test.each(["blank", "populated"])("uses a compact Agent action in the %s form he
 test.each(["title", "description", "condition", "roles", "noApprovalRequired"])("offers refinement after a local %s edit", (field) => {
   render(<RuleEditSheet {...baseProps()} />);
   if (field === "title" || field === "description") fireEvent.change(screen.getByRole("textbox", { name: field === "title" ? /Title/ : "Description" }), { target: { value: "Local requirement" } });
-  else fireEvent.click(field === "noApprovalRequired" ? screen.getByRole("switch") : screen.getByRole("button", { name: field === "condition" ? "Change condition" : "Change roles" }));
+  else if (field === "roles") changeRoles();
+  else fireEvent.click(field === "noApprovalRequired" ? screen.getByRole("switch") : screen.getByRole("button", { name: "Change condition" }));
   expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled();
 });
 
@@ -142,7 +158,8 @@ test("starts a blank form with brief step-by-step guidance", () => {
 test.each(["title", "description", "condition", "roles", "noApprovalRequired"])("uses refinement guidance for a current local %s edit", (field) => {
   render(<RuleEditSheet {...baseProps()} />);
   if (field === "title" || field === "description") fireEvent.change(screen.getByRole("textbox", { name: field === "title" ? /Title/ : "Description" }), { target: { value: "Local requirement" } });
-  else fireEvent.click(field === "noApprovalRequired" ? screen.getByRole("switch") : screen.getByRole("button", { name: field === "condition" ? "Change condition" : "Change roles" }));
+  else if (field === "roles") changeRoles();
+  else fireEvent.click(field === "noApprovalRequired" ? screen.getByRole("switch") : screen.getByRole("button", { name: "Change condition" }));
   fireEvent.click(screen.getByRole("button", { name: "Refine with Agent" }));
   expect(help.start.mock.calls[0][0].prompt).toBe(
     "Help me improve this unsaved approval rule for Access request. Use the current form and our conversation, and ask only about what is still unclear."
@@ -283,7 +300,8 @@ test.each(["title", "description", "condition", "roles", "noApprovalRequired"])(
   render(<RuleEditSheet {...baseProps()} initialAgentDraft={{ draft: draft(), origin }} />);
   const expected = (await getApprovalRuleEditorSnapshot(scope))!;
   if (field === "title" || field === "description") fireEvent.change(screen.getByRole("textbox", { name: field === "title" ? /Title/ : "Description" }), { target: { value: "Local edit" } });
-  else fireEvent.click(field === "noApprovalRequired" ? screen.getByRole("switch") : screen.getByRole("button", { name: field === "condition" ? "Change condition" : "Change roles" }));
+  else if (field === "roles") changeRoles();
+  else fireEvent.click(field === "noApprovalRequired" ? screen.getByRole("switch") : screen.getByRole("button", { name: "Change condition" }));
   const actual = await getApprovalRuleEditorSnapshot(scope);
   expect(actual?.revision).not.toBe(expected.revision);
   await expect(applyApprovalRuleDraftInEditor(draft(), expected, origin, origin)).rejects.toBeDefined();
@@ -445,7 +463,7 @@ test("ordinary manual Create retains the default CEL conversion path", async () 
   render(<RuleEditSheet {...props} />);
   fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), { target: { value: "Manual rule" } });
   fireEvent.click(screen.getByRole("button", { name: "Change condition" }));
-  fireEvent.click(screen.getByRole("button", { name: "Change roles" }));
+  changeRoles();
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
   expect(cel.legacyDeparse).toHaveBeenCalledOnce();
@@ -513,6 +531,162 @@ test("publishes current unsaved approval fields without saving and removes them 
   view.rerender(<RuleEditSheet {...props} open={false} />);
   expect(await getApprovalRuleEditorContext(scope)).toEqual({ status: "not_open" });
 });
+
+test("offers Who can review beside Add node with aligned neutral form controls", () => {
+  render(<RuleEditSheet {...baseProps()} initialAgentDraft={{ draft: draft(), origin }} />);
+  const preview = screen.getByRole("button", { name: "Who can review?" });
+  const add = screen.getByRole("button", { name: "Add node" });
+  expect(preview.parentElement).toBe(add.parentElement);
+  expect(preview.parentElement).toHaveClass("items-center", "gap-2");
+  expect(add).toHaveClass("h-9", "border-control-border", "text-control");
+  expect(preview).toHaveClass("h-9", "border-control-border", "text-control");
+  expect(preview).not.toHaveClass("text-accent");
+  expect(preview.querySelector(".lucide-bot")).not.toBeNull();
+  expect(preview).toBeEnabled();
+  expect(reviewer.start).not.toHaveBeenCalled();
+});
+
+test("starts Who can review with the same guided request as the approval page", () => {
+  render(<RuleEditSheet {...baseProps()} initialAgentDraft={{ draft: draft(), origin }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Who can review?" }));
+  expect(reviewer.start.mock.calls[0][1]).toBe("Show me who can review in these approval flows. Guide me one step at a time.");
+  expect(reviewer.start.mock.calls[0][2].editor.roles).toEqual(draft().roles);
+});
+
+test.each([true, false])("previews a saved rule with allowAdmin=%s without settings-write permission", async (allowAdmin) => {
+  availability.missingPermission = "bb.settings.set";
+  const props = baseProps();
+  const rule = { uid: "saved-rule", title: "Saved rule", description: "Owner review", source: Source.REQUEST_ACCESS, condition: "true", flow: create(ApprovalFlowSchema, { roles: ["roles/projectOwner"] }) };
+  render(<RuleEditSheet {...props} mode="edit" allowAdmin={allowAdmin} rule={rule} />);
+  const before = await getApprovalRuleEditorSnapshot(scope);
+  const preview = screen.getByRole("button", { name: "Who can review?" });
+  expect(preview).toBeEnabled();
+  fireEvent.click(preview);
+  expect(reviewer.start).toHaveBeenCalledOnce();
+  expect(reviewer.start.mock.calls[0][2].editor).toEqual(before);
+  expect(reviewer.start.mock.calls[0][2].isCurrent()).toBe(true);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(await getApprovalRuleEditorSnapshot(scope)).toEqual(before);
+  if (!allowAdmin) {
+    expect(screen.queryByRole("button", { name: "Add node" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: /Title/ })).toBeDisabled();
+  }
+  expect(props.onSave).not.toHaveBeenCalled();
+});
+
+test.each(APPROVAL_REVIEWER_PERMISSIONS)("hides reviewer preview without %s", (permission) => {
+  availability.missingPermission = permission;
+  render(<RuleEditSheet {...baseProps()} initialAgentDraft={{ draft: draft(), origin }} />);
+  expect(screen.queryByRole("button", { name: "Who can review?" })).toBeNull();
+});
+
+test.each(["server AI", "AI setting", "Agent owner", "feature"])("hides reviewer preview when %s is unavailable", (reason) => {
+  if (reason === "server AI") availability.aiEnabled = false;
+  if (reason === "AI setting") availability.aiConfigured = false;
+  if (reason === "Agent owner") availability.agentEmail = "other@example.com";
+  render(<RuleEditSheet {...baseProps()} hasFeature={reason !== "feature"} initialAgentDraft={{ draft: draft(), origin }} />);
+  expect(screen.queryByRole("button", { name: "Who can review?" })).toBeNull();
+});
+
+test("disables reviewer preview until the form has complete reviewer roles", async () => {
+  const props = baseProps();
+  render(<RuleEditSheet {...props} />);
+  expect(screen.getByRole("button", { name: "Who can review?" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Add node" }));
+  expect(screen.getByRole("button", { name: "Who can review?" })).toBeEnabled();
+  const expected = (await getApprovalRuleEditorSnapshot(scope))!;
+  await act(async () => applyApprovalRuleDraftInEditor({ ...draft(), roles: [""] }, expected, origin, origin));
+  expect(screen.getByRole("button", { name: "Who can review?" })).toBeDisabled();
+  expect(reviewer.start).not.toHaveBeenCalled();
+});
+
+test("hides reviewer preview when no approval is required", () => {
+  render(<RuleEditSheet {...baseProps()} initialAgentDraft={{ draft: draft(), origin }} />);
+  fireEvent.click(screen.getByRole("switch"));
+  expect(screen.queryByRole("button", { name: "Who can review?" })).toBeNull();
+});
+
+test("starts a detached preview without rebinding the drafting chat or changing form fields", async () => {
+  const props = baseProps();
+  render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
+  const before = (await getApprovalRuleEditorSnapshot(scope))!;
+  fireEvent.click(screen.getByRole("button", { name: "Who can review?" }));
+  const [context, prompt, preview] = reviewer.start.mock.calls[0];
+  expect(context).toEqual(scope);
+  expect(prompt).toBe("Show me who can review in these approval flows. Guide me one step at a time.");
+  expect(preview.editor).toEqual(before);
+  expect(preview.isCurrent()).toBe(true);
+  expect(preview).not.toHaveProperty("bindChat");
+  preview.editor.roles.push("roles/projectDeveloper");
+  preview.editor.condition.args.length = 0;
+  expect(await getApprovalRuleEditorSnapshot(scope)).toEqual(before);
+  expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue(before.title);
+  expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(before.description);
+  fireEvent.click(screen.getByRole("button", { name: "Refine with Agent" }));
+  expect(help.start.mock.calls[0][0].editor.chatId).toBe(origin.chatId);
+  expect(props.onSave).not.toHaveBeenCalled();
+  expect(props.onOpenChange).not.toHaveBeenCalled();
+});
+
+test("shows reviewer startup refusal without changing or saving the form", async () => {
+  reviewer.start.mockReturnValue(false);
+  const props = baseProps();
+  render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
+  const before = await getApprovalRuleEditorSnapshot(scope);
+  fireEvent.click(screen.getByRole("button", { name: "Who can review?" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("The reviewer lookup could not be started. Try again.");
+  expect(await getApprovalRuleEditorSnapshot(scope)).toEqual(before);
+  expect(props.onSave).not.toHaveBeenCalled();
+  expect(props.onOpenChange).not.toHaveBeenCalled();
+});
+
+test.each(["title", "description", "condition", "roles", "noApprovalRequired"])("invalidates reviewer preview after a %s edit", (field) => {
+  render(<RuleEditSheet {...baseProps()} initialAgentDraft={{ draft: draft(), origin }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Who can review?" }));
+  const preview = reviewer.start.mock.calls[0][2];
+  if (field === "title" || field === "description") fireEvent.change(screen.getByRole("textbox", { name: field === "title" ? /Title/ : "Description" }), { target: { value: "Changed local rule" } });
+  else if (field === "roles") changeRoles();
+  else fireEvent.click(field === "noApprovalRequired" ? screen.getByRole("switch") : screen.getByRole("button", { name: "Change condition" }));
+  expect(preview.isCurrent()).toBe(false);
+});
+
+test.each(["closed", "reopened", "source", "mode", "user", "workspace", "feature", "permission", "AI"])("invalidates reviewer preview when %s changes", (change) => {
+  const props = baseProps();
+  const view = render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Who can review?" }));
+  const preview = reviewer.start.mock.calls[0][2];
+  if (change === "closed" || change === "reopened") view.rerender(<RuleEditSheet {...props} open={false} />);
+  if (change === "reopened") view.rerender(<RuleEditSheet {...props} />);
+  if (change === "source") view.rerender(<RuleEditSheet {...props} source={Source.CHANGE_DATABASE} />);
+  if (change === "mode") view.rerender(<RuleEditSheet {...props} mode="edit" />);
+  if (change === "user") identity.userName = "users/other@example.com";
+  if (change === "workspace") identity.workspaceName = "workspaces/other";
+  if (change === "feature") view.rerender(<RuleEditSheet {...props} hasFeature={false} />);
+  if (change === "permission") availability.missingPermission = "bb.users.get";
+  if (change === "AI") availability.aiEnabled = false;
+  expect(preview.isCurrent()).toBe(false);
+});
+
+test("disables reviewer preview and invalidates its callback while saving", async () => {
+  let finish!: (value: ReturnType<typeof parsedTrue>) => void;
+  cel.build.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  render(<RuleEditSheet {...baseProps()} initialAgentDraft={{ draft: draft(), origin }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Who can review?" }));
+  const preview = reviewer.start.mock.calls[0][2];
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  expect(screen.getByRole("button", { name: "Who can review?" })).toBeDisabled();
+  expect(preview.isCurrent()).toBe(false);
+  await act(async () => finish(parsedTrue()));
+});
+
+test("disables reviewer preview after the editor owner changes", () => {
+  const props = baseProps();
+  const view = render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
+  identity.userName = "users/other@example.com";
+  view.rerender(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
+  expect(screen.getByRole("button", { name: "Who can review?" })).toBeDisabled();
+});
 import { create } from "@bufbuild/protobuf";
+import { ApprovalFlowSchema } from "@/types/proto-es/v1/issue_service_pb";
 import { createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";

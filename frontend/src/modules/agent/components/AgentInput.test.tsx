@@ -33,6 +33,7 @@ import {
 } from "../logic/runOwnership";
 import { getAgentRunStartup } from "../logic/runCheckpoint";
 import type { AgentSqlEditorSnapshot } from "../logic/sqlEditorContext";
+import { ExprType } from "@/modules/cel/types";
 import { registerAgentSqlEditorHost } from "../logic/sqlEditorHost";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import { boundAgentQueryResult } from "../logic/queryResultRetention";
@@ -67,6 +68,8 @@ const mocks = vi.hoisted(() => ({
     () => "system"
   ),
   executeTool: vi.fn(),
+  getApprovalReviewerEditorSnapshot: vi.fn(),
+  resolveProjectReferenceInput: vi.fn<typeof import("../logic/projectReferenceInput").resolveProjectReferenceInput>(),
   createToolExecutor: vi.fn(() => mocks.executeTool),
   getToolDefinitions: vi.fn<typeof import("../logic/tools").getToolDefinitions>(
     () => []
@@ -110,6 +113,7 @@ const mocks = vi.hoisted(() => ({
   availableProjects: [] as { name: string; title: string }[],
   workspace: { name: "workspaces/demo", title: "Demo workspace" },
   currentUserEmail: "agent@example.com",
+  approvalReviewerReadEnabled: false,
   aiEnabled: undefined as boolean | undefined,
   currentContext: "projects/orders" as string | undefined,
   currentPath: "/demo",
@@ -203,17 +207,19 @@ vi.mock("@/stores/app", () => {
       get workspace() { return mocks.workspace?.name; },
     },
     get serverInfo() {
-      return { aiEnabled: mocks.aiEnabled };
+      return { aiEnabled: mocks.aiEnabled, ...(mocks.approvalReviewerReadEnabled ? { workspace: mocks.workspace.name } : {}) };
     },
     getOrFetchSettingByName: mocks.getOrFetchSettingByName,
     getOrFetchProjectByName: mocks.getOrFetchProjectByName,
     getSettingByName: () => undefined,
     hasWorkspacePermission: (permission: string) => {
+      if (mocks.approvalReviewerReadEnabled && ["bb.settings.get", "bb.workspaces.getIamPolicy", "bb.projects.getIamPolicy", "bb.users.get"].includes(permission)) return true;
       if (permission === "bb.projects.list") return mocks.canListWorkspaceProjects;
       if (permission === "bb.databases.list") return mocks.canListWorkspaceDatabases;
       if (permission === "bb.projects.get") return true;
       return false;
     },
+    hasInstanceFeature: () => mocks.approvalReviewerReadEnabled,
     hasProjectPermission: (project: { name: string }, permission: string) =>
       permission === "bb.databases.list" &&
       mocks.canListProjectDatabases &&
@@ -269,6 +275,15 @@ vi.mock("../logic/outboundHistory", async (importOriginal) => ({
 
 vi.mock("../logic/prompt", () => ({
   buildSystemPrompt: mocks.buildSystemPrompt,
+}));
+
+vi.mock("../logic/approvalReviewerEditor", () => ({
+  getApprovalReviewerEditorSnapshot: mocks.getApprovalReviewerEditorSnapshot,
+}));
+
+vi.mock("../logic/projectReferenceInput", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../logic/projectReferenceInput")>()),
+  resolveProjectReferenceInput: mocks.resolveProjectReferenceInput,
 }));
 
 vi.mock("../logic/chatContext", async (importOriginal) => ({
@@ -366,6 +381,7 @@ const getQueuedUserMessage = (chatId: string) =>
 beforeEach(async () => {
   vi.stubGlobal("localStorage", createMockStorage());
   mocks.currentUserEmail = "agent@example.com";
+  mocks.approvalReviewerReadEnabled = false;
   const initialState = createAgentStore().getState();
   useAgentStore.setState({
     workspaceName: "workspaces/demo",
@@ -413,6 +429,14 @@ beforeEach(async () => {
   mocks.buildSystemPrompt.mockReturnValue("system");
   mocks.createToolExecutor.mockReset();
   mocks.executeTool.mockReset();
+  mocks.resolveProjectReferenceInput.mockReset().mockResolvedValue(undefined);
+  mocks.getApprovalReviewerEditorSnapshot.mockReset().mockResolvedValue({
+    sessionId: "form-session",
+    revision: "unsaved-v1",
+    mode: "create",
+    roles: ["roles/projectOwner"],
+    noApprovalRequired: false,
+  });
   mocks.resolveDeniedQueryAccessDraft.mockReset();
   mocks.resolveDeniedQueryAccessDraft.mockResolvedValue(undefined);
   mocks.resolveQueryMaskingEligibility.mockReset();
@@ -543,6 +567,175 @@ const publishSqlEditor = (snapshot?: AgentSqlEditorSnapshot) =>
   });
 
 describe("AgentInput", () => {
+  test.each([false, true].flatMap((bound) => ["billing", "projects/billing"].map((answer) => ({ bound, answer }))))("binds typed Project answer $answer for form $bound without list access", async ({ bound, answer }) => {
+    mocks.canListWorkspaceProjects = false;
+    mocks.approvalReviewerReadEnabled = true;
+    const reference = { kind: "project" as const, name: "projects/billing", project: "projects/billing", label: "Billing" };
+    mocks.resolveProjectReferenceInput.mockResolvedValue(reference);
+    const ask: AgentPendingAsk = { toolCallId: "project-input", kind: "input", inputResourceKind: "project", prompt: "Which Project should I check?" };
+    mocks.runAgentLoop.mockImplementationOnce(async (_history, _tools, _executor, callbacks) => {
+      callbacks.onAssistantMessage({ role: "assistant", toolCalls: [{ id: ask.toolCallId, name: "ask_user", arguments: JSON.stringify(ask) }] });
+      return { kind: "awaiting_user", ask, totalTokensUsed: 0 };
+    }).mockResolvedValueOnce({ kind: "completed", success: true, text: "Visible reviewers.", totalTokensUsed: 0 });
+    const store = useAgentStore.getState();
+    const page = { path: "/demo", title: "Approval" };
+    const editor = { sessionId: "form-session", revision: "unsaved-v1" };
+    const chat = store.createChat({ context: "workspaces/demo", workspaceName: mocks.workspace.name, approvalReviewerLookup: true, ...(bound ? { approvalReviewerEditor: editor } : {}) });
+    store.queueUserMessage({ chatId: chat.id, text: "Who can review?", page, runMode: "read-only" });
+    const view = renderIntoContainer(<AgentInput />);
+    try {
+      view.render();
+      await act(async () => { await vi.waitFor(() => expect(store.getPendingAsk(chat.id)?.toolCallId).toBe(ask.toolCallId)); });
+      const textarea = view.container.querySelector("textarea") as HTMLTextAreaElement;
+      await act(async () => {
+        setTextareaValue(textarea, answer);
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click();
+        await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalledTimes(2));
+      });
+      expect(mocks.resolveProjectReferenceInput).toHaveBeenCalledWith(expect.objectContaining({ text: answer, allowProjectId: true, workspaceName: "workspaces/demo", userName: "users/me@example.com" }));
+      expect(mocks.buildSystemPrompt).toHaveBeenLastCalledWith(expect.objectContaining({ referencedProject: reference.name, ...(bound ? { approvalProjectReference: reference.name } : {}), approvalReviewerLookup: true }));
+      expect(mocks.createToolExecutor).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ referencedProject: reference.name, approvalProjectReference: reference.name }));
+      const reply = store.getMessages(chat.id).find((message) => message.role === "tool" && message.toolCallId === ask.toolCallId);
+      expect(reply?.metadata?.resourceReference).toEqual(reference);
+      expect(mocks.searchAgentProjects).not.toHaveBeenCalled();
+    } finally { view.unmount(); }
+  });
+
+  test("binds an exact typed canonical Project for ordinary skill requests", async () => {
+    mocks.canListWorkspaceProjects = false;
+    const reference = { kind: "project" as const, name: "projects/billing", project: "projects/billing", label: "Billing" };
+    mocks.resolveProjectReferenceInput.mockResolvedValue(reference);
+    mocks.runAgentLoop.mockResolvedValue({ kind: "completed", success: true, text: "Project overview.", totalTokensUsed: 0 });
+    const store = useAgentStore.getState();
+    const chat = store.createChat({ context: "workspaces/demo", workspaceName: mocks.workspace.name });
+    store.setDraft(chat.id, { text: reference.name });
+    const view = renderIntoContainer(<AgentInput />);
+    try {
+      view.render();
+      await act(async () => {
+        view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click();
+        await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalledOnce());
+      });
+      expect(mocks.resolveProjectReferenceInput).toHaveBeenCalledWith(expect.objectContaining({ text: reference.name, allowProjectId: false }));
+      expect(mocks.buildSystemPrompt).toHaveBeenLastCalledWith(expect.objectContaining({ referencedProject: reference.name }));
+      expect(store.getMessages(chat.id).find((message) => message.role === "user")?.metadata?.resourceReference).toEqual(reference);
+      expect(mocks.searchAgentProjects).not.toHaveBeenCalled();
+    } finally { view.unmount(); }
+  });
+
+  test("keeps a denied typed Project answer editable without submitting or starting the model", async () => {
+    mocks.runAgentLoop.mockResolvedValue({ kind: "completed", success: true, text: "Unexpected run.", totalTokensUsed: 0 });
+    const ask: AgentPendingAsk = { toolCallId: "project-input", kind: "input", inputResourceKind: "project", prompt: "Which Project?" };
+    const store = useAgentStore.getState();
+    const chat = store.createChat({ context: "workspaces/demo", workspaceName: mocks.workspace.name });
+    store.addMessage({ chatId: chat.id, role: "user", content: "Show the Project." });
+    store.addMessage({ chatId: chat.id, role: "assistant", toolCalls: [{ id: ask.toolCallId, name: "ask_user", arguments: JSON.stringify(ask) }] });
+    store.awaitUser(chat.id, ask);
+    mocks.resolveProjectReferenceInput.mockRejectedValue(new Error("Permission denied"));
+    const view = renderIntoContainer(<AgentInput />);
+    try {
+      view.render();
+      const textarea = view.container.querySelector("textarea") as HTMLTextAreaElement;
+      await act(async () => { setTextareaValue(textarea, "billing"); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(async () => { view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click(); });
+      expect(mocks.runAgentLoop).not.toHaveBeenCalled();
+      expect(store.getPendingAsk(chat.id)?.toolCallId).toBe(ask.toolCallId);
+      expect(store.getChat(chat.id)?.status).toBe("awaiting_user");
+      expect(textarea).toHaveValue("billing");
+      expect(store.getMessages(chat.id).some((message) => message.role === "tool" && message.toolCallId === ask.toolCallId)).toBe(false);
+      expect(store.getMessages(chat.id).at(-1)?.content).toBe("agent.project-reference-unavailable");
+    } finally { view.unmount(); }
+  });
+
+  test("does not submit a changed Project answer after its lookup resolves", async () => {
+    const ask: AgentPendingAsk = { toolCallId: "project-input", kind: "input", inputResourceKind: "project", prompt: "Which Project?" };
+    const store = useAgentStore.getState();
+    const chat = store.createChat({ context: "workspaces/demo", workspaceName: mocks.workspace.name });
+    store.addMessage({ chatId: chat.id, role: "user", content: "Show the Project." });
+    store.addMessage({ chatId: chat.id, role: "assistant", toolCalls: [{ id: ask.toolCallId, name: "ask_user", arguments: JSON.stringify(ask) }] });
+    store.awaitUser(chat.id, ask);
+    let finish!: (reference: { kind: "project"; name: string; project: string; label: string }) => void;
+    mocks.resolveProjectReferenceInput.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const view = renderIntoContainer(<AgentInput />);
+    try {
+      view.render();
+      const textarea = view.container.querySelector("textarea") as HTMLTextAreaElement;
+      await act(async () => { setTextareaValue(textarea, "billing"); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(async () => { view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click(); await vi.waitFor(() => expect(finish).toBeDefined()); });
+      await act(async () => {
+        setTextareaValue(textarea, "orders");
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+        finish({ kind: "project", name: "projects/billing", project: "projects/billing", label: "Billing" });
+      });
+      expect(mocks.runAgentLoop).not.toHaveBeenCalled();
+      expect(store.getPendingAsk(chat.id)?.toolCallId).toBe(ask.toolCallId);
+      expect(textarea).toHaveValue("orders");
+      expect(store.getMessages(chat.id).some((message) => message.role === "tool" && message.toolCallId === ask.toolCallId)).toBe(false);
+    } finally { view.unmount(); }
+  });
+
+  test("does not submit a stale custom choice after typed Project resolution", async () => {
+    const options = [
+      { label: "First", value: "first", kind: "custom-input" as const },
+      { label: "Second", value: "second", kind: "custom-input" as const },
+    ];
+    const store = useAgentStore.getState();
+    const chat = store.createChat({ context: "workspaces/demo", workspaceName: mocks.workspace.name });
+    store.addMessage({ chatId: chat.id, role: "user", content: "Choose a Project." });
+    store.addMessage({ chatId: chat.id, role: "assistant", toolCalls: [{ id: "custom-project", name: "ask_user", arguments: JSON.stringify({ kind: "choose", prompt: "Which Project?", options }) }] });
+    store.awaitUser(chat.id, { toolCallId: "custom-project", kind: "choose", prompt: "Which Project?", options });
+    let finish!: (reference: { kind: "project"; name: string; project: string; label: string }) => void;
+    mocks.resolveProjectReferenceInput.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    mocks.runAgentLoop.mockResolvedValue({ kind: "completed", success: true, totalTokensUsed: 0 });
+    const view = renderIntoContainer(<AgentInput />);
+    try {
+      view.render();
+      act(() => screen.getByRole("radio", { name: "Second" }).click());
+      let textarea = screen.getByRole<HTMLTextAreaElement>("textbox");
+      await act(async () => { setTextareaValue(textarea, "projects/billing"); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
+      act(() => screen.getByRole("radio", { name: "First" }).click());
+      textarea = screen.getByRole<HTMLTextAreaElement>("textbox");
+      await act(async () => { setTextareaValue(textarea, "projects/billing"); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(async () => { view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click(); await vi.waitFor(() => expect(finish).toBeDefined()); });
+      await act(async () => {
+        screen.getByRole("radio", { name: "Second" }).click();
+        finish({ kind: "project", name: "projects/billing", project: "projects/billing", label: "Billing" });
+      });
+      expect(mocks.runAgentLoop).not.toHaveBeenCalled();
+      expect(store.getPendingAsk(chat.id)?.toolCallId).toBe("custom-project");
+      expect(store.getMessages(chat.id).some((message) => message.role === "tool" && message.toolCallId === "custom-project")).toBe(false);
+    } finally { view.unmount(); }
+  });
+
+  test.each(["context", "mention", "question", "sql"])("keeps the %s Project boundary for typed custom answers", async (scope) => {
+    const project = "projects/orders";
+    const store = useAgentStore.getState();
+    const chat = store.createChat({ context: scope === "context" ? project : "workspaces/demo", workspaceName: mocks.workspace.name });
+    const options = [{ label: "Another resource", value: "custom", kind: "custom-input" as const }];
+    store.addMessage({ chatId: chat.id, role: "user", content: "Explain this resource.", ...(scope === "mention" ? { metadata: { resourceReference: { kind: "project" as const, name: project, project, label: "Orders" } } } : scope === "sql" ? { metadata: { sqlEditor: { version: 1 as const, project } } } : {}) });
+    store.addMessage({ chatId: chat.id, role: "assistant", toolCalls: [{ id: "scoped-custom", name: "ask_user", arguments: JSON.stringify({ kind: "choose", prompt: "Which resource?", options }) }] });
+    store.awaitUser(chat.id, { toolCallId: "scoped-custom", kind: "choose", prompt: "Which resource?", options, ...(scope === "question" ? { resourceProject: project } : {}) });
+    mocks.resolveProjectReferenceInput.mockImplementation(async (args) => {
+      if (args.requiredProject === project) throw new Error("Project scope mismatch");
+      return { kind: "project", name: "projects/billing", project: "projects/billing", label: "Billing" };
+    });
+    mocks.runAgentLoop.mockResolvedValue({ kind: "completed", success: true, totalTokensUsed: 0 });
+    const view = renderIntoContainer(<AgentInput />);
+    try {
+      view.render();
+      act(() => screen.getByRole("radio", { name: "Another resource" }).click());
+      const textarea = screen.getByRole<HTMLTextAreaElement>("textbox");
+      await act(async () => { setTextareaValue(textarea, "projects/billing"); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(async () => { view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click(); });
+      expect(mocks.resolveProjectReferenceInput).toHaveBeenCalledWith(expect.objectContaining({ requiredProject: project }));
+      expect(mocks.runAgentLoop).not.toHaveBeenCalled();
+      expect(store.getPendingAsk(chat.id)?.toolCallId).toBe("scoped-custom");
+    } finally { view.unmount(); }
+  });
+
   test.each([
     ["workspace-attention", "workspaces/demo", "What needs my attention?"],
     ["workspace-recent", "workspaces/demo", "What changed recently in this workspace?"],
@@ -576,12 +769,14 @@ describe("AgentInput", () => {
     } finally { view.unmount(); }
   });
 
-  test.each([false, true])("keeps reviewer lookup policy on a normal Send with Project reference %s", async (referenced) => {
+  test.each([false, true].flatMap((referenced) => [false, true].map((bound) => ({ referenced, bound }))))("keeps reviewer lookup policy on Send and follow-ups with Project $referenced and form $bound", async ({ referenced, bound }) => {
     const store = useAgentStore.getState();
+    const approvalReviewerEditor = bound ? { sessionId: "form-session", revision: "unsaved-v1" } : undefined;
     const chat = store.createChat({
       context: "workspaces/demo",
       workspaceName: mocks.workspace.name,
       approvalReviewerLookup: true,
+      ...(approvalReviewerEditor ? { approvalReviewerEditor } : {}),
     });
     store.setDraft(chat.id, {
       text: referenced ? "@Billing Who can review?" : "Explain the reviewer roles.",
@@ -601,8 +796,113 @@ describe("AgentInput", () => {
       expect(mocks.buildSystemPrompt).toHaveBeenCalledWith(expect.objectContaining({ approvalReviewerLookup: true, runMode: "read-only" }));
       expect(mocks.getToolDefinitions).toHaveBeenCalledWith(expect.objectContaining({ approvalReviewerLookup: true, runMode: "read-only" }));
       expect(mocks.createToolExecutor).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ approvalReviewerLookup: true, runMode: "read-only" }));
+      if (approvalReviewerEditor) {
+        expect(mocks.buildSystemPrompt).toHaveBeenLastCalledWith(expect.objectContaining({ approvalReviewerEditor }));
+        expect(mocks.getToolDefinitions).toHaveBeenLastCalledWith(expect.objectContaining({ approvalReviewerEditor }));
+        expect(mocks.createToolExecutor).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ approvalReviewerEditor }));
+      }
       expect(useAgentStore.getState().getChat(chat.id)?.approvalReviewerLookup).toBe(true);
+      await act(async () => {
+        useAgentStore.getState().setDraft(chat.id, { text: "Explain the visible membership." });
+      });
+      await act(async () => {
+        view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click();
+        await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalledTimes(2));
+      });
+      for (const calls of [mocks.buildSystemPrompt.mock.calls, mocks.getToolDefinitions.mock.calls]) {
+        expect(calls.at(-1)?.[0]).toMatchObject({ approvalReviewerLookup: true, runMode: "read-only", ...(approvalReviewerEditor ? { approvalReviewerEditor } : {}) });
+        expect(calls.at(-1)?.[0]?.referencedProject).toBeUndefined();
+      }
+      expect(mocks.createToolExecutor).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ approvalReviewerLookup: true, runMode: "read-only", ...(approvalReviewerEditor ? { approvalReviewerEditor } : {}) }));
     } finally { view.unmount(); }
+  });
+
+  test.each([false, true])("blocks stale-form follow-ups before model history or Project preflight (Project mention: %s)", async (referenced) => {
+    const store = useAgentStore.getState();
+    const approvalReviewerEditor = { sessionId: "form-session", revision: "unsaved-v1" };
+    const chat = store.createChat({ context: "workspaces/demo", workspaceName: mocks.workspace.name, approvalReviewerLookup: true, approvalReviewerEditor });
+    store.setDraft(chat.id, { text: "Explain the current reviewers." });
+    mocks.runAgentLoop.mockResolvedValue({ kind: "completed", success: true, text: "Visible role holders.", totalTokensUsed: 0 });
+    const view = renderIntoContainer(<AgentInput />);
+    try {
+      view.render();
+      await act(async () => {
+        view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click();
+        await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalledOnce());
+      });
+      const restart = 'The approval rule form changed or is unavailable. Click "Who can review?" again from the current form.';
+      mocks.getApprovalReviewerEditorSnapshot.mockRejectedValue(new Error(restart));
+      mocks.executeTool.mockResolvedValue({ kind: "tool_result", result: JSON.stringify({ error: restart }) });
+      await act(async () => {
+        store.setDraft(chat.id, {
+          text: referenced ? "@Billing Who can review?" : "Explain those reviewers again.",
+          ...(referenced ? { mentions: [{ range: { start: 0, end: 8 }, resource: { kind: "project" as const, name: "projects/billing", project: "projects/billing", label: "Billing" } }] } : {}),
+        });
+      });
+      await act(async () => {
+        view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click();
+        await vi.waitFor(() => expect(store.getChat(chat.id)?.status).not.toBe("running"));
+      });
+      expect(mocks.runAgentLoop).toHaveBeenCalledOnce();
+      expect(mocks.executeTool).not.toHaveBeenCalled();
+      const messages = store.getMessages(chat.id);
+      expect(messages.findLast((message) => message.role === "assistant")?.content).toBe("custom-approval.reviewers.preview-unavailable");
+      expect(messages.some((message) => message.content === "agent.project-reference-unavailable")).toBe(false);
+      expect(mocks.getApprovalReviewerEditorSnapshot).toHaveBeenCalledTimes(3);
+    } finally { view.unmount(); }
+  });
+
+  test.each(["completed", "awaiting_user"])("discards a stale %s preview when the registered form revision changes during the model request", async (outcomeKind) => {
+    mocks.approvalReviewerReadEnabled = true;
+    const actual = await vi.importActual<typeof import("../logic/approvalReviewerEditor")>("../logic/approvalReviewerEditor");
+    mocks.getApprovalReviewerEditorSnapshot.mockImplementation(actual.getApprovalReviewerEditorSnapshot);
+    const { registerApprovalRuleDraftEditor } = await import("../logic/approvalRuleDraftTarget");
+    const approvalReviewerEditor = { sessionId: "form-session", revision: "unsaved-v1" };
+    let revision = approvalReviewerEditor.revision;
+    const unregister = registerApprovalRuleDraftEditor({ workspaceName: mocks.workspace.name, userName: "users/me@example.com" }, {
+      getSnapshot: () => ({
+        ...approvalReviewerEditor,
+        revision,
+        mode: "create",
+        source: ApprovalRuleSource.REQUEST_ACCESS,
+        title: "Review access",
+        description: "",
+        condition: { type: ExprType.ConditionGroup, operator: "_&&_", args: [] },
+        conditionComplete: true,
+        roles: ["roles/projectOwner"],
+        noApprovalRequired: false,
+      }),
+      apply: vi.fn(),
+    });
+    const store = useAgentStore.getState();
+    const chat = store.createChat({ context: "workspaces/demo", workspaceName: mocks.workspace.name, approvalReviewerLookup: true, approvalReviewerEditor });
+    store.setDraft(chat.id, { text: "Explain the current reviewers." });
+    let finish!: () => void;
+    mocks.runAgentLoop.mockImplementation(async (_history, _tools, _executor, callbacks) => {
+      if (outcomeKind === "completed") callbacks.onText("These reviewers match the current form.");
+      return new Promise((resolve) => { finish = () => resolve(outcomeKind === "completed"
+        ? { kind: "completed", success: true, text: "These reviewers match the current form.", actions: [{ kind: "continue", prompt: "Explain more" }], totalTokensUsed: 0 }
+        : { kind: "awaiting_user", ask: { toolCallId: "preview-project", kind: "input", prompt: "Select @Project in your reply." }, totalTokensUsed: 0 }); });
+    });
+    const view = renderIntoContainer(<AgentInput />);
+    try {
+      view.render();
+      await act(async () => {
+        view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click();
+        await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalledOnce());
+      });
+      revision = "changed-during-model";
+      await act(async () => {
+        finish();
+        await vi.waitFor(() => expect(store.getChat(chat.id)?.status).not.toBe("running"));
+      });
+      const messages = store.getMessages(chat.id);
+      const reply = messages.findLast((message) => message.role === "assistant");
+      expect(store.getPendingAsk(chat.id)).toBeNull();
+      expect(reply?.content).toBe("custom-approval.reviewers.preview-unavailable");
+      expect(reply?.metadata?.actions).toBeUndefined();
+      expect(messages.some((message) => message.content === "These reviewers match the current form.")).toBe(false);
+    } finally { view.unmount(); unregister(); }
   });
 
   describe("SQL Editor submission", () => {

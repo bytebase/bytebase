@@ -217,6 +217,7 @@ export interface PersistedAgentState {
 
 interface CreateChatOptions {
   approvalReviewerLookup?: true;
+  approvalReviewerEditor?: AgentChat["approvalReviewerEditor"];
   page?: AgentChatSnapshot;
   context?: string;
   workspaceName?: string;
@@ -313,7 +314,16 @@ const createChatRecord = (options: CreateChatOptions = {}): AgentChat => {
     requiresAIConfiguration: false,
     interrupted: false,
     runId: null,
-    ...(options.approvalReviewerLookup ? { approvalReviewerLookup: true } : {}),
+    ...(options.approvalReviewerLookup || options.approvalReviewerEditor
+      ? { approvalReviewerLookup: true }
+      : {}),
+    ...(options.approvalReviewerEditor
+      ? {
+          approvalReviewerEditor: normalizeApprovalReviewerEditor(
+            options.approvalReviewerEditor
+          ),
+        }
+      : {}),
     ...(capability ? { capability } : {}),
   };
 };
@@ -333,6 +343,25 @@ const getChatTitleFromMessage = (content?: string) => {
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 };
+
+function normalizeApprovalReviewerEditor(
+  value: unknown
+): AgentChat["approvalReviewerEditor"] {
+  if (value === undefined) return undefined;
+  if (
+    isRecord(value) &&
+    typeof value.sessionId === "string" &&
+    value.sessionId.trim() &&
+    value.sessionId.length <= 200 &&
+    typeof value.revision === "string" &&
+    value.revision.trim() &&
+    value.revision.length <= 20_000
+  ) {
+    return { sessionId: value.sessionId, revision: value.revision };
+  }
+  // An invalid binding must not turn a form preview into a saved-rule lookup.
+  return { sessionId: "", revision: "" };
+}
 
 const hasInvalidSqlPage = (value: unknown): boolean =>
   isRecord(value) &&
@@ -818,6 +847,18 @@ const normalizePendingAsk = (
   const defaultResource = normalizeAgentResourceReference(
     pendingAsk.defaultResource
   );
+  const projectInput =
+    pendingAsk.inputResourceKind === "project" &&
+    (pendingAsk.kind === undefined || pendingAsk.kind === "input") &&
+    pendingAsk.options === undefined &&
+    pendingAsk.defaultValue === undefined &&
+    pendingAsk.defaultResource === undefined &&
+    pendingAsk.resourceProject === undefined &&
+    pendingAsk.apiPermission === undefined &&
+    (pendingAsk.resourceKind === undefined ||
+      pendingAsk.resourceKind === "none") &&
+    pendingAsk.confirmLabel === undefined &&
+    pendingAsk.cancelLabel === undefined;
   const hasBoundDefault =
     kind === "input" &&
     defaultResource?.kind === "database" &&
@@ -840,6 +881,7 @@ const normalizePendingAsk = (
     toolCallId: pendingAsk.toolCallId,
     prompt: pendingAsk.prompt,
     kind,
+    ...(projectInput ? { inputResourceKind: "project" as const } : {}),
     ...(resourceProject ? { resourceProject } : {}),
     ...(kind === "confirm" &&
     typeof apiPermission?.actionId === "string" &&
@@ -980,8 +1022,16 @@ const normalizeChat = (raw: unknown): AgentChat => {
       chat.runMode === "read-only" || chat.runMode === "default"
         ? chat.runMode
         : undefined,
-    ...(chat.approvalReviewerLookup !== undefined
+    ...(chat.approvalReviewerLookup !== undefined ||
+    chat.approvalReviewerEditor !== undefined
       ? { approvalReviewerLookup: true }
+      : {}),
+    ...(chat.approvalReviewerEditor !== undefined
+      ? {
+          approvalReviewerEditor: normalizeApprovalReviewerEditor(
+            chat.approvalReviewerEditor
+          ),
+        }
       : {}),
     ...(chat.capability !== undefined
       ? { capability: normalizeAgentDiagnosticCapability(chat.capability) }
@@ -2637,6 +2687,21 @@ const rebasePersistedChanges = (
     }
     if (current?.approvalReviewerLookup || incoming?.approvalReviewerLookup) {
       chat.approvalReviewerLookup = true;
+    }
+    if (current?.approvalReviewerEditor || incoming?.approvalReviewerEditor) {
+      chat.approvalReviewerLookup = true;
+      chat.approvalReviewerEditor =
+        current?.approvalReviewerEditor &&
+        incoming?.approvalReviewerEditor &&
+        !samePersistedValue(
+          current.approvalReviewerEditor,
+          incoming.approvalReviewerEditor
+        )
+          ? { sessionId: "", revision: "" }
+          : normalizeApprovalReviewerEditor(
+              current?.approvalReviewerEditor ??
+                incoming?.approvalReviewerEditor
+            );
     }
     if (current && incoming && previous) {
       for (const key of [

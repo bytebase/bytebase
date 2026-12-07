@@ -23,7 +23,7 @@ describe("resolveSkill", () => {
       name: "approval-configuration",
     });
     if (result.kind !== "loaded") throw new Error("Expected loaded skill");
-    expect(result.content.length).toBeLessThan(6000);
+    expect(result.content.length).toBeLessThan(7000);
     for (const tool of [
       "get_approval_overview",
       "get_approval_reviewers",

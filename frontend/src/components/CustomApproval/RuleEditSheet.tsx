@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { v4 as uuidv4 } from "uuid";
 import { ExprEditor } from "@/components/ExprEditor";
+import { usePermissionCheck } from "@/components/PermissionGuard";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormField, FormFieldGroup, FormTitle } from "@/components/ui/form";
@@ -18,8 +19,14 @@ import {
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useAgentDiagnosticHelpAvailable } from "@/modules/agent/components/AgentDiagnosticHelpButton";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
 import { registerApprovalRuleEditor } from "@/modules/agent/logic/approvalPageContext";
+import {
+  APPROVAL_REVIEWER_PERMISSIONS,
+  canStartApprovalReviewerHelp,
+  startApprovalReviewerHelp,
+} from "@/modules/agent/logic/approvalReviewerHelp";
 import {
   type ApprovalRuleDraft,
   assertApprovalRuleDraftContext,
@@ -137,6 +144,8 @@ export function RuleEditSheet({
   const helpChat = useRef<string | undefined>(undefined);
   const userName = useAppStore((state) => state.currentUser?.name);
   const workspaceName = useAppStore((state) => state.workspaceResourceName());
+  const [canReadReviewers] = usePermissionCheck(APPROVAL_REVIEWER_PERMISSIONS);
+  const agentAvailable = useAgentDiagnosticHelpAvailable();
   const canStartHelp = useAgentStore((state) =>
     Boolean(
       userName &&
@@ -390,6 +399,42 @@ export function RuleEditSheet({
       setSaveError(t("custom-approval.agent-draft.help-unavailable"));
   };
 
+  const handleReviewerPreview = () => {
+    const snapshot = getSnapshot();
+    if (
+      !snapshot ||
+      !userName ||
+      !workspaceName ||
+      snapshot.noApprovalRequired ||
+      !isApprovalFlowValid(snapshot.roles, false)
+    )
+      return;
+    const expected = cloneDeep(snapshot);
+    const context = { userName, workspaceName };
+    const isCurrent = () => {
+      const current = getSnapshot();
+      return Boolean(
+        current &&
+          current.sessionId === expected.sessionId &&
+          current.revision === expected.revision &&
+          current.mode === expected.mode &&
+          current.source === expected.source &&
+          currentProps.current.hasFeature &&
+          !savingRef.current &&
+          canStartApprovalReviewerHelp(context)
+      );
+    };
+    setSaveError(
+      startApprovalReviewerHelp(
+        context,
+        t("custom-approval.reviewers.help-prompt"),
+        { editor: expected, isCurrent }
+      )
+        ? undefined
+        : t("custom-approval.reviewers.help-unavailable")
+    );
+  };
+
   const handleSave = async () => {
     if (!hasFeature) {
       onShowFeatureModal();
@@ -614,6 +659,22 @@ export function RuleEditSheet({
                   roles={flow.roles}
                   editable={allowAdmin}
                   allowAdmin={allowAdmin}
+                  actions={
+                    hasFeature && canReadReviewers && agentAvailable ? (
+                      <AgentHelpButton
+                        appearance="outline"
+                        size="md"
+                        disabled={
+                          saving ||
+                          !isOwnerCurrent() ||
+                          !isApprovalFlowValid(flow.roles, false)
+                        }
+                        onClick={handleReviewerPreview}
+                      >
+                        {t("custom-approval.reviewers.ask-agent")}
+                      </AgentHelpButton>
+                    ) : undefined
+                  }
                   onRolesChange={(newRoles) =>
                     updateFields({ flow: { roles: newRoles } })
                   }
