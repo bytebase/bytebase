@@ -64,14 +64,18 @@ export function AgentTokenUsage({
   const chatTotal = chat?.hasUnreportedUsage
     ? partial(chat.totalTokensUsed)
     : format(chat?.totalTokensUsed ?? 0);
-  const compactChatTotal = new Intl.NumberFormat(
-    i18n?.resolvedLanguage ?? i18n?.language,
-    {
-      notation: "compact",
-      maximumFractionDigits: 1,
-      roundingMode: chat?.hasUnreportedUsage ? "floor" : "halfExpand",
-    }
-  ).format(chat?.totalTokensUsed ?? 0);
+  const locale = i18n?.resolvedLanguage ?? i18n?.language;
+  const compactFormatter = new Intl.NumberFormat(locale, {
+    notation: "compact",
+    maximumFractionDigits: 1,
+    roundingMode: chat?.hasUnreportedUsage ? "floor" : "halfExpand",
+  });
+  // Older Intl implementations ignore roundingMode, so partial totals need an exact fallback.
+  const compactChatTotal =
+    chat?.hasUnreportedUsage &&
+    compactFormatter.resolvedOptions().roundingMode !== "floor"
+      ? new Intl.NumberFormat(locale).format(chat.totalTokensUsed)
+      : compactFormatter.format(chat?.totalTokensUsed ?? 0);
   const chatTotalLabel = t("agent.chat-total-tokens", { count: chatTotal });
   const callName = (call: AgentModelCallUsage) =>
     call.purpose === "follow-up"

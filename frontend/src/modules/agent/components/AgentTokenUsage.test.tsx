@@ -38,9 +38,26 @@ let root: Root | undefined;
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
+  vi.restoreAllMocks();
   translationLocale.resolvedLanguage = "en-US";
   document.body.innerHTML = "";
 });
+
+function mockLegacyNumberFormat() {
+  const NativeNumberFormat = Intl.NumberFormat;
+  vi.spyOn(Intl, "NumberFormat").mockImplementation(function (locales, options) {
+    const legacyOptions = { ...options };
+    Reflect.deleteProperty(legacyOptions, "roundingMode");
+    const numberFormat = new NativeNumberFormat(locales, legacyOptions);
+    const resolvedOptions = numberFormat.resolvedOptions.bind(numberFormat);
+    numberFormat.resolvedOptions = () => {
+      const resolved = resolvedOptions();
+      Reflect.deleteProperty(resolved, "roundingMode");
+      return resolved;
+    };
+    return numberFormat;
+  });
+}
 
 async function renderUsage(value: AgentChat | null, pendingAttemptId?: string, showEmpty?: boolean) {
   const container = document.createElement("div");
@@ -124,6 +141,29 @@ describe("AgentTokenUsage", () => {
     expect(trigger.textContent).toBe(">=12.4K");
     expect(trigger).toHaveAttribute("aria-label", "Chat tokens: At least 12,490");
     expect(panel.textContent).toContain("Chat totalAt least 12,490");
+  });
+
+  test.each([
+    ["en-US", 12490, ">=12,490"],
+    ["en-US", 999999, ">=999,999"],
+    ["zh-CN", 99990, ">=99,990"],
+    ["de-DE", 12490, ">=12.490"],
+  ] as const)("keeps partial usage exact without rounding support in %s for %i tokens", async (locale, totalTokensUsed, expected) => {
+    mockLegacyNumberFormat();
+    translationLocale.resolvedLanguage = locale;
+    const { trigger, panel } = await renderUsage({ ...chat, totalTokensUsed, hasUnreportedUsage: true });
+    expect(trigger.textContent).toBe(expected);
+    const exactTotal = new Intl.NumberFormat().format(totalTokensUsed);
+    expect(trigger).toHaveAttribute("aria-label", `Chat tokens: At least ${exactTotal}`);
+    expect(trigger).toHaveAttribute("title", `Chat tokens: At least ${exactTotal}`);
+    expect(panel.textContent).toContain(`Chat totalAt least ${exactTotal}`);
+  });
+
+  test("keeps complete usage compact without rounding support", async () => {
+    mockLegacyNumberFormat();
+    const { trigger } = await renderUsage({ ...chat, totalTokensUsed: 12490 });
+    expect(trigger.textContent).toBe("12.5K");
+    expect(trigger).toHaveAttribute("aria-label", "Chat tokens: 12,490");
   });
 
   test("shows partial reported totals and distinguishes unknown metrics from zero", async () => {

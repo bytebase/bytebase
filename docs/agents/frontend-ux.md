@@ -220,6 +220,8 @@ hierarchy below.
 - Show localized compact token usage in the footer. Keep the unabridged count
   in the accessible name, title, and usage popover. Preserve the partial-usage
   lower-bound indicator; compact rounding MUST NOT overstate that lower bound.
+  Feature-detect downward-rounding support rather than assuming an option is
+  honored. When it is unavailable, show the localized exact count instead.
 - Send and Queue retain primary emphasis. Stop is neutral outline when paired
   with Queue and destructive solid when shown alone. Shared geometry does not
   mean flattening primary, secondary, and destructive semantics.
