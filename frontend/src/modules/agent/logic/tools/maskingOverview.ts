@@ -88,6 +88,10 @@ function summarizeAlgorithm(algorithm?: Algorithm) {
         kind: "md5-mask",
         saltConfigured: Boolean(algorithm.mask.value.salt),
       };
+    case "sha256Mask":
+      return {
+        kind: "sha256-mask",
+      };
     case "innerOuterMask":
       return {
         kind: "inner-outer-mask",
@@ -153,6 +157,9 @@ function summarizeMaskingPolicy(policy: Awaited<ReturnType<typeof getPolicy>>) {
     enforced: policy.enforce,
     inheritsFromParent: policy.inheritFromParent,
     rules: rules.slice(0, MAX_POLICY_ITEMS).map((rule) => ({
+      ...(rule.algorithm?.mask?.case
+        ? { algorithm: summarizeAlgorithm(rule.algorithm) }
+        : {}),
       semanticType: boundedText(rule.semanticType),
       condition: boundedText(rule.condition?.expression ?? ""),
     })),

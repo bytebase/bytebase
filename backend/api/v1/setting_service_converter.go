@@ -725,31 +725,55 @@ func convertAlgorithm(v1Algo *v1pb.Algorithm) *storepb.Algorithm {
 	storeAlgo := &storepb.Algorithm{}
 	switch mask := v1Algo.Mask.(type) {
 	case *v1pb.Algorithm_FullMask_:
-		storeAlgo.Mask = &storepb.Algorithm_FullMask_{
-			FullMask: &storepb.Algorithm_FullMask{
-				Substitution: mask.FullMask.Substitution,
-			},
+		if mask.FullMask != nil {
+			storeAlgo.Mask = &storepb.Algorithm_FullMask_{
+				FullMask: &storepb.Algorithm_FullMask{
+					Substitution: mask.FullMask.Substitution,
+				},
+			}
+		} else {
+			storeAlgo.Mask = &storepb.Algorithm_FullMask_{}
 		}
 	case *v1pb.Algorithm_Md5Mask:
-		storeAlgo.Mask = &storepb.Algorithm_Md5Mask{
-			Md5Mask: &storepb.Algorithm_MD5Mask{
-				Salt: mask.Md5Mask.Salt,
-			},
+		if mask.Md5Mask != nil {
+			storeAlgo.Mask = &storepb.Algorithm_Md5Mask{
+				Md5Mask: &storepb.Algorithm_MD5Mask{
+					Salt: mask.Md5Mask.Salt,
+				},
+			}
+		} else {
+			storeAlgo.Mask = &storepb.Algorithm_Md5Mask{}
 		}
 	case *v1pb.Algorithm_RangeMask_:
-		storeAlgo.Mask = &storepb.Algorithm_RangeMask_{
-			RangeMask: &storepb.Algorithm_RangeMask{
-				Slices: convertAlgorithmRangeMaskSlices(mask.RangeMask.Slices),
-			},
+		if mask.RangeMask != nil {
+			storeAlgo.Mask = &storepb.Algorithm_RangeMask_{
+				RangeMask: &storepb.Algorithm_RangeMask{
+					Slices: convertAlgorithmRangeMaskSlices(mask.RangeMask.Slices),
+				},
+			}
+		} else {
+			storeAlgo.Mask = &storepb.Algorithm_RangeMask_{}
 		}
 	case *v1pb.Algorithm_InnerOuterMask_:
-		storeAlgo.Mask = &storepb.Algorithm_InnerOuterMask_{
-			InnerOuterMask: &storepb.Algorithm_InnerOuterMask{
-				PrefixLen:    mask.InnerOuterMask.PrefixLen,
-				SuffixLen:    mask.InnerOuterMask.SuffixLen,
-				Type:         storepb.Algorithm_InnerOuterMask_MaskType(mask.InnerOuterMask.Type),
-				Substitution: mask.InnerOuterMask.Substitution,
-			},
+		if mask.InnerOuterMask != nil {
+			storeAlgo.Mask = &storepb.Algorithm_InnerOuterMask_{
+				InnerOuterMask: &storepb.Algorithm_InnerOuterMask{
+					PrefixLen:    mask.InnerOuterMask.PrefixLen,
+					SuffixLen:    mask.InnerOuterMask.SuffixLen,
+					Type:         storepb.Algorithm_InnerOuterMask_MaskType(mask.InnerOuterMask.Type),
+					Substitution: mask.InnerOuterMask.Substitution,
+				},
+			}
+		} else {
+			storeAlgo.Mask = &storepb.Algorithm_InnerOuterMask_{}
+		}
+	case *v1pb.Algorithm_Sha256Mask:
+		if mask.Sha256Mask != nil {
+			storeAlgo.Mask = &storepb.Algorithm_Sha256Mask{
+				Sha256Mask: &storepb.Algorithm_SHA256Mask{},
+			}
+		} else {
+			storeAlgo.Mask = &storepb.Algorithm_Sha256Mask{}
 		}
 	default:
 	}
@@ -790,6 +814,10 @@ func convertToAlgorithm(storeAlgo *storepb.Algorithm) *v1pb.Algorithm {
 				Substitution: mask.InnerOuterMask.Substitution,
 			},
 		}
+	case *storepb.Algorithm_Sha256Mask:
+		v1Algo.Mask = &v1pb.Algorithm_Sha256Mask{
+			Sha256Mask: &v1pb.Algorithm_SHA256Mask{},
+		}
 	default:
 	}
 	return v1Algo
@@ -798,6 +826,10 @@ func convertToAlgorithm(storeAlgo *storepb.Algorithm) *v1pb.Algorithm {
 func convertAlgorithmRangeMaskSlices(v1Slices []*v1pb.Algorithm_RangeMask_Slice) []*storepb.Algorithm_RangeMask_Slice {
 	var storeSlices []*storepb.Algorithm_RangeMask_Slice
 	for _, v1Slice := range v1Slices {
+		if v1Slice == nil {
+			storeSlices = append(storeSlices, nil)
+			continue
+		}
 		storeSlice := &storepb.Algorithm_RangeMask_Slice{
 			Start:        v1Slice.Start,
 			End:          v1Slice.End,

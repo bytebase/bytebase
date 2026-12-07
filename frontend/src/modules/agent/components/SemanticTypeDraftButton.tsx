@@ -70,7 +70,7 @@ export function SemanticTypeDraftButton({
       : undefined;
   const draft = context && getSemanticTypeDraft(draftId, context);
   const summary = draft && getSafeSemanticTypeDraftSummary(draft);
-  const algorithmLabel = summary
+  const algorithmLabel = summary?.algorithm
     ? summary.algorithm.kind === "inner-outer-mask"
       ? t(
           `settings.sensitive-data.algorithms.inner-outer-mask.${summary.algorithm.type}-mask`
@@ -151,14 +151,16 @@ export function SemanticTypeDraftButton({
               <dd className="min-w-0 wrap-anywhere">{summary.description}</dd>
             </div>
           )}
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <dt className="text-control-light">
-              {t(
-                "settings.sensitive-data.semantic-types.table.masking-algorithm"
-              )}
-            </dt>
-            <dd className="min-w-0 wrap-anywhere">{algorithmLabel}</dd>
-          </div>
+          {algorithmLabel && (
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <dt className="text-control-light">
+                {t(
+                  "settings.sensitive-data.semantic-types.table.masking-algorithm"
+                )}
+              </dt>
+              <dd className="min-w-0 wrap-anywhere">{algorithmLabel}</dd>
+            </div>
+          )}
         </dl>
       )}
       <p className="text-xs text-control-light">

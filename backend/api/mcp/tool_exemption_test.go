@@ -1239,3 +1239,13 @@ func TestGrantMaskingExemptionAdvisesFewerColumnsWhenEachGetsAForm(t *testing.T)
 	require.Positive(t, sent, "and one whose columns fit no form")
 	require.Positive(t, forTheReason, "and one whose columns each get a form only with a shorter reason")
 }
+
+func TestRevokeMaskingExemptionHandlesSemanticTypeCondition(t *testing.T) {
+	scope, expiry := revokeScope(RevokeMaskingExemptionInput{
+		Project:   "projects/hr",
+		Member:    "user:bob@example.com",
+		Condition: `request.time < timestamp("2026-10-27T00:00:00.000Z") && resource.semantic_type == "bb.email"`,
+	})
+	require.Equal(t, `Project "hr": `+"`"+`resource.semantic_type == "bb.email"`+"`", scope)
+	require.Equal(t, "2026-10-27T00:00:00.000Z", expiry)
+}

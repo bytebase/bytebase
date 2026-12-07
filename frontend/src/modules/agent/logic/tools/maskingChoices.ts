@@ -1,7 +1,10 @@
 import i18n from "@/lib/i18n";
 import { useAppStore } from "@/stores/app";
 import { State } from "@/types/proto-es/v1/common_pb";
-import { getSemanticTypeListWithBuiltins } from "@/types/semanticTypes";
+import {
+  filterSelectableSemanticTypes,
+  getSemanticTypeListWithBuiltins,
+} from "@/types/semanticTypes";
 import { readSemanticTypeSetting } from "../semanticTypeSetting";
 import type { AgentAskUserOption } from "../types";
 import { getMaskingSetup } from "./maskingSetup";
@@ -185,8 +188,8 @@ export async function getMaskingSemanticTypeChoices(
   check();
   if (setting.value?.value.case !== "semanticType")
     throw new Error("The semantic types setting is unavailable.");
-  const types = getSemanticTypeListWithBuiltins(
-    setting.value.value.value.types
+  const types = filterSelectableSemanticTypes(
+    getSemanticTypeListWithBuiltins(setting.value.value.value.types)
   );
   const seen = new Set<string>();
   const choices: AgentAskUserOption[] = types.map((type) => {

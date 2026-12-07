@@ -1,7 +1,10 @@
 package masker
 
 import (
+	"bytes"
 	"crypto/md5"
+	"crypto/rand"
+	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -28,16 +31,31 @@ type MaskData struct {
 // Masker is the interface that masks the data.
 type Masker interface {
 	Mask(data *MaskData) *v1pb.RowValue
+	Equal(other Masker) bool
 }
 
-// MasksValues reports whether m can change a value. A NoneMasker and a range
-// masker with no slice return every value unchanged. An inner or outer mask
-// replaces NULL and boolean values whatever its margins.
+// NewQuerySalt generates a cryptographically random 32-byte salt for one query execution.
+func NewQuerySalt() ([]byte, error) {
+	salt := make([]byte, 32)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, errors.Wrap(err, "failed to generate query masking salt")
+	}
+	return salt, nil
+}
+
+// MasksValues reports whether m can change a value. A nil masker, NoneMasker,
+// a range masker with no slice, and an outer masker with zero prefix and suffix
+// lengths return every value unchanged.
 func MasksValues(m Masker) bool {
+	if m == nil {
+		return false
+	}
 	switch m := m.(type) {
 	case *NoneMasker:
 		return false
 	case *RangeMasker:
+		return m.enableMask()
+	case *InnerOuterMasker:
 		return m.enableMask()
 	default:
 		return true
@@ -64,6 +82,12 @@ func (*NoneMasker) Mask(data *MaskData) *v1pb.RowValue {
 	return noneMask(data)
 }
 
+// Equal implements Masker.Equal.
+func (*NoneMasker) Equal(other Masker) bool {
+	_, ok := other.(*NoneMasker)
+	return ok
+}
+
 func noneMask(data *MaskData) *v1pb.RowValue {
 	return data.Data
 }
@@ -73,8 +97,11 @@ type FullMasker struct {
 	substitution string
 }
 
-// NewFullMasker returns a new FullMasker.
+// NewFullMasker returns a new FullMasker. An empty substitution defaults to DefaultFullMaskSubstitution.
 func NewFullMasker(substitution string) *FullMasker {
+	if substitution == "" {
+		substitution = DefaultFullMaskSubstitution
+	}
 	return &FullMasker{
 		substitution: substitution,
 	}
@@ -95,11 +122,32 @@ func NewDefaultFullMasker() *FullMasker {
 
 // Mask implements Masker.Mask.
 func (m *FullMasker) Mask(*MaskData) *v1pb.RowValue {
+	sub := m.substitution
+	if sub == "" {
+		sub = DefaultFullMaskSubstitution
+	}
 	return &v1pb.RowValue{
 		Kind: &v1pb.RowValue_StringValue{
-			StringValue: m.substitution,
+			StringValue: sub,
 		},
 	}
+}
+
+// Equal implements Masker.Equal.
+func (m *FullMasker) Equal(other Masker) bool {
+	o, ok := other.(*FullMasker)
+	if !ok {
+		return false
+	}
+	subA := m.substitution
+	if subA == "" {
+		subA = DefaultFullMaskSubstitution
+	}
+	subB := o.substitution
+	if subB == "" {
+		subB = DefaultFullMaskSubstitution
+	}
+	return subA == subB
 }
 
 type MaskRangeSlice struct {
@@ -122,6 +170,24 @@ func NewRangeMasker(maskRangeSlice []*MaskRangeSlice) *RangeMasker {
 	return &RangeMasker{
 		MaskRangeSlice: maskRangeSlice,
 	}
+}
+
+// Equal implements Masker.Equal.
+func (m *RangeMasker) Equal(other Masker) bool {
+	o, ok := other.(*RangeMasker)
+	if !ok || len(m.MaskRangeSlice) != len(o.MaskRangeSlice) {
+		return false
+	}
+	for i := range m.MaskRangeSlice {
+		a, b := m.MaskRangeSlice[i], o.MaskRangeSlice[i]
+		if (a == nil) != (b == nil) {
+			return false
+		}
+		if a != nil && *a != *b {
+			return false
+		}
+	}
+	return true
 }
 
 func (m *RangeMasker) enableMask() bool {
@@ -357,6 +423,12 @@ func NewDefaultRangeMasker() *DefaultRangeMasker {
 	return &DefaultRangeMasker{}
 }
 
+// Equal implements Masker.Equal.
+func (*DefaultRangeMasker) Equal(other Masker) bool {
+	_, ok := other.(*DefaultRangeMasker)
+	return ok
+}
+
 // Mask implements Masker.Mask.
 func (*DefaultRangeMasker) Mask(data *MaskData) *v1pb.RowValue {
 	paddingAsterisk := func(t string) string {
@@ -463,6 +535,15 @@ func NewMD5Masker(salt string) *MD5Masker {
 	}
 }
 
+// Equal implements Masker.Equal.
+func (m *MD5Masker) Equal(other Masker) bool {
+	o, ok := other.(*MD5Masker)
+	if !ok {
+		return false
+	}
+	return m.salt == o.salt
+}
+
 // Mask implements Masker.Mask.
 func (m *MD5Masker) Mask(data *MaskData) *v1pb.RowValue {
 	f := func(s string) string {
@@ -537,74 +618,192 @@ func (m *MD5Masker) Mask(data *MaskData) *v1pb.RowValue {
 	}
 }
 
+// SHA256Masker masks values with their lowercase hex-encoded SHA-256 digest
+// using a per-query random salt.
+type SHA256Masker struct {
+	salt []byte
+}
+
+// NewSHA256Masker returns a new SHA256Masker using a copy of salt.
+func NewSHA256Masker(salt []byte) *SHA256Masker {
+	copied := make([]byte, len(salt))
+	copy(copied, salt)
+	return &SHA256Masker{
+		salt: copied,
+	}
+}
+
+// Equal implements Masker.Equal.
+func (m *SHA256Masker) Equal(other Masker) bool {
+	o, ok := other.(*SHA256Masker)
+	if !ok {
+		return false
+	}
+	return bytes.Equal(m.salt, o.salt)
+}
+
+// Mask implements Masker.Mask.
+func (m *SHA256Masker) Mask(data *MaskData) *v1pb.RowValue {
+	f := func(s string) string {
+		h := sha256.New()
+		_, _ = h.Write(m.salt)
+		_, _ = h.Write([]byte(s))
+		return fmt.Sprintf("%x", h.Sum(nil))
+	}
+
+	var stringValue string
+	switch kind := data.Data.Kind.(type) {
+	case *v1pb.RowValue_NullValue:
+		if kind.NullValue == structpb.NullValue_NULL_VALUE {
+			return &v1pb.RowValue{
+				Kind: &v1pb.RowValue_StringValue{
+					StringValue: DefaultFullMaskSubstitution,
+				},
+			}
+		}
+	case *v1pb.RowValue_BoolValue:
+		return &v1pb.RowValue{
+			Kind: &v1pb.RowValue_StringValue{
+				StringValue: DefaultFullMaskSubstitution,
+			},
+		}
+	case *v1pb.RowValue_BytesValue:
+		stringValue = f(string(kind.BytesValue))
+	case *v1pb.RowValue_DoubleValue:
+		stringValue = f(strconv.FormatFloat(kind.DoubleValue, 'f', -1, 64))
+	case *v1pb.RowValue_FloatValue:
+		stringValue = f(strconv.FormatFloat(float64(kind.FloatValue), 'f', -1, 64))
+	case *v1pb.RowValue_Int32Value:
+		stringValue = f(strconv.FormatInt(int64(kind.Int32Value), 10))
+	case *v1pb.RowValue_Int64Value:
+		stringValue = f(strconv.FormatInt(kind.Int64Value, 10))
+	case *v1pb.RowValue_StringValue:
+		stringValue = f(kind.StringValue)
+	case *v1pb.RowValue_Uint32Value:
+		stringValue = f(strconv.FormatUint(uint64(kind.Uint32Value), 10))
+	case *v1pb.RowValue_Uint64Value:
+		stringValue = f(strconv.FormatUint(kind.Uint64Value, 10))
+	case *v1pb.RowValue_ValueValue:
+		return &v1pb.RowValue{
+			Kind: &v1pb.RowValue_ValueValue{
+				ValueValue: maskProtoValue(m, kind.ValueValue),
+			},
+		}
+	case *v1pb.RowValue_TimestampValue:
+		s := kind.TimestampValue.GoogleTimestamp.AsTime().Format("2006-01-02 15:04:05.000000")
+		return &v1pb.RowValue{
+			Kind: &v1pb.RowValue_StringValue{
+				StringValue: f(s),
+			},
+		}
+	case *v1pb.RowValue_TimestampTzValue:
+		t := kind.TimestampTzValue.GoogleTimestamp.AsTime()
+		z := time.FixedZone(kind.TimestampTzValue.GetZone(), int(kind.TimestampTzValue.GetOffset()))
+		s := t.In(z).Format(time.RFC3339Nano)
+		return &v1pb.RowValue{
+			Kind: &v1pb.RowValue_StringValue{
+				StringValue: f(s),
+			},
+		}
+	default:
+	}
+
+	return &v1pb.RowValue{
+		Kind: &v1pb.RowValue_StringValue{
+			StringValue: stringValue,
+		},
+	}
+}
+
+func rowValueToProtoValue(res *v1pb.RowValue) *structpb.Value {
+	if res == nil {
+		return nil
+	}
+	switch k := res.Kind.(type) {
+	case *v1pb.RowValue_NullValue:
+		return &structpb.Value{
+			Kind: &structpb.Value_NullValue{
+				NullValue: k.NullValue,
+			},
+		}
+	case *v1pb.RowValue_DoubleValue:
+		return structpb.NewNumberValue(k.DoubleValue)
+	case *v1pb.RowValue_FloatValue:
+		return structpb.NewNumberValue(float64(k.FloatValue))
+	case *v1pb.RowValue_Int32Value:
+		return structpb.NewNumberValue(float64(k.Int32Value))
+	case *v1pb.RowValue_Int64Value:
+		return structpb.NewNumberValue(float64(k.Int64Value))
+	case *v1pb.RowValue_Uint32Value:
+		return structpb.NewNumberValue(float64(k.Uint32Value))
+	case *v1pb.RowValue_Uint64Value:
+		return structpb.NewNumberValue(float64(k.Uint64Value))
+	case *v1pb.RowValue_StringValue:
+		return structpb.NewStringValue(k.StringValue)
+	case *v1pb.RowValue_BoolValue:
+		return structpb.NewBoolValue(k.BoolValue)
+	case *v1pb.RowValue_ValueValue:
+		return k.ValueValue
+	default:
+		return nil
+	}
+}
+
 func maskProtoValue(m Masker, value *structpb.Value) *structpb.Value {
+	if value == nil {
+		return nil
+	}
 	switch kindValue := value.Kind.(type) {
 	case *structpb.Value_NullValue:
-		nullValue := m.Mask(&MaskData{
+		return rowValueToProtoValue(m.Mask(&MaskData{
 			Data: &v1pb.RowValue{
 				Kind: &v1pb.RowValue_NullValue{
 					NullValue: kindValue.NullValue,
 				},
 			},
-		}).GetNullValue()
-		return &structpb.Value{
-			Kind: &structpb.Value_NullValue{
-				NullValue: nullValue,
-			},
-		}
+		}))
 	case *structpb.Value_NumberValue:
-		numberValue := m.Mask(&MaskData{
+		return rowValueToProtoValue(m.Mask(&MaskData{
 			Data: &v1pb.RowValue{
 				Kind: &v1pb.RowValue_DoubleValue{
 					DoubleValue: kindValue.NumberValue,
 				},
 			},
-		}).GetDoubleValue()
-		return &structpb.Value{
-			Kind: &structpb.Value_NumberValue{
-				NumberValue: numberValue,
-			},
-		}
+		}))
 	case *structpb.Value_StringValue:
-		stringValue := m.Mask(&MaskData{
+		return rowValueToProtoValue(m.Mask(&MaskData{
 			Data: &v1pb.RowValue{
 				Kind: &v1pb.RowValue_StringValue{
 					StringValue: kindValue.StringValue,
 				},
 			},
-		}).GetStringValue()
-		return &structpb.Value{
-			Kind: &structpb.Value_StringValue{
-				StringValue: stringValue,
-			},
-		}
+		}))
 	case *structpb.Value_BoolValue:
-		boolValue := m.Mask(&MaskData{
+		return rowValueToProtoValue(m.Mask(&MaskData{
 			Data: &v1pb.RowValue{
 				Kind: &v1pb.RowValue_BoolValue{
 					BoolValue: kindValue.BoolValue,
 				},
 			},
-		}).GetBoolValue()
-		return &structpb.Value{
-			Kind: &structpb.Value_BoolValue{
-				BoolValue: boolValue,
-			},
-		}
+		}))
 	case *structpb.Value_StructValue:
 		v := proto.CloneOf(value)
 		//nolint
 		f := v.Kind.(*structpb.Value_StructValue)
-		for field, value := range f.StructValue.Fields {
-			f.StructValue.Fields[field] = maskProtoValue(m, value)
+		if f.StructValue != nil {
+			for field, value := range f.StructValue.Fields {
+				f.StructValue.Fields[field] = maskProtoValue(m, value)
+			}
 		}
 		return v
 	case *structpb.Value_ListValue:
 		v := proto.CloneOf(value)
 		//nolint
 		l := v.Kind.(*structpb.Value_ListValue)
-		for i, value := range l.ListValue.Values {
-			l.ListValue.Values[i] = maskProtoValue(m, value)
+		if l.ListValue != nil {
+			for i, value := range l.ListValue.Values {
+				l.ListValue.Values[i] = maskProtoValue(m, value)
+			}
 		}
 		return v
 	}
@@ -620,6 +819,10 @@ func NewInnerOuterMasker(storeMaskerType storepb.Algorithm_InnerOuterMask_MaskTy
 		maskerType = InnerOuterMaskerTypeOuter
 	default:
 		return nil, errors.Errorf("invalid masker type %s", storeMaskerType)
+	}
+
+	if substitution == "" {
+		substitution = "*"
 	}
 
 	return &InnerOuterMasker{
@@ -644,8 +847,15 @@ type InnerOuterMasker struct {
 	substitution string
 }
 
+func (m *InnerOuterMasker) enableMask() bool {
+	return m.maskerType != InnerOuterMaskerTypeOuter || m.prefixLen != 0 || m.suffixLen != 0
+}
+
 // Mask implements Masker.
 func (m *InnerOuterMasker) Mask(data *MaskData) *v1pb.RowValue {
+	if !m.enableMask() {
+		return noneMask(data)
+	}
 	unmaskedData := ""
 	isDataNullOrBool := false
 	switch kind := data.Data.Kind.(type) {
@@ -686,38 +896,36 @@ func (m *InnerOuterMasker) Mask(data *MaskData) *v1pb.RowValue {
 	default:
 	}
 	if isDataNullOrBool {
+		sub := strings.Repeat(m.substitution, 6)
+		if sub == "" {
+			sub = DefaultFullMaskSubstitution
+		}
 		return &v1pb.RowValue{
 			Kind: &v1pb.RowValue_StringValue{
-				StringValue: strings.Repeat(m.substitution, 6),
+				StringValue: sub,
 			},
 		}
 	}
 
-	maskedData := ""
-	// Do nothing if the sum of the margin excced the length of the data.
-	// Reference: https://dev.mysql.com/doc/refman/5.7/en/data-masking-functions.html#function_mask-inner.
-	if !m.isMarginSumWithinRange(len([]rune(unmaskedData))) {
+	runes := []rune(unmaskedData)
+	// Fall back to full mask whenever margins are negative, cover the entire value,
+	// or the mask type is unknown, so plaintext is never leaked.
+	if m.isMarginNegative() || int64(m.prefixLen)+int64(m.suffixLen) >= int64(len(runes)) {
 		return &v1pb.RowValue{
 			Kind: &v1pb.RowValue_StringValue{
-				StringValue: unmaskedData,
+				StringValue: DefaultFullMaskSubstitution,
 			},
 		}
 	}
-	// Return null value if either margin is negetive.
-	if m.isMarginNegetive() {
-		return &v1pb.RowValue{
-			Kind: &v1pb.RowValue_NullValue{},
-		}
-	}
 
+	var maskedData string
 	switch m.maskerType {
 	case InnerOuterMaskerTypeInner:
-		maskedData = m.maskInner([]rune(unmaskedData))
+		maskedData = m.maskInner(runes)
 	case InnerOuterMaskerTypeOuter:
-		maskedData = m.maskOuter([]rune(unmaskedData))
+		maskedData = m.maskOuter(runes)
 	default:
-		// For undefined or unknown masker types, return the original data unmasked
-		maskedData = unmaskedData
+		maskedData = DefaultFullMaskSubstitution
 	}
 
 	return &v1pb.RowValue{
@@ -727,14 +935,20 @@ func (m *InnerOuterMasker) Mask(data *MaskData) *v1pb.RowValue {
 	}
 }
 
-// Return true if either margin is negetive.
-func (m *InnerOuterMasker) isMarginSumWithinRange(lenRange int) bool {
-	return m.prefixLen+m.suffixLen <= int32(lenRange)
+// Equal implements Masker.Equal.
+func (m *InnerOuterMasker) Equal(other Masker) bool {
+	o, ok := other.(*InnerOuterMasker)
+	if !ok {
+		return false
+	}
+	return m.prefixLen == o.prefixLen &&
+		m.suffixLen == o.suffixLen &&
+		m.maskerType == o.maskerType &&
+		m.substitution == o.substitution
 }
 
-// Return true if either margin is negetive.
-func (m *InnerOuterMasker) isMarginNegetive() bool {
-	return int(m.prefixLen) < 0 || int(m.suffixLen) < 0
+func (m *InnerOuterMasker) isMarginNegative() bool {
+	return m.prefixLen < 0 || m.suffixLen < 0
 }
 
 func (m *InnerOuterMasker) maskInner(data []rune) string {

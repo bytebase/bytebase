@@ -21,6 +21,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/component/masker"
 
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -320,18 +321,38 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		storeSettingValue = payload
 	case storepb.SettingName_SEMANTIC_TYPES:
 		storeSemanticTypeSetting := convertSemanticTypeSetting(request.Msg.Setting.Value.GetSemanticType())
+		if storeSemanticTypeSetting == nil {
+			storeSemanticTypeSetting = &storepb.SemanticTypeSetting{}
+		}
+		existingAlgorithms := make(map[string]*storepb.Algorithm)
+		if existedSetting != nil {
+			if existing, ok := existedSetting.Value.(*storepb.SemanticTypeSetting); ok {
+				for _, tp := range existing.GetTypes() {
+					existingAlgorithms[tp.GetId()] = tp.GetAlgorithm()
+				}
+			}
+		}
 		idMap := make(map[string]bool)
 		for _, tp := range storeSemanticTypeSetting.Types {
 			if tp.Title == "" {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("category title cannot be empty: %s", tp.Id))
 			}
+			if masker.IsBuiltinSemanticTypeID(tp.Id) {
+				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("semantic type id %q is reserved for built-in semantic types", tp.Id))
+			}
 			if idMap[tp.Id] {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("duplicate semantic type id: %s", tp.Id))
 			}
-			m, ok := tp.GetAlgorithm().GetMask().(*storepb.Algorithm_InnerOuterMask_)
-			if ok && m.InnerOuterMask != nil {
-				if m.InnerOuterMask.Type == storepb.Algorithm_InnerOuterMask_MASK_TYPE_UNSPECIFIED {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("inner outer mask type has to be specified"))
+			if tp.Algorithm != nil && tp.Algorithm.GetMask() == nil {
+				tp.Algorithm = nil
+			}
+			if tp.GetAlgorithm() != nil {
+				// Skip strict validation when an existing stored algorithm is unchanged so
+				// pre-v1.1 types do not block unrelated edits or Terraform round-trips.
+				if prevAlg, existed := existingAlgorithms[tp.Id]; !existed || !proto.Equal(prevAlg, tp.Algorithm) {
+					if err := validateStoreAlgorithm(tp.GetAlgorithm()); err != nil {
+						return nil, connect.NewError(connect.CodeInvalidArgument, err)
+					}
 				}
 			}
 			idMap[tp.Id] = true

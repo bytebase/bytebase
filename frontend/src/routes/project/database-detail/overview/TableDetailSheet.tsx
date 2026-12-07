@@ -734,6 +734,7 @@ function EditableSemanticTypeCell({
         )}
         {!readonly && hasSensitiveDataFeature && !instanceMissingLicense && (
           <SemanticTypePicker
+            currentValue={semanticTypeId}
             testId={`${testIdPrefix}-edit`}
             onSelect={(nextSemanticTypeId) => {
               void onApply(nextSemanticTypeId);

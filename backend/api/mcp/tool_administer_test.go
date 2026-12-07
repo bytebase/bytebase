@@ -2509,7 +2509,7 @@ func TestRuleFormsKeepWithinTheClientsCut(t *testing.T) {
 				added := changeRule(text(most), fmt.Sprintf(`resource.project_id == "new%d%s"`, random.IntN(1<<30), text(most/10)), "roles/projectOwner")
 				added.Template.Description = text(most)
 				requested = append(requested, added)
-				requestedMasks = append(requestedMasks, maskingRule(fmt.Sprintf("n%d", random.IntN(1<<30)), text(most), fmt.Sprintf(`resource.column_name == "new%d%s"`, random.IntN(1<<30), text(most/10)), "marked"))
+				requestedMasks = append(requestedMasks, algMaskingRule(fmt.Sprintf("n%d", random.IntN(1<<30)), text(most), fmt.Sprintf(`resource.column_name == "new%d%s"`, random.IntN(1<<30), text(most/10)), fullMaskAlg("")))
 			default:
 				renamed := proto.CloneOf(requested[at])
 				renamed.Template.Title, renamed.Template.Description = text(3000), text(300)

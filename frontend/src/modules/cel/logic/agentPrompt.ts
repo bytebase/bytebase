@@ -67,6 +67,8 @@ export function buildSelectorCapabilities(
           return isStringFactor(factor)
             ? [`!(${factor}.contains(${literal}))`]
             : [];
+        case "@is_set":
+          return isStringFactor(factor) ? [`${factor} != ""`] : [];
         default:
           return [];
       }

@@ -1,3 +1,4 @@
+import type { Algorithm } from "@/types/proto-es/v1/setting_service_pb";
 import { DraftHandoffBlockedError } from "./draftHandoffError";
 import type {
   MaskingRuleDraft,
@@ -11,7 +12,8 @@ export interface MaskingRuleEditorSnapshot {
   title: string;
   condition: string;
   conditionStatus?: "valid" | "incomplete";
-  semanticType: string;
+  algorithm?: Algorithm;
+  semanticType?: string;
   chatId?: string;
 }
 

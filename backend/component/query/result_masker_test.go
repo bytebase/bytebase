@@ -7,11 +7,14 @@ import (
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/type/expr"
 
+	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
+	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func instanceOn(engine storepb.Engine) *store.InstanceMessage {
@@ -161,4 +164,142 @@ func TestReturnsPlan(t *testing.T) {
 			require.Equal(t, tc.want, returnsPlan(spans[0]))
 		})
 	}
+}
+
+func TestHasColumnNilAndUnsyncedSchemaSafety(t *testing.T) {
+	t.Parallel()
+	var nilProvider *maskingDataProvider
+	col := &omnianalysis.ColumnResource{Database: "unsynced", Schema: "public", Table: "users", Column: "email"}
+	require.False(t, nilProvider.hasColumn(col))
+
+	empty := newEmptyMaskingDataProvider()
+	require.False(t, empty.hasColumn(col))
+	require.False(t, empty.hasColumn(nil))
+}
+
+func TestIsSensitiveColumnChecksResolvedMasker(t *testing.T) {
+	t.Parallel()
+	envDev := "dev"
+	db := &store.DatabaseMessage{
+		EffectiveEnvironmentID: &envDev,
+		ProjectID:              "proj-1",
+		InstanceID:             "inst-1",
+		DatabaseName:           "app",
+	}
+	stSetting := &storepb.SemanticTypeSetting{Types: masker.WithBuiltinSemanticTypes(nil)}
+	// Rule only masks in prod.
+	policy := &storepb.MaskingRulePolicy{
+		Rules: []*storepb.MaskingRulePolicy_MaskingRule{{
+			Id:        "r-prod",
+			Condition: &expr.Expr{Expression: `resource.environment_id == "prod" && resource.semantic_type == "bb.email"`},
+			Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}},
+		}},
+	}
+	eval := newEmptyMaskingLevelEvaluator().withMaskingRulePolicy(policy).withSemanticTypeSetting(stSetting)
+	col := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "email"}
+
+	// In dev, bb.email has no embedded algorithm and no matching rule -> NOT sensitive in WHERE.
+	sensitive, err := eval.isSensitiveColumn(db, col, "", &storepb.ColumnCatalog{SemanticType: masker.EmailSemanticTypeID}, nil)
+	require.NoError(t, err)
+	require.False(t, sensitive)
+
+	// In prod, rule matches -> sensitive in WHERE.
+	envProd := "prod"
+	db.EffectiveEnvironmentID = &envProd
+	sensitive, err = eval.isSensitiveColumn(db, col, "", &storepb.ColumnCatalog{SemanticType: masker.EmailSemanticTypeID}, nil)
+	require.NoError(t, err)
+	require.True(t, sensitive)
+}
+
+func TestColumnOnlyClassificationMaskingAndPredicateCheck(t *testing.T) {
+	t.Parallel()
+	envProd := "prod"
+	const classCfgID = "cfg-1"
+	db := &store.DatabaseMessage{
+		EffectiveEnvironmentID: &envProd,
+		ProjectID:              "proj-1",
+		InstanceID:             "inst-1",
+		DatabaseName:           "app",
+	}
+	project := &store.ProjectMessage{
+		ResourceID: "proj-1",
+		Setting:    &storepb.Project{DataClassificationConfigId: classCfgID},
+	}
+	classSetting := &storepb.DataClassificationSetting{
+		Configs: []*storepb.DataClassificationSetting_DataClassificationConfig{{
+			Id: classCfgID,
+			Levels: []*storepb.DataClassificationSetting_DataClassificationConfig_Level{
+				{Level: 3, Title: "L3"},
+			},
+			Classification: map[string]*storepb.DataClassificationSetting_DataClassificationConfig_DataClassification{
+				"1-2": {Id: "1-2", Title: "Confidential", Level: new(int32(3))},
+			},
+		}},
+	}
+	policy := &storepb.MaskingRulePolicy{
+		Rules: []*storepb.MaskingRulePolicy_MaskingRule{{
+			Id:        "r-l3",
+			Condition: &expr.Expr{Expression: `resource.classification_level >= 3`},
+			Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}},
+		}},
+	}
+	dbMeta := model.NewDatabaseMetadata(
+		&metadatapb.DatabaseSchemaMetadata{
+			Name: "app",
+			Schemas: []*metadatapb.SchemaMetadata{{
+				Name: "public",
+				Tables: []*metadatapb.TableMetadata{{
+					Name:    "users",
+					Columns: []*metadatapb.ColumnMetadata{{Name: "bio"}, {Name: "secret"}},
+				}},
+			}},
+		},
+		nil,
+		&storepb.DatabaseConfig{
+			Schemas: []*storepb.SchemaCatalog{{
+				Name: "public",
+				Tables: []*storepb.TableCatalog{{
+					Name: "users",
+					Columns: []*storepb.ColumnCatalog{
+						{Name: "secret", Classification: "1-2"},
+					},
+				}},
+			}},
+		},
+		storepb.Engine_POSTGRES,
+		true,
+	)
+	provider := &maskingDataProvider{
+		databases: map[string]*store.DatabaseMessage{"app": db},
+		schemas:   map[string]*model.DatabaseMetadata{"app": dbMeta},
+		projects:  map[string]*store.ProjectMessage{"proj-1": project},
+		policies:  map[string]*storepb.MaskingExemptionPolicy{},
+	}
+	eval := newEmptyMaskingLevelEvaluator().
+		withMaskingRulePolicy(policy).
+		withDataClassificationSetting(classSetting)
+	qrm := &resultMasker{}
+	inst := instanceOn(storepb.Engine_POSTGRES)
+	ctx := context.Background()
+
+	bioCol := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "bio"}
+	secretCol := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "secret"}
+
+	// Untagged column stays unmasked and allowed in WHERE.
+	bioMasker, bioEval, err := qrm.getMaskerForColumnResource(ctx, eval, inst, bioCol, provider, nil)
+	require.NoError(t, err)
+	require.False(t, masker.MasksValues(bioMasker))
+	require.Nil(t, bioEval)
+
+	// Column tagged via ColumnCatalog.classification masks and is refused in WHERE.
+	secretMasker, secretEval, err := qrm.getMaskerForColumnResource(ctx, eval, inst, secretCol, provider, nil)
+	require.NoError(t, err)
+	require.True(t, masker.MasksValues(secretMasker))
+	require.NotNil(t, secretEval)
+	require.Equal(t, int32(3), secretEval.ClassificationLevel)
+
+	sensitiveCols, err := qrm.getSensitiveColumnsForPredicate(ctx, eval, inst, omnianalysis.ColumnSet{bioCol: true, secretCol: true}, provider, nil)
+	require.NoError(t, err)
+	require.NotContains(t, sensitiveCols, bioCol)
+	require.Contains(t, sensitiveCols, secretCol)
 }

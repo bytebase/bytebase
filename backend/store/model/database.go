@@ -39,11 +39,12 @@ type SchemaMetadata struct {
 }
 
 // TableMetadata is the unified metadata for a table, combining proto metadata and catalog config.
-// A partition's is its table's.
+// A partition inherits column catalog metadata from its root table when untagged.
 type TableMetadata struct {
 	isDetailCaseSensitive bool
 	proto                 *metadatapb.TableMetadata
 	config                *storepb.TableCatalog
+	parentConfig          *storepb.TableCatalog
 }
 
 // ColumnMetadata is the unified metadata for a column, combining proto metadata and catalog config.
@@ -56,6 +57,16 @@ type ColumnMetadata struct {
 func findLast[T interface{ GetName() string }](items []T, name string) T {
 	for _, item := range slices.Backward(items) {
 		if item.GetName() == name {
+			return item
+		}
+	}
+	var zero T
+	return zero
+}
+
+func findLastMatch[T interface{ GetName() string }](items []T, name string, caseSensitive bool) T {
+	for _, item := range slices.Backward(items) {
+		if sameObjectName(item.GetName(), name, caseSensitive) {
 			return item
 		}
 	}
@@ -154,11 +165,80 @@ func (s *SchemaMetadata) GetTable(name string) *TableMetadata {
 	if table == nil {
 		return nil
 	}
+	rootConfig := findLast(s.config.GetTables(), table.GetName())
+	if sameObjectName(table.GetName(), name, s.isObjectCaseSensitive) {
+		return &TableMetadata{
+			isDetailCaseSensitive: s.isDetailCaseSensitive,
+			proto:                 table,
+			config:                rootConfig,
+		}
+	}
+	ownConfig := findLastMatch(s.config.GetTables(), name, s.isObjectCaseSensitive)
 	return &TableMetadata{
 		isDetailCaseSensitive: s.isDetailCaseSensitive,
 		proto:                 table,
-		config:                findLast(s.config.GetTables(), table.GetName()),
+		config:                ownConfig,
+		parentConfig:          rootConfig,
 	}
+}
+
+// GetPartitionTable resolves a PostgreSQL partition in schemaName whose root
+// partitioned table lives in another schema, inheriting the root table's catalog
+// when the partition itself is untagged.
+func (d *DatabaseMetadata) GetPartitionTable(schemaName, tableName string) *TableMetadata {
+	if d == nil || d.proto == nil {
+		return nil
+	}
+	var matchSchema *metadatapb.SchemaMetadata
+	var matchTable *metadatapb.TableMetadata
+	for _, sc := range d.proto.GetSchemas() {
+		for _, tbl := range sc.GetTables() {
+			if hasPartitionInSchema(tbl.GetPartitions(), sc.GetName(), schemaName, tableName, d.isObjectCaseSensitive) {
+				matchSchema = sc
+				matchTable = tbl
+				break
+			}
+		}
+		if matchTable != nil {
+			break
+		}
+	}
+	if matchTable == nil {
+		return nil
+	}
+	parentSchemaCfg := findLast(d.config.GetSchemas(), matchSchema.GetName())
+	rootConfig := findLast(parentSchemaCfg.GetTables(), matchTable.GetName())
+	ownSchemaCfg := findLastMatch(d.config.GetSchemas(), schemaName, d.isObjectCaseSensitive)
+	ownConfig := findLastMatch(ownSchemaCfg.GetTables(), tableName, d.isObjectCaseSensitive)
+	return &TableMetadata{
+		isDetailCaseSensitive: d.isDetailCaseSensitive,
+		proto:                 matchTable,
+		config:                ownConfig,
+		parentConfig:          rootConfig,
+	}
+}
+
+func hasPartitionInSchema(partitions []*metadatapb.TablePartitionMetadata, defaultSchema, targetSchema, targetTable string, caseSensitive bool) bool {
+	for _, p := range partitions {
+		pSchema := p.GetSchema()
+		if pSchema == "" {
+			pSchema = defaultSchema
+		}
+		if sameObjectName(pSchema, targetSchema, caseSensitive) && sameObjectName(p.GetName(), targetTable, caseSensitive) {
+			return true
+		}
+		if hasPartitionInSchema(p.GetSubpartitions(), defaultSchema, targetSchema, targetTable, caseSensitive) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameObjectName(a, b string, caseSensitive bool) bool {
+	if caseSensitive {
+		return a == b
+	}
+	return strings.EqualFold(a, b)
 }
 
 func (s *SchemaMetadata) GetSequencesByOwnerTable(name string) []*metadatapb.SequenceMetadata {
@@ -181,14 +261,53 @@ func (t *TableMetadata) GetColumn(name string) *ColumnMetadata {
 	}
 	for _, column := range slices.Backward(t.proto.GetColumns()) {
 		if column.GetName() == name || !t.isDetailCaseSensitive && strings.ToLower(column.GetName()) == name {
-			return &ColumnMetadata{proto: column, config: findLast(t.config.GetColumns(), column.GetName())}
+			colCfg := findLast(t.config.GetColumns(), column.GetName())
+			if t.parentConfig != nil {
+				parentColCfg := findLast(t.parentConfig.GetColumns(), column.GetName())
+				colCfg = mergeColumnCatalog(colCfg, parentColCfg)
+			}
+			return &ColumnMetadata{proto: column, config: colCfg}
 		}
 	}
 	return nil
 }
 
+func mergeColumnCatalog(own, parent *storepb.ColumnCatalog) *storepb.ColumnCatalog {
+	if own == nil {
+		return parent
+	}
+	if parent == nil {
+		return own
+	}
+	if own.GetSemanticType() != "" && own.GetClassification() != "" {
+		return own
+	}
+	merged := &storepb.ColumnCatalog{
+		Name:           own.GetName(),
+		SemanticType:   own.GetSemanticType(),
+		Labels:         own.GetLabels(),
+		Classification: own.GetClassification(),
+		ObjectSchema:   own.GetObjectSchema(),
+	}
+	if merged.SemanticType == "" {
+		merged.SemanticType = parent.GetSemanticType()
+	}
+	if merged.Classification == "" {
+		merged.Classification = parent.GetClassification()
+	}
+	return merged
+}
+
 func (t *TableMetadata) GetProto() *metadatapb.TableMetadata {
 	return t.proto
+}
+
+// GetCatalog returns the table's own catalog config.
+func (t *TableMetadata) GetCatalog() *storepb.TableCatalog {
+	if t == nil {
+		return nil
+	}
+	return t.config
 }
 
 func (c *ColumnMetadata) GetProto() *metadatapb.ColumnMetadata {

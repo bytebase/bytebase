@@ -175,14 +175,27 @@ vi.mock("@/components/FeatureAttention", () => ({
 
 vi.mock("@/types/semanticTypes", () => ({
   isBuiltinSemanticTypeId: (id: string) => id.startsWith("bb."),
+  isLegacyBuiltinSemanticTypeId: (id: string) =>
+    id === "bb.default" || id === "bb.default-partial",
+  filterSelectableSemanticTypes: (
+    semanticTypes: Array<{ id: string; title: string }>,
+    preserveIds?: Iterable<string>
+  ) => {
+    const preserved = preserveIds ? new Set(preserveIds) : undefined;
+    return semanticTypes.filter(
+      ({ id }) =>
+        (id !== "bb.default" && id !== "bb.default-partial") ||
+        preserved?.has(id) === true
+    );
+  },
   getSemanticTypeListWithBuiltins: (
     semanticTypeList: Array<{ id: string; title: string }>
   ) => [
+    { id: "bb.email", title: "Email" },
+    { id: "bb.sensitive", title: "Sensitive" },
     { id: "bb.default", title: "Default" },
     { id: "bb.default-partial", title: "Default Partial" },
-    ...semanticTypeList.filter(
-      ({ id }) => id !== "bb.default" && id !== "bb.default-partial"
-    ),
+    ...semanticTypeList.filter(({ id }) => !id.startsWith("bb.")),
   ],
 }));
 
@@ -757,13 +770,21 @@ describe("TableDetailSheet", () => {
     await flush();
 
     expect(
-      container.querySelector('[data-testid="semantic-type-option-bb-default"]')
+      container.querySelector('[data-testid="semantic-type-option-bb-email"]')
     ).not.toBeNull();
+    expect(
+      container.querySelector(
+        '[data-testid="semantic-type-option-bb-sensitive"]'
+      )
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-testid="semantic-type-option-bb-default"]')
+    ).toBeNull();
     expect(
       container.querySelector(
         '[data-testid="semantic-type-option-bb-default-partial"]'
       )
-    ).not.toBeNull();
+    ).toBeNull();
 
     unmount();
   });

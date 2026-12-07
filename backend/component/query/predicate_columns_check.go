@@ -10,6 +10,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common/engines"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -103,14 +104,14 @@ func (s *resultMasker) getSensitiveColumnsForPredicate(
 			continue
 		}
 
-		columnMeta, config := data.getColumn(&column)
-		if columnMeta == nil {
+		if !data.hasColumn(&column) {
 			continue
 		}
+		_, colConfig := data.getColumn(&column)
 
 		exemptions := s.exemptionsForPrincipal(ctx, data, database.ProjectID, currentPrincipal)
 
-		isSensitive, err := m.isSensitiveColumn(database, column, project.Setting.DataClassificationConfigId, config, exemptions)
+		isSensitive, err := m.isSensitiveColumn(database, column, project.Setting.DataClassificationConfigId, colConfig, exemptions)
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to check if column is sensitive")
 		}
@@ -122,10 +123,16 @@ func (s *resultMasker) getSensitiveColumnsForPredicate(
 	return result, nil
 }
 
-func (m *maskingLevelEvaluator) isSensitiveColumn(database *store.DatabaseMessage, column omnianalysis.ColumnResource, classificationConfigID string, columnConfig *storepb.ColumnCatalog, exception []*storepb.MaskingExemptionPolicy_Exemption) (bool, error) {
-	evaluation, err := m.evaluateSemanticTypeOfColumn(database, column.Schema, column.Table, column.Column, classificationConfigID, columnConfig, exception)
+func (m *maskingLevelEvaluator) isSensitiveColumn(
+	database *store.DatabaseMessage,
+	column omnianalysis.ColumnResource,
+	classificationConfigID string,
+	columnConfig *storepb.ColumnCatalog,
+	exemptions []*storepb.MaskingExemptionPolicy_Exemption,
+) (bool, error) {
+	mk, _, err := m.evaluateColumnMasking(database, column.Schema, column.Table, column.Column, classificationConfigID, columnConfig, exemptions)
 	if err != nil {
-		return false, errors.Wrapf(err, "failed to evaluate semantic type of column")
+		return false, errors.Wrapf(err, "failed to evaluate masking for predicate column")
 	}
-	return evaluation != nil && evaluation.SemanticTypeID != "", nil
+	return masker.MasksValues(mk), nil
 }
