@@ -458,6 +458,7 @@ vi.mock("@/utils", () => ({
   getDatabaseProject: mocks.getDatabaseProject,
   getInstanceResource: mocks.getInstanceResource,
   hasProjectPermissionV2: mocks.hasProjectPermissionV2,
+  hasWorkspacePermissionV2: () => false,
   instanceV1MaskingForNoSQL: mocks.instanceV1MaskingForNoSQL,
 }));
 

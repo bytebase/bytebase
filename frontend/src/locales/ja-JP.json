@@ -4524,13 +4524,16 @@
           "missing-algorithm": "マスキングアルゴリズムを設定してください。",
           "save-failed": "変更を保存できませんでした。下書きは保持されています。再試行してください。"
         },
+        "legacy-default-partial": "デフォルト部分マスク",
         "legacy-migration-notice": "このルールを保存すると、設定したマスキングアルゴリズムへ移行され、非推奨のセマンティックタイプ参照がクリアされます。",
+        "legacy-preserve-notice": "このルールは旧形式のセマンティックタイプ参照を使用しています。名前や条件の変更を保存しても、アルゴリズムに置き換えるまで現在のマスキング動作が維持されます。",
         "legacy-rule-badge": "レガシーセマンティックタイプルール",
         "move-down": "ルールを下へ移動",
         "move-up": "ルールを上へ移動",
         "name": "ルール名",
         "no-algorithm": "マスキングアルゴリズムが選択されていません",
         "re-order": "並び替え",
+        "replace-algorithm": "アルゴリズムに置き換える",
         "rule-count": "ルール（{{count}}）",
         "save-order": "順序を保存",
         "save-rule": "ルールを保存"
@@ -4539,6 +4542,7 @@
       "mark-sensitive-data": "機密データをマークする",
       "mark-sensitive-data-description": "セマンティックタイプでタグ付けするカラムを選択し、マスキングルールやガバナンスポリシーで一致させられるようにします。",
       "never-expires": "有効期限なし",
+      "open-global-masking-rules": "グローバルマスキングを開く",
       "remove-sensitive-column-tips": "このデータ列を表示しますか？",
       "semantic-type-description": "セマンティックタイプは同じ種類のデータを表すカラムを分類し、グローバルマスキングルールで一貫して一致させられるようにします。",
       "semantic-types": {
@@ -4565,7 +4569,8 @@
           "semantic-type": "セマンティックタイプ",
           "title": "タイトル"
         }
-      }
+      },
+      "unmasked-semantic-type-warning": "このセマンティックタイプには組み込みのマスキングアルゴリズムがなく、現在セマンティックタイプに一致するグローバルマスキングルールもありません。グローバルマスキングルールが設定されるまで、マークされた列はマスクされません。"
     },
     "sharepoint": {
       "caption": "Microsoft Entra アプリケーション",

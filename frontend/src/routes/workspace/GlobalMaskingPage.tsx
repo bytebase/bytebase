@@ -52,6 +52,7 @@ import {
   formatAlgorithmSummary,
   getClassificationLevelOptions,
   getMaskingType,
+  hasSemanticTypeMaskingRule,
   resolveLegacyRuleAlgorithm,
   resolveLegacySemanticTypeAlgorithmLabel,
 } from "@/lib/sensitive-data/components-utils";
@@ -262,29 +263,44 @@ function MaskingRuleEditor({
     mode === "EDIT" &&
     !maskingRule.algorithm?.mask?.case &&
     Boolean(maskingRule.semanticType);
-  const initialAlgorithm = useMemo(() => {
+  const legacySemanticType = useMemo(
+    () =>
+      isLegacyRule
+        ? semanticTypes.find((type) => type.id === maskingRule.semanticType)
+        : undefined,
+    [isLegacyRule, maskingRule.semanticType, semanticTypes]
+  );
+  const suggestedLegacyAlgorithm = useMemo(
+    () =>
+      isLegacyRule
+        ? resolveLegacyRuleAlgorithm(
+            legacySemanticType,
+            maskingRule.semanticType
+          )
+        : undefined,
+    [isLegacyRule, legacySemanticType, maskingRule.semanticType]
+  );
+  const [title, setTitle] = useState(
+    initialDraft?.draft.title ?? maskingRule.condition?.title ?? ""
+  );
+  const [algorithm, setAlgorithm] = useState<Algorithm | undefined>(() => {
     if (initialDraft?.draft.algorithm?.mask?.case) {
       return initialDraft.draft.algorithm;
     }
     if (maskingRule.algorithm?.mask?.case) {
       return maskingRule.algorithm;
     }
-    const legacyId =
-      initialDraft?.draft.semanticType ?? maskingRule.semanticType;
-    if (legacyId) {
-      const st = semanticTypes.find((type) => type.id === legacyId);
-      return resolveLegacyRuleAlgorithm(st, legacyId);
+    if (mode === "CREATE" && initialDraft?.draft.semanticType) {
+      const st = semanticTypes.find(
+        (type) => type.id === initialDraft.draft.semanticType
+      );
+      return resolveLegacyRuleAlgorithm(st, initialDraft.draft.semanticType);
     }
     return undefined;
-  }, [initialDraft, maskingRule, semanticTypes]);
-  const [title, setTitle] = useState(
-    initialDraft?.draft.title ?? maskingRule.condition?.title ?? ""
-  );
-  const [algorithm, setAlgorithm] = useState<Algorithm | undefined>(
-    initialAlgorithm
-  );
+  });
   const [algorithmTouched, setAlgorithmTouched] = useState(false);
   const [algorithmDrawerOpen, setAlgorithmDrawerOpen] = useState(false);
+  const preservingLegacy = isLegacyRule && !getMaskingType(algorithm);
   const [expr, setExpr] = useState<ConditionGroupExpr>(
     initialDraft?.expr ?? wrapAsGroup(emptySimpleExpr())
   );
@@ -338,19 +354,22 @@ function MaskingRuleEditor({
   const dirty =
     title !== (maskingRule.condition?.title ?? "") ||
     algorithmTouched ||
-    !isEqual(
-      algorithm,
-      mode === "EDIT" ? initialAlgorithm : maskingRule.algorithm
-    ) ||
+    !isEqual(algorithm, maskingRule.algorithm) ||
     !isEqual(expr, savedExpr);
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
 
+  const currentSemanticType = preservingLegacy ? maskingRule.semanticType : "";
   const invalidCondition = !validateSimpleExpr(expr);
-  const invalidAlgorithm = !getMaskingType(algorithm);
+  const invalidAlgorithm = !preservingLegacy && !getMaskingType(algorithm);
   const invalidFields = invalidAlgorithm || invalidCondition;
-  const fieldSignature = JSON.stringify([title, algorithm, expr]);
+  const fieldSignature = JSON.stringify([
+    title,
+    algorithm,
+    currentSemanticType,
+    expr,
+  ]);
   const revision = useRef({ signature: fieldSignature, value: 0 });
   if (revision.current.signature !== fieldSignature) {
     revision.current = {
@@ -361,6 +380,7 @@ function MaskingRuleEditor({
   const currentFields = useRef({
     title,
     algorithm,
+    semanticType: currentSemanticType,
     expr,
     savedExpr,
     chatId,
@@ -370,6 +390,7 @@ function MaskingRuleEditor({
   currentFields.current = {
     title,
     algorithm,
+    semanticType: currentSemanticType,
     expr,
     savedExpr,
     chatId,
@@ -403,7 +424,7 @@ function MaskingRuleEditor({
         algorithm: currentFields.current.algorithm
           ? structuredClone(currentFields.current.algorithm)
           : undefined,
-        semanticType: "",
+        semanticType: currentFields.current.semanticType,
         expr: structuredClone(currentFields.current.expr),
       }),
       openHelp: () => {
@@ -506,7 +527,7 @@ function MaskingRuleEditor({
           algorithm: fields.algorithm
             ? structuredClone(fields.algorithm)
             : undefined,
-          semanticType: "",
+          semanticType: fields.semanticType,
           chatId: fields.chatId,
           ...(incomplete ? { conditionStatus: "incomplete" as const } : {}),
         };
@@ -525,12 +546,14 @@ function MaskingRuleEditor({
             : undefined);
         setTitle(draft.title);
         setAlgorithm(nextAlgorithm);
+        setAlgorithmTouched(false);
         setExpr(nextExpr);
         setChatId(originatingChatId);
         setConversionError(false);
         const signature = JSON.stringify([
           draft.title,
           nextAlgorithm,
+          "",
           nextExpr,
         ]);
         if (revision.current.signature !== signature) {
@@ -543,6 +566,7 @@ function MaskingRuleEditor({
           ...fields,
           title: draft.title,
           algorithm: nextAlgorithm,
+          semanticType: "",
           expr: nextExpr,
           chatId: originatingChatId,
           revision: String(revision.current.value),
@@ -563,7 +587,8 @@ function MaskingRuleEditor({
     );
   const handleConfirm = async () => {
     setSubmitted(true);
-    if (locked || !dirty || invalidFields || !algorithm) return;
+    if (locked || !dirty || invalidFields) return;
+    if (!preservingLegacy && !algorithm) return;
     setPreparing(true);
     setConversionError(false);
     try {
@@ -584,14 +609,22 @@ function MaskingRuleEditor({
         }
         expression = converted;
       }
-      await onConfirm({
-        ...maskingRule,
-        semanticType: "",
-        algorithm,
-        condition: maskingRule.condition
-          ? { ...maskingRule.condition, expression, title }
-          : create(ExprSchema, { expression, title }),
-      });
+      const nextCondition = maskingRule.condition
+        ? { ...maskingRule.condition, expression, title }
+        : create(ExprSchema, { expression, title });
+      await onConfirm(
+        preservingLegacy
+          ? {
+              ...maskingRule,
+              condition: nextCondition,
+            }
+          : {
+              ...maskingRule,
+              semanticType: "",
+              algorithm,
+              condition: nextCondition,
+            }
+      );
     } catch {
       setConversionError(true);
     } finally {
@@ -700,9 +733,13 @@ function MaskingRuleEditor({
           title={t("settings.sensitive-data.global-rules.algorithm")}
           description={
             isLegacyRule
-              ? t(
-                  "settings.sensitive-data.global-rules.legacy-migration-notice"
-                )
+              ? preservingLegacy
+                ? t(
+                    "settings.sensitive-data.global-rules.legacy-preserve-notice"
+                  )
+                : t(
+                    "settings.sensitive-data.global-rules.legacy-migration-notice"
+                  )
               : undefined
           }
         >
@@ -711,6 +748,24 @@ function MaskingRuleEditor({
               <span className="text-sm text-main">
                 {formatAlgorithmSummary(algorithm, t)}
               </span>
+            ) : preservingLegacy ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="wrap-anywhere text-sm text-main">
+                  {resolveLegacySemanticTypeAlgorithmLabel(
+                    legacySemanticType,
+                    maskingRule.semanticType,
+                    t
+                  ) ||
+                    legacySemanticType?.title ||
+                    maskingRule.semanticType}
+                </span>
+                <span className="text-xs text-control-light">
+                  ({legacySemanticType?.title || maskingRule.semanticType})
+                </span>
+                <Badge variant="attention">
+                  {t("settings.sensitive-data.global-rules.legacy-rule-badge")}
+                </Badge>
+              </div>
             ) : (
               <span className="text-sm text-control-placeholder">
                 {t("settings.sensitive-data.global-rules.no-algorithm")}
@@ -728,7 +783,11 @@ function MaskingRuleEditor({
             >
               {getMaskingType(algorithm)
                 ? t("settings.sensitive-data.global-rules.change-algorithm")
-                : t("settings.sensitive-data.global-rules.configure-algorithm")}
+                : preservingLegacy
+                  ? t("settings.sensitive-data.global-rules.replace-algorithm")
+                  : t(
+                      "settings.sensitive-data.global-rules.configure-algorithm"
+                    )}
             </Button>
           </div>
           {showAlgorithmError && (
@@ -742,10 +801,8 @@ function MaskingRuleEditor({
       </FormFieldGroup>
       <MaskingAlgorithmDrawer
         open={algorithmDrawerOpen}
-        algorithm={algorithm}
-        allowUnchangedSubmit={
-          !maskingRule.algorithm && Boolean(maskingRule.semanticType)
-        }
+        algorithm={algorithm ?? suggestedLegacyAlgorithm}
+        allowUnchangedSubmit={preservingLegacy}
         onApply={(nextAlgorithm) => {
           setAlgorithm(nextAlgorithm);
           setAlgorithmTouched(true);
@@ -1579,12 +1636,8 @@ export function GlobalMaskingPage() {
 
   const hasSemanticTypeRule = useMemo(
     () =>
-      items.some(
-        (item) =>
-          item.mode === "NORMAL" &&
-          (item.rule.condition?.expression ?? "").includes(
-            CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE
-          )
+      hasSemanticTypeMaskingRule(
+        items.filter((item) => item.mode === "NORMAL").map((item) => item.rule)
       ),
     [items]
   );

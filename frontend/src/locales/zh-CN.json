@@ -4524,13 +4524,16 @@
           "missing-algorithm": "请配置脱敏算法。",
           "save-failed": "无法保存更改。草稿已保留，请重试。"
         },
+        "legacy-default-partial": "默认部分脱敏",
         "legacy-migration-notice": "保存此规则后，将迁移为使用所配置的脱敏算法，并清除已弃用的语义类型引用。",
+        "legacy-preserve-notice": "此规则使用旧版语义类型引用。仅修改名称或条件并保存时，将保留当前的脱敏行为，直到您将其替换为脱敏算法。",
         "legacy-rule-badge": "旧版语义类型规则",
         "move-down": "下移规则",
         "move-up": "上移规则",
         "name": "规则名称",
         "no-algorithm": "未选择脱敏算法",
         "re-order": "排序",
+        "replace-algorithm": "替换为算法",
         "rule-count": "规则（{{count}}）",
         "save-order": "保存顺序",
         "save-rule": "保存规则"
@@ -4539,6 +4542,7 @@
       "mark-sensitive-data": "标记敏感数据",
       "mark-sensitive-data-description": "选择要标记语义类型的列，以便全局脱敏规则和治理策略进行匹配。",
       "never-expires": "无过期时间",
+      "open-global-masking-rules": "打开全局脱敏规则",
       "remove-sensitive-column-tips": "不再对此列数据脱敏？",
       "semantic-type-description": "语义类型对同一类数据进行归类标记，以便全局脱敏规则进行一致匹配。",
       "semantic-types": {
@@ -4565,7 +4569,8 @@
           "semantic-type": "语义类型",
           "title": "标题"
         }
-      }
+      },
+      "unmasked-semantic-type-warning": "该语义类型未内置脱敏算法，且当前没有匹配语义类型的全局脱敏规则。在配置相应的全局脱敏规则前，标记的列将保持未脱敏状态。"
     },
     "sharepoint": {
       "caption": "Microsoft Entra 应用",

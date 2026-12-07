@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { WORKSPACE_ROUTE_GLOBAL_MASKING } from "@/app/router/handles";
+import { RouterLink } from "@/components/RouterLink";
 import { SemanticTypeSelect } from "@/components/SemanticTypeSelect";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormField, FormFieldGroup, FormLabel } from "@/components/ui/form";
 import {
@@ -21,9 +24,23 @@ import {
 } from "@/components/ui/sheet";
 import { useAppDatabaseMetadata } from "@/hooks/useAppDatabaseMetadata";
 import { updateColumnCatalog } from "@/lib/column-data-table/utils";
+import { hasSemanticTypeMaskingRule } from "@/lib/sensitive-data/components-utils";
+import { useAppStore } from "@/stores/app";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
+import {
+  type Policy,
+  PolicyType,
+} from "@/types/proto-es/v1/org_policy_service_pb";
 import type { SemanticTypeSetting_SemanticType } from "@/types/proto-es/v1/setting_service_pb";
-import { DEFAULT_SEMANTIC_TYPE_ID } from "@/types/semanticTypes";
+import {
+  DEFAULT_SEMANTIC_TYPE_ID,
+  getSemanticTypeListWithBuiltins,
+  isLegacyBuiltinSemanticTypeId,
+  LEGACY_DEFAULT_SEMANTIC_TYPE_ID,
+} from "@/types/semanticTypes";
+import { hasWorkspacePermissionV2 } from "@/utils";
+
+const PRESERVE_LEGACY_DEFAULT_IDS = [LEGACY_DEFAULT_SEMANTIC_TYPE_ID] as const;
 
 interface MarkSensitiveDataSheetProps {
   database: Database;
@@ -40,13 +57,34 @@ export function MarkSensitiveDataSheet({
 }: MarkSensitiveDataSheetProps) {
   const { t } = useTranslation();
   const metadata = useAppDatabaseMetadata(database.name, { autoFetch: open });
+  const canReadMaskingPolicy = hasWorkspacePermissionV2(
+    "bb.policies.getMaskingRulePolicy"
+  );
   const [schemaIndex, setSchemaIndex] = useState("0");
   const [tableIndex, setTableIndex] = useState("");
   const [columnNames, setColumnNames] = useState<string[]>([]);
   const [semanticTypeId, setSemanticTypeId] = useState(
     DEFAULT_SEMANTIC_TYPE_ID
   );
+  const [missingSemanticTypeRule, setMissingSemanticTypeRule] = useState(false);
+  const userSelectedSemanticTypeRef = useRef(false);
   const [saving, setSaving] = useState(false);
+
+  const allSemanticTypes = useMemo(
+    () => getSemanticTypeListWithBuiltins(semanticTypeList, t),
+    [semanticTypeList, t]
+  );
+  const selectedSemanticType = useMemo(
+    () => allSemanticTypes.find((type) => type.id === semanticTypeId),
+    [allSemanticTypes, semanticTypeId]
+  );
+  const selectedHasEmbeddedAlgorithm =
+    isLegacyBuiltinSemanticTypeId(semanticTypeId) ||
+    Boolean(selectedSemanticType?.algorithm?.mask?.case);
+  const showUnmaskedWarning =
+    missingSemanticTypeRule &&
+    Boolean(semanticTypeId) &&
+    !selectedHasEmbeddedAlgorithm;
 
   const selectedSchema =
     schemaIndex === "" ? undefined : metadata.schemas[Number(schemaIndex)];
@@ -60,15 +98,75 @@ export function MarkSensitiveDataSheet({
     !saving;
 
   useEffect(() => {
-    if (open) {
+    if (!open) {
+      setSchemaIndex("0");
+      setTableIndex("");
+      setColumnNames([]);
+      setSemanticTypeId(DEFAULT_SEMANTIC_TYPE_ID);
+      setMissingSemanticTypeRule(false);
+      userSelectedSemanticTypeRef.current = false;
+      setSaving(false);
       return;
     }
-    setSchemaIndex("0");
-    setTableIndex("");
-    setColumnNames([]);
-    setSemanticTypeId(DEFAULT_SEMANTIC_TYPE_ID);
-    setSaving(false);
-  }, [database.name, open]);
+
+    if (!canReadMaskingPolicy) {
+      setMissingSemanticTypeRule(false);
+      return;
+    }
+
+    const appState = useAppStore.getState();
+    const workspaceName = appState.workspaceResourceName?.();
+    const fetchPolicy = appState.fetchPolicyByParentAndType;
+    if (!workspaceName || !fetchPolicy) {
+      setMissingSemanticTypeRule(false);
+      return;
+    }
+
+    let cancelled = false;
+    const applyPolicy = (policy: Policy | null | undefined) => {
+      if (cancelled) return;
+      if (policy === undefined) {
+        setMissingSemanticTypeRule(false);
+        return;
+      }
+      const rules =
+        policy?.policy?.case === "maskingRulePolicy"
+          ? policy.policy.value.rules
+          : [];
+      const unmigrated = !hasSemanticTypeMaskingRule(rules);
+      setMissingSemanticTypeRule(unmigrated);
+      if (!userSelectedSemanticTypeRef.current) {
+        setSemanticTypeId(
+          unmigrated
+            ? LEGACY_DEFAULT_SEMANTIC_TYPE_ID
+            : DEFAULT_SEMANTIC_TYPE_ID
+        );
+      }
+    };
+
+    const cached = appState.getPolicyByParentAndType?.({
+      parentPath: workspaceName,
+      policyType: PolicyType.MASKING_RULE,
+    });
+    if (cached !== undefined) {
+      applyPolicy(cached);
+    }
+
+    void fetchPolicy({
+      parentPath: workspaceName,
+      policyType: PolicyType.MASKING_RULE,
+    })
+      .then(applyPolicy)
+      .catch(() => {
+        if (!cancelled) {
+          setMissingSemanticTypeRule(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [canReadMaskingPolicy, database.name, open]);
 
   const handleSave = async () => {
     if (!canSave || !selectedSchema || !selectedTable) {
@@ -218,7 +316,15 @@ export function MarkSensitiveDataSheet({
             >
               <SemanticTypeSelect
                 value={semanticTypeId}
-                onValueChange={setSemanticTypeId}
+                onValueChange={(nextValue) => {
+                  userSelectedSemanticTypeRef.current = true;
+                  setSemanticTypeId(nextValue);
+                }}
+                preserveLegacyIds={
+                  missingSemanticTypeRule
+                    ? PRESERVE_LEGACY_DEFAULT_IDS
+                    : undefined
+                }
                 id="mark-sensitive-data-semantic-type"
                 aria-label={t(
                   "settings.sensitive-data.semantic-types.table.semantic-type"
@@ -226,6 +332,29 @@ export function MarkSensitiveDataSheet({
                 className="w-full"
                 semanticTypeList={semanticTypeList}
               />
+              {showUnmaskedWarning && (
+                <Alert
+                  variant="warning"
+                  description={t(
+                    "settings.sensitive-data.unmasked-semantic-type-warning"
+                  )}
+                  actions={
+                    canReadMaskingPolicy ? (
+                      <AlertActions>
+                        <RouterLink
+                          to={{ name: WORKSPACE_ROUTE_GLOBAL_MASKING }}
+                          className="text-sm font-medium text-accent hover:underline"
+                          onClick={() => onOpenChange(false)}
+                        >
+                          {t(
+                            "settings.sensitive-data.open-global-masking-rules"
+                          )}
+                        </RouterLink>
+                      </AlertActions>
+                    ) : undefined
+                  }
+                />
+              )}
             </FormField>
           </FormFieldGroup>
         </SheetBody>

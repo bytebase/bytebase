@@ -348,6 +348,11 @@ vi.mock("@/hooks/useSemanticTypes", () => ({
         title: "Default",
         description: "Default built-in",
       },
+      {
+        id: "bb.default-partial",
+        title: "Default Partial",
+        description: "Default partial built-in",
+      },
     ].filter(
       (type) =>
         type.id.startsWith("bb.") ||
@@ -533,6 +538,7 @@ async function selectAlgorithm(
 ) {
   const trigger =
     screen.queryByRole("button", { name: prefix + "configure-algorithm" }) ??
+    screen.queryByRole("button", { name: prefix + "replace-algorithm" }) ??
     screen.getByRole("button", { name: prefix + "change-algorithm" });
   fireEvent.click(trigger);
   fireEvent.click(await screen.findByRole("button", { name: buttonName }));
@@ -1883,7 +1889,7 @@ describe("GlobalMaskingPage", () => {
       .getByRole("textbox", { name: prefix + "name" })
       .closest('[data-slot="form-field"]');
     const algorithmField = screen
-      .getByRole("button", { name: prefix + "change-algorithm" })
+      .getByRole("button", { name: prefix + "replace-algorithm" })
       .closest('[data-slot="form-field"]');
     expect(conditionField.parentElement).toBe(nameField?.parentElement);
     expect(algorithmField?.parentElement).toBe(conditionField.parentElement);
@@ -1971,7 +1977,7 @@ describe("GlobalMaskingPage", () => {
       within(conditionField).getByText(prefix + "condition")
     ).toBeVisible();
     expect(
-      screen.getByRole("button", { name: prefix + "change-algorithm" })
+      screen.getByRole("button", { name: prefix + "replace-algorithm" })
     ).toBeVisible();
   });
   it("shows missing algorithm feedback only after submit attempt and clears it on configure", async () => {
@@ -2016,7 +2022,7 @@ describe("GlobalMaskingPage", () => {
     expect(state.upsertPolicy).not.toHaveBeenCalled();
     expect(guard).toHaveBeenLastCalledWith(false);
   });
-  it("saves only the edited rule, converts it to algorithm, and preserves untouched legacy rules verbatim", async () => {
+  it("saves only the edited rule and preserves legacy semanticType verbatim when algorithm is untouched", async () => {
     const name = await editFirstRule();
     expect(
       screen.getByRole("button", { name: prefix + "save-rule" })
@@ -2027,12 +2033,115 @@ describe("GlobalMaskingPage", () => {
     expect(savedRules()).toEqual([
       {
         ...fixtures[0],
-        semanticType: "",
-        algorithm: fullMaskAlgorithm,
         condition: { ...fixtures[0].condition, title: "Updated rule" },
       },
       fixtures[1],
     ]);
+  });
+
+  it("preserves legacy bb.default-partial verbatim on rename or condition edit and only clears semanticType after explicit replacement", async () => {
+    const legacyPartialRule = {
+      id: "rule-partial",
+      semanticType: "bb.default-partial",
+      condition: {
+        title: "Legacy partial rule",
+        expression: 'resource.environment_id in ["prod"]',
+      },
+    };
+    state.getOrFetchPolicyByParentAndType.mockResolvedValue({
+      policy: {
+        case: "maskingRulePolicy",
+        value: { rules: [structuredClone(legacyPartialRule)] },
+      },
+    });
+    render(<GlobalMaskingPage />);
+    await screen.findByText("Legacy partial rule");
+
+    fireEvent.click(screen.getByRole("button", { name: prefix + "edit-rule" }));
+    const name = await screen.findByRole("textbox", { name: prefix + "name" });
+    await waitFor(() => expect(name).toBeEnabled());
+    expect(
+      screen.getByText(prefix + "legacy-default-partial")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(prefix + "legacy-preserve-notice")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: prefix + "replace-algorithm" })
+    ).toBeVisible();
+
+    // Rename + edit condition without replacing algorithm: semanticType must stay verbatim.
+    fireEvent.change(name, { target: { value: "Renamed partial rule" } });
+    fireEvent.click(screen.getByRole("button", { name: "Change conditions" }));
+    convertCondition.mockResolvedValueOnce(['resource.column_name == "email"']);
+    fireEvent.click(screen.getByRole("button", { name: prefix + "save-rule" }));
+    await screen.findByText("Renamed partial rule");
+    expect(savedRules()).toEqual([
+      {
+        ...legacyPartialRule,
+        condition: {
+          ...legacyPartialRule.condition,
+          title: "Renamed partial rule",
+          expression: 'resource.column_name == "email"',
+        },
+      },
+    ]);
+    expect(
+      (savedRules()[0] as unknown as { algorithm?: unknown }).algorithm
+    ).toBeUndefined();
+
+    // Now reopen and explicitly replace with a chosen algorithm.
+    fireEvent.click(screen.getByRole("button", { name: prefix + "edit-rule" }));
+    const reopenedName = await screen.findByRole("textbox", {
+      name: prefix + "name",
+    });
+    await waitFor(() => expect(reopenedName).toBeEnabled());
+    await selectAlgorithm("Apply sha256 mask");
+    expect(
+      screen.getByText(prefix + "legacy-migration-notice")
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: prefix + "save-rule" }));
+    await waitFor(() => expect(state.upsertPolicy).toHaveBeenCalledTimes(2));
+    expect(savedRules()).toEqual([
+      {
+        ...legacyPartialRule,
+        semanticType: "",
+        algorithm: sha256MaskAlgorithm,
+        condition: {
+          ...legacyPartialRule.condition,
+          title: "Renamed partial rule",
+          expression: 'resource.column_name == "email"',
+        },
+      },
+    ]);
+  });
+
+  it("does not downgrade a legacy bb.default-partial agent draft to a range mask on apply", async () => {
+    await createManualDraft();
+    const snapshot = await getMaskingRuleEditorSnapshot(agentContext);
+    await act(async () => {
+      await applyMaskingRuleDraftInEditor(
+        {
+          title: "Legacy partial agent draft",
+          condition: 'resource.column_name == "email"',
+          semanticType: "bb.default-partial",
+          scope: { kind: "workspace" as const },
+        },
+        snapshot!,
+        agentContext
+      );
+    });
+    expect(screen.getByText(prefix + "no-algorithm")).toBeInTheDocument();
+    const afterApply = await getMaskingRuleEditorSnapshot(agentContext);
+    expect(afterApply?.algorithm).toBeUndefined();
+    const editor = screen.getAllByRole("listitem").at(-1)!;
+    fireEvent.click(
+      within(editor).getByRole("button", { name: prefix + "create-rule" })
+    );
+    expect(
+      screen.getByText(prefix + "error.missing-algorithm")
+    ).toBeInTheDocument();
+    expect(state.upsertPolicy).not.toHaveBeenCalled();
   });
   it("retains a failed save draft and permits retry", async () => {
     state.upsertPolicy.mockRejectedValueOnce(new Error("write failed"));

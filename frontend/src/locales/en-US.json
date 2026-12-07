@@ -4524,13 +4524,16 @@
           "missing-algorithm": "Configure a masking algorithm.",
           "save-failed": "Couldn't save changes. Your draft is kept; try again."
         },
+        "legacy-default-partial": "Default partial mask",
         "legacy-migration-notice": "Saving this rule migrates it to the configured masking algorithm and clears the deprecated semantic type reference.",
+        "legacy-preserve-notice": "This rule uses a legacy semantic type reference. Saving changes to the name or condition preserves its current masking behavior until you replace it with an algorithm.",
         "legacy-rule-badge": "Legacy semantic type rule",
         "move-down": "Move rule down",
         "move-up": "Move rule up",
         "name": "Rule name",
         "no-algorithm": "No masking algorithm selected",
         "re-order": "Reorder",
+        "replace-algorithm": "Replace with algorithm",
         "rule-count": "Rules ({{count}})",
         "save-order": "Save order",
         "save-rule": "Save rule"
@@ -4539,6 +4542,7 @@
       "mark-sensitive-data": "Mark sensitive data",
       "mark-sensitive-data-description": "Choose columns to tag with a semantic type so masking rules and governance policies can match them.",
       "never-expires": "Never expires",
+      "open-global-masking-rules": "Open Global Masking",
       "remove-sensitive-column-tips": "Expose this column?",
       "semantic-type-description": "Semantic types categorize columns representing the same kind of data so Global Masking Rules can match them consistently.",
       "semantic-types": {
@@ -4565,7 +4569,8 @@
           "semantic-type": "Semantic Type",
           "title": "Title"
         }
-      }
+      },
+      "unmasked-semantic-type-warning": "This semantic type has no embedded masking algorithm, and no Global Masking Rule currently matches semantic types. Marked columns will remain unmasked until a Global Masking Rule covers them."
     },
     "sharepoint": {
       "caption": "Microsoft Entra application",

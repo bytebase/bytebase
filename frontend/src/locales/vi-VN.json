@@ -4524,13 +4524,16 @@
           "missing-algorithm": "Hãy cấu hình thuật toán che giấu.",
           "save-failed": "Không thể lưu thay đổi. Bản nháp được giữ lại; hãy thử lại."
         },
+        "legacy-default-partial": "Che một phần mặc định",
         "legacy-migration-notice": "Lưu quy tắc này sẽ chuyển sang sử dụng thuật toán che giấu đã cấu hình và xóa tham chiếu loại ngữ nghĩa cũ.",
+        "legacy-preserve-notice": "Quy tắc này đang dùng tham chiếu loại ngữ nghĩa cũ. Lưu thay đổi về tên hoặc điều kiện sẽ giữ nguyên hành vi che giấu hiện tại cho đến khi bạn thay bằng một thuật toán.",
         "legacy-rule-badge": "Quy tắc loại ngữ nghĩa cũ",
         "move-down": "Di chuyển quy tắc xuống",
         "move-up": "Di chuyển quy tắc lên",
         "name": "Tên quy tắc",
         "no-algorithm": "Chưa chọn thuật toán che giấu",
         "re-order": "Sắp xếp lại",
+        "replace-algorithm": "Thay bằng thuật toán",
         "rule-count": "Quy tắc ({{count}})",
         "save-order": "Lưu thứ tự",
         "save-rule": "Lưu quy tắc"
@@ -4539,6 +4542,7 @@
       "mark-sensitive-data": "Đánh dấu dữ liệu nhạy cảm",
       "mark-sensitive-data-description": "Chọn các cột để gắn thẻ loại ngữ nghĩa nhằm giúp các quy tắc che giấu và chính sách quản trị khớp điều kiện.",
       "never-expires": "Không bao giờ hết hạn",
+      "open-global-masking-rules": "Mở Che giấu toàn cục",
       "remove-sensitive-column-tips": "Hiển thị cột này?",
       "semantic-type-description": "Loại ngữ nghĩa phân loại các cột biểu thị cùng một loại dữ liệu để Quy tắc che giấu toàn cục khớp nhất quán.",
       "semantic-types": {
@@ -4565,7 +4569,8 @@
           "semantic-type": "Loại ngữ nghĩa",
           "title": "Tiêu đề"
         }
-      }
+      },
+      "unmasked-semantic-type-warning": "Loại ngữ nghĩa này không có thuật toán che giấu tích hợp và hiện chưa có Quy tắc che giấu toàn cục nào khớp với loại ngữ nghĩa. Các cột được đánh dấu sẽ chưa được che giấu cho đến khi có Quy tắc che giấu toàn cục áp dụng."
     },
     "sharepoint": {
       "caption": "Ứng dụng Microsoft Entra",

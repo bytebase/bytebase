@@ -117,6 +117,7 @@ export function SemanticTypeSelect({
   id,
   onValueChange,
   placeholder,
+  preserveLegacyIds,
   semanticTypeList,
   value,
 }: {
@@ -129,6 +130,7 @@ export function SemanticTypeSelect({
   id?: string;
   onValueChange: (value: string) => void;
   placeholder?: string;
+  preserveLegacyIds?: readonly string[];
   semanticTypeList?: SemanticTypeSetting_SemanticType[];
   value: string;
 }) {
@@ -137,14 +139,19 @@ export function SemanticTypeSelect({
   const allSemanticTypes = semanticTypeList
     ? getSemanticTypeListWithBuiltins(semanticTypeList, t)
     : workspaceSemanticTypes;
-  const semanticTypes = useMemo(
-    () =>
-      filterSelectableSemanticTypes(
-        allSemanticTypes,
-        value ? [value] : undefined
-      ),
-    [allSemanticTypes, value]
-  );
+  const semanticTypes = useMemo(() => {
+    const preserved = new Set<string>();
+    if (value) preserved.add(value);
+    if (preserveLegacyIds) {
+      for (const id of preserveLegacyIds) {
+        preserved.add(id);
+      }
+    }
+    return filterSelectableSemanticTypes(
+      allSemanticTypes,
+      preserved.size > 0 ? preserved : undefined
+    );
+  }, [allSemanticTypes, preserveLegacyIds, value]);
   const selectedSemanticType = semanticTypes.find(
     (semanticType) => semanticType.id === value
   );

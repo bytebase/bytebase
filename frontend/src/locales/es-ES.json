@@ -4524,13 +4524,16 @@
           "missing-algorithm": "Configure un algoritmo de enmascaramiento.",
           "save-failed": "No se pudieron guardar los cambios. El borrador se conserva; inténtelo de nuevo."
         },
+        "legacy-default-partial": "Máscara parcial predeterminada",
         "legacy-migration-notice": "Al guardar esta regla se migrará al algoritmo de enmascaramiento configurado y se eliminará la referencia obsoleta al tipo semántico.",
+        "legacy-preserve-notice": "Esta regla usa una referencia heredada a un tipo semántico. Guardar cambios en el nombre o la condición conserva su comportamiento de enmascaramiento actual hasta que lo reemplaces por un algoritmo.",
         "legacy-rule-badge": "Regla heredada de tipo semántico",
         "move-down": "Bajar regla",
         "move-up": "Subir regla",
         "name": "Nombre de la regla",
         "no-algorithm": "Ningún algoritmo de enmascaramiento seleccionado",
         "re-order": "Reordenar",
+        "replace-algorithm": "Reemplazar con algoritmo",
         "rule-count": "Reglas ({{count}})",
         "save-order": "Guardar orden",
         "save-rule": "Guardar regla"
@@ -4539,6 +4542,7 @@
       "mark-sensitive-data": "Marcar datos confidenciales",
       "mark-sensitive-data-description": "Selecciona las columnas para etiquetarlas con un tipo semántico y que las reglas de enmascaramiento y políticas de gobierno puedan aplicarlas.",
       "never-expires": "Nunca expira",
+      "open-global-masking-rules": "Abrir Enmascaramiento Global",
       "remove-sensitive-column-tips": "¿Exponer esta columna?",
       "semantic-type-description": "Los tipos semánticos categorizan las columnas que representan el mismo tipo de datos para que las reglas globales de enmascaramiento las identifiquen de forma coherente.",
       "semantic-types": {
@@ -4565,7 +4569,8 @@
           "semantic-type": "Tipo Semántico",
           "title": "Título"
         }
-      }
+      },
+      "unmasked-semantic-type-warning": "Este tipo semántico no tiene un algoritmo de enmascaramiento integrado y ninguna regla de enmascaramiento global coincide actualmente con los tipos semánticos. Las columnas marcadas permanecerán sin enmascarar hasta que una regla de enmascaramiento global las cubra."
     },
     "sharepoint": {
       "caption": "Aplicación de Microsoft Entra",

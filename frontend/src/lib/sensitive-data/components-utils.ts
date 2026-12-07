@@ -11,12 +11,11 @@ import {
   Algorithm_FullMaskSchema,
   Algorithm_InnerOuterMask_MaskType,
   Algorithm_InnerOuterMaskSchema,
-  Algorithm_RangeMask_SliceSchema,
-  Algorithm_RangeMaskSchema,
   AlgorithmSchema,
   type SemanticTypeSetting_SemanticType,
 } from "@/types/proto-es/v1/setting_service_pb";
 import type { ResourceSelectOption } from "@/types/v2-shared";
+import { CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE } from "@/utils/cel-attributes";
 
 export const getClassificationLevelOptions = () => {
   const classification = useAppStore.getState().classification();
@@ -116,7 +115,7 @@ export const resolveLegacySemanticTypeAlgorithmLabel = (
     return `${t("settings.sensitive-data.algorithms.full-mask.self")} (******)`;
   }
   if (semanticTypeId === "bb.default-partial") {
-    return t("settings.sensitive-data.algorithms.range-mask.self");
+    return t("settings.sensitive-data.global-rules.legacy-default-partial");
   }
   if (semanticType?.algorithm?.mask?.case) {
     return formatAlgorithmSummary(semanticType.algorithm, t);
@@ -136,27 +135,25 @@ export const resolveLegacyRuleAlgorithm = (
       },
     });
   }
+  // NewDefaultRangeMasker is length-dependent and cannot be represented by a
+  // single fixed-index RangeMask without exposing previously hidden characters.
   if (semanticTypeId === "bb.default-partial") {
-    return create(AlgorithmSchema, {
-      mask: {
-        case: "rangeMask",
-        value: create(Algorithm_RangeMaskSchema, {
-          slices: [
-            create(Algorithm_RangeMask_SliceSchema, {
-              start: 0,
-              end: 1,
-              substitution: "*",
-            }),
-          ],
-        }),
-      },
-    });
+    return undefined;
   }
   if (semanticType?.algorithm?.mask?.case) {
     return structuredClone(semanticType.algorithm);
   }
   return undefined;
 };
+
+export const hasSemanticTypeMaskingRule = (
+  rules: readonly MaskingRulePolicy_MaskingRule[]
+): boolean =>
+  rules.some((rule) =>
+    (rule.condition?.expression ?? "").includes(
+      CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE
+    )
+  );
 
 export const createDefaultMaskingRules =
   (): MaskingRulePolicy_MaskingRule[] => [

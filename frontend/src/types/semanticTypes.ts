@@ -14,6 +14,7 @@ interface BuildInSemantic {
 }
 
 export const DEFAULT_SEMANTIC_TYPE_ID = "bb.sensitive";
+export const LEGACY_DEFAULT_SEMANTIC_TYPE_ID = "bb.default";
 
 const LEGACY_BUILTIN_SEMANTIC_TYPE_IDS = new Set([
   "bb.default",
