@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -29,17 +30,18 @@ func unresolvedSpan() *omnianalysis.ResolvedSpan {
 	}
 }
 
-func newTestQueryMasker(env string, policy *storepb.MaskingRulePolicy, classSetting *storepb.DataClassificationSetting, cols []*storepb.ColumnCatalog) *queryMasker {
+func newTestQueryMasker(engine storepb.Engine, env string, policy *storepb.MaskingRulePolicy, classSetting *storepb.DataClassificationSetting, cols []*storepb.ColumnCatalog) *queryMasker {
 	dbMsg := &store.DatabaseMessage{EffectiveEnvironmentID: &env, ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "app"}
+	schema := engines.ExportDefaultSchema(engine)
 	metaCols := make([]*metadatapb.ColumnMetadata, len(cols))
 	for i, c := range cols {
 		metaCols[i] = &metadatapb.ColumnMetadata{Name: c.Name}
 	}
 	dbMeta := model.NewDatabaseMetadata(
-		&metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{Name: "public", Tables: []*metadatapb.TableMetadata{{Name: "users", Columns: metaCols}}}}},
+		&metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{Name: schema, Tables: []*metadatapb.TableMetadata{{Name: "users", Columns: metaCols}}}}},
 		nil,
-		&storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{Name: "public", Tables: []*storepb.TableCatalog{{Name: "users", Columns: cols}}}}},
-		storepb.Engine_POSTGRES, true,
+		&storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{Name: schema, Tables: []*storepb.TableCatalog{{Name: "users", Columns: cols}}}}},
+		engine, true,
 	)
 	classCfgID := ""
 	if len(classSetting.GetConfigs()) > 0 {
@@ -151,11 +153,11 @@ func TestCheckPredicatesAndColumnOnlyClassification(t *testing.T) {
 	emailCol := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "email"}
 	pg := instanceOn(storepb.Engine_POSTGRES)
 
-	refusal, err := newTestQueryMasker("dev", policy, classSetting, cols).checkPredicates(ctx, []*omnianalysis.ResolvedSpan{{PredicateColumns: omnianalysis.ColumnSet{bioCol: true, emailCol: true}}}, pg, nil)
+	refusal, err := newTestQueryMasker(storepb.Engine_POSTGRES, "dev", policy, classSetting, cols).checkPredicates(ctx, []*omnianalysis.ResolvedSpan{{PredicateColumns: omnianalysis.ColumnSet{bioCol: true, emailCol: true}}}, pg, nil)
 	require.NoError(t, err)
 	require.Empty(t, refusal)
 
-	prodQM := newTestQueryMasker("prod", policy, classSetting, cols)
+	prodQM := newTestQueryMasker(storepb.Engine_POSTGRES, "prod", policy, classSetting, cols)
 	mk, reason, err := prodQM.columnMasker(pg, secretCol)
 	require.NoError(t, err)
 	require.True(t, masker.MasksValues(mk))
@@ -171,6 +173,44 @@ func TestCheckPredicatesAndColumnOnlyClassification(t *testing.T) {
 	require.Nil(t, cat)
 }
 
+func TestCheckPredicatesFromQuerySpans(t *testing.T) {
+	t.Parallel()
+	policy := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{{
+		Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`},
+		Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}},
+	}}}
+	cols := []*storepb.ColumnCatalog{{Name: "id"}, {Name: "email", SemanticType: masker.EmailSemanticTypeID}}
+	for _, tc := range []struct {
+		engine    storepb.Engine
+		statement string
+		refusal   string
+	}{
+		{storepb.Engine_CASSANDRA, "SELECT id FROM users WHERE email = 'a@example.com' ALLOW FILTERING", "Using sensitive columns in query conditions is not allowed: app.users.email"},
+		{storepb.Engine_CASSANDRA, "SELECT id FROM users WHERE token(email) > 0", "Using sensitive columns in query conditions is not allowed: app.users.email"},
+		{storepb.Engine_CASSANDRA, "SELECT email FROM users WHERE id = 1", ""},
+	} {
+		t.Run(tc.engine.String()+" "+tc.statement, func(t *testing.T) {
+			t.Parallel()
+			qm := newTestQueryMasker(tc.engine, "prod", policy, nil, cols)
+			database := qm.dbs["app"].schema.Omni()
+			request := omnianalysis.QuerySpanRequest{
+				DefaultDatabase: "app",
+				Catalog: omnianalysis.Catalog{
+					ListDatabaseNames: func(context.Context) ([]string, error) { return []string{"app"}, nil },
+					GetDatabase:       func(context.Context, string) (*omnianalysis.Database, error) { return database, nil },
+				},
+			}
+			statements, err := parser.SplitMultiSQL(tc.engine, tc.statement)
+			require.NoError(t, err)
+			spans, err := parser.GetQuerySpan(context.Background(), tc.engine, request, statements)
+			require.NoError(t, err)
+			refusal, err := qm.checkPredicates(context.Background(), spans, instanceOn(tc.engine), nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.refusal, refusal)
+		})
+	}
+}
+
 func TestMaskResultsErrorRedactionAndFailClosed(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -184,7 +224,7 @@ func TestMaskResultsErrorRedactionAndFailClosed(t *testing.T) {
 	pg := instanceOn(storepb.Engine_POSTGRES)
 
 	// Partial rows + streaming error: both masks rows and redacts error/DetailedError.
-	qm := newTestQueryMasker("prod", policy, nil, cols)
+	qm := newTestQueryMasker(storepb.Engine_POSTGRES, "prod", policy, nil, cols)
 	res := &v1pb.QueryResult{
 		ColumnNames:   []string{"email"},
 		Rows:          []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: "alice@example.com"}}}}},
@@ -204,7 +244,7 @@ func TestMaskResultsErrorRedactionAndFailClosed(t *testing.T) {
 	require.NotNil(t, resUnmasked.DetailedError)
 
 	// spanTouchesMaskedColumns fails closed on evaluator error.
-	qmErr := newTestQueryMasker("prod", policy, nil, cols)
+	qmErr := newTestQueryMasker(storepb.Engine_POSTGRES, "prod", policy, nil, cols)
 	qmErr.eval.querySaltErr = errors.New("salt failure")
 	require.ErrorContains(t, qmErr.MaskResults(ctx, []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, PredicateColumns: omnianalysis.ColumnSet{emailCol: true}}}, []*v1pb.QueryResult{{Error: "raw"}}, pg, nil), "salt failure")
 
