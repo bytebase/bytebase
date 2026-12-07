@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "@/components/ui/layer";
+import { controlSize } from "@/components/ui/styles.stylex";
 import { useProjectList } from "@/hooks/useAppState";
 
 interface AgentContextPickerProps {
@@ -116,6 +117,7 @@ function ContextOptions({
 export function AgentContextPicker(props: AgentContextPickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const contextTitle = props.contextTitle || t("agent.context-select");
 
   useEffect(() => {
     if (props.disabled) setOpen(false);
@@ -128,20 +130,22 @@ export function AgentContextPicker(props: AgentContextPickerProps) {
           <Button
             appearance="secondary"
             size="sm"
-            className="h-auto min-w-0 max-w-full justify-start px-0 py-0 text-xs text-control-light hover:bg-transparent hover:text-control"
+            className="group min-w-0 max-w-full flex-1 justify-start gap-1.5"
           />
         }
         disabled={props.disabled}
         data-agent-context-trigger
-        title={props.context}
+        title={props.contextTitle || props.context}
+        aria-label={`${t("agent.context")}: ${contextTitle}`}
       >
-        <span className="min-w-0 truncate">
-          {t("agent.context")}:{" "}
-          <span data-agent-context>
-            {props.contextTitle || t("agent.context-select")}
-          </span>
+        <span className="min-w-0 truncate" data-agent-context>
+          {contextTitle}
         </span>
-        <ChevronDown className="size-3 shrink-0" />
+        <ChevronDown
+          size={controlSize.sm.iconSize}
+          className="shrink-0 group-data-popup-open:rotate-180"
+          aria-hidden="true"
+        />
       </BasePopover.Trigger>
       <BasePopover.Portal container={getLayerRoot("agent")}>
         <BasePopover.Positioner

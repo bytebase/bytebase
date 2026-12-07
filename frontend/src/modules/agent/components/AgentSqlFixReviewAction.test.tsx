@@ -243,6 +243,22 @@ describe("AgentSqlFixReviewAction", () => {
     expect(useAgentStore.getState().minimized).toBe(false);
   });
 
+  test("closes the review through a compact neutral header control without applying SQL", async () => {
+    show(); open();
+    await screen.findByLabelText("original SQL");
+    const close = dialog().getByRole("button", { name: "common.close" });
+    expect(close).toHaveClass("h-7", "text-control");
+    expect(close).not.toHaveClass("text-accent", "hover:bg-accent/10");
+    expect(close.querySelector("svg")).toHaveClass("lucide-x");
+    expect(close.querySelector("svg")).toHaveAttribute("width", "16");
+    expect(close.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    fireEvent.click(close);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(currentSql).toBe(original);
+    expect(applyCount).toBe(0);
+    expect(useAgentStore.getState().minimized).toBe(false);
+  });
+
   test.each(["stale", "readonly", "permission-denied", "unavailable"] as const)("explains a %s editor before opening a preview without Apply", (status) => {
     targetStatus = status;
     show();

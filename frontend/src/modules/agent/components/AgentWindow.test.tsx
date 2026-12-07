@@ -554,6 +554,27 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+test.each([1200, 700, 390])("uses compact neutral header controls at width %s", (width) => {
+  useAgentStore.setState({ size: { width, height: 600 } });
+  const { render, unmount } = renderIntoContainer(<AgentWindow />);
+  render();
+  try {
+    const header = document.querySelector<HTMLElement>("[data-agent-window-header]")!;
+    const close = within(header).getByRole("button", { name: "agent.close" });
+    for (const control of within(header).getAllByRole("button")) {
+      expect(control).toHaveClass("h-7", "text-control");
+      expect(control).not.toHaveClass("text-accent", "text-control-placeholder");
+      expect(control.querySelector("svg")).toHaveAttribute("width", "16");
+      expect(control.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    }
+    expect(close.querySelector("svg")).toHaveClass("lucide-x");
+    act(() => close.click());
+    expect(useAgentStore.getState().visible).toBe(false);
+  } finally {
+    unmount();
+  }
+});
+
 test("offers non-destructive recovery when saved conversations cannot initialize", async () => {
   const key = getAgentStateKey("workspaces/acme", "first@example.com")!.replace(
     "bb-agent-state-v3",
@@ -712,6 +733,8 @@ test.each([
 
     const trigger = screen.getByRole("button", { name: "agent.storage.retention-info" });
     expect(trigger).toBeVisible();
+    expect(trigger).toHaveClass("h-7", "text-control");
+    expect(trigger.querySelector("svg")).toHaveAttribute("width", "16");
     trigger.focus();
     await act(async () => {
       trigger.click();
@@ -3310,10 +3333,10 @@ describe("AgentWindow", () => {
       const { render, unmount } = renderIntoContainer(<AgentWindow />);
       try {
         render();
-        const footer = document.querySelector("[data-agent-contextual-input] [data-agent-input-footer]");
+        const footer = document.querySelector<HTMLElement>("[data-agent-contextual-input] [data-agent-input-footer]")!;
         expect(footer?.textContent).toContain("Order service");
-        expect(footer?.textContent).toContain("Chat tokens: 0");
-        expect(footer?.textContent).not.toContain("1,234");
+        expect(within(footer).getByRole("button", { name: "Chat tokens: 0" })).toHaveTextContent("0");
+        expect(within(footer).queryByRole("button", { name: "Chat tokens: 1,234" })).toBeNull();
         expect(store.getChat(previous.id)?.totalTokensUsed).toBe(1234);
       } finally {
         unmount();
@@ -5582,11 +5605,15 @@ describe("AgentWindow", () => {
         const closeButton = document.body.querySelector(
           '[data-agent-compact-drawer] [aria-label="agent.close"]'
         ) as HTMLButtonElement;
+        expect(closeButton).toHaveClass("h-7", "text-control");
+        expect(closeButton.querySelector("svg")).toHaveClass("lucide-x");
+        expect(closeButton.querySelector("svg")).toHaveAttribute("width", "16");
         await act(async () => {
           closeButton.click();
           await Promise.resolve();
         });
         expect(archiveButton).not.toHaveAttribute("aria-current");
+        expect(useAgentStore.getState().visible).toBe(true);
       }
     } finally {
       unmount();
@@ -7515,16 +7542,12 @@ describe("AgentWindow", () => {
     const controls = actions?.querySelectorAll("button");
 
     expect(controls).toHaveLength(2);
-    expect(controls?.[0]?.className).toContain("h-6");
-    expect(controls?.[0]?.className).not.toContain("border");
-    expect(controls?.[0]?.querySelector("svg")?.className.baseVal).toContain(
-      "size-3.5"
-    );
-    expect(controls?.[1]?.className).toContain("size-6");
-    expect(controls?.[1]?.className).not.toContain("border");
-    expect(controls?.[1]?.querySelector("svg")?.className.baseVal).toContain(
-      "size-3.5"
-    );
+    for (const control of controls ?? []) {
+      expect(control).toHaveClass("h-7", "text-control");
+      expect(control).not.toHaveClass("border");
+      expect(control.querySelector("svg")).toHaveAttribute("width", "16");
+      expect(control.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    }
 
     unmount();
   });

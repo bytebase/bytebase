@@ -69,7 +69,9 @@ describe("AgentStorageStatus", () => {
     expect(footer).toContainElement(details);
     expect(footer).toContainElement(retry);
     expect(details).toHaveAttribute("data-agent-error-details");
-    expect(details).toHaveClass("text-xs", "underline", "decoration-dotted");
+    expect(details).toHaveClass("min-h-7", "px-2", "gap-1.5", "text-control", "hover:bg-control-bg");
+    expect(details).not.toHaveClass("underline", "decoration-dotted");
+    expect(details.querySelector("svg")).toHaveAttribute("width", "16");
     expect(details).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText(rawError)).toBeNull();
     await act(async () => fireEvent.click(details));

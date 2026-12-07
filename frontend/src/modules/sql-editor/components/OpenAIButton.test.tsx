@@ -79,34 +79,6 @@ vi.mock("@/app/router", async (importOriginal) => ({
   },
 }));
 
-// Minimal primitive stubs.
-vi.mock("@/components/ui/button", () => ({
-  buttonVariants: ({ className }: { className?: string } = {}) => className,
-  Button: ({
-    children,
-    onClick,
-    disabled,
-    "aria-disabled": ariaDisabled,
-    "aria-label": ariaLabel,
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    disabled?: boolean;
-    "aria-disabled"?: boolean;
-    "aria-label"?: string;
-  }) => (
-    <button
-      data-testid="button"
-      aria-label={ariaLabel}
-      disabled={disabled}
-      aria-disabled={ariaDisabled}
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  ),
-}));
-
 vi.mock("@/components/ui/popover", () => ({
   Popover: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="popover">{children}</div>
@@ -191,6 +163,24 @@ beforeEach(async () => {
 });
 
 describe("OpenAIButton", () => {
+  test.each([true, false])("uses the compact Agent identity when configured=%s", (openAIEnabled) => {
+    setupDefaultMocks({ openAIEnabled });
+    const view = renderIntoContainer(<OpenAIButton />);
+    try {
+      view.render();
+      const button = view.container.querySelector("button")!;
+      expect(button).toHaveAttribute("aria-label", "agent.self");
+      expect(button).toHaveClass("h-7", "text-control");
+      expect(button).not.toHaveClass("border", "text-accent");
+      expect(button).toHaveTextContent("");
+      expect(button.querySelector("svg")).toHaveClass("lucide-bot");
+      expect(button.querySelector("svg")).toHaveAttribute("width", "16");
+      expect(button.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("exposes exactly one trigger as toolbars mount and unmount", () => {
     setupDefaultMocks();
     const container = document.createElement("div");
@@ -228,7 +218,7 @@ describe("OpenAIButton", () => {
     );
     render();
 
-    expect(container.querySelector("[data-testid='button']")).not.toBeNull();
+    expect(container.querySelector("button")).not.toBeNull();
 
     unmount();
   });
@@ -240,7 +230,7 @@ describe("OpenAIButton", () => {
     );
     render();
 
-    expect(container.querySelector("[data-testid='button']")).not.toBeNull();
+    expect(container.querySelector("button")).not.toBeNull();
 
     unmount();
   });
@@ -253,7 +243,7 @@ describe("OpenAIButton", () => {
     render();
 
     const button = container.querySelector(
-      "[data-testid='button']"
+      "button"
     ) as HTMLButtonElement | null;
     expect(button).not.toBeNull();
     expect(button?.getAttribute("aria-disabled")).toBeTruthy();
@@ -306,10 +296,10 @@ describe("OpenAIButton", () => {
       container
         .querySelector("[data-testid='tooltip']")
         ?.getAttribute("data-content")
-    ).toBe("plugin.ai.ai-assistant");
+    ).toBe("agent.self");
 
     const button = container.querySelector(
-      "[data-testid='button']"
+      "button"
     ) as HTMLButtonElement | null;
     expect(button).not.toBeNull();
 

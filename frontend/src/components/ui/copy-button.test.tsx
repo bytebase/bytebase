@@ -34,6 +34,18 @@ afterEach(() => {
 });
 
 describe("CopyButton", () => {
+  test("can use a square toolbar control without changing clipboard feedback", async () => {
+    render(<CopyButton content="SELECT 1;" shape="square" size="sm" tooltipLayer="agent" />);
+    const button = screen.getByRole("button", { name: "common.copy" });
+    expect(button).toHaveClass("h-7", "text-control", "hover:bg-control-bg");
+    expect(button.querySelector("svg")).toHaveAttribute("width", "16");
+    expect(button.querySelector("svg")).toHaveAttribute("height", "16");
+    await act(async () => fireEvent.click(button));
+    expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith("SELECT 1;");
+    expect(button.querySelector(".lucide-check")).toHaveClass("text-success");
+    expect(button.querySelector("svg")).toHaveAttribute("width", "16");
+  });
+
   test.each<{ tooltipLayer?: LayerFamily; expectedLayer: LayerFamily }>([
     { expectedLayer: "overlay" },
     { tooltipLayer: "agent", expectedLayer: "agent" },

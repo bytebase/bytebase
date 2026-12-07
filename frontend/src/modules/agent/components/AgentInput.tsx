@@ -1,5 +1,5 @@
 import { isEqual } from "lodash-es";
-import { ChevronRight, Send } from "lucide-react";
+import { Send } from "lucide-react";
 import {
   type RefObject,
   useCallback,
@@ -16,7 +16,7 @@ import { v4 as uuidv4 } from "uuid";
 import { router } from "@/app/router";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Collapsible } from "@/components/ui/collapsible";
 import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { projectNamePrefix } from "@/lib/resourceName";
@@ -171,7 +171,11 @@ import {
 } from "../store/agent";
 import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentChatbox, AgentChatboxFooter } from "./AgentChatbox";
-import { AgentErrorDetails, AgentErrorDetailsPanel } from "./AgentErrorDetails";
+import {
+  AgentErrorDetails,
+  AgentErrorDetailsPanel,
+  AgentErrorDetailsTrigger,
+} from "./AgentErrorDetails";
 import { AgentFollowUpQueueList } from "./AgentFollowUpQueueList";
 import { AgentResourcePicker } from "./AgentResourcePicker";
 import { AgentTokenBudgetStatus } from "./AgentTokenBudgetStatus";
@@ -5157,20 +5161,7 @@ export function AgentInput({
               <span className="min-w-0 break-words">
                 {t("agent.token-budget.continuation-unavailable")}
               </span>
-              {currentChat.lastError && (
-                <CollapsibleTrigger
-                  render={<Button size="xs" appearance="secondary" />}
-                  className="group w-auto gap-x-1.5"
-                  data-agent-error-details
-                >
-                  <ChevronRight
-                    size={14}
-                    className="shrink-0 group-aria-expanded:rotate-90"
-                    aria-hidden="true"
-                  />
-                  {t("error-page.error-details")}
-                </CollapsibleTrigger>
-              )}
+              {currentChat.lastError && <AgentErrorDetailsTrigger />}
               {currentContinuationFailure?.endFailed && (
                 <FormError role="presentation">
                   {t("agent.token-budget.action-failed")}

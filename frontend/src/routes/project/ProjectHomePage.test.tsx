@@ -467,7 +467,7 @@ describe("ProjectHomePage", () => {
 
   test("keeps project starter prompts visible while composing a message", async () => {
     render(<ProjectHomePage projectId="orders" />);
-    expect(screen.getByText("Order service")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Order service" })).toBeTruthy();
     await waitFor(() => {
       expect(screen.getByRole("region", { name: "project.home.next-step" })).toBeTruthy();
     });
@@ -504,7 +504,7 @@ describe("ProjectHomePage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toHaveTextContent(
       "@Second project"
     );
-    expect(screen.getByText("agent.context: Order service")).toBeVisible();
+    expect(screen.getByTitle("Order service")).toBeVisible();
     expect(screen.queryByTestId("agent-project-reference")).toBeNull();
     expect(screen.getByTestId("landing-starter-primary")).toBeVisible();
     expect(mocks.queueUserMessage).not.toHaveBeenCalled();
@@ -550,7 +550,7 @@ describe("ProjectHomePage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toHaveTextContent(
       "@app (primary)"
     );
-    expect(screen.getByText("agent.context: Order service")).toBeVisible();
+    expect(screen.getByTitle("Order service")).toBeVisible();
     expect(mocks.queueUserMessage).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "agent.send" }));
@@ -602,7 +602,7 @@ describe("ProjectHomePage", () => {
     });
     await waitFor(() => expect(nextPrompt).toHaveValue(""));
     expect(document.querySelector("[data-agent-inline-mention]")).toBeNull();
-    expect(screen.getByText("agent.context: Second project")).toBeVisible();
+    expect(screen.getByTitle("Second project")).toBeVisible();
     expect(screen.getByRole("button", { name: "agent.send" })).toBeDisabled();
 
     fireEvent.change(nextPrompt, { target: { value: "How many databases?" } });
@@ -633,7 +633,7 @@ describe("ProjectHomePage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "agent.send" }));
 
-    expect(screen.getByText("agent.context: Order service")).toBeVisible();
+    expect(screen.getByTitle("Order service")).toBeVisible();
     expect(screen.queryByTestId("agent-project-reference")).toBeNull();
     expect(screen.getByTestId("landing-starter-primary")).toBeVisible();
     expect(mocks.queueUserMessage).toHaveBeenLastCalledWith({
@@ -796,8 +796,8 @@ describe("ProjectHomePage", () => {
     );
     expect(screen.queryByText("agent.input-keyboard-hint")).toBeNull();
     expect(
-      screen.getByText("agent.context: Order service").parentElement?.parentElement?.className
-    ).toContain("items-end");
+      screen.getByTitle("Order service").closest("[data-agent-composer-footer]")
+    ).toHaveClass("flex-nowrap", "items-center");
     const shiftEnterWasNotCanceled = fireEvent.keyDown(prompt, { key: "Enter", shiftKey: true });
     expect(shiftEnterWasNotCanceled).toBe(true);
     expect(mocks.selectOrCreateChatForContext).not.toHaveBeenCalled();
@@ -1264,7 +1264,7 @@ describe("ProjectHomePage", () => {
 
     mocks.state.fetchDatabases.mockImplementation(() => new Promise(() => {}));
     view.rerender(<ProjectHomePage projectId="second" />);
-    expect(screen.getByText("Second project")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Second project" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "project.home.next-step" })).toBeNull();
     expect(screen.queryByText("project.home.connect")).toBeNull();
     await waitFor(() =>

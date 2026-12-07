@@ -602,7 +602,7 @@ describe("LandingPage", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByText("landing.quick-link.yours")).toBeVisible();
     expect(screen.getByText("settings.sidebar.general")).toBeVisible();
-    expect(screen.getByText("agent.context: Acme workspace")).toBeVisible();
+    expect(screen.getByTitle("Acme workspace")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "project.home.ask-ai" })
     ).not.toBeInTheDocument();
@@ -642,7 +642,7 @@ describe("LandingPage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toHaveTextContent(
       "@Orders"
     );
-    expect(screen.getByText("agent.context: Acme workspace")).toBeVisible();
+    expect(screen.getByTitle("Acme workspace")).toBeVisible();
     expect(screen.queryByTestId("agent-project-reference")).toBeNull();
     expect(screen.getByTestId("landing-starter-primary")).toBeVisible();
     expect(mocks.queueUserMessage).not.toHaveBeenCalled();
@@ -685,7 +685,7 @@ describe("LandingPage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toHaveTextContent(
       "@orders (primary)"
     );
-    expect(screen.getByText("agent.context: Acme workspace")).toBeVisible();
+    expect(screen.getByTitle("Acme workspace")).toBeVisible();
     expect(mocks.queueUserMessage).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "agent.send" }));
@@ -720,7 +720,7 @@ describe("LandingPage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "agent.send" }));
 
-    expect(screen.getByText("agent.context: Acme workspace")).toBeVisible();
+    expect(screen.getByTitle("Acme workspace")).toBeVisible();
     expect(screen.getByTestId("landing-starter-primary")).toBeVisible();
     expect(mocks.queueUserMessage).toHaveBeenLastCalledWith({
       chatId: "workspace-chat",
@@ -794,7 +794,7 @@ describe("LandingPage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toBeNull();
     expect(screen.queryByRole("button", { name: "Select Orders project" })).toBeNull();
     expect(screen.getByRole("button", { name: "agent.send" })).toBeDisabled();
-    expect(screen.getByText("agent.context: Other workspace")).toBeVisible();
+    expect(screen.getByTitle("Other workspace")).toBeVisible();
 
     fireEvent.change(newPrompt, { target: { value: "Show workspace status" } });
     fireEvent.click(screen.getByRole("button", { name: "agent.send" }));
@@ -943,8 +943,8 @@ describe("LandingPage", () => {
     );
     expect(screen.queryByText("agent.input-keyboard-hint")).not.toBeInTheDocument();
     expect(
-      screen.getByText("agent.context: Acme workspace").parentElement?.parentElement
-    ).toHaveClass("items-end");
+      screen.getByTitle("Acme workspace").closest("[data-agent-composer-footer]")
+    ).toHaveClass("flex-nowrap", "items-center");
     fireEvent.change(prompt, { target: { value: "Workspace\nprojects" } });
 
     expect(fireEvent.keyDown(prompt, { key: "Enter", shiftKey: true })).toBe(true);
