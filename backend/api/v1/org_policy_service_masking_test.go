@@ -15,6 +15,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 func TestPreserveMaskingRuleSalts(t *testing.T) {
@@ -25,9 +26,7 @@ func TestPreserveMaskingRuleSalts(t *testing.T) {
 			Id:        id,
 			Condition: &expr.Expr{Expression: expression},
 			Algorithm: &storepb.Algorithm{
-				Mask: &storepb.Algorithm_Md5Mask{
-					Md5Mask: &storepb.Algorithm_MD5Mask{Salt: salt},
-				},
+				Mask: &storepb.Algorithm_Md5Mask{Md5Mask: &storepb.Algorithm_MD5Mask{Salt: salt}},
 			},
 		}
 	}
@@ -45,16 +44,11 @@ func TestPreserveMaskingRuleSalts(t *testing.T) {
 		}
 		incoming := &storepb.MaskingRulePolicy{
 			Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-				// Untouched rule with stripped salt.
 				md5Rule("r1", `resource.column_name == "email"`, ""),
-				// Same id with edited condition and empty salt carries forward via id.
 				md5Rule("r2", `resource.column_name == "mobile"`, ""),
-				// Duplicate id rules disambiguated by (id, expression).
 				md5Rule("dup", `resource.column_name == "a"`, ""),
 				md5Rule("dup", `resource.column_name == "b"`, ""),
-				// Legacy stored rule without id matched by expression.
 				md5Rule("migrated-id", `resource.column_name == "legacy_no_id"`, ""),
-				// Brand-new rule with new id does not inherit salt from another id-bearing rule.
 				md5Rule("brand-new", `resource.column_name == "email"`, ""),
 			},
 		}
@@ -71,16 +65,12 @@ func TestPreserveMaskingRuleSalts(t *testing.T) {
 
 	t.Run("explicit non-empty incoming salt is preserved", func(t *testing.T) {
 		t.Parallel()
-		existing := &storepb.MaskingRulePolicy{
-			Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-				md5Rule("r1", `resource.column_name == "email"`, "old-salt"),
-			},
-		}
-		incoming := &storepb.MaskingRulePolicy{
-			Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-				md5Rule("r1", `resource.column_name == "email"`, "rotated-salt"),
-			},
-		}
+		existing := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+			md5Rule("r1", `resource.column_name == "email"`, "old-salt"),
+		}}
+		incoming := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+			md5Rule("r1", `resource.column_name == "email"`, "rotated-salt"),
+		}}
 		preserveMaskingRuleSalts(existing, incoming)
 		require.Equal(t, "rotated-salt", incoming.Rules[0].GetAlgorithm().GetMd5Mask().GetSalt())
 	})
@@ -99,24 +89,17 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 	workspaceName := common.FormatWorkspace("default")
 	policyName := workspaceName + "/policies/masking_rule"
 
-	// Create policy with a legacy md5_mask rule carrying a secret salt (console/non-MCP caller).
 	created, err := service.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
 		Parent: workspaceName,
 		Policy: &v1pb.Policy{
 			Type: v1pb.PolicyType_MASKING_RULE,
 			Policy: &v1pb.Policy_MaskingRulePolicy{
 				MaskingRulePolicy: &v1pb.MaskingRulePolicy{
-					Rules: []*v1pb.MaskingRulePolicy_MaskingRule{
-						{
-							Id:        "legacy-md5-1",
-							Condition: &expr.Expr{Title: "Legacy MD5", Expression: `resource.column_name == "ssn"`},
-							Algorithm: &v1pb.Algorithm{
-								Mask: &v1pb.Algorithm_Md5Mask{
-									Md5Mask: &v1pb.Algorithm_MD5Mask{Salt: secretSalt},
-								},
-							},
-						},
-					},
+					Rules: []*v1pb.MaskingRulePolicy_MaskingRule{{
+						Id:        "legacy-md5-1",
+						Condition: &expr.Expr{Title: "Legacy MD5", Expression: `resource.column_name == "ssn"`},
+						Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{Salt: secretSalt}}},
+					}},
 				},
 			},
 		},
@@ -128,43 +111,41 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 		DelegatedGrant: &common.DelegatedGrant{},
 	})
 
-	// MCP GetPolicy strips the stored salt.
 	mcpGot, err := service.GetPolicy(mcpCtx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
 	a.NoError(err)
 	mcpRules := mcpGot.Msg.GetMaskingRulePolicy().GetRules()
 	a.Len(mcpRules, 1)
 	a.Empty(mcpRules[0].GetAlgorithm().GetMd5Mask().GetSalt())
 
-	// MCP UpdatePolicy passes the stripped legacy rule back alongside a new sibling rule.
 	sibling := &v1pb.MaskingRulePolicy_MaskingRule{
 		Id:        "new-sha256-1",
 		Condition: &expr.Expr{Title: "Email hash", Expression: `resource.column_name == "email"`},
-		Algorithm: &v1pb.Algorithm{
-			Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}},
-		},
+		Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}}},
 	}
-	mcpUpdated, err := service.UpdatePolicy(mcpCtx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
-		Policy: &v1pb.Policy{
-			Name: policyName,
-			Type: v1pb.PolicyType_MASKING_RULE,
-			Policy: &v1pb.Policy_MaskingRulePolicy{
-				MaskingRulePolicy: &v1pb.MaskingRulePolicy{
-					Rules: append(mcpRules, sibling),
-				},
+	updatePolicy := func(callCtx context.Context, rules []*v1pb.MaskingRulePolicy_MaskingRule) (*v1pb.Policy, error) {
+		resp, err := service.UpdatePolicy(callCtx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+			Policy: &v1pb.Policy{
+				Name:   policyName,
+				Type:   v1pb.PolicyType_MASKING_RULE,
+				Policy: &v1pb.Policy_MaskingRulePolicy{MaskingRulePolicy: &v1pb.MaskingRulePolicy{Rules: rules}},
 			},
-		},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
-	}))
-	a.NoError(err)
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
+		}))
+		if err != nil {
+			return nil, err
+		}
+		return resp.Msg, nil
+	}
 
-	// MCP UpdatePolicy response must not leak the salt.
-	a.Len(mcpUpdated.Msg.GetMaskingRulePolicy().GetRules(), 2)
-	a.Empty(mcpUpdated.Msg.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
-	rawMCPResp, err := protojson.Marshal(mcpUpdated.Msg)
+	// MCP update carries the stored salt forward without leaking it in the response.
+	mcpUpdated, err := updatePolicy(mcpCtx, append(mcpRules, sibling))
+	a.NoError(err)
+	a.Len(mcpUpdated.GetMaskingRulePolicy().GetRules(), 2)
+	a.Empty(mcpUpdated.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
+	rawMCPResp, err := protojson.Marshal(mcpUpdated)
 	a.NoError(err)
 	a.NotContains(string(rawMCPResp), secretSalt)
 
-	// Non-MCP GetPolicy proves Postgres retained the original salt and saved the sibling rule.
 	consoleGot, err := service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
 	a.NoError(err)
 	storedRules := consoleGot.Msg.GetMaskingRulePolicy().GetRules()
@@ -172,238 +153,152 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 	a.Equal(secretSalt, storedRules[0].GetAlgorithm().GetMd5Mask().GetSalt())
 	a.NotNil(storedRules[1].GetAlgorithm().GetSha256Mask())
 
-	// Non-MCP UpdatePolicy with empty salt explicitly clears the stored salt (does not carry forward).
+	// Non-MCP update with empty salt explicitly clears the stored salt.
 	clearedRules := []*v1pb.MaskingRulePolicy_MaskingRule{
 		{
 			Id:        "legacy-md5-1",
 			Condition: &expr.Expr{Title: "Legacy MD5", Expression: `resource.column_name == "ssn"`},
-			Algorithm: &v1pb.Algorithm{
-				Mask: &v1pb.Algorithm_Md5Mask{
-					Md5Mask: &v1pb.Algorithm_MD5Mask{Salt: ""},
-				},
-			},
+			Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{Salt: ""}}},
 		},
 		sibling,
 	}
-	consoleUpdated, err := service.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
-		Policy: &v1pb.Policy{
-			Name: policyName,
-			Type: v1pb.PolicyType_MASKING_RULE,
-			Policy: &v1pb.Policy_MaskingRulePolicy{
-				MaskingRulePolicy: &v1pb.MaskingRulePolicy{Rules: clearedRules},
-			},
-		},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
-	}))
+	consoleUpdated, err := updatePolicy(ctx, clearedRules)
 	a.NoError(err)
-	a.Empty(consoleUpdated.Msg.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
+	a.Empty(consoleUpdated.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
 	consoleAfterClear, err := service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
 	a.NoError(err)
 	a.Empty(consoleAfterClear.Msg.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
 }
 
-func TestValidateStoreAlgorithmRangeMask(t *testing.T) {
+func TestOrgPolicyServicePreservesUntouchedPreV11MaskingRules(t *testing.T) {
 	t.Parallel()
+	a := require.New(t)
+	ctx := issueServiceTestContext()
+	stores := setupIssueServiceTestStore(ctx, t)
+	iamManager, err := iam.NewManager(stores, nil, false)
+	a.NoError(err)
+	service := NewOrgPolicyService(stores, newEnterpriseLicenseService(ctx, t, stores), iamManager)
 
-	makeRange := func(slices ...*storepb.Algorithm_RangeMask_Slice) *storepb.Algorithm {
-		return &storepb.Algorithm{
-			Mask: &storepb.Algorithm_RangeMask_{
-				RangeMask: &storepb.Algorithm_RangeMask{Slices: slices},
+	const longSub = "12345678901234567" // 17 bytes (> 16-byte v1.1 limit)
+	workspaceName := common.FormatWorkspace("default")
+	policyName := workspaceName + "/policies/masking_rule"
+	cond := &expr.Expr{Expression: `resource.environment_id == "prod"`}
+
+	// Seed pre-v1.1 rules directly in Postgres (bypassing v1.1 API validation).
+	payloadBytes, err := protojson.Marshal(&storepb.MaskingRulePolicy{
+		Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+			{Id: "v0-long-full", Condition: cond, Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{Substitution: longSub}}}},
+			{Id: "v0-empty-range", Condition: cond, Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_RangeMask_{RangeMask: &storepb.Algorithm_RangeMask{}}}},
+			{Id: "v0-outer-zero", Condition: cond, Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_InnerOuterMask_{InnerOuterMask: &storepb.Algorithm_InnerOuterMask{Type: storepb.Algorithm_InnerOuterMask_OUTER}}}},
+		},
+	})
+	a.NoError(err)
+	_, err = stores.CreatePolicy(ctx, &store.PolicyMessage{
+		Workspace:    "default",
+		ResourceType: storepb.Policy_WORKSPACE,
+		Resource:     workspaceName,
+		Type:         storepb.Policy_MASKING_RULE,
+		Enforce:      true,
+		Payload:      string(payloadBytes),
+	})
+	a.NoError(err)
+
+	got, err := service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	a.NoError(err)
+	existingRules := got.Msg.GetMaskingRulePolicy().GetRules()
+	a.Len(existingRules, 3)
+
+	update := func(rules []*v1pb.MaskingRulePolicy_MaskingRule) error {
+		_, err := service.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+			Policy: &v1pb.Policy{
+				Name:   policyName,
+				Type:   v1pb.PolicyType_MASKING_RULE,
+				Policy: &v1pb.Policy_MaskingRulePolicy{MaskingRulePolicy: &v1pb.MaskingRulePolicy{Rules: rules}},
 			},
-		}
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
+		}))
+		return err
 	}
 
-	cases := []struct {
-		name    string
-		alg     *storepb.Algorithm
-		wantErr bool
-	}{
-		{
-			name:    "nil range mask",
-			alg:     &storepb.Algorithm{Mask: &storepb.Algorithm_RangeMask_{}},
-			wantErr: true,
-		},
-		{
-			name:    "zero slices",
-			alg:     makeRange(),
-			wantErr: true,
-		},
-		{
-			name:    "nil slice entry",
-			alg:     makeRange(nil),
-			wantErr: true,
-		},
-		{
-			name:    "inverted non-negative bounds",
-			alg:     makeRange(&storepb.Algorithm_RangeMask_Slice{Start: 4, End: 2, Substitution: "*"}),
-			wantErr: true,
-		},
-		{
-			name:    "equal non-negative bounds",
-			alg:     makeRange(&storepb.Algorithm_RangeMask_Slice{Start: 2, End: 2, Substitution: "*"}),
-			wantErr: true,
-		},
-		{
-			name:    "zero-width bounds",
-			alg:     makeRange(&storepb.Algorithm_RangeMask_Slice{Start: 0, End: 0, Substitution: "*"}),
-			wantErr: true,
-		},
-		{
-			name:    "inverted negative bounds",
-			alg:     makeRange(&storepb.Algorithm_RangeMask_Slice{Start: -1, End: -4, Substitution: "*"}),
-			wantErr: true,
-		},
-		{
-			name:    "equal negative bounds",
-			alg:     makeRange(&storepb.Algorithm_RangeMask_Slice{Start: -2, End: -2, Substitution: "*"}),
-			wantErr: true,
-		},
-		{
-			name:    "negative start with non-negative end",
-			alg:     makeRange(&storepb.Algorithm_RangeMask_Slice{Start: -1, End: 2, Substitution: "*"}),
-			wantErr: true,
-		},
-		{
-			name:    "negative start with zero end",
-			alg:     makeRange(&storepb.Algorithm_RangeMask_Slice{Start: -2, End: 0, Substitution: "*"}),
-			wantErr: true,
-		},
-		{
-			name:    "valid non-negative bounds",
-			alg:     makeRange(&storepb.Algorithm_RangeMask_Slice{Start: 0, End: 4, Substitution: "*"}),
-			wantErr: false,
-		},
-		{
-			name:    "valid non-negative start with negative end",
-			alg:     makeRange(&storepb.Algorithm_RangeMask_Slice{Start: 0, End: -4, Substitution: "*"}),
-			wantErr: false,
-		},
-		{
-			name:    "valid negative bounds",
-			alg:     makeRange(&storepb.Algorithm_RangeMask_Slice{Start: -4, End: -1, Substitution: "*"}),
-			wantErr: false,
-		},
+	// Untouched pre-v1.1 rules do not block adding a valid sibling rule.
+	sibling := &v1pb.MaskingRulePolicy_MaskingRule{
+		Id:        "new-valid",
+		Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`},
+		Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}}},
 	}
+	a.NoError(update(append(existingRules, sibling)))
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			err := validateStoreAlgorithm(tc.alg)
-			if tc.wantErr {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-			}
-		})
-	}
+	// Adding a new rule with an invalid algorithm is still rejected.
+	err = update(append(existingRules, &v1pb.MaskingRulePolicy_MaskingRule{
+		Id:        "new-invalid",
+		Condition: cond,
+		Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{Substitution: longSub}}},
+	}))
+	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
-	// Verify masking rule policy validation rejects 0-slice and inverted RangeMask via v1pb.
-	makePolicy := func(alg *v1pb.Algorithm) *v1pb.Policy {
-		return &v1pb.Policy{
-			Type: v1pb.PolicyType_MASKING_RULE,
-			Policy: &v1pb.Policy_MaskingRulePolicy{
-				MaskingRulePolicy: &v1pb.MaskingRulePolicy{
-					Rules: []*v1pb.MaskingRulePolicy_MaskingRule{
-						{
-							Id:        "r1",
-							Condition: &expr.Expr{Expression: `resource.environment_id == "prod"`},
-							Algorithm: alg,
-						},
-					},
-				},
-			},
-		}
-	}
-	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(&v1pb.Algorithm{
-		Mask: &v1pb.Algorithm_RangeMask_{RangeMask: &v1pb.Algorithm_RangeMask{}},
-	}))))
-	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(&v1pb.Algorithm{
-		Mask: &v1pb.Algorithm_RangeMask_{RangeMask: &v1pb.Algorithm_RangeMask{
-			Slices: []*v1pb.Algorithm_RangeMask_Slice{{Start: 5, End: 2, Substitution: "*"}},
-		}},
-	}))))
-
-	// InnerOuterMask validation rejects OUTER (0, 0) and empty substitution while allowing valid margins.
-	makeInnerOuter := func(t storepb.Algorithm_InnerOuterMask_MaskType, prefix, suffix int32, sub string) *storepb.Algorithm {
-		return &storepb.Algorithm{
-			Mask: &storepb.Algorithm_InnerOuterMask_{
-				InnerOuterMask: &storepb.Algorithm_InnerOuterMask{
-					Type:         t,
-					PrefixLen:    prefix,
-					SuffixLen:    suffix,
-					Substitution: sub,
-				},
-			},
-		}
-	}
-	require.ErrorContains(t, validateStoreAlgorithm(makeInnerOuter(storepb.Algorithm_InnerOuterMask_OUTER, 0, 0, "*")), "greater than 0")
-	require.ErrorContains(t, validateStoreAlgorithm(makeInnerOuter(storepb.Algorithm_InnerOuterMask_OUTER, 1, 0, "")), "cannot be empty")
-	require.ErrorContains(t, validateStoreAlgorithm(makeInnerOuter(storepb.Algorithm_InnerOuterMask_INNER, 1, 1, "")), "cannot be empty")
-	require.NoError(t, validateStoreAlgorithm(makeInnerOuter(storepb.Algorithm_InnerOuterMask_OUTER, 1, 0, "*")))
-	require.NoError(t, validateStoreAlgorithm(makeInnerOuter(storepb.Algorithm_InnerOuterMask_OUTER, 0, 1, "*")))
-	require.NoError(t, validateStoreAlgorithm(makeInnerOuter(storepb.Algorithm_InnerOuterMask_INNER, 0, 0, "*")))
-	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(&v1pb.Algorithm{
-		Mask: &v1pb.Algorithm_InnerOuterMask_{InnerOuterMask: &v1pb.Algorithm_InnerOuterMask{
-			Type:         v1pb.Algorithm_InnerOuterMask_OUTER,
-			PrefixLen:    0,
-			SuffixLen:    0,
-			Substitution: "*",
-		}},
-	}))))
-	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(&v1pb.Algorithm{
-		Mask: &v1pb.Algorithm_InnerOuterMask_{InnerOuterMask: &v1pb.Algorithm_InnerOuterMask{
-			Type:         v1pb.Algorithm_InnerOuterMask_INNER,
-			PrefixLen:    1,
-			SuffixLen:    1,
-			Substitution: "",
-		}},
-	}))))
+	// Modifying an existing pre-v1.1 rule's algorithm to a different invalid algorithm is rejected.
+	err = update([]*v1pb.MaskingRulePolicy_MaskingRule{{
+		Id:        "v0-long-full",
+		Condition: cond,
+		Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{Substitution: longSub + "!"}}},
+	}})
+	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 
 func TestValidateMaskingRulePolicyPayload(t *testing.T) {
 	t.Parallel()
 	makePolicy := func(rules ...*v1pb.MaskingRulePolicy_MaskingRule) *v1pb.Policy {
 		return &v1pb.Policy{
-			Type: v1pb.PolicyType_MASKING_RULE,
-			Policy: &v1pb.Policy_MaskingRulePolicy{
-				MaskingRulePolicy: &v1pb.MaskingRulePolicy{Rules: rules},
-			},
+			Type:   v1pb.PolicyType_MASKING_RULE,
+			Policy: &v1pb.Policy_MaskingRulePolicy{MaskingRulePolicy: &v1pb.MaskingRulePolicy{Rules: rules}},
+		}
+	}
+	ruleWithAlg := func(alg *v1pb.Algorithm) *v1pb.MaskingRulePolicy_MaskingRule {
+		return &v1pb.MaskingRulePolicy_MaskingRule{
+			Id:        "r1",
+			Condition: &expr.Expr{Expression: `resource.environment_id == "prod"`},
+			Algorithm: alg,
 		}
 	}
 
-	// Valid v1.1 algorithm rule using resource.semantic_type and resource.schema_name.
-	err := validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(&v1pb.MaskingRulePolicy_MaskingRule{
+	require.NoError(t, validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(&v1pb.MaskingRulePolicy_MaskingRule{
 		Id:        "r1",
 		Condition: &expr.Expr{Expression: `resource.schema_name == "pii" && resource.semantic_type == "bb.email"`},
 		Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}}},
-	}))
-	require.NoError(t, err)
-
-	// Valid legacy semantic_type rule.
-	err = validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(&v1pb.MaskingRulePolicy_MaskingRule{
+	})))
+	require.NoError(t, validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(&v1pb.MaskingRulePolicy_MaskingRule{
 		Id:           "r2",
 		Condition:    &expr.Expr{Expression: `resource.environment_id == "prod"`},
 		SemanticType: masker.DefaultSemanticTypeID, //nolint:staticcheck // tests legacy semantic_type rules
-	}))
-	require.NoError(t, err)
-
-	// Valid legacy empty-both rule (falls through to column-level evaluation).
-	err = validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(&v1pb.MaskingRulePolicy_MaskingRule{
+	})))
+	require.NoError(t, validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(&v1pb.MaskingRulePolicy_MaskingRule{
 		Id:        "r3",
 		Condition: &expr.Expr{Expression: `resource.environment_id == "dev"`},
-	}))
-	require.NoError(t, err)
+	})))
 
-	// Reject setting both algorithm and semantic_type on the same rule.
-	err = validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(&v1pb.MaskingRulePolicy_MaskingRule{
-		Id:           "r4",
-		Condition:    &expr.Expr{Expression: `true`},
-		SemanticType: masker.DefaultSemanticTypeID, //nolint:staticcheck // tests rejecting both fields
-		Algorithm:    &v1pb.Algorithm{Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{}}},
-	}))
-	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	// Reject mutual exclusion and invalid algorithms at the policy layer.
+	for _, invalid := range []*v1pb.MaskingRulePolicy_MaskingRule{
+		{
+			Id:           "both",
+			Condition:    &expr.Expr{Expression: `true`},
+			SemanticType: masker.DefaultSemanticTypeID, //nolint:staticcheck // tests rejecting both fields
+			Algorithm:    &v1pb.Algorithm{Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{}}},
+		},
+		ruleWithAlg(&v1pb.Algorithm{Mask: &v1pb.Algorithm_RangeMask_{RangeMask: &v1pb.Algorithm_RangeMask{}}}),
+		ruleWithAlg(&v1pb.Algorithm{Mask: &v1pb.Algorithm_RangeMask_{RangeMask: &v1pb.Algorithm_RangeMask{
+			Slices: []*v1pb.Algorithm_RangeMask_Slice{{Start: 5, End: 2, Substitution: "*"}},
+		}}}),
+		ruleWithAlg(&v1pb.Algorithm{Mask: &v1pb.Algorithm_InnerOuterMask_{InnerOuterMask: &v1pb.Algorithm_InnerOuterMask{
+			Type: v1pb.Algorithm_InnerOuterMask_OUTER, Substitution: "*",
+		}}}),
+		ruleWithAlg(&v1pb.Algorithm{Mask: &v1pb.Algorithm_InnerOuterMask_{InnerOuterMask: &v1pb.Algorithm_InnerOuterMask{
+			Type: v1pb.Algorithm_InnerOuterMask_INNER, PrefixLen: 1, SuffixLen: 1,
+		}}}),
+	} {
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(invalid))))
+	}
 
-	// Exact round-trip: converter preserves semantic_type vs algorithm verbatim without rewriting.
+	// Converter preserves legacy semantic_type vs algorithm verbatim without rewriting.
 	v1Pol := &v1pb.MaskingRulePolicy{
 		Rules: []*v1pb.MaskingRulePolicy_MaskingRule{
 			{
@@ -418,7 +313,7 @@ func TestValidateMaskingRulePolicyPayload(t *testing.T) {
 			},
 		},
 	}
-	roundTripped := convertToV1PBMaskingRulePolicy(convertToStorePBMskingRulePolicy(v1Pol))
+	roundTripped := convertToV1PBMaskingRulePolicy(convertToStorePBMaskingRulePolicy(v1Pol))
 	require.Len(t, roundTripped.Rules, 2)
 	require.Equal(t, masker.DefaultSemanticTypeID, roundTripped.Rules[0].GetSemanticType()) //nolint:staticcheck // tests verbatim legacy round-trip
 	require.Nil(t, roundTripped.Rules[0].GetAlgorithm())

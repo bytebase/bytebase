@@ -71,30 +71,12 @@ func (s *Server) registerAdministerWorkspaceTool() {
 	}, s.handleAdministerWorkspace)
 }
 
-const (
-	// approvalRulesApply is the fixed text of the approval form. It is one line,
-	// so it goes in the message whenever a line is left.
-	approvalRulesApply = "Approval checks from now on use these rules, also after a plan edit."
-)
+const approvalRulesApply = "Approval checks from now on use these rules, also after a plan edit."
 
-// adminRules names the rule list an entry changes, for the tool's own text.
 type adminRules struct {
-	// name is the list as the text names it, such as "the approval rules".
-	name string
-	// read is the call that reads the stored list.
-	read string
-	// question starts the form's question, which adds the user and a question
-	// mark.
-	question string
-	// apply is the form's fixed sentence.
-	apply string
-	// replace is how a step replaces a rule. The added rule goes first, so the
-	// rules never lapse between the steps.
-	replace string
+	name, read, question, apply, replace string
 }
 
-// steps tells the agent how to make a change in several forms of size rules
-// each, such as "a few rules".
 func (r adminRules) steps(size string) string {
 	return "make the change in smaller steps, " + size + " at a time, and keep each rule's condition unchanged: a smaller step changes fewer rules, never a condition. Each step is a form of its own and applies when the user accepts it, so tell the user the change comes in steps, " +
 		r.replace + ", and before each step read the rules again with " + r.read + " and build the step from them."
@@ -108,70 +90,41 @@ var approvalRules = adminRules{
 	replace:  "add a rule before removing the one it replaces",
 }
 
-// adminSubject is what an entry changes, in the words confirmAdminChange's
-// results use.
 type adminSubject interface {
-	// unchanged ends a result that changed nothing, such as "the approval
-	// rules stay as they are".
 	unchanged() string
-	// notChanged ends the refusal of a stale answer, such as "the approval
-	// rules were not changed".
 	notChanged() string
-	// revised names what the agent sends after the user chose to change the
-	// request in chat.
 	revised() string
-	// reread is the next step after a stale answer.
 	reread() string
-	// action names the change on the form's first choice, such as "Save rules".
 	action() string
 }
 
-func (r adminRules) unchanged() string { return r.name + " stay as they are" }
-
+func (r adminRules) unchanged() string  { return r.name + " stay as they are" }
 func (r adminRules) notChanged() string { return r.name + " were not changed" }
-
-func (adminRules) revised() string { return "the revised rules" }
-
-func (adminRules) action() string { return "Save rules" }
-
-// creationSubject is a create in confirmAdminChange's words. nothing says that
-// nothing was made, such as "no instance was added", and verb names the create
-// on the form, such as "Add instance".
-type creationSubject struct{ nothing, verb string }
-
-func (c creationSubject) action() string { return c.verb }
-
-func (c creationSubject) unchanged() string { return c.nothing }
-
-func (c creationSubject) notChanged() string { return c.nothing }
-
-func (creationSubject) revised() string { return "the revised request" }
-
-func (creationSubject) reread() string {
-	return "call administer_workspace again to ask the user about the request as it is now"
-}
-
-// reread is the next step after the stored rules changed: the request was
-// built from the old ones, so sending it again would undo the other change.
+func (adminRules) revised() string      { return "the revised rules" }
+func (adminRules) action() string       { return "Save rules" }
 func (r adminRules) reread() string {
 	return "read the rules again with " + r.read + ", make the user's change to them, and call administer_workspace with the result"
 }
 
+type creationSubject struct{ nothing, verb string }
+
+func (c creationSubject) action() string     { return c.verb }
+func (c creationSubject) unchanged() string  { return c.nothing }
+func (c creationSubject) notChanged() string { return c.nothing }
+func (creationSubject) revised() string      { return "the revised request" }
+func (creationSubject) reread() string {
+	return "call administer_workspace again to ask the user about the request as it is now"
+}
+
 var approvalSettingName = common.SettingNamePrefix + v1pb.Setting_WORKSPACE_APPROVAL.String()
 
-// approvalRulesPath is where the rules sit in an UpdateSettingRequest, as
-// approvalRequestFields names them.
 const approvalRulesPath = "setting.value.workspace_approval.rules"
 
-// approvalRulesChange is a request to replace the approval rules.
-type approvalRulesChange struct {
-	request *v1pb.UpdateSettingRequest
-}
+type approvalRulesChange struct{ request *v1pb.UpdateSettingRequest }
 
 func (*approvalRulesChange) confirmedProcedure() string {
 	return v1connect.SettingServiceUpdateSettingProcedure
 }
-
 func (*approvalRulesChange) confirmedResource() string { return approvalSettingName }
 
 func (s *Server) handleAdministerWorkspace(ctx context.Context, req *mcp.CallToolRequest, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
@@ -349,6 +302,25 @@ func unlistedField(m protoreflect.Message, prefix string, fields map[string]bool
 	return found
 }
 
+// readOptionalAPI calls procedure and protojson-unmarshals the response into
+// target. A 404 reports found=false with no error.
+func (s *Server) readOptionalAPI(ctx context.Context, procedure string, reqBody any, what, permission string, target proto.Message) (bool, error) {
+	resp, err := s.apiRequest(ctx, procedure, reqBody)
+	if err != nil {
+		return false, errors.Wrap(err, "failed to read "+what)
+	}
+	if resp.Status == http.StatusNotFound {
+		return false, nil
+	}
+	if err := checkAPIResponse(resp, "read "+what, permission); err != nil {
+		return false, err
+	}
+	if err := common.ProtojsonUnmarshaler.Unmarshal(resp.Body, target); err != nil {
+		return false, errors.Wrap(err, "failed to parse "+what)
+	}
+	return true, nil
+}
+
 // readApprovalRules reads the stored rules with the user's permissions, as the
 // console shows them.
 func (s *Server) readApprovalRules(ctx context.Context) (*v1pb.WorkspaceApprovalSetting, error) {
@@ -377,20 +349,208 @@ func approvalRulesDigest(message string, stored *v1pb.WorkspaceApprovalSetting, 
 	return h.Sum(nil)
 }
 
-// approvalRulesDiff is how a request changes the approval rules.
 type approvalRulesDiff struct {
-	// changes are the form's change lines: the removed rules, then the
-	// requested rules that differ, in the order an approval check tries them.
-	changes []string
-	// moves counts the kept rules the change lines call moved.
-	moves int
-	// requested are the rules for database changes as the request orders them,
-	// and marks say of each whether it is new, changed or kept as stored.
+	changes   []string
+	moves     int
 	requested []*v1pb.WorkspaceApprovalSetting_Rule
 	marks     []string
-	// fallback are the stored rules with no source, which decide a database
-	// change no rule for database changes matches.
-	fallback []*v1pb.WorkspaceApprovalSetting_Rule
+	fallback  []*v1pb.WorkspaceApprovalSetting_Rule
+}
+
+type orderedRule interface {
+	proto.Message
+	GetCondition() *expr.Expr
+}
+
+type orderedRulesDiff struct {
+	changes []formChange
+	marks   []string
+	moves   int
+}
+
+type ruleDiffSpec[R orderedRule] struct {
+	storedPath          string
+	allowedFields       map[string]bool
+	storedFieldKind     string
+	storedFieldListName string
+	storedDupMessage    string
+	requestedDupMessage string
+	link                string
+	room                int
+	words               passedWords
+	validate            func(index int, rule, before R, exists bool) error
+	title               func(rule R) string
+	valuePhrase         func(rule R) string
+	valueChange         func(before, rule R) string
+	extraKeptClauses    func(before, rule R) []string
+	addExtra            func(rule R) string
+	condText            func(condition string) string
+	kindKey             func(rule R) string
+	weak                func(rule R) bool
+	addEffect           func(rule R) bool
+	changedEffect       func(before, rule R) bool
+}
+
+func formatKeptRuleLine(valueChange, valuePhrase, beforeTitle, title string, extra []string, moved bool, pos int, passed string, condText func() string) string {
+	var clauses []string
+	if valueChange != "" {
+		clauses = append(clauses, valueChange)
+	}
+	if moved {
+		clause := fmt.Sprintf("move to rule %d", pos)
+		if valueChange == "" {
+			clause += ", " + valuePhrase
+		}
+		clauses = append(clauses, clause+passed)
+	}
+	if title != beforeTitle {
+		clauses = append(clauses, "rename to "+quotedTitle(title))
+	}
+	clauses = append(clauses, extra...)
+	if len(clauses) == 0 {
+		return ""
+	}
+	text := strings.Join(clauses, "; ")
+	return fmt.Sprintf("%s%s: %s", strings.ToUpper(text[:1]), text[1:], condText())
+}
+
+func checkStoredRuleFields[R proto.Message](stored []R, path string, fields map[string]bool, kind, listName, link string) error {
+	for _, rule := range stored {
+		if field := unlistedField(rule.ProtoReflect(), path, fields); field != "" {
+			return &toolError{
+				Code:       "FIELD_NOT_SUPPORTED",
+				Message:    fmt.Sprintf("a stored %s rule sets %s, which the confirmation form cannot show and the write would drop, so %s were not changed", kind, field, listName),
+				Suggestion: "change the rules signed in to the Bytebase console: " + link,
+			}
+		}
+	}
+	return nil
+}
+
+// diffOrderedRules compares stored and requested rule lists matched by
+// condition expression, pricing kept-rule moves via longestCommonOrder.
+func diffOrderedRules[R orderedRule](stored, requested []R, spec ruleDiffSpec[R]) (*orderedRulesDiff, error) {
+	if spec.storedPath != "" {
+		if err := checkStoredRuleFields(stored, spec.storedPath, spec.allowedFields, spec.storedFieldKind, spec.storedFieldListName, spec.link); err != nil {
+			return nil, err
+		}
+	}
+	storedByCondition, duplicate, shared := rulesByCondition(stored)
+	if shared {
+		return nil, &toolError{
+			Code:       "DUPLICATE_CONDITION",
+			Message:    fmt.Sprintf(spec.storedDupMessage, duplicate),
+			Suggestion: "change the rules signed in to the Bytebase console: " + spec.link,
+		}
+	}
+	requestedByCondition, duplicate, shared := rulesByCondition(requested)
+	if shared {
+		return nil, &toolError{
+			Code:       "DUPLICATE_CONDITION",
+			Message:    fmt.Sprintf(spec.requestedDupMessage, duplicate),
+			Suggestion: "keep one rule per condition",
+		}
+	}
+	if spec.validate != nil {
+		for i, rule := range requested {
+			before, exists := storedByCondition[rule.GetCondition().GetExpression()]
+			if err := spec.validate(i, rule, before, exists); err != nil {
+				return nil, err
+			}
+		}
+	}
+	condText := spec.condText
+	if condText == nil {
+		condText = conditionText
+	}
+
+	out := &orderedRulesDiff{}
+	var storedKept, requestedKept []string
+	storedPlace := make(map[string]int, len(stored))
+	for _, rule := range stored {
+		cond := rule.GetCondition().GetExpression()
+		if _, kept := requestedByCondition[cond]; kept {
+			storedPlace[cond] = len(storedKept)
+			storedKept = append(storedKept, cond)
+			continue
+		}
+		out.changes = append(out.changes, formChange{
+			text:   fmt.Sprintf("Remove, %s: %s", spec.valuePhrase(rule), condText(cond)),
+			effect: true,
+		})
+	}
+	var kept []keptRule
+	kinds := map[string]keptRule{}
+	for i, rule := range requested {
+		cond := rule.GetCondition().GetExpression()
+		before, exists := storedByCondition[cond]
+		if !exists {
+			continue
+		}
+		requestedKept = append(requestedKept, cond)
+		key := spec.kindKey(rule)
+		entry, ok := kinds[key]
+		if !ok {
+			entry = keptRule{kind: len(kinds), weak: spec.weak(rule)}
+			kinds[key] = entry
+		}
+		entry.was = storedPlace[cond]
+		entry.name = func() string {
+			if t := spec.title(rule); t != "" {
+				return fmt.Sprintf("%q (%s)", t, spec.valuePhrase(rule))
+			}
+			return fmt.Sprintf("rule %d (%s)", i+1, spec.valuePhrase(rule))
+		}
+		entry.line = func(moved bool, passed string) string {
+			var extra []string
+			if spec.extraKeptClauses != nil {
+				extra = spec.extraKeptClauses(before, rule)
+			}
+			vc := spec.valueChange(before, rule)
+			vp := ""
+			if moved && vc == "" {
+				vp = spec.valuePhrase(rule)
+			}
+			return formatKeptRuleLine(vc, vp, spec.title(before), spec.title(rule), extra, moved, i+1, passed, func() string { return condText(cond) })
+		}
+		kept = append(kept, entry)
+	}
+	inPlace, moved, costs := keptRuleLines(kept, spec.room, spec.words)
+	inOrder := longestCommonOrder(storedKept, requestedKept, costs)
+	next := 0
+	for i, rule := range requested {
+		cond := rule.GetCondition().GetExpression()
+		before, exists := storedByCondition[cond]
+		if !exists {
+			line := fmt.Sprintf("Add rule %d", i+1)
+			if t := spec.title(rule); t != "" {
+				line += fmt.Sprintf(" %q", t)
+			}
+			line += ", " + spec.valuePhrase(rule)
+			if spec.addExtra != nil {
+				line += spec.addExtra(rule)
+			}
+			out.changes = append(out.changes, formChange{
+				text:   line + ": " + condText(cond),
+				effect: spec.addEffect == nil || spec.addEffect(rule),
+			})
+			out.marks = append(out.marks, "new")
+			continue
+		}
+		change := formChange{text: inPlace[next], effect: spec.changedEffect == nil || spec.changedEffect(before, rule)}
+		if !inOrder[next] {
+			change = formChange{text: moved[next], effect: true}
+			out.moves++
+		}
+		next++
+		if change.text == "" {
+			out.marks = append(out.marks, "kept")
+			continue
+		}
+		out.changes = append(out.changes, change)
+		out.marks = append(out.marks, "changed")
+	}
+	return out, nil
 }
 
 // diffApprovalRules compares the requested rule list with the stored one. The
@@ -399,15 +559,8 @@ type approvalRulesDiff struct {
 // form does not show them. The rules for database changes are matched by their
 // condition, the text an approval check evaluates.
 func diffApprovalRules(stored, requested []*v1pb.WorkspaceApprovalSetting_Rule, link string) (*approvalRulesDiff, error) {
-	// The request cannot carry such a field, so the write would drop it unstated.
-	for _, rule := range stored {
-		if field := unlistedField(rule.ProtoReflect(), approvalRulesPath, approvalRequestFields); field != "" {
-			return nil, &toolError{
-				Code:       "FIELD_NOT_SUPPORTED",
-				Message:    fmt.Sprintf("a stored approval rule sets %s, which the confirmation form cannot show and the write would drop, so the approval rules were not changed", field),
-				Suggestion: "change the rules signed in to the Bytebase console: " + link,
-			}
-		}
+	if err := checkStoredRuleFields(stored, approvalRulesPath, approvalRequestFields, "approval", "the approval rules", link); err != nil {
+		return nil, err
 	}
 	storedOther, storedDB := splitApprovalRules(stored)
 	requestedOther, requestedDB := splitApprovalRules(requested)
@@ -418,153 +571,88 @@ func diffApprovalRules(stored, requested []*v1pb.WorkspaceApprovalSetting_Rule, 
 			Suggestion: "give each rule for database changes the source CHANGE_DATABASE, and send every rule of another source as GetSetting returns it, in its order; or change the rules signed in to the Bytebase console: " + link,
 		}
 	}
-	storedByCondition, duplicate, shared := rulesByCondition(storedDB)
-	if shared {
-		return nil, &toolError{
-			Code:       "DUPLICATE_CONDITION",
-			Message:    fmt.Sprintf("two stored rules for database changes have the condition %q, so the form could not tell which one changes", duplicate),
-			Suggestion: "change the rules signed in to the Bytebase console: " + link,
-		}
-	}
-	requestedByCondition, duplicate, shared := rulesByCondition(requestedDB)
-	if shared {
-		return nil, &toolError{
-			Code:       "DUPLICATE_CONDITION",
-			Message:    fmt.Sprintf("two requested rules for database changes have the condition %q, so the form could not tell which one changes", duplicate),
-			Suggestion: "keep one rule per condition",
-		}
-	}
-
-	diff := &approvalRulesDiff{requested: requestedDB}
+	var fallback []*v1pb.WorkspaceApprovalSetting_Rule
 	for _, rule := range storedOther {
 		if rule.GetSource() == v1pb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED {
-			diff.fallback = append(diff.fallback, rule)
+			fallback = append(fallback, rule)
 		}
 	}
-	var storedKept, requestedKept []string
-	for _, rule := range storedDB {
-		condition := rule.GetCondition().GetExpression()
-		if _, kept := requestedByCondition[condition]; kept {
-			storedKept = append(storedKept, condition)
-			continue
-		}
-		diff.changes = append(diff.changes, fmt.Sprintf("Remove, %s: %s", approvers(rule), conditionText(condition)))
-	}
-	storedPlace := make(map[string]int, len(storedKept))
-	for place, condition := range storedKept {
-		storedPlace[condition] = place
-	}
-	var kept []keptRule
-	flows := map[string]int{}
-	for i, rule := range requestedDB {
-		condition := rule.GetCondition().GetExpression()
-		before := storedByCondition[condition]
-		if before == nil || !proto.Equal(before.GetTemplate().GetFlow(), rule.GetTemplate().GetFlow()) {
-			if err := approverError(rule); err != nil {
-				return nil, err
+	list, _ := approvalRuleSection(fallback)
+	res, err := diffOrderedRules(storedDB, requestedDB, ruleDiffSpec[*v1pb.WorkspaceApprovalSetting_Rule]{
+		storedDupMessage:    "two stored rules for database changes have the condition %q, so the form could not tell which one changes",
+		requestedDupMessage: "two requested rules for database changes have the condition %q, so the form could not tell which one changes",
+		link:                link,
+		room:                list.room(),
+		words:               approversPassed,
+		validate: func(_ int, rule, before *v1pb.WorkspaceApprovalSetting_Rule, exists bool) error {
+			if !exists || !proto.Equal(before.GetTemplate().GetFlow(), rule.GetTemplate().GetFlow()) {
+				return approverError(rule)
 			}
-		}
-		if before == nil {
-			continue
-		}
-		requestedKept = append(requestedKept, condition)
-		key := fmt.Sprintf("%q", rule.GetTemplate().GetFlow().GetRoles())
-		if _, ok := flows[key]; !ok {
-			flows[key] = len(flows)
-		}
-		kept = append(kept, keptRule{
-			was: storedPlace[condition], kind: flows[key], weak: len(rule.GetTemplate().GetFlow().GetRoles()) == 0,
-			name: func() string {
-				if rule.GetTemplate().GetTitle() == "" {
-					return fmt.Sprintf("rule %d (%s)", i+1, approvers(rule))
-				}
-				return fmt.Sprintf("%s (%s)", ruleTitle(rule), approvers(rule))
-			},
-			line: func(moved bool, passed string) string { return keptRuleLine(before, rule, moved, i+1, passed) },
-		})
-	}
-	// A kept rule outside the common order moved: the first matching rule
-	// decides, so a move changes which rule decides some changes. When two
-	// rules trade places either one moved, so each is priced as moved and the
-	// common order leaves the cheapest moves.
-	list, _ := approvalRuleSection(diff.fallback)
-	inPlace, moved, costs := keptRuleLines(kept, list.room(), approversPassed)
-	inOrder := longestCommonOrder(storedKept, requestedKept, costs)
-	next := 0
-	for i, rule := range requestedDB {
-		condition := rule.GetCondition().GetExpression()
-		if storedByCondition[condition] == nil {
-			// The first matching rule decides, so an added rule's place is part
-			// of the change. The line states every field of the rule, its
-			// title after its place as in the rule list: that list can be cut
-			// before the rule's row.
-			line := fmt.Sprintf("Add rule %d", i+1)
-			if title := rule.GetTemplate().GetTitle(); title != "" {
-				line += fmt.Sprintf(" %q", title)
+			return nil
+		},
+		title:            func(rule *v1pb.WorkspaceApprovalSetting_Rule) string { return rule.GetTemplate().GetTitle() },
+		valuePhrase:      approvers,
+		valueChange:      approvalFlowChange,
+		extraKeptClauses: approvalDescriptionClause,
+		addExtra: func(rule *v1pb.WorkspaceApprovalSetting_Rule) string {
+			if d := rule.GetTemplate().GetDescription(); d != "" {
+				return fmt.Sprintf(", description %q", d)
 			}
-			line += ", " + approvers(rule)
-			if description := rule.GetTemplate().GetDescription(); description != "" {
-				line += fmt.Sprintf(", description %q", description)
-			}
-			diff.changes = append(diff.changes, line+": "+conditionText(condition))
-			diff.marks = append(diff.marks, "new")
-			continue
-		}
-		line := inPlace[next]
-		if !inOrder[next] {
-			line = moved[next]
-			diff.moves++
-		}
-		next++
-		if line == "" {
-			diff.marks = append(diff.marks, "kept")
-			continue
-		}
-		diff.changes = append(diff.changes, line)
-		diff.marks = append(diff.marks, "changed")
+			return ""
+		},
+		kindKey: func(rule *v1pb.WorkspaceApprovalSetting_Rule) string {
+			return fmt.Sprintf("%q", rule.GetTemplate().GetFlow().GetRoles())
+		},
+		weak: func(rule *v1pb.WorkspaceApprovalSetting_Rule) bool {
+			return len(rule.GetTemplate().GetFlow().GetRoles()) == 0
+		},
+	})
+	if err != nil {
+		return nil, err
 	}
-	return diff, nil
+	changes := make([]string, len(res.changes))
+	for i, c := range res.changes {
+		changes[i] = c.text
+	}
+	return &approvalRulesDiff{changes: changes, moves: res.moves, requested: requestedDB, marks: res.marks, fallback: fallback}, nil
 }
 
-// keptRule is a kept rule of either rule form, as its change line and a
-// move's line state it.
+func approvalFlowChange(before, rule *v1pb.WorkspaceApprovalSetting_Rule) string {
+	if !proto.Equal(before.GetTemplate().GetFlow(), rule.GetTemplate().GetFlow()) {
+		return fmt.Sprintf("change, %s to %s", approvers(before), approvers(rule))
+	}
+	return ""
+}
+
+func approvalDescriptionClause(before, rule *v1pb.WorkspaceApprovalSetting_Rule) []string {
+	d := rule.GetTemplate().GetDescription()
+	if d == before.GetTemplate().GetDescription() {
+		return nil
+	}
+	if d == "" {
+		return []string{"remove description"}
+	}
+	return []string{fmt.Sprintf("change description to %q", d)}
+}
+
 type keptRule struct {
-	// was is its place among the kept rules as stored.
-	was int
-	// kind numbers what the rule gives to what it matches, its approvers or
-	// its semantic type: two rules that give the same have the same number.
-	kind int
-	// weak reports that the rule needs no approval, or that its type does not
-	// hide every value.
-	weak bool
-	// name builds label, which names the rule by its title, or by its place
-	// when it has none, with what it gives. A move's line can name only a rule
-	// that traded order, so keptRuleLines builds and measures those labels,
-	// once: every move of a request can pass the same rule.
+	was, kind int
+	weak      bool
 	name      func() string
 	label     string
 	labelSize int
-	// line states how the rule changes, called moved or not, and is empty for
-	// a rule that does not change. passed is what rulesPassed says of a moved
-	// rule.
-	line func(moved bool, passed string) string
+	line      func(moved bool, passed string) string
 }
 
-// keptRuleLine states how a kept approval rule changes, and is empty for one
-// that does not change.
 func keptRuleLine(before, rule *v1pb.WorkspaceApprovalSetting_Rule, moved bool, position int, passed string) string {
-	clauses := keptRuleClauses(before, rule, moved, position, passed)
-	if len(clauses) == 0 {
-		return ""
-	}
-	text := strings.Join(clauses, "; ")
-	return fmt.Sprintf("%s%s: %s", strings.ToUpper(text[:1]), text[1:], conditionText(rule.GetCondition().GetExpression()))
+	return formatKeptRuleLine(
+		approvalFlowChange(before, rule), approvers(rule),
+		before.GetTemplate().GetTitle(), rule.GetTemplate().GetTitle(),
+		approvalDescriptionClause(before, rule), moved, position, passed,
+		func() string { return conditionText(rule.GetCondition().GetExpression()) },
+	)
 }
 
-// keptRuleLines returns each kept rule's change line as its stored place
-// leaves it and, for a rule that traded order with another, as moved, with
-// what the move costs a form that has room rows for its changes. A rule that
-// traded order with none stays in every common order, so it has neither.
 func keptRuleLines(kept []keptRule, room int, words passedWords) (inPlace, moved []string, costs []moveCost) {
 	was := make([]int, len(kept))
 	for i := range kept {
@@ -588,36 +676,19 @@ func keptRuleLines(kept []keptRule, room int, words passedWords) (inPlace, moved
 	return inPlace, moved, costs
 }
 
-// textSize is the room a text takes in a line: its columns, or its characters
-// when they are more, since a combining mark takes no column.
 func textSize(text string) int {
 	return max(lineColumns(text), utf8.RuneCountInString(text))
 }
 
-// passedNameWidth is the widest label a move's line names a passed rule by. A
-// title can have any length; within this width a name takes at most one row
-// more than the count it stands for.
 const passedNameWidth = 48
 
-// passedWords say of the rules a move passes that they give the same as the
-// moved rule, that they are weak (keptRule.weak), or that they give something
-// else.
 type passedWords struct{ same, weak, other string }
 
 var approversPassed = passedWords{same: "with the same approvers", weak: "with no approval", other: "with other approvers"}
 
-// passedSide is the kept rules that traded order with a moved rule, on one
-// side of it. The first matching rule decides: an approval rule's template
-// carries the approvers, and a masking rule gives its type. So only a rule
-// that gives something else changes who approves, or how a column is masked.
 type passedSide struct {
-	total, same int
-	// weak counts the weak rules among those that give something else: what
-	// such a rule decides needs no approval, or is not fully masked.
-	weak int
-	// other is a rule that gives something else: the side's one rule, when it
-	// has one.
-	other *keptRule
+	total, same, weak int
+	other             *keptRule
 }
 
 func (s *passedSide) add(rule, moved *keptRule) {
@@ -632,12 +703,6 @@ func (s *passedSide) add(rule, moved *keptRule) {
 	}
 }
 
-// text says what the move passed on this side. A side of one rule that gives
-// something else names it, with what it gives, when its label is within
-// passedNameWidth: that rule now decides what both match, or no longer does.
-// Every other side is counted, the weak rules apart. The rules that give the
-// same as a weak moved rule are weak as it is, so beside them the weak count is
-// stated within the rules that give something else.
 func (s *passedSide) text(words passedWords, movedWeak bool) string {
 	switch other := s.total - s.same; {
 	case s.total == 1 && other == 1 && s.other.labelSize <= passedNameWidth:
@@ -692,35 +757,6 @@ func andList(names []string) string {
 		return strings.Join(names, "")
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
-}
-
-// keptRuleClauses states how a kept rule changes, one clause per field the
-// form shows: the approvers, the place, the title and the description. passed
-// is what rulesPassed says of a moved rule.
-func keptRuleClauses(before, rule *v1pb.WorkspaceApprovalSetting_Rule, moved bool, position int, passed string) []string {
-	var clauses []string
-	flowChanged := !proto.Equal(before.GetTemplate().GetFlow(), rule.GetTemplate().GetFlow())
-	if flowChanged {
-		clauses = append(clauses, fmt.Sprintf("change, %s to %s", approvers(before), approvers(rule)))
-	}
-	if moved {
-		clause := fmt.Sprintf("move to rule %d", position)
-		if !flowChanged {
-			clause += ", " + approvers(rule)
-		}
-		clauses = append(clauses, clause+passed)
-	}
-	if title := rule.GetTemplate().GetTitle(); title != before.GetTemplate().GetTitle() {
-		clauses = append(clauses, "rename to "+ruleTitle(rule))
-	}
-	if description := rule.GetTemplate().GetDescription(); description != before.GetTemplate().GetDescription() {
-		if description == "" {
-			clauses = append(clauses, "remove description")
-		} else {
-			clauses = append(clauses, fmt.Sprintf("change description to %q", description))
-		}
-	}
-	return clauses
 }
 
 func splitApprovalRules(rules []*v1pb.WorkspaceApprovalSetting_Rule) (other, database []*v1pb.WorkspaceApprovalSetting_Rule) {
@@ -898,30 +934,9 @@ func approverError(rule *v1pb.WorkspaceApprovalSetting_Rule) error {
 	return nil
 }
 
-// adminForm is the message and the choice description of one confirmation, as
-// the server sends them.
-//
-// For a given stored state, two requests that would store different things
-// get different forms: a form names each rule or object its request adds,
-// removes, moves or changes, and states every value it stores. Four
-// differences are not stated: a password's value (the form says whether one is
-// set), an ID the request picks for a new rule or data source, a value with no
-// effect as stored (the TLS verification of a data source that does not
-// require TLS, a sign-in type left unset), and the spelling of a new masking
-// rule's condition, whose scope is stated. What a form says of the state it
-// leaves alone is a summary: the rule list is cut from its end, and a move
-// counts the rules it passes.
-//
-// A client can show less than it is sent (messageLines, descriptionLines). So
-// what decides the answer is in the message when it fits there. What does not
-// fit is under the choice, where the first row holds what matters most:
-// fullscreen shows that row alone.
+// adminForm holds the message and choice description of one confirmation form.
 type adminForm struct {
-	message     string
-	description string
-	// inSteps is set when the form lists its changes under the choice: what
-	// the agent may do when the user wants each one in the message.
-	inSteps string
+	message, description, inSteps string
 }
 
 // approvalRulesForm builds the approval form. Its effect line names the user's
@@ -1048,38 +1063,18 @@ func fallbackLine(rules []*v1pb.WorkspaceApprovalSetting_Rule) (string, bool) {
 	return fmt.Sprintf("Unmatched changes go to %d fallback rules too long to name here.", len(named)) + unmatched, true
 }
 
-// formChange is one change line of a form. effect marks a change that the
-// form's effect is about, so a step that holds it shows the effect too.
 type formChange struct {
 	text   string
 	effect bool
 }
 
-// ruleSection is what a rule form's description says of the rules a change
-// leaves. Only before counts toward refusing a change, and its builder bounds
-// it: empty shows on a removal alone, and a rule a form adds must not be
-// refused its removal for it. So empty is one row, and it shows unless the
-// changes and before leave none.
 type ruleSection struct {
-	before []string
-	// name starts the row that counts a list the description has no room
-	// for. The row may follow a line about other rules, and the change lines
-	// above it state some of the rules it counts.
-	name   string
-	header string
-	// rule gives the row of the list's rule i, of total. A description has
-	// room for a few, so only the rows it tries are built: a workspace can
-	// store thousands of rules. listed reports that the description states
-	// the changes itself, above the list: a row may then leave out what its
-	// rule's change line states.
-	total int
-	rule  func(i int, listed bool) string
-	empty string
+	before              []string
+	name, header, empty string
+	total               int
+	rule                func(i int, listed bool) string
 }
 
-// room is the rows a description has for a form's changes. Every step carries
-// the lines before the list, so the changes have the rows those lines leave,
-// and one with no room beside them fits no form.
 func (s ruleSection) room() int {
 	room := descriptionLines
 	for _, line := range s.before {
@@ -1359,11 +1354,15 @@ func (s *Server) confirmAdminChange(ctx context.Context, req *mcp.CallToolReques
 	return nil
 }
 
-func ruleTitle(rule *v1pb.WorkspaceApprovalSetting_Rule) string {
-	if title := rule.GetTemplate().GetTitle(); title != "" {
+func quotedTitle(title string) string {
+	if title != "" {
 		return fmt.Sprintf("%q", title)
 	}
 	return "untitled"
+}
+
+func ruleTitle(rule *v1pb.WorkspaceApprovalSetting_Rule) string {
+	return quotedTitle(rule.GetTemplate().GetTitle())
 }
 
 func countRules(n int) string {

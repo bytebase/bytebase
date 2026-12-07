@@ -96,12 +96,11 @@ func TestMaskingFormTellsEveryTwoWritesApart(t *testing.T) {
 	sha256Mask := &v1pb.Algorithm{Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}}}
 	// Two legacy stored types read the same, and a stored legacy rule can have
 	// a type the setting does not hold.
-	types, err := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{
+	types := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{
 		semanticType("card-4", "Card", rangeMask(4)),
 		semanticType("card-12", "Card", rangeMask(12)),
 		semanticType("email", "Email", &v1pb.Algorithm{Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{}}}),
 	})
-	require.NoError(t, err)
 	algorithms := []*v1pb.Algorithm{
 		fullMask(""),
 		fullMask("*"),

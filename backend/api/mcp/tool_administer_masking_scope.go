@@ -1,12 +1,12 @@
 package mcp
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/google/cel-go/cel"
 	celast "github.com/google/cel-go/common/ast"
@@ -16,136 +16,83 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 )
 
-// maskingScopeAttributes are the string location attributes of a masking
-// condition, in the order a scope phrase names them.
-var maskingScopeAttributes = []string{"environment_id", "project_id", "instance_id", "database_name", "schema_name", "table_name", "column_name"}
+var (
+	maskingScopeAttributes = []string{"environment_id", "project_id", "instance_id", "database_name", "schema_name", "table_name", "column_name"}
+	comparisonOps          = map[string]string{
+		operators.Less: "<", operators.LessEquals: "<=",
+		operators.Greater: ">", operators.GreaterEquals: ">=",
+		operators.Equals: "==", operators.NotEquals: "!=",
+	}
+	flippedComparisonOps = map[string]string{
+		operators.Less: ">", operators.LessEquals: ">=",
+		operators.Greater: "<", operators.GreaterEquals: "<=",
+		operators.Equals: "==", operators.NotEquals: "!=",
+	}
+)
 
-// maskingScopeEnv is the CEL environment a masking condition is parsed in,
-// built once: a form parses a condition for each rule it shows, and cel-go's
-// parser keeps its state per call (parser.Parser.Parse), so every form shares
-// one environment.
-var maskingScopeEnv = sync.OnceValues(func() (*cel.Env, error) {
-	return cel.NewEnv(common.MaskingRulePolicyCELAttributes...)
-})
-
-// classificationBound is one lower or upper bound on resource.classification_level.
-type classificationBound struct {
-	op    string
-	value int64
-}
-
-// classificationScope is what one or two classification_level terms in an &&
-// chain match.
-type classificationScope struct {
-	exact       []int64
-	hasNotEqual bool
-	notEqual    int64
-	lower       *classificationBound
-	upper       *classificationBound
-}
+type classificationScope struct{ single, lower, upper string }
 
 func (c *classificationScope) add(op string, values []int64) bool {
-	if c.exact != nil || c.hasNotEqual {
+	if c.single != "" {
 		return false
 	}
 	switch op {
-	case operators.Equals:
-		if c.lower != nil || c.upper != nil || len(values) != 1 {
+	case operators.Equals, operators.In, operators.NotEquals:
+		if c.lower != "" || c.upper != "" || (op == operators.In && len(values) == 0) || (op != operators.In && len(values) != 1) {
 			return false
 		}
-		c.exact = values
-		return true
-	case operators.In:
-		if c.lower != nil || c.upper != nil || len(values) == 0 {
-			return false
+		if op == operators.NotEquals {
+			c.single = fmt.Sprintf("!= %d", values[0])
+		} else if len(values) == 1 {
+			c.single = strconv.FormatInt(values[0], 10)
+		} else {
+			parts := make([]string, len(values))
+			for i, v := range values {
+				parts[i] = strconv.FormatInt(v, 10)
+			}
+			c.single = "(" + strings.Join(parts, ", ") + ")"
 		}
-		c.exact = values
-		return true
-	case operators.NotEquals:
-		if c.lower != nil || c.upper != nil || len(values) != 1 {
-			return false
-		}
-		c.hasNotEqual = true
-		c.notEqual = values[0]
-		return true
 	case operators.Greater, operators.GreaterEquals:
-		if c.lower != nil || len(values) != 1 {
+		if c.lower != "" || len(values) != 1 {
 			return false
 		}
-		sym := ">"
-		if op == operators.GreaterEquals {
-			sym = ">="
-		}
-		c.lower = &classificationBound{op: sym, value: values[0]}
-		return true
+		c.lower = fmt.Sprintf("%s %d", comparisonOps[op], values[0])
 	case operators.Less, operators.LessEquals:
-		if c.upper != nil || len(values) != 1 {
+		if c.upper != "" || len(values) != 1 {
 			return false
 		}
-		sym := "<"
-		if op == operators.LessEquals {
-			sym = "<="
-		}
-		c.upper = &classificationBound{op: sym, value: values[0]}
-		return true
+		c.upper = fmt.Sprintf("%s %d", comparisonOps[op], values[0])
 	default:
 		return false
 	}
+	return true
 }
 
 func (c *classificationScope) phrase() string {
-	switch {
-	case len(c.exact) == 1:
-		return fmt.Sprintf("classification level %d", c.exact[0])
-	case len(c.exact) > 1:
-		parts := make([]string, len(c.exact))
-		for i, v := range c.exact {
-			parts[i] = strconv.FormatInt(v, 10)
-		}
-		return "classification level (" + strings.Join(parts, ", ") + ")"
-	case c.hasNotEqual:
-		return fmt.Sprintf("classification level != %d", c.notEqual)
-	case c.lower != nil && c.upper != nil:
-		return fmt.Sprintf("classification level %s %d and %s %d", c.lower.op, c.lower.value, c.upper.op, c.upper.value)
-	case c.lower != nil:
-		return fmt.Sprintf("classification level %s %d", c.lower.op, c.lower.value)
-	case c.upper != nil:
-		return fmt.Sprintf("classification level %s %d", c.upper.op, c.upper.value)
-	default:
-		return ""
+	if c.single != "" {
+		return "classification level " + c.single
 	}
+	if c.lower != "" && c.upper != "" {
+		return "classification level " + c.lower + " and " + c.upper
+	}
+	return "classification level " + cmp.Or(c.lower, c.upper)
 }
 
-// maskingScope is what a masking condition matches when it is an && chain of
-// resource attribute tests: location attributes, semantic_type (==, in, != ""),
-// and classification_level comparisons.
 type maskingScope struct {
 	attrs           map[string][]string
 	semanticTypeSet bool
 	level           *classificationScope
 }
 
-// parseMaskingScope reads condition as an && chain of resource tests:
-//   - location attributes (environment_id, project_id, instance_id, database_name,
-//     schema_name, table_name, column_name) with == "v" or in ["v", ...]
-//   - semantic_type with == "v", in ["v", ...], or != ""
-//   - classification_level with ==, !=, <, <=, >, >=, in [...], or a lower and
-//     upper bound pair (e.g. > 0 && <= 2)
-//
-// Every attribute is bound when masking evaluates a rule, so such a chain
-// matches exactly the columns its terms name, in any term order. Any other
-// condition reports false.
+// parseMaskingScope parses an && chain of supported resource attribute tests
+// into a structured maskingScope, returning false for any other CEL shape.
 func parseMaskingScope(condition string) (*maskingScope, bool) {
-	env, err := maskingScopeEnv()
-	if err != nil {
-		return nil, false
-	}
-	parsed, issues := env.Parse(condition)
-	if issues != nil && issues.Err() != nil {
+	parsed, ok := parseCEL(common.MaskingRuleCELEnv, condition)
+	if !ok {
 		return nil, false
 	}
 	scope := &maskingScope{attrs: map[string][]string{}}
-	for _, term := range conjuncts(parsed.NativeRep().Expr()) {
+	for _, term := range conjuncts(parsed.Expr()) {
 		if !scope.addTerm(term) {
 			return nil, false
 		}
@@ -157,55 +104,39 @@ func (s *maskingScope) addTerm(e celast.Expr) bool {
 	if e.Kind() != celast.CallKind || len(e.AsCall().Args()) != 2 {
 		return false
 	}
-	attribute, ok := resourceAttribute(e.AsCall().Args()[0])
+	attr, ok := resourceAttribute(e.AsCall().Args()[0])
 	if !ok {
 		return false
 	}
-	fn := e.AsCall().FunctionName()
-	right := e.AsCall().Args()[1]
+	fn, right := e.AsCall().FunctionName(), e.AsCall().Args()[1]
 	switch {
-	case slices.Contains(maskingScopeAttributes, attribute):
-		if s.attrs[attribute] != nil {
+	case attr == "semantic_type" && fn == operators.NotEquals:
+		if s.attrs[attr] != nil || s.semanticTypeSet {
+			return false
+		}
+		v, ok := stringLiteral(right)
+		s.semanticTypeSet = ok && v == ""
+		return s.semanticTypeSet
+	case attr == "semantic_type" || slices.Contains(maskingScopeAttributes, attr):
+		if s.attrs[attr] != nil || (attr == "semantic_type" && s.semanticTypeSet) {
 			return false
 		}
 		values, ok := stringMatchValues(fn, right)
 		if !ok {
 			return false
 		}
-		s.attrs[attribute] = values
+		s.attrs[attr] = values
 		return true
-	case attribute == "semantic_type":
-		if s.attrs[attribute] != nil || s.semanticTypeSet {
-			return false
-		}
-		if fn == operators.NotEquals {
-			value, ok := stringLiteral(right)
-			if !ok || value != "" {
-				return false
-			}
-			s.semanticTypeSet = true
-			return true
-		}
-		values, ok := stringMatchValues(fn, right)
-		if !ok {
-			return false
-		}
-		s.attrs[attribute] = values
-		return true
-	case attribute == "classification_level":
+	case attr == "classification_level":
 		var values []int64
 		if fn == operators.In {
-			var ok bool
-			values, ok = intLiterals(right)
-			if !ok || len(values) == 0 {
+			if values, ok = intLiterals(right); !ok || len(values) == 0 {
 				return false
 			}
-		} else {
-			v, ok := intLiteral(right)
-			if !ok {
-				return false
-			}
+		} else if v, ok := intLiteral(right); ok {
 			values = []int64{v}
+		} else {
+			return false
 		}
 		if s.level == nil {
 			s.level = &classificationScope{}
@@ -216,63 +147,12 @@ func (s *maskingScope) addTerm(e celast.Expr) bool {
 	}
 }
 
-func stringMatchValues(fn string, right celast.Expr) ([]string, bool) {
-	switch fn {
-	case operators.Equals:
-		value, ok := stringLiteral(right)
-		return []string{value}, ok
-	case operators.In:
-		values, ok := stringLiterals(right)
-		return values, ok && len(values) > 0
-	default:
-		return nil, false
-	}
-}
-
-func intLiteral(e celast.Expr) (int64, bool) {
-	if e.Kind() == celast.CallKind && e.AsCall().FunctionName() == operators.Negate && len(e.AsCall().Args()) == 1 {
-		v, ok := intLiteral(e.AsCall().Args()[0])
-		if !ok || v == math.MinInt64 {
-			return 0, false
-		}
-		return -v, true
-	}
-	if e.Kind() != celast.LiteralKind {
-		return 0, false
-	}
-	value, ok := e.AsLiteral().(types.Int)
-	return int64(value), ok
-}
-
-func intLiterals(e celast.Expr) ([]int64, bool) {
-	if e.Kind() != celast.ListKind {
-		return nil, false
-	}
-	var values []int64
-	for _, element := range e.AsList().Elements() {
-		value, ok := intLiteral(element)
-		if !ok {
-			return nil, false
-		}
-		values = append(values, value)
-	}
-	return values, true
-}
-
-// hasUnguardedClassificationUpperBound reports whether condition uses
-// resource.classification_level < K or <= K (with K > 0) without a positive
-// lower-bound guard (such as resource.classification_level > 0) in an enclosing
-// conjunction, which would accidentally match unclassified columns (level 0).
+// hasUnguardedClassificationUpperBound reports whether condition compares
+// resource.classification_level with < K or <= K (K > 0) without a positive
+// lower bound in an enclosing conjunction, which would match level 0.
 func hasUnguardedClassificationUpperBound(condition string) bool {
-	env, err := maskingScopeEnv()
-	if err != nil {
-		return false
-	}
-	parsed, issues := env.Parse(condition)
-	if issues != nil && issues.Err() != nil {
-		return false
-	}
-	return hasUnguardedUpperBound(parsed.NativeRep().Expr(), false)
+	parsed, ok := parseCEL(common.MaskingRuleCELEnv, condition)
+	return ok && hasUnguardedUpperBound(parsed.Expr(), false)
 }
 
 func hasUnguardedUpperBound(e celast.Expr, guarded bool) bool {
@@ -283,135 +163,56 @@ func hasUnguardedUpperBound(e celast.Expr, guarded bool) bool {
 	switch call.FunctionName() {
 	case operators.LogicalAnd:
 		terms := conjuncts(e)
-		nextGuarded := guarded
-		for _, term := range terms {
-			if isPositiveClassificationGuard(term) {
-				nextGuarded = true
-			}
-		}
-		for _, term := range terms {
-			if hasUnguardedUpperBound(term, nextGuarded) {
-				return true
-			}
-		}
-		return false
+		next := guarded || slices.ContainsFunc(terms, isPositiveClassificationGuard)
+		return slices.ContainsFunc(terms, func(t celast.Expr) bool { return hasUnguardedUpperBound(t, next) })
 	case operators.LogicalNot:
 		return false
 	default:
-		if isClassificationUpperBound(e) {
+		if op, v, ok := classificationComparison(e); ok && (op == "<" || op == "<=") && v > 0 {
 			return !guarded
 		}
-		for _, arg := range call.Args() {
-			if hasUnguardedUpperBound(arg, guarded) {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(call.Args(), func(arg celast.Expr) bool { return hasUnguardedUpperBound(arg, guarded) })
 	}
-}
-
-func isClassificationUpperBound(e celast.Expr) bool {
-	op, value, ok := classificationComparison(e)
-	return ok && (op == "<" || op == "<=") && value > 0
 }
 
 func isPositiveClassificationGuard(e celast.Expr) bool {
-	if op, value, ok := classificationComparison(e); ok {
-		switch op {
-		case ">":
-			return value >= 0
-		case ">=", "==":
-			return value >= 1
-		case "!=":
-			return value == 0
-		default:
-			return false
-		}
+	if op, v, ok := classificationComparison(e); ok {
+		return (op == ">" && v >= 0) || ((op == ">=" || op == "==") && v >= 1) || (op == "!=" && v == 0)
 	}
 	if e.Kind() == celast.CallKind && e.AsCall().FunctionName() == operators.In && len(e.AsCall().Args()) == 2 {
 		if attr, ok := resourceAttribute(e.AsCall().Args()[0]); ok && attr == "classification_level" {
-			if values, ok := intLiterals(e.AsCall().Args()[1]); ok && len(values) > 0 {
-				for _, v := range values {
-					if v < 1 {
-						return false
-					}
-				}
-				return true
-			}
+			values, ok := intLiterals(e.AsCall().Args()[1])
+			return ok && len(values) > 0 && !slices.ContainsFunc(values, func(v int64) bool { return v < 1 })
 		}
 	}
 	return false
 }
 
-// classificationComparison normalizes a comparison between
-// resource.classification_level and an integer literal so the attribute is
-// always on the left.
-func classificationComparison(e celast.Expr) (op string, value int64, ok bool) {
+func classificationComparison(e celast.Expr) (string, int64, bool) {
 	if e.Kind() != celast.CallKind || len(e.AsCall().Args()) != 2 {
 		return "", 0, false
 	}
-	left, right := e.AsCall().Args()[0], e.AsCall().Args()[1]
-	fn := e.AsCall().FunctionName()
-	if attr, isAttr := resourceAttribute(left); isAttr && attr == "classification_level" {
-		v, isInt := intLiteral(right)
-		if !isInt {
-			return "", 0, false
-		}
-		switch fn {
-		case operators.Less:
-			return "<", v, true
-		case operators.LessEquals:
-			return "<=", v, true
-		case operators.Greater:
-			return ">", v, true
-		case operators.GreaterEquals:
-			return ">=", v, true
-		case operators.Equals:
-			return "==", v, true
-		case operators.NotEquals:
-			return "!=", v, true
-		default:
-			return "", 0, false
+	left, right, fn := e.AsCall().Args()[0], e.AsCall().Args()[1], e.AsCall().FunctionName()
+	if attr, ok := resourceAttribute(left); ok && attr == "classification_level" {
+		if v, ok := intLiteral(right); ok {
+			sym, valid := comparisonOps[fn]
+			return sym, v, valid
 		}
 	}
-	if attr, isAttr := resourceAttribute(right); isAttr && attr == "classification_level" {
-		v, isInt := intLiteral(left)
-		if !isInt {
-			return "", 0, false
-		}
-		switch fn {
-		case operators.Less:
-			return ">", v, true
-		case operators.LessEquals:
-			return ">=", v, true
-		case operators.Greater:
-			return "<", v, true
-		case operators.GreaterEquals:
-			return "<=", v, true
-		case operators.Equals:
-			return "==", v, true
-		case operators.NotEquals:
-			return "!=", v, true
-		default:
-			return "", 0, false
+	if attr, ok := resourceAttribute(right); ok && attr == "classification_level" {
+		if v, ok := intLiteral(left); ok {
+			sym, valid := flippedComparisonOps[fn]
+			return sym, v, valid
 		}
 	}
 	return "", 0, false
 }
 
-// phrase states the scope in the order environment, project, instance,
-// database, objects, semantic type, and classification level. A level the
-// condition does not name matches any value: "any db" says so when a lower
-// object level is named, a table and its columns read as a quoted path, and a
-// path with no schema matches the table in every schema, as the console's
-// masking rules do.
 func (s *maskingScope) phrase() string {
 	var parts []string
-	for _, level := range []struct{ attribute, label string }{
-		{"environment_id", "env"}, {"project_id", "project"}, {"instance_id", "instance"},
-	} {
-		if values := s.attrs[level.attribute]; values != nil {
-			parts = append(parts, level.label+" "+scopeValues(values))
+	for _, level := range [][2]string{{"environment_id", "env"}, {"project_id", "project"}, {"instance_id", "instance"}} {
+		if values := s.attrs[level[0]]; values != nil {
+			parts = append(parts, level[1]+" "+scopeValues(values))
 		}
 	}
 	schema, table, columns := s.attrs["schema_name"], s.attrs["table_name"], s.attrs["column_name"]
@@ -431,12 +232,10 @@ func (s *maskingScope) phrase() string {
 			path = append([]string{scopeValues(schema)}, path...)
 		}
 		parts = append(parts, strings.Join(path, "."))
+	case table != nil && hasColumnFilter:
+		parts = append(parts, "table "+scopeValues(table))
 	case table != nil:
-		if hasColumnFilter {
-			parts = append(parts, "table "+scopeValues(table))
-		} else {
-			parts = append(parts, "table "+scopeValues(table)+", every column")
-		}
+		parts = append(parts, "table "+scopeValues(table)+", every column")
 	case len(columns) == 1:
 		parts = append(parts, "any table, column "+scopeValues(columns))
 	case columns != nil:
@@ -458,8 +257,6 @@ func (s *maskingScope) phrase() string {
 	return strings.Join(parts, ", ")
 }
 
-// scopeValues quotes one value alone and a list in parentheses, so no value can
-// pose as a label or a separator of the phrase.
 func scopeValues(values []string) string {
 	if len(values) == 1 {
 		return quoteAll(values)
@@ -467,10 +264,8 @@ func scopeValues(values []string) string {
 	return "(" + quoteAll(values) + ")"
 }
 
-// conditionText states a masking rule's condition: as its scope phrase, or as
-// typed when it has none, or when another rule of the stored or the requested
-// list reads as the same scope. Two conditions can spell one scope, and a line
-// that removes or changes one of the two rules has to say which.
+// conditionText returns condition's scope phrase unless no phrase exists or
+// another rule in the diff shares the same scope phrase, falling back to raw CEL.
 func (d *maskingRulesDiff) conditionText(condition string) string {
 	if text, ok := d.texts[condition]; ok {
 		return text
@@ -486,7 +281,6 @@ func (d *maskingRulesDiff) conditionText(condition string) string {
 	return text
 }
 
-// scope is condition's scope, or nil when it has none.
 func (d *maskingRulesDiff) scope(condition string) *maskingScope {
 	if scope, ok := d.scopes[condition]; ok {
 		return scope
@@ -499,45 +293,10 @@ func (d *maskingRulesDiff) scope(condition string) *maskingScope {
 	return scope
 }
 
-// sharesScope reports whether another condition of the lists reads as scope.
-// A condition that does holds each string literal of scope.attrs and each
-// non-literal attribute (semantic_type, classification_level) the scope names,
-// so it parses only the smallest candidate bucket (plus unruled when using
-// string literals).
 func (d *maskingRulesDiff) sharesScope(condition string, scope *maskingScope) bool {
-	if d.literals == nil {
-		d.indexLiterals()
-	}
-	var fewest []string
-	picked := false
-	needUnruled := false
-	for _, values := range scope.attrs {
-		for _, value := range values {
-			if held := d.literals[value]; !picked || len(held) < len(fewest) {
-				fewest, picked, needUnruled = held, true, true
-			}
-		}
-	}
-	if scope.semanticTypeSet {
-		if held := d.byAttr["semantic_type"]; !picked || len(held) < len(fewest) {
-			fewest, picked, needUnruled = held, true, false
-		}
-	}
-	if scope.level != nil {
-		if held := d.byAttr["classification_level"]; !picked || len(held) < len(fewest) {
-			fewest, needUnruled = held, false
-		}
-	}
 	phrase := scope.phrase()
-	buckets := [][]string{fewest}
-	if needUnruled {
-		buckets = append(buckets, d.unruled)
-	}
-	for _, others := range buckets {
-		for _, other := range others {
-			if other == condition {
-				continue
-			}
+	for _, other := range d.conditions {
+		if other != condition && mayShareScope(other, scope) {
 			if otherScope := d.scope(other); otherScope != nil && otherScope.phrase() == phrase {
 				return true
 			}
@@ -546,33 +305,112 @@ func (d *maskingRulesDiff) sharesScope(condition string, scope *maskingScope) bo
 	return false
 }
 
-// indexLiterals maps each text that stands between two quotes of one kind in
-// a condition to the conditions it stands in, and indexes conditions that name
-// semantic_type or classification_level. A string literal with no escape holds
-// its value as written between two such quotes, unless it is triple-quoted:
-// only such a literal can hold a quote of its own kind, or a carriage return,
-// which the parser reads as a line feed (cel-go, parser/gen/CEL.g4, STRING;
-// parser/unescape.go). An escape starts with a backslash. So a condition with
-// a backslash or a triple quote goes to unruled, which literal searches also
-// inspect.
-func (d *maskingRulesDiff) indexLiterals() {
-	d.literals = map[string][]string{}
-	d.byAttr = map[string][]string{}
-	for _, condition := range d.conditions {
-		if strings.Contains(condition, "semantic_type") {
-			d.byAttr["semantic_type"] = append(d.byAttr["semantic_type"], condition)
+// mayShareScope pre-filters unrelated rules with zero allocations on plain literals
+// while letting escaped, raw, and triple-quoted CEL strings pass through to parsing.
+func mayShareScope(other string, scope *maskingScope) bool {
+	if (scope.semanticTypeSet && !strings.Contains(other, "semantic_type")) ||
+		(scope.level != nil && !strings.Contains(other, "classification_level")) {
+		return false
+	}
+	plain := !strings.ContainsAny(other, "\\\r") && !strings.Contains(other, "'''") && !strings.Contains(other, `"""`)
+	for attr, values := range scope.attrs {
+		if !strings.Contains(other, attr) {
+			return false
 		}
-		if strings.Contains(condition, "classification_level") {
-			d.byAttr["classification_level"] = append(d.byAttr["classification_level"], condition)
-		}
-		if strings.Contains(condition, `\`) || strings.Contains(condition, `"""`) || strings.Contains(condition, `'''`) {
-			d.unruled = append(d.unruled, condition)
+		if !plain {
 			continue
 		}
-		for _, quote := range []string{`"`, `'`} {
-			for _, text := range strings.Split(condition, quote) {
-				d.literals[text] = append(d.literals[text], condition)
+		for _, v := range values {
+			if !strings.Contains(other, v) || (!strings.Contains(other, `"`+v+`"`) && !strings.Contains(other, `'`+v+`'`)) {
+				return false
 			}
 		}
+	}
+	return true
+}
+
+func parseCEL(envFn func() (*cel.Env, error), condition string) (*celast.AST, bool) {
+	env, err := envFn()
+	if err != nil {
+		return nil, false
+	}
+	parsed, issues := env.Parse(condition)
+	if issues != nil && issues.Err() != nil {
+		return nil, false
+	}
+	return parsed.NativeRep(), true
+}
+
+func conjuncts(e celast.Expr) []celast.Expr {
+	if e.Kind() != celast.CallKind || e.AsCall().FunctionName() != operators.LogicalAnd {
+		return []celast.Expr{e}
+	}
+	var terms []celast.Expr
+	for _, arg := range e.AsCall().Args() {
+		terms = append(terms, conjuncts(arg)...)
+	}
+	return terms
+}
+
+func selectIdent(e celast.Expr, root string) (string, bool) {
+	if e.Kind() != celast.SelectKind {
+		return "", false
+	}
+	if op := e.AsSelect().Operand(); op.Kind() != celast.IdentKind || op.AsIdent() != root {
+		return "", false
+	}
+	return e.AsSelect().FieldName(), true
+}
+
+func resourceAttribute(e celast.Expr) (string, bool) { return selectIdent(e, "resource") }
+
+func stringLiteral(e celast.Expr) (string, bool) {
+	if e.Kind() != celast.LiteralKind {
+		return "", false
+	}
+	v, ok := e.AsLiteral().(types.String)
+	return string(v), ok
+}
+
+func intLiteral(e celast.Expr) (int64, bool) {
+	if e.Kind() == celast.CallKind && e.AsCall().FunctionName() == operators.Negate && len(e.AsCall().Args()) == 1 {
+		v, ok := intLiteral(e.AsCall().Args()[0])
+		return -v, ok && v != math.MinInt64
+	}
+	if e.Kind() != celast.LiteralKind {
+		return 0, false
+	}
+	v, ok := e.AsLiteral().(types.Int)
+	return int64(v), ok
+}
+
+func listLiterals[T any](e celast.Expr, elem func(celast.Expr) (T, bool)) ([]T, bool) {
+	if e.Kind() != celast.ListKind {
+		return nil, false
+	}
+	elems := e.AsList().Elements()
+	values := make([]T, 0, len(elems))
+	for _, el := range elems {
+		v, ok := elem(el)
+		if !ok {
+			return nil, false
+		}
+		values = append(values, v)
+	}
+	return values, true
+}
+
+func intLiterals(e celast.Expr) ([]int64, bool) { return listLiterals(e, intLiteral) }
+
+func stringMatchValues(fn string, right celast.Expr) ([]string, bool) {
+	switch fn {
+	case operators.Equals:
+		v, ok := stringLiteral(right)
+		return []string{v}, ok
+	case operators.In:
+		values, ok := listLiterals(right, stringLiteral)
+		return values, ok && len(values) > 0
+	default:
+		return nil, false
 	}
 }

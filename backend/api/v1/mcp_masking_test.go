@@ -16,135 +16,106 @@ import (
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
-// mcpSessionContext is a request as the gate hands it to a handler: a
-// delegated grant, and the settings the gate resolved.
 func mcpSessionContext() context.Context {
 	return withMCPSettings(
 		contextWithAuth(&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}}),
 		&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
 }
 
-// TestMaskedWriteGuardRefusesTheSentinel covers every door an MCP session can
-// put raw SQL through — the three that reach the change pipeline, the two that
-// execute directly, and the two that park a statement for a person to run — and
-// pins that each refuses on MCP origin alone.
+const cleanMaskedWriteSQL = "UPDATE employee SET name = 'Bytebase' WHERE id = 1"
+
+type maskedWriteDoor struct {
+	name        string
+	procedure   string
+	methodClass v1pb.MCPMethodClass
+	refuse      func(context.Context, any) string
+	request     func(sql string) connect.AnyRequest
+}
+
+var maskedWriteDoors = []maskedWriteDoor{
+	{
+		name: "CreateSheet", procedure: v1connect.SheetServiceCreateSheetProcedure, methodClass: v1pb.MCPMethodClass_WRITE,
+		refuse: refuseMaskedWriteSheet,
+		request: func(sql string) connect.AnyRequest {
+			return connect.NewRequest(&v1pb.CreateSheetRequest{Sheet: &v1pb.Sheet{Content: []byte(sql)}})
+		},
+	},
+	{
+		name: "BatchCreateSheets", procedure: v1connect.SheetServiceBatchCreateSheetsProcedure, methodClass: v1pb.MCPMethodClass_WRITE,
+		refuse: refuseMaskedWriteSheetBatch,
+		request: func(sql string) connect.AnyRequest {
+			return connect.NewRequest(&v1pb.BatchCreateSheetsRequest{Requests: []*v1pb.CreateSheetRequest{
+				{Sheet: &v1pb.Sheet{Content: []byte(cleanMaskedWriteSQL)}},
+				{Sheet: &v1pb.Sheet{Content: []byte(sql)}},
+			}})
+		},
+	},
+	{
+		name: "CreateRelease", procedure: v1connect.ReleaseServiceCreateReleaseProcedure, methodClass: v1pb.MCPMethodClass_WRITE,
+		refuse: refuseMaskedWriteRelease,
+		request: func(sql string) connect.AnyRequest {
+			return connect.NewRequest(&v1pb.CreateReleaseRequest{Release: &v1pb.Release{Files: []*v1pb.Release_File{{Statement: []byte(sql)}}}})
+		},
+	},
+	{
+		name: "Query", procedure: v1connect.SQLServiceQueryProcedure, methodClass: v1pb.MCPMethodClass_READ,
+		refuse:  refuseMaskedWriteQuery,
+		request: func(sql string) connect.AnyRequest { return connect.NewRequest(&v1pb.QueryRequest{Statement: sql}) },
+	},
+	{
+		name: "Export", procedure: v1connect.SQLServiceExportProcedure, methodClass: v1pb.MCPMethodClass_WRITE,
+		refuse:  refuseMaskedWriteExport,
+		request: func(sql string) connect.AnyRequest { return connect.NewRequest(&v1pb.ExportRequest{Statement: sql}) },
+	},
+	{
+		name: "CreateSavedQuery", procedure: v1connect.SavedQueryServiceCreateSavedQueryProcedure, methodClass: v1pb.MCPMethodClass_WRITE,
+		refuse: refuseMaskedWriteSavedQuery,
+		request: func(sql string) connect.AnyRequest {
+			return connect.NewRequest(&v1pb.CreateSavedQueryRequest{SavedQuery: &v1pb.SavedQuery{Content: []byte(sql)}})
+		},
+	},
+	{
+		name: "UpdateSavedQuery", procedure: v1connect.SavedQueryServiceUpdateSavedQueryProcedure, methodClass: v1pb.MCPMethodClass_WRITE,
+		refuse: refuseMaskedWriteSavedQueryUpdate,
+		request: func(sql string) connect.AnyRequest {
+			return connect.NewRequest(&v1pb.UpdateSavedQueryRequest{SavedQuery: &v1pb.SavedQuery{Content: []byte(sql)}})
+		},
+	},
+}
+
 func TestMaskedWriteGuardRefusesTheSentinel(t *testing.T) {
-	const clean = "UPDATE employee SET name = 'Bytebase' WHERE id = 1"
+	t.Parallel()
 	masked := "UPDATE employee SET name = '" + masker.DefaultFullMaskSubstitution + "' WHERE id = 1"
 
-	sheetRequest := func(sql string) any {
-		return &v1pb.CreateSheetRequest{Sheet: &v1pb.Sheet{Content: []byte(sql)}}
-	}
-	batchRequest := func(sql string) any {
-		return &v1pb.BatchCreateSheetsRequest{Requests: []*v1pb.CreateSheetRequest{
-			{Sheet: &v1pb.Sheet{Content: []byte(clean)}},
-			{Sheet: &v1pb.Sheet{Content: []byte(sql)}},
-		}}
-	}
-	releaseRequest := func(sql string) any {
-		return &v1pb.CreateReleaseRequest{Release: &v1pb.Release{Files: []*v1pb.Release_File{
-			{Statement: []byte(sql)},
-		}}}
-	}
-	queryRequest := func(sql string) any {
-		return &v1pb.QueryRequest{Statement: sql}
-	}
-	exportRequest := func(sql string) any {
-		return &v1pb.ExportRequest{Statement: sql}
-	}
-	savedQueryRequest := func(sql string) any {
-		return &v1pb.CreateSavedQueryRequest{SavedQuery: &v1pb.SavedQuery{Content: []byte(sql)}}
-	}
-	savedQueryUpdateRequest := func(sql string) any {
-		// No update mask: the guard reads content wherever it finds it.
-		return &v1pb.UpdateSavedQueryRequest{SavedQuery: &v1pb.SavedQuery{Content: []byte(sql)}}
-	}
-
-	for _, door := range []struct {
-		name    string
-		refuse  func(context.Context, any) string
-		request func(string) any
-	}{
-		{name: "CreateSheet", refuse: refuseMaskedWriteSheet, request: sheetRequest},
-		{name: "BatchCreateSheets", refuse: refuseMaskedWriteSheetBatch, request: batchRequest},
-		{name: "CreateRelease", refuse: refuseMaskedWriteRelease, request: releaseRequest},
-		{name: "Query", refuse: refuseMaskedWriteQuery, request: queryRequest},
-		{name: "Export", refuse: refuseMaskedWriteExport, request: exportRequest},
-		{name: "CreateSavedQuery", refuse: refuseMaskedWriteSavedQuery, request: savedQueryRequest},
-		{name: "UpdateSavedQuery", refuse: refuseMaskedWriteSavedQueryUpdate, request: savedQueryUpdateRequest},
-	} {
+	for _, door := range maskedWriteDoors {
 		t.Run(door.name, func(t *testing.T) {
+			t.Parallel()
 			session := mcpSessionContext()
 
-			reason := door.refuse(session, door.request(masked))
-			require.NotEmpty(t, reason, "writing the mask back replaces the real value with it")
-			require.Contains(t, reason, masker.DefaultFullMaskSubstitution,
-				"the message has to name the literal, or the agent cannot tell what to remove")
-
-			require.Empty(t, door.refuse(session, door.request(clean)),
-				"an ordinary change is served")
+			reason := door.refuse(session, door.request(masked).Any())
+			require.Contains(t, reason, masker.DefaultFullMaskSubstitution)
+			require.Empty(t, door.refuse(session, door.request(cleanMaskedWriteSQL).Any()))
 
 			unstamped := contextWithAuth(&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
-			require.NotEmpty(t, door.refuse(unstamped, door.request(masked)),
-				"and it does not depend on the gate having stamped anything")
+			require.NotEmpty(t, door.refuse(unstamped, door.request(masked).Any()))
 
 			human := contextWithAuth(&common.AuthContext{})
-			require.Empty(t, door.refuse(human, door.request(masked)),
-				"a console session may write whatever it likes")
+			require.Empty(t, door.refuse(human, door.request(masked).Any()))
+
+			// Wiring mismatch fails closed with the expected message prefix.
+			wantPrefix := "its request could not be read as a "
+			if door.name == "Export" {
+				wantPrefix = "its request could not be read as an export "
+			}
+			require.Contains(t, door.refuse(session, &v1pb.GetUserRequest{}), wantPrefix)
 		})
 	}
 }
 
-// TestMaskedWriteGuardFailsClosedOnAWiringBug pins the arm that runs when the
-// table's procedure key and its request type stop agreeing. The table is keyed
-// by procedure so the type is fixed, which is exactly why a mismatch is a bug
-// in this file rather than anything about the caller — and a refusal path that
-// meets a bug refuses.
-func TestMaskedWriteGuardFailsClosedOnAWiringBug(t *testing.T) {
-	t.Parallel()
-	session := mcpSessionContext()
-
-	for _, refuse := range []func(context.Context, any) string{
-		refuseMaskedWriteSheet, refuseMaskedWriteSheetBatch, refuseMaskedWriteRelease,
-		refuseMaskedWriteQuery, refuseMaskedWriteExport,
-		refuseMaskedWriteSavedQuery, refuseMaskedWriteSavedQueryUpdate,
-	} {
-		require.NotEmpty(t, refuse(session, &v1pb.GetUserRequest{}))
-	}
-}
-
-// TestMaskedWriteGuardIsWiredIntoTheGate proves the guard denies before
-// dispatch and is recorded, rather than only being a function that returns a
-// string. The sheet never reaches the handler, so no partial change is left
-// behind for the agent to build on.
 func TestMaskedWriteGuardIsWiredIntoTheGate(t *testing.T) {
+	t.Parallel()
 	masked := "INSERT INTO employee VALUES (2, '" + masker.DefaultFullMaskSubstitution + "')"
 
-	doors := []struct {
-		procedure string
-		request   connect.AnyRequest
-	}{
-		{"/bytebase.v1.SheetService/CreateSheet",
-			connect.NewRequest(&v1pb.CreateSheetRequest{Sheet: &v1pb.Sheet{Content: []byte(masked)}})},
-		{"/bytebase.v1.SheetService/BatchCreateSheets",
-			connect.NewRequest(&v1pb.BatchCreateSheetsRequest{Requests: []*v1pb.CreateSheetRequest{
-				{Sheet: &v1pb.Sheet{Content: []byte(masked)}}}})},
-		{"/bytebase.v1.ReleaseService/CreateRelease",
-			connect.NewRequest(&v1pb.CreateReleaseRequest{Release: &v1pb.Release{Files: []*v1pb.Release_File{
-				{Statement: []byte(masked)}}}})},
-		{"/bytebase.v1.SQLService/Query",
-			connect.NewRequest(&v1pb.QueryRequest{Statement: masked})},
-		{"/bytebase.v1.SQLService/Export",
-			connect.NewRequest(&v1pb.ExportRequest{Statement: masked})},
-		{"/bytebase.v1.SavedQueryService/CreateSavedQuery",
-			connect.NewRequest(&v1pb.CreateSavedQueryRequest{SavedQuery: &v1pb.SavedQuery{Content: []byte(masked)}})},
-		{"/bytebase.v1.SavedQueryService/UpdateSavedQuery",
-			connect.NewRequest(&v1pb.UpdateSavedQueryRequest{SavedQuery: &v1pb.SavedQuery{Content: []byte(masked)}})},
-	}
-
-	// A door added to the table but not exercised here ships wired to nothing,
-	// and the unit test above would still pass. These are the entries in
-	// mcpRequestShapeRefusals that are not masked-write doors.
 	notDoors := []string{
 		v1connect.IssueServiceCreateIssueProcedure,
 		v1connect.IssueServiceApproveIssueProcedure,
@@ -158,79 +129,35 @@ func TestMaskedWriteGuardIsWiredIntoTheGate(t *testing.T) {
 		v1connect.ProjectServiceSetIamPolicyProcedure,
 	}
 	listed := slices.Clone(notDoors)
-	for _, door := range doors {
+	for _, door := range maskedWriteDoors {
 		listed = append(listed, door.procedure)
 	}
-	require.ElementsMatch(t, slices.Collect(maps.Keys(mcpRequestShapeRefusals)), listed,
-		"every entry in the refusal table needs a row here, or a place in notDoors")
+	require.ElementsMatch(t, slices.Collect(maps.Keys(mcpRequestShapeRefusals)), listed)
 
-	for _, door := range doors {
+	for _, door := range maskedWriteDoors {
 		t.Run(door.procedure, func(t *testing.T) {
+			t.Parallel()
 			got := invokeMCPGate(t,
 				readWriteCeiling(),
 				&common.AuthContext{
-					MCPMethodClass: v1pb.MCPMethodClass_WRITE,
+					MCPMethodClass: door.methodClass,
 					DelegatedGrant: &common.DelegatedGrant{},
 				},
 				door.procedure,
-				door.request)
+				door.request(masked))
 
 			require.Error(t, got.err)
-			require.False(t, got.dispatched, "the refusal must land before anything is written")
+			require.False(t, got.dispatched)
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
 			require.Contains(t, got.err.Error(), masker.DefaultFullMaskSubstitution)
 			require.Contains(t, got.err.Error(), mcpConsoleWayOut)
-			require.True(t, got.auditMarked, "every policy denial is an audited outcome")
+			require.True(t, got.auditMarked)
 		})
 	}
 }
 
-// TestMaskedWriteGuardCoversTheExecutionDoor is the door that needs no sheet.
-// Export is the same door under another name — it takes a raw statement, it is
-// WRITE class, and on MySQL the handler skips validateQueryRequest, so a DML
-// statement reaches a driver that executes it.
-// SQLService/Query is READ class, so every ceiling that opens a session serves
-// it, and it authorizes DML per statement — under READ_WRITE an agent can
-// overwrite the column it just read masked without proposing anything.
-func TestMaskedWriteGuardCoversTheExecutionDoor(t *testing.T) {
-	t.Parallel()
-	masked := "UPDATE employee SET secret = '" + masker.DefaultFullMaskSubstitution + "' WHERE id = 1"
-
-	got := invokeMCPGate(t,
-		readWriteCeiling(),
-		&common.AuthContext{
-			MCPMethodClass: v1pb.MCPMethodClass_READ,
-			DelegatedGrant: &common.DelegatedGrant{},
-		},
-		"/bytebase.v1.SQLService/Query",
-		connect.NewRequest(&v1pb.QueryRequest{Statement: masked}))
-
-	require.Error(t, got.err)
-	require.False(t, got.dispatched, "the refusal must land before the statement executes")
-	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
-	require.Contains(t, got.err.Error(), masker.DefaultFullMaskSubstitution)
-	require.True(t, got.auditMarked)
-
-	exported := invokeMCPGate(t,
-		readWriteCeiling(),
-		&common.AuthContext{
-			MCPMethodClass: v1pb.MCPMethodClass_WRITE,
-			DelegatedGrant: &common.DelegatedGrant{},
-		},
-		"/bytebase.v1.SQLService/Export",
-		connect.NewRequest(&v1pb.ExportRequest{Statement: masked}))
-
-	require.Error(t, exported.err)
-	require.False(t, exported.dispatched)
-	require.Contains(t, exported.err.Error(), masker.DefaultFullMaskSubstitution)
-}
-
-// TestMaskPlaceholderMatchIsDeliberatelyBroad records which side of the trade
-// the guard sits on. It is a substring scan, so an asterisk banner is refused
-// and a placeholder abutting other characters is caught. The first is a message
-// the agent can act on; the second is data that would otherwise be gone
-// silently.
 func TestMaskPlaceholderMatchIsDeliberatelyBroad(t *testing.T) {
+	t.Parallel()
 	mcpCtx := contextWithAuth(&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
 	for _, row := range []struct {
 		statement string
@@ -245,6 +172,7 @@ func TestMaskPlaceholderMatchIsDeliberatelyBroad(t *testing.T) {
 		{statement: "SELECT 1"},
 	} {
 		t.Run(row.statement, func(t *testing.T) {
+			t.Parallel()
 			reason := maskedWriteRefusal(mcpCtx, []byte(row.statement))
 			require.Equal(t, row.refused, reason != "", reason)
 		})

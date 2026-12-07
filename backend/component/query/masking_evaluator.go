@@ -1,8 +1,8 @@
 package query
 
 import (
-	"fmt"
-	"reflect"
+	"cmp"
+	"strings"
 	"time"
 
 	"github.com/google/cel-go/cel"
@@ -11,435 +11,204 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
+type compiledCEL struct {
+	prg cel.Program
+	err error
+}
+
 type compiledMaskingRule struct {
-	rule    *storepb.MaskingRulePolicy_MaskingRule
-	program cel.Program
-	err     error
+	rule *storepb.MaskingRulePolicy_MaskingRule
+	compiledCEL
 }
 
-type compiledMaskingExemption struct {
-	program cel.Program
-	err     error
+type maskTarget struct {
+	db                                      *store.DatabaseMessage
+	schema, table, column, classificationID string
+	catalog                                 *storepb.ColumnCatalog
+	exemptions                              []*storepb.MaskingExemptionPolicy_Exemption
 }
 
-type maskingLevelEvaluator struct {
-	maskingRules            []*storepb.MaskingRulePolicy_MaskingRule
-	compiledRules           []compiledMaskingRule
-	ruleEnv                 *cel.Env
-	ruleEnvErr              error
-	exemptionEnv            *cel.Env
-	exemptionEnvErr         error
-	compiledExemptions      map[*storepb.MaskingExemptionPolicy_Exemption]compiledMaskingExemption
-	dataClassificationIDMap map[string]*storepb.DataClassificationSetting_DataClassificationConfig
-	semanticTypesMap        map[string]*storepb.SemanticTypeSetting_SemanticType
-	querySalt               []byte
-	querySaltErr            error
+type maskingEvaluator struct {
+	rules           []compiledMaskingRule
+	exemptions      map[string]compiledCEL
+	classifications map[string]*storepb.DataClassificationSetting_DataClassificationConfig
+	semanticTypes   map[string]*storepb.SemanticTypeSetting_SemanticType
+	querySalt       []byte
+	querySaltErr    error
+	evalTime        time.Time
 }
 
-// MaskingEvaluation contains the result of masking evaluation including the reason.
-type MaskingEvaluation struct {
-	SemanticTypeID      string
-	SemanticTypeTitle   string
-	SemanticTypeIcon    string
-	MaskingRuleID       string
-	Algorithm           string
-	Context             string
-	ClassificationLevel int32
-}
-
-func newEmptyMaskingLevelEvaluator() *maskingLevelEvaluator {
-	ruleEnv, ruleEnvErr := cel.NewEnv(common.MaskingRulePolicyCELAttributes...)
-	exemptionEnv, exemptionEnvErr := cel.NewEnv(common.MaskingExemptionPolicyCELAttributes...)
-	querySalt, querySaltErr := masker.NewQuerySalt()
-	return &maskingLevelEvaluator{
-		ruleEnv:                 ruleEnv,
-		ruleEnvErr:              ruleEnvErr,
-		exemptionEnv:            exemptionEnv,
-		exemptionEnvErr:         exemptionEnvErr,
-		compiledExemptions:      make(map[*storepb.MaskingExemptionPolicy_Exemption]compiledMaskingExemption),
-		dataClassificationIDMap: make(map[string]*storepb.DataClassificationSetting_DataClassificationConfig),
-		semanticTypesMap:        make(map[string]*storepb.SemanticTypeSetting_SemanticType),
-		querySalt:               querySalt,
-		querySaltErr:            querySaltErr,
+func newMaskingEvaluator(rulePolicy *storepb.MaskingRulePolicy, classification *storepb.DataClassificationSetting, semanticTypes *storepb.SemanticTypeSetting) *maskingEvaluator {
+	salt, saltErr := masker.NewQuerySalt()
+	e := &maskingEvaluator{
+		exemptions:      make(map[string]compiledCEL),
+		classifications: make(map[string]*storepb.DataClassificationSetting_DataClassificationConfig, len(classification.GetConfigs())),
+		semanticTypes:   make(map[string]*storepb.SemanticTypeSetting_SemanticType, len(semanticTypes.GetTypes())),
+		querySalt:       salt,
+		querySaltErr:    saltErr,
+		evalTime:        time.Now(),
 	}
+	for _, cfg := range classification.GetConfigs() {
+		e.classifications[cfg.Id] = cfg
+	}
+	for _, st := range semanticTypes.GetTypes() {
+		e.semanticTypes[st.Id] = st
+	}
+	for _, rule := range rulePolicy.GetRules() {
+		prg, err := compileCEL(common.MaskingRuleCELEnv, rule.GetCondition().GetExpression())
+		e.rules = append(e.rules, compiledMaskingRule{rule: rule, compiledCEL: compiledCEL{prg: prg, err: err}})
+	}
+	return e
 }
 
-func (m *maskingLevelEvaluator) withMaskingRulePolicy(maskingRulePolicy *storepb.MaskingRulePolicy) *maskingLevelEvaluator {
-	if maskingRulePolicy == nil {
-		return m
-	}
-
-	m.maskingRules = make([]*storepb.MaskingRulePolicy_MaskingRule, 0, len(maskingRulePolicy.Rules))
-	m.maskingRules = append(m.maskingRules, maskingRulePolicy.Rules...)
-
-	// Compile each rule condition once per query rather than per column.
-	m.compiledRules = make([]compiledMaskingRule, 0, len(m.maskingRules))
-	for _, rule := range m.maskingRules {
-		compiled := compiledMaskingRule{rule: rule}
-		expression := rule.GetCondition().GetExpression()
-		if expression != "" {
-			if m.ruleEnvErr != nil {
-				compiled.err = errors.Wrap(m.ruleEnvErr, "failed to create CEL environment for masking rule policy")
-			} else {
-				ast, issues := m.ruleEnv.Compile(expression)
-				if issues != nil && issues.Err() != nil {
-					compiled.err = errors.Wrap(issues.Err(), "failed to get the ast of CEL program for masking rule")
-				} else {
-					prg, err := m.ruleEnv.Program(ast)
-					if err != nil {
-						compiled.err = errors.Wrap(err, "failed to create CEL program for masking rule")
-					} else {
-						compiled.program = prg
-					}
-				}
-			}
-		}
-		m.compiledRules = append(m.compiledRules, compiled)
-	}
-
-	return m
-}
-
-func (m *maskingLevelEvaluator) withDataClassificationSetting(dataClassification *storepb.DataClassificationSetting) *maskingLevelEvaluator {
-	if dataClassification == nil {
-		return m
-	}
-	for _, dataClassificationConfig := range dataClassification.Configs {
-		m.dataClassificationIDMap[dataClassificationConfig.Id] = dataClassificationConfig
-	}
-	return m
-}
-
-func (m *maskingLevelEvaluator) withSemanticTypeSetting(semanticTypeSetting *storepb.SemanticTypeSetting) *maskingLevelEvaluator {
-	if semanticTypeSetting == nil {
-		return m
-	}
-	for _, semanticType := range semanticTypeSetting.Types {
-		m.semanticTypesMap[semanticType.Id] = semanticType
-	}
-	return m
-}
-
-func (m *maskingLevelEvaluator) getDataClassificationConfig(classificationID string) *storepb.DataClassificationSetting_DataClassificationConfig {
-	return m.dataClassificationIDMap[classificationID]
-}
-
-// evaluateColumnMasking evaluates masking for a column (or Document DB collection/field)
-// in v1.1 order:
-//  1. Resolve attributes (semantic_type and column-level classification_level).
-//  2. Project MaskingExemptionPolicy -> unmask on match.
-//  3. Workspace MaskingRulePolicy top-to-bottom (algorithm rule, legacy semantic_type rule,
-//     or legacy empty-both fall-through).
-//  4. Legacy fallback to column semantic_type's embedded algorithm (or bb.default / bb.default-partial).
-func (m *maskingLevelEvaluator) evaluateColumnMasking(
-	databaseMessage *store.DatabaseMessage,
-	schemaName, tableName, columnName,
-	databaseProjectDataClassificationID string,
-	columnConfig *storepb.ColumnCatalog,
-	filteredMaskingExemptions []*storepb.MaskingExemptionPolicy_Exemption,
-) (masker.Masker, *MaskingEvaluation, error) {
-	mk, eval, _, err := m.evaluateColumnMaskingDetailed(
-		databaseMessage,
-		schemaName,
-		tableName,
-		columnName,
-		databaseProjectDataClassificationID,
-		columnConfig,
-		filteredMaskingExemptions,
-	)
-	return mk, eval, err
-}
-
-func (m *maskingLevelEvaluator) evaluateColumnMaskingDetailed(
-	databaseMessage *store.DatabaseMessage,
-	schemaName, tableName, columnName,
-	databaseProjectDataClassificationID string,
-	columnConfig *storepb.ColumnCatalog,
-	filteredMaskingExemptions []*storepb.MaskingExemptionPolicy_Exemption,
-) (masker.Masker, *MaskingEvaluation, bool, error) {
+// evaluate resolves masking for t in order: exemptions, workspace rules
+// top-to-bottom (v1.1 algorithm, legacy semantic_type, or legacy empty-both
+// fallthrough), and legacy column semantic_type algorithm fallback.
+func (m *maskingEvaluator) evaluate(t maskTarget) (masker.Masker, *v1pb.MaskingReason, bool, error) {
 	if m.querySaltErr != nil {
 		return nil, nil, false, errors.Wrap(m.querySaltErr, "failed to generate per-query masking salt")
 	}
-
-	dataClassificationConfig := m.getDataClassificationConfig(databaseProjectDataClassificationID)
-	semanticTypeID := columnConfig.GetSemanticType()
-	colSemanticType := m.semanticTypesMap[semanticTypeID]
-	classificationLevel := resolveClassificationLevel(columnConfig, dataClassificationConfig)
-
-	// Step 2b: Project MaskingExemptionPolicy runs before Workspace MaskingRulePolicy.
-	exempted, err := m.evaluateExemptionOfColumn(databaseMessage, schemaName, tableName, columnName, semanticTypeID, classificationLevel, filteredMaskingExemptions)
-	if err != nil {
-		return nil, nil, false, err
+	var envID, projectID, instID, dbName string
+	if t.db != nil {
+		if t.db.EffectiveEnvironmentID != nil {
+			envID = *t.db.EffectiveEnvironmentID
+		}
+		projectID, instID, dbName = t.db.ProjectID, t.db.InstanceID, t.db.DatabaseName
 	}
-	if exempted {
-		return masker.NewNoneMasker(), nil, true, nil
+	stID := t.catalog.GetSemanticType()
+	colST := m.semanticTypes[stID]
+	var classLevel int32
+	if id, cfg := t.catalog.GetClassification(), m.classifications[t.classificationID]; id != "" && cfg != nil {
+		if c := cfg.Classification[id]; c != nil && c.Level != nil {
+			classLevel = *c.Level
+		}
 	}
-
-	// Step 2c: Workspace MaskingRulePolicy top-to-bottom.
-	envID := ""
-	if databaseMessage != nil && databaseMessage.EffectiveEnvironmentID != nil {
-		envID = *databaseMessage.EffectiveEnvironmentID
-	}
-	ruleAttributes := map[string]any{
+	attrs := map[string]any{
 		common.CELAttributeResourceEnvironmentID:       envID,
-		common.CELAttributeResourceProjectID:           databaseMessage.ProjectID,
-		common.CELAttributeResourceInstanceID:          databaseMessage.InstanceID,
-		common.CELAttributeResourceDatabaseName:        databaseMessage.DatabaseName,
-		common.CELAttributeResourceSchemaName:          schemaName,
-		common.CELAttributeResourceTableName:           tableName,
-		common.CELAttributeResourceColumnName:          columnName,
-		common.CELAttributeResourceSemanticType:        semanticTypeID,
-		common.CELAttributeResourceClassificationLevel: int64(classificationLevel),
+		common.CELAttributeResourceProjectID:           projectID,
+		common.CELAttributeResourceInstanceID:          instID,
+		common.CELAttributeResourceDatabaseName:        dbName,
+		common.CELAttributeResourceSchemaName:          t.schema,
+		common.CELAttributeResourceTableName:           t.table,
+		common.CELAttributeResourceColumnName:          t.column,
+		common.CELAttributeResourceSemanticType:        stID,
+		common.CELAttributeResourceClassificationLevel: int64(classLevel),
+		common.CELAttributeRequestTime:                 m.evalTime,
 	}
 
-	for _, compiled := range m.compiledRules {
-		pass, err := evalCompiledProgram(compiled.program, compiled.err, ruleAttributes, "masking rule")
+	for _, ex := range t.exemptions {
+		expr := ex.GetCondition().GetExpression()
+		c, ok := m.exemptions[expr]
+		if !ok {
+			c.prg, c.err = compileCEL(common.MaskingExemptionCELEnv, expr)
+			m.exemptions[expr] = c
+		}
+		pass, err := evalProgram(c.prg, c.err, attrs)
+		if err != nil {
+			return nil, nil, false, errors.Wrap(err, "failed to evaluate masking exemption policy condition")
+		}
+		if pass {
+			return masker.NewNoneMasker(), nil, true, nil
+		}
+	}
+
+	for _, compiled := range m.rules {
+		pass, err := evalProgram(compiled.prg, compiled.err, attrs)
 		if err != nil {
 			return nil, nil, false, errors.Wrap(err, "failed to evaluate masking rule policy condition")
 		}
 		if !pass {
 			continue
 		}
-
 		rule := compiled.rule
-		ruleTitle := rule.GetCondition().GetTitle()
-		if ruleTitle == "" {
-			ruleTitle = rule.GetId()
-		}
-		ruleContext := fmt.Sprintf("Global masking rule: %s", ruleTitle)
-
-		// v1.1 rule with algorithm set.
+		var mk masker.Masker
+		var algName string
+		reasonSTID, reasonST := stID, colST
 		if alg := rule.GetAlgorithm(); alg != nil && alg.GetMask() != nil {
-			mk, err := masker.ForAlgorithm(alg, m.querySalt)
-			if err != nil {
-				return nil, nil, false, errors.Wrapf(err, "failed to create masker for rule %q", rule.GetId())
-			}
-			if !masker.MasksValues(mk) {
+			mk, err = masker.ForAlgorithm(alg, m.querySalt)
+			algName = masker.AlgorithmName(alg)
+		} else if ruleSTID := rule.GetSemanticType(); ruleSTID != "" { //nolint:staticcheck // backward compatibility for legacy semantic_type rules
+			ruleST := m.semanticTypes[ruleSTID]
+			if ruleST == nil {
 				return masker.NewNoneMasker(), nil, false, nil
 			}
-			return mk, &MaskingEvaluation{
-				SemanticTypeID:      semanticTypeID,
-				SemanticTypeTitle:   colSemanticType.GetTitle(),
-				SemanticTypeIcon:    colSemanticType.GetIcon(),
-				MaskingRuleID:       rule.GetId(),
-				Algorithm:           masker.AlgorithmName(alg),
-				Context:             ruleContext,
-				ClassificationLevel: classificationLevel,
-			}, false, nil
-		}
-
-		// Legacy rule with semantic_type set.
-		if ruleSTID := rule.GetSemanticType(); ruleSTID != "" { //nolint:staticcheck // backward compatibility for legacy semantic_type rules
-			ruleST, ok := m.semanticTypesMap[ruleSTID]
-			if !ok || ruleST == nil {
-				return masker.NewNoneMasker(), nil, false, nil
-			}
-			mk, err := masker.ForSemanticTypeWithSalt(ruleST, m.querySalt)
-			if err != nil {
-				return nil, nil, false, errors.Wrapf(err, "failed to create masker for semantic type %q", ruleSTID)
-			}
-			if !masker.MasksValues(mk) {
-				return masker.NewNoneMasker(), nil, false, nil
-			}
-			// Preserve the column's own semantic type metadata when present.
-			reasonSTID := semanticTypeID
-			reasonSTTitle := colSemanticType.GetTitle()
-			reasonSTIcon := colSemanticType.GetIcon()
+			mk, err = masker.ForSemanticType(ruleST, m.querySalt)
+			algName = masker.AlgorithmName(ruleST.GetAlgorithm())
 			if reasonSTID == "" {
-				reasonSTID = ruleST.GetId()
-				reasonSTTitle = ruleST.GetTitle()
-				reasonSTIcon = ruleST.GetIcon()
+				reasonSTID, reasonST = ruleST.GetId(), ruleST
 			}
-			return mk, &MaskingEvaluation{
-				SemanticTypeID:      reasonSTID,
-				SemanticTypeTitle:   reasonSTTitle,
-				SemanticTypeIcon:    reasonSTIcon,
-				MaskingRuleID:       rule.GetId(),
-				Algorithm:           masker.AlgorithmName(ruleST.GetAlgorithm()),
-				Context:             ruleContext,
-				ClassificationLevel: classificationLevel,
-			}, false, nil
+		} else {
+			break // legacy empty-both rule falls through to column fallback
 		}
-
-		// Legacy empty-both rule falls through to step 2d (column-level legacy fallback).
-		break
+		if err != nil {
+			return nil, nil, false, errors.Wrapf(err, "failed to create masker for rule %q", rule.GetId())
+		}
+		if !masker.MasksValues(mk) {
+			return masker.NewNoneMasker(), nil, false, nil
+		}
+		return mk, newMaskingReason(reasonSTID, reasonST, rule.GetId(), algName, "Global masking rule: "+cmp.Or(rule.GetCondition().GetTitle(), rule.GetId()), classLevel), false, nil
 	}
 
-	// Step 2d: Legacy fallback — column semantic type with an embedded algorithm
-	// (or legacy bb.default / bb.default-partial).
-	if semanticTypeID != "" && colSemanticType != nil {
-		mk, err := masker.ForSemanticTypeWithSalt(colSemanticType, m.querySalt)
+	if stID != "" && colST != nil {
+		mk, err := masker.ForSemanticType(colST, m.querySalt)
 		if err != nil {
-			return nil, nil, false, errors.Wrapf(err, "failed to create masker for semantic type %q", semanticTypeID)
+			return nil, nil, false, errors.Wrapf(err, "failed to create masker for semantic type %q", stID)
 		}
 		if masker.MasksValues(mk) {
-			var colContext string
-			if schemaName != "" {
-				colContext = fmt.Sprintf("Column-level semantic type: %s.%s.%s.%s.%s", databaseMessage.InstanceID, databaseMessage.DatabaseName, schemaName, tableName, columnName)
-			} else {
-				colContext = fmt.Sprintf("Column-level semantic type: %s.%s.%s.%s", databaseMessage.InstanceID, databaseMessage.DatabaseName, tableName, columnName)
+			coords := []string{instID, dbName, t.table, t.column}
+			if t.schema != "" {
+				coords = []string{instID, dbName, t.schema, t.table, t.column}
 			}
-			return mk, &MaskingEvaluation{
-				SemanticTypeID:      semanticTypeID,
-				SemanticTypeTitle:   colSemanticType.GetTitle(),
-				SemanticTypeIcon:    colSemanticType.GetIcon(),
-				Algorithm:           masker.AlgorithmName(colSemanticType.GetAlgorithm()),
-				Context:             colContext,
-				ClassificationLevel: classificationLevel,
-			}, false, nil
+			return mk, newMaskingReason(stID, colST, "", masker.AlgorithmName(colST.GetAlgorithm()), "Column-level semantic type: "+strings.Join(coords, "."), classLevel), false, nil
 		}
 	}
-
 	return masker.NewNoneMasker(), nil, false, nil
 }
 
-func (m *maskingLevelEvaluator) compileExemption(exemption *storepb.MaskingExemptionPolicy_Exemption) compiledMaskingExemption {
-	if cached, ok := m.compiledExemptions[exemption]; ok {
-		return cached
+func newMaskingReason(stID string, st *storepb.SemanticTypeSetting_SemanticType, ruleID, alg, ctx string, level int32) *v1pb.MaskingReason {
+	return &v1pb.MaskingReason{
+		SemanticTypeId: stID, SemanticTypeTitle: st.GetTitle(), SemanticTypeIcon: st.GetIcon(),
+		MaskingRuleId: ruleID, Algorithm: alg, Context: ctx, ClassificationLevel: level,
 	}
-	compiled := compiledMaskingExemption{}
-	expression := exemption.GetCondition().GetExpression()
-	if expression != "" {
-		if m.exemptionEnvErr != nil {
-			compiled.err = errors.Wrap(m.exemptionEnvErr, "failed to create CEL environment for masking exemption policy")
-		} else {
-			ast, issues := m.exemptionEnv.Compile(expression)
-			if issues != nil && issues.Err() != nil {
-				compiled.err = errors.Wrap(issues.Err(), "failed to get the ast of CEL program for masking exemption policy")
-			} else {
-				prg, err := m.exemptionEnv.Program(ast)
-				if err != nil {
-					compiled.err = errors.Wrap(err, "failed to create CEL program for masking exemption policy")
-				} else {
-					compiled.program = prg
-				}
-			}
-		}
-	}
-	m.compiledExemptions[exemption] = compiled
-	return compiled
 }
 
-func (m *maskingLevelEvaluator) evaluateExemptionOfColumn(
-	databaseMessage *store.DatabaseMessage,
-	schemaName, tableName, columnName, semanticTypeID string,
-	classificationLevel int32,
-	filteredMaskingExemptions []*storepb.MaskingExemptionPolicy_Exemption,
-) (bool, error) {
-	if len(filteredMaskingExemptions) == 0 {
-		return false, nil
-	}
-	now := time.Now()
-	attributes := map[string]any{
-		common.CELAttributeResourceInstanceID:          databaseMessage.InstanceID,
-		common.CELAttributeResourceDatabaseName:        databaseMessage.DatabaseName,
-		common.CELAttributeResourceSchemaName:          schemaName,
-		common.CELAttributeResourceTableName:           tableName,
-		common.CELAttributeResourceColumnName:          columnName,
-		common.CELAttributeResourceSemanticType:        semanticTypeID,
-		common.CELAttributeResourceClassificationLevel: int64(classificationLevel),
-		common.CELAttributeRequestTime:                 now,
-	}
-	for _, exemption := range filteredMaskingExemptions {
-		compiled := m.compileExemption(exemption)
-		pass, err := evalCompiledProgram(compiled.program, compiled.err, attributes, "masking exemption policy")
-		if err != nil {
-			return false, errors.Wrap(err, "failed to evaluate masking exemption policy condition")
-		}
-		if pass {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func evaluateExemptionOfColumn(databaseMessage *store.DatabaseMessage, schemaName, tableName, columnName string, classificationLevel int32, filteredMaskingExemptions []*storepb.MaskingExemptionPolicy_Exemption) (bool, error) {
-	return newEmptyMaskingLevelEvaluator().evaluateExemptionOfColumn(databaseMessage, schemaName, tableName, columnName, "", classificationLevel, filteredMaskingExemptions)
-}
-
-// resolveClassificationLevel resolves resource.classification_level strictly
-// from ColumnCatalog.classification (0 when unset or referencing a level-less
-// parent category).
-func resolveClassificationLevel(
-	columnCatalog *storepb.ColumnCatalog,
-	classificationConfig *storepb.DataClassificationSetting_DataClassificationConfig,
-) int32 {
-	if level, ok := lookupClassificationLevel(columnCatalog.GetClassification(), classificationConfig); ok {
-		return level
-	}
-	return 0
-}
-
-func lookupClassificationLevel(
-	classificationID string,
-	classificationConfig *storepb.DataClassificationSetting_DataClassificationConfig,
-) (int32, bool) {
-	if classificationID == "" || classificationConfig == nil {
-		return 0, false
-	}
-	classification, ok := classificationConfig.Classification[classificationID]
-	if !ok || classification == nil || classification.Level == nil {
-		return 0, false
-	}
-	return *classification.Level, true
-}
-
-func evalCompiledProgram(prg cel.Program, compileErr error, attributes map[string]any, kind string) (bool, error) {
-	if compileErr != nil {
-		return false, compileErr
-	}
-	// nil program corresponds to an empty expression, which matches everything.
-	if prg == nil {
-		return true, nil
-	}
-	out, _, err := prg.Eval(attributes)
-	if err != nil {
-		return false, errors.Wrapf(err, "failed to eval CEL program for %s", kind)
-	}
-	val, err := out.ConvertToNative(reflect.TypeFor[bool]())
-	if err != nil {
-		return false, errors.Wrapf(err, "expect bool result for %s", kind)
-	}
-	boolVar, ok := val.(bool)
-	if !ok {
-		return false, errors.Wrapf(err, "expect bool result for %s", kind)
-	}
-	return boolVar, nil
-}
-
-// EvaluateQueryExportPolicyCondition evaluates a query and export policy
-// condition against attributes.
-func EvaluateQueryExportPolicyCondition(expression string, attributes map[string]any) (bool, error) {
+func compileCEL(envFn func() (*cel.Env, error), expression string) (cel.Program, error) {
 	if expression == "" {
-		return true, nil
+		return nil, nil
 	}
-	env, err := cel.NewEnv(common.IAMPolicyConditionCELAttributes...)
+	env, err := envFn()
 	if err != nil {
-		return false, err
+		return nil, errors.Wrap(err, "failed to create CEL environment")
 	}
 	ast, issues := env.Compile(expression)
 	if issues != nil && issues.Err() != nil {
-		return false, issues.Err()
+		return nil, errors.Wrap(issues.Err(), "failed to compile CEL expression")
 	}
 	prg, err := env.Program(ast)
-	if err != nil {
-		return false, err
-	}
+	return prg, errors.Wrap(err, "failed to create CEL program")
+}
 
-	out, _, err := prg.Eval(attributes)
-	if err != nil {
-		return false, err
+func evalProgram(prg cel.Program, compileErr error, attrs map[string]any) (bool, error) {
+	if compileErr != nil || prg == nil {
+		return compileErr == nil, compileErr
 	}
-	val, err := out.ConvertToNative(reflect.TypeFor[bool]())
+	out, _, err := prg.Eval(attrs)
 	if err != nil {
-		return false, errors.Wrap(err, "expect bool result")
+		return false, errors.Wrap(err, "failed to evaluate CEL program")
 	}
-	boolVal, ok := val.(bool)
+	b, ok := out.Value().(bool)
 	if !ok {
-		return false, errors.Wrap(err, "failed to convert to bool")
+		return false, errors.New("expect bool result")
 	}
-	return boolVal, nil
+	return b, nil
+}
+
+// EvaluateQueryExportPolicyCondition evaluates a query and export policy condition.
+func EvaluateQueryExportPolicyCondition(expression string, attributes map[string]any) (bool, error) {
+	prg, err := compileCEL(common.IAMConditionCELEnv, expression)
+	return evalProgram(prg, err, attributes)
 }

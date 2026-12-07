@@ -4,7 +4,9 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 
+	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
@@ -19,164 +21,66 @@ import (
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
-type resultMasker struct {
-	store *store.Store
+const maskedQueryErrorMessage = "Query execution failed. Error details are hidden because the query references columns with data masking policies."
+
+type dbMaskScope struct {
+	db     *store.DatabaseMessage
+	schema *model.DatabaseMetadata
 }
 
-func newResultMasker(store *store.Store) *resultMasker {
-	return &resultMasker{
-		store: store,
+func (s *dbMaskScope) column(col omnianalysis.ColumnResource) (*metadatapb.ColumnMetadata, *storepb.ColumnCatalog) {
+	if s == nil || s.schema == nil {
+		return nil, nil
 	}
+	var t *model.TableMetadata
+	if sm := s.schema.GetSchemaMetadata(col.Schema); sm != nil {
+		t = sm.GetTable(col.Table)
+	}
+	if t == nil {
+		t = s.schema.GetPartitionTable(col.Schema, col.Table)
+	}
+	if t == nil {
+		return nil, nil
+	}
+	if c := t.GetColumn(col.Column); c != nil {
+		return c.GetProto(), c.GetCatalog()
+	}
+	return nil, nil
 }
 
-// newEvaluator returns an evaluator of the workspace's masking settings.
-func (s *resultMasker) newEvaluator(ctx context.Context) (*maskingLevelEvaluator, error) {
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	classificationSetting, err := s.store.GetDataClassificationSetting(ctx, workspaceID)
+type projectMaskScope struct {
+	classificationID string
+	exemptions       []*storepb.MaskingExemptionPolicy_Exemption
+}
+
+type queryMasker struct {
+	store    *store.Store
+	eval     *maskingEvaluator
+	dbs      map[string]*dbMaskScope
+	projects map[string]*projectMaskScope
+}
+
+func newQueryMasker(ctx context.Context, stores *store.Store) (*queryMasker, error) {
+	ws := common.GetWorkspaceIDFromContext(ctx)
+	classification, err := stores.GetDataClassificationSetting(ctx, ws)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to find classification setting")
+		return nil, errors.Wrap(err, "failed to find classification setting")
 	}
-
-	maskingRulePolicy, err := s.store.GetMaskingRulePolicy(ctx, workspaceID)
+	rulePolicy, err := stores.GetMaskingRulePolicy(ctx, ws)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to find masking rule policy")
+		return nil, errors.Wrap(err, "failed to find masking rule policy")
 	}
-
-	semanticTypesSetting, err := SemanticTypesSetting(ctx, s.store)
+	semanticTypes, err := SemanticTypesSetting(ctx, stores)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to find semantic types setting")
+		return nil, errors.Wrap(err, "failed to find semantic types setting")
 	}
-
-	return newEmptyMaskingLevelEvaluator().
-		withMaskingRulePolicy(maskingRulePolicy).
-		withDataClassificationSetting(classificationSetting).
-		withSemanticTypeSetting(semanticTypesSetting), nil
+	return &queryMasker{
+		store: stores, eval: newMaskingEvaluator(rulePolicy, classification, semanticTypes),
+		dbs: make(map[string]*dbMaskScope), projects: make(map[string]*projectMaskScope),
+	}, nil
 }
 
-// MaskResults masks the result in-place based on the dynamic masking policy, query-span, instance and action.
-func (s *resultMasker) MaskResults(ctx context.Context, spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, instance *store.InstanceMessage, user *store.UserMessage) error {
-	m, err := s.newEvaluator(ctx)
-	if err != nil {
-		return err
-	}
-
-	// We expect the len(spans) == len(results), but to avoid NPE, we use the min(len(spans), len(results)) here.
-	loopBoundary := min(len(spans), len(results))
-	for i := 0; i < loopBoundary; i++ {
-		if returnsPlan(spans[i]) {
-			continue
-		}
-		if results[i].Error == "" && spans[i].FunctionNotSupportedError != nil {
-			return errors.Errorf("masking error: %v", spans[i].FunctionNotSupportedError)
-		}
-		if err := spans[i].LookupFailure(); results[i].Error == "" && err != nil {
-			return errors.Errorf("masking error: %v", err)
-		}
-		// Reject before error handling or masking: results may contain both partial
-		// rows and an error, and unresolved lineage cannot safely mask those rows.
-		if maskingBlockedByUnresolvedColumns(spans[i], instance) {
-			return errors.Errorf(
-				"masking cannot be applied: %v, so the query was not returned",
-				spans[i].UnresolvedColumnsError)
-		}
-		// Skip masking for error result, but redact the error message if the
-		// statement touches masked columns — database errors can contain
-		// actual column values (e.g. "invalid input syntax for type integer: '<value>'").
-		// We check SourceColumns (covers SELECT, WHERE, JOIN, etc.) rather than
-		// just Results (SELECT output) to catch cases like:
-		//   SELECT name FROM t WHERE CAST(masked_col AS int) > 5
-		if results[i].Error != "" && len(results[i].Rows) == 0 {
-			if i < len(spans) && spans[i] != nil && s.spanTouchesMaskedColumns(ctx, m, instance, user, spans[i]) {
-				results[i].Error = "Query execution failed. Error details are hidden because the query references columns with data masking policies."
-				// Structured error fields can contain sensitive values and SQL too.
-				results[i].DetailedError = nil
-			}
-			continue
-		}
-		if columnsMisalignedWithSpan(spans[i], results[i]) && s.spanTouchesMaskedColumns(ctx, m, instance, user, spans[i]) {
-			return errors.Errorf(
-				"masking cannot be applied: the query returned %d columns but Bytebase resolved %d from the synced schema, so the query was not returned",
-				len(results[i].ColumnNames), len(spans[i].Results))
-		}
-		maskers, reasons, err := s.getMaskersForQuerySpan(ctx, m, instance, user, spans[i])
-		if err != nil {
-			return errors.Wrapf(err, "failed to get maskers for query span")
-		}
-		doMaskResult(maskers, reasons, results[i])
-	}
-
-	return nil
-}
-
-// returnsPlan reports whether the statement answers with a query plan, as the
-// engine's parser classifies it. A plan is not row data, so it has no columns to
-// trace to a masking policy.
-func returnsPlan(span *omnianalysis.ResolvedSpan) bool {
-	return span.Type == omnianalysis.Explain || span.ExplainAnalyze
-}
-
-// maskingBlockedByUnresolvedColumns keeps the re-sync trigger and masking
-// refusal on the same condition, so stale metadata gets a chance to recover.
-func maskingBlockedByUnresolvedColumns(span *omnianalysis.ResolvedSpan, instance *store.InstanceMessage) bool {
-	if span == nil || span.UnresolvedColumnsError == nil || instance == nil {
-		return false
-	}
-	return engines.Supports(instance.Metadata.GetEngine(), engines.Masking)
-}
-
-// columnsMisalignedWithSpan reports whether doMaskResult, which applies the
-// span's maskers by position, would put a value beside the wrong masker or past
-// the last one. A DML or DDL result reports on the command (Affected Rows)
-// rather than projecting span.Results. A result without rows has no values to
-// misplace, and BigQuery returns no column names for one.
-func columnsMisalignedWithSpan(span *omnianalysis.ResolvedSpan, result *v1pb.QueryResult) bool {
-	if span.Type == omnianalysis.DML || span.Type == omnianalysis.DDL {
-		return false
-	}
-	return len(result.Rows) > 0 && len(result.ColumnNames) != len(span.Results)
-}
-
-// spanTouchesMaskedColumns checks whether any column referenced anywhere in
-// the query (SELECT, WHERE, JOIN, etc.) has a masking policy applied.
-//
-// We collect column-level entries from span.Results[*].SourceColumns and
-// span.PredicateColumns rather than span.SourceColumns, because some engines
-// (e.g. MySQL) populate span.SourceColumns with table-level entries only
-// (Column field is empty), which cannot be matched against column configs.
-func (s *resultMasker) spanTouchesMaskedColumns(ctx context.Context, m *maskingLevelEvaluator, instance *store.InstanceMessage, user *store.UserMessage, span *omnianalysis.ResolvedSpan) bool {
-	// Collect all column-level source columns from SELECT results and predicates.
-	allColumns := make(omnianalysis.ColumnSet)
-	for _, r := range span.Results {
-		for col := range r.SourceColumns {
-			allColumns[col] = true
-		}
-	}
-	for col := range span.PredicateColumns {
-		allColumns[col] = true
-	}
-	if len(allColumns) == 0 {
-		return false
-	}
-
-	data, err := newMaskingDataProviderFromColumns(ctx, s.store, instance, allColumns)
-	if err != nil {
-		return false
-	}
-
-	for column := range allColumns {
-		mk, _, err := s.getMaskerForColumnResource(ctx, m, instance, column, data, user)
-		if err != nil {
-			continue
-		}
-		if masker.MasksValues(mk) {
-			return true
-		}
-	}
-	return false
-}
-
-// SemanticTypesSetting returns the workspace's semantic types with the built-in
-// ones added.
+// SemanticTypesSetting returns the workspace's semantic types merged with built-ins.
 func SemanticTypesSetting(ctx context.Context, stores *store.Store) (*storepb.SemanticTypeSetting, error) {
 	setting, err := stores.GetSemanticTypesSetting(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
@@ -185,314 +89,267 @@ func SemanticTypesSetting(ctx context.Context, stores *store.Store) (*storepb.Se
 	return &storepb.SemanticTypeSetting{Types: masker.WithBuiltinSemanticTypes(setting.GetTypes())}, nil
 }
 
-// maskingDataProvider provides cached access to databases, projects, schemas, and policies.
-// It pre-fetches data in batch to avoid N+1 queries when evaluating masking for multiple columns.
-type maskingDataProvider struct {
-	databases map[string]*store.DatabaseMessage
-	projects  map[string]*store.ProjectMessage
-	schemas   map[string]*model.DatabaseMetadata
-	policies  map[string]*storepb.MaskingExemptionPolicy
-}
-
-func newMaskingDataProvider(ctx context.Context, s *store.Store, instance *store.InstanceMessage, span *omnianalysis.ResolvedSpan) (*maskingDataProvider, error) {
-	if span == nil {
-		return newEmptyMaskingDataProvider(), nil
-	}
-
-	columns := make(omnianalysis.ColumnSet)
-	for _, r := range span.Results {
-		maps.Copy(columns, r.SourceColumns)
-	}
-	maps.Copy(columns, span.PredicateColumns)
-	return newMaskingDataProviderFromColumns(ctx, s, instance, columns)
-}
-
-func newEmptyMaskingDataProvider() *maskingDataProvider {
-	return &maskingDataProvider{
-		databases: make(map[string]*store.DatabaseMessage),
-		projects:  make(map[string]*store.ProjectMessage),
-		schemas:   make(map[string]*model.DatabaseMetadata),
-		policies:  make(map[string]*storepb.MaskingExemptionPolicy),
-	}
-}
-
-func newMaskingDataProviderFromColumns(ctx context.Context, s *store.Store, instance *store.InstanceMessage, columns omnianalysis.ColumnSet) (*maskingDataProvider, error) {
-	p := newEmptyMaskingDataProvider()
-	if instance == nil {
-		return p, nil
-	}
-
-	dbNameSet := make(map[string]struct{})
-	for col := range columns {
-		if col.Database != "" {
-			dbNameSet[col.Database] = struct{}{}
+func (m *queryMasker) preload(ctx context.Context, instanceID string, dbNames []string, user *store.UserMessage) error {
+	var missingDBs []string
+	for _, name := range dbNames {
+		if name != "" && m.dbs[name] == nil && !slices.Contains(missingDBs, name) {
+			missingDBs = append(missingDBs, name)
 		}
 	}
-	if len(dbNameSet) == 0 {
-		return p, nil
+	if len(missingDBs) == 0 {
+		return nil
 	}
-	dbNames := slices.Collect(maps.Keys(dbNameSet))
-
-	databases, err := s.ListDatabases(ctx, &store.FindDatabaseMessage{
-		Workspace:     common.GetWorkspaceIDFromContext(ctx),
-		InstanceID:    &instance.ResourceID,
-		DatabaseNames: dbNames,
-	})
+	ws := common.GetWorkspaceIDFromContext(ctx)
+	databases, err := m.store.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: ws, InstanceID: &instanceID, DatabaseNames: missingDBs})
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to list databases")
+		return errors.Wrap(err, "failed to list databases")
 	}
-
-	projectIDSet := make(map[string]struct{})
+	var missingProjects []string
 	for _, db := range databases {
-		p.databases[db.DatabaseName] = db
-		projectIDSet[db.ProjectID] = struct{}{}
-	}
-
-	if len(projectIDSet) > 0 {
-		projectIDs := make([]string, 0, len(projectIDSet))
-		for id := range projectIDSet {
-			projectIDs = append(projectIDs, id)
+		m.dbs[db.DatabaseName] = &dbMaskScope{db: db}
+		if db.ProjectID != "" && m.projects[db.ProjectID] == nil && !slices.Contains(missingProjects, db.ProjectID) {
+			missingProjects = append(missingProjects, db.ProjectID)
 		}
-		projects, err := s.ListProjects(ctx, &store.FindProjectMessage{
-			Workspace:   common.GetWorkspaceIDFromContext(ctx),
-			ResourceIDs: projectIDs,
-			ShowDeleted: true,
-		})
+	}
+	for _, name := range missingDBs {
+		if m.dbs[name] == nil {
+			m.dbs[name] = &dbMaskScope{}
+		}
+		schema, err := m.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{Workspace: ws, InstanceID: instanceID, DatabaseName: name})
 		if err != nil {
-			return nil, errors.Wrap(err, "failed to list projects")
+			return errors.Wrapf(err, "failed to get db schema for %q", name)
 		}
-		for _, proj := range projects {
-			p.projects[proj.ResourceID] = proj
-		}
+		m.dbs[name].schema = schema
 	}
-
-	for dbName := range p.databases {
-		schema, err := s.GetDBSchema(ctx, &store.FindDBSchemaMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), InstanceID: instance.ResourceID, DatabaseName: dbName})
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to get db schema for %q", dbName)
-		}
-		if schema != nil {
-			p.schemas[dbName] = schema
-		}
+	if len(missingProjects) == 0 {
+		return nil
 	}
-
-	for projectID := range projectIDSet {
-		policy, err := s.GetMaskingExemptionPolicyByProject(ctx, common.GetWorkspaceIDFromContext(ctx), projectID)
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to get masking exemption policy for project %q", projectID)
-		}
-		p.policies[projectID] = policy
-	}
-
-	return p, nil
-}
-
-func (p *maskingDataProvider) getDatabase(dbName string) *store.DatabaseMessage {
-	return p.databases[dbName]
-}
-
-func (p *maskingDataProvider) getProject(projectID string) *store.ProjectMessage {
-	return p.projects[projectID]
-}
-
-func (p *maskingDataProvider) getColumn(col *omnianalysis.ColumnResource) (*metadatapb.ColumnMetadata, *storepb.ColumnCatalog) {
-	if p == nil || col == nil {
-		return nil, nil
-	}
-	schema := p.schemas[col.Database]
-	if schema == nil {
-		return nil, nil
-	}
-	var t *model.TableMetadata
-	if s := schema.GetSchemaMetadata(col.Schema); s != nil {
-		t = s.GetTable(col.Table)
-	}
-	if t == nil {
-		t = schema.GetPartitionTable(col.Schema, col.Table)
-	}
-	if t == nil {
-		return nil, nil
-	}
-	c := t.GetColumn(col.Column)
-	if c == nil {
-		return nil, nil
-	}
-	return c.GetProto(), c.GetCatalog()
-}
-
-func (p *maskingDataProvider) hasColumn(col *omnianalysis.ColumnResource) bool {
-	colMeta, _ := p.getColumn(col)
-	return colMeta != nil
-}
-
-func (p *maskingDataProvider) getMaskingExemptionPolicy(projectID string) *storepb.MaskingExemptionPolicy {
-	return p.policies[projectID]
-}
-
-// getMaskersForQuerySpan returns the maskers for the query span.
-func (s *resultMasker) getMaskersForQuerySpan(ctx context.Context, m *maskingLevelEvaluator, instance *store.InstanceMessage, user *store.UserMessage, span *omnianalysis.ResolvedSpan) ([]masker.Masker, []*v1pb.MaskingReason, error) {
-	if span == nil {
-		return nil, nil, nil
-	}
-	maskers := make([]masker.Masker, 0, len(span.Results))
-	masked := make([]*v1pb.MaskingReason, 0, len(span.Results))
-
-	// Pre-fetch all required data to avoid N+1 queries in the loop.
-	data, err := newMaskingDataProvider(ctx, s.store, instance, span)
+	projects, err := m.store.ListProjects(ctx, &store.FindProjectMessage{Workspace: ws, ResourceIDs: missingProjects, ShowDeleted: true})
 	if err != nil {
-		return nil, nil, errors.Wrapf(err, "failed to initialize masking data provider")
+		return errors.Wrap(err, "failed to list projects")
 	}
+	for _, proj := range projects {
+		policy, err := m.store.GetMaskingExemptionPolicyByProject(ctx, ws, proj.ResourceID)
+		if err != nil {
+			return errors.Wrapf(err, "failed to get masking exemption policy for project %q", proj.ResourceID)
+		}
+		var exemptions []*storepb.MaskingExemptionPolicy_Exemption
+		for _, e := range policy.GetExemptions() {
+			if slices.ContainsFunc(e.Members, func(member string) bool { return utils.MemberContainsUser(ctx, m.store, ws, member, user) }) {
+				exemptions = append(exemptions, e)
+			}
+		}
+		m.projects[proj.ResourceID] = &projectMaskScope{
+			classificationID: proj.Setting.GetDataClassificationConfigId(),
+			exemptions:       exemptions,
+		}
+	}
+	return nil
+}
 
-	for _, spanResult := range span.Results {
-		// Likes constant expression, we use the none masker.
-		if len(spanResult.SourceColumns) == 0 {
-			maskers = append(maskers, masker.NewNoneMasker())
-			masked = append(masked, nil)
+// invalidateSchemas evicts synced databases while preserving querySalt and evalTime.
+func (m *queryMasker) invalidateSchemas(synced map[string]bool) {
+	if m != nil {
+		for name := range synced {
+			delete(m.dbs, name)
+		}
+	}
+}
+
+func (m *queryMasker) preloadColumns(ctx context.Context, instance *store.InstanceMessage, cols omnianalysis.ColumnSet, user *store.UserMessage) error {
+	if instance == nil || len(cols) == 0 {
+		return nil
+	}
+	dbNames := make([]string, 0, len(cols))
+	for col := range cols {
+		dbNames = append(dbNames, col.Database)
+	}
+	return m.preload(ctx, instance.ResourceID, dbNames, user)
+}
+
+func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis.ResolvedSpan, instance *store.InstanceMessage, user *store.UserMessage) (string, error) {
+	if instance == nil || !engines.Supports(instance.Metadata.GetEngine(), engines.PredicateColumnsCheck) {
+		return "", nil
+	}
+	allCols := make(omnianalysis.ColumnSet)
+	for _, span := range spans {
+		if span != nil {
+			maps.Copy(allCols, span.PredicateColumns)
+		}
+	}
+	if err := m.preloadColumns(ctx, instance, allCols, user); err != nil {
+		return "", connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+	}
+	for _, span := range spans {
+		if span == nil {
 			continue
 		}
+		var names []string
+		for col := range span.PredicateColumns {
+			mk, _, err := m.columnMasker(instance, col)
+			if err != nil {
+				return "", connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+			}
+			if masker.MasksValues(mk) {
+				names = append(names, col.String())
+			}
+		}
+		if len(names) > 0 {
+			slices.Sort(names)
+			return "Using sensitive columns in query conditions is not allowed: " + strings.Join(names, ", "), nil
+		}
+	}
+	return "", nil
+}
 
-		var effectiveMaskers []masker.Masker
-		var effectiveReasons []*MaskingEvaluation
-		for column := range spanResult.SourceColumns {
-			newMasker, reason, err := s.getMaskerForColumnResource(ctx, m, instance, column, data, user)
+// MaskResults masks query results in-place based on dynamic masking policies.
+func (m *queryMasker) MaskResults(ctx context.Context, spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, instance *store.InstanceMessage, user *store.UserMessage) error {
+	supportsMasking := instance != nil && engines.Supports(instance.Metadata.GetEngine(), engines.Masking)
+	for i := range min(len(spans), len(results)) {
+		span, result := spans[i], results[i]
+		if span == nil || returnsPlan(span) {
+			continue
+		}
+		if (result.Error == "" || len(result.Rows) > 0) && supportsMasking {
+			if span.FunctionNotSupportedError != nil {
+				return errors.Errorf("masking error: %v", span.FunctionNotSupportedError)
+			}
+			if err := span.LookupFailure(); err != nil {
+				return errors.Errorf("masking error: %v", err)
+			}
+		}
+		// Reject before error handling or masking: partial rows with unresolved lineage cannot be safely masked.
+		if maskingBlockedByUnresolvedColumns(span, instance) {
+			return errors.Errorf("masking cannot be applied: %v, so the query was not returned", span.UnresolvedColumnsError)
+		}
+		if result.Error != "" || columnsMisalignedWithSpan(span, result) {
+			touches, err := m.spanTouchesMaskedColumns(ctx, instance, user, span)
+			if err != nil {
+				return err
+			}
+			if result.Error != "" {
+				if touches {
+					result.Error, result.DetailedError = maskedQueryErrorMessage, nil
+				}
+				if len(result.Rows) == 0 {
+					continue
+				}
+			}
+			if touches && columnsMisalignedWithSpan(span, result) {
+				return errors.Errorf("masking cannot be applied: the query returned %d columns but Bytebase resolved %d from the synced schema, so the query was not returned", len(result.ColumnNames), len(span.Results))
+			}
+		}
+		maskers, reasons, err := m.spanMaskers(ctx, instance, user, span)
+		if err != nil {
+			return errors.Wrap(err, "failed to get maskers for query span")
+		}
+		for _, row := range result.Rows {
+			for j, value := range row.Values {
+				if value != nil && j < len(maskers) && maskers[j] != nil {
+					row.Values[j] = maskers[j].Mask(value)
+				}
+			}
+		}
+		result.Masked = reasons
+	}
+	return nil
+}
+
+func (m *queryMasker) spanTouchesMaskedColumns(ctx context.Context, instance *store.InstanceMessage, user *store.UserMessage, span *omnianalysis.ResolvedSpan) (bool, error) {
+	cols := spanColumns(span)
+	if err := m.preloadColumns(ctx, instance, cols, user); err != nil {
+		return false, err
+	}
+	for col := range cols {
+		mk, _, err := m.columnMasker(instance, col)
+		if err != nil || masker.MasksValues(mk) {
+			return masker.MasksValues(mk), err
+		}
+	}
+	return false, nil
+}
+
+func (m *queryMasker) spanMaskers(ctx context.Context, instance *store.InstanceMessage, user *store.UserMessage, span *omnianalysis.ResolvedSpan) ([]masker.Masker, []*v1pb.MaskingReason, error) {
+	if err := m.preloadColumns(ctx, instance, spanColumns(span), user); err != nil {
+		return nil, nil, err
+	}
+	maskers, reasons := make([]masker.Masker, len(span.Results)), make([]*v1pb.MaskingReason, len(span.Results))
+	for i, r := range span.Results {
+		var eff []masker.Masker
+		var firstReason *v1pb.MaskingReason
+		for col := range r.SourceColumns {
+			mk, reason, err := m.columnMasker(instance, col)
 			if err != nil {
 				return nil, nil, err
 			}
-			if !masker.MasksValues(newMasker) {
-				continue
-			}
-			effectiveMaskers = append(effectiveMaskers, newMasker)
-			if reason != nil {
-				effectiveReasons = append(effectiveReasons, reason)
+			if masker.MasksValues(mk) {
+				eff = append(eff, mk)
+				if firstReason == nil {
+					firstReason = reason
+				}
 			}
 		}
-
-		switch len(effectiveMaskers) {
+		switch len(eff) {
 		case 0:
-			maskers = append(maskers, masker.NewNoneMasker())
-			masked = append(masked, nil)
+			maskers[i] = masker.NewNoneMasker()
 		case 1:
-			// If there is only one source column, and comes from the expression, we fall back to the default full masker.
-			if !spanResult.IsPlainField && engines.Supports(instance.Metadata.GetEngine(), engines.QuerySpanPlainField) {
-				maskers = append(maskers, masker.NewDefaultFullMasker())
-				reason := maskingReason(effectiveReasons)
-				if reason != nil {
-					reason.Algorithm = "Full mask"
-					reason.Context = "Expression-based column"
+			if !r.IsPlainField && instance != nil && engines.Supports(instance.Metadata.GetEngine(), engines.QuerySpanPlainField) {
+				if firstReason != nil {
+					firstReason.Algorithm, firstReason.Context = "Full mask", "Expression-based column"
 				}
-				masked = append(masked, reason)
+				maskers[i], reasons[i] = masker.NewDefaultFullMasker(), firstReason
 			} else {
-				maskers = append(maskers, effectiveMaskers[0])
-				masked = append(masked, maskingReason(effectiveReasons))
+				maskers[i], reasons[i] = eff[0], firstReason
 			}
 		default:
-			// If there are more than one source columns, we fall back to the default full masker,
-			// because we don't know how the data be made up.
-			maskers = append(maskers, masker.NewDefaultFullMasker())
-			masked = append(masked, &v1pb.MaskingReason{
-				Algorithm: "Full mask",
-				Context:   "Multiple source columns",
-			})
+			maskers[i] = masker.NewDefaultFullMasker()
+			reasons[i] = &v1pb.MaskingReason{Algorithm: "Full mask", Context: "Multiple source columns"}
 		}
 	}
-	return maskers, masked, nil
+	return maskers, reasons, nil
 }
 
-// maskingReason reports the first evaluation, or nil when there is none.
-func maskingReason(evaluations []*MaskingEvaluation) *v1pb.MaskingReason {
-	if len(evaluations) == 0 {
-		return nil
-	}
-	e := evaluations[0]
-	return &v1pb.MaskingReason{
-		SemanticTypeId:      e.SemanticTypeID,
-		SemanticTypeTitle:   e.SemanticTypeTitle,
-		SemanticTypeIcon:    e.SemanticTypeIcon,
-		MaskingRuleId:       e.MaskingRuleID,
-		Algorithm:           e.Algorithm,
-		Context:             e.Context,
-		ClassificationLevel: e.ClassificationLevel,
-	}
-}
-
-// exemptionsForPrincipal is the one seam the caller's own masking provisioning
-// enters through: getMaskerForColumnResource and the MSSQL
-// getSensitiveColumnsForPredicate both reach evaluateSemanticTypeOfColumn with
-// exactly this slice. Filtering only the output path would mask the value and
-// still answer whether a WHERE on it matched.
-func (s *resultMasker) exemptionsForPrincipal(ctx context.Context, data *maskingDataProvider, projectID string, currentPrincipal *store.UserMessage) []*storepb.MaskingExemptionPolicy_Exemption {
-	policy := data.getMaskingExemptionPolicy(projectID)
-	if policy == nil {
-		return nil
-	}
-	var exemptions []*storepb.MaskingExemptionPolicy_Exemption
-	for _, e := range policy.Exemptions {
-		for _, member := range e.Members {
-			if utils.MemberContainsUser(ctx, s.store, common.GetWorkspaceIDFromContext(ctx), member, currentPrincipal) {
-				exemptions = append(exemptions, e)
-				break
-			}
-		}
-	}
-	return exemptions
-}
-
-func (s *resultMasker) getMaskerForColumnResource(
-	ctx context.Context,
-	m *maskingLevelEvaluator,
-	instance *store.InstanceMessage,
-	sourceColumn omnianalysis.ColumnResource,
-	data *maskingDataProvider,
-	currentPrincipal *store.UserMessage,
-) (masker.Masker, *MaskingEvaluation, error) {
+func (m *queryMasker) columnMasker(instance *store.InstanceMessage, col omnianalysis.ColumnResource) (masker.Masker, *v1pb.MaskingReason, error) {
 	if instance != nil && !engines.Supports(instance.Metadata.GetEngine(), engines.Masking) {
 		return masker.NewNoneMasker(), nil, nil
 	}
-
-	database := data.getDatabase(sourceColumn.Database)
-	if database == nil {
+	scope := m.dbs[col.Database]
+	if scope == nil || scope.db == nil || m.projects[scope.db.ProjectID] == nil {
 		return masker.NewNoneMasker(), nil, nil
 	}
-
-	project := data.getProject(database.ProjectID)
-	if project == nil {
+	colMeta, colCatalog := scope.column(col)
+	if colMeta == nil {
 		return masker.NewNoneMasker(), nil, nil
 	}
-
-	columnMeta, colConfig := data.getColumn(&sourceColumn)
-	if columnMeta == nil {
-		return masker.NewNoneMasker(), nil, nil
-	}
-
-	exemptions := s.exemptionsForPrincipal(ctx, data, database.ProjectID, currentPrincipal)
-
-	mk, evaluation, err := m.evaluateColumnMasking(database, sourceColumn.Schema, sourceColumn.Table, sourceColumn.Column, project.Setting.DataClassificationConfigId, colConfig, exemptions)
+	proj := m.projects[scope.db.ProjectID]
+	mk, reason, _, err := m.eval.evaluate(maskTarget{
+		db: scope.db, schema: col.Schema, table: col.Table, column: col.Column,
+		classificationID: proj.classificationID, catalog: colCatalog, exemptions: proj.exemptions,
+	})
 	if err != nil {
-		return nil, nil, errors.Wrapf(err, "failed to evaluate masking level of database %q, schema %q, table %q, column %q", sourceColumn.Database, sourceColumn.Schema, sourceColumn.Table, sourceColumn.Column)
+		return nil, nil, errors.Wrapf(err, "failed to evaluate masking level of database %q, schema %q, table %q, column %q", col.Database, col.Schema, col.Table, col.Column)
 	}
-
-	if !masker.MasksValues(mk) {
-		return masker.NewNoneMasker(), nil, nil
-	}
-
-	return mk, evaluation, nil
+	return mk, reason, nil
 }
 
-func doMaskResult(maskers []masker.Masker, reasons []*v1pb.MaskingReason, result *v1pb.QueryResult) {
-	for i, row := range result.Rows {
-		for j, value := range row.Values {
-			if value == nil {
-				continue
-			}
-			maskedValue := row.Values[j]
-			if j < len(maskers) && maskers[j] != nil {
-				maskedValue = maskers[j].Mask(&masker.MaskData{
-					Data: row.Values[j],
-				})
-			}
-			result.Rows[i].Values[j] = maskedValue
-		}
+func spanColumns(span *omnianalysis.ResolvedSpan) omnianalysis.ColumnSet {
+	cols := make(omnianalysis.ColumnSet)
+	for _, r := range span.Results {
+		maps.Copy(cols, r.SourceColumns)
 	}
+	maps.Copy(cols, span.PredicateColumns)
+	return cols
+}
 
-	result.Masked = reasons
+func returnsPlan(span *omnianalysis.ResolvedSpan) bool {
+	return span.Type == omnianalysis.Explain || span.ExplainAnalyze
+}
+
+// maskingBlockedByUnresolvedColumns keeps the re-sync trigger and masking refusal aligned.
+func maskingBlockedByUnresolvedColumns(span *omnianalysis.ResolvedSpan, instance *store.InstanceMessage) bool {
+	return span != nil && span.UnresolvedColumnsError != nil && instance != nil && engines.Supports(instance.Metadata.GetEngine(), engines.Masking)
+}
+
+func columnsMisalignedWithSpan(span *omnianalysis.ResolvedSpan, result *v1pb.QueryResult) bool {
+	return span.Type != omnianalysis.DML && span.Type != omnianalysis.DDL && len(result.Rows) > 0 && len(result.ColumnNames) != len(span.Results)
 }

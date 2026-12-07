@@ -2485,8 +2485,7 @@ func TestRuleFormsKeepWithinTheClientsCut(t *testing.T) {
 		}
 		return markedText(random, most)
 	}
-	types, err := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{semanticType("marked", markedText(random, 400), nil)})
-	require.NoError(t, err)
+	types := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{semanticType("marked", markedText(random, 400), nil)})
 	for range 600 {
 		fallback := fallbackRule()
 		fallback.Template.Title = text(3000)

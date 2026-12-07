@@ -7,6 +7,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -103,7 +104,7 @@ func convertToSettingMessage(setting *store.SettingMessage) (*v1pb.Setting, erro
 			Name: settingName,
 			Value: &v1pb.SettingValue{
 				Value: &v1pb.SettingValue_SemanticType{
-					SemanticType: convertToSemanticTypeSetting(storeValue),
+					SemanticType: masker.SemanticTypeSettingToV1(storeValue),
 				},
 			},
 		}, nil
@@ -569,288 +570,56 @@ func convertDataClassificationSetting(v1Setting *v1pb.DataClassificationSetting)
 	if v1Setting == nil {
 		return nil
 	}
-
-	storeSetting := &storepb.DataClassificationSetting{}
-	for _, config := range v1Setting.Configs {
-		storeConfig := convertDataClassificationSettingConfig(config)
-		storeSetting.Configs = append(storeSetting.Configs, storeConfig)
-	}
-	return storeSetting
-}
-
-func convertDataClassificationSettingConfig(c *v1pb.DataClassificationSetting_DataClassificationConfig) *storepb.DataClassificationSetting_DataClassificationConfig {
-	if c == nil {
-		return nil
-	}
-
-	return &storepb.DataClassificationSetting_DataClassificationConfig{
-		Id:             c.Id,
-		Title:          c.Title,
-		Levels:         convertDataClassificationSettingLevels(c.Levels),
-		Classification: convertDataClassificationSettingClassification(c.Classification),
-	}
-}
-
-func convertDataClassificationSettingLevels(levels []*v1pb.DataClassificationSetting_DataClassificationConfig_Level) []*storepb.DataClassificationSetting_DataClassificationConfig_Level {
-	if levels == nil {
-		return nil
-	}
-
-	storeLevels := make([]*storepb.DataClassificationSetting_DataClassificationConfig_Level, len(levels))
-	for i, level := range levels {
-		storeLevels[i] = &storepb.DataClassificationSetting_DataClassificationConfig_Level{
-			Title: level.Title,
-			Level: level.Level,
+	out := &storepb.DataClassificationSetting{}
+	for _, c := range v1Setting.Configs {
+		if c == nil {
+			out.Configs = append(out.Configs, nil)
+			continue
 		}
-	}
-	return storeLevels
-}
-
-func convertDataClassificationSettingClassification(classification map[string]*v1pb.DataClassificationSetting_DataClassificationConfig_DataClassification) map[string]*storepb.DataClassificationSetting_DataClassificationConfig_DataClassification {
-	if classification == nil {
-		return nil
-	}
-
-	storeClassification := make(map[string]*storepb.DataClassificationSetting_DataClassificationConfig_DataClassification, len(classification))
-	for k, v := range classification {
-		storeClassification[k] = &storepb.DataClassificationSetting_DataClassificationConfig_DataClassification{
-			Id:    v.Id,
-			Title: v.Title,
-			Level: v.Level,
+		cfg := &storepb.DataClassificationSetting_DataClassificationConfig{Id: c.Id, Title: c.Title}
+		if c.Levels != nil {
+			cfg.Levels = make([]*storepb.DataClassificationSetting_DataClassificationConfig_Level, len(c.Levels))
+			for i, l := range c.Levels {
+				cfg.Levels[i] = &storepb.DataClassificationSetting_DataClassificationConfig_Level{Title: l.Title, Level: l.Level}
+			}
 		}
+		if c.Classification != nil {
+			cfg.Classification = make(map[string]*storepb.DataClassificationSetting_DataClassificationConfig_DataClassification, len(c.Classification))
+			for k, v := range c.Classification {
+				cfg.Classification[k] = &storepb.DataClassificationSetting_DataClassificationConfig_DataClassification{Id: v.Id, Title: v.Title, Level: v.Level}
+			}
+		}
+		out.Configs = append(out.Configs, cfg)
 	}
-	return storeClassification
+	return out
 }
 
 func convertToDataClassificationSetting(storeSetting *storepb.DataClassificationSetting) *v1pb.DataClassificationSetting {
 	if storeSetting == nil {
 		return nil
 	}
-
-	v1Setting := &v1pb.DataClassificationSetting{}
-	for _, config := range storeSetting.Configs {
-		v1Config := convertToDataClassificationSettingConfig(config)
-		v1Setting.Configs = append(v1Setting.Configs, v1Config)
-	}
-	return v1Setting
-}
-
-func convertToDataClassificationSettingConfig(c *storepb.DataClassificationSetting_DataClassificationConfig) *v1pb.DataClassificationSetting_DataClassificationConfig {
-	if c == nil {
-		return nil
-	}
-
-	return &v1pb.DataClassificationSetting_DataClassificationConfig{
-		Id:             c.Id,
-		Title:          c.Title,
-		Levels:         convertToDataClassificationSettingLevels(c.Levels),
-		Classification: convertToDataClassificationSettingClassification(c.Classification),
-	}
-}
-
-func convertToDataClassificationSettingLevels(levels []*storepb.DataClassificationSetting_DataClassificationConfig_Level) []*v1pb.DataClassificationSetting_DataClassificationConfig_Level {
-	if levels == nil {
-		return nil
-	}
-
-	v1Levels := make([]*v1pb.DataClassificationSetting_DataClassificationConfig_Level, len(levels))
-	for i, level := range levels {
-		v1Levels[i] = &v1pb.DataClassificationSetting_DataClassificationConfig_Level{
-			Title: level.Title,
-			Level: level.Level,
-		}
-	}
-	return v1Levels
-}
-
-func convertToDataClassificationSettingClassification(classification map[string]*storepb.DataClassificationSetting_DataClassificationConfig_DataClassification) map[string]*v1pb.DataClassificationSetting_DataClassificationConfig_DataClassification {
-	if classification == nil {
-		return nil
-	}
-
-	v1Classification := make(map[string]*v1pb.DataClassificationSetting_DataClassificationConfig_DataClassification, len(classification))
-	for k, v := range classification {
-		v1Classification[k] = &v1pb.DataClassificationSetting_DataClassificationConfig_DataClassification{
-			Id:    v.Id,
-			Title: v.Title,
-			Level: v.Level,
-		}
-	}
-	return v1Classification
-}
-
-func convertSemanticTypeSetting(v1Setting *v1pb.SemanticTypeSetting) *storepb.SemanticTypeSetting {
-	if v1Setting == nil {
-		return nil
-	}
-
-	storeSetting := &storepb.SemanticTypeSetting{}
-	for _, v1Type := range v1Setting.Types {
-		storeType := &storepb.SemanticTypeSetting_SemanticType{
-			Id:          v1Type.Id,
-			Title:       v1Type.Title,
-			Description: v1Type.Description,
-			Algorithm:   convertAlgorithm(v1Type.Algorithm),
-			Icon:        v1Type.Icon,
-		}
-		storeSetting.Types = append(storeSetting.Types, storeType)
-	}
-	return storeSetting
-}
-
-func convertToSemanticTypeSetting(storeSetting *storepb.SemanticTypeSetting) *v1pb.SemanticTypeSetting {
-	if storeSetting == nil {
-		return nil
-	}
-
-	v1Setting := &v1pb.SemanticTypeSetting{}
-	for _, storeType := range storeSetting.Types {
-		v1Type := &v1pb.SemanticTypeSetting_SemanticType{
-			Id:          storeType.Id,
-			Title:       storeType.Title,
-			Description: storeType.Description,
-			Algorithm:   convertToAlgorithm(storeType.Algorithm),
-			Icon:        storeType.Icon,
-		}
-		v1Setting.Types = append(v1Setting.Types, v1Type)
-	}
-	return v1Setting
-}
-
-func convertAlgorithm(v1Algo *v1pb.Algorithm) *storepb.Algorithm {
-	if v1Algo == nil {
-		return nil
-	}
-
-	storeAlgo := &storepb.Algorithm{}
-	switch mask := v1Algo.Mask.(type) {
-	case *v1pb.Algorithm_FullMask_:
-		if mask.FullMask != nil {
-			storeAlgo.Mask = &storepb.Algorithm_FullMask_{
-				FullMask: &storepb.Algorithm_FullMask{
-					Substitution: mask.FullMask.Substitution,
-				},
-			}
-		} else {
-			storeAlgo.Mask = &storepb.Algorithm_FullMask_{}
-		}
-	case *v1pb.Algorithm_Md5Mask:
-		if mask.Md5Mask != nil {
-			storeAlgo.Mask = &storepb.Algorithm_Md5Mask{
-				Md5Mask: &storepb.Algorithm_MD5Mask{
-					Salt: mask.Md5Mask.Salt,
-				},
-			}
-		} else {
-			storeAlgo.Mask = &storepb.Algorithm_Md5Mask{}
-		}
-	case *v1pb.Algorithm_RangeMask_:
-		if mask.RangeMask != nil {
-			storeAlgo.Mask = &storepb.Algorithm_RangeMask_{
-				RangeMask: &storepb.Algorithm_RangeMask{
-					Slices: convertAlgorithmRangeMaskSlices(mask.RangeMask.Slices),
-				},
-			}
-		} else {
-			storeAlgo.Mask = &storepb.Algorithm_RangeMask_{}
-		}
-	case *v1pb.Algorithm_InnerOuterMask_:
-		if mask.InnerOuterMask != nil {
-			storeAlgo.Mask = &storepb.Algorithm_InnerOuterMask_{
-				InnerOuterMask: &storepb.Algorithm_InnerOuterMask{
-					PrefixLen:    mask.InnerOuterMask.PrefixLen,
-					SuffixLen:    mask.InnerOuterMask.SuffixLen,
-					Type:         storepb.Algorithm_InnerOuterMask_MaskType(mask.InnerOuterMask.Type),
-					Substitution: mask.InnerOuterMask.Substitution,
-				},
-			}
-		} else {
-			storeAlgo.Mask = &storepb.Algorithm_InnerOuterMask_{}
-		}
-	case *v1pb.Algorithm_Sha256Mask:
-		if mask.Sha256Mask != nil {
-			storeAlgo.Mask = &storepb.Algorithm_Sha256Mask{
-				Sha256Mask: &storepb.Algorithm_SHA256Mask{},
-			}
-		} else {
-			storeAlgo.Mask = &storepb.Algorithm_Sha256Mask{}
-		}
-	default:
-	}
-	return storeAlgo
-}
-
-func convertToAlgorithm(storeAlgo *storepb.Algorithm) *v1pb.Algorithm {
-	if storeAlgo == nil {
-		return nil
-	}
-
-	v1Algo := &v1pb.Algorithm{}
-	switch mask := storeAlgo.Mask.(type) {
-	case *storepb.Algorithm_FullMask_:
-		v1Algo.Mask = &v1pb.Algorithm_FullMask_{
-			FullMask: &v1pb.Algorithm_FullMask{
-				Substitution: mask.FullMask.Substitution,
-			},
-		}
-	case *storepb.Algorithm_Md5Mask:
-		v1Algo.Mask = &v1pb.Algorithm_Md5Mask{
-			Md5Mask: &v1pb.Algorithm_MD5Mask{
-				Salt: mask.Md5Mask.Salt,
-			},
-		}
-	case *storepb.Algorithm_RangeMask_:
-		v1Algo.Mask = &v1pb.Algorithm_RangeMask_{
-			RangeMask: &v1pb.Algorithm_RangeMask{
-				Slices: convertToAlgorithmRangeMaskSlices(mask.RangeMask.Slices),
-			},
-		}
-	case *storepb.Algorithm_InnerOuterMask_:
-		v1Algo.Mask = &v1pb.Algorithm_InnerOuterMask_{
-			InnerOuterMask: &v1pb.Algorithm_InnerOuterMask{
-				PrefixLen:    mask.InnerOuterMask.PrefixLen,
-				SuffixLen:    mask.InnerOuterMask.SuffixLen,
-				Type:         v1pb.Algorithm_InnerOuterMask_MaskType(mask.InnerOuterMask.Type),
-				Substitution: mask.InnerOuterMask.Substitution,
-			},
-		}
-	case *storepb.Algorithm_Sha256Mask:
-		v1Algo.Mask = &v1pb.Algorithm_Sha256Mask{
-			Sha256Mask: &v1pb.Algorithm_SHA256Mask{},
-		}
-	default:
-	}
-	return v1Algo
-}
-
-func convertAlgorithmRangeMaskSlices(v1Slices []*v1pb.Algorithm_RangeMask_Slice) []*storepb.Algorithm_RangeMask_Slice {
-	var storeSlices []*storepb.Algorithm_RangeMask_Slice
-	for _, v1Slice := range v1Slices {
-		if v1Slice == nil {
-			storeSlices = append(storeSlices, nil)
+	out := &v1pb.DataClassificationSetting{}
+	for _, c := range storeSetting.Configs {
+		if c == nil {
+			out.Configs = append(out.Configs, nil)
 			continue
 		}
-		storeSlice := &storepb.Algorithm_RangeMask_Slice{
-			Start:        v1Slice.Start,
-			End:          v1Slice.End,
-			Substitution: v1Slice.Substitution,
+		cfg := &v1pb.DataClassificationSetting_DataClassificationConfig{Id: c.Id, Title: c.Title}
+		if c.Levels != nil {
+			cfg.Levels = make([]*v1pb.DataClassificationSetting_DataClassificationConfig_Level, len(c.Levels))
+			for i, l := range c.Levels {
+				cfg.Levels[i] = &v1pb.DataClassificationSetting_DataClassificationConfig_Level{Title: l.Title, Level: l.Level}
+			}
 		}
-		storeSlices = append(storeSlices, storeSlice)
-	}
-	return storeSlices
-}
-
-func convertToAlgorithmRangeMaskSlices(storeSlices []*storepb.Algorithm_RangeMask_Slice) []*v1pb.Algorithm_RangeMask_Slice {
-	var v1Slices []*v1pb.Algorithm_RangeMask_Slice
-	for _, storeSlice := range storeSlices {
-		v1Slice := &v1pb.Algorithm_RangeMask_Slice{
-			Start:        storeSlice.Start,
-			End:          storeSlice.End,
-			Substitution: storeSlice.Substitution,
+		if c.Classification != nil {
+			cfg.Classification = make(map[string]*v1pb.DataClassificationSetting_DataClassificationConfig_DataClassification, len(c.Classification))
+			for k, v := range c.Classification {
+				cfg.Classification[k] = &v1pb.DataClassificationSetting_DataClassificationConfig_DataClassification{Id: v.Id, Title: v.Title, Level: v.Level}
+			}
 		}
-		v1Slices = append(v1Slices, v1Slice)
+		out.Configs = append(out.Configs, cfg)
 	}
-	return v1Slices
+	return out
 }
 
 func convertToStorePasswordRestriction(v1Setting *v1pb.WorkspaceProfileSetting_PasswordRestriction) *storepb.WorkspaceProfileSetting_PasswordRestriction {

@@ -171,54 +171,27 @@ func (s *Store) CreateWorkspace(ctx context.Context, create *WorkspaceMessage, a
 			return nil, errors.Wrapf(err, "failed to create setting %s", s.name)
 		}
 	}
-	// Initialize workspace IAM policy — add the creator as workspace admin.
-	iamPolicy := &storepb.IamPolicy{
-		Bindings: []*storepb.Binding{
-			{
-				Role:    "roles/workspaceAdmin",
-				Members: []string{fmt.Sprintf("users/%s", adminEmail)},
-			},
-		},
-	}
-	iamPayload, err := protojson.Marshal(iamPolicy)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to marshal IAM policy")
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO policy (workspace, resource_type, resource, type, payload, inherit_from_parent, enforce)
-		 VALUES ($1, 'WORKSPACE', 'workspaces/' || $1, 'IAM', $2, FALSE, TRUE)`,
-		create.ResourceID, string(iamPayload),
-	); err != nil {
-		return nil, errors.Wrap(err, "failed to create workspace IAM policy")
-	}
-
-	// Every standard SQL review rule starts on. The workspace SQL Review page
-	// updates this row, so it exists from the start.
-	reviewRulePayload, err := protojson.Marshal(GetDefaultReviewRulePolicy())
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to marshal review rule policy")
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO policy (workspace, resource_type, resource, type, payload, inherit_from_parent, enforce)
-		 VALUES ($1, 'WORKSPACE', 'workspaces/' || $1, 'REVIEW_RULE', $2, FALSE, TRUE)`,
-		create.ResourceID, string(reviewRulePayload),
-	); err != nil {
-		return nil, errors.Wrap(err, "failed to create workspace review rule policy")
-	}
-
-	// Seed default masking rules for built-in entity semantic types on new workspaces.
-	maskingRulePayload, err := protojson.Marshal(&storepb.MaskingRulePolicy{
-		Rules: masker.DefaultMaskingRules(),
-	})
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to marshal masking rule policy")
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO policy (workspace, resource_type, resource, type, payload, inherit_from_parent, enforce)
-		 VALUES ($1, 'WORKSPACE', 'workspaces/' || $1, 'MASKING_RULE', $2, FALSE, TRUE)`,
-		create.ResourceID, string(maskingRulePayload),
-	); err != nil {
-		return nil, errors.Wrap(err, "failed to create workspace masking rule policy")
+	for _, p := range []struct {
+		typ     storepb.Policy_Type
+		payload proto.Message
+	}{
+		{storepb.Policy_IAM, &storepb.IamPolicy{Bindings: []*storepb.Binding{{
+			Role: "roles/workspaceAdmin", Members: []string{fmt.Sprintf("users/%s", adminEmail)},
+		}}}},
+		{storepb.Policy_REVIEW_RULE, GetDefaultReviewRulePolicy()},
+		{storepb.Policy_MASKING_RULE, &storepb.MaskingRulePolicy{Rules: masker.DefaultMaskingRules()}},
+	} {
+		raw, err := protojson.Marshal(p.payload)
+		if err != nil {
+			return nil, errors.Wrapf(err, "failed to marshal workspace %s policy", p.typ)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO policy (workspace, resource_type, resource, type, payload, inherit_from_parent, enforce)
+			 VALUES ($1, 'WORKSPACE', 'workspaces/' || $1, $2, $3, FALSE, TRUE)`,
+			create.ResourceID, p.typ.String(), string(raw),
+		); err != nil {
+			return nil, errors.Wrapf(err, "failed to create workspace %s policy", p.typ)
+		}
 	}
 
 	// Create default project — used by schema sync to hold unassigned databases.
