@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { ConditionGroupExpr } from "@/modules/cel";
 import { validateSimpleExpr } from "@/modules/cel";
@@ -301,9 +302,7 @@ export function MatchedDatabaseView({
       </div>
 
       {matchingError && (
-        <p className="my-2 text-sm border border-error px-2 py-1 rounded-sm bg-error/10 text-error">
-          {matchingError}
-        </p>
+        <Alert variant="error" className="my-2" description={matchingError} />
       )}
 
       <div className="border rounded-sm overflow-hidden">
@@ -360,8 +359,11 @@ export function MatchedDatabaseView({
                     })}
                   </div>
                   {section.error && (
-                    <div className="mx-2 rounded-sm border border-error bg-error/10 px-2 py-1 text-sm text-error">
-                      {t("database-group.load-database-failed")}
+                    <div className="px-2">
+                      <Alert
+                        variant="error"
+                        description={t("database-group.load-database-failed")}
+                      />
                     </div>
                   )}
                   {section.hasMore && (

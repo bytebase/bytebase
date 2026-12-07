@@ -383,8 +383,53 @@ test.each(["changed", "uncertain"] as const)("a %s save outcome preserves native
   fireEvent.change(screen.getByRole("textbox", { name: "Description" }), { target: { value: "Keep this local review" } });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveClass(reason === "uncertain" ? "bg-warning/10" : "bg-error/10");
+  expect(alert).toHaveClass(reason === "uncertain" ? "text-main" : "text-error");
+  expect(alert.querySelector(reason === "uncertain" ? ".lucide-triangle-alert" : ".lucide-circle-alert")).not.toBeNull();
   expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("Keep this local review");
   expect(props.onOpenChange).not.toHaveBeenCalled();
+});
+
+test("a confirmed save failure does not inherit an earlier unverified outcome's warning style", async () => {
+  const props = baseProps();
+  props.onSave
+    .mockRejectedValueOnce(new ApprovalDraftSaveError("uncertain"))
+    .mockRejectedValueOnce(new Error("Save failed"));
+  render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-warning/10"));
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "text-error"));
+  expect(screen.getByRole("alert")).not.toHaveClass("bg-warning/10");
+  expect(props.onSave).toHaveBeenCalledTimes(2);
+});
+
+test.each(["Refine with Agent", "Who can review?"])("a failed %s launch does not inherit an unverified save's warning style", async (action) => {
+  const props = baseProps();
+  props.onSave.mockRejectedValue(new ApprovalDraftSaveError("uncertain"));
+  help.start.mockReturnValue(false);
+  reviewer.start.mockReturnValue(false);
+  render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-warning/10"));
+  fireEvent.click(screen.getByRole("button", { name: action }));
+  expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "text-error");
+  expect(screen.getByRole("alert")).not.toHaveClass("bg-warning/10");
+  expect(props.onSave).toHaveBeenCalledOnce();
+});
+
+test("editing the draft clears unverified-save feedback", async () => {
+  const props = baseProps();
+  props.onSave.mockRejectedValue(new ApprovalDraftSaveError("uncertain"));
+  render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-warning/10"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Description" }), { target: { value: "Updated review" } });
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("native field edits during conversion prevent submitting stale fields", async () => {

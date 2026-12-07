@@ -11,6 +11,7 @@ import { MatchedDatabaseView } from "./MatchedDatabaseView";
 const mocks = vi.hoisted(() => ({
   batchGetOrFetchDatabases: vi.fn(),
   databasesByName: {} as Record<string, unknown>,
+  fetchDatabaseGroupMatchList: vi.fn(),
   fetchDatabases: vi.fn(),
   getDatabaseByName: vi.fn(),
   getEnvironmentByName: vi.fn(),
@@ -59,6 +60,7 @@ vi.mock("@/stores/app", () => {
     batchGetOrFetchDatabases: mocks.batchGetOrFetchDatabases,
     databasesByName: mocks.databasesByName,
     environmentList: [],
+    fetchDatabaseGroupMatchList: mocks.fetchDatabaseGroupMatchList,
     fetchDatabases: mocks.fetchDatabases,
     getDatabaseByName: mocks.getDatabaseByName,
     getEnvironmentByName: mocks.getEnvironmentByName,
@@ -135,6 +137,7 @@ describe("MatchedDatabaseView", () => {
       [unmatchedDatabase.name]: unmatchedDatabase,
     };
     mocks.batchGetOrFetchDatabases.mockResolvedValue(undefined);
+    mocks.fetchDatabaseGroupMatchList.mockResolvedValue([]);
     mocks.getDatabaseByName.mockImplementation(
       (name: string) => mocks.databasesByName[name] ?? { name: "" }
     );
@@ -200,5 +203,65 @@ describe("MatchedDatabaseView", () => {
       "database-group.unmatched-databases-preview"
     );
     expect(container.textContent).not.toContain("database-group.n-unmatched");
+  });
+
+  it("shows matching failures as shared error alerts", async () => {
+    mocks.fetchDatabaseGroupMatchList.mockRejectedValueOnce(
+      new Error("Could not evaluate the database group expression.")
+    );
+    act(() => {
+      root.render(<MatchedDatabaseView expr={{} as never} project="projects/p" />);
+    });
+    await flush();
+
+    expect(container).toHaveTextContent("Could not evaluate the database group expression.");
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert).toHaveTextContent("Could not evaluate the database group expression.");
+    expect(alert).toHaveClass("bg-error/10", "border-error/40", "px-4", "py-3");
+    expect(alert?.querySelector(".lucide-circle-alert")).not.toBeNull();
+  });
+
+  it.each(["matched", "unmatched"])("keeps loaded rows and recovery controls when loading more %s databases fails", async (section) => {
+    const second = { ...matchedDatabase, name: "projects/p/instances/prod/databases/app_two" };
+    const third = { ...matchedDatabase, name: "projects/p/instances/prod/databases/app_three" };
+    Object.assign(mocks.databasesByName, { [second.name]: second, [third.name]: third });
+    act(() => {
+      root.render(
+        <MatchedDatabaseView
+          expr={{} as never}
+          matchedDatabaseNames={[matchedDatabase.name, second.name, third.name]}
+          project="projects/p"
+        />
+      );
+    });
+    await flush();
+
+    const loadMore = () => Array.from(container.querySelectorAll("button")).filter(
+      (button) => button.textContent === "common.load-more"
+    )[section === "matched" ? 0 : 1];
+    const request = section === "matched" ? mocks.batchGetOrFetchDatabases : mocks.fetchDatabases;
+    request.mockRejectedValueOnce(new Error("Loading more failed."));
+    act(() => loadMore().click());
+    await flush();
+
+    expect(container).toHaveTextContent("database-group.load-database-failed");
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert).toHaveTextContent("database-group.load-database-failed");
+    expect(alert).toHaveClass("bg-error/10", "border-error/40", "px-4", "py-3");
+    expect(alert?.querySelector(".lucide-circle-alert")).not.toBeNull();
+    expect(container.textContent).toContain("app_two");
+    expect(container.textContent).toContain("app_staging");
+    expect(loadMore()).toBeEnabled();
+
+    if (section === "unmatched") {
+      const next = { ...unmatchedDatabase, name: "projects/p/instances/staging/databases/app_extra" };
+      mocks.databasesByName[next.name] = next;
+      mocks.fetchDatabases.mockResolvedValueOnce({ databases: [next], nextPageToken: "" });
+    }
+    act(() => loadMore().click());
+    await flush();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 });

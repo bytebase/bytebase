@@ -731,8 +731,8 @@ describe("InstanceFormButtons", () => {
     const footer = alert?.querySelector('[data-slot="alert-footer"]');
     const actions = askAgentButton?.closest('[data-slot="alert-actions"]');
     expect(footer).not.toBeNull();
-    expect(footer?.parentElement).toBe(alert);
-    expect(footer).toBe(alert?.lastElementChild);
+    expect(footer?.parentElement).toBe(alert?.querySelector("h5")?.parentElement);
+    expect(footer).toBe(footer?.parentElement?.lastElementChild);
     expect(actions?.parentElement).toBe(footer);
     expect(actions).toHaveClass("justify-start", "w-full", "flex-wrap");
     expect(askAgentButton).toHaveClass("bg-background", "border-control-border", "text-control");

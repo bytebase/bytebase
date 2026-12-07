@@ -138,7 +138,10 @@ export function RuleEditSheet({
   }, []);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  const [saveError, setSaveError] = useState<string>();
+  const [saveError, setSaveError] = useState<{
+    message: string;
+    variant: "warning" | "error";
+  }>();
   const appliedDraft = useRef<typeof initialAgentDraft>(undefined);
   const [helpChatId, setHelpChatId] = useState<string>();
   const helpChat = useRef<string | undefined>(undefined);
@@ -259,7 +262,10 @@ export function RuleEditSheet({
           });
         }
       } catch {
-        setSaveError(t("custom-approval.agent-draft.save-failed"));
+        setSaveError({
+          message: t("custom-approval.agent-draft.save-failed"),
+          variant: "error",
+        });
       }
       return;
     }
@@ -396,7 +402,10 @@ export function RuleEditSheet({
       },
     });
     if (!started)
-      setSaveError(t("custom-approval.agent-draft.help-unavailable"));
+      setSaveError({
+        message: t("custom-approval.agent-draft.help-unavailable"),
+        variant: "error",
+      });
   };
 
   const handleReviewerPreview = () => {
@@ -424,7 +433,10 @@ export function RuleEditSheet({
         }
       )
         ? undefined
-        : t("custom-approval.reviewers.help-unavailable")
+        : {
+            message: t("custom-approval.reviewers.help-unavailable"),
+            variant: "error",
+          }
     );
   };
 
@@ -491,13 +503,15 @@ export function RuleEditSheet({
     } catch (error) {
       const reason =
         error instanceof ApprovalDraftSaveError ? error.reason : undefined;
-      setSaveError(
-        reason === "changed"
-          ? t("custom-approval.agent-draft.changed")
-          : reason === "uncertain"
-            ? t("custom-approval.agent-draft.uncertain")
-            : t("custom-approval.agent-draft.save-failed")
-      );
+      setSaveError({
+        message:
+          reason === "changed"
+            ? t("custom-approval.agent-draft.changed")
+            : reason === "uncertain"
+              ? t("custom-approval.agent-draft.uncertain")
+              : t("custom-approval.agent-draft.save-failed"),
+        variant: reason === "uncertain" ? "warning" : "error",
+      });
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -529,7 +543,12 @@ export function RuleEditSheet({
         </SheetHeader>
 
         <SheetBody>
-          {saveError && <Alert variant="error" description={saveError} />}
+          {saveError && (
+            <Alert
+              variant={saveError.variant}
+              description={saveError.message}
+            />
+          )}
           {/* Fallback hint */}
           {isFallback && (
             <Alert
