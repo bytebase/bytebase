@@ -19,9 +19,6 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-// TestMaskersAreDisjoint holds the two masking registries apart: the query
-// path masks by document whenever the masking check returns a document
-// masking, so an engine masked by column must get none.
 func TestMaskersAreDisjoint(t *testing.T) {
 	t.Parallel()
 	values := storepb.Engine(0).Descriptor().Values()
@@ -30,14 +27,13 @@ func TestMaskersAreDisjoint(t *testing.T) {
 		if !engines.Supports(engine, engines.Masking) {
 			continue
 		}
-		masking, _, err := newDocumentMasking(context.Background(), nil, engine, &store.DatabaseMessage{}, nil, nil, nil, "")
+		plan, refusal, err := prepareDocumentMasking(context.Background(), nil, engine, &store.DatabaseMessage{}, nil, nil, nil, "")
 		require.NoError(t, err)
-		require.Nil(t, masking, engine)
+		require.Empty(t, refusal)
+		require.Nil(t, plan, engine)
 	}
 }
 
-// fakeMasking returns check from Check and results[i] from MaskResult of
-// statement i, upper-casing the values of a result it does not fail.
 type fakeMasking struct {
 	check   error
 	results []error
@@ -57,16 +53,16 @@ func (f fakeMasking) MaskResult(i int, _ []string, rows [][]string, _ document.M
 	return nil
 }
 
-func TestCheckDocumentMasking(t *testing.T) {
+func TestCheckDocumentMaskingAndMappingReader(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	require.NoError(t, checkDocumentMasking(ctx, fakeMasking{}))
 
-	// A condition's refusal answers the statement; any other fails the request.
 	err := checkDocumentMasking(ctx, fakeMasking{check: &document.Refusal{Message: "tests email", Condition: true}})
 	var refusal *document.Refusal
 	require.True(t, errors.As(err, &refusal))
 	require.Equal(t, "tests email", refusal.Message)
+
 	err = checkDocumentMasking(ctx, fakeMasking{check: &document.Refusal{Message: "reads a view"}})
 	require.EqualError(t, err, "invalid_argument: reads a view")
 	require.False(t, errors.As(err, &refusal))
@@ -74,6 +70,9 @@ func TestCheckDocumentMasking(t *testing.T) {
 	precondition := connect.NewError(connect.CodeFailedPrecondition, errors.New("no mapping"))
 	require.Equal(t, precondition, checkDocumentMasking(ctx, fakeMasking{check: precondition}))
 	require.EqualError(t, checkDocumentMasking(ctx, fakeMasking{check: errors.New("down")}), "internal: down")
+
+	_, err = mappingReader{failingMappingReader{}}.FieldMappings(ctx, []string{"users", "logs"})
+	require.EqualError(t, err, `failed_precondition: data masking is configured and cannot read the field mappings of "users", "logs": connection refused`)
 }
 
 type failingMappingReader struct{}
@@ -82,234 +81,131 @@ func (failingMappingReader) FieldMappings(context.Context, []string) (document.M
 	return nil, errors.New("connection refused")
 }
 
-func TestMappingReader(t *testing.T) {
-	t.Parallel()
-	_, err := mappingReader{failingMappingReader{}}.FieldMappings(context.Background(), []string{"users", "logs"})
-	require.EqualError(t, err, `failed_precondition: data masking is configured and cannot read the field mappings of "users", "logs": connection refused`)
-}
-
 func TestMaskDocumentResults(t *testing.T) {
 	t.Parallel()
 	row := func(values ...*v1pb.RowValue) *v1pb.QueryRow { return &v1pb.QueryRow{Values: values} }
+	str := func(s string) *v1pb.RowValue { return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: s}} }
 	null := &v1pb.RowValue{Kind: &v1pb.RowValue_NullValue{}}
 	results := []*v1pb.QueryResult{
-		{Rows: []*v1pb.QueryRow{row(stringValue("a"), null), row()}, RowsCount: 2},
-		{ColumnNames: []string{"c"}, Rows: []*v1pb.QueryRow{row(stringValue("b"))}, RowsCount: 1},
-		{Rows: []*v1pb.QueryRow{row(stringValue("c"))}, RowsCount: 1},
+		{Rows: []*v1pb.QueryRow{row(str("a"), null), row()}, RowsCount: 2},
+		{ColumnNames: []string{"c"}, Rows: []*v1pb.QueryRow{row(str("b"))}, RowsCount: 1},
+		{Rows: []*v1pb.QueryRow{row(str("c"))}, RowsCount: 1},
 	}
-	require.NoError(t, maskDocumentResults(fakeMasking{results: []error{nil, &document.Refusal{Message: "unsynced"}}}, results, nil))
+	require.NoError(t, (&documentMaskingPlan{masking: fakeMasking{results: []error{nil, &document.Refusal{Message: "unsynced"}}}}).maskResults(results))
 	require.Equal(t, []*v1pb.QueryResult{
-		{Rows: []*v1pb.QueryRow{row(stringValue("A"), null), row()}, RowsCount: 2},
+		{Rows: []*v1pb.QueryRow{row(str("A"), null), row()}, RowsCount: 2},
 		{ColumnNames: []string{"c"}, Error: "unsynced"},
-		{Rows: []*v1pb.QueryRow{row(stringValue("C"))}, RowsCount: 1},
+		{Rows: []*v1pb.QueryRow{row(str("C"))}, RowsCount: 1},
 	}, results)
-
-	err := maskDocumentResults(fakeMasking{results: []error{errors.New("bad JSON")}}, results, nil)
-	require.EqualError(t, err, "internal: bad JSON")
+	require.EqualError(t, (&documentMaskingPlan{masking: fakeMasking{results: []error{errors.New("bad JSON")}}}).maskResults(results), "internal: bad JSON")
 }
 
-func stringValue(s string) *v1pb.RowValue {
-	return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: s}}
-}
-
-func TestDocumentSchema(t *testing.T) {
+func TestMaskSingleValue(t *testing.T) {
 	t.Parallel()
-	require.Nil(t, documentSchema(nil))
-	require.Equal(t,
-		&document.Schema{Type: document.Object, Properties: map[string]*document.Schema{
-			"email": {Tag: "PII"},
-			"tags":  {Type: document.Array, Tag: "TAGS", Items: &document.Schema{}},
-		}},
-		documentSchema(&storepb.ObjectSchema{
-			Type: storepb.ObjectSchema_OBJECT,
-			Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
-				"email": {Type: storepb.ObjectSchema_STRING, SemanticType: "PII"},
-				"tags":  {Type: storepb.ObjectSchema_ARRAY, SemanticType: "TAGS", Kind: &storepb.ObjectSchema_ArrayKind_{ArrayKind: &storepb.ObjectSchema_ArrayKind{Kind: &storepb.ObjectSchema{Type: storepb.ObjectSchema_STRING}}}},
-			}}},
-		}))
-}
-
-func TestDocumentMask(t *testing.T) {
-	t.Parallel()
-	inner, err := masker.NewInnerOuterMasker(storepb.Algorithm_InnerOuterMask_INNER, 1, 1, "*")
+	inner, err := masker.ForAlgorithm(&storepb.Algorithm{
+		Mask: &storepb.Algorithm_InnerOuterMask_{InnerOuterMask: &storepb.Algorithm_InnerOuterMask{Type: storepb.Algorithm_InnerOuterMask_INNER, PrefixLen: 1, SuffixLen: 1, Substitution: "*"}},
+	}, nil)
 	require.NoError(t, err)
-	mask := documentMask(map[string]masker.Masker{"PII": inner, "full": masker.NewDefaultFullMasker(), "none": masker.NewNoneMasker()})
-	tests := []struct {
-		semanticType string
-		value        any
-		want         any
-		masked       bool
+	full, none := masker.NewDefaultFullMasker(), masker.NewNoneMasker()
+
+	for _, tc := range []struct {
+		m           masker.Masker
+		value, want any
 	}{
-		{semanticType: "PII", value: "Alice", want: "A***e", masked: true},
-		{semanticType: "PII", value: map[string]any{"street": "123 Main St", "city": "NYC"}, want: "{***********************************}", masked: true},
-		{semanticType: "PII", value: []any{"tag1", "tag2"}, want: "[*************]", masked: true},
-		{semanticType: "full", value: 42.0, want: "******", masked: true},
-		{semanticType: "full", value: json.Number("42"), want: "******", masked: true},
-		{semanticType: "full", value: json.Number("1e400"), want: "******", masked: true},
-		{semanticType: "PII", value: json.Number("1e400"), want: "1***0", masked: true},
-		{semanticType: "none", value: true, want: true, masked: true},
-		{semanticType: "unknown", value: "Alice", want: "Alice"},
-	}
-	for _, tc := range tests {
-		got, masked, err := mask(tc.semanticType, tc.value)
+		{inner, "Alice", "A***e"},
+		{inner, map[string]any{"street": "123 Main St", "city": "NYC"}, "{***********************************}"},
+		{inner, []any{"tag1", "tag2"}, "[*************]"},
+		{full, 42.0, "******"},
+		{full, json.Number("42"), "******"},
+		{full, json.Number("1e400"), "******"},
+		{inner, json.Number("1e400"), "1***0"},
+		{none, true, true},
+		{full, nil, "******"},
+	} {
+		got, err := maskSingleValue(tc.m, tc.value)
 		require.NoError(t, err)
 		require.Equal(t, tc.want, got)
-		require.Equal(t, tc.masked, masked)
 	}
-
-	_, _, err = mask("full", struct{}{})
+	_, err = maskSingleValue(full, struct{}{})
 	require.Error(t, err)
 }
 
 func TestEvaluateDocumentTableV11(t *testing.T) {
 	t.Parallel()
 	envProd := "prod"
-	dbMsg := &store.DatabaseMessage{
-		EffectiveEnvironmentID: &envProd,
-		ProjectID:              "proj-1",
-		InstanceID:             "inst-1",
-		DatabaseName:           "mydb",
-	}
-	stSetting := &storepb.SemanticTypeSetting{
-		Types: masker.WithBuiltinSemanticTypes([]*storepb.SemanticTypeSetting_SemanticType{{
-			Id:    "legacy_secret",
-			Title: "Legacy Secret",
-			Algorithm: &storepb.Algorithm{
-				Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{Substitution: "LEGACY"}},
-			},
-		}}),
-	}
-	innerAlg := &storepb.Algorithm{
-		Mask: &storepb.Algorithm_InnerOuterMask_{InnerOuterMask: &storepb.Algorithm_InnerOuterMask{
-			Type: storepb.Algorithm_InnerOuterMask_INNER, PrefixLen: 2, SuffixLen: 4, Substitution: "*",
-		}},
-	}
-	fullAlg := &storepb.Algorithm{
-		Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}},
-	}
-	shaAlg := &storepb.Algorithm{
-		Mask: &storepb.Algorithm_Sha256Mask{Sha256Mask: &storepb.Algorithm_SHA256Mask{}},
-	}
-
+	dbMsg := &store.DatabaseMessage{EffectiveEnvironmentID: &envProd, ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "mydb"}
+	stSetting := &storepb.SemanticTypeSetting{Types: masker.WithBuiltinSemanticTypes([]*storepb.SemanticTypeSetting_SemanticType{{
+		Id: "legacy_secret", Title: "Legacy Secret",
+		Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{Substitution: "LEGACY"}}},
+	}})}
+	innerAlg := &storepb.Algorithm{Mask: &storepb.Algorithm_InnerOuterMask_{InnerOuterMask: &storepb.Algorithm_InnerOuterMask{Type: storepb.Algorithm_InnerOuterMask_INNER, PrefixLen: 2, SuffixLen: 4, Substitution: "*"}}}
+	fullAlg := &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}}
+	shaAlg := &storepb.Algorithm{Mask: &storepb.Algorithm_Sha256Mask{Sha256Mask: &storepb.Algorithm_SHA256Mask{}}}
 	usersTable := &storepb.TableCatalog{
 		Name: "users",
 		ObjectSchema: &storepb.ObjectSchema{
 			Type: storepb.ObjectSchema_OBJECT,
-			Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{
-				Properties: map[string]*storepb.ObjectSchema{
-					"email":  {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
-					"phone":  {Type: storepb.ObjectSchema_STRING, SemanticType: masker.PhoneSemanticTypeID},
-					"legacy": {Type: storepb.ObjectSchema_STRING, SemanticType: "legacy_secret"},
-					"name":   {Type: storepb.ObjectSchema_STRING},
-				},
-			}},
+			Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+				"email":  {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
+				"phone":  {Type: storepb.ObjectSchema_STRING, SemanticType: masker.PhoneSemanticTypeID},
+				"legacy": {Type: storepb.ObjectSchema_STRING, SemanticType: "legacy_secret"},
+				"name":   {Type: storepb.ObjectSchema_STRING},
+			}}},
 		},
 	}
 
-	t.Run("tagged fields apply rule algorithms, exemptions, and legacy fallback", func(t *testing.T) {
-		t.Parallel()
-		policy := &storepb.MaskingRulePolicy{
-			Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-				{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: innerAlg},
-				{Id: "r-phone", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.phone"`}, Algorithm: shaAlg},
-			},
-		}
-		eval := newEmptyMaskingLevelEvaluator().withMaskingRulePolicy(policy).withSemanticTypeSetting(stSetting)
-		exemptions := []*storepb.MaskingExemptionPolicy_Exemption{{
-			Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.phone"`},
-		}}
-		maskerSet := newDocumentMaskerSet()
-		docSchema, err := evaluateDocumentTable(dbMsg, "", usersTable, eval, exemptions, maskerSet)
-		require.NoError(t, err)
-		require.NotNil(t, docSchema)
+	// Tagged fields apply rule algorithms, exemptions, and legacy fallback.
+	p1 := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+		{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: innerAlg},
+		{Id: "r-phone", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.phone"`}, Algorithm: shaAlg},
+	}}
+	exPhone := []*storepb.MaskingExemptionPolicy_Exemption{{Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.phone"`}}}
+	set1 := newDocumentMaskerSet()
+	s1, err := evaluateDocumentTable(dbMsg, "", usersTable, newMaskingEvaluator(p1, nil, stSetting), exPhone, set1)
+	require.NoError(t, err)
+	got, err := document.MaskJSON(`{"email":"alice@example.com","legacy":"top-secret","name":"Alice","phone":"555-1234"}`, s1, set1.maskFunc())
+	require.NoError(t, err)
+	require.Equal(t, `{"email":"al***********.com","legacy":"LEGACY","name":"Alice","phone":"555-1234"}`, got)
 
-		masked, err := document.MaskJSON(
-			`{"email":"alice@example.com","legacy":"top-secret","name":"Alice","phone":"555-1234"}`,
-			docSchema,
-			maskerSet.maskFunc(),
-		)
-		require.NoError(t, err)
-		require.Equal(t, `{"email":"al***********.com","legacy":"LEGACY","name":"Alice","phone":"555-1234"}`, masked)
-	})
+	// Coordinate-scoped collection rule masks untagged/unsampled values while keeping field rules & exemptions.
+	p2 := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+		{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: innerAlg},
+		{Id: "r-users", Condition: &expr.Expr{Expression: `resource.environment_id == "prod" && resource.table_name == "users"`}, Algorithm: fullAlg},
+	}}
+	set2 := newDocumentMaskerSet()
+	s2, err := evaluateDocumentTable(dbMsg, "", usersTable, newMaskingEvaluator(p2, nil, stSetting), exPhone, set2)
+	require.NoError(t, err)
+	got, err = document.MaskJSON(`{"email":"alice@example.com","extra":{"k":"secret"},"name":"Alice","phone":"555-1234"}`, s2, set2.maskFunc())
+	require.NoError(t, err)
+	require.Equal(t, `{"email":"al***********.com","extra":{"k":"******"},"name":"******","phone":"555-1234"}`, got)
 
-	t.Run("coordinate-scoped collection rule masks untagged and unsampled value-by-value while tagged fields keep rule or exemption", func(t *testing.T) {
-		t.Parallel()
-		policy := &storepb.MaskingRulePolicy{
-			Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-				{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: innerAlg},
-				{Id: "r-users", Condition: &expr.Expr{Expression: `resource.environment_id == "prod" && resource.table_name == "users"`}, Algorithm: fullAlg},
-			},
-		}
-		eval := newEmptyMaskingLevelEvaluator().withMaskingRulePolicy(policy).withSemanticTypeSetting(stSetting)
-		exemptions := []*storepb.MaskingExemptionPolicy_Exemption{{
-			Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.phone"`},
-		}}
-		maskerSet := newDocumentMaskerSet()
-		docSchema, err := evaluateDocumentTable(dbMsg, "", usersTable, eval, exemptions, maskerSet)
-		require.NoError(t, err)
-		require.NotNil(t, docSchema)
+	// Exempting all fields or unmatched classification_level returns nil schema.
+	s3, err := evaluateDocumentTable(dbMsg, "", usersTable, newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+		{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: fullAlg},
+	}}, nil, stSetting), []*storepb.MaskingExemptionPolicy_Exemption{{Condition: &expr.Expr{Expression: `resource.table_name == "users"`}}}, newDocumentMaskerSet())
+	require.NoError(t, err)
+	require.Nil(t, s3)
 
-		masked, err := document.MaskJSON(
-			`{"email":"alice@example.com","extra":{"k":"secret"},"name":"Alice","phone":"555-1234"}`,
-			docSchema,
-			maskerSet.maskFunc(),
-		)
-		require.NoError(t, err)
-		require.Equal(t, `{"email":"al***********.com","extra":{"k":"******"},"name":"******","phone":"555-1234"}`, masked)
-	})
+	s4, err := evaluateDocumentTable(dbMsg, "", &storepb.TableCatalog{Name: "users", ObjectSchema: &storepb.ObjectSchema{
+		Type: storepb.ObjectSchema_OBJECT,
+		Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+			"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
+		}}},
+	}}, newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+		{Id: "r-l3", Condition: &expr.Expr{Expression: `resource.classification_level >= 3`}, Algorithm: fullAlg},
+	}}, nil, stSetting), nil, newDocumentMaskerSet())
+	require.NoError(t, err)
+	require.Nil(t, s4)
 
-	t.Run("exempting all fields returns nil schema so guards do not fire", func(t *testing.T) {
-		t.Parallel()
-		policy := &storepb.MaskingRulePolicy{
-			Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-				{Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: fullAlg},
-			},
-		}
-		eval := newEmptyMaskingLevelEvaluator().withMaskingRulePolicy(policy).withSemanticTypeSetting(stSetting)
-		exemptions := []*storepb.MaskingExemptionPolicy_Exemption{{
-			Condition: &expr.Expr{Expression: `resource.table_name == "users"`},
-		}}
-		maskerSet := newDocumentMaskerSet()
-		docSchema, err := evaluateDocumentTable(dbMsg, "", usersTable, eval, exemptions, maskerSet)
-		require.NoError(t, err)
-		require.Nil(t, docSchema)
-	})
-
-	t.Run("classification_level rules do not activate masking on document collections", func(t *testing.T) {
-		t.Parallel()
-		policy := &storepb.MaskingRulePolicy{
-			Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-				{Id: "r-l3", Condition: &expr.Expr{Expression: `resource.classification_level >= 3`}, Algorithm: fullAlg},
-			},
-		}
-		eval := newEmptyMaskingLevelEvaluator().withMaskingRulePolicy(policy).withSemanticTypeSetting(stSetting)
-		table := &storepb.TableCatalog{
-			Name: "users",
-			ObjectSchema: &storepb.ObjectSchema{
-				Type: storepb.ObjectSchema_OBJECT,
-				Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{
-					Properties: map[string]*storepb.ObjectSchema{
-						"email": {Type: storepb.ObjectSchema_STRING, SemanticType: masker.EmailSemanticTypeID},
-					},
-				}},
-			},
-		}
-		maskerSet := newDocumentMaskerSet()
-		docSchema, err := evaluateDocumentTable(dbMsg, "", table, eval, nil, maskerSet)
-		require.NoError(t, err)
-		require.Nil(t, docSchema)
-	})
-
-	t.Run("documentMaskerSet uses Equal to reuse identical maskers and disambiguate distinct ones", func(t *testing.T) {
-		t.Parallel()
-		salt, err := masker.NewQuerySalt()
-		require.NoError(t, err)
-		set := newDocumentMaskerSet()
-		k1 := set.registerMasker("bb.phone", masker.NewSHA256Masker(salt))
-		k2 := set.registerMasker("bb.phone", masker.NewSHA256Masker(salt))
-		k3 := set.registerMasker("bb.phone", masker.NewDefaultFullMasker())
-		require.Equal(t, "bb.phone", k1)
-		require.Equal(t, "bb.phone", k2)
-		require.NotEqual(t, "bb.phone", k3)
-	})
+	// documentMaskerSet reuses equal maskers and disambiguates distinct ones.
+	salt, err := masker.NewQuerySalt()
+	require.NoError(t, err)
+	m1, err := masker.ForAlgorithm(shaAlg, salt)
+	require.NoError(t, err)
+	m2, err := masker.ForAlgorithm(shaAlg, salt)
+	require.NoError(t, err)
+	set3 := newDocumentMaskerSet()
+	require.Equal(t, "bb.phone", set3.registerMasker("bb.phone", m1))
+	require.Equal(t, "bb.phone", set3.registerMasker("bb.phone", m2))
+	require.NotEqual(t, "bb.phone", set3.registerMasker("bb.phone", masker.NewDefaultFullMasker()))
 }

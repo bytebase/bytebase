@@ -122,18 +122,7 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 			request.Limit,
 			database.ProjectID,
 		)
-		queryContext := db.QueryContext{
-			OperatorEmail:        user.Email,
-			Container:            request.GetContainer(),
-			MaximumSQLResultSize: queryRestriction.MaximumResultSize,
-			Limit:                int(queryRestriction.MaximumResultRows),
-		}
-		if request.Schema != nil {
-			queryContext.Schema = *request.Schema
-		}
-		if queryRestriction.MaxQueryTimeoutInSeconds > 0 {
-			queryContext.Timeout = &durationpb.Duration{Seconds: queryRestriction.MaxQueryTimeoutInSeconds}
-		}
+		queryContext := buildQueryContext(queryRestriction, user.Email, request.Schema, request.GetContainer(), false)
 
 		result, duration, queryErr := query.ExecuteWithTimeout(
 			ctx,
@@ -161,10 +150,9 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 	}
 }
 
-// buildExportQueryContext assembles the db.QueryContext for an export request.
-// query.Env.RunStatements reads SkipMasking off the QueryContext to decide whether to mask
-// the results and check sensitive predicate columns. No driver reads the field.
-func buildExportQueryContext(restriction *store.EffectiveQueryDataPolicy, userEmail string, schema *string, container string, skipMasking bool) db.QueryContext {
+// buildQueryContext assembles the common db.QueryContext fields from the effective
+// query policy. query.Env.Run/RunStatements read SkipMasking; drivers ignore it.
+func buildQueryContext(restriction *store.EffectiveQueryDataPolicy, userEmail string, schema *string, container string, skipMasking bool) db.QueryContext {
 	qc := db.QueryContext{
 		Limit:                int(restriction.MaximumResultRows),
 		OperatorEmail:        userEmail,
@@ -247,42 +235,20 @@ func (s *SQLService) preCheckAccess(ctx context.Context, statement string, insta
 	return grant
 }
 
-// selectBestAccessGrant picks the highest-ranked grant by capability count
-// (Unmask + Export). A grant with both wins outright; otherwise the first
-// single-capability grant in slice order wins (ties resolve to the input
-// ordering). Nil-payload grants are skipped so callers can deref
-// `Payload.Unmask` / `Payload.Export` without an additional check.
-//
-// This auto-find ranking is inherently ambiguous when two grants tie on
-// score — for deterministic selection callers should pass an explicit
-// `access_grant` in the request (see `resolveExplicitAccessGrant`).
+// selectBestAccessGrant picks the first non-nil-payload grant that confers Unmask,
+// falling back to the first non-nil-payload grant so callers can deref Payload safely.
+// Export callers already filter by export=true in SQL, so Unmask is the only tiebreaker.
 func selectBestAccessGrant(grants []*store.AccessGrantMessage) *store.AccessGrantMessage {
 	var best *store.AccessGrantMessage
-	bestScore := -1
 	for _, grant := range grants {
 		if grant.Payload == nil {
 			continue
 		}
-		// Rank by Unmask only — Export plays no role in selection:
-		//
-		//   - Export callers pass `requireExport=true`, which adds
-		//     `export == true` to the SQL filter, so every grant in
-		//     this slice already has `Export=true` and a per-grant Export
-		//     bump would just be a uniform constant.
-		//   - Query callers don't read `Payload.Export` from the returned
-		//     grant — they only consume `Payload.Unmask` for
-		//     `SkipMasking`.
-		//
-		// So preferring Unmask=true is the only ranking signal that
-		// affects observable behavior, and matches PR #20491 bot review
-		// (#3349086819) requesting Unmask wins ties for Query.
-		score := 0
 		if grant.Payload.Unmask {
-			score++
+			return grant
 		}
-		if score > bestScore {
+		if best == nil {
 			best = grant
-			bestScore = score
 		}
 	}
 	return best
@@ -387,22 +353,10 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	defer driver.Close(ctx)
 
 	startTime := time.Now()
-	queryContext := db.QueryContext{
-		Explain:              request.Explain,
-		DataSourceType:       dataSource.GetType(),
-		Limit:                int(queryRestriction.MaximumResultRows),
-		OperatorEmail:        user.Email,
-		Option:               request.QueryOption,
-		Container:            request.GetContainer(),
-		MaximumSQLResultSize: queryRestriction.MaximumResultSize,
-		SkipMasking:          accessGrant != nil && accessGrant.Payload.Unmask,
-	}
-	if request.Schema != nil {
-		queryContext.Schema = *request.Schema
-	}
-	if queryRestriction.MaxQueryTimeoutInSeconds > 0 {
-		queryContext.Timeout = &durationpb.Duration{Seconds: queryRestriction.MaxQueryTimeoutInSeconds}
-	}
+	queryContext := buildQueryContext(queryRestriction, user.Email, request.Schema, request.GetContainer(), accessGrant != nil && accessGrant.Payload.Unmask)
+	queryContext.Explain = request.Explain
+	queryContext.DataSourceType = dataSource.GetType()
+	queryContext.Option = request.QueryOption
 
 	// Span-level ACL still runs even when a JIT grant matched. The grant
 	// authorizes only its target databases — any cross-database reference
@@ -704,7 +658,7 @@ func doExport(
 		request.Limit,
 		database.ProjectID,
 	)
-	queryContext := buildExportQueryContext(queryRestriction, user.Email, request.Schema, request.GetContainer(), skipMasking)
+	queryContext := buildQueryContext(queryRestriction, user.Email, request.Schema, request.GetContainer(), skipMasking)
 	queryContext.DataSourceType = dataSource.GetType()
 
 	statements := splitStatements(instance.Metadata.GetEngine(), request.Statement)

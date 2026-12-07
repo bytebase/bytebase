@@ -205,6 +205,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 
 	var storeSettingValue proto.Message
 	var resetClassification bool
+	var classificationConfigID string
 
 	switch storeSettingName {
 	case storepb.SettingName_MCP:
@@ -245,16 +246,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("EXPORT_DATA approval source is removed from the API"))
 			}
 
-			// Validate the condition.
-			if _, err := common.ConvertUnparsedApproval(rule.Condition); err != nil {
-				return nil, err
-			}
-			conditionExpr := ""
-			if rule.Condition != nil {
-				conditionExpr = rule.Condition.Expression
-			}
-
-			if err := common.ValidateApprovalExprForSource(conditionExpr, storepb.WorkspaceApprovalSetting_Rule_Source(rule.Source)); err != nil {
+			if err := common.ValidateApprovalExprForSource(rule.GetCondition().GetExpression(), storepb.WorkspaceApprovalSetting_Rule_Source(rule.Source)); err != nil {
 				return nil, err
 			}
 
@@ -316,11 +308,12 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("classification %q references invalid level %d", id, *c.Level))
 				}
 			}
+			classificationConfigID = config.Id
 		}
 		resetClassification = true
 		storeSettingValue = payload
 	case storepb.SettingName_SEMANTIC_TYPES:
-		storeSemanticTypeSetting := convertSemanticTypeSetting(request.Msg.Setting.Value.GetSemanticType())
+		storeSemanticTypeSetting := masker.SemanticTypeSettingFromV1(request.Msg.Setting.Value.GetSemanticType())
 		if storeSemanticTypeSetting == nil {
 			storeSemanticTypeSetting = &storepb.SemanticTypeSetting{}
 		}
@@ -350,7 +343,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 				// Skip strict validation when an existing stored algorithm is unchanged so
 				// pre-v1.1 types do not block unrelated edits or Terraform round-trips.
 				if prevAlg, existed := existingAlgorithms[tp.Id]; !existed || !proto.Equal(prevAlg, tp.Algorithm) {
-					if err := validateStoreAlgorithm(tp.GetAlgorithm()); err != nil {
+					if err := masker.ValidateAlgorithm(tp.GetAlgorithm()); err != nil {
 						return nil, connect.NewError(connect.CodeInvalidArgument, err)
 					}
 				}
@@ -470,15 +463,6 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 
 	// It's a temporary solution to map the classification to all projects before we support it in the UX.
 	if resetClassification {
-		classification, err := s.store.GetDataClassificationSetting(ctx, workspaceID)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get classification setting message: %v", err))
-		}
-		var classificationID string
-		if len(classification.Configs) > 0 {
-			classificationID = classification.Configs[0].Id
-		}
-
 		projects, err := s.store.ListProjects(ctx, &store.FindProjectMessage{Workspace: workspaceID, ShowDeleted: false})
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list projects with error: %v", err))
@@ -487,7 +471,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		batchUpdate := []*store.UpdateProjectMessage{}
 		for _, project := range projects {
 			setting := proto.CloneOf(project.Setting)
-			setting.DataClassificationConfigId = classificationID
+			setting.DataClassificationConfigId = classificationConfigID
 			batchUpdate = append(batchUpdate, &store.UpdateProjectMessage{
 				ResourceID: project.ResourceID,
 				Workspace:  project.Workspace,

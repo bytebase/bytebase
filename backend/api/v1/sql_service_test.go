@@ -160,18 +160,18 @@ func TestBuildExportQueryContextPropagatesSkipMasking(t *testing.T) {
 	}
 
 	t.Run("grant with unmask=true sets SkipMasking", func(t *testing.T) {
-		qc := buildExportQueryContext(restriction, "alice@example.com", nil, "", true)
+		qc := buildQueryContext(restriction, "alice@example.com", nil, "", true)
 		require.True(t, qc.SkipMasking, "SkipMasking must propagate so driver-level masking is bypassed")
 	})
 
 	t.Run("grant with unmask=false keeps SkipMasking false", func(t *testing.T) {
-		qc := buildExportQueryContext(restriction, "alice@example.com", nil, "", false)
+		qc := buildQueryContext(restriction, "alice@example.com", nil, "", false)
 		require.False(t, qc.SkipMasking, "SkipMasking must stay false so masking still applies")
 	})
 }
 
 // TestBuildExportQueryContextPropagatesOtherFields guards against accidental
-// drops of the surrounding fields if buildExportQueryContext is edited.
+// drops of the surrounding fields if buildQueryContext is edited.
 func TestBuildExportQueryContextPropagatesOtherFields(t *testing.T) {
 	t.Parallel()
 	schema := "public"
@@ -181,7 +181,7 @@ func TestBuildExportQueryContextPropagatesOtherFields(t *testing.T) {
 		MaxQueryTimeoutInSeconds: 30,
 	}
 
-	qc := buildExportQueryContext(restriction, "alice@example.com", &schema, "customers", false)
+	qc := buildQueryContext(restriction, "alice@example.com", &schema, "customers", false)
 
 	require.Equal(t, 500, qc.Limit)
 	require.Equal(t, "alice@example.com", qc.OperatorEmail)
@@ -202,7 +202,7 @@ func TestBuildExportQueryContextOmitsTimeoutWhenZero(t *testing.T) {
 		MaximumResultSize: 1 << 20,
 	}
 
-	qc := buildExportQueryContext(restriction, "alice@example.com", nil, "", false)
+	qc := buildQueryContext(restriction, "alice@example.com", nil, "", false)
 	require.Nil(t, qc.Timeout)
 	require.Equal(t, "", qc.Schema)
 }
