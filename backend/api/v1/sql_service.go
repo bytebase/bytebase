@@ -271,14 +271,14 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	// writes (they do not classify DML/DDL in the access check). New-ACL engines
 	// classify per statement instead.
 	if !request.Explain && !engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL) {
-		if err := validateQueryRequest(instance, statement); err != nil {
+		if err := validateQueryRequest(ctx, instance, statement); err != nil {
 			return nil, err
 		}
 	}
 	// EXPLAIN ANALYZE of a write executes it, so refuse an explain whose wrapped
 	// form is not read-only. See validateExplainStatements.
 	if request.Explain {
-		if err := validateExplainStatements(instance, statement, request.GetQueryOption().GetExplainFormat()); err != nil {
+		if err := validateExplainStatements(ctx, instance, statement, request.GetQueryOption().GetExplainFormat()); err != nil {
 			return nil, err
 		}
 		if err := validateExplainFormat(instance.Metadata.GetEngine(), request.GetQueryOption().GetExplainFormat()); err != nil {
@@ -295,7 +295,7 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 		return nil, err
 	}
 	if clamped {
-		if err := refuseNonReadOnlyStatement(instance.Metadata.GetEngine(), statement); err != nil {
+		if err := refuseNonReadOnlyStatement(ctx, instance.Metadata.GetEngine(), statement); err != nil {
 			// The same kind of refusal the ceiling gate marks, taken at the
 			// one point that can see the request's argument. Query is audited
 			// and this runs in its handler, so the row is stored either way;
@@ -551,8 +551,8 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 	// grant via slice order (PR #20491 bot review).
 	accessGrant := s.preCheckAccess(ctx, request.Statement, instance, database, request.Schema, request.GetContainer(), true /* requireExport */)
 
-	// The validation below admits a write on MySQL and on an engine with no
-	// validator, and the driver runs it.
+	// The validation below admits a write on an ExportUnvalidated engine, and
+	// the driver runs it.
 	if mcpSession(ctx) && !mcpStatementIsRead(ctx, instance.Metadata.GetEngine(), statement) {
 		return nil, permissionDeniedError(ctx, errors.Errorf("an MCP session exports only statements Bytebase can show are reads. %s", mcpConsoleWayOut))
 	}
@@ -560,7 +560,7 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 	// Validate the request.
 	// New query ACL experience.
 	if !engines.Supports(instance.Metadata.GetEngine(), engines.ExportUnvalidated) {
-		if err := validateQueryRequest(instance, statement); err != nil {
+		if err := validateQueryRequest(ctx, instance, statement); err != nil {
 			return nil, exportConnectError(err)
 		}
 	}
@@ -1525,7 +1525,7 @@ func validateExplainFormat(engine storepb.Engine, format v1pb.QueryOption_Explai
 // An engine whose EXPLAIN is not a statement prefix (Oracle EXPLAIN PLAN, SQL
 // Server SHOWPLAN, Spanner/BigQuery plan APIs) runs its own plan API, which does
 // not execute the statement, and so has nothing registered to validate here.
-func validateExplainStatements(instance *store.InstanceMessage, statement string, format v1pb.QueryOption_ExplainFormat) error {
+func validateExplainStatements(ctx context.Context, instance *store.InstanceMessage, statement string, format v1pb.QueryOption_ExplainFormat) error {
 	engine := instance.Metadata.GetEngine()
 	explainer, ok := parser.Capability[omnianalysis.Explainer](engine)
 	if !ok {
@@ -1538,15 +1538,16 @@ func validateExplainStatements(instance *store.InstanceMessage, statement string
 		if err != nil {
 			return connect.NewError(connect.CodeInvalidArgument, err)
 		}
-		if err := validateQueryRequest(instance, planned); err != nil {
+		if err := validateQueryRequest(ctx, instance, planned); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateQueryRequest(instance *store.InstanceMessage, statement string) error {
-	ok, _, err := parser.ValidateSQLForEditor(instance.Metadata.GetEngine(), statement)
+// validateQueryRequest refuses a statement that is not shown to be a read.
+func validateQueryRequest(ctx context.Context, instance *store.InstanceMessage, statement string) error {
+	verdict, _, err := classifyRead(ctx, instance.Metadata.GetEngine(), statement)
 	if err != nil {
 		if syntaxErr, ok := err.(*omnianalysis.SyntaxError); ok {
 			err := connect.NewError(connect.CodeInvalidArgument, syntaxErr)
@@ -1567,7 +1568,7 @@ func validateQueryRequest(instance *store.InstanceMessage, statement string) err
 		}
 		return err
 	}
-	if !ok {
+	if verdict != verdictRead {
 		return &queryError{
 			err:         connect.NewError(connect.CodeInvalidArgument, errors.New("Support read-only command statements only")),
 			commandType: v1pb.QueryResult_CommandError_NON_READ_ONLY,
@@ -1679,31 +1680,11 @@ func routeDataSource(instance *store.InstanceMessage, allowAdminDataSource bool,
 	}
 }
 
+// requiresAdminDataSource reports whether statement is a known write. Anything
+// else, unknown included, goes to the read-only data source, which cannot write.
 func requiresAdminDataSource(ctx context.Context, engine storepb.Engine, statement string) bool {
-	readOnly, _, err := parser.ValidateSQLForEditor(engine, statement)
-	if err != nil {
-		return false
-	}
-	if !readOnly {
-		return true
-	}
-
-	if !shouldClassifyStatementByQuerySpan(engine) {
-		return false
-	}
-	spans, err := getQuerySpansForStatement(ctx, engine, statement)
-	if err != nil {
-		return false
-	}
-	for _, span := range spans {
-		if span == nil {
-			continue
-		}
-		if span.Type == omnianalysis.DDL || span.Type == omnianalysis.DML {
-			return true
-		}
-	}
-	return false
+	verdict, _, _ := classifyRead(ctx, engine, statement)
+	return verdict == verdictWrite
 }
 
 func checkAndGetDataSourceQueriable(

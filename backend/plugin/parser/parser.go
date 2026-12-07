@@ -132,23 +132,17 @@ func querySpanError(err error) error {
 }
 
 // ValidateSQLForEditor reports whether the script can run in read-only mode
-// and whether every statement returns data.
-//
-// An engine with no validator answers "read-only, all queries return data".
-// That default suits the callers who only route or format with it; a caller
-// that must REFUSE a write has to ask HasQueryValidator first, because here the
-// answer for such an engine is a default rather than a verdict.
+// and whether every statement returns data. An engine with no validator
+// returns an error.
 func ValidateSQLForEditor(engine storepb.Engine, statement string) (bool, bool, error) {
 	validator, ok := Capability[omnianalysis.QueryValidator](engine)
 	if !ok {
-		return true, true, nil
+		return false, false, unsupported(engine)
 	}
 	return validator.ValidateQuery(statement)
 }
 
-// HasQueryValidator reports whether engine has a read-only query validator, so
-// a caller can tell ValidateSQLForEditor's verdict apart from its no-validator
-// default.
+// HasQueryValidator reports whether engine has a read-only query validator.
 func HasQueryValidator(engine storepb.Engine) bool {
 	return has[omnianalysis.QueryValidator](engine)
 }

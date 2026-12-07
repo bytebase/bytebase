@@ -15,15 +15,14 @@ import (
 )
 
 // unclassifiedEngineWrites are the engines with no registered read-only
-// classifier, each with a statement that writes on it. Every one fails closed
-// under the clamp rather than gaining a validator.
+// validator, each with a statement that writes on it. Every one fails closed
+// under the clamp.
 //
 // One map rather than a list beside a lookup table: two copies of this set
 // could disagree about which engines the test is even about.
 var unclassifiedEngineWrites = map[storepb.Engine]string{
 	storepb.Engine_MONGODB:       `db.employee.insertOne({name: "Bytebase"})`,
 	storepb.Engine_ELASTICSEARCH: "POST /employee/_doc\n{\"name\":\"Bytebase\"}",
-	storepb.Engine_DATABRICKS:    "INSERT INTO employee VALUES ('Bytebase')",
 }
 
 // TestMCPClampRefusesWhatItCannotShowIsARead is the clamp's whole rule: a
@@ -344,7 +343,7 @@ func TestMCPClampRefusesWhatItCannotShowIsARead(t *testing.T) {
 
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
-			err := refuseNonReadOnlyStatement(row.engine, row.statement)
+			err := refuseNonReadOnlyStatement(context.Background(), row.engine, row.statement)
 			if !row.refused {
 				require.NoError(t, err)
 				return
@@ -385,7 +384,7 @@ func TestMCPClampBatchTailIsClassifiedOnEveryEngine(t *testing.T) {
 			continue
 		}
 		t.Run(engine.String(), func(t *testing.T) {
-			err := refuseNonReadOnlyStatement(engine, batch)
+			err := refuseNonReadOnlyStatement(context.Background(), engine, batch)
 			if servesTheWholeBatch[engine] {
 				require.NoError(t, err,
 					"%v is a recorded BOT-86 exception; if it now refuses the batch, delete its row here", engine)
@@ -396,32 +395,21 @@ func TestMCPClampBatchTailIsClassifiedOnEveryEngine(t *testing.T) {
 	}
 }
 
-// TestMCPClampRefusesEngineItCannotClassify is the reason the clamp owns a
-// wrapper instead of calling base.ValidateSQLForEditor the way the rest of the
-// file does.
-//
-// The first half is the fail-open itself, pinned: for an engine with no
-// registered validator the bare call answers "read-only" for a statement that
-// writes. Substitute that call for the wrapper in the clamp and this engine's
-// writes run under a read-only ceiling. The second half is the wrapper
-// refusing the same statements.
+// TestMCPClampRefusesEngineItCannotClassify pins that the read-only ceiling
+// serves only engines with a validator, even where spans can show a statement
+// is a read.
 func TestMCPClampRefusesEngineItCannotClassify(t *testing.T) {
 	for engine, statement := range unclassifiedEngineWrites {
 		t.Run(engine.String(), func(t *testing.T) {
 			require.False(t, parser.HasQueryValidator(engine),
 				"this test is about the engines with no classifier; %v has gained one", engine)
 
-			readOnly, _, err := parser.ValidateSQLForEditor(engine, statement)
-			require.NoError(t, err)
-			require.True(t, readOnly,
-				"the bare call answers read-only here, which is the fail-open the wrapper exists to close")
-
-			err = refuseNonReadOnlyStatement(engine, statement)
+			err := refuseNonReadOnlyStatement(context.Background(), engine, statement)
 			require.Error(t, err, "the wrapper must refuse an engine it cannot classify")
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 			require.Contains(t, err.Error(), "has no read-only classifier")
 
-			require.Error(t, refuseNonReadOnlyStatement(engine, "SELECT 1"),
+			require.Error(t, refuseNonReadOnlyStatement(context.Background(), engine, "SELECT 1"),
 				"a statement that looks like a read is refused too: the engine, not the statement, is what cannot be shown")
 		})
 	}
