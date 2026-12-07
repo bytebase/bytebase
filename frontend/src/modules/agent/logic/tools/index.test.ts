@@ -41,17 +41,20 @@ import type { AgentMessage, Message } from "../types";
 
 describe("approval reviewer lookup policy", () => {
   test.each([undefined, "projects/referenced"])(
-    "admits only the typed form read for a bound preview with Project %s",
+    "keeps captured-flow lookups read-only with Project %s",
     (referencedProject) => {
       const names = getToolDefinitions({
         approvalReviewerLookup: true,
-        approvalReviewerEditor: { sessionId: "editor-1", revision: "first" },
+        approvalReviewerFlow: {
+          source: ApprovalSource.REQUEST_ACCESS,
+          title: "Captured reviewers",
+          roles: ["roles/projectOwner"],
+        },
         referencedProject,
         runMode: "read-only",
       }).map((tool) => tool.name);
       expect(names).toEqual([
         "get_approval_overview",
-        "get_approval_rule_draft",
         "get_approval_reviewers",
         "get_project_overview",
         "get_skill",
@@ -122,15 +125,16 @@ describe("approval reviewer lookup policy", () => {
   });
 
   test.each([false, true])(
-    "keeps completion explanatory without navigation or draft actions for form preview %s",
+    "keeps completion explanatory without navigation or draft actions for captured flow %s",
     async (bound) => {
       const execute = createToolExecutor({} as AppRouterInstance, {
         approvalReviewerLookup: true,
         ...(bound
           ? {
-              approvalReviewerEditor: {
-                sessionId: "editor-1",
-                revision: "first",
+              approvalReviewerFlow: {
+                source: ApprovalSource.REQUEST_ACCESS,
+                title: "Captured reviewers",
+                roles: ["roles/projectOwner"],
               },
             }
           : {}),
@@ -1146,8 +1150,7 @@ describe("approval configuration explanations", () => {
   });
 });
 
-describe("form-bound reviewer previews", () => {
-  const editorRef = { sessionId: "editor-preview", revision: "unsaved-v1" };
+describe("captured-flow reviewer lookups", () => {
   const context = {
     workspaceName: "workspaces/example",
     userName: "users/member@example.com",
@@ -1158,22 +1161,16 @@ describe("form-bound reviewer previews", () => {
     userEmail: "member@example.com",
   };
   const snapshot = {
-    ...editorRef,
-    chatId: "separate-drafting-chat",
-    mode: "create",
     source: ApprovalSource.REQUEST_ACCESS,
-    title: "Unsaved form reviewers",
-    description: "Current local fields",
-    condition: "request.unmask == true",
+    title: "Captured reviewers",
     roles: ["roles/projectOwner"],
-    noApprovalRequired: false,
   };
   const options = {
     ...context,
     context: context.workspaceName,
     approvalScope,
     approvalReviewerLookup: true as const,
-    approvalReviewerEditor: editorRef,
+    approvalReviewerFlow: snapshot,
     runMode: "read-only" as const,
     referencedProject: "projects/referenced",
     approvalProjectReference: "projects/referenced",
@@ -1198,9 +1195,7 @@ describe("form-bound reviewer previews", () => {
       hasWorkspacePermission: (permission) => permission !== "bb.settings.set",
       hasInstanceFeature: () => true,
     });
-    approvalDraftApi.snapshot
-      .mockReset()
-      .mockResolvedValue(structuredClone(snapshot));
+    approvalDraftApi.snapshot.mockReset().mockResolvedValue(undefined);
     approvalDraftApi.prepare.mockReset();
   });
   afterEach(() => restoreApp());
@@ -1251,7 +1246,7 @@ describe("form-bound reviewer previews", () => {
         { value: "custom", label: "Another question", kind: "custom-input" },
       ],
     },
-  ])("retains ordinary ask_user $kind in a bound preview", async (args) => {
+  ])("retains ordinary ask_user $kind for a captured flow", async (args) => {
     const execute = createToolExecutor({} as AppRouterInstance, options);
     expect(await execute("ask_user", args, "clarify-preview")).toMatchObject({
       kind: "ask_user",
@@ -1260,9 +1255,14 @@ describe("form-bound reviewer previews", () => {
     expect(resourceChoiceApi.validate).not.toHaveBeenCalled();
   });
 
-  test.each(["permission", "feature"])(
-    "stops group and principal reads if %s is revoked while IAM is pending",
-    async (change) => {
+  test.each([
+    { change: "permission", captured: true },
+    { change: "feature", captured: true },
+    { change: "permission", captured: false },
+    { change: "feature", captured: false },
+  ])(
+    "stops group and principal reads if $change is revoked while IAM is pending (captured: $captured)",
+    async ({ change, captured }) => {
       const actual = await vi.importActual<
         typeof import("./approvalReviewers")
       >("./approvalReviewers");
@@ -1293,7 +1293,10 @@ describe("form-bound reviewer previews", () => {
           state: State.ACTIVE,
         })
       );
-      const execute = createToolExecutor({} as AppRouterInstance, options);
+      const execute = createToolExecutor({} as AppRouterInstance, {
+        ...options,
+        approvalReviewerFlow: captured ? snapshot : undefined,
+      });
       const pending = execute(
         "get_approval_reviewers",
         { role: snapshot.roles[0] },
@@ -1329,28 +1332,130 @@ describe("form-bound reviewer previews", () => {
     }
   );
 
-  test.each(["create", "edit"])(
-    "reads the exact %s form without rebinding its drafting chat or requiring write access",
-    async (mode) => {
-      approvalDraftApi.snapshot.mockResolvedValue({ ...snapshot, mode });
-      const execute = createToolExecutor({} as AppRouterInstance, options);
-      const result = await execute(
-        "get_approval_rule_draft",
-        {},
-        "read-preview"
+  test.each(["group", "principal"])(
+    "discards membership if permission is revoked while a %s read is pending",
+    async (stage) => {
+      const actual = await vi.importActual<
+        typeof import("./approvalReviewers")
+      >("./approvalReviewers");
+      vi.mocked(createApprovalReviewersTool).mockImplementationOnce(
+        actual.createApprovalReviewersTool
       );
-      expect(result).toMatchObject({
-        result: expect.stringContaining(snapshot.title),
+      reviewerApi.projectPolicy.mockReset().mockResolvedValue(
+        create(IamPolicySchema, {
+          bindings: [
+            {
+              role: snapshot.roles[0],
+              members: ["group:reviewers@example.com"],
+            },
+          ],
+        })
+      );
+      reviewerApi.workspacePolicy
+        .mockReset()
+        .mockResolvedValue(create(IamPolicySchema));
+      const group = {
+        name: "groups/reviewers@example.com",
+        email: "reviewers@example.com",
+        members: [{ member: context.userName }],
+      };
+      const user = create(UserSchema, {
+        name: context.userName,
+        email: approvalScope.userEmail,
+        state: State.ACTIVE,
       });
+      let finishRead!: () => void;
+      reviewerApi.group.mockReset().mockImplementationOnce(() =>
+        stage === "group"
+          ? new Promise((resolve) => {
+              finishRead = () => resolve(group);
+            })
+          : Promise.resolve(group)
+      );
+      reviewerApi.user.mockReset().mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishRead = () => resolve(user);
+          })
+      );
+      const execute = createToolExecutor({} as AppRouterInstance, options);
+      const pending = execute(
+        "get_approval_reviewers",
+        { role: snapshot.roles[0] },
+        "revoked-during-principal"
+      );
+      await vi.waitFor(() =>
+        expect(
+          stage === "group" ? reviewerApi.group : reviewerApi.user
+        ).toHaveBeenCalledOnce()
+      );
+      useAppStore.setState({ hasWorkspacePermission: () => false });
+      finishRead();
+      const result = await pending;
+      if (stage === "group") expect(reviewerApi.user).not.toHaveBeenCalled();
       if (result.kind !== "tool_result")
-        throw new Error("Expected form evidence");
-      expect(JSON.parse(result.result)).toMatchObject({
-        status: "unsaved",
-        provenance: "local-unsaved",
-        reviewOnly: true,
-        draft: { ...snapshot, mode },
+        throw new Error("Expected scope refusal");
+      expect(JSON.parse(result.result).error).toBeTypeOf("string");
+      expect(result.result).not.toContain("holders");
+    }
+  );
+
+  test.each([
+    "get_approval_overview",
+    "get_project_overview",
+    "get_approval_reviewers",
+  ])(
+    "keeps %s available after the form closes or the current page changes",
+    async (name) => {
+      const execute = createToolExecutor({} as AppRouterInstance, {
+        ...options,
+        canUseCurrentPage: () => false,
+        canUseCurrentChat: () => true,
       });
-      expect(approvalDraftApi.prepare).not.toHaveBeenCalled();
+      expect(
+        await execute(name, { role: snapshot.roles[0] }, "closed-form")
+      ).toMatchObject({ result: name.slice(4) });
+      expect(approvalDraftApi.snapshot).not.toHaveBeenCalled();
+    }
+  );
+
+  test("rejects lookup reads when the originating chat is no longer current", async () => {
+    const read = vi.fn(async () => "must-not-read");
+    vi.mocked(createApprovalReviewersTool).mockReturnValueOnce(read);
+    const execute = createToolExecutor({} as AppRouterInstance, {
+      ...options,
+      canUseCurrentChat: () => false,
+    });
+    const result = await execute(
+      "get_approval_reviewers",
+      { role: snapshot.roles[0] },
+      "background-chat"
+    );
+    if (result.kind !== "tool_result")
+      throw new Error("Expected scope refusal");
+    expect(JSON.parse(result.result).error).toBeTypeOf("string");
+    expect(read).not.toHaveBeenCalled();
+    expect(projectApi.getProject).not.toHaveBeenCalled();
+  });
+
+  test.each(["workspaceName", "userName"] as const)(
+    "requires an explicit signed-in %s for reviewer reads",
+    async (field) => {
+      const read = vi.fn(async () => "must-not-read");
+      vi.mocked(createApprovalReviewersTool).mockReturnValueOnce(read);
+      const execute = createToolExecutor({} as AppRouterInstance, {
+        ...options,
+        [field]: undefined,
+      });
+      const result = await execute(
+        "get_approval_reviewers",
+        { role: snapshot.roles[0] },
+        "missing-identity"
+      );
+      if (result.kind !== "tool_result")
+        throw new Error("Expected scope refusal");
+      expect(JSON.parse(result.result).error).toBeTypeOf("string");
+      expect(read).not.toHaveBeenCalled();
     }
   );
 
@@ -1360,6 +1465,7 @@ describe("form-bound reviewer previews", () => {
     "navigate",
     "dom_action",
     "get_page_state",
+    "get_approval_rule_draft",
     "prepare_approval_rule_draft",
   ])("keeps %s blocked with an actual Project mention", async (name) => {
     const execute = createToolExecutor({} as AppRouterInstance, options);
@@ -1373,28 +1479,29 @@ describe("form-bound reviewer previews", () => {
     "get_approval_overview",
     "get_project_overview",
     "get_approval_reviewers",
-    "get_approval_rule_draft",
-  ])("rejects a stale form before any metadata read for %s", async (name) => {
-    approvalDraftApi.snapshot.mockResolvedValue({
-      ...snapshot,
-      revision: "changed",
-    });
-    const read = vi.fn(async () => "must-not-read");
-    vi.mocked(createApprovalReviewersTool).mockReturnValueOnce(read);
-    vi.mocked(createApprovalOverviewTool).mockReturnValueOnce(read);
-    vi.mocked(createProjectOverviewTool).mockReturnValueOnce(read);
-    const execute = createToolExecutor({} as AppRouterInstance, options);
-    const result = await execute(
-      name,
-      { role: snapshot.roles[0] },
-      "stale-preview"
-    );
-    expect(result).toMatchObject({
-      result: expect.stringContaining("form changed"),
-    });
-    expect(read).not.toHaveBeenCalled();
-    expect(projectApi.getProject).not.toHaveBeenCalled();
-  });
+  ])(
+    "rejects an invalid capture before any metadata read for %s",
+    async (name) => {
+      const read = vi.fn(async () => "must-not-read");
+      vi.mocked(createApprovalReviewersTool).mockReturnValueOnce(read);
+      vi.mocked(createApprovalOverviewTool).mockReturnValueOnce(read);
+      vi.mocked(createProjectOverviewTool).mockReturnValueOnce(read);
+      const execute = createToolExecutor({} as AppRouterInstance, {
+        ...options,
+        approvalReviewerFlow: null,
+      });
+      const result = await execute(
+        name,
+        { role: snapshot.roles[0] },
+        "invalid-capture"
+      );
+      expect(result).toMatchObject({
+        result: expect.stringContaining("captured approval flow"),
+      });
+      expect(read).not.toHaveBeenCalled();
+      expect(projectApi.getProject).not.toHaveBeenCalled();
+    }
+  );
 
   test.each(["permission", "identity", "scope"])(
     "rejects changed %s before membership reads",
@@ -1430,7 +1537,7 @@ describe("form-bound reviewer previews", () => {
     }
   );
 
-  test("rejects reviewer roles outside the exact current form", async () => {
+  test("rejects reviewer roles outside the captured flow", async () => {
     const read = vi.fn(async () => "must-not-read");
     vi.mocked(createApprovalReviewersTool).mockReturnValueOnce(read);
     const execute = createToolExecutor({} as AppRouterInstance, options);
@@ -1440,7 +1547,7 @@ describe("form-bound reviewer previews", () => {
       "unrelated-role"
     );
     expect(result).toMatchObject({
-      result: expect.stringContaining("current approval rule"),
+      result: expect.stringContaining("captured approval flow"),
     });
     expect(read).not.toHaveBeenCalled();
   });
@@ -1449,13 +1556,9 @@ describe("form-bound reviewer previews", () => {
     "get_approval_overview",
     "get_project_overview",
     "get_approval_reviewers",
-  ])("discards %s if the form changes during the read", async (name) => {
+  ])("does not inspect the form before or after %s", async (name) => {
     const read = vi.fn(async () => {
-      approvalDraftApi.snapshot.mockResolvedValue({
-        ...snapshot,
-        revision: "changed",
-      });
-      return "must-not-expose";
+      return "captured-result";
     });
     vi.mocked(createApprovalReviewersTool).mockReturnValueOnce(read);
     vi.mocked(createApprovalOverviewTool).mockReturnValueOnce(read);
@@ -1464,14 +1567,11 @@ describe("form-bound reviewer previews", () => {
     const result = await execute(
       name,
       { role: snapshot.roles[0] },
-      "changed-during-read"
+      "no-form-read"
     );
     expect(read).toHaveBeenCalledOnce();
-    expect(result).toMatchObject({
-      result: expect.stringContaining("form changed"),
-    });
-    if (result.kind !== "tool_result") throw new Error("Expected form refusal");
-    expect(result.result).not.toContain("must-not-expose");
+    expect(result).toEqual({ kind: "tool_result", result: "captured-result" });
+    expect(approvalDraftApi.snapshot).not.toHaveBeenCalled();
   });
 
   test.each(["permission", "identity", "scope"])(
@@ -1509,71 +1609,130 @@ describe("form-bound reviewer previews", () => {
     }
   );
 
-  test("does not borrow a Project from context or a narrower resource reference", () => {
-    for (const override of [
-      {
+  test.each([undefined, snapshot])(
+    "retains the bound Project with capture %j",
+    (approvalReviewerFlow) => {
+      createToolExecutor({} as AppRouterInstance, {
+        ...options,
         context: "projects/referenced",
         referencedProject: undefined,
         approvalProjectReference: undefined,
-      },
-      {
-        referencedDatabase: "instances/prod/databases/orders",
-        approvalProjectReference: undefined,
-      },
-    ]) {
-      createToolExecutor({} as AppRouterInstance, { ...options, ...override });
+        approvalReviewerFlow,
+      });
       expect(createApprovalReviewersTool).toHaveBeenLastCalledWith(
-        expect.objectContaining({ projectName: undefined })
+        expect.objectContaining({ projectName: "projects/referenced" })
+      );
+      expect(createApprovalOverviewTool).toHaveBeenLastCalledWith(
+        expect.objectContaining({ projectName: "projects/referenced" })
       );
       expect(createProjectOverviewTool).toHaveBeenLastCalledWith({
-        projectName: undefined,
+        projectName: "projects/referenced",
       });
     }
-  });
+  );
 
-  test("revalidates the form after Project admission and before membership reads", async () => {
+  test.each([undefined, snapshot])(
+    "does not promote a narrower reference to a selected Project with capture %j",
+    (approvalReviewerFlow) => {
+      for (const reference of [
+        { referencedDatabase: "instances/prod/databases/orders" },
+        { referencedIssue: "projects/referenced/issues/1" },
+        { referencedPlan: "projects/referenced/plans/1" },
+      ]) {
+        createToolExecutor({} as AppRouterInstance, {
+          ...options,
+          ...reference,
+          approvalProjectReference: undefined,
+          approvalReviewerFlow,
+        });
+        expect(createApprovalReviewersTool).toHaveBeenLastCalledWith(
+          expect.objectContaining({ projectName: undefined })
+        );
+        expect(createApprovalOverviewTool).toHaveBeenLastCalledWith(
+          expect.objectContaining({ projectName: undefined })
+        );
+      }
+    }
+  );
+
+  test("retains Project read admission for a captured flow", async () => {
+    projectApi.getProject.mockRejectedValueOnce(
+      new ConnectError("Permission denied", Code.PermissionDenied)
+    );
     const read = vi.fn(async () => "must-not-read");
     vi.mocked(createApprovalReviewersTool).mockReturnValueOnce(read);
-    projectApi.getProject.mockImplementationOnce(async () => {
-      approvalDraftApi.snapshot.mockResolvedValue({
-        ...snapshot,
-        revision: "changed",
-      });
-      return { name: "projects/referenced", state: State.ACTIVE };
-    });
     const execute = createToolExecutor({} as AppRouterInstance, options);
     expect(
       await execute(
         "get_approval_reviewers",
         { role: snapshot.roles[0] },
-        "changed-during-admission"
+        "project-denied"
       )
-    ).toMatchObject({ result: expect.stringContaining("form changed") });
+    ).toMatchObject({ result: expect.stringContaining("do not have access") });
+    expect(read).not.toHaveBeenCalled();
+    expect(approvalDraftApi.snapshot).not.toHaveBeenCalled();
+  });
+
+  test("revalidates permissions after Project admission and before membership reads", async () => {
+    const read = vi.fn(async () => "must-not-read");
+    vi.mocked(createApprovalReviewersTool).mockReturnValueOnce(read);
+    projectApi.getProject.mockImplementationOnce(async () => {
+      useAppStore.setState({ hasWorkspacePermission: () => false });
+      return { name: "projects/referenced", state: State.ACTIVE };
+    });
+    const execute = createToolExecutor({} as AppRouterInstance, options);
+    const result = await execute(
+      "get_approval_reviewers",
+      { role: snapshot.roles[0] },
+      "revoked-during-admission"
+    );
+    if (result.kind !== "tool_result")
+      throw new Error("Expected scope refusal");
+    expect(JSON.parse(result.result).error).toBeTypeOf("string");
     expect(read).not.toHaveBeenCalled();
   });
 
-  test("does not follow a mutated reference to a different form revision", async () => {
-    const expected = { ...editorRef };
-    const read = vi.fn(async () => {
-      expected.revision = "changed";
-      approvalDraftApi.snapshot.mockResolvedValue({
-        ...snapshot,
-        revision: expected.revision,
-      });
-      return "must-not-expose";
-    });
+  test("does not follow mutations to the captured role array", async () => {
+    const captured = structuredClone(snapshot);
+    const read = vi.fn(async () => "captured-result");
     vi.mocked(createApprovalReviewersTool).mockReturnValueOnce(read);
     const execute = createToolExecutor({} as AppRouterInstance, {
       ...options,
-      approvalReviewerEditor: expected,
+      approvalReviewerFlow: captured,
     });
+    captured.roles.splice(0, captured.roles.length, "roles/workspaceAdmin");
     expect(
       await execute(
         "get_approval_reviewers",
         { role: snapshot.roles[0] },
-        "mutated-reference"
+        "original-capture"
       )
-    ).toMatchObject({ result: expect.stringContaining("form changed") });
+    ).toEqual({ kind: "tool_result", result: "captured-result" });
+    expect(
+      await execute(
+        "get_approval_reviewers",
+        { role: captured.roles[0] },
+        "mutated-capture"
+      )
+    ).toMatchObject({
+      result: expect.stringContaining("captured approval flow"),
+    });
+    expect(read).toHaveBeenCalledOnce();
+  });
+
+  test("retains the approved role if call arguments change during Project admission", async () => {
+    const args = { role: snapshot.roles[0] };
+    const read = vi.fn(async () => "captured-result");
+    vi.mocked(createApprovalReviewersTool).mockReturnValueOnce(read);
+    projectApi.getProject.mockImplementationOnce(async () => {
+      args.role = "roles/workspaceAdmin";
+      return { name: "projects/referenced", state: State.ACTIVE };
+    });
+    const execute = createToolExecutor({} as AppRouterInstance, options);
+    expect(
+      await execute("get_approval_reviewers", args, "mutated-arguments")
+    ).toEqual({ kind: "tool_result", result: "captured-result" });
+    expect(read).toHaveBeenCalledExactlyOnceWith({ role: snapshot.roles[0] });
   });
 
   test("preserves partial and unavailable membership evidence", async () => {

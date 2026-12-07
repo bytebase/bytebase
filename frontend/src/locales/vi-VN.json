@@ -1167,8 +1167,7 @@
     "reviewers": {
       "ask-agent": "Ai có thể đánh giá?",
       "help-prompt": "Cho tôi biết ai có thể đánh giá trong các quy trình phê duyệt này. Hãy hướng dẫn tôi từng bước.",
-      "help-unavailable": "Không thể bắt đầu tra cứu người đánh giá. Vui lòng thử lại.",
-      "preview-unavailable": "Bản xem trước người đánh giá này không còn khả dụng. Hãy kiểm tra quyền truy cập và chọn lại {{action}} trong biểu mẫu hiện tại."
+      "help-unavailable": "Không thể bắt đầu tra cứu người đánh giá. Vui lòng thử lại."
     },
     "risk": {
       "description": "Đánh giá rủi ro tự động đánh giá các thay đổi cơ sở dữ liệu và phân loại mức độ rủi ro dựa trên loại thao tác được thực hiện.",

@@ -83,7 +83,7 @@ const parsedTrue = () => create(ExprSchema, { exprKind: { case: "constExpr", val
 beforeEach(() => {
   Object.assign(identity, scope);
   Object.assign(availability, { missingPermission: "", aiEnabled: true, aiConfigured: true, hasFeature: true, agentEmail: "member@example.com" });
-  reviewer.start.mockReset().mockImplementation((_context, _prompt, preview) => preview.isCurrent());
+  reviewer.start.mockReset().mockReturnValue(true);
   help.canStart.mockReset().mockReturnValue(true);
   help.start.mockReset().mockImplementation((options) => options.isCurrent() && options.bindChat(options.editor.chatId ?? "help-chat"));
   cel.build.mockReset().mockResolvedValue(parsedTrue());
@@ -550,7 +550,7 @@ test("starts Who can review with the same guided request as the approval page", 
   render(<RuleEditSheet {...baseProps()} initialAgentDraft={{ draft: draft(), origin }} />);
   fireEvent.click(screen.getByRole("button", { name: "Who can review?" }));
   expect(reviewer.start.mock.calls[0][1]).toBe("Show me who can review in these approval flows. Guide me one step at a time.");
-  expect(reviewer.start.mock.calls[0][2].editor.roles).toEqual(draft().roles);
+  expect(reviewer.start.mock.calls[0][2]).toEqual({ source: Source.REQUEST_ACCESS, title: "Agent review", roles: ["roles/workspaceAdmin"] });
 });
 
 test.each([true, false])("previews a saved rule with allowAdmin=%s without settings-write permission", async (allowAdmin) => {
@@ -563,8 +563,7 @@ test.each([true, false])("previews a saved rule with allowAdmin=%s without setti
   expect(preview).toBeEnabled();
   fireEvent.click(preview);
   expect(reviewer.start).toHaveBeenCalledOnce();
-  expect(reviewer.start.mock.calls[0][2].editor).toEqual(before);
-  expect(reviewer.start.mock.calls[0][2].isCurrent()).toBe(true);
+  expect(reviewer.start.mock.calls[0][2]).toEqual({ source: Source.REQUEST_ACCESS, title: "Saved rule", roles: ["roles/projectOwner"] });
   expect(screen.queryByRole("alert")).toBeNull();
   expect(await getApprovalRuleEditorSnapshot(scope)).toEqual(before);
   if (!allowAdmin) {
@@ -611,14 +610,11 @@ test("starts a detached preview without rebinding the drafting chat or changing 
   render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
   const before = (await getApprovalRuleEditorSnapshot(scope))!;
   fireEvent.click(screen.getByRole("button", { name: "Who can review?" }));
-  const [context, prompt, preview] = reviewer.start.mock.calls[0];
+  const [context, prompt, captured] = reviewer.start.mock.calls[0];
   expect(context).toEqual(scope);
   expect(prompt).toBe("Show me who can review in these approval flows. Guide me one step at a time.");
-  expect(preview.editor).toEqual(before);
-  expect(preview.isCurrent()).toBe(true);
-  expect(preview).not.toHaveProperty("bindChat");
-  preview.editor.roles.push("roles/projectDeveloper");
-  preview.editor.condition.args.length = 0;
+  expect(captured).toEqual({ source: Source.REQUEST_ACCESS, title: "Agent review", roles: ["roles/workspaceAdmin"] });
+  captured.roles.push("roles/projectDeveloper");
   expect(await getApprovalRuleEditorSnapshot(scope)).toEqual(before);
   expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue(before.title);
   expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(before.description);
@@ -640,42 +636,47 @@ test("shows reviewer startup refusal without changing or saving the form", async
   expect(props.onOpenChange).not.toHaveBeenCalled();
 });
 
-test.each(["title", "description", "condition", "roles", "noApprovalRequired"])("invalidates reviewer preview after a %s edit", (field) => {
+test("keeps the captured reviewer flow after editing the form", () => {
   render(<RuleEditSheet {...baseProps()} initialAgentDraft={{ draft: draft(), origin }} />);
   fireEvent.click(screen.getByRole("button", { name: "Who can review?" }));
-  const preview = reviewer.start.mock.calls[0][2];
-  if (field === "title" || field === "description") fireEvent.change(screen.getByRole("textbox", { name: field === "title" ? /Title/ : "Description" }), { target: { value: "Changed local rule" } });
-  else if (field === "roles") changeRoles();
-  else fireEvent.click(field === "noApprovalRequired" ? screen.getByRole("switch") : screen.getByRole("button", { name: "Change condition" }));
-  expect(preview.isCurrent()).toBe(false);
+  const captured = reviewer.start.mock.calls[0][2];
+  fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), { target: { value: "Changed local rule" } });
+  changeRoles();
+  expect(captured).toEqual({ source: Source.REQUEST_ACCESS, title: "Agent review", roles: ["roles/workspaceAdmin"] });
 });
 
-test.each(["closed", "reopened", "source", "mode", "user", "workspace", "feature", "permission", "AI"])("invalidates reviewer preview when %s changes", (change) => {
+test("keeps the captured reviewer flow after closing and reopening the form", () => {
   const props = baseProps();
   const view = render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
   fireEvent.click(screen.getByRole("button", { name: "Who can review?" }));
-  const preview = reviewer.start.mock.calls[0][2];
-  if (change === "closed" || change === "reopened") view.rerender(<RuleEditSheet {...props} open={false} />);
-  if (change === "reopened") view.rerender(<RuleEditSheet {...props} />);
-  if (change === "source") view.rerender(<RuleEditSheet {...props} source={Source.CHANGE_DATABASE} />);
-  if (change === "mode") view.rerender(<RuleEditSheet {...props} mode="edit" />);
-  if (change === "user") identity.userName = "users/other@example.com";
-  if (change === "workspace") identity.workspaceName = "workspaces/other";
-  if (change === "feature") view.rerender(<RuleEditSheet {...props} hasFeature={false} />);
-  if (change === "permission") availability.missingPermission = "bb.users.get";
-  if (change === "AI") availability.aiEnabled = false;
-  expect(preview.isCurrent()).toBe(false);
+  const captured = reviewer.start.mock.calls[0][2];
+  view.rerender(<RuleEditSheet {...props} open={false} />);
+  view.rerender(<RuleEditSheet {...props} source={Source.CHANGE_DATABASE} />);
+  expect(captured).toEqual({ source: Source.REQUEST_ACCESS, title: "Agent review", roles: ["roles/workspaceAdmin"] });
 });
 
-test("disables reviewer preview and invalidates its callback while saving", async () => {
+test.each(["permission", "server AI", "AI setting", "owner"])("rechecks %s before capturing a reviewer flow", (reason) => {
+  const props = baseProps();
+  render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
+  const preview = screen.getByRole("button", { name: "Who can review?" });
+  if (reason === "permission") availability.missingPermission = "bb.users.get";
+  if (reason === "server AI") availability.aiEnabled = false;
+  if (reason === "AI setting") availability.aiConfigured = false;
+  if (reason === "owner") identity.userName = "users/other@example.com";
+  fireEvent.click(preview);
+  expect(reviewer.start).not.toHaveBeenCalled();
+  expect(props.onSave).not.toHaveBeenCalled();
+});
+
+test("disables a new reviewer lookup while saving without changing its captured flow", async () => {
   let finish!: (value: ReturnType<typeof parsedTrue>) => void;
   cel.build.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   render(<RuleEditSheet {...baseProps()} initialAgentDraft={{ draft: draft(), origin }} />);
   fireEvent.click(screen.getByRole("button", { name: "Who can review?" }));
-  const preview = reviewer.start.mock.calls[0][2];
+  const captured = reviewer.start.mock.calls[0][2];
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   expect(screen.getByRole("button", { name: "Who can review?" })).toBeDisabled();
-  expect(preview.isCurrent()).toBe(false);
+  expect(captured).toEqual({ source: Source.REQUEST_ACCESS, title: "Agent review", roles: ["roles/workspaceAdmin"] });
   await act(async () => finish(parsedTrue()));
 });
 

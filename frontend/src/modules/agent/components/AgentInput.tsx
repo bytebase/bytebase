@@ -39,7 +39,6 @@ import {
 } from "../logic/aiConfiguration";
 import { priorUncertainApiAttemptIds } from "../logic/apiAttempt";
 import { getAgentApiRecoveryGuidance } from "../logic/apiResponseGuidance";
-import { getApprovalReviewerEditorSnapshot } from "../logic/approvalReviewerEditor";
 import { parseCallApiResult } from "../logic/callApiResult";
 import { captureAgentPageSnapshot } from "../logic/capturePage";
 import {
@@ -888,6 +887,9 @@ export function AgentInput({
   );
 
   const [askDraft, setAskDraft] = useState<AgentDraft>({ text: "" });
+  const [projectReferenceError, setProjectReferenceError] = useState<{
+    chatId: string;
+  } | null>(null);
   const [continuationFailure, setContinuationFailure] = useState<{
     chatId: string;
     runId: string | null;
@@ -949,6 +951,7 @@ export function AgentInput({
   const messageActionInFlightRef = useRef<symbol | null>(null);
   const storageRecoveryInFlightRef = useRef<symbol | null>(null);
   useEffect(() => {
+    setProjectReferenceError(null);
     return () => {
       messageActionInFlightRef.current = null;
       storageRecoveryInFlightRef.current = null;
@@ -1148,6 +1151,10 @@ export function AgentInput({
       ? askDraft
       : currentDraft;
   const input = composerDraft?.text ?? "";
+  const composerDraftRef = useRef(composerDraft);
+  useLayoutEffect(() => {
+    composerDraftRef.current = composerDraft;
+  }, [composerDraft]);
   const needsChoiceInput = isCustomChoice && !input.trim();
   useLayoutEffect(() => {
     if (selectedChoice?.kind === "custom-input") {
@@ -1201,6 +1208,7 @@ export function AgentInput({
   );
   const setInput = useCallback(
     (value: string) => {
+      setProjectReferenceError(null);
       updateComposerDraft((draft) => {
         const mentions = updateDraftResourceMentions(
           draft.text,
@@ -1330,6 +1338,7 @@ export function AgentInput({
       const label = resource.label;
       const insertion = insertResourceMention(draft.text, range, label);
       if (!insertion) return;
+      setProjectReferenceError(null);
       selectedMentionCaretRef.current = insertion.caret;
       const nextDraft: AgentDraft = {
         text: insertion.text,
@@ -1487,6 +1496,7 @@ export function AgentInput({
 
   // Pending-ask answers are separate from the saved question draft.
   useEffect(() => {
+    setProjectReferenceError(null);
     setChoiceSelection(null);
     choiceValueRef.current = null;
     setResourcePickerOpen(false);
@@ -1655,8 +1665,7 @@ export function AgentInput({
         : undefined;
       const approvalReviewerLookup =
         store.getChat(chatId)?.approvalReviewerLookup;
-      const approvalReviewerEditor =
-        store.getChat(chatId)?.approvalReviewerEditor;
+      const approvalReviewerFlow = store.getChat(chatId)?.approvalReviewerFlow;
       page = bindings?.page ?? page;
       runMode = approvalReviewerLookup
         ? "read-only"
@@ -1801,9 +1810,6 @@ export function AgentInput({
         ...page,
         context: runContext,
         referencedProject,
-        ...(approvalReviewerEditor !== undefined
-          ? { approvalProjectReference: projectReference?.name }
-          : {}),
         referencedDatabase,
         referencedIssue,
         referencedPlan,
@@ -1811,9 +1817,7 @@ export function AgentInput({
         maskingPage,
         runMode,
         ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
-        ...(approvalReviewerEditor !== undefined
-          ? { approvalReviewerEditor }
-          : {}),
+        ...(approvalReviewerFlow !== undefined ? { approvalReviewerFlow } : {}),
         ...(capability ? { capability } : {}),
       });
       const messages = store.getMessages(chatId);
@@ -1840,9 +1844,7 @@ export function AgentInput({
         instanceName,
         maskingPage,
         ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
-        ...(approvalReviewerEditor !== undefined
-          ? { approvalReviewerEditor }
-          : {}),
+        ...(approvalReviewerFlow !== undefined ? { approvalReviewerFlow } : {}),
         ...(capability ? { capability } : {}),
       };
       const resolveRequestContext = () => ({
@@ -1954,9 +1956,7 @@ export function AgentInput({
         maskingPage,
         runMode,
         ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
-        ...(approvalReviewerEditor !== undefined
-          ? { approvalReviewerEditor }
-          : {}),
+        ...(approvalReviewerFlow !== undefined ? { approvalReviewerFlow } : {}),
         ...(capability ? { capability } : {}),
         onSkillLoaded: (load) => {
           if (!capability && load.name === "data-masking" && load.section) {
@@ -2132,42 +2132,7 @@ export function AgentInput({
         }
       }
 
-      const verifyApprovalReviewerPreview = async () => {
-        if (approvalReviewerEditor === undefined) return true;
-        try {
-          await getApprovalReviewerEditorSnapshot(
-            {
-              workspaceName: workspace?.name ?? "",
-              userName: useAppStore.getState().currentUser?.name ?? "",
-            },
-            approvalReviewerEditor,
-            () => ownsInvocation() && canUseCurrentPage()
-          );
-          return true;
-        } catch {
-          if (ownsInvocation()) {
-            useAgentStore.getState().addMessage({
-              chatId,
-              role: "assistant",
-              content: t("custom-approval.reviewers.preview-unavailable", {
-                action: t("custom-approval.reviewers.ask-agent"),
-              }),
-              metadata: answerMetadata,
-            });
-            useAgentStore.getState().finishChatRun(chatId);
-          }
-          return false;
-        }
-      };
-
       try {
-        if (approvalReviewerEditor !== undefined) {
-          if (!(await admitExecution())) {
-            reportPersistenceFailure();
-            return;
-          }
-          if (!(await verifyApprovalReviewerPreview())) return;
-        }
         const history = buildChatHistory(chatId, systemPrompt);
         if (maskingResumeArgs && !resumeCheckpoint) {
           if (!(await admitExecution())) {
@@ -2230,7 +2195,6 @@ export function AgentInput({
         let prefetchedProjectOverview: string | undefined;
         if (
           !skipReferencePreflight &&
-          approvalReviewerEditor === undefined &&
           projectReference &&
           !databaseReference &&
           !issueReference &&
@@ -2763,11 +2727,6 @@ export function AgentInput({
         ) {
           return;
         }
-        if (
-          (outcome.kind === "completed" || outcome.kind === "awaiting_user") &&
-          !(await verifyApprovalReviewerPreview())
-        )
-          return;
         if (
           outcome.kind === "completed" &&
           resumeCheckpoint?.phase === "finalizing" &&
@@ -3766,14 +3725,14 @@ export function AgentInput({
       references: AgentResourceReference[],
       allowProjectId: boolean,
       isCurrentInput: () => boolean,
-      sqlProject?: string,
-      inputProject?: string
+      sqlProject?: string
     ): Promise<AgentResourceReference[] | undefined> => {
       if (
         references.length ||
         !getProjectReferenceInputName(text, allowProjectId)
       )
         return references;
+      setProjectReferenceError(null);
       const owner = useAgentStore.getState();
       const inputValue = textareaRef.current?.value;
       const current = () => {
@@ -3792,7 +3751,6 @@ export function AgentInput({
         const requiredProjects = [
           capability?.resource.project,
           sqlProject,
-          inputProject,
         ].filter((project): project is string => project !== undefined);
         if (
           (rawCapability !== undefined && !capability) ||
@@ -3814,16 +3772,12 @@ export function AgentInput({
         return [reference];
       } catch {
         if (current()) {
-          useAgentStore.getState().addMessage({
-            chatId,
-            role: "assistant",
-            content: t("agent.project-reference-unavailable"),
-          });
+          setProjectReferenceError({ chatId });
         }
         return undefined;
       }
     },
-    [t]
+    []
   );
 
   const send = useCallback(async () => {
@@ -4002,18 +3956,22 @@ export function AgentInput({
           ) {
             return;
           }
-          const references = await resolveInputReferences(
-            sourceChatId,
-            answer,
-            normalizeAgentResourceReferences(
-              mentions.map(({ resource }) => resource)
-            ),
-            pendingAsk.inputResourceKind === "project",
-            () =>
-              useAgentStore.getState().getPendingAsk(sourceChatId)
-                ?.toolCallId === pendingAsk.toolCallId,
-            currentPage.sqlEditor?.project
+          const mentionedReferences = normalizeAgentResourceReferences(
+            mentions.map(({ resource }) => resource)
           );
+          const references =
+            pendingAsk.inputResourceKind === "project"
+              ? await resolveInputReferences(
+                  sourceChatId,
+                  answer,
+                  mentionedReferences,
+                  true,
+                  () =>
+                    useAgentStore.getState().getPendingAsk(sourceChatId)
+                      ?.toolCallId === pendingAsk.toolCallId,
+                  currentPage.sqlEditor?.project
+                )
+              : mentionedReferences;
           if (!references) return;
           answered = currentStore.answerPendingAsk(
             sourceChatId,
@@ -4031,6 +3989,7 @@ export function AgentInput({
           return;
         }
         if (!answered) return;
+        setProjectReferenceError(null);
         setAskDraft({ text: "" });
         await startChatRun(
           sourceChatId,
@@ -4526,6 +4485,7 @@ export function AgentInput({
     void withChatRunSegment(chat.id, async () => {
       const store = useAgentStore.getState();
       if (!store.cancelPendingAsk(chat.id)) return;
+      setProjectReferenceError(null);
       setContinuationFailure(null);
       setAskDraft({ text: "" });
       if (supportsAgentRunRecovery() && !(await store.flushRunPersistence())) {
@@ -4898,41 +4858,33 @@ export function AgentInput({
 
     const currentPage = getCurrentPageSnapshot();
     const chatId = chat.id;
+    const isCurrentChoice = () => {
+      const current = useAgentStore.getState();
+      return (
+        isCurrentChatScope(store, chatId) &&
+        current.currentChatId === chatId &&
+        !current.getChat(chatId)?.archived &&
+        current.getChat(chatId)?.status === "awaiting_user" &&
+        current.getPendingAsk(chatId) === pendingAsk &&
+        !current.isChatRunning(chatId) &&
+        choiceValueRef.current === selectedChoice.value &&
+        (!isCustomChoice ||
+          (composerDraftRef.current === composerDraft &&
+            textareaRef.current?.value === input))
+      );
+    };
 
     if (await blockWhenAIIsNotConfigured(chatId)) return;
     const currentStore = useAgentStore.getState();
-    if (
-      !isCurrentChatScope(store, chatId) ||
-      currentStore.currentChatId !== chatId ||
-      currentStore.getChat(chatId)?.archived ||
-      currentStore.getChat(chatId)?.status !== "awaiting_user" ||
-      currentStore.getPendingAsk(chatId) !== pendingAsk
-    ) {
-      return;
-    }
+    if (!isCurrentChoice()) return;
     await withChatRunSegment(chatId, async (lease) => {
-      if (!canContinueChatRun(chatId)) return;
+      if (!isCurrentChoice() || !canContinueChatRun(chatId)) return;
       currentStore.clearError(chatId);
       const references = isCustomChoice
-        ? await resolveInputReferences(
-            chatId,
-            input.trim(),
-            normalizeAgentResourceReferences(
-              draftMentions.map(({ resource }) => resource)
-            ),
-            false,
-            () =>
-              useAgentStore.getState().getPendingAsk(chatId)?.toolCallId ===
-                pendingAsk.toolCallId &&
-              choiceValueRef.current === selectedChoice.value,
-            currentStore
-              .getMessages(chatId)
-              .findLast((message) => message.role === "user")?.metadata
-              ?.sqlEditor?.project,
-            askProject
+        ? normalizeAgentResourceReferences(
+            draftMentions.map(({ resource }) => resource)
           )
         : [];
-      if (!references) return;
       const answered = currentStore.answerPendingAsk(
         chatId,
         {
@@ -4951,6 +4903,7 @@ export function AgentInput({
         }
       );
       if (!answered) return;
+      setProjectReferenceError(null);
       setChoiceSelection(null);
       await startChatRun(
         chatId,
@@ -4964,15 +4917,14 @@ export function AgentInput({
     });
   }, [
     blockWhenAIIsNotConfigured,
-    askProject,
     canContinueChatRun,
     choiceSelection,
+    composerDraft,
     draftMentions,
     hasAdditionalMention,
     input,
     isCustomChoice,
     needsChoiceInput,
-    resolveInputReferences,
     selectedChoice,
     startChatRun,
   ]);
@@ -5191,6 +5143,11 @@ export function AgentInput({
             {t("agent.token-budget.recovery-unavailable")}
             <AgentErrorDetails error={currentChat?.lastError} />
           </div>
+        </Alert>
+      )}
+      {projectReferenceError?.chatId === currentChatId && (
+        <Alert appearance="caption" variant="error" role="alert">
+          {t("agent.project-reference-unavailable")}
         </Alert>
       )}
       {feedback === "continuation-unavailable" && currentChat && (

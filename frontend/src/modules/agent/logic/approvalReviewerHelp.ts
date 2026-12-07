@@ -5,8 +5,9 @@ import type { Permission } from "@/types";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { useAgentStore } from "../store/agent";
 import { getAgentAIConfigurationEnabled } from "./aiConfiguration";
-import type { ApprovalRuleDraftEditorSnapshot } from "./approvalRuleDraftTarget";
+import { normalizeApprovalReviewerFlow } from "./approvalPageContext";
 import type { ApprovalRuleHelpContext } from "./approvalRuleHelp";
+import type { ApprovalReviewerFlow } from "./types";
 
 export const APPROVAL_REVIEWER_PERMISSIONS: Permission[] = [
   "bb.settings.get",
@@ -47,48 +48,22 @@ export function canStartApprovalReviewerHelp(context: ApprovalRuleHelpContext) {
 export function startApprovalReviewerHelp(
   context: ApprovalRuleHelpContext,
   prompt: string,
-  preview?: {
-    editor: ApprovalRuleDraftEditorSnapshot;
-    isCurrent: () => boolean;
-  }
+  capturedFlow?: ApprovalReviewerFlow
 ): boolean {
   if (!prompt.trim() || prompt.length > 20_000 || prompt.includes("\0"))
     return false;
-  const editor = preview?.editor;
-  if (
-    editor &&
-    (typeof editor.sessionId !== "string" ||
-      !editor.sessionId.trim() ||
-      editor.sessionId.length > 200 ||
-      typeof editor.revision !== "string" ||
-      !editor.revision.trim() ||
-      editor.revision.length > 20_000 ||
-      editor.noApprovalRequired ||
-      !Array.isArray(editor.roles) ||
-      !editor.roles.length ||
-      editor.roles.some(
-        (role) =>
-          typeof role !== "string" ||
-          role.length > 200 ||
-          !/^roles\/[A-Za-z0-9_.-]+$/.test(role)
-      ))
-  )
-    return false;
-  const reference = editor && {
-    sessionId: editor.sessionId,
-    revision: editor.revision,
-  };
+  const flow =
+    capturedFlow === undefined
+      ? undefined
+      : normalizeApprovalReviewerFlow(capturedFlow);
+  if (flow === null) return false;
   const page = {
     path: router.currentRoute.value.fullPath,
     title: document.title,
   };
   const current = () =>
     router.currentRoute.value.fullPath === page.path &&
-    canStartApprovalReviewerHelp(context) &&
-    (!preview ||
-      (preview.isCurrent() &&
-        preview.editor.sessionId === reference?.sessionId &&
-        preview.editor.revision === reference?.revision));
+    canStartApprovalReviewerHelp(context);
   try {
     if (!current()) return false;
     const initialAgent = useAgentStore.getState();
@@ -109,7 +84,7 @@ export function startApprovalReviewerHelp(
       page,
       select: false,
       approvalReviewerLookup: true,
-      ...(reference ? { approvalReviewerEditor: reference } : {}),
+      ...(flow ? { approvalReviewerFlow: flow } : {}),
     });
     if (!current()) return false;
     useAgentStore.getState().setCurrentChat(chat.id);
@@ -127,11 +102,6 @@ export function startApprovalReviewerHelp(
       !current() ||
       agent.currentChatId !== chat.id ||
       !agent.getChat(chat.id)?.approvalReviewerLookup ||
-      (reference &&
-        (agent.getChat(chat.id)?.approvalReviewerEditor?.sessionId !==
-          reference.sessionId ||
-          agent.getChat(chat.id)?.approvalReviewerEditor?.revision !==
-            reference.revision)) ||
       queued?.text !== prompt.trim() ||
       queued.runMode !== "read-only" ||
       queued.page.path !== page.path

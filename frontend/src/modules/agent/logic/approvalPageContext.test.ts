@@ -4,6 +4,7 @@ import { WorkspaceApprovalSetting_Rule_Source as Source } from "@/types/proto-es
 import {
   type ApprovalRuleEditorSnapshot,
   getApprovalRuleEditorContext,
+  normalizeApprovalReviewerFlow,
   registerApprovalRuleEditor,
 } from "./approvalPageContext";
 
@@ -37,6 +38,37 @@ afterEach(() => {
 });
 
 describe("approvalPageContext", () => {
+  test("captures only immutable flow fields without an editor binding", () => {
+    const current = fields();
+    const captured = normalizeApprovalReviewerFlow(current);
+    expect(captured).toEqual({
+      source: current.source,
+      title: current.title,
+      roles: current.roles,
+    });
+    expect(captured?.roles).not.toBe(current.roles);
+    current.roles.push("roles/workspaceDBA");
+    current.title = "Edited later";
+    expect(captured).toEqual({
+      source: Source.CHANGE_DATABASE,
+      title: "Production review",
+      roles: ["roles/projectOwner"],
+    });
+  });
+
+  test.each([
+    null,
+    {},
+    { ...fields(), source: -1 },
+    { ...fields(), title: 17 },
+    { ...fields(), title: "x".repeat(20001) },
+    { ...fields(), roles: [] },
+    { ...fields(), roles: ["invalid"] },
+    { ...fields(), roles: [17] },
+  ])("rejects invalid captured reviewer flow %j", (value) => {
+    expect(normalizeApprovalReviewerFlow(value)).toBeNull();
+  });
+
   test("exposes current local fields as unsaved evidence without sharing mutable values", async () => {
     const current = fields();
     register(() => current);

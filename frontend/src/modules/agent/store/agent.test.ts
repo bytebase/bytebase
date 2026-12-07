@@ -9,6 +9,7 @@ import {
 } from "@/types/proto-es/v1/access_grant_service_pb";
 import { ActuatorInfoSchema } from "@/types/proto-es/v1/actuator_service_pb";
 import { Engine } from "@/types/proto-es/v1/common_pb";
+import { WorkspaceApprovalSetting_Rule_Source as ApprovalSource } from "@/types/proto-es/v1/setting_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
 import { WorkspaceSchema } from "@/types/proto-es/v1/workspace_service_pb";
 import { actionReceiptKey } from "../logic/actionReceipt";
@@ -237,16 +238,21 @@ describe("approval reviewer lookup policy", () => {
     expect(s(store).getChat(chat.id)?.approvalReviewerLookup).toBe(true);
   });
 
-  test("retains the immutable form binding across a run and reload without borrowing the caller's object", () => {
+  test("retains the captured flow across a run and reload without borrowing the caller's roles", () => {
     const store = createAgentStore();
     s(store).setWorkspaceName(workspaceName);
-    const binding = { sessionId: "form-session", revision: "form-revision" };
+    const flow = {
+      source: ApprovalSource.CHANGE_DATABASE,
+      title: "Local review",
+      roles: ["roles/projectOwner"],
+    };
     const chat = s(store).createChat({
       approvalReviewerLookup: true,
-      approvalReviewerEditor: binding,
+      approvalReviewerFlow: flow,
     });
-    expect(chat.approvalReviewerEditor).toEqual(binding);
-    expect(chat.approvalReviewerEditor).not.toBe(binding);
+    expect(chat.approvalReviewerFlow).toEqual(flow);
+    expect(chat.approvalReviewerFlow?.roles).not.toBe(flow.roles);
+    flow.roles.push("roles/workspaceDBA");
     s(store).startChatRun(chat.id);
     s(store).cancel(chat.id);
     s(store).saveState();
@@ -254,19 +260,23 @@ describe("approval reviewer lookup policy", () => {
     s(reloaded).setWorkspaceName(workspaceName);
     expect(s(reloaded).getChat(chat.id)).toMatchObject({
       approvalReviewerLookup: true,
-      approvalReviewerEditor: binding,
+      approvalReviewerFlow: { ...flow, roles: ["roles/projectOwner"] },
     });
   });
 
   test.each(["omitted", "conflicting", "malformed"])(
-    "does not retarget a form preview with %s remote metadata",
+    "does not replace a captured flow with %s remote metadata",
     (kind) => {
       const store = createAgentStore();
       s(store).setWorkspaceName(workspaceName);
-      const binding = { sessionId: "form-session", revision: "form-revision" };
+      const flow = {
+        source: ApprovalSource.CHANGE_DATABASE,
+        title: "Local review",
+        roles: ["roles/projectOwner"],
+      };
       const chat = s(store).createChat({
         approvalReviewerLookup: true,
-        approvalReviewerEditor: binding,
+        approvalReviewerFlow: flow,
       });
       s(store).saveState();
       const key = getAgentStateKey(workspaceName);
@@ -274,20 +284,20 @@ describe("approval reviewer lookup policy", () => {
       const incoming = saved.chats.find(
         (item: AgentChat) => item.id === chat.id
       );
-      if (kind === "omitted") delete incoming.approvalReviewerEditor;
+      if (kind === "omitted") delete incoming.approvalReviewerFlow;
       else
-        incoming.approvalReviewerEditor =
+        incoming.approvalReviewerFlow =
           kind === "conflicting"
-            ? { sessionId: "other-form", revision: "other-revision" }
-            : { sessionId: 17 };
+            ? { ...flow, roles: ["roles/workspaceDBA"] }
+            : { roles: 17 };
       delete incoming.approvalReviewerLookup;
       incoming.title = "Remote title";
       mockStorage.setItem(key, JSON.stringify(saved));
       s(store).syncState();
       const current = s(store).getChat(chat.id)!;
       expect(current.approvalReviewerLookup).toBe(true);
-      expect(current.approvalReviewerEditor).toEqual(
-        kind === "omitted" ? binding : { sessionId: "", revision: "" }
+      expect(current.approvalReviewerFlow).toEqual(
+        kind === "omitted" ? flow : null
       );
     }
   );

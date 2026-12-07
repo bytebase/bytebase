@@ -1167,8 +1167,7 @@
     "reviewers": {
       "ask-agent": "Who can review?",
       "help-prompt": "Show me who can review in these approval flows. Guide me one step at a time.",
-      "help-unavailable": "The reviewer lookup could not be started. Try again.",
-      "preview-unavailable": "This reviewer preview is no longer available. Check your access and select {{action}} again in the current form."
+      "help-unavailable": "The reviewer lookup could not be started. Try again."
     },
     "risk": {
       "description": "Risk assessment automatically evaluates database changes and assigns risk levels based on the type of operation being performed.",

@@ -400,35 +400,28 @@ export function RuleEditSheet({
   };
 
   const handleReviewerPreview = () => {
-    const snapshot = getSnapshot();
+    const current = fieldsRef.current;
     if (
-      !snapshot ||
+      !isOwnerCurrent() ||
       !userName ||
       !workspaceName ||
-      snapshot.noApprovalRequired ||
-      !isApprovalFlowValid(snapshot.roles, false)
+      !currentProps.current.hasFeature ||
+      savingRef.current ||
+      current.noApprovalRequired ||
+      !isApprovalFlowValid(current.flow.roles, false)
     )
       return;
-    const expected = cloneDeep(snapshot);
     const context = { userName, workspaceName };
-    const isCurrent = () => {
-      const current = getSnapshot();
-      return Boolean(
-        current &&
-          current.sessionId === expected.sessionId &&
-          current.revision === expected.revision &&
-          current.mode === expected.mode &&
-          current.source === expected.source &&
-          currentProps.current.hasFeature &&
-          !savingRef.current &&
-          canStartApprovalReviewerHelp(context)
-      );
-    };
+    if (!canStartApprovalReviewerHelp(context)) return;
     setSaveError(
       startApprovalReviewerHelp(
         context,
         t("custom-approval.reviewers.help-prompt"),
-        { editor: expected, isCurrent }
+        {
+          source: currentProps.current.source,
+          title: current.title,
+          roles: [...current.flow.roles],
+        }
       )
         ? undefined
         : t("custom-approval.reviewers.help-unavailable")

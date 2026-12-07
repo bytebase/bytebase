@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, test } from "vitest";
 import { Engine } from "@/types/proto-es/v1/common_pb";
+import { WorkspaceApprovalSetting_Rule_Source as ApprovalSource } from "@/types/proto-es/v1/setting_service_pb";
 import { buildSystemPrompt } from "./prompt";
 import { getMaskingSkillGuidance, type MaskingSkillSection } from "./skills";
 
@@ -23,54 +24,57 @@ test("reviewer lookup instructions stay read-only with a Project reference", () 
   expect(prompt).not.toContain("get_approval_rule_draft");
 });
 
-test("previews the exact unsaved form rather than choosing a saved rule", () => {
+const capturedFlow = {
+  source: ApprovalSource.CHANGE_DATABASE,
+  title: "Captured local flow",
+  roles: ["roles/projectDeveloper", "roles/projectOwner"],
+};
+
+test("uses the captured flow without reading or tracking the live form", () => {
   const prompt = buildSystemPrompt({
     path: "/custom-approval",
     title: "Custom Approval",
     context: "workspaces/example",
     referencedProject: "projects/sample",
     approvalReviewerLookup: true,
-    approvalReviewerEditor: { sessionId: "editor-1", revision: "revision-1" },
-    approvalProjectReference: "projects/sample",
+    approvalReviewerFlow: capturedFlow,
   });
-  expect(prompt).toContain("current unsaved approval rule");
-  expect(prompt).toContain("get_approval_rule_draft on every turn");
+  expect(prompt).toContain("captured unsaved flow");
+  expect(prompt).toContain(
+    JSON.stringify({ ...capturedFlow, source: "CHANGE_DATABASE" })
+  );
+  expect(prompt).not.toContain("get_approval_rule_draft");
   expect(prompt).toContain("Do not ask which saved rule");
   expect(prompt).toContain("never fall back to a saved rule");
-  expect(prompt).toContain("verified Project reference from the current turn");
+  expect(prompt).toContain(
+    "Closing or editing the form does not change this snapshot"
+  );
   expect(prompt).toContain("not guaranteed eligible approvers");
   expect(prompt).not.toContain("prepare_approval_rule_draft");
   expect(prompt.match(/does not prove rollback/g) ?? []).toHaveLength(1);
 });
 
-test("form preview prompts require a current-turn Project selection instead of context or a narrower resource", () => {
-  for (const resource of [
-    { context: "projects/sample" },
-    {
-      referencedProject: "projects/sample",
-      referencedDatabase: "instances/prod/databases/orders",
-    },
-  ]) {
-    const prompt = buildSystemPrompt({
-      path: "/custom-approval",
-      title: "Custom Approval",
-      ...resource,
-      approvalReviewerLookup: true,
-      approvalReviewerEditor: { sessionId: "editor-1", revision: "revision-1" },
-    });
-    expect(prompt).toContain("Current Project binding: none.");
-  }
+test("invalid captured flow cannot turn into a saved-flow lookup", () => {
+  const prompt = buildSystemPrompt({
+    path: "/custom-approval",
+    title: "Custom Approval",
+    approvalReviewerLookup: true,
+    approvalReviewerFlow: null,
+  });
+  expect(prompt).toContain("captured flow is unavailable");
+  expect(prompt).toContain("Do not read saved rules");
+  expect(prompt).toContain("success: false");
 });
 
-test.each([undefined, { sessionId: "editor-1", revision: "revision-1" }])(
-  "both reviewer entries use interactive clarification with editor %j",
-  (approvalReviewerEditor) => {
+test.each([undefined, capturedFlow])(
+  "both reviewer entries use the same interactive clarification with flow %j",
+  (approvalReviewerFlow) => {
     const prompt = buildSystemPrompt({
       path: "/custom-approval",
       title: "Custom Approval",
       context: "workspaces/example",
       approvalReviewerLookup: true,
-      approvalReviewerEditor,
+      approvalReviewerFlow,
     });
     expect(prompt).toContain('get_skill(name="approval-configuration")');
     expect(prompt).toContain(

@@ -1167,8 +1167,7 @@
     "reviewers": {
       "ask-agent": "¿Quién puede revisar?",
       "help-prompt": "Muéstrame quién puede revisar en estos flujos de aprobación. Guíame paso a paso.",
-      "help-unavailable": "No se pudo iniciar la consulta de revisores. Inténtalo de nuevo.",
-      "preview-unavailable": "Esta vista previa de revisores ya no está disponible. Comprueba tu acceso y selecciona {{action}} de nuevo en el formulario actual."
+      "help-unavailable": "No se pudo iniciar la consulta de revisores. Inténtalo de nuevo."
     },
     "risk": {
       "description": "La evaluación de riesgos evalúa automáticamente los cambios en la base de datos y asigna niveles de riesgo según el tipo de operación que se realiza.",

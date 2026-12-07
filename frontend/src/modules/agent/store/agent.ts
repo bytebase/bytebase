@@ -31,6 +31,7 @@ import {
   agentApiExecutionEvidence,
   isAgentApiEvidenceForEnvelope,
 } from "../logic/apiExecution";
+import { normalizeApprovalReviewerFlow } from "../logic/approvalPageContext";
 import { parseCallApiResult } from "../logic/callApiResult";
 import {
   createAgentChatProtection,
@@ -217,7 +218,7 @@ export interface PersistedAgentState {
 
 interface CreateChatOptions {
   approvalReviewerLookup?: true;
-  approvalReviewerEditor?: AgentChat["approvalReviewerEditor"];
+  approvalReviewerFlow?: AgentChat["approvalReviewerFlow"];
   page?: AgentChatSnapshot;
   context?: string;
   workspaceName?: string;
@@ -314,13 +315,14 @@ const createChatRecord = (options: CreateChatOptions = {}): AgentChat => {
     requiresAIConfiguration: false,
     interrupted: false,
     runId: null,
-    ...(options.approvalReviewerLookup || options.approvalReviewerEditor
+    ...(options.approvalReviewerLookup ||
+    options.approvalReviewerFlow !== undefined
       ? { approvalReviewerLookup: true }
       : {}),
-    ...(options.approvalReviewerEditor
+    ...(options.approvalReviewerFlow !== undefined
       ? {
-          approvalReviewerEditor: normalizeApprovalReviewerEditor(
-            options.approvalReviewerEditor
+          approvalReviewerFlow: normalizeApprovalReviewerFlow(
+            options.approvalReviewerFlow
           ),
         }
       : {}),
@@ -343,25 +345,6 @@ const getChatTitleFromMessage = (content?: string) => {
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 };
-
-function normalizeApprovalReviewerEditor(
-  value: unknown
-): AgentChat["approvalReviewerEditor"] {
-  if (value === undefined) return undefined;
-  if (
-    isRecord(value) &&
-    typeof value.sessionId === "string" &&
-    value.sessionId.trim() &&
-    value.sessionId.length <= 200 &&
-    typeof value.revision === "string" &&
-    value.revision.trim() &&
-    value.revision.length <= 20_000
-  ) {
-    return { sessionId: value.sessionId, revision: value.revision };
-  }
-  // An invalid binding must not turn a form preview into a saved-rule lookup.
-  return { sessionId: "", revision: "" };
-}
 
 const hasInvalidSqlPage = (value: unknown): boolean =>
   isRecord(value) &&
@@ -1023,13 +1006,15 @@ const normalizeChat = (raw: unknown): AgentChat => {
         ? chat.runMode
         : undefined,
     ...(chat.approvalReviewerLookup !== undefined ||
+    chat.approvalReviewerFlow !== undefined ||
     chat.approvalReviewerEditor !== undefined
       ? { approvalReviewerLookup: true }
       : {}),
-    ...(chat.approvalReviewerEditor !== undefined
+    ...(chat.approvalReviewerFlow !== undefined ||
+    chat.approvalReviewerEditor !== undefined
       ? {
-          approvalReviewerEditor: normalizeApprovalReviewerEditor(
-            chat.approvalReviewerEditor
+          approvalReviewerFlow: normalizeApprovalReviewerFlow(
+            chat.approvalReviewerFlow
           ),
         }
       : {}),
@@ -2688,19 +2673,23 @@ const rebasePersistedChanges = (
     if (current?.approvalReviewerLookup || incoming?.approvalReviewerLookup) {
       chat.approvalReviewerLookup = true;
     }
-    if (current?.approvalReviewerEditor || incoming?.approvalReviewerEditor) {
+    if (
+      current?.approvalReviewerFlow !== undefined ||
+      incoming?.approvalReviewerFlow !== undefined
+    ) {
       chat.approvalReviewerLookup = true;
-      chat.approvalReviewerEditor =
-        current?.approvalReviewerEditor &&
-        incoming?.approvalReviewerEditor &&
+      chat.approvalReviewerFlow =
+        current?.approvalReviewerFlow !== undefined &&
+        incoming?.approvalReviewerFlow !== undefined &&
         !samePersistedValue(
-          current.approvalReviewerEditor,
-          incoming.approvalReviewerEditor
+          current.approvalReviewerFlow,
+          incoming.approvalReviewerFlow
         )
-          ? { sessionId: "", revision: "" }
-          : normalizeApprovalReviewerEditor(
-              current?.approvalReviewerEditor ??
-                incoming?.approvalReviewerEditor
+          ? null
+          : normalizeApprovalReviewerFlow(
+              current?.approvalReviewerFlow !== undefined
+                ? current.approvalReviewerFlow
+                : incoming?.approvalReviewerFlow
             );
     }
     if (current && incoming && previous) {

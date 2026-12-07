@@ -1,5 +1,30 @@
 import type { ConditionGroupExpr } from "@/modules/cel/types";
 import { WorkspaceApprovalSetting_Rule_Source as Source } from "@/types/proto-es/v1/setting_service_pb";
+import type { ApprovalReviewerFlow } from "./types";
+
+export function normalizeApprovalReviewerFlow(
+  value: unknown
+): ApprovalReviewerFlow | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { source, title, roles } = value as Partial<ApprovalReviewerFlow>;
+  if (
+    typeof source !== "number" ||
+    !Number.isInteger(source) ||
+    !Source[source] ||
+    typeof title !== "string" ||
+    !Array.isArray(roles) ||
+    !roles.length ||
+    roles.some(
+      (role) =>
+        typeof role !== "string" ||
+        role.length > 200 ||
+        !/^roles\/[A-Za-z0-9_.-]+$/.test(role)
+    )
+  )
+    return null;
+  const flow = { source, title, roles: [...roles] };
+  return JSON.stringify(flow).length <= 20_000 ? flow : null;
+}
 
 export interface ApprovalRuleEditorSnapshot {
   mode: "create" | "edit";

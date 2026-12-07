@@ -42,10 +42,7 @@ import { normalizeAgentResponseActions } from "../responseActions";
 import { extractAgentSqlBlocks } from "../sqlResponse";
 import { agentApiErrorResult } from "../apiResponse";
 import { createApprovalReadScope } from "../approvalReadScope";
-import {
-  type ApprovalReviewerEditorRef,
-  getApprovalReviewerEditorSnapshot,
-} from "../approvalReviewerEditor";
+import { normalizeApprovalReviewerFlow } from "../approvalPageContext";
 import { APPROVAL_REVIEWER_PERMISSIONS } from "../approvalReviewerHelp";
 import { prepareApprovalRuleDraft } from "../approvalRuleDraft";
 import { getObservedApprovalRuleDraft } from "../approvalRuleDraftObservation";
@@ -81,6 +78,7 @@ import type {
   AgentPendingAsk,
   AgentResourceReference,
   AgentRunMode,
+  ApprovalReviewerFlow,
   Message,
   ToolDefinition,
   ToolExecutionResult,
@@ -350,11 +348,10 @@ const APPROVAL_REVIEWER_TOOL_NAMES = new Set([
   "ask_user",
   "done",
 ]);
-const APPROVAL_REVIEWER_FORM_READ_TOOL_NAMES = new Set([
+const APPROVAL_REVIEWER_READ_TOOL_NAMES = new Set([
   "get_approval_overview",
   "get_project_overview",
   "get_approval_reviewers",
-  "get_approval_rule_draft",
 ]);
 const APPROVAL_REVIEWER_TOOL_ERROR =
   "This tool is not available in a read-only approval reviewer lookup. Start a separate chat for other work.";
@@ -480,7 +477,7 @@ const targetsSelectedPlan = (
 
 export interface AgentToolDefinitionOptions {
   approvalReviewerLookup?: true;
-  approvalReviewerEditor?: ApprovalReviewerEditorRef;
+  approvalReviewerFlow?: ApprovalReviewerFlow | null;
   enableSqlEditorBlocks?: boolean;
   capability?: AgentDiagnosticCapability;
   runMode?: AgentRunMode;
@@ -1488,11 +1485,8 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
     isMaskingToolEnabled(tool.name, sections)
   );
   if (options.approvalReviewerLookup) {
-    return enabledTools.filter(
-      (tool) =>
-        APPROVAL_REVIEWER_TOOL_NAMES.has(tool.name) ||
-        (options.approvalReviewerEditor !== undefined &&
-          tool.name === "get_approval_rule_draft")
+    return enabledTools.filter((tool) =>
+      APPROVAL_REVIEWER_TOOL_NAMES.has(tool.name)
     );
   }
   if (isDiagnostic) {
@@ -1530,7 +1524,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
 
 interface CreateToolExecutorOptions {
   approvalReviewerLookup?: true;
-  approvalReviewerEditor?: ApprovalReviewerEditorRef;
+  approvalReviewerFlow?: ApprovalReviewerFlow | null;
   approvalScope?: AgentActionOrigin;
   approvalProjectReference?: string;
   approvalRuleDraftHistory?: readonly Message[];
@@ -1608,10 +1602,10 @@ export function createToolExecutor(
   router: AppRouterInstance,
   options: CreateToolExecutorOptions = {}
 ): ToolExecutor {
-  const approvalReviewerEditor =
-    options.approvalReviewerEditor === undefined
+  const approvalReviewerFlow =
+    options.approvalReviewerFlow === undefined
       ? undefined
-      : { ...options.approvalReviewerEditor };
+      : normalizeApprovalReviewerFlow(options.approvalReviewerFlow);
   const isDiagnostic = options.capability !== undefined;
   const capability = normalizeAgentDiagnosticCapability(options.capability);
   if (isDiagnostic) {
@@ -1660,13 +1654,7 @@ export function createToolExecutor(
     `${projectNamePrefix}${referencedPlanTokens[0]}` === referencedProject
       ? options.referencedPlan
       : undefined;
-  const projectName =
-    approvalReviewerEditor !== undefined
-      ? referencedProject &&
-        options.approvalProjectReference === referencedProject
-        ? referencedProject
-        : undefined
-      : (referencedProject ?? options.context);
+  const projectName = referencedProject ?? options.context;
   // A resumed masking choice scopes its picker, not the chat's other tools.
   const databaseChoiceProject = isCanonicalProjectName(projectName)
     ? projectName
@@ -1718,15 +1706,16 @@ export function createToolExecutor(
   );
   const isApprovalReadCurrent = () => {
     if (!isApprovalScopeCurrent()) return false;
-    if (approvalReviewerEditor === undefined) return true;
+    if (!options.approvalReviewerLookup) return true;
     const app = useAppStore.getState();
     return (
+      !!options.workspaceName &&
+      !!options.userName &&
       app.serverInfo?.workspace === options.workspaceName &&
       app.currentUser?.name === options.userName &&
       APPROVAL_REVIEWER_PERMISSIONS.every(app.hasWorkspacePermission) &&
       app.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW) &&
-      options.canUseCurrentChat?.() !== false &&
-      options.canUseCurrentPage?.() !== false
+      options.canUseCurrentChat?.() !== false
     );
   };
   const approvalOverviewTool = createApprovalOverviewTool({
@@ -1896,36 +1885,16 @@ export function createToolExecutor(
       (name === "call_api" && targetsSelectedPlan(args, referencedPlan)));
   const canUseCurrentChat =
     options.canUseCurrentChat ?? options.canUseCurrentPage;
-  const readReviewerEditor = () => {
-    if (
-      !approvalReviewerEditor ||
-      !options.workspaceName ||
-      !options.userName
-    ) {
-      throw new Error("A signed-in Workspace chat is required.");
-    }
-    return getApprovalReviewerEditorSnapshot(
-      { workspaceName: options.workspaceName, userName: options.userName },
-      approvalReviewerEditor,
-      () =>
-        isApprovalReadCurrent() &&
-        canUseCurrentChat?.() !== false &&
-        options.canUseCurrentPage?.() !== false
-    );
-  };
-  const readWithReviewerEditor = async (read: () => Promise<string>) => {
-    if (approvalReviewerEditor === undefined) return read();
-    try {
-      await readReviewerEditor();
-      const result = await read();
-      await readReviewerEditor();
-      return result;
-    } catch (error) {
-      return skillReadErrorResult(
-        error,
-        "The approval rule preview is unavailable."
-      );
-    }
+  const staleApprovalReadResult = () =>
+    JSON.stringify({
+      error:
+        "The approval explanation scope changed. Ask again in the current chat.",
+    });
+  const readApprovalContext = async (read: () => Promise<string>) => {
+    if (!options.approvalReviewerLookup) return read();
+    if (!isApprovalReadCurrent()) return staleApprovalReadResult();
+    const result = await read();
+    return isApprovalReadCurrent() ? result : staleApprovalReadResult();
   };
 
   return async (
@@ -1933,6 +1902,9 @@ export function createToolExecutor(
     args: Record<string, unknown>,
     toolCallId: string
   ): Promise<ToolExecutionResult> => {
+    if (options.approvalReviewerLookup && name === "get_approval_reviewers") {
+      args = { ...args };
+    }
     if (isDiagnostic) {
       const allowed = capability
         ? DIAGNOSTIC_TOOL_NAMES
@@ -1959,11 +1931,7 @@ export function createToolExecutor(
     }
     if (
       options.approvalReviewerLookup &&
-      !APPROVAL_REVIEWER_TOOL_NAMES.has(name) &&
-      !(
-        approvalReviewerEditor !== undefined &&
-        name === "get_approval_rule_draft"
-      )
+      !APPROVAL_REVIEWER_TOOL_NAMES.has(name)
     ) {
       return toToolResult(
         name === "call_api"
@@ -1976,12 +1944,7 @@ export function createToolExecutor(
       : READ_ONLY_TOOL_NAMES;
     if (
       (options.runMode === "read-only" || referencedProject) &&
-      !allowedTools.has(name) &&
-      !(
-        options.approvalReviewerLookup &&
-        approvalReviewerEditor !== undefined &&
-        name === "get_approval_rule_draft"
-      )
+      !allowedTools.has(name)
     ) {
       const error = referencedProject
         ? REFERENCED_PROJECT_TOOL_ERROR
@@ -2014,28 +1977,30 @@ export function createToolExecutor(
       );
     }
     if (
-      approvalReviewerEditor !== undefined &&
-      APPROVAL_REVIEWER_FORM_READ_TOOL_NAMES.has(name)
+      options.approvalReviewerLookup &&
+      APPROVAL_REVIEWER_READ_TOOL_NAMES.has(name)
     ) {
-      try {
-        const snapshot = await readReviewerEditor();
-        if (
-          name === "get_approval_reviewers" &&
-          (typeof args.role !== "string" || !snapshot.roles.includes(args.role))
-        ) {
-          return toToolResult(
-            JSON.stringify({
-              error:
-                "Select an exact reviewer role from the current approval rule.",
-            })
-          );
-        }
-      } catch (error) {
+      if (!isApprovalReadCurrent()) {
+        return toToolResult(staleApprovalReadResult());
+      }
+      if (approvalReviewerFlow === null) {
         return toToolResult(
-          skillReadErrorResult(
-            error,
-            "The approval rule preview is unavailable."
-          )
+          JSON.stringify({
+            error: "The captured approval flow is unavailable.",
+          })
+        );
+      }
+      if (
+        approvalReviewerFlow !== undefined &&
+        name === "get_approval_reviewers" &&
+        (typeof args.role !== "string" ||
+          !approvalReviewerFlow.roles.includes(args.role))
+      ) {
+        return toToolResult(
+          JSON.stringify({
+            error:
+              "Select an exact reviewer role from the captured approval flow.",
+          })
         );
       }
     }
@@ -2098,14 +2063,18 @@ export function createToolExecutor(
         );
       }
       case "get_project_overview":
-        return toToolResult(await readWithReviewerEditor(projectOverviewTool));
+        return toToolResult(
+          options.approvalReviewerLookup
+            ? await readApprovalContext(projectOverviewTool)
+            : await projectOverviewTool()
+        );
       case "get_project_governance_overview":
         return toToolResult(await projectGovernanceOverviewTool());
       case "get_approval_overview":
-        return toToolResult(await readWithReviewerEditor(approvalOverviewTool));
+        return toToolResult(await readApprovalContext(approvalOverviewTool));
       case "get_approval_reviewers":
         return toToolResult(
-          await readWithReviewerEditor(() => approvalReviewersTool(args))
+          await readApprovalContext(() => approvalReviewersTool(args))
         );
       case "get_approval_rule_draft":
       case "prepare_approval_rule_draft": {
@@ -2124,10 +2093,7 @@ export function createToolExecutor(
         if (name === "get_approval_rule_draft") {
           let snapshot: ApprovalRuleDraftEditorSnapshot | undefined;
           try {
-            snapshot =
-              approvalReviewerEditor !== undefined
-                ? await readReviewerEditor()
-                : await getApprovalRuleEditorSnapshot(context);
+            snapshot = await getApprovalRuleEditorSnapshot(context);
           } catch (error) {
             observedApprovalRuleDraft = undefined;
             return toToolResult(
@@ -2142,10 +2108,7 @@ export function createToolExecutor(
             return toToolResult(BACKGROUND_PAGE_TOOL_ERROR);
           }
           observedApprovalRuleDraft =
-            snapshot &&
-            (approvalReviewerEditor !== undefined ||
-              !snapshot.chatId ||
-              snapshot.chatId === context.chatId)
+            snapshot && (!snapshot.chatId || snapshot.chatId === context.chatId)
               ? structuredClone(snapshot)
               : undefined;
           return toToolResult(
@@ -2155,9 +2118,7 @@ export function createToolExecutor(
                     status: "unsaved",
                     provenance: "local-unsaved",
                     draft: observedApprovalRuleDraft,
-                    reviewOnly:
-                      approvalReviewerEditor !== undefined ||
-                      observedApprovalRuleDraft.mode === "edit",
+                    reviewOnly: observedApprovalRuleDraft.mode === "edit",
                   }
                 : { status: "unavailable" }
             )
@@ -2698,7 +2659,7 @@ export function createToolExecutor(
           );
         }
         if (
-          approvalReviewerEditor !== undefined &&
+          approvalReviewerFlow !== undefined &&
           args.resourceKind === "database"
         ) {
           return toToolResult(
