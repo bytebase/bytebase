@@ -31,6 +31,7 @@ import {
   agentApiExecutionEvidence,
   isAgentApiEvidenceForEnvelope,
 } from "../logic/apiExecution";
+import { normalizeApprovalReviewerFlow } from "../logic/approvalPageContext";
 import { parseCallApiResult } from "../logic/callApiResult";
 import {
   createAgentChatProtection,
@@ -217,6 +218,7 @@ export interface PersistedAgentState {
 
 interface CreateChatOptions {
   approvalReviewerLookup?: true;
+  approvalReviewerFlow?: AgentChat["approvalReviewerFlow"];
   page?: AgentChatSnapshot;
   context?: string;
   workspaceName?: string;
@@ -313,7 +315,17 @@ const createChatRecord = (options: CreateChatOptions = {}): AgentChat => {
     requiresAIConfiguration: false,
     interrupted: false,
     runId: null,
-    ...(options.approvalReviewerLookup ? { approvalReviewerLookup: true } : {}),
+    ...(options.approvalReviewerLookup ||
+    options.approvalReviewerFlow !== undefined
+      ? { approvalReviewerLookup: true }
+      : {}),
+    ...(options.approvalReviewerFlow !== undefined
+      ? {
+          approvalReviewerFlow: normalizeApprovalReviewerFlow(
+            options.approvalReviewerFlow
+          ),
+        }
+      : {}),
     ...(capability ? { capability } : {}),
   };
 };
@@ -818,6 +830,18 @@ const normalizePendingAsk = (
   const defaultResource = normalizeAgentResourceReference(
     pendingAsk.defaultResource
   );
+  const projectInput =
+    pendingAsk.inputResourceKind === "project" &&
+    (pendingAsk.kind === undefined || pendingAsk.kind === "input") &&
+    pendingAsk.options === undefined &&
+    pendingAsk.defaultValue === undefined &&
+    pendingAsk.defaultResource === undefined &&
+    pendingAsk.resourceProject === undefined &&
+    pendingAsk.apiPermission === undefined &&
+    (pendingAsk.resourceKind === undefined ||
+      pendingAsk.resourceKind === "none") &&
+    pendingAsk.confirmLabel === undefined &&
+    pendingAsk.cancelLabel === undefined;
   const hasBoundDefault =
     kind === "input" &&
     defaultResource?.kind === "database" &&
@@ -840,6 +864,7 @@ const normalizePendingAsk = (
     toolCallId: pendingAsk.toolCallId,
     prompt: pendingAsk.prompt,
     kind,
+    ...(projectInput ? { inputResourceKind: "project" as const } : {}),
     ...(resourceProject ? { resourceProject } : {}),
     ...(kind === "confirm" &&
     typeof apiPermission?.actionId === "string" &&
@@ -980,8 +1005,18 @@ const normalizeChat = (raw: unknown): AgentChat => {
       chat.runMode === "read-only" || chat.runMode === "default"
         ? chat.runMode
         : undefined,
-    ...(chat.approvalReviewerLookup !== undefined
+    ...(chat.approvalReviewerLookup !== undefined ||
+    chat.approvalReviewerFlow !== undefined ||
+    chat.approvalReviewerEditor !== undefined
       ? { approvalReviewerLookup: true }
+      : {}),
+    ...(chat.approvalReviewerFlow !== undefined ||
+    chat.approvalReviewerEditor !== undefined
+      ? {
+          approvalReviewerFlow: normalizeApprovalReviewerFlow(
+            chat.approvalReviewerFlow
+          ),
+        }
       : {}),
     ...(chat.capability !== undefined
       ? { capability: normalizeAgentDiagnosticCapability(chat.capability) }
@@ -2637,6 +2672,25 @@ const rebasePersistedChanges = (
     }
     if (current?.approvalReviewerLookup || incoming?.approvalReviewerLookup) {
       chat.approvalReviewerLookup = true;
+    }
+    if (
+      current?.approvalReviewerFlow !== undefined ||
+      incoming?.approvalReviewerFlow !== undefined
+    ) {
+      chat.approvalReviewerLookup = true;
+      chat.approvalReviewerFlow =
+        current?.approvalReviewerFlow !== undefined &&
+        incoming?.approvalReviewerFlow !== undefined &&
+        !samePersistedValue(
+          current.approvalReviewerFlow,
+          incoming.approvalReviewerFlow
+        )
+          ? null
+          : normalizeApprovalReviewerFlow(
+              current?.approvalReviewerFlow !== undefined
+                ? current.approvalReviewerFlow
+                : incoming?.approvalReviewerFlow
+            );
     }
     if (current && incoming && previous) {
       for (const key of [

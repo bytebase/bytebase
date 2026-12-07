@@ -1,5 +1,6 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import type { DeniedQueryRequestDraft } from "@/modules/sql-editor/model/accessGrantDraft";
+import type { WorkspaceApprovalSetting_Rule_Source } from "@/types/proto-es/v1/setting_service_pb";
 import type { AgentMaskingPageResource } from "./chatContext";
 import type { MaskingSkillSection } from "./skills";
 import type {
@@ -330,8 +331,15 @@ export interface AgentMessage extends Message {
   metadata?: AgentMessageMetadata;
 }
 
+export interface ApprovalReviewerFlow {
+  source: WorkspaceApprovalSetting_Rule_Source;
+  title: string;
+  roles: string[];
+}
+
 export interface AgentChat {
   approvalReviewerLookup?: true;
+  approvalReviewerFlow?: ApprovalReviewerFlow | null;
   legacySqlImport?: {
     version: 1;
     sourceId: string;
@@ -382,6 +390,7 @@ export interface AgentPendingAsk {
   toolCallId: string;
   prompt: string;
   kind: AgentAskUserKind;
+  inputResourceKind?: "project";
   resourceProject?: string;
   apiPermission?: {
     actionId: string;

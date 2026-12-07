@@ -9,6 +9,7 @@ import {
 import type { AppRouterInstance } from "@/app/router";
 import { silentContextKey } from "@/api/context-key";
 import i18n from "@/lib/i18n";
+import { useAppStore } from "@/stores/app";
 import {
   getNameParentTokens,
   issueNamePrefix,
@@ -20,6 +21,7 @@ import { GetDatabaseRequestSchema } from "@/types/proto-es/v1/database_service_p
 import { GetIssueRequestSchema } from "@/types/proto-es/v1/issue_service_pb";
 import { GetPlanRequestSchema } from "@/types/proto-es/v1/plan_service_pb";
 import { GetProjectRequestSchema } from "@/types/proto-es/v1/project_service_pb";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   type AgentDomContext,
   type CapturedDomMutation,
@@ -40,6 +42,8 @@ import { normalizeAgentResponseActions } from "../responseActions";
 import { extractAgentSqlBlocks } from "../sqlResponse";
 import { agentApiErrorResult } from "../apiResponse";
 import { createApprovalReadScope } from "../approvalReadScope";
+import { normalizeApprovalReviewerFlow } from "../approvalPageContext";
+import { APPROVAL_REVIEWER_PERMISSIONS } from "../approvalReviewerHelp";
 import { prepareApprovalRuleDraft } from "../approvalRuleDraft";
 import { getObservedApprovalRuleDraft } from "../approvalRuleDraftObservation";
 import {
@@ -74,6 +78,7 @@ import type {
   AgentPendingAsk,
   AgentResourceReference,
   AgentRunMode,
+  ApprovalReviewerFlow,
   Message,
   ToolDefinition,
   ToolExecutionResult,
@@ -269,6 +274,9 @@ const parseAskUserArgs = (
     prompt: args.prompt,
     kind: parseAskUserKind(args.kind, options),
   };
+  if (ask.kind === "input" && args.inputResourceKind === "project") {
+    ask.inputResourceKind = "project";
+  }
   if (
     verifiedResourceProject &&
     /^projects\/(?!-$)[A-Za-z0-9_-]+$/.test(verifiedResourceProject)
@@ -339,6 +347,11 @@ const APPROVAL_REVIEWER_TOOL_NAMES = new Set([
   "get_skill",
   "ask_user",
   "done",
+]);
+const APPROVAL_REVIEWER_READ_TOOL_NAMES = new Set([
+  "get_approval_overview",
+  "get_project_overview",
+  "get_approval_reviewers",
 ]);
 const APPROVAL_REVIEWER_TOOL_ERROR =
   "This tool is not available in a read-only approval reviewer lookup. Start a separate chat for other work.";
@@ -464,6 +477,7 @@ const targetsSelectedPlan = (
 
 export interface AgentToolDefinitionOptions {
   approvalReviewerLookup?: true;
+  approvalReviewerFlow?: ApprovalReviewerFlow | null;
   enableSqlEditorBlocks?: boolean;
   capability?: AgentDiagnosticCapability;
   runMode?: AgentRunMode;
@@ -555,7 +569,7 @@ export function getToolDefinitions(
     },
     {
       name: "get_approval_reviewers",
-      description: `Read bounded, fresh role-holder evidence for one exact role in ${projectScope}, including visible group membership and symbolic allUsers. A Project must be bound to the chat or explicitly selected with @Project; this tool cannot select a different Project. Use a canonical role observed in approval configuration. Membership is not request-specific review or approval eligibility: the requester, last Plan editor, current step, and Project restrictions still matter. Partial, conditional, or unavailable evidence cannot prove there are no reviewers. This tool cannot grant roles or approve anything.`,
+      description: `Read bounded, fresh role-holder evidence for one exact role in ${projectScope}, including visible group membership and symbolic allUsers. A Project must be bound to the chat or selected through @Project or a verified typed Project ID or projects/<id> using direct GetProject without list access; this tool cannot select a different Project. Use a canonical role observed in approval configuration. Membership is not request-specific review or approval eligibility: the requester, last Plan editor, current step, and Project restrictions still matter. Partial, conditional, or unavailable evidence cannot prove there are no reviewers. This tool cannot grant roles or approve anything.`,
       parametersSchema: {
         type: "object",
         properties: {
@@ -928,6 +942,12 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
             enum: ["input", "confirm", "choose"],
             description:
               'Defaults to "input" when omitted without options. Non-empty options require kind="choose"; kind="choose" requires a non-empty options array.',
+          },
+          inputResourceKind: {
+            type: "string",
+            enum: ["project"],
+            description:
+              "Only for an input question asking for a Project. Allows an exact Project ID, projects/<id>, or a selected @Project; the submitted resource is verified through direct lookup without requiring list access. Omit options, defaults, and confirmation labels. This annotates answer interpretation, not access or authorization.",
           },
           resourceKind: {
             type: "string",
@@ -1504,6 +1524,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
 
 interface CreateToolExecutorOptions {
   approvalReviewerLookup?: true;
+  approvalReviewerFlow?: ApprovalReviewerFlow | null;
   approvalScope?: AgentActionOrigin;
   approvalProjectReference?: string;
   approvalRuleDraftHistory?: readonly Message[];
@@ -1581,6 +1602,10 @@ export function createToolExecutor(
   router: AppRouterInstance,
   options: CreateToolExecutorOptions = {}
 ): ToolExecutor {
+  const approvalReviewerFlow =
+    options.approvalReviewerFlow === undefined
+      ? undefined
+      : normalizeApprovalReviewerFlow(options.approvalReviewerFlow);
   const isDiagnostic = options.capability !== undefined;
   const capability = normalizeAgentDiagnosticCapability(options.capability);
   if (isDiagnostic) {
@@ -1679,15 +1704,29 @@ export function createToolExecutor(
     options.approvalScope,
     options.isApiScopeCurrent
   );
+  const isApprovalReadCurrent = () => {
+    if (!isApprovalScopeCurrent()) return false;
+    if (!options.approvalReviewerLookup) return true;
+    const app = useAppStore.getState();
+    return (
+      !!options.workspaceName &&
+      !!options.userName &&
+      app.serverInfo?.workspace === options.workspaceName &&
+      app.currentUser?.name === options.userName &&
+      APPROVAL_REVIEWER_PERMISSIONS.every(app.hasWorkspacePermission) &&
+      app.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW) &&
+      options.canUseCurrentChat?.() !== false
+    );
+  };
   const approvalOverviewTool = createApprovalOverviewTool({
     projectName: approvalProjectName,
-    isCurrent: isApprovalScopeCurrent,
+    isCurrent: isApprovalReadCurrent,
   });
   const approvalReviewersTool = createApprovalReviewersTool({
     projectName: approvalProjectName,
     workspaceName:
       options.approvalScope?.workspaceName ?? options.workspaceName,
-    isCurrent: isApprovalScopeCurrent,
+    isCurrent: isApprovalReadCurrent,
   });
   const issueOverviewTool = createIssueOverviewTool({
     projectName,
@@ -1846,12 +1885,26 @@ export function createToolExecutor(
       (name === "call_api" && targetsSelectedPlan(args, referencedPlan)));
   const canUseCurrentChat =
     options.canUseCurrentChat ?? options.canUseCurrentPage;
+  const staleApprovalReadResult = () =>
+    JSON.stringify({
+      error:
+        "The approval explanation scope changed. Ask again in the current chat.",
+    });
+  const readApprovalContext = async (read: () => Promise<string>) => {
+    if (!options.approvalReviewerLookup) return read();
+    if (!isApprovalReadCurrent()) return staleApprovalReadResult();
+    const result = await read();
+    return isApprovalReadCurrent() ? result : staleApprovalReadResult();
+  };
 
   return async (
     name: string,
     args: Record<string, unknown>,
     toolCallId: string
   ): Promise<ToolExecutionResult> => {
+    if (options.approvalReviewerLookup && name === "get_approval_reviewers") {
+      args = { ...args };
+    }
     if (isDiagnostic) {
       const allowed = capability
         ? DIAGNOSTIC_TOOL_NAMES
@@ -1924,6 +1977,34 @@ export function createToolExecutor(
       );
     }
     if (
+      options.approvalReviewerLookup &&
+      APPROVAL_REVIEWER_READ_TOOL_NAMES.has(name)
+    ) {
+      if (!isApprovalReadCurrent()) {
+        return toToolResult(staleApprovalReadResult());
+      }
+      if (approvalReviewerFlow === null) {
+        return toToolResult(
+          JSON.stringify({
+            error: "The captured approval flow is unavailable.",
+          })
+        );
+      }
+      if (
+        approvalReviewerFlow !== undefined &&
+        name === "get_approval_reviewers" &&
+        (typeof args.role !== "string" ||
+          !approvalReviewerFlow.roles.includes(args.role))
+      ) {
+        return toToolResult(
+          JSON.stringify({
+            error:
+              "Select an exact reviewer role from the captured approval flow.",
+          })
+        );
+      }
+    }
+    if (
       referencedProject &&
       (PROJECT_SCOPED_TOOL_NAMES.has(name) || name === "call_api") &&
       !(
@@ -1982,13 +2063,19 @@ export function createToolExecutor(
         );
       }
       case "get_project_overview":
-        return toToolResult(await projectOverviewTool());
+        return toToolResult(
+          options.approvalReviewerLookup
+            ? await readApprovalContext(projectOverviewTool)
+            : await projectOverviewTool()
+        );
       case "get_project_governance_overview":
         return toToolResult(await projectGovernanceOverviewTool());
       case "get_approval_overview":
-        return toToolResult(await approvalOverviewTool());
+        return toToolResult(await readApprovalContext(approvalOverviewTool));
       case "get_approval_reviewers":
-        return toToolResult(await approvalReviewersTool(args));
+        return toToolResult(
+          await readApprovalContext(() => approvalReviewersTool(args))
+        );
       case "get_approval_rule_draft":
       case "prepare_approval_rule_draft": {
         if (!options.workspaceName || !options.userName || !options.chatId) {
@@ -2554,6 +2641,31 @@ export function createToolExecutor(
         );
       }
       case "ask_user": {
+        if (
+          args.inputResourceKind !== undefined &&
+          (args.inputResourceKind !== "project" ||
+            (args.kind !== undefined && args.kind !== "input") ||
+            args.options !== undefined ||
+            args.defaultValue !== undefined ||
+            args.defaultResource !== undefined ||
+            args.resourceProject !== undefined ||
+            args.apiPermission !== undefined ||
+            args.confirmLabel !== undefined ||
+            args.cancelLabel !== undefined ||
+            (args.resourceKind !== undefined && args.resourceKind !== "none"))
+        ) {
+          return toToolResult(
+            'Error: Project input requires inputResourceKind="project" with kind="input" or omitted, without options, defaults, confirmation labels, or another resource kind.'
+          );
+        }
+        if (
+          approvalReviewerFlow !== undefined &&
+          args.resourceKind === "database"
+        ) {
+          return toToolResult(
+            JSON.stringify({ error: APPROVAL_REVIEWER_TOOL_ERROR })
+          );
+        }
         if (args.purpose !== undefined) {
           return toToolResult(
             "Error: ask_user no longer accepts purpose and never substitutes scope options. For a missing database scope, use ask_masking_exemption_scope. For expiration, visibility, or other questions, retry ask_user without purpose and include options matching the prompt."

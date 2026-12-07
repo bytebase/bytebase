@@ -9,6 +9,7 @@ import {
 } from "@/types/proto-es/v1/access_grant_service_pb";
 import { ActuatorInfoSchema } from "@/types/proto-es/v1/actuator_service_pb";
 import { Engine } from "@/types/proto-es/v1/common_pb";
+import { WorkspaceApprovalSetting_Rule_Source as ApprovalSource } from "@/types/proto-es/v1/setting_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
 import { WorkspaceSchema } from "@/types/proto-es/v1/workspace_service_pb";
 import { actionReceiptKey } from "../logic/actionReceipt";
@@ -236,6 +237,70 @@ describe("approval reviewer lookup policy", () => {
     expect(s(store).getChat(chat.id)?.title).toBe("Remote title");
     expect(s(store).getChat(chat.id)?.approvalReviewerLookup).toBe(true);
   });
+
+  test("retains the captured flow across a run and reload without borrowing the caller's roles", () => {
+    const store = createAgentStore();
+    s(store).setWorkspaceName(workspaceName);
+    const flow = {
+      source: ApprovalSource.CHANGE_DATABASE,
+      title: "Local review",
+      roles: ["roles/projectOwner"],
+    };
+    const chat = s(store).createChat({
+      approvalReviewerLookup: true,
+      approvalReviewerFlow: flow,
+    });
+    expect(chat.approvalReviewerFlow).toEqual(flow);
+    expect(chat.approvalReviewerFlow?.roles).not.toBe(flow.roles);
+    flow.roles.push("roles/workspaceDBA");
+    s(store).startChatRun(chat.id);
+    s(store).cancel(chat.id);
+    s(store).saveState();
+    const reloaded = createAgentStore();
+    s(reloaded).setWorkspaceName(workspaceName);
+    expect(s(reloaded).getChat(chat.id)).toMatchObject({
+      approvalReviewerLookup: true,
+      approvalReviewerFlow: { ...flow, roles: ["roles/projectOwner"] },
+    });
+  });
+
+  test.each(["omitted", "conflicting", "malformed"])(
+    "does not replace a captured flow with %s remote metadata",
+    (kind) => {
+      const store = createAgentStore();
+      s(store).setWorkspaceName(workspaceName);
+      const flow = {
+        source: ApprovalSource.CHANGE_DATABASE,
+        title: "Local review",
+        roles: ["roles/projectOwner"],
+      };
+      const chat = s(store).createChat({
+        approvalReviewerLookup: true,
+        approvalReviewerFlow: flow,
+      });
+      s(store).saveState();
+      const key = getAgentStateKey(workspaceName);
+      const saved = JSON.parse(mockStorage.getItem(key)!);
+      const incoming = saved.chats.find(
+        (item: AgentChat) => item.id === chat.id
+      );
+      if (kind === "omitted") delete incoming.approvalReviewerFlow;
+      else
+        incoming.approvalReviewerFlow =
+          kind === "conflicting"
+            ? { ...flow, roles: ["roles/workspaceDBA"] }
+            : { roles: 17 };
+      delete incoming.approvalReviewerLookup;
+      incoming.title = "Remote title";
+      mockStorage.setItem(key, JSON.stringify(saved));
+      s(store).syncState();
+      const current = s(store).getChat(chat.id)!;
+      expect(current.approvalReviewerLookup).toBe(true);
+      expect(current.approvalReviewerFlow).toEqual(
+        kind === "omitted" ? flow : null
+      );
+    }
+  );
 });
 
 describe("SQL Editor snapshot storage", () => {
@@ -9630,6 +9695,86 @@ describe("useAgentStore (Zustand)", () => {
       expect(s(rehydrated).getChat(chat.id)?.status).toBe("awaiting_user");
       expect(s(rehydrated).getMessages(chat.id)).toHaveLength(
         referencedProject ? 1 : 0
+      );
+    }
+  );
+
+  test("preserves Project input interpretation after rehydration without preselecting a resource", () => {
+    const store = createAgentStore();
+    s(store).setWorkspaceName("workspaces/acme");
+    const chat = s(store).createChat({ context: "workspaces/acme" });
+    s(store).awaitUser(chat.id, {
+      toolCallId: "ask-project",
+      prompt: "Which project?",
+      kind: "input",
+      inputResourceKind: "project",
+    });
+    const restored = createAgentStore();
+    s(restored).setWorkspaceName("workspaces/acme");
+    expect(s(restored).getPendingAsk(chat.id)).toMatchObject({
+      kind: "input",
+      inputResourceKind: "project",
+    });
+    expect(s(restored).getPendingAsk(chat.id)?.defaultResource).toBeUndefined();
+    expect(s(restored).getPendingAsk(chat.id)?.resourceProject).toBeUndefined();
+    s(store).syncState();
+    expect(s(store).getPendingAsk(chat.id)).toMatchObject({
+      kind: "input",
+      inputResourceKind: "project",
+    });
+  });
+
+  test.each([
+    { kind: "confirm" },
+    { kind: "choose", options: [{ label: "Orders", value: "orders" }] },
+    { kind: "choose" },
+    { kind: "unknown" },
+    { inputResourceKind: "database" },
+    { inputResourceKind: null },
+    { options: [] },
+    { defaultValue: "projects/orders" },
+    {
+      defaultResource: {
+        kind: "project",
+        name: "projects/orders",
+        project: "projects/orders",
+        label: "Orders",
+      },
+    },
+    { resourceProject: "projects/orders" },
+    { apiPermission: { actionId: "action", operationId: "write" } },
+    { resourceKind: "database" },
+    { confirmLabel: "Continue" },
+    { cancelLabel: "Cancel" },
+  ])(
+    "drops malformed persisted Project input interpretation: %j",
+    (metadata) => {
+      localStorage.setItem(
+        getAgentStateKey("workspaces/acme"),
+        JSON.stringify({
+          currentChatId: "project-input",
+          chats: [
+            {
+              id: "project-input",
+              context: "workspaces/acme",
+              status: "awaiting_user",
+            },
+          ],
+          pendingAskByChatId: {
+            "project-input": {
+              toolCallId: "ask-project",
+              prompt: "Which project?",
+              kind: "input",
+              inputResourceKind: "project",
+              ...metadata,
+            },
+          },
+        })
+      );
+      const store = createAgentStore();
+      s(store).setWorkspaceName("workspaces/acme");
+      expect(s(store).getPendingAsk("project-input")).not.toHaveProperty(
+        "inputResourceKind"
       );
     }
   );

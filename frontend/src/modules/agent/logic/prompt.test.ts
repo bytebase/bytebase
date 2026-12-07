@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, test } from "vitest";
 import { Engine } from "@/types/proto-es/v1/common_pb";
+import { WorkspaceApprovalSetting_Rule_Source as ApprovalSource } from "@/types/proto-es/v1/setting_service_pb";
 import { buildSystemPrompt } from "./prompt";
 import { getMaskingSkillGuidance, type MaskingSkillSection } from "./skills";
 
@@ -20,6 +21,94 @@ test("reviewer lookup instructions stay read-only with a Project reference", () 
     "API calls use the member's existing permissions and may change data"
   );
   expect(prompt).not.toContain("prepare_approval_rule_draft");
+  expect(prompt).not.toContain("get_approval_rule_draft");
+});
+
+const capturedFlow = {
+  source: ApprovalSource.CHANGE_DATABASE,
+  title: "Captured local flow",
+  roles: ["roles/projectDeveloper", "roles/projectOwner"],
+};
+
+test("uses the captured flow without reading or tracking the live form", () => {
+  const prompt = buildSystemPrompt({
+    path: "/custom-approval",
+    title: "Custom Approval",
+    context: "workspaces/example",
+    referencedProject: "projects/sample",
+    approvalReviewerLookup: true,
+    approvalReviewerFlow: capturedFlow,
+  });
+  expect(prompt).toContain("captured unsaved flow");
+  expect(prompt).toContain(
+    JSON.stringify({ ...capturedFlow, source: "CHANGE_DATABASE" })
+  );
+  expect(prompt).not.toContain("get_approval_rule_draft");
+  expect(prompt).toContain("Do not ask which saved rule");
+  expect(prompt).toContain("never fall back to a saved rule");
+  expect(prompt).toContain(
+    "Closing or editing the form does not change this snapshot"
+  );
+  expect(prompt).toContain("not guaranteed eligible approvers");
+  expect(prompt).not.toContain("prepare_approval_rule_draft");
+  expect(prompt.match(/does not prove rollback/g) ?? []).toHaveLength(1);
+});
+
+test("invalid captured flow cannot turn into a saved-flow lookup", () => {
+  const prompt = buildSystemPrompt({
+    path: "/custom-approval",
+    title: "Custom Approval",
+    approvalReviewerLookup: true,
+    approvalReviewerFlow: null,
+  });
+  expect(prompt).toContain("captured flow is unavailable");
+  expect(prompt).toContain("Do not read saved rules");
+  expect(prompt).toContain("success: false");
+});
+
+test.each([undefined, capturedFlow])(
+  "both reviewer entries use the same interactive clarification with flow %j",
+  (approvalReviewerFlow) => {
+    const prompt = buildSystemPrompt({
+      path: "/custom-approval",
+      title: "Custom Approval",
+      context: "workspaces/example",
+      approvalReviewerLookup: true,
+      approvalReviewerFlow,
+    });
+    expect(prompt).toContain('get_skill(name="approval-configuration")');
+    expect(prompt).toContain(
+      'call ask_user(kind="input", inputResourceKind="project")'
+    );
+    expect(prompt).toContain("exact project ID or projects/<id>");
+    expect(prompt).toContain("bb.projects.list is not required");
+    expect(prompt).toContain("direct GetProject");
+    expect(prompt).not.toContain("Plain typed names");
+    expect(prompt).not.toContain("actual @Project");
+    expect(prompt).toContain(
+      "Do not finish with done while required input is missing"
+    );
+    expect(prompt).toContain("Ask one decision at a time");
+    expect(prompt).toContain('kind:"custom-input"');
+    expect(prompt).not.toContain("Preview reviewers");
+  }
+);
+
+test("shared clarification supports verified typed Project identities without listing", () => {
+  const prompt = buildSystemPrompt({
+    path: "/demo",
+    title: "Demo",
+    context: "workspaces/example",
+  });
+  expect(prompt).toContain(
+    'ask_user(kind="input", inputResourceKind="project")'
+  );
+  expect(prompt).toContain("exact project ID or projects/<id>");
+  expect(prompt).toContain("bb.projects.list is not required");
+  expect(prompt).toContain("display titles or ambiguous inputs");
+  expect(prompt).toContain("not configuration or CEL fields");
+  expect(prompt).toContain("never extract a target from prose");
+  expect(prompt).not.toContain('resourceKind="project"');
 });
 
 test("routes approval configuration through its native-draft skill", () => {

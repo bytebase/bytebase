@@ -5,7 +5,9 @@ import type { Permission } from "@/types";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { useAgentStore } from "../store/agent";
 import { getAgentAIConfigurationEnabled } from "./aiConfiguration";
+import { normalizeApprovalReviewerFlow } from "./approvalPageContext";
 import type { ApprovalRuleHelpContext } from "./approvalRuleHelp";
+import type { ApprovalReviewerFlow } from "./types";
 
 export const APPROVAL_REVIEWER_PERMISSIONS: Permission[] = [
   "bb.settings.get",
@@ -45,10 +47,16 @@ export function canStartApprovalReviewerHelp(context: ApprovalRuleHelpContext) {
 
 export function startApprovalReviewerHelp(
   context: ApprovalRuleHelpContext,
-  prompt: string
+  prompt: string,
+  capturedFlow?: ApprovalReviewerFlow
 ): boolean {
   if (!prompt.trim() || prompt.length > 20_000 || prompt.includes("\0"))
     return false;
+  const flow =
+    capturedFlow === undefined
+      ? undefined
+      : normalizeApprovalReviewerFlow(capturedFlow);
+  if (flow === null) return false;
   const page = {
     path: router.currentRoute.value.fullPath,
     title: document.title,
@@ -76,6 +84,7 @@ export function startApprovalReviewerHelp(
       page,
       select: false,
       approvalReviewerLookup: true,
+      ...(flow ? { approvalReviewerFlow: flow } : {}),
     });
     if (!current()) return false;
     useAgentStore.getState().setCurrentChat(chat.id);
