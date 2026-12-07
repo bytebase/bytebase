@@ -28,8 +28,10 @@ const (
 	// Ghost is gh-ost online migration; the frontend offers the ghost directive
 	// for the same engines.
 	Ghost
-	// PredicateColumnsCheck refuses a query whose WHERE clause reads a masked
-	// column.
+	// PredicateColumnsCheck refuses a query whose conditions read a masked
+	// column. An engine gets it only once its omni query span is shown to
+	// attribute every condition's columns correctly. Redshift and Trino report
+	// predicate columns but miss or misattribute some.
 	PredicateColumnsCheck
 	DiffMetadata
 	// NeonVendor offers Neon as the instance's vendor.
@@ -54,7 +56,7 @@ type engine struct {
 
 var engines = map[storepb.Engine]engine{
 	storepb.Engine_BIGQUERY:      {omniengine.BigQuery, SQLReview | QueryNewACL | Masking | StatementAdvise},
-	storepb.Engine_CASSANDRA:     {omniengine.Cassandra, Masking},
+	storepb.Engine_CASSANDRA:     {omniengine.Cassandra, Masking | PredicateColumnsCheck},
 	storepb.Engine_CLICKHOUSE:    {omniengine.ClickHouse, CreateDatabase},
 	storepb.Engine_COCKROACHDB:   {omniengine.CockroachDB, SDLExport | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck},
 	storepb.Engine_COSMOSDB:      {omniengine.CosmosDB, 0},
