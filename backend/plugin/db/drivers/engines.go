@@ -24,7 +24,6 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
 
 // specs is every engine's driver. Its config steps run in order, so an engine
@@ -239,7 +238,7 @@ func mysqlLogin(o *opening) error {
 		if err != nil {
 			return err
 		}
-		tlsConfig, err := util.RDSTLSConfig(o.ctx, o.ds)
+		tlsConfig, err := db.RDSTLSConfig(o.ctx, o.ds)
 		if err != nil {
 			return err
 		}

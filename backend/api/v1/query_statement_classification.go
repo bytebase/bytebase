@@ -6,11 +6,11 @@ import (
 	omnianalysis "github.com/bytebase/omni/analysis"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 func isReadOnlyStatementForAccessGrant(ctx context.Context, engine storepb.Engine, statement string) (bool, error) {
-	readOnly, _, err := parserbase.ValidateSQLForEditor(engine, statement)
+	readOnly, _, err := parser.ValidateSQLForEditor(engine, statement)
 	if err != nil {
 		return false, err
 	}
@@ -44,13 +44,13 @@ func isReadOnlyStatementForAccessGrant(ctx context.Context, engine storepb.Engin
 }
 
 func getQuerySpansForStatement(ctx context.Context, engine storepb.Engine, statement string) ([]*omnianalysis.ResolvedSpan, error) {
-	return parserbase.GetQuerySpan(ctx, engine, omnianalysis.QuerySpanRequest{}, splitStatements(engine, statement))
+	return parser.GetQuerySpan(ctx, engine, omnianalysis.QuerySpanRequest{}, splitStatements(engine, statement))
 }
 
 // splitStatements returns the whole text as one statement for an engine with no
 // splitter, or a text that fails to split.
 func splitStatements(engine storepb.Engine, statement string) []omnianalysis.QuerySpanStatement {
-	statements, err := parserbase.SplitMultiSQL(engine, statement)
+	statements, err := parser.SplitMultiSQL(engine, statement)
 	if err != nil {
 		return []omnianalysis.QuerySpanStatement{{Text: statement}}
 	}
@@ -61,6 +61,6 @@ func splitStatements(engine storepb.Engine, statement string) []omnianalysis.Que
 // apart by their spans: an engine with no read-only validator, such as a
 // document engine, whose spans name what each statement does.
 func shouldClassifyStatementByQuerySpan(engine storepb.Engine) bool {
-	_, hasSpans := parserbase.Capability[omnianalysis.QuerySpanResolver](engine)
-	return hasSpans && !parserbase.HasQueryValidator(engine)
+	_, hasSpans := parser.Capability[omnianalysis.QuerySpanResolver](engine)
+	return hasSpans && !parser.HasQueryValidator(engine)
 }

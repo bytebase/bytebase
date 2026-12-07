@@ -14,7 +14,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 // cosmosdbQuery runs `SELECT * FROM {container} [alias]` in the container the
@@ -24,7 +24,7 @@ func cosmosdbQuery(ctx context.Context, d *Driver, statement string, queryContex
 	if queryContext.Container == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("container argument is required for CosmosDB"))
 	}
-	if _, _, err := base.ValidateSQLForEditor(storepb.Engine_COSMOSDB, statement); err != nil {
+	if _, _, err := parser.ValidateSQLForEditor(storepb.Engine_COSMOSDB, statement); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("support simple SELECT statement for Cosmos DB engine only, err: %s", err.Error()))
 	}
 	opts := queryOptions(queryContext)

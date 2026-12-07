@@ -12,7 +12,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 const diagnosticsDelay = 500 * time.Millisecond
@@ -81,7 +81,7 @@ func (h *Handler) scheduleDiagnostics(ctx context.Context, conn *jsonrpc2.Conn, 
 // null instead of an empty array does not clear the LSP client's earlier ones.
 func diagnose(engine storepb.Engine, script string) []lsp.Diagnostic {
 	result := []lsp.Diagnostic{}
-	if diagnoser, ok := base.Capability[omnianalysis.Diagnoser](engine); ok {
+	if diagnoser, ok := parser.Capability[omnianalysis.Diagnoser](engine); ok {
 		for _, d := range diagnoser.Diagnose(script) {
 			result = append(result, lsp.Diagnostic{
 				Range:    lspRange(d.LSPRange(script)),
@@ -97,7 +97,7 @@ func diagnose(engine storepb.Engine, script string) []lsp.Diagnostic {
 // statementRanges returns the ranges of the statements an editor highlights.
 func statementRanges(engine storepb.Engine, script string) []lsp.Range {
 	var result []lsp.Range
-	if ranger, ok := base.Capability[omnianalysis.StatementRanger](engine); ok {
+	if ranger, ok := parser.Capability[omnianalysis.StatementRanger](engine); ok {
 		for _, r := range ranger.StatementRanges(script) {
 			result = append(result, lspRange(r))
 		}

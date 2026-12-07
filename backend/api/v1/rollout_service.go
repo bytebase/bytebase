@@ -17,14 +17,13 @@ import (
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/iam"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/component/review"
 	"github.com/bytebase/bytebase/backend/component/webhook"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -1210,7 +1209,7 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 
 	var results []string
 	for _, item := range backupDetail.Items {
-		restore, err := generateRestoreSQL(ctx, instance.Metadata.GetEngine(), parsercontext.Catalog(s.store, instance), store.IsObjectCaseSensitive(instance), statements, item)
+		restore, err := generateRestoreSQL(ctx, instance.Metadata.GetEngine(), parser.Catalog(s.store, instance), store.IsObjectCaseSensitive(instance), statements, item)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate restore sql"))
 		}
@@ -1224,7 +1223,7 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 
 // generateRestoreSQL returns the SQL that restores the rows of a prior backup of script.
 func generateRestoreSQL(ctx context.Context, engine storepb.Engine, catalog omnianalysis.Catalog, caseSensitive bool, script string, backupItem *storepb.PriorBackupDetail_Item) (string, error) {
-	generator, ok := parserbase.Capability[omnianalysis.RestoreGenerator](engine)
+	generator, ok := parser.Capability[omnianalysis.RestoreGenerator](engine)
 	if !ok {
 		return "", errors.Errorf("engine %s is not supported", engine)
 	}

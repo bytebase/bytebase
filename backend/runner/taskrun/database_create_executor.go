@@ -14,7 +14,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -108,7 +108,7 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 	}
 
 	var connectTo *store.DatabaseMessage
-	if _, ok := base.Capability[omnianalysis.InCreatedDatabase](instance.Metadata.GetEngine()); ok {
+	if _, ok := parser.Capability[omnianalysis.InCreatedDatabase](instance.Metadata.GetEngine()); ok {
 		connectTo = database
 	}
 	defaultDBDriver, err := exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, connectTo, db.ConnectionContext{})

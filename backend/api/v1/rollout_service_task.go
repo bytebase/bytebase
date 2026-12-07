@@ -16,7 +16,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/ghost"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -99,7 +99,7 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 		Collection:          c.Table,
 		LowerCaseTableNames: int(instance.Metadata.GetMysqlLowerCaseTableNames()),
 	}
-	creator, ok := parserbase.Capability[omnianalysis.DatabaseCreator](engine)
+	creator, ok := parser.Capability[omnianalysis.DatabaseCreator](engine)
 	if !ok {
 		return nil, errors.Errorf("unsupported database type %s", engine)
 	}

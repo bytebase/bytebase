@@ -15,8 +15,7 @@ import (
 	"github.com/sourcegraph/jsonrpc2"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 const (
@@ -53,7 +52,7 @@ func (h *Handler) handleTextDocumentCompletion(ctx context.Context, params lsp.C
 	defaultDatabase := h.getDefaultDatabase()
 	instanceID := h.getInstanceID()
 	engine := h.getEngineType(ctx)
-	completer, ok := parserbase.Capability[omnianalysis.Completer](engine)
+	completer, ok := parser.Capability[omnianalysis.Completer](engine)
 	if !ok {
 		slog.Debug("Engine is not supported", slog.String("engine", engine.String()))
 		return newEmptyCompletionList(), nil
@@ -66,7 +65,7 @@ func (h *Handler) handleTextDocumentCompletion(ctx context.Context, params lsp.C
 			GetDatabase: func(ctx context.Context, name string) (*omnianalysis.Database, error) {
 				return h.getDatabase(ctx, instanceID, name)
 			},
-			ListDatabaseNames: parsercontext.BuildListDatabaseNamesFunc(h.store, instanceID),
+			ListDatabaseNames: parser.BuildListDatabaseNamesFunc(h.store, instanceID),
 		},
 	}, string(content), int(params.Position.Line)+1, int(params.Position.Character)))
 

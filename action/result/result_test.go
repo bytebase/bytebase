@@ -10,7 +10,7 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 const (
@@ -656,7 +656,7 @@ func TestNeededSources(t *testing.T) {
 	require.Equal(t, "projects/example/sheets/s1", SourceRef{Sheet: "projects/example/sheets/s1"}.Key())
 }
 
-// The drivers log byte ranges of what base.ParseTransactionConfig returns, so
+// The drivers log byte ranges of what parser.ParseTransactionConfig returns, so
 // executedSource has to return the same text for every script.
 func TestExecutedSourceMatchesTheDrivers(t *testing.T) {
 	scripts := []string{
@@ -677,14 +677,14 @@ func TestExecutedSourceMatchesTheDrivers(t *testing.T) {
 		"\uFEFFSELECT 1;",
 	}
 	for _, script := range scripts {
-		_, want := base.ParseTransactionConfig(script)
+		_, want := parser.ParseTransactionConfig(script)
 		require.Equal(t, want, executedSource(script), "script %q", script)
 	}
 }
 
 func TestBuildLeavesAmbiguousDirectiveStatementsUnavailable(t *testing.T) {
 	source := "-- txn-mode = off\n-- backfill\nUPDATE t SET a = 1;\nDELETE FROM t WHERE a = 2;"
-	_, executed := base.ParseTransactionConfig(source)
+	_, executed := parser.ParseTransactionConfig(source)
 	first := int32(len("-- backfill\nUPDATE t SET a = 1;"))
 
 	fixture := taskFixture{
@@ -881,7 +881,7 @@ func TestBuildCutsStatementsFromTheStoredFileWhenTheRangesNeedIt(t *testing.T) {
 
 func TestBuildLeavesEarlyDynamoDBFailureStatementUnavailable(t *testing.T) {
 	source := "-- txn-mode = off\nINSERT INTO missing VALUE {'id': 1};\nINSERT INTO another_table VALUE {'id': 2, 'description': 'long enough to cover the directive'};"
-	statements, err := base.SplitMultiSQL(storepb.Engine_DYNAMODB, source)
+	statements, err := parser.SplitMultiSQL(storepb.Engine_DYNAMODB, source)
 	require.NoError(t, err)
 	require.Len(t, statements, 2)
 	first := statements[0]

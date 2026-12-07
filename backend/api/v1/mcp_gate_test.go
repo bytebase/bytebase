@@ -1243,7 +1243,7 @@ func invokeMCPGateFrom(ctx context.Context, t *testing.T, stores mcpSettingsRead
 		ctx = context.WithValue(ctx, common.AuthContextKey, authCtx)
 	}
 	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, auditTestWorkspace)
-	ctx = withSetPermissionDenied(ctx, func() { out.auditMarked = true })
+	ctx = common.WithSetPermissionDenied(ctx, func() { out.auditMarked = true })
 	_, out.err = NewInternalMCPGateInterceptor(stores).WrapUnary(next)(ctx,
 		&specRequest{AnyRequest: req, procedure: procedure})
 	return out

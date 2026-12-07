@@ -10,7 +10,7 @@ import (
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 // SQLService/Query is classified READ, but on the engines.QueryNewACL
@@ -71,12 +71,12 @@ func refuseNonReadOnlyStatement(engine storepb.Engine, statement string) error {
 // Not closed: a structurally-reading statement can still call a function that
 // rewrites the same setting (set_config, BOT-88).
 func nonReadReason(engine storepb.Engine, statement string) string {
-	if !parserbase.HasQueryValidator(engine) {
+	if !parser.HasQueryValidator(engine) {
 		return fmt.Sprintf("Bytebase has no read-only classifier for %v, so no statement on this engine can be shown to be a read", engine)
 	}
 	units := mcpClampUnits(engine, statement)
 	for i, unit := range units {
-		readOnly, allQuery, err := parserbase.ValidateSQLForEditor(engine, unit)
+		readOnly, allQuery, err := parser.ValidateSQLForEditor(engine, unit)
 		if err != nil {
 			return fmt.Sprintf("%s could not be parsed, so it cannot be shown to be a read: %v", describeClampUnit(i, len(units)), err)
 		}
@@ -92,7 +92,7 @@ func nonReadReason(engine storepb.Engine, statement string) string {
 	return ""
 }
 
-// mcpClampUnits splits a request the way queryRetryStopOnError does, including
+// mcpClampUnits splits a request the way query.Env.Run does, including
 // its whole-request fallback for an engine with no splitter (Redis) or a failed
 // split, so the clamp classifies the text that would execute.
 //

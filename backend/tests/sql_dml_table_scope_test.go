@@ -171,7 +171,7 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 
 	// assertDeniedOn asserts the Query was denied on a specific resource. The denial
 	// is surfaced on the last result's permission_denied detail (not as a top-level
-	// error): queryRetryStopOnError attaches the access-check failure to the result's
+	// error): query.Env.Run attaches the access-check failure to the result's
 	// Error field and returns a nil top-level error. The result detail must name a
 	// resource containing wantResourceSubstr (e.g. ".../tables/t_other"), and no row
 	// must have been written (rows == 0).
