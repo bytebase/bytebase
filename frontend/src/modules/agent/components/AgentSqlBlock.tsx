@@ -7,13 +7,13 @@ import {
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { CopyButton } from "@/components/ui/copy-button";
+import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
 import {
   type AgentSqlActionSource,
@@ -111,6 +111,8 @@ export function AgentSqlBlock({
             content={sql}
             label={t("agent.sql-block.copy")}
             appearance="secondary"
+            size="sm"
+            shape="square"
             tooltipLayer="agent"
           />
           {source && (
@@ -118,38 +120,33 @@ export function AgentSqlBlock({
               <AgentTooltip
                 content={`${t("agent.sql-block.insert")}: ${editHint}`}
               >
-                <Button
+                <IconButton
+                  icon={BetweenHorizontalEnd}
                   type="button"
                   appearance="secondary"
-                  size="xs"
+                  size="sm"
                   aria-label={t("agent.sql-block.insert")}
                   disabled={status !== "ready"}
                   aria-description={editHint}
                   onClick={() => applyAgentSqlAction(source, "insert")}
-                >
-                  <BetweenHorizontalEnd
-                    className="size-3.5"
-                    aria-hidden="true"
-                  />
-                </Button>
+                />
               </AgentTooltip>
               {selection && selection.start < selection.end && (
                 <AgentTooltip
                   content={`${t("agent.sql-block.replace-selection")}: ${replaceHint}`}
                 >
-                  <Button
+                  <IconButton
+                    icon={Replace}
                     type="button"
                     appearance="secondary"
-                    size="xs"
+                    size="sm"
                     aria-label={t("agent.sql-block.replace-selection")}
                     disabled={replaceStatus !== "ready"}
                     aria-description={replaceHint}
                     onClick={() =>
                       applyAgentSqlAction(source, "replace-selection")
                     }
-                  >
-                    <Replace className="size-3.5" aria-hidden="true" />
-                  </Button>
+                  />
                 </AgentTooltip>
               )}
               {onRun &&
@@ -158,10 +155,11 @@ export function AgentSqlBlock({
                   <AgentTooltip
                     content={runHint ? `${runLabel}: ${runHint}` : runLabel}
                   >
-                    <Button
+                    <IconButton
+                      icon={executed ? RotateCcw : Play}
                       type="button"
                       appearance="secondary"
-                      size="xs"
+                      size="sm"
                       aria-label={runLabel}
                       disabled={!runReady || running}
                       aria-description={runHint}
@@ -180,13 +178,7 @@ export function AgentSqlBlock({
                           setRunning(false);
                         }
                       }}
-                    >
-                      {executed ? (
-                        <RotateCcw className="size-3.5" aria-hidden="true" />
-                      ) : (
-                        <Play className="size-3.5" aria-hidden="true" />
-                      )}
-                    </Button>
+                    />
                   </AgentTooltip>
                 )}
             </>

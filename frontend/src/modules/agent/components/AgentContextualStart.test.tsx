@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createInstance } from "i18next";
 import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
@@ -392,10 +392,10 @@ describe("contextual prompt composer", () => {
     expect(container.querySelector("[data-agent-input-placeholder]")).toHaveTextContent(
       "agent.input-placeholder · agent.input-keyboard-hint"
     );
-    const footer = container.querySelector("[data-agent-input-footer]");
+    const footer = container.querySelector<HTMLElement>("[data-agent-input-footer]")!;
     expect(footer).toHaveTextContent("Sample project");
-    expect(footer).toHaveTextContent("agent.chat-total-tokens");
-    const contextTrigger = container.querySelector("[data-agent-context-trigger]")!;
+    expect(within(footer).getByRole("button", { name: "agent.chat-total-tokens" })).toHaveTextContent("0");
+    const contextTrigger = within(footer).getByRole("button", { name: "agent.context: Sample project" });
     expect(contextTrigger).toBeDisabled();
     fireEvent.click(contextTrigger);
     fireEvent.keyDown(contextTrigger, { key: "Enter" });

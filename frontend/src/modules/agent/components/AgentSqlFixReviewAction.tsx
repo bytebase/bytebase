@@ -16,6 +16,7 @@ import {
 } from "@/app/router/handles";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { controlSize } from "@/components/ui/styles.stylex";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
@@ -483,16 +484,14 @@ export function AgentSqlFixReviewAction({
             </div>
             <AgentDialogClose
               render={
-                <Button
-                  appearance="ghost"
+                <IconButton
+                  appearance="secondary"
+                  icon={X}
                   aria-label={t("common.close")}
-                  className="w-7 shrink-0 px-0"
                   size="sm"
                 />
               }
-            >
-              <X size={controlSize.sm.iconSize} />
-            </AgentDialogClose>
+            />
           </div>
           <div className="flex min-w-0 flex-col gap-4 p-6">
             {status !== "ready" && (

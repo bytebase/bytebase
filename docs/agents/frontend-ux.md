@@ -4,11 +4,10 @@ This is the canonical design and composition contract for Bytebase product UI.
 It applies to React code under `frontend/src/` and complements the code-style
 and ownership rules in `AGENTS.md` and `frontend/AGENTS.md`.
 
-The guideline is an incremental ratchet. New shared UI and every UI element
-modified by a change must follow it. Unrelated legacy violations may remain,
-but they are not examples to copy and must not increase. A checked-in scanner
-baseline records that debt; it is an allowance for untouched code, not a design
-alternative.
+New shared UI and every UI element modified by a change must follow this
+guideline. Existing code is not a design alternative to copy. Automated scanner
+rules apply to all scanned product UI without a legacy baseline; passing the
+scanner does not replace review of the workflow and rendered layout.
 
 ## Requirement Language
 
@@ -171,6 +170,64 @@ Use semantic utilities backed by CSS custom properties:
 - Use the `overlay`, `agent`, and `critical` semantic layer families described
   in `frontend/AGENTS.md`. Feature code MUST NOT establish global stacking with
   raw z-index values or portal directly to `document.body`.
+
+## Agent Controls
+
+Group Agent controls by purpose, not by the presence of a Bot icon. Controls
+serving the same role MUST use their owning component's base sizing, padding,
+icon sizing, and interaction contract. Use the same semantic color and hover
+variants for equivalent intent and state; preserve the contextual variants and
+hierarchy below.
+
+| Purpose | Owner | Contract |
+| --- | --- | --- |
+| Workspace/project dashboard header entry | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in `DashboardHeader` | `sm`, neutral `outline`, 16px Bot icon. Keep the visible control border, including the narrow icon-only state. |
+| SQL Editor toolbar and fallback entry | [OpenAIButton](../../frontend/src/modules/sql-editor/components/OpenAIButton.tsx) | Shared `IconButton`, normally `sm`/28px square, neutral `secondary`, 16px Bot icon. Preserve the selected accent treatment and fallback/configuration states; do not copy the dashboard header border into this group. |
+| Contextual page, form, expression, and diagnostic help | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) | Normally `ghost`/`md` for page/form help; use the contextual compact size for dense headers and rows, and `sm` square for icon-only expression help. Preserve explicit outlined approval controls and the neutral bordered `AlertActions` treatment described below. |
+| Window chrome, message utilities, and SQL-block tools | [IconButton](../../frontend/src/components/ui/icon-button.tsx), or [CopyButton](../../frontend/src/components/ui/copy-button.tsx) with `shape="square"` | Use the `sm` base contract: 28px square, zero inline padding, and managed 16px icons. Preserve existing 44px coarse-pointer minimum hit areas. Use neutral `secondary` appearance; preserve copied, disabled, loading, and selected feedback. Do not size Copy differently from its adjacent tools. |
+| Composer commands and metadata triggers | [AgentComposerAction](../../frontend/src/modules/agent/components/AgentComposerAction.tsx), `AgentContextPicker`, and `AgentTokenUsage` | Fixed 28px height and 16px icons in one aligned footer; use the compact composer recipe below. |
+| Response and recovery commands | [AgentPrimaryAction](../../frontend/src/modules/agent/components/AgentPrimaryAction.tsx) and `AgentPrimaryActionLink` | Use the wrapping compact command contract in [Alerts And Recovery Messages](#alerts-and-recovery-messages), not the fixed-height composer contract. Retry is neutral outline with a trailing 16px `RefreshCw` icon. |
+| Error disclosure in responses and continuation notices | [AgentErrorDetailsTrigger](../../frontend/src/modules/agent/components/AgentErrorDetails.tsx) | Neutral `secondary`, `sm` with a 28px minimum height, 8px inline padding, 6px internal gap, and a leading 16px chevron that rotates when expanded. Labels may wrap. Do not create a second style for the same disclosure above the composer. |
+| Minimized Agent launcher | [AgentMinimizedLauncher](../../frontend/src/modules/agent/components/AgentMinimizedLauncher.tsx) | Keep the distinct circular 40px primary launcher and 20px Bot icon. Waiting-conversation preview rows retain their full-width, content-sized row contract. |
+
+- Native form, permission, dialog, and popover decisions retain their existing
+  shared control contract. Do not shrink every Agent-related control to 28px or
+  make every Agent entry outlined.
+- Icon-only controls MUST have an accessible name and a tooltip or native title
+  naming the command. Use Agent-owned tooltip/popover wrappers inside Agent
+  surfaces so they remain in the owning layer family.
+- Visual changes MUST preserve command handlers, open versus toggle behavior,
+  permission and AI-configuration gates, confirmations, and state feedback.
+
+### Compact Composer
+
+- `AgentComposer` MUST keep metadata and commands in a single non-wrapping row
+  with 8px sibling gaps. Context selection, token usage, Send, Stop, and Queue
+  have the same 28px height and aligned bottom edges. This is an explicit
+  exception to the ordinary wrapping button-group recipe.
+- Use `AgentComposerAction` for composer commands, including landing-page Send.
+  It owns 12/16px text, 16px icons, and a 6px icon/label gap. Below 512px of
+  composer content width, commands are 28px square with zero inline padding and
+  hidden visible labels. At or above that width, use 8px inline padding and
+  single-line labels, with each command bounded to 128px and truncated as
+  needed. Keep the full accessible name and tooltip in both modes. Do not use a
+  long label to create a full-width or multi-line Queue button.
+- Metadata triggers use `secondary`/`sm`, 8px inline padding, a 6px internal gap,
+  and managed 16px chevrons. The context title takes the remaining space and
+  truncates; token usage and commands do not shrink. Preserve the full context
+  in its accessible name and title rather than repeating a visible `Context:`
+  prefix that competes with the commands.
+- Show localized compact token usage in the footer. Keep the unabridged count
+  in the accessible name, title, and usage popover. Preserve the partial-usage
+  lower-bound indicator; compact rounding MUST NOT overstate that lower bound.
+  Feature-detect downward-rounding support rather than assuming an option is
+  honored. When it is unavailable, show the localized exact count instead.
+- Send and Queue retain primary emphasis. Stop is neutral outline when paired
+  with Queue and destructive solid when shown alone. Shared geometry does not
+  mean flattening primary, secondary, and destructive semantics.
+- Verify long context names and localized command labels at narrow and wide
+  composer widths. Text MUST NOT overlap another control, wrap the footer onto
+  a second row, or push commands outside the composer.
 
 ## Alerts And Recovery Messages
 
@@ -643,7 +700,8 @@ A resource table is composed in this order:
 Before considering a UI workflow complete, verify:
 
 - The longest localized label fits or wraps without overlapping adjacent UI.
-- Button groups wrap with both horizontal and vertical 8px gaps.
+- Ordinary button groups wrap with both horizontal and vertical 8px gaps;
+  [compact Agent composer footers](#compact-composer) remain a single row.
 - Fixed-format controls, boards, toolbars, and rows have stable dimensions.
 - A sheet remains usable on a phone and never exceeds the viewport width.
 - Page and sheet actions remain reachable while content scrolls.
@@ -661,7 +719,7 @@ Run the full frontend check after UI changes:
 pnpm --dir frontend test
 ```
 
-The UX ratchet can be run directly:
+The static UX check can be run directly:
 
 ```bash
 node frontend/scripts/check-ui-guideline.mjs
@@ -670,22 +728,32 @@ node frontend/scripts/check-ui-guideline.mjs
 The scanner enforces raw and literal colors, manual dark variants, `space-*`,
 arbitrary and off-scale gaps, unsupported radii, native feature controls, raw
 feature tables, fixed shared `Button` height/size overrides, arbitrary
-typography, and ad hoc sheet widths. The committed
-`frontend/scripts/ui-guideline-legacy-debt.json` file records each temporary
-legacy exception by file, rule, token, and occurrence count.
+typography, and ad hoc sheet widths. Every reported violation fails the check;
+there is no legacy-debt baseline or baseline-update workflow.
 
-When a change removes legacy violations, shrink the baseline with:
+For diagnostic output without a failing exit status, use:
 
 ```bash
-node frontend/scripts/check-ui-guideline.mjs --write-baseline
+node frontend/scripts/check-ui-guideline.mjs --report-only
 ```
 
-The command refuses to record a new fingerprint or an increased count for an
-already enforced rule. When the scanner introduces a named rule, it may record
-that rule's existing feature debt once; shared primitives must still be fixed.
-Never edit the baseline to authorize new debt. Fix the UI or, if the rule itself
-is wrong, change the canonical guideline, scanner, and tests together with an
-explicit design rationale.
+Report-only output is not a passing verification gate. Fix violations or, if a
+rule itself is wrong, change the canonical guideline, scanner, and checks
+together with an explicit design rationale.
+
+The frontend gate runs static checks and Vitest; it does not interpret this
+Markdown contract. Use component tests to exercise control variants, managed
+icon sizes, accessible names, and state behavior. Rules about source structure
+belong in Biome or the existing `scripts/check-*.mjs` checks, not tests that read
+source files as text. Avoid blanket rules such as requiring a border on every
+Agent button: the purpose groups above intentionally differ.
+
+Use browser checks for computed geometry: square hit areas, composer alignment,
+overflow, responsive labels, and long localized content. Class assertions alone
+do not prove rendered layout. The Agent toolbar geometry assertions live in
+[chat-layout.spec.ts](../../frontend/tests/e2e/agent/chat-layout.spec.ts); this
+separate [E2E suite](../../frontend/tests/e2e/README.md) is not part of the normal
+PR CI gate. Do not claim browser-layout coverage from `pnpm test` alone.
 
 The scanner cannot judge whether a sheet is the right surface, whether a table
 has good column priority, or whether a sticky footer is warranted. Reviewers and

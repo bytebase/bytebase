@@ -469,6 +469,70 @@ async function expectContained(element: Locator, container: Locator) {
   ).toBeLessThanOrEqual(1);
 }
 
+async function expectComposerToolbar(composer: Locator, actions: Locator[]) {
+  const footer = composer.locator("[data-agent-composer-footer]");
+  const metadata = composer.locator("[data-agent-input-footer]");
+  const commands = composer.locator("[data-agent-composer-actions]");
+  const composerInlineSize = await composer.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return node.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+  });
+  const footerBounds = (await footer.boundingBox())!;
+  const bodyBounds = (await composer.locator("[data-agent-composer-body]").boundingBox())!;
+  const padding = await footer.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return {
+      left: Number.parseFloat(style.paddingLeft),
+      right: Number.parseFloat(style.paddingRight),
+      bottom: Number.parseFloat(style.paddingBottom),
+    };
+  });
+  const toolbarBottom = footerBounds.y + footerBounds.height - padding.bottom;
+  expect(bodyBounds.y + bodyBounds.height).toBeLessThanOrEqual(footerBounds.y + 1);
+  expect(footerBounds.height - padding.bottom).toBe(28);
+  await expectContained(footer, composer);
+  await expectContained(metadata, footer);
+  await expectContained(commands, footer);
+  await expectAgentActionGroupHierarchy(commands);
+
+  let previousRight = footerBounds.x + padding.left - 8;
+  for (const control of [...await metadata.getByRole("button").all(), ...actions]) {
+    const bounds = (await control.boundingBox())!;
+    await expectContained(control, footer);
+    expect(bounds.height).toBe(28);
+    expect(Math.abs(bounds.y + bounds.height - toolbarBottom)).toBeLessThanOrEqual(1);
+    expect(bounds.x).toBeGreaterThanOrEqual(previousRight + 7);
+    previousRight = bounds.x + bounds.width;
+    const icon = control.locator(":scope > svg");
+    await expect(icon).toHaveCount(1);
+    await expect(icon).toHaveCSS("width", "16px");
+    await expect(icon).toHaveCSS("height", "16px");
+  }
+  expect(Math.abs(previousRight - footerBounds.x - footerBounds.width + padding.right)).toBeLessThanOrEqual(1);
+
+  for (const action of actions) {
+    const bounds = (await action.boundingBox())!;
+    const label = action.locator(":scope > span");
+    const showLabel = composerInlineSize >= 512;
+    await expect(label).toHaveCount(1);
+    await expect(action).toHaveCSS("font-size", "12px");
+    await expect(action).toHaveCSS("line-height", "16px");
+    await expect(action).toHaveCSS("padding-left", showLabel ? "8px" : "0px");
+    await expect(action).toHaveCSS("padding-right", showLabel ? "8px" : "0px");
+    if (showLabel) {
+      await expect(label).toBeVisible();
+      await expect(label).toHaveCSS("white-space", "nowrap");
+      await expect(label).toHaveCSS("overflow-x", "hidden");
+      await expect(label).toHaveCSS("text-overflow", "ellipsis");
+      expect(bounds.width).toBeGreaterThan(28);
+      expect(bounds.width).toBeLessThanOrEqual(128);
+    } else {
+      await expect(label).toBeHidden();
+      expect(bounds.width).toBe(28);
+    }
+  }
+}
+
 async function expectAIConfigurationSpacing(
   alert: Locator,
   width: number,
@@ -973,12 +1037,7 @@ for (const width of widths) {
     await input.fill("Review the development database access policy.");
     const send = composer.getByRole("button", { name: "Send", exact: true });
     await expect(send).toBeEnabled();
-    const metadata = composer.locator("[data-agent-composer-footer] > div").first();
-    await expect(metadata).toHaveCSS("flex-basis", "160px");
-    await expect.poll(async () => (await metadata.boundingBox())!.width).toBeGreaterThanOrEqual(160);
-    await expectAgentResponseActionSize(send, "md");
-    await expectAgentActionGroupHierarchy(send.locator(".."));
-    await expectContained(send, composer);
+    await expectComposerToolbar(composer, [send]);
     await captureScenario(page, composer, "composer-send", width, testInfo);
     const release = provider.hold(
       answer(20, "The scripted layout review completed.")
@@ -997,17 +1056,8 @@ for (const width of widths) {
       await input.fill("Check the production database access policy next.");
       for (const control of [stop, queue]) {
         await expect(control).toBeEnabled();
-        await expectAgentResponseActionSize(control, "md");
-        await expectContained(control, composer);
       }
-      await expectAgentActionGroupHierarchy(stop.locator(".."));
-      await expect.poll(async () => (await metadata.boundingBox())!.width).toBeGreaterThanOrEqual(160);
-      const metadataBounds = (await metadata.boundingBox())!;
-      const commandBounds = (await stop.locator("..").boundingBox())!;
-      if (commandBounds.y >= metadataBounds.y + metadataBounds.height - 1) {
-        expect(commandBounds.x).toBeGreaterThanOrEqual(metadataBounds.x - 1);
-        expect(Math.abs(commandBounds.x + commandBounds.width - metadataBounds.x - metadataBounds.width)).toBeLessThanOrEqual(1);
-      }
+      await expectComposerToolbar(composer, [stop, queue]);
       await expect(stop).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await expect(stop).toHaveCSS("border-left-width", "1px");
       await expect(queue).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

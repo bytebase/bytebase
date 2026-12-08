@@ -7,9 +7,12 @@ import { AgentTokenUsage } from "./AgentTokenUsage";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const translationLocale = vi.hoisted(() => ({ resolvedLanguage: "en-US" }));
+
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
   useTranslation: () => ({
+    i18n: translationLocale,
     t: (key: string, values?: Record<string, unknown>) => {
       const translationKey = key === "agent.token-usage.model-calls" ? `${key}_${values?.count === 1 ? "one" : "other"}` : key;
       const value = translationKey.split(".").reduce<unknown>((result, part) =>
@@ -35,8 +38,26 @@ let root: Root | undefined;
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
+  vi.restoreAllMocks();
+  translationLocale.resolvedLanguage = "en-US";
   document.body.innerHTML = "";
 });
+
+function mockLegacyNumberFormat() {
+  const NativeNumberFormat = Intl.NumberFormat;
+  vi.spyOn(Intl, "NumberFormat").mockImplementation(function (locales, options) {
+    const legacyOptions = { ...options };
+    Reflect.deleteProperty(legacyOptions, "roundingMode");
+    const numberFormat = new NativeNumberFormat(locales, legacyOptions);
+    const resolvedOptions = numberFormat.resolvedOptions.bind(numberFormat);
+    numberFormat.resolvedOptions = () => {
+      const resolved = resolvedOptions();
+      Reflect.deleteProperty(resolved, "roundingMode");
+      return resolved;
+    };
+    return numberFormat;
+  });
+}
 
 async function renderUsage(value: AgentChat | null, pendingAttemptId?: string, showEmpty?: boolean) {
   const container = document.createElement("div");
@@ -51,7 +72,9 @@ async function renderUsage(value: AgentChat | null, pendingAttemptId?: string, s
 describe("AgentTokenUsage", () => {
   test("shows zero usage for an explicitly empty new chat without inventing an answer or run", async () => {
     const { trigger, panel } = await renderUsage(null, undefined, true);
-    expect(trigger.textContent).toContain("Chat tokens: 0");
+    expect(trigger.textContent).toBe("0");
+    expect(trigger).toHaveAttribute("aria-label", "Chat tokens: 0");
+    expect(trigger).toHaveAttribute("title", "Chat tokens: 0");
     expect(panel.querySelector("[data-agent-run-usage]")).toBeNull();
     expect(panel.querySelector("table")).toBeNull();
     expect(panel.textContent).toContain("Not recorded");
@@ -68,7 +91,9 @@ describe("AgentTokenUsage", () => {
 
   test("opens the latest answer breakdown in the agent layer", async () => {
     const { trigger, panel } = await renderUsage(chat);
-    expect(trigger.textContent).toContain("Chat tokens: 150");
+    expect(trigger.textContent).toBe("150");
+    expect(trigger).toHaveAttribute("aria-label", "Chat tokens: 150");
+    expect(trigger).toHaveAttribute("title", "Chat tokens: 150");
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(panel.closest("#bb-react-layer-agent")).not.toBeNull();
     expect(panel.textContent).toContain("Latest answer");
@@ -79,7 +104,12 @@ describe("AgentTokenUsage", () => {
     expect(totals).toContain("30");
     expect(totals).toContain("150");
     expect(panel.querySelector("[data-agent-cached-input]")?.textContent).toContain("0");
-    await act(async () => panel.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
+    const close = panel.querySelector<HTMLButtonElement>('[aria-label="Close"]')!;
+    expect(close).toHaveClass("h-7", "text-control");
+    expect(close.querySelector("svg")).toHaveClass("lucide-x");
+    expect(close.querySelector("svg")).toHaveAttribute("width", "16");
+    expect(close.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    await act(async () => close.click());
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
   });
 
@@ -90,6 +120,52 @@ describe("AgentTokenUsage", () => {
     expect(panel.querySelector("table")).toBeNull();
   });
 
+  test("abbreviates the trigger while keeping the exact lifetime usage accessible and in the details", async () => {
+    const { trigger, panel } = await renderUsage({ ...chat, totalTokensUsed: 12540 });
+    expect(trigger.textContent).toBe("12.5K");
+    expect(trigger).toHaveAttribute("aria-label", "Chat tokens: 12,540");
+    expect(trigger).toHaveAttribute("title", "Chat tokens: 12,540");
+    expect(trigger).toHaveClass("shrink-0");
+    expect(panel.textContent).toContain("Chat total12,540");
+  });
+
+  test("localizes the compact trigger using the resolved application language", async () => {
+    translationLocale.resolvedLanguage = "zh-CN";
+    const { trigger } = await renderUsage({ ...chat, totalTokensUsed: 12540 });
+    expect(trigger.textContent).toBe("1.3\u4e07");
+    expect(trigger).toHaveAttribute("aria-label", "Chat tokens: 12,540");
+  });
+
+  test("does not round a partial usage lower bound upward", async () => {
+    const { trigger, panel } = await renderUsage({ ...chat, totalTokensUsed: 12490, hasUnreportedUsage: true });
+    expect(trigger.textContent).toBe(">=12.4K");
+    expect(trigger).toHaveAttribute("aria-label", "Chat tokens: At least 12,490");
+    expect(panel.textContent).toContain("Chat totalAt least 12,490");
+  });
+
+  test.each([
+    ["en-US", 12490, ">=12,490"],
+    ["en-US", 999999, ">=999,999"],
+    ["zh-CN", 99990, ">=99,990"],
+    ["de-DE", 12490, ">=12.490"],
+  ] as const)("keeps partial usage exact without rounding support in %s for %i tokens", async (locale, totalTokensUsed, expected) => {
+    mockLegacyNumberFormat();
+    translationLocale.resolvedLanguage = locale;
+    const { trigger, panel } = await renderUsage({ ...chat, totalTokensUsed, hasUnreportedUsage: true });
+    expect(trigger.textContent).toBe(expected);
+    const exactTotal = new Intl.NumberFormat().format(totalTokensUsed);
+    expect(trigger).toHaveAttribute("aria-label", `Chat tokens: At least ${exactTotal}`);
+    expect(trigger).toHaveAttribute("title", `Chat tokens: At least ${exactTotal}`);
+    expect(panel.textContent).toContain(`Chat totalAt least ${exactTotal}`);
+  });
+
+  test("keeps complete usage compact without rounding support", async () => {
+    mockLegacyNumberFormat();
+    const { trigger } = await renderUsage({ ...chat, totalTokensUsed: 12490 });
+    expect(trigger.textContent).toBe("12.5K");
+    expect(trigger).toHaveAttribute("aria-label", "Chat tokens: 12,490");
+  });
+
   test("shows partial reported totals and distinguishes unknown metrics from zero", async () => {
     const { trigger, panel } = await renderUsage({
       ...chat, hasUnreportedUsage: true,
@@ -98,7 +174,9 @@ describe("AgentTokenUsage", () => {
         { purpose: "follow-up", toolNames: [] },
       ] },
     });
-    expect(trigger.textContent).toContain("At least 150");
+    expect(trigger.textContent).toBe(">=150");
+    expect(trigger).toHaveAttribute("aria-label", "Chat tokens: At least 150");
+    expect(trigger).toHaveAttribute("title", "Chat tokens: At least 150");
     expect(panel.textContent).toContain("Not reported");
     expect(panel.querySelector("tbody tr")!.textContent).toContain("0");
     expect(panel.querySelector("tfoot")!.textContent).toContain("At least 0");
