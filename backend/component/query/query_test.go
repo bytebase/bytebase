@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -281,4 +282,56 @@ func TestNotFoundSyncDatabases(t *testing.T) {
 		"a span that found its metadata syncs nothing")
 	require.Empty(t, notFoundSyncDatabases([]*omnianalysis.ResolvedSpan{viewSpan}, []*v1pb.QueryResult{{Error: "denied"}}, nil),
 		"a statement that failed returns no rows to mask")
+}
+
+func TestScriptSpansResolveTheScriptTogether(t *testing.T) {
+	statements := []omnianalysis.QuerySpanStatement{{Text: "USE b"}, {Text: "SELECT 1"}, {Text: "BAD"}, {Text: "SELECT 2"}}
+	failing := errors.New("cannot resolve BAD")
+	var calls [][]string
+	script := &scriptSpans{
+		resolve: func(_ context.Context, statements []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error) {
+			var texts []string
+			spans := make([]*omnianalysis.ResolvedSpan, 0, len(statements))
+			for i, statement := range statements {
+				texts = append(texts, statement.Text)
+				if statement.Text == "BAD" {
+					calls = append(calls, texts)
+					return nil, failing
+				}
+				// The span of a statement reports the statements resolved with it.
+				spans = append(spans, &omnianalysis.ResolvedSpan{Database: fmt.Sprint(i + 1)})
+			}
+			calls = append(calls, texts)
+			return spans, nil
+		},
+		statements: statements,
+	}
+	ctx := context.Background()
+
+	spans, err := script.statement(1)(ctx, false)
+	require.NoError(t, err)
+	require.Equal(t, "2", spans[0].Database, "the statement is resolved after the one before it")
+	resolved := len(calls)
+	spans, err = script.statement(0)(ctx, false)
+	require.NoError(t, err)
+	require.Equal(t, "1", spans[0].Database)
+	require.Len(t, calls, resolved, "the script is resolved once")
+	_, err = script.statement(2)(ctx, false)
+	require.ErrorIs(t, err, failing)
+
+	_, err = script.statement(0)(ctx, true)
+	require.NoError(t, err)
+	require.Greater(t, len(calls), resolved, "a fresh span resolves the script again")
+}
+
+func TestScriptSpansWithoutAResolver(t *testing.T) {
+	script := &scriptSpans{
+		resolve: func(context.Context, []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error) {
+			return nil, nil
+		},
+		statements: []omnianalysis.QuerySpanStatement{{Text: "a"}, {Text: "b"}},
+	}
+	spans, err := script.statement(1)(context.Background(), false)
+	require.NoError(t, err)
+	require.Nil(t, spans)
 }
