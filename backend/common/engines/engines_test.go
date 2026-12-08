@@ -43,11 +43,14 @@ func TestSupportsSDLExport(t *testing.T) {
 
 func TestSupportsProductEngineLists(t *testing.T) {
 	supported := map[Feature][]storepb.Engine{
-		Ghost:                 {storepb.Engine_MYSQL, storepb.Engine_MARIADB},
-		PredicateColumnsCheck: {storepb.Engine_MSSQL, storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_CASSANDRA},
-		DiffMetadata:          {storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_TIDB, storepb.Engine_ORACLE, storepb.Engine_MSSQL},
-		NeonVendor:            {storepb.Engine_POSTGRES},
-		OwnershipChecks:       {storepb.Engine_POSTGRES},
+		Ghost: {storepb.Engine_MYSQL, storepb.Engine_MARIADB},
+		PredicateColumnsCheck: {
+			storepb.Engine_MSSQL, storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_CASSANDRA,
+			storepb.Engine_OCEANBASE, storepb.Engine_TIDB, storepb.Engine_ORACLE, storepb.Engine_SNOWFLAKE, storepb.Engine_REDSHIFT, storepb.Engine_TRINO,
+		},
+		DiffMetadata:    {storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_TIDB, storepb.Engine_ORACLE, storepb.Engine_MSSQL},
+		NeonVendor:      {storepb.Engine_POSTGRES},
+		OwnershipChecks: {storepb.Engine_POSTGRES},
 		ExportResolvesTables: {
 			storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB,
 			storepb.Engine_POSTGRES, storepb.Engine_REDSHIFT, storepb.Engine_ORACLE, storepb.Engine_SNOWFLAKE, storepb.Engine_MSSQL,

@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 
-	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -30,17 +29,20 @@ func unresolvedSpan() *omnianalysis.ResolvedSpan {
 	}
 }
 
-func newTestQueryMasker(engine storepb.Engine, env string, policy *storepb.MaskingRulePolicy, classSetting *storepb.DataClassificationSetting, cols []*storepb.ColumnCatalog) *queryMasker {
-	dbMsg := &store.DatabaseMessage{EffectiveEnvironmentID: &env, ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "app"}
-	schema := engines.ExportDefaultSchema(engine)
+func newTestQueryMasker(env string, policy *storepb.MaskingRulePolicy, classSetting *storepb.DataClassificationSetting, cols []*storepb.ColumnCatalog) *queryMasker {
+	return newTestQueryMaskerIn(storepb.Engine_POSTGRES, "app", "public", "users", env, policy, classSetting, cols)
+}
+
+func newTestQueryMaskerIn(engine storepb.Engine, database, schema, table, env string, policy *storepb.MaskingRulePolicy, classSetting *storepb.DataClassificationSetting, cols []*storepb.ColumnCatalog) *queryMasker {
+	dbMsg := &store.DatabaseMessage{EffectiveEnvironmentID: &env, ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: database}
 	metaCols := make([]*metadatapb.ColumnMetadata, len(cols))
 	for i, c := range cols {
 		metaCols[i] = &metadatapb.ColumnMetadata{Name: c.Name}
 	}
 	dbMeta := model.NewDatabaseMetadata(
-		&metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{Name: schema, Tables: []*metadatapb.TableMetadata{{Name: "users", Columns: metaCols}}}}},
+		&metadatapb.DatabaseSchemaMetadata{Name: database, Schemas: []*metadatapb.SchemaMetadata{{Name: schema, Tables: []*metadatapb.TableMetadata{{Name: table, Columns: metaCols}}}}},
 		nil,
-		&storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{Name: schema, Tables: []*storepb.TableCatalog{{Name: "users", Columns: cols}}}}},
+		&storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{Name: schema, Tables: []*storepb.TableCatalog{{Name: table, Columns: cols}}}}},
 		engine, true,
 	)
 	classCfgID := ""
@@ -49,7 +51,7 @@ func newTestQueryMasker(engine storepb.Engine, env string, policy *storepb.Maski
 	}
 	return &queryMasker{
 		eval:     newMaskingEvaluator(policy, classSetting, &storepb.SemanticTypeSetting{Types: masker.WithBuiltinSemanticTypes(nil)}),
-		dbs:      map[string]*dbMaskScope{"app": {db: dbMsg, schema: dbMeta}},
+		dbs:      map[string]*dbMaskScope{database: {db: dbMsg, schema: dbMeta}},
 		projects: map[string]*projectMaskScope{"proj-1": {classificationID: classCfgID}},
 	}
 }
@@ -153,11 +155,11 @@ func TestCheckPredicatesAndColumnOnlyClassification(t *testing.T) {
 	emailCol := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "email"}
 	pg := instanceOn(storepb.Engine_POSTGRES)
 
-	refusal, err := newTestQueryMasker(storepb.Engine_POSTGRES, "dev", policy, classSetting, cols).checkPredicates(ctx, []*omnianalysis.ResolvedSpan{{PredicateColumns: omnianalysis.ColumnSet{bioCol: true, emailCol: true}}}, pg, nil)
+	refusal, err := newTestQueryMasker("dev", policy, classSetting, cols).checkPredicates(ctx, []*omnianalysis.ResolvedSpan{{PredicateColumns: omnianalysis.ColumnSet{bioCol: true, emailCol: true}}}, pg, nil)
 	require.NoError(t, err)
 	require.Empty(t, refusal)
 
-	prodQM := newTestQueryMasker(storepb.Engine_POSTGRES, "prod", policy, classSetting, cols)
+	prodQM := newTestQueryMasker("prod", policy, classSetting, cols)
 	mk, reason, err := prodQM.columnMasker(pg, secretCol)
 	require.NoError(t, err)
 	require.True(t, masker.MasksValues(mk))
@@ -179,25 +181,60 @@ func TestCheckPredicatesFromQuerySpans(t *testing.T) {
 		Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`},
 		Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}},
 	}}}
-	cols := []*storepb.ColumnCatalog{{Name: "id"}, {Name: "email", SemanticType: masker.EmailSemanticTypeID}}
+	// Oracle and Snowflake store unquoted names in upper case, and Oracle's
+	// database is its schema.
+	type location struct{ database, schema, table, id, email string }
+	lower := location{"app", "", "users", "id", "email"}
+	locations := map[storepb.Engine]location{
+		storepb.Engine_REDSHIFT:  {"app", "public", "users", "id", "email"},
+		storepb.Engine_TRINO:     {"app", "public", "users", "id", "email"},
+		storepb.Engine_ORACLE:    {"APP", "", "USERS", "ID", "EMAIL"},
+		storepb.Engine_SNOWFLAKE: {"APP", "PUBLIC", "USERS", "ID", "EMAIL"},
+	}
+	const refused = "Using sensitive columns in query conditions is not allowed: "
 	for _, tc := range []struct {
 		engine    storepb.Engine
 		statement string
 		refusal   string
 	}{
-		{storepb.Engine_CASSANDRA, "SELECT id FROM users WHERE email = 'a@example.com' ALLOW FILTERING", "Using sensitive columns in query conditions is not allowed: app.users.email"},
-		{storepb.Engine_CASSANDRA, "SELECT id FROM users WHERE token(email) > 0", "Using sensitive columns in query conditions is not allowed: app.users.email"},
+		{storepb.Engine_CASSANDRA, "SELECT id FROM users WHERE email = 'a@example.com' ALLOW FILTERING", refused + "app.users.email"},
+		{storepb.Engine_CASSANDRA, "SELECT id FROM users WHERE token(email) > 0", refused + "app.users.email"},
 		{storepb.Engine_CASSANDRA, "SELECT email FROM users WHERE id = 1", ""},
+		{storepb.Engine_OCEANBASE, "SELECT id FROM users WHERE email = 'a@example.com'", refused + "app.users.email"},
+		{storepb.Engine_OCEANBASE, "SELECT id FROM users WHERE id IN (SELECT id FROM users WHERE upper(email) = 'A')", refused + "app.users.email"},
+		{storepb.Engine_OCEANBASE, "SELECT email FROM users WHERE id = 1", ""},
+		{storepb.Engine_TIDB, "SELECT id FROM users WHERE email = 'a@example.com'", refused + "app.users.email"},
+		{storepb.Engine_TIDB, "WITH c AS (SELECT id, email FROM users) SELECT id FROM c WHERE email LIKE '%a'", refused + "app.users.email"},
+		{storepb.Engine_TIDB, "SELECT email FROM users WHERE id = 1", ""},
+		{storepb.Engine_ORACLE, "SELECT id FROM users WHERE email = 'a@example.com'", refused + "APP.USERS.EMAIL"},
+		{storepb.Engine_ORACLE, "SELECT id FROM users START WITH email = 'a' CONNECT BY PRIOR id = id", refused + "APP.USERS.EMAIL"},
+		{storepb.Engine_ORACLE, "SELECT email FROM users WHERE id = 1", ""},
+		{storepb.Engine_SNOWFLAKE, "SELECT id FROM users WHERE email = 'a@example.com'", refused + "APP.PUBLIC.USERS.EMAIL"},
+		{storepb.Engine_SNOWFLAKE, "SELECT id FROM users QUALIFY row_number() OVER (ORDER BY id) = 1 AND email > 'a'", refused + "APP.PUBLIC.USERS.EMAIL"},
+		{storepb.Engine_SNOWFLAKE, "SELECT email FROM users WHERE id = 1", ""},
+		{storepb.Engine_REDSHIFT, "SELECT id FROM users WHERE email = 'a@example.com'", refused + "app.public.users.email"},
+		{storepb.Engine_REDSHIFT, "SELECT id FROM users WHERE id IN (SELECT id FROM users WHERE upper(email) = 'A')", refused + "app.public.users.email"},
+		{storepb.Engine_REDSHIFT, "SELECT email FROM users WHERE id = 1", ""},
+		{storepb.Engine_TRINO, "SELECT id FROM users WHERE email = 'a@example.com'", refused + "app.public.users.email"},
+		{storepb.Engine_TRINO, "SELECT d.id FROM (SELECT id, email AS e FROM users) d WHERE d.e = 'a'", refused + "app.public.users.email"},
+		{storepb.Engine_TRINO, "SELECT email FROM users WHERE id = 1", ""},
 	} {
 		t.Run(tc.engine.String()+" "+tc.statement, func(t *testing.T) {
 			t.Parallel()
-			qm := newTestQueryMasker(tc.engine, "prod", policy, nil, cols)
-			database := qm.dbs["app"].schema.Omni()
+			loc, ok := locations[tc.engine]
+			if !ok {
+				loc = lower
+			}
+			cols := []*storepb.ColumnCatalog{{Name: loc.id}, {Name: loc.email, SemanticType: masker.EmailSemanticTypeID}}
+			qm := newTestQueryMaskerIn(tc.engine, loc.database, loc.schema, loc.table, "prod", policy, nil, cols)
+			database := qm.dbs[loc.database].schema.Omni()
 			request := omnianalysis.QuerySpanRequest{
-				DefaultDatabase: "app",
+				DefaultDatabase: loc.database,
+				DefaultSchema:   loc.schema,
 				Catalog: omnianalysis.Catalog{
-					ListDatabaseNames: func(context.Context) ([]string, error) { return []string{"app"}, nil },
-					GetDatabase:       func(context.Context, string) (*omnianalysis.Database, error) { return database, nil },
+					ListDatabaseNames:   func(context.Context) ([]string, error) { return []string{loc.database}, nil },
+					GetDatabase:         func(context.Context, string) (*omnianalysis.Database, error) { return database, nil },
+					GetInstanceDatabase: func(context.Context, string, string) (*omnianalysis.Database, error) { return database, nil },
 				},
 			}
 			statements, err := parser.SplitMultiSQL(tc.engine, tc.statement)
@@ -224,7 +261,7 @@ func TestMaskResultsErrorRedactionAndFailClosed(t *testing.T) {
 	pg := instanceOn(storepb.Engine_POSTGRES)
 
 	// Partial rows + streaming error: both masks rows and redacts error/DetailedError.
-	qm := newTestQueryMasker(storepb.Engine_POSTGRES, "prod", policy, nil, cols)
+	qm := newTestQueryMasker("prod", policy, nil, cols)
 	res := &v1pb.QueryResult{
 		ColumnNames:   []string{"email"},
 		Rows:          []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: "alice@example.com"}}}}},
@@ -244,7 +281,7 @@ func TestMaskResultsErrorRedactionAndFailClosed(t *testing.T) {
 	require.NotNil(t, resUnmasked.DetailedError)
 
 	// spanTouchesMaskedColumns fails closed on evaluator error.
-	qmErr := newTestQueryMasker(storepb.Engine_POSTGRES, "prod", policy, nil, cols)
+	qmErr := newTestQueryMasker("prod", policy, nil, cols)
 	qmErr.eval.querySaltErr = errors.New("salt failure")
 	require.ErrorContains(t, qmErr.MaskResults(ctx, []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, PredicateColumns: omnianalysis.ColumnSet{emailCol: true}}}, []*v1pb.QueryResult{{Error: "raw"}}, pg, nil), "salt failure")
 
