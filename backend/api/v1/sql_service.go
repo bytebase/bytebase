@@ -945,8 +945,11 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		return checkDatabaseAccess(perm)
 	}
 
+	newACL := engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL)
 	for i, span := range spans {
-		perm, err := queryPermission(span.Type, engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL))
+		// An explain request plans a write without running it on these engines,
+		// so it needs only bb.sql.explain, checked below.
+		perm, err := queryPermission(span.Type, newACL || isExplain)
 		if err != nil {
 			return permissionDeniedError(ctx, err)
 		}
@@ -956,7 +959,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// every database the statement references, not only the connected one.
 		// A plain EXPLAIN, typed or requested, executes nothing and is done here;
 		// an explain that executes is checked for what it executes, below.
-		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL)) {
+		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && newACL) {
 			if err := s.checkExplainAccess(ctx, user, instance, database, span, workspacePolicy.Policy, projectPolicy.Policy); err != nil {
 				return err
 			}
