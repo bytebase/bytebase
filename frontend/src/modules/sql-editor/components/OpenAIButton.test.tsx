@@ -1,4 +1,5 @@
 import { AgentEntryPoints } from "./AgentEntryPoints";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -77,18 +78,6 @@ vi.mock("@/app/router", async (importOriginal) => ({
     push: mocks.routerPush,
     resolve: (to: unknown) => ({ href: String(to), fullPath: String(to) }),
   },
-}));
-
-vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="popover">{children}</div>
-  ),
-  PopoverTrigger: ({ render }: { render?: React.ReactElement }) => (
-    <div data-testid="popover-trigger">{render}</div>
-  ),
-  PopoverContent: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="popover-content">{children}</div>
-  ),
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({
@@ -207,8 +196,8 @@ describe("OpenAIButton", () => {
     mocks.aiSetting = undefined;
     const view = renderIntoContainer(<OpenAIButton />);
     view.render();
-    expect(view.container.querySelector("button")?.getAttribute("aria-disabled")).toBeNull();
-    expect(view.container.querySelector("[data-testid='popover']")).toBeNull();
+    expect(view.container.querySelector("button")).not.toHaveAttribute("aria-haspopup");
+    expect(document.body.textContent).not.toContain("plugin.ai.not-configured.self");
     view.unmount();
   });
   test("offers the shared Agent when disconnected", () => {
@@ -235,36 +224,105 @@ describe("OpenAIButton", () => {
     unmount();
   });
 
-  test("shows disabled button + configure popover when AI not configured", () => {
+  test("opens configuration recovery by clicking the unconfigured Agent", async () => {
     setupDefaultMocks({ openAIEnabled: false });
-    const { container, render, unmount } = renderIntoContainer(
-      <OpenAIButton />
-    );
-    render();
+    const view = renderIntoContainer(<OpenAIButton />);
+    try {
+      view.render();
+      const button = view.container.querySelector("button")!;
+      expect(document.body.textContent).not.toContain("plugin.ai.not-configured.self");
 
-    const button = container.querySelector(
-      "button"
-    ) as HTMLButtonElement | null;
-    expect(button).not.toBeNull();
-    expect(button?.getAttribute("aria-disabled")).toBeTruthy();
+      fireEvent.click(button);
 
-    // Popover body includes the not-configured key
-    expect(container.textContent).toContain("plugin.ai.not-configured.self");
-
-    unmount();
+      await waitFor(() => {
+        expect(document.body.textContent).toContain("plugin.ai.not-configured.self");
+      });
+      expect(screen.getByRole("dialog", { name: "agent.self" })).toBeVisible();
+      expect(mocks.toggle).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+    }
   });
 
-  test("routes AI configure link to general settings with intro", () => {
+  test("keeps hover recovery available without toggling the Agent", async () => {
+    setupDefaultMocks({ openAIEnabled: false });
+    const view = renderIntoContainer(<OpenAIButton />);
+    try {
+      view.render();
+      fireEvent.mouseEnter(view.container.querySelector("button")!);
+
+      await waitFor(() => {
+        expect(document.body.textContent).toContain("plugin.ai.not-configured.self");
+      });
+      expect(mocks.toggle).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("opens configuration recovery from keyboard activation and focuses Configure", async () => {
+    setupDefaultMocks({ openAIEnabled: false });
+    const view = renderIntoContainer(<OpenAIButton />);
+    try {
+      view.render();
+      const button = view.container.querySelector("button")!;
+      expect(button).toHaveAttribute("aria-haspopup", "dialog");
+      expect(button).toHaveAttribute("aria-expanded", "false");
+      expect(button).not.toHaveAttribute("aria-disabled", "true");
+      expect(button.tabIndex).toBe(0);
+
+      act(() => button.focus());
+      fireEvent.keyDown(button, { key: "Enter" });
+      fireEvent.click(button, { detail: 0 });
+
+      await waitFor(() => {
+        expect(button).toHaveAttribute("aria-expanded", "true");
+      });
+      const configureLink = document.querySelector<HTMLAnchorElement>("[role='dialog'] a")!;
+      expect(configureLink.tabIndex).toBe(0);
+      await waitFor(() => expect(configureLink).toHaveFocus());
+      fireEvent.click(configureLink, { detail: 0 });
+
+      expect(mocks.routerPush).toHaveBeenCalledOnce();
+      expect(mocks.toggle).not.toHaveBeenCalled();
+      await waitFor(() => expect(button).toHaveAttribute("aria-expanded", "false"));
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("preserves contact-admin recovery without settings permission", async () => {
+    setupDefaultMocks({ openAIEnabled: false });
+    mocks.hasWorkspacePermissionV2.mockReturnValue(false);
+    const view = renderIntoContainer(<OpenAIButton />);
+    try {
+      view.render();
+      fireEvent.click(view.container.querySelector("button")!);
+
+      await waitFor(() => {
+        expect(document.body.textContent).toContain("plugin.ai.not-configured.contact-admin-to-configure");
+      });
+      expect(screen.getByRole("dialog", { name: "agent.self" })).toBeVisible();
+      expect(document.querySelector("[role='dialog'] a")).toBeNull();
+      expect(mocks.toggle).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("routes AI configure link to general settings with intro", async () => {
     setupDefaultMocks({ openAIEnabled: false });
     const { container, render, unmount } = renderIntoContainer(
       <OpenAIButton />
     );
     render();
+    fireEvent.click(container.querySelector("button")!);
 
-    const configureLink = Array.from(container.querySelectorAll("a")).find(
-      (link) =>
-        link.textContent === "plugin.ai.not-configured.go-to-configure"
-    ) as HTMLAnchorElement;
+    const configureLink = await waitFor(() => {
+      const link = document.querySelector<HTMLAnchorElement>("[role='dialog'] a");
+      expect(link).not.toBeNull();
+      return link!;
+    });
 
     expect(configureLink).toBeTruthy();
 

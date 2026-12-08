@@ -22,7 +22,6 @@ import {
   AgentPopoverTrigger,
 } from "./ui/AgentPopover";
 
-const formatter = new Intl.NumberFormat();
 type Metric =
   | "totalTokens"
   | "inputTokens"
@@ -42,6 +41,8 @@ export function AgentTokenUsage({
   if (!chat && !showEmpty) return null;
   const calls = chat?.lastRunUsage?.calls ?? [];
   const run = chat ? getRunTokenBudget(chat, pendingAttemptId) : null;
+  const locale = i18n?.resolvedLanguage ?? i18n?.language;
+  const formatter = new Intl.NumberFormat(locale);
   const format = (value: number | undefined) =>
     value === undefined
       ? t("agent.token-usage.not-reported")
@@ -64,7 +65,6 @@ export function AgentTokenUsage({
   const chatTotal = chat?.hasUnreportedUsage
     ? partial(chat.totalTokensUsed)
     : format(chat?.totalTokensUsed ?? 0);
-  const locale = i18n?.resolvedLanguage ?? i18n?.language;
   const compactFormatter = new Intl.NumberFormat(locale, {
     notation: "compact",
     maximumFractionDigits: 1,
@@ -74,7 +74,7 @@ export function AgentTokenUsage({
   const compactChatTotal =
     chat?.hasUnreportedUsage &&
     compactFormatter.resolvedOptions().roundingMode !== "floor"
-      ? new Intl.NumberFormat(locale).format(chat.totalTokensUsed)
+      ? formatter.format(chat.totalTokensUsed)
       : compactFormatter.format(chat?.totalTokensUsed ?? 0);
   const chatTotalLabel = t("agent.chat-total-tokens", { count: chatTotal });
   const callName = (call: AgentModelCallUsage) =>
@@ -120,6 +120,7 @@ export function AgentTokenUsage({
                 size="sm"
                 icon={XIcon}
                 aria-label={t("common.close")}
+                title={t("common.close")}
               />
             }
           />

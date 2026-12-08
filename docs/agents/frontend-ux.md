@@ -218,7 +218,8 @@ hierarchy below.
   truncates; token usage and commands do not shrink. Preserve the full context
   in its accessible name and title rather than repeating a visible `Context:`
   prefix that competes with the commands.
-- Show localized compact token usage in the footer. Keep the unabridged count
+- Show localized compact token usage in the footer. Use the selected application
+  language consistently for compact and exact counts. Keep the unabridged count
   in the accessible name, title, and usage popover. Preserve the partial-usage
   lower-bound indicator; compact rounding MUST NOT overstate that lower bound.
   Feature-detect downward-rounding support rather than assuming an option is

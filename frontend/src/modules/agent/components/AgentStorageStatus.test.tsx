@@ -24,6 +24,20 @@ function expectRegularCommand(command: Element, compact = true) {
 }
 
 describe("AgentStorageStatus", () => {
+  test("uses the neutral recovery contract with a trailing RefreshCw for Retry", () => {
+    render(<AgentStorageStatus pressure={pressure} onRetrySaving={vi.fn()} />);
+    const retry = screen.getByRole("button", { name: "agent.storage.retry" });
+    const icon = retry.querySelector("svg.lucide-refresh-cw");
+    expect(retry).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expectRegularCommand(retry);
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute("width", "16");
+    expect(icon).toHaveAttribute("height", "16");
+    expect(retry.lastElementChild).toBe(icon);
+    expect(icon?.previousElementSibling).toHaveTextContent("agent.storage.retry");
+    expect(retry.querySelector("svg.lucide-rotate-cw")).toBeNull();
+  });
+
   test("places the outlined recovery action in its own bottom-right row", () => {
     render(<AgentStorageStatus pressure={pressure} onRetrySaving={vi.fn()} />);
     const region = screen.getByRole("alert");

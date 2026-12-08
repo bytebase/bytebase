@@ -3023,17 +3023,19 @@ export function AgentWindow() {
               {!preferencesOpen &&
                 isMobileWindow &&
                 mobileScreen === "archived" && (
-                  <IconButton
-                    appearance="secondary"
-                    size="sm"
-                    icon={ChevronLeft}
-                    data-agent-window-action
-                    aria-label={t("agent.chat-list-label")}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openMobileChatList();
-                    }}
-                  />
+                  <AgentTooltip content={t("agent.chat-list-label")}>
+                    <IconButton
+                      appearance="secondary"
+                      size="sm"
+                      icon={ChevronLeft}
+                      data-agent-window-action
+                      aria-label={t("agent.chat-list-label")}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openMobileChatList();
+                      }}
+                    />
+                  </AgentTooltip>
                 )}
               <h2 className="truncate text-sm font-medium">
                 {!preferencesOpen && isMobileWindow && mobileScreen === "chats"
@@ -3315,6 +3317,7 @@ export function AgentWindow() {
                                       size="sm"
                                       icon={X}
                                       aria-label={t("agent.close")}
+                                      title={t("agent.close")}
                                     />
                                   }
                                 />

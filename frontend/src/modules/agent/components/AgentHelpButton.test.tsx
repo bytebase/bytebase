@@ -55,6 +55,7 @@ describe("AgentHelpButton", () => {
         expect(help).toHaveClass("w-7", "px-0");
         expect(help).toHaveTextContent("");
       } else {
+        expect(help).toHaveClass("gap-1.5");
         expect(help).toHaveTextContent("Agent");
       }
     }
@@ -64,8 +65,8 @@ describe("AgentHelpButton", () => {
     const click = vi.fn();
     render(<><AgentHelpButton onClick={click}>Ask Agent</AgentHelpButton><Button>Create rule</Button></>);
     const help = screen.getByRole("button", { name: "Ask Agent" });
-    expect(help).toHaveClass("h-9", "px-3", "text-sm", "text-accent", "bg-transparent");
-    expect(screen.getByRole("button", { name: "Create rule" })).toHaveClass("h-9", "px-3", "text-sm");
+    expect(help).toHaveClass("h-9", "px-3", "text-sm", "gap-2", "text-accent", "bg-transparent");
+    expect(screen.getByRole("button", { name: "Create rule" })).toHaveClass("h-9", "px-3", "text-sm", "gap-2");
     expect(help).not.toHaveClass("border", "h-auto");
     expect(help.querySelector("svg")).toHaveAttribute("width", "16");
     expect(help.querySelector("svg")).toHaveAttribute("aria-hidden", "true");

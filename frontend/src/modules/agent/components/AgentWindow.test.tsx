@@ -6406,6 +6406,34 @@ describe("AgentWindow", () => {
     }
   });
 
+  test("names the compact drawer Close hint and restores focus to its rail trigger", async () => {
+    useAgentStore.setState({ size: { width: 700, height: 450 } });
+    const { render, unmount } = renderIntoContainer(<AgentWindow />);
+    render();
+
+    try {
+      const listButton = document.body.querySelector<HTMLButtonElement>(
+        '[data-agent-compact-rail] [aria-label="agent.chat-list-label"]'
+      )!;
+      await act(async () => {
+        listButton.focus();
+        listButton.click();
+      });
+
+      const drawer = document.body.querySelector<HTMLElement>(
+        "[data-agent-compact-drawer]"
+      )!;
+      const close = within(drawer).getByRole("button", { name: "agent.close" });
+      expect(close).toHaveAttribute("title", "agent.close");
+      await act(async () => close.click());
+
+      expect(document.body.querySelector("[data-agent-compact-drawer]")).toBeNull();
+      await waitFor(() => expect(listButton).toHaveFocus());
+    } finally {
+      unmount();
+    }
+  });
+
   test("returns focus to the compact rail after Escape closes its drawer", async () => {
     useAgentStore.setState({ size: { width: 700, height: 450 } });
 
@@ -6695,6 +6723,41 @@ describe("AgentWindow", () => {
     ).toBeNull();
 
     unmount();
+  });
+
+  test("names the archived mobile Back hint and returns to active chats", async () => {
+    useAgentStore.setState({ size: { width: 479, height: 450 } });
+    const activeChatId = useAgentStore.getState().currentChatId!;
+    const archivedChat = useAgentStore.getState().createChat({
+      title: "Archived mobile chat",
+      archived: true,
+      select: false,
+    });
+    const { render, unmount } = renderIntoContainer(<AgentWindow />);
+    render();
+
+    try {
+      const conversationMenu = screen.getByRole("button", { name: "agent.chat-list-label" });
+      act(() => conversationMenu.click());
+      act(() => screen.getByRole("button", { name: "agent.archived-only-chats" }).click());
+
+      const back = screen.getByRole("button", { name: "agent.chat-list-label" });
+      expect(back.querySelector("svg.lucide-chevron-left")).not.toBeNull();
+      const matches = back.matches.bind(back);
+      vi.spyOn(back, "matches").mockImplementation(
+        (selector) => selector === ":focus-visible" || matches(selector)
+      );
+      await act(async () => back.focus());
+      const tooltip = await screen.findByText("agent.chat-list-label");
+      expect(tooltip).toHaveAttribute("data-agent-tooltip-content");
+      expect(tooltip.closest("#bb-react-layer-agent")).not.toBeNull();
+      act(() => back.click());
+
+      expect(document.body.querySelector(`[data-agent-chat-row="${activeChatId}"]`)).not.toBeNull();
+      expect(document.body.querySelector(`[data-agent-chat-row="${archivedChat.id}"]`)).toBeNull();
+    } finally {
+      unmount();
+    }
   });
 
   test.each(["restored", "unavailable"])("does not delete an archived chat when fresh storage is %s", async (outcome) => {

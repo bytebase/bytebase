@@ -1,9 +1,10 @@
-import { RotateCw, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { AgentErrorDetails } from "./AgentErrorDetails";
+import { AgentPrimaryAction } from "./AgentPrimaryAction";
 import {
   AgentDialog,
   AgentDialogContent,
@@ -90,33 +91,36 @@ export function AgentStorageStatus({
         <AgentErrorDetails
           error={error}
           actions={
-            <Button
-              ref={recoveryRef}
-              size="sm"
-              appearance="outline"
-              className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
-              disabled={disabled || pending || (full && !onFreeSpaceAndRetry)}
-              aria-busy={pending}
-              aria-haspopup={full ? "dialog" : undefined}
-              aria-expanded={full ? confirmationOpen : undefined}
-              onClick={() => {
-                if (!full) {
-                  void retrySaving();
-                  return;
-                }
-                setFreeFailed(false);
-                setConfirmationOpen(true);
-              }}
-            >
-              {full ? (
+            full ? (
+              <Button
+                ref={recoveryRef}
+                size="sm"
+                appearance="outline"
+                className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+                disabled={disabled || pending || !onFreeSpaceAndRetry}
+                aria-busy={pending}
+                aria-haspopup="dialog"
+                aria-expanded={confirmationOpen}
+                onClick={() => {
+                  setFreeFailed(false);
+                  setConfirmationOpen(true);
+                }}
+              >
                 <Trash2 size={16} className="shrink-0" aria-hidden="true" />
-              ) : (
-                <RotateCw size={16} className="shrink-0" aria-hidden="true" />
-              )}
-              {full
-                ? t("agent.storage.free-and-retry")
-                : t("agent.storage.retry")}
-            </Button>
+                {t("agent.storage.free-and-retry")}
+              </Button>
+            ) : (
+              <AgentPrimaryAction
+                ref={recoveryRef}
+                actionKind="retry"
+                emphasis="secondary"
+                loading={pending}
+                disabled={disabled}
+                onClick={() => void retrySaving()}
+              >
+                {t("agent.storage.retry")}
+              </AgentPrimaryAction>
+            )
           }
         />
       </Alert>
