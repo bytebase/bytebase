@@ -109,6 +109,29 @@ describe("StandardRuleSwitches", () => {
     expect(onChange).toHaveBeenLastCalledWith([]);
   });
 
+  test.each(["editable", "disabled", "read-only"])(
+    "keeps disabled-review warning copy neutral in %s mode",
+    (mode) => {
+      render(
+        <StandardRuleSwitches
+          rules={[]}
+          onChange={vi.fn()}
+          disabled={mode === "disabled"}
+          readOnly={mode === "read-only"}
+        />
+      );
+
+      const status = screen.getByRole("status");
+      expect(status).toHaveClass(
+        "text-main",
+        "border-warning/40",
+        "bg-warning/10"
+      );
+      expect(status).not.toHaveClass("text-warning");
+      expect(status.firstElementChild).toHaveClass("bg-warning");
+    }
+  );
+
   test("with nothing on, the status line explains it and the rest are locked", () => {
     const onChange = vi.fn();
     render(<StandardRuleSwitches rules={[]} onChange={onChange} />);

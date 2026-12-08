@@ -195,7 +195,7 @@ Use semantic utilities backed by CSS custom properties:
   `AlertActions` from `components/ui/alert.tsx` for the wrapping action row.
 - Framed alerts MUST keep their own actions inside the alert. Pass an
   `AlertActions` row through the shared `Alert`'s `actions` prop for a
-  full-width footer aligned with the alert's inner padding, not its icon column.
+  footer aligned with the title and body copy, not the severity icon.
 - Lightweight caption alerts in Agent responses MAY use a separate command row
   below the caption, aligned with the containing response content. Do not move
   a framed alert's actions outside its boundary to remove icon indentation.

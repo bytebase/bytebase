@@ -26,7 +26,7 @@ Keep agent-only UI and state inside this module. Shared application primitives s
 Use `AgentPrimaryAction` / `AgentPrimaryActionLink` and a start-aligned
 `AgentActionGroup` for response commands. Caption warnings may have a sibling
 command row; framed alerts keep actions inside through `Alert.actions`, aligned
-with the alert's inner padding rather than its icon column. Use the
+with the title and body copy rather than the severity icon. Use the
 compact `sm` command contract (28px minimum) for response, alert, and recovery
 actions. Native form, input, permission, dialog, and popover decisions retain
 their established sizing.

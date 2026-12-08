@@ -145,7 +145,8 @@ describe("AgentSqlFixReviewAction", () => {
     expect(row).not.toBeNull();
     expect(footer).not.toBeNull();
     expect(row?.parentElement).toBe(footer);
-    expect(reason.lastElementChild).toBe(footer);
+    expect(footer?.parentElement?.parentElement).toBe(reason);
+    expect(footer?.parentElement?.lastElementChild).toBe(footer);
     expect(reason.parentElement).toBe(container.firstElementChild);
     expect(reason.parentElement?.lastElementChild).toBe(reason);
     expect(row).toHaveClass("justify-start", "flex-wrap", "gap-2");
@@ -170,7 +171,7 @@ describe("AgentSqlFixReviewAction", () => {
     expect(preview).toHaveTextContent(`agent.sql-fix.${status}`);
     expect(entry).toHaveClass("border", "px-4", "py-3", "text-sm");
     expect(entry).not.toHaveClass("bg-transparent", "border-0", "p-0", "text-xs");
-    expect(preview.className.split(" ")).toEqual(entry.className.split(" ").filter((token) => token !== "flex-wrap"));
+    expect(preview.className).toBe(entry.className);
     expect(preview).toHaveClass(status === "busy" ? "border-info/40" : "border-warning/40");
     expect(preview.querySelector("svg")?.getAttribute("class")).toBe(entry.querySelector("svg")?.getAttribute("class"));
     expect(dialog().queryByRole("button", { name: "agent.sql-fix.apply" })).toBeNull();
