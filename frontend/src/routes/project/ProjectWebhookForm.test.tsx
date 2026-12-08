@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { WebhookType } from "@/types/proto-es/v1/common_pb";
 import {
   Activity_Type,
@@ -15,6 +15,22 @@ import { ProjectWebhookForm } from "./ProjectWebhookForm";
 
 const mocks = vi.hoisted(() => ({
   getOrFetchSettingByName: vi.fn(),
+  permission: true,
+  confirmation: undefined as { open: boolean; onConfirm: () => Promise<unknown> } | undefined,
+}));
+
+vi.mock("@/components/ui/confirmation-popover", () => ({
+  ConfirmationPopover: (props: NonNullable<typeof mocks.confirmation>) => { mocks.confirmation = props; return null; },
+}));
+vi.mock("@/components/ui/dropdown-menu", () => ({
+  DropdownMenu: ({ children }: { children: React.ReactNode }) => children,
+  DropdownMenuContent: ({ children }: { children: React.ReactNode }) => children,
+  DropdownMenuItem: ({ children, onClick }: { children: React.ReactNode; onClick: () => void }) => <button onClick={onClick}>{children}</button>,
+  DropdownMenuTrigger: ({ children }: { children: React.ReactNode }) => <button>{children}</button>,
+}));
+vi.mock("@/utils", async (original) => ({
+  ...(await original<typeof import("@/utils")>()),
+  hasProjectPermissionV2: () => mocks.permission,
 }));
 
 vi.mock("react-i18next", async (importOriginal) => ({
@@ -63,6 +79,8 @@ const store = {
   settingsByName: new Map(),
   getSettingByName: vi.fn(),
   getOrFetchSettingByName: mocks.getOrFetchSettingByName,
+  getProjectByName: (name: string) => create(ProjectSchema, { name }),
+  updateProjectCache: vi.fn(),
 };
 
 vi.mock("@/stores/app", () => ({
@@ -76,6 +94,8 @@ const rendered: Array<{
   container: HTMLDivElement;
   root: ReturnType<typeof createRoot>;
 }> = [];
+
+beforeEach(() => { mocks.permission = true; });
 
 afterEach(() => {
   for (const { container, root } of rendered.splice(0)) {
@@ -111,6 +131,36 @@ const renderForm = (createMode: boolean) => {
 };
 
 describe("ProjectWebhookForm", () => {
+  test("invalidates deletion when the same form navigates to another webhook", async () => {
+    const container = renderForm(false);
+    act(() => [...container.querySelectorAll("button")].find((button) => button.textContent === "common.delete")?.click());
+    expect(mocks.confirmation?.open).toBe(true);
+    const originalConfirm = mocks.confirmation!.onConfirm;
+    const { root } = rendered.at(-1)!;
+    act(() => root.render(<ProjectWebhookForm allowEdit create={false}
+      project={create(ProjectSchema, { name: "projects/other" })}
+      webhook={create(WebhookSchema, { name: "projects/other/webhooks/next", title: "Other webhook", type: WebhookType.SLACK })} />));
+    await act(async () => { await mocks.confirmation?.onConfirm(); await originalConfirm(); });
+    expect(store.deleteProjectWebhook).not.toHaveBeenCalled();
+    expect(mocks.confirmation?.open).toBe(false);
+  });
+
+  test("deletes the snapshotted webhook when its scope and permission remain current", async () => {
+    store.deleteProjectWebhook.mockResolvedValueOnce(create(ProjectSchema, { name: "projects/p" }));
+    const container = renderForm(false);
+    act(() => [...container.querySelectorAll("button")].find((button) => button.textContent === "common.delete")?.click());
+    await act(async () => { await mocks.confirmation?.onConfirm(); });
+    expect(store.deleteProjectWebhook).toHaveBeenCalledWith(expect.objectContaining({ name: "projects/p/webhooks/w", title: "release channel" }));
+  });
+
+  test("rechecks permission before confirmed webhook deletion", async () => {
+    const container = renderForm(false);
+    act(() => [...container.querySelectorAll("button")].find((button) => button.textContent === "common.delete")?.click());
+    mocks.permission = false;
+    await act(async () => { await mocks.confirmation?.onConfirm(); });
+    mocks.permission = true;
+    expect(store.deleteProjectWebhook).not.toHaveBeenCalled();
+  });
   test("treats an empty URL on a saved webhook as redacted", () => {
     const container = renderForm(false);
 

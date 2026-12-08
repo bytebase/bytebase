@@ -2,6 +2,7 @@ import { MoreHorizontal, Star, Users, X } from "lucide-react";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
+import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
@@ -119,14 +120,19 @@ export function TreeNodeSuffix({
       return null;
     }
     return (
-      <MoreHorizontal
-        className="size-4 text-control shrink-0 cursor-pointer"
+      <Button
+        appearance="secondary"
+        size="xs"
+        aria-label={t("common.more")}
+        data-saved-query-menu
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
           onContextMenuShow(e, node);
         }}
-      />
+      >
+        <MoreHorizontal className="size-4" />
+      </Button>
     );
   }
 
@@ -170,14 +176,19 @@ export function TreeNodeSuffix({
           });
         }}
       />
-      <MoreHorizontal
-        className="size-4 text-control shrink-0 cursor-pointer"
+      <Button
+        appearance="secondary"
+        size="xs"
+        aria-label={t("common.more")}
+        data-saved-query-menu
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
           onContextMenuShow(e, node);
         }}
-      />
+      >
+        <MoreHorizontal className="size-4" />
+      </Button>
     </div>
   );
 }

@@ -47,15 +47,15 @@ vi.mock("@/app/router", () => ({
   },
 }));
 
-vi.mock("@/components/ui/alert-dialog", () => ({
-  AlertDialog: ({ children }: { children: ReactNode }) => <>{children}</>,
-  AlertDialogContent: ({ children }: { children: ReactNode }) => (
+vi.mock("@/components/ui/dialog", () => ({
+  Dialog: ({ children }: { children: ReactNode }) => <>{children}</>,
+  DialogContent: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
-  AlertDialogFooter: ({ children }: { children: ReactNode }) => (
+  DialogFooter: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
-  AlertDialogTitle: ({ children }: { children: ReactNode }) => (
+  DialogTitle: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
 }));

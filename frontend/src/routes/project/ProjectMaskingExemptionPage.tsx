@@ -18,7 +18,7 @@ import { HumanizeTs } from "@/components/HumanizeTs";
 import { RouterLink } from "@/components/RouterLink";
 import { UserHoverCard } from "@/components/UserHoverCard";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FeatureModal } from "@/components/ui/feature-modal";
 import {
   Table,
@@ -83,6 +83,11 @@ import {
 
 const isGrantActive = (g: ExemptionGrant): boolean =>
   !g.expirationTimestamp || g.expirationTimestamp > Date.now();
+
+interface ExemptionEvidence {
+  projectName: string;
+  accessList: AccessUser[];
+}
 
 // ============================================================
 // ProjectMaskingExemptionPage
@@ -149,7 +154,18 @@ export function ProjectMaskingExemptionPage({
   const [revokeConfirm, setRevokeConfirm] = useState<{
     member: ExemptionMember;
     grant: ExemptionGrant;
+    anchor: HTMLElement;
+    evidence: ExemptionEvidence;
   } | null>(null);
+  useEffect(() => {
+    setRevokeConfirm(null);
+    setSelectedMemberKey("");
+  }, [projectName]);
+  useEffect(() => {
+    setRevokeConfirm((current) =>
+      current && current.evidence !== exemptionData.evidence ? null : current
+    );
+  }, [exemptionData.evidence]);
 
   // Wide screen detection (1024px breakpoint)
   const [isWide, setIsWide] = useState(
@@ -259,16 +275,34 @@ export function ProjectMaskingExemptionPage({
   };
 
   const handleRevoke = useCallback(
-    (member: ExemptionMember, grant: ExemptionGrant) => {
-      setRevokeConfirm({ member, grant });
+    (member: ExemptionMember, grant: ExemptionGrant, anchor: HTMLElement) => {
+      if (
+        !hasPermission ||
+        exemptionData.loading ||
+        !exemptionData.evidence ||
+        exemptionData.evidence.projectName !== projectName
+      )
+        return;
+      setRevokeConfirm({
+        member,
+        grant,
+        anchor,
+        evidence: exemptionData.evidence,
+      });
     },
-    []
+    [hasPermission, exemptionData.loading, exemptionData.evidence, projectName]
   );
 
   const confirmRevoke = useCallback(async () => {
-    if (!revokeConfirm) return;
-    await exemptionData.revokeGrant(revokeConfirm.member, revokeConfirm.grant);
-    setRevokeConfirm(null);
+    if (!revokeConfirm) return false;
+    const target = revokeConfirm;
+    const success = await exemptionData.revokeGrant(
+      target.member,
+      target.grant,
+      target.evidence
+    );
+    if (!success) return false;
+    setRevokeConfirm((current) => (current === target ? null : current));
   }, [revokeConfirm, exemptionData]);
 
   // Scope options for advanced search
@@ -461,7 +495,9 @@ export function ProjectMaskingExemptionPage({
                 disabled={!hasPermission}
                 showDatabaseLink={showDatabaseLink}
                 databaseFilter={activeDatabaseFilter}
-                onRevoke={(grant) => handleRevoke(selectedMemberData, grant)}
+                onRevoke={(grant, anchor) =>
+                  handleRevoke(selectedMemberData, grant, anchor)
+                }
               />
             ) : !exemptionData.loading ? (
               <div className="flex items-center justify-center h-full text-control-placeholder text-sm">
@@ -492,32 +528,31 @@ export function ProjectMaskingExemptionPage({
         onOpenChange={setShowFeatureModal}
       />
 
-      {/* Revoke confirmation dialog */}
-      <Dialog
-        open={revokeConfirm !== null}
+      <ConfirmationPopover
+        key={projectName}
+        anchor={revokeConfirm?.anchor}
+        open={
+          revokeConfirm !== null &&
+          revokeConfirm.evidence.projectName === projectName &&
+          revokeConfirm.evidence === exemptionData.evidence &&
+          !exemptionData.loading
+        }
         onOpenChange={(open) => {
           if (!open) setRevokeConfirm(null);
         }}
-      >
-        <DialogContent className="p-6">
-          <DialogTitle>{t("common.warning")}</DialogTitle>
-          <p className="text-sm text-control-light mt-2">
-            {revokeConfirm
-              ? t("project.masking-exemption.revoke-exemption-title", {
-                  member: stripMemberPrefix(revokeConfirm.member.member),
-                })
-              : ""}
-          </p>
-          <div className="flex justify-end gap-x-2 mt-4">
-            <Button appearance="outline" onClick={() => setRevokeConfirm(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button variant="destructive" onClick={confirmRevoke}>
-              {t("common.confirm")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+        title={
+          revokeConfirm
+            ? t("project.masking-exemption.revoke-exemption-title", {
+                member: stripMemberPrefix(revokeConfirm.member.member),
+              })
+            : ""
+        }
+        description={
+          revokeConfirm ? generateGrantTitle(revokeConfirm.grant) : ""
+        }
+        confirmLabel={t("common.revoke")}
+        onConfirm={confirmRevoke}
+      />
     </div>
   );
 }
@@ -607,18 +642,25 @@ function useExemptionData(projectName: string) {
       .getOrFetchSettingByName(Setting_SettingName.DATA_CLASSIFICATION, true);
   }, []);
 
-  const [rawAccessList, setRawAccessList] = useState<AccessUser[]>([]);
+  const [evidence, setEvidence] = useState<ExemptionEvidence | null>(null);
   const [loading, setLoading] = useState(true);
   const processingRef = useRef(false);
   const fetchGenRef = useRef(0);
-  // Keep rawAccessList accessible to revokeGrant without stale closure
-  const rawAccessListRef = useRef(rawAccessList);
-  rawAccessListRef.current = rawAccessList;
+  const projectNameRef = useRef(projectName);
+  projectNameRef.current = projectName;
+  // A confirmation can use only the exact loaded list it displayed.
+  const evidenceRef = useRef(evidence);
+  evidenceRef.current = evidence;
+  const loadingRef = useRef(true);
 
   // Fetch policy and parse exemptions
   const fetchData = useCallback(async () => {
     setLoading(true);
+    loadingRef.current = true;
     const generation = ++fetchGenRef.current;
+    const isCurrent = () =>
+      generation === fetchGenRef.current &&
+      projectNameRef.current === projectName;
 
     try {
       const pol = await useAppStore.getState().getOrFetchPolicyByParentAndType({
@@ -627,11 +669,13 @@ function useExemptionData(projectName: string) {
         refresh: true,
       });
 
-      if (generation !== fetchGenRef.current) return;
+      if (!isCurrent()) return;
 
       if (!pol || pol.policy?.case !== "maskingExemptionPolicy") {
-        setRawAccessList([]);
-        setLoading(false);
+        const next = { projectName, accessList: [] };
+        evidenceRef.current = next;
+        setEvidence(next);
+        loadingRef.current = false;
         return;
       }
 
@@ -641,7 +685,7 @@ function useExemptionData(projectName: string) {
       );
       const conditionList = await batchConvertFromCELString(expressionList);
 
-      if (generation !== fetchGenRef.current) return;
+      if (!isCurrent()) return;
 
       await batchGetOrFetchGroups(
         exemptions
@@ -661,18 +705,31 @@ function useExemptionData(projectName: string) {
         }
       }
 
-      if (generation !== fetchGenRef.current) return;
+      if (!isCurrent()) return;
 
-      setRawAccessList([...memberMap.values()]);
+      const next = { projectName, accessList: [...memberMap.values()] };
+      evidenceRef.current = next;
+      setEvidence(next);
+      loadingRef.current = false;
+    } catch (error) {
+      if (isCurrent())
+        pushNotification({
+          module: "bytebase",
+          style: "CRITICAL",
+          title: `${error}`,
+        });
     } finally {
-      if (generation === fetchGenRef.current) {
+      if (isCurrent()) {
         setLoading(false);
       }
     }
   }, [projectName, batchGetOrFetchGroups]);
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
+    return () => {
+      fetchGenRef.current++;
+    };
   }, [fetchData]);
 
   // Subscribe to policy changes in the store to re-fetch.
@@ -704,16 +761,39 @@ function useExemptionData(projectName: string) {
   }, [policyExemptionCount, fetchData]);
 
   const members = useMemo<ExemptionMember[]>(
-    () => groupByMember(rawAccessList),
-    [rawAccessList]
+    () =>
+      groupByMember(
+        evidence?.projectName === projectName ? evidence.accessList : []
+      ),
+    [evidence, projectName]
   );
 
   const revokeGrant = useCallback(
-    async (member: ExemptionMember, grant: ExemptionGrant) => {
-      if (processingRef.current) return;
+    async (
+      member: ExemptionMember,
+      grant: ExemptionGrant,
+      source: ExemptionEvidence
+    ) => {
+      const isCurrent = () => {
+        const project = useAppStore
+          .getState()
+          .getProjectByName(source.projectName);
+        return (
+          !loadingRef.current &&
+          projectNameRef.current === source.projectName &&
+          projectName === source.projectName &&
+          evidenceRef.current === source &&
+          !!project &&
+          hasProjectPermissionV2(
+            project,
+            "bb.policies.updateMaskingExemptionPolicy"
+          )
+        );
+      };
+      if (processingRef.current || !isCurrent()) return false;
       processingRef.current = true;
 
-      const currentList = [...rawAccessListRef.current];
+      const currentList = [...source.accessList];
       const idx = currentList.findIndex(
         (a) =>
           a.member === member.member &&
@@ -722,7 +802,7 @@ function useExemptionData(projectName: string) {
       );
       if (idx < 0) {
         processingRef.current = false;
-        return;
+        return false;
       }
       currentList.splice(idx, 1);
 
@@ -731,33 +811,42 @@ function useExemptionData(projectName: string) {
         const pol = await useAppStore
           .getState()
           .getOrFetchPolicyByParentAndType({
-            parentPath: projectName,
+            parentPath: source.projectName,
             policyType: PolicyType.MASKING_EXEMPTION,
           });
-        if (pol) {
-          pol.policy = {
-            case: "maskingExemptionPolicy",
-            value: create(MaskingExemptionPolicySchema, {
-              exemptions: rebuildExemptions(currentList),
-            }),
-          };
-          await useAppStore.getState().upsertPolicy({
-            parentPath: projectName,
-            policy: pol,
-          });
-        }
-        setRawAccessList(currentList);
+        if (!pol || !isCurrent()) return false;
+        await useAppStore.getState().upsertPolicy({
+          parentPath: source.projectName,
+          policy: {
+            ...pol,
+            policy: {
+              case: "maskingExemptionPolicy",
+              value: create(MaskingExemptionPolicySchema, {
+                exemptions: rebuildExemptions(currentList),
+              }),
+            },
+          },
+        });
+        if (!isCurrent()) return true;
+        const next = {
+          projectName: source.projectName,
+          accessList: currentList,
+        };
+        evidenceRef.current = next;
+        setEvidence(next);
         pushNotification({
           module: "bytebase",
           style: "SUCCESS",
           title: t("common.updated"),
         });
+        return true;
       } catch (error) {
         pushNotification({
           module: "bytebase",
           style: "CRITICAL",
           title: `${error}`,
         });
+        throw error;
       } finally {
         processingRef.current = false;
       }
@@ -765,7 +854,13 @@ function useExemptionData(projectName: string) {
     [projectName, t]
   );
 
-  return { members, loading, revokeGrant };
+  return {
+    members,
+    loading:
+      loading || loadingRef.current || evidence?.projectName !== projectName,
+    evidence: evidence?.projectName === projectName ? evidence : null,
+    revokeGrant,
+  };
 }
 
 // ============================================================
@@ -793,7 +888,11 @@ function ExemptionMemberList({
   databaseFilter?: string;
   selectedMemberKey?: string;
   onSelect?: (key: string) => void;
-  onRevoke: (member: ExemptionMember, grant: ExemptionGrant) => void;
+  onRevoke: (
+    member: ExemptionMember,
+    grant: ExemptionGrant,
+    anchor: HTMLElement
+  ) => void;
 }) {
   const { t } = useTranslation();
   const [expandedMemberKey, setExpandedMemberKey] = useState("");
@@ -843,7 +942,7 @@ function ExemptionMemberList({
                   disabled={disabled}
                   showDatabaseLink={showDatabaseLink}
                   databaseFilter={databaseFilter}
-                  onRevoke={(grant) => onRevoke(member, grant)}
+                  onRevoke={(grant, anchor) => onRevoke(member, grant, anchor)}
                 />
               </div>
             )}
@@ -975,7 +1074,7 @@ function ExemptionDetailPanel({
   disabled: boolean;
   showDatabaseLink?: boolean;
   databaseFilter?: string;
-  onRevoke: (grant: ExemptionGrant) => void;
+  onRevoke: (grant: ExemptionGrant, anchor: HTMLElement) => void;
 }) {
   const { t } = useTranslation();
 
@@ -1045,7 +1144,7 @@ function ExemptionDetailPanel({
               disabled={disabled}
               showDatabaseLink={showDatabaseLink}
               defaultExpanded={shouldExpand(idx)}
-              onRevoke={() => onRevoke(grant)}
+              onRevoke={(anchor) => onRevoke(grant, anchor)}
             />
           </div>
         ))}
@@ -1069,7 +1168,7 @@ function ExemptionGrantSection({
   disabled: boolean;
   showDatabaseLink?: boolean;
   defaultExpanded?: boolean;
-  onRevoke: () => void;
+  onRevoke: (anchor: HTMLElement) => void;
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -1142,7 +1241,7 @@ function ExemptionGrantSection({
           disabled={disabled}
           onClick={(e) => {
             e.stopPropagation();
-            onRevoke();
+            onRevoke(e.currentTarget);
           }}
         >
           {t("common.revoke")}

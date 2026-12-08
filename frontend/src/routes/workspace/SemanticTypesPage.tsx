@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { v4 as uuidv4 } from "uuid";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FormError, FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
@@ -320,19 +321,28 @@ export function SemanticTypesPage() {
   }, []);
 
   const onRemove = useCallback(
-    (index: number) => {
-      if (savingDraftRef.current) return;
+    async (index: number) => {
+      if (savingDraftRef.current || !hasCurrentOwner()) return false;
       const current = items[index];
-      if (!current) return;
+      if (!current) return false;
       const next = [...items];
       next.splice(index, 1);
-      setItems(next);
-      if (current.mode !== "CREATE") {
-        const types = getPersistedSemanticTypes(next);
-        void upsertSetting(types, t("common.deleted"));
+      savingDraftRef.current = true;
+      setSavingDraft(true);
+      try {
+        if (current.mode !== "CREATE") {
+          await upsertSetting(
+            configuredSemanticTypes.filter(({ id }) => id !== current.item.id),
+            t("common.deleted")
+          );
+        }
+        setItems(next);
+      } finally {
+        savingDraftRef.current = false;
+        setSavingDraft(false);
       }
     },
-    [upsertSetting, t, items]
+    [configuredSemanticTypes, hasCurrentOwner, upsertSetting, t, items]
   );
 
   const saveAgentDraft = useCallback(
@@ -1168,7 +1178,7 @@ interface SemanticTypeRowProps {
       item: SemanticTypeSetting_SemanticType
     ) => SemanticTypeSetting_SemanticType
   ) => void;
-  onRemove: (index: number) => void;
+  onRemove: (index: number) => Promise<void | boolean>;
   onConfirm: (index: number) => void;
   onCancel: (index: number) => void;
   onStartEdit: (index: number) => void;
@@ -1479,7 +1489,7 @@ interface DeleteConfirmButtonProps {
   show: boolean;
   onShowChange: (show: boolean) => void;
   message: string;
-  onConfirm: () => void;
+  onConfirm: () => Promise<void | boolean>;
 }
 
 function DeleteConfirmButton({
@@ -1491,32 +1501,21 @@ function DeleteConfirmButton({
   const { t } = useTranslation();
 
   return (
-    <Popover open={show} onOpenChange={onShowChange}>
-      <PopoverTrigger className="p-1 rounded-xs hover:bg-error/10 text-error">
-        <Trash2 className="w-4 h-4" />
-      </PopoverTrigger>
-      <PopoverContent className="whitespace-nowrap">
-        <p className="text-sm mb-2">{message}</p>
-        <div className="flex justify-end gap-x-2">
-          <Button
-            appearance="outline"
-            size="sm"
-            onClick={() => onShowChange(false)}
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            onClick={() => {
-              onConfirm();
-              onShowChange(false);
-            }}
-          >
-            {t("common.delete")}
-          </Button>
-        </div>
-      </PopoverContent>
-    </Popover>
+    <ConfirmationPopover
+      open={show}
+      onOpenChange={onShowChange}
+      title={message}
+      confirmLabel={t("common.delete")}
+      onConfirm={onConfirm}
+      trigger={
+        <Button
+          appearance="secondary"
+          size="sm"
+          aria-label={t("common.delete")}
+        >
+          <Trash2 />
+        </Button>
+      }
+    />
   );
 }

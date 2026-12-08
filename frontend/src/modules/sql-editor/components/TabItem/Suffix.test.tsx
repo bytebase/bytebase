@@ -44,6 +44,13 @@ beforeEach(async () => {
 });
 
 describe("Suffix", () => {
+  test("keeps an accessible close control mounted while the dirty indicator changes", () => {
+    const { container, render, unmount } = renderIntoContainer(<Suffix tab={makeTab({ status: "DIRTY" })} onClose={vi.fn()} />);
+    render();
+    expect(container.querySelector("button[data-tab-close]")).not.toBeNull();
+    expect(container.querySelector("button")?.getAttribute("aria-label")).toBeTruthy();
+    unmount();
+  });
   test("CLEAN tab renders the close (X) icon by default", () => {
     const { container, render, unmount } = renderIntoContainer(
       <Suffix tab={makeTab()} onClose={vi.fn()} />

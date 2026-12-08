@@ -9,15 +9,9 @@ import {
 import { HighlightLabelText } from "@/components/HighlightLabelText";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { ResourceLink } from "@/components/sql-review/ResourceLink";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FormSection } from "@/components/ui/form";
 import { SearchInput } from "@/components/ui/search-input";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
@@ -145,19 +139,11 @@ function PolicyTable({
     [sqlReviewStore, t]
   );
 
-  // The policy whose deletion awaits confirmation; a failed delete keeps the
-  // dialog open.
   const [pendingDelete, setPendingDelete] = useState<SQLReviewPolicy>();
-  const [deleting, setDeleting] = useState(false);
+  const [deleteAnchor, setDeleteAnchor] = useState<HTMLElement | null>(null);
   const confirmDelete = async () => {
-    if (!pendingDelete) return;
-    setDeleting(true);
-    try {
-      await onDelete(pendingDelete);
-      setPendingDelete(undefined);
-    } finally {
-      setDeleting(false);
-    }
+    if (!pendingDelete) return false;
+    await onDelete(pendingDelete);
   };
 
   return (
@@ -239,7 +225,10 @@ function PolicyTable({
                           aria-label={t("common.delete")}
                           size="sm"
                           className="text-control-light hover:text-error"
-                          onClick={() => setPendingDelete(policy)}
+                          onClick={(event) => {
+                            setDeleteAnchor(event.currentTarget);
+                            setPendingDelete(policy);
+                          }}
                         >
                           <Trash2 className="size-4" />
                         </Button>
@@ -276,7 +265,10 @@ function PolicyTable({
                 <Button
                   variant="destructive"
                   size="sm"
-                  onClick={() => setPendingDelete(policy)}
+                  onClick={(event) => {
+                    setDeleteAnchor(event.currentTarget);
+                    setPendingDelete(policy);
+                  }}
                 >
                   {t("common.delete")}
                 </Button>
@@ -286,37 +278,20 @@ function PolicyTable({
         ))}
       </div>
 
-      <AlertDialog
+      <ConfirmationPopover
         open={pendingDelete !== undefined}
         onOpenChange={(open) => {
-          if (!open && !deleting) setPendingDelete(undefined);
+          if (!open) setPendingDelete(undefined);
         }}
-      >
-        <AlertDialogContent className="max-w-lg">
-          <AlertDialogTitle>
-            {t("sql-review.delete-policy-title", { name: pendingDelete?.name })}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("sql-review.delete-description")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button
-              appearance="outline"
-              disabled={deleting}
-              onClick={() => setPendingDelete(undefined)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={deleting}
-              onClick={() => void confirmDelete()}
-            >
-              {t("common.delete")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        anchor={deleteAnchor}
+        finalFocus={deleteAnchor ? { current: deleteAnchor } : undefined}
+        title={t("sql-review.delete-policy-title", {
+          name: pendingDelete?.name,
+        })}
+        description={t("sql-review.delete-description")}
+        confirmLabel={t("common.delete")}
+        onConfirm={confirmDelete}
+      />
     </>
   );
 }

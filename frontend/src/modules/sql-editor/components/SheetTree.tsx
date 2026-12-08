@@ -8,11 +8,13 @@
  *  6.  In-place rename
  *  7.  Context menu (right-click)
  *  8.  Star/unstar  (via TreeNodeSuffix)
- *  9.  Delete with confirm  (AlertDialog)
+ *  9.  Contextual deletion and folder organization choices
  * 10.  Highlighted matching label  (HighlightLabelText)
  * 11.  Loading spinner  (Loader2)
  */
 
+import { create } from "@bufbuild/protobuf";
+import { createContextValues } from "@connectrpc/connect";
 import { Loader2 } from "lucide-react";
 import type { CSSProperties, Ref } from "react";
 import {
@@ -26,16 +28,19 @@ import {
 import type { MoveHandler, NodeApi } from "react-arborist";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { savedQueryServiceClientConnect } from "@/api";
+import { silentContextKey } from "@/api/context-key";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -68,6 +73,10 @@ import { useSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
 import { getSQLEditorTabsState } from "@/modules/sql-editor/store/tab";
 import { useAppStore } from "@/stores/app";
 import {
+  GetSavedQueryRequestSchema,
+  ListSavedQueriesRequestSchema,
+} from "@/types/proto-es/v1/saved_query_service_pb";
+import {
   canSearchSavedQueriesInProject,
   isSavedQueryWritableV1,
 } from "@/utils";
@@ -82,7 +91,10 @@ import { type DropdownOptionType, useDropdown } from "./useDropdown";
 // ---------------------------------------------------------------------------
 
 export type SheetTreeHandle = {
-  handleMultiDelete: (nodes: SavedQueryFolderNode[]) => Promise<void>;
+  handleMultiDelete: (
+    nodes: SavedQueryFolderNode[],
+    anchor?: HTMLElement | null
+  ) => Promise<void>;
 };
 
 type Props = {
@@ -109,10 +121,6 @@ type DeleteDialogState =
       savedQueryName: string;
     }
   | {
-      type: "duplicate-sheet";
-      savedQueryName: string;
-    }
-  | {
       type: "delete-folders";
       folders: string[];
       savedQueries: string[];
@@ -125,7 +133,7 @@ type DeleteDialogState =
   | {
       type: "duplicate-folder-name";
       existingLabel: string;
-      resolve: (merge: boolean) => void;
+      resolve: (merge: boolean) => void | Promise<void>;
     };
 
 // ---------------------------------------------------------------------------
@@ -282,6 +290,7 @@ export function SheetTree({
   // and the popup stays open while the cursor moves between rows.
   const [menuAnchorPos, setMenuAnchorPos] = useState({ x: 0, y: 0 });
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const actionAnchorRef = useRef<HTMLElement | null>(null);
 
   const openMenuAtPoint = useCallback(
     (clientX: number, clientY: number, node: SavedQueryFolderNode) => {
@@ -304,6 +313,7 @@ export function SheetTree({
 
   const openMenuAtElement = useCallback(
     (element: Element, node: SavedQueryFolderNode) => {
+      actionAnchorRef.current = element as HTMLElement;
       const rect = element.getBoundingClientRect();
       flushSync(() => {
         setMenuAnchorPos({ x: rect.right, y: rect.bottom });
@@ -332,6 +342,37 @@ export function SheetTree({
   // ---- Dialog state --------------------------------------------------------
   const [deleteDialogState, setDeleteDialogState] = useState<DeleteDialogState>(
     { type: "none" }
+  );
+  const [dialogPending, setDialogPending] = useState(false);
+  const [dialogFailed, setDialogFailed] = useState(false);
+  const dialogPendingRef = useRef(false);
+  const dialogStateRef = useRef(deleteDialogState);
+  dialogStateRef.current = deleteDialogState;
+  const completedDeletesRef = useRef(new Set<string>());
+  const unknownDeletesRef = useRef(new Set<string>());
+  const [unknownDeletes, setUnknownDeletes] = useState<Set<string>>(new Set());
+  const refreshDeletedQueriesRef = useRef(false);
+  const duplicateRef = useRef<AbortController | null>(null);
+  const contextGenerationRef = useRef(0);
+  const deleteTargetNames =
+    deleteDialogState.type === "delete-sheet"
+      ? [deleteDialogState.savedQueryName]
+      : deleteDialogState.type === "delete-folders" ||
+          deleteDialogState.type === "multi-delete"
+        ? deleteDialogState.savedQueries
+        : [];
+  const deleteRecoveryNames = [
+    ...new Set([
+      ...deleteTargetNames,
+      ...((deleteDialogState.type === "delete-folders" ||
+        deleteDialogState.type === "multi-delete") &&
+      deleteDialogState.folders.length > 0
+        ? unknownDeletes
+        : []),
+    ]),
+  ];
+  const needsDeletionVerification = deleteRecoveryNames.some((name) =>
+    unknownDeletes.has(name)
   );
 
   // ---- Input ref for in-place rename ---------------------------------------
@@ -584,14 +625,10 @@ export function SheetTree({
 
   // ---- Delete helpers -------------------------------------------------------
 
-  const doDeleteSavedQueries = useCallback(async (savedQueries: string[]) => {
-    await Promise.all(
-      savedQueries.map((savedQuery) =>
-        useAppStore.getState().deleteSavedQueryByName(savedQuery)
-      )
-    );
+  const closeDeletedQueryTabs = (savedQueries: string[]) => {
     const tabsState = getSQLEditorTabsState();
     for (const savedQuery of savedQueries) {
+      if (!completedDeletesRef.current.has(savedQuery)) continue;
       const tab = Array.from(tabsState.tabsById.values()).find(
         (t) => t.savedQuery === savedQuery
       );
@@ -599,7 +636,142 @@ export function SheetTree({
         tabsState.closeTab(tab.id);
       }
     }
-  }, []);
+  };
+
+  const verifySavedQueryDeletes = async (names: string[]) => {
+    const generation = contextGenerationRef.current;
+    const governanceReads = new Map<string, Promise<Set<string> | undefined>>();
+    const statuses = await Promise.all(
+      names.map(async (name) => {
+        const options = {
+          contextValues: createContextValues().set(silentContextKey, true),
+        };
+        try {
+          const current = await savedQueryServiceClientConnect.getSavedQuery(
+            create(GetSavedQueryRequestSchema, { name }),
+            options
+          );
+          return current.name === name
+            ? ("present" as const)
+            : ("unknown" as const);
+        } catch {
+          // Get hides denied resources as NotFound. Only the governance list
+          // can establish absence from the original project without that mask.
+          const cached = useAppStore.getState().getSavedQueryByName(name);
+          const parent = name.startsWith("projects/")
+            ? name.split("/savedQueries/")[0]
+            : project;
+          if (!parent) return "unknown" as const;
+          const filter = cached?.creator
+            ? `creator == ${JSON.stringify(cached.creator)}`
+            : "";
+          const key = JSON.stringify([parent, filter]);
+          let read = governanceReads.get(key);
+          if (!read) {
+            read = (async () => {
+              const found = new Set<string>();
+              const visited = new Set<string>();
+              let pageToken = "";
+              do {
+                if (
+                  generation !== contextGenerationRef.current ||
+                  visited.has(pageToken)
+                )
+                  return undefined;
+                visited.add(pageToken);
+                const response =
+                  await savedQueryServiceClientConnect.listSavedQueries(
+                    create(ListSavedQueriesRequestSchema, {
+                      parent,
+                      filter,
+                      pageSize: 1000,
+                      pageToken,
+                    }),
+                    options
+                  );
+                for (const query of response.savedQueries)
+                  found.add(query.name);
+                pageToken = response.nextPageToken;
+              } while (pageToken);
+              return found;
+            })().catch(() => undefined);
+            governanceReads.set(key, read);
+          }
+          const found = await read;
+          return found
+            ? found.has(name)
+              ? ("present" as const)
+              : ("absent" as const)
+            : ("unknown" as const);
+        }
+      })
+    );
+    if (generation !== contextGenerationRef.current) return;
+    for (const [index, name] of names.entries()) {
+      if (statuses[index] === "unknown") unknownDeletesRef.current.add(name);
+      else unknownDeletesRef.current.delete(name);
+      if (statuses[index] === "absent") {
+        completedDeletesRef.current.add(name);
+        refreshDeletedQueriesRef.current = true;
+      }
+    }
+    setUnknownDeletes(new Set(unknownDeletesRef.current));
+    closeDeletedQueryTabs(names);
+    if (refreshDeletedQueriesRef.current) {
+      await fetchSheetList();
+      if (generation === contextGenerationRef.current)
+        refreshDeletedQueriesRef.current = false;
+    }
+  };
+
+  const doDeleteSavedQueries = async (savedQueries: string[]) => {
+    if (savedQueries.some((name) => unknownDeletesRef.current.has(name)))
+      throw new Error("Saved query deletion status is unverified");
+    const generation = contextGenerationRef.current;
+    const pending = [...new Set(savedQueries)].filter(
+      (name) => !completedDeletesRef.current.has(name)
+    );
+    const results = await Promise.allSettled(
+      pending.map((name) => useAppStore.getState().deleteSavedQueryByName(name))
+    );
+    if (generation !== contextGenerationRef.current) return;
+    const uncertain: string[] = [];
+    for (const [index, name] of pending.entries()) {
+      if (results[index].status === "fulfilled")
+        completedDeletesRef.current.add(name);
+      else {
+        unknownDeletesRef.current.add(name);
+        uncertain.push(name);
+      }
+    }
+    await verifySavedQueryDeletes(uncertain);
+    if (generation !== contextGenerationRef.current) return;
+    closeDeletedQueryTabs(savedQueries);
+    if (savedQueries.some((name) => !completedDeletesRef.current.has(name)))
+      throw new Error("Saved query deletion failed");
+  };
+
+  const verifyPendingDeletes = async () => {
+    if (dialogPendingRef.current) return;
+    const generation = contextGenerationRef.current;
+    dialogPendingRef.current = true;
+    setDialogPending(true);
+    try {
+      await verifySavedQueryDeletes(
+        deleteRecoveryNames.filter((name) =>
+          unknownDeletesRef.current.has(name)
+        )
+      );
+      if (generation === contextGenerationRef.current) setDialogFailed(false);
+    } catch {
+      if (generation === contextGenerationRef.current) setDialogFailed(true);
+    } finally {
+      if (generation === contextGenerationRef.current) {
+        dialogPendingRef.current = false;
+        setDialogPending(false);
+      }
+    }
+  };
 
   // ---- handleRenameNode (debounced via ref) ---------------------------------
   const renameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -675,24 +847,23 @@ export function SheetTree({
 
       if (sameNode) {
         // Show duplicate folder name dialog
+        const generation = contextGenerationRef.current;
         await new Promise<void>((resolve) => {
           setDeleteDialogState({
             type: "duplicate-folder-name",
             existingLabel: sameNode.label,
-            resolve: (merge) => {
+            resolve: async (merge) => {
               if (merge) {
-                void (async () => {
-                  await updateFolderFolders(editing.node.key, newKey);
-                  replaceExpandedKeys({ oldKey: editing.node.key, newKey });
-                  folderContext.moveFolder(editing.node.key, newKey);
-                  rebuildTree();
-                  cleanup();
-                })();
+                await updateFolderFolders(editing.node.key, newKey);
+                if (generation !== contextGenerationRef.current) return;
+                replaceExpandedKeys({ oldKey: editing.node.key, newKey });
+                folderContext.moveFolder(editing.node.key, newKey);
+                rebuildTree();
+                cleanup();
               } else {
                 // User declined the merge — abort, leave the node as-is.
                 cleanup();
               }
-              setDeleteDialogState({ type: "none" });
               resolve();
             },
           });
@@ -769,14 +940,53 @@ export function SheetTree({
   );
 
   // ---- Duplicate sheet -------------------------------------------------------
-  const handleDuplicateSheet = useCallback((savedQueryName: string) => {
-    setDeleteDialogState({ type: "duplicate-sheet", savedQueryName });
-  }, []);
+  const handleDuplicateSheet = useCallback(
+    async (savedQueryName: string) => {
+      if (duplicateRef.current) return;
+      const controller = new AbortController();
+      duplicateRef.current = controller;
+      try {
+        const savedQuery = await useAppStore
+          .getState()
+          .getOrFetchSavedQueryByName(
+            savedQueryName,
+            false,
+            () => !controller.signal.aborted
+          );
+        if (!savedQuery || controller.signal.aborted) return;
+        const created = await createSavedQuery({
+          title: savedQuery.title,
+          statement: new TextDecoder().decode(savedQuery.content),
+          folders: savedQuery.folder ? savedQuery.folder.split("/") : [],
+          database: savedQuery.database,
+          signal: controller.signal,
+        });
+        if (!created || controller.signal.aborted) return;
+        useAppStore.getState().notify({
+          module: "bytebase",
+          style: "INFO",
+          title: t("sheet.notifications.duplicate-success"),
+        });
+      } catch {
+        if (!controller.signal.aborted)
+          useAppStore.getState().notify({
+            module: "bytebase",
+            style: "CRITICAL",
+            title: t("common.failed"),
+          });
+      } finally {
+        if (duplicateRef.current === controller) duplicateRef.current = null;
+      }
+    },
+    [createSavedQuery, t]
+  );
 
   // ---- handleDeleteFolders -------------------------------------------------
   // Returns a promise that resolves true if deletion happened, false if cancelled.
   const handleDeleteFolders = useCallback(
     (folders: string[], savedQueries: string[]): Promise<boolean> => {
+      const generation = contextGenerationRef.current;
+      setDialogFailed(false);
       return new Promise<boolean>((resolve) => {
         const cleanFolders = () => {
           for (const folder of folders) {
@@ -784,12 +994,18 @@ export function SheetTree({
           }
         };
 
-        if (savedQueries.length === 0) {
-          void (async () => {
-            await moveFoldersToRoot(folders);
-            cleanFolders();
-            resolve(true);
-          })();
+        if (savedQueries.length === 0 && unknownDeletesRef.current.size === 0) {
+          void moveFoldersToRoot(folders).then(
+            () => {
+              if (generation !== contextGenerationRef.current) {
+                resolve(false);
+                return;
+              }
+              cleanFolders();
+              resolve(true);
+            },
+            () => resolve(false)
+          );
           return;
         }
 
@@ -821,7 +1037,16 @@ export function SheetTree({
 
   // ---- handleMultiDelete (exposed via ref) ---------------------------------
   const handleMultiDelete = useCallback(
-    (nodes: SavedQueryFolderNode[]): Promise<void> => {
+    (
+      nodes: SavedQueryFolderNode[],
+      anchor?: HTMLElement | null
+    ): Promise<void> => {
+      if (multiDeleteResolveRef.current) return Promise.resolve();
+      actionAnchorRef.current =
+        anchor ??
+        (document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null);
       const folders: string[] = [];
       const savedQueries: string[] = [];
       for (const node of nodes) {
@@ -850,11 +1075,8 @@ export function SheetTree({
       if (folders.length === 0 && savedQueries.length === 0) {
         return Promise.resolve();
       }
-      // Multi-select is explicit: delete exactly what was checked. Checking a
-      // folder already auto-includes its descendants, so the selection captures
-      // the user's full intent. We must NOT reuse the folder context-menu's
-      // "Non-empty folder → move to root vs delete" prompt here — that prompt
-      // exists for deleting a single folder whose saved queries weren't selected.
+      // The selection includes loaded descendants only. Unselected queries
+      // must be preserved by the server-side folder move before removal.
       return new Promise<void>((resolve) => {
         multiDeleteResolveRef.current = resolve;
         setDeleteDialogState({ type: "multi-delete", folders, savedQueries });
@@ -865,6 +1087,59 @@ export function SheetTree({
 
   // Ref to hold the pending promise resolve for the multi-delete dialog.
   const multiDeleteResolveRef = useRef<(() => void) | null>(null);
+
+  const cancelDialog = useCallback(() => {
+    if (dialogPendingRef.current) return;
+    const state = dialogStateRef.current;
+    if (state.type === "duplicate-folder-name") state.resolve(false);
+    deleteFoldersResolveRef.current?.resolve(false);
+    deleteFoldersResolveRef.current = null;
+    multiDeleteResolveRef.current?.();
+    multiDeleteResolveRef.current = null;
+    setDeleteDialogState({ type: "none" });
+    setDialogFailed(false);
+  }, []);
+
+  useEffect(() => {
+    completedDeletesRef.current.clear();
+    unknownDeletesRef.current.clear();
+    setUnknownDeletes(new Set());
+    refreshDeletedQueriesRef.current = false;
+    setDeleteDialogState({ type: "none" });
+    setDialogPending(false);
+    dialogPendingRef.current = false;
+    return () => {
+      contextGenerationRef.current++;
+      duplicateRef.current?.abort();
+      duplicateRef.current = null;
+      const state = dialogStateRef.current;
+      if (state.type === "duplicate-folder-name") state.resolve(false);
+      deleteFoldersResolveRef.current?.resolve(false);
+      deleteFoldersResolveRef.current = null;
+      multiDeleteResolveRef.current?.();
+      multiDeleteResolveRef.current = null;
+    };
+  }, [project, view]);
+
+  const runDialogAction = async (action: () => Promise<void>) => {
+    if (dialogPendingRef.current) return;
+    const generation = contextGenerationRef.current;
+    dialogPendingRef.current = true;
+    setDialogPending(true);
+    setDialogFailed(false);
+    try {
+      await action();
+      if (generation !== contextGenerationRef.current) return;
+      setDeleteDialogState({ type: "none" });
+    } catch {
+      if (generation === contextGenerationRef.current) setDialogFailed(true);
+    } finally {
+      if (generation === contextGenerationRef.current) {
+        dialogPendingRef.current = false;
+        setDialogPending(false);
+      }
+    }
+  };
 
   // Expose handleMultiDelete via an imperative ref so SavedQueryPane can call it
   useImperativeHandle(ref, () => ({ handleMultiDelete }), [handleMultiDelete]);
@@ -893,6 +1168,7 @@ export function SheetTree({
           // Focus happens via useEffect above
           break;
         case "delete":
+          setDialogFailed(false);
           if (contextMenuNode.savedQuery) {
             setDeleteDialogState({
               type: "delete-sheet",
@@ -1153,7 +1429,7 @@ export function SheetTree({
           data-item-key={folderNode.key}
           className={cn(
             "flex min-w-0 max-w-full items-center gap-x-1 text-sm cursor-pointer select-none",
-            isEditing ? "overflow-visible py-0" : "overflow-hidden py-0.5",
+            isEditing ? "overflow-visible py-0" : "overflow-hidden py-0",
             // Align with the connection-panel database tree: subtle neutral
             // hover, accent-tinted selection (was a too-light gray fill).
             "hover:bg-control-bg/70 rounded-xs",
@@ -1178,6 +1454,10 @@ export function SheetTree({
             ) {
               return;
             }
+            actionAnchorRef.current =
+              e.currentTarget.querySelector<HTMLElement>(
+                "[data-saved-query-menu]"
+              ) ?? e.currentTarget;
             openMenuAtPoint(e.clientX, e.clientY, folderNode);
           }}
         >
@@ -1341,89 +1621,48 @@ export function SheetTree({
   }
 
   // ---- Delete sheet dialog -------------------------------------------------
+  const renderDeletionRecovery = () =>
+    needsDeletionVerification ? (
+      <div className="flex flex-col gap-2">
+        <Alert variant="error" appearance="caption">
+          {t("sheet.hint-tips.delete-status-unverified")}
+        </Alert>
+        <Button
+          appearance="outline"
+          size="sm"
+          disabled={dialogPending}
+          onClick={() => void verifyPendingDeletes()}
+        >
+          {t("common.verify")}
+        </Button>
+      </div>
+    ) : null;
+
   const renderDeleteSheetDialog = () => {
     const isOpen = deleteDialogState.type === "delete-sheet";
+    const name =
+      deleteDialogState.type === "delete-sheet"
+        ? deleteDialogState.savedQueryName
+        : "";
     return (
-      <AlertDialog open={isOpen}>
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {t("sheet.hint-tips.confirm-to-delete-sheet-title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription />
-          <AlertDialogFooter>
-            <Button
-              appearance="outline"
-              size="sm"
-              onClick={() => setDeleteDialogState({ type: "none" })}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={async () => {
-                if (deleteDialogState.type !== "delete-sheet") return;
-                const { savedQueryName } = deleteDialogState;
-                setDeleteDialogState({ type: "none" });
-                await doDeleteSavedQueries([savedQueryName]);
-              }}
-            >
-              {t("common.delete")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    );
-  };
-
-  // ---- Duplicate sheet dialog -----------------------------------------------
-  const renderDuplicateSheetDialog = () => {
-    const isOpen = deleteDialogState.type === "duplicate-sheet";
-    return (
-      <AlertDialog open={isOpen}>
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {t("sheet.hint-tips.confirm-to-duplicate-sheet")}
-          </AlertDialogTitle>
-          <AlertDialogDescription />
-          <AlertDialogFooter>
-            <Button
-              appearance="outline"
-              size="sm"
-              onClick={() => setDeleteDialogState({ type: "none" })}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="default"
-              size="sm"
-              onClick={async () => {
-                if (deleteDialogState.type !== "duplicate-sheet") return;
-                const { savedQueryName } = deleteDialogState;
-                setDeleteDialogState({ type: "none" });
-                const savedQuery = useAppStore
-                  .getState()
-                  .getSavedQueryByName(savedQueryName);
-                if (!savedQuery) return;
-                await createSavedQuery({
-                  title: savedQuery.title,
-                  folders: savedQuery.folder
-                    ? savedQuery.folder.split("/")
-                    : [],
-                  database: savedQuery.database,
-                });
-                useAppStore.getState().notify({
-                  module: "bytebase",
-                  style: "INFO",
-                  title: t("sheet.notifications.duplicate-success"),
-                });
-              }}
-            >
-              {t("common.confirm")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmationPopover
+        key={`${project}/${view}/${name}`}
+        open={isOpen}
+        anchor={actionAnchorRef.current ?? menuTriggerRef}
+        onOpenChange={(open) => {
+          if (!open) cancelDialog();
+        }}
+        title={t("sheet.hint-tips.delete-saved-query-title", {
+          name:
+            useAppStore.getState().getSavedQueryByName(name)?.title ||
+            t("common.untitled"),
+        })}
+        confirmLabel={t("common.delete")}
+        disabled={dialogPending || needsDeletionVerification}
+        onConfirm={() => doDeleteSavedQueries([name])}
+      >
+        {renderDeletionRecovery()}
+      </ConfirmationPopover>
     );
   };
 
@@ -1431,130 +1670,127 @@ export function SheetTree({
   const renderDeleteFoldersDialog = () => {
     const isOpen = deleteDialogState.type === "delete-folders";
     return (
-      <AlertDialog open={isOpen}>
-        <AlertDialogContent>
-          <AlertDialogTitle>
+      <Dialog
+        open={isOpen}
+        onOpenChange={(open) => {
+          if (!open) cancelDialog();
+        }}
+      >
+        <DialogContent className="max-w-xl">
+          <DialogTitle>
             {t("sheet.hint-tips.non-empty-folder-title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("sheet.hint-tips.non-empty-folder-content")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
+          </DialogTitle>
+          <DialogDescription>
+            {t("sheet.hint-tips.non-empty-folder-loaded-content", {
+              count:
+                deleteDialogState.type === "delete-folders"
+                  ? deleteDialogState.savedQueries.length
+                  : 0,
+            })}
+          </DialogDescription>
+          {dialogFailed && (
+            <Alert variant="error" appearance="caption">
+              {t("common.failed")}
+            </Alert>
+          )}
+          {renderDeletionRecovery()}
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button
               appearance="outline"
-              size="sm"
-              onClick={() => {
-                setDeleteDialogState({ type: "none" });
-                const pending = deleteFoldersResolveRef.current;
-                if (pending) {
-                  pending.resolve(false);
-                  deleteFoldersResolveRef.current = null;
-                }
-              }}
+              disabled={dialogPending}
+              onClick={cancelDialog}
             >
               {t("common.cancel")}
             </Button>
             <Button
               appearance="outline"
-              size="sm"
-              onClick={async () => {
-                if (deleteDialogState.type !== "delete-folders") return;
-                const { folders } = deleteDialogState;
-                setDeleteDialogState({ type: "none" });
-                const pending = deleteFoldersResolveRef.current;
-                if (pending) {
+              disabled={dialogPending || needsDeletionVerification}
+              onClick={() =>
+                void runDialogAction(async () => {
+                  if (deleteDialogState.type !== "delete-folders") return;
+                  const { folders } = deleteDialogState;
+                  const pending = deleteFoldersResolveRef.current;
                   await moveFoldersToRoot(folders);
-                  pending.cleanFolders();
-                  pending.resolve(true);
+                  if (pending !== deleteFoldersResolveRef.current) return;
+                  pending?.cleanFolders();
+                  pending?.resolve(true);
                   deleteFoldersResolveRef.current = null;
-                } else {
-                  await moveFoldersToRoot(folders);
-                  for (const folder of folders) {
-                    folderContext.removeFolder(folder);
-                  }
-                }
-              }}
+                })
+              }
             >
               {t("sheet.hint-tips.move-to-root-folder")}
             </Button>
             <Button
               variant="destructive"
-              size="sm"
-              onClick={async () => {
-                if (deleteDialogState.type !== "delete-folders") return;
-                const { savedQueries } = deleteDialogState;
-                setDeleteDialogState({ type: "none" });
-                const pending = deleteFoldersResolveRef.current;
-                if (pending) {
-                  // TODO: This only deletes files already loaded into the tree.
-                  // Add a batch delete-by-folder API before treating this as
-                  // "delete all files" for paginated folders.
+              disabled={dialogPending || needsDeletionVerification}
+              onClick={() =>
+                void runDialogAction(async () => {
+                  if (deleteDialogState.type !== "delete-folders") return;
+                  const { folders, savedQueries } = deleteDialogState;
+                  const pending = deleteFoldersResolveRef.current;
                   await doDeleteSavedQueries(savedQueries);
-                  pending.cleanFolders();
-                  pending.resolve(true);
+                  if (pending !== deleteFoldersResolveRef.current) return;
+                  await moveFoldersToRoot(folders);
+                  if (pending !== deleteFoldersResolveRef.current) return;
+                  pending?.cleanFolders();
+                  pending?.resolve(true);
                   deleteFoldersResolveRef.current = null;
-                } else {
-                  await doDeleteSavedQueries(savedQueries);
-                  for (const folder of folderContext.rootPath ? [] : []) {
-                    folderContext.removeFolder(folder);
-                  }
-                }
-              }}
+                })
+              }
             >
-              {t("sheet.hint-tips.delete-all-sheets")}
+              {t("sheet.hint-tips.delete-loaded-sheets", {
+                count:
+                  deleteDialogState.type === "delete-folders"
+                    ? deleteDialogState.savedQueries.length
+                    : 0,
+              })}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+          </div>
+        </DialogContent>
+      </Dialog>
     );
   };
 
   // ---- Multi-delete dialog -------------------------------------------------
   const renderMultiDeleteDialog = () => {
     const isOpen = deleteDialogState.type === "multi-delete";
-    const finish = () => {
-      setDeleteDialogState({ type: "none" });
-      const resolve = multiDeleteResolveRef.current;
-      multiDeleteResolveRef.current = null;
-      resolve?.();
-    };
     return (
-      <AlertDialog open={isOpen}>
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {t("sheet.hint-tips.confirm-multi-delete-title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("sheet.hint-tips.confirm-multi-delete-content")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button appearance="outline" size="sm" onClick={finish}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={async () => {
-                if (deleteDialogState.type !== "multi-delete") return;
-                const { folders, savedQueries } = deleteDialogState;
-                setDeleteDialogState({ type: "none" });
-                if (savedQueries.length > 0) {
-                  await doDeleteSavedQueries(savedQueries);
-                }
-                for (const folder of folders) {
-                  folderContext.removeFolder(folder);
-                }
-                onMultiSelectModeChange?.(false);
-                const resolve = multiDeleteResolveRef.current;
-                multiDeleteResolveRef.current = null;
-                resolve?.();
-              }}
-            >
-              {t("common.delete")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmationPopover
+        key={`${project}/${view}/selection`}
+        open={isOpen}
+        anchor={actionAnchorRef.current ?? menuTriggerRef}
+        onOpenChange={(open) => {
+          if (!open) cancelDialog();
+        }}
+        title={t("sheet.hint-tips.confirm-multi-delete-title")}
+        description={t("sheet.hint-tips.confirm-multi-delete-scope", {
+          count:
+            deleteDialogState.type === "multi-delete"
+              ? deleteDialogState.savedQueries.length
+              : 0,
+          folderCount:
+            deleteDialogState.type === "multi-delete"
+              ? deleteDialogState.folders.length
+              : 0,
+        })}
+        confirmLabel={t("common.delete")}
+        disabled={dialogPending || needsDeletionVerification}
+        onConfirm={async () => {
+          if (deleteDialogState.type !== "multi-delete") return false;
+          const { folders, savedQueries } = deleteDialogState;
+          const resolve = multiDeleteResolveRef.current;
+          await doDeleteSavedQueries(savedQueries);
+          if (resolve !== multiDeleteResolveRef.current) return false;
+          await moveFoldersToRoot(folders);
+          if (resolve !== multiDeleteResolveRef.current) return false;
+          for (const folder of folders) folderContext.removeFolder(folder);
+          onMultiSelectModeChange?.(false);
+          multiDeleteResolveRef.current?.();
+          multiDeleteResolveRef.current = null;
+        }}
+      >
+        {renderDeletionRecovery()}
+      </ConfirmationPopover>
     );
   };
 
@@ -1566,42 +1802,50 @@ export function SheetTree({
         ? deleteDialogState.existingLabel
         : "";
     return (
-      <AlertDialog open={isOpen}>
-        <AlertDialogContent>
-          <AlertDialogTitle>
+      <Dialog
+        open={isOpen}
+        onOpenChange={(open) => {
+          if (!open) cancelDialog();
+        }}
+      >
+        <DialogContent className="max-w-xl">
+          <DialogTitle>
             {t("sheet.hint-tips.duplicate-folder-name-title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
+          </DialogTitle>
+          <DialogDescription>
             {t("sheet.hint-tips.duplicate-folder-name-content", {
               folder: existingLabel,
             })}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
+          </DialogDescription>
+          {dialogFailed && (
+            <Alert variant="error" appearance="caption">
+              {t("common.failed")}
+            </Alert>
+          )}
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button
               appearance="outline"
-              size="sm"
-              onClick={() => {
-                if (deleteDialogState.type !== "duplicate-folder-name") return;
-                deleteDialogState.resolve(false);
-                setDeleteDialogState({ type: "none" });
-              }}
+              disabled={dialogPending}
+              onClick={cancelDialog}
             >
               {t("common.cancel")}
             </Button>
             <Button
               variant="default"
-              size="sm"
-              onClick={() => {
-                if (deleteDialogState.type !== "duplicate-folder-name") return;
-                deleteDialogState.resolve(true);
-                setDeleteDialogState({ type: "none" });
-              }}
+              disabled={dialogPending}
+              onClick={() =>
+                void runDialogAction(async () => {
+                  if (deleteDialogState.type !== "duplicate-folder-name")
+                    return;
+                  await deleteDialogState.resolve(true);
+                })
+              }
             >
-              {t("common.confirm")}
+              {t("common.merge")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+          </div>
+        </DialogContent>
+      </Dialog>
     );
   };
 
@@ -1734,7 +1978,6 @@ export function SheetTree({
 
       {/* Dialogs */}
       {renderDeleteSheetDialog()}
-      {renderDuplicateSheetDialog()}
       {renderDeleteFoldersDialog()}
       {renderMultiDeleteDialog()}
       {renderDuplicateFolderDialog()}

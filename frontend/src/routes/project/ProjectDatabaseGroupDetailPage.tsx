@@ -1,19 +1,13 @@
 import { Edit, EllipsisVertical } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_DATABASE_GROUPS } from "@/app/router/handles";
 import { DatabaseGroupForm } from "@/components/DatabaseGroupForm";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { PermissionGuard } from "@/components/PermissionGuard";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -62,7 +56,19 @@ export function ProjectDatabaseGroupDetailPage({
   );
 
   const [editing, setEditing] = useState(false);
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    name: string;
+    projectName: string;
+    title: string;
+  } | null>(null);
+  const deleteAnchor = useRef<HTMLButtonElement>(null);
+  const currentResource = useRef(resourceName);
+  currentResource.current = resourceName;
+  const deleteTargetRef = useRef(deleteTarget);
+  deleteTargetRef.current = deleteTarget;
+  useEffect(() => {
+    setDeleteTarget(null);
+  }, [resourceName]);
 
   // Fetch the database group on mount
   useEffect(() => {
@@ -108,10 +114,29 @@ export function ProjectDatabaseGroupDetailPage({
   );
 
   const handleDelete = useCallback(async () => {
-    await useAppStore.getState().deleteDatabaseGroup(resourceName);
+    const target = deleteTarget;
+    if (
+      !target ||
+      currentResource.current !== target.name ||
+      deleteTargetRef.current !== target
+    )
+      return false;
+    const app = useAppStore.getState();
+    const currentProject = app.getProjectByName(target.projectName);
+    if (
+      !currentProject ||
+      !hasProjectPermissionV2(currentProject, "bb.databaseGroups.delete")
+    )
+      return false;
+    await app.deleteDatabaseGroup(target.name);
+    if (
+      currentResource.current !== target.name ||
+      deleteTargetRef.current !== target
+    )
+      return;
     router.push({ name: PROJECT_V1_ROUTE_DATABASE_GROUPS });
-    setShowDeleteDialog(false);
-  }, [resourceName]);
+    setDeleteTarget(null);
+  }, [deleteTarget]);
 
   if (!databaseGroup || !project) return null;
   if (!isValidDatabaseGroupName(databaseGroup.name)) return null;
@@ -152,13 +177,23 @@ export function ProjectDatabaseGroupDetailPage({
 
           {canDelete && (
             <DropdownMenu>
-              <DropdownMenuTrigger className="inline-flex items-center justify-center h-8 px-1 rounded-xs text-sm text-control hover:bg-control-bg cursor-pointer outline-hidden focus-visible:ring-2 focus-visible:ring-accent">
+              <DropdownMenuTrigger
+                ref={deleteAnchor}
+                className="inline-flex items-center justify-center h-8 px-1 rounded-xs text-sm text-control hover:bg-control-bg cursor-pointer outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+              >
                 <EllipsisVertical className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent>
                 <DropdownMenuItem
                   className="text-error"
-                  onClick={() => setShowDeleteDialog(true)}
+                  onClick={() => {
+                    if (databaseGroup.name !== resourceName) return;
+                    setDeleteTarget({
+                      name: resourceName,
+                      projectName,
+                      title: databaseGroup.title,
+                    });
+                  }}
                 >
                   {t("common.delete")}
                 </DropdownMenuItem>
@@ -175,32 +210,18 @@ export function ProjectDatabaseGroupDetailPage({
         onDismiss={() => setEditing(false)}
       />
 
-      <AlertDialog
-        open={showDeleteDialog}
+      <ConfirmationPopover
+        key={resourceName}
+        anchor={deleteAnchor}
+        open={deleteTarget !== null && deleteTarget.name === resourceName}
         onOpenChange={(open) => {
-          if (!open) setShowDeleteDialog(false);
+          if (!open) setDeleteTarget(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {t("database-group.delete-group", { name: databaseGroup.title })}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("common.cannot-undo-this-action")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button
-              appearance="outline"
-              onClick={() => setShowDeleteDialog(false)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button variant="destructive" onClick={handleDelete}>
-              {t("common.delete")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={t("database-group.delete-group", { name: deleteTarget?.title })}
+        description={t("database-group.delete-description")}
+        confirmLabel={t("common.delete")}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

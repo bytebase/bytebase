@@ -9,6 +9,7 @@ import { AccountMultiSelect } from "@/components/AccountMultiSelect";
 import { UserCell } from "@/components/UserCell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
   Select,
   SelectContent,
@@ -98,6 +99,13 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
   const [pending, setPending] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [removal, setRemoval] = useState<{
+    member: string;
+    generation: number;
+    anchor: HTMLElement;
+  } | null>(null);
+  const savingRef = useRef(false);
+  const removalAnchorRef = useRef<HTMLElement | null>(null);
   // Focus recovery target after a commit/remove unmounts the focused control.
   const sectionRef = useRef<HTMLElement>(null);
   // Rejects policy responses that land after a newer load started (the
@@ -142,7 +150,12 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
     setPending([]);
     setInviteLevel(SavedQueryBinding_Level.VIEWER);
     setSaving(false);
+    savingRef.current = false;
+    setRemoval(null);
     void load();
+    return () => {
+      loadGeneration.current++;
+    };
   }, [load]);
 
   // One row per grantee, grouped viewers first; within a level, rows keep the
@@ -183,7 +196,7 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
 
   // Whether the write succeeded — Add keeps its staged chips on failure.
   const writeGrants = async (next: Grant[]): Promise<boolean> => {
-    if (!policy) return false;
+    if (!policy || savingRef.current) return false;
     // The write belongs to the editor state it started from; once a switch to
     // another saved query bumps the generation, its completion must neither
     // replace the new policy nor reload/toast for the old query.
@@ -207,6 +220,7 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
       ),
     ];
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const updated = await setSavedQueryPolicy(
@@ -229,6 +243,7 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
         // The write is over; clear saving before the reload, whose own
         // generation bump makes the guarded finally skip it.
         setSaving(false);
+        savingRef.current = false;
         await load();
         return false;
       }
@@ -240,7 +255,10 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
       });
       return false;
     } finally {
-      if (generation === loadGeneration.current) setSaving(false);
+      if (generation === loadGeneration.current) {
+        savingRef.current = false;
+        setSaving(false);
+      }
     }
   };
 
@@ -307,10 +325,14 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
   };
 
   const removeMember = async (member: string) => {
+    if (!canManage || removal?.generation !== loadGeneration.current)
+      return false;
     if (await writeGrants(grants.filter((grant) => grant.member !== member))) {
       // The row holding the focused remove button just unmounted.
       sectionRef.current?.focus();
+      return true;
     }
+    return false;
   };
 
   if (loading) {
@@ -434,7 +456,14 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
                       aria-label={t("common.remove")}
                       disabled={saving}
                       className="text-control-light hover:text-error"
-                      onClick={() => void removeMember(member)}
+                      onClick={(event) => {
+                        removalAnchorRef.current = event.currentTarget;
+                        setRemoval({
+                          member,
+                          generation: loadGeneration.current,
+                          anchor: event.currentTarget,
+                        });
+                      }}
                     >
                       <Trash2 className="size-4" />
                     </Button>
@@ -464,6 +493,26 @@ export function SavedQueryGrantEditor({ savedQuery, canManage }: Props) {
             </p>
           )
         ))}
+      <ConfirmationPopover
+        key={savedQuery.name}
+        open={removal !== null}
+        anchor={removal?.anchor}
+        finalFocus={() =>
+          removalAnchorRef.current?.isConnected
+            ? removalAnchorRef.current
+            : (sectionRef.current ?? false)
+        }
+        title={t("sql-editor.saved-query-share.remove-title", {
+          member: removal?.member ?? "",
+        })}
+        description={t("sql-editor.saved-query-share.remove-description")}
+        confirmLabel={t("common.remove")}
+        disabled={!canManage || saving}
+        onOpenChange={(open) => {
+          if (!open) setRemoval(null);
+        }}
+        onConfirm={() => (removal ? removeMember(removal.member) : false)}
+      />
     </section>
   );
 }

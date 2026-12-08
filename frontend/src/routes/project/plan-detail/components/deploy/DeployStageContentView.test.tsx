@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, test, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   type Stage,
   type Task,
@@ -47,7 +47,8 @@ vi.mock("./DeployTaskFilter", () => ({
 vi.mock("./DeployStageRollbackSection", () => ({
   DeployStageRollbackSection: () => null,
 }));
-vi.mock("@/api", () => ({ rolloutServiceClientConnect: {} }));
+const mocks = vi.hoisted(() => ({ createRollout: vi.fn(), refreshState: vi.fn(async () => {}) }));
+vi.mock("@/api", () => ({ rolloutServiceClientConnect: { createRollout: mocks.createRollout } }));
 vi.mock("@/stores", () => ({ pushNotification: () => undefined }));
 
 const makeStage = (
@@ -65,13 +66,45 @@ const page = {
   project: { name: "projects/p1" },
   issue: undefined,
   plan: { name: "projects/p1/plans/1" },
-  refreshState: () => Promise.resolve(),
+  refreshState: mocks.refreshState,
 } as unknown as PlanDetailPageState;
 
 const visibleTaskNames = () =>
   screen.queryAllByTestId("visible-task").map((node) => node.textContent);
 
+beforeEach(() => {
+  mocks.createRollout.mockReset();
+  mocks.refreshState.mockReset().mockResolvedValue(undefined);
+});
+
 describe("DeployStageContentView filter scoping", () => {
+  test("after acknowledged creation a failed refresh can only retry the read", async () => {
+    mocks.createRollout.mockReset().mockResolvedValue({});
+    mocks.refreshState.mockReset().mockRejectedValueOnce(new Error("Read failed")).mockResolvedValue(undefined);
+    render(<PlanDetailProvider value={page}><DeployStageContentView stage={makeStage("projects/p1/rollouts/r1/stages/test", [])} /></PlanDetailProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "common.create" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "common.create" })); });
+    expect(screen.getByText("Read failed")).toBeDefined();
+    const retry = screen.getByRole("button", { name: "common.refresh" });
+    await act(async () => { fireEvent.click(retry); });
+    expect(mocks.createRollout).toHaveBeenCalledOnce();
+    expect(mocks.refreshState).toHaveBeenCalledTimes(2);
+  });
+  test("reviews stage creation in-app and submits only once while pending", async () => {
+    let resolve!: () => void;
+    mocks.createRollout.mockImplementation(() => new Promise<void>((done) => { resolve = done; }));
+    render(<PlanDetailProvider value={page}><DeployStageContentView stage={makeStage("projects/p1/rollouts/r1/stages/test", [])} /></PlanDetailProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "common.create" }));
+    expect(screen.getByRole("dialog")).toBeDefined();
+    expect(mocks.createRollout).not.toHaveBeenCalled();
+    const confirm = screen.getByRole("button", { name: "common.create" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(mocks.createRollout).toHaveBeenCalledOnce();
+    expect(confirm).toHaveProperty("disabled", true);
+    await act(async () => { resolve(); });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
   test("each stage instance keeps its own filter (BYT-9762)", () => {
     const testStage = makeStage("projects/p1/rollouts/r1/stages/test", [
       {

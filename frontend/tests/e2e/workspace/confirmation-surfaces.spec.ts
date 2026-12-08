@@ -1,0 +1,219 @@
+import { randomUUID } from "node:crypto";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import enUS from "../../../src/locales/en-US.json";
+import { loadTestEnv } from "../framework/env";
+
+test.setTimeout(120_000);
+
+type ApprovalSetting = {
+  value: {
+    workspaceApproval: { rules?: Record<string, unknown>[] };
+    [key: string]: unknown;
+  };
+};
+type MaskingPolicy = Record<string, unknown> & {
+  maskingRulePolicy?: { rules?: { id: string; [key: string]: unknown }[] };
+};
+
+const approvalCopy = enUS["custom-approval"];
+const maskingCopy = enUS.settings["sensitive-data"]["global-rules"];
+
+async function readApproval(page: Page, baseURL: string, token: string) {
+  const response = await page.request.get(`${baseURL}/v1/settings/WORKSPACE_APPROVAL`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  expect(response.status()).toBe(200);
+  const setting = await response.json() as ApprovalSetting;
+  expect(setting.value?.workspaceApproval).toBeDefined();
+  return setting;
+}
+
+async function readMasking(page: Page, baseURL: string, token: string, workspace: string) {
+  const response = await page.request.get(`${baseURL}/v1/${workspace}/policies/masking_rule`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  expect([200, 404]).toContain(response.status());
+  return response.status() === 404 ? null : await response.json() as MaskingPolicy;
+}
+
+async function expectInViewport(page: Page, surface: Locator) {
+  await expect(surface).toBeVisible();
+  await expect.poll(async () => {
+    const box = await surface.boundingBox();
+    const viewport = page.viewportSize()!;
+    return !!box && box.x >= -1 && box.y >= -1 &&
+      box.x + box.width <= viewport.width + 1 &&
+      box.y + box.height <= viewport.height + 1;
+  }).toBe(true);
+  for (const button of await surface.getByRole("button").all()) {
+    if (!await button.isVisible()) continue;
+    await button.scrollIntoViewIfNeeded();
+    const box = await button.boundingBox();
+    const viewport = page.viewportSize()!;
+    expect(box!.x).toBeGreaterThanOrEqual(-1);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 1);
+  }
+}
+
+async function expectAnchored(page: Page, popup: Locator, trigger: Locator) {
+  await expectInViewport(page, popup);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(trigger).toBeVisible();
+  await expect.poll(async () => {
+    const anchor = await trigger.boundingBox();
+    const box = await popup.boundingBox();
+    if (!anchor || !box) return false;
+    const horizontalGap = Math.max(anchor.x - box.x - box.width, box.x - anchor.x - anchor.width, 0);
+    const verticalGap = Math.max(anchor.y - box.y - box.height, box.y - anchor.y - anchor.height, 0);
+    return box.width <= 360 && horizontalGap <= 16 && verticalGap <= 16;
+  }).toBe(true);
+}
+
+for (const width of [1280, 390]) {
+  test(`approval deletion stays anchored and preserves its row controls at ${width}px`, async ({ page }, testInfo) => {
+    const env = loadTestEnv();
+    const token = await env.api.login(env.adminEmail, env.adminPassword);
+    const original = await readApproval(page, env.baseURL, token);
+    const title = `E2E confirmation approval ${randomUUID().slice(0, 8)}`;
+    await page.setViewportSize({ width, height: 844 });
+    try {
+      await env.api.upsertSetting("WORKSPACE_APPROVAL", {
+        ...original.value,
+        workspaceApproval: {
+          ...original.value.workspaceApproval,
+          rules: [...(original.value.workspaceApproval.rules ?? []), {
+            source: "CHANGE_DATABASE",
+            condition: { expression: "false" },
+            template: { title, flow: { roles: ["roles/workspaceAdmin"] } },
+          }],
+        },
+      }, "value.workspace_approval");
+      await page.goto(`${env.baseURL}/custom-approval`);
+      const row = page.getByText(title, { exact: true }).locator("..");
+      const trigger = row.getByRole("button", { name: enUS.common.delete, exact: true });
+      const edit = row.getByRole("button", { name: enUS.common.edit, exact: true });
+      await expect(trigger).toBeVisible();
+      await trigger.click();
+      const popup = page.getByRole("dialog", {
+        name: approvalCopy["delete-rule-title"].replace("{{name}}", title), exact: true,
+      });
+      await expectAnchored(page, popup, trigger);
+      await expect(edit).toBeVisible();
+      await expect(popup.getByRole("button", { name: enUS.common.cancel, exact: true })).toBeFocused();
+      await page.screenshot({ path: testInfo.outputPath(`approval-delete-${width}.png`) });
+      await popup.getByRole("button", { name: enUS.common.cancel, exact: true }).click();
+      await expect(popup).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      await trigger.click();
+      await expect(popup).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(popup).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+
+      await edit.click();
+      const form = page.getByRole("dialog").filter({ has: page.locator("#approval-rule-title") });
+      await expect(form.locator("#approval-rule-title")).toHaveValue(title);
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
+      await expectInViewport(page, form);
+      await page.screenshot({ path: testInfo.outputPath(`approval-form-${width}.png`) });
+      await form.getByRole("button", { name: enUS.common.cancel, exact: true }).click();
+      await expect(form).toHaveCount(0);
+      expect((await readApproval(page, env.baseURL, token)).value.workspaceApproval.rules)
+        .toContainEqual(expect.objectContaining({ template: expect.objectContaining({ title }) }));
+
+      await trigger.click();
+      await popup.getByRole("button", { name: enUS.common.delete, exact: true }).click();
+      await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+      await expect.poll(async () => (await readApproval(page, env.baseURL, token))
+        .value.workspaceApproval.rules?.some((rule) => (rule.template as { title?: string } | undefined)?.title === title) ?? false).toBe(false);
+    } finally {
+      await env.api.upsertSetting("WORKSPACE_APPROVAL", original.value, "value.workspace_approval");
+    }
+  });
+
+  test(`global masking deletion keeps the existing contextual surface at ${width}px`, async ({ page }, testInfo) => {
+    const env = loadTestEnv();
+    const token = await env.api.login(env.adminEmail, env.adminPassword);
+    const { workspace } = await env.api.getActuatorInfo();
+    const original = await readMasking(page, env.baseURL, token, workspace);
+    const id = randomUUID();
+    const title = `E2E confirmation masking ${id.slice(0, 8)}`;
+    await page.setViewportSize({ width, height: 844 });
+    try {
+      await env.api.upsertPolicy(workspace, "masking_rule", {
+        ...original,
+        type: "MASKING_RULE",
+        maskingRulePolicy: {
+          ...original?.maskingRulePolicy,
+          rules: [...(original?.maskingRulePolicy?.rules ?? []), {
+            id, semanticType: "bb.default", condition: { title, expression: "false" },
+          }],
+        },
+      });
+      await page.goto(`${env.baseURL}/global-masking`);
+      await page.getByRole("button", { name: maskingCopy["edit-rule"].replace("{{name}}", title), exact: true }).click();
+      const name = page.getByRole("textbox", { name: maskingCopy.name, exact: true });
+      await expect(name).toHaveValue(title);
+      const trigger = page.getByRole("button", { name: maskingCopy["delete-rule"], exact: true });
+      const popup = page.getByRole("dialog", { name: enUS.common.delete, exact: true });
+      await trigger.click();
+      await expectAnchored(page, popup, trigger);
+      await expect(popup.getByText(maskingCopy["delete-rule-tip"], { exact: true })).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`global-masking-delete-${width}.png`) });
+      await popup.getByRole("button", { name: enUS.common.cancel, exact: true }).click();
+      await expect(popup).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      await trigger.click();
+      await expect(popup).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(popup).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      await expect(name).toHaveValue(title);
+      await trigger.click();
+      await popup.getByRole("button", { name: enUS.common.delete, exact: true }).click();
+      await expect(name).toHaveCount(0);
+      await expect.poll(async () => (await readMasking(page, env.baseURL, token, workspace))
+        ?.maskingRulePolicy?.rules?.some((rule) => rule.id === id) ?? false).toBe(false);
+    } finally {
+      if (original) await env.api.upsertPolicy(workspace, "masking_rule", original);
+      else {
+        const response = await page.request.delete(`${env.baseURL}/v1/${workspace}/policies/masking_rule`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        expect([200, 204, 404]).toContain(response.status());
+      }
+    }
+  });
+
+  test(`permanent project purge remains an urgent alert and is canceled at ${width}px`, async ({ page }, testInfo) => {
+    const env = loadTestEnv();
+    const token = await env.api.login(env.adminEmail, env.adminPassword);
+    const title = `E2E purge confirmation ${randomUUID().slice(0, 8)}`;
+    const project = await env.api.createProject(`confirmation-purge-${randomUUID().slice(0, 8)}`, title);
+    let deleteAttempts = 0;
+    await page.route((url) => /\/bytebase\.v1\.ProjectService\/(DeleteProject|PurgeProject)$/.test(url.pathname) || url.pathname === `/v1/${project.name}` || url.pathname === `/v1/${project.name}:purge`, async (route) => {
+      if (/\/(DeleteProject|PurgeProject)$/.test(new URL(route.request().url()).pathname) || route.request().method() === "DELETE" || new URL(route.request().url()).pathname.endsWith(":purge")) {
+        deleteAttempts++;
+        await route.abort();
+      } else await route.continue();
+    });
+    try {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(`${env.baseURL}/${project.name}/settings`);
+      await page.getByRole("button", { name: enUS.common.delete, exact: true }).click();
+      const alert = page.getByRole("alertdialog", { name: enUS.common["confirm-delete"], exact: true });
+      await expectInViewport(page, alert);
+      await expect(alert.getByText(enUS.project.settings["confirm-delete-project"].replace("{{name}}", title), { exact: true })).toBeVisible();
+      await expect(alert.getByRole("button", { name: enUS.common.delete, exact: true })).toBeEnabled();
+      await page.screenshot({ path: testInfo.outputPath(`project-purge-alert-${width}.png`) });
+      await alert.getByRole("button", { name: enUS.common.cancel, exact: true }).click();
+      await expect(alert).toHaveCount(0);
+      expect(deleteAttempts).toBe(0);
+      const response = await page.request.get(`${env.baseURL}/v1/${project.name}`, { headers: { Authorization: `Bearer ${token}` } });
+      expect(response.status()).toBe(200);
+      expect((await response.json()).state).toBe("ACTIVE");
+    } finally {
+      await env.api.deleteProject(project.name);
+    }
+  });
+}

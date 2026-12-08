@@ -109,7 +109,7 @@ describe("DataClassificationPage", () => {
       within(toolbar as HTMLElement).getByRole("button", { name: "common.edit" })
     ).toBeVisible();
     expect(
-      within(dialog).getByText("bbkit.confirm-button.sure-to-delete")
+      within(dialog).getByText("settings.sensitive-data.classification.clear-title")
     ).toBeVisible();
     expect(state.upsertSetting).not.toHaveBeenCalled();
   });

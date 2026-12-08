@@ -1,8 +1,11 @@
 import { EllipsisVertical } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { INSTANCE_ROUTE_DASHBOARD } from "@/app/router/handles";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,6 +25,7 @@ interface InstanceActionDropdownProps {
   project?: Project;
   onArchived?: () => void;
   onDeleted?: () => void;
+  onRestored?: () => void;
 }
 
 export function InstanceActionDropdown({
@@ -29,25 +33,39 @@ export function InstanceActionDropdown({
   project,
   onArchived,
   onDeleted,
+  onRestored,
 }: InstanceActionDropdownProps) {
   const { t } = useTranslation();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
+  const [forceArchive, setForceArchive] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const restoringRef = useRef(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const skipMenuFinalFocusRef = useRef(false);
+  const archiveTargetRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setShowArchiveConfirm(false);
+    setShowDeleteConfirm(false);
+    setForceArchive(false);
+    archiveTargetRef.current = null;
+  }, [instance.name]);
 
   const canArchive = hasInstancePermission(project, "bb.instances.delete");
   const canRestore = hasInstancePermission(project, "bb.instances.undelete");
 
   const handleArchive = useCallback(async () => {
-    const msg = t("instance.archive-instance-instance-name", {
-      0: instance.title,
-    });
-    const confirmed = window.confirm(
-      project
-        ? `${msg}\n\n${t("instance.archived-instances-will-not-be-displayed")}`
-        : `${msg}\n\n${t("instance.archived-instances-will-not-be-displayed")}\n\n${t("instance.force-archive-description")}`
-    );
-    if (!confirmed) return;
-
-    await useAppStore.getState().archiveInstance(instance, !project);
+    if (
+      archiveTargetRef.current !== instance.name ||
+      !hasInstancePermission(project, "bb.instances.delete") ||
+      instance.state !== State.ACTIVE
+    )
+      return false;
+    await useAppStore
+      .getState()
+      .archiveInstance(instance, !project && forceArchive);
     pushNotification({
       module: "bytebase",
       style: "INFO",
@@ -60,27 +78,37 @@ export function InstanceActionDropdown({
     } else {
       router.replace({ name: INSTANCE_ROUTE_DASHBOARD });
     }
-  }, [instance, onArchived, project, t]);
+  }, [forceArchive, instance, onArchived, project, t]);
 
   const handleRestore = useCallback(async () => {
     if (
-      !window.confirm(
-        t("instance.restore-instance-instance-name-to-normal-state", {
-          0: instance.title,
-        })
-      )
+      restoringRef.current ||
+      !hasInstancePermission(project, "bb.instances.undelete")
     )
       return;
-
-    await useAppStore.getState().restoreInstance(instance);
-    pushNotification({
-      module: "bytebase",
-      style: "SUCCESS",
-      title: t("instance.successfully-restored-instance", {
-        0: instance.title,
-      }),
-    });
-  }, [instance, t]);
+    restoringRef.current = true;
+    setRestoring(true);
+    try {
+      await useAppStore.getState().restoreInstance(instance);
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("instance.successfully-restored-instance", {
+          0: instance.title,
+        }),
+      });
+      onRestored?.();
+    } catch {
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: t("common.failed"),
+      });
+    } finally {
+      restoringRef.current = false;
+      setRestoring(false);
+    }
+  }, [instance, onRestored, project, t]);
 
   const showArchive = instance.state === State.ACTIVE && canArchive;
   const showRestore = instance.state === State.DELETED && canRestore;
@@ -90,13 +118,41 @@ export function InstanceActionDropdown({
 
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger className="inline-flex items-center justify-center size-8 rounded-xs text-control hover:bg-control-bg cursor-pointer outline-hidden focus-visible:ring-2 focus-visible:ring-accent">
+      <DropdownMenu
+        open={menuOpen}
+        onOpenChange={(open) => {
+          if (open) skipMenuFinalFocusRef.current = false;
+          setMenuOpen(open);
+        }}
+      >
+        <DropdownMenuTrigger
+          ref={triggerRef}
+          render={
+            <Button
+              appearance="secondary"
+              size="sm"
+              aria-label={t("common.more")}
+              disabled={restoring}
+            />
+          }
+        >
           <EllipsisVertical className="size-4" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent>
+        <DropdownMenuContent
+          finalFocus={() =>
+            skipMenuFinalFocusRef.current ? false : triggerRef.current
+          }
+        >
           {showArchive && (
-            <DropdownMenuItem onClick={handleArchive}>
+            <DropdownMenuItem
+              onClick={() => {
+                skipMenuFinalFocusRef.current = true;
+                setMenuOpen(false);
+                setForceArchive(false);
+                archiveTargetRef.current = instance.name;
+                setShowArchiveConfirm(true);
+              }}
+            >
               {t("common.archive")}
             </DropdownMenuItem>
           )}
@@ -108,13 +164,38 @@ export function InstanceActionDropdown({
           {showDelete && (
             <DropdownMenuItem
               className="text-error"
-              onClick={() => setShowDeleteConfirm(true)}
+              onClick={() => {
+                skipMenuFinalFocusRef.current = true;
+                setMenuOpen(false);
+                setShowDeleteConfirm(true);
+              }}
             >
               {t("common.delete")}
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      <ConfirmationPopover
+        open={showArchiveConfirm}
+        onOpenChange={setShowArchiveConfirm}
+        anchor={triggerRef}
+        title={t("instance.archive-instance-instance-name", {
+          0: instance.title,
+        })}
+        description={t("instance.archived-instances-will-not-be-displayed")}
+        confirmLabel={t("common.archive")}
+        onConfirm={handleArchive}
+      >
+        {!project && (
+          <label className="flex items-start gap-2 text-sm text-control-light">
+            <Checkbox
+              checked={forceArchive}
+              onCheckedChange={setForceArchive}
+            />
+            {t("instance.force-archive-description")}
+          </label>
+        )}
+      </ConfirmationPopover>
       <InstanceDeleteDialog
         open={showDeleteConfirm}
         instance={instance}

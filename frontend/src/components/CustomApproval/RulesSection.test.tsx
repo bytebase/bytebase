@@ -21,6 +21,17 @@ const draft = { source: Source.REQUEST_ACCESS, title: "Agent review" };
 afterEach(cleanup);
 beforeEach(() => { vi.clearAllMocks(); mocks.sheet = undefined; });
 
+test("keeps approval row actions in place while reviewing deletion", () => {
+  render(<RulesSection {...props()} rules={[{ uid: "rule-1", title: "Review access", condition: "true", flow: { steps: [] } } as any]} />);
+  const edit = screen.getByRole("button", { name: "common.edit" });
+  fireEvent.click(screen.getByRole("button", { name: "common.delete" }));
+  expect(edit).toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  const row = screen.getByText("Review access").parentElement!;
+  expect(row).toHaveStyle({ minWidth: "820px" });
+  expect(row.parentElement).toHaveClass("overflow-x-auto");
+});
+
 test("registers the native opener for its request source and fills only an unsaved form", async () => {
   render(<RulesSection {...props()} />);
   expect(mocks.register).toHaveBeenCalledWith({ userName: origin.userName, workspaceName: origin.workspaceName }, Source.REQUEST_ACCESS, expect.any(Function));

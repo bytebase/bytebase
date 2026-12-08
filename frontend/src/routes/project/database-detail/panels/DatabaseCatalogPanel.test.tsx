@@ -10,6 +10,7 @@ import {
   createElement,
   isValidElement,
   useContext,
+  useState,
 } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -457,6 +458,7 @@ vi.mock("@/stores/app", () => {
 });
 
 vi.mock("@/utils", () => ({
+  extractDatabaseResourceName: (name: string) => ({ instanceName: name.split("/")[1], databaseName: name.split("/")[3] }),
   autoDatabaseRoute: mocks.autoDatabaseRoute,
   getDatabaseProject: mocks.getDatabaseProject,
   getInstanceResource: mocks.getInstanceResource,
@@ -494,6 +496,13 @@ vi.mock("@/components/ui/alert-dialog", () => ({
   AlertDialogDescription: mocks.AlertDialogDescription,
   AlertDialogFooter: mocks.AlertDialogFooter,
   AlertDialogTitle: mocks.AlertDialogTitle,
+}));
+
+vi.mock("@/components/ui/confirmation-popover", () => ({
+  ConfirmationPopover: ({ open, title, description, confirmLabel, onConfirm, onOpenChange, anchor }: { open: boolean; title: ReactNode; description: ReactNode; confirmLabel: string; onConfirm: () => Promise<unknown>; onOpenChange: (open: boolean) => void; anchor: HTMLElement | null }) => {
+    const [error, setError] = useState("");
+    return open ? <div role="dialog" data-anchor-tag={anchor?.tagName}><h2>{title}</h2><p>{description}</p>{error}<button onClick={() => onOpenChange(false)}>Cancel removal</button><button onClick={async () => { try { await onConfirm(); } catch (failure) { setError(String(failure)); } }}>{confirmLabel}</button></div> : null;
+  },
 }));
 
 vi.mock("@/components/ui/button", () => ({
@@ -1150,6 +1159,50 @@ describe("DatabaseCatalogPanel", () => {
       )?.hasAttribute("disabled")
     ).toBe(true);
 
+    unmount();
+  });
+
+  test("catalog removal preserves the established whole-entry cleanup for broad matching exemptions", async () => {
+    const broad = { members: ["user:owner@example.com"], condition: { expression: "" } };
+    const unrelated = { members: ["user:other@example.com"], condition: { expression: 'resource.database_name == "unrelated"' } };
+    mocks.getOrFetchPolicyByParentAndType.mockResolvedValue({ policy: { case: "maskingExemptionPolicy", value: { exemptions: [broad, unrelated] } } });
+    const { container, render, unmount } = renderIntoContainer(createElement(DatabaseCatalogPanel, { database: makeDatabase() }));
+    render();
+    await flush();
+    click(container.querySelector('button[aria-label="settings.sensitive-data.remove-sensitive-column-tips"]') as HTMLElement);
+    await flush();
+    click(getButton(container, "common.delete") as HTMLElement);
+    await flush();
+    expect(mocks.upsertPolicy).toHaveBeenCalledOnce();
+    const remaining = mocks.upsertPolicy.mock.calls[0][0].policy.policy.value.exemptions;
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]).toMatchObject(unrelated);
+    unmount();
+  });
+
+  test("retries only exemption cleanup after the catalog write has already succeeded", async () => {
+    mocks.getOrFetchPolicyByParentAndType.mockResolvedValue({ policy: { case: "maskingExemptionPolicy", value: { exemptions: [] } } });
+    mocks.upsertPolicy.mockRejectedValueOnce(new Error("Cleanup failed")).mockResolvedValue(undefined);
+    const { container, render, unmount } = renderIntoContainer(createElement(DatabaseCatalogPanel, { database: makeDatabase() }));
+    render(); await flush();
+    click(container.querySelector('button[aria-label="settings.sensitive-data.remove-sensitive-column-tips"]') as HTMLElement);
+    await flush();
+    click(getButton(container, "common.delete") as HTMLElement);
+    await flush();
+    expect(container.textContent).toContain("Cleanup failed");
+    expect(container.querySelector('[role="dialog"]')?.getAttribute("data-anchor-tag")).toBe("INPUT");
+    mocks.useDatabaseCatalog.mockReturnValue({ schemas: [] } as unknown as DatabaseCatalog);
+    click(getButton(container, "Cancel removal") as HTMLElement);
+    await flush();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.textContent).toContain("settings.sensitive-data.catalog-cleanup-pending");
+    click(getButton(container, "common.retry") as HTMLElement);
+    await flush();
+    expect(container.querySelector('[role="dialog"]')?.getAttribute("data-anchor-tag")).toBe("INPUT");
+    click(getButton(container, "common.retry") as HTMLElement);
+    await flush();
+    expect(mocks.updateDatabaseCatalog).toHaveBeenCalledOnce();
+    expect(mocks.upsertPolicy).toHaveBeenCalledTimes(2);
     unmount();
   });
 

@@ -1,8 +1,9 @@
-import { Plus } from "lucide-react";
-import { type ReactNode, useCallback } from "react";
+import { Plus, X } from "lucide-react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FormFieldGroup } from "@/components/ui/form";
 import { useAppStore } from "@/stores/app";
 import { DATASOURCE_READONLY_USER_NAME } from "@/types";
@@ -33,6 +34,13 @@ export function DataSourceSection({
 }: DataSourceSectionProps) {
   const { t } = useTranslation();
   const ctx = useInstanceFormContext();
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const deleteAnchorRef = useRef<HTMLElement | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    ds: EditDataSource;
+    anchor: HTMLElement;
+    instanceName?: string;
+  } | null>(null);
   const {
     instance,
     isCreating,
@@ -153,7 +161,10 @@ export function DataSourceSection({
     <FormFieldGroup density="compact">
       {/* Data source tabs */}
       {showDataSourceTabs && (
-        <div className="flex items-center gap-x-2 border-b border-block-border">
+        <div
+          ref={tabsRef}
+          className="flex items-center gap-x-2 border-b border-block-border"
+        >
           <Button
             type="button"
             appearance="secondary"
@@ -189,20 +200,22 @@ export function DataSourceSection({
                   type="button"
                   appearance="secondary"
                   size="xs"
-                  className="ml-1 h-auto pb-2 text-error hover:text-error-hover"
+                  className="ml-1 text-error hover:text-error-hover"
+                  aria-label={t("data-source.delete-read-only-data-source")}
                   disabled={!allowUpdate}
-                  onClick={() => {
-                    if (
-                      ds.pendingCreate ||
-                      window.confirm(
-                        `${t("data-source.delete-read-only-data-source")}?`
-                      )
-                    ) {
-                      handleDeleteDataSource(ds);
+                  onClick={(event) => {
+                    if (ds.pendingCreate) void handleDeleteDataSource(ds);
+                    else {
+                      deleteAnchorRef.current = event.currentTarget;
+                      setDeleteTarget({
+                        ds,
+                        anchor: event.currentTarget,
+                        instanceName: instance?.name,
+                      });
                     }
                   }}
                 >
-                  ✕
+                  <X className="size-3.5" aria-hidden="true" />
                 </Button>
               )}
             </div>
@@ -226,6 +239,27 @@ export function DataSourceSection({
           )}
         </div>
       )}
+
+      <ConfirmationPopover
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        anchor={deleteTarget?.anchor}
+        finalFocus={() =>
+          deleteAnchorRef.current?.isConnected
+            ? deleteAnchorRef.current
+            : (tabsRef.current?.querySelector("button") ?? false)
+        }
+        title={t("data-source.delete-read-only-data-source")}
+        confirmLabel={t("common.delete")}
+        disabled={!allowUpdate}
+        onConfirm={async () => {
+          if (!deleteTarget || deleteTarget.instanceName !== instance?.name)
+            return false;
+          await handleDeleteDataSource(deleteTarget.ds);
+        }}
+      />
 
       {showROTips && (
         <Alert

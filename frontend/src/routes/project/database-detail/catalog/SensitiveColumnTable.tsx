@@ -111,7 +111,7 @@ export function SensitiveColumnTable({
     item: MaskData,
     classificationId: string
   ) => void | Promise<void>;
-  onDelete: (item: MaskData) => void;
+  onDelete: (item: MaskData, anchor: HTMLElement) => void;
 }) {
   const { t } = useTranslation();
   const checkedKeySet = useMemo(
@@ -268,7 +268,7 @@ export function SensitiveColumnTable({
                         type="button"
                         appearance="secondary"
                         size="sm"
-                        onClick={() => onDelete(item)}
+                        onClick={(event) => onDelete(item, event.currentTarget)}
                         title={t(
                           "settings.sensitive-data.remove-sensitive-column-tips"
                         )}

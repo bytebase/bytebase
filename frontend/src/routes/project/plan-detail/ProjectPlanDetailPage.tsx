@@ -4,14 +4,14 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { MAIN_SCROLL_RESTORATION_ID } from "@/app/router/NavigationScrollRestoration";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useOnKeyChange } from "@/hooks/useOnKeyChange";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
@@ -282,7 +282,7 @@ function ProjectPlanDetailPageInner({
                   </div>
                 )}
 
-                <AlertDialog
+                <Dialog
                   open={page.pendingLeaveConfirm}
                   onOpenChange={(open) => {
                     if (!open) {
@@ -290,11 +290,11 @@ function ProjectPlanDetailPageInner({
                     }
                   }}
                 >
-                  <AlertDialogContent>
-                    <AlertDialogTitle>
+                  <DialogContent className="max-w-lg">
+                    <DialogTitle>
                       {t("common.leave-without-saving")}
-                    </AlertDialogTitle>
-                    <AlertDialogFooter>
+                    </DialogTitle>
+                    <DialogFooter>
                       <Button
                         appearance="outline"
                         onClick={() => page.resolveLeaveConfirm(false)}
@@ -307,9 +307,9 @@ function ProjectPlanDetailPageInner({
                       >
                         {t("common.discard-changes")}
                       </Button>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
               </div>
             </PlanReviewProvider>
           </ReleaseFileViewerProvider>

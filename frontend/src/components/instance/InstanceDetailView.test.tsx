@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   syncInstance: vi.fn(),
   batchSyncDatabases: vi.fn(),
   batchUpdateDatabases: vi.fn(),
+  transferDatabasesToProject: vi.fn(),
   pushNotification: vi.fn(),
   routerPush: vi.fn(),
   actionProps: undefined as Record<string, unknown> | undefined,
@@ -70,6 +71,8 @@ vi.mock("@/app/router", () => ({
     push: mocks.routerPush,
   },
 }));
+
+vi.mock("@/components/database/transferDatabases", () => ({ transferDatabasesToProject: mocks.transferDatabasesToProject }));
 
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
@@ -213,17 +216,19 @@ vi.mock("@/components/database", () => ({
   LabelEditorSheet: () => null,
   TransferProjectSheet: ({
     open,
+    databases,
     onTransfer,
   }: {
     open: boolean;
-    onTransfer: (projectName: string) => Promise<void>;
+    databases: Database[];
+    onTransfer: (projectName: string, databases: Database[]) => Promise<void>;
   }) =>
     open ? (
       <button
         type="button"
         data-testid="transfer-project-sheet"
         onClick={() => {
-          void onTransfer("projects/app");
+          void onTransfer("projects/app", databases).catch(() => {});
         }}
       >
         transfer

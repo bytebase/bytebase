@@ -124,7 +124,7 @@ describe("AgentStorageStatus", () => {
     render(<AgentStorageStatus pressure={pressure} onRetrySaving={onRetrySaving} />);
     await act(async () => fireEvent.click(screen.getByRole("button")));
     expect(screen.getByRole("alert")).toHaveTextContent(/^agent.storage.save-failedagent.storage.retry$/);
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getAllByRole("alert", { hidden: true })).toHaveLength(1);
     expect(screen.getByRole("button")).toBeEnabled();
     await act(async () => fireEvent.click(screen.getByRole("button")));
     expect(onRetrySaving).toHaveBeenCalledTimes(2);
@@ -151,7 +151,9 @@ describe("AgentStorageStatus", () => {
     await act(async () => fireEvent.click(recovery));
     const dialog = await screen.findByRole("dialog", { name: "agent.storage.free-title" });
     expect(dialog.closest("[data-bb-layer-family]")).toHaveAttribute("data-bb-layer-family", "agent");
-    expect(dialog).toHaveClass("w-64", "p-3");
+    expect(dialog).toHaveClass("max-w-lg", "p-6");
+    expect(dialog).toHaveAttribute("data-agent-dialog-content");
+    expect(within(dialog).getByText("agent.storage.free-description")).toBeVisible();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" })).toHaveClass("h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere");
     expect(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" }).querySelector("svg")).toBeNull();
@@ -207,7 +209,7 @@ describe("AgentStorageStatus", () => {
     expect(screen.getByRole("dialog")).toBe(dialog);
     expect(within(dialog).getByRole("status")).toHaveTextContent("agent.storage.free-failed");
     expect(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" })).toBeEnabled();
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getAllByRole("alert", { hidden: true })).toHaveLength(1);
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" })));
     expect(onFreeSpaceAndRetry).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

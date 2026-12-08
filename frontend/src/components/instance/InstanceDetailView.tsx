@@ -19,6 +19,7 @@ import {
   LabelEditorSheet,
   TransferProjectSheet,
 } from "@/components/database";
+import { transferDatabasesToProject } from "@/components/database/transferDatabases";
 import { EditEnvironmentSheet } from "@/components/EditEnvironmentSheet";
 import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentLabel } from "@/components/EnvironmentLabel";
@@ -281,28 +282,22 @@ export function InstanceDetailView({
   );
 
   const handleTransferProject = useCallback(
-    async (projectName: string) => {
+    async (projectName: string, reviewedDatabases: Database[]) => {
+      if (
+        reviewedDatabases.some(
+          (database) => !database.name.startsWith(`${instanceName}/databases/`)
+        )
+      ) {
+        throw new Error(t("database.transfer-source-changed"));
+      }
+      await transferDatabasesToProject(reviewedDatabases, projectName);
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("database.successfully-transferred-databases"),
+      });
       try {
-        await useAppStore.getState().batchUpdateDatabases(
-          create(BatchUpdateDatabasesRequestSchema, {
-            parent: "-",
-            requests: selectedDatabasesRef.current.map((database) =>
-              create(UpdateDatabaseRequestSchema, {
-                database: create(DatabaseSchema$, {
-                  name: database.name,
-                  project: projectName,
-                }),
-                updateMask: create(FieldMaskSchema, { paths: ["project"] }),
-              })
-            ),
-          })
-        );
         refresh();
-        pushNotification({
-          module: "bytebase",
-          style: "SUCCESS",
-          title: t("database.successfully-transferred-databases"),
-        });
         void router.push({
           name: PROJECT_V1_ROUTE_DATABASES,
           params: {
@@ -317,7 +312,7 @@ export function InstanceDetailView({
         });
       }
     },
-    [refresh, t]
+    [instanceName, refresh, t]
   );
   // Trigger a fetch on mount so the instance is hydrated into the
   // `useAppStore` cache. Without this, hard-refreshing the page shows

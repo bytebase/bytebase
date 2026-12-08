@@ -171,7 +171,7 @@ describe("SQLReviewPage", () => {
       render(<SQLReviewPage />);
 
       askToDelete();
-      const dialog = await screen.findByRole("alertdialog");
+      const dialog = await screen.findByRole("dialog");
       expect(dialog).toHaveTextContent("sql-review.delete-policy-title");
       expect(dialog).toHaveTextContent("sql-review.delete-description");
       expect(mocks.removeReviewPolicy).not.toHaveBeenCalled();
@@ -187,7 +187,7 @@ describe("SQLReviewPage", () => {
       );
       expect(mocks.pushNotification).toHaveBeenCalledOnce();
       await waitFor(() =>
-        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
       );
     });
 
@@ -195,13 +195,13 @@ describe("SQLReviewPage", () => {
       render(<SQLReviewPage />);
 
       askToDelete();
-      const dialog = await screen.findByRole("alertdialog");
+      const dialog = await screen.findByRole("dialog");
       fireEvent.click(
         within(dialog).getByRole("button", { name: "common.cancel" })
       );
 
       await waitFor(() =>
-        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
       );
       expect(mocks.removeReviewPolicy).not.toHaveBeenCalled();
     });

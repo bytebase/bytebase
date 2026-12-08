@@ -11,6 +11,12 @@ import {
 } from "@/app/router/handles";
 import { ResourceIdField } from "@/components/ResourceIdField";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { FormField, FormFieldGroup } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { StepIndicator } from "@/components/ui/step-indicator";
@@ -106,6 +112,7 @@ export function ReviewCreation({
   const [pendingApplyTemplate, setPendingApplyTemplate] = useState<
     SQLReviewPolicyTemplateV2 | undefined
   >();
+  const [showTemplateReplacement, setShowTemplateReplacement] = useState(false);
   const [showRuleSelectPanel, setShowRuleSelectPanel] = useState(false);
   const [setupFinished, setSetupFinished] = useState(false);
   const [focusedEngine, setFocusedEngine] = useState<Engine | undefined>();
@@ -217,15 +224,8 @@ export function ReviewCreation({
   const changeStep = (nextIndex: number) => {
     if (currentStep === STEP_BASIC_INFO && nextIndex === STEP_CONFIGURE_RULES) {
       if (pendingApplyTemplate) {
-        if (
-          window.confirm(
-            t("sql-review.create.configure-rule.confirm-override-description")
-          )
-        ) {
-          applyTemplate(pendingApplyTemplate);
-        } else {
-          return; // Stay on basic info step when override is canceled
-        }
+        setShowTemplateReplacement(true);
+        return;
       }
     }
     setCurrentStep(nextIndex);
@@ -351,6 +351,37 @@ export function ReviewCreation({
 
   return (
     <div className="w-full h-full flex flex-col">
+      <Dialog
+        open={showTemplateReplacement}
+        onOpenChange={setShowTemplateReplacement}
+      >
+        <DialogContent className="max-w-md">
+          <DialogTitle>
+            {t("sql-review.create.configure-rule.confirm-override-title")}
+          </DialogTitle>
+          <DialogDescription>
+            {t("sql-review.create.configure-rule.confirm-override-description")}
+          </DialogDescription>
+          <div className="mt-6 flex justify-end gap-2">
+            <Button
+              appearance="outline"
+              onClick={() => setShowTemplateReplacement(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              onClick={() => {
+                if (!pendingApplyTemplate) return;
+                applyTemplate(pendingApplyTemplate);
+                setShowTemplateReplacement(false);
+                setCurrentStep(STEP_CONFIGURE_RULES);
+              }}
+            >
+              {t("common.apply")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       {/* Step bar */}
       <div className="sticky top-0 z-10 bg-background border-b px-4 pb-4">
         <StepIndicator steps={steps} currentIndex={currentStep} />

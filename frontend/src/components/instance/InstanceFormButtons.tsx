@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { cloneDeep, isEqual } from "lodash-es";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createBehaviorMetric } from "@/app/analytics/behavior";
 import { behaviorAnalytics } from "@/app/analytics/provider";
@@ -35,14 +35,13 @@ import {
   extractInstanceResourceName,
 } from "@/utils";
 import { extractGrpcErrorMessage } from "@/utils/connect";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "../ui/dialog";
 import { StickyActionFooter } from "../ui/sticky-action-footer";
 import { isIAMAuthentication } from "./authentication";
 import {
@@ -144,9 +143,16 @@ export function InstanceFormButtons({
       message: "",
       failureCategory: "unknown",
     });
-  const [connectionFailureResolver, setConnectionFailureResolver] = useState<
+  const connectionFailureResolver = useRef<
     ((confirmed: boolean) => void) | undefined
-  >();
+  >(undefined);
+  useEffect(
+    () => () => {
+      connectionFailureResolver.current?.(false);
+      connectionFailureResolver.current = undefined;
+    },
+    [instance?.name, parent]
+  );
   const [testConnectionFailure, setTestConnectionFailure] = useState<
     ConnectionFailureDialogState | undefined
   >();
@@ -236,8 +242,8 @@ export function InstanceFormButtons({
       message: "",
       failureCategory: "unknown",
     });
-    connectionFailureResolver?.(confirmed);
-    setConnectionFailureResolver(undefined);
+    connectionFailureResolver.current?.(confirmed);
+    connectionFailureResolver.current = undefined;
   };
 
   const confirmContinueWithConnectionFailure = async (
@@ -245,12 +251,13 @@ export function InstanceFormButtons({
     failureCategory: ConnectionFailureCategory
   ): Promise<boolean> => {
     return await new Promise<boolean>((resolve) => {
+      connectionFailureResolver.current?.(false);
       setConnectionFailureDialogState({
         open: true,
         message,
         failureCategory,
       });
-      setConnectionFailureResolver(() => resolve);
+      connectionFailureResolver.current = resolve;
     });
   };
 
@@ -646,7 +653,7 @@ export function InstanceFormButtons({
   };
 
   const connectionFailureDialog = (
-    <AlertDialog
+    <Dialog
       open={connectionFailureDialogState.open}
       onOpenChange={(next) => {
         if (!next) {
@@ -654,20 +661,18 @@ export function InstanceFormButtons({
         }
       }}
     >
-      <AlertDialogContent className="max-w-2xl">
-        <AlertDialogTitle>
-          {t("instance.failed-to-connect-instance")}
-        </AlertDialogTitle>
+      <DialogContent className="max-w-2xl">
+        <DialogTitle>{t("instance.failed-to-connect-instance")}</DialogTitle>
         <ConnectionRecovery
           category={connectionFailureDialogState.failureCategory}
           className="my-2"
         />
-        <AlertDialogDescription className="whitespace-pre-wrap break-all">
+        <DialogDescription className="whitespace-pre-wrap break-all">
           {t("instance.unable-to-connect", {
             0: connectionFailureDialogState.message,
           })}
-        </AlertDialogDescription>
-        <AlertDialogFooter>
+        </DialogDescription>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
           {onAskAgent && (
             <AgentHelpButton
               size="md"
@@ -693,9 +698,9 @@ export function InstanceFormButtons({
           <Button onClick={() => closeConnectionFailureDialog(true)}>
             {t("common.continue-anyway")}
           </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 
   if (isCreating) {

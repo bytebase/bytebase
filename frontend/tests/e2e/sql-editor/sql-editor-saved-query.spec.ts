@@ -160,15 +160,7 @@ test.describe("Share popover copy-link button (BYT-9667)", () => {
   });
 });
 
-test.describe("Multi-select delete shows the dedicated confirm dialog (BYT-9631)", () => {
-  // BYT-9631 (FIXED, #20541): selecting multiple saved queries via Multi-select and
-  // clicking Delete showed the WRONG dialog — the single-folder "Non-empty
-  // folder" prompt ("Do you want to move all saved queries into the root folder or
-  // just delete them?") with a "Delete all" / "Move to root folder"
-  // choice. For an explicit multi-selection that was confusing and offered a
-  // nonsensical "move to root folder" option. The fix routes multi-delete to a
-  // dedicated AlertDialog: "Delete selected items?" / "The selected saved queries
-  // and folders will be permanently deleted."
+test.describe("Multi-select delete uses contextual confirmation", () => {
 
   const STAMP = Date.now();
   const TITLE_A = `e2e-multidel-a-${STAMP}`;
@@ -191,10 +183,10 @@ test.describe("Multi-select delete shows the dedicated confirm dialog (BYT-9631)
     }
   });
 
-  test("deleting two checked saved queries uses the multi-select dialog, not the non-empty-folder prompt", async () => {
+  test("deleting two checked saved queries uses the multi-select dialog, not the non-empty-folder prompt", async ({}, testInfo) => {
     test.setTimeout(120_000);
 
-    await sqlEditor.gotoSavedQueries();
+    await sqlEditor.gotoSavedQueries(env.project.split("/").pop()!);
     await page.waitForTimeout(1000);
 
     const tree = page.getByTestId("saved-query-tree");
@@ -222,9 +214,12 @@ test.describe("Multi-select delete shows the dedicated confirm dialog (BYT-9631)
       const row = titleText.locator(
         'xpath=ancestor-or-self::*[@role="treeitem"][1]',
       );
-      await row.getByRole("checkbox").first().click();
-      await page.waitForTimeout(200);
+      const checkbox = row.getByRole("checkbox").first();
+      // The context-menu row is already selected when multi-select begins.
+      if (!(await checkbox.isChecked())) await checkbox.click();
+      await expect(checkbox).toBeChecked();
     }
+    await expect(tree.getByRole("checkbox", { checked: true })).toHaveCount(2);
 
     // Click the multi-select toolbar's Delete button (TrashIcon + "Delete").
     const toolbarDelete = page
@@ -233,15 +228,10 @@ test.describe("Multi-select delete shows the dedicated confirm dialog (BYT-9631)
     await expect(toolbarDelete).toBeEnabled({ timeout: 5000 });
     await toolbarDelete.click();
 
-    // The dedicated multi-delete dialog — NOT the non-empty-folder prompt.
-    const dialog = page.getByRole("alertdialog");
+    const dialog = page.getByRole("dialog", { name: "Delete selected items?", exact: true });
     await expect(dialog).toBeVisible({ timeout: 5000 });
-    await expect(dialog.getByText("Delete selected items?")).toBeVisible();
-    await expect(
-      dialog.getByText(
-        "The selected saved queries and folders will be permanently deleted.",
-      ),
-    ).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(dialog).toContainText("2 selected loaded queries");
     // The wrong (pre-fix) dialog must be absent.
     await expect(page.getByText("Non-empty folder")).toHaveCount(0);
     await expect(
@@ -250,28 +240,17 @@ test.describe("Multi-select delete shows the dedicated confirm dialog (BYT-9631)
     await expect(
       page.getByRole("button", { name: "Move to root folder" }),
     ).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("saved-query-bulk-delete-desktop.png") });
 
-    // Confirm the delete via the dedicated dialog. The dialog closing on confirm
-    // proves the multi-delete flow ran through the CORRECT path (the BYT-9631
-    // fix), rather than the old non-empty-folder "move to root / delete all"
-    // branch which this selection never should have hit.
     await dialog.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(dialog).not.toBeVisible({ timeout: 5000 });
+    await expect(tree.getByText(TITLE_A, { exact: true })).toHaveCount(0);
+    await expect(tree.getByText(TITLE_B, { exact: true })).toHaveCount(0);
+    await expect(tree.getByText(TITLE_C, { exact: true })).toBeVisible();
   });
 });
 
 test.describe("Duplicate", () => {
-  // The duplicate handler in SheetTree.tsx (around line 1152) calls
-  //   editorSavedQueryStore.createSavedQuery({ title, folders, database })
-  // and is missing the `content` (or `statement`) field. As a result the
-  // duplicated saved query inherits the title and connection but its body
-  // is empty — a silent data-loss bug visible only after clicking into
-  // the new tab.
-  //
-  // Bug evidence: .playwright-cli/qa-session-2026-05-12/r25-r26-duplicate/
-  //   - 02-after-duplicate-empty.png
-  //   - 03-notes.txt
-
   const SOURCE_CONTENT = "SELECT 42;";
   const SOURCE_TITLE = `e2e-duplicate-${Date.now()}`;
 
@@ -293,17 +272,12 @@ test.describe("Duplicate", () => {
     if (duplicateSavedQuery) await env.api.deleteSavedQuery(duplicateSavedQuery);
   });
 
-  test("duplicating a saved query preserves the SQL body", async () => {
-    // R26 — Duplicate drops the SQL body. Queued as not-high-priority;
-    // mark expected-fail until the SheetTree.tsx duplicate handler is
-    // patched to pass `content` through. Passing here will re-flag it
-    // for marker removal.
-    test.fail();
+  test("duplicates directly without a prompt and preserves the SQL body", async ({}, testInfo) => {
     test.setTimeout(120_000);
     const sourceUuid = sourceSavedQuery.split("/").pop()!;
     const projectId = env.project.split("/").pop()!;
     await sqlEditor.gotoSheet(projectId, sourceUuid);
-    await page.waitForTimeout(1500);
+    await sqlEditor.openSavedQueries();
 
     // Sanity: the source tab matches what we created. Without this, a
     // failure later would conflate setup error with the bug.
@@ -325,12 +299,6 @@ test.describe("Duplicate", () => {
       exact: true,
     });
     await expect(duplicateItem).toBeVisible({ timeout: 5000 });
-    await duplicateItem.click();
-
-    // The AlertDialog ("Duplicate this saved query?") opens.
-    const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toBeVisible({ timeout: 5000 });
-
     // Capture the duplicated UUID from the URL change so afterAll can
     // clean up regardless of whether the assertion below passes.
     const projectPrefix = env.project;
@@ -342,7 +310,9 @@ test.describe("Duplicate", () => {
       { timeout: 10_000 },
     );
 
-    await dialog.getByRole("button", { name: "Confirm", exact: true }).click();
+    await duplicateItem.click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Duplicate this saved query?" })).toHaveCount(0);
     await urlPromise;
 
     const newUuid = page.url().match(/\/savedQueries\/([0-9a-f-]+)/i)?.[1];
@@ -350,19 +320,9 @@ test.describe("Duplicate", () => {
       duplicateSavedQuery = `${projectPrefix}/savedQueries/${newUuid}`;
     }
 
-    // Wait for Monaco on the new tab to settle before reading its value.
     await expect(sqlEditor.codeEditor).toBeVisible({ timeout: 10_000 });
-    await page.waitForTimeout(1000);
-
-    // Read the duplicated tab's content from the DOM. `window.monaco` is
-    // NOT exposed on the production React bundle, so a getEditors() read
-    // always yields "" — which would make this expected-fail hold pass
-    // forever, even once the SheetTree duplicate handler is fixed. The DOM
-    // reader walks the rendered `.view-lines`; "longest" ignores empty side
-    // panes so a fixed duplicate (carrying the SQL body) is actually seen.
-    const editorValue = await sqlEditor.readEditorContent({ which: "longest" });
-
-    expect(editorValue).toBe(SOURCE_CONTENT);
+    await expect.poll(() => sqlEditor.readEditorContent({ which: "longest" })).toBe(SOURCE_CONTENT);
+    await page.screenshot({ path: testInfo.outputPath("saved-query-duplicated-desktop.png") });
   });
 });
 
@@ -393,11 +353,11 @@ test.describe("Right-click → Delete prompts for confirmation and removes the s
     }
   });
 
-  test("confirming the alert removes the saved query from the sidebar", async () => {
+  test("confirming the popover removes the saved query from the sidebar", async ({}, testInfo) => {
     test.setTimeout(120_000);
 
     const projectId = env.project.split("/").pop()!;
-    await sqlEditor.gotoSavedQueries();
+    await sqlEditor.gotoSavedQueries(projectId);
     await page.waitForTimeout(800);
 
     // The saved query appears in the sidebar tree under "Mine" — find
@@ -416,10 +376,10 @@ test.describe("Right-click → Delete prompts for confirmation and removes the s
     await expect(deleteItem).toBeVisible({ timeout: 5000 });
     await deleteItem.click();
 
-    const dialog = page.getByRole("alertdialog");
+    const dialog = page.getByRole("dialog", { name: `Delete "${TARGET_TITLE}"?`, exact: true });
     await expect(dialog).toBeVisible({ timeout: 5000 });
-    // The destructive confirm reads "Delete" (matches the action) —
-    // not "Confirm" like the duplicate-saved-query dialog uses.
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("saved-query-delete-desktop.png") });
     await dialog.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(dialog).not.toBeVisible({ timeout: 5000 });
 
@@ -431,7 +391,6 @@ test.describe("Right-click → Delete prompts for confirmation and removes the s
     // Mark the saved query as already deleted so afterAll doesn't
     // double-delete (deleteSavedQuery swallows errors but log noise
     // would suggest a real problem).
-    void projectId;
     createdSavedQuery = "";
   });
 });
@@ -476,7 +435,7 @@ test.describe("Sidebar search filters the saved query list", () => {
   test('typing "needle" hides the non-matching saved query', async () => {
     test.setTimeout(120_000);
 
-    await sqlEditor.gotoSavedQueries();
+    await sqlEditor.gotoSavedQueries(env.project.split("/").pop()!);
     await page.waitForTimeout(800);
 
     // Both saved queries visible at baseline.
@@ -539,7 +498,7 @@ test.describe("Mine / Shared / Draft folders collapse and re-expand", () => {
   test("clicking Mine hides its children, clicking again restores them", async () => {
     test.setTimeout(120_000);
 
-    await sqlEditor.gotoSavedQueries();
+    await sqlEditor.gotoSavedQueries(env.project.split("/").pop()!);
     await page.waitForTimeout(800);
 
     const child = page.getByTestId("saved-query-tree").getByText(TITLE).first();

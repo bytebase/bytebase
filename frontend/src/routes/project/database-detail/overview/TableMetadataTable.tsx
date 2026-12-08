@@ -176,6 +176,9 @@ export function TableMetadataTable({
                       onPointerDown={(event) => event.stopPropagation()}
                     >
                       <EditableClassificationCell
+                        targetLabel={[schemaName, table.name]
+                          .filter(Boolean)
+                          .join(".")}
                         classification={classification}
                         classificationConfig={classificationConfig}
                         readonly={!editable}

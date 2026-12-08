@@ -7,6 +7,7 @@ import {
   PRODUCT_INTRO_QUERY_KEY,
 } from "@/lib/productIntro";
 import { Engine } from "@/types/proto-es/v1/common_pb";
+import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import {
   PROJECT_DATABASE_DETAIL_TAB_OVERVIEW,
   PROJECT_DATABASE_DETAIL_TAB_REVISION,
@@ -43,6 +44,7 @@ const mocks = vi.hoisted(() => {
     windowOpen: vi.fn(),
     routerReplace: vi.fn(),
     routerPush: vi.fn(),
+    transferDatabasesToProject: vi.fn(),
     routerResolve: vi.fn(() => ({ fullPath: "/sql-editor/projects/proj1" })),
     useProjectDatabaseDetail: vi.fn(),
     LoaderCircle: vi.fn(() => <div data-testid="spinner" />),
@@ -71,10 +73,12 @@ const mocks = vi.hoisted(() => {
     transferProjectSheet: vi.fn(
       ({
         open,
+        databases,
         onTransfer,
       }: {
         open: boolean;
-        onTransfer: (projectName: string) => Promise<void>;
+        databases: Database[];
+        onTransfer: (projectName: string, databases: Database[]) => Promise<void>;
       }) => (
         <div
           data-testid="transfer-project-sheet"
@@ -84,7 +88,7 @@ const mocks = vi.hoisted(() => {
             <button
               type="button"
               data-testid="transfer-project-confirm"
-              onClick={() => void onTransfer("projects/proj2")}
+              onClick={() => void onTransfer("projects/proj2", databases).catch(() => {})}
             >
               transfer-project-confirm
             </button>
@@ -167,6 +171,8 @@ vi.mock("lucide-react", async (importOriginal) => {
     LoaderCircle: mocks.LoaderCircle,
   };
 });
+
+vi.mock("@/components/database/transferDatabases", () => ({ transferDatabasesToProject: mocks.transferDatabasesToProject }));
 
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
@@ -1199,9 +1205,8 @@ describe("ProjectDatabaseDetailPage", () => {
       await Promise.resolve();
     });
 
-    expect(batchUpdateDatabases).toHaveBeenCalled();
-    expect(getOrFetchDatabaseByName).toHaveBeenCalledWith(
-      "instances/inst1/databases/db1"
+    expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith(
+      [expect.objectContaining({ name: "instances/inst1/databases/db1", project: "projects/proj1" })], "projects/proj2"
     );
     expect(mocks.routerReplace).toHaveBeenCalledWith({
       name: mocks.routeNames.databaseDetail,

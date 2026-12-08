@@ -166,6 +166,14 @@ vi.mock("@/components/ui/alert-dialog", () => ({
   ),
 }));
 
+vi.mock("@/components/ui/confirmation-popover", () => ({
+  ConfirmationPopover: ({ open, anchor, onConfirm, onOpenChange }: { open: boolean; anchor?: HTMLElement; onConfirm: () => void; onOpenChange: (open: boolean) => void }) => (
+    <div data-testid="confirmation-popover" data-open={String(open)} data-anchor={anchor?.getAttribute("data-testid")}>
+      {open && <><button onClick={() => onOpenChange(false)}>Cancel</button><button onClick={onConfirm}>Discard</button></>}
+    </div>
+  ),
+}));
+
 let TabList: typeof import("./TabList").TabList;
 
 const renderIntoContainer = (element: ReactElement) => {
@@ -309,7 +317,7 @@ describe("TabList", () => {
     expect(mocks.addTab).not.toHaveBeenCalled();
     expect(mocks.tabState.openTabList).toEqual([draft, saved]);
     expect(draft.statement).toBe("SELECT 42;");
-    expect(container.querySelector("[data-testid='alert-dialog']")?.getAttribute("data-open")).toBe("false");
+    expect(container.querySelector("[data-testid='confirmation-popover']")?.getAttribute("data-open")).toBe("false");
     unmount();
   });
 
@@ -359,7 +367,7 @@ describe("TabList", () => {
     unmount();
   });
 
-  test("closing a DIRTY saved query opens the confirm dialog", () => {
+  test("closing a DIRTY saved query opens a contextual confirmation at its persistent close control", async () => {
     setup([makeTab("a", { status: "DIRTY" })]);
     const { container, render, unmount } = renderIntoContainer(<TabList />);
     render();
@@ -368,8 +376,11 @@ describe("TabList", () => {
         .querySelector("[data-testid='close-a']")
         ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    const dialog = container.querySelector("[data-testid='alert-dialog']");
+    const dialog = container.querySelector("[data-testid='confirmation-popover']");
     expect(dialog?.getAttribute("data-open")).toBe("true");
+    expect(dialog?.getAttribute("data-anchor")).toBe("close-a");
+    expect(mocks.closeTab).not.toHaveBeenCalled();
+    await act(async () => within(dialog as HTMLElement).getByRole("button", { name: "Cancel" }).click());
     expect(mocks.closeTab).not.toHaveBeenCalled();
     unmount();
   });

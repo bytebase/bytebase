@@ -141,8 +141,9 @@ function SheetHeader({
   className,
   children,
   actions,
+  closeDisabled = false,
   ...props
-}: ComponentProps<"div"> & { actions?: ReactNode }) {
+}: ComponentProps<"div"> & { actions?: ReactNode; closeDisabled?: boolean }) {
   const { t } = useTranslation();
 
   return (
@@ -160,8 +161,9 @@ function SheetHeader({
       {/* Built-in close affordance. Callers should not render their own close
           button — Base UI's Close dismisses the Sheet via Root's onOpenChange. */}
       <BaseDialog.Close
+        disabled={closeDisabled}
         aria-label={t("common.close")}
-        className="shrink-0 rounded-xs p-1 text-control hover:bg-control-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
+        className="shrink-0 rounded-xs p-1 text-control hover:bg-control-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
       >
         <X className="size-4" />
       </BaseDialog.Close>

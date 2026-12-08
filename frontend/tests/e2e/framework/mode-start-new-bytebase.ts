@@ -6,7 +6,7 @@ import * as path from "path";
 
 import { BytebaseApiClient } from "./api-client";
 
-const PID_FILE = "/tmp/bytebase-e2e-pid";
+const PID_FILE = process.env.BYTEBASE_E2E_PID_FILE ?? "/tmp/bytebase-e2e-pid";
 const DEFAULT_PORT = 18234;
 const DEFAULT_TIMEOUT = 300000; // 5 minutes — server startup includes embedded Postgres + migrations + sample-instance bring-up
 export const ADMIN_EMAIL = "demo@example.com";

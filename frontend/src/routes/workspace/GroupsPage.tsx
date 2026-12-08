@@ -20,15 +20,11 @@ import { RouterLink } from "@/components/RouterLink";
 import { UserCell } from "@/components/UserCell";
 import { UserSelect } from "@/components/UserSelect";
 import { Alert } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { CopyButton } from "@/components/ui/copy-button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError, FormField, FormFieldGroup } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
@@ -225,22 +221,13 @@ function GroupTable({
 
   const handleDelete = useCallback(
     async (group: Group) => {
-      const confirmed = window.confirm(
-        t("settings.members.action.deactivate-confirm-title")
-      );
-      if (!confirmed) return;
-
-      try {
-        await deleteGroup(group.name);
-        onGroupDeleted(group);
-        pushNotification({
-          module: "bytebase",
-          style: "SUCCESS",
-          title: t("common.deleted"),
-        });
-      } catch {
-        // error shown by store
-      }
+      await deleteGroup(group.name);
+      onGroupDeleted(group);
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("common.deleted"),
+      });
     },
     [deleteGroup, onGroupDeleted, t]
   );
@@ -318,10 +305,11 @@ function GroupRow({
   canOpen: boolean;
   onToggle: () => void;
   onEdit: () => void;
-  onDelete: () => void;
+  onDelete: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const stripeBg = index % 2 === 1 ? "bg-control-bg/50" : "";
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   return (
     <>
@@ -339,6 +327,7 @@ function GroupRow({
         onKeyDown={
           canOpen
             ? (e) => {
+                if (e.target !== e.currentTarget) return;
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
                   onEdit();
@@ -397,19 +386,28 @@ function GroupRow({
         <TableCell className="py-2">
           <div className="flex justify-end gap-x-1">
             {canDelete && (
-              <Tooltip content={t("common.delete")}>
-                <Button
-                  appearance="secondary"
-                  size="sm"
-                  className="text-error hover:text-error"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete();
-                  }}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </Tooltip>
+              <ConfirmationPopover
+                open={deleteOpen}
+                onOpenChange={setDeleteOpen}
+                title={t("settings.members.groups.delete-title", {
+                  name: group.title,
+                })}
+                confirmLabel={t("common.delete")}
+                onConfirm={onDelete}
+                trigger={
+                  <Button
+                    appearance="secondary"
+                    size="sm"
+                    aria-label={t("common.delete")}
+                    className="text-error hover:text-error"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                    }}
+                  >
+                    <Trash2 />
+                  </Button>
+                }
+              />
             )}
           </div>
         </TableCell>
@@ -591,39 +589,26 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
           />
         </SheetContent>
       </Sheet>
-      <AlertDialog
+      <Dialog
         open={pendingLeaveConfirm}
-        onOpenChange={(
-          nextOpen: boolean,
-          eventDetails?: { reason?: string; cancel?: () => void }
-        ) => {
-          if (
-            !nextOpen &&
-            (eventDetails?.reason === "escape-key" ||
-              eventDetails?.reason === "outside-press")
-          ) {
-            eventDetails.cancel?.();
-            return;
-          }
+        onOpenChange={(nextOpen) => {
           if (!nextOpen) {
             stayOnCurrentPage();
           }
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {t("common.leave-without-saving")}
-          </AlertDialogTitle>
-          <AlertDialogFooter>
+        <DialogContent>
+          <DialogTitle>{t("common.leave-without-saving")}</DialogTitle>
+          <div className="mt-6 flex justify-end gap-x-2">
             <Button appearance="outline" onClick={stayOnCurrentPage}>
               {t("common.cancel")}
             </Button>
             <Button variant="destructive" onClick={discardChanges}>
               {t("common.discard-changes")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -882,7 +867,7 @@ function GroupForm({
   };
 
   const handleDelete = async () => {
-    if (!group) return;
+    if (!group) return false;
     setIsRequesting(true);
     try {
       await deleteGroup(group.name);
@@ -894,10 +879,9 @@ function GroupForm({
       });
       onCloseWithoutConfirm();
     } catch {
-      // error shown by store
+      return false;
     } finally {
       setIsRequesting(false);
-      setShowDeleteConfirm(false);
     }
   };
 
@@ -1083,39 +1067,26 @@ function GroupForm({
       <SheetFooter className="justify-between">
         <div>
           {canDelete && (
-            <>
-              {showDeleteConfirm ? (
-                <div className="flex items-center gap-x-2">
-                  <span className="text-sm text-error">
-                    {t("settings.members.action.deactivate-confirm-title")}
-                  </span>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={handleDelete}
-                    disabled={isRequesting}
-                  >
-                    {t("common.deactivate")}
-                  </Button>
-                  <Button
-                    appearance="outline"
-                    size="sm"
-                    onClick={() => setShowDeleteConfirm(false)}
-                  >
-                    {t("common.cancel")}
-                  </Button>
-                </div>
-              ) : (
+            <ConfirmationPopover
+              open={showDeleteConfirm}
+              onOpenChange={setShowDeleteConfirm}
+              title={t("settings.members.groups.delete-title", {
+                name: group?.title,
+              })}
+              confirmLabel={t("common.delete")}
+              onConfirm={handleDelete}
+              disabled={isRequesting}
+              trigger={
                 <Button
                   appearance="secondary"
                   className="text-error hover:text-error"
-                  onClick={() => setShowDeleteConfirm(true)}
+                  disabled={isRequesting}
                 >
-                  <Trash2 className="h-4 w-4 mr-1" />
+                  <Trash2 />
                   {t("common.delete")}
                 </Button>
-              )}
-            </>
+              }
+            />
           )}
         </div>
         <div className="flex items-center gap-x-2">

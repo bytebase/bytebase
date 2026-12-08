@@ -13,6 +13,7 @@ import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import { SecretInput } from "@/components/SecretInput";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FormField, FormFieldGroup } from "@/components/ui/form";
 import {
   Select,
@@ -125,7 +126,6 @@ function webhookTypeFromKey(key: string): WebhookType {
   }
   return WebhookType.WEBHOOK_TYPE_UNSPECIFIED;
 }
-
 function createIMSetting(
   wt: WebhookType,
   init?: Record<string, string>
@@ -372,7 +372,6 @@ export function IMPage() {
   };
 
   const handleDelete = async (index: number, typeKey: string) => {
-    if (!window.confirm(t("bbkit.confirm-button.sure-to-delete"))) return;
     const wt = webhookTypeFromKey(typeKey);
     const stored = getStoredIMSetting();
     const wasConfigured = stored.settings.some((s) => s.type === wt);
@@ -475,14 +474,10 @@ export function IMPage() {
           <div className="flex items-center justify-between mt-4 gap-x-2">
             <div>
               {item.isConfigured && allowEdit && (
-                <Button
-                  appearance="secondary"
-                  size="sm"
-                  className="text-error hover:text-error hover:bg-error/10"
-                  onClick={() => handleDelete(i, item.type)}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
+                <IntegrationDeleteButton
+                  title={item.typeLabel}
+                  onConfirm={() => handleDelete(i, item.type)}
+                />
               )}
             </div>
             {isDirty(i) && (
@@ -545,5 +540,33 @@ function IMTypeLabel({ type, label }: { type: string; label: string }) {
       {icon && <img src={icon} alt={label} className="h-5 w-5" />}
       <span className="text-sm font-medium">{label}</span>
     </div>
+  );
+}
+function IntegrationDeleteButton({
+  title,
+  onConfirm,
+}: {
+  title: string;
+  onConfirm: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <ConfirmationPopover
+      open={open}
+      onOpenChange={setOpen}
+      title={t("settings.general.im.delete-title", { name: title })}
+      confirmLabel={t("common.delete")}
+      onConfirm={onConfirm}
+      trigger={
+        <Button
+          appearance="secondary"
+          size="sm"
+          aria-label={t("common.delete")}
+        >
+          <Trash2 />
+        </Button>
+      }
+    />
   );
 }
