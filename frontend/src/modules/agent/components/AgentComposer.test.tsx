@@ -5,15 +5,17 @@ import { AgentComposer } from "./AgentComposer";
 
 afterEach(cleanup);
 
-test("wraps commands before their context column becomes unreadably narrow", () => {
+test("keeps metadata and commands in one container-aware toolbar", () => {
   render(
     <AgentComposer footer={<span>Context and chat tokens</span>} action={<button type="button">Queue</button>}>
       <textarea aria-label="Question" />
     </AgentComposer>
   );
   const context = screen.getByText("Context and chat tokens").parentElement;
-  expect(context).toHaveClass("min-w-0", "flex-1", "basis-40", "empty:hidden");
-  expect(context?.parentElement).toHaveClass("flex-wrap", "justify-end");
+  expect(context).toHaveClass("min-w-0", "flex-1", "empty:hidden");
+  expect(context).not.toHaveClass("basis-40", "flex-wrap");
+  expect(context?.parentElement).toHaveClass("flex-nowrap", "items-center");
+  expect(screen.getByRole("textbox").closest("[data-agent-composer]")).toHaveClass("@container/agent-composer");
 });
 
 test("bounds the composer action slot without changing its ref or command", () => {
@@ -28,7 +30,7 @@ test("bounds the composer action slot without changing its ref or command", () =
     </AgentComposer>
   );
   const command = screen.getByRole("button");
-  expect(command.parentElement).toHaveClass("min-w-0", "max-w-full", "shrink-0");
+  expect(command.parentElement).toHaveClass("flex", "items-end", "min-w-0", "max-w-full", "shrink-0");
   expect(ref.current).toBe(command);
   fireEvent.click(command);
   expect(onClick).toHaveBeenCalledOnce();

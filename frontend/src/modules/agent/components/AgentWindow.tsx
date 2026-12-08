@@ -53,6 +53,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import {
   getLayerRoot,
@@ -2705,16 +2706,14 @@ export function AgentWindow() {
       <AgentTooltip content={t("agent.storage.retention-info")}>
         <AgentPopoverTrigger
           render={
-            <Button
+            <IconButton
               appearance="secondary"
-              size="xs"
+              size="sm"
+              icon={Info}
               data-agent-window-action
-              className="shrink-0 text-control-light hover:bg-control-bg-hover"
               aria-label={t("agent.storage.retention-info")}
               onClick={(event) => event.stopPropagation()}
-            >
-              <Info className="size-3.5" aria-hidden="true" />
-            </Button>
+            />
           }
         />
       </AgentTooltip>
@@ -3008,57 +3007,52 @@ export function AgentWindow() {
             <div className="flex min-w-0 items-center gap-x-2">
               {preferencesOpen && (
                 <AgentTooltip content={t("agent.preferences.back")}>
-                  <Button
+                  <IconButton
                     appearance="secondary"
-                    size="xs"
+                    size="sm"
+                    icon={ChevronLeft}
                     data-agent-window-action
-                    className="text-control-light hover:bg-control-bg-hover pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                    className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                     aria-label={t("agent.preferences.back")}
                     onClick={(event) => {
                       event.stopPropagation();
                       preferencesReturnFocusRef.current = true;
                       setPreferencesOpen(false);
                     }}
-                  >
-                    <ChevronLeft className="size-3.5" aria-hidden="true" />
-                  </Button>
+                  />
                 </AgentTooltip>
               )}
               {!preferencesOpen &&
                 isMobileWindow &&
                 mobileScreen === "conversation" && (
                   <AgentTooltip content={t("agent.chat-list-label")}>
-                    <Button
+                    <IconButton
                       appearance="secondary"
-                      size="xs"
+                      size="sm"
+                      icon={Menu}
                       data-agent-window-action
-                      className="-ml-1 text-control-light hover:bg-control-bg-hover"
                       aria-label={t("agent.chat-list-label")}
                       onClick={(event) => {
                         event.stopPropagation();
                         returnToMobileChatList();
                       }}
-                    >
-                      <Menu className="size-4" aria-hidden="true" />
-                    </Button>
+                    />
                   </AgentTooltip>
                 )}
               {!preferencesOpen &&
                 isMobileWindow &&
                 mobileScreen === "archived" && (
-                  <Button
+                  <IconButton
                     appearance="secondary"
-                    size="xs"
+                    size="sm"
+                    icon={ChevronLeft}
                     data-agent-window-action
-                    className="-ml-1 text-control-light hover:bg-control-bg-hover"
                     aria-label={t("agent.chat-list-label")}
                     onClick={(event) => {
                       event.stopPropagation();
                       openMobileChatList();
                     }}
-                  >
-                    <ChevronLeft className="size-4" aria-hidden="true" />
-                  </Button>
+                  />
                 )}
               <h2 className="truncate text-sm font-medium">
                 {!preferencesOpen && isMobileWindow && mobileScreen === "chats"
@@ -3074,53 +3068,47 @@ export function AgentWindow() {
                 mobileScreen !== "conversation" &&
                 renderHistoryRetentionInfo()}
             </div>
-            <div className="flex shrink-0 items-center gap-x-1">
+            <div className="flex shrink-0 items-center gap-x-2">
               {!preferencesOpen &&
                 isMobileWindow &&
                 mobileScreen === "chats" && (
                   <>
                     <AgentTooltip content={t("agent.archived-only-chats")}>
-                      <Button
+                      <IconButton
                         appearance="secondary"
-                        size="xs"
+                        size="sm"
+                        icon={Archive}
                         data-agent-window-action
-                        className="text-control-light hover:bg-control-bg-hover"
                         aria-label={t("agent.archived-only-chats")}
                         onClick={(event) => {
                           event.stopPropagation();
                           openMobileArchivedChats();
                         }}
-                      >
-                        <Archive className="size-3.5" aria-hidden="true" />
-                      </Button>
+                      />
                     </AgentTooltip>
                     <AgentTooltip content={t("agent.new-chat")}>
-                      <Button
+                      <IconButton
                         appearance="secondary"
-                        size="xs"
+                        size="sm"
+                        icon={Plus}
                         data-agent-window-action
-                        className="text-control-light hover:bg-control-bg-hover"
                         aria-label={t("agent.new-chat")}
                         onClick={(event) => {
                           event.stopPropagation();
                           createMobileChat();
                         }}
-                      >
-                        <Plus className="size-3.5" aria-hidden="true" />
-                      </Button>
+                      />
                     </AgentTooltip>
                   </>
                 )}
               <AgentTooltip content={t("agent.preferences.title")}>
-                <Button
+                <IconButton
                   ref={preferencesTriggerRef}
                   appearance="secondary"
-                  size="xs"
+                  size="sm"
+                  icon={Settings}
                   data-agent-window-action
-                  className={cn(
-                    "text-control-placeholder hover:bg-control-bg-hover hover:text-control-light",
-                    preferencesOpen && "hidden"
-                  )}
+                  className={cn(preferencesOpen && "hidden")}
                   hidden={preferencesOpen}
                   aria-label={t("agent.preferences.title")}
                   aria-pressed={preferencesOpen}
@@ -3129,45 +3117,41 @@ export function AgentWindow() {
                     setCompactPanel(null);
                     setPreferencesOpen((open) => !open);
                   }}
-                >
-                  <Settings className="size-3.5" aria-hidden="true" />
-                </Button>
+                />
               </AgentTooltip>
-              <Button
+              <IconButton
                 appearance="secondary"
-                size="xs"
+                size="sm"
+                icon={Minus}
                 data-agent-window-action
                 className={cn(
-                  "flex items-center justify-center rounded-xs text-control-placeholder hover:bg-control-bg-hover hover:text-control-light",
                   preferencesOpen &&
                     "pointer-coarse:min-h-11 pointer-coarse:min-w-11",
                   preferencesOpen && isMobileWindow && "pointer-coarse:hidden"
                 )}
+                aria-label={t("agent.minimize")}
                 title={t("agent.minimize")}
                 onClick={(e) => {
                   e.stopPropagation();
                   useAgentStore.getState().minimize();
                 }}
-              >
-                <Minus className="size-3.5" aria-hidden="true" />
-              </Button>
-              <Button
+              />
+              <IconButton
                 appearance="secondary"
-                size="xs"
+                size="sm"
+                icon={X}
                 data-agent-window-action
                 className={cn(
-                  "flex items-center justify-center rounded-xs text-control-placeholder hover:bg-control-bg-hover hover:text-control-light",
                   preferencesOpen &&
                     "pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                 )}
+                aria-label={t("agent.close")}
                 title={t("agent.close")}
                 onClick={(e) => {
                   e.stopPropagation();
                   useAgentStore.getState().toggle();
                 }}
-              >
-                <X className="size-3.5" aria-hidden="true" />
-              </Button>
+              />
             </div>
           </div>
 
@@ -3345,35 +3329,28 @@ export function AgentWindow() {
                               {isCompactWindow ? (
                                 <AgentDialogClose
                                   render={
-                                    <Button
+                                    <IconButton
                                       appearance="secondary"
-                                      size="xs"
-                                      className="shrink-0 text-control-light hover:bg-control-bg-hover"
+                                      size="sm"
+                                      icon={X}
                                       aria-label={t("agent.close")}
-                                    >
-                                      &#10005;
-                                    </Button>
+                                    />
                                   }
                                 />
                               ) : (
                                 <div
-                                  className="flex shrink-0 items-center gap-x-1"
+                                  className="flex shrink-0 items-center gap-x-2"
                                   data-agent-chat-sidebar-actions
                                 >
                                   {!showArchivedOnly && (
                                     <AgentTooltip content={t("agent.new-chat")}>
-                                      <Button
+                                      <IconButton
                                         appearance="secondary"
-                                        size="xs"
-                                        className="px-1 text-control-light hover:bg-control-bg-hover"
+                                        size="sm"
+                                        icon={Plus}
                                         aria-label={t("agent.new-chat")}
                                         onClick={createChat}
-                                      >
-                                        <Plus
-                                          className="size-3.5"
-                                          aria-hidden="true"
-                                        />
-                                      </Button>
+                                      />
                                     </AgentTooltip>
                                   )}
                                   <ChatListMenu
@@ -3650,12 +3627,16 @@ function ChatListMenu({
         <AgentTooltip content={t("common.more")}>
           <AgentDropdownMenuTrigger
             ref={triggerRef}
-            className="inline-flex size-6 items-center justify-center rounded-xs text-control-light outline-hidden hover:bg-control-bg-hover focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50"
-            aria-label={t("common.more")}
+            render={
+              <IconButton
+                size="sm"
+                appearance="secondary"
+                icon={EllipsisVertical}
+                aria-label={t("common.more")}
+              />
+            }
             onClick={(event) => event.stopPropagation()}
-          >
-            <EllipsisVertical className="size-3.5" aria-hidden="true" />
-          </AgentDropdownMenuTrigger>
+          />
         </AgentTooltip>
         <AgentDropdownMenuContent
           finalFocus={() =>

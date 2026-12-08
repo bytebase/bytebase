@@ -14,6 +14,7 @@ import { formatTokenLimit, parseTokenLimit } from "../logic/tokenLimit";
 import type { AgentChat } from "../logic/types";
 import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentErrorDetails } from "./AgentErrorDetails";
+import { AgentPrimaryAction } from "./AgentPrimaryAction";
 import {
   AgentPopover,
   AgentPopoverContent,
@@ -274,15 +275,13 @@ function TokenBudgetStatus({
           </AgentPopover>
         )}
         {showRetry && (
-          <Button
-            appearance="outline"
-            size="sm"
-            className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+          <AgentPrimaryAction
+            actionKind="retry"
             disabled={busy || !canResume}
             onClick={() => void perform(onResume)}
           >
             {t("agent.retry-last-chat-turn")}
-          </Button>
+          </AgentPrimaryAction>
         )}
       </AlertActions>
     </div>

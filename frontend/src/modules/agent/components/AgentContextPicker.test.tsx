@@ -23,6 +23,43 @@ afterEach(() => {
 });
 
 describe("AgentContextPicker", () => {
+  test("shows only the context title while preserving its full accessible name and tooltip", () => {
+    const contextTitle = "A long project title for database development";
+    render(
+      <AgentContextPicker
+        context="projects/database-development"
+        contextTitle={contextTitle}
+        disabled={false}
+        onSelect={vi.fn()}
+      />
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: `agent.context: ${contextTitle}`,
+    });
+    expect(trigger.textContent).toBe(contextTitle);
+    expect(trigger).toHaveAttribute("title", contextTitle);
+    expect(trigger).toHaveClass("min-w-0", "flex-1");
+    expect(trigger.querySelector("[data-agent-context]")).toHaveClass("truncate");
+  });
+
+  test("keeps the context resource available when its title has not loaded", () => {
+    render(
+      <AgentContextPicker
+        context="projects/database-development"
+        disabled={true}
+        onSelect={vi.fn()}
+      />
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: "agent.context: agent.context-select",
+    });
+    expect(trigger.textContent).toBe("agent.context-select");
+    expect(trigger).toHaveAttribute("title", "projects/database-development");
+    expect(trigger).toBeDisabled();
+  });
+
   test("keeps the focused popup fixed to the viewport when opened and reopened", async () => {
     const agentLayer = getLayerRoot("agent");
     render(
