@@ -6,8 +6,10 @@ import { ProjectMaskingExemptionPage } from "./ProjectMaskingExemptionPage";
 type PolicyFixture = { policy: { case: string; value: { exemptions: Array<{ members: string[]; condition: { expression: string; description: string } }> } } };
 const mocks = vi.hoisted(() => ({
   permission: true,
+  cachedPolicy: undefined as PolicyFixture | undefined,
   read: vi.fn(),
   write: vi.fn(),
+  convert: vi.fn(async (expressions: string[]) => expressions.map(() => undefined)),
   groups: vi.fn(async () => []),
   confirmation: undefined as { open: boolean; onConfirm: () => Promise<unknown> } | undefined,
 }));
@@ -23,7 +25,7 @@ vi.mock("@/modules/agent/components/AgentPageHelpButton", () => ({ AgentPageHelp
 vi.mock("@/hooks/useAppState", () => ({ useCurrentUser: () => ({ name: "users/member@example.com" }) }));
 vi.mock("@/hooks/useProjectByName", () => ({ useProjectByName: (name: string) => ({ name }) }));
 vi.mock("@/hooks/useTimeReading", () => ({ useTimeReading: () => undefined }));
-vi.mock("@/utils/issue/cel", () => ({ batchConvertFromCELString: async (expressions: string[]) => expressions.map(() => undefined) }));
+vi.mock("@/utils/issue/cel", () => ({ batchConvertFromCELString: mocks.convert }));
 vi.mock("@/utils", async (original) => ({ ...(await original<typeof import("@/utils")>()), hasProjectPermissionV2: () => mocks.permission }));
 vi.mock("@/stores", () => ({ extractUserEmail: (member: string) => member.replace(/^user:/, ""), pushNotification: vi.fn() }));
 vi.mock("@/stores/app", () => {
@@ -34,7 +36,8 @@ vi.mock("@/stores/app", () => {
     getProjectByName: (name: string) => ({ name }),
     getOrFetchSettingByName: vi.fn(),
     getOrFetchPolicyByParentAndType: mocks.read,
-    getPolicyByParentAndType: () => undefined,
+    fetchPolicyByParentAndType: mocks.read,
+    getPolicyByParentAndType: () => mocks.cachedPolicy,
     batchGetOrFetchGroups: mocks.groups,
     upsertPolicy: mocks.write,
   };
@@ -50,11 +53,116 @@ const policy = (expressions = [firstExpression, secondExpression]): PolicyFixtur
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.permission = true;
+  mocks.cachedPolicy = undefined;
   mocks.read.mockReset().mockResolvedValue(policy());
   mocks.write.mockReset().mockResolvedValue(undefined);
+  mocks.convert.mockReset().mockImplementation(async (expressions: string[]) => expressions.map(() => undefined));
+  mocks.groups.mockReset().mockResolvedValue([]);
 });
 
 describe("ProjectMaskingExemptionPage revocation scope", () => {
+  test.each(["rejected", "unverified"])("finishes a %s initial load and retries the policy read", async (outcome) => {
+    if (outcome === "rejected") mocks.read.mockRejectedValueOnce(new Error("Policy read unavailable"));
+    else mocks.read.mockResolvedValueOnce(undefined);
+    const page = render(<ProjectMaskingExemptionPage projectId="a" />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("common.failed");
+    expect(page.container.querySelector(".animate-spin")).toBeNull();
+    expect(screen.queryByRole("button", { name: "common.revoke" })).toBeNull();
+    expect(screen.queryByText("project.masking-exemption.no-exemptions")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    expect((await screen.findAllByRole("button", { name: "common.revoke" }))[0]).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  test("an authoritatively absent policy finishes as an empty list", async () => {
+    mocks.read.mockResolvedValueOnce(null);
+    const page = render(<ProjectMaskingExemptionPage projectId="a" />);
+    expect((await screen.findAllByText("project.masking-exemption.no-exemptions")).length).toBeGreaterThan(0);
+    expect(page.container.querySelector(".animate-spin")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  test("starts only one policy retry while its read is pending", async () => {
+    mocks.read.mockRejectedValueOnce(new Error("Policy read unavailable"));
+    render(<ProjectMaskingExemptionPage projectId="a" />);
+    const retry = await screen.findByRole("button", { name: "common.retry" });
+    let finish!: (value: PolicyFixture) => void;
+    mocks.read.mockImplementation(() => new Promise<PolicyFixture>((resolve) => { finish = resolve; }));
+    act(() => { retry.click(); retry.click(); });
+    expect(mocks.read).toHaveBeenCalledTimes(2);
+    await act(async () => finish(policy()));
+    expect((await screen.findAllByRole("button", { name: "common.revoke" }))[0]).toBeEnabled();
+  });
+
+  test.each(["CEL", "groups"])("can retry a failed %s load", async (dependency) => {
+    const failed = dependency === "CEL" ? mocks.convert : mocks.groups;
+    failed.mockRejectedValueOnce(new Error(`${dependency} unavailable`));
+    const page = render(<ProjectMaskingExemptionPage projectId="a" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(`${dependency} unavailable`);
+    expect(page.container.querySelector(".animate-spin")).toBeNull();
+    expect(screen.queryByRole("button", { name: "common.revoke" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    expect((await screen.findAllByRole("button", { name: "common.revoke" }))[0]).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  test("keeps prior grants read-only after a failed refresh until retry succeeds", async () => {
+    const page = render(<ProjectMaskingExemptionPage projectId="a" />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "common.revoke" }))[0]);
+    const originalConfirm = mocks.confirmation!.onConfirm;
+    mocks.read.mockRejectedValueOnce(new Error("Refresh unavailable"));
+    mocks.cachedPolicy = policy([firstExpression]);
+    page.rerender(<ProjectMaskingExemptionPage projectId="a" />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Refresh unavailable");
+    expect(page.container.querySelector(".animate-spin")).toBeNull();
+    expect(screen.getByText(firstExpression)).toBeInTheDocument();
+    for (const button of screen.getAllByRole("button", { name: "common.revoke" })) {
+      expect(button).toBeDisabled();
+    }
+    expect(mocks.confirmation!.open).toBe(false);
+    await act(async () => { await originalConfirm(); });
+    expect(mocks.write).not.toHaveBeenCalled();
+
+    const nextExpression = 'resource.table_name == "fresh"';
+    mocks.read.mockResolvedValue(policy([nextExpression]));
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    expect(await screen.findByText(nextExpression)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "common.revoke" })).toBeEnabled();
+    await act(async () => { await originalConfirm(); });
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  test.each(["success", "failure"])("ignores a prior scope's late %s after recovering in another project", async (outcome) => {
+    let resolveA!: (value: PolicyFixture) => void;
+    let rejectA!: (error: Error) => void;
+    const pendingA = new Promise<PolicyFixture>((resolve, reject) => { resolveA = resolve; rejectA = reject; });
+    const nextExpression = 'resource.table_name == "b"';
+    mocks.read.mockRejectedValueOnce(new Error("Project A unavailable"));
+    const page = render(<ProjectMaskingExemptionPage projectId="a" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Project A unavailable");
+    mocks.read.mockImplementation(({ parentPath }: { parentPath: string }) => parentPath === "projects/a" ? pendingA : Promise.resolve(policy([nextExpression])));
+
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    page.rerender(<ProjectMaskingExemptionPage projectId="b" />);
+    expect(await screen.findByText(nextExpression)).toBeInTheDocument();
+    await act(async () => {
+      if (outcome === "success") resolveA(policy());
+      else rejectA(new Error("Late project A failure"));
+    });
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(firstExpression)).toBeNull();
+    expect(screen.getByText(nextExpression)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "common.revoke" })).toBeEnabled();
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
   test("cannot apply an A confirmation to B while B's authoritative list is loading", async () => {
     let finishB!: (value: PolicyFixture) => void;
     mocks.read.mockImplementation(({ parentPath, refresh }: { parentPath: string; refresh?: boolean }) => {

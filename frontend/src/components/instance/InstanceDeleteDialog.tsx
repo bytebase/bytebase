@@ -56,10 +56,14 @@ export function InstanceDeleteDialog({
     if (open && !deletingRef.current) {
       setConfirmText("");
       setFailed(false);
-      if (archivedNameRef.current !== instance.name)
-        archivedNameRef.current = null;
+      archivedNameRef.current = null;
     }
   }, [open, instance.name]);
+
+  useEffect(() => {
+    // An observed restore invalidates the step; unchanged stale active props do not.
+    if (instance.state === State.ACTIVE) archivedNameRef.current = null;
+  }, [instance.state]);
 
   const handleDelete = async () => {
     if (!canConfirm || deletingRef.current) return;

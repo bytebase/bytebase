@@ -17,6 +17,7 @@ import { FeatureBadge } from "@/components/FeatureBadge";
 import { HumanizeTs } from "@/components/HumanizeTs";
 import { RouterLink } from "@/components/RouterLink";
 import { UserHoverCard } from "@/components/UserHoverCard";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FeatureModal } from "@/components/ui/feature-modal";
@@ -476,13 +477,35 @@ export function ProjectMaskingExemptionPage({
         </Tabs>
       </div>
 
+      {exemptionData.error && (
+        <div className="px-4 pb-3">
+          <Alert
+            variant="error"
+            title={t("common.failed")}
+            description={exemptionData.error.message || undefined}
+            actions={
+              <AlertActions>
+                <Button
+                  appearance="outline"
+                  size="sm"
+                  onClick={() => void exemptionData.retry()}
+                >
+                  {t("common.retry")}
+                </Button>
+              </AlertActions>
+            }
+          />
+        </div>
+      )}
+
       {/* Wide view: side-by-side */}
-      {isWide ? (
+      {exemptionData.error &&
+      exemptionData.members.length === 0 ? null : isWide ? (
         <div className="flex" style={{ height: "calc(100vh - 11rem)" }}>
           <ExemptionMemberList
             className="w-[360px] shrink-0 border-r border-block-border overflow-y-auto"
             members={filteredMembers}
-            disabled={!hasPermission}
+            disabled={!hasPermission || !exemptionData.evidence}
             loading={exemptionData.loading}
             selectedMemberKey={selectedMemberKey}
             onSelect={setSelectedMemberKey}
@@ -492,7 +515,7 @@ export function ProjectMaskingExemptionPage({
             {!exemptionData.loading && selectedMemberData ? (
               <ExemptionDetailPanel
                 member={selectedMemberData}
-                disabled={!hasPermission}
+                disabled={!hasPermission || !exemptionData.evidence}
                 showDatabaseLink={showDatabaseLink}
                 databaseFilter={activeDatabaseFilter}
                 onRevoke={(grant, anchor) =>
@@ -510,7 +533,7 @@ export function ProjectMaskingExemptionPage({
         /* Narrow view: expandable list */
         <ExemptionMemberList
           members={filteredMembers}
-          disabled={!hasPermission}
+          disabled={!hasPermission || !exemptionData.evidence}
           loading={exemptionData.loading}
           expandable
           showDatabaseLink={showDatabaseLink}
@@ -643,6 +666,10 @@ function useExemptionData(projectName: string) {
   }, []);
 
   const [evidence, setEvidence] = useState<ExemptionEvidence | null>(null);
+  const [error, setError] = useState<{
+    projectName: string;
+    message: string;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const processingRef = useRef(false);
   const fetchGenRef = useRef(0);
@@ -650,26 +677,33 @@ function useExemptionData(projectName: string) {
   projectNameRef.current = projectName;
   // A confirmation can use only the exact loaded list it displayed.
   const evidenceRef = useRef(evidence);
-  evidenceRef.current = evidence;
   const loadingRef = useRef(true);
 
   // Fetch policy and parse exemptions
   const fetchData = useCallback(async () => {
+    if (projectNameRef.current !== projectName) return;
     setLoading(true);
+    setError(null);
     loadingRef.current = true;
+    evidenceRef.current = null;
     const generation = ++fetchGenRef.current;
     const isCurrent = () =>
       generation === fetchGenRef.current &&
       projectNameRef.current === projectName;
 
     try {
-      const pol = await useAppStore.getState().getOrFetchPolicyByParentAndType({
+      const pol = await useAppStore.getState().fetchPolicyByParentAndType({
         parentPath: projectName,
         policyType: PolicyType.MASKING_EXEMPTION,
         refresh: true,
       });
 
       if (!isCurrent()) return;
+
+      if (pol === undefined) {
+        setError({ projectName, message: "" });
+        return;
+      }
 
       if (!pol || pol.policy?.case !== "maskingExemptionPolicy") {
         const next = { projectName, accessList: [] };
@@ -712,14 +746,20 @@ function useExemptionData(projectName: string) {
       setEvidence(next);
       loadingRef.current = false;
     } catch (error) {
-      if (isCurrent())
+      if (isCurrent()) {
+        setError({
+          projectName,
+          message: error instanceof Error ? error.message : String(error),
+        });
         pushNotification({
           module: "bytebase",
           style: "CRITICAL",
           title: `${error}`,
         });
+      }
     } finally {
       if (isCurrent()) {
+        loadingRef.current = false;
         setLoading(false);
       }
     }
@@ -854,11 +894,21 @@ function useExemptionData(projectName: string) {
     [projectName, t]
   );
 
+  const currentError = error?.projectName === projectName ? error : null;
   return {
     members,
     loading:
-      loading || loadingRef.current || evidence?.projectName !== projectName,
-    evidence: evidence?.projectName === projectName ? evidence : null,
+      loading ||
+      loadingRef.current ||
+      (!currentError && evidence?.projectName !== projectName),
+    error: currentError,
+    retry: () => {
+      if (!loadingRef.current) return fetchData();
+    },
+    evidence:
+      evidence?.projectName === projectName && evidenceRef.current === evidence
+        ? evidence
+        : null,
     revokeGrant,
   };
 }

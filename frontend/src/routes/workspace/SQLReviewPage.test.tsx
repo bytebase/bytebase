@@ -53,7 +53,12 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, params?: { name?: string }) =>
+      key === "sql-review.delete-policy-title"
+        ? `${key}: ${params?.name}`
+        : key,
+  }),
 }));
 
 vi.mock("@/utils/featureGates", () => ({
@@ -167,7 +172,7 @@ describe("SQLReviewPage", () => {
         screen.getAllByRole("button", { name: "common.delete" })[0]
       );
 
-    test("asks in an alert dialog naming the policy, then deletes it", async () => {
+    test("asks in a contextual confirmation naming the policy, then deletes it", async () => {
       render(<SQLReviewPage />);
 
       askToDelete();
@@ -204,6 +209,56 @@ describe("SQLReviewPage", () => {
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
       );
       expect(mocks.removeReviewPolicy).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ["desktop", 0, 1],
+      ["mobile", 2, 3],
+    ] as const)("keeps the reviewed policy through a pending %s failure and retry", async (_, firstIndex, secondIndex) => {
+      mocks.policies.push({
+        ...mocks.policies[0],
+        id: "reviewConfigs/other",
+        name: "Other policy",
+      });
+      let rejectDelete!: (error: Error) => void;
+      mocks.removeReviewPolicy.mockImplementationOnce(() => new Promise<void>((_, reject) => {
+        rejectDelete = reject;
+      }));
+      render(<SQLReviewPage />);
+      const triggers = screen.getAllByRole("button", { name: "common.delete" });
+      const first = triggers[firstIndex];
+      const second = triggers[secondIndex];
+      fireEvent.click(first);
+      const dialog = await screen.findByRole("dialog", { name: "sql-review.delete-policy-title: Prod policy" });
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole("button", { name: "common.delete" }));
+      });
+      expect(dialog).toHaveAttribute("aria-busy", "true");
+
+      await act(async () => {
+        fireEvent.pointerDown(second);
+        fireEvent.pointerUp(second);
+        fireEvent.click(second);
+        rejectDelete(new Error("Delete failed"));
+      });
+
+      expect(dialog).toHaveAccessibleName("sql-review.delete-policy-title: Prod policy");
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("common.failed");
+      expect(mocks.removeReviewPolicy).toHaveBeenCalledExactlyOnceWith("reviewConfigs/prod");
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole("button", { name: "common.delete" }));
+      });
+      expect(mocks.removeReviewPolicy.mock.calls.map(([id]) => id)).toEqual([
+        "reviewConfigs/prod", "reviewConfigs/prod",
+      ]);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+      fireEvent.click(second);
+      const next = await screen.findByRole("dialog", { name: "sql-review.delete-policy-title: Other policy" });
+      await act(async () => {
+        fireEvent.click(within(next).getByRole("button", { name: "common.delete" }));
+      });
+      expect(mocks.removeReviewPolicy).toHaveBeenLastCalledWith("reviewConfigs/other");
     });
   });
 

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { fromBinary, fromJsonString } from "@bufbuild/protobuf";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import enUS from "../../../src/locales/en-US.json";
+import { GetPolicyRequestSchema } from "../../../src/types/proto-es/v1/org_policy_service_pb";
 import { loadTestEnv } from "../framework/env";
 
 test.setTimeout(120_000);
@@ -70,6 +72,55 @@ async function expectAnchored(page: Page, popup: Locator, trigger: Locator) {
 }
 
 for (const width of [1280, 390]) {
+  test(`exemption read failure offers recovery at ${width}px`, async ({ page }, testInfo) => {
+    const env = loadTestEnv();
+    const project = await env.api.createProject(`confirmation-read-${randomUUID().slice(0, 8)}`, "E2E exemption read recovery");
+    const policyName = `${project.name}/policies/masking_exemption`;
+    let failReads = true;
+    let failedReads = 0;
+    let retryReads = 0;
+    await page.setViewportSize({ width, height: 844 });
+    await page.route("**/bytebase.v1.OrgPolicyService/GetPolicy", async (route) => {
+      const request = route.request();
+      const body = request.postDataBuffer()!;
+      const policy = request.headers()["content-type"]?.startsWith("application/proto")
+        ? fromBinary(GetPolicyRequestSchema, body)
+        : fromJsonString(GetPolicyRequestSchema, body.toString());
+      if (policy.name !== policyName) {
+        await route.continue();
+        return;
+      }
+      if (failReads) {
+        failedReads++;
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "unavailable", message: "E2E policy read unavailable" }),
+        });
+      } else {
+        retryReads++;
+        await route.continue();
+      }
+    });
+    try {
+      await page.goto(`${env.baseURL}/${project.name}/masking-exemption`);
+      const failure = page.getByRole("alert").filter({
+        has: page.getByRole("button", { name: enUS.common.retry, exact: true }),
+      });
+      await expect(failure).toBeVisible();
+      expect(failedReads).toBeGreaterThan(0);
+      await expectInViewport(page, failure);
+      await page.screenshot({ path: testInfo.outputPath(`exemption-read-failure-${width}.png`) });
+      failReads = false;
+      await failure.getByRole("button", { name: enUS.common.retry, exact: true }).click();
+      await expect(failure).toHaveCount(0);
+      await expect(page.getByText(enUS.project["masking-exemption"]["no-exemptions"], { exact: true }).first()).toBeVisible();
+      expect(retryReads).toBeGreaterThan(0);
+    } finally {
+      await env.api.deleteProject(project.name);
+    }
+  });
+
   test(`approval deletion stays anchored and preserves its row controls at ${width}px`, async ({ page }, testInfo) => {
     const env = loadTestEnv();
     const token = await env.api.login(env.adminEmail, env.adminPassword);

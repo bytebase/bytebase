@@ -1,5 +1,5 @@
 import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import {
@@ -141,9 +141,18 @@ function PolicyTable({
 
   const [pendingDelete, setPendingDelete] = useState<SQLReviewPolicy>();
   const [deleteAnchor, setDeleteAnchor] = useState<HTMLElement | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const deletingRef = useRef(false);
   const confirmDelete = async () => {
-    if (!pendingDelete) return false;
-    await onDelete(pendingDelete);
+    if (!pendingDelete || deletingRef.current) return false;
+    deletingRef.current = true;
+    setDeleting(true);
+    try {
+      await onDelete(pendingDelete);
+    } finally {
+      deletingRef.current = false;
+      setDeleting(false);
+    }
   };
 
   return (
@@ -225,7 +234,9 @@ function PolicyTable({
                           aria-label={t("common.delete")}
                           size="sm"
                           className="text-control-light hover:text-error"
+                          disabled={deleting}
                           onClick={(event) => {
+                            if (deletingRef.current) return;
                             setDeleteAnchor(event.currentTarget);
                             setPendingDelete(policy);
                           }}
@@ -265,7 +276,9 @@ function PolicyTable({
                 <Button
                   variant="destructive"
                   size="sm"
+                  disabled={deleting}
                   onClick={(event) => {
+                    if (deletingRef.current) return;
                     setDeleteAnchor(event.currentTarget);
                     setPendingDelete(policy);
                   }}

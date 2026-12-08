@@ -161,18 +161,23 @@ function MemberActionConfirmation({
   description,
   onConfirm,
   trigger,
+  onOpenChange,
 }: {
   title: string;
   description: string;
   onConfirm: () => Promise<void | boolean>;
   trigger: React.ReactElement;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
     <ConfirmationPopover
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(nextOpen) => {
+        onOpenChange?.(nextOpen);
+        setOpen(nextOpen);
+      }}
       title={title}
       description={description}
       confirmLabel={t("settings.members.revoke-access")}
@@ -2096,13 +2101,20 @@ function EditMemberRoleDrawer({
 // MembersPage
 // ============================================================
 
+type BulkMemberRevocationReview = {
+  members: string[];
+  projectName?: string;
+  workspaceName: string;
+  userName: string;
+  userEmail: string;
+};
+
 export function MembersPage({ projectId }: { projectId?: string }) {
   const { t } = useTranslation();
   const workspacePolicy = useAppStore((state) => state.workspacePolicy);
   const patchWorkspaceIamPolicy = useAppStore(
     (state) => state.patchWorkspaceIamPolicy
   );
-  const currentUser = useCurrentUser();
   const projectsByName = useAppStore((s) => s.projectsByName);
   const updateProjectIamPolicy = useAppStore(
     (state) => state.updateProjectIamPolicy
@@ -2120,6 +2132,8 @@ export function MembersPage({ projectId }: { projectId?: string }) {
   const projectName = projectId
     ? `${projectNamePrefix}${projectId}`
     : undefined;
+  const projectNameRef = useRef(projectName);
+  projectNameRef.current = projectName;
   const projectFromName = useProjectByName(projectName ?? "");
   const project = projectName ? projectFromName : undefined;
 
@@ -2128,6 +2142,8 @@ export function MembersPage({ projectId }: { projectId?: string }) {
     "MEMBERS"
   );
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
+  const [revokeReview, setRevokeReview] =
+    useState<BulkMemberRevocationReview>();
   const [showEditMemberDrawer, setShowEditMemberDrawer] = useState(false);
   const [editingMember, setEditingMember] = useState<
     MemberBinding | undefined
@@ -2219,10 +2235,45 @@ export function MembersPage({ projectId }: { projectId?: string }) {
       hasProjectPermissionV2(project, permission as Permission)
     );
 
+  const isRevocationReviewCurrent = (review: BulkMemberRevocationReview) => {
+    const app = useAppStore.getState();
+    return (
+      projectNameRef.current === review.projectName &&
+      app.workspaceResourceName() === review.workspaceName &&
+      app.currentUser?.name === review.userName &&
+      app.currentUser?.email === review.userEmail
+    );
+  };
+
+  const handleRevocationReviewChange = (open: boolean) => {
+    if (!open) {
+      setRevokeReview(undefined);
+      return;
+    }
+    const app = useAppStore.getState();
+    if (!app.currentUser) return;
+    setRevokeReview({
+      members: [...selectedMembers],
+      projectName,
+      workspaceName: app.workspaceResourceName(),
+      userName: app.currentUser.name,
+      userEmail: app.currentUser.email,
+    });
+  };
+
+  const reviewedMembers = revokeReview?.members ?? selectedMembers;
+
   const handleRevokeSelected = async () => {
+    const review = revokeReview;
     if (
-      selectedMembers.some(
-        (m) => m === `${userBindingPrefix}${currentUser.email}`
+      !review ||
+      review.members.length === 0 ||
+      !isRevocationReviewCurrent(review)
+    )
+      return false;
+    if (
+      review.members.some(
+        (m) => m === `${userBindingPrefix}${review.userEmail}`
       )
     ) {
       pushNotification({
@@ -2233,26 +2284,42 @@ export function MembersPage({ projectId }: { projectId?: string }) {
       return false;
     }
     try {
-      if (projectName && projectIamPolicy) {
-        const policy = structuredClone(projectIamPolicy);
+      const app = useAppStore.getState();
+      if (review.projectName) {
+        const currentProject = app.getProjectByName(review.projectName);
+        const currentPolicy = app.projectPoliciesByName[review.projectName];
+        if (
+          currentProject.name !== review.projectName ||
+          isDefaultProject(currentProject.name) ||
+          currentProject.state === State.DELETED ||
+          !hasProjectPermissionV2(currentProject, "bb.projects.setIamPolicy") ||
+          !currentPolicy
+        )
+          return false;
+        const policy = structuredClone(currentPolicy);
         for (const binding of policy.bindings) {
           binding.members = binding.members.filter(
-            (member) => !selectedMembers.includes(member)
+            (member) => !review.members.includes(member)
           );
         }
         policy.bindings = policy.bindings.filter((b) => b.members.length > 0);
-        await updateProjectIamPolicy(projectName, policy);
+        await app.updateProjectIamPolicy(review.projectName, policy);
       } else {
-        await patchWorkspaceIamPolicy(
-          selectedMembers.map((m) => ({ member: m, roles: [] }))
+        if (!hasWorkspacePermissionV2("bb.workspaces.setIamPolicy"))
+          return false;
+        await app.patchWorkspaceIamPolicy(
+          review.members.map((m) => ({ member: m, roles: [] }))
         );
       }
+      if (!isRevocationReviewCurrent(review)) return;
       pushNotification({
         module: "bytebase",
         style: "INFO",
         title: t("settings.members.revoked"),
       });
-      setSelectedMembers([]);
+      setSelectedMembers((current) =>
+        current.filter((member) => !review.members.includes(member))
+      );
     } catch {
       return false;
     }
@@ -2355,10 +2422,10 @@ export function MembersPage({ projectId }: { projectId?: string }) {
                 {memberViewTab === "MEMBERS" && (
                   <MemberActionConfirmation
                     title={t("settings.members.revoke-selected-title", {
-                      count: selectedMembers.length,
+                      count: reviewedMembers.length,
                     })}
                     description={
-                      selectedMembers.some(
+                      reviewedMembers.some(
                         (member) =>
                           member === ALL_USERS_USER_EMAIL ||
                           member ===
@@ -2368,6 +2435,7 @@ export function MembersPage({ projectId }: { projectId?: string }) {
                         : t("settings.members.revoke-access-alert")
                     }
                     onConfirm={handleRevokeSelected}
+                    onOpenChange={handleRevocationReviewChange}
                     trigger={
                       <Button
                         appearance="outline"
