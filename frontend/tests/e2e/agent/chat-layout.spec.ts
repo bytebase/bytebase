@@ -469,6 +469,17 @@ async function expectContained(element: Locator, container: Locator) {
   ).toBeLessThanOrEqual(1);
 }
 
+async function expectCompactIconButton(control: Locator) {
+  await expect(control).toHaveCSS("width", "28px");
+  await expect(control).toHaveCSS("height", "28px");
+  await expect(control).toHaveCSS("padding-left", "0px");
+  await expect(control).toHaveCSS("padding-right", "0px");
+  const icon = control.locator(":scope > svg");
+  await expect(icon).toHaveCount(1);
+  await expect(icon).toHaveCSS("width", "16px");
+  await expect(icon).toHaveCSS("height", "16px");
+}
+
 async function expectComposerToolbar(composer: Locator, actions: Locator[]) {
   const footer = composer.locator("[data-agent-composer-footer]");
   const metadata = composer.locator("[data-agent-input-footer]");
@@ -1014,6 +1025,27 @@ for (const width of widths) {
       const control = queue.getByRole("button", { name, exact: true });
       await expect(control).toBeEnabled();
       await expectContained(control, queue);
+      await expectCompactIconButton(control);
+    }
+    const resumeBounds = (await queue
+      .getByRole("button", { name: "Resume queue", exact: true })
+      .boundingBox())!;
+    for (const remove of await queue
+      .getByRole("button", { name: /Remove queued message/ })
+      .all()) {
+      const bounds = (await remove.boundingBox())!;
+      expect(
+        Math.abs(bounds.x + bounds.width - resumeBounds.x - resumeBounds.width)
+      ).toBeLessThanOrEqual(1);
+    }
+    if (width >= 480) {
+      const rail = agent.locator("[data-agent-compact-rail]");
+      const controls = rail.getByRole("button");
+      await expect(controls).toHaveCount(3);
+      for (const control of await controls.all()) {
+        await expectContained(control, rail);
+        await expectCompactIconButton(control);
+      }
     }
     await expectContained(queue, agent);
     await captureScenario(

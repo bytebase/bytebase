@@ -2739,14 +2739,13 @@ export function AgentWindow() {
       aria-label={t("agent.chat-list-label")}
     >
       <AgentTooltip content={t("agent.chat-list-label")}>
-        <Button
+        <IconButton
           appearance="secondary"
-          size="xs"
+          size="sm"
+          icon={MessageSquare}
           className={cn(
-            "hover:bg-control-bg-hover",
-            (isCompactWindow ? compactPanel === "chats" : !showArchivedOnly)
-              ? "bg-accent/10 text-accent"
-              : "text-control-light"
+            (isCompactWindow ? compactPanel === "chats" : !showArchivedOnly) &&
+              "bg-accent/10 text-accent"
           )}
           aria-label={t("agent.chat-list-label")}
           aria-current={
@@ -2763,30 +2762,26 @@ export function AgentWindow() {
               setCompactPanel(null);
             }
           }}
-        >
-          <MessageSquare className="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </AgentTooltip>
       <AgentTooltip content={t("agent.new-chat")}>
-        <Button
+        <IconButton
           appearance="secondary"
-          size="xs"
-          className="text-control-light hover:bg-control-bg-hover"
+          size="sm"
+          icon={Plus}
           aria-label={t("agent.new-chat")}
           onClick={createChat}
-        >
-          <Plus className="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </AgentTooltip>
       <AgentTooltip content={t("agent.archived-only-chats")}>
-        <Button
+        <IconButton
           appearance="secondary"
-          size="xs"
+          size="sm"
+          icon={Archive}
           className={cn(
-            "hover:bg-control-bg-hover",
-            (isCompactWindow ? compactPanel === "archived" : showArchivedOnly)
-              ? "bg-accent/10 text-accent"
-              : "text-control-light"
+            (isCompactWindow
+              ? compactPanel === "archived"
+              : showArchivedOnly) && "bg-accent/10 text-accent"
           )}
           aria-label={t("agent.archived-only-chats")}
           aria-current={
@@ -2803,9 +2798,7 @@ export function AgentWindow() {
               setCompactPanel(null);
             }
           }}
-        >
-          <Archive className="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </AgentTooltip>
     </nav>
   );

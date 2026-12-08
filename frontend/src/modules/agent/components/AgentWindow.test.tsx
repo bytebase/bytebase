@@ -5522,6 +5522,35 @@ describe("AgentWindow", () => {
     }
   });
 
+  test.each([750, 700, 480])("uses shared compact utility controls in the %ipx navigation rail", (width) => {
+    useAgentStore.setState({ size: { width, height: 450 } });
+    const { render, unmount } = renderIntoContainer(<AgentWindow />);
+    render();
+
+    try {
+      const rail = document.body.querySelector("[data-agent-compact-rail]")!;
+      const controls = rail.querySelectorAll<HTMLButtonElement>("button");
+      expect(controls).toHaveLength(3);
+      for (const control of controls) {
+        expect(control).toHaveClass("h-7", "hover:bg-control-bg");
+        expect(control).not.toHaveClass("h-6", "text-control-light", "hover:bg-control-bg-hover");
+        expect(control.querySelector("svg")).toHaveAttribute("width", "16");
+        expect(control.querySelector("svg")).toHaveAttribute("height", "16");
+        expect(control.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+      }
+      const newChat = within(rail as HTMLElement).getByRole("button", { name: "agent.new-chat" });
+      expect(newChat).toHaveClass("text-control");
+      expect(newChat.querySelector("svg")).toHaveClass("lucide-plus");
+      const archived = within(rail as HTMLElement).getByRole("button", { name: "agent.archived-only-chats" });
+      expect(archived).toHaveClass("text-control");
+      act(() => archived.click());
+      expect(archived).toHaveClass("bg-accent/10", "text-accent");
+      expect(archived).toHaveAttribute("aria-current", "page");
+    } finally {
+      unmount();
+    }
+  });
+
   test("switches the persistent chat list between active and archived chats from the rail", () => {
     useAgentStore.setState({ size: { width: 750, height: 450 } });
     const archivedChat = useAgentStore.getState().createChat({
