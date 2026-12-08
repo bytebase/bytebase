@@ -258,6 +258,7 @@ test("a failed page keeps rows and selections and retries in place", () => {
   const retry = screen.getByRole("button", {
     name: "instance.neon.select.retry-page",
   });
+  expect(retry).toHaveClass("mt-3");
   expect(retry).toBeDisabled();
   cleanup();
   const again = renderStep({

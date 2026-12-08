@@ -41,7 +41,7 @@ export function ExternalUrlAlert({
     >
       {children}
       {canConfigure && (
-        <div className="mt-2">
+        <div className="mt-3">
           <RouterLink
             to={{
               name: SETTING_ROUTE_WORKSPACE_GENERAL,

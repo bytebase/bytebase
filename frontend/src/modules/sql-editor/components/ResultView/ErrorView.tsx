@@ -2,7 +2,7 @@ import { type IRange, Selection } from "monaco-editor";
 import { type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { positionWithOffset } from "@/components/monaco/utils";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { activeSQLEditorRef } from "@/modules/sql-editor/components/StandardPanel/state";
@@ -110,14 +110,14 @@ export function ErrorView({
       )}
     >
       <Alert variant="error" className="w-full">
-        <div className="flex items-center gap-2 w-full">
-          <span className="flex-1">{error}</span>
-          {canShowInEditor && (
+        <span>{error}</span>
+        {canShowInEditor && (
+          <AlertActions>
             <Button size="sm" appearance="secondary" onClick={showInEditor}>
               {positionLabel}
             </Button>
-          )}
-        </div>
+          </AlertActions>
+        )}
       </Alert>
       {suffix && <div>{suffix}</div>}
       {resultSet && <PostgresError resultSet={resultSet} />}

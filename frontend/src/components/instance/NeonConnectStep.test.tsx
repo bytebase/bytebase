@@ -100,6 +100,9 @@ test("Enter in a field starts discovery", () => {
 
 test("offers retry after an outage or deadline", () => {
   const { onSubmit } = renderStep({ failure: failure("unavailable") });
+  expect(
+    screen.getByRole("button", { name: "instance.neon.connect.try-again" })
+  ).toHaveClass("mt-3");
   fireEvent.click(
     screen.getByRole("button", { name: "instance.neon.connect.try-again" })
   );

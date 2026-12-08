@@ -705,7 +705,7 @@ export function NeonSelectStep({
               <Button
                 appearance="outline"
                 size="sm"
-                className="mt-2"
+                className="mt-3"
                 disabled={status.loading || status.retryInSeconds > 0}
                 onClick={onLoadMore}
               >

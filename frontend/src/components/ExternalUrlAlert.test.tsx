@@ -61,6 +61,7 @@ describe("ExternalUrlAlert", () => {
     ) as HTMLAnchorElement;
 
     expect(link).toBeTruthy();
+    expect(link.parentElement).toHaveClass("mt-3");
 
     act(() => {
       link.click();

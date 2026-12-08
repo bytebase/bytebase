@@ -1,7 +1,7 @@
 import { Trans, useTranslation } from "react-i18next";
 import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
 import { RouterLink } from "@/components/RouterLink";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { FormFieldGroup } from "@/components/ui/form";
@@ -178,30 +178,30 @@ export function DoneStep(props: DoneStepProps) {
               <Alert
                 variant="warning"
                 className="py-1.5"
-                description={
-                  <>
-                    {t("workload-identity.done.external-url-placeholder", {
-                      placeholder: EXTERNAL_URL_PLACEHOLDER,
-                    })}
-                    {canConfigureExternalUrl && (
-                      <>
-                        {" "}
-                        <RouterLink
-                          to={{
-                            name: SETTING_ROUTE_WORKSPACE_GENERAL,
-                            hash: "#external-url",
-                            query: {
-                              [PRODUCT_INTRO_QUERY_KEY]:
-                                EXTERNAL_URL_PRODUCT_INTRO,
-                            },
-                          }}
-                          className="font-medium text-accent hover:underline"
-                        >
-                          {t("common.configure-now")}
-                        </RouterLink>
-                      </>
-                    )}
-                  </>
+                description={t(
+                  "workload-identity.done.external-url-placeholder",
+                  {
+                    placeholder: EXTERNAL_URL_PLACEHOLDER,
+                  }
+                )}
+                actions={
+                  canConfigureExternalUrl ? (
+                    <AlertActions>
+                      <RouterLink
+                        to={{
+                          name: SETTING_ROUTE_WORKSPACE_GENERAL,
+                          hash: "#external-url",
+                          query: {
+                            [PRODUCT_INTRO_QUERY_KEY]:
+                              EXTERNAL_URL_PRODUCT_INTRO,
+                          },
+                        }}
+                        className="font-medium text-accent hover:underline"
+                      >
+                        {t("common.configure-now")}
+                      </RouterLink>
+                    </AlertActions>
+                  ) : undefined
                 }
               />
             )}

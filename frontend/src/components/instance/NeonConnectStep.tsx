@@ -140,7 +140,7 @@ export function NeonConnectStep({
             type="button"
             appearance="outline"
             size="sm"
-            className="mt-2"
+            className="mt-3"
             disabled={busy}
             onClick={onSubmit}
           >
