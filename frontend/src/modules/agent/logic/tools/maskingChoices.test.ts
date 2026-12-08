@@ -322,12 +322,13 @@ test("rejects account drift while computing method availability", async () => {
 const ACTIVE_BUILTIN_VALUES = [
   "semantic-type:bb.email",
   "semantic-type:bb.phone",
-  "semantic-type:bb.ssn",
-  "semantic-type:bb.credit_card",
-  "semantic-type:bb.ip_address",
-  "semantic-type:bb.full_name",
+  "semantic-type:bb.person_name",
   "semantic-type:bb.address",
   "semantic-type:bb.birth_date",
+  "semantic-type:bb.national_id",
+  "semantic-type:bb.credit_card",
+  "semantic-type:bb.bank_account",
+  "semantic-type:bb.ip_address",
   "semantic-type:bb.secret",
   "semantic-type:bb.sensitive",
 ];
@@ -375,13 +376,13 @@ test("lists all types including duplicate titles/configurations, with creation l
     })
   );
   const choices = await getMaskingSemanticTypeChoices(context);
-  expect(choices).toHaveLength(121);
+  expect(choices).toHaveLength(122);
   expect(
     choices.slice(0, ACTIVE_BUILTIN_VALUES.length).map((option) => option.value)
   ).toEqual(ACTIVE_BUILTIN_VALUES);
-  expect(choices[119].value).toBe("semantic-type:custom-109");
+  expect(choices[120].value).toBe("semantic-type:custom-109");
   expect(choices.at(-1)?.value).toBe("action:create-semantic-type");
-  expect(choices[10].label).not.toBe(choices[11].label);
+  expect(choices[11].label).not.toBe(choices[12].label);
   expect(JSON.stringify(choices)).not.toContain("must-not-leak");
 });
 test.each(["allowed", "denied", "unknown"])(

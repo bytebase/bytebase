@@ -152,10 +152,11 @@ func TestSemanticTypesSettingV11ValidationAndTerraformRoundTrip(t *testing.T) {
 	for _, reserved := range []string{
 		masker.DefaultSemanticTypeID, masker.DefaultPartialSemanticTypeID,
 		masker.EmailSemanticTypeID, masker.PhoneSemanticTypeID,
-		masker.SSNSemanticTypeID, masker.CreditCardSemanticTypeID,
-		masker.IPAddressSemanticTypeID, masker.FullNameSemanticTypeID,
-		masker.AddressSemanticTypeID, masker.BirthDateSemanticTypeID,
-		masker.SecretSemanticTypeID, masker.SensitiveSemanticTypeID,
+		masker.PersonNameSemanticTypeID, masker.AddressSemanticTypeID,
+		masker.BirthDateSemanticTypeID, masker.NationalIDSemanticTypeID,
+		masker.CreditCardSemanticTypeID, masker.BankAccountSemanticTypeID,
+		masker.IPAddressSemanticTypeID, masker.SecretSemanticTypeID,
+		masker.SensitiveSemanticTypeID,
 	} {
 		err := updateSemanticTypes(callerCtx, service, &v1pb.SemanticTypeSetting_SemanticType{Id: reserved, Title: "Collision"})
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), reserved)

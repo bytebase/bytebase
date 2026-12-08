@@ -7,6 +7,10 @@
             "description": "所在地または郵送先住所",
             "title": "住所"
           },
+          "bb-bank_account": {
+            "description": "銀行口座番号または IBAN",
+            "title": "銀行口座"
+          },
           "bb-birth_date": {
             "description": "個人の生年月日",
             "title": "生年月日"
@@ -35,13 +39,17 @@
             "description": "電子メールアドレス",
             "title": "メールアドレス"
           },
-          "bb-full_name": {
-            "description": "個人の氏名",
-            "title": "氏名"
-          },
           "bb-ip_address": {
             "description": "IPv4 または IPv6 ネットワークアドレス",
             "title": "IP アドレス"
+          },
+          "bb-national_id": {
+            "description": "国民識別番号または社会保障番号",
+            "title": "国民識別番号"
+          },
+          "bb-person_name": {
+            "description": "個人の氏名",
+            "title": "氏名"
           },
           "bb-phone": {
             "description": "固定電話または携帯電話番号",
@@ -54,10 +62,6 @@
           "bb-sensitive": {
             "description": "一般的な機密データ",
             "title": "機密データ"
-          },
-          "bb-ssn": {
-            "description": "社会保障番号または国民識別番号",
-            "title": "社会保障番号"
           }
         }
       }

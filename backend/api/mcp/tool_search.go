@@ -213,7 +213,7 @@ func endpointNote(ep *EndpointInfo) string {
 	return fmt.Sprintf("MCP sessions read only these settings: %s. The user's own Bytebase permissions still apply. "+
 		"A setting the workspace has never saved returns \"setting <NAME> not found\". "+
 		"SEMANTIC_TYPES lists the saved types only, without the MD5 masking salt. "+
-		"The built-in entity types (bb.email, bb.phone, bb.ssn, bb.credit_card, bb.ip_address, bb.full_name, bb.address, bb.birth_date, bb.secret, bb.sensitive) "+
+		"The built-in entity types (bb.email, bb.phone, bb.person_name, bb.address, bb.birth_date, bb.national_id, bb.credit_card, bb.bank_account, bb.ip_address, bb.secret, bb.sensitive) "+
 		"and legacy types bb.default (full mask) and bb.default-partial (partial mask) always exist as well, "+
 		"so \"not found\" for SEMANTIC_TYPES means only that no custom types are saved.", strings.Join(auth.MCPReadableSettingNames(), ", "))
 }

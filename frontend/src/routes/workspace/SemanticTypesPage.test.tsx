@@ -1021,12 +1021,13 @@ describe("SemanticTypesPage", () => {
     expect(renderedIds).toEqual([
       "bb.email",
       "bb.phone",
-      "bb.ssn",
-      "bb.credit_card",
-      "bb.ip_address",
-      "bb.full_name",
+      "bb.person_name",
       "bb.address",
       "bb.birth_date",
+      "bb.national_id",
+      "bb.credit_card",
+      "bb.bank_account",
+      "bb.ip_address",
       "bb.secret",
       "bb.sensitive",
       "email",
@@ -1189,7 +1190,7 @@ describe("SemanticTypesPage", () => {
     ]);
   });
 
-  test("displays the 10 new built-in entity types with Built-in badges and hides legacy bb.default/bb.default-partial", async () => {
+  test("displays the 11 new built-in entity types with Built-in badges and hides legacy bb.default/bb.default-partial", async () => {
     const { container } = await renderPage();
     const rowIds = Array.from(container.querySelectorAll("tbody tr")).map(
       (row) => row.querySelector("td:nth-child(2)")?.textContent
@@ -1197,12 +1198,13 @@ describe("SemanticTypesPage", () => {
     expect(rowIds).toEqual([
       "bb.email",
       "bb.phone",
-      "bb.ssn",
-      "bb.credit_card",
-      "bb.ip_address",
-      "bb.full_name",
+      "bb.person_name",
       "bb.address",
       "bb.birth_date",
+      "bb.national_id",
+      "bb.credit_card",
+      "bb.bank_account",
+      "bb.ip_address",
       "bb.secret",
       "bb.sensitive",
     ]);

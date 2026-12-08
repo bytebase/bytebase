@@ -94,10 +94,10 @@ func TestPartitionCatalogInheritance(t *testing.T) {
 				{Name: "email", SemanticType: "bb.email", Classification: "1-1"},
 				{Name: "note", Classification: "1-2"},
 			}},
-			{Name: "events_2025", Columns: []*storepb.ColumnCatalog{{Name: "email", SemanticType: "bb.ssn", Classification: "1-3"}}},
+			{Name: "events_2025", Columns: []*storepb.ColumnCatalog{{Name: "email", SemanticType: "bb.national_id", Classification: "1-3"}}},
 		}},
 		{Name: "part_schema", Tables: []*storepb.TableCatalog{
-			{Name: "events_2026", Columns: []*storepb.ColumnCatalog{{Name: "email", SemanticType: "bb.ssn", Classification: "1-3"}}},
+			{Name: "events_2026", Columns: []*storepb.ColumnCatalog{{Name: "email", SemanticType: "bb.national_id", Classification: "1-3"}}},
 		}},
 	}}, storepb.Engine_MSSQL, false)
 
@@ -106,7 +106,7 @@ func TestPartitionCatalogInheritance(t *testing.T) {
 		ciDB.GetPartitionTable("PART_SCHEMA", "EVENTS_2026"),
 	} {
 		require.NotNil(t, tbl)
-		require.Equal(t, "bb.ssn", tbl.GetColumn("EMAIL").GetCatalog().GetSemanticType())
+		require.Equal(t, "bb.national_id", tbl.GetColumn("EMAIL").GetCatalog().GetSemanticType())
 		require.Equal(t, "1-3", tbl.GetColumn("EMAIL").GetCatalog().GetClassification())
 		require.Equal(t, "1-2", tbl.GetColumn("NOTE").GetCatalog().GetClassification())
 	}
