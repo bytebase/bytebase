@@ -1,10 +1,23 @@
 import { create } from "@bufbuild/protobuf";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ExprSchema } from "@/types/proto-es/google/type/expr_pb";
 import {
   DatabaseMetadataSchema,
   DatabaseSchema$,
 } from "@/types/proto-es/v1/database_service_pb";
+import {
+  MaskingRulePolicy_MaskingRuleSchema,
+  MaskingRulePolicySchema,
+  PolicySchema,
+  PolicyType,
+} from "@/types/proto-es/v1/org_policy_service_pb";
 import {
   AlgorithmSchema,
   SemanticTypeSetting_SemanticTypeSchema,
@@ -15,6 +28,9 @@ import { MarkSensitiveDataSheet } from "./MarkSensitiveDataSheet";
 const mocks = vi.hoisted(() => ({
   metadata: { schemas: [] } as unknown,
   updateColumnCatalog: vi.fn(async () => {}),
+  canReadMaskingPolicy: true,
+  cachedPolicy: undefined as unknown,
+  fetchPolicyByParentAndType: vi.fn(async () => undefined as unknown),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -33,6 +49,77 @@ vi.mock("@/lib/column-data-table/utils", () => ({
   updateColumnCatalog: mocks.updateColumnCatalog,
 }));
 
+vi.mock("@/stores/app", () => {
+  const getState = () => ({
+    workspaceResourceName: () => "workspaces/default",
+    getPolicyByParentAndType: () => mocks.cachedPolicy,
+    fetchPolicyByParentAndType: mocks.fetchPolicyByParentAndType,
+    getSettingByName: () => undefined,
+  });
+  return {
+    useAppStore: Object.assign(
+      (selector?: (s: ReturnType<typeof getState>) => unknown) =>
+        selector ? selector(getState()) : getState(),
+      { getState }
+    ),
+  };
+});
+
+vi.mock("@/utils", () => ({
+  hasWorkspacePermissionV2: () => mocks.canReadMaskingPolicy,
+}));
+
+vi.mock("@/app/router", () => ({
+  router: {
+    resolve: (to: { name?: string } | string) => ({
+      href:
+        typeof to === "string"
+          ? to
+          : to.name === "workspace.global-masking"
+            ? "/global-masking"
+            : "/",
+    }),
+    push: vi.fn(),
+  },
+}));
+
+const migratedPolicy = create(PolicySchema, {
+  name: "workspaces/default/policies/masking_rule",
+  type: PolicyType.MASKING_RULE,
+  policy: {
+    case: "maskingRulePolicy",
+    value: create(MaskingRulePolicySchema, {
+      rules: [
+        create(MaskingRulePolicy_MaskingRuleSchema, {
+          id: "bb-default-semantic-type",
+          condition: create(ExprSchema, {
+            expression: 'resource.semantic_type != ""',
+          }),
+        }),
+      ],
+    }),
+  },
+});
+
+const unmigratedPolicy = create(PolicySchema, {
+  name: "workspaces/default/policies/masking_rule",
+  type: PolicyType.MASKING_RULE,
+  policy: {
+    case: "maskingRulePolicy",
+    value: create(MaskingRulePolicySchema, {
+      rules: [
+        create(MaskingRulePolicy_MaskingRuleSchema, {
+          id: "legacy-col-rule",
+          semanticType: "bb.default",
+          condition: create(ExprSchema, {
+            expression: 'resource.column_name == "ssn"',
+          }),
+        }),
+      ],
+    }),
+  },
+});
+
 const props = {
   database: create(DatabaseSchema$, {
     name: "instances/instance/databases/database",
@@ -44,6 +131,9 @@ const props = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.canReadMaskingPolicy = true;
+  mocks.cachedPolicy = migratedPolicy;
+  mocks.fetchPolicyByParentAndType.mockResolvedValue(migratedPolicy);
   mocks.metadata = create(DatabaseMetadataSchema, {
     schemas: [{ name: "public" }, { name: "private" }],
   });
@@ -94,7 +184,7 @@ test("applies the semantic type to multiple selected columns in one save", async
     schema: "public",
     table: "customers",
     column: ["email", "phone"],
-    columnCatalog: { semanticType: "bb.default" },
+    columnCatalog: { semanticType: "bb.sensitive" },
     notification: "common.updated",
   });
 });
@@ -187,9 +277,9 @@ test("renders the semantic type title and explains a custom masking effect", asy
     "settings.sensitive-data.semantic-types.table.semantic-type"
   );
   expect(select.textContent).toContain(
-    "dynamic.settings.sensitive-data.semantic-types.template.bb-default.title"
+    "dynamic.settings.sensitive-data.semantic-types.template.bb-sensitive.title"
   );
-  expect(select.textContent).not.toContain("bb.default");
+  expect(select.textContent).not.toContain("bb.sensitive");
 
   fireEvent.click(select);
   const option = await screen.findByRole("option", { name: /Email/ });
@@ -217,20 +307,25 @@ test("explains the masking effect for built-in semantic types", async () => {
   );
   fireEvent.click(select);
 
-  const defaultOption = await screen.findByRole("option", {
-    name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-default\.title/,
+  const emailOption = await screen.findByRole("option", {
+    name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-email\.title/,
   });
-  expect(defaultOption.textContent).toContain(
-    "dynamic.settings.sensitive-data.semantic-types.template.bb-default.algorithm.description"
+  expect(emailOption.textContent).toContain(
+    "dynamic.settings.sensitive-data.semantic-types.template.bb-email.description"
   );
-  const partialOption = await screen.findByRole("option", {
-    name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-default-partial\.title/,
+  const sensitiveOption = await screen.findByRole("option", {
+    name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-sensitive\.title/,
   });
-  const partialDescription = screen.getByText(
-    "dynamic.settings.sensitive-data.semantic-types.template.bb-default-partial.algorithm.description"
+  const sensitiveDescription = screen.getByText(
+    "dynamic.settings.sensitive-data.semantic-types.template.bb-sensitive.description"
   );
-  expect(partialDescription).toHaveClass("whitespace-normal");
-  expect(partialOption).toContainElement(partialDescription);
+  expect(sensitiveDescription).toHaveClass("whitespace-normal");
+  expect(sensitiveOption).toContainElement(sensitiveDescription);
+  expect(
+    screen.queryByRole("option", {
+      name: /bb-default\.title/,
+    })
+  ).not.toBeInTheDocument();
 });
 
 test("defaults when metadata arrives and preserves a manual selection until reopened", async () => {
@@ -256,4 +351,154 @@ test("defaults when metadata arrives and preserves a manual selection until reop
   view.rerender(<MarkSensitiveDataSheet {...props} open={false} />);
   view.rerender(<MarkSensitiveDataSheet {...props} />);
   expect(screen.getByLabelText("common.schema").textContent).toBe("public");
+});
+
+test("defaults to bb.default in upgraded workspaces without semantic_type rules and warns on algorithm-free types", async () => {
+  mocks.cachedPolicy = undefined;
+  mocks.fetchPolicyByParentAndType.mockResolvedValue(unmigratedPolicy);
+  mocks.metadata = create(DatabaseMetadataSchema, {
+    schemas: [
+      {
+        name: "public",
+        tables: [{ name: "customers", columns: [{ name: "email" }] }],
+      },
+    ],
+  });
+
+  render(<MarkSensitiveDataSheet {...props} />);
+
+  const semanticSelect = screen.getByLabelText(
+    "settings.sensitive-data.semantic-types.table.semantic-type"
+  );
+  await waitFor(() =>
+    expect(semanticSelect.textContent).toContain(
+      "dynamic.settings.sensitive-data.semantic-types.template.bb-default.title"
+    )
+  );
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+  // Switching to an algorithm-free semantic type shows the unmasked warning and Global Masking link.
+  fireEvent.click(semanticSelect);
+  const emailOption = await screen.findByRole("option", {
+    name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-email\.title/,
+  });
+  fireEvent.pointerDown(emailOption, { pointerType: "mouse" });
+  fireEvent.click(emailOption);
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(
+    "settings.sensitive-data.unmasked-semantic-type-warning"
+  );
+  const link = screen.getByRole("link", {
+    name: "settings.sensitive-data.open-global-masking-rules",
+  });
+  expect(link).toHaveAttribute("href", "/global-masking");
+
+  // Switching to bb.sensitive also keeps the warning visible, and bb.default stays selectable.
+  fireEvent.click(semanticSelect);
+  expect(
+    await screen.findByRole("option", {
+      name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-default\.title/,
+    })
+  ).toBeInTheDocument();
+  const sensitiveOption = screen.getByRole("option", {
+    name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-sensitive\.title/,
+  });
+  fireEvent.pointerDown(sensitiveOption, { pointerType: "mouse" });
+  fireEvent.click(sensitiveOption);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "settings.sensitive-data.unmasked-semantic-type-warning"
+  );
+
+  // Switching back to bb.default clears the warning and saves bb.default.
+  fireEvent.click(semanticSelect);
+  const defaultOption = await screen.findByRole("option", {
+    name: /dynamic\.settings\.sensitive-data\.semantic-types\.template\.bb-default\.title/,
+  });
+  fireEvent.pointerDown(defaultOption, { pointerType: "mouse" });
+  fireEvent.click(defaultOption);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+  await selectOption("common.table", "customers");
+  await selectOption("settings.sensitive-data.columns-to-mask", "email");
+  fireEvent.keyDown(
+    screen.getByLabelText("settings.sensitive-data.columns-to-mask"),
+    { key: "Escape" }
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "settings.sensitive-data.apply-masking",
+    })
+  );
+  expect(mocks.updateColumnCatalog).toHaveBeenCalledExactlyOnceWith({
+    database: props.database.name,
+    schema: "public",
+    table: "customers",
+    column: ["email"],
+    columnCatalog: { semanticType: "bb.default" },
+    notification: "common.updated",
+  });
+});
+
+test("treats a missing (null / 404) masking rule policy as unmigrated and hides warning for algorithm-backed custom types", async () => {
+  mocks.cachedPolicy = undefined;
+  mocks.fetchPolicyByParentAndType.mockResolvedValue(null);
+  const customWithAlgo = create(SemanticTypeSetting_SemanticTypeSchema, {
+    id: "custom.masked",
+    title: "Custom Masked",
+    algorithm: create(AlgorithmSchema, {
+      mask: { case: "fullMask", value: { substitution: "***" } },
+    }),
+  });
+
+  render(
+    <MarkSensitiveDataSheet
+      {...props}
+      semanticTypeList={[customWithAlgo]}
+    />
+  );
+
+  const semanticSelect = screen.getByLabelText(
+    "settings.sensitive-data.semantic-types.table.semantic-type"
+  );
+  await waitFor(() =>
+    expect(semanticSelect.textContent).toContain(
+      "dynamic.settings.sensitive-data.semantic-types.template.bb-default.title"
+    )
+  );
+
+  fireEvent.click(semanticSelect);
+  const customOption = await screen.findByRole("option", {
+    name: /Custom Masked/,
+  });
+  fireEvent.pointerDown(customOption, { pointerType: "mouse" });
+  fireEvent.click(customOption);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("defaults to bb.sensitive with no warning in migrated workspaces and handles missing permission gracefully", async () => {
+  render(<MarkSensitiveDataSheet {...props} />);
+  const semanticSelect = screen.getByLabelText(
+    "settings.sensitive-data.semantic-types.table.semantic-type"
+  );
+  expect(semanticSelect.textContent).toContain(
+    "dynamic.settings.sensitive-data.semantic-types.template.bb-sensitive.title"
+  );
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+  cleanup();
+  mocks.canReadMaskingPolicy = false;
+  mocks.cachedPolicy = undefined;
+  mocks.fetchPolicyByParentAndType.mockClear();
+
+  render(<MarkSensitiveDataSheet {...props} />);
+  expect(mocks.fetchPolicyByParentAndType).not.toHaveBeenCalled();
+  expect(
+    screen.getByLabelText(
+      "settings.sensitive-data.semantic-types.table.semantic-type"
+    ).textContent
+  ).toContain(
+    "dynamic.settings.sensitive-data.semantic-types.template.bb-sensitive.title"
+  );
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

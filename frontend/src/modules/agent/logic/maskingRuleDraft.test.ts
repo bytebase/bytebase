@@ -500,13 +500,89 @@ describe("masking rule drafts", () => {
     }
   );
 
-  it("rejects a schema-specific predicate that the global rule selector cannot preserve", async () => {
-    const condition = 'resource.schema_name == "public"';
-    expressions.set(condition, equals("resource.schema_name", "public"));
+  it("preserves schema_name and semantic_type predicates", async () => {
+    const condition =
+      'resource.schema_name == "public" && resource.semantic_type == "bb.email"';
+    expressions.set(
+      condition,
+      call("_&&_", [
+        equals("resource.schema_name", "public"),
+        equals("resource.semantic_type", "bb.email"),
+      ])
+    );
 
+    const { draft } = await prepareMaskingRuleDraft(
+      {
+        title: "Mask public emails",
+        condition,
+        algorithm: {
+          kind: "sha256-mask",
+        },
+        scope: { kind: "workspace" },
+      },
+      context
+    );
+
+    expect(draft.algorithm?.mask.case).toBe("sha256Mask");
+    expect(draft.semanticType).toBeUndefined();
+    expect(await parseMaskingRuleDraftCondition(draft.condition)).toEqual({
+      type: "ConditionGroup",
+      operator: "_&&_",
+      args: [
+        {
+          type: "Condition",
+          operator: "_==_",
+          args: ["resource.schema_name", "public"],
+        },
+        {
+          type: "Condition",
+          operator: "_==_",
+          args: ["resource.semantic_type", "bb.email"],
+        },
+      ],
+    });
+  });
+
+  it("rejects md5-mask for new rule drafts and guards classification_level <= K with > 0", async () => {
     await expect(
-      prepareMaskingRuleDraft({ ...input, condition }, context)
-    ).rejects.toThrow(/selector/i);
+      prepareMaskingRuleDraft(
+        {
+          title: "Legacy md5",
+          condition: expression,
+          algorithm: { kind: "md5-mask" },
+          scope: { kind: "workspace" },
+        },
+        context
+      )
+    ).rejects.toThrow(/algorithm|md5/i);
+
+    const upperBound = "resource.classification_level <= 2";
+    expressions.set(
+      upperBound,
+      call("_<=_", [ident("resource.classification_level"), integer(2n)])
+    );
+    const { draft } = await prepareMaskingRuleDraft(
+      {
+        title: "Mask up to level 2",
+        condition: upperBound,
+        algorithm: { kind: "full-mask", substitution: "******" },
+        scope: { kind: "workspace" },
+      },
+      context
+    );
+
+    const deparsedAst = expressions.get(draft.condition);
+    expect(deparsedAst?.exprKind.case).toBe("callExpr");
+    if (deparsedAst?.exprKind.case === "callExpr") {
+      expect(deparsedAst.exprKind.value.function).toBe("_&&_");
+      const [first, second] = deparsedAst.exprKind.value.args;
+      expect(
+        first.exprKind.case === "callExpr" && first.exprKind.value.function
+      ).toBe("_>_");
+      expect(
+        second.exprKind.case === "callExpr" && second.exprKind.value.function
+      ).toBe("_<=_");
+    }
   });
 
   it("prepares a built-in rule before the semantic types setting exists", async () => {

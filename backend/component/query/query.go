@@ -13,7 +13,6 @@ import (
 
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
-	"github.com/bytebase/omni/document"
 	omnidriver "github.com/bytebase/omni/driver"
 	"github.com/pkg/errors"
 
@@ -67,8 +66,9 @@ func (e Env) Run(
 	// A script-scoped engine's statements share state, as a SQL Server variable lives as long
 	// as its batch ("DECLARE @meta int = 1; SELECT @meta"), so the script is split for its
 	// spans and executed whole.
+	var qm *queryMasker
 	if err != nil || parser.Execution(instance.Metadata.GetEngine()).ScriptScoped {
-		results, spans, duration, err := e.RunStatements(ctx, user, instance, database, driver, statements, statement, queryContext, optionalAccessCheck, len(statements) > 1)
+		results, spans, duration, err := e.executeStatements(ctx, user, instance, database, driver, statements, statement, queryContext, optionalAccessCheck, len(statements) > 1, &qm)
 		if len(results) == 0 {
 			results = resultForTimeout(statement, err)
 		}
@@ -85,7 +85,7 @@ func (e Env) Run(
 	var totalDuration time.Duration
 
 	for _, stmt := range statements {
-		results, spans, duration, err := e.RunStatements(ctx, user, instance, database, driver, []omnianalysis.QuerySpanStatement{stmt}, stmt.Text, queryContext, optionalAccessCheck, multiStatement)
+		results, spans, duration, err := e.executeStatements(ctx, user, instance, database, driver, []omnianalysis.QuerySpanStatement{stmt}, stmt.Text, queryContext, optionalAccessCheck, multiStatement, &qm)
 		totalDuration += duration
 
 		if err != nil {
@@ -127,6 +127,11 @@ func (e Env) RunStatements(
 	optionalAccessCheck AccessCheck,
 	multiStatement bool,
 ) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {
+	var qm *queryMasker
+	return e.executeStatements(ctx, user, instance, database, driver, statements, originalStatement, queryContext, optionalAccessCheck, multiStatement, &qm)
+}
+
+func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, statements []omnianalysis.QuerySpanStatement, originalStatement string, queryContext db.QueryContext, optionalAccessCheck AccessCheck, multiStatement bool, qm **queryMasker) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {
 	// An explain request carries the bare statements the driver will wrap, so
 	// their spans name the databases the plan describes.
 	spans, err := BuildSpans(ctx, e.Store, instance, database, statements, queryContext.Schema)
@@ -141,13 +146,17 @@ func (e Env) RunStatements(
 		}
 		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 	}
-	// check masks the results of a document database's statements.
-	var check document.Masking
+	var docPlan *documentMaskingPlan
 	maskingEnabled := !queryContext.Explain && !queryContext.SkipMasking &&
 		e.License.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance) == nil
 	queryContext.MaskingEnabled = maskingEnabled
 
 	if maskingEnabled {
+		if *qm == nil {
+			if *qm, err = newQueryMasker(ctx, e.Store); err != nil {
+				return nil, nil, time.Duration(0), connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+			}
+		}
 		// Columns a stale snapshot lacks can hide a condition from the predicate
 		// check, so sync before execution. MaskResults refuses the result if the
 		// columns stay unresolved. Permanently empty tables re-sync on every query
@@ -156,23 +165,23 @@ func (e Env) RunStatements(
 			if err := syncDatabaseMetadata(ctx, e.Store, e.Syncer, instance, unresolved); err != nil {
 				return nil, nil, time.Duration(0), err
 			}
+			(*qm).invalidateSchemas(unresolved)
 			if spans, err = BuildSpans(ctx, e.Store, instance, database, statements, queryContext.Schema); err != nil {
 				return nil, nil, time.Duration(0), err
 			}
 		}
-		refusal, err := sensitivePredicateRefusal(ctx, e.Store, spans, instance, user)
+		refusal, err := (*qm).checkPredicates(ctx, spans, instance, user)
 		if err != nil {
 			return nil, nil, time.Duration(0), err
 		}
 		if refusal != "" {
 			return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
 		}
-		if check, err = preExecuteMaskingCheck(ctx, e.Store, instance.Metadata.GetEngine(), database, driver, spans, queryContext.Container); err != nil {
-			var refusal *document.Refusal
-			if errors.As(err, &refusal) {
-				return refusedQueryResults(refusal.Message, originalStatement), nil, time.Duration(0), nil
-			}
+		if docPlan, refusal, err = prepareDocumentMasking(ctx, *qm, instance.Metadata.GetEngine(), database, user, driver, spans, queryContext.Container); err != nil {
 			return nil, nil, time.Duration(0), err
+		}
+		if refusal != "" {
+			return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
 		}
 	}
 	if err := refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, queryContext, spans); err != nil {
@@ -217,7 +226,8 @@ func (e Env) RunStatements(
 	// A table the first span did not find may surface a condition the
 	// pre-execution check could not see.
 	if len(synced) > 0 && maskingEnabled {
-		refusal, err := sensitivePredicateRefusal(ctx, e.Store, spans, instance, user)
+		(*qm).invalidateSchemas(synced)
+		refusal, err := (*qm).checkPredicates(ctx, spans, instance, user)
 		if err != nil {
 			return nil, nil, duration, err
 		}
@@ -225,33 +235,15 @@ func (e Env) RunStatements(
 			return refusedQueryResults(refusal, originalStatement), nil, duration, nil
 		}
 	}
-	// The second query span should not tolerate any error, but we should retail the original error from database if possible.
-	for i, result := range results {
-		if i < len(spans) && result.Error == "" {
-			if spans[i].FunctionNotSupportedError != nil {
-				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.Errorf("failed to mask data: %v", spans[i].FunctionNotSupportedError))
-			}
-			if err := spans[i].LookupFailure(); err != nil {
-				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.Errorf("failed to mask data: %v", err))
-			}
-		}
-	}
 
 	if maskingEnabled {
 		slog.Debug("mask query results", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
-		if check != nil {
-			semanticTypeToMaskerMap, err := buildSemanticTypeToMaskerMap(ctx, e.Store)
-			if err != nil {
-				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
-			}
-			if err := maskDocumentResults(check, results, semanticTypeToMaskerMap); err != nil {
+		if docPlan != nil {
+			if err := docPlan.maskResults(results); err != nil {
 				return nil, nil, duration, err
 			}
-		} else {
-			masker := newResultMasker(e.Store)
-			if err := masker.MaskResults(ctx, spans, results, instance, user); err != nil {
-				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
-			}
+		} else if err := (*qm).MaskResults(ctx, spans, results, instance, user); err != nil {
+			return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
 		}
 	}
 	return results, spans, duration, nil

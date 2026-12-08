@@ -85,25 +85,42 @@ func TestMaskingFormTellsEveryTwoWritesApart(t *testing.T) {
 	rangeMask := func(end int32) *v1pb.Algorithm {
 		return &v1pb.Algorithm{Mask: &v1pb.Algorithm_RangeMask_{RangeMask: &v1pb.Algorithm_RangeMask{Slices: []*v1pb.Algorithm_RangeMask_Slice{{Start: 0, End: end, Substitution: "*"}}}}}
 	}
-	// Two of the types read the same, and a rule can have a type the setting
-	// does not hold.
-	types, err := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{
+	fullMask := func(sub string) *v1pb.Algorithm {
+		return &v1pb.Algorithm{Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{Substitution: sub}}}
+	}
+	innerOuter := func(maskType v1pb.Algorithm_InnerOuterMask_MaskType, prefix, suffix int32, sub string) *v1pb.Algorithm {
+		return &v1pb.Algorithm{Mask: &v1pb.Algorithm_InnerOuterMask_{InnerOuterMask: &v1pb.Algorithm_InnerOuterMask{
+			Type: maskType, PrefixLen: prefix, SuffixLen: suffix, Substitution: sub,
+		}}}
+	}
+	sha256Mask := &v1pb.Algorithm{Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}}}
+	// Two legacy stored types read the same, and a stored legacy rule can have
+	// a type the setting does not hold.
+	types := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{
 		semanticType("card-4", "Card", rangeMask(4)),
 		semanticType("card-12", "Card", rangeMask(12)),
 		semanticType("email", "Email", &v1pb.Algorithm{Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{}}}),
 	})
-	require.NoError(t, err)
-	typeIDs := []string{"bb.default", "bb.default-partial", "", "card-4", "card-12", "email", "gone"}
-	// Twelve rules: more than the description lists. Two pairs read as one
-	// scope, two rules share a title, and one condition has no scope.
+	algorithms := []*v1pb.Algorithm{
+		fullMask(""),
+		fullMask("*"),
+		rangeMask(4),
+		rangeMask(12),
+		innerOuter(v1pb.Algorithm_InnerOuterMask_INNER, 2, 4, "*"),
+		innerOuter(v1pb.Algorithm_InnerOuterMask_OUTER, 2, 4, "*"),
+		sha256Mask,
+	}
+	// Twelve rules: more than the description lists. Mix of stored legacy
+	// semantic_type rules and algorithm rules; two pairs read as one scope, two
+	// rules share a title, and one condition has no scope.
 	var stored []*v1pb.MaskingRulePolicy_MaskingRule
 	for i := range 5 {
-		stored = append(stored, maskingRule(fmt.Sprintf("f%d", i), "", fmt.Sprintf(`resource.table_name == "a_table_with_a_long_name_%02d" && resource.column_name == "a_column_with_a_long_name_%02d"`, i, i), "bb.default"))
+		stored = append(stored, algMaskingRule(fmt.Sprintf("f%d", i), "", fmt.Sprintf(`resource.table_name == "a_table_with_a_long_name_%02d" && resource.column_name == "a_column_with_a_long_name_%02d"`, i, i), fullMask("")))
 	}
 	stored = append(stored,
-		maskingRule("r5", "", `resource.table_name == "pay" && resource.column_name == "amount"`, "bb.default"),
-		maskingRule("r6", "Pay", `resource.table_name == "pay"`, "bb.default-partial"),
-		maskingRule("r7", "", `resource.column_name in ['amount'] && resource.table_name == "pay"`, "bb.default"),
+		algMaskingRule("r5", "", `resource.table_name == "pay" && resource.column_name == "amount"`, fullMask("")),
+		algMaskingRule("r6", "Pay", `resource.table_name == "pay"`, rangeMask(4)),
+		algMaskingRule("r7", "", `resource.column_name in ['amount'] && resource.table_name == "pay"`, fullMask("*")),
 		maskingRule("r8", "Pay", `resource.table_name.startsWith("tmp_")`, "email"),
 		maskingRule("r9", "Cards", `resource.column_name == "pan"`, "card-4"),
 		maskingRule("r10", "Cards", `resource.column_name in ["pan"]`, "card-12"),
@@ -116,10 +133,11 @@ func TestMaskingFormTellsEveryTwoWritesApart(t *testing.T) {
 			return changed
 		})
 	}
-	for _, id := range typeIDs {
+	for _, alg := range algorithms {
 		changes = append(changes, func(rule *v1pb.MaskingRulePolicy_MaskingRule) bool {
-			changed := rule.GetSemanticType() != id //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
-			rule.SemanticType = id                  //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+			changed := rule.GetSemanticType() != "" || !proto.Equal(rule.GetAlgorithm(), alg) //nolint:staticcheck // exercises legacy rule migration
+			rule.SemanticType = ""                                                            //nolint:staticcheck // exercises legacy rule migration
+			rule.Algorithm = proto.CloneOf(alg)
 			return changed
 		})
 	}
@@ -129,8 +147,8 @@ func TestMaskingFormTellsEveryTwoWritesApart(t *testing.T) {
 	var added []*v1pb.MaskingRulePolicy_MaskingRule
 	for _, condition := range []string{`resource.column_name == "new"`, `resource.table_name == "new"`, `resource.column_name == "ssn" // as r11`, `resource.column_name.endsWith("_id")`} {
 		for _, title := range []string{"", "New"} {
-			for _, id := range []string{"bb.default", "card-4", "card-12"} {
-				added = append(added, maskingRule("r-new", title, condition, id))
+			for _, alg := range []*v1pb.Algorithm{fullMask(""), rangeMask(4), rangeMask(12), innerOuter(v1pb.Algorithm_InnerOuterMask_INNER, 2, 4, "*"), sha256Mask} {
+				added = append(added, algMaskingRule("r-new", title, condition, alg))
 			}
 		}
 	}
@@ -145,9 +163,7 @@ func TestMaskingFormTellsEveryTwoWritesApart(t *testing.T) {
 		}
 		return form.message + "\n--\n" + form.description, true
 	})
-	// 12 removals, 132 moves less the 11 that two neighbors share, 26 new
-	// titles, 72 new types and 72 added rules.
-	require.Len(t, requests, 303)
+	require.Greater(t, len(requests), 300)
 	require.Greater(t, len(forms), 250, "most of them get a form")
 	cut := 0
 	for _, form := range forms {

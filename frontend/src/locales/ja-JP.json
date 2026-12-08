@@ -2857,6 +2857,13 @@
     }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "完全マスク",
+      "hash-md5": "ハッシュ (MD5)",
+      "hash-sha256": "ハッシュ (SHA-256)",
+      "inner-outer-mask": "内側/外側マスク",
+      "partial-mask": "部分マスク"
+    },
     "reason": {
       "algorithm": "マスキング方法",
       "classification": "分類レベル",
@@ -4439,6 +4446,7 @@
     "sensitive-data": {
       "algorithms": {
         "error": {
+          "outer-margin-required": "プレフィックス長またはサフィックス長は 0 より大きくする必要があります",
           "salt-required": "塩分値を入力してください",
           "slice-invalid-number": "マスク範囲の開始値と終了値は数値である必要があります",
           "slice-overlap": "マスキング範囲は重複できません",
@@ -4461,6 +4469,7 @@
           "suffix-length": "サフィックスの長さ",
           "type": "マスクタイプ"
         },
+        "legacy": "レガシー",
         "md5-mask": {
           "salt": "ソルト値",
           "salt-label": "ソルト値は、元の値からハッシュ値を生成するために使用されます。",
@@ -4473,11 +4482,15 @@
           "slice-start": "出発点",
           "substitution": "マスク文字列"
         },
+        "sha256-mask": {
+          "description": "クエリごとにランダム生成されるソルトを使い、値を小文字の 16 進 SHA-256 ダイジェストに置き換えます。",
+          "self": "ハッシュ (SHA-256)"
+        },
         "table": {
           "masking-type": "アルゴリズムの種類"
         }
       },
-      "apply-masking": "マスキングを適用",
+      "apply-masking": "機密としてマーク",
       "classification": {
         "empty-classification": "「classification」フィールドが空です",
         "guide-classification": "「classification」は各カテゴリを ID でマッピングします。リーフカテゴリはレベル番号を参照する必要があり、親カテゴリはレベルを省略します。",
@@ -4488,43 +4501,64 @@
         "missing-classification": "「classification」フィールドがありません",
         "missing-levels": "「levels」フィールドがありません"
       },
-      "columns-to-mask": "マスキングするカラム",
+      "columns-to-mask": "マークするカラム",
       "global-rules": {
+        "algorithm": "マスキングアルゴリズム",
+        "change-algorithm": "アルゴリズムを変更",
         "condition": "ルール条件",
         "condition-order": "条件付きシーケンス",
+        "configure-algorithm": "アルゴリズムを設定",
         "create-rule": "ルールを作成",
+        "default-rules-banner": {
+          "action": "デフォルトルールを追加",
+          "description": "resource.semantic_type に一致するグローバルマスキングルールがまだありません。メール、電話番号、クレジットカード、およびその他のタグ付き列をマスクする 4 つのデフォルトルールを追加します。",
+          "title": "デフォルトのセマンティックタイプマスキングルールが未設定です"
+        },
         "delete-rule": "ルールを削除",
         "delete-rule-tip": "このルールを削除しますか?",
-        "description": "グローバル ルールを使用してバッチでマスキングを適用します。たとえば、「email」という名前のすべての列は特定のセマンティック タイプでマスキングされ、マスキング アルゴリズムが適用されます。",
+        "description": "カラム名、セマンティックタイプ、分類レベルなどの条件に一致するカラムへ、マスキングアルゴリズムを直接適用するワークスペース全体のルールを定義します。",
         "edit-rule": "{{name}}を編集",
         "edit-rule-tooltip": "ルールを編集",
         "error": {
           "invalid-condition": "条件が無効です",
-          "missing-semantic-type": "セマンティックタイプは必須です",
+          "missing-algorithm": "マスキングアルゴリズムを設定してください。",
           "save-failed": "変更を保存できませんでした。下書きは保持されています。再試行してください。"
         },
+        "legacy-default-partial": "デフォルト部分マスク",
+        "legacy-migration-notice": "このルールを保存すると、設定したマスキングアルゴリズムへ移行され、非推奨のセマンティックタイプ参照がクリアされます。",
+        "legacy-preserve-notice": "このルールは旧形式のセマンティックタイプ参照を使用しています。名前や条件の変更を保存しても、アルゴリズムに置き換えるまで現在のマスキング動作が維持されます。",
+        "legacy-rule-badge": "レガシーセマンティックタイプルール",
         "move-down": "ルールを下へ移動",
         "move-up": "ルールを上へ移動",
         "name": "ルール名",
+        "no-algorithm": "マスキングアルゴリズムが選択されていません",
         "re-order": "並び替え",
+        "replace-algorithm": "アルゴリズムに置き換える",
         "rule-count": "ルール（{{count}}）",
         "save-order": "順序を保存",
-        "save-rule": "ルールを保存",
-        "semantic-type": "セマンティックタイプ"
+        "save-rule": "ルールを保存"
       },
       "grant-access": "アクセスを許可する",
       "mark-sensitive-data": "機密データをマークする",
-      "mark-sensitive-data-description": "クエリ結果で値を非表示にするカラムを選択します。",
+      "mark-sensitive-data-description": "セマンティックタイプでタグ付けするカラムを選択し、マスキングルールやガバナンスポリシーで一致させられるようにします。",
       "never-expires": "有効期限なし",
+      "open-global-masking-rules": "グローバルマスキングを開く",
       "remove-sensitive-column-tips": "このデータ列を表示しますか？",
-      "semantic-type-description": "セマンティックタイプは同じ種類のデータを表すカラムをグループ化し、Bytebase が一貫したマスキングを適用できるようにします。",
+      "semantic-type-description": "セマンティックタイプは同じ種類のデータを表すカラムを分類し、グローバルマスキングルールで一貫して一致させられるようにします。",
       "semantic-types": {
+        "built-in": "組み込み",
+        "edit-fallback-algorithm": "フォールバックアルゴリズムを編集",
         "error": {
+          "icon-too-large": "アイコンファイルは 2 MiB 以下にしてください。",
           "no-changes-to-save": "保存する変更はありません",
+          "save-failed": "変更を保存できませんでした。下書きは保持されています。再試行してください。",
           "title-required": "タイトルは必須です"
         },
-        "label": "同じセマンティック タイプの列は、同じマスキング アルゴリズムを使用します。",
+        "label": "セマンティックタイプは、データ分類やグローバルマスキングルールでの条件一致のために、カラムにデータ種別（メールや電話番号など）のタグを付けます。",
+        "legacy-fallback-algorithm": "レガシーフォールバックアルゴリズム",
+        "managed-by-rules": "グローバルマスキングルールで管理",
         "masking-effect": "マスキング効果: {{effect}}",
+        "remove-fallback-algorithm": "フォールバックアルゴリズムを削除",
         "select": "セマンティックタイプの選択",
         "self": "セマンティックタイプ",
         "table": {
@@ -4535,7 +4569,8 @@
           "semantic-type": "セマンティックタイプ",
           "title": "タイトル"
         }
-      }
+      },
+      "unmasked-semantic-type-warning": "このセマンティックタイプには組み込みのマスキングアルゴリズムがなく、現在セマンティックタイプに一致するグローバルマスキングルールもありません。グローバルマスキングルールが設定されるまで、マークされた列はマスクされません。"
     },
     "sharepoint": {
       "caption": "Microsoft Entra アプリケーション",

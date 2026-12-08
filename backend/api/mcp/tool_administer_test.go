@@ -2485,8 +2485,7 @@ func TestRuleFormsKeepWithinTheClientsCut(t *testing.T) {
 		}
 		return markedText(random, most)
 	}
-	types, err := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{semanticType("marked", markedText(random, 400), nil)})
-	require.NoError(t, err)
+	types := semanticTypesFromSetting([]*v1pb.SemanticTypeSetting_SemanticType{semanticType("marked", markedText(random, 400), nil)})
 	for range 600 {
 		fallback := fallbackRule()
 		fallback.Template.Title = text(3000)
@@ -2509,7 +2508,7 @@ func TestRuleFormsKeepWithinTheClientsCut(t *testing.T) {
 				added := changeRule(text(most), fmt.Sprintf(`resource.project_id == "new%d%s"`, random.IntN(1<<30), text(most/10)), "roles/projectOwner")
 				added.Template.Description = text(most)
 				requested = append(requested, added)
-				requestedMasks = append(requestedMasks, maskingRule(fmt.Sprintf("n%d", random.IntN(1<<30)), text(most), fmt.Sprintf(`resource.column_name == "new%d%s"`, random.IntN(1<<30), text(most/10)), "marked"))
+				requestedMasks = append(requestedMasks, algMaskingRule(fmt.Sprintf("n%d", random.IntN(1<<30)), text(most), fmt.Sprintf(`resource.column_name == "new%d%s"`, random.IntN(1<<30), text(most/10)), fullMaskAlg("")))
 			default:
 				renamed := proto.CloneOf(requested[at])
 				renamed.Template.Title, renamed.Template.Description = text(3000), text(300)

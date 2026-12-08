@@ -18,11 +18,13 @@ vi.mock("@/stores/app", () => ({
 }));
 
 function SemanticTypeList() {
-  const { configuredSemanticTypes, semanticTypes } = useSemanticTypes();
+  const { configuredSemanticTypes, semanticTypes, selectableSemanticTypes } =
+    useSemanticTypes();
   return (
     <div
       data-configured={configuredSemanticTypes.map(({ id }) => id).join(",")}
       data-expanded={semanticTypes.map(({ id }) => id).join(",")}
+      data-selectable={selectableSemanticTypes.map(({ id }) => id).join(",")}
       data-first-title={semanticTypes[0]?.title}
     />
   );
@@ -40,6 +42,21 @@ afterEach(async () => {
   act(() => root.unmount());
   await i18n.changeLanguage("en-US");
 });
+
+const ACTIVE_BUILTINS = [
+  "bb.email",
+  "bb.phone",
+  "bb.ssn",
+  "bb.credit_card",
+  "bb.ip_address",
+  "bb.full_name",
+  "bb.address",
+  "bb.birth_date",
+  "bb.secret",
+  "bb.sensitive",
+];
+
+const ALL_BUILTINS = [...ACTIVE_BUILTINS, "bb.default", "bb.default-partial"];
 
 describe("useSemanticTypes", () => {
   test("puts built-ins before configured types without duplicates", () => {
@@ -64,7 +81,10 @@ describe("useSemanticTypes", () => {
       "email,bb.default"
     );
     expect(result?.getAttribute("data-expanded")).toBe(
-      "bb.default,bb.default-partial,email"
+      [...ALL_BUILTINS, "email"].join(",")
+    );
+    expect(result?.getAttribute("data-selectable")).toBe(
+      [...ACTIVE_BUILTINS, "email"].join(",")
     );
   });
 
@@ -72,7 +92,7 @@ describe("useSemanticTypes", () => {
     mocks.setting = undefined;
     act(() => root.render(<SemanticTypeList />));
     expect(container.firstElementChild?.getAttribute("data-expanded")).toBe(
-      "bb.default,bb.default-partial"
+      ALL_BUILTINS.join(",")
     );
 
     mocks.setting = {
@@ -86,7 +106,7 @@ describe("useSemanticTypes", () => {
     act(() => root.render(<SemanticTypeList />));
 
     expect(container.firstElementChild?.getAttribute("data-expanded")).toBe(
-      "bb.default,bb.default-partial,phone"
+      [...ALL_BUILTINS, "phone"].join(",")
     );
   });
 
@@ -97,13 +117,13 @@ describe("useSemanticTypes", () => {
     });
     expect(
       container.firstElementChild?.getAttribute("data-first-title")
-    ).toBe("Default");
+    ).toBe("Email");
 
     await act(async () => {
       await i18n.changeLanguage("zh-CN");
     });
     expect(
       container.firstElementChild?.getAttribute("data-first-title")
-    ).toBe("全遮掩");
+    ).toBe("电子邮箱");
   });
 });

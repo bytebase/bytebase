@@ -2,128 +2,100 @@ package query
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/type/expr"
 
+	"github.com/bytebase/bytebase/backend/common/engines"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
+	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func instanceOn(engine storepb.Engine) *store.InstanceMessage {
-	return &store.InstanceMessage{
-		ResourceID: "inst",
-		Metadata:   &storepb.Instance{Engine: engine},
-	}
+	return &store.InstanceMessage{ResourceID: "inst-1", Metadata: &storepb.Instance{Engine: engine}}
 }
 
 func unresolvedSpan() *omnianalysis.ResolvedSpan {
 	return &omnianalysis.ResolvedSpan{
-		Type: omnianalysis.Select,
-		UnresolvedColumnsError: &omnianalysis.UnresolvedColumnsError{
-			Relations: []omnianalysis.ColumnResource{
-				{Database: "db", Schema: "public", Table: "t"},
-			},
-		},
+		Type:                   omnianalysis.Select,
+		UnresolvedColumnsError: &omnianalysis.UnresolvedColumnsError{Relations: []omnianalysis.ColumnResource{{Database: "db", Schema: "public", Table: "t"}}},
+	}
+}
+
+func newTestQueryMasker(engine storepb.Engine, env string, policy *storepb.MaskingRulePolicy, classSetting *storepb.DataClassificationSetting, cols []*storepb.ColumnCatalog) *queryMasker {
+	dbMsg := &store.DatabaseMessage{EffectiveEnvironmentID: &env, ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "app"}
+	schema := engines.ExportDefaultSchema(engine)
+	metaCols := make([]*metadatapb.ColumnMetadata, len(cols))
+	for i, c := range cols {
+		metaCols[i] = &metadatapb.ColumnMetadata{Name: c.Name}
+	}
+	dbMeta := model.NewDatabaseMetadata(
+		&metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{Name: schema, Tables: []*metadatapb.TableMetadata{{Name: "users", Columns: metaCols}}}}},
+		nil,
+		&storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{Name: schema, Tables: []*storepb.TableCatalog{{Name: "users", Columns: cols}}}}},
+		engine, true,
+	)
+	classCfgID := ""
+	if len(classSetting.GetConfigs()) > 0 {
+		classCfgID = classSetting.Configs[0].Id
+	}
+	return &queryMasker{
+		eval:     newMaskingEvaluator(policy, classSetting, &storepb.SemanticTypeSetting{Types: masker.WithBuiltinSemanticTypes(nil)}),
+		dbs:      map[string]*dbMaskScope{"app": {db: dbMsg, schema: dbMeta}},
+		projects: map[string]*projectMaskScope{"proj-1": {classificationID: classCfgID}},
 	}
 }
 
 func TestMaskingBlockedByUnresolvedColumns(t *testing.T) {
-	testCases := []struct {
-		name     string
+	t.Parallel()
+	for _, tc := range []struct {
 		span     *omnianalysis.ResolvedSpan
 		instance *store.InstanceMessage
 		want     bool
 	}{
-		{
-			name:     "unresolved columns on a masking engine blocks",
-			span:     unresolvedSpan(),
-			instance: instanceOn(storepb.Engine_POSTGRES),
-			want:     true,
-		},
-		{
-			// CockroachDB shares the PostgreSQL extractor but does not support masking.
-			name:     "engine that never masks does not block",
-			span:     unresolvedSpan(),
-			instance: instanceOn(storepb.Engine_COCKROACHDB),
-			want:     false,
-		},
-		{
-			name:     "resolved span does not block",
-			span:     &omnianalysis.ResolvedSpan{Type: omnianalysis.Select},
-			instance: instanceOn(storepb.Engine_POSTGRES),
-			want:     false,
-		},
-		{
-			name:     "nil span does not block",
-			span:     nil,
-			instance: instanceOn(storepb.Engine_POSTGRES),
-			want:     false,
-		},
-		{
-			name:     "nil instance does not block",
-			span:     unresolvedSpan(),
-			instance: nil,
-			want:     false,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, maskingBlockedByUnresolvedColumns(tc.span, tc.instance))
-		})
-	}
-}
-
-// These engines must enforce the signal once their extractors produce it.
-func TestMaskingEnginesAgreeWithSignalProducers(t *testing.T) {
-	for _, engine := range []storepb.Engine{
-		storepb.Engine_MYSQL,
-		storepb.Engine_ORACLE,
-		storepb.Engine_MSSQL,
-		storepb.Engine_REDSHIFT,
+		{unresolvedSpan(), instanceOn(storepb.Engine_POSTGRES), true},
+		{unresolvedSpan(), instanceOn(storepb.Engine_COCKROACHDB), false},
+		{&omnianalysis.ResolvedSpan{Type: omnianalysis.Select}, instanceOn(storepb.Engine_POSTGRES), false},
+		{nil, instanceOn(storepb.Engine_POSTGRES), false},
+		{unresolvedSpan(), nil, false},
 	} {
-		require.True(t, maskingBlockedByUnresolvedColumns(unresolvedSpan(), instanceOn(engine)),
-			"%s masks, so it must act on the signal once its extractor sets one", engine)
+		require.Equal(t, tc.want, maskingBlockedByUnresolvedColumns(tc.span, tc.instance))
+	}
+	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_ORACLE, storepb.Engine_MSSQL, storepb.Engine_REDSHIFT} {
+		require.True(t, maskingBlockedByUnresolvedColumns(unresolvedSpan(), instanceOn(engine)), engine)
 	}
 }
 
 func TestColumnsMisalignedWithSpan(t *testing.T) {
+	t.Parallel()
 	spanOf := func(n int) *omnianalysis.ResolvedSpan {
 		return &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, Results: make([]omnianalysis.QuerySpanResult, n)}
 	}
-	resultOf := func(columns, rows int) *v1pb.QueryResult {
-		r := &v1pb.QueryResult{ColumnNames: make([]string, columns)}
+	resOf := func(cols, rows int) *v1pb.QueryResult {
+		r := &v1pb.QueryResult{ColumnNames: make([]string, cols)}
 		for range rows {
-			r.Rows = append(r.Rows, &v1pb.QueryRow{Values: make([]*v1pb.RowValue, columns)})
+			r.Rows = append(r.Rows, &v1pb.QueryRow{Values: make([]*v1pb.RowValue, cols)})
 		}
 		return r
 	}
-	testCases := []struct {
-		name   string
-		span   *omnianalysis.ResolvedSpan
-		result *v1pb.QueryResult
-		want   bool
-	}{
-		{name: "same column count", span: spanOf(3), result: resultOf(3, 2), want: false},
-		{name: "more columns than the span resolved", span: spanOf(4), result: resultOf(5, 2), want: true},
-		{name: "fewer columns than the span resolved", span: spanOf(3), result: resultOf(2, 2), want: true},
-		{name: "no rows", span: spanOf(3), result: resultOf(0, 0), want: false},
-		{name: "DML affected rows", span: &omnianalysis.ResolvedSpan{Type: omnianalysis.DML}, result: resultOf(1, 1), want: false},
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, columnsMisalignedWithSpan(tc.span, tc.result))
-		})
-	}
+	require.False(t, columnsMisalignedWithSpan(spanOf(3), resOf(3, 2)))
+	require.True(t, columnsMisalignedWithSpan(spanOf(4), resOf(5, 2)))
+	require.True(t, columnsMisalignedWithSpan(spanOf(3), resOf(2, 2)))
+	require.False(t, columnsMisalignedWithSpan(spanOf(3), resOf(0, 0)))
+	require.False(t, columnsMisalignedWithSpan(&omnianalysis.ResolvedSpan{Type: omnianalysis.DML}, resOf(1, 1)))
 }
 
 func TestReturnsPlan(t *testing.T) {
-	testCases := []struct {
+	t.Parallel()
+	for _, tc := range []struct {
 		engine    storepb.Engine
 		statement string
 		want      bool
@@ -131,34 +103,154 @@ func TestReturnsPlan(t *testing.T) {
 		{storepb.Engine_MYSQL, "SELECT ssn FROM t", false},
 		{storepb.Engine_MYSQL, "EXPLAIN SELECT ssn FROM t", true},
 		{storepb.Engine_MYSQL, "# plan it\nEXPLAIN SELECT ssn FROM t", true},
-		// MySQL runs the body of an executable comment, and its string holds the
-		// comment's first "*/".
 		{storepb.Engine_MYSQL, "/*! SELECT ssn, '*/ EXPLAIN' FROM t */", false},
 		{storepb.Engine_POSTGRES, "EXPLAIN ANALYZE SELECT ssn FROM t", true},
 		{storepb.Engine_POSTGRES, "/* /* */ EXPLAIN */ SELECT ssn FROM t", false},
 		{storepb.Engine_TRINO, "EXPLAIN ANALYZE SELECT ssn FROM t", true},
-	}
-	for _, tc := range testCases {
+	} {
 		t.Run(tc.engine.String()+" "+tc.statement, func(t *testing.T) {
-			gCtx := omnianalysis.QuerySpanRequest{Catalog: omnianalysis.Catalog{
-				GetDatabase: func(_ context.Context, database string) (*omnianalysis.Database, error) {
-					table := &metadatapb.TableMetadata{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "ssn", Type: "text"}}}
-					schema := &metadatapb.SchemaMetadata{Name: "public", Tables: []*metadatapb.TableMetadata{table}}
-					if tc.engine == storepb.Engine_MYSQL {
-						schema.Name = ""
-					}
-					meta := &metadatapb.DatabaseSchemaMetadata{Name: database, Schemas: []*metadatapb.SchemaMetadata{schema}}
-					return &omnianalysis.Database{Name: database, Metadata: meta, ObjectCaseSensitive: true}, nil
+			t.Parallel()
+			schemaName := "public"
+			if tc.engine == storepb.Engine_MYSQL {
+				schemaName = ""
+			}
+			gCtx := omnianalysis.QuerySpanRequest{
+				DefaultDatabase: "db", DefaultSchema: "public",
+				Catalog: omnianalysis.Catalog{
+					GetDatabase: func(_ context.Context, db string) (*omnianalysis.Database, error) {
+						meta := &metadatapb.DatabaseSchemaMetadata{Name: db, Schemas: []*metadatapb.SchemaMetadata{{Name: schemaName, Tables: []*metadatapb.TableMetadata{{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "ssn", Type: "text"}}}}}}}
+						return &omnianalysis.Database{Name: db, Metadata: meta, ObjectCaseSensitive: true}, nil
+					},
+					ListDatabaseNames: func(context.Context) ([]string, error) { return []string{"db"}, nil },
 				},
-				ListDatabaseNames: func(context.Context) ([]string, error) { return []string{"db"}, nil },
-			}}
-			statements, err := parser.SplitMultiSQL(tc.engine, tc.statement)
+			}
+			stmts, err := parser.SplitMultiSQL(tc.engine, tc.statement)
 			require.NoError(t, err)
-			gCtx.DefaultDatabase, gCtx.DefaultSchema = "db", "public"
-			spans, err := parser.GetQuerySpan(context.Background(), tc.engine, gCtx, statements)
+			spans, err := parser.GetQuerySpan(context.Background(), tc.engine, gCtx, stmts)
 			require.NoError(t, err)
 			require.Len(t, spans, 1)
 			require.Equal(t, tc.want, returnsPlan(spans[0]))
 		})
 	}
+}
+
+func TestCheckPredicatesAndColumnOnlyClassification(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	fullAlg := &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}}
+	classSetting := &storepb.DataClassificationSetting{
+		Configs: []*storepb.DataClassificationSetting_DataClassificationConfig{{
+			Id: "cfg-1", Classification: map[string]*storepb.DataClassificationSetting_DataClassificationConfig_DataClassification{"1-2": {Id: "1-2", Level: new(int32(3))}},
+		}},
+	}
+	policy := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+		{Id: "r-l3", Condition: &expr.Expr{Expression: `resource.classification_level >= 3`}, Algorithm: fullAlg},
+		{Id: "r-prod-email", Condition: &expr.Expr{Expression: `resource.environment_id == "prod" && resource.semantic_type == "bb.email"`}, Algorithm: fullAlg},
+	}}
+	cols := []*storepb.ColumnCatalog{{Name: "bio"}, {Name: "secret", Classification: "1-2"}, {Name: "email", SemanticType: masker.EmailSemanticTypeID}}
+	bioCol := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "bio"}
+	secretCol := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "secret"}
+	emailCol := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "email"}
+	pg := instanceOn(storepb.Engine_POSTGRES)
+
+	refusal, err := newTestQueryMasker(storepb.Engine_POSTGRES, "dev", policy, classSetting, cols).checkPredicates(ctx, []*omnianalysis.ResolvedSpan{{PredicateColumns: omnianalysis.ColumnSet{bioCol: true, emailCol: true}}}, pg, nil)
+	require.NoError(t, err)
+	require.Empty(t, refusal)
+
+	prodQM := newTestQueryMasker(storepb.Engine_POSTGRES, "prod", policy, classSetting, cols)
+	mk, reason, err := prodQM.columnMasker(pg, secretCol)
+	require.NoError(t, err)
+	require.True(t, masker.MasksValues(mk))
+	require.Equal(t, int32(3), reason.ClassificationLevel)
+
+	refusal, err = prodQM.checkPredicates(ctx, []*omnianalysis.ResolvedSpan{{PredicateColumns: omnianalysis.ColumnSet{bioCol: true, secretCol: true, emailCol: true}}}, pg, nil)
+	require.NoError(t, err)
+	require.Equal(t, "Using sensitive columns in query conditions is not allowed: app.public.users.email, app.public.users.secret", refusal)
+
+	var nilScope *dbMaskScope
+	meta, cat := nilScope.column(secretCol)
+	require.Nil(t, meta)
+	require.Nil(t, cat)
+}
+
+func TestCheckPredicatesFromQuerySpans(t *testing.T) {
+	t.Parallel()
+	policy := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{{
+		Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`},
+		Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}},
+	}}}
+	cols := []*storepb.ColumnCatalog{{Name: "id"}, {Name: "email", SemanticType: masker.EmailSemanticTypeID}}
+	for _, tc := range []struct {
+		engine    storepb.Engine
+		statement string
+		refusal   string
+	}{
+		{storepb.Engine_CASSANDRA, "SELECT id FROM users WHERE email = 'a@example.com' ALLOW FILTERING", "Using sensitive columns in query conditions is not allowed: app.users.email"},
+		{storepb.Engine_CASSANDRA, "SELECT id FROM users WHERE token(email) > 0", "Using sensitive columns in query conditions is not allowed: app.users.email"},
+		{storepb.Engine_CASSANDRA, "SELECT email FROM users WHERE id = 1", ""},
+	} {
+		t.Run(tc.engine.String()+" "+tc.statement, func(t *testing.T) {
+			t.Parallel()
+			qm := newTestQueryMasker(tc.engine, "prod", policy, nil, cols)
+			database := qm.dbs["app"].schema.Omni()
+			request := omnianalysis.QuerySpanRequest{
+				DefaultDatabase: "app",
+				Catalog: omnianalysis.Catalog{
+					ListDatabaseNames: func(context.Context) ([]string, error) { return []string{"app"}, nil },
+					GetDatabase:       func(context.Context, string) (*omnianalysis.Database, error) { return database, nil },
+				},
+			}
+			statements, err := parser.SplitMultiSQL(tc.engine, tc.statement)
+			require.NoError(t, err)
+			spans, err := parser.GetQuerySpan(context.Background(), tc.engine, request, statements)
+			require.NoError(t, err)
+			refusal, err := qm.checkPredicates(context.Background(), spans, instanceOn(tc.engine), nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.refusal, refusal)
+		})
+	}
+}
+
+func TestMaskResultsErrorRedactionAndFailClosed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	policy := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{{
+		Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`},
+		Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}},
+	}}}
+	cols := []*storepb.ColumnCatalog{{Name: "bio"}, {Name: "email", SemanticType: masker.EmailSemanticTypeID}}
+	emailCol := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "email"}
+	bioCol := omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "bio"}
+	pg := instanceOn(storepb.Engine_POSTGRES)
+
+	// Partial rows + streaming error: both masks rows and redacts error/DetailedError.
+	qm := newTestQueryMasker(storepb.Engine_POSTGRES, "prod", policy, nil, cols)
+	res := &v1pb.QueryResult{
+		ColumnNames:   []string{"email"},
+		Rows:          []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: "alice@example.com"}}}}},
+		Error:         `invalid input syntax: "alice@example.com"`,
+		DetailedError: &v1pb.QueryResult_PostgresError_{PostgresError: &v1pb.QueryResult_PostgresError{Message: "leaked"}},
+	}
+	span := &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, Results: []omnianalysis.QuerySpanResult{{Name: "email", IsPlainField: true, SourceColumns: omnianalysis.ColumnSet{emailCol: true}}}}
+	require.NoError(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{span}, []*v1pb.QueryResult{res}, pg, nil))
+	require.Equal(t, maskedQueryErrorMessage, res.Error)
+	require.Nil(t, res.DetailedError)
+	require.Equal(t, masker.DefaultFullMaskSubstitution, res.Rows[0].Values[0].GetStringValue())
+
+	// Error touching only unmasked column preserves original error.
+	resUnmasked := &v1pb.QueryResult{Error: "division by zero", DetailedError: &v1pb.QueryResult_PostgresError_{PostgresError: &v1pb.QueryResult_PostgresError{Message: "detail"}}}
+	require.NoError(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, PredicateColumns: omnianalysis.ColumnSet{bioCol: true}}}, []*v1pb.QueryResult{resUnmasked}, pg, nil))
+	require.Equal(t, "division by zero", resUnmasked.Error)
+	require.NotNil(t, resUnmasked.DetailedError)
+
+	// spanTouchesMaskedColumns fails closed on evaluator error.
+	qmErr := newTestQueryMasker(storepb.Engine_POSTGRES, "prod", policy, nil, cols)
+	qmErr.eval.querySaltErr = errors.New("salt failure")
+	require.ErrorContains(t, qmErr.MaskResults(ctx, []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, PredicateColumns: omnianalysis.ColumnSet{emailCol: true}}}, []*v1pb.QueryResult{{Error: "raw"}}, pg, nil), "salt failure")
+
+	// LookupFailure enforced on masking engine (including partial-row streaming errors), skipped on non-masking engine.
+	badSpan := &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, LookupError: errors.New("unknown table")}
+	require.ErrorContains(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{badSpan}, []*v1pb.QueryResult{{}}, pg, nil), "unknown table")
+	require.ErrorContains(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{badSpan}, []*v1pb.QueryResult{{Error: "mid-stream fail", Rows: res.Rows}}, pg, nil), "unknown table")
+	require.NoError(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{badSpan}, []*v1pb.QueryResult{{}}, instanceOn(storepb.Engine_COCKROACHDB), nil))
 }

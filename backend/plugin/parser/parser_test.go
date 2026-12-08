@@ -232,8 +232,7 @@ func TestValidateSQLForEditor(t *testing.T) {
 		allQuery  bool
 	}{
 		{storepb.Engine_POSTGRES, "SET work_mem = '64MB'; SELECT 1;", true, false},
-		// No validator.
-		{storepb.Engine_DATABRICKS, "DELETE FROM t", true, true},
+		{storepb.Engine_DATABRICKS, "DELETE FROM t", false, false},
 	} {
 		readOnly, allQuery, err := ValidateSQLForEditor(tc.engine, tc.statement)
 		require.NoError(t, err)
@@ -242,6 +241,9 @@ func TestValidateSQLForEditor(t *testing.T) {
 	}
 	_, _, err := ValidateSQLForEditor(storepb.Engine_TIDB, "SELECT * FORM invalid_table;")
 	require.ErrorAs(t, err, new(*omnianalysis.SyntaxError))
+	readOnly, _, err := ValidateSQLForEditor(storepb.Engine_ELASTICSEARCH, "SELECT 1")
+	require.Error(t, err, "an engine with no validator has no verdict")
+	require.False(t, readOnly)
 }
 
 func TestExtractChangedResources(t *testing.T) {
