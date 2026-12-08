@@ -109,15 +109,20 @@ export function ErrorView({
         "text-control-light"
       )}
     >
-      <Alert variant="error" className="w-full">
+      <Alert
+        variant="error"
+        className="w-full"
+        actions={
+          canShowInEditor ? (
+            <AlertActions>
+              <Button size="sm" appearance="secondary" onClick={showInEditor}>
+                {positionLabel}
+              </Button>
+            </AlertActions>
+          ) : undefined
+        }
+      >
         <span>{error}</span>
-        {canShowInEditor && (
-          <AlertActions>
-            <Button size="sm" appearance="secondary" onClick={showInEditor}>
-              {positionLabel}
-            </Button>
-          </AlertActions>
-        )}
       </Alert>
       {suffix && <div>{suffix}</div>}
       {resultSet && <PostgresError resultSet={resultSet} />}

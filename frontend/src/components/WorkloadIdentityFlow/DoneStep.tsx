@@ -1,6 +1,5 @@
 import { Trans, useTranslation } from "react-i18next";
-import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
-import { RouterLink } from "@/components/RouterLink";
+import { ExternalUrlConfigureAction } from "@/components/ExternalUrlAlert";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -8,10 +7,6 @@ import { FormFieldGroup } from "@/components/ui/form";
 import { Separator } from "@/components/ui/separator";
 import { useServerState } from "@/hooks/useAppState";
 import { writeTextToClipboard } from "@/lib/clipboard";
-import {
-  EXTERNAL_URL_PRODUCT_INTRO,
-  PRODUCT_INTRO_QUERY_KEY,
-} from "@/lib/productIntro";
 import { useAppStore } from "@/stores/app";
 import { WorkloadIdentityConfig_ProviderType } from "@/types/proto-es/v1/workload_identity_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
@@ -187,19 +182,7 @@ export function DoneStep(props: DoneStepProps) {
                 actions={
                   canConfigureExternalUrl ? (
                     <AlertActions>
-                      <RouterLink
-                        to={{
-                          name: SETTING_ROUTE_WORKSPACE_GENERAL,
-                          hash: "#external-url",
-                          query: {
-                            [PRODUCT_INTRO_QUERY_KEY]:
-                              EXTERNAL_URL_PRODUCT_INTRO,
-                          },
-                        }}
-                        className="font-medium text-accent hover:underline"
-                      >
-                        {t("common.configure-now")}
-                      </RouterLink>
+                      <ExternalUrlConfigureAction />
                     </AlertActions>
                   ) : undefined
                 }

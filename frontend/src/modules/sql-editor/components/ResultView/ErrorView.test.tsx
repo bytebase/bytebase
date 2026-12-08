@@ -32,7 +32,17 @@ test("places the editor recovery action below the query error", () => {
   render(<ErrorView error={resultSet.error} resultSet={resultSet} />);
   const action = screen.getByRole("button", { name: "sql-editor.show-in-editor" });
   const alert = screen.getByRole("alert");
-  expect(action.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
+  const row = action.closest('[data-slot="alert-actions"]');
+  expect(row).toHaveClass("mt-3", "flex-wrap", "gap-2");
+  const footer = action.closest('[data-slot="alert-footer"]');
+  expect(footer).toBeTruthy();
+  expect(row?.parentElement).toBe(footer);
   expect(alert).toContainElement(action);
   expect(alert).toHaveTextContent(error);
+});
+
+test("omits the footer when the error cannot be located in the editor", () => {
+  render(<ErrorView error="The query failed" />);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getByRole("alert").querySelector('[data-slot="alert-footer"]')).toBeNull();
 });

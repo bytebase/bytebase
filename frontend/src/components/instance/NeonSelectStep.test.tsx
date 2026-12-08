@@ -258,7 +258,10 @@ test("a failed page keeps rows and selections and retries in place", () => {
   const retry = screen.getByRole("button", {
     name: "instance.neon.select.retry-page",
   });
-  expect(retry).toHaveClass("mt-3");
+  const actions = retry.closest('[data-slot="alert-actions"]');
+  expect(actions).toHaveClass("mt-3", "flex-wrap");
+  expect(actions?.parentElement).toHaveAttribute("data-slot", "alert-footer");
+  expect(retry).not.toHaveClass("mt-3");
   expect(retry).toBeDisabled();
   cleanup();
   const again = renderStep({
@@ -267,9 +270,11 @@ test("a failed page keeps rows and selections and retries in place", () => {
       pageFailure: { kind: "unavailable", retryAfterSeconds: 0, message: "" },
     }),
   });
-  fireEvent.click(
-    screen.getByRole("button", { name: "instance.neon.select.retry-page" })
-  );
+  const availableRetry = screen.getByRole("button", {
+    name: "instance.neon.select.retry-page",
+  });
+  expect(availableRetry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+  fireEvent.click(availableRetry);
   expect(again.onLoadMore).toHaveBeenCalledOnce();
   expect(onLoadMore).not.toHaveBeenCalled();
 });

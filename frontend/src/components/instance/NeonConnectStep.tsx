@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { SecretInput } from "@/components/SecretInput";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   FormError,
@@ -135,18 +135,20 @@ export function NeonConnectStep({
         <NeonWarning
           title={t("instance.neon.connect.error.unavailable-title")}
           description={t("instance.neon.connect.error.unavailable-body")}
-        >
-          <Button
-            type="button"
-            appearance="outline"
-            size="sm"
-            className="mt-3"
-            disabled={busy}
-            onClick={onSubmit}
-          >
-            {t("instance.neon.connect.try-again")}
-          </Button>
-        </NeonWarning>
+          actions={
+            <AlertActions>
+              <Button
+                type="button"
+                appearance="outline"
+                size="sm"
+                disabled={busy}
+                onClick={onSubmit}
+              >
+                {t("instance.neon.connect.try-again")}
+              </Button>
+            </AlertActions>
+          }
+        />
       )}
       {failure?.kind === "permission-denied" && (
         <Alert
