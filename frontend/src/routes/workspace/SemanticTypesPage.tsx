@@ -1510,10 +1510,11 @@ function DeleteConfirmButton({
       trigger={
         <Button
           appearance="secondary"
-          size="sm"
+          size="xs"
+          className="p-1 rounded-xs hover:bg-error/10 text-error"
           aria-label={t("common.delete")}
         >
-          <Trash2 />
+          <Trash2 className="size-4" />
         </Button>
       }
     />

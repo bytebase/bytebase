@@ -1429,7 +1429,7 @@ export function SheetTree({
           data-item-key={folderNode.key}
           className={cn(
             "flex min-w-0 max-w-full items-center gap-x-1 text-sm cursor-pointer select-none",
-            isEditing ? "overflow-visible py-0" : "overflow-hidden py-0",
+            isEditing ? "overflow-visible py-0" : "overflow-hidden py-0.5",
             // Align with the connection-panel database tree: subtle neutral
             // hover, accent-tinted selection (was a too-light gray fill).
             "hover:bg-control-bg/70 rounded-xs",
@@ -1697,6 +1697,7 @@ export function SheetTree({
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button
               appearance="outline"
+              size="sm"
               disabled={dialogPending}
               onClick={cancelDialog}
             >
@@ -1704,6 +1705,7 @@ export function SheetTree({
             </Button>
             <Button
               appearance="outline"
+              size="sm"
               disabled={dialogPending || needsDeletionVerification}
               onClick={() =>
                 void runDialogAction(async () => {
@@ -1722,6 +1724,7 @@ export function SheetTree({
             </Button>
             <Button
               variant="destructive"
+              size="sm"
               disabled={dialogPending || needsDeletionVerification}
               onClick={() =>
                 void runDialogAction(async () => {
@@ -1825,6 +1828,7 @@ export function SheetTree({
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button
               appearance="outline"
+              size="sm"
               disabled={dialogPending}
               onClick={cancelDialog}
             >
@@ -1832,6 +1836,7 @@ export function SheetTree({
             </Button>
             <Button
               variant="default"
+              size="sm"
               disabled={dialogPending}
               onClick={() =>
                 void runDialogAction(async () => {

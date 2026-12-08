@@ -93,6 +93,12 @@ for (const width of [1280, 390]) {
       const trigger = row.getByRole("button", { name: enUS.common.delete, exact: true });
       const edit = row.getByRole("button", { name: enUS.common.edit, exact: true });
       await expect(trigger).toBeVisible();
+      for (const action of [edit, trigger]) {
+        await expect(action).toHaveCSS("width", "24px");
+        await expect(action).toHaveCSS("height", "24px");
+        await expect(action.locator("svg")).toHaveCSS("width", "12px");
+        await expect(action.locator("svg")).toHaveCSS("height", "12px");
+      }
       await trigger.click();
       const popup = page.getByRole("dialog", {
         name: approvalCopy["delete-rule-title"].replace("{{name}}", title), exact: true,

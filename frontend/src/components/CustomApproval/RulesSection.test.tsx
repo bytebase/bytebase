@@ -32,6 +32,15 @@ test("keeps approval row actions in place while reviewing deletion", () => {
   expect(row.parentElement).toHaveClass("overflow-x-auto");
 });
 
+test("preserves compact approval action buttons and their original icon sizing", () => {
+  render(<RulesSection {...props()} rules={[{ uid: "rule-1", title: "Review access", condition: "true", flow: { steps: [] } } as any]} />);
+  for (const name of ["common.edit", "common.delete"]) {
+    const action = screen.getByRole("button", { name });
+    expect(action).toHaveClass("h-6", "px-1.5", "hover:bg-control-bg-hover");
+    expect(action.querySelector("svg")).toHaveClass("size-3");
+  }
+});
+
 test("registers the native opener for its request source and fills only an unsaved form", async () => {
   render(<RulesSection {...props()} />);
   expect(mocks.register).toHaveBeenCalledWith({ userName: origin.userName, workspaceName: origin.workspaceName }, Source.REQUEST_ACCESS, expect.any(Function));

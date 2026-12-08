@@ -121,8 +121,10 @@ export function TreeNodeSuffix({
     }
     return (
       <Button
+        type="button"
         appearance="secondary"
         size="xs"
+        className="h-auto shrink-0 p-0 text-control hover:bg-transparent"
         aria-label={t("common.more")}
         data-saved-query-menu
         onClick={(e) => {
@@ -177,8 +179,10 @@ export function TreeNodeSuffix({
         }}
       />
       <Button
+        type="button"
         appearance="secondary"
         size="xs"
+        className="h-auto shrink-0 p-0 text-control hover:bg-transparent"
         aria-label={t("common.more")}
         data-saved-query-menu
         onClick={(e) => {

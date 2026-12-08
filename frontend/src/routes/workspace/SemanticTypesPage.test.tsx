@@ -281,7 +281,13 @@ describe("SemanticTypesPage", () => {
     );
     const edit = Array.from(row?.querySelectorAll<HTMLButtonElement>("button") ?? []).at(-1);
     act(() => edit?.click());
-    act(() => row?.querySelector<HTMLButtonElement>("button:has(svg.lucide-trash-2)")?.click());
+    const deleteTrigger = row?.querySelector<HTMLButtonElement>(
+      "button:has(svg.lucide-trash-2)"
+    );
+    expect(deleteTrigger).toHaveClass("h-6", "p-1");
+    expect(deleteTrigger).not.toHaveClass("h-7", "px-2");
+    expect(deleteTrigger?.querySelector("svg")).toHaveClass("size-4");
+    act(() => deleteTrigger?.click());
     await act(async () => {
       Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
         .find((button) => button.textContent === "common.delete")?.click();

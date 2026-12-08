@@ -823,6 +823,7 @@ export function InstanceDashboard({
           <InstanceActionDropdown
             instance={instance}
             project={project}
+            compact
             onArchived={handleRowAction}
             onDeleted={handleRowAction}
             onRestored={handleRowAction}

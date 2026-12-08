@@ -135,7 +135,7 @@ function SortableRow({
           className="hover:bg-control-bg-hover"
           onClick={handleEditClick}
         >
-          <Pencil />
+          <Pencil className="size-3" />
         </Button>
         {allowAdmin && (
           <ConfirmationPopover
@@ -156,8 +156,9 @@ function SortableRow({
                 appearance="secondary"
                 size="xs"
                 aria-label={t("common.delete")}
+                className="hover:bg-control-bg-hover"
               >
-                <Trash2 />
+                <Trash2 className="size-3" />
               </Button>
             }
           />

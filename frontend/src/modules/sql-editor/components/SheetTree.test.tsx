@@ -269,14 +269,17 @@ vi.mock("@/components/ui/button", () => ({
     onClick,
     disabled,
     className,
+    size,
   }: {
     children: React.ReactNode;
     onClick?: () => void;
     disabled?: boolean;
     className?: string;
+    size?: string;
   }) => (
     <button
       data-testid="button"
+      data-size={size ?? "default"}
       className={className}
       disabled={disabled}
       onClick={onClick}
@@ -725,6 +728,7 @@ describe("SheetTree", () => {
       `[data-item-key="/my/folder1"]`
     ) as HTMLElement | null;
     expect(row).not.toBeNull();
+    expect(row).toHaveClass("py-0.5");
 
     const prefix = row?.querySelector("[data-testid='tree-node-prefix']");
     act(() => {
@@ -1206,6 +1210,9 @@ describe("SheetTree", () => {
     render();
     await act(async () => container.querySelector<HTMLElement>('[data-testid="dropdown-menu-item"]')!.click());
     const confirm = () => Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="dialog-content"] button')).find((button) => button.textContent === "sheet.hint-tips.delete-loaded-sheets")!;
+    for (const button of container.querySelectorAll('[data-testid="dialog-content"] button')) {
+      expect(button).toHaveAttribute("data-size", "sm");
+    }
     await act(async () => confirm().click());
     expect(container.textContent).toContain("common.failed");
     expect(defaults.folderContext.removeFolder).not.toHaveBeenCalled();

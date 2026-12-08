@@ -1,4 +1,4 @@
-import { Plus, X } from "lucide-react";
+import { Plus } from "lucide-react";
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/components/ui/alert";
@@ -200,7 +200,7 @@ export function DataSourceSection({
                   type="button"
                   appearance="secondary"
                   size="xs"
-                  className="ml-1 text-error hover:text-error-hover"
+                  className="ml-1 h-auto pb-2 text-error hover:text-error-hover"
                   aria-label={t("data-source.delete-read-only-data-source")}
                   disabled={!allowUpdate}
                   onClick={(event) => {
@@ -215,7 +215,7 @@ export function DataSourceSection({
                     }
                   }}
                 >
-                  <X className="size-3.5" aria-hidden="true" />
+                  ✕
                 </Button>
               )}
             </div>

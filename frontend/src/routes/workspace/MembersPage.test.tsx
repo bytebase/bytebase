@@ -898,6 +898,9 @@ describe("MembersPage member drawer", () => {
     const cardDeleteButtons = () =>
       container.querySelectorAll("button[title='common.delete']");
     expect(cardDeleteButtons()).toHaveLength(3);
+    for (const button of cardDeleteButtons()) {
+      expect(button.querySelector("svg")).toHaveClass("size-4");
+    }
 
     projectIamPolicy.bindings = [kept];
     await renderPage();

@@ -196,6 +196,8 @@ test("saved data-source removal requires contextual confirmation and retains fai
   const { container, unmount } = await renderSection();
   try {
     const remove = screen.getByRole("button", { name: "data-source.delete-read-only-data-source" });
+    expect(remove).toHaveClass("h-auto", "pb-2");
+    expect(remove).toHaveTextContent("✕");
     await act(async () => remove.click());
     expect(mocks.deleteDataSource).not.toHaveBeenCalled();
     await act(async () => screen.getByRole("button", { name: "common.cancel" }).click());

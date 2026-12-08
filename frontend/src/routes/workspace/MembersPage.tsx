@@ -591,7 +591,7 @@ function MemberTable({
                               size="sm"
                               aria-label={t("settings.members.revoke-access")}
                             >
-                              <Trash2 />
+                              <Trash2 className="size-4" />
                             </Button>
                           }
                         />
@@ -870,7 +870,7 @@ function MemberTableByRole({
                                     "settings.members.revoke-access"
                                   )}
                                 >
-                                  <Trash2 />
+                                  <Trash2 className="size-4" />
                                 </Button>
                               }
                             />
@@ -1901,7 +1901,7 @@ function EditMemberRoleDrawer({
                                 title={t("common.delete")}
                                 disabled={isRequesting}
                               >
-                                <Trash2 />
+                                <Trash2 className="size-4" />
                               </Button>
                             }
                           />

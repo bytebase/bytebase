@@ -562,9 +562,10 @@ function IntegrationDeleteButton({
         <Button
           appearance="secondary"
           size="sm"
+          className="text-error hover:text-error hover:bg-error/10"
           aria-label={t("common.delete")}
         >
-          <Trash2 />
+          <Trash2 className="size-4" />
         </Button>
       }
     />

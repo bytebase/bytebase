@@ -351,7 +351,7 @@ export function DataClassificationPage() {
                           appearance="outline"
                           disabled={!hasClassificationFeature}
                         >
-                          <Trash2 />
+                          <Trash2 className="size-4 mr-1" />
                           {t("common.clear")}
                         </Button>
                       }

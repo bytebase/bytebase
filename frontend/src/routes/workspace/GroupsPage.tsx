@@ -404,7 +404,7 @@ function GroupRow({
                       e.stopPropagation();
                     }}
                   >
-                    <Trash2 />
+                    <Trash2 className="size-4" />
                   </Button>
                 }
               />
@@ -1082,7 +1082,7 @@ function GroupForm({
                   className="text-error hover:text-error"
                   disabled={isRequesting}
                 >
-                  <Trash2 />
+                  <Trash2 className="size-4 mr-1" />
                   {t("common.delete")}
                 </Button>
               }

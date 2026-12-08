@@ -44,8 +44,9 @@ export function Suffix({ tab, onClose }: Props) {
 
   return (
     <Button
+      type="button"
       appearance="secondary"
-      size="sm"
+      size="xs"
       aria-label={t("sql-editor.close-sheet")}
       data-tab-close
       disabled={icon === "saving"}
@@ -54,7 +55,7 @@ export function Suffix({ tab, onClose }: Props) {
         event.preventDefault();
         onClose();
       }}
-      className="suffix flex items-center min-w-5 cursor-pointer"
+      className="suffix min-w-5 h-auto p-0 hover:bg-transparent"
       onMouseEnter={() => setHovering(true)}
       onMouseLeave={() => setHovering(false)}
     >

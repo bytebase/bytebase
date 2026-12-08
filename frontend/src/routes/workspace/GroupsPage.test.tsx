@@ -588,6 +588,20 @@ describe("GroupsPage create group sheet", () => {
 });
 
 describe("GroupsPage group table", () => {
+  it("keeps the row delete glyph at its original compact size", async () => {
+    mocks.pagedGroups = [
+      {
+        email: "",
+        members: [],
+        name: "groups/example",
+        source: "",
+        title: "Example group",
+      },
+    ];
+    await renderPage();
+    expect(container.querySelector("svg.lucide-trash-2")).toHaveClass("size-4");
+  });
+
   it("renders a copy action for a group name", async () => {
     mocks.pagedGroups = [
       {

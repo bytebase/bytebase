@@ -497,6 +497,10 @@ needs a new reusable size.
 - Use the shared `ConfirmationPopover` for matching two-action confirmations.
   A complex merge, discard, or recovery decision keeps its domain-owned review
   UI. Preserve credential proof, dependency checks, and Agent request binding.
+- Changing a confirmation surface MUST preserve the existing trigger's button
+  dimensions, padding, and icon size unless a separate visual change is approved.
+  This includes legacy content-sized affordances promoted to semantic buttons:
+  retain their original footprint instead of enlarging them to a shared size tier.
 
 ### Wizards
 

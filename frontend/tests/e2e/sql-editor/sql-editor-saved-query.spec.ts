@@ -284,6 +284,9 @@ test.describe("Duplicate", () => {
     await expect(sqlEditor.activeTab()).toContainText(SOURCE_TITLE, {
       timeout: 10_000,
     });
+    const close = sqlEditor.activeTab().locator("[data-tab-close]");
+    await expect(close).toHaveCSS("width", "20px");
+    await expect(close).toHaveCSS("height", "20px");
 
     // Right-click the source row in the sidebar tree to open the
     // saved query context menu. Anchor by the unique title text.
@@ -367,6 +370,9 @@ test.describe("Right-click → Delete prompts for confirmation and removes the s
       .getByText(TARGET_TITLE)
       .first();
     await expect(row).toBeVisible({ timeout: 10_000 });
+    const more = row.locator('xpath=ancestor-or-self::*[@role="treeitem"][1]').locator("[data-saved-query-menu]");
+    await expect(more).toHaveCSS("width", "16px");
+    await expect(more).toHaveCSS("height", "16px");
     await row.click({ button: "right" });
 
     const deleteItem = page.getByRole("menuitem", {

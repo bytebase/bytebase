@@ -1,7 +1,10 @@
+import { create } from "@bufbuild/protobuf";
 import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { WebhookType } from "@/types/proto-es/v1/common_pb";
+import { AppIMSettingSchema } from "@/types/proto-es/v1/setting_service_pb";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -9,7 +12,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getOrFetchSettingByName: vi.fn(async () => undefined),
-  getSettingByName: vi.fn(() => undefined),
+  getSettingByName: vi.fn<() => unknown>(() => undefined),
   settingsByName: {},
   upsertSetting: vi.fn(async () => undefined),
 }));
@@ -103,6 +106,38 @@ beforeEach(async () => {
 });
 
 describe("IMPage", () => {
+  test("keeps the integration delete control and glyph at their original sizes", async () => {
+    mocks.getSettingByName.mockReturnValue({
+      value: {
+        value: {
+          case: "appIm",
+          value: create(AppIMSettingSchema, {
+            settings: [
+              { type: WebhookType.SLACK, payload: { case: "slack", value: {} } },
+            ],
+          }),
+        },
+      },
+    });
+    const { container, render, unmount } = renderIntoContainer(<IMPage />);
+    try {
+      await render();
+      const trigger = container.querySelector(
+        'button[aria-label="common.delete"]'
+      );
+      expect(trigger).toHaveClass(
+        "h-7",
+        "px-2",
+        "text-error",
+        "hover:text-error",
+        "hover:bg-error/10"
+      );
+      expect(trigger?.querySelector("svg")).toHaveClass("size-4");
+    } finally {
+      unmount();
+    }
+  });
+
   test("uses shared Select for new IM integration type", async () => {
     const { container, render, unmount } = renderIntoContainer(<IMPage />);
     await render();

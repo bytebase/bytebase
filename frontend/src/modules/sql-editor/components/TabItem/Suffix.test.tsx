@@ -49,6 +49,9 @@ describe("Suffix", () => {
     render();
     expect(container.querySelector("button[data-tab-close]")).not.toBeNull();
     expect(container.querySelector("button")?.getAttribute("aria-label")).toBeTruthy();
+    expect(container.querySelector("button")).toHaveClass("min-w-5", "h-auto", "p-0", "hover:bg-transparent");
+    expect(container.querySelector("button")).not.toHaveClass("size-5", "h-7", "px-2");
+    expect(container.querySelector("button svg")).toHaveClass("size-5");
     unmount();
   });
   test("CLEAN tab renders the close (X) icon by default", () => {

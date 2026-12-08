@@ -72,7 +72,7 @@ vi.mock("@/utils", async () => {
 const renderMenu = async (
   state: State,
   project?: Project,
-  callbacks?: { onArchived?: () => void; onDeleted?: () => void }
+  callbacks?: { onArchived?: () => void; onDeleted?: () => void; compact?: boolean }
 ) => {
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -116,6 +116,8 @@ describe("InstanceActionDropdown", () => {
   test("offers permanent delete for an active instance", async () => {
     const menu = await renderMenu(State.ACTIVE);
 
+    expect(screen.getByRole("button", { name: "common.more" })).toHaveClass("size-8");
+    expect(screen.getByRole("button", { name: "common.more" })).not.toHaveClass("h-7");
     expect(menu.text()).toContain("common.archive");
     expect(menu.text()).toContain("common.delete");
 
@@ -127,6 +129,15 @@ describe("InstanceActionDropdown", () => {
 
     expect(menu.text()).toContain("common.restore");
     expect(menu.text()).toContain("common.delete");
+
+    act(() => menu.root.unmount());
+  });
+
+  test("retains the compact dashboard menu trigger footprint", async () => {
+    const menu = await renderMenu(State.ACTIVE, undefined, { compact: true });
+
+    expect(screen.getByRole("button", { name: "common.more" })).toHaveClass("size-6");
+    expect(screen.getByRole("button", { name: "common.more" })).not.toHaveClass("size-8", "h-7");
 
     act(() => menu.root.unmount());
   });
