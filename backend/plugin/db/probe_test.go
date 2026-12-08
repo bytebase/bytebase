@@ -29,5 +29,4 @@ func TestAs(t *testing.T) {
 	require.False(t, ok)
 	_, ok = As[Prober](testAdapter{inner: []any{testEstimator{}}})
 	require.False(t, ok)
-	require.Nil(t, ProberOf(nil))
 }

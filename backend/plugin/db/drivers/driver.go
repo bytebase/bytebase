@@ -45,6 +45,23 @@ func Capability[T any](engine storepb.Engine) (T, bool) {
 	return c, ok
 }
 
+// ExplainFormats lists the plan formats an explain request may ask for on
+// engine. An engine with none is refused an explain request outright, since
+// its driver would run the statement as written.
+func ExplainFormats(engine storepb.Engine) []v1pb.QueryOption_ExplainFormat {
+	e, ok := Capability[odriver.Engine](engine)
+	if !ok {
+		return nil
+	}
+	var formats []v1pb.QueryOption_ExplainFormat
+	for _, name := range e.ExplainFormats() {
+		if format, ok := v1pb.QueryOption_ExplainFormat_value[name]; ok {
+			formats = append(formats, v1pb.QueryOption_ExplainFormat(format))
+		}
+	}
+	return formats
+}
+
 // spec is what one engine's driver does beyond the shared adapter.
 type spec struct {
 	// engine is the engine's omni driver, which init looks up.
@@ -121,15 +138,6 @@ func (d *Driver) Unwrap() []any {
 		return []any{taskRunSessionReader{reader}, d.Driver}
 	}
 	return []any{d.Driver}
-}
-
-// ExplainFormats lists the plan formats an explain request may ask for; none
-// means the engine is refused one.
-func (d *Driver) ExplainFormats() []string {
-	if d.spec.engine == nil {
-		return nil
-	}
-	return d.spec.engine.ExplainFormats()
 }
 
 // Close closes the held session, the omni driver, and what its config acquired.
