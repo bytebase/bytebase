@@ -4,6 +4,7 @@ package bytebase.store;
 
 import "google/type/expr.proto";
 import "store/review_rule.proto";
+import "store/setting.proto";
 
 option go_package = "generated-go/store";
 
@@ -84,7 +85,11 @@ message MaskingRulePolicy {
 
     google.type.Expr condition = 2;
 
-    string semantic_type = 3;
+    // Deprecated: use algorithm instead. Retained for backward compatibility.
+    string semantic_type = 3 [deprecated = true];
+
+    // The algorithm applied when condition matches.
+    Algorithm algorithm = 4;
   }
   repeated MaskingRule rules = 1;
 }

@@ -1,5 +1,5 @@
 import { isEqual } from "lodash-es";
-import { AlertTriangle, ChevronRight, Send } from "lucide-react";
+import { Send } from "lucide-react";
 import {
   type RefObject,
   useCallback,
@@ -16,8 +16,8 @@ import { v4 as uuidv4 } from "uuid";
 import { router } from "@/app/router";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { FormField, FormLabel } from "@/components/ui/form";
+import { Collapsible } from "@/components/ui/collapsible";
+import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { projectNamePrefix } from "@/lib/resourceName";
 import type { AccessGrantDraft } from "@/modules/sql-editor/model/accessGrantDraft";
@@ -70,6 +70,10 @@ import {
   buildOutboundHistory,
   getHistoricalMaskingDatabase,
 } from "../logic/outboundHistory";
+import {
+  getProjectReferenceInputName,
+  resolveProjectReferenceInput,
+} from "../logic/projectReferenceInput";
 import { buildSystemPrompt } from "../logic/prompt";
 import {
   getCurrentTurnQueryCalls,
@@ -167,7 +171,11 @@ import {
 } from "../store/agent";
 import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentChatbox, AgentChatboxFooter } from "./AgentChatbox";
-import { AgentErrorDetails, AgentErrorDetailsPanel } from "./AgentErrorDetails";
+import {
+  AgentErrorDetails,
+  AgentErrorDetailsPanel,
+  AgentErrorDetailsTrigger,
+} from "./AgentErrorDetails";
 import { AgentFollowUpQueueList } from "./AgentFollowUpQueueList";
 import { AgentResourcePicker } from "./AgentResourcePicker";
 import { AgentTokenBudgetStatus } from "./AgentTokenBudgetStatus";
@@ -883,6 +891,9 @@ export function AgentInput({
   );
 
   const [askDraft, setAskDraft] = useState<AgentDraft>({ text: "" });
+  const [projectReferenceError, setProjectReferenceError] = useState<{
+    chatId: string;
+  } | null>(null);
   const [continuationFailure, setContinuationFailure] = useState<{
     chatId: string;
     runId: string | null;
@@ -944,6 +955,7 @@ export function AgentInput({
   const messageActionInFlightRef = useRef<symbol | null>(null);
   const storageRecoveryInFlightRef = useRef<symbol | null>(null);
   useEffect(() => {
+    setProjectReferenceError(null);
     return () => {
       messageActionInFlightRef.current = null;
       storageRecoveryInFlightRef.current = null;
@@ -1143,6 +1155,10 @@ export function AgentInput({
       ? askDraft
       : currentDraft;
   const input = composerDraft?.text ?? "";
+  const composerDraftRef = useRef(composerDraft);
+  useLayoutEffect(() => {
+    composerDraftRef.current = composerDraft;
+  }, [composerDraft]);
   const needsChoiceInput = isCustomChoice && !input.trim();
   useLayoutEffect(() => {
     if (selectedChoice?.kind === "custom-input") {
@@ -1196,6 +1212,7 @@ export function AgentInput({
   );
   const setInput = useCallback(
     (value: string) => {
+      setProjectReferenceError(null);
       updateComposerDraft((draft) => {
         const mentions = updateDraftResourceMentions(
           draft.text,
@@ -1325,6 +1342,7 @@ export function AgentInput({
       const label = resource.label;
       const insertion = insertResourceMention(draft.text, range, label);
       if (!insertion) return;
+      setProjectReferenceError(null);
       selectedMentionCaretRef.current = insertion.caret;
       const nextDraft: AgentDraft = {
         text: insertion.text,
@@ -1482,6 +1500,7 @@ export function AgentInput({
 
   // Pending-ask answers are separate from the saved question draft.
   useEffect(() => {
+    setProjectReferenceError(null);
     setChoiceSelection(null);
     choiceValueRef.current = null;
     setResourcePickerOpen(false);
@@ -1648,8 +1667,13 @@ export function AgentInput({
       const bindings = managed
         ? store.getChat(chatId)?.runCheckpoint?.bindings
         : undefined;
+      const approvalReviewerLookup =
+        store.getChat(chatId)?.approvalReviewerLookup;
+      const approvalReviewerFlow = store.getChat(chatId)?.approvalReviewerFlow;
       page = bindings?.page ?? page;
-      runMode = bindings?.runMode ?? runMode;
+      runMode = approvalReviewerLookup
+        ? "read-only"
+        : (bindings?.runMode ?? runMode);
       const runContext = bindings
         ? bindings.context
         : store.getChat(chatId)?.context;
@@ -1796,6 +1820,8 @@ export function AgentInput({
         instanceName,
         maskingPage,
         runMode,
+        ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
+        ...(approvalReviewerFlow !== undefined ? { approvalReviewerFlow } : {}),
         ...(capability ? { capability } : {}),
       });
       const messages = store.getMessages(chatId);
@@ -1821,6 +1847,8 @@ export function AgentInput({
         referencedProject,
         instanceName,
         maskingPage,
+        ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
+        ...(approvalReviewerFlow !== undefined ? { approvalReviewerFlow } : {}),
         ...(capability ? { capability } : {}),
       };
       const resolveRequestContext = () => ({
@@ -1853,6 +1881,12 @@ export function AgentInput({
       const canUseCurrentChat = () =>
         isCurrentChatScope(store, chatId) &&
         useAgentStore.getState().currentChatId === chatId;
+      const canUseCurrentPage = () =>
+        !page.sqlEditor &&
+        !getRegisteredAgentSqlEditorHost() &&
+        canUseCurrentChat() &&
+        (pageToolPath === undefined ||
+          getCurrentPageSnapshot().path === pageToolPath);
       const executor = createToolExecutor(router, {
         ...(approvalRootIndex >= 0
           ? { approvalRuleDraftHistory: messages.slice(approvalRootIndex) }
@@ -1925,6 +1959,8 @@ export function AgentInput({
         referencedPlan,
         maskingPage,
         runMode,
+        ...(approvalReviewerLookup ? { approvalReviewerLookup } : {}),
+        ...(approvalReviewerFlow !== undefined ? { approvalReviewerFlow } : {}),
         ...(capability ? { capability } : {}),
         onSkillLoaded: (load) => {
           if (!capability && load.name === "data-masking" && load.section) {
@@ -1932,12 +1968,7 @@ export function AgentInput({
           }
         },
         canUseCurrentChat,
-        canUseCurrentPage: () =>
-          !page.sqlEditor &&
-          !getRegisteredAgentSqlEditorHost() &&
-          canUseCurrentChat() &&
-          (pageToolPath === undefined ||
-            getCurrentPageSnapshot().path === pageToolPath),
+        canUseCurrentPage,
         onNavigate: () => {
           if (pageToolPath !== undefined)
             pageToolPath = getCurrentPageSnapshot().path;
@@ -2755,18 +2786,21 @@ export function AgentInput({
         }
 
         if (finalText && outcome.kind === "completed") {
-          let handoff = outcome.success
-            ? acceptAgentHandoff(finalHandoffProposal, handoffCandidates)
-            : undefined;
+          let handoff =
+            outcome.success && !approvalReviewerLookup
+              ? acceptAgentHandoff(finalHandoffProposal, handoffCandidates)
+              : undefined;
           const proposedActions =
-            capability && Array.isArray(outcome.actions)
-              ? outcome.actions.filter(
-                  (action) =>
-                    action !== null &&
-                    typeof action === "object" &&
-                    (action.kind === "open" || action.kind === "continue")
-                )
-              : outcome.actions;
+            approvalReviewerLookup && Array.isArray(outcome.actions)
+              ? outcome.actions.filter((action) => action?.kind === "continue")
+              : capability && Array.isArray(outcome.actions)
+                ? outcome.actions.filter(
+                    (action) =>
+                      action !== null &&
+                      typeof action === "object" &&
+                      (action.kind === "open" || action.kind === "continue")
+                  )
+                : outcome.actions;
           let actions = outcome.success
             ? acceptAgentResponseActions(
                 proposedActions,
@@ -2821,6 +2855,9 @@ export function AgentInput({
               t,
               queryMaskingEligibility
             );
+          }
+          if (approvalReviewerLookup) {
+            actions = actions.filter((action) => action.kind === "continue");
           }
           useAgentStore.getState().addMessage({
             chatId,
@@ -3157,7 +3194,11 @@ export function AgentInput({
                 reference.kind === "issue" ||
                 reference.kind === "plan"
             ) || currentStore.getChat(chatId)?.capability !== undefined;
-          let effectiveRunMode = hasResourceReference ? "read-only" : runMode;
+          let effectiveRunMode =
+            chat.approvalReviewerLookup || hasResourceReference
+              ? "read-only"
+              : runMode;
+          if (chat.approvalReviewerLookup) starterId = undefined;
           if (
             !hasResourceReference &&
             (starterId === "workspace-recent" ||
@@ -3681,6 +3722,68 @@ export function AgentInput({
     }
   }, [blockWhenAIIsNotConfigured, queuedUserMessagesByChatId, startChatRun]);
 
+  const resolveInputReferences = useCallback(
+    async (
+      chatId: string,
+      text: string,
+      references: AgentResourceReference[],
+      allowProjectId: boolean,
+      isCurrentInput: () => boolean,
+      sqlProject?: string
+    ): Promise<AgentResourceReference[] | undefined> => {
+      if (
+        references.length ||
+        !getProjectReferenceInputName(text, allowProjectId)
+      )
+        return references;
+      setProjectReferenceError(null);
+      const owner = useAgentStore.getState();
+      const inputValue = textareaRef.current?.value;
+      const current = () => {
+        const store = useAgentStore.getState();
+        return (
+          isCurrentChatScope(owner, chatId) &&
+          store.currentChatId === chatId &&
+          !store.getChat(chatId)?.archived &&
+          textareaRef.current?.value === inputValue &&
+          isCurrentInput()
+        );
+      };
+      try {
+        const rawCapability = owner.getChat(chatId)?.capability;
+        const capability = normalizeAgentDiagnosticCapability(rawCapability);
+        const requiredProjects = [
+          capability?.resource.project,
+          sqlProject,
+        ].filter((project): project is string => project !== undefined);
+        if (
+          (rawCapability !== undefined && !capability) ||
+          new Set(requiredProjects).size > 1
+        )
+          throw new Error(
+            "The Project input conflicts with the current scope."
+          );
+        const reference = await resolveProjectReferenceInput({
+          text,
+          allowProjectId,
+          workspaceName: owner.workspaceName ?? "",
+          userName: useAppStore.getState().currentUser?.name ?? "",
+          isCurrent: current,
+          requiredProject: requiredProjects[0],
+        });
+        if (!reference) return references;
+        if (!current()) return undefined;
+        return [reference];
+      } catch {
+        if (current()) {
+          setProjectReferenceError({ chatId });
+        }
+        return undefined;
+      }
+    },
+    []
+  );
+
   const send = useCallback(async () => {
     const store = useAgentStore.getState();
     const chat = selectCurrentChat(store);
@@ -3734,9 +3837,17 @@ export function AgentInput({
         (mentions.length > 0 && hasUnboundResourceMention(draft.text, mentions))
       )
         return;
-      const references = normalizeAgentResourceReferences(
-        mentions.map(({ resource }) => resource)
+      const references = await resolveInputReferences(
+        chat.id,
+        text,
+        normalizeAgentResourceReferences(
+          mentions.map(({ resource }) => resource)
+        ),
+        false,
+        () => useAgentStore.getState().getDraft(chat.id) === draft,
+        currentPage.sqlEditor?.project
       );
+      if (!references) return;
       const pageResource = getCurrentAgentPageResource();
       const queuedId = store.enqueueFollowUp({
         chatId: chat.id,
@@ -3849,9 +3960,23 @@ export function AgentInput({
           ) {
             return;
           }
-          const references = normalizeAgentResourceReferences(
+          const mentionedReferences = normalizeAgentResourceReferences(
             mentions.map(({ resource }) => resource)
           );
+          const references =
+            pendingAsk.inputResourceKind === "project"
+              ? await resolveInputReferences(
+                  sourceChatId,
+                  answer,
+                  mentionedReferences,
+                  true,
+                  () =>
+                    useAgentStore.getState().getPendingAsk(sourceChatId)
+                      ?.toolCallId === pendingAsk.toolCallId,
+                  currentPage.sqlEditor?.project
+                )
+              : mentionedReferences;
+          if (!references) return;
           answered = currentStore.answerPendingAsk(
             sourceChatId,
             { kind: "input", answer },
@@ -3868,6 +3993,7 @@ export function AgentInput({
           return;
         }
         if (!answered) return;
+        setProjectReferenceError(null);
         setAskDraft({ text: "" });
         await startChatRun(
           sourceChatId,
@@ -3919,6 +4045,16 @@ export function AgentInput({
         useAgentStore.getState().isChatRunning(chatId)
       )
         return;
+      const resolvedReferences = await resolveInputReferences(
+        chatId,
+        text,
+        references,
+        false,
+        () => true,
+        currentPage.sqlEditor?.project
+      );
+      if (!resolvedReferences) return;
+      const resolvedReference = resolvedReferences[0];
       if (
         supportsAgentRunRecovery() &&
         latest.runId &&
@@ -3937,8 +4073,12 @@ export function AgentInput({
           ...(submittedDraft.followUpSourceId !== undefined
             ? { followUpSourceId: submittedDraft.followUpSourceId }
             : {}),
-          ...(stagedReference ? { resourceReference: stagedReference } : {}),
-          ...(references.length > 1 ? { resourceReferences: references } : {}),
+          ...(resolvedReference
+            ? { resourceReference: resolvedReference }
+            : {}),
+          ...(resolvedReferences.length > 1
+            ? { resourceReferences: resolvedReferences }
+            : {}),
         },
       });
       if (!submittedMessage) return;
@@ -3974,6 +4114,7 @@ export function AgentInput({
     blockWhenAIIsNotConfigured,
     canContinueChatRun,
     input,
+    resolveInputReferences,
     startChatRun,
     t,
     workspace?.name,
@@ -4348,6 +4489,7 @@ export function AgentInput({
     void withChatRunSegment(chat.id, async () => {
       const store = useAgentStore.getState();
       if (!store.cancelPendingAsk(chat.id)) return;
+      setProjectReferenceError(null);
       setContinuationFailure(null);
       setAskDraft({ text: "" });
       if (supportsAgentRunRecovery() && !(await store.flushRunPersistence())) {
@@ -4493,6 +4635,7 @@ export function AgentInput({
               approved:
                 confirmed &&
                 requestAvailable &&
+                !active?.approvalReviewerLookup &&
                 (!deterministic || matchesSqlRoot),
               signal: approvalController.signal,
               ...(context && { context }),
@@ -4719,20 +4862,27 @@ export function AgentInput({
 
     const currentPage = getCurrentPageSnapshot();
     const chatId = chat.id;
+    const isCurrentChoice = () => {
+      const current = useAgentStore.getState();
+      return (
+        isCurrentChatScope(store, chatId) &&
+        current.currentChatId === chatId &&
+        !current.getChat(chatId)?.archived &&
+        current.getChat(chatId)?.status === "awaiting_user" &&
+        current.getPendingAsk(chatId) === pendingAsk &&
+        !current.isChatRunning(chatId) &&
+        choiceValueRef.current === selectedChoice.value &&
+        (!isCustomChoice ||
+          (composerDraftRef.current === composerDraft &&
+            textareaRef.current?.value === input))
+      );
+    };
 
     if (await blockWhenAIIsNotConfigured(chatId)) return;
     const currentStore = useAgentStore.getState();
-    if (
-      !isCurrentChatScope(store, chatId) ||
-      currentStore.currentChatId !== chatId ||
-      currentStore.getChat(chatId)?.archived ||
-      currentStore.getChat(chatId)?.status !== "awaiting_user" ||
-      currentStore.getPendingAsk(chatId) !== pendingAsk
-    ) {
-      return;
-    }
+    if (!isCurrentChoice()) return;
     await withChatRunSegment(chatId, async (lease) => {
-      if (!canContinueChatRun(chatId)) return;
+      if (!isCurrentChoice() || !canContinueChatRun(chatId)) return;
       currentStore.clearError(chatId);
       const references = isCustomChoice
         ? normalizeAgentResourceReferences(
@@ -4757,6 +4907,7 @@ export function AgentInput({
         }
       );
       if (!answered) return;
+      setProjectReferenceError(null);
       setChoiceSelection(null);
       await startChatRun(
         chatId,
@@ -4772,6 +4923,7 @@ export function AgentInput({
     blockWhenAIIsNotConfigured,
     canContinueChatRun,
     choiceSelection,
+    composerDraft,
     draftMentions,
     hasAdditionalMention,
     input,
@@ -4981,9 +5133,9 @@ export function AgentInput({
       />
       {foreignChat && onNewChat && (
         <Button
-          appearance="secondary"
+          appearance="outline"
           size="sm"
-          className="self-start"
+          className="h-auto min-h-7 min-w-0 max-w-full self-start gap-1.5 py-1 whitespace-normal wrap-anywhere"
           onClick={onNewChat}
         >
           {t("agent.new-chat")}
@@ -4997,41 +5149,23 @@ export function AgentInput({
           </div>
         </Alert>
       )}
+      {projectReferenceError?.chatId === currentChatId && (
+        <Alert appearance="caption" variant="error" role="alert">
+          {t("agent.project-reference-unavailable")}
+        </Alert>
+      )}
       {feedback === "continuation-unavailable" && currentChat && (
-        <Alert
-          appearance="caption"
-          variant="warning"
-          role="alert"
-          showIcon={false}
-        >
+        <Alert appearance="caption" variant="warning" role="alert">
           <Collapsible className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <div className="flex min-w-0 max-w-full items-start gap-1">
-                <AlertTriangle
-                  size={14}
-                  className="shrink-0"
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 break-words">
-                  {t("agent.token-budget.continuation-unavailable")}
-                </span>
-              </div>
-              {currentChat.lastError && (
-                <CollapsibleTrigger
-                  render={<Button size="xs" appearance="secondary" />}
-                  className="group w-auto gap-x-1.5"
-                  data-agent-error-details
-                >
-                  <ChevronRight
-                    size={14}
-                    className="shrink-0 group-aria-expanded:rotate-90"
-                    aria-hidden="true"
-                  />
-                  {t("error-page.error-details")}
-                </CollapsibleTrigger>
-              )}
+              <span className="min-w-0 break-words">
+                {t("agent.token-budget.continuation-unavailable")}
+              </span>
+              {currentChat.lastError && <AgentErrorDetailsTrigger />}
               {currentContinuationFailure?.endFailed && (
-                <span>{t("agent.token-budget.action-failed")}</span>
+                <FormError role="presentation">
+                  {t("agent.token-budget.action-failed")}
+                </FormError>
               )}
             </div>
             {currentChat.lastError && (
@@ -5225,19 +5359,25 @@ export function AgentInput({
                           </Alert>
                         )}
                         {apiPermissionPreview.issueDecision && (
-                          <div className="mt-2 border-l-2 border-warning pl-2">
-                            <div className="font-medium">
-                              {apiPermissionPreview.issueDecision.issueTitle}
-                            </div>
-                            <div className="font-mono break-all text-control-light">
-                              {apiPermissionPreview.issueDecision.issueName}
-                            </div>
-                            <div className="mt-1">
-                              {issueDecisionPermissionText(
-                                apiPermissionPreview.issueDecision.impact
-                              )}
-                            </div>
-                          </div>
+                          <Alert
+                            variant="warning"
+                            className="mt-2"
+                            title={
+                              apiPermissionPreview.issueDecision.issueTitle
+                            }
+                            description={
+                              <>
+                                <div className="font-mono break-all text-control-light">
+                                  {apiPermissionPreview.issueDecision.issueName}
+                                </div>
+                                <div className="mt-1">
+                                  {issueDecisionPermissionText(
+                                    apiPermissionPreview.issueDecision.impact
+                                  )}
+                                </div>
+                              </>
+                            }
+                          />
                         )}
                         <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-xs border bg-background p-2 font-mono text-control">
                           {JSON.stringify(
@@ -5267,9 +5407,9 @@ export function AgentInput({
                   {canCancelPendingRequest && (
                     <AgentActionGroup className="mt-2">
                       <Button
-                        appearance="secondary"
-                        size="sm"
-                        className="rounded-xs border text-control hover:bg-control-bg"
+                        appearance="outline"
+                        size="md"
+                        className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                         onClick={cancelPendingRequest}
                       >
                         {t("agent.cancel-request")}
@@ -5285,9 +5425,9 @@ export function AgentInput({
                 data-agent-confirmation-actions
               >
                 <Button
-                  appearance="secondary"
-                  size="sm"
-                  className="h-auto min-h-7 min-w-0 max-w-full rounded-xs border py-1 text-control whitespace-normal wrap-anywhere hover:bg-control-bg disabled:opacity-50"
+                  appearance="outline"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   disabled={isCurrentChatRunning || localLeasePending}
                   onClick={() => submitConfirmation(false)}
                 >
@@ -5298,9 +5438,8 @@ export function AgentInput({
                     : cancelLabel}
                 </Button>
                 <Button
-                  appearance="secondary"
-                  size="sm"
-                  className="h-auto min-h-7 min-w-0 max-w-full rounded-xs bg-accent py-1 text-accent-text whitespace-normal wrap-anywhere hover:bg-accent-hover disabled:opacity-50"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   disabled={
                     isCurrentChatRunning ||
                     localLeasePending ||
@@ -5350,8 +5489,8 @@ export function AgentInput({
                 <RadioGroupItem
                   key={option.value}
                   value={option.value}
-                  className="items-start rounded-xs p-2 hover:bg-control-bg"
-                  contentClassName="min-w-0 break-words"
+                  className="min-h-9 items-start gap-2 rounded-xs px-3 py-1.5 hover:bg-control-bg"
+                  contentClassName="min-w-0 text-sm leading-5 wrap-anywhere"
                   radioClassName="mt-0.5"
                 >
                   <div className="font-medium text-main">{option.label}</div>
@@ -5371,11 +5510,11 @@ export function AgentInput({
                 {chatbox}
               </FormField>
             ) : (
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {inputFooter}
                 <Button
-                  size="sm"
-                  className="shrink-0"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
                   disabled={
                     !selectedChoice ||
                     needsChoiceInput ||
@@ -5384,8 +5523,8 @@ export function AgentInput({
                   }
                   onClick={() => void submitChoice()}
                 >
-                  <Send className="size-4" />
-                  {t("agent.reply")}
+                  <Send className="size-4 shrink-0" />
+                  <span className="min-w-0">{t("agent.reply")}</span>
                 </Button>
               </div>
             )}

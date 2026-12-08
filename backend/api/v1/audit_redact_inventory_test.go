@@ -1079,7 +1079,6 @@ var auditRecordedFields = []string{
 	"bytebase.v1.SystemTimeMetadata.history_schema",
 	"bytebase.v1.SystemTimeMetadata.history_table",
 	"bytebase.v1.SystemTimeMetadata.start_column",
-	"bytebase.v1.TableCatalog.classification",
 	"bytebase.v1.TableCatalog.name",
 	"bytebase.v1.TableMetadata.charset",
 	"bytebase.v1.TableMetadata.collation",

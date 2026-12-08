@@ -235,6 +235,15 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+test("uses the responsive compact primary command for landing Send", () => {
+  renderComposer(project.name);
+  const send = screen.getByRole("button", { name: "agent.send" });
+  expect(send).toHaveClass("h-7", "w-7", "px-0", "@lg/agent-composer:w-auto", "bg-accent");
+  expect(send).not.toHaveClass("h-auto", "whitespace-normal", "wrap-anywhere");
+  expect(send.querySelector("svg")).toHaveAttribute("width", "16");
+  expect(send).toBeDisabled();
+});
+
 describe("LandingAgentComposer", () => {
   const renderSqlComposer = () => render(<LandingAgentComposer sqlEditor contextName={project.name} contextTitle="Current context" workspaceName={workspaceName} placeholder="Ask a question" compact />);
   const renderWorkspaceSqlComposer = () => {
@@ -291,7 +300,7 @@ describe("LandingAgentComposer", () => {
     expect(screen.queryByRole("button", { name: "agent.contextual-start.sql-write-query" })).toBeNull();
     expect(screen.queryByRole("button", { name: "agent.contextual-start.sql-fix-error" })).toBeNull();
     expect(screen.queryByText("agent.landing-starters.workspace-next")).toBeNull();
-    expect(screen.getByText("agent.context: Current Workspace")).toBeVisible();
+    expect(screen.getByTitle("Current Workspace")).toHaveTextContent("Current Workspace");
     fireEvent.click(screen.getByRole("button", { name: "Show projects I can access" }));
     expect(mocks.selectOrCreateChatForContext).toHaveBeenCalledWith(workspaceName, expect.objectContaining({ path: "/sql-editor", sqlEditor: { version: 1 } }), workspaceName);
     expect(mocks.queuedMessages["chat-1"]).toMatchObject({ text: "Read projects I can access", runMode: "default", page: { sqlEditor: { version: 1 } } });
@@ -646,7 +655,7 @@ describe("LandingAgentComposer", () => {
     expect(prompt.closest("[data-agent-composer]")).toBe(composer);
     expect(prompt.closest("[data-agent-composer-body]")).not.toBeNull();
     expect(footer).toContainElement(send);
-    expect(footer).toHaveTextContent("agent.context: Current context");
+    expect(footer).toHaveTextContent("Current context");
 
     fireEvent.change(prompt, { target: { value: "List recent changes" } });
     fireEvent.click(send);

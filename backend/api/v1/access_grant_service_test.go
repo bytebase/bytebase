@@ -265,7 +265,7 @@ func TestRefuseUnattendedMCPAccessGrant(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			marked := false
-			err := refuseUnattendedMCPAccessGrant(withSetPermissionDenied(tt.ctx, func() { marked = true }), tt.approval)
+			err := refuseUnattendedMCPAccessGrant(common.WithSetPermissionDenied(tt.ctx, func() { marked = true }), tt.approval)
 			require.Equal(t, tt.code == connect.CodePermissionDenied, marked, "only a policy refusal marks the request")
 			if tt.code == 0 {
 				require.NoError(t, err)

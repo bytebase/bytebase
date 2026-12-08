@@ -10,8 +10,16 @@ import buildInSemanticTypes from "./semantic-types.yaml";
 
 interface BuildInSemantic {
   id: string;
-  algorithm: Algorithm;
+  algorithm?: Algorithm;
 }
+
+export const DEFAULT_SEMANTIC_TYPE_ID = "bb.sensitive";
+export const LEGACY_DEFAULT_SEMANTIC_TYPE_ID = "bb.default";
+
+const LEGACY_BUILTIN_SEMANTIC_TYPE_IDS = new Set([
+  "bb.default",
+  "bb.default-partial",
+]);
 
 const builtinSemanticTypeIds = new Set(
   (buildInSemanticTypes as unknown as BuildInSemantic[]).map(({ id }) => id)
@@ -19,6 +27,9 @@ const builtinSemanticTypeIds = new Set(
 
 export const isBuiltinSemanticTypeId = (id: string): boolean =>
   builtinSemanticTypeIds.has(id);
+
+export const isLegacyBuiltinSemanticTypeId = (id: string): boolean =>
+  LEGACY_BUILTIN_SEMANTIC_TYPE_IDS.has(id);
 
 export const getSemanticTemplateList = (
   t: TFunction = i18n.t
@@ -51,4 +62,21 @@ export const getSemanticTypeListWithBuiltins = (
       (semanticType) => !isBuiltinSemanticTypeId(semanticType.id)
     ),
   ];
+};
+
+/**
+ * Filter out legacy built-in semantic types (`bb.default`, `bb.default-partial`)
+ * from authoring pickers unless they are explicitly referenced by an existing
+ * column, rule, or filter value.
+ */
+export const filterSelectableSemanticTypes = (
+  semanticTypes: SemanticTypeSetting_SemanticType[],
+  preserveIds?: Iterable<string>
+): SemanticTypeSetting_SemanticType[] => {
+  const preserved = preserveIds ? new Set(preserveIds) : undefined;
+  return semanticTypes.filter(
+    (semanticType) =>
+      !isLegacyBuiltinSemanticTypeId(semanticType.id) ||
+      preserved?.has(semanticType.id) === true
+  );
 };

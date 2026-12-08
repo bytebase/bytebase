@@ -10,7 +10,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	dbutil "github.com/bytebase/bytebase/backend/plugin/db/util"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -56,7 +55,7 @@ func (d *DBFactory) GetDataSourceDriver(ctx context.Context, instance *store.Ins
 	connectionContext.EngineVersion = instance.Metadata.GetVersion()
 	connectionContext.Vendor = instance.Metadata.GetVendor()
 
-	resolvedDataSource, err := dbutil.ResolveTLSMaterial(dataSource)
+	resolvedDataSource, err := db.ResolveTLSMaterial(dataSource)
 	if err != nil {
 		return nil, err
 	}

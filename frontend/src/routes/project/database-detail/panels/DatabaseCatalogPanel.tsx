@@ -29,7 +29,6 @@ import type {
   ColumnCatalog,
   DatabaseCatalog,
   ObjectSchema,
-  TableCatalog,
 } from "@/types/proto-es/v1/database_catalog_service_pb";
 import { ObjectSchema_Type } from "@/types/proto-es/v1/database_catalog_service_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
@@ -140,18 +139,6 @@ const flattenSensitiveColumnList = (catalog?: DatabaseCatalog): MaskData[] => {
           }))
         );
       }
-
-      if (table.classification) {
-        result.push({
-          schema: schema.name,
-          table: table.name,
-          column: "",
-          semanticTypeId: "",
-          disableSemanticType: true,
-          classificationId: table.classification,
-          target: table,
-        });
-      }
     }
   }
 
@@ -166,7 +153,7 @@ const hasSemanticType = (
 
 const hasClassificationType = (
   target: MaskDataTarget
-): target is ColumnCatalog | TableCatalog => {
+): target is ColumnCatalog => {
   return "classification" in target;
 };
 

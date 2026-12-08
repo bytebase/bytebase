@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { v4 as uuidv4 } from "uuid";
 import { ExprEditor } from "@/components/ExprEditor";
+import { usePermissionCheck } from "@/components/PermissionGuard";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormField, FormFieldGroup, FormTitle } from "@/components/ui/form";
@@ -18,8 +19,14 @@ import {
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useAgentDiagnosticHelpAvailable } from "@/modules/agent/components/AgentDiagnosticHelpButton";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
 import { registerApprovalRuleEditor } from "@/modules/agent/logic/approvalPageContext";
+import {
+  APPROVAL_REVIEWER_PERMISSIONS,
+  canStartApprovalReviewerHelp,
+  startApprovalReviewerHelp,
+} from "@/modules/agent/logic/approvalReviewerHelp";
 import {
   type ApprovalRuleDraft,
   assertApprovalRuleDraftContext,
@@ -33,6 +40,7 @@ import {
   canStartApprovalRuleHelp,
   startApprovalRuleHelp,
 } from "@/modules/agent/logic/approvalRuleHelp";
+import { DraftHandoffBlockedError } from "@/modules/agent/logic/draftHandoffError";
 import { useAgentStore } from "@/modules/agent/store/agent";
 import type { ConditionGroupExpr } from "@/modules/cel";
 import {
@@ -130,12 +138,17 @@ export function RuleEditSheet({
   }, []);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  const [saveError, setSaveError] = useState<string>();
+  const [saveError, setSaveError] = useState<{
+    message: string;
+    variant: "warning" | "error";
+  }>();
   const appliedDraft = useRef<typeof initialAgentDraft>(undefined);
   const [helpChatId, setHelpChatId] = useState<string>();
   const helpChat = useRef<string | undefined>(undefined);
   const userName = useAppStore((state) => state.currentUser?.name);
   const workspaceName = useAppStore((state) => state.workspaceResourceName());
+  const [canReadReviewers] = usePermissionCheck(APPROVAL_REVIEWER_PERMISSIONS);
+  const agentAvailable = useAgentDiagnosticHelpAvailable();
   const canStartHelp = useAgentStore((state) =>
     Boolean(
       userName &&
@@ -249,7 +262,10 @@ export function RuleEditSheet({
           });
         }
       } catch {
-        setSaveError(t("custom-approval.agent-draft.save-failed"));
+        setSaveError({
+          message: t("custom-approval.agent-draft.save-failed"),
+          variant: "error",
+        });
       }
       return;
     }
@@ -302,15 +318,20 @@ export function RuleEditSheet({
         const props = currentProps.current;
         if (
           !current ||
+          !props.allowAdmin ||
+          !props.hasFeature ||
+          savingRef.current
+        )
+          throw new Error("The approval rule editor is unavailable or busy.");
+        if (
           !isEqual(current, expected) ||
           current.mode !== "create" ||
           current.source !== draft.source ||
-          !props.allowAdmin ||
-          !props.hasFeature ||
-          savingRef.current ||
           (current.chatId && current.chatId !== origin.chatId)
         )
-          throw new Error("The approval rule editor changed.");
+          throw new DraftHandoffBlockedError(
+            "The approval rule editor changed."
+          );
         appliedDraft.current = { draft, origin };
         updateFields({
           title: draft.title,
@@ -381,7 +402,42 @@ export function RuleEditSheet({
       },
     });
     if (!started)
-      setSaveError(t("custom-approval.agent-draft.help-unavailable"));
+      setSaveError({
+        message: t("custom-approval.agent-draft.help-unavailable"),
+        variant: "error",
+      });
+  };
+
+  const handleReviewerPreview = () => {
+    const current = fieldsRef.current;
+    if (
+      !isOwnerCurrent() ||
+      !userName ||
+      !workspaceName ||
+      !currentProps.current.hasFeature ||
+      savingRef.current ||
+      current.noApprovalRequired ||
+      !isApprovalFlowValid(current.flow.roles, false)
+    )
+      return;
+    const context = { userName, workspaceName };
+    if (!canStartApprovalReviewerHelp(context)) return;
+    setSaveError(
+      startApprovalReviewerHelp(
+        context,
+        t("custom-approval.reviewers.help-prompt"),
+        {
+          source: currentProps.current.source,
+          title: current.title,
+          roles: [...current.flow.roles],
+        }
+      )
+        ? undefined
+        : {
+            message: t("custom-approval.reviewers.help-unavailable"),
+            variant: "error",
+          }
+    );
   };
 
   const handleSave = async () => {
@@ -447,13 +503,15 @@ export function RuleEditSheet({
     } catch (error) {
       const reason =
         error instanceof ApprovalDraftSaveError ? error.reason : undefined;
-      setSaveError(
-        reason === "changed"
-          ? t("custom-approval.agent-draft.changed")
-          : reason === "uncertain"
-            ? t("custom-approval.agent-draft.uncertain")
-            : t("custom-approval.agent-draft.save-failed")
-      );
+      setSaveError({
+        message:
+          reason === "changed"
+            ? t("custom-approval.agent-draft.changed")
+            : reason === "uncertain"
+              ? t("custom-approval.agent-draft.uncertain")
+              : t("custom-approval.agent-draft.save-failed"),
+        variant: reason === "uncertain" ? "warning" : "error",
+      });
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -485,7 +543,12 @@ export function RuleEditSheet({
         </SheetHeader>
 
         <SheetBody>
-          {saveError && <Alert variant="error" description={saveError} />}
+          {saveError && (
+            <Alert
+              variant={saveError.variant}
+              description={saveError.message}
+            />
+          )}
           {/* Fallback hint */}
           {isFallback && (
             <Alert
@@ -608,6 +671,22 @@ export function RuleEditSheet({
                   roles={flow.roles}
                   editable={allowAdmin}
                   allowAdmin={allowAdmin}
+                  actions={
+                    hasFeature && canReadReviewers && agentAvailable ? (
+                      <AgentHelpButton
+                        appearance="outline"
+                        size="md"
+                        disabled={
+                          saving ||
+                          !isOwnerCurrent() ||
+                          !isApprovalFlowValid(flow.roles, false)
+                        }
+                        onClick={handleReviewerPreview}
+                      >
+                        {t("custom-approval.reviewers.ask-agent")}
+                      </AgentHelpButton>
+                    ) : undefined
+                  }
                   onRolesChange={(newRoles) =>
                     updateFields({ flow: { roles: newRoles } })
                   }

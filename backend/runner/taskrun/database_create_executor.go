@@ -5,13 +5,16 @@ import (
 	"log/slog"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -55,7 +58,7 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 		return nil, err
 	}
 
-	if !common.EngineSupportCreateDatabase(instance.Metadata.GetEngine()) {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.CreateDatabase) {
 		return nil, errors.Errorf("creating database is not supported for engine %v", instance.Metadata.GetEngine().String())
 	}
 
@@ -104,9 +107,8 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 		return nil, err
 	}
 
-	// MongoDB creates the database its statement runs in, so the driver connects to it.
 	var connectTo *store.DatabaseMessage
-	if instance.Metadata.GetEngine() == storepb.Engine_MONGODB {
+	if _, ok := parser.Capability[omnianalysis.InCreatedDatabase](instance.Metadata.GetEngine()); ok {
 		connectTo = database
 	}
 	defaultDBDriver, err := exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, connectTo, db.ConnectionContext{})

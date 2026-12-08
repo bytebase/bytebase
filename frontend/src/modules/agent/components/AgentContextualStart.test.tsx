@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createInstance } from "i18next";
 import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
@@ -157,7 +157,7 @@ describe("SQL Editor starters", () => {
     const rows = [...document.querySelectorAll<HTMLButtonElement>("[data-agent-contextual-suggestion]")];
     expect(rows.map(row => row.textContent)).toEqual(questions);
     expect(rows.every(row => row.dataset.agentSqlStarter === "database-question")).toBe(true);
-    expect(rows[0]).toHaveClass("h-auto", "whitespace-normal", "text-xs");
+    expect(rows[0]).toHaveClass("h-auto", "min-h-7", "whitespace-normal", "text-xs", "leading-4");
     fireEvent.click(rows[0]);
     expect(onStart).toHaveBeenCalledWith(questions[0], undefined, "default", undefined, "database-question", source);
     expect(document.querySelector("textarea")).toHaveValue("Keep my question");
@@ -242,13 +242,14 @@ test("shows Continue last chat as the localized primary action", async () => {
   const button = screen.getByRole("button", {
     name: "Continue last chat",
   });
-  expect(button).toHaveClass("bg-accent", "text-accent-text", "h-7", "px-2", "text-xs");
+  expect(button).toHaveClass("bg-accent", "text-accent-text", "h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+  expect(button).not.toHaveClass("h-7", "px-2", "text-xs", "whitespace-nowrap");
   fireEvent.click(button);
   expect(onContinue).toHaveBeenCalledOnce();
   expect(onStart).not.toHaveBeenCalled();
 });
 
-test("uses compact wrapping actions for contextual suggestions and resource mentions", () => {
+test("uses compact wrapping list actions for contextual suggestions and resource mentions", () => {
   const name = "instances/primary/databases/app";
   renderContext(
     { kind: "database", project: "projects/sample", names: [name] },
@@ -257,8 +258,8 @@ test("uses compact wrapping actions for contextual suggestions and resource ment
   const buttons = document.querySelectorAll("[data-agent-contextual-suggestion], [data-agent-contextual-mention]");
   expect(buttons.length).toBeGreaterThan(1);
   for (const button of buttons) {
-    expect(button).toHaveClass("h-auto", "px-2", "py-1.5", "text-xs", "whitespace-normal");
-    expect(button).not.toHaveClass("py-2", "text-sm");
+    expect(button).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+    expect(button).not.toHaveClass("h-7", "text-xs", "bg-accent", "bg-accent/10", "bg-control-bg");
     expect(button.querySelector("svg:last-child")).toHaveClass("size-4");
   }
 });
@@ -391,10 +392,10 @@ describe("contextual prompt composer", () => {
     expect(container.querySelector("[data-agent-input-placeholder]")).toHaveTextContent(
       "agent.input-placeholder · agent.input-keyboard-hint"
     );
-    const footer = container.querySelector("[data-agent-input-footer]");
+    const footer = container.querySelector<HTMLElement>("[data-agent-input-footer]")!;
     expect(footer).toHaveTextContent("Sample project");
-    expect(footer).toHaveTextContent("agent.chat-total-tokens");
-    const contextTrigger = container.querySelector("[data-agent-context-trigger]")!;
+    expect(within(footer).getByRole("button", { name: "agent.chat-total-tokens" })).toHaveTextContent("0");
+    const contextTrigger = within(footer).getByRole("button", { name: "agent.context: Sample project" });
     expect(contextTrigger).toBeDisabled();
     fireEvent.click(contextTrigger);
     fireEvent.keyDown(contextTrigger, { key: "Enter" });

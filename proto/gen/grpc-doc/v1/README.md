@@ -230,6 +230,7 @@
     - [Algorithm.MD5Mask](#bytebase-v1-Algorithm-MD5Mask)
     - [Algorithm.RangeMask](#bytebase-v1-Algorithm-RangeMask)
     - [Algorithm.RangeMask.Slice](#bytebase-v1-Algorithm-RangeMask-Slice)
+    - [Algorithm.SHA256Mask](#bytebase-v1-Algorithm-SHA256Mask)
     - [Announcement](#bytebase-v1-Announcement)
     - [Announcement.AnnouncementTheme](#bytebase-v1-Announcement-AnnouncementTheme)
     - [AppIMSetting](#bytebase-v1-AppIMSetting)
@@ -4295,6 +4296,7 @@ IssueService manages issues for tracking database changes and tasks.
 | range_mask | [Algorithm.RangeMask](#bytebase-v1-Algorithm-RangeMask) |  |  |
 | md5_mask | [Algorithm.MD5Mask](#bytebase-v1-Algorithm-MD5Mask) |  |  |
 | inner_outer_mask | [Algorithm.InnerOuterMask](#bytebase-v1-Algorithm-InnerOuterMask) |  |  |
+| sha256_mask | [Algorithm.SHA256Mask](#bytebase-v1-Algorithm-SHA256Mask) |  |  |
 
 
 
@@ -4327,7 +4329,7 @@ IssueService manages issues for tracking database changes and tasks.
 | prefix_len | [int32](#int32) |  |  |
 | suffix_len | [int32](#int32) |  |  |
 | type | [Algorithm.InnerOuterMask.MaskType](#bytebase-v1-Algorithm-InnerOuterMask-MaskType) |  |  |
-| substitution | [string](#string) |  |  |
+| substitution | [string](#string) |  | substitution is the string used to replace the masked portion, the max length of the string is 16 bytes. |
 
 
 
@@ -4337,7 +4339,7 @@ IssueService manages issues for tracking database changes and tasks.
 <a name="bytebase-v1-Algorithm-MD5Mask"></a>
 
 ### Algorithm.MD5Mask
-
+Deprecated for new rules; retained for backward compatibility.
 
 
 | Field | Type | Label | Description |
@@ -4375,6 +4377,17 @@ IssueService manages issues for tracking database changes and tasks.
 | start | [int32](#int32) |  | start is the start character index (0-based) of the original value, should be less than end. Uses character indices (not byte offsets) for display-oriented masking. Example: For &#34;你好world&#34;, character index 2 refers to &#39;w&#39; (the 3rd character). |
 | end | [int32](#int32) |  | end is the end character index (exclusive) of the original value. Uses character indices (not byte offsets) for display-oriented masking. |
 | substitution | [string](#string) |  | substitution is the string used to replace the OriginalValue[start:end). |
+
+
+
+
+
+
+<a name="bytebase-v1-Algorithm-SHA256Mask"></a>
+
+### Algorithm.SHA256Mask
+Replaces values with their lowercase hex-encoded SHA-256 digest using a
+cryptographically random salt generated once per query execution.
 
 
 
@@ -4864,7 +4877,7 @@ workspace.
 | id | [string](#string) |  | id is the uuid for semantic type. |
 | title | [string](#string) |  | the title of the semantic type, it should not be empty. |
 | description | [string](#string) |  | the description of the semantic type, it can be empty. |
-| algorithm | [Algorithm](#bytebase-v1-Algorithm) |  |  |
+| algorithm | [Algorithm](#bytebase-v1-Algorithm) |  | Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead. Retained as an optional fallback for backward compatibility. |
 | icon | [string](#string) |  | icon is the icon for semantic type, it can be emoji or base64 encoded image. |
 
 
@@ -7414,7 +7427,6 @@ Table metadata within a schema.
 | name | [string](#string) |  | The table name. |
 | columns | [TableCatalog.Columns](#bytebase-v1-TableCatalog-Columns) |  | Regular table columns. |
 | object_schema | [ObjectSchema](#bytebase-v1-ObjectSchema) |  | Object schema for JSON/XML columns. |
-| classification | [string](#string) |  | The data classification level for this table. |
 
 
 
@@ -10972,12 +10984,13 @@ A rule that defines when and how to mask data.
 | id | [string](#string) |  | A unique identifier for the rule in UUID format. |
 | condition | [google.type.Expr](#google-type-Expr) |  | The condition for the masking rule. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
-Support variables: resource.environment_id: the environment resource id. resource.project_id: the project resource id. resource.instance_id: the instance resource id. resource.database_name: the database name. resource.table_name: the table name. resource.column_name: the column name. resource.classification_level: the classification level (integer).
+Support variables: resource.environment_id: the environment resource id. resource.project_id: the project resource id. resource.instance_id: the instance resource id. resource.database_name: the database name. resource.schema_name: the schema name. resource.table_name: the table name. resource.column_name: the column name. resource.semantic_type: the column semantic type id. resource.classification_level: the classification level (integer).
 
 Each variable support following operations: ==: the value equals the target. !=: the value not equals the target. in: the value matches one of the targets. !(in): the value not matches any of the targets. &lt;, &lt;=, &gt;, &gt;=: numeric comparison (classification_level only).
 
 For example: resource.environment_id == &#34;test&#34; &amp;&amp; resource.project_id == &#34;sample-project&#34; resource.instance_id == &#34;sample-instance&#34; &amp;&amp; resource.database_name == &#34;employee&#34; &amp;&amp; resource.table_name in [&#34;table1&#34;, &#34;table2&#34;] resource.environment_id != &#34;test&#34; || !(resource.project_id in [&#34;poject1&#34;, &#34;prject2&#34;]) resource.instance_id == &#34;sample-instance&#34; &amp;&amp; (resource.database_name == &#34;db1&#34; || resource.database_name == &#34;db2&#34;) |
-| semantic_type | [string](#string) |  | The semantic type of data to mask (e.g., &#34;SSN&#34;, &#34;EMAIL&#34;). |
+| semantic_type | [string](#string) |  | **Deprecated.** Deprecated: use algorithm instead. Retained for backward compatibility. |
+| algorithm | [Algorithm](#bytebase-v1-Algorithm) |  | The algorithm applied when condition matches. |
 
 
 

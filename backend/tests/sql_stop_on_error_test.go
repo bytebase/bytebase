@@ -83,7 +83,7 @@ func TestSQLQueryStopOnError(t *testing.T) {
 	}
 }
 
-// AdminExecute doesn't use queryRetryStopOnError; it returns the errors in the
+// AdminExecute doesn't use query.Env.Run; it returns the errors in the
 // result objects too.
 func TestSQLAdminExecuteError(t *testing.T) {
 	t.Parallel()

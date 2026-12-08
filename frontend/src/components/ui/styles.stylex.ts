@@ -51,6 +51,18 @@ export const controlSize = {
 
 export type ControlSize = keyof typeof controlSize;
 
+const iconButtonStyles = stylex.create({
+  base: { paddingInline: 0, flexShrink: 0 },
+  xs: { width: 24 },
+  sm: { width: 28 },
+  md: { width: 36 },
+  lg: { width: 40 },
+});
+
+export function iconButtonSizeStyle(size: ControlSize) {
+  return [iconButtonStyles.base, iconButtonStyles[size]];
+}
+
 interface ControlSizeOptions {
   gap?: boolean;
   paddingInline?: boolean;

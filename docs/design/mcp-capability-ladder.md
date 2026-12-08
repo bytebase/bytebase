@@ -118,10 +118,11 @@ carve-out and was outright false where an engine has no query validator: `refuse
 bails before classification and refuses *every* statement, so Read-only serves no query there rather
 than a shallowly-checked one. Replacing that with a universal — "queries stay read-only where
 Bytebase does not gate per statement" — was false in the permissive direction, because the real
-predicate is a conjunction (`HasQueryValidator && !EngineSupportQueryNewACL`) that the sentence
+predicate is a conjunction (`HasQueryValidator && !engines.QueryNewACL`) that the sentence
 collapsed: on Databricks, outside the ACL set and with no validator, `ValidateSQLForEditor` returns
 its permissive default and the write executes. `mcp_sql_clamp.go` carries a comment warning against
-exactly that call, eight lines from where the clamp reads it.
+exactly that call, eight lines from where the clamp reads it. (Since fixed: Databricks registers a
+validator, and every read gate asks `classifyRead`, which has no permissive default.)
 
 So: **state the bound, never the behavior.** Where a claim's truth varies along an axis the card
 cannot enumerate, say what limits it — "as far as the engine and the user's own permissions allow",
@@ -155,7 +156,7 @@ mode, which really is refused.
 the reassuring half. "Where Bytebase cannot check a statement, it is not verified before it runs" is
 true as written and implies that where Bytebase can check, it does — but Read-write leaves
 `mcpReadOnlyClampApplies` false and skips `validateQueryRequest` for every engine in
-`EngineSupportQueryNewACL`, so on PostgreSQL, the engine with the most complete parser, nothing
+`engines.QueryNewACL`, so on PostgreSQL, the engine with the most complete parser, nothing
 checks the statement at all. The conditional pointed its reassurance exactly where the product is
 weakest. **If negating the condition yields a promise the product does not keep, drop the condition
 or state the bound unconditionally.**
@@ -163,7 +164,7 @@ or state the bound unconditionally.**
 Dropping it unconditionally was the next round's defect, and the two rounds after that are the more
 useful half of this entry. "This mode does not require a statement to be a read" is what the MCP
 ceiling does — the clamp is off — but not what the product does: `Query` runs `validateQueryRequest`
-under every mode for engines outside `EngineSupportQueryNewACL`, and 13 of those 14 have a
+under every mode for engines outside `engines.QueryNewACL`, and 13 of those 14 have a
 registered validator, so a Read-write session there is still refused a write. The repair for the
 complement axis had removed the engine axis from the one line that carried it, on a screen that
 renders no row details. **A line being fixed on one axis is still a line, and has to be rechecked
@@ -171,13 +172,13 @@ against every axis — the one being repaired crowds out the rest.**
 
 **Method.** The replacement kept the engine axis and named a consequence — lifted where Bytebase can
 check, refused where it cannot — and that is still one variable too few. `Query` and `Export` do not
-share a gate: `Query` skips the check for the ten `EngineSupportQueryNewACL` engines, while `Export`
+share a gate: `Query` skips the check for the ten `engines.QueryNewACL` engines, while `Export`
 skips it only for MySQL. So on PostgreSQL under Read-write the same write runs through `Query` and is
 refused through `Export`, and Export is a served row on the same card. The fourteenth engine breaks
 it the other way: Databricks is outside the ACL set *and* registers no validator, so
 `ValidateSQLForEditor` returns its permissive default, `GetQuerySpan` returns no spans, and the
 access check falls back to `bb.sql.select` — a `DELETE` that runs unrefused, unclassified, and
-authorized by a read permission. **The same statement, mode and engine can get different answers from
+authorized by a read permission (since fixed, as above). **The same statement, mode and engine can get different answers from
 different RPCs; a claim about what runs has to name the operation as well as the engine.**
 
 Four wordings later, the Read-write consent line stated the bound and stopped: "Capped by your own Bytebase permissions, and by what Bytebase supports for each database engine and each operation".
@@ -884,7 +885,7 @@ promise. What to do:
    changing to fix one axis still has to hold on the other four; every regression this page has
    shipped came from checking only the axis that prompted the edit.
 4. For any claim of the form "refused where X", check `HasQueryValidator` and
-   `EngineSupportQueryNewACL` as a conjunction rather than either alone, and check each RPC that
+   `engines.QueryNewACL` as a conjunction rather than either alone, and check each RPC that
    executes statements separately — `SQLService/Query` and `SQLService/Export` gate on different
    conditions, so a sentence true of one is not thereby true of the other.
 5. On every reclassification, even one an existing row already covers, check the floor row and the

@@ -5,16 +5,18 @@ import (
 	"log/slog"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/ghost"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -85,10 +87,10 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 		return nil, err
 	}
 	engine := instance.Metadata.GetEngine()
-	if !common.EngineSupportCreateDatabase(engine) {
+	if !engines.Supports(engine, engines.CreateDatabase) {
 		return nil, errors.Errorf("creating database is not supported for engine %v", engine.String())
 	}
-	request := parserbase.CreateDatabaseRequest{
+	request := omnianalysis.CreateDatabaseRequest{
 		Name:                c.Database,
 		CharacterSet:        c.CharacterSet,
 		Collation:           c.Collation,
@@ -97,7 +99,11 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 		Collection:          c.Table,
 		LowerCaseTableNames: int(instance.Metadata.GetMysqlLowerCaseTableNames()),
 	}
-	if err := parserbase.CheckCreateDatabase(engine, request); err != nil {
+	creator, ok := parser.Capability[omnianalysis.DatabaseCreator](engine)
+	if !ok {
+		return nil, errors.Errorf("unsupported database type %s", engine)
+	}
+	if err := creator.CheckCreateDatabase(request); err != nil {
 		return nil, err
 	}
 
@@ -119,10 +125,7 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 	}
 	request.ConnectedUser = adminDataSource.GetUsername()
 
-	databaseName, statement, err := parserbase.CreateDatabaseStatement(engine, request)
-	if err != nil {
-		return nil, err
-	}
+	databaseName, statement := omnianalysis.CreatedDatabaseName(creator, request), creator.CreateDatabase(request)
 	sheets, err := s.CreateSheets(ctx, projectID, &store.SheetMessage{
 		Statement: statement,
 	})

@@ -11,6 +11,7 @@ import {
   applyAgentExpressionDraft,
   canApplyAgentExpressionDraft,
 } from "@/modules/agent/logic/expressionDraft";
+import { DraftHandoffBlockedError } from "@/modules/agent/logic/draftHandoffError";
 import { ExprSchema } from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
 import {
   CEL_ATTRIBUTE_RESOURCE_DATABASE,
@@ -100,6 +101,7 @@ vi.mock("@/modules/cel", async () => ({
   isConditionGroupExpr: (expr: { type: string }) =>
     expr.type === MockExprType.ConditionGroup,
   isNumberFactor: () => false,
+  isPresenceOperator: (operator: string) => operator === "@is_set",
   isRawStringExpr: (expr: { type: string }) =>
     expr.type === MockExprType.RawString,
   isStringFactor: () => true,
@@ -303,17 +305,16 @@ describe("ExprEditor", () => {
       'resource.database_name == "prod"',
     ]);
 
-    let applied = true;
-    await act(async () => {
+    act(() => {
       fireEvent.click(askAgent!);
-      applied = await applyAgentExpressionDraft(
+    });
+    await expect(
+      applyAgentExpressionDraft(
         "expression-chat",
         '!(resource.database_name == "prod")',
         "selector"
-      );
-    });
-
-    expect(applied).toBe(false);
+      )
+    ).rejects.toBeInstanceOf(DraftHandoffBlockedError);
     expect(onUpdate).not.toHaveBeenCalled();
     unmount();
   });
@@ -422,7 +423,7 @@ describe("ExprEditor", () => {
 
       await expect(
         applyAgentExpressionDraft("expression-chat", expression, "selector")
-      ).resolves.toBe(false);
+      ).rejects.toBeInstanceOf(DraftHandoffBlockedError);
       expect(onUpdate).not.toHaveBeenCalled();
 
       await expect(
@@ -469,9 +470,9 @@ describe("ExprEditor", () => {
         );
       });
 
-      await expect(
-        applyAgentExpressionDraft("expression-chat", expression, "selector")
-      ).resolves.toBe(allowContains);
+      const applying = applyAgentExpressionDraft("expression-chat", expression, "selector");
+      if (allowContains) await expect(applying).resolves.toBe(true);
+      else await expect(applying).rejects.toBeInstanceOf(DraftHandoffBlockedError);
       if (allowContains) {
         expect(onUpdate).toHaveBeenCalledWith({
           type: ExprType.ConditionGroup,
@@ -518,7 +519,7 @@ describe("ExprEditor", () => {
         'resource.table_name.contains("test")',
         "selector"
       )
-    ).resolves.toBe(false);
+    ).rejects.toBeInstanceOf(DraftHandoffBlockedError);
     expect(onUpdate).not.toHaveBeenCalled();
     unmount();
   });
@@ -553,6 +554,39 @@ describe("ExprEditor", () => {
     expect(onUpdate).not.toHaveBeenCalled();
     unmount();
   });
+
+  test.each(["empty parse", "empty deparse", "request failure"])(
+    "keeps an unverified %s retryable without changing the expression",
+    async (failure) => {
+      const onUpdate = vi.fn();
+      const { container, unmount } = renderIntoContainer(
+        <ExprEditor
+          expr={{ type: ExprType.ConditionGroup, operator: "_&&_", args: [] }}
+          factorList={[CEL_ATTRIBUTE_RESOURCE_ENVIRONMENT_ID]}
+          onUpdate={onUpdate}
+        />
+      );
+      act(() => {
+        fireEvent.click(container.querySelector<HTMLButtonElement>(
+          'button[aria-label="Ask Agent to help build this expression"]'
+        )!);
+      });
+      if (failure === "empty parse") {
+        expressionMock.batchConvertCELStringToParsedExpr.mockResolvedValueOnce([
+          { exprKind: {} as never },
+        ]);
+      } else if (failure === "empty deparse") {
+        expressionMock.batchConvertParsedExprToCELString.mockResolvedValueOnce(["", ""]);
+      } else {
+        expressionMock.batchConvertCELStringToParsedExpr.mockRejectedValueOnce(new Error("Temporary request failure"));
+      }
+      await expect(applyAgentExpressionDraft("expression-chat", "true", "selector")).resolves.toBe(false);
+      expect(onUpdate).not.toHaveBeenCalled();
+      await expect(applyAgentExpressionDraft("expression-chat", "true", "selector")).resolves.toBe(true);
+      expect(onUpdate).toHaveBeenCalledOnce();
+      unmount();
+    }
+  );
 
   test("keeps the editor frame stable when editability changes", () => {
     const editor = (readonly: boolean) => (

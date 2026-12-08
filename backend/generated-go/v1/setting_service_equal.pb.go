@@ -791,6 +791,16 @@ func (x *Algorithm_InnerOuterMask) Equal(y *Algorithm_InnerOuterMask) bool {
 	return true
 }
 
+func (x *Algorithm_SHA256Mask) Equal(y *Algorithm_SHA256Mask) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	return true
+}
+
 func (x *Algorithm) Equal(y *Algorithm) bool {
 	if x == y {
 		return true
@@ -808,6 +818,9 @@ func (x *Algorithm) Equal(y *Algorithm) bool {
 		return false
 	}
 	if !x.GetInnerOuterMask().Equal(y.GetInnerOuterMask()) {
+		return false
+	}
+	if !x.GetSha256Mask().Equal(y.GetSha256Mask()) {
 		return false
 	}
 	return true

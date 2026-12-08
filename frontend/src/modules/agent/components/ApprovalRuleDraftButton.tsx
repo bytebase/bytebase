@@ -22,13 +22,14 @@ import {
   assertCurrentTarget,
   waitForTarget,
 } from "../logic/draftHandoff";
+import { DraftHandoffBlockedError } from "../logic/draftHandoffError";
 import {
   captureAgentPageHandoffContext,
   minimizeAgentAfterPageHandoff,
 } from "../logic/pageHandoff";
 import { useAgentStore } from "../store/agent";
-import { AgentActionGroup } from "./AgentActionGroup";
-import { AgentPrimaryAction } from "./AgentPrimaryAction";
+import { AgentDraftAction } from "./AgentDraftAction";
+import { useAgentDraftFailure } from "./useAgentDraftFailure";
 
 export function ApprovalRuleDraftButton({
   draftId,
@@ -48,7 +49,11 @@ export function ApprovalRuleDraftButton({
       state.getChat(chatId)?.workspaceName === workspaceName
   );
   const [loading, setLoading] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
+  const [failure, setFailure] = useAgentDraftFailure(
+    chatId,
+    messageId,
+    `approval-rule:${draftId}`
+  );
   const inFlight = useRef(false);
   const completed = useAgentStore((state) => {
     if (!ownsSelectedChat || !userName || !workspaceName) return undefined;
@@ -74,15 +79,17 @@ export function ApprovalRuleDraftButton({
           : t("agent.approval-rule-draft.open");
 
   const openDraft = async () => {
-    if (inFlight.current || completed) return;
+    if (inFlight.current || completed || failure === "blocked") return;
     const handoffContext = captureAgentPageHandoffContext(chatId);
     const initialPath = router.currentRoute.value.fullPath;
     inFlight.current = true;
     setLoading(true);
-    setUnavailable(false);
+    setFailure(undefined);
     try {
       if (!context || !getApprovalRuleDraft(draftId, context))
-        throw new Error("The approval rule draft is unavailable.");
+        throw new DraftHandoffBlockedError(
+          "The approval rule draft is unavailable."
+        );
       assertCurrentContext(context);
       const expected = getApprovalRuleDraftSource(draftId, context);
       const validatedDraft = await revalidateApprovalRuleDraft(
@@ -123,8 +130,10 @@ export function ApprovalRuleDraftButton({
         );
       consumeApprovalRuleDraft(draftId, context);
       minimizeAgentAfterPageHandoff(handoffContext);
-    } catch {
-      setUnavailable(true);
+    } catch (error) {
+      setFailure(
+        error instanceof DraftHandoffBlockedError ? "blocked" : "retryable"
+      );
     } finally {
       inFlight.current = false;
       setLoading(false);
@@ -149,11 +158,7 @@ export function ApprovalRuleDraftButton({
               <dd className="min-w-0 wrap-anywhere">{draft.title}</dd>
             </div>
           </dl>
-          {draft.noApprovalRequired ? (
-            <Alert appearance="caption" variant="warning">
-              {t("agent.approval-rule-draft.no-approval-warning")}
-            </Alert>
-          ) : (
+          {!draft.noApprovalRequired && (
             <div className="flex max-w-full min-w-0 flex-col gap-1 text-xs">
               <p className="text-control-light">
                 {t("agent.approval-rule-draft.steps")}
@@ -170,6 +175,13 @@ export function ApprovalRuleDraftButton({
           <code className="max-h-24 max-w-full overflow-y-auto whitespace-pre-wrap text-xs wrap-anywhere">
             {draft.condition}
           </code>
+          {draft.noApprovalRequired && (
+            <Alert
+              variant="warning"
+              title={t("agent.approval-rule-draft.no-approval-title")}
+              description={t("agent.approval-rule-draft.no-approval-warning")}
+            />
+          )}
           <p className="text-xs text-control-light">
             {t("agent.approval-rule-draft.append-warning")}
           </p>
@@ -178,27 +190,22 @@ export function ApprovalRuleDraftButton({
       <p className="text-xs text-control-light">
         {completed
           ? t("agent.approval-rule-draft.handoff-note")
-          : !draft && !unavailable
+          : !draft && !failure
             ? t("agent.approval-rule-draft.inactive")
             : t("agent.approval-rule-draft.unsaved")}
       </p>
-      {!completed && unavailable && (
-        <Alert appearance="caption" variant="error">
-          {t("agent.approval-rule-draft.unavailable")}
-        </Alert>
-      )}
-      <AgentActionGroup align="start">
-        <AgentPrimaryAction
-          data-agent-action-draft-approval-rule
-          actionKind={source ? "apply" : "open"}
-          loading={loading}
-          completed={Boolean(completed)}
-          disabled={!draft}
-          onClick={() => void openDraft()}
-        >
-          {label}
-        </AgentPrimaryAction>
-      </AgentActionGroup>
+      <AgentDraftAction
+        data-agent-action-draft-approval-rule
+        actionKind={source ? "apply" : "open"}
+        loading={loading}
+        completed={Boolean(completed)}
+        disabled={!draft}
+        failure={failure}
+        blockedMessage={t("agent.approval-rule-draft.unavailable")}
+        onClick={() => void openDraft()}
+      >
+        {label}
+      </AgentDraftAction>
     </div>
   );
 }

@@ -38,6 +38,7 @@ import {
   batchConvertCELStringToParsedExpr,
   batchConvertParsedExprToCELString,
 } from "@/utils/v1/cel";
+import { DraftHandoffBlockedError } from "./draftHandoffError";
 import { getMaskingDraftCELShape } from "./maskingDraftCEL";
 import {
   getMaskingExemptionEditorSnapshot,
@@ -597,7 +598,7 @@ export async function revalidateMaskingExemptionDraft(
 ): Promise<MaskingExemptionDraft> {
   const entry = getEntry(id, context);
   if (!entry)
-    throw new Error(
+    throw new DraftHandoffBlockedError(
       "The masking exemption draft expired or is no longer available."
     );
   const subscription = await useAppStore.getState().refreshSubscription();
@@ -605,7 +606,9 @@ export async function revalidateMaskingExemptionDraft(
     throw new Error("The current subscription could not be verified.");
   const draft = await validateMaskingExemptionDraft(entry.proposal, context);
   if (getEntry(id, context) !== entry)
-    throw new Error("The masking exemption draft is no longer current.");
+    throw new DraftHandoffBlockedError(
+      "The masking exemption draft is no longer current."
+    );
   entry.draft = draft;
   return structuredClone(draft);
 }

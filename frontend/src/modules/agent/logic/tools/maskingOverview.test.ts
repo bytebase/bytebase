@@ -159,10 +159,13 @@ describe("masking overview", () => {
       expect(result.page).toBe("workspace");
       expect(result.semanticTypes).toMatchObject({
         status: "available",
-        types: [
+        totalTypes: 12,
+        types: expect.arrayContaining([
+          expect.objectContaining({ id: "bb.email" }),
+          expect.objectContaining({ id: "bb.sensitive" }),
           expect.objectContaining({ id: "bb.default" }),
           expect.objectContaining({ id: "bb.default-partial" }),
-        ],
+        ]),
       });
       expect(mocks.getMaskingSetup).toHaveBeenCalledWith({
         workspaceName: "workspaces/default",
@@ -608,16 +611,25 @@ describe("masking overview", () => {
     expect(result.semanticTypes).toMatchObject({
       status: "available",
       configured: false,
-      totalTypes: 2,
+      totalTypes: 12,
       truncated: false,
-      types: [
-        { id: "bb.default", algorithm: { kind: "default-full-mask" } },
-        {
-          id: "bb.default-partial",
-          algorithm: { kind: "default-partial-mask" },
-        },
-      ],
     });
+    expect(result.semanticTypes.types).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "bb.email",
+          algorithm: { kind: "unspecified" },
+        }),
+        expect.objectContaining({
+          id: "bb.default",
+          algorithm: expect.objectContaining({ kind: "default-full-mask" }),
+        }),
+        expect.objectContaining({
+          id: "bb.default-partial",
+          algorithm: expect.objectContaining({ kind: "default-partial-mask" }),
+        }),
+      ])
+    );
     expect(result.openTargets).toContainEqual({ kind: "open-semantic-types" });
   });
 
@@ -882,9 +894,15 @@ describe("masking overview", () => {
       })()
     );
 
-    expect(result.semanticTypes).toEqual({
+    expect(result.semanticTypes).toMatchObject({
       status: "available",
-      types: [
+      totalTypes: 12,
+      truncated: false,
+      types: expect.arrayContaining([
+        expect.objectContaining({
+          id: "bb.email",
+          algorithm: { kind: "unspecified" },
+        }),
         expect.objectContaining({
           id: "bb.default",
           algorithm: { kind: "default-full-mask", substitution: "******" },
@@ -900,9 +918,7 @@ describe("masking overview", () => {
             },
           },
         }),
-      ],
-      totalTypes: 2,
-      truncated: false,
+      ]),
     });
   });
 
@@ -950,15 +966,21 @@ describe("masking overview", () => {
     const result = JSON.parse(response);
 
     expect(result.semanticTypes.types).toHaveLength(100);
-    expect(result.semanticTypes.totalTypes).toBe(102);
+    expect(result.semanticTypes.totalTypes).toBe(112);
     expect(result.semanticTypes.truncated).toBe(true);
     expect(result.semanticTypes.types[0]).toEqual(
+      expect.objectContaining({
+        id: "bb.email",
+        algorithm: { kind: "unspecified" },
+      })
+    );
+    expect(result.semanticTypes.types[10]).toEqual(
       expect.objectContaining({
         id: "bb.default",
         algorithm: { kind: "default-full-mask", substitution: "******" },
       })
     );
-    expect(result.semanticTypes.types[1]).toEqual(
+    expect(result.semanticTypes.types[11]).toEqual(
       expect.objectContaining({
         id: "bb.default-partial",
         algorithm: {
@@ -973,7 +995,7 @@ describe("masking overview", () => {
     );
     expect(result.semanticTypes.types[99]).toEqual(
       expect.objectContaining({
-        id: "custom-97",
+        id: "custom-87",
         algorithm: { kind: "full-mask", substitution: "*" },
       })
     );
@@ -1015,7 +1037,7 @@ describe("masking overview", () => {
           algorithm: { kind: "md5-mask", saltConfigured: true },
         },
       ],
-      totalTypes: 152,
+      totalTypes: 162,
       truncated: false,
     });
     expect(response).not.toContain("private-salt");
@@ -1214,7 +1236,7 @@ describe("masking overview", () => {
       })()
     );
 
-    expect(result.semanticTypes.types).toEqual([
+    expect(result.semanticTypes.types.slice(10)).toEqual([
       expect.objectContaining({
         id: "bb.default",
         algorithm: { kind: "default-full-mask", substitution: "******" },
@@ -1456,5 +1478,51 @@ describe("masking overview", () => {
       }),
       expect.objectContaining({ contextValues: expect.anything() })
     );
+  });
+
+  test("summarizes direct rule algorithms including sha256-mask", async () => {
+    mocks.getMaskingSetup.mockResolvedValue({
+      steps: [
+        { id: "global-masking", readAccess: { status: "allowed" } },
+        { id: "semantic-types", readAccess: { status: "allowed" } },
+      ],
+    });
+    mocks.getPolicy.mockResolvedValue({
+      enforce: true,
+      inheritFromParent: false,
+      policy: {
+        case: "maskingRulePolicy",
+        value: {
+          rules: [
+            {
+              algorithm: {
+                mask: {
+                  case: "sha256Mask",
+                  value: {},
+                },
+              },
+              semanticType: "",
+              condition: { expression: 'resource.semantic_type == "bb.email"' },
+            },
+          ],
+        },
+      },
+    });
+    mocks.getSetting.mockResolvedValue({
+      value: { value: { case: "semanticType", value: { types: [] } } },
+    });
+
+    const raw = await createMaskingOverviewTool({
+      context: "workspaces/default",
+    })();
+    const overview = JSON.parse(raw);
+
+    expect(overview.maskingPolicy.rules).toEqual([
+      {
+        algorithm: { kind: "sha256-mask" },
+        semanticType: "",
+        condition: 'resource.semantic_type == "bb.email"',
+      },
+    ]);
   });
 });

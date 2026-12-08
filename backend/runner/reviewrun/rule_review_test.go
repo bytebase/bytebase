@@ -187,7 +187,7 @@ func TestReviewResultFingerprints(t *testing.T) {
 	reviewOf := func(unit *reviewUnit, sql string) *review.Result {
 		t.Helper()
 		rules := []review.Rule{review.RequireWhere, review.RequireIsNull}
-		result, err := engineReviews[storepb.Engine_POSTGRES].review(context.Background(), sql, review.Options{Rules: rules}, make([]review.Target, len(unit.Targets)))
+		result, err := reviewers()[storepb.Engine_POSTGRES].Review(context.Background(), sql, review.Options{Rules: rules}, make([]review.Target, len(unit.Targets)))
 		require.NoError(t, err)
 		return result
 	}
@@ -437,7 +437,7 @@ func TestMergedResultFingerprints(t *testing.T) {
 	}
 	resultsOf := func(unit *reviewUnit, sql string) []*storepb.IssueCommentPayload {
 		t.Helper()
-		result, err := engineReviews[storepb.Engine_POSTGRES].review(context.Background(), sql, review.Options{Rules: []review.Rule{review.DisallowDropObject}}, make([]review.Target, len(unit.Targets)))
+		result, err := reviewers()[storepb.Engine_POSTGRES].Review(context.Background(), sql, review.Options{Rules: []review.Rule{review.DisallowDropObject}}, make([]review.Target, len(unit.Targets)))
 		require.NoError(t, err)
 		var out []*storepb.IssueCommentPayload
 		for _, c := range ruleResultComments("p", 101, reviewResults(unit, sql, result)) {

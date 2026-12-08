@@ -26,6 +26,12 @@ export const createEditingSlice: PlanDetailSliceCreator<EditingSlice> = (
     pendingLeaveTarget: null,
     setPendingLeaveTarget: (target) => set({ pendingLeaveTarget: target }),
     pendingLeaveConfirm: false,
-    setPendingLeaveConfirm: (open) => set({ pendingLeaveConfirm: open }),
+    pendingLeaveConfirmLayer: "overlay",
+    setPendingLeaveConfirm: (open, layer = "overlay") =>
+      set((state) => ({
+        pendingLeaveConfirm: open,
+        // Reparenting a closing Base UI portal prevents its exit from completing.
+        pendingLeaveConfirmLayer: open ? layer : state.pendingLeaveConfirmLayer,
+      })),
   };
 };

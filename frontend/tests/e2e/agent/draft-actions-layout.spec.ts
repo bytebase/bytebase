@@ -1,5 +1,7 @@
 import { writeFileSync } from "node:fs";
+import { fromBinary, fromJsonString } from "@bufbuild/protobuf";
 import type { Locator, Page, TestInfo } from "@playwright/test";
+import { UpdateSettingRequestSchema } from "../../../src/types/proto-es/v1/setting_service_pb";
 import type {
   AgentChat,
   AgentMessage,
@@ -11,6 +13,10 @@ import {
   test,
 } from "../agent-token-budget/token-budget.fixture";
 import { loadTestEnv } from "../framework/env";
+import {
+  expectAgentActionAppearance,
+  expectAgentResponseActionAlignment,
+} from "./agent-action-appearance";
 
 interface SavedAnswer {
   title: string;
@@ -22,6 +28,7 @@ interface SavedAnswer {
 function captureScreenshots(testInfo: TestInfo, width: number) {
   const screenshots: { file: string; label: string }[] = [];
   return async (surface: Locator, file: string, label: string) => {
+    await surface.page().mouse.move(0, 0);
     await surface.screenshot({ path: testInfo.outputPath(file) });
     screenshots.push({ file, label });
     writeFileSync(testInfo.outputPath("screenshots.json"), JSON.stringify({
@@ -129,6 +136,7 @@ async function expectFinalActionRow(
   await expect(group).toBeVisible();
   await expectContained(group, answer);
   await expectContained(action, group);
+  if (alignment === "start") await expectAgentResponseActionAlignment(action);
   const placement = await group.evaluate((node) => {
     const bounds = node.getBoundingClientRect();
     const preceding = node.previousElementSibling?.getBoundingClientRect();
@@ -163,6 +171,24 @@ function effectfulCalls(page: Page) {
 }
 
 const savedDrafts: SavedAnswer[] = [
+  {
+    title: "Unavailable approval rule draft",
+    metadata: { actions: [{ kind: "draft-approval-rule", draftId: "approval-inactive" }] },
+  },
+  {
+    title: "Opened approval rule draft",
+    metadata: {
+      actions: [{ kind: "draft-approval-rule", draftId: "approval-opened" }],
+      approvalRuleDraftHandoff: { draftId: "approval-opened", outcome: "opened" },
+    },
+  },
+  {
+    title: "Applied approval rule draft",
+    metadata: {
+      actions: [{ kind: "draft-approval-rule", draftId: "approval-applied" }],
+      approvalRuleDraftHandoff: { draftId: "approval-applied", outcome: "applied" },
+    },
+  },
   {
     title: "Unavailable rule draft",
     metadata: { actions: [{ kind: "draft-masking-rule", draftId: "rule-inactive" }] },
@@ -238,6 +264,7 @@ for (const width of [320, 390, 1440]) {
       await action.scrollIntoViewIfNeeded();
       await expect(action).toBeDisabled();
       await expectFinalActionRow(action, answer);
+      await expectAgentActionAppearance(action, "primary");
       await capture(answer, `saved-draft-${index}-${width}.png`, item.title);
     }
     expect(provider.calls).toBe(0);
@@ -270,7 +297,9 @@ for (const width of [320, 390, 1440]) {
       const answer = agent.locator("[data-agent-answer]").filter({ hasText: item.title });
       const action = answer.locator("[data-agent-primary-action]");
       await action.scrollIntoViewIfNeeded();
+      await expect(action).toBeEnabled();
       await expectFinalActionRow(action, answer);
+      await expectAgentActionAppearance(action, "primary");
       if (index === 2) {
         await answer.locator("summary").click();
         await expect(answer.getByText("Review the exact access scope before approving this unsent proposal.", { exact: true })).toBeVisible();
@@ -282,7 +311,7 @@ for (const width of [320, 390, 1440]) {
     expect(calls).toEqual([]);
   });
 
-  test(`a restored SQL-fix proposal stays unavailable with final review commands at ${width}px`, async ({ page, provider }, testInfo) => {
+  test(`a restored SQL-fix proposal stays unavailable without unusable commands at ${width}px`, async ({ page, provider }, testInfo) => {
     const capture = captureScreenshots(testInfo, width);
     await page.setViewportSize({ width, height: 900 });
     const env = loadTestEnv();
@@ -293,15 +322,22 @@ for (const width of [320, 390, 1440]) {
     }], {
       capability: { kind: "diagnostic", resource: { kind: "plan", name: `${env.project}/plans/42`, project: env.project, label: "Plan 42" } },
     });
-    await agent.locator("[data-agent-action-review-sql-fix]").click();
-    const dialog = page.getByRole("dialog", { name: "Review SQL fix", exact: true });
-    await expect(dialog).toBeVisible();
-    const apply = dialog.getByRole("button", { name: "Apply to draft", exact: true });
-    await expect(apply).toBeDisabled();
-    await expectFinalActionRow(apply, dialog, "end");
-    await expectContained(dialog, page.locator("body"));
-    await capture(dialog, `sql-fix-unavailable-${width}.png`, "Unavailable restored SQL-fix review");
-    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    const answer = agent.locator("[data-agent-answer]").filter({
+      hasText: "Review this saved SQL fix",
+    });
+    const reason = answer.getByText(
+      "The original SQL is no longer available in this tab. Start a new diagnosis from the problem.",
+      { exact: true }
+    );
+    await expect(reason).toBeVisible();
+    await expectContained(reason, answer);
+    await expect(answer.locator("[data-agent-action-review-sql-fix]")).toHaveCount(0);
+    await expect(answer.locator("[data-agent-action-view-sql-fix]")).toHaveCount(0);
+    await expect(answer.locator("[data-agent-action-recover-sql-fix]")).toHaveCount(0);
+    await expect(answer.getByRole("button", { name: "Apply to draft", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Review SQL fix", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "View suggestion", exact: true })).toHaveCount(0);
+    await capture(answer, `sql-fix-unavailable-${width}.png`, "Restored SQL-fix response explains its missing source without review, preview, or recovery commands");
     expect(provider.calls).toBe(0);
     expect(calls).toEqual([]);
   });
@@ -346,10 +382,86 @@ for (const width of [320, 390, 1440]) {
       const action = answer.locator(scenario.selector);
       await expect(action).toBeEnabled();
       await expectFinalActionRow(action, answer);
+      await expectAgentActionAppearance(action, "primary");
       await capture(answer, `runtime-draft-${scenario.section}-${width}.png`, `Active ${scenario.section} draft`);
     }
     expect(provider.calls).toBe(9);
     expect(calls).toEqual([]);
+  });
+
+  test(`runtime-prepared approval warning keeps its action response-aligned at ${width}px`, async ({ page, provider }, testInfo) => {
+    const capture = captureScreenshots(testInfo, width);
+    await page.setViewportSize({ width, height: 900 });
+    const env = loadTestEnv();
+    await env.api.login(env.adminEmail, env.adminPassword);
+    const { workspace } = await env.api.getActuatorInfo();
+    const original = await env.api.getSetting("WORKSPACE_APPROVAL");
+    expect(original).not.toBeNull();
+    const updates: boolean[] = [];
+    page.on("request", (request) => {
+      if (!request.url().endsWith("/bytebase.v1.SettingService/UpdateSetting")) return;
+      const update = request.headers()["content-type"]?.includes("proto")
+        ? fromBinary(UpdateSettingRequestSchema, request.postDataBuffer()!)
+        : fromJsonString(UpdateSettingRequestSchema, request.postData()!);
+      if (update.setting?.name === "settings/WORKSPACE_APPROVAL")
+        updates.push(update.validateOnly);
+    });
+    const { agent } = await openFixture(page, `runtime-approval-${width}`, [
+      { title: "No approval rule has been prepared yet.", metadata: {} },
+    ], { context: workspace });
+    const tool = (id: string, name: string, args: object) => ({
+      toolCalls: [{ id, name, arguments: JSON.stringify(args) }],
+      stopReason: "TURN_COMPLETED",
+    });
+    provider.respond(tool("approval-layout-skill", "get_skill", { name: "approval-configuration" }));
+    provider.respond(tool("approval-layout-overview", "get_approval_overview", {}));
+    provider.respond(tool("approval-layout-editor", "get_approval_rule_draft", {}));
+    provider.respond(tool("approval-layout-prepare", "prepare_approval_rule_draft", {
+      source: "CHANGE_DATABASE",
+      title: "Layout test explicit no-approval rule",
+      condition: "true",
+      roles: [],
+      noApprovalRequired: true,
+    }));
+    const title = "Prepared explicit no-approval proposal";
+    provider.respond(completedAnswer(10, title));
+    await agent.locator("textarea").last().fill("Prepare an unsaved new Database Change approval rule matching all requests, with no approval explicitly required. Do not save it.");
+    await agent.getByRole("button", { name: "Send", exact: true }).click();
+    const answer = agent.locator("[data-agent-answer]").filter({ hasText: title });
+    const action = answer.locator("[data-agent-action-draft-approval-rule]");
+    await expect(action).toBeEnabled({ timeout: 30_000 });
+    const warning = answer.getByRole("alert");
+    await expect(warning.getByRole("heading", { name: "No approval required", exact: true })).toBeVisible();
+    await expect(warning).toContainText("This rule requires no approval for matching requests.");
+    await expect(warning).toHaveCSS("border-left-width", "1px");
+    expect(await warning.evaluate((node) => {
+      const sample = document.createElement("span");
+      sample.className = "bg-warning/10";
+      node.appendChild(sample);
+      const expected = getComputedStyle(sample).backgroundColor;
+      sample.remove();
+      return getComputedStyle(node).backgroundColor === expected
+        && expected !== "rgba(0, 0, 0, 0)";
+    })).toBe(true);
+    const condition = answer.locator("code").filter({ hasText: /^true$/ });
+    const appendNotice = answer.getByText("New rules are appended. Earlier matching rules may take precedence.", { exact: true });
+    const unsavedNotice = answer.getByText("Not saved. Review the rule before selecting Create.", { exact: true });
+    const conditionBounds = (await condition.boundingBox())!;
+    const warningBounds = (await warning.boundingBox())!;
+    const appendBounds = (await appendNotice.boundingBox())!;
+    const unsavedBounds = (await unsavedNotice.boundingBox())!;
+    expect(warningBounds.y).toBeGreaterThanOrEqual(conditionBounds.y + conditionBounds.height);
+    expect(appendBounds.y).toBeGreaterThanOrEqual(warningBounds.y + warningBounds.height);
+    expect(unsavedBounds.y).toBeGreaterThanOrEqual(appendBounds.y + appendBounds.height);
+    expect(await action.evaluate((node) => Boolean(node.closest('[role="alert"]')))).toBe(false);
+    await expectFinalActionRow(action, answer);
+    await expectAgentActionAppearance(action, "primary");
+    await capture(answer, `runtime-draft-approval-rule-${width}.png`, "Prominent no-approval warning after the condition; unsaved draft action stays outside the alert");
+    expect(provider.calls).toBe(5);
+    expect(provider.unexpectedCalls).toBe(0);
+    expect(updates.length).toBeGreaterThan(0);
+    expect(updates.every(Boolean)).toBe(true);
+    expect(await env.api.getSetting("WORKSPACE_APPROVAL")).toEqual(original);
   });
 
   test(`unknown API outcomes remain passive at ${width}px`, async ({ page, provider }, testInfo) => {

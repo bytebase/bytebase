@@ -1,11 +1,38 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { AgentHelpButton } from "./AgentHelpButton";
 
 afterEach(cleanup);
 
 describe("AgentHelpButton", () => {
+  test("uses compact wrapping commands in alert footers without changing icon help", () => {
+    render(<AlertActions>
+      <AgentHelpButton size="sm">Ask Agent about this failure</AgentHelpButton>
+      <AgentHelpButton size="sm" iconOnly>Compact help</AgentHelpButton>
+    </AlertActions>);
+    const help = screen.getByRole("button", { name: "Ask Agent about this failure" });
+    expect(help).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+    expect(help).not.toHaveClass("h-7", "min-h-9", "text-sm", "whitespace-nowrap");
+    expect(help.querySelector("span")).toHaveClass("wrap-anywhere");
+    expect(help.querySelector("span")).not.toHaveClass("truncate");
+    expect(help.querySelector("svg")).toHaveAttribute("width", "16");
+    expect(help.querySelector("svg")).toHaveAttribute("height", "16");
+    expect(screen.getByRole("button", { name: "Compact help" })).toHaveClass("h-7", "w-7", "px-0", "text-xs");
+  });
+
+  test.each([false, true])("uses neutral alert action styling with iconOnly=%s", (iconOnly) => {
+    const click = vi.fn();
+    render(<AlertActions><AgentHelpButton size="sm" iconOnly={iconOnly} onClick={click}>Ask Agent</AgentHelpButton></AlertActions>);
+    const help = screen.getByRole("button", { name: "Ask Agent" });
+    expect(help).toHaveClass("border", "border-control-border", "bg-background", "text-control", "hover:bg-control-bg-hover", "hover:text-control-hover");
+    expect(help).not.toHaveClass("bg-transparent", "text-accent", "hover:bg-accent/10");
+    if (iconOnly) expect(help).toHaveClass("w-7", "px-0");
+    fireEvent.click(help);
+    expect(click).toHaveBeenCalledOnce();
+  });
+
   test.each([false, true])(
     "supports neutral outline styling with iconOnly=%s",
     (iconOnly) => {

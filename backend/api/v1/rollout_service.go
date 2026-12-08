@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -16,14 +17,13 @@ import (
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/iam"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	"github.com/bytebase/bytebase/backend/component/review"
 	"github.com/bytebase/bytebase/backend/component/webhook"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -1209,7 +1209,7 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 
 	var results []string
 	for _, item := range backupDetail.Items {
-		restore, err := parserbase.GenerateRestoreSQL(ctx, instance.Metadata.GetEngine(), parsercontext.Catalog(s.store, instance), store.IsObjectCaseSensitive(instance), statements, item)
+		restore, err := generateRestoreSQL(ctx, instance.Metadata.GetEngine(), parser.Catalog(s.store, instance), store.IsObjectCaseSensitive(instance), statements, item)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate restore sql"))
 		}
@@ -1219,6 +1219,53 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 	return connect.NewResponse(&v1pb.PreviewTaskRunRollbackResponse{
 		Statement: strings.Join(results, "\n"),
 	}), nil
+}
+
+// generateRestoreSQL returns the SQL that restores the rows of a prior backup of script.
+func generateRestoreSQL(ctx context.Context, engine storepb.Engine, catalog omnianalysis.Catalog, caseSensitive bool, script string, backupItem *storepb.PriorBackupDetail_Item) (string, error) {
+	generator, ok := parser.Capability[omnianalysis.RestoreGenerator](engine)
+	if !ok {
+		return "", errors.Errorf("engine %s is not supported", engine)
+	}
+	sourceDatabase, backupDatabase, err := backupItemDatabases(backupItem)
+	if err != nil {
+		return "", err
+	}
+	return generator.RestoreSQL(ctx, omnianalysis.RestoreRequest{
+		Script:         script,
+		SourceDatabase: sourceDatabase,
+		SourceSchema:   backupItem.SourceTable.Schema,
+		SourceTable:    backupItem.SourceTable.Table,
+		BackupDatabase: backupDatabase,
+		BackupSchema:   backupItem.TargetTable.Schema,
+		BackupTable:    backupItem.TargetTable.Table,
+		Start:          omnianalysis.Position{Line: int(backupItem.StartPosition.GetLine()), Column: int(backupItem.StartPosition.GetColumn())},
+		End:            omnianalysis.Position{Line: int(backupItem.EndPosition.GetLine()), Column: int(backupItem.EndPosition.GetColumn())},
+		CaseSensitive:  caseSensitive,
+		Catalog:        catalog,
+	})
+}
+
+// backupItemDatabases returns the IDs of a backup item's source and backup databases.
+func backupItemDatabases(backupItem *storepb.PriorBackupDetail_Item) (string, string, error) {
+	if backupItem == nil {
+		return "", "", errors.New("backup item is nil")
+	}
+	if backupItem.SourceTable == nil {
+		return "", "", errors.New("backup item source table is nil")
+	}
+	if backupItem.TargetTable == nil {
+		return "", "", errors.New("backup item target table is nil")
+	}
+	_, _, source, err := common.GetDatabaseResourceName(backupItem.SourceTable.Database)
+	if err != nil {
+		return "", "", errors.Wrapf(err, "failed to get source database ID for %s", backupItem.SourceTable.Database)
+	}
+	_, _, backup, err := common.GetDatabaseResourceName(backupItem.TargetTable.Database)
+	if err != nil {
+		return "", "", errors.Wrapf(err, "failed to get target database ID for %s", backupItem.TargetTable.Database)
+	}
+	return source, backup, nil
 }
 
 func isChangeDatabasePlan(specs []*storepb.PlanConfig_Spec) bool {

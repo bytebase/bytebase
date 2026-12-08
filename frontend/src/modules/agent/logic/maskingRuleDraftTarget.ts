@@ -1,3 +1,5 @@
+import type { Algorithm } from "@/types/proto-es/v1/setting_service_pb";
+import { DraftHandoffBlockedError } from "./draftHandoffError";
 import type {
   MaskingRuleDraft,
   MaskingRuleDraftContext,
@@ -10,7 +12,8 @@ export interface MaskingRuleEditorSnapshot {
   title: string;
   condition: string;
   conditionStatus?: "valid" | "incomplete";
-  semanticType: string;
+  algorithm?: Algorithm;
+  semanticType?: string;
   chatId?: string;
 }
 
@@ -135,7 +138,9 @@ export async function applyMaskingRuleDraftInEditor(
   action?: MaskingRuleDraftAction
 ): Promise<void> {
   if (expected.mode === "edit")
-    throw new Error("Existing masking rule editors are review-only.");
+    throw new DraftHandoffBlockedError(
+      "Existing masking rule editors are review-only."
+    );
   await withTarget(context, (target) =>
     action
       ? target.apply(draft, expected, context.chatId, { ...context, ...action })

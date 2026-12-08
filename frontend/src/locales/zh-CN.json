@@ -92,6 +92,7 @@
       "apply": "应用到草稿",
       "handoff-note": "打开或应用草稿不会保存规则。",
       "inactive": "此草稿已不可用。请让 Agent 重新准备。",
+      "no-approval-title": "无需审批",
       "no-approval-warning": "匹配此规则的请求无需审批。",
       "open": "打开审批规则草稿",
       "opened": "已打开草稿",
@@ -194,6 +195,9 @@
     "diagnostic-help": {
       "ask-agent": "询问 Agent",
       "scope-mismatch": "此诊断对话已绑定原始资源。请为其他资源发起新的帮助请求。"
+    },
+    "draft-handoff": {
+      "retry-hint": "未能打开或应用此草稿。请检查当前页面和权限后重试。"
     },
     "empty-chat": {
       "project-heading": "我能为这个项目做些什么？",
@@ -493,16 +497,27 @@
       "busy": "请等待本次诊断完成后再应用建议。",
       "checked-sql": "已检查的 SQL",
       "loading": "正在加载原 SQL 编辑器...",
+      "open-failed": "无法打开原变更，未更改任何 SQL。",
+      "open-original": "打开原变更",
       "original-unavailable": "当前标签页中的原 SQL 已不可用，请从问题处重新发起诊断。",
       "permission-denied": "您没有编辑此 SQL 的权限。",
       "proposed-sql": "建议的 SQL",
+      "read-only-suggestion": "只读建议",
       "readonly": "此 SQL 为只读。",
       "review": "审阅 SQL 修复",
       "review-current": "查看当前 SQL",
-      "stale": "准备此修复后 SQL 已发生更改，请先查看当前 SQL 再生成新的修复。",
+      "stale": "此修复与当前 SQL 变更不再匹配，请先查看当前 SQL 再生成新的修复。",
+      "stale-reasons": {
+        "context-mismatch": "无法应用：此修复属于其他计划或编辑器上下文。",
+        "revision-mismatch": "无法应用：此修复基于不同的 SQL 版本。",
+        "spec-mismatch": "无法应用：用于生成此修复的 SQL 变更与当前编辑器不再匹配。",
+        "sql-mismatch": "无法应用：当前 SQL 与生成此修复时使用的 SQL 不同。",
+        "targets-mismatch": "无法应用：此修复的目标数据库与当前变更不匹配。"
+      },
       "unavailable": "原 SQL 编辑器不可用，请返回原变更以应用此建议。",
       "unsaved-checks": "未保存 SQL 的检查",
-      "unsaved-only": "仅应用到未保存的草稿"
+      "unsaved-only": "仅应用到未保存的草稿",
+      "view-suggestion": "查看建议"
     },
     "stop": "停止",
     "storage": {
@@ -739,6 +754,8 @@
       "mode-raw": "Raw CEL",
       "mode-selector": "选择器",
       "no-attributes": "无",
+      "retry-raw": "重试 Raw CEL",
+      "retry-selector": "重试选择器",
       "selector-instructions": "优先生成可由选择器编辑的 CEL。支持的字段、值类型和操作模板（示例字面量仅为占位符）：{{capabilities}}。使用 &&、|| 和括号组合条件。选择器输出不能转换字段（如 lowerAscii()）、比较两个字段、调用任意函数，或返回独立常量和原始 CEL。只有支持 matches() 时，才使用等价的正则表达式实现不区分大小写的匹配。如果无法表达用户要求，请解释限制并询问如何继续，不要改变其含义。仅在允许时建议使用原始 CEL：{{allowRaw}}。",
       "starter": "请帮我为此编辑器编写 CEL 条件。先逐个提问以明确条件。模式：{{mode}}。可用属性：{{attributes}}。只能使用这些属性，不要检查数据或运行查询。准备好后，请解释条件并提供且仅提供一个 `cel` 代码块。不要声称已应用或保存；我会在应用前审核。",
       "unsaved": "应用会替换此未保存编辑器中的当前表达式，但不会保存规则。"
@@ -1143,6 +1160,11 @@
       "rejected-issue": "拒绝了工单",
       "retry-approval-finding": "重试",
       "self-approval-not-allowed": "此项目不允许工单创建者审批。您无法以创建者身份批准。"
+    },
+    "reviewers": {
+      "ask-agent": "谁可以审批？",
+      "help-prompt": "请告诉我这些审批流中谁可以审批，并一步步引导我。",
+      "help-unavailable": "无法开始查询审批人，请重试。"
     },
     "risk": {
       "description": "风险评估会自动评估数据库变更，并根据操作类型分配风险等级。",
@@ -2835,6 +2857,13 @@
     }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "全遮掩",
+      "hash-md5": "哈希（MD5）",
+      "hash-sha256": "哈希（SHA-256）",
+      "inner-outer-mask": "内外遮掩",
+      "partial-mask": "部分遮掩"
+    },
     "reason": {
       "algorithm": "遮盖方法",
       "classification": "分类级别",
@@ -4425,6 +4454,7 @@
     "sensitive-data": {
       "algorithms": {
         "error": {
+          "outer-margin-required": "前缀长度或后缀长度必须大于 0",
           "salt-required": "请填写盐值",
           "slice-invalid-number": "遮掩范围起始值和结束值必须是数字",
           "slice-overlap": "遮掩范围不能有重叠",
@@ -4447,6 +4477,7 @@
           "suffix-length": "后缀长度",
           "type": "遮掩类型"
         },
+        "legacy": "旧版",
         "md5-mask": {
           "salt": "盐值 (Salt)",
           "salt-label": "盐值 (Salt) 用于通过原始值生成哈希值。",
@@ -4459,11 +4490,15 @@
           "slice-start": "起始位置",
           "substitution": "遮掩字符串"
         },
+        "sha256-mask": {
+          "description": "使用每次查询随机生成的盐值，将原值替换为小写十六进制 SHA-256 摘要。",
+          "self": "哈希（SHA-256）"
+        },
         "table": {
           "masking-type": "算法类型"
         }
       },
-      "apply-masking": "应用脱敏",
+      "apply-masking": "标记为敏感",
       "catalog-cleanup-pending": "{{target}} 的目录元数据已移除，匹配的脱敏豁免仍待清理。",
       "classification": {
         "clear-title": "清空数据分类？",
@@ -4476,44 +4511,65 @@
         "missing-classification": "缺少 \"classification\" 字段",
         "missing-levels": "缺少 \"levels\" 字段"
       },
-      "columns-to-mask": "要脱敏的列",
+      "columns-to-mask": "要标记的列",
       "global-rules": {
+        "algorithm": "脱敏算法",
+        "change-algorithm": "更改算法",
         "condition": "规则条件",
         "condition-order": "条件序列",
+        "configure-algorithm": "配置算法",
         "create-rule": "创建规则",
+        "default-rules-banner": {
+          "action": "添加默认规则",
+          "description": "当前没有全局脱敏规则匹配 resource.semantic_type。添加 4 条默认规则以脱敏邮箱、手机号、银行卡号以及其他已标记语义类型的列。",
+          "title": "尚未配置默认语义类型脱敏规则"
+        },
         "delete-rule": "删除规则",
         "delete-rule-tip": "删除这条规则？",
-        "description": "使用全局规则批量脱敏，例如所有名为「电子邮件」的列将被脱敏成特定语义类型，并应用对应的脱敏算法。",
+        "description": "定义工作区级全局脱敏规则，根据列名、语义类型或分类分级等规则条件直接对匹配的列应用脱敏算法。",
         "edit-rule": "编辑 {{name}}",
         "edit-rule-tooltip": "编辑规则",
         "error": {
           "invalid-condition": "规则的条件无效",
-          "missing-semantic-type": "需要指定语义类型",
+          "missing-algorithm": "请配置脱敏算法。",
           "save-failed": "无法保存更改。草稿已保留，请重试。"
         },
+        "legacy-default-partial": "默认部分脱敏",
+        "legacy-migration-notice": "保存此规则后，将迁移为使用所配置的脱敏算法，并清除已弃用的语义类型引用。",
+        "legacy-preserve-notice": "此规则使用旧版语义类型引用。仅修改名称或条件并保存时，将保留当前的脱敏行为，直到您将其替换为脱敏算法。",
+        "legacy-rule-badge": "旧版语义类型规则",
         "move-down": "下移规则",
         "move-up": "上移规则",
         "name": "规则名称",
+        "no-algorithm": "未选择脱敏算法",
         "re-order": "排序",
+        "replace-algorithm": "替换为算法",
         "rule-count": "规则（{{count}}）",
         "save-order": "保存顺序",
-        "save-rule": "保存规则",
-        "semantic-type": "语义类型"
+        "save-rule": "保存规则"
       },
       "grant-access": "授予访问权限",
       "mark-sensitive-data": "标记敏感数据",
-      "mark-sensitive-data-description": "选择要在查询结果中隐藏其值的列。",
+      "mark-sensitive-data-description": "选择要标记语义类型的列，以便全局脱敏规则和治理策略进行匹配。",
       "never-expires": "无过期时间",
+      "open-global-masking-rules": "打开全局脱敏规则",
       "remove-sensitive-column-scope": "移除 {{target}} 的目录分类。这也会完整移除匹配的项目脱敏豁免，包括可能覆盖其他列或数据库的豁免。这不会删除数据库列。",
       "remove-sensitive-column-tips": "不再对此列数据脱敏？",
-      "semantic-type-description": "语义类型对含义相同的列进行分组，以便 Bytebase 应用一致的脱敏方式。",
+      "semantic-type-description": "语义类型对同一类数据进行归类标记，以便全局脱敏规则进行一致匹配。",
       "semantic-types": {
+        "built-in": "内置",
+        "edit-fallback-algorithm": "编辑回退算法",
         "error": {
+          "icon-too-large": "图标文件大小不能超过 2 MiB。",
           "no-changes-to-save": "没有需要保存的更改",
+          "save-failed": "无法保存更改。草稿已保留，请重试。",
           "title-required": "标题为必填项"
         },
-        "label": "具有相同语义类型的列会使用相同的脱敏算法。",
+        "label": "语义类型按数据类别（例如邮箱或手机号）标记列，用于数据分类并在全局脱敏规则中按条件匹配。",
+        "legacy-fallback-algorithm": "旧版回退算法",
+        "managed-by-rules": "由全局脱敏规则管理",
         "masking-effect": "脱敏效果：{{effect}}",
+        "remove-fallback-algorithm": "移除回退算法",
         "select": "选择语义类型",
         "self": "语义类型",
         "table": {
@@ -4525,6 +4581,7 @@
           "title": "标题"
         }
       },
+      "unmasked-semantic-type-warning": "该语义类型未内置脱敏算法，且当前没有匹配语义类型的全局脱敏规则。在配置相应的全局脱敏规则前，标记的列将保持未脱敏状态。",
       "unset-catalog-field-description": "仅清除此目录字段，不会删除数据库对象或脱敏豁免。",
       "unset-classification-title": "移除 {{target}} 的分类？",
       "unset-semantic-type-title": "移除 {{target}} 的语义类型？"

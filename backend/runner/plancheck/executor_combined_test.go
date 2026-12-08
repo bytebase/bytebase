@@ -37,8 +37,8 @@ func TestCombinedExecutorLeavesSQLReviewToV2(t *testing.T) {
 		require.NoError(t, err)
 	}
 	coversPostgres := func(engine storepb.Engine) bool { return engine == storepb.Engine_POSTGRES }
-	withV2 := NewCombinedExecutor(s, nil, nil, coversPostgres, false)
-	withoutV2 := NewCombinedExecutor(s, nil, nil, nil, false)
+	withV2 := NewCombinedExecutor(s, nil, coversPostgres, false)
+	withoutV2 := NewCombinedExecutor(s, nil, nil, false)
 	target := func(instanceID string) *CheckTarget {
 		return &CheckTarget{Target: "instances/" + instanceID + "/databases/app"}
 	}
@@ -91,8 +91,8 @@ func TestCombinedExecutorHandsSQLReviewToV1WhereEveryRuleIsOff(t *testing.T) {
 		require.NoError(t, err)
 	}
 	coversAll := func(storepb.Engine) bool { return true }
-	executor := NewCombinedExecutor(s, nil, nil, coversAll, true)
-	withoutFallback := NewCombinedExecutor(s, nil, nil, coversAll, false)
+	executor := NewCombinedExecutor(s, nil, coversAll, true)
+	withoutFallback := NewCombinedExecutor(s, nil, coversAll, false)
 	target := &CheckTarget{Target: "instances/pg/databases/app"}
 	advise := storepb.PlanCheckType_PLAN_CHECK_TYPE_STATEMENT_ADVISE
 

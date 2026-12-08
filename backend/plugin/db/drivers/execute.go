@@ -8,14 +8,13 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/transaction"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 // executeOptions strips a byte order mark and the transaction directives from
 // statement, and maps them and opts onto the contract's options.
 func (s spec) executeOptions(statement string, opts db.ExecuteOptions) (string, odriver.ExecuteOptions) {
-	config, script := base.ParseTransactionConfig(statement)
+	config, script := parser.ParseTransactionConfig(statement)
 	execOpts := odriver.ExecuteOptions{
 		Transaction:    odriver.Transactional,
 		CreateDatabase: opts.CreateDatabase,
@@ -23,7 +22,7 @@ func (s spec) executeOptions(statement string, opts db.ExecuteOptions) (string, 
 		// script the driver runs.
 		Log: &executeLogger{opts: opts, shift: directiveShift(statement, script)},
 	}
-	if config.Mode == transaction.ModeOff {
+	if config.Mode == parser.TransactionModeOff {
 		execOpts.Transaction = odriver.AutoCommit
 	}
 	if s.passIsolation {
@@ -77,7 +76,7 @@ func directiveShift(script, cleaned string) func(int, int) (int, int) {
 	script = strings.TrimRightFunc(script, unicode.IsSpace)
 	cleaned = strings.TrimRightFunc(cleaned, unicode.IsSpace)
 	shift := len(script) - len(cleaned)
-	lines := strings.Split(strings.TrimPrefix(script, base.ByteOrderMark), "\n")
+	lines := strings.Split(strings.TrimPrefix(script, parser.ByteOrderMark), "\n")
 	kept := strings.Split(cleaned, "\n")
 	body := len(script) + 1
 	for len(kept) > 0 && strings.TrimSpace(lines[len(lines)-1]) == strings.TrimSpace(kept[len(kept)-1]) {

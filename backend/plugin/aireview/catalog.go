@@ -15,9 +15,10 @@ import (
 	"github.com/pkg/errors"
 	"golang.org/x/text/cases"
 
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/schema"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 const (
@@ -545,15 +546,15 @@ func (c *catalogTools) schemaless() bool {
 // index lists every object of the database on the first call.
 func (c *catalogTools) index() []*describe.Object {
 	if c.objects == nil {
-		c.objects = describe.Objects(c.engine.String(), c.schema, describe.Renderers{
+		c.objects = describe.Objects(engines.Kind(c.engine), c.schema, describe.Renderers{
 			Table: func(schemaName string, table *metadatapb.TableMetadata, owned []*metadatapb.SequenceMetadata) (string, error) {
-				return schema.GetTableDefinition(c.engine, schemaName, table, owned)
+				return parser.GetTableDefinition(c.engine, schemaName, table, owned)
 			},
-			View:             renderer(c.engine, schema.GetViewDefinition),
-			MaterializedView: renderer(c.engine, schema.GetMaterializedViewDefinition),
-			Function:         renderer(c.engine, schema.GetFunctionDefinition),
-			Procedure:        renderer(c.engine, schema.GetProcedureDefinition),
-			Sequence:         renderer(c.engine, schema.GetSequenceDefinition),
+			View:             renderer(c.engine, parser.GetViewDefinition),
+			MaterializedView: renderer(c.engine, parser.GetMaterializedViewDefinition),
+			Function:         renderer(c.engine, parser.GetFunctionDefinition),
+			Procedure:        renderer(c.engine, parser.GetProcedureDefinition),
+			Sequence:         renderer(c.engine, parser.GetSequenceDefinition),
 		})
 	}
 	return c.objects

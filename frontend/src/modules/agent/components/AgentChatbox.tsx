@@ -1,10 +1,10 @@
 import { ListPlus, Send, Square } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { AgentChat } from "../logic/types";
 import { AgentComposer } from "./AgentComposer";
+import { AgentComposerAction } from "./AgentComposerAction";
 import { AgentContextPicker } from "./AgentContextPicker";
 import {
   AgentMentionTextarea,
@@ -149,35 +149,31 @@ export function AgentChatbox({
     <AgentComposer
       footer={footer}
       action={
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div
+          className="flex shrink-0 flex-nowrap items-center justify-end gap-2"
+          data-agent-composer-actions
+        >
           {processing && (
-            <Button
-              variant="destructive"
-              size="sm"
-              className="shrink-0 whitespace-nowrap"
+            <AgentComposerAction
+              icon={Square}
+              variant={queueing ? "default" : "destructive"}
+              appearance={queueing ? "outline" : "solid"}
               disabled={stopDisabled}
               onClick={onStop}
             >
-              <Square className="size-4" />
               {t("agent.stop")}
-            </Button>
+            </AgentComposerAction>
           )}
           {(!processing || queueing) && (
-            <Button
-              size="sm"
-              className="shrink-0 whitespace-nowrap"
+            <AgentComposerAction
+              icon={queueing ? ListPlus : Send}
               data-agent-send
               disabled={sendDisabled}
               onClick={onSend}
             >
-              {queueing ? (
-                <ListPlus className="size-4" />
-              ) : (
-                <Send className="size-4" />
-              )}
               {sendLabel ??
                 t(queueing ? "agent.follow-up-queue.enqueue" : "agent.send")}
-            </Button>
+            </AgentComposerAction>
           )}
         </div>
       }
@@ -222,7 +218,7 @@ export function AgentChatboxFooter({
 }: AgentChatboxFooterProps) {
   return (
     <div
-      className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-xs text-control-light"
+      className="flex min-w-0 flex-1 flex-nowrap items-center justify-between gap-2 text-xs text-control-light"
       data-agent-input-footer
     >
       <AgentContextPicker

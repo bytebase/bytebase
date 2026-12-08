@@ -46,13 +46,6 @@ vi.mock("./DataSourceForm", () => ({
   ),
 }));
 
-vi.mock("@/components/ui/alert", () => ({
-  Alert: ({ description, children }: { description: React.ReactNode; children: React.ReactNode }) => (
-    <div role="alert">{description}{children}</div>
-  ),
-}));
-
-
 vi.mock("@/stores/app", () => ({
   useAppStore: { getState: () => ({ deleteDataSource: mocks.deleteDataSource }) },
 }));
@@ -142,6 +135,18 @@ const renderSection = async () => {
 // the open tab renders its own errors. Without the marker the operator sees a
 // dead button and nothing else — the silent failure this whole gate replaces.
 describe("DataSourceSection incomplete markers", () => {
+  test("places the missing read-only source action below its message", async () => {
+    mocks.context = { ...mocks.context, hasReadOnlyDataSource: false };
+    const { container, unmount } = await renderSection();
+    const alert = container.querySelector('[role="alert"]');
+    const button = Array.from(alert?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent === "common.create"
+    );
+    expect(button).toBeTruthy();
+    expect(button?.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
+    expect(alert?.textContent).toContain("data-source.no-read-only-data-source");
+    unmount();
+  });
   test("marks no tab while every data source passes the check", async () => {
     const { tabs, unmount } = await renderSection();
 

@@ -2,6 +2,7 @@ import { Check, Copy } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, type ButtonProps } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import type { LayerFamily } from "@/components/ui/layer";
 import { Tooltip } from "@/components/ui/tooltip";
 import { writeTextToClipboard } from "@/lib/clipboard";
@@ -14,6 +15,7 @@ interface CopyButtonProps {
   // Accessible name. Name what is copied when several copy buttons share a view.
   readonly label?: string;
   readonly size?: ButtonProps["size"];
+  readonly shape?: "default" | "square";
   readonly variant?: ButtonProps["variant"];
   readonly appearance?: ButtonProps["appearance"];
   readonly disabled?: boolean;
@@ -28,6 +30,7 @@ export function CopyButton({
   content,
   label,
   size = "xs",
+  shape = "default",
   variant = "default",
   appearance = "secondary",
   disabled,
@@ -57,28 +60,42 @@ export function CopyButton({
   }, [content, t]);
 
   const hasText = children !== undefined;
-  const button = (
-    <Button
-      type="button"
-      variant={variant}
-      appearance={appearance}
-      size={size}
-      disabled={disabled}
-      onClick={handleCopy}
-      aria-label={hasText ? label : (label ?? t("common.copy"))}
-      className={cn(!hasText && "px-1", className)}
-    >
-      {copied ? (
-        // On a solid button the check takes the button's own text color.
-        <Check
-          className={cn("size-3.5", appearance !== "solid" && "text-success")}
-        />
-      ) : (
-        <Copy className="size-3.5" />
-      )}
-      {children}
-    </Button>
-  );
+  const button =
+    !hasText && shape === "square" ? (
+      <IconButton
+        type="button"
+        icon={copied ? Check : Copy}
+        iconClassName={cn(copied && appearance !== "solid" && "text-success")}
+        variant={variant}
+        appearance={appearance}
+        size={!size || size === "default" ? "md" : size}
+        disabled={disabled}
+        onClick={handleCopy}
+        aria-label={label ?? t("common.copy")}
+        className={className}
+      />
+    ) : (
+      <Button
+        type="button"
+        variant={variant}
+        appearance={appearance}
+        size={size}
+        disabled={disabled}
+        onClick={handleCopy}
+        aria-label={hasText ? label : (label ?? t("common.copy"))}
+        className={cn(!hasText && "px-1", className)}
+      >
+        {copied ? (
+          // On a solid button the check takes the button's own text color.
+          <Check
+            className={cn("size-3.5", appearance !== "solid" && "text-success")}
+          />
+        ) : (
+          <Copy className="size-3.5" />
+        )}
+        {children}
+      </Button>
+    );
   if (hasText) return button;
   return (
     <Tooltip content={t("common.copy")} layer={tooltipLayer}>

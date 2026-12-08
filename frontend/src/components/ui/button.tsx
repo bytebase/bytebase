@@ -15,6 +15,7 @@ const buttonStyles = cva(
       appearance: {
         solid: "",
         soft: "",
+        "soft-accent": "",
         outline: "border border-control-border bg-transparent",
         secondary: "",
         ghost: "bg-transparent",
@@ -43,6 +44,11 @@ const buttonStyles = cva(
       },
       {
         variant: "default",
+        appearance: "soft-accent",
+        className: "bg-accent/10 text-accent hover:bg-accent/15",
+      },
+      {
+        variant: "default",
         appearance: "outline",
         className: "text-control hover:bg-control-bg",
       },
@@ -68,7 +74,7 @@ const buttonStyles = cva(
       },
       {
         variant: "destructive",
-        appearance: "soft",
+        appearance: ["soft", "soft-accent"],
         className: "bg-error/10 text-error hover:bg-error/15",
       },
       {

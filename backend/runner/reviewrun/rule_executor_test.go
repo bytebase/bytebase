@@ -13,6 +13,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 
 	_ "github.com/bytebase/bytebase/backend/plugin/db/drivers"
@@ -338,7 +339,7 @@ func TestReviewExecutorSortsTheRulesResults(t *testing.T) {
 		}, nil
 	}
 	// No AI setting is stored, so the review is the rules alone.
-	executor := NewReviewExecutor(stores, licenseStub{}, &RuleExecutor{store: stores, reviews: map[storepb.Engine]engineReview{storepb.Engine_POSTGRES: {review: secondFirst}}}, nil)
+	executor := NewReviewExecutor(stores, licenseStub{}, &RuleExecutor{store: stores, reviewer: postgresReview(secondFirst)}, nil)
 	comments, err := executor.RunOnce(ctx, "p", issue.UID)
 	require.NoError(t, err)
 	var messages []string
@@ -346,4 +347,44 @@ func TestReviewExecutorSortsTheRulesResults(t *testing.T) {
 		messages = append(messages, comment.Payload.GetComment())
 	}
 	require.Equal(t, []string{"line 1", "line 2"}, messages)
+}
+
+// reviewers returns the review of every engine the standard rule review covers.
+func reviewers() map[storepb.Engine]review.Reviewer {
+	byEngine := make(map[storepb.Engine]review.Reviewer)
+	for value := range storepb.Engine_name {
+		if reviewer, ok := parser.Capability[review.Reviewer](storepb.Engine(value)); ok {
+			byEngine[storepb.Engine(value)] = reviewer
+		}
+	}
+	return byEngine
+}
+
+// postgresReview finds f as PostgreSQL's review and no review for another engine.
+func postgresReview(f review.ReviewFunc) func(storepb.Engine) (review.Reviewer, bool) {
+	return func(engine storepb.Engine) (review.Reviewer, bool) {
+		return reviewFunc(f), engine == storepb.Engine_POSTGRES
+	}
+}
+
+type reviewFunc review.ReviewFunc
+
+func (f reviewFunc) Review(ctx context.Context, sql string, opts review.Options, targets []review.Target) (*review.Result, error) {
+	return f(ctx, sql, opts, targets)
+}
+
+func (reviewFunc) Rules() []review.Rule { return nil }
+
+func TestReviewersEvaluateRules(t *testing.T) {
+	t.Parallel()
+	byEngine := reviewers()
+	require.Len(t, byEngine, 8)
+	for engine, reviewer := range byEngine {
+		require.True(t, ReviewsEngine(engine))
+		result, err := reviewer.Review(context.Background(), "DELETE FROM t;", review.Options{Rules: []review.Rule{review.RequireWhere}}, []review.Target{{}})
+		require.NoError(t, err, engine)
+		require.Len(t, result.Findings, 1, engine)
+		require.Equal(t, review.RequireWhere, result.Findings[0].Rule, engine)
+		require.Equal(t, []int{0}, result.Findings[0].Targets, engine)
+	}
 }

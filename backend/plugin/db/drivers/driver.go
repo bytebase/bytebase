@@ -1,7 +1,8 @@
 // Package drivers is Bytebase's database drivers: one adapter over the omni
-// driver contract (github.com/bytebase/omni/driver), configured per engine.
+// driver contract (github.com/bytebase/omni/driver), configured per engine by
+// the table in engines.go.
 //
-// An engine's file holds what Bytebase owns about it: how a data source maps
+// An engine's spec holds what Bytebase owns about it: how a data source maps
 // onto the contract's Config (credentials, IAM, tunnels, TLS), and where the
 // product's execute and query calls differ from the shared ones.
 // Everything after the dial is the omni driver's.
@@ -15,57 +16,44 @@ import (
 
 	"connectrpc.com/connect"
 	odriver "github.com/bytebase/omni/driver"
+	omnidrivers "github.com/bytebase/omni/engines/drivers"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"go.uber.org/multierr"
 
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
-var specs = map[storepb.Engine]spec{
-	storepb.Engine_BIGQUERY:      bigquerySpec,
-	storepb.Engine_CASSANDRA:     cassandraSpec,
-	storepb.Engine_CLICKHOUSE:    clickhouseSpec,
-	storepb.Engine_COCKROACHDB:   cockroachdbSpec,
-	storepb.Engine_COSMOSDB:      cosmosdbSpec,
-	storepb.Engine_DATABRICKS:    databricksSpec,
-	storepb.Engine_DORIS:         dorisSpec,
-	storepb.Engine_DYNAMODB:      dynamodbSpec,
-	storepb.Engine_ELASTICSEARCH: elasticsearchSpec,
-	storepb.Engine_HIVE:          hiveSpec,
-	storepb.Engine_MARIADB:       mariadbSpec,
-	storepb.Engine_MONGODB:       mongodbSpec,
-	storepb.Engine_MSSQL:         mssqlSpec,
-	storepb.Engine_MYSQL:         mysqlSpec,
-	storepb.Engine_OCEANBASE:     oceanbaseSpec,
-	storepb.Engine_ORACLE:        oracleSpec,
-	storepb.Engine_POSTGRES:      pgSpec,
-	storepb.Engine_REDIS:         redisSpec,
-	storepb.Engine_REDSHIFT:      redshiftSpec,
-	storepb.Engine_SNOWFLAKE:     snowflakeSpec,
-	storepb.Engine_SPANNER:       spannerSpec,
-	storepb.Engine_STARROCKS:     starrocksSpec,
-	storepb.Engine_TIDB:          tidbSpec,
-	storepb.Engine_TRINO:         trinoSpec,
-}
-
 func init() {
 	for engine, s := range specs {
+		s.engine, _ = omnidrivers.Engine(engines.Kind(engine))
+		if location, schema := engines.PriorBackup(engine); location == engines.BackupInSchema {
+			s.dump = dumpWithout(schema)
+		}
+		specs[engine] = s
 		db.Register(engine, func() db.Driver { return newDriver(s) })
 	}
 }
 
+// Capability returns engine's omni driver engine as T, the contract interface
+// of a capability.
+func Capability[T any](engine storepb.Engine) (T, bool) {
+	c, ok := specs[engine].engine.(T)
+	return c, ok
+}
+
 // spec is what one engine's driver does beyond the shared adapter.
 type spec struct {
-	// explainFormats are the plan formats the engine's omni driver states.
-	explainFormats []string
-	// config maps the connection config onto the contract's. Tunnels and dialers
-	// it acquires register their closers on d.
-	config func(ctx context.Context, d *Driver, config db.ConnectionConfig) (odriver.Config, error)
-	// open opens the engine's driver for the mapped config.
-	open func(ctx context.Context, cfg odriver.Config, config db.ConnectionConfig) (odriver.Driver, error)
+	// engine is the engine's omni driver, which init looks up.
+	engine odriver.Engine
+	// config maps the connection onto the contract's Config, one step after
+	// another.
+	config []step
+	// open replaces engine.Open.
+	open func(ctx context.Context, engine odriver.Engine, cfg odriver.Config, config db.ConnectionConfig) (odriver.Driver, error)
 
 	// passIsolation applies a script's -- txn-isolation directive.
 	passIsolation bool
@@ -88,13 +76,6 @@ type spec struct {
 	dump  func(ctx context.Context, d *Driver, out io.Writer, metadata *metadatapb.DatabaseSchemaMetadata) error
 }
 
-// opener adapts an engine's Open to spec.open.
-func opener[D odriver.Driver](open func(context.Context, odriver.Config) (D, error)) func(context.Context, odriver.Config, db.ConnectionConfig) (odriver.Driver, error) {
-	return func(ctx context.Context, cfg odriver.Config, _ db.ConnectionConfig) (odriver.Driver, error) {
-		return open(ctx, cfg)
-	}
-}
-
 // Driver is Bytebase's driver for every engine, over the engine's omni driver.
 type Driver struct {
 	odriver.Driver
@@ -115,10 +96,15 @@ func newDriver(s spec) *Driver {
 // Open opens the engine's driver for the connection.
 func (d *Driver) Open(ctx context.Context, _ storepb.Engine, config db.ConnectionConfig) (db.Driver, error) {
 	opened := &Driver{spec: d.spec, config: config}
-	cfg, err := d.spec.config(ctx, opened, config)
+	cfg, err := d.spec.mapConfig(ctx, opened, config)
 	if err == nil {
 		var impl odriver.Driver
-		if impl, err = d.spec.open(ctx, cfg, config); err == nil {
+		if d.spec.open != nil {
+			impl, err = d.spec.open(ctx, d.spec.engine, cfg, config)
+		} else {
+			impl, err = d.spec.engine.Open(ctx, cfg)
+		}
+		if err == nil {
 			opened.Driver = impl
 			return opened, nil
 		}
@@ -140,7 +126,10 @@ func (d *Driver) Unwrap() []any {
 // ExplainFormats lists the plan formats an explain request may ask for; none
 // means the engine is refused one.
 func (d *Driver) ExplainFormats() []string {
-	return d.spec.explainFormats
+	if d.spec.engine == nil {
+		return nil
+	}
+	return d.spec.engine.ExplainFormats()
 }
 
 // Close closes the held session, the omni driver, and what its config acquired.

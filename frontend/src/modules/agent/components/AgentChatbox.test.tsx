@@ -66,6 +66,27 @@ function renderChatbox(overrides: Partial<ComponentProps<typeof AgentChatbox>> =
 }
 
 describe("AgentChatbox", () => {
+  test.each([
+    { processing: false, allowQueue: false, commands: ["Send"] },
+    { processing: true, allowQueue: false, commands: ["Stop"] },
+    { processing: true, allowQueue: true, commands: ["Stop", "Queue"] },
+  ])("uses compact non-wrapping commands with one filled action for $commands", ({ processing, allowQueue, commands }) => {
+    renderChatbox({ processing, allowQueue, sendLabel: allowQueue ? "Queue" : undefined });
+    const buttons = commands.map(name => screen.getByRole("button", { name }));
+    for (const button of buttons) {
+      expect(button).toHaveClass("h-7", "w-7", "px-0", "text-xs", "leading-4", "@lg/agent-composer:w-auto");
+      expect(button.querySelector("svg")).toHaveAttribute("width", "16");
+      expect(button).not.toHaveClass("h-auto", "whitespace-normal", "wrap-anywhere");
+      expect(button.closest("[data-agent-composer-actions]")).toHaveClass("flex-nowrap");
+    }
+    expect(buttons.filter(button => button.classList.contains("bg-accent") || button.classList.contains("bg-error"))).toHaveLength(1);
+    if (allowQueue) {
+      expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+      expect(buttons[0]).not.toHaveClass("border-error", "text-error");
+      expect(buttons[1]).toHaveClass("bg-accent");
+    }
+  });
+
   test("reserves padded sibling space and intrinsic footer height when a long draft shrinks its container", () => {
     let resize: ResizeObserverCallback | undefined;
     vi.stubGlobal("ResizeObserver", class {
@@ -210,6 +231,24 @@ describe("AgentChatboxFooter", () => {
     status: "idle", archived: false, totalTokensUsed: 150,
   };
 
+  test("gives both footer menus the same compact neutral control contract", () => {
+    const container = render(<AgentChatboxFooter
+      context="projects/orders"
+      contextTitle="Orders"
+      contextDisabled={false}
+      onSelectContext={vi.fn(() => true)}
+      chat={chat}
+    />);
+    const triggers = container.querySelectorAll<HTMLButtonElement>("[data-agent-input-footer] button");
+    expect(triggers).toHaveLength(2);
+    for (const trigger of triggers) {
+      expect(trigger).toHaveClass("h-7", "px-2", "gap-1.5", "text-control", "hover:bg-control-bg");
+      expect(trigger).not.toHaveClass("h-auto", "px-0", "py-0", "hover:bg-transparent");
+      expect(trigger.querySelector("svg")).toHaveAttribute("width", "16");
+      expect(trigger.querySelector("svg")).toHaveAttribute("height", "16");
+    }
+  });
+
   test("renders the context selector and the supplied chat token usage together", async () => {
     const onSelectContext = vi.fn(() => true);
     const container = render(<AgentChatboxFooter
@@ -220,9 +259,10 @@ describe("AgentChatboxFooter", () => {
       onSelectContext={onSelectContext}
       chat={chat}
     />);
-    expect(container.querySelector("[data-agent-input-footer]")?.textContent).toContain("Chat tokens: 150");
+    expect(screen.getByRole("button", { name: "Chat tokens: 150" })).toHaveTextContent("150");
     const trigger = container.querySelector<HTMLButtonElement>("[data-agent-context-trigger]")!;
-    expect(trigger.textContent).toContain("Context: Demo workspace");
+    expect(trigger.textContent).toBe("Demo workspace");
+    expect(trigger).toHaveAccessibleName("Context: Demo workspace");
     await act(async () => trigger.click());
     const project = document.querySelector<HTMLButtonElement>('[data-agent-context-option="projects/orders"]')!;
     await act(async () => project.click());
@@ -237,7 +277,7 @@ describe("AgentChatboxFooter", () => {
       chat={null}
     />);
     expect(container.querySelector<HTMLButtonElement>("[data-agent-context-trigger]")?.disabled).toBe(true);
-    expect(container.textContent).not.toContain("Chat tokens:");
+    expect(screen.queryByRole("button", { name: /^Chat tokens:/ })).toBeNull();
   });
 
   test("can display empty token usage for a new contextual chat", () => {
@@ -248,6 +288,6 @@ describe("AgentChatboxFooter", () => {
       chat={null}
       showEmptyUsage
     />);
-    expect(container.querySelector("[data-agent-input-footer]")?.textContent).toContain("Chat tokens: 0");
+    expect(screen.getByRole("button", { name: "Chat tokens: 0" })).toHaveTextContent("0");
   });
 });

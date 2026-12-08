@@ -36,10 +36,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useDatabaseCatalog } from "@/hooks/useDatabaseCatalog";
 import { useSemanticTypes } from "@/hooks/useSemanticTypes";
-import {
-  updateColumnCatalog,
-  updateTableCatalog,
-} from "@/lib/column-data-table/utils";
+import { updateColumnCatalog } from "@/lib/column-data-table/utils";
 import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
@@ -90,7 +87,6 @@ interface TriggerDetail {
 }
 
 export interface TableDetailSheetData {
-  classification?: string;
   classificationConfig?: DataClassificationSetting_DataClassificationConfig;
   columns: TableColumnDetail[];
   collation?: string;
@@ -307,7 +303,10 @@ function MiniActionButton({
       data-testid={dataTestId}
       appearance="secondary"
       size="xs"
-      className={cn("w-6 px-0", className)}
+      className={cn(
+        "relative w-6 px-0 after:absolute after:-inset-1.5 after:content-['']",
+        className
+      )}
       disabled={disabled}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
@@ -537,7 +536,7 @@ function ClassificationPickerPopover({
       <PopoverTrigger
         aria-label={t("common.edit")}
         data-testid={testId}
-        className="inline-flex size-5 items-center justify-center rounded-xs text-control transition-colors hover:bg-control-bg hover:text-main focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent [&_svg]:pointer-events-none"
+        className="relative inline-flex size-5 items-center justify-center rounded-xs text-control transition-colors hover:bg-control-bg hover:text-main focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent after:absolute after:-inset-2 after:content-[''] [&_svg]:pointer-events-none"
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
             event.stopPropagation();
@@ -618,7 +617,7 @@ function ClassificationPickerPopover({
   );
 }
 
-export function EditableClassificationCell({
+function EditableClassificationCell({
   classification,
   classificationConfig,
   onApply,
@@ -637,7 +636,7 @@ export function EditableClassificationCell({
   const [removeAnchor, setRemoveAnchor] = useState<HTMLElement | null>(null);
 
   return (
-    <div className="flex min-w-0 items-center gap-x-1">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <ClassificationLevelBadge
         classification={classification}
         classificationConfig={classificationConfig}
@@ -757,6 +756,7 @@ function EditableSemanticTypeCell({
         )}
         {!readonly && hasSensitiveDataFeature && !instanceMissingLicense && (
           <SemanticTypePicker
+            currentValue={semanticTypeId}
             testId={`${testIdPrefix}-edit`}
             onSelect={(nextSemanticTypeId) => {
               void onApply(nextSemanticTypeId);
@@ -894,22 +894,6 @@ function TableDetailSheetContent({
   const readonly = !table.editable;
   const partitionRows = flattenPartitionRows(table.partitions ?? []);
 
-  const handleTableClassificationApply = async (classificationId: string) => {
-    if (!table.database || !table.tableName) {
-      return;
-    }
-
-    await updateTableCatalog({
-      database: table.database.name,
-      schema: table.schema ?? "",
-      table: table.tableName,
-      tableCatalog: {
-        classification: classificationId,
-      },
-      notification: t("common.updated"),
-    });
-  };
-
   const handleColumnClassificationApply = async (
     columnName: string,
     classificationId: string
@@ -960,21 +944,6 @@ function TableDetailSheetContent({
         </SheetHeader>
         <SheetBody>
           <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <div className="text-sm font-medium text-control-light">
-                {t("database.classification.self")}
-              </div>
-              <div className="mt-1 text-sm text-main">
-                <EditableClassificationCell
-                  classification={table.classification}
-                  classificationConfig={classificationConfig}
-                  readonly={readonly}
-                  testIdPrefix="table-classification"
-                  targetLabel={table.name}
-                  onApply={handleTableClassificationApply}
-                />
-              </div>
-            </div>
             {table.showEngine && (
               <div>
                 <div className="text-sm font-medium text-control-light">

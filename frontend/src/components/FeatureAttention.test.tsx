@@ -313,11 +313,11 @@ describe("FeatureAttention", () => {
     );
     expect(actionButton).toBeTruthy();
     const copy = alert?.querySelector("p");
-    const row = copy?.parentElement;
-    expect(copy?.nextElementSibling).toBe(actionButton);
-    expect(row?.classList.contains("flex")).toBe(true);
-    expect(row?.classList.contains("flex-wrap")).toBe(true);
-    expect(row?.classList.contains("items-center")).toBe(true);
+    const row = actionButton?.closest('[data-slot="alert-actions"]');
+    expect(row).toBeTruthy();
+    expect(row?.classList.contains("mt-3")).toBe(true);
+    expect(row?.classList.contains("justify-start")).toBe(true);
+    expect(copy?.parentElement?.contains(row ?? null)).toBe(true);
     act(() => {
       actionButton?.dispatchEvent(
         new MouseEvent("click", { bubbles: true, cancelable: true })

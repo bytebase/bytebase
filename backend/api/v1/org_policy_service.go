@@ -9,11 +9,13 @@ import (
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -32,7 +34,47 @@ var (
 		storepb.Policy_REVIEW_RULE:       {storepb.Policy_WORKSPACE, storepb.Policy_PROJECT},
 		storepb.Policy_REVIEW_AI:         {storepb.Policy_WORKSPACE, storepb.Policy_PROJECT},
 	}
+
+	policyMaskPath = map[string]storepb.Policy_Type{
+		"rollout_policy":           storepb.Policy_ROLLOUT,
+		"masking_rule_policy":      storepb.Policy_MASKING_RULE,
+		"masking_exemption_policy": storepb.Policy_MASKING_EXEMPTION,
+		"tag_policy":               storepb.Policy_TAG,
+		"query_data_policy":        storepb.Policy_QUERY_DATA,
+		"review_rule_policy":       storepb.Policy_REVIEW_RULE,
+		"review_ai_policy":         storepb.Policy_REVIEW_AI,
+	}
 )
+
+type policyPermSet struct {
+	get, create, update, del permission.Permission
+}
+
+func policyPermissions(policyType storepb.Policy_Type) policyPermSet {
+	switch policyType {
+	case storepb.Policy_MASKING_EXEMPTION:
+		return policyPermSet{
+			get:    permission.PoliciesGetMaskingExemptionPolicy,
+			create: permission.PoliciesCreateMaskingExemptionPolicy,
+			update: permission.PoliciesUpdateMaskingExemptionPolicy,
+			del:    permission.PoliciesDeleteMaskingExemptionPolicy,
+		}
+	case storepb.Policy_MASKING_RULE:
+		return policyPermSet{
+			get:    permission.PoliciesGetMaskingRulePolicy,
+			create: permission.PoliciesCreateMaskingRulePolicy,
+			update: permission.PoliciesUpdateMaskingRulePolicy,
+			del:    permission.PoliciesDeleteMaskingRulePolicy,
+		}
+	default:
+		return policyPermSet{
+			get:    permission.PoliciesGet,
+			create: permission.PoliciesCreate,
+			update: permission.PoliciesUpdate,
+			del:    permission.PoliciesDelete,
+		}
+	}
+}
 
 // OrgPolicyService implements the workspace policy service.
 type OrgPolicyService struct {
@@ -92,22 +134,16 @@ func (s *OrgPolicyService) GetPolicy(ctx context.Context, req *connect.Request[v
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
-	var perm permission.Permission
-	switch policy.Type {
-	case storepb.Policy_MASKING_EXEMPTION:
-		perm = permission.PoliciesGetMaskingExemptionPolicy
-	case storepb.Policy_MASKING_RULE:
-		perm = permission.PoliciesGetMaskingRulePolicy
-	default:
-		perm = permission.PoliciesGet
-	}
-	if err := s.checkPolicyPermission(ctx, req, perm, policy); err != nil {
+	if err := s.checkPolicyPermission(ctx, req, policyPermissions(policy.Type).get, policy); err != nil {
 		return nil, err
 	}
 
 	response, err := convertToPolicy(policy)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if mcpSession(ctx) {
+		stripMaskingRuleSalts(response)
 	}
 
 	return connect.NewResponse(response), nil
@@ -153,9 +189,85 @@ func (s *OrgPolicyService) ListPolicies(ctx context.Context, req *connect.Reques
 			// skip unknown type policy and environment tier policy
 			continue
 		}
+		if mcpSession(ctx) {
+			stripMaskingRuleSalts(p)
+		}
 		response.Policies = append(response.Policies, p)
 	}
 	return connect.NewResponse(response), nil
+}
+
+func stripMaskingRuleSalts(policy *v1pb.Policy) {
+	for _, rule := range policy.GetMaskingRulePolicy().GetRules() {
+		if md5 := rule.GetAlgorithm().GetMd5Mask(); md5 != nil {
+			md5.Salt = ""
+		}
+	}
+}
+
+// preserveMaskingRuleSalts carries stored MD5 salts forward when an update
+// submits an md5_mask rule with an empty salt (e.g. MCP updates after
+// GetPolicy stripped salts).
+func preserveMaskingRuleSalts(existing, incoming *storepb.MaskingRulePolicy) {
+	if existing == nil || incoming == nil {
+		return
+	}
+	type saltKey struct {
+		kind     byte
+		id, expr string
+	}
+	type saltEntry struct {
+		salt      string
+		ambiguous bool
+	}
+	entries := make(map[saltKey]saltEntry)
+	record := func(k saltKey, salt string) {
+		if prev, ok := entries[k]; ok {
+			if prev.salt != salt {
+				prev.ambiguous = true
+				entries[k] = prev
+			}
+			return
+		}
+		entries[k] = saltEntry{salt: salt}
+	}
+
+	for _, rule := range existing.GetRules() {
+		salt := rule.GetAlgorithm().GetMd5Mask().GetSalt()
+		if salt == "" {
+			continue
+		}
+		id, expr := rule.GetId(), rule.GetCondition().GetExpression()
+		if id != "" {
+			record(saltKey{1, id, expr}, salt)
+			record(saltKey{2, id, ""}, salt)
+		} else if expr != "" {
+			record(saltKey{3, "", expr}, salt)
+		}
+	}
+
+	for _, rule := range incoming.GetRules() {
+		md5 := rule.GetAlgorithm().GetMd5Mask()
+		if md5 == nil || md5.Salt != "" {
+			continue
+		}
+		id, expr := rule.GetId(), rule.GetCondition().GetExpression()
+		for _, k := range []saltKey{{1, id, expr}, {2, id, ""}, {3, "", expr}} {
+			if entry, ok := entries[k]; ok && !entry.ambiguous {
+				md5.Salt = entry.salt
+				break
+			}
+		}
+	}
+}
+
+func carryForwardMaskingRuleSalts(existingPayload string, incoming *storepb.MaskingRulePolicy) error {
+	existing := &storepb.MaskingRulePolicy{}
+	if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(existingPayload), existing); err != nil {
+		return errors.Wrap(err, "failed to unmarshal existing masking rule policy")
+	}
+	preserveMaskingRuleSalts(existing, incoming)
+	return nil
 }
 
 // CreatePolicy creates a policy in a specific resource.
@@ -172,6 +284,9 @@ func (s *OrgPolicyService) CreatePolicy(ctx context.Context, req *connect.Reques
 	response, err := s.createPolicyMessage(ctx, req)
 	if err != nil {
 		return nil, err
+	}
+	if mcpSession(ctx) {
+		stripMaskingRuleSalts(response)
 	}
 	return connect.NewResponse(response), nil
 }
@@ -202,16 +317,7 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *connect.Reques
 		return nil, err
 	}
 
-	var perm permission.Permission
-	switch policy.Type {
-	case storepb.Policy_MASKING_EXEMPTION:
-		perm = permission.PoliciesUpdateMaskingExemptionPolicy
-	case storepb.Policy_MASKING_RULE:
-		perm = permission.PoliciesUpdateMaskingRulePolicy
-	default:
-		perm = permission.PoliciesUpdate
-	}
-	if err := s.checkPolicyPermission(ctx, req, perm, policy); err != nil {
+	if err := s.checkPolicyPermission(ctx, req, policyPermissions(policy.Type).update, policy); err != nil {
 		return nil, err
 	}
 
@@ -229,19 +335,14 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *connect.Reques
 		switch path {
 		case "inherit_from_parent":
 			patch.InheritFromParent = &req.Msg.Policy.InheritFromParent
-		case
-			"rollout_policy",
-			"disable_copy_data_policy",
-			"masking_rule_policy",
-			"masking_exemption_policy",
-			"restrict_issue_creation_for_sql_review_policy",
-			"tag_policy",
-			"data_source_query_policy",
-			"export_data_policy",
-			"query_data_policy",
-			"review_rule_policy",
-			"review_ai_policy":
-			if !pathMatchType(path, policy.Type) {
+		case "enforce":
+			patch.Enforce = &req.Msg.Policy.Enforce
+		default:
+			targetType, ok := policyMaskPath[path]
+			if !ok {
+				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected path %s", path))
+			}
+			if targetType != policy.Type {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid path %s for policy type %s", path, policy.Type.String()))
 			}
 			// The payload is serialized by the type the request declares, so a
@@ -250,18 +351,14 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *connect.Reques
 			if requestType, err := convertV1PBToStorePBPolicyType(req.Msg.Policy.Type); err != nil || requestType != policy.Type {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("policy type %s does not match the policy's type %s", req.Msg.Policy.Type, policy.Type))
 			}
-			if err := validatePolicyPayload(policy.Type, req.Msg.Policy); err != nil {
+			if err := validatePolicyPayloadWithExisting(policy.Type, req.Msg.Policy, policy.Payload); err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid policy"))
 			}
-			payloadStr, err := s.convertPolicyPayloadToString(ctx, req.Msg.Policy)
+			payloadStr, err := s.convertPolicyPayloadToStringWithExisting(ctx, req.Msg.Policy, policy.Payload)
 			if err != nil {
 				return nil, err
 			}
 			patch.Payload = &payloadStr
-		case "enforce":
-			patch.Enforce = &req.Msg.Policy.Enforce
-		default:
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected path %s", path))
 		}
 	}
 
@@ -274,29 +371,16 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *connect.Reques
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	if mcpSession(ctx) {
+		stripMaskingRuleSalts(response)
+	}
 
 	return connect.NewResponse(response), nil
 }
 
 func pathMatchType(path string, policyType storepb.Policy_Type) bool {
-	switch policyType {
-	case storepb.Policy_ROLLOUT:
-		return path == "rollout_policy"
-	case storepb.Policy_MASKING_RULE:
-		return path == "masking_rule_policy"
-	case storepb.Policy_MASKING_EXEMPTION:
-		return path == "masking_exemption_policy"
-	case storepb.Policy_TAG:
-		return path == "tag_policy"
-	case storepb.Policy_QUERY_DATA:
-		return path == "query_data_policy"
-	case storepb.Policy_REVIEW_RULE:
-		return path == "review_rule_policy"
-	case storepb.Policy_REVIEW_AI:
-		return path == "review_ai_policy"
-	default:
-		return false
-	}
+	t, ok := policyMaskPath[path]
+	return ok && t == policyType
 }
 
 // DeletePolicy deletes a policy for a specific resource.
@@ -306,16 +390,7 @@ func (s *OrgPolicyService) DeletePolicy(ctx context.Context, req *connect.Reques
 		return nil, err
 	}
 
-	var perm permission.Permission
-	switch policy.Type {
-	case storepb.Policy_MASKING_EXEMPTION:
-		perm = permission.PoliciesDeleteMaskingExemptionPolicy
-	case storepb.Policy_MASKING_RULE:
-		perm = permission.PoliciesDeleteMaskingRulePolicy
-	default:
-		perm = permission.PoliciesDelete
-	}
-	if err := s.checkPolicyPermission(ctx, req, perm, policy); err != nil {
+	if err := s.checkPolicyPermission(ctx, req, policyPermissions(policy.Type).del, policy); err != nil {
 		return nil, err
 	}
 
@@ -485,16 +560,7 @@ func (s *OrgPolicyService) createPolicyMessage(ctx context.Context, req *connect
 		Enforce: true,
 	}
 
-	var perm permission.Permission
-	switch create.Type {
-	case storepb.Policy_MASKING_EXEMPTION:
-		perm = permission.PoliciesCreateMaskingExemptionPolicy
-	case storepb.Policy_MASKING_RULE:
-		perm = permission.PoliciesCreateMaskingRulePolicy
-	default:
-		perm = permission.PoliciesCreate
-	}
-	if err := s.checkPolicyPermission(ctx, req, perm, create); err != nil {
+	if err := s.checkPolicyPermission(ctx, req, policyPermissions(create.Type).create, create); err != nil {
 		return nil, err
 	}
 
@@ -571,6 +637,10 @@ func (s *OrgPolicyService) checkPolicyFeatureGuard(ctx context.Context, policyTy
 }
 
 func validatePolicyPayload(policyType storepb.Policy_Type, policy *v1pb.Policy) error {
+	return validatePolicyPayloadWithExisting(policyType, policy, "")
+}
+
+func validatePolicyPayloadWithExisting(policyType storepb.Policy_Type, policy *v1pb.Policy, existingPayload string) error {
 	switch policyType {
 	case storepb.Policy_MASKING_RULE:
 		maskingRulePolicy, ok := policy.Policy.(*v1pb.Policy_MaskingRulePolicy)
@@ -580,12 +650,42 @@ func validatePolicyPayload(policyType storepb.Policy_Type, policy *v1pb.Policy) 
 		if maskingRulePolicy.MaskingRulePolicy == nil {
 			return connect.NewError(connect.CodeInvalidArgument, errors.New("masking rule policy must be set"))
 		}
+		var existingAlgByID map[string]*storepb.Algorithm
+		if existingPayload != "" {
+			existing := &storepb.MaskingRulePolicy{}
+			if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(existingPayload), existing); err == nil {
+				existingAlgByID = make(map[string]*storepb.Algorithm, len(existing.GetRules()))
+				for _, r := range existing.GetRules() {
+					if r.GetId() != "" {
+						existingAlgByID[r.GetId()] = r.GetAlgorithm()
+					}
+				}
+			}
+		}
 		for _, rule := range maskingRulePolicy.MaskingRulePolicy.Rules {
 			if rule.Id == "" {
 				return connect.NewError(connect.CodeInvalidArgument, errors.New("masking rule must have ID set"))
 			}
+			if rule.Condition == nil {
+				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("masking rule %q must have condition set", rule.Id))
+			}
 			if _, err := common.ValidateMaskingRuleCELExpr(rule.Condition.Expression); err != nil {
 				return connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid masking rule expression"))
+			}
+			hasSemanticType := rule.GetSemanticType() != "" //nolint:staticcheck // validates mutual exclusion with legacy semantic_type rules
+			hasAlgorithm := rule.GetAlgorithm() != nil
+			if hasSemanticType && hasAlgorithm {
+				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("masking rule %q cannot set both semantic_type and algorithm", rule.Id))
+			}
+			if hasAlgorithm {
+				convertedAlg := masker.AlgorithmFromV1(rule.GetAlgorithm())
+				// Skip strict validation when an existing stored rule's algorithm is unchanged so
+				// untouched pre-v1.1 rules do not block sibling updates or Terraform/MCP round-trips.
+				if prevAlg, existed := existingAlgByID[rule.Id]; !existed || !proto.Equal(prevAlg, convertedAlg) {
+					if err := masker.ValidateAlgorithm(convertedAlg); err != nil {
+						return connect.NewError(connect.CodeInvalidArgument, err)
+					}
+				}
 			}
 		}
 	case storepb.Policy_MASKING_EXEMPTION:
@@ -671,29 +771,22 @@ func validateReviewAIPolicyContent(content string) error {
 }
 
 func (s *OrgPolicyService) convertPolicyPayloadToString(ctx context.Context, policy *v1pb.Policy) (string, error) {
+	return s.convertPolicyPayloadToStringWithExisting(ctx, policy, "")
+}
+
+func (s *OrgPolicyService) convertPolicyPayloadToStringWithExisting(ctx context.Context, policy *v1pb.Policy, existingPayload string) (string, error) {
+	var payload proto.Message
 	switch policy.Type {
 	case v1pb.PolicyType_ROLLOUT_POLICY:
-		rolloutPolicy := convertToStorePBRolloutPolicy(policy.GetRolloutPolicy())
-		payloadBytes, err := protojson.Marshal(rolloutPolicy)
-		if err != nil {
-			return "", errors.Wrap(err, "failed to marshal rollout policy")
-		}
-		return string(payloadBytes), nil
+		payload = convertToStorePBRolloutPolicy(policy.GetRolloutPolicy())
 	case v1pb.PolicyType_TAG:
-		tagPolicy := &storepb.TagPolicy{
-			Tags: policy.GetTagPolicy().Tags,
-		}
-		payloadBytes, err := protojson.Marshal(tagPolicy)
-		if err != nil {
-			return "", errors.Wrap(err, "failed to marshal tag policy")
-		}
-		return string(payloadBytes), nil
+		payload = &storepb.TagPolicy{Tags: policy.GetTagPolicy().Tags}
 	case v1pb.PolicyType_DATA_QUERY:
-		payload, err := convertToQueryDataPolicyPayload(policy.GetQueryDataPolicy())
+		var err error
+		payload, err = convertToQueryDataPolicyPayload(policy.GetQueryDataPolicy())
 		if err != nil {
 			return "", err
 		}
-		// Check license for both query policy and restrict copying data features
 		if policy.GetQueryDataPolicy() != nil && policy.GetQueryDataPolicy().DisableCopyData {
 			if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_RESTRICT_COPYING_DATA); err != nil {
 				return "", connect.NewError(connect.CodePermissionDenied, err)
@@ -702,51 +795,39 @@ func (s *OrgPolicyService) convertPolicyPayloadToString(ctx context.Context, pol
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_QUERY_POLICY); err != nil {
 			return "", connect.NewError(connect.CodePermissionDenied, err)
 		}
-		payloadBytes, err := protojson.Marshal(payload)
-		if err != nil {
-			return "", errors.Wrap(err, "failed to marshal policy")
-		}
-		return string(payloadBytes), nil
 	case v1pb.PolicyType_REVIEW_RULE:
-		payload := convertToStorePBReviewRulePolicy(policy.GetReviewRulePolicy())
-		payloadBytes, err := protojson.Marshal(payload)
-		if err != nil {
-			return "", errors.Wrap(err, "failed to marshal review rule policy")
-		}
-		return string(payloadBytes), nil
+		payload = convertToStorePBReviewRulePolicy(policy.GetReviewRulePolicy())
 	case v1pb.PolicyType_REVIEW_AI:
-		payloadBytes, err := protojson.Marshal(convertToStorePBReviewAIPolicy(policy.GetReviewAiPolicy()))
-		if err != nil {
-			return "", errors.Wrap(err, "failed to marshal AI review policy")
-		}
-		return string(payloadBytes), nil
+		payload = convertToStorePBReviewAIPolicy(policy.GetReviewAiPolicy())
 	case v1pb.PolicyType_MASKING_RULE:
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING); err != nil {
 			return "", connect.NewError(connect.CodePermissionDenied, err)
 		}
-		payload := convertToStorePBMskingRulePolicy(policy.GetMaskingRulePolicy())
-		payloadBytes, err := protojson.Marshal(payload)
-		if err != nil {
-			return "", errors.Wrap(err, "failed to marshal masking rule policy")
+		rulePolicy := convertToStorePBMaskingRulePolicy(policy.GetMaskingRulePolicy())
+		if mcpSession(ctx) && existingPayload != "" {
+			if err := carryForwardMaskingRuleSalts(existingPayload, rulePolicy); err != nil {
+				return "", connect.NewError(connect.CodeInternal, err)
+			}
 		}
-		return string(payloadBytes), nil
+		payload = rulePolicy
 	case v1pb.PolicyType_MASKING_EXEMPTION:
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING); err != nil {
 			return "", connect.NewError(connect.CodePermissionDenied, err)
 		}
-		payload, err := convertToStorePBMaskingExemptionPolicyPayload(policy.GetMaskingExemptionPolicy())
+		var err error
+		payload, err = convertToStorePBMaskingExemptionPolicyPayload(policy.GetMaskingExemptionPolicy())
 		if err != nil {
 			return "", connect.NewError(connect.CodeInvalidArgument, err)
 		}
-		payloadBytes, err := protojson.Marshal(payload)
-		if err != nil {
-			return "", errors.Wrap(err, "failed to marshal masking exemption policy")
-		}
-		return string(payloadBytes), nil
 	default:
+		return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid policy %v", policy.Type))
 	}
 
-	return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid policy %v", policy.Type))
+	payloadBytes, err := protojson.Marshal(payload)
+	if err != nil {
+		return "", errors.Wrapf(err, "failed to marshal %s policy", policy.Type)
+	}
+	return string(payloadBytes), nil
 }
 
 func convertToPolicy(policyMessage *store.PolicyMessage) (*v1pb.Policy, error) {

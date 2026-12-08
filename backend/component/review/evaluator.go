@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/google/cel-go/cel"
 	celtypes "github.com/google/cel-go/common/types"
 	"github.com/pkg/errors"
@@ -20,7 +21,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
@@ -996,7 +997,7 @@ func buildCELVariablesForAccessGrantPayload(ctx context.Context, stores *store.S
 		// failure (parser error, unsupported engine, empty query) we
 		// emit one vars map without schema/table — rules keyed on
 		// db_engine / database_name / env still get to evaluate.
-		var resources []parserbase.SchemaResource
+		var resources []omnianalysis.ColumnResource
 		if statement != "" {
 			resources, err = export.GetResources(ctx, stores, instance, database.DatabaseName, statement)
 			if err != nil {
@@ -1143,14 +1144,14 @@ func statementTypesFromParser(engine storepb.Engine, statement string) []storepb
 	if statement == "" || len(statement) > common.MaxSheetCheckSize {
 		return nil
 	}
-	stmts, err := parserbase.ParseStatements(engine, statement)
+	stmts, err := parser.ParseStatements(engine, statement)
 	if err != nil {
 		return nil
 	}
 	if len(stmts) == 0 {
 		return nil
 	}
-	statementTypes, err := parserbase.GetStatementTypes(engine, stmts)
+	statementTypes, err := parser.GetStatementTypes(engine, stmts)
 	if err != nil {
 		return nil
 	}

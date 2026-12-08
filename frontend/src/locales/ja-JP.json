@@ -92,6 +92,7 @@
       "apply": "下書きに適用",
       "handoff-note": "下書きを開く、または適用するだけではルールは保存されません。",
       "inactive": "この下書きは利用できません。Agent に再作成を依頼してください。",
+      "no-approval-title": "承認不要",
       "no-approval-warning": "このルールに一致するリクエストは承認不要です。",
       "open": "承認ルールの下書きを開く",
       "opened": "下書きを開きました",
@@ -194,6 +195,9 @@
     "diagnostic-help": {
       "ask-agent": "Agent に質問",
       "scope-mismatch": "この診断チャットは元のリソースに紐付いています。別のリソースには新しいヘルプリクエストを開始してください。"
+    },
+    "draft-handoff": {
+      "retry-hint": "このドラフトを開くか適用できませんでした。現在のページと権限を確認してから再試行してください。"
     },
     "empty-chat": {
       "project-heading": "このプロジェクトについて、何をお手伝いできますか？",
@@ -493,16 +497,27 @@
       "busy": "この診断が完了してから提案を適用してください。",
       "checked-sql": "チェック済み SQL",
       "loading": "元の SQL エディターを読み込み中...",
+      "open-failed": "元の変更を開けませんでした。SQL は変更されていません。",
+      "open-original": "元の変更を開く",
       "original-unavailable": "このタブでは元の SQL を利用できません。問題の箇所から新しい診断を開始してください。",
       "permission-denied": "この SQL を編集する権限がありません。",
       "proposed-sql": "提案された SQL",
+      "read-only-suggestion": "読み取り専用の提案",
       "readonly": "この SQL は読み取り専用です。",
       "review": "SQL 修正を確認",
       "review-current": "現在の SQL を確認",
-      "stale": "この修正の作成後に SQL が変更されました。現在の SQL を確認してから新しい修正を作成してください。",
+      "stale": "この修正は現在の SQL 変更と一致しなくなりました。現在の SQL を確認してから新しい修正を作成してください。",
+      "stale-reasons": {
+        "context-mismatch": "適用できません。この修正は別のプランまたはエディターのコンテキストに属しています。",
+        "revision-mismatch": "適用できません。この修正は異なる SQL リビジョンから作成されています。",
+        "spec-mismatch": "適用できません。この修正の作成に使用した SQL 変更が現在のエディターと一致しなくなりました。",
+        "sql-mismatch": "適用できません。現在の SQL がこの修正の作成に使用した SQL と異なります。",
+        "targets-mismatch": "適用できません。この修正の対象データベースが現在の変更と一致しません。"
+      },
       "unavailable": "元の SQL エディターを利用できません。元の変更に戻って提案を適用してください。",
       "unsaved-checks": "未保存 SQL のチェック",
-      "unsaved-only": "未保存の下書きにのみ適用"
+      "unsaved-only": "未保存の下書きにのみ適用",
+      "view-suggestion": "提案を表示"
     },
     "stop": "停止",
     "storage": {
@@ -739,6 +754,8 @@
       "mode-raw": "Raw CEL",
       "mode-selector": "セレクター",
       "no-attributes": "なし",
+      "retry-raw": "Raw CEL を再試行",
+      "retry-selector": "セレクターを再試行",
       "selector-instructions": "セレクターで編集できる CEL を優先してください。対応するフィールド、値の型、演算テンプレート（例のリテラルは仮の値）: {{capabilities}}。条件は &&、||、括弧で組み合わせてください。セレクター用の出力では、フィールドの変換（lowerAscii() など）、フィールド同士の比較、任意の関数、単独の定数、raw CEL を使わないでください。大文字と小文字を区別しない照合には、対応している場合のみ同等の matches() パターンを使ってください。要求を表現できない場合は、意味を変えずに制約を説明し、進め方を確認してください。raw CEL は許可されている場合のみ提案してください: {{allowRaw}}。",
       "starter": "このエディターの CEL 条件を作成してください。まず、条件について一度に一つずつ確認してください。モード: {{mode}}。利用可能な属性: {{attributes}}。これらの属性のみを使用し、データを調べたりクエリを実行したりしないでください。準備ができたら、条件を説明し、`cel` のコードブロックを 1 つだけ提示してください。適用または保存したと主張しないでください。適用前に私が確認します。",
       "unsaved": "適用すると未保存エディターの現在の式が置き換わります。ルールは保存されません。"
@@ -1143,6 +1160,11 @@
       "rejected-issue": "Issue を拒否しました",
       "retry-approval-finding": "リトライ",
       "self-approval-not-allowed": "このプロジェクトでは自己承認は許可されていません。作成者として承認することはできません。"
+    },
+    "reviewers": {
+      "ask-agent": "誰がレビューできますか？",
+      "help-prompt": "これらの承認フローで誰がレビューできるか教えてください。一つずつ案内してください。",
+      "help-unavailable": "レビュアーの確認を開始できませんでした。もう一度お試しください。"
     },
     "risk": {
       "description": "リスク評価は、データベースの変更を自動的に評価し、実行される操作の種類に基づいてリスクレベルを割り当てます。",
@@ -2835,6 +2857,13 @@
     }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "完全マスク",
+      "hash-md5": "ハッシュ (MD5)",
+      "hash-sha256": "ハッシュ (SHA-256)",
+      "inner-outer-mask": "内側/外側マスク",
+      "partial-mask": "部分マスク"
+    },
     "reason": {
       "algorithm": "マスキング方法",
       "classification": "分類レベル",
@@ -4425,6 +4454,7 @@
     "sensitive-data": {
       "algorithms": {
         "error": {
+          "outer-margin-required": "プレフィックス長またはサフィックス長は 0 より大きくする必要があります",
           "salt-required": "塩分値を入力してください",
           "slice-invalid-number": "マスク範囲の開始値と終了値は数値である必要があります",
           "slice-overlap": "マスキング範囲は重複できません",
@@ -4447,6 +4477,7 @@
           "suffix-length": "サフィックスの長さ",
           "type": "マスクタイプ"
         },
+        "legacy": "レガシー",
         "md5-mask": {
           "salt": "ソルト値",
           "salt-label": "ソルト値は、元の値からハッシュ値を生成するために使用されます。",
@@ -4459,11 +4490,15 @@
           "slice-start": "出発点",
           "substitution": "マスク文字列"
         },
+        "sha256-mask": {
+          "description": "クエリごとにランダム生成されるソルトを使い、値を小文字の 16 進 SHA-256 ダイジェストに置き換えます。",
+          "self": "ハッシュ (SHA-256)"
+        },
         "table": {
           "masking-type": "アルゴリズムの種類"
         }
       },
-      "apply-masking": "マスキングを適用",
+      "apply-masking": "機密としてマーク",
       "catalog-cleanup-pending": "{{target}} のカタログメタデータは削除されました。一致するマスキング除外の削除はまだ完了していません。",
       "classification": {
         "clear-title": "データ分類をクリアしますか？",
@@ -4476,44 +4511,65 @@
         "missing-classification": "「classification」フィールドがありません",
         "missing-levels": "「levels」フィールドがありません"
       },
-      "columns-to-mask": "マスキングするカラム",
+      "columns-to-mask": "マークするカラム",
       "global-rules": {
+        "algorithm": "マスキングアルゴリズム",
+        "change-algorithm": "アルゴリズムを変更",
         "condition": "ルール条件",
         "condition-order": "条件付きシーケンス",
+        "configure-algorithm": "アルゴリズムを設定",
         "create-rule": "ルールを作成",
+        "default-rules-banner": {
+          "action": "デフォルトルールを追加",
+          "description": "resource.semantic_type に一致するグローバルマスキングルールがまだありません。メール、電話番号、クレジットカード、およびその他のタグ付き列をマスクする 4 つのデフォルトルールを追加します。",
+          "title": "デフォルトのセマンティックタイプマスキングルールが未設定です"
+        },
         "delete-rule": "ルールを削除",
         "delete-rule-tip": "このルールを削除しますか?",
-        "description": "グローバル ルールを使用してバッチでマスキングを適用します。たとえば、「email」という名前のすべての列は特定のセマンティック タイプでマスキングされ、マスキング アルゴリズムが適用されます。",
+        "description": "カラム名、セマンティックタイプ、分類レベルなどの条件に一致するカラムへ、マスキングアルゴリズムを直接適用するワークスペース全体のルールを定義します。",
         "edit-rule": "{{name}}を編集",
         "edit-rule-tooltip": "ルールを編集",
         "error": {
           "invalid-condition": "条件が無効です",
-          "missing-semantic-type": "セマンティックタイプは必須です",
+          "missing-algorithm": "マスキングアルゴリズムを設定してください。",
           "save-failed": "変更を保存できませんでした。下書きは保持されています。再試行してください。"
         },
+        "legacy-default-partial": "デフォルト部分マスク",
+        "legacy-migration-notice": "このルールを保存すると、設定したマスキングアルゴリズムへ移行され、非推奨のセマンティックタイプ参照がクリアされます。",
+        "legacy-preserve-notice": "このルールは旧形式のセマンティックタイプ参照を使用しています。名前や条件の変更を保存しても、アルゴリズムに置き換えるまで現在のマスキング動作が維持されます。",
+        "legacy-rule-badge": "レガシーセマンティックタイプルール",
         "move-down": "ルールを下へ移動",
         "move-up": "ルールを上へ移動",
         "name": "ルール名",
+        "no-algorithm": "マスキングアルゴリズムが選択されていません",
         "re-order": "並び替え",
+        "replace-algorithm": "アルゴリズムに置き換える",
         "rule-count": "ルール（{{count}}）",
         "save-order": "順序を保存",
-        "save-rule": "ルールを保存",
-        "semantic-type": "セマンティックタイプ"
+        "save-rule": "ルールを保存"
       },
       "grant-access": "アクセスを許可する",
       "mark-sensitive-data": "機密データをマークする",
-      "mark-sensitive-data-description": "クエリ結果で値を非表示にするカラムを選択します。",
+      "mark-sensitive-data-description": "セマンティックタイプでタグ付けするカラムを選択し、マスキングルールやガバナンスポリシーで一致させられるようにします。",
       "never-expires": "有効期限なし",
+      "open-global-masking-rules": "グローバルマスキングを開く",
       "remove-sensitive-column-scope": "{{target}} のカタログ分類を削除します。一致するプロジェクトのマスキング除外も全体が削除され、他の列やデータベースに適用される除外も含まれる場合があります。列自体は削除されません。",
       "remove-sensitive-column-tips": "このデータ列を表示しますか？",
-      "semantic-type-description": "セマンティックタイプは同じ種類のデータを表すカラムをグループ化し、Bytebase が一貫したマスキングを適用できるようにします。",
+      "semantic-type-description": "セマンティックタイプは同じ種類のデータを表すカラムを分類し、グローバルマスキングルールで一貫して一致させられるようにします。",
       "semantic-types": {
+        "built-in": "組み込み",
+        "edit-fallback-algorithm": "フォールバックアルゴリズムを編集",
         "error": {
+          "icon-too-large": "アイコンファイルは 2 MiB 以下にしてください。",
           "no-changes-to-save": "保存する変更はありません",
+          "save-failed": "変更を保存できませんでした。下書きは保持されています。再試行してください。",
           "title-required": "タイトルは必須です"
         },
-        "label": "同じセマンティック タイプの列は、同じマスキング アルゴリズムを使用します。",
+        "label": "セマンティックタイプは、データ分類やグローバルマスキングルールでの条件一致のために、カラムにデータ種別（メールや電話番号など）のタグを付けます。",
+        "legacy-fallback-algorithm": "レガシーフォールバックアルゴリズム",
+        "managed-by-rules": "グローバルマスキングルールで管理",
         "masking-effect": "マスキング効果: {{effect}}",
+        "remove-fallback-algorithm": "フォールバックアルゴリズムを削除",
         "select": "セマンティックタイプの選択",
         "self": "セマンティックタイプ",
         "table": {
@@ -4525,6 +4581,7 @@
           "title": "タイトル"
         }
       },
+      "unmasked-semantic-type-warning": "このセマンティックタイプには組み込みのマスキングアルゴリズムがなく、現在セマンティックタイプに一致するグローバルマスキングルールもありません。グローバルマスキングルールが設定されるまで、マークされた列はマスクされません。",
       "unset-catalog-field-description": "このカタログ項目のみをクリアします。データベースオブジェクトやマスキング除外は削除されません。",
       "unset-classification-title": "{{target}} の分類を削除しますか？",
       "unset-semantic-type-title": "{{target}} のセマンティック型を削除しますか？"

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	omnidriver "github.com/bytebase/omni/driver"
 	celast "github.com/google/cel-go/common/ast"
 	celoperators "github.com/google/cel-go/common/operators"
 	"github.com/pkg/errors"
@@ -32,6 +33,7 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/db"
+	"github.com/bytebase/bytebase/backend/plugin/db/drivers"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -769,7 +771,7 @@ func (s *InstanceService) checkDataSource(ctx context.Context, instance *store.I
 		return nil
 	}
 
-	// Validate extra connection parameters for MySQL-compatible engines
+	// Refuse an extra connection parameter the engine's driver would refuse.
 	if err := validateExtraConnectionParameters(instance.Metadata.GetEngine(), dataSource.GetExtraConnectionParameters()); err != nil {
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	}
@@ -1747,20 +1749,11 @@ func (s *InstanceService) instanceCountGuard(ctx context.Context) error {
 	return nil
 }
 
-// validateExtraConnectionParameters validates extra connection parameters for security risks.
+// validateExtraConnectionParameters refuses a parameter the engine's driver
+// would fail to connect with, such as a security risk.
 func validateExtraConnectionParameters(engine storepb.Engine, params map[string]string) error {
-	// Validate MySQL-compatible engines
-	switch engine {
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB:
-		for key := range params {
-			normalizedKey := strings.ToLower(strings.TrimSpace(key))
-			if normalizedKey == "allowallfiles" {
-				// Disables file allowlist for LOAD DATA LOCAL INFILE and allows all files (might be insecure)
-				return errors.Errorf("connection parameter %q is not allowed for security reasons. This parameter can allow a malicious database server to read arbitrary files from the client", key)
-			}
-		}
-	default:
-		// No validation needed for other engines
+	if validator, ok := drivers.Capability[omnidriver.ParamsValidator](engine); ok {
+		return validator.ValidateParams(params)
 	}
 	return nil
 }

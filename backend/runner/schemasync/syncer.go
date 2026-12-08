@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/sourcegraph/conc/pool"
@@ -20,14 +21,14 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/productmetrics"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -660,11 +661,11 @@ func (s *Syncer) SyncDatabaseSchema(ctx context.Context, database *store.Databas
 
 func (s *Syncer) databaseBackupAvailable(ctx context.Context, instance *store.InstanceMessage, dbMetadata *metadatapb.DatabaseSchemaMetadata) bool {
 	engine := instance.Metadata.GetEngine()
-	if !parserbase.HasBackupGenerator(engine) {
+	if _, ok := parser.Capability[omnianalysis.BackupGenerator](engine); !ok {
 		return false
 	}
-	dbName := common.BackupDatabaseNameOfEngine(engine)
-	if engine == storepb.Engine_POSTGRES {
+	dbName := engines.BackupDatabaseName(engine)
+	if location, _ := engines.PriorBackup(engine); location == engines.BackupInSchema {
 		for _, schema := range dbMetadata.GetSchemas() {
 			if schema.GetName() == dbName {
 				return true

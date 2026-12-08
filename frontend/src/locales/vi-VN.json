@@ -92,6 +92,7 @@
       "apply": "Áp dụng vào bản nháp",
       "handoff-note": "Mở hoặc áp dụng bản nháp không lưu quy tắc.",
       "inactive": "Bản nháp này không còn khả dụng. Hãy yêu cầu Agent chuẩn bị lại.",
+      "no-approval-title": "Không cần phê duyệt",
       "no-approval-warning": "Quy tắc này không yêu cầu phê duyệt cho các yêu cầu khớp.",
       "open": "Mở bản nháp quy tắc phê duyệt",
       "opened": "Đã mở bản nháp",
@@ -194,6 +195,9 @@
     "diagnostic-help": {
       "ask-agent": "Hỏi Agent",
       "scope-mismatch": "Cuộc trò chuyện chẩn đoán này được liên kết với tài nguyên ban đầu. Hãy tạo yêu cầu trợ giúp mới cho tài nguyên khác."
+    },
+    "draft-handoff": {
+      "retry-hint": "Không thể mở hoặc áp dụng bản nháp này. Hãy kiểm tra trang hiện tại và quyền truy cập, rồi thử lại."
     },
     "empty-chat": {
       "project-heading": "Tôi có thể hỗ trợ gì cho dự án này?",
@@ -493,16 +497,27 @@
       "busy": "Hãy đợi chẩn đoán này hoàn tất trước khi áp dụng đề xuất.",
       "checked-sql": "SQL đã kiểm tra",
       "loading": "Đang tải trình soạn thảo SQL gốc...",
+      "open-failed": "Không thể mở thay đổi gốc. Chưa có SQL nào được thay đổi.",
+      "open-original": "Mở thay đổi gốc",
       "original-unavailable": "SQL gốc không còn trong thẻ này. Hãy bắt đầu chẩn đoán mới từ vấn đề.",
       "permission-denied": "Bạn không có quyền chỉnh sửa SQL này.",
       "proposed-sql": "SQL được đề xuất",
+      "read-only-suggestion": "Đề xuất chỉ đọc",
       "readonly": "SQL này ở chế độ chỉ đọc.",
       "review": "Xem lại bản sửa SQL",
       "review-current": "Xem SQL hiện tại",
-      "stale": "SQL đã thay đổi kể từ khi chuẩn bị bản sửa này. Hãy xem SQL hiện tại trước khi chuẩn bị bản sửa mới.",
+      "stale": "Bản sửa này không còn khớp với thay đổi SQL hiện tại. Hãy xem SQL hiện tại trước khi chuẩn bị bản sửa mới.",
+      "stale-reasons": {
+        "context-mismatch": "Không thể áp dụng: bản sửa này thuộc một kế hoạch hoặc ngữ cảnh trình soạn thảo khác.",
+        "revision-mismatch": "Không thể áp dụng: bản sửa này được chuẩn bị từ một phiên bản SQL khác.",
+        "spec-mismatch": "Không thể áp dụng: thay đổi SQL dùng để chuẩn bị bản sửa này không còn khớp với trình soạn thảo hiện tại.",
+        "sql-mismatch": "Không thể áp dụng: SQL hiện tại khác với SQL dùng để chuẩn bị bản sửa này.",
+        "targets-mismatch": "Không thể áp dụng: các cơ sở dữ liệu đích của bản sửa này không khớp với thay đổi hiện tại."
+      },
       "unavailable": "Trình soạn thảo SQL gốc không khả dụng. Hãy quay lại thay đổi gốc để áp dụng đề xuất này.",
       "unsaved-checks": "Kiểm tra SQL chưa lưu",
-      "unsaved-only": "Chỉ áp dụng vào bản nháp chưa lưu"
+      "unsaved-only": "Chỉ áp dụng vào bản nháp chưa lưu",
+      "view-suggestion": "Xem đề xuất"
     },
     "stop": "Dừng",
     "storage": {
@@ -739,6 +754,8 @@
       "mode-raw": "CEL thô",
       "mode-selector": "bộ chọn",
       "no-attributes": "không có",
+      "retry-raw": "Thử lại CEL thô",
+      "retry-selector": "Thử lại bộ chọn",
       "selector-instructions": "Ưu tiên CEL tương thích với bộ chọn. Các trường, kiểu giá trị và mẫu phép toán được hỗ trợ (giá trị ví dụ chỉ là chỗ giữ chỗ): {{capabilities}}. Kết hợp điều kiện bằng &&, || và dấu ngoặc. Với đầu ra cho bộ chọn, không biến đổi trường (như lowerAscii()), so sánh các trường với nhau, dùng hàm tùy ý hoặc trả về hằng số độc lập hay CEL thô. Để so khớp không phân biệt hoa thường, chỉ dùng mẫu matches() tương đương nếu được hỗ trợ. Nếu không thể biểu diễn yêu cầu, hãy giải thích giới hạn và hỏi cách tiếp tục mà không đổi ý nghĩa. Chỉ đề xuất CEL thô nếu được phép: {{allowRaw}}.",
       "starter": "Hãy giúp tôi viết điều kiện CEL cho trình chỉnh sửa này. Trước tiên, hãy hỏi để làm rõ, mỗi lần một câu. Chế độ: {{mode}}. Thuộc tính có thể dùng: {{attributes}}. Chỉ dùng các thuộc tính này, không kiểm tra dữ liệu hoặc chạy truy vấn. Khi sẵn sàng, hãy giải thích điều kiện và cung cấp đúng một khối mã `cel`. Không nói rằng biểu thức đã được áp dụng hoặc lưu; tôi sẽ xem lại trước khi áp dụng.",
       "unsaved": "Thao tác thay thế biểu thức hiện tại trong trình chỉnh sửa chưa lưu này, không lưu quy tắc."
@@ -1143,6 +1160,11 @@
       "rejected-issue": "đã từ chối issue",
       "retry-approval-finding": "Thử lại",
       "self-approval-not-allowed": "Không được phép tự phê duyệt cho dự án này. Bạn không thể phê duyệt với tư cách là người sáng tạo."
+    },
+    "reviewers": {
+      "ask-agent": "Ai có thể đánh giá?",
+      "help-prompt": "Cho tôi biết ai có thể đánh giá trong các quy trình phê duyệt này. Hãy hướng dẫn tôi từng bước.",
+      "help-unavailable": "Không thể bắt đầu tra cứu người đánh giá. Vui lòng thử lại."
     },
     "risk": {
       "description": "Đánh giá rủi ro tự động đánh giá các thay đổi cơ sở dữ liệu và phân loại mức độ rủi ro dựa trên loại thao tác được thực hiện.",
@@ -2835,6 +2857,13 @@
     }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "Che giấu toàn bộ",
+      "hash-md5": "Băm (MD5)",
+      "hash-sha256": "Băm (SHA-256)",
+      "inner-outer-mask": "Che giấu trong/ngoài",
+      "partial-mask": "Che giấu một phần"
+    },
     "reason": {
       "algorithm": "Phương pháp che dữ liệu",
       "classification": "Mức phân loại",
@@ -4425,6 +4454,7 @@
     "sensitive-data": {
       "algorithms": {
         "error": {
+          "outer-margin-required": "Độ dài tiền tố hoặc hậu tố phải lớn hơn 0",
           "salt-required": "Yêu cầu muối",
           "slice-invalid-number": "Lát cắt bắt đầu hoặc kết thúc không phải là một số hợp lệ",
           "slice-overlap": "Phạm vi lát cắt không được chồng chéo",
@@ -4447,6 +4477,7 @@
           "suffix-length": "Độ dài hậu tố",
           "type": "Loại che"
         },
+        "legacy": "Cũ",
         "md5-mask": {
           "salt": "Muối",
           "salt-label": "Muối được sử dụng để tạo một hàm băm từ giá trị ban đầu.",
@@ -4459,11 +4490,15 @@
           "slice-start": "Bắt đầu lát cắt",
           "substitution": "Thay thế"
         },
+        "sha256-mask": {
+          "description": "Thay thế giá trị bằng chuỗi băm SHA-256 dạng thập lục phân chữ thường với muối ngẫu nhiên cho mỗi truy vấn.",
+          "self": "Băm (SHA-256)"
+        },
         "table": {
           "masking-type": "Loại che"
         }
       },
-      "apply-masking": "Áp dụng che dữ liệu",
+      "apply-masking": "Đánh dấu nhạy cảm",
       "catalog-cleanup-pending": "Đã xóa siêu dữ liệu danh mục của {{target}}. Việc dọn các miễn trừ che dữ liệu phù hợp vẫn đang chờ.",
       "classification": {
         "clear-title": "Xóa phân loại dữ liệu?",
@@ -4476,44 +4511,65 @@
         "missing-classification": "Thiếu trường \"classification\"",
         "missing-levels": "Thiếu trường \"levels\""
       },
-      "columns-to-mask": "Các cột cần che",
+      "columns-to-mask": "Các cột cần đánh dấu",
       "global-rules": {
+        "algorithm": "Thuật toán che giấu",
+        "change-algorithm": "Đổi thuật toán",
         "condition": "Điều kiện quy tắc",
         "condition-order": "Thứ tự điều kiện",
+        "configure-algorithm": "Cấu hình thuật toán",
         "create-rule": "Tạo quy tắc",
+        "default-rules-banner": {
+          "action": "Thêm quy tắc mặc định",
+          "description": "Chưa có quy tắc che giấu toàn cục nào khớp với resource.semantic_type. Thêm 4 quy tắc mặc định để che giấu Email, Số điện thoại, Thẻ tín dụng và các cột được gắn thẻ khác.",
+          "title": "Chưa cấu hình quy tắc che giấu loại ngữ nghĩa mặc định"
+        },
         "delete-rule": "Xóa quy tắc",
         "delete-rule-tip": "Xóa quy tắc này?",
-        "description": "Sử dụng quy tắc toàn cục để áp dụng che giấu hàng loạt, ví dụ: tất cả các cột có tên là \"email\" sẽ được che bằng loại ngữ nghĩa cụ thể và áp dụng thuật toán che.",
+        "description": "Định nghĩa các quy tắc che giấu toàn cục để áp dụng trực tiếp thuật toán che giấu cho các cột khớp với điều kiện như tên cột, loại ngữ nghĩa hoặc cấp độ phân loại.",
         "edit-rule": "Chỉnh sửa {{name}}",
         "edit-rule-tooltip": "Chỉnh sửa quy tắc",
         "error": {
           "invalid-condition": "Điều kiện không hợp lệ",
-          "missing-semantic-type": "Kiểu ngữ nghĩa là bắt buộc",
+          "missing-algorithm": "Hãy cấu hình thuật toán che giấu.",
           "save-failed": "Không thể lưu thay đổi. Bản nháp được giữ lại; hãy thử lại."
         },
+        "legacy-default-partial": "Che một phần mặc định",
+        "legacy-migration-notice": "Lưu quy tắc này sẽ chuyển sang sử dụng thuật toán che giấu đã cấu hình và xóa tham chiếu loại ngữ nghĩa cũ.",
+        "legacy-preserve-notice": "Quy tắc này đang dùng tham chiếu loại ngữ nghĩa cũ. Lưu thay đổi về tên hoặc điều kiện sẽ giữ nguyên hành vi che giấu hiện tại cho đến khi bạn thay bằng một thuật toán.",
+        "legacy-rule-badge": "Quy tắc loại ngữ nghĩa cũ",
         "move-down": "Di chuyển quy tắc xuống",
         "move-up": "Di chuyển quy tắc lên",
         "name": "Tên quy tắc",
+        "no-algorithm": "Chưa chọn thuật toán che giấu",
         "re-order": "Sắp xếp lại",
+        "replace-algorithm": "Thay bằng thuật toán",
         "rule-count": "Quy tắc ({{count}})",
         "save-order": "Lưu thứ tự",
-        "save-rule": "Lưu quy tắc",
-        "semantic-type": "Kiểu ngữ nghĩa"
+        "save-rule": "Lưu quy tắc"
       },
       "grant-access": "Cấp Quyền truy cập",
       "mark-sensitive-data": "Đánh dấu dữ liệu nhạy cảm",
-      "mark-sensitive-data-description": "Chọn các cột có giá trị cần được ẩn trong kết quả truy vấn.",
+      "mark-sensitive-data-description": "Chọn các cột để gắn thẻ loại ngữ nghĩa nhằm giúp các quy tắc che giấu và chính sách quản trị khớp điều kiện.",
       "never-expires": "Không bao giờ hết hạn",
+      "open-global-masking-rules": "Mở Che giấu toàn cục",
       "remove-sensitive-column-scope": "Xóa phân loại danh mục cho {{target}}. Thao tác này cũng xóa toàn bộ các miễn trừ che dữ liệu phù hợp của dự án, kể cả các miễn trừ có thể áp dụng cho cột hoặc cơ sở dữ liệu khác. Cột không bị xóa.",
       "remove-sensitive-column-tips": "Hiển thị cột này?",
-      "semantic-type-description": "Kiểu ngữ nghĩa nhóm các cột biểu thị cùng một loại dữ liệu để Bytebase áp dụng cách che nhất quán.",
+      "semantic-type-description": "Loại ngữ nghĩa phân loại các cột biểu thị cùng một loại dữ liệu để Quy tắc che giấu toàn cục khớp nhất quán.",
       "semantic-types": {
+        "built-in": "Tích hợp sẵn",
+        "edit-fallback-algorithm": "Chỉnh sửa thuật toán dự phòng",
         "error": {
+          "icon-too-large": "Tệp biểu tượng phải có dung lượng tối đa 2 MiB.",
           "no-changes-to-save": "Không có thay đổi để lưu",
+          "save-failed": "Không thể lưu thay đổi. Bản nháp được giữ lại; hãy thử lại.",
           "title-required": "Tiêu đề là bắt buộc"
         },
-        "label": "Các cột có cùng loại ngữ nghĩa sẽ sử dụng cùng một thuật toán che.",
+        "label": "Loại ngữ nghĩa gắn thẻ các cột theo danh mục dữ liệu (như email hoặc số điện thoại) để phân loại và khớp điều kiện trong Quy tắc che giấu toàn cục.",
+        "legacy-fallback-algorithm": "Thuật toán dự phòng cũ",
+        "managed-by-rules": "Quản lý bởi Quy tắc che giấu toàn cục",
         "masking-effect": "Hiệu ứng che: {{effect}}",
+        "remove-fallback-algorithm": "Xóa thuật toán dự phòng",
         "select": "Chọn loại ngữ nghĩa",
         "self": "Loại ngữ nghĩa",
         "table": {
@@ -4525,6 +4581,7 @@
           "title": "Tiêu đề"
         }
       },
+      "unmasked-semantic-type-warning": "Loại ngữ nghĩa này không có thuật toán che giấu tích hợp và hiện chưa có Quy tắc che giấu toàn cục nào khớp với loại ngữ nghĩa. Các cột được đánh dấu sẽ chưa được che giấu cho đến khi có Quy tắc che giấu toàn cục áp dụng.",
       "unset-catalog-field-description": "Chỉ trường danh mục này bị xóa. Không xóa đối tượng cơ sở dữ liệu hay miễn trừ che dữ liệu.",
       "unset-classification-title": "Xóa phân loại của {{target}}?",
       "unset-semantic-type-title": "Xóa kiểu ngữ nghĩa của {{target}}?"

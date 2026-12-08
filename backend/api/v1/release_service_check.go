@@ -12,20 +12,18 @@ import (
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
-	mysqlcatalog "github.com/bytebase/omni/mysql/catalog"
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/schema"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
@@ -413,8 +411,8 @@ loop:
 				// statement is guaranteed to be populated by loadReleaseFileStatements
 				statement := string(file.Statement)
 				// Check if any syntax error in the statement.
-				if common.EngineSupportSyntaxCheck(engine) {
-					_, syntaxAdvices := s.sheetManager.GetStatementsForChecks(engine, statement)
+				if engines.Supports(engine, engines.SyntaxCheck) {
+					_, syntaxAdvices := parser.StatementsForChecks(engine, statement)
 					if len(syntaxAdvices) > 0 {
 						for _, advice := range syntaxAdvices {
 							checkResult.Advices = append(checkResult.Advices, convertToV1Advice(advice))
@@ -425,7 +423,7 @@ loop:
 
 				// Get SQL summary report for the statement and target database.
 				// Including affected rows.
-				summaryReport, estimateWarning, err := plancheck.GetSQLSummaryReport(ctx, s.store, s.sheetManager, s.dbFactory, database, statement)
+				summaryReport, estimateWarning, err := plancheck.GetSQLSummaryReport(ctx, s.store, s.dbFactory, database, statement)
 				if err != nil {
 					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get SQL summary report"))
 				}
@@ -445,7 +443,7 @@ loop:
 						Content: estimateWarning,
 					})
 				}
-				if common.EngineSupportSQLReview(engine) {
+				if engines.Supports(engine, engines.SQLReview) {
 					adviceStatus, sqlReviewAdvices, err := s.runSQLReviewCheckForFile(ctx, project, originMetadata, finalMetadata, instance, database, statement)
 					if err != nil {
 						return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check SQL review"))
@@ -567,7 +565,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 		for _, file := range files {
 			sdlFiles = append(sdlFiles, omnianalysis.SDLFile{Path: file.Path, Text: string(file.Statement)})
 		}
-		sdlAdvices := schema.CheckSDL(engine, sdlFiles)
+		sdlAdvices := parser.CheckSDL(engine, sdlFiles)
 		var sdlDropAdvices []*storepb.Advice
 		if sdlAdvices != nil {
 			// Run SDL DROP operation checks (all supported engines).
@@ -579,7 +577,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 			})
 			if err == nil && dbMetadata != nil {
 				// MySQL reports a server older than 8.0 as an error advice.
-				advices, err := schema.SDLDropAdvices(engine, combinedTargetSDL, dbMetadata, instance.Metadata.GetVersion())
+				advices, err := parser.SDLDropAdvices(engine, combinedTargetSDL, dbMetadata, instance.Metadata.GetVersion())
 				if err == nil {
 					sdlDropAdvices = advices
 				}
@@ -598,13 +596,13 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 
 			// statement is guaranteed to be populated by loadReleaseFileStatements
 			statement := string(file.Statement)
-			if engine == storepb.Engine_MYSQL {
-				statement = mysqlcatalog.SDLParseText(statement)
+			if texter, ok := parser.Capability[omnianalysis.SDLParseTexter](engine); ok {
+				statement = texter.SDLParseText(statement)
 			}
 
 			// Check if any syntax error in the statement.
-			if common.EngineSupportSyntaxCheck(engine) {
-				_, advices := s.sheetManager.GetStatementsForChecks(engine, statement)
+			if engines.Supports(engine, engines.SyntaxCheck) {
+				_, advices := parser.StatementsForChecks(engine, statement)
 				if len(advices) == 0 && sdlAdvices != nil {
 					advices = sdlAdvices[i]
 					// The DROP warnings are about the whole migration, so they go to the first file.
@@ -728,7 +726,7 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 	}
 	defer driver.Close(ctx)
 
-	context := advisor.Context{
+	context := parser.Context{
 		DBSchema:              dbMetadataProto,
 		DBType:                instance.Metadata.GetEngine(),
 		OriginalMetadata:      originMetadata,
@@ -736,7 +734,7 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 		Prober:                db.ProberOf(driver),
 		CurrentDatabase:       database.DatabaseName,
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
-		ListDatabaseNamesFunc: parsercontext.BuildListDatabaseNamesFunc(s.store, instance.ResourceID),
+		ListDatabaseNamesFunc: parser.BuildListDatabaseNamesFunc(s.store, instance.ResourceID),
 		IsObjectCaseSensitive: originMetadata.GetIsObjectCaseSensitive(),
 	}
 
@@ -750,7 +748,7 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 		}
 	}
 
-	res, err := advisor.SQLReviewCheck(ctx, s.sheetManager, statement, reviewConfig.SqlReviewRules, context)
+	res, err := parser.SQLReviewCheck(ctx, statement, reviewConfig.SqlReviewRules, context)
 	if err != nil {
 		return storepb.Advice_ERROR, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to exec SQL review"))
 	}

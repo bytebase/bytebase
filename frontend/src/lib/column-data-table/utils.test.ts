@@ -31,7 +31,6 @@ test("updates multiple columns and uses the provided localized notification", as
         tables: [
           {
             name: "customers",
-            classification: "sensitive",
             kind: {
               case: "columns",
               value: {
@@ -63,7 +62,6 @@ test("updates multiple columns and uses the provided localized notification", as
       {
         tables: [
           {
-            classification: "sensitive",
             kind: {
               case: "columns",
               value: {

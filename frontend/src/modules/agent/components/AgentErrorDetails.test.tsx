@@ -23,7 +23,11 @@ test("keeps multiple actions in a dedicated bottom row below diagnostics", () =>
   expect(footer).toContainElement(retry);
   expect(footer).toContainElement(screen.getByRole("button", { name: "End run" }));
   expect(footer).not.toContainElement(details);
-  expect(footer).toHaveClass("flex-wrap", "justify-end", "w-full");
+  expect(footer).toHaveAttribute("data-slot", "alert-actions");
+  expect(footer).toHaveClass("flex-wrap", "justify-start", "w-full", "min-w-0", "mt-0", "gap-2");
+  expect(footer).not.toHaveClass("justify-end");
+  expect(footer?.parentElement?.lastElementChild).toBe(footer);
+  expect(footer?.previousElementSibling).toContainElement(details);
   expect(details.compareDocumentPosition(retry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByText("Connection failed")).toBeNull();
 
@@ -47,6 +51,12 @@ test("keeps recovery actionable without an empty diagnostic disclosure", () => {
 test("preserves standalone diagnostic disclosure", () => {
   render(<AgentErrorDetails error="Connection failed" />);
   const details = screen.getByRole("button", { name: "error-page.error-details" });
+  expect(details).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "gap-1.5", "text-xs", "leading-4", "text-control", "whitespace-normal", "wrap-anywhere");
+  expect(details).not.toHaveClass("underline", "h-6", "gap-x-1");
+  expect(details.firstElementChild).toHaveClass("lucide-chevron-right", "group-aria-expanded:rotate-90");
+  expect(details.firstElementChild).toHaveAttribute("width", "16");
+  expect(details.firstElementChild).toHaveAttribute("aria-hidden", "true");
+  expect(details.lastElementChild).toHaveTextContent("error-page.error-details");
   fireEvent.click(details);
   expect(screen.getByText("Connection failed")).toBeVisible();
   fireEvent.click(details);

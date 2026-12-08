@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Folder,
   Repeat2,
-  RotateCcw,
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import {
@@ -26,6 +25,7 @@ import {
 } from "@/app/router/handles";
 import { HumanizeTs } from "@/components/HumanizeTs";
 import { RouterLink } from "@/components/RouterLink";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -33,6 +33,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { CopyButton } from "@/components/ui/copy-button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Table } from "@/components/ui/table";
 import { useReactiveRoute } from "@/hooks/useReactiveRoute";
 import {
@@ -67,8 +68,13 @@ import {
   prepareAgentDeniedQueryRequestRoute,
   validateDeniedQueryRequestDraft,
 } from "../logic/deniedQueryAccess";
+import {
+  DraftHandoffBlockedError,
+  type DraftHandoffFailure,
+} from "../logic/draftHandoffError";
 import { getAgentErrorSummary } from "../logic/errorDisplay";
 import {
+  type AgentExpressionDraftMode,
   applyAgentExpressionDraft,
   extractAgentExpressionDraft,
 } from "../logic/expressionDraft";
@@ -127,6 +133,7 @@ import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentActionReceiptActions } from "./AgentActionReceiptActions";
 import { AgentAIConfigurationRecovery } from "./AgentAIConfigurationRecovery";
 import { AgentApiRecovery } from "./AgentApiRecovery";
+import { AgentDraftActionControl } from "./AgentDraftAction";
 import { AgentErrorDetails } from "./AgentErrorDetails";
 import {
   AgentPrimaryAction,
@@ -142,6 +149,7 @@ import { MaskingRuleDraftButton } from "./MaskingRuleDraftButton";
 import { SemanticTypeDraftButton } from "./SemanticTypeDraftButton";
 import { ToolCallCard } from "./ToolCallCard";
 import { AgentTooltip } from "./ui/AgentTooltip";
+import { useAgentDraftFailure } from "./useAgentDraftFailure";
 
 interface AgentChatProps {
   onOpenAccessGrantDraft?: (
@@ -685,15 +693,40 @@ function AccessRequestDraftButton({
 
 function AgentExpressionDraftActions({
   chatId,
+  messageId,
   expression,
 }: {
   chatId: string;
+  messageId: string;
   expression: string;
 }) {
   const { t } = useTranslation();
   const [applyingMode, setApplyingMode] = useState<"selector" | "raw">();
   const [appliedMode, setAppliedMode] = useState<"selector" | "raw">();
-  const [failed, setFailed] = useState(false);
+  const [selectorFailure, setSelectorFailure] = useAgentDraftFailure(
+    chatId,
+    messageId,
+    JSON.stringify(["cel", expression, "selector"])
+  );
+  const [rawFailure, setRawFailure] = useAgentDraftFailure(
+    chatId,
+    messageId,
+    JSON.stringify(["cel", expression, "raw"])
+  );
+  const failures = { selector: selectorFailure, raw: rawFailure };
+  const setFailure = (
+    mode: AgentExpressionDraftMode,
+    next?: DraftHandoffFailure
+  ) => {
+    if (mode === "selector") setSelectorFailure(next);
+    else setRawFailure(next);
+  };
+  const [failedMode, setFailedMode] = useState<AgentExpressionDraftMode>();
+  const failure = appliedMode
+    ? undefined
+    : failedMode
+      ? failures[failedMode]
+      : (selectorFailure ?? rawFailure);
   const canApplySelector = useAgentStore((state) =>
     state.canApplyExpressionDraft(chatId, "selector")
   );
@@ -703,20 +736,27 @@ function AgentExpressionDraftActions({
 
   if (!canApplySelector && !canApplyRaw) return null;
 
-  const apply = async (mode: "selector" | "raw") => {
-    if (applyingMode || appliedMode) return;
+  const apply = async (mode: AgentExpressionDraftMode) => {
+    if (applyingMode || appliedMode || failures[mode] === "blocked") return;
     const handoffContext = captureAgentPageHandoffContext(chatId);
     setApplyingMode(mode);
-    setFailed(false);
+    setFailedMode(undefined);
+    setFailure(mode);
     try {
       if (await applyAgentExpressionDraft(chatId, expression, mode)) {
+        setFailure(mode);
         setAppliedMode(mode);
         minimizeAgentAfterPageHandoff(handoffContext);
       } else {
-        setFailed(true);
+        setFailure(mode, "retryable");
+        setFailedMode(mode);
       }
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailure(
+        mode,
+        error instanceof DraftHandoffBlockedError ? "blocked" : "retryable"
+      );
+      setFailedMode(mode);
     } finally {
       setApplyingMode(undefined);
     }
@@ -732,17 +772,22 @@ function AgentExpressionDraftActions({
       <p className="text-xs text-control-light">
         {t("cel.agent-help.unsaved")}
       </p>
-      {failed && (
-        <p className="text-xs text-error" role="alert">
-          {t("cel.agent-help.invalid")}
-        </p>
+      {failure && (
+        <Alert variant="warning">
+          {failure === "blocked"
+            ? t("cel.agent-help.invalid")
+            : t("agent.draft-handoff.retry-hint")}
+        </Alert>
       )}
       <AgentActionGroup align="start">
         {canApplySelector && (
-          <AgentPrimaryAction
+          <AgentDraftActionControl
             type="button"
             actionKind="apply"
             data-agent-expression-draft="selector"
+            failure={failures.selector}
+            blockedMessage={t("cel.agent-help.invalid")}
+            retryLabel={t("cel.agent-help.retry-selector")}
             disabled={Boolean(applyingMode || appliedMode)}
             loading={applyingMode === "selector"}
             completed={appliedMode === "selector"}
@@ -751,13 +796,17 @@ function AgentExpressionDraftActions({
             {appliedMode === "selector"
               ? t("cel.agent-help.applied-selector")
               : t("cel.agent-help.apply-selector")}
-          </AgentPrimaryAction>
+          </AgentDraftActionControl>
         )}
         {canApplyRaw && (
-          <AgentPrimaryAction
+          <AgentDraftActionControl
             type="button"
             actionKind="apply"
             data-agent-expression-draft="raw"
+            emphasis={canApplySelector ? "secondary" : "primary"}
+            failure={failures.raw}
+            blockedMessage={t("cel.agent-help.invalid")}
+            retryLabel={t("cel.agent-help.retry-raw")}
             disabled={Boolean(applyingMode || appliedMode)}
             loading={applyingMode === "raw"}
             completed={appliedMode === "raw"}
@@ -766,7 +815,7 @@ function AgentExpressionDraftActions({
             {appliedMode === "raw"
               ? t("cel.agent-help.applied-raw")
               : t("cel.agent-help.apply-raw")}
-          </AgentPrimaryAction>
+          </AgentDraftActionControl>
         )}
       </AgentActionGroup>
     </div>
@@ -1420,7 +1469,7 @@ export function AgentChat({
                     key={starterId}
                     appearance="secondary"
                     size="sm"
-                    className="h-auto w-full min-w-0 justify-between rounded-xs py-1.5 text-left whitespace-normal hover:text-accent"
+                    className="h-auto min-h-7 w-full min-w-0 justify-between gap-1.5 rounded-xs bg-transparent py-1 text-left whitespace-normal hover:text-accent"
                     onClick={() => onSelectSuggestion?.(starterId)}
                     data-agent-empty-suggestion
                     data-starter-id={starterId}
@@ -1564,31 +1613,30 @@ export function AgentChat({
                     )}
                 </div>
                 <div
-                  className="mt-1 flex max-w-full items-center justify-end gap-0"
+                  className="mt-1 flex max-w-full items-center justify-end gap-2"
                   data-agent-message-actions
                 >
                   <CopyButton
                     content={content}
-                    size="xs"
+                    size="sm"
+                    shape="square"
                     tooltipLayer="agent"
-                    className="px-1.5"
                   />
                   {onResend &&
                     !currentChat?.archived &&
                     !msg.metadata?.sqlExecutionAction && (
                       <AgentTooltip content={t("agent.resend-message")}>
-                        <Button
+                        <IconButton
+                          icon={Repeat2}
                           appearance="secondary"
-                          size="xs"
+                          size="sm"
                           aria-label={t("agent.resend-message")}
                           disabled={
                             isResendBlocked ||
                             msg.metadata?.sqlEditorContextInvalid
                           }
                           onClick={() => onResend(msg.id)}
-                        >
-                          <Repeat2 className="size-3.5" />
-                        </Button>
+                        />
                       </AgentTooltip>
                     )}
                   {showTimestamp && timestamp}
@@ -1855,7 +1903,9 @@ export function AgentChat({
                         )}
                       {expressionDraft && !currentChat?.archived && (
                         <AgentExpressionDraftActions
+                          key={expressionDraft}
                           chatId={msg.chatId}
+                          messageId={msg.id}
                           expression={expressionDraft}
                         />
                       )}
@@ -1902,9 +1952,9 @@ export function AgentChat({
                         <Button
                           key={action.prompt}
                           type="button"
-                          appearance="secondary"
+                          appearance="outline"
                           size="sm"
-                          className="h-auto max-w-full justify-start bg-control-bg py-1.5 text-left whitespace-normal text-main hover:bg-control-bg-hover"
+                          className="h-auto min-h-7 max-w-full justify-start gap-1.5 py-1 text-left whitespace-normal"
                           data-agent-action-continue
                           disabled={
                             !onContinueAction ||
@@ -1976,19 +2026,14 @@ export function AgentChat({
                     : t("agent.interrupted-retry-hint")}
                 </div>
                 {canRetry && (
-                  <AgentActionGroup
+                  <AlertActions
                     className="mt-2"
                     data-agent-interruption-actions
                   >
-                    <Button
-                      appearance="outline"
-                      size="sm"
-                      className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
-                      onClick={onRetry}
-                    >
+                    <AgentPrimaryAction actionKind="retry" onClick={onRetry}>
                       {t("agent.retry-last-chat-turn")}
-                    </Button>
-                  </AgentActionGroup>
+                    </AgentPrimaryAction>
+                  </AlertActions>
                 )}
               </div>
             )}
@@ -2044,16 +2089,13 @@ export function AgentChat({
               error={error}
               actions={
                 canRetryError ? (
-                  <Button
-                    appearance="outline"
-                    size="sm"
-                    className="h-auto min-h-7 min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
+                  <AgentPrimaryAction
+                    actionKind="retry"
                     data-agent-retry
                     onClick={onRetry}
                   >
-                    <RotateCcw className="size-4" />
                     {t("agent.retry-last-chat-turn")}
-                  </Button>
+                  </AgentPrimaryAction>
                 ) : undefined
               }
             />

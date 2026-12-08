@@ -91,7 +91,9 @@ describe("draft handoff guards", () => {
     "rejects a changed %s",
     (_change, changeContext) => {
       changeContext();
-      expect(() => assertCurrentContext(context)).toThrow();
+      expect(() => assertCurrentContext(context)).toThrowError(
+        expect.objectContaining({ name: "DraftHandoffBlockedError" })
+      );
     }
   );
 

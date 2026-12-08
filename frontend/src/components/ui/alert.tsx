@@ -6,7 +6,12 @@ import {
   type LucideIcon,
   X,
 } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  useContext,
+} from "react";
 import { cn } from "@/lib/utils";
 
 const alertVariants = cva(
@@ -55,10 +60,20 @@ const iconMap: Record<string, LucideIcon> = {
   error: AlertCircle,
 };
 
+const AlertActionsContext = createContext(false);
+const alertActionVariants = cva(
+  "border border-control-border bg-background text-control hover:bg-control-bg-hover hover:text-control-hover"
+);
+
+function useAlertActionClassName() {
+  return useContext(AlertActionsContext) ? alertActionVariants() : undefined;
+}
+
 type AlertProps = Omit<ComponentProps<"div">, "title"> &
   VariantProps<typeof alertVariants> & {
     title?: ReactNode;
     description?: ReactNode;
+    actions?: ReactNode;
     showIcon?: boolean;
     onDismiss?: () => void;
   };
@@ -70,6 +85,7 @@ function Alert({
   showIcon = true,
   title,
   description,
+  actions,
   onDismiss,
   children,
   ...props
@@ -80,7 +96,7 @@ function Alert({
   return (
     <div
       role="alert"
-      className={cn(alertVariants({ appearance, variant, className }))}
+      className={cn(alertVariants({ appearance, variant }), className)}
       {...props}
     >
       {showIcon && (
@@ -89,16 +105,9 @@ function Alert({
       <div className="min-w-0 flex-1">
         {hasStructuredContent ? (
           <>
-            {title !== undefined && (
-              <h5 className="font-semibold leading-5">{title}</h5>
-            )}
+            {title !== undefined && <h5 className="font-semibold">{title}</h5>}
             {description !== undefined && (
-              <div
-                className={cn(
-                  "text-sm leading-5",
-                  title !== undefined && "mt-1"
-                )}
-              >
+              <div className={title !== undefined ? "mt-1" : undefined}>
                 {description}
               </div>
             )}
@@ -107,6 +116,11 @@ function Alert({
         ) : (
           children
         )}
+        {actions ? (
+          <div className="w-full min-w-0" data-slot="alert-footer">
+            {actions}
+          </div>
+        ) : null}
       </div>
       {onDismiss && (
         <button
@@ -126,15 +140,17 @@ export type { AlertProps };
 
 function AlertActions({ className, ...props }: ComponentProps<"div">) {
   return (
-    <div
-      {...props}
-      data-slot="alert-actions"
-      className={cn(
-        "mt-3 flex w-full min-w-0 max-w-full flex-wrap items-center justify-start gap-2 empty:hidden",
-        className
-      )}
-    />
+    <AlertActionsContext.Provider value={true}>
+      <div
+        {...props}
+        data-slot="alert-actions"
+        className={cn(
+          "mt-3 flex w-full min-w-0 max-w-full flex-wrap items-center justify-start gap-2 empty:hidden",
+          className
+        )}
+      />
+    </AlertActionsContext.Provider>
   );
 }
 
-export { Alert, AlertActions, alertVariants };
+export { Alert, AlertActions, alertVariants, useAlertActionClassName };

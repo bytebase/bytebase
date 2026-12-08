@@ -1004,7 +1004,7 @@ func (s *SavedQueryService) hasSavedQueryPermission(ctx context.Context, user *s
 	if !ok {
 		// Callers answer NotFound to hide the saved query's existence, so the
 		// mark is the only record that a permission check refused the caller.
-		setPermissionDenied(ctx)
+		common.SetPermissionDenied(ctx)
 	}
 	return ok, nil
 }

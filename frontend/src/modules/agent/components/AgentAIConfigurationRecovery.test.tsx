@@ -62,16 +62,25 @@ afterEach(() => {
 });
 
 describe("AgentAIConfigurationRecovery", () => {
-  test("uses compact mobile spacing without changing desktop alert spacing", () => {
+  test("keeps Configure inside the title-aligned framed-alert footer", () => {
     const container = render(<AgentAIConfigurationRecovery />);
     const alert = container.querySelector('[role="alert"]')!;
     const actions = container.querySelector("[data-agent-ai-configuration-actions]")!;
+    const recovery = container.querySelector("[data-agent-ai-configuration]")!;
 
     expect(alert).toHaveClass("p-2", "gap-x-2", "sm:px-4", "sm:py-3", "sm:gap-x-3");
+    expect(recovery).toBe(alert);
+    expect(alert).not.toHaveClass("flex-wrap");
     expect(actions).toHaveClass("mt-2", "sm:mt-3");
+    const footer = actions.parentElement;
+    expect(footer).toHaveAttribute("data-slot", "alert-footer");
+    const content = alert.querySelector("h5")!.parentElement!;
+    expect(footer?.parentElement).toBe(content);
+    expect(footer).toBe(content.lastElementChild);
+    expect(alert.contains(actions)).toBe(true);
   });
 
-  test("uses the compact primary action for configuration without changing navigation", () => {
+  test("uses the compact neutral alert action for configuration without changing navigation", () => {
     const container = render(<AgentAIConfigurationRecovery />);
     const link = container.querySelector("a")!;
 
@@ -83,15 +92,25 @@ describe("AgentAIConfigurationRecovery", () => {
       "whitespace-normal",
       "wrap-anywhere",
       "text-xs",
-      "bg-transparent",
-      "text-accent",
-      "hover:bg-accent/10"
+      "leading-4",
+      "px-2",
+      "py-1",
+      "gap-1.5",
+      "border",
+      "border-control-border",
+      "bg-background",
+      "text-control",
+      "hover:bg-control-bg-hover",
+      "hover:text-control-hover"
     );
+    expect(link).not.toHaveClass("bg-transparent", "bg-accent/10", "text-accent");
     expect(link.textContent).toBe("agent.ai-not-configured.configure");
     expect(link.lastElementChild).toHaveClass(
-      "lucide-arrow-up-right",
-      "size-4"
+      "lucide-arrow-up-right"
     );
+    expect(link.lastElementChild).toHaveAttribute("width", "16");
+    expect(link.lastElementChild).toHaveAttribute("height", "16");
+    expect(link.lastElementChild).not.toHaveClass("size-4");
     act(() => link.click());
     expect(mocks.clearError).toHaveBeenCalledWith("chat-1");
     expect(mocks.toggle).toHaveBeenCalledOnce();
@@ -112,14 +131,18 @@ describe("AgentAIConfigurationRecovery", () => {
     );
   });
 
-  test("places only Configure in the final full-width, right-aligned wrapping row", () => {
+  test("places only Configure in the final left-aligned footer inside the alert", () => {
     const container = render(<AgentAIConfigurationRecovery />);
     const alert = container.querySelector('[role="alert"]')!;
     const link = container.querySelector("a")!;
     const actions = link.parentElement!;
 
     expect(alert).not.toHaveClass("max-w-[80%]");
-    expect(actions).toHaveClass("flex", "w-full", "flex-wrap", "justify-end", "gap-2");
+    expect(actions).toHaveClass("flex", "w-full", "flex-wrap", "justify-start", "gap-2");
+    expect(actions).not.toHaveClass("justify-end");
+    expect(alert.contains(actions)).toBe(true);
+    expect(actions.parentElement).toHaveAttribute("data-slot", "alert-footer");
+    expect(actions.parentElement?.parentElement).toBe(alert.querySelector("h5")!.parentElement);
     expect(actions.children).toHaveLength(1);
     expect(actions.lastElementChild).toBe(link);
     expect(container.querySelector("button")).toBeNull();
@@ -132,6 +155,7 @@ describe("AgentAIConfigurationRecovery", () => {
     const container = render(<AgentAIConfigurationRecovery />);
     expect(container.textContent).toContain("agent.ai-not-configured.contact-admin");
     expect(container.querySelector("[data-agent-ai-configuration-actions]")).toBeNull();
+    expect(container.querySelector('[data-slot="alert-footer"]')).toBeNull();
     expect(container.querySelector("button")).toBeNull();
     expect(container.querySelector("a")).toBeNull();
   });

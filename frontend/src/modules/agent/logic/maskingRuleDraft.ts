@@ -31,6 +31,7 @@ import {
   PolicyType,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import { GetProjectRequestSchema } from "@/types/proto-es/v1/project_service_pb";
+import type { Algorithm } from "@/types/proto-es/v1/setting_service_pb";
 import { getSemanticTypeListWithBuiltins } from "@/types/semanticTypes";
 import {
   CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
@@ -39,12 +40,15 @@ import {
   CEL_ATTRIBUTE_RESOURCE_ENVIRONMENT_ID,
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID,
   CEL_ATTRIBUTE_RESOURCE_PROJECT_ID,
+  CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
+  CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
 } from "@/utils/cel-attributes";
 import {
   batchConvertCELStringToParsedExpr,
   batchConvertParsedExprToCELString,
 } from "@/utils/v1/cel";
+import { DraftHandoffBlockedError } from "./draftHandoffError";
 import { getMaskingDraftCELShape } from "./maskingDraftCEL";
 import {
   getMaskingRuleEditorSnapshot,
@@ -56,6 +60,11 @@ import {
   MaskingRuleTargetClarificationError,
   type MaskingRuleTargetEvidence,
 } from "./maskingRuleTarget";
+import {
+  buildDraftAlgorithm,
+  parseDraftAlgorithm,
+  summarizeDraftAlgorithm,
+} from "./semanticTypeDraft";
 import { readSemanticTypeSetting } from "./semanticTypeSetting";
 import { getMaskingSetup } from "./tools/maskingSetup";
 
@@ -67,7 +76,8 @@ export type MaskingRuleDraftScope =
 export interface MaskingRuleDraft {
   title: string;
   condition: string;
-  semanticType: string;
+  algorithm?: Algorithm;
+  semanticType?: string;
   scope: MaskingRuleDraftScope;
 }
 
@@ -98,8 +108,10 @@ const factors: Factor[] = [
   CEL_ATTRIBUTE_RESOURCE_PROJECT_ID,
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID,
   CEL_ATTRIBUTE_RESOURCE_DATABASE_NAME,
+  CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
   CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
+  CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE,
   CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
 ];
 const projectPattern = /^projects\/(?!-$)[A-Za-z0-9_-]+$/;
@@ -125,6 +137,7 @@ function parseProposal(raw: unknown): MaskingRuleDraft {
         ![
           "title",
           "condition",
+          "algorithm",
           "semanticType",
           "scope",
           "allowUnmatchedTarget",
@@ -137,15 +150,24 @@ function parseProposal(raw: unknown): MaskingRuleDraft {
     typeof value.allowUnmatchedTarget !== "boolean"
   )
     throw new Error("The unmatched-target acknowledgment must be a boolean.");
+  const hasAlgorithm = value.algorithm !== undefined;
+  const hasSemanticType =
+    value.semanticType !== undefined && value.semanticType !== "";
   if (
     !boundedText(value.title, 200) ||
     !boundedText(value.condition, MAX_CONDITION_LENGTH) ||
-    !boundedText(value.semanticType, 200) ||
+    (!hasAlgorithm && !boundedText(value.semanticType, 200)) ||
+    (hasSemanticType && !boundedText(value.semanticType, 200)) ||
     !value.scope ||
     typeof value.scope !== "object" ||
     Array.isArray(value.scope)
   )
     throw new Error("The masking rule draft fields are invalid or too long.");
+  const parsedAlgorithm = hasAlgorithm
+    ? buildDraftAlgorithm(
+        parseDraftAlgorithm(value.algorithm, { allowMd5: false })
+      )
+    : undefined;
   const scope = value.scope as Record<string, unknown>;
   const scopeFields =
     scope.kind === "workspace"
@@ -188,7 +210,10 @@ function parseProposal(raw: unknown): MaskingRuleDraft {
   return {
     title: value.title.trim(),
     condition: value.condition.trim(),
-    semanticType: value.semanticType.trim(),
+    ...(parsedAlgorithm ? { algorithm: parsedAlgorithm } : {}),
+    ...(hasSemanticType && !parsedAlgorithm
+      ? { semanticType: (value.semanticType as string).trim() }
+      : {}),
     scope: validatedScope,
   };
 }
@@ -230,19 +255,24 @@ async function resolveCondition(condition: string) {
   const [parsed] = await batchConvertCELStringToParsedExpr([condition]);
   if (!parsed?.exprKind.case)
     throw new Error("The masking rule condition could not be parsed.");
-  const resolved = resolveCELExpr(parsed);
+  const resolved = resolveCELExpr(parsed, {
+    collapseClassificationUpperBoundGuard: true,
+  });
   if (!canRenderAsSelector(resolved, factors) || !validateSimpleExpr(resolved))
     throw new Error(
       "The condition cannot be represented by the rule selector."
     );
-  const built = await buildCELExpr(resolved);
-  if (
-    !built ||
-    !isEqual(
-      getMaskingDraftCELShape(parsed, "rule"),
-      getMaskingDraftCELShape(built, "rule")
-    )
-  )
+  const builtUnguarded = await buildCELExpr(resolved);
+  const built = await buildCELExpr(resolved, {
+    guardClassificationUpperBound: true,
+  });
+  const parsedShape = getMaskingDraftCELShape(parsed, "rule");
+  const matchesUnguarded =
+    builtUnguarded &&
+    isEqual(parsedShape, getMaskingDraftCELShape(builtUnguarded, "rule"));
+  const matchesGuarded =
+    built && isEqual(parsedShape, getMaskingDraftCELShape(built, "rule"));
+  if (!built || (!matchesUnguarded && !matchesGuarded))
     throw new Error(
       "The condition cannot be represented by the rule selector."
     );
@@ -326,17 +356,25 @@ async function validateMaskingRuleDraftWithTarget(
       context.workspaceName
     );
   }
-  const { setting } = await readSemanticTypeSetting();
-  const semanticTypes = setting.value?.value;
-  // Review can retain an unavailable type for repair; preparation and save cannot.
-  if (
-    semanticTypes?.case !== "semanticType" ||
-    (validation?.purpose !== "review" &&
-      !getSemanticTypeListWithBuiltins(semanticTypes.value.types).some(
-        (type) => type.id === proposal.semanticType
-      ))
-  )
-    throw new Error("The semantic type is not available in current settings.");
+  if (proposal.algorithm) {
+    summarizeDraftAlgorithm(proposal.algorithm, { allowMd5: false });
+  } else if (proposal.semanticType) {
+    const { setting } = await readSemanticTypeSetting();
+    const semanticTypes = setting.value?.value;
+    // Review can retain an unavailable type for repair; preparation and save cannot.
+    if (
+      semanticTypes?.case !== "semanticType" ||
+      (validation?.purpose !== "review" &&
+        !getSemanticTypeListWithBuiltins(semanticTypes.value.types).some(
+          (type) => type.id === proposal.semanticType
+        ))
+    )
+      throw new Error(
+        "The semantic type is not available in current settings."
+      );
+  } else {
+    throw new Error("A masking algorithm is required for a masking rule.");
+  }
 
   const constraints: SimpleExpr[] = [];
   const equals = (factor: StringFactor, value: string): SimpleExpr => ({
@@ -395,13 +433,16 @@ async function validateMaskingRuleDraftWithTarget(
       ),
     ],
   };
-  const built = await buildCELExpr(scoped);
+  const built = await buildCELExpr(scoped, {
+    guardClassificationUpperBound: true,
+  });
   if (!built) throw new Error("The scoped masking rule could not be built.");
   const [condition] = await batchConvertParsedExprToCELString([built]);
   if (!condition)
     throw new Error("The scoped masking rule could not be converted.");
   const roundtrip = await buildCELExpr(
-    await parseMaskingRuleDraftCondition(condition)
+    await parseMaskingRuleDraftCondition(condition),
+    { guardClassificationUpperBound: true }
   );
   if (
     !roundtrip ||
@@ -621,7 +662,9 @@ export async function revalidateMaskingRuleDrafts(
 ): Promise<MaskingRuleDraft[]> {
   const entry = getEntry(id, context);
   if (!entry)
-    throw new Error("The masking rule draft is unavailable or expired.");
+    throw new DraftHandoffBlockedError(
+      "The masking rule draft is unavailable or expired."
+    );
   assertContext(context);
   let subscriptionVerified = false;
   try {
@@ -640,7 +683,9 @@ export async function revalidateMaskingRuleDrafts(
   for (const proposal of entry.proposals)
     batch.push(await validateMaskingRuleDraft(proposal, context));
   if (getEntry(id, context) !== entry)
-    throw new Error("The masking rule draft is unavailable or expired.");
+    throw new DraftHandoffBlockedError(
+      "The masking rule draft is unavailable or expired."
+    );
   entry.drafts = batch;
   return structuredClone(batch);
 }
