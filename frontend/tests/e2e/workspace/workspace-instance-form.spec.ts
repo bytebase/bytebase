@@ -60,7 +60,8 @@ const create = () => page.getByRole("button", { name: "Create", exact: true });
 
 async function gotoNewPostgresInstance(): Promise<void> {
   await page.goto(`${env.baseURL}/instances/new`);
-  await page.getByRole("button", { name: "PostgreSQL", exact: true }).click();
+  await page.getByRole("radiogroup", { name: "Engine", exact: true })
+    .getByText("PostgreSQL", { exact: true }).click();
   await expect(hostname()).toBeVisible();
   await expect(hostname()).toHaveValue("");
 }

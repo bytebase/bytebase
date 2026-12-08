@@ -3,7 +3,7 @@ import { LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useServerState, useSubscriptionState } from "@/hooks/useAppState";
 import { cn } from "@/lib/utils";
@@ -181,11 +181,16 @@ export function FeatureAttention({
       {compact ? (
         // An upsell is not a warning: the info tone, with the body in the
         // normal text color so the sentence reads first.
-        <Alert variant="info" className="items-center rounded-sm shadow-none">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <p className="min-w-0 flex-1 text-control">{requirementText}</p>
-            {actionButton}
-          </div>
+        <Alert
+          variant="info"
+          className="rounded-sm shadow-none"
+          actions={
+            actionButton ? (
+              <AlertActions>{actionButton}</AlertActions>
+            ) : undefined
+          }
+        >
+          <p className="min-w-0 text-control">{requirementText}</p>
         </Alert>
       ) : (
         <Alert

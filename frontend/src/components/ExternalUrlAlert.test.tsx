@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { AlertActions } from "@/components/ui/alert";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -61,6 +62,12 @@ describe("ExternalUrlAlert", () => {
     ) as HTMLAnchorElement;
 
     expect(link).toBeTruthy();
+    const row = link.closest('[data-slot="alert-actions"]');
+    expect(row).toBeTruthy();
+    expect(row).toHaveClass("mt-3", "flex-wrap", "gap-2");
+    expect(row?.parentElement).toHaveAttribute("data-slot", "alert-footer");
+    expect(link).toHaveClass("min-h-7", "text-xs", "leading-4", "px-2");
+    expect(link).toHaveClass("border-control-border", "bg-background", "text-control");
 
     act(() => {
       link.click();
@@ -88,6 +95,7 @@ describe("ExternalUrlAlert", () => {
     });
 
     expect(container.querySelector("a")).toBeNull();
+    expect(container.querySelector('[data-slot="alert-footer"]')).toBeNull();
 
     act(() => {
       root.unmount();
@@ -109,5 +117,24 @@ describe("ExternalUrlAlert", () => {
     act(() => {
       root.unmount();
     });
+  });
+
+  test("preserves additional footer actions and configuration overrides", () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    act(() => {
+      root.render(
+        <ExternalUrlAlert
+          actionAppearance="outline"
+          actionClassName="max-w-48"
+          actions={<AlertActions><button type="button">Review configuration</button></AlertActions>}
+        />
+      );
+    });
+    const footer = container.querySelector('[data-slot="alert-footer"]');
+    expect(footer).toHaveTextContent("common.configure-now");
+    expect(footer).toHaveTextContent("Review configuration");
+    expect(footer?.querySelector("a")).toHaveClass("max-w-48", "border-control-border");
+    act(() => root.unmount());
   });
 });

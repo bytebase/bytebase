@@ -4,10 +4,12 @@ import { Alert } from "@/components/ui/alert";
 export function NeonWarning({
   title,
   description,
+  actions,
   children,
 }: {
   title: ReactNode;
   description?: ReactNode;
+  actions?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -20,6 +22,7 @@ export function NeonWarning({
           <span className="text-control">{description}</span>
         )
       }
+      actions={actions}
     >
       {children}
     </Alert>

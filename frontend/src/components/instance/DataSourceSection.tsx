@@ -1,7 +1,7 @@
 import { Plus } from "lucide-react";
 import { type ReactNode, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormFieldGroup } from "@/components/ui/form";
 import { useAppStore } from "@/stores/app";
@@ -230,9 +230,9 @@ export function DataSourceSection({
       {showROTips && (
         <Alert
           variant="warning"
-          description={
-            <div className="flex items-center justify-between gap-x-2">
-              <span>{t("data-source.no-read-only-data-source")}</span>
+          description={t("data-source.no-read-only-data-source")}
+          actions={
+            <AlertActions>
               <Button
                 appearance="outline"
                 size="sm"
@@ -240,7 +240,7 @@ export function DataSourceSection({
               >
                 {t("common.create")}
               </Button>
-            </div>
+            </AlertActions>
           }
         />
       )}
