@@ -7,6 +7,10 @@
             "description": "Dirección postal o física",
             "title": "Dirección"
           },
+          "bb-bank_account": {
+            "description": "Número de cuenta bancaria o IBAN",
+            "title": "Cuenta bancaria"
+          },
           "bb-birth_date": {
             "description": "Fecha de nacimiento personal",
             "title": "Fecha de nacimiento"
@@ -35,13 +39,17 @@
             "description": "Dirección de correo electrónico",
             "title": "Correo electrónico"
           },
-          "bb-full_name": {
-            "description": "Nombre personal",
-            "title": "Nombre completo"
-          },
           "bb-ip_address": {
             "description": "Dirección de red IPv4 o IPv6",
             "title": "Dirección IP"
+          },
+          "bb-national_id": {
+            "description": "Identificación nacional o número de Seguridad Social",
+            "title": "Identificación nacional"
+          },
+          "bb-person_name": {
+            "description": "Nombre personal",
+            "title": "Nombre de persona"
           },
           "bb-phone": {
             "description": "Número de teléfono fijo o móvil",
@@ -54,10 +62,6 @@
           "bb-sensitive": {
             "description": "Datos sensibles generales",
             "title": "Sensible"
-          },
-          "bb-ssn": {
-            "description": "Número de Seguridad Social o identificación nacional",
-            "title": "SSN"
           }
         }
       }

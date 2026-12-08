@@ -7,6 +7,10 @@
             "description": "物理街道或邮寄地址",
             "title": "地址"
           },
+          "bb-bank_account": {
+            "description": "银行账号或 IBAN 号码",
+            "title": "银行账号"
+          },
           "bb-birth_date": {
             "description": "个人出生日期",
             "title": "出生日期"
@@ -35,13 +39,17 @@
             "description": "电子邮件地址",
             "title": "电子邮箱"
           },
-          "bb-full_name": {
-            "description": "个人真实姓名",
-            "title": "姓名"
-          },
           "bb-ip_address": {
             "description": "IPv4 或 IPv6 网络地址",
             "title": "IP 地址"
+          },
+          "bb-national_id": {
+            "description": "国家身份证号或社会保障号",
+            "title": "身份证号"
+          },
+          "bb-person_name": {
+            "description": "个人真实姓名",
+            "title": "姓名"
           },
           "bb-phone": {
             "description": "电话或手机号码",
@@ -54,10 +62,6 @@
           "bb-sensitive": {
             "description": "通用敏感数据",
             "title": "敏感数据"
-          },
-          "bb-ssn": {
-            "description": "社会保障号或国家身份证号",
-            "title": "身份证号"
           }
         }
       }

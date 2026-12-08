@@ -46,12 +46,13 @@ afterEach(async () => {
 const ACTIVE_BUILTINS = [
   "bb.email",
   "bb.phone",
-  "bb.ssn",
-  "bb.credit_card",
-  "bb.ip_address",
-  "bb.full_name",
+  "bb.person_name",
   "bb.address",
   "bb.birth_date",
+  "bb.national_id",
+  "bb.credit_card",
+  "bb.bank_account",
+  "bb.ip_address",
   "bb.secret",
   "bb.sensitive",
 ];

@@ -26,9 +26,9 @@ func TestWithBuiltinSemanticTypesDropsAStoredTypeWithABuiltinID(t *testing.T) {
 	}
 	require.Equal(t, []string{
 		"custom_email",
-		EmailSemanticTypeID, PhoneSemanticTypeID, SSNSemanticTypeID, CreditCardSemanticTypeID,
-		IPAddressSemanticTypeID, FullNameSemanticTypeID, AddressSemanticTypeID, BirthDateSemanticTypeID,
-		SecretSemanticTypeID, SensitiveSemanticTypeID, DefaultSemanticTypeID, DefaultPartialSemanticTypeID,
+		EmailSemanticTypeID, PhoneSemanticTypeID, PersonNameSemanticTypeID, AddressSemanticTypeID,
+		BirthDateSemanticTypeID, NationalIDSemanticTypeID, CreditCardSemanticTypeID, BankAccountSemanticTypeID,
+		IPAddressSemanticTypeID, SecretSemanticTypeID, SensitiveSemanticTypeID, DefaultSemanticTypeID, DefaultPartialSemanticTypeID,
 	}, ids)
 	require.Nil(t, got[1].GetAlgorithm())
 	require.Equal(t, "Email", got[1].GetTitle())

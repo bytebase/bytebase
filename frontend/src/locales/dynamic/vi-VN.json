@@ -7,6 +7,10 @@
             "description": "Địa chỉ nhà hoặc địa chỉ thư tín",
             "title": "Địa chỉ"
           },
+          "bb-bank_account": {
+            "description": "Số tài khoản ngân hàng hoặc mã IBAN",
+            "title": "Tài khoản ngân hàng"
+          },
           "bb-birth_date": {
             "description": "Ngày sinh cá nhân",
             "title": "Ngày sinh"
@@ -35,13 +39,17 @@
             "description": "Địa chỉ email",
             "title": "Email"
           },
-          "bb-full_name": {
-            "description": "Họ tên cá nhân",
-            "title": "Họ và tên"
-          },
           "bb-ip_address": {
             "description": "Địa chỉ mạng IPv4 hoặc IPv6",
             "title": "Địa chỉ IP"
+          },
+          "bb-national_id": {
+            "description": "Số định danh cá nhân hoặc số an sinh xã hội",
+            "title": "Số định danh cá nhân"
+          },
+          "bb-person_name": {
+            "description": "Họ tên cá nhân",
+            "title": "Tên cá nhân"
           },
           "bb-phone": {
             "description": "Số điện thoại cố định hoặc di động",
@@ -54,10 +62,6 @@
           "bb-sensitive": {
             "description": "Dữ liệu nhạy cảm chung",
             "title": "Nhạy cảm"
-          },
-          "bb-ssn": {
-            "description": "Số an sinh xã hội hoặc số định danh cá nhân",
-            "title": "SSN"
           }
         }
       }

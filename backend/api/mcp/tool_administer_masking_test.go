@@ -250,7 +250,7 @@ func TestAdministerMaskingRulesAuthorsAllV11AlgorithmsAndScopes(t *testing.T) {
 		wantUnmasks bool
 	}{
 		"full mask default":             {algMaskingRule("r1", "All tagged", `resource.semantic_type != ""`, fullMaskAlg("")), `Full mask`, `semantic type is set`, false},
-		"full mask custom substitution": {algMaskingRule("r1", "SSN", `resource.semantic_type == "bb.ssn"`, fullMaskAlg("REDACTED")), `Full mask ("REDACTED")`, `semantic type "bb.ssn"`, false},
+		"full mask custom substitution": {algMaskingRule("r1", "National ID", `resource.semantic_type == "bb.national_id"`, fullMaskAlg("REDACTED")), `Full mask ("REDACTED")`, `semantic type "bb.national_id"`, false},
 		"range mask with negative end":  {algMaskingRule("r1", "Card", `resource.semantic_type == "bb.credit_card"`, rangeMaskAlg(&v1pb.Algorithm_RangeMask_Slice{Start: 0, End: -4, Substitution: "*"})), `Partial mask ([0:-4]="*")`, `semantic type "bb.credit_card"`, true},
 		"inner outer mask INNER":        {algMaskingRule("r1", "Email", `resource.semantic_type == "bb.email"`, innerOuterAlg(v1pb.Algorithm_InnerOuterMask_INNER, 2, 4, "*")), `Inner mask (prefix 2, suffix 4, "*")`, `semantic type "bb.email"`, true},
 		"inner outer mask OUTER":        {algMaskingRule("r1", "Schema PII", `resource.schema_name == "pii" && resource.classification_level > 0 && resource.classification_level <= 2`, innerOuterAlg(v1pb.Algorithm_InnerOuterMask_OUTER, 1, 2, "#")), `Outer mask (prefix 1, suffix 2, "#")`, `any db, schema "pii", classification level > 0 and <= 2`, true},

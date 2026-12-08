@@ -466,7 +466,7 @@ func TestDataMaskingV11(t *testing.T) {
 								{Name: "id", Classification: "1-1"},
 								{Name: "email", SemanticType: "bb.email"},
 								{Name: "phone", SemanticType: "bb.phone"},
-								{Name: "ssn", SemanticType: "bb.ssn"},
+								{Name: "ssn", SemanticType: "bb.national_id"},
 								{Name: "note", Classification: "1"},
 								{Name: "tier", Classification: "1-3"},
 							},
