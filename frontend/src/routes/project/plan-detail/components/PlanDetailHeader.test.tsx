@@ -774,6 +774,9 @@ describe("PlanDetailHeader draft ownership", () => {
     render(<PlanDetailHeader />);
 
     fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(mocks.updatePlan).not.toHaveBeenCalled();
+    expect(window.confirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: label }));
 
     await waitFor(() => expect(mocks.updatePlan).toHaveBeenCalledOnce());
     expect(mocks.updatePlan).toHaveBeenCalledWith(
@@ -972,6 +975,19 @@ describe("PlanDetailHeader draft ownership", () => {
 });
 
 describe("PlanDetailHeader submitted issue behavior", () => {
+  test("retries only reads after a status transition succeeds but page refresh fails", async () => {
+    mocks.permissions = new Set(["bb.issues.update"]);
+    mocks.page = makePage({ draft: false });
+    vi.mocked(mocks.page.refreshState).mockRejectedValueOnce(new Error("Refresh failed"));
+    render(<PlanDetailHeader />);
+    fireEvent.click(screen.getByRole("button", { name: "issue.batch-transition.close" }));
+    fireEvent.click(screen.getByRole("button", { name: "issue.batch-transition.close" }));
+    await screen.findByText("Refresh failed");
+    fireEvent.click(screen.getByRole("button", { name: "common.refresh" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.batchUpdateIssuesStatus).toHaveBeenCalledOnce();
+    expect(mocks.page.refreshState).toHaveBeenCalledTimes(2);
+  });
   test("keeps submitted metadata and close mutations on the Issue service", async () => {
     mocks.permissions = new Set(["bb.issues.update"]);
     mocks.page = makePage({ draft: false });
@@ -996,6 +1012,8 @@ describe("PlanDetailHeader submitted issue behavior", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "issue.batch-transition.close" })
     );
+    expect(mocks.batchUpdateIssuesStatus).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "issue.batch-transition.close" }));
 
     await waitFor(() => expect(mocks.updateIssue).toHaveBeenCalledTimes(2));
     await waitFor(() =>

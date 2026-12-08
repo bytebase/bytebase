@@ -442,6 +442,8 @@ const selectChatMenuAction = async (chatId: string, selector: string) => {
   });
 };
 
+const deleteChatConfirmation = () => getLayerRoot("agent").querySelector("[data-agent-delete-chat-confirmation]")?.closest<HTMLElement>('[role="dialog"]') ?? null;
+
 beforeEach(async () => {
   mocks.freeSpaceAndRetryActionRef = undefined;
   mocks.inputUnmounted.mockClear();
@@ -1361,7 +1363,7 @@ describe("SQL Editor scoped history", () => {
         const confirmation = getLayerRoot("agent").querySelector<HTMLElement>("[data-agent-archive-chat-confirmation]")!;
         act(() => within(confirmation).getByRole("button", { name: "common.archive" }).click());
       } else if (action === "delete") {
-        act(() => within(getLayerRoot("agent")).getByRole("button", { name: "common.confirm" }).click());
+        act(() => within(getLayerRoot("agent")).getByRole("button", { name: "common.delete" }).click());
       }
       expect(useAgentStore.getState().currentChatId).toBeNull();
       expect(store.getChat(foreign.id)).not.toBeNull();
@@ -1382,7 +1384,7 @@ describe("SQL Editor scoped history", () => {
       await openChatList(1200, true);
       act(() => document.querySelector<HTMLButtonElement>(`[data-agent-chat-row="${project.id}"] button`)!.click());
       await selectChatMenuAction(project.id, "[data-agent-delete-chat]");
-      act(() => within(getLayerRoot("agent")).getByRole("button", { name: "common.confirm" }).click());
+      act(() => within(getLayerRoot("agent")).getByRole("button", { name: "common.delete" }).click());
       expect(useAgentStore.getState().currentChatId).not.toBe(foreign.id);
       expect(store.getChat(foreign.id)?.status).toBe("running");
       expect(store.getDraft(foreign.id).text).toBe("Keep running draft");
@@ -1404,7 +1406,7 @@ describe("SQL Editor scoped history", () => {
         await act(async () => document.querySelector<HTMLButtonElement>('[data-agent-chat-sidebar-actions] [aria-label="common.more"]')!.click());
         await act(async () => getLayerRoot("agent").querySelector<HTMLElement>("[data-agent-archive-all-chats]")!.click());
       }
-      const selector = archived ? "[data-agent-dialog-content]" : "[data-agent-archive-all-chats-confirmation]";
+      const selector = archived ? "[data-agent-delete-chat-confirmation]" : "[data-agent-archive-all-chats-confirmation]";
       expect(getLayerRoot("agent").querySelector(selector)).not.toBeNull();
       act(() => host.update({ kind: "ready", snapshot: { version: 1, project: "projects/analytics" } }));
       expect(getLayerRoot("agent").querySelector(selector)).toBeNull();
@@ -5937,12 +5939,10 @@ describe("AgentWindow", () => {
           ) as HTMLElement
         ).click()
       );
-      const confirmation = getLayerRoot("agent").querySelector(
-        "[data-agent-dialog-content]"
-      ) as HTMLElement;
+      const confirmation = deleteChatConfirmation()!;
       const confirmButton = Array.from(
         confirmation.querySelectorAll("button")
-      ).find((button) => button.textContent === "common.confirm");
+      ).find((button) => button.textContent === "common.delete");
       act(() => confirmButton?.click());
 
       expect(useAgentStore.getState().getChat(deletedChat.id)).toBeNull();
@@ -6252,22 +6252,54 @@ describe("AgentWindow", () => {
         await Promise.resolve();
       });
 
-      const confirmation = getLayerRoot("agent").querySelector(
-        "[data-agent-dialog-content]"
-      ) as HTMLElement;
+      const confirmation = deleteChatConfirmation()!;
       expect(confirmation?.textContent).toContain(
         "agent.delete-chat-confirmation"
       );
-      expectRegularAgentConfirmation(confirmation);
-      const confirmButton = Array.from(confirmation.querySelectorAll("button")).find(
-        (button) => button.textContent === "common.confirm"
-      );
-      act(() => confirmButton?.click());
+      const cancelButton = within(confirmation).getByRole("button", { name: "common.cancel" });
+      const confirmButton = within(confirmation).getByRole("button", { name: "common.delete" });
+      expect(confirmation).toHaveAttribute("role", "dialog");
+      expect(cancelButton).toHaveClass("h-7", "px-2", "text-xs", "leading-4", "border", "border-control-border", "bg-transparent", "text-control");
+      expect(confirmButton).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs", "leading-4", "bg-error");
+      expect(confirmButton.parentElement).toHaveClass("flex-wrap", "justify-end", "gap-2");
+      act(() => confirmButton.click());
 
       expect(useAgentStore.getState().getChat(archivedChat.id)).toBeNull();
     } finally {
       unmount();
     }
+  });
+
+  test("reviews named chat deletion at its surviving row trigger and returns focus on Cancel", async () => {
+    useAgentStore.setState({ size: { width: 750, height: 600 } });
+    const store = useAgentStore.getState();
+    const chat = store.createChat({ title: "Saved investigation", archived: true, select: false });
+    const { normalizeAgentApiAttempts } = await import("../logic/apiAttempt");
+    const [reviewed] = normalizeAgentApiAttempts([null], chat.id)!;
+    useAgentStore.setState((state) => { state.chats.find((item) => item.id === chat.id)!.apiAttempts = [{ ...reviewed, reviewedExternallyAt: 10 }]; });
+    mocks.useTranslation.mockReturnValue({ t: (key: string, values?: Record<string, unknown>) => key === "agent.delete-chat-title" ? `Delete ${values?.title}` : key, i18n: { language: "en-US" } });
+    const { render, unmount } = renderIntoContainer(<AgentWindow />);
+    render();
+    try {
+      await openChatList(750, true);
+      const trigger = document.querySelector<HTMLButtonElement>(`[data-agent-chat-row="${chat.id}"] [data-agent-chat-menu]`)!;
+      await selectChatMenuAction(chat.id, "[data-agent-delete-chat]");
+      const confirmation = deleteChatConfirmation()!;
+      expect(confirmation).toHaveAttribute("role", "dialog");
+      expect(confirmation).toHaveAccessibleName("Delete Saved investigation");
+      expect(confirmation).toHaveTextContent("agent.api-recovery.delete-warning");
+      expect(confirmation.closest("[data-bb-layer-family]")).toBe(getLayerRoot("agent"));
+      expect(getLayerRoot("overlay").querySelector("[data-agent-delete-chat-confirmation]")).toBeNull();
+      expect(getLayerRoot("agent").querySelector("[data-agent-dialog-content]")).toBeNull();
+      expect(trigger.isConnected).toBe(true);
+      expect(trigger).toHaveClass("opacity-100");
+      expect(store.getChat(chat.id)).not.toBeNull();
+      expect(within(confirmation).getByRole("button", { name: "common.delete" })).toBeVisible();
+      await act(async () => within(confirmation).getByRole("button", { name: "common.cancel" }).click());
+      await waitFor(() => expect(deleteChatConfirmation()).toBeNull());
+      expect(store.getChat(chat.id)).not.toBeNull();
+      await waitFor(() => expect(trigger).toHaveFocus());
+    } finally { unmount(); }
   });
 
   test("renders the compact drawer as a bounded dialog", async () => {
@@ -6636,6 +6668,33 @@ describe("AgentWindow", () => {
     unmount();
   });
 
+  test.each(["restored", "unavailable"])("does not delete an archived chat when fresh storage is %s", async (outcome) => {
+    useAgentStore.setState({ size: { width: 750, height: 600 } });
+    const archivedChat = useAgentStore.getState().createChat({ title: "Review before deleting", archived: true, select: false });
+    const { render, unmount } = renderIntoContainer(<AgentWindow />);
+    render();
+    const originalSync = useAgentStore.getState().syncState;
+    const originalDelete = useAgentStore.getState().deleteChat;
+    const deleteStoredChat = vi.fn(originalDelete);
+    try {
+      await openChatList(750, true);
+      await selectChatMenuAction(archivedChat.id, "[data-agent-delete-chat]");
+      const confirmation = deleteChatConfirmation();
+      expect(confirmation).not.toBeNull();
+      act(() => useAgentStore.setState({ deleteChat: deleteStoredChat, syncState: () => {
+          if (outcome === "unavailable") return false;
+          useAgentStore.setState({ chats: useAgentStore.getState().chats.map((chat) => chat.id === archivedChat.id ? { ...chat, archived: false } : chat) });
+          return true;
+        } }));
+      await act(async () => within(confirmation!).getByRole("button", { name: "common.delete" }).click());
+      expect(deleteStoredChat).not.toHaveBeenCalled();
+      expect(useAgentStore.getState().getChat(archivedChat.id)).not.toBeNull();
+    } finally {
+      act(() => useAgentStore.setState({ syncState: originalSync, deleteChat: originalDelete }));
+      unmount();
+    }
+  });
+
   test("restores and deletes archived chats from the mobile archive view", async () => {
     useAgentStore.setState({ size: { width: 479, height: 450 } });
     const store = useAgentStore.getState();
@@ -6671,7 +6730,7 @@ describe("AgentWindow", () => {
     await selectChatMenuAction(deletedChat.id, "[data-agent-delete-chat]");
     const confirmButton = Array.from(
       document.body.querySelectorAll("button")
-    ).find((button) => button.textContent === "common.confirm");
+    ).find((button) => button.textContent === "common.delete");
     act(() => confirmButton?.click());
     expect(useAgentStore.getState().getChat(deletedChat.id)).toBeNull();
 
@@ -7207,7 +7266,7 @@ describe("AgentWindow", () => {
       expect(confirmation).toHaveAttribute("role", "dialog");
       expect(confirmation).toHaveAccessibleName(`agent.${action}-all-chats-confirmation`);
       expect(within(confirmation).getByRole("button", { name: label })).toHaveClass("bg-error");
-      expect(agentRoot.querySelector("[data-agent-dialog-content]")).toBeNull();
+      expect(agentRoot.querySelector("[data-agent-delete-chat-confirmation]")).toBeNull();
       expect(getLayerRoot("overlay").querySelector(selector)).toBeNull();
       await waitFor(() => expect(confirmation).toContainElement(document.activeElement as HTMLElement));
       await act(async () => within(confirmation).getByRole("button", { name: "common.cancel" }).click());
@@ -7679,13 +7738,13 @@ describe("AgentWindow", () => {
       });
 
       expect(
-        agentRoot?.querySelector("[data-agent-dialog-content]")
+        agentRoot?.querySelector("[data-agent-delete-chat-confirmation]")
       ).toBeInstanceOf(HTMLDivElement);
       expect(agentRoot?.textContent?.includes("agent.delete-chat-confirmation")).toBe(
         true
       );
       expect(
-        overlayRoot?.querySelector("[data-agent-dialog-content]") ?? null
+        overlayRoot?.querySelector("[data-agent-delete-chat-confirmation]") ?? null
       ).toBeNull();
     } finally {
       unmount();
@@ -7790,7 +7849,7 @@ describe("AgentWindow", () => {
 
       const confirmButton = Array.from(
         document.body.querySelectorAll("button")
-      ).find((button) => button.textContent === "common.confirm");
+      ).find((button) => button.textContent === "common.delete");
 
       act(() => {
         confirmButton?.dispatchEvent(

@@ -14,6 +14,12 @@ import {
 import { ReleaseInfoCard } from "@/components/release/ReleaseInfoCard";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useCurrentUser, useReleaseByName } from "@/hooks/useAppState";
 import { useProjectByName } from "@/hooks/useProjectByName";
@@ -92,6 +98,7 @@ export function IssueDetailStatementSection({
     () => seedSheetStatement(sheetName, getLocalSheetByName).statement
   );
   const [draftStatement, setDraftStatement] = useState("");
+  const [pendingUpload, setPendingUpload] = useState<string>();
   const inputRef = useRef<HTMLInputElement>(null);
   const readonlyEditorRef = useRef<IStandaloneCodeEditor | undefined>(
     undefined
@@ -149,6 +156,7 @@ export function IssueDetailStatementSection({
   useEffect(() => {
     setIsEditing(false);
     setDraftStatement("");
+    setPendingUpload(undefined);
   }, [spec.id]);
 
   useEffect(() => {
@@ -320,10 +328,8 @@ export function IssueDetailStatementSection({
     }
     const nextStatement = await file.text();
     if (isSheetOversize && statement.trim() !== "") {
-      const confirmed = window.confirm(t("issue.overwrite-current-statement"));
-      if (!confirmed) {
-        return;
-      }
+      setPendingUpload(nextStatement);
+      return;
     }
     setDraftStatement(nextStatement);
     setIsEditing(true);
@@ -526,6 +532,34 @@ export function IssueDetailStatementSection({
           {t("common.no-data")}
         </div>
       )}
+      <Dialog
+        open={pendingUpload !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setPendingUpload(undefined);
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogTitle>{t("issue.overwrite-current-statement")}</DialogTitle>
+          <DialogFooter>
+            <Button
+              appearance="secondary"
+              onClick={() => setPendingUpload(undefined)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              onClick={() => {
+                if (pendingUpload === undefined) return;
+                setDraftStatement(pendingUpload);
+                setIsEditing(true);
+                setPendingUpload(undefined);
+              }}
+            >
+              {t("agent.plan-draft.replace-sql")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

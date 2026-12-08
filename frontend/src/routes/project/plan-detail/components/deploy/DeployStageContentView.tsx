@@ -1,9 +1,17 @@
 import { create } from "@bufbuild/protobuf";
-import { Plus } from "lucide-react";
-import { memo, useMemo, useState } from "react";
+import { Plus, RefreshCw } from "lucide-react";
+import { memo, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rolloutServiceClientConnect } from "@/api";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { FormError } from "@/components/ui/form";
 import { pushNotification } from "@/stores";
 import type { Stage } from "@/types/proto-es/v1/rollout_service_pb";
 import {
@@ -35,6 +43,12 @@ export const DeployStageContentView = memo(function DeployStageContentView({
   const { t } = useTranslation();
   const page = usePlanDetailContext();
   const [filterStatuses, setFilterStatuses] = useState<Task_Status[]>([]);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const creatingRef = useRef(false);
+  const creationAcknowledgedRef = useRef(false);
+  const [creationAcknowledged, setCreationAcknowledged] = useState(false);
 
   const isStageCreated = stage.tasks.length > 0;
 
@@ -75,39 +89,94 @@ export const DeployStageContentView = memo(function DeployStageContentView({
               the multi-select toolbar below still cover ad hoc runs. */}
           {!isStageCreated && (
             <div className="flex shrink-0 items-center gap-x-2">
-              <Button
-                onClick={async () => {
-                  const confirmed = window.confirm(
-                    t("rollout.stage.confirm-create")
-                  );
-                  if (!confirmed) return;
-                  try {
-                    await rolloutServiceClientConnect.createRollout(
-                      create(CreateRolloutRequestSchema, {
-                        parent: page.plan.name,
-                        target: stage.environment,
-                      })
-                    );
-                    pushNotification({
-                      module: "bytebase",
-                      style: "SUCCESS",
-                      title: t("common.created"),
-                    });
-                    await page.refreshState();
-                  } catch (error) {
-                    pushNotification({
-                      module: "bytebase",
-                      style: "CRITICAL",
-                      title: t("common.error"),
-                      description: String(error),
-                    });
-                  }
-                }}
-                size="sm"
-              >
-                <Plus className="size-4" />
-                {t("common.create")}
+              <Button onClick={() => setCreateOpen(true)} size="sm">
+                {creationAcknowledged ? (
+                  <RefreshCw className="size-4" />
+                ) : (
+                  <Plus className="size-4" />
+                )}
+                {t(creationAcknowledged ? "common.refresh" : "common.create")}
               </Button>
+              <Dialog
+                open={createOpen}
+                onOpenChange={(nextOpen) => {
+                  if (!creatingRef.current) setCreateOpen(nextOpen);
+                }}
+              >
+                <DialogContent className="max-w-lg">
+                  <DialogTitle>
+                    {t(
+                      creationAcknowledged ? "common.refresh" : "common.create"
+                    )}
+                  </DialogTitle>
+                  <DialogDescription>
+                    {creationAcknowledged
+                      ? t("rollout.stage.created-refresh-needed")
+                      : t("rollout.stage.confirm-create")}
+                  </DialogDescription>
+                  {createError && <FormError>{createError}</FormError>}
+                  <DialogFooter>
+                    <Button
+                      disabled={creating}
+                      appearance="secondary"
+                      onClick={() => setCreateOpen(false)}
+                    >
+                      {t(
+                        creationAcknowledged ? "common.close" : "common.cancel"
+                      )}
+                    </Button>
+                    <Button
+                      disabled={creating}
+                      onClick={async () => {
+                        if (creatingRef.current) return;
+                        creatingRef.current = true;
+                        setCreating(true);
+                        setCreateError("");
+                        try {
+                          if (!creationAcknowledgedRef.current) {
+                            await rolloutServiceClientConnect.createRollout(
+                              create(CreateRolloutRequestSchema, {
+                                parent: page.plan.name,
+                                target: stage.environment,
+                              })
+                            );
+                            creationAcknowledgedRef.current = true;
+                            setCreationAcknowledged(true);
+                            pushNotification({
+                              module: "bytebase",
+                              style: "SUCCESS",
+                              title: t("common.created"),
+                            });
+                          }
+                          await page.refreshState();
+                          setCreateOpen(false);
+                        } catch (error) {
+                          setCreateError(
+                            error instanceof Error
+                              ? error.message
+                              : String(error)
+                          );
+                          pushNotification({
+                            module: "bytebase",
+                            style: "CRITICAL",
+                            title: t("common.error"),
+                            description: String(error),
+                          });
+                        } finally {
+                          creatingRef.current = false;
+                          setCreating(false);
+                        }
+                      }}
+                    >
+                      {t(
+                        creationAcknowledged
+                          ? "common.refresh"
+                          : "common.create"
+                      )}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
             </div>
           )}
         </div>

@@ -21,14 +21,13 @@ import {
 } from "@/components/PermissionGuard";
 import { ProjectPageLayout } from "@/components/ProjectPageLayout";
 import { Alert, AlertActions } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useAppProject } from "@/hooks/useAppProject";
 import { useSqlEditorAgentOverlay } from "@/modules/sql-editor/hooks/useSqlEditorAgentOverlay";
 import {
@@ -575,22 +574,22 @@ export function Welcome({
             onViewAll={(trigger) => openSidebar("ACCESS", trigger)}
           />
         )}
-        <AlertDialog
+        <Dialog
           open={confirmSwitch}
           onOpenChange={(open) => {
             if (!open) resolveConfirmation(false);
           }}
         >
-          <AlertDialogContent>
-            <AlertDialogTitle>
+          <DialogContent className="max-w-lg">
+            <DialogTitle>
               {t("sql-editor.landing.unsaved-projectless-title")}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
+            </DialogTitle>
+            <DialogDescription>
               {retainedProjectName
                 ? `${t("sql-editor.tab.unsaved-changes")} ${t("common.leave-without-saving")}`
                 : t("sql-editor.landing.unsaved-projectless-description")}
-            </AlertDialogDescription>
-            <AlertDialogFooter>
+            </DialogDescription>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
               <Button
                 appearance="outline"
                 onClick={() => resolveConfirmation(false)}
@@ -603,9 +602,9 @@ export function Welcome({
               >
                 {t("sql-editor.landing.discard-and-open-project")}
               </Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+            </div>
+          </DialogContent>
+        </Dialog>
       </ProjectPageLayout>
     </section>
   );

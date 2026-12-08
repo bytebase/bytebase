@@ -17,6 +17,7 @@ function PopoverContent({
   align = "end",
   sideOffset = 4,
   anchor,
+  layer = "overlay",
   ref,
   ...props
 }: ComponentProps<typeof BasePopover.Popup> & {
@@ -24,9 +25,10 @@ function PopoverContent({
   align?: ComponentProps<typeof BasePopover.Positioner>["align"];
   sideOffset?: ComponentProps<typeof BasePopover.Positioner>["sideOffset"];
   anchor?: ComponentProps<typeof BasePopover.Positioner>["anchor"];
+  layer?: "overlay" | "agent";
 }) {
   return (
-    <BasePopover.Portal container={getLayerRoot("overlay")}>
+    <BasePopover.Portal container={getLayerRoot(layer)}>
       <BasePopover.Positioner
         side={side}
         align={align}

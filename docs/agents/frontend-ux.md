@@ -292,8 +292,10 @@ hierarchy below.
 | --- | --- |
 | Resource creation or editing with multiple fields while retaining list context | `Sheet` |
 | Multi-section settings or editing with a durable route | Full page form |
-| Reversible state transition affecting one existing row, with concise consequences | Anchored confirmation `Popover`, subject to the requirements below |
-| Other confirmation, destructive acknowledgment, single-field prompt, or read-only result | `Dialog` or `AlertDialog` |
+| Routine delete, revoke, or archive requiring an explicit second click | Anchored confirmation `Popover`, subject to the requirements below |
+| Organization, discard, recovery, or other short choice requiring review | Inline UI or ordinary `Dialog`; use `Sheet` when the workflow needs it |
+| Exceptional serious consequence requiring the user to stop and assess it now | `AlertDialog` with the specific consequence |
+| Additive command, restore, or reversible unsaved-row removal without a consequential choice | Direct action with pending/result feedback; no confirmation |
 | Long or route-worthy multi-step workflow | Full page wizard |
 | Short multi-step workflow that benefits from parent context | Wide sheet wizard |
 
@@ -561,8 +563,21 @@ needs a new reusable size.
 ### Dialogs And Destructive Actions
 
 - Use `Dialog` for short blocking work, not multi-section resource forms.
-- Use `AlertDialog` for irreversible or high-impact destructive confirmation
-  and destructive bulk acknowledgment.
+- Reserve `AlertDialog` for big, urgent blockers. State the specific serious
+  consequence that warrants interrupting the user, such as deleting a workspace,
+  purging operational history, or resetting migration tracking that may allow
+  previously applied SQL to execute again.
+- Persistence, irreversibility, selected count, credential involvement, or
+  content size alone MUST NOT select `AlertDialog`. Ordinary review can use a
+  `Dialog` or `Sheet` without alert semantics. Do not replace every alert with
+  another modal when contextual confirmation or no prompt is sufficient.
+- Additive commands such as duplicating a saved query, restoring an item, and
+  removing a reversible draft selection MUST NOT ask for confirmation unless
+  an additional consequential choice is required.
+- Prevent known unsafe transitions, such as removing the last usable sign-in
+  path. An alert MUST NOT grant permission to bypass a prerequisite or an
+  authorization check. Do not stack another confirmation over an existing
+  workflow that already reviews and acknowledges the same action.
 - Dialog content has 24px padding by default. Do not add an inner padding shell.
 - The primary action is last in reading order. A destructive action uses the
   destructive variant and names the operation precisely.
@@ -571,13 +586,14 @@ needs a new reusable size.
 
 ### Contextual Confirmation Popovers
 
-- A reversible state transition affecting one existing resource, such as
-  activating or revoking one access grant, MAY use a non-modal shared `Popover`.
-  This exception does not cover resource deletion, bulk operations, or actions
-  requiring high-risk acknowledgment; use a dialog for those.
+- Routine delete, revoke, and archive actions SHOULD use a non-modal shared
+  `Popover`, including saved resources and explicit multi-item selections.
+  Global masking's Delete rule flow is the contextual reference. Whether an
+  action is reversible does not decide its surface.
 - The popover MUST name the action and its consequence, offer Cancel and an
   explicitly named confirmation action, and use the destructive variant when
-  appropriate. It MUST have an accessible title and description.
+  appropriate. It MUST have an accessible title; add a concise description when
+  the consequence is not obvious from the action.
 - Anchor to a persistent row control. When opened from a dropdown, close the
   menu, transfer focus to the popover without returning it to the menu trigger,
   and return focus to the persistent control when the popover closes. Use the
@@ -587,6 +603,18 @@ needs a new reusable size.
   an operation already submitted.
 - Prevent duplicate submissions, show the pending state, and keep failures in
   the popover with a retry path rather than silently closing it.
+- Await actual mutation success before closing or removing the target. Snapshot
+  target IDs and scope, revalidate eligibility before submission, and reconcile
+  partial results instead of retrying successful writes. An unknown write
+  outcome requires verification; a failed refresh after a successful write
+  requires read recovery, not another mutation.
+- Use the shared `ConfirmationPopover` for matching two-action confirmations.
+  A complex merge, discard, or recovery decision keeps its domain-owned review
+  UI. Preserve credential proof, dependency checks, and Agent request binding.
+- Changing a confirmation surface MUST preserve the existing trigger's button
+  dimensions, padding, and icon size unless a separate visual change is approved.
+  This includes legacy content-sized affordances promoted to semantic buttons:
+  retain their original footprint instead of enlarging them to a shared size tier.
 
 ### Wizards
 

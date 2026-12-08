@@ -3,7 +3,6 @@ import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import {
   ChevronDown,
   ChevronUp,
-  EllipsisVertical,
   GraduationCap,
   Plus,
   RefreshCw,
@@ -22,7 +21,6 @@ import {
 import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentLabel } from "@/components/EnvironmentLabel";
 import { InstanceAssignmentSheet } from "@/components/InstanceAssignmentSheet";
-import { InstanceDeleteDialog } from "@/components/instance";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import {
   ProjectPageContent,
@@ -34,21 +32,9 @@ import {
   SelectionActionBar,
 } from "@/components/SelectionActionBar";
 import { Alert } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
@@ -116,6 +102,7 @@ import {
   hostPortOfInstanceV1,
   supportedEngineV1List,
 } from "@/utils";
+import { InstanceActionDropdown } from "./InstanceActionDropdown";
 import { hasInstancePermission } from "./permission";
 
 const ASSIGN_LICENSE_QUERY = "assignLicense";
@@ -149,215 +136,6 @@ export interface InstanceDashboardProps {
   layout: "workspace" | "project";
   onCreate: () => void;
   onOpen: (instance: Instance, event: React.MouseEvent) => void;
-}
-
-// ============================================================
-// ConfirmDialog
-// ============================================================
-
-function ConfirmDialog({
-  open,
-  variant,
-  title,
-  description,
-  okText,
-  onOk,
-  onCancel,
-  children,
-}: {
-  open: boolean;
-  variant: "warning" | "error";
-  title: string;
-  description: string;
-  okText: string;
-  onOk: () => void;
-  onCancel: () => void;
-  children?: React.ReactNode;
-}) {
-  const { t } = useTranslation();
-
-  if (!open) return null;
-
-  const borderColor = variant === "error" ? "border-error" : "border-warning";
-  const okClassName =
-    variant === "warning"
-      ? "bg-warning text-accent-text hover:bg-warning-hover"
-      : undefined;
-
-  return (
-    <AlertDialog open onOpenChange={(nextOpen) => !nextOpen && onCancel()}>
-      <AlertDialogContent className={cn("max-w-lg border-t-4", borderColor)}>
-        <AlertDialogTitle>{title}</AlertDialogTitle>
-        <AlertDialogDescription className="mt-2">
-          {description}
-        </AlertDialogDescription>
-        {children && <div className="mt-4">{children}</div>}
-        <div className="mt-6 flex justify-end gap-x-2">
-          <Button appearance="outline" onClick={onCancel}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            variant={variant === "error" ? "destructive" : "default"}
-            className={okClassName}
-            onClick={onOk}
-          >
-            {okText}
-          </Button>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
-// ============================================================
-// InstanceActionDropdown
-// ============================================================
-
-function InstanceActionDropdown({
-  instance,
-  project,
-  onAction,
-}: {
-  instance: Instance;
-  project?: Project;
-  onAction: () => void;
-}) {
-  const { t } = useTranslation();
-  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [forceArchive, setForceArchive] = useState(false);
-
-  const canArchive = hasInstancePermission(project, "bb.instances.delete");
-  const canRestore = hasInstancePermission(project, "bb.instances.undelete");
-
-  const handleArchive = useCallback(async () => {
-    try {
-      await useAppStore
-        .getState()
-        .archiveInstance(instance, project ? false : forceArchive);
-      pushNotification({
-        module: "bytebase",
-        style: "INFO",
-        title: t("instance.successfully-archived-instance", {
-          0: instance.title,
-        }),
-      });
-      setShowArchiveConfirm(false);
-      setForceArchive(false);
-      onAction();
-    } catch (error: unknown) {
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("common.archive"),
-        description: (error as { message?: string }).message,
-      });
-    }
-  }, [instance, project, forceArchive, t, onAction]);
-
-  const handleRestore = useCallback(async () => {
-    try {
-      await useAppStore.getState().restoreInstance(instance);
-      pushNotification({
-        module: "bytebase",
-        style: "SUCCESS",
-        title: t("instance.successfully-restored-instance", {
-          0: instance.title,
-        }),
-      });
-      onAction();
-    } catch (error: unknown) {
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("common.restore"),
-        description: (error as { message?: string }).message,
-      });
-    }
-  }, [instance, t, onAction]);
-
-  if (!canArchive && !canRestore) return null;
-
-  const isActive = instance.state === State.ACTIVE;
-
-  return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          className="p-1 rounded-xs hover:bg-control-bg outline-hidden"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <EllipsisVertical className="h-4 w-4" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent>
-          {isActive && canArchive && (
-            <DropdownMenuItem
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowArchiveConfirm(true);
-              }}
-            >
-              {t("common.archive")}
-            </DropdownMenuItem>
-          )}
-          {!isActive && canRestore && (
-            <DropdownMenuItem
-              onClick={(e) => {
-                e.stopPropagation();
-                handleRestore();
-              }}
-            >
-              {t("common.restore")}
-            </DropdownMenuItem>
-          )}
-          {canArchive && (
-            <DropdownMenuItem
-              className="text-error"
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowDeleteConfirm(true);
-              }}
-            >
-              {t("common.delete")}
-            </DropdownMenuItem>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      <ConfirmDialog
-        open={showArchiveConfirm}
-        variant="warning"
-        title={t("instance.archive-instance-instance-name", {
-          0: instance.title,
-        })}
-        description={t("instance.archived-instances-will-not-be-displayed")}
-        okText={t("common.archive")}
-        onOk={handleArchive}
-        onCancel={() => {
-          setShowArchiveConfirm(false);
-          setForceArchive(false);
-        }}
-      >
-        {!project && (
-          <label className="flex items-center gap-x-2 text-sm text-control-light mt-2">
-            <Checkbox
-              checked={forceArchive}
-              onCheckedChange={(checked) => setForceArchive(checked)}
-            />
-            {t("instance.force-archive-description")}
-          </label>
-        )}
-      </ConfirmDialog>
-
-      <InstanceDeleteDialog
-        open={showDeleteConfirm}
-        instance={instance}
-        forceArchive={!project}
-        onOpenChange={setShowDeleteConfirm}
-        onDeleted={onAction}
-      />
-    </>
-  );
 }
 
 // ============================================================
@@ -1045,7 +823,10 @@ export function InstanceDashboard({
           <InstanceActionDropdown
             instance={instance}
             project={project}
-            onAction={handleRowAction}
+            compact
+            onArchived={handleRowAction}
+            onDeleted={handleRowAction}
+            onRestored={handleRowAction}
           />
         </div>
       ),

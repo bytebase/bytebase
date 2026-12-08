@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { fireEvent, screen } from "@testing-library/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -21,6 +22,7 @@ import { validateDataSource } from "./validation";
 const mocks = vi.hoisted(() => ({
   context: undefined as Record<string, unknown> | undefined,
   checkDataSource: vi.fn((_dataSources: EditDataSource[]) => true),
+  deleteDataSource: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -45,7 +47,7 @@ vi.mock("./DataSourceForm", () => ({
 }));
 
 vi.mock("@/stores/app", () => ({
-  useAppStore: { getState: () => ({ deleteDataSource: vi.fn() }) },
+  useAppStore: { getState: () => ({ deleteDataSource: mocks.deleteDataSource }) },
 }));
 
 vi.mock("@/types", () => ({
@@ -78,6 +80,7 @@ const readonlyDataSource = editDataSource(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  document.body.innerHTML = "";
   mocks.checkDataSource.mockImplementation(() => true);
   mocks.context = {
     instance: create(InstanceSchema, { name: "instances/hive" }),
@@ -101,6 +104,7 @@ beforeEach(() => {
 
 const renderSection = async () => {
   const container = document.createElement("div");
+  document.body.appendChild(container);
   const root = createRoot(container);
   await act(async () => {
     root.render(<DataSourceSection />);
@@ -191,6 +195,42 @@ describe("DataSourceSection incomplete markers", () => {
 
     unmount();
   });
+});
+
+test("saved data-source removal requires contextual confirmation and retains failed deletion", async () => {
+  const { container, unmount } = await renderSection();
+  try {
+    const remove = screen.getByRole("button", { name: "data-source.delete-read-only-data-source" });
+    expect(remove).toHaveClass("h-auto", "pb-2");
+    expect(remove).toHaveTextContent("✕");
+    await act(async () => remove.click());
+    expect(mocks.deleteDataSource).not.toHaveBeenCalled();
+    await act(async () => screen.getByRole("button", { name: "common.cancel" }).click());
+    expect(mocks.deleteDataSource).not.toHaveBeenCalled();
+    expect(remove).toHaveFocus();
+    await act(async () => remove.click());
+    mocks.deleteDataSource.mockRejectedValueOnce(new Error("failed"));
+    await act(async () => screen.getByRole("button", { name: "common.delete" }).click());
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("common.failed");
+    expect(mocks.context?.setDataSourceEditState).not.toHaveBeenCalled();
+    mocks.deleteDataSource.mockResolvedValueOnce(undefined);
+    await act(async () => screen.getByRole("button", { name: "common.delete" }).click());
+    expect(mocks.deleteDataSource).toHaveBeenCalledTimes(2);
+    expect(mocks.context?.setDataSourceEditState).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain("common.read-only");
+  } finally { unmount(); }
+});
+
+test("removing an unsaved data-source draft does not prompt or call the server", async () => {
+  mocks.context = { ...mocks.context, readonlyDataSourceList: [{ ...readonlyDataSource, pendingCreate: true }] };
+  const { unmount } = await renderSection();
+  try {
+    await act(async () => screen.getByRole("button", { name: "data-source.delete-read-only-data-source" }).click());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.deleteDataSource).not.toHaveBeenCalled();
+    expect(mocks.context?.setDataSourceEditState).toHaveBeenCalledOnce();
+  } finally { unmount(); }
 });
 
 

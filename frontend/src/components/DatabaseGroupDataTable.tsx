@@ -1,5 +1,5 @@
 import { EllipsisVertical, ExternalLink } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_DATABASE_GROUP_DETAIL } from "@/app/router/handles";
@@ -33,7 +33,10 @@ type Props = {
   readonly selectedDatabaseGroupNames?: string[];
   readonly onSelectedDatabaseGroupNamesChange?: (names: string[]) => void;
   readonly onRowClick?: (e: React.MouseEvent, group: DatabaseGroup) => void;
-  readonly onDelete?: (group: DatabaseGroup) => void;
+  readonly onDelete?: (
+    group: DatabaseGroup,
+    anchor: HTMLElement | null
+  ) => void;
   /** Client-side pagination size. `0` or undefined disables pagination. */
   readonly pageSize?: number;
 };
@@ -258,13 +261,15 @@ function ActionDropdown({
   onDelete,
 }: {
   group: DatabaseGroup;
-  onDelete?: (group: DatabaseGroup) => void;
+  onDelete?: (group: DatabaseGroup, anchor: HTMLElement | null) => void;
 }) {
   const { t } = useTranslation();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     <div className="flex justify-end">
       <DropdownMenu>
         <DropdownMenuTrigger
+          ref={triggerRef}
           className="p-1 rounded-xs hover:bg-control-bg outline-hidden"
           onClick={(e) => e.stopPropagation()}
           aria-label={t("common.actions")}
@@ -276,7 +281,7 @@ function ActionDropdown({
             className="text-error"
             onClick={(e) => {
               e.stopPropagation();
-              onDelete?.(group);
+              onDelete?.(group, triggerRef.current);
             }}
           >
             {t("common.delete")}

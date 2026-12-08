@@ -60,6 +60,39 @@ vi.mock("@/components/ui/dialog", () => ({
   DialogTitle: ({ children }: { children: ReactNode }) => <h1>{children}</h1>,
 }));
 
+vi.mock("@/components/ui/confirmation-popover", () => ({
+  ConfirmationPopover: ({
+    open,
+    confirmLabel,
+    onConfirm,
+    onOpenChange,
+  }: {
+    open: boolean;
+    confirmLabel: string;
+    onConfirm: () => Promise<unknown>;
+    onOpenChange: (open: boolean) => void;
+  }) =>
+    open ? (
+      <>
+        <button
+          data-testid="cancel-remove"
+          onClick={() => onOpenChange(false)}
+        >
+          Cancel
+        </button>
+        <button
+          data-testid="confirm-remove"
+          onClick={async () => {
+            await onConfirm();
+            onOpenChange(false);
+          }}
+        >
+          {confirmLabel}
+        </button>
+      </>
+    ) : null,
+}));
+
 vi.mock("@/components/ui/sheet", () => ({
   Sheet: ({
     open,
@@ -685,6 +718,18 @@ describe("TableDetailSheet", () => {
 
     click(classificationRemoveButton as HTMLElement);
     await flush();
+    expect(mocks.updateColumnCatalog).toHaveBeenCalledTimes(2);
+    click(container.querySelector('[data-testid="cancel-remove"]') as HTMLElement);
+    await flush();
+    expect(mocks.updateColumnCatalog).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[data-testid="confirm-remove"]')).toBeNull();
+
+    click(classificationRemoveButton as HTMLElement);
+    await flush();
+    expect(mocks.updateColumnCatalog).toHaveBeenCalledTimes(2);
+    click(container.querySelector('[data-testid="confirm-remove"]') as HTMLElement);
+    await flush();
+    expect(mocks.updateColumnCatalog).toHaveBeenCalledTimes(3);
 
     expect(mocks.updateColumnCatalog).toHaveBeenNthCalledWith(
       1,

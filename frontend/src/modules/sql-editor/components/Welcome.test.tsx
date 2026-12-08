@@ -266,7 +266,7 @@ describe("Welcome", () => {
     const { container, render, unmount } = renderIntoContainer(<Welcome workspaceLanding onChangeConnection={() => {}} />);
     render();
     await act(async () => within(container).getByRole("button", { name: "Choose project" }).click());
-    const dialog = within(document.body).getByRole("alertdialog");
+    const dialog = within(document.body).getByRole("dialog");
     expect(dialog).toBeVisible();
     await act(async () => within(dialog).getByRole("button", { name: "common.cancel" }).click());
     expect(mocks.navigatePush).not.toHaveBeenCalled();
@@ -651,7 +651,7 @@ describe("Welcome", () => {
     render();
     act(() => within(container).getByTestId("choose-project").click());
     expect(mocks.onChangeProject).not.toHaveBeenCalled();
-    const dialog = within(document.body).getByRole("alertdialog");
+    const dialog = within(document.body).getByRole("dialog");
     await act(async () => within(dialog).getByRole("button", { name: "common.cancel" }).click());
     expect(mocks.onChangeProject).not.toHaveBeenCalled();
     expect(mocks.tabsById.get("unsaved")?.statement).toBe("SELECT 42;");

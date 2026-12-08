@@ -141,7 +141,7 @@ describe("SharePointSheet", () => {
   test("removes the application after confirmation", async () => {
     const { onClose } = renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "common.remove" }));
-    const confirm = await screen.findByRole("alertdialog");
+    const confirm = await screen.findByRole("dialog", { name: "settings.sharepoint.remove.title" });
     fireEvent.click(
       within(confirm).getByRole("button", { name: "common.remove" })
     );

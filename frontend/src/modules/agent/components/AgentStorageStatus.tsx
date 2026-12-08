@@ -5,10 +5,11 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { AgentErrorDetails } from "./AgentErrorDetails";
 import {
-  AgentPopover,
-  AgentPopoverContent,
-  AgentPopoverTitle,
-} from "./ui/AgentPopover";
+  AgentDialog,
+  AgentDialogContent,
+  AgentDialogDescription,
+  AgentDialogTitle,
+} from "./ui/AgentDialog";
 
 interface AgentStorageStatusProps {
   pressure?: {
@@ -119,21 +120,21 @@ export function AgentStorageStatus({
           }
         />
       </Alert>
-      <AgentPopover
+      <AgentDialog
         open={confirmationOpen}
         onOpenChange={(open) => {
           if (!pendingRef.current) setConfirmationOpen(open);
         }}
       >
-        <AgentPopoverContent
-          anchor={recoveryRef}
+        <AgentDialogContent
           finalFocus={recoveryRef}
-          className="w-64 p-3"
+          className="w-[calc(100vw-2rem)] max-w-lg p-6 2xl:max-w-lg"
           data-agent-storage-confirmation
         >
-          <AgentPopoverTitle className="mb-3 font-normal">
-            {t("agent.storage.free-title")}
-          </AgentPopoverTitle>
+          <AgentDialogTitle>{t("agent.storage.free-title")}</AgentDialogTitle>
+          <AgentDialogDescription className="mt-2 mb-4">
+            {t("agent.storage.free-description")}
+          </AgentDialogDescription>
           {freeFailed && (
             <p role="status" className="mb-3 text-xs text-error">
               {t("agent.storage.free-failed")}
@@ -160,8 +161,8 @@ export function AgentStorageStatus({
               {t("agent.storage.free-and-retry")}
             </Button>
           </div>
-        </AgentPopoverContent>
-      </AgentPopover>
+        </AgentDialogContent>
+      </AgentDialog>
     </>
   );
 }
