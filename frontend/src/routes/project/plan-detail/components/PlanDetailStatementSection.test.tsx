@@ -867,7 +867,7 @@ test("requires an explicit append or replace choice when the Plan already has SQ
     onApplied
   );
   expect(request.handled).toBe(true);
-  const dialog = getByRole("alertdialog");
+  const dialog = getByRole("dialog");
   expect(dialog.closest("[data-bb-layer-family]")).toHaveAttribute(
     "data-bb-layer-family",
     "agent"
@@ -881,7 +881,7 @@ test("requires an explicit append or replace choice when the Plan already has SQ
   expect(getSheetStatement(sheet)).toBe(
     "SELECT 1;\n\nCREATE TABLE notes (id INT);"
   );
-  expect(queryByRole("alertdialog")).toBeNull();
+  expect(queryByRole("dialog")).toBeNull();
   expect(onApplied).toHaveBeenCalledOnce();
 
   const onReplaced = vi.fn();
@@ -911,7 +911,7 @@ test("does not report an applied draft when confirmation is canceled", () => {
   dispatchPlanDraft(database, "CREATE TABLE notes (id INT);", onApplied);
 
   fireEvent.click(getByRole("button", { name: "common.cancel" }));
-  expect(queryByRole("alertdialog")).toBeNull();
+  expect(queryByRole("dialog")).toBeNull();
   expect(getSheetStatement(sheet)).toBe("SELECT 1;");
   expect(onApplied).not.toHaveBeenCalled();
   expect(mocks.minimizeAgent).not.toHaveBeenCalled();
@@ -945,7 +945,7 @@ test.each(["", "SELECT 1;"])(
       fireEvent.click(
         getByRole("button", { name: "agent.plan-draft.replace-sql" })
       );
-      expect(queryByRole("alertdialog")).not.toBeNull();
+      expect(queryByRole("dialog")).not.toBeNull();
     }
 
     expect(getSheetStatement(sheet)).toBe(initialSQL);

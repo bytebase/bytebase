@@ -191,6 +191,7 @@
     "delete-all-chats-confirmation": "删除所有已归档对话（{{count}} 个）？此操作无法撤销。",
     "delete-chat": "删除对话",
     "delete-chat-confirmation": "确定要删除此对话吗？此操作无法撤销。",
+    "delete-chat-title": "删除“{{title}}”？",
     "diagnostic-help": {
       "ask-agent": "询问 Agent",
       "scope-mismatch": "此诊断对话已绑定原始资源。请为其他资源发起新的帮助请求。"
@@ -521,6 +522,7 @@
     "stop": "停止",
     "storage": {
       "free-and-retry": "释放空间并重试",
+      "free-description": "这可能移除此浏览器中其他已保存的对话及其草稿、消息和恢复详情，包括其他账号和工作空间的内容。当前对话会保留，但查询结果预览可能被清除。正在使用的对话和受保护的不可读 API 恢复证据会保留。",
       "free-failed": "无法释放足够的空间。请关闭其他 Agent 标签页或结束正在进行的运行，然后重试。",
       "free-title": "删除其他已保存的 Agent 聊天？",
       "full": "Agent 历史记录存储空间已满。",
@@ -740,12 +742,6 @@
     "license-expires": "您的{{plan}}证书将在 {{days}} 天后（{{expireAt}}）过期",
     "trial-expires": "您的{{plan}}试用将在 {{days}} 天后（{{expireAt}}）过期"
   },
-  "bbkit": {
-    "confirm-button": {
-      "cannot-undo": "此操作无法撤销。",
-      "sure-to-delete": "确定要删除吗？"
-    }
-  },
   "cel": {
     "agent-help": {
       "applied-raw": "已作为 Raw CEL 应用",
@@ -836,7 +832,6 @@
     "configure": "配置",
     "configure-now": "现在配置",
     "confirm": "确认",
-    "confirm-archive": "确定归档资源？",
     "confirm-delete": "确定删除资源？",
     "confirm-to-revert": "确定撤销编辑？",
     "continue-anyway": "仍要继续",
@@ -942,6 +937,7 @@
     "members": "成员",
     "members_one": "成员",
     "members_other": "成员",
+    "merge": "合并",
     "minutes": "分钟",
     "missing-permission": "缺少必需的权限",
     "missing-required-permission": "缺少必需的权限 {{permissions}}",
@@ -1147,6 +1143,7 @@
         "presets-title": "预设模板"
       }
     },
+    "delete-rule-title": "删除审批规则“{{name}}”？",
     "issue-review": {
       "and-n-other-users": "{{names}} 和另外 {{count}} 位用户",
       "approved-by": "已批准",
@@ -1329,6 +1326,8 @@
       "available-files-description": "选择要作为新版本导入的文件",
       "content-preview": "内容预览",
       "delete-confirm-dialog": "这将删除这些已应用的修改，但不会影响数据库 Schema。此操作无法撤消。",
+      "delete-description": "从 Bytebase 删除 {{count}} 条修订记录。这不会更改数据库。",
+      "delete-status-unverified": "无法验证删除结果。再次删除前，请先验证变更历史的状态。",
       "drag-drop-or-click": "将文件拖放到此处，或单击选择",
       "filename": "文件名",
       "files-already-imported": "已导入",
@@ -1354,7 +1353,8 @@
       "upload-files": "上传文件",
       "upload-files-description": "从本地上传 SQL 文件以创建数据库版本记录",
       "uploaded-files": "已上传的文件",
-      "version-already-exists": "此版本已存在于数据库中"
+      "version-already-exists": "此版本已存在于数据库中",
+      "versioned-delete-description": "删除 {{count}} 条迁移记录？删除版本化修订可能导致已执行的 SQL 再次执行。"
     },
     "row-count-est": "估算行数",
     "row-count-estimate": "估计行数",
@@ -1394,9 +1394,10 @@
     "sync-status": "同步状态",
     "sync-status-failed": "同步失败",
     "transfer-project": "转移项目",
+    "transfer-source-changed": "数据库归属已更改。请关闭此确认界面并重新选择数据库。",
     "unassign": "取消分配",
-    "unassign-alert-description": "选定的数据库将从项目中移除",
     "unassign-alert-title": "取消分配数据库",
+    "unassign-review-description": "将 {{count}} 个数据库移动到 {{project}}。原项目的策略将不再约束这些数据库，目标项目的策略将生效。这不会删除数据库。",
     "unique": "唯一",
     "visible": "可见"
   },
@@ -1404,6 +1405,7 @@
     "condition": {
       "self": "条件"
     },
+    "delete-description": "这会删除数据库选择器，而不会删除匹配的数据库。",
     "delete-group": "删除数据库分组 {{name}}",
     "load-database-failed": "加载数据库失败",
     "matched-databases": "匹配的数据库",
@@ -1681,7 +1683,9 @@
   "identity-provider": {
     "attributes-description": "以下是匹配到的目录条目返回的属性。请在用户信息字段映射中使用这些属性名。",
     "claims-description": "身份提供商返回了以下 claims。此信息可帮助您配置用户信息映射。",
-    "delete-warning": "您确定要删除此身份提供者吗？通过此 SSO 注册的用户将无法再使用该身份提供者登录。如果您在工作区设置中禁用了密码登录，这些用户可能会被完全锁定。",
+    "delete-description": "用户将无法再通过此提供商登录。其他已配置的登录方式不受影响。",
+    "delete-last-signin-path": "删除此提供商前，请先启用其他登录方式。",
+    "delete-title": "删除身份提供商“{{name}}”？",
     "identity-provider-create-failed": "无法创建身份提供商",
     "identity-provider-created": "身份提供商创建成功",
     "identity-provider-delete-failed": "无法删除身份提供商",
@@ -2032,9 +2036,6 @@
           "interval-title_one": "为 {{count}} 行设置同步间隔",
           "interval-title_other": "为 {{count}} 行设置同步间隔",
           "remove": "从导入中移除",
-          "remove-body": "仍可在“选择分支”步骤中重新选择。",
-          "remove-title_one": "从导入中移除 {{count}} 行？",
-          "remove-title_other": "从导入中移除 {{count}} 行？",
           "set-environment": "设置环境",
           "set-interval": "设置同步间隔",
           "use-shared": "使用共享设置",
@@ -2492,7 +2493,6 @@
     "project-bound-description": "此实例已绑定到该项目。其所有数据库都会自动转移到该项目，且无法转移或取消分配。",
     "project-bound-title": "项目绑定实例",
     "project-id": "项目 ID",
-    "restore-instance-instance-name-to-normal-state": "恢复实例'{{0}}'到正常状态?",
     "role-arn": "角色 ARN",
     "role-arn-description": "用于跨账户访问的 IAM 角色。同账户访问请留空。",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2983,8 +2983,6 @@
       "rerun-all": "全部重新运行",
       "retry": "重试",
       "reviewing": "审核中…",
-      "run-again-description": "每次运行都会为所审核的每个数据库调用模型，结果可能不同。再次报告的发现会保留原有讨论，不再报告的发现会被标记为已解决。",
-      "run-again-title": "再次运行审核？",
       "running": "运行中",
       "sampled": "审核抽样了 {{count}}/{{total}} 个数据库",
       "save-first": "请先保存或放弃修改，再运行审核。",
@@ -3310,6 +3308,8 @@
         "new-change": "新变更",
         "tooltip-title": "变更 {{index}}"
       },
+      "delete-description": "这会移除已保存的提案条目，不会执行 SQL 或删除其已保存的 SQL 工作表。",
+      "delete-title": "删除变更 {{name}}？",
       "type": {
         "database-change": "数据库变更"
       }
@@ -3318,7 +3318,8 @@
       "close-confirm": "确认关闭这个计划？",
       "close-review-confirm": "确认关闭这个审批？",
       "reopen-confirm": "确认重新打开这个计划？",
-      "reopen-review-confirm": "确认重新打开这个审批？"
+      "reopen-review-confirm": "确认重新打开这个审批？",
+      "updated-refresh-needed": "状态已更新。请刷新计划和讨论以查看结果。"
     },
     "status-scope": {
       "description": "按计划中任务的当前状态筛选",
@@ -3644,7 +3645,8 @@
         "view-doc": "{{destination}} 的官方文档"
       },
       "deletion": {
-        "confirm-title": "删除 webhook '{{title}}'?"
+        "confirm-title": "删除 webhook '{{title}}'?",
+        "description": "此端点将不再接收项目通知。"
       },
       "destination": "外部应用",
       "direct-messages": "私信通知",
@@ -3818,6 +3820,7 @@
     },
     "stage": {
       "confirm-create": "确认创建此阶段的任务？",
+      "created-refresh-needed": "阶段已创建。请刷新以加载任务。",
       "self_one": "阶段",
       "self_other": "阶段"
     },
@@ -3940,6 +3943,9 @@
       "provider": "提供方"
     },
     "general": {
+      "im": {
+        "delete-title": "删除 {{name}} 集成？"
+      },
       "workspace": {
         "access-token-duration": {
           "description": "访问令牌在需要刷新前保持有效的时间。较短的有效期可提高安全性。",
@@ -4035,8 +4041,7 @@
           "exit-description": "离开此工作空间并移除您的访问权限。需要重新被邀请才能重新加入。",
           "exit-failed": "退出工作空间失败。",
           "exit-workspace": "退出工作空间",
-          "exited": "您已退出工作空间。",
-          "exiting": "退出中..."
+          "exited": "您已退出工作空间。"
         },
         "data-copy": "启用复制数据",
         "default-landing-page": {
@@ -4385,6 +4390,7 @@
       },
       "grant-access": "授予访问权限",
       "groups": {
+        "delete-title": "删除群组“{{name}}”？",
         "external-readonly": "外部群组为只读。",
         "form": {
           "description": "描述",
@@ -4408,6 +4414,8 @@
       "revoke-access": "撤销访问权限",
       "revoke-access-alert": "您确定要撤销访问权限吗？",
       "revoke-allusers-alert": "撤销“全部用户”将撤销您工作区中所有其他用户的相关角色。您确定要继续吗？",
+      "revoke-member-title": "撤销 {{name}} 的访问权限？",
+      "revoke-selected-title": "撤销所选成员的访问权限（{{count}}）？",
       "revoked": "已撤销",
       "search-member": "搜索成员",
       "select-account-hint": "您可以搜索用户和组，或输入完整的电子邮件地址来选择服务账号或工作负载身份。",
@@ -4491,7 +4499,9 @@
         }
       },
       "apply-masking": "标记为敏感",
+      "catalog-cleanup-pending": "{{target}} 的目录元数据已移除，匹配的脱敏豁免仍待清理。",
       "classification": {
+        "clear-title": "清空数据分类？",
         "empty-classification": "\"classification\" 字段为空",
         "guide-classification": "\"classification\" 以 ID 为键映射各分类。叶子分类必须引用级别编号，父分类省略级别。",
         "guide-hierarchy": "ID 使用短横线分隔的层级结构（例如 \"1\" 为父分类，\"1-1\" 和 \"1-2\" 为其子分类）。",
@@ -4543,6 +4553,7 @@
       "mark-sensitive-data-description": "选择要标记语义类型的列，以便全局脱敏规则和治理策略进行匹配。",
       "never-expires": "无过期时间",
       "open-global-masking-rules": "打开全局脱敏规则",
+      "remove-sensitive-column-scope": "移除 {{target}} 的目录分类。这也会完整移除匹配的项目脱敏豁免，包括可能覆盖其他列或数据库的豁免。这不会删除数据库列。",
       "remove-sensitive-column-tips": "不再对此列数据脱敏？",
       "semantic-type-description": "语义类型对同一类数据进行归类标记，以便全局脱敏规则进行一致匹配。",
       "semantic-types": {
@@ -4570,7 +4581,10 @@
           "title": "标题"
         }
       },
-      "unmasked-semantic-type-warning": "该语义类型未内置脱敏算法，且当前没有匹配语义类型的全局脱敏规则。在配置相应的全局脱敏规则前，标记的列将保持未脱敏状态。"
+      "unmasked-semantic-type-warning": "该语义类型未内置脱敏算法，且当前没有匹配语义类型的全局脱敏规则。在配置相应的全局脱敏规则前，标记的列将保持未脱敏状态。",
+      "unset-catalog-field-description": "仅清除此目录字段，不会删除数据库对象或脱敏豁免。",
+      "unset-classification-title": "移除 {{target}} 的分类？",
+      "unset-semantic-type-title": "移除 {{target}} 的语义类型？"
     },
     "sharepoint": {
       "caption": "Microsoft Entra 应用",
@@ -4702,15 +4716,15 @@
       "show-shared": "显示共享"
     },
     "hint-tips": {
-      "confirm-multi-delete-content": "选中的已保存查询和文件夹将被永久删除。",
+      "confirm-multi-delete-scope": "删除 {{count}} 个已选且已加载的查询并移除 {{folderCount}} 个文件夹？未选中的查询会保留并移动到根文件夹。",
       "confirm-multi-delete-title": "删除选中的项目？",
-      "confirm-to-delete-sheet-title": "确定要删除此查询吗？",
-      "confirm-to-duplicate-sheet": "确定要复制此查询吗？",
-      "delete-all-sheets": "全部删除",
+      "delete-loaded-sheets": "删除已加载的查询（{{count}}）",
+      "delete-saved-query-title": "删除“{{name}}”？",
+      "delete-status-unverified": "无法验证删除结果。再次删除或移动此文件夹前，请先验证已保存查询的状态。",
       "duplicate-folder-name-content": "是否要将所有子文件夹和已保存查询合并到现有文件夹“{{folder}}”中？",
       "duplicate-folder-name-title": "重复的文件夹名称",
       "move-to-root-folder": "移动到根文件夹",
-      "non-empty-folder-content": "您是想将所有已保存查询移动到根文件夹，还是直接删除它们？",
+      "non-empty-folder-loaded-content": "可以删除 {{count}} 个已加载的查询，或将其移动到根文件夹以保留。此树中尚未加载的查询始终会保留并移动到根文件夹。",
       "non-empty-folder-title": "非空文件夹"
     },
     "mine": "我的",
@@ -5090,6 +5104,8 @@
       "people-with-access": "拥有访问权限",
       "policy-changed": "共享设置已在别处更改，已重新加载最新配置。",
       "private-hint": "仅你和工作区管理员可以打开该已保存的查询。",
+      "remove-description": "这会移除此成员通过该已保存查询的共享策略获得的访问权限。",
+      "remove-title": "移除 {{member}} 的访问权限？",
       "share-title": "“{{title}}”",
       "viewer": "查看者"
     },

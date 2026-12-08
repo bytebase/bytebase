@@ -25,6 +25,7 @@ import {
 } from "@/components/PermissionGuard";
 import { Button } from "@/components/ui/button";
 import { ColumnResizeHandle } from "@/components/ui/column-resize-handle";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { useColumnWidths } from "@/hooks/useColumnWidths";
 import {
   type ApprovalRuleDraft,
@@ -68,7 +69,7 @@ function SortableRow({
   hasFeature: boolean;
   gridStyle: React.CSSProperties;
   onEdit: (rule: LocalApprovalRule) => void;
-  onDelete: (rule: LocalApprovalRule) => void;
+  onDelete: (rule: LocalApprovalRule) => Promise<void>;
   onShowFeatureModal: () => void;
 }) {
   const { t } = useTranslation();
@@ -96,19 +97,6 @@ function SortableRow({
       return;
     }
     onEdit(rule);
-  };
-
-  const handleDeleteClick = () => {
-    if (!hasFeature) {
-      onShowFeatureModal();
-      return;
-    }
-    setConfirmingDelete(true);
-  };
-
-  const handleConfirmDelete = () => {
-    setConfirmingDelete(false);
-    onDelete(rule);
   };
 
   return (
@@ -139,46 +127,41 @@ function SortableRow({
         {formatApprovalFlow(rule.flow)}
       </div>
       <div className="flex items-center gap-x-1 px-3 py-2">
-        {confirmingDelete ? (
-          <div className="flex items-center gap-x-1">
-            <Button
-              variant="destructive"
-              size="xs"
-              onClick={handleConfirmDelete}
-            >
-              {t("common.delete")}
-            </Button>
-            <Button
-              appearance="outline"
-              size="xs"
-              onClick={() => setConfirmingDelete(false)}
-            >
-              {t("common.cancel")}
-            </Button>
-          </div>
-        ) : (
-          <>
-            <Button
-              type="button"
-              appearance="secondary"
-              size="xs"
-              className="hover:bg-control-bg-hover"
-              onClick={handleEditClick}
-            >
-              <Pencil className="h-3 w-3" />
-            </Button>
-            {allowAdmin && (
+        <Button
+          type="button"
+          appearance="secondary"
+          size="xs"
+          aria-label={t("common.edit")}
+          className="hover:bg-control-bg-hover"
+          onClick={handleEditClick}
+        >
+          <Pencil className="size-3" />
+        </Button>
+        {allowAdmin && (
+          <ConfirmationPopover
+            open={confirmingDelete}
+            onOpenChange={(open) => {
+              if (open && !hasFeature) {
+                onShowFeatureModal();
+                return;
+              }
+              setConfirmingDelete(open);
+            }}
+            title={t("custom-approval.delete-rule-title", { name: rule.title })}
+            confirmLabel={t("common.delete")}
+            onConfirm={() => onDelete(rule)}
+            trigger={
               <Button
                 type="button"
                 appearance="secondary"
                 size="xs"
+                aria-label={t("common.delete")}
                 className="hover:bg-control-bg-hover"
-                onClick={handleDeleteClick}
               >
-                <Trash2 className="h-3 w-3" />
+                <Trash2 className="size-3" />
               </Button>
-            )}
-          </>
+            }
+          />
         )}
       </div>
     </div>
@@ -283,7 +266,8 @@ export function RulesSection({
 
   const gridStyle = useMemo<React.CSSProperties>(
     () => ({
-      gridTemplateColumns: `40px ${titleWidth}px minmax(0, 1fr) ${flowWidth}px 140px`,
+      gridTemplateColumns: `40px ${titleWidth}px minmax(160px, 1fr) ${flowWidth}px 140px`,
+      minWidth: 40 + titleWidth + 160 + flowWidth + 140,
     }),
     [titleWidth, flowWidth]
   );
@@ -314,16 +298,12 @@ export function RulesSection({
   };
 
   const handleDeleteRule = async (rule: LocalApprovalRule) => {
-    try {
-      await store.deleteRule(rule.uid);
-      pushNotification({
-        module: "bytebase",
-        style: "SUCCESS",
-        title: t("common.deleted"),
-      });
-    } catch {
-      // Error handled by store
-    }
+    await store.deleteRule(rule.uid);
+    pushNotification({
+      module: "bytebase",
+      style: "SUCCESS",
+      title: t("common.deleted"),
+    });
   };
 
   const handleDragStart = (event: DragStartEvent) => {
@@ -420,7 +400,7 @@ export function RulesSection({
         </PermissionGuard>
       </div>
 
-      <div className="rounded-sm border border-block-border text-sm">
+      <div className="overflow-x-auto rounded-sm border border-block-border text-sm">
         {/* Table Header */}
         <div
           style={gridStyle}

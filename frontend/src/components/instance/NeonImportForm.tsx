@@ -13,13 +13,6 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { instanceServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -1128,13 +1121,13 @@ export function NeonImportForm({
         </DialogContent>
       </Dialog>
 
-      <AlertDialog
+      <Dialog
         open={confirm?.kind === "stop"}
         onOpenChange={(open) => !open && setConfirm(undefined)}
       >
-        <AlertDialogContent>
-          <AlertDialogTitle>{t("instance.neon.stop.title")}</AlertDialogTitle>
-          <AlertDialogDescription render={<div />}>
+        <DialogContent className="max-w-lg">
+          <DialogTitle>{t("instance.neon.stop.title")}</DialogTitle>
+          <DialogDescription render={<div />}>
             <ul className="flex list-disc flex-col gap-2 pl-5">
               {(summary?.created ?? 0) > 0 && (
                 <li>
@@ -1158,34 +1151,34 @@ export function NeonImportForm({
                 </li>
               )}
             </ul>
-          </AlertDialogDescription>
-          <AlertDialogFooter>
+          </DialogDescription>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button appearance="outline" onClick={() => setConfirm(undefined)}>
               {t("instance.neon.stop.keep")}
             </Button>
             <Button variant="destructive" onClick={stopImport}>
               {t("instance.neon.import.stop")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-      <AlertDialog
+      <Dialog
         open={confirm?.kind === "close" || confirm?.kind === "leave"}
         onOpenChange={(open) => !open && setConfirm(undefined)}
       >
-        <AlertDialogContent>
-          <AlertDialogTitle>
+        <DialogContent className="max-w-lg">
+          <DialogTitle>
             {confirm?.kind === "close"
               ? t("instance.neon.close.title")
               : t("instance.neon.leave.title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
+          </DialogTitle>
+          <DialogDescription>
             {confirm?.kind === "close"
               ? t("instance.neon.close.body", { count: unresolved })
               : t("instance.neon.leave.body")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
+          </DialogDescription>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button appearance="outline" onClick={() => setConfirm(undefined)}>
               {t("instance.neon.close.stay")}
             </Button>
@@ -1194,29 +1187,29 @@ export function NeonImportForm({
                 ? t("instance.neon.import.close")
                 : t("instance.neon.leave.confirm")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-      <AlertDialog
+      <Dialog
         open={confirm?.kind === "retry-unknown"}
         onOpenChange={(open) => !open && setConfirm(undefined)}
       >
-        <AlertDialogContent>
-          <AlertDialogTitle>
+        <DialogContent className="max-w-lg">
+          <DialogTitle>
             {t("instance.neon.retry-unknown.title", {
               name: retryEntry?.draft.title,
             })}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
+          </DialogTitle>
+          <DialogDescription>
             {t("instance.neon.retry-unknown.body", {
               id: retryEntry?.draft.instanceId,
               time: retryEntry?.checkedAt
                 ? formatClock(retryEntry.checkedAt)
                 : "",
             })}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
+          </DialogDescription>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button appearance="outline" onClick={() => setConfirm(undefined)}>
               {t("common.cancel")}
             </Button>
@@ -1227,9 +1220,9 @@ export function NeonImportForm({
             >
               {t("instance.neon.import.unknown.retry")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

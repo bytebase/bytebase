@@ -3,6 +3,7 @@ import type {
   InputHTMLAttributes,
   ReactNode,
 } from "react";
+import { fireEvent } from "@testing-library/react";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +16,8 @@ const {
   mockUseProductIntro,
   mockPushNotification,
   mockUpdateProjectIamPolicy,
+  mockPatchWorkspaceIamPolicy,
+  owner,
   maximumRoleExpirationSeconds,
   maximumRequestExpirationSeconds,
   accountSelectProps,
@@ -25,6 +28,17 @@ const {
   mockUseProductIntro: vi.fn(),
   mockPushNotification: vi.fn(),
   mockUpdateProjectIamPolicy: vi.fn(),
+  mockPatchWorkspaceIamPolicy: vi.fn(),
+  owner: {
+    userName: "users/me@example.com",
+    email: "me@example.com",
+    workspaceName: "workspaces/default",
+    projectPermission: true,
+    workspacePermission: true,
+    projectState: 1,
+    defaultProject: false,
+    projectPolicyLoaded: true,
+  },
   maximumRoleExpirationSeconds: { value: undefined as number | undefined },
   maximumRequestExpirationSeconds: { value: undefined as number | undefined },
   accountSelectProps: { value: undefined as { accountParents: string[] } | undefined },
@@ -167,7 +181,21 @@ vi.mock("@/lib/productIntro", () => ({
 }));
 
 vi.mock("@/components/ui/checkbox", () => ({
-  Checkbox: () => createElement("input", { type: "checkbox" }),
+  Checkbox: ({
+    checked,
+    disabled,
+    onCheckedChange,
+  }: {
+    checked?: boolean;
+    disabled?: boolean;
+    onCheckedChange?: () => void;
+  }) =>
+    createElement("input", {
+      type: "checkbox",
+      checked,
+      disabled,
+      onChange: onCheckedChange,
+    }),
 }));
 
 vi.mock("@/components/ui/input", () => ({
@@ -254,7 +282,7 @@ vi.mock("@/modules/cel", () => ({
 
 vi.mock("@/types", () => ({
   ALL_USERS_USER_EMAIL: "allUsers",
-  isDefaultProject: () => false,
+  isDefaultProject: () => owner.defaultProject,
   PresetRoleType: { PROJECT_OWNER: "roles/projectOwner" },
   userBindingPrefix: "user:",
 }));
@@ -289,8 +317,8 @@ vi.mock("@/utils", () => ({
   displayRoleTitle: (role: string) => role,
   formatAbsoluteDateTime: () => "",
   getDatabaseNameOptionConfig: () => ({ options: [] }),
-  hasProjectPermissionV2: () => true,
-  hasWorkspacePermissionV2: () => true,
+  hasProjectPermissionV2: () => owner.projectPermission,
+  hasWorkspacePermissionV2: () => owner.workspacePermission,
   isBindingPolicyExpired: () => false,
   sortRoles: (roles: string[]) => roles,
 }));
@@ -332,8 +360,8 @@ vi.mock("@/stores", () => ({
 
 vi.mock("@/hooks/useAppState", () => ({
   useCurrentUser: () => ({
-    email: "me@example.com",
-    name: "users/me@example.com",
+    email: owner.email,
+    name: owner.userName,
   }),
   useEnvironmentList: () => [],
   usePlanFeature: () => true,
@@ -344,13 +372,16 @@ vi.mock("@/stores/app", () => {
     batchGetOrFetchUsers: vi.fn(async () => []),
     roleList: roleList.value,
     workspacePolicy: { bindings: [] },
-    patchWorkspaceIamPolicy: vi.fn(),
+    patchWorkspaceIamPolicy: mockPatchWorkspaceIamPolicy,
+    currentUser: { name: owner.userName, email: owner.email },
     findWorkspaceRolesByMember: () => [],
     fetchWorkspaceIamPolicy: vi.fn(async () => undefined),
     // MembersPage now subscribes to projectPoliciesByName directly so it
     // re-renders when loadProjectIamPolicy() resolves. The getter form is
     // still used inside async handlers.
-    projectPoliciesByName: { "projects/sample-project": projectIamPolicy },
+    projectPoliciesByName: owner.projectPolicyLoaded
+      ? { "projects/sample-project": projectIamPolicy }
+      : {},
     getProjectIamPolicy: () => projectIamPolicy,
     updateProjectIamPolicy: mockUpdateProjectIamPolicy,
     loadProjectIamPolicy: vi.fn(async () => undefined),
@@ -359,10 +390,10 @@ vi.mock("@/stores/app", () => {
       allowRequestRole: true,
       name,
       permissions: ["bb.projects.setIamPolicy"],
-      state: 1,
+      state: owner.projectState,
     }),
     isSaaSMode: () => false,
-    workspaceResourceName: () => "workspaces/default",
+    workspaceResourceName: () => owner.workspaceName,
     userCountInIam: () => 1,
     userCountLimit: () => 10,
     hasFeature: () => true,
@@ -413,6 +444,18 @@ let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockUpdateProjectIamPolicy.mockReset().mockResolvedValue(undefined);
+  mockPatchWorkspaceIamPolicy.mockReset().mockResolvedValue(undefined);
+  Object.assign(owner, {
+    userName: "users/me@example.com",
+    email: "me@example.com",
+    workspaceName: "workspaces/default",
+    projectPermission: true,
+    workspacePermission: true,
+    projectState: 1,
+    defaultProject: false,
+    projectPolicyLoaded: true,
+  });
   maximumRoleExpirationSeconds.value = undefined;
   maximumRequestExpirationSeconds.value = undefined;
   accountSelectProps.value = undefined;
@@ -452,6 +495,189 @@ async function flush(): Promise<void> {
     await Promise.resolve();
   });
 }
+
+describe("MembersPage bulk revocation confirmation", () => {
+  const a = "user:member-a@example.com";
+  const b = "user:member-b@example.com";
+
+  function setMembers(members = [a, b]) {
+    const binding = { role: "roles/sqlEditorUser", members };
+    projectIamPolicy.bindings = [binding];
+    memberBindingList.value = members.map((member) => ({
+      type: "users",
+      title: member,
+      binding: member,
+      user: { email: member.slice(5), name: `users/${member.slice(5)}` },
+      workspaceLevelRoles: new Set(),
+      projectRoleBindings: [binding],
+    }));
+  }
+
+  function memberCheckbox(index: number) {
+    return container.querySelectorAll<HTMLInputElement>(
+      'tbody input[type="checkbox"]'
+    )[index];
+  }
+
+  async function openReview() {
+    act(() => fireEvent.click(memberCheckbox(0)));
+    const trigger = Array.from(
+      container.querySelectorAll<HTMLButtonElement>("button")
+    ).find((button) => button.textContent === "settings.members.revoke-access")!;
+    act(() => trigger.click());
+    await flush();
+    const popup = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(popup).not.toBeNull();
+    return popup;
+  }
+
+  function confirm(popup: HTMLElement) {
+    Array.from(popup.querySelectorAll<HTMLButtonElement>("button"))
+      .find((button) => button.textContent === "settings.members.revoke-access")!
+      .click();
+  }
+
+  it("retries reviewed members against the current policy without revoking the changed selection", async () => {
+    setMembers();
+    let rejectFirst!: (error: Error) => void;
+    mockUpdateProjectIamPolicy.mockImplementationOnce(
+      () => new Promise<void>((_, reject) => { rejectFirst = reject; })
+    );
+    await renderPage();
+    const popup = await openReview();
+    await act(async () => confirm(popup));
+    await act(async () => confirm(popup));
+    expect(popup).toHaveAttribute("aria-busy", "true");
+    expect(mockUpdateProjectIamPolicy).toHaveBeenCalledTimes(1);
+    expect(mockUpdateProjectIamPolicy.mock.calls[0][1].bindings[0].members).toEqual([b]);
+    act(() => {
+      for (const index of [0, 1]) {
+        fireEvent.pointerDown(memberCheckbox(index));
+        fireEvent.pointerUp(memberCheckbox(index));
+        fireEvent.click(memberCheckbox(index));
+      }
+    });
+    expect(memberCheckbox(0)).not.toBeChecked();
+    expect(memberCheckbox(1)).toBeChecked();
+    expect(popup).toHaveAttribute("aria-busy", "true");
+    const c = "user:member-c@example.com";
+    projectIamPolicy.bindings = [{ role: "roles/sqlEditorUser", members: [a, b, c] }];
+    await act(async () => rejectFirst(new Error("Unavailable")));
+    expect(popup).toHaveTextContent("common.failed");
+    await act(async () => confirm(popup));
+    expect(mockUpdateProjectIamPolicy.mock.calls[1][1].bindings[0].members).toEqual([b, c]);
+    expect(memberCheckbox(1)).toBeChecked();
+    expect(mockPatchWorkspaceIamPolicy).not.toHaveBeenCalled();
+  });
+
+  it("retries only the reviewed workspace members after the live selection changes", async () => {
+    setMembers();
+    let rejectFirst!: (error: Error) => void;
+    mockPatchWorkspaceIamPolicy.mockImplementationOnce(
+      () => new Promise<void>((_, reject) => { rejectFirst = reject; })
+    );
+    await renderWorkspacePage();
+    const popup = await openReview();
+    await act(async () => confirm(popup));
+    act(() => {
+      for (const index of [0, 1]) fireEvent.click(memberCheckbox(index));
+    });
+    await act(async () => rejectFirst(new Error("Unavailable")));
+    await act(async () => confirm(popup));
+    expect(mockPatchWorkspaceIamPolicy).toHaveBeenNthCalledWith(1, [{ member: a, roles: [] }]);
+    expect(mockPatchWorkspaceIamPolicy).toHaveBeenNthCalledWith(2, [{ member: a, roles: [] }]);
+    expect(mockUpdateProjectIamPolicy).not.toHaveBeenCalled();
+    expect(memberCheckbox(1)).toBeChecked();
+  });
+
+  it.each(["workspace", "another project"])(
+    "does not apply a project review after changing scope to %s",
+    async (scope) => {
+      setMembers();
+      await renderPage();
+      const popup = await openReview();
+      await act(async () => {
+        root.render(createElement(MembersPage, {
+          projectId: scope === "workspace" ? undefined : "another-project",
+        }));
+      });
+      await act(async () => confirm(popup));
+      expect(mockUpdateProjectIamPolicy).not.toHaveBeenCalled();
+      expect(mockPatchWorkspaceIamPolicy).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["user", "email", "workspace", "permission", "archived project", "default project", "unloaded policy"])(
+    "does not submit a reviewed project revocation after its %s changes",
+    async (change) => {
+      setMembers();
+      await renderPage();
+      const popup = await openReview();
+      if (change === "user") owner.userName = "users/another@example.com";
+      if (change === "email") owner.email = "another@example.com";
+      if (change === "workspace") owner.workspaceName = "workspaces/another";
+      if (change === "permission") owner.projectPermission = false;
+      if (change === "archived project") owner.projectState = 2;
+      if (change === "default project") owner.defaultProject = true;
+      if (change === "unloaded policy") owner.projectPolicyLoaded = false;
+      await act(async () => confirm(popup));
+      expect(mockUpdateProjectIamPolicy).not.toHaveBeenCalled();
+      expect(mockPatchWorkspaceIamPolicy).not.toHaveBeenCalled();
+    }
+  );
+
+  it("does not retry in a different owner after a pending request fails", async () => {
+    setMembers();
+    let rejectFirst!: (error: Error) => void;
+    mockUpdateProjectIamPolicy.mockImplementationOnce(
+      () => new Promise<void>((_, reject) => { rejectFirst = reject; })
+    );
+    await renderPage();
+    const popup = await openReview();
+    await act(async () => confirm(popup));
+    owner.workspaceName = "workspaces/another";
+    await act(async () => rejectFirst(new Error("Unavailable")));
+    await act(async () => confirm(popup));
+    expect(mockUpdateProjectIamPolicy).toHaveBeenCalledTimes(1);
+    expect(mockPatchWorkspaceIamPolicy).not.toHaveBeenCalled();
+  });
+
+  it("rechecks workspace revocation permission before submitting", async () => {
+    setMembers();
+    await renderWorkspacePage();
+    const popup = await openReview();
+    owner.workspacePermission = false;
+    await act(async () => confirm(popup));
+    expect(mockPatchWorkspaceIamPolicy).not.toHaveBeenCalled();
+  });
+
+  it("retains the All Users warning when the live selection changes", async () => {
+    setMembers(["allUsers", b]);
+    let finish!: () => void;
+    mockPatchWorkspaceIamPolicy.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { finish = resolve; })
+    );
+    await renderWorkspacePage();
+    const popup = await openReview();
+    expect(popup).toHaveTextContent("settings.members.revoke-allusers-alert");
+    await act(async () => confirm(popup));
+    act(() => fireEvent.click(memberCheckbox(0)));
+    expect(popup).toHaveAttribute("aria-busy", "true");
+    expect(popup).toHaveTextContent("settings.members.revoke-allusers-alert");
+    await act(async () => finish());
+  });
+
+  it("prevents revoking the current member from a reviewed selection", async () => {
+    setMembers([`user:${owner.email}`, b]);
+    await renderPage();
+    const popup = await openReview();
+    await act(async () => confirm(popup));
+    expect(mockUpdateProjectIamPolicy).not.toHaveBeenCalled();
+    expect(mockPushNotification).toHaveBeenCalledWith(expect.objectContaining({
+      title: "settings.members.cannot-revoke-self",
+    }));
+  });
+});
 
 describe("MembersPage project role grant drawer", () => {
   it("provides workspace and project parents to the account selector", async () => {
@@ -898,6 +1124,9 @@ describe("MembersPage member drawer", () => {
     const cardDeleteButtons = () =>
       container.querySelectorAll("button[title='common.delete']");
     expect(cardDeleteButtons()).toHaveLength(3);
+    for (const button of cardDeleteButtons()) {
+      expect(button.querySelector("svg")).toHaveClass("size-4");
+    }
 
     projectIamPolicy.bindings = [kept];
     await renderPage();

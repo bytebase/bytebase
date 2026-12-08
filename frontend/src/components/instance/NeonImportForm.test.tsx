@@ -587,7 +587,7 @@ test("never retries an unknown outcome on its own: check, confirm, then retry wi
     name: "instance.neon.import.unknown.retry",
   }));
   expect(mocks.batch).toHaveBeenCalledTimes(2);
-  const confirm = await screen.findByRole("alertdialog");
+  const confirm = await screen.findByRole("dialog");
   expect(
     within(confirm).getByText(/retry-unknown.body.*neon-storefront-preview-3/)
   ).toBeVisible();
@@ -761,7 +761,7 @@ test("stopping marks the active batch unknown and sends nothing more", async () 
   fireEvent.click(await screen.findByRole("button", {
     name: "instance.neon.import.stop",
   }));
-  const confirm = await screen.findByRole("alertdialog");
+  const confirm = await screen.findByRole("dialog");
   expect(within(confirm).getByText(/stop.awaiting.*"count":20/)).toBeVisible();
   expect(within(confirm).getByText(/stop.unsent.*"count":1/)).toBeVisible();
   fireEvent.click(
@@ -775,7 +775,7 @@ test("stopping marks the active batch unknown and sends nothing more", async () 
 
   // Closing with unresolved entries warns before discarding the key and list.
   fireEvent.click(button("instance.neon.import.close"));
-  const close = await screen.findByRole("alertdialog");
+  const close = await screen.findByRole("dialog");
   expect(within(close).getByText(/close.body.*"count":21/)).toBeVisible();
   expect(onDismiss).not.toHaveBeenCalled();
   fireEvent.click(
@@ -800,12 +800,12 @@ test("closes the stop confirmation when the last batch returns first", async () 
   fireEvent.click(await screen.findByRole("button", {
     name: "instance.neon.import.stop",
   }));
-  expect(await screen.findByRole("alertdialog")).toBeVisible();
+  expect(await screen.findByRole("dialog")).toBeVisible();
   finish();
   expect(
     await screen.findByText('instance.neon.import.title.done{"count":1}')
   ).toBeVisible();
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByText("instance.neon.import.title.stopped")).toBeNull();
 });
 

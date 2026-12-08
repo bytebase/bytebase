@@ -1,5 +1,5 @@
 import { EllipsisVertical, Plus } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import {
@@ -12,14 +12,8 @@ import {
   ProjectPageLayout,
   ProjectPageToolbar,
 } from "@/components/ProjectPageLayout";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -58,6 +52,7 @@ export function ProjectWebhooksPage({ projectId }: { projectId: string }) {
   const project = useProjectByName(projectName);
 
   const [deleteTarget, setDeleteTarget] = useState<Webhook | null>(null);
+  const [deleteAnchor, setDeleteAnchor] = useState<HTMLElement | null>(null);
 
   const allowEdit = useMemo(() => {
     if (!project) return false;
@@ -89,7 +84,7 @@ export function ProjectWebhooksPage({ projectId }: { projectId: string }) {
   );
 
   const handleDelete = useCallback(async () => {
-    if (!deleteTarget || !project) return;
+    if (!deleteTarget || !project) return false;
     try {
       const name = deleteTarget.title;
       const updatedProject = await deleteProjectWebhook(deleteTarget);
@@ -108,6 +103,7 @@ export function ProjectWebhooksPage({ projectId }: { projectId: string }) {
         style: "CRITICAL",
         title: (error as { message?: string })?.message ?? String(error),
       });
+      throw error;
     }
     setDeleteTarget(null);
   }, [deleteTarget, project, deleteProjectWebhook, t]);
@@ -128,37 +124,30 @@ export function ProjectWebhooksPage({ projectId }: { projectId: string }) {
           webhooks={webhooks}
           allowEdit={allowEdit}
           onRowClick={handleRowClick}
-          onDelete={setDeleteTarget}
+          onDelete={(webhook, anchor) => {
+            setDeleteAnchor(anchor);
+            setDeleteTarget(webhook);
+          }}
         />
       </ProjectPageContent>
 
-      <AlertDialog
+      <ConfirmationPopover
+        anchor={deleteAnchor}
         open={deleteTarget !== null}
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {deleteTarget
-              ? t("project.webhook.deletion.confirm-title", {
-                  title: deleteTarget.title,
-                })
-              : ""}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("common.cannot-undo-this-action")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button appearance="outline" onClick={() => setDeleteTarget(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button variant="destructive" onClick={handleDelete}>
-              {t("common.delete")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={
+          deleteTarget
+            ? t("project.webhook.deletion.confirm-title", {
+                title: deleteTarget.title,
+              })
+            : ""
+        }
+        description={t("project.webhook.deletion.description")}
+        confirmLabel={t("common.delete")}
+        onConfirm={handleDelete}
+      />
     </ProjectPageLayout>
   );
 }
@@ -172,7 +161,7 @@ function WebhookTable({
   webhooks: Webhook[];
   allowEdit: boolean;
   onRowClick: (e: React.MouseEvent, webhook: Webhook) => void;
-  onDelete: (webhook: Webhook) => void;
+  onDelete: (webhook: Webhook, anchor: HTMLElement | null) => void;
 }) {
   const { t } = useTranslation();
 
@@ -255,14 +244,16 @@ function ActionDropdown({
   onDelete,
 }: {
   webhook: Webhook;
-  onDelete: (webhook: Webhook) => void;
+  onDelete: (webhook: Webhook, anchor: HTMLElement | null) => void;
 }) {
   const { t } = useTranslation();
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="flex justify-end">
       <DropdownMenu>
         <DropdownMenuTrigger
+          ref={triggerRef}
           className="p-1 rounded-xs hover:bg-control-bg outline-hidden"
           onClick={(e) => e.stopPropagation()}
         >
@@ -273,7 +264,7 @@ function ActionDropdown({
             className="text-error"
             onClick={(e) => {
               e.stopPropagation();
-              onDelete(webhook);
+              onDelete(webhook, triggerRef.current);
             }}
           >
             {t("common.delete")}

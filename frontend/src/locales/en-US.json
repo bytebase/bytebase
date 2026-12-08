@@ -191,6 +191,7 @@
     "delete-all-chats-confirmation": "Delete all archived chats ({{count}})? This action cannot be undone.",
     "delete-chat": "Delete chat",
     "delete-chat-confirmation": "Are you sure you want to delete this chat? This action cannot be undone.",
+    "delete-chat-title": "Delete \"{{title}}\"?",
     "diagnostic-help": {
       "ask-agent": "Ask Agent",
       "scope-mismatch": "This diagnostic chat is bound to its original resource. Open a new help request for another resource."
@@ -521,6 +522,7 @@
     "stop": "Stop",
     "storage": {
       "free-and-retry": "Free space and retry",
+      "free-description": "This may remove other saved chats and their drafts, messages, and recovery details from this browser, including other accounts and workspaces. The current chat is kept, but query-result previews may be cleared. Chats currently in use and protected unreadable API recovery evidence are kept.",
       "free-failed": "Could not free enough space. Close other Agent tabs or end active runs, then try again.",
       "free-title": "Remove other saved Agent chats?",
       "full": "Agent history storage is full.",
@@ -740,12 +742,6 @@
     "license-expires": "Your license for {{plan}} will expire in {{days}} days on {{expireAt}}.",
     "trial-expires": "Your free trial for {{plan}} will expire in {{days}} days on {{expireAt}}."
   },
-  "bbkit": {
-    "confirm-button": {
-      "cannot-undo": "You cannot undo this action.",
-      "sure-to-delete": "Are you sure you want to delete this?"
-    }
-  },
   "cel": {
     "agent-help": {
       "applied-raw": "Applied as raw CEL",
@@ -836,7 +832,6 @@
     "configure": "Configure",
     "configure-now": "Configure now",
     "confirm": "Confirm",
-    "confirm-archive": "Archive Resource?",
     "confirm-delete": "Delete Resource?",
     "confirm-to-revert": "Discard your changes?",
     "continue-anyway": "Continue anyway",
@@ -942,6 +937,7 @@
     "members": "Members",
     "members_one": "Member",
     "members_other": "Members",
+    "merge": "Merge",
     "minutes": "Minutes",
     "missing-permission": "Missing required permissions",
     "missing-required-permission": "Missing required permissions {{permissions}}",
@@ -1147,6 +1143,7 @@
         "presets-title": "Presets"
       }
     },
+    "delete-rule-title": "Delete approval rule \"{{name}}\"?",
     "issue-review": {
       "and-n-other-users": "{{names}} and {{count}} other users",
       "approved-by": "Approved by",
@@ -1329,6 +1326,8 @@
       "available-files-description": "Select files to import as new revisions",
       "content-preview": "Content Preview",
       "delete-confirm-dialog": "This will delete these applied revisions and the database schema will not be changed. This action cannot be undone.",
+      "delete-description": "Delete {{count}} revision records from Bytebase. This does not change the database.",
+      "delete-status-unverified": "The delete outcome could not be verified. Verify revision status before trying Delete again.",
       "drag-drop-or-click": "Drag and drop files here, or click to select",
       "filename": "Filename",
       "files-already-imported": "Already Imported",
@@ -1354,7 +1353,8 @@
       "upload-files": "Upload Files",
       "upload-files-description": "Upload SQL files from your local computer to create database revisions",
       "uploaded-files": "Uploaded Files",
-      "version-already-exists": "This version already exists in the database"
+      "version-already-exists": "This version already exists in the database",
+      "versioned-delete-description": "Delete {{count}} migration ledger entries? Removing a versioned revision can make previously applied SQL eligible to run again."
     },
     "row-count-est": "Row count est.",
     "row-count-estimate": "Row count estimate",
@@ -1394,9 +1394,10 @@
     "sync-status": "Sync status",
     "sync-status-failed": "Sync failed",
     "transfer-project": "Transfer Project",
+    "transfer-source-changed": "Database ownership changed. Close this review and select the databases again.",
     "unassign": "Unassign",
-    "unassign-alert-description": "The selected databases will be removed from the project",
     "unassign-alert-title": "Unassign databases",
+    "unassign-review-description": "Move {{count}} databases to {{project}}. The source project's policies no longer govern these databases; the destination project's policies apply. This does not delete the databases.",
     "unique": "Unique",
     "visible": "Visible"
   },
@@ -1404,6 +1405,7 @@
     "condition": {
       "self": "Condition"
     },
+    "delete-description": "This deletes the database selector, not the databases it matches.",
     "delete-group": "Delete the database group {{name}}",
     "load-database-failed": "Failed to load databases",
     "matched-databases": "Matched databases",
@@ -1681,7 +1683,9 @@
   "identity-provider": {
     "attributes-description": "The following attributes were returned from the matched directory entry. Use these exact attribute names in the user information field mapping.",
     "claims-description": "The following claims were returned by the identity provider. This information can help you configure field mappings.",
-    "delete-warning": "Are you sure you want to delete this identity provider? Users who signed up via this SSO will not be able to sign in with it anymore. If password sign-in is disabled in your workspace settings, these users may be locked out completely.",
+    "delete-description": "Users will no longer be able to sign in through this provider. Other configured sign-in methods are unchanged.",
+    "delete-last-signin-path": "Enable another sign-in method before deleting this provider.",
+    "delete-title": "Delete identity provider \"{{name}}\"?",
     "identity-provider-create-failed": "Failed to create identity provider",
     "identity-provider-created": "Identity provider created successfully",
     "identity-provider-delete-failed": "Failed to delete identity provider",
@@ -2032,9 +2036,6 @@
           "interval-title_one": "Set sync interval for {{count}} row",
           "interval-title_other": "Set sync interval for {{count}} rows",
           "remove": "Remove from import",
-          "remove-body": "You can re-select them in the Select branches step.",
-          "remove-title_one": "Remove {{count}} row from the import?",
-          "remove-title_other": "Remove {{count}} rows from the import?",
           "set-environment": "Set environment",
           "set-interval": "Set sync interval",
           "use-shared": "Use shared settings",
@@ -2492,7 +2493,6 @@
     "project-bound-description": "This instance is bound to this project. All its databases are automatically transferred to the project and cannot be transferred or unassigned.",
     "project-bound-title": "Project-bound instance",
     "project-id": "Project ID",
-    "restore-instance-instance-name-to-normal-state": "Restore instance '{{0}}' to normal state?",
     "role-arn": "Role ARN",
     "role-arn-description": "IAM role to assume for cross-account access. Leave empty for same-account access.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2983,8 +2983,6 @@
       "rerun-all": "Re-run all",
       "retry": "Retry",
       "reviewing": "Reviewing…",
-      "run-again-description": "A run makes model calls for every database it reviews and may find different issues. A finding it reports again keeps its thread, and one it no longer reports is resolved.",
-      "run-again-title": "Run the review again?",
       "running": "Running",
       "sampled": "The review covered a sample of {{count}} of {{total}} databases",
       "save-first": "Save or discard your edits to run the review.",
@@ -3310,6 +3308,8 @@
         "new-change": "New change",
         "tooltip-title": "Change {{index}}"
       },
+      "delete-description": "This removes the saved proposal entry. It does not execute SQL or delete its saved SQL sheet.",
+      "delete-title": "Delete change {{name}}?",
       "type": {
         "database-change": "Database Change"
       }
@@ -3318,7 +3318,8 @@
       "close-confirm": "Close this plan?",
       "close-review-confirm": "Close this review?",
       "reopen-confirm": "Reopen this plan?",
-      "reopen-review-confirm": "Reopen this review?"
+      "reopen-review-confirm": "Reopen this review?",
+      "updated-refresh-needed": "The status was updated. Refresh the plan and discussion to view the result."
     },
     "status-scope": {
       "description": "Filter by the current status of the plan's tasks",
@@ -3644,7 +3645,8 @@
         "view-doc": "View {{destination}}'s doc"
       },
       "deletion": {
-        "confirm-title": "Delete webhook '{{title}}'?"
+        "confirm-title": "Delete webhook '{{title}}'?",
+        "description": "This endpoint will no longer receive project notifications."
       },
       "destination": "Destination",
       "direct-messages": "Direct messages",
@@ -3818,6 +3820,7 @@
     },
     "stage": {
       "confirm-create": "Create tasks for this stage?",
+      "created-refresh-needed": "The stage was created. Refresh to load its tasks.",
       "self_one": "Stage",
       "self_other": "Stages"
     },
@@ -3940,6 +3943,9 @@
       "provider": "Provider"
     },
     "general": {
+      "im": {
+        "delete-title": "Delete {{name}} integration?"
+      },
       "workspace": {
         "access-token-duration": {
           "description": "How long an access token stays valid before it must be refreshed. Shorter durations are more secure.",
@@ -4035,8 +4041,7 @@
           "exit-description": "Leave this workspace and remove your access. You will need to be re-invited to rejoin.",
           "exit-failed": "Failed to exit workspace.",
           "exit-workspace": "Exit workspace",
-          "exited": "You have exited the workspace.",
-          "exiting": "Exiting..."
+          "exited": "You have exited the workspace."
         },
         "data-copy": "Enable data copying",
         "default-landing-page": {
@@ -4385,6 +4390,7 @@
       },
       "grant-access": "Grant Access",
       "groups": {
+        "delete-title": "Delete group \"{{name}}\"?",
         "external-readonly": "External group is read-only.",
         "form": {
           "description": "Description",
@@ -4408,6 +4414,8 @@
       "revoke-access": "Revoke Access",
       "revoke-access-alert": "Are you sure you want to revoke access?",
       "revoke-allusers-alert": "Revoking \"All users\" will revoke the related roles from all other users in your workspace. Are you sure you want to continue?",
+      "revoke-member-title": "Revoke access for {{name}}?",
+      "revoke-selected-title": "Revoke access for selected members ({{count}})?",
       "revoked": "Revoked",
       "search-member": "Search member",
       "select-account-hint": "You can search for users and groups, or input the entire email to select the service account or workload identity.",
@@ -4491,7 +4499,9 @@
         }
       },
       "apply-masking": "Mark sensitive",
+      "catalog-cleanup-pending": "Catalog metadata for {{target}} was removed. Matching masking exemption cleanup is still pending.",
       "classification": {
+        "clear-title": "Clear data classification?",
         "empty-classification": "The \"classification\" field is empty",
         "guide-classification": "\"classification\" maps each category by ID. Leaf categories must reference a level number; parent categories omit the level.",
         "guide-hierarchy": "IDs use a dash-separated hierarchy (e.g., \"1\" is a parent, \"1-1\" and \"1-2\" are its children).",
@@ -4543,6 +4553,7 @@
       "mark-sensitive-data-description": "Choose columns to tag with a semantic type so masking rules and governance policies can match them.",
       "never-expires": "Never expires",
       "open-global-masking-rules": "Open Global Masking",
+      "remove-sensitive-column-scope": "Remove the catalog classification for {{target}}. This also removes whole matching project masking exemptions, including exemptions that may cover other columns or databases. It does not drop the column.",
       "remove-sensitive-column-tips": "Expose this column?",
       "semantic-type-description": "Semantic types categorize columns representing the same kind of data so Global Masking Rules can match them consistently.",
       "semantic-types": {
@@ -4570,7 +4581,10 @@
           "title": "Title"
         }
       },
-      "unmasked-semantic-type-warning": "This semantic type has no embedded masking algorithm, and no Global Masking Rule currently matches semantic types. Marked columns will remain unmasked until a Global Masking Rule covers them."
+      "unmasked-semantic-type-warning": "This semantic type has no embedded masking algorithm, and no Global Masking Rule currently matches semantic types. Marked columns will remain unmasked until a Global Masking Rule covers them.",
+      "unset-catalog-field-description": "Only this catalog field is cleared. No database objects or masking exemptions are deleted.",
+      "unset-classification-title": "Remove classification from {{target}}?",
+      "unset-semantic-type-title": "Remove semantic type from {{target}}?"
     },
     "sharepoint": {
       "caption": "Microsoft Entra application",
@@ -4702,15 +4716,15 @@
       "show-shared": "Show shared"
     },
     "hint-tips": {
-      "confirm-multi-delete-content": "The selected saved queries and folders will be permanently deleted.",
+      "confirm-multi-delete-scope": "Delete {{count}} selected loaded queries and remove {{folderCount}} folders? Any queries not selected are kept and moved to the root folder.",
       "confirm-multi-delete-title": "Delete selected items?",
-      "confirm-to-delete-sheet-title": "Delete this saved query?",
-      "confirm-to-duplicate-sheet": "Duplicate this saved query?",
-      "delete-all-sheets": "Delete all",
+      "delete-loaded-sheets": "Delete loaded queries ({{count}})",
+      "delete-saved-query-title": "Delete \"{{name}}\"?",
+      "delete-status-unverified": "The delete outcome could not be verified. Verify saved query status before trying Delete or moving this folder again.",
       "duplicate-folder-name-content": "Do you want to merge all subfolders and saved queries into the existing folder \"{{folder}}\"?",
       "duplicate-folder-name-title": "Duplicate folder name",
       "move-to-root-folder": "Move to root folder",
-      "non-empty-folder-content": "Do you want to move all saved queries into the root folder or just delete them?",
+      "non-empty-folder-loaded-content": "The {{count}} loaded queries can be deleted, or kept by moving them to the root folder. Queries not loaded in this tree are always kept and moved to the root folder.",
       "non-empty-folder-title": "Non-empty folder"
     },
     "mine": "Mine",
@@ -5090,6 +5104,8 @@
       "people-with-access": "People with access",
       "policy-changed": "Sharing changed elsewhere. Reloaded the latest.",
       "private-hint": "Only you and workspace admins can open this saved query.",
+      "remove-description": "This removes this member's access through this saved query's sharing policy.",
+      "remove-title": "Remove access for {{member}}?",
       "share-title": "“{{title}}”",
       "viewer": "Viewer"
     },

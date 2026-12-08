@@ -61,7 +61,7 @@ vi.mock("@/components/WorkloadIdentityFlow/WorkloadIdentitySheet", () => ({
 
 vi.mock("@/components/ui/alert-dialog", () => ({
   AlertDialog: ({ open, children }: { open: boolean; children: ReactNode }) =>
-    open ? createElement("div", { role: "alertdialog" }, children) : null,
+    open ? createElement("div", { role: "dialog" }, children) : null,
   AlertDialogContent: passThrough,
   AlertDialogDescription: passThrough,
   AlertDialogFooter: passThrough,
@@ -327,11 +327,11 @@ describe("WorkloadIdentitiesPage", () => {
 
     await act(async () => items[1].click());
     expect(
-      document.querySelector('[role="alertdialog"]')?.textContent
+      document.querySelector('[role="dialog"]')?.textContent
     ).toContain("account-list.deactivate-title:deploy-ci");
 
     const confirm = Array.from(
-      document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')
+      document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
     ).find((button) => button.textContent === "common.deactivate");
     await act(async () => confirm?.click());
 

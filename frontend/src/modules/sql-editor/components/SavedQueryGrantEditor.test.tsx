@@ -3,6 +3,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { ReactElement, ReactNode } from "react";
 import { act, createContext, createElement, useContext } from "react";
 import { createRoot } from "react-dom/client";
+import { waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SavedQueryPolicy } from "@/types/proto-es/v1/saved_query_service_pb";
 import {
@@ -369,12 +370,26 @@ describe("SavedQueryGrantEditor", () => {
       removeButton?.click();
     });
 
+    expect(mocks.setSavedQueryPolicy).not.toHaveBeenCalled();
+    await act(async () => within(within(document.body).getByRole("dialog")).getByRole("button", { name: "common.remove" }).click());
+
     expect(writtenBindings()).toEqual([
       {
         level: SavedQueryBinding_Level.VIEWER,
         members: ["user:viewer@x.com", "group:team@x.com"],
       },
     ]);
+    unmount();
+  });
+
+  test("canceling removal preserves the grant and restores its row control focus", async () => {
+    const { container, render, unmount } = renderIntoContainer(<SavedQueryGrantEditor savedQuery={mockSavedQuery} canManage={true} />);
+    await render();
+    const remove = rowFor(container, "user:editor@x.com")!.querySelector<HTMLButtonElement>('button[aria-label="common.remove"]')!;
+    await act(async () => { remove.focus(); remove.click(); });
+    await act(async () => within(within(document.body).getByRole("dialog")).getByRole("button", { name: "common.cancel" }).click());
+    expect(mocks.setSavedQueryPolicy).not.toHaveBeenCalled();
+    await waitFor(() => expect(remove).toHaveFocus());
     unmount();
   });
 
@@ -680,6 +695,7 @@ describe("SavedQueryGrantEditor", () => {
     await act(async () => {
       removeButton?.click();
     });
+    await act(async () => within(within(document.body).getByRole("dialog")).getByRole("button", { name: "common.remove" }).click());
 
     expect(
       container.querySelector<HTMLButtonElement>(
@@ -775,6 +791,7 @@ describe("SavedQueryGrantEditor", () => {
         ?.querySelector<HTMLButtonElement>('button[aria-label="common.remove"]')
         ?.click();
     });
+    await act(async () => within(within(document.body).getByRole("dialog")).getByRole("button", { name: "common.remove" }).click());
 
     // Switch to query B while A's write is still in flight.
     mocks.getSavedQueryPolicy.mockImplementation(async () =>

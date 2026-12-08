@@ -27,13 +27,6 @@ import {
   STANDARD_RULE_TYPES,
   standardRuleText,
 } from "@/components/sql-review/standardRules";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -124,7 +117,6 @@ export function AutomatedReviewSection({
   const { rows } = state;
   const [checksDrawerOpen, setChecksDrawerOpen] = useState(false);
   const [checksDrawerLevel, setChecksDrawerLevel] = useState<Advice_Level>();
-  const [confirmAllOpen, setConfirmAllOpen] = useState(false);
   const requestRerunChecks = () => void runChecks();
   // Running the checks does not start the review, so Re-run all starts both.
   // It leaves the review alone where its own Rerun is not offered. The review
@@ -138,10 +130,7 @@ export function AutomatedReviewSection({
     if (reviewReruns) await rerun.run();
     await runChecks();
   };
-  const requestRerunAll = () =>
-    reviewReruns && rerun.confirmFirst
-      ? setConfirmAllOpen(true)
-      : void rerunAll();
+  const requestRerunAll = () => void rerunAll();
   const renderCheckAction = (result: PlanCheckRun_Result) => {
     const resource = diagnosticPlanResource(page.plan.name, page.projectId);
     if (!resource || (page.issue && page.issue.plan !== page.plan.name))
@@ -261,58 +250,7 @@ export function AutomatedReviewSection({
         planCheckRuns={page.planCheckRuns}
         renderResultAction={renderCheckAction}
       />
-      <RerunConfirmDialog
-        confirmLabel={t("plan.automated-review.rerun-all")}
-        description={t("plan.automated-review.run-again-description")}
-        disabled={isRunningChecks || !reviewReruns}
-        onConfirm={() => void rerunAll()}
-        onOpenChange={setConfirmAllOpen}
-        open={confirmAllOpen}
-        title={t("plan.automated-review.run-again-title")}
-      />
     </div>
-  );
-}
-
-function RerunConfirmDialog({
-  open,
-  onOpenChange,
-  title,
-  description,
-  confirmLabel,
-  onConfirm,
-  disabled = false,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: string;
-  description: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-  disabled?: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <AlertDialog onOpenChange={onOpenChange} open={open}>
-      <AlertDialogContent>
-        <AlertDialogTitle>{title}</AlertDialogTitle>
-        <AlertDialogDescription>{description}</AlertDialogDescription>
-        <AlertDialogFooter>
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            disabled={disabled}
-            onClick={() => {
-              onOpenChange(false);
-              onConfirm();
-            }}
-          >
-            {confirmLabel}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }
 
@@ -337,7 +275,6 @@ function ReviewerRow({
   const comments = useAppStore((s) =>
     page.issue ? s.getIssueComments(page.issue.name) : NO_COMMENTS
   );
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
 
   // Activity's "Show" brings this row into view.
@@ -439,9 +376,7 @@ function ReviewerRow({
           <RunButton
             conclusion={row.conclusion}
             disabled={rerun.disabled}
-            onClick={() =>
-              rerun.confirmFirst ? setConfirmOpen(true) : void rerun.run()
-            }
+            onClick={() => void rerun.run()}
           />
         </Tooltip>
       );
@@ -516,17 +451,6 @@ function ReviewerRow({
       </span>
       {actions.length > 0 && (
         <span className="flex shrink-0 items-center gap-x-2">{actions}</span>
-      )}
-      {isReview && (
-        <RerunConfirmDialog
-          confirmLabel={t("plan.automated-review.rerun")}
-          description={t("plan.automated-review.run-again-description")}
-          disabled={rerun.disabled}
-          onConfirm={() => void rerun.run()}
-          onOpenChange={setConfirmOpen}
-          open={confirmOpen}
-          title={t("plan.automated-review.run-again-title")}
-        />
       )}
     </div>
   );

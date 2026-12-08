@@ -53,6 +53,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import {
@@ -660,6 +661,7 @@ export function AgentWindow() {
   const [pendingDeleteChatId, setPendingDeleteChatId] = useState<string | null>(
     null
   );
+  const deleteChatAnchorRef = useRef<HTMLElement | null>(null);
   const [renamingTitle, setRenamingTitle] = useState("");
 
   useEffect(() => {
@@ -1640,14 +1642,17 @@ export function AgentWindow() {
 
   const deleteChat = useCallback(
     (chatId: string) => {
+      if (!useAgentStore.getState().syncState()) return false;
       const store = useAgentStore.getState();
       const chat = store.chats.find((c) => c.id === chatId);
-      if (!matchesHistoryScope(chat)) return;
+      if (!matchesHistoryScope(chat) || !chat.archived) return false;
       const wasCurrentChat = store.currentChatId === chat.id;
       store.deleteChat(chat.id);
+      if (useAgentStore.getState().getChat(chat.id)) return false;
       if (wasCurrentChat) {
         ensureCurrentChatMatchesDisplayedMode({ allowCreateWhenEmpty: false });
       }
+      return true;
     },
     [ensureCurrentChatMatchesDisplayedMode, matchesHistoryScope]
   );
@@ -2554,7 +2559,11 @@ export function AgentWindow() {
               onRename={() => beginRenameChat(chat.id)}
               onArchive={() => archiveChat(chat.id)}
               onRestore={() => unarchiveChat(chat.id)}
-              onDelete={() => setPendingDeleteChatId(chat.id)}
+              onDelete={(anchor) => {
+                deleteChatAnchorRef.current = anchor;
+                setPendingDeleteChatId(chat.id);
+              }}
+              deleting={pendingDeleteChatId === chat.id}
             />
           </>
         )}
@@ -2929,54 +2938,33 @@ export function AgentWindow() {
       presentation={presentation}
       style={windowStyle}
     >
-      <AgentDialog
+      <ConfirmationPopover
+        key={pendingDeleteChatId ?? "no-delete"}
         open={pendingDeleteChatId !== null}
+        layer="agent"
+        anchor={deleteChatAnchorRef}
+        title={t("agent.delete-chat-title", {
+          title:
+            useAgentStore.getState().getChat(pendingDeleteChatId ?? "")
+              ?.title ?? "",
+        })}
+        confirmLabel={t("common.delete")}
+        onConfirm={() => {
+          if (!pendingDeleteChatId) return false;
+          return deleteChat(pendingDeleteChatId);
+        }}
         onOpenChange={(open) => {
           if (!open) setPendingDeleteChatId(null);
         }}
       >
-        <AgentDialogContent className="max-w-sm p-6">
-          <AgentDialogTitle className="sr-only">
-            {t("common.confirm")}
-          </AgentDialogTitle>
-          <AgentDialogDescription>
-            {t("agent.delete-chat-confirmation")}
-            {!!archivedChats.find((chat) => chat.id === pendingDeleteChatId)
-              ?.apiAttempts?.length && (
-              <> {t("agent.api-recovery.delete-warning")}</>
-            )}
-          </AgentDialogDescription>
-          <AgentActionGroup className="mt-6">
-            <AgentDialogClose
-              render={
-                <Button
-                  appearance="outline"
-                  type="button"
-                  size="md"
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
-                >
-                  {t("common.cancel")}
-                </Button>
-              }
-            />
-            <AgentDialogClose
-              render={
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="md"
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
-                >
-                  {t("common.confirm")}
-                </Button>
-              }
-              onClick={() => {
-                if (pendingDeleteChatId) deleteChat(pendingDeleteChatId);
-              }}
-            />
-          </AgentActionGroup>
-        </AgentDialogContent>
-      </AgentDialog>
+        <div data-agent-delete-chat-confirmation>
+          {t("agent.delete-chat-confirmation")}
+          {!!archivedChats.find((chat) => chat.id === pendingDeleteChatId)
+            ?.apiAttempts?.length && (
+            <> {t("agent.api-recovery.delete-warning")}</>
+          )}
+        </div>
+      </ConfirmationPopover>
       <BaseDialog.Root
         open={isCompactDrawerOpen}
         modal="trap-focus"
@@ -3730,13 +3718,15 @@ function ChatRowMenu({
   onArchive,
   onRestore,
   onDelete,
+  deleting,
 }: Readonly<{
   title: string;
   archived: boolean;
   onRename: () => void;
   onArchive: () => void;
   onRestore: () => void;
-  onDelete: () => void;
+  onDelete: (anchor: HTMLElement | null) => void;
+  deleting: boolean;
 }>) {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -3762,7 +3752,7 @@ function ChatRowMenu({
                 size="xs"
                 className={cn(
                   "pointer-events-none shrink-0 text-control-light opacity-0 transition-opacity group-hover/agent-chat:pointer-events-auto group-hover/agent-chat:opacity-100 group-has-[:focus-visible]/agent-chat:pointer-events-auto group-has-[:focus-visible]/agent-chat:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
-                  (menuOpen || archiveOpen) &&
+                  (menuOpen || archiveOpen || deleting) &&
                     "pointer-events-auto bg-control-bg-hover opacity-100"
                 )}
                 aria-label={`${t("common.more")}: ${title}`}
@@ -3809,7 +3799,7 @@ function ChatRowMenu({
                 onClick={(event) => {
                   event.stopPropagation();
                   skipMenuFinalFocusRef.current = true;
-                  onDelete();
+                  onDelete(triggerRef.current);
                 }}
               >
                 <Trash2 className="size-4" aria-hidden="true" />

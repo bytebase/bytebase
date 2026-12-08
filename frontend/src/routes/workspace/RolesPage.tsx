@@ -14,14 +14,9 @@ import {
 } from "@/components/ResourceIdField";
 import { RoleSelect } from "@/components/RoleSelect";
 import { Alert } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormField, FormFieldGroup, FormTitle } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -292,23 +287,39 @@ function DeleteConfirmModal({
   occupiedResources,
   onConfirm,
   onCancel,
+  anchor,
 }: {
   roleName: string;
   occupiedResources: string[];
-  onConfirm: () => void;
+  onConfirm: () => Promise<void | boolean>;
   onCancel: () => void;
+  anchor: HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const roleList = useAppStore((state) => state.roleList);
   const canDelete = occupiedResources.length === 0;
   const roleTitle = displayRoleTitleFromList(roleName, roleList);
 
+  if (canDelete) {
+    return (
+      <ConfirmationPopover
+        open
+        onOpenChange={(open) => !open && onCancel()}
+        anchor={anchor}
+        finalFocus={anchor ? { current: anchor } : undefined}
+        title={t("resource.delete-warning", { name: roleTitle })}
+        confirmLabel={t("common.delete")}
+        onConfirm={onConfirm}
+      />
+    );
+  }
+
   return (
-    <AlertDialog open onOpenChange={(nextOpen) => !nextOpen && onCancel()}>
-      <AlertDialogContent>
-        <AlertDialogTitle>
+    <Dialog open onOpenChange={(nextOpen) => !nextOpen && onCancel()}>
+      <DialogContent>
+        <DialogTitle>
           {t("common.delete")} - {roleTitle}
-        </AlertDialogTitle>
+        </DialogTitle>
 
         {occupiedResources.length > 0 ? (
           <div className="mt-4">
@@ -332,11 +343,11 @@ function DeleteConfirmModal({
             />
           </div>
         ) : (
-          <AlertDialogDescription className="mt-2">
+          <p className="mt-2 text-sm text-control-light">
             {t("resource.delete-warning", {
               name: roleTitle,
             })}
-          </AlertDialogDescription>
+          </p>
         )}
 
         <div className="mt-6 flex justify-end gap-x-2">
@@ -349,8 +360,8 @@ function DeleteConfirmModal({
             </Button>
           )}
         </div>
-      </AlertDialogContent>
-    </AlertDialog>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -695,6 +706,7 @@ export function RolesPage() {
   const [detailMode, setDetailMode] = useState<"ADD" | "EDIT">("ADD");
   const [showFeatureModal, setShowFeatureModal] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Role | undefined>();
+  const [deleteAnchor, setDeleteAnchor] = useState<HTMLElement | null>(null);
   const [deleteResources, setDeleteResources] = useState<string[]>([]);
 
   const hasCustomRoleFeature = useAppStore((s) =>
@@ -779,6 +791,7 @@ export function RolesPage() {
           setDeleteResources(resources);
         }
       }
+      return false;
     }
   };
 
@@ -862,7 +875,10 @@ export function RolesPage() {
                             appearance="secondary"
                             size="sm"
                             className="text-error hover:text-error"
-                            onClick={() => handleDeleteRole(role)}
+                            onClick={(event) => {
+                              setDeleteAnchor(event.currentTarget);
+                              handleDeleteRole(role);
+                            }}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -901,6 +917,7 @@ export function RolesPage() {
       {/* Delete confirm */}
       {deleteTarget && (
         <DeleteConfirmModal
+          anchor={deleteAnchor}
           roleName={deleteTarget.name}
           occupiedResources={deleteResources}
           onConfirm={confirmDelete}

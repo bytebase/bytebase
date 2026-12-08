@@ -13,14 +13,8 @@ import {
   ProjectPageContent,
   ProjectPageLayout,
 } from "@/components/ProjectPageLayout";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { useAppStore } from "@/stores/app";
 import {
@@ -48,6 +42,7 @@ export function ProjectDatabaseGroupsPage({
   const [dbGroupList, setDbGroupList] = useState<DatabaseGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<DatabaseGroup | null>(null);
+  const [deleteAnchor, setDeleteAnchor] = useState<HTMLElement | null>(null);
 
   // Fetch database groups for this project.
   useEffect(() => {
@@ -119,7 +114,10 @@ export function ProjectDatabaseGroupsPage({
           showActions={canDelete}
           pageSize={20}
           onRowClick={handleRowClick}
-          onDelete={setDeleteTarget}
+          onDelete={(group, anchor) => {
+            setDeleteAnchor(anchor);
+            setDeleteTarget(group);
+          }}
           trailingAction={
             <Button disabled={!canCreate} onClick={handleCreate}>
               <FeatureBadge
@@ -133,31 +131,21 @@ export function ProjectDatabaseGroupsPage({
         />
       </ProjectPageContent>
 
-      <AlertDialog
+      <ConfirmationPopover
+        anchor={deleteAnchor}
         open={deleteTarget !== null}
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {deleteTarget
-              ? t("database-group.delete-group", { name: deleteTarget.title })
-              : ""}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("common.cannot-undo-this-action")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button appearance="outline" onClick={() => setDeleteTarget(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button variant="destructive" onClick={handleDelete}>
-              {t("common.delete")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={
+          deleteTarget
+            ? t("database-group.delete-group", { name: deleteTarget.title })
+            : ""
+        }
+        description={t("database-group.delete-description")}
+        confirmLabel={t("common.delete")}
+        onConfirm={handleDelete}
+      />
     </ProjectPageLayout>
   );
 }

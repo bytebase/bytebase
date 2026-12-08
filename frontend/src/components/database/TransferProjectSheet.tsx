@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DatabaseTableView } from "@/components/database";
 import { ProjectSelect } from "@/components/ProjectSelect";
 import { Button } from "@/components/ui/button";
+import { FormError } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Sheet,
@@ -26,7 +27,7 @@ export function TransferProjectSheet({
   databases: Database[];
   initialProjectName?: string;
   onClose: () => void;
-  onTransfer: (projectName: string) => Promise<void>;
+  onTransfer: (projectName: string, databases: Database[]) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const defaultProjectName = useAppStore(
@@ -37,24 +38,35 @@ export function TransferProjectSheet({
     initialProjectName ?? ""
   );
   const [transferring, setTransferring] = useState(false);
+  const [error, setError] = useState(false);
+  const [reviewedDatabases, setReviewedDatabases] = useState<Database[]>([]);
+  const transferringRef = useRef(false);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current && !transferringRef.current) {
       setMode("project");
       setSelectedProject(initialProjectName ?? "");
-      setTransferring(false);
+      setReviewedDatabases(databases.map((database) => ({ ...database })));
+      setError(false);
     }
-  }, [initialProjectName, open]);
+    wasOpenRef.current = open;
+  }, [databases, initialProjectName, open]);
 
   return (
-    <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !transferringRef.current) onClose();
+      }}
+    >
       <SheetContent width="standard">
-        <SheetHeader>
+        <SheetHeader closeDisabled={transferring}>
           <SheetTitle>{t("database.transfer-project")}</SheetTitle>
         </SheetHeader>
         <SheetBody className="gap-y-4 overflow-hidden">
           <p className="shrink-0 text-sm text-control-light">
-            {t("common.n-selected", { n: databases.length })}
+            {t("common.n-selected", { n: reviewedDatabases.length })}
           </p>
 
           {/* Table is naturally sized — short lists stay short. When the
@@ -64,12 +76,13 @@ export function TransferProjectSheet({
               `min-h-0` lifts the implicit `min-height: auto` floor so the
               shrink can go below the natural content height. */}
           <div className="min-h-0 overflow-y-auto">
-            <DatabaseTableView databases={databases} />
+            <DatabaseTableView databases={reviewedDatabases} />
           </div>
 
           <RadioGroup
             className="shrink-0 gap-x-6"
             value={mode}
+            disabled={transferring}
             onValueChange={(value) => setMode(value as "project" | "unassign")}
           >
             <RadioGroupItem value="project" contentClassName="font-medium">
@@ -84,25 +97,37 @@ export function TransferProjectSheet({
             <div className="shrink-0">
               <ProjectSelect
                 value={selectedProject}
+                disabled={transferring}
                 onChange={(name) => setSelectedProject(name)}
               />
             </div>
           )}
         </SheetBody>
+        {error && <FormError className="px-6">{t("common.failed")}</FormError>}
         <SheetFooter>
-          <Button appearance="secondary" onClick={onClose}>
+          <Button
+            appearance="secondary"
+            disabled={transferring}
+            onClick={onClose}
+          >
             {t("common.cancel")}
           </Button>
           <Button
             disabled={(mode === "project" && !selectedProject) || transferring}
             onClick={async () => {
+              if (transferringRef.current) return;
+              transferringRef.current = true;
               setTransferring(true);
+              setError(false);
               try {
                 const target =
                   mode === "unassign" ? defaultProjectName : selectedProject;
-                await onTransfer(target);
+                await onTransfer(target, reviewedDatabases);
                 onClose();
+              } catch {
+                setError(true);
               } finally {
+                transferringRef.current = false;
                 setTransferring(false);
               }
             }}

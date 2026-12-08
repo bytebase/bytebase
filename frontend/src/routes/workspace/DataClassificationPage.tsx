@@ -8,11 +8,7 @@ import { ClassificationTree } from "@/components/ClassificationTree";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { Button } from "@/components/ui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
   WorkspacePageInfo,
   WorkspacePageLayout,
@@ -341,42 +337,25 @@ export function DataClassificationPage() {
               ) : (
                 <>
                   {!emptyConfig && (
-                    <Popover
+                    <ConfirmationPopover
                       open={showClearConfirm}
                       onOpenChange={setShowClearConfirm}
-                    >
-                      <PopoverTrigger
-                        render={<Button appearance="outline" />}
-                        disabled={!hasClassificationFeature}
-                      >
-                        <Trash2 className="w-4 h-4 mr-1" />
-                        {t("common.clear")}
-                      </PopoverTrigger>
-                      <PopoverContent
-                        aria-label={t("common.clear")}
-                        className="w-max max-w-[calc(100vw-2rem)]"
-                      >
-                        <p className="text-sm mb-2">
-                          {t("bbkit.confirm-button.sure-to-delete")}
-                        </p>
-                        <div className="flex justify-end gap-x-2">
-                          <Button
-                            appearance="outline"
-                            size="sm"
-                            onClick={() => setShowClearConfirm(false)}
-                          >
-                            {t("common.cancel")}
-                          </Button>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            onClick={onClear}
-                          >
-                            {t("common.clear")}
-                          </Button>
-                        </div>
-                      </PopoverContent>
-                    </Popover>
+                      title={t(
+                        "settings.sensitive-data.classification.clear-title"
+                      )}
+                      confirmLabel={t("common.clear")}
+                      onConfirm={onClear}
+                      disabled={!hasClassificationFeature}
+                      trigger={
+                        <Button
+                          appearance="outline"
+                          disabled={!hasClassificationFeature}
+                        >
+                          <Trash2 className="size-4 mr-1" />
+                          {t("common.clear")}
+                        </Button>
+                      }
+                    />
                   )}
                   <Button
                     disabled={!hasClassificationFeature}

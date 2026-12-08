@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => ({
   getReviewPolicyByResouce: vi.fn(),
   removeResourceForReview: vi.fn(),
   upsertReviewConfigTag: vi.fn(),
+  canUpdate: true,
+  useEscapeKey: vi.fn(),
+  sheetOpenChange: undefined as ((open: boolean) => void) | undefined,
 }));
 
 let AttachResourcesPanel: typeof import("./Panels").AttachResourcesPanel;
@@ -32,7 +35,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("@/hooks/useEscapeKey", () => ({
-  useEscapeKey: vi.fn(),
+  useEscapeKey: mocks.useEscapeKey,
 }));
 
 vi.mock("@/stores/app", () => ({
@@ -55,7 +58,7 @@ vi.mock("@/stores/sqlReview", () => ({
 
 vi.mock("@/utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils")>()),
-  hasWorkspacePermissionV2: vi.fn(() => true),
+  hasWorkspacePermissionV2: vi.fn(() => mocks.canUpdate),
 }));
 
 vi.mock("@/components/ui/alert", () => ({
@@ -68,10 +71,12 @@ vi.mock("@/components/ui/button", () => ({
   Button: ({
     children,
     onClick,
+    disabled,
   }: {
     children: React.ReactNode;
     onClick?: () => void;
-  }) => <button onClick={onClick}>{children}</button>,
+    disabled?: boolean;
+  }) => <button disabled={disabled} onClick={onClick}>{children}</button>,
 }));
 
 vi.mock("@/components/ui/checkbox", () => ({
@@ -79,8 +84,10 @@ vi.mock("@/components/ui/checkbox", () => ({
 }));
 
 vi.mock("@/components/ui/sheet", () => ({
-  Sheet: ({ children, open }: { children: React.ReactNode; open: boolean }) =>
-    open ? <div>{children}</div> : null,
+  Sheet: ({ children, open, onOpenChange }: { children: React.ReactNode; open: boolean; onOpenChange: (open: boolean) => void }) => {
+    mocks.sheetOpenChange = onOpenChange;
+    return open ? <div>{children}</div> : null;
+  },
   SheetBody: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -90,8 +97,8 @@ vi.mock("@/components/ui/sheet", () => ({
   SheetFooter: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
-  SheetHeader: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
+  SheetHeader: ({ children, closeDisabled }: { children: React.ReactNode; closeDisabled?: boolean }) => (
+    <div data-header-close-disabled={!!closeDisabled}>{children}</div>
   ),
   SheetTitle: ({ children }: { children: React.ReactNode }) => (
     <h2>{children}</h2>
@@ -118,6 +125,10 @@ const renderIntoContainer = (element: ReactElement) => {
 beforeEach(async () => {
   vi.clearAllMocks();
   appStoreState.projectsByName = {};
+  mocks.canUpdate = true;
+  mocks.upsertReviewConfigTag.mockReset().mockResolvedValue(undefined);
+  mocks.getReviewPolicyByResouce.mockReset();
+  mocks.sheetOpenChange = undefined;
   ({ AttachResourcesPanel, RulesSelectPanel } = await import("./Panels"));
 });
 
@@ -170,6 +181,79 @@ describe("RulesSelectPanel", () => {
 });
 
 describe("AttachResourcesPanel", () => {
+  const review = { id: "reviewConfigs/test", enforce: true, name: "Test review", resources: [], ruleList: [] };
+  const submitButton = (container: HTMLElement) => [...container.querySelectorAll("button")].find((button) => ["common.confirm", "common.save"].includes(button.textContent ?? ""))!;
+
+  test("submits once and locks dismissal until the resource binding save completes", async () => {
+    const finish: Array<() => void> = [];
+    mocks.upsertReviewConfigTag.mockImplementation(() => new Promise<void>((resolve) => { finish.push(resolve); }));
+    const onClose = vi.fn();
+    const { container, render, unmount } = renderIntoContainer(<AttachResourcesPanel show review={review} onClose={onClose} />);
+    render();
+    const save = submitButton(container);
+    const staleEscape = mocks.useEscapeKey.mock.lastCall?.[1];
+    act(() => { save.click(); save.click(); mocks.sheetOpenChange?.(false); staleEscape?.(); });
+    const calls = mocks.upsertReviewConfigTag.mock.calls.length;
+    const closeCalls = onClose.mock.calls.length;
+    const disabled = save.disabled;
+    const escapeActive = mocks.useEscapeKey.mock.lastCall?.[0];
+    const headerCloseDisabled = container.querySelector("[data-header-close-disabled]")?.getAttribute("data-header-close-disabled");
+    await act(async () => finish.forEach((resolve) => resolve()));
+    unmount();
+    expect(calls).toBe(1);
+    expect(closeCalls).toBe(0);
+    expect(disabled).toBe(true);
+    expect(escapeActive).toBe(false);
+    expect(headerCloseDisabled).toBe("true");
+  });
+
+  test("keeps a failed binding save retryable without closing or clearing its review", async () => {
+    mocks.upsertReviewConfigTag.mockRejectedValueOnce(new Error("Unavailable"));
+    const onClose = vi.fn();
+    const { container, render, unmount } = renderIntoContainer(<AttachResourcesPanel show review={review} onClose={onClose} />);
+    render();
+    await act(async () => submitButton(container).click());
+    expect(container.textContent).toContain("common.failed");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(submitButton(container).disabled).toBe(false);
+    await act(async () => submitButton(container).click());
+    expect(mocks.upsertReviewConfigTag).toHaveBeenCalledTimes(2);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  test("retains conflict scope and rechecks permission before overwriting bindings", async () => {
+    const resource = "projects/sample";
+    mocks.getReviewPolicyByResouce.mockReturnValue({ id: "reviewConfigs/other", name: "Other review" });
+    const onClose = vi.fn();
+    const { container, render, unmount } = renderIntoContainer(<AttachResourcesPanel show review={{ ...review, resources: [resource] }} onClose={onClose} />);
+    render();
+    act(() => submitButton(container).click());
+    expect(mocks.upsertReviewConfigTag).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(resource);
+    const overwrite = [...container.querySelectorAll("button")].find((button) => button.textContent === "sql-review.attach-resource.overwrite-bindings")!;
+    mocks.canUpdate = false;
+    await act(async () => overwrite.click());
+    expect(mocks.upsertReviewConfigTag).not.toHaveBeenCalled();
+    expect(mocks.removeResourceForReview).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("sql-review.no-permission");
+    expect(container.textContent).toContain(resource);
+    expect(onClose).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test("rechecks permission before saving resource bindings", async () => {
+    const onClose = vi.fn();
+    const { container, render, unmount } = renderIntoContainer(<AttachResourcesPanel show review={review} onClose={onClose} />);
+    render();
+    mocks.canUpdate = false;
+    await act(async () => submitButton(container).click());
+    const errorVisible = container.textContent?.includes("sql-review.no-permission");
+    unmount();
+    expect(mocks.upsertReviewConfigTag).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(errorVisible).toBe(true);
+  });
   test("prepares the project list in the app-store cache", () => {
     const { render, unmount } = renderIntoContainer(
       <AttachResourcesPanel

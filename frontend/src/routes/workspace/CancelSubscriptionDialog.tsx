@@ -1,14 +1,14 @@
 import { Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { FormError } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -42,6 +42,8 @@ export function CancelSubscriptionDialog({
   const [feedback, setFeedback] = useState<string>("");
   const [comment, setComment] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const [failed, setFailed] = useState(false);
 
   // Reset state every time the dialog opens.
   useEffect(() => {
@@ -49,35 +51,41 @@ export function CancelSubscriptionDialog({
       setFeedback("");
       setComment("");
       setSubmitting(false);
+      setFailed(false);
     }
   }, [open]);
 
   const handleConfirm = async () => {
-    if (!feedback || submitting) return;
+    if (!feedback || submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
+    setFailed(false);
     try {
       await onConfirm(feedback, comment.trim());
       onOpenChange(false);
     } catch {
+      setFailed(true);
+    } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   return (
-    <AlertDialog
+    <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (submitting) return;
+        if (submittingRef.current) return;
         onOpenChange(next);
       }}
     >
-      <AlertDialogContent className="max-w-lg">
-        <AlertDialogTitle>
+      <DialogContent className="max-w-lg">
+        <DialogTitle>
           {t("subscription.purchase.cancel-dialog.title")}
-        </AlertDialogTitle>
-        <AlertDialogDescription>
+        </DialogTitle>
+        <DialogDescription>
           {t("subscription.purchase.cancel-dialog.description")}
-        </AlertDialogDescription>
+        </DialogDescription>
 
         <div className="mt-4 flex flex-col gap-y-4">
           <div className="flex flex-col gap-y-2">
@@ -85,6 +93,7 @@ export function CancelSubscriptionDialog({
               {t("subscription.purchase.cancel-dialog.reason-label")}
             </div>
             <RadioGroup
+              disabled={submitting}
               value={feedback}
               onValueChange={(value) =>
                 setFeedback(typeof value === "string" ? value : "")
@@ -106,6 +115,7 @@ export function CancelSubscriptionDialog({
               {t("subscription.purchase.cancel-dialog.comment-label")}
             </div>
             <Textarea
+              disabled={submitting}
               value={comment}
               maxLength={COMMENT_MAX_LENGTH}
               rows={3}
@@ -120,7 +130,8 @@ export function CancelSubscriptionDialog({
           </div>
         </div>
 
-        <AlertDialogFooter>
+        {failed && <FormError>{t("common.failed")}</FormError>}
+        <div className="mt-6 flex justify-end gap-x-2">
           <Button
             appearance="outline"
             disabled={submitting}
@@ -136,8 +147,8 @@ export function CancelSubscriptionDialog({
             {submitting && <Loader2 className="mr-2 size-4 animate-spin" />}
             {t("subscription.purchase.cancel-dialog.confirm")}
           </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

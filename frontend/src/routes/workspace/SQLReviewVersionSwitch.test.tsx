@@ -63,7 +63,7 @@ const choose = (label: string) =>
 const click = (name: string) =>
   act(async () => {
     fireEvent.click(
-      within(screen.getByRole("alertdialog")).getByRole("button", { name })
+      within(screen.getByRole("dialog")).getByRole("button", { name })
     );
   });
 
@@ -207,7 +207,7 @@ describe("SQLReviewVersionSwitch", () => {
 
     expect(devSqlReviewVersion()).toBe("v2");
     expect(mocks.reload).not.toHaveBeenCalled();
-    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     mocks.upsertPolicy.mockResolvedValue(undefined);
     await click("Switch to V1");
