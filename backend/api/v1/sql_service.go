@@ -800,6 +800,41 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 	}
 }
 
+var errReadOnlyStatementsOnly = errors.New("Support read-only command statements only")
+
+// queryPermission returns the permission a statement of type t needs. Without
+// the new query ACL every read needs bb.sql.select and a write is refused,
+// since the read-only gate should already have stopped it. Any other type is
+// refused.
+func queryPermission(t omnianalysis.QueryType, newACL bool) (permission.Permission, error) {
+	switch t {
+	case omnianalysis.Select:
+		return permission.SQLSelect, nil
+	case omnianalysis.SelectInfoSchema:
+		if newACL {
+			return permission.SQLInfo, nil
+		}
+		return permission.SQLSelect, nil
+	case omnianalysis.Explain:
+		if newACL {
+			return permission.SQLExplain, nil
+		}
+		return permission.SQLSelect, nil
+	case omnianalysis.DDL:
+		if !newACL {
+			return "", errReadOnlyStatementsOnly
+		}
+		return permission.SQLDdl, nil
+	case omnianalysis.DML:
+		if !newACL {
+			return "", errReadOnlyStatementsOnly
+		}
+		return permission.SQLDml, nil
+	default:
+		return "", errors.New("Bytebase cannot tell what this statement does, so it does not run it")
+	}
+}
+
 // accessCheckWithGrantedTargets authorizes each statement span. For Export,
 // reading data, including info-schema output, requires bb.sql.export in place
 // of bb.sql.select or bb.sql.info; explain, DML and DDL keep their permissions.
@@ -911,31 +946,9 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 	}
 
 	for i, span := range spans {
-		var perm permission.Permission
-		// New query ACL experience.
-		if engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL) {
-			switch span.Type {
-			case omnianalysis.QueryTypeUnknown:
-				return connect.NewError(connect.CodePermissionDenied, errors.New("disallowed query type"))
-			case omnianalysis.DDL:
-				perm = permission.SQLDdl
-			case omnianalysis.DML:
-				perm = permission.SQLDml
-			case omnianalysis.Explain:
-				perm = permission.SQLExplain
-			case omnianalysis.SelectInfoSchema:
-				perm = permission.SQLInfo
-			case omnianalysis.Select:
-				perm = permission.SQLSelect
-			default:
-			}
-		} else if span.Type == omnianalysis.Select {
-			perm = permission.SQLSelect
-		}
-
-		if perm == "" {
-			// always fallback to bb.sql.select
-			perm = permission.SQLSelect
+		perm, err := queryPermission(span.Type, engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL))
+		if err != nil {
+			return permissionDeniedError(ctx, err)
 		}
 		perm = readPermission(perm)
 
@@ -1570,7 +1583,7 @@ func validateQueryRequest(ctx context.Context, instance *store.InstanceMessage, 
 	}
 	if verdict != verdictRead {
 		return &queryError{
-			err:         connect.NewError(connect.CodeInvalidArgument, errors.New("Support read-only command statements only")),
+			err:         connect.NewError(connect.CodeInvalidArgument, errReadOnlyStatementsOnly),
 			commandType: v1pb.QueryResult_CommandError_NON_READ_ONLY,
 		}
 	}

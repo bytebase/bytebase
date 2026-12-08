@@ -4,10 +4,14 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
+	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 // TestCheckReleaseDatabaseTarget pins how a release check confines its
@@ -50,6 +54,35 @@ func TestCheckReleaseDatabaseTarget(t *testing.T) {
 			}
 			require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 			require.EqualError(t, err, "not_found: database "+tc.target+" not found")
+		})
+	}
+}
+
+func TestReleaseSDLDropAdvices(t *testing.T) {
+	meta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{
+		Name:   "public",
+		Tables: []*metadatapb.TableMetadata{{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "id", Type: "integer"}}}},
+	}}}, nil, nil, storepb.Engine_POSTGRES, false)
+
+	advices := releaseSDLDropAdvices(storepb.Engine_POSTGRES, "", meta, "")
+	require.Len(t, advices, 1)
+	require.Equal(t, int32(code.SDLDropOperation), advices[0].Code)
+
+	for _, tc := range []struct {
+		name    string
+		engine  storepb.Engine
+		current *model.DatabaseMetadata
+		reason  string
+	}{
+		{"a schema not synced yet", storepb.Engine_POSTGRES, nil, "not synced"},
+		{"a comparison that fails", storepb.Engine_REDIS, meta, "SDL drop advices"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			advices := releaseSDLDropAdvices(tc.engine, "", tc.current, "")
+			require.Len(t, advices, 1)
+			require.Equal(t, storepb.Advice_WARNING, advices[0].Status)
+			require.Equal(t, "DROP check did not run", advices[0].Title)
+			require.Contains(t, advices[0].Content, tc.reason)
 		})
 	}
 }

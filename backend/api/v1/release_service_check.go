@@ -568,20 +568,15 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 		sdlAdvices := parser.CheckSDL(engine, sdlFiles)
 		var sdlDropAdvices []*storepb.Advice
 		if sdlAdvices != nil {
-			// Run SDL DROP operation checks (all supported engines).
-			// This checks for data loss risks from DROP operations by analyzing the schema diff
 			dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
 				Workspace:    common.GetWorkspaceIDFromContext(ctx),
 				InstanceID:   database.InstanceID,
 				DatabaseName: database.DatabaseName,
 			})
-			if err == nil && dbMetadata != nil {
-				// MySQL reports a server older than 8.0 as an error advice.
-				advices, err := parser.SDLDropAdvices(engine, combinedTargetSDL, dbMetadata, instance.Metadata.GetVersion())
-				if err == nil {
-					sdlDropAdvices = advices
-				}
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database schema"))
 			}
+			sdlDropAdvices = releaseSDLDropAdvices(engine, combinedTargetSDL, dbMetadata, instance.Metadata.GetVersion())
 		}
 
 		// Batch AI linting for all declarative files (if custom rules provided)
@@ -643,6 +638,29 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 	return &v1pb.CheckReleaseResponse{
 		Results: results,
 	}, nil
+}
+
+// releaseSDLDropAdvices warns about the data a declarative release would drop
+// from current. When the comparison cannot run, it returns a warning saying so,
+// so the release never reads as safe unchecked.
+func releaseSDLDropAdvices(engine storepb.Engine, targetSDL string, current *model.DatabaseMetadata, engineVersion string) []*storepb.Advice {
+	if current == nil {
+		return []*storepb.Advice{sdlDropCheckSkipped("Bytebase has not synced this database's schema yet.")}
+	}
+	advices, err := parser.SDLDropAdvices(engine, targetSDL, current, engineVersion)
+	if err != nil {
+		return []*storepb.Advice{sdlDropCheckSkipped(err.Error())}
+	}
+	return advices
+}
+
+func sdlDropCheckSkipped(reason string) *storepb.Advice {
+	return &storepb.Advice{
+		Status:  storepb.Advice_WARNING,
+		Code:    int32(code.Internal),
+		Title:   "DROP check did not run",
+		Content: "Could not check this release for DROP operations that lose data: " + reason,
+	}
 }
 
 // lintReleaseFiles returns the AI-powered lint's advices by file path. A failed lint is logged.
