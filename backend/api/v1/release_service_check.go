@@ -566,6 +566,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 			sdlFiles = append(sdlFiles, omnianalysis.SDLFile{Path: file.Path, Text: string(file.Statement)})
 		}
 		sdlAdvices := parser.CheckSDL(engine, sdlFiles)
+		syntaxAdvices := releaseSyntaxAdvices(engine, files)
 		var sdlDropAdvices []*storepb.Advice
 		if sdlAdvices != nil {
 			dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
@@ -576,7 +577,7 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 			if err != nil {
 				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database schema"))
 			}
-			sdlDropAdvices = releaseSDLDropAdvices(engine, combinedTargetSDL, dbMetadata, instance.Metadata.GetVersion())
+			sdlDropAdvices = releaseSDLDropAdvices(engine, combinedTargetSDL, syntaxAdvices, dbMetadata, instance.Metadata.GetVersion())
 		}
 
 		// Batch AI linting for all declarative files (if custom rules provided)
@@ -589,15 +590,8 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 				Target: target.name,
 			}
 
-			// statement is guaranteed to be populated by loadReleaseFileStatements
-			statement := string(file.Statement)
-			if texter, ok := parser.Capability[omnianalysis.SDLParseTexter](engine); ok {
-				statement = texter.SDLParseText(statement)
-			}
-
-			// Check if any syntax error in the statement.
-			if engines.Supports(engine, engines.SyntaxCheck) {
-				_, advices := parser.StatementsForChecks(engine, statement)
+			if syntaxAdvices != nil {
+				advices := syntaxAdvices[i]
 				if len(advices) == 0 && sdlAdvices != nil {
 					advices = sdlAdvices[i]
 					// The DROP warnings are about the whole migration, so they go to the first file.
@@ -640,27 +634,50 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 	}, nil
 }
 
+// releaseSyntaxAdvices returns each file's syntax errors, or nil when the
+// engine has no syntax check.
+func releaseSyntaxAdvices(engine storepb.Engine, files []*v1pb.Release_File) [][]*storepb.Advice {
+	if !engines.Supports(engine, engines.SyntaxCheck) {
+		return nil
+	}
+	texter, hasTexter := parser.Capability[omnianalysis.SDLParseTexter](engine)
+	result := make([][]*storepb.Advice, len(files))
+	for i, file := range files {
+		statement := string(file.Statement)
+		if hasTexter {
+			statement = texter.SDLParseText(statement)
+		}
+		_, result[i] = parser.StatementsForChecks(engine, statement)
+	}
+	return result
+}
+
 // releaseSDLDropAdvices warns about the data a declarative release would drop
-// from current. When the comparison cannot run, it returns a warning saying so,
-// so the release never reads as safe unchecked.
-func releaseSDLDropAdvices(engine storepb.Engine, targetSDL string, current *model.DatabaseMetadata, engineVersion string) []*storepb.Advice {
+// from current. It adds nothing when a file has a syntax error, since that
+// error is already reported, and reports a schema change it cannot compute as
+// an error because rollout computes the same migration and would fail.
+func releaseSDLDropAdvices(engine storepb.Engine, targetSDL string, syntaxAdvices [][]*storepb.Advice, current *model.DatabaseMetadata, engineVersion string) []*storepb.Advice {
+	if slices.ContainsFunc(syntaxAdvices, func(advices []*storepb.Advice) bool { return len(advices) > 0 }) {
+		return nil
+	}
 	if current == nil {
-		return []*storepb.Advice{sdlDropCheckSkipped("Bytebase has not synced this database's schema yet.")}
+		return []*storepb.Advice{{
+			Status:  storepb.Advice_WARNING,
+			Code:    int32(code.Internal),
+			Title:   "DROP check skipped",
+			Content: "Bytebase has not synced this database yet. Sync it, then run the check again.",
+		}}
 	}
 	advices, err := parser.SDLDropAdvices(engine, targetSDL, current, engineVersion)
 	if err != nil {
-		return []*storepb.Advice{sdlDropCheckSkipped(err.Error())}
+		return []*storepb.Advice{{
+			Status:  storepb.Advice_ERROR,
+			Code:    int32(code.Internal),
+			Title:   "Schema change cannot be computed",
+			Content: "Bytebase cannot compute the schema change for this release, so its rollout would fail: " + err.Error(),
+		}}
 	}
 	return advices
-}
-
-func sdlDropCheckSkipped(reason string) *storepb.Advice {
-	return &storepb.Advice{
-		Status:  storepb.Advice_WARNING,
-		Code:    int32(code.Internal),
-		Title:   "DROP check did not run",
-		Content: "Could not check this release for DROP operations that lose data: " + reason,
-	}
 }
 
 // lintReleaseFiles returns the AI-powered lint's advices by file path. A failed lint is logged.
