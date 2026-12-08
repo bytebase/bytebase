@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
@@ -150,9 +151,10 @@ func TestMCPAdministersTheMaskingRulesAfterAConfirmation(t *testing.T) {
 		})
 	}
 
+	seededCount := len(masker.DefaultMaskingRules())
 	seeded, found := stored()
 	a.True(found, "a new workspace seeds default masking rules")
-	a.Len(seeded, 4)
+	a.Len(seeded, seededCount)
 	prod := rule("6f1d2c3b-4a5e-4f60-8b7c-9d0e1f2a3b4c", "Personal data in prod",
 		`resource.environment_id == "prod" && resource.column_name in ["birth_date", "gender", "amount"]`, fullMask)
 
@@ -160,7 +162,7 @@ func TestMCPAdministersTheMaskingRulesAfterAConfirmation(t *testing.T) {
 	a.Equal(http.StatusForbidden, direct.Status, direct.Error)
 	a.Contains(direct.Error, "administer_workspace")
 	afterDirect, _ := stored()
-	a.Len(afterDirect, 4, "call_api changed nothing")
+	a.Len(afterDirect, seededCount, "call_api changed nothing")
 
 	failed, text := administer(body(false, append(seeded, prod)...))
 	a.False(failed, text)
@@ -168,8 +170,8 @@ func TestMCPAdministersTheMaskingRulesAfterAConfirmation(t *testing.T) {
 	a.Equal(int32(1), asked.Load())
 	rules, found := stored()
 	a.True(found)
-	a.Len(rules, 5)
-	a.NotNil(rules[4].GetAlgorithm().GetFullMask())
+	a.Len(rules, seededCount+1)
+	a.NotNil(rules[seededCount].GetAlgorithm().GetFullMask())
 
 	test := rule("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "Test", `resource.environment_id == "test"`, sha256Mask)
 	failed, text = administer(body(false, append(rules, test)...))
@@ -177,9 +179,9 @@ func TestMCPAdministersTheMaskingRulesAfterAConfirmation(t *testing.T) {
 	a.Contains(text, "Applied")
 	a.Equal(int32(2), asked.Load())
 	rules, _ = stored()
-	a.Len(rules, 6)
-	a.Equal(`resource.environment_id == "test"`, rules[5].GetCondition().GetExpression())
-	a.NotNil(rules[5].GetAlgorithm().GetSha256Mask())
+	a.Len(rules, seededCount+2)
+	a.Equal(`resource.environment_id == "test"`, rules[seededCount+1].GetCondition().GetExpression())
+	a.NotNil(rules[seededCount+1].GetAlgorithm().GetSha256Mask())
 }
 
 // TestMCPAdministerMaskingRulesPreservesLegacyMD5Salt verifies that updating a
