@@ -67,34 +67,40 @@ async function expectNeutralHelp(help: Locator, hover = false) {
 }
 
 async function expectInsideFooter(alert: Locator, help: Locator) {
-  const footer = alert.locator(":scope > [data-slot='alert-footer']");
+  const footer = alert.locator("[data-slot='alert-footer']");
   const row = footer.locator("[data-slot='alert-actions']");
   await expect(footer).toBeVisible();
   await expect(row).toBeVisible();
   const geometry = await help.evaluate((element) => {
     const alert = element.closest('[role="alert"]')!;
     const footer = element.closest('[data-slot="alert-footer"]')!;
+    const content = footer.parentElement!;
     const frame = alert.getBoundingClientRect();
+    const column = content.getBoundingClientRect();
     const style = getComputedStyle(alert);
     const control = element.getBoundingClientRect();
     return {
-      footerIsLast: footer === alert.lastElementChild,
+      contentIsAlertChild: content.parentElement === alert,
+      footerIsLast: footer === content.lastElementChild,
       inside: alert.contains(element),
       left: control.left,
       right: control.right,
       bottom: control.bottom,
-      contentLeft: frame.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft),
-      contentRight: frame.right - Number.parseFloat(style.borderRightWidth) - Number.parseFloat(style.paddingRight),
+      contentLeft: column.left,
+      contentRight: column.right,
+      frameRight: frame.right - Number.parseFloat(style.borderRightWidth) - Number.parseFloat(style.paddingRight),
       contentBottom: frame.bottom - Number.parseFloat(style.borderBottomWidth) - Number.parseFloat(style.paddingBottom),
       precedingBottom: footer.previousElementSibling?.getBoundingClientRect().bottom,
       top: control.top,
       overflow: element.scrollWidth - element.clientWidth,
     };
   });
+  expect(geometry.contentIsAlertChild).toBe(true);
   expect(geometry.footerIsLast).toBe(true);
   expect(geometry.inside).toBe(true);
   expect(Math.abs(geometry.left - geometry.contentLeft)).toBeLessThanOrEqual(1);
   expect(geometry.right).toBeLessThanOrEqual(geometry.contentRight + 1);
+  expect(geometry.right).toBeLessThanOrEqual(geometry.frameRight + 1);
   expect(geometry.bottom).toBeLessThanOrEqual(geometry.contentBottom + 1);
   if (geometry.precedingBottom !== undefined)
     expect(geometry.top).toBeGreaterThanOrEqual(geometry.precedingBottom);
