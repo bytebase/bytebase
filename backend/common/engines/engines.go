@@ -21,18 +21,10 @@ const (
 	StatementAdvise
 	StatementReport
 	CreateDatabase
-	// QuerySpanPlainField makes masking trust a span result's IsPlainField,
-	// fully masking a masked column read through an expression.
-	QuerySpanPlainField
 	SyntaxCheck
 	// Ghost is gh-ost online migration; the frontend offers the ghost directive
 	// for the same engines.
 	Ghost
-	// PredicateColumnsCheck refuses a query whose conditions read a masked
-	// column. An engine gets it only once its omni query span is shown to
-	// attribute every condition's columns correctly. BigQuery and Spanner spans
-	// leave predicate columns empty.
-	PredicateColumnsCheck
 	DiffMetadata
 	// NeonVendor offers Neon as the instance's vendor.
 	NeonVendor
@@ -56,7 +48,7 @@ type engine struct {
 
 var engines = map[storepb.Engine]engine{
 	storepb.Engine_BIGQUERY:      {omniengine.BigQuery, SQLReview | QueryNewACL | Masking | StatementAdvise},
-	storepb.Engine_CASSANDRA:     {omniengine.Cassandra, Masking | PredicateColumnsCheck},
+	storepb.Engine_CASSANDRA:     {omniengine.Cassandra, Masking},
 	storepb.Engine_CLICKHOUSE:    {omniengine.ClickHouse, CreateDatabase},
 	storepb.Engine_COCKROACHDB:   {omniengine.CockroachDB, SDLExport | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck},
 	storepb.Engine_COSMOSDB:      {omniengine.CosmosDB, 0},
@@ -65,20 +57,20 @@ var engines = map[storepb.Engine]engine{
 	storepb.Engine_DYNAMODB:      {omniengine.DynamoDB, StatementAdvise | SyntaxCheck},
 	storepb.Engine_ELASTICSEARCH: {omniengine.Elasticsearch, QueryNewACL},
 	storepb.Engine_HIVE:          {omniengine.Hive, CreateDatabase},
-	storepb.Engine_MARIADB:       {omniengine.MariaDB, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck | Ghost | PredicateColumnsCheck | ExportResolvesTables | ExportOtherDatabases},
+	storepb.Engine_MARIADB:       {omniengine.MariaDB, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | Ghost | ExportResolvesTables | ExportOtherDatabases},
 	storepb.Engine_MONGODB:       {omniengine.MongoDB, QueryNewACL | CreateDatabase},
-	storepb.Engine_MSSQL:         {omniengine.MSSQL, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | PredicateColumnsCheck | DiffMetadata | ExportResolvesTables},
-	storepb.Engine_MYSQL:         {omniengine.MySQL, SQLReview | SDLExport | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck | Ghost | PredicateColumnsCheck | DiffMetadata | ExportResolvesTables | ExportOtherDatabases | ExportUnvalidated},
-	storepb.Engine_OCEANBASE:     {omniengine.OceanBase, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | QuerySpanPlainField | SyntaxCheck | PredicateColumnsCheck | ExportResolvesTables | ExportOtherDatabases},
-	storepb.Engine_ORACLE:        {omniengine.Oracle, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | SyntaxCheck | PredicateColumnsCheck | DiffMetadata | ExportResolvesTables},
-	storepb.Engine_POSTGRES:      {omniengine.Postgres, SQLReview | SDLExport | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | PredicateColumnsCheck | DiffMetadata | NeonVendor | ExportResolvesTables | OwnershipChecks},
+	storepb.Engine_MSSQL:         {omniengine.MSSQL, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | DiffMetadata | ExportResolvesTables},
+	storepb.Engine_MYSQL:         {omniengine.MySQL, SQLReview | SDLExport | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | Ghost | DiffMetadata | ExportResolvesTables | ExportOtherDatabases | ExportUnvalidated},
+	storepb.Engine_OCEANBASE:     {omniengine.OceanBase, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | ExportResolvesTables | ExportOtherDatabases},
+	storepb.Engine_ORACLE:        {omniengine.Oracle, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | SyntaxCheck | DiffMetadata | ExportResolvesTables},
+	storepb.Engine_POSTGRES:      {omniengine.Postgres, SQLReview | SDLExport | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | DiffMetadata | NeonVendor | ExportResolvesTables | OwnershipChecks},
 	storepb.Engine_REDIS:         {omniengine.Redis, 0},
-	storepb.Engine_REDSHIFT:      {omniengine.Redshift, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | PredicateColumnsCheck | ExportResolvesTables},
-	storepb.Engine_SNOWFLAKE:     {omniengine.Snowflake, SQLReview | QueryNewACL | Masking | StatementAdvise | CreateDatabase | SyntaxCheck | PredicateColumnsCheck | ExportResolvesTables},
+	storepb.Engine_REDSHIFT:      {omniengine.Redshift, SQLReview | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | ExportResolvesTables},
+	storepb.Engine_SNOWFLAKE:     {omniengine.Snowflake, SQLReview | QueryNewACL | Masking | StatementAdvise | CreateDatabase | SyntaxCheck | ExportResolvesTables},
 	storepb.Engine_SPANNER:       {omniengine.Spanner, QueryNewACL | Masking},
 	storepb.Engine_STARROCKS:     {omniengine.StarRocks, CreateDatabase},
-	storepb.Engine_TIDB:          {omniengine.TiDB, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | PredicateColumnsCheck | DiffMetadata | ExportResolvesTables | ExportOtherDatabases},
-	storepb.Engine_TRINO:         {omniengine.Trino, Masking | PredicateColumnsCheck},
+	storepb.Engine_TIDB:          {omniengine.TiDB, SQLReview | QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | DiffMetadata | ExportResolvesTables | ExportOtherDatabases},
+	storepb.Engine_TRINO:         {omniengine.Trino, Masking},
 }
 
 // Kind returns omni's identity for e, the zero Kind for an engine omni does

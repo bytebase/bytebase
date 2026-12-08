@@ -168,7 +168,7 @@ func (m *queryMasker) preloadColumns(ctx context.Context, instance *store.Instan
 }
 
 func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis.ResolvedSpan, instance *store.InstanceMessage, user *store.UserMessage) (string, error) {
-	if instance == nil || !engines.Supports(instance.Metadata.GetEngine(), engines.PredicateColumnsCheck) {
+	if instance == nil || !engines.Supports(instance.Metadata.GetEngine(), engines.Masking) {
 		return "", nil
 	}
 	allCols := make(omnianalysis.ColumnSet)
@@ -293,7 +293,7 @@ func (m *queryMasker) spanMaskers(ctx context.Context, instance *store.InstanceM
 		case 0:
 			maskers[i] = masker.NewNoneMasker()
 		case 1:
-			if !r.IsPlainField && instance != nil && engines.Supports(instance.Metadata.GetEngine(), engines.QuerySpanPlainField) {
+			if !r.IsPlainField {
 				if firstReason != nil {
 					firstReason.Algorithm, firstReason.Context = "Full mask", "Expression-based column"
 				}
