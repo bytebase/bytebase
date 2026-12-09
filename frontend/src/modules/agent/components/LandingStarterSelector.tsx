@@ -7,6 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { IconButton } from "@/components/ui/icon-button";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { LandingStarterId } from "../logic/landingStarters";
 
@@ -51,17 +52,16 @@ export function LandingStarterSelector<T extends string = LandingStarterId>({
           <Tooltip content={t("agent.landing-starters.more")}>
             <DropdownMenuTrigger
               render={
-                <Button
+                <IconButton
+                  icon={ChevronDown}
                   type="button"
                   appearance="secondary"
-                  size="xs"
+                  size="sm"
                   className="shrink-0"
                   disabled={disabled}
                   aria-label={t("agent.landing-starters.more")}
                   data-testid="landing-starter-overflow"
-                >
-                  <ChevronDown className="size-3.5" />
-                </Button>
+                />
               }
             />
           </Tooltip>

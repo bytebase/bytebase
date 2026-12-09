@@ -42,7 +42,9 @@ describe("AgentPreferences", () => {
     const trigger = screen.getByRole("button", { name: "agent.preferences.reset" });
     expect(trigger).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere", "border", "border-control-border", "bg-transparent", "text-control");
     expect(trigger).not.toHaveClass("-ml-2", "h-7", "min-h-9", "whitespace-nowrap");
-    expect(trigger.querySelector("svg")).toHaveClass("size-4", "shrink-0");
+    expect(trigger.querySelector("svg")).toHaveClass("shrink-0");
+    expect(trigger.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(trigger.querySelector("svg")).toHaveAttribute("height", "14");
     await act(async () => fireEvent.click(trigger));
     const confirmation = screen.getByRole("dialog", { name: "agent.preferences.reset-confirmation" });
     const buttons = within(confirmation).getAllByRole("button");

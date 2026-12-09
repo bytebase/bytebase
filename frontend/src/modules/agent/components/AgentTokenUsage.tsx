@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Separator } from "@/components/ui/separator";
-import { controlSize } from "@/components/ui/styles.stylex";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import {
   Table,
   TableBody,
@@ -95,12 +95,19 @@ export function AgentTokenUsage({
         title={chatTotalLabel}
         aria-label={chatTotalLabel}
       >
-        <span className="tabular-nums">
+        <span
+          className="hidden shrink-0 whitespace-nowrap @lg/agent-metadata:inline"
+          aria-hidden="true"
+          data-agent-token-label
+        >
+          {t("agent.token-usage.title")}:
+        </span>
+        <span className="tabular-nums" data-agent-token-count>
           {chat?.hasUnreportedUsage ? ">=" : ""}
           {compactChatTotal}
         </span>
         <ChevronDownIcon
-          size={controlSize.sm.iconSize}
+          size={agentControlIconSize.compactLabel}
           className="shrink-0 group-data-popup-open:rotate-180"
           aria-hidden="true"
         />

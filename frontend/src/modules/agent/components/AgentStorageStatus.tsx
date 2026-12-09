@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { AgentErrorDetails } from "./AgentErrorDetails";
 import { AgentPrimaryAction } from "./AgentPrimaryAction";
 import {
@@ -106,7 +107,11 @@ export function AgentStorageStatus({
                   setConfirmationOpen(true);
                 }}
               >
-                <Trash2 size={16} className="shrink-0" aria-hidden="true" />
+                <Trash2
+                  size={agentControlIconSize.compactLabel}
+                  className="shrink-0"
+                  aria-hidden="true"
+                />
                 {t("agent.storage.free-and-retry")}
               </Button>
             ) : (

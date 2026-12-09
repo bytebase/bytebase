@@ -2622,7 +2622,8 @@ describe("AgentInput", () => {
         const details = within(notice).getByRole("button", { name: "error-page.error-details" });
         expect(details).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "gap-1.5", "text-xs", "leading-4", "text-control", "whitespace-normal", "wrap-anywhere");
         expect(details.firstElementChild).toHaveClass("lucide-chevron-right", "group-aria-expanded:rotate-90");
-        expect(details.firstElementChild).toHaveAttribute("width", "16");
+        expect(details.firstElementChild).toHaveAttribute("width", "14");
+        expect(details.firstElementChild).toHaveAttribute("height", "14");
         const header = details.parentElement;
         expect(header).toHaveTextContent("agent.token-budget.continuation-unavailable");
         await act(async () => details.click());
@@ -17093,7 +17094,8 @@ describe("AgentInput", () => {
     expect(placeholder?.className).toContain("truncate");
     expect(placeholder?.className).toContain("pointer-events-none");
     expect(placeholder?.className).toContain("inset-y-0");
-    expect(placeholder?.className).toContain("items-center");
+    expect(placeholder?.className).toContain("items-start");
+    expect(placeholder?.className).toContain("pt-2");
 
     const textarea = container.querySelector("textarea");
     expect(textarea).toBeInstanceOf(HTMLTextAreaElement);

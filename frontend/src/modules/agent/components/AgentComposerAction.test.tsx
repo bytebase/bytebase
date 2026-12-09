@@ -14,6 +14,7 @@ describe("AgentComposerAction", () => {
     expect(button).not.toHaveClass("h-auto", "whitespace-normal", "wrap-anywhere");
     expect(button.querySelector("span")).toHaveClass("hidden", "truncate", "@lg/agent-composer:block");
     expect(button.querySelector("svg")).toHaveAttribute("width", "16");
+    expect(button.querySelector("svg")).toHaveClass("@lg/agent-composer:size-3.5");
   });
 
   test("preserves submit semantics, refs, and disabled commands", () => {

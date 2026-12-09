@@ -80,8 +80,8 @@ test("uses one filled primary and an equally sized transparent secondary command
     expect(action).not.toHaveClass("h-7", "min-h-9", "text-sm", "truncate");
   }
   expect(check.lastElementChild).toHaveClass("lucide-refresh-cw", "shrink-0");
-  expect(check.lastElementChild).toHaveAttribute("width", "16");
-  expect(check.lastElementChild).toHaveAttribute("height", "16");
+  expect(check.lastElementChild).toHaveAttribute("width", "14");
+  expect(check.lastElementChild).toHaveAttribute("height", "14");
   expect(open.parentElement).toBe(check.parentElement);
   expect(open.parentElement).toHaveAttribute("data-agent-action-group");
   expect(open.parentElement).toHaveClass("justify-start", "w-full", "min-w-0", "flex-wrap", "gap-2");

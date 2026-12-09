@@ -260,7 +260,8 @@ test("uses compact wrapping list actions for contextual suggestions and resource
   for (const button of buttons) {
     expect(button).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
     expect(button).not.toHaveClass("h-7", "text-xs", "bg-accent", "bg-accent/10", "bg-control-bg");
-    expect(button.querySelector("svg:last-child")).toHaveClass("size-4");
+    expect(button.querySelector("svg:last-child")).toHaveAttribute("width", "14");
+    expect(button.querySelector("svg:last-child")).toHaveAttribute("height", "14");
   }
 });
 

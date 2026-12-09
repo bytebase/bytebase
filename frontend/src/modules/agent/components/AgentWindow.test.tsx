@@ -368,8 +368,21 @@ function expectRegularAgentCommand(button: Element | null | undefined, compact =
     expect(button).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
   }
   for (const icon of button?.querySelectorAll("svg") ?? []) {
-    expect(icon).toHaveClass("size-4", "shrink-0");
+    if (compact) {
+      expect(icon).toHaveAttribute("width", "14");
+      expect(icon).toHaveAttribute("height", "14");
+      expect(icon).toHaveClass("shrink-0");
+    } else {
+      expect(icon).toHaveClass("size-4", "shrink-0");
+    }
   }
+}
+
+function expectAgentUtilityButton(button: Element | null | undefined) {
+  expect(button).toHaveClass("h-7");
+  expect(button).not.toHaveClass("h-6", "px-1.5");
+  expect(button?.querySelector("svg")).toHaveAttribute("width", "16");
+  expect(button?.querySelector("svg")).toHaveAttribute("height", "16");
 }
 
 function expectRegularAgentConfirmation(surface: HTMLElement) {
@@ -4575,6 +4588,7 @@ describe("AgentWindow", () => {
         await openChatList(width, archived);
         const trigger = await openChatMenu(target.id);
         expect(trigger).toHaveAccessibleName("common.more: Saved database discussion");
+        expectAgentUtilityButton(trigger);
         const menu = getLayerRoot("agent").querySelector("[data-agent-dropdown-menu-content]");
         expect(menu).toHaveAttribute("role", "menu");
         expect(menu?.querySelector("[data-agent-rename-chat]")).toBeInstanceOf(HTMLElement);
@@ -4596,6 +4610,8 @@ describe("AgentWindow", () => {
         act(() => fireEvent.change(input, { target: { value: "  Renamed discussion  " } }));
         const save = row?.querySelector("[data-agent-save-chat-title]") as HTMLButtonElement;
         expect(save).toHaveAccessibleName("common.save");
+        expectAgentUtilityButton(save);
+        expectAgentUtilityButton(row?.querySelector("[data-agent-cancel-chat-title]"));
         act(() => save.click());
         expect(store.getChat(target.id)?.title).toBe("Renamed discussion");
         expect(store.getChat(target.id)?.archived).toBe(archived);
@@ -5810,7 +5826,6 @@ describe("AgentWindow", () => {
       expect(restoreButton).toHaveAccessibleName("agent.unarchive-chat");
       expectRegularAgentCommand(restoreButton, true);
       expect(restoreButton).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
-      expect.soft(restoreButton?.querySelector("svg")).toHaveClass("size-4");
       expect(store.getMessages(archivedChat.id)).toEqual(messages);
       expect(store.getDraft(archivedChat.id)?.text).toBe("Saved unsent question");
 
@@ -6533,6 +6548,7 @@ describe("AgentWindow", () => {
       const newChatButton = document.body.querySelector(
         '[data-agent-compact-drawer] [data-agent-new-chat-for-context="projects/analytics"]'
       ) as HTMLButtonElement;
+      expectAgentUtilityButton(newChatButton);
       act(() => newChatButton.click());
 
       expect(document.body.querySelector('[data-agent-contextual-start="project"]')?.textContent).toContain("Analytics");
@@ -7205,6 +7221,7 @@ describe("AgentWindow", () => {
       '[data-agent-new-chat-for-context="workspaces/acme"]'
     ) as HTMLButtonElement | null;
     expect(workspaceButton).toBeInstanceOf(HTMLButtonElement);
+    expectAgentUtilityButton(workspaceButton);
     await act(async () => workspaceButton?.click());
 
     const workspaceChatId = useAgentStore.getState().currentChatId!;
@@ -7227,6 +7244,7 @@ describe("AgentWindow", () => {
       '[data-agent-new-chat-for-context="projects/analytics"]'
     ) as HTMLButtonElement | null;
     expect(projectButton).toBeInstanceOf(HTMLButtonElement);
+    expectAgentUtilityButton(projectButton);
     await act(async () => projectButton?.click());
     expect(document.body.querySelector('[data-agent-contextual-start="project"]')?.textContent).toContain("Analytics");
     act(() => {

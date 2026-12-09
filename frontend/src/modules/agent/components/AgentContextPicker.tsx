@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "@/components/ui/layer";
-import { controlSize } from "@/components/ui/styles.stylex";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { useProjectList } from "@/hooks/useAppState";
 
 interface AgentContextPickerProps {
@@ -130,7 +130,7 @@ export function AgentContextPicker(props: AgentContextPickerProps) {
           <Button
             appearance="secondary"
             size="sm"
-            className="group min-w-0 max-w-full flex-1 justify-start gap-1.5"
+            className="group min-w-0 max-w-full justify-start gap-1.5"
           />
         }
         disabled={props.disabled}
@@ -138,11 +138,18 @@ export function AgentContextPicker(props: AgentContextPickerProps) {
         title={props.contextTitle || props.context}
         aria-label={`${t("agent.context")}: ${contextTitle}`}
       >
+        <span
+          className="hidden shrink-0 @lg/agent-metadata:inline"
+          aria-hidden="true"
+          data-agent-context-label
+        >
+          {t("agent.context")}:
+        </span>
         <span className="min-w-0 truncate" data-agent-context>
           {contextTitle}
         </span>
         <ChevronDown
-          size={controlSize.sm.iconSize}
+          size={agentControlIconSize.compactLabel}
           className="shrink-0 group-data-popup-open:rotate-180"
           aria-hidden="true"
         />

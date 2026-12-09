@@ -55,7 +55,7 @@ const render = (props: React.ComponentProps<typeof LandingStarterSelector>) => {
 };
 
 describe("LandingStarterSelector", () => {
-  test("uses a compact neutral command for the direct starter without enlarging the overflow menu", () => {
+  test("pairs a compact neutral starter with a shared icon-only overflow control", () => {
     const view = render({
       starterIds: ["project-next", "project-propose-change"],
       disabled: false,
@@ -67,8 +67,10 @@ describe("LandingStarterSelector", () => {
       expect(primary).not.toHaveClass("px-0", "h-6", "text-xs", "text-accent", "hover:underline");
       expect(primary?.parentElement).toHaveClass("gap-2", "items-center");
       const overflow = view.container.querySelector('[data-testid="landing-starter-overflow"]');
-      expect(overflow).toHaveClass("h-6", "px-1.5", "text-xs", "shrink-0");
-      expect(overflow?.querySelector("svg")).toHaveClass("size-3.5");
+      expect(overflow).toHaveClass("h-7", "text-xs", "shrink-0");
+      expect(overflow).not.toHaveClass("h-6", "px-1.5");
+      expect(overflow?.querySelector("svg")).toHaveAttribute("width", "16");
+      expect(overflow?.querySelector("svg")).toHaveAttribute("height", "16");
       expect(view.container.querySelector('[data-starter-id="project-propose-change"]')).not.toHaveClass("min-h-9", "px-3");
     } finally {
       view.unmount();

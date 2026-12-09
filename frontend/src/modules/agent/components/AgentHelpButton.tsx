@@ -1,7 +1,11 @@
 import { Bot } from "lucide-react";
 import { useAlertActionClassName } from "@/components/ui/alert";
 import { Button, type ButtonProps } from "@/components/ui/button";
-import { type ControlSize, controlSize } from "@/components/ui/styles.stylex";
+import {
+  agentControlIconSize,
+  type ControlSize,
+  controlSize,
+} from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 
 type AgentHelpButtonProps = Omit<
@@ -46,7 +50,11 @@ export function AgentHelpButton({
       )}
     >
       <Bot
-        size={controlSize[resolvedSize].iconSize}
+        size={
+          !iconOnly && (resolvedSize === "xs" || resolvedSize === "sm")
+            ? agentControlIconSize.compactLabel
+            : controlSize[resolvedSize].iconSize
+        }
         className="shrink-0"
         aria-hidden="true"
       />
