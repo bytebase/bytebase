@@ -24,6 +24,20 @@ function expectRegularCommand(command: Element, compact = true) {
 }
 
 describe("AgentStorageStatus", () => {
+  test("uses the neutral recovery contract with a trailing RefreshCw for Retry", () => {
+    render(<AgentStorageStatus pressure={pressure} onRetrySaving={vi.fn()} />);
+    const retry = screen.getByRole("button", { name: "agent.storage.retry" });
+    const icon = retry.querySelector("svg.lucide-refresh-cw");
+    expect(retry).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
+    expectRegularCommand(retry);
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute("width", "14");
+    expect(icon).toHaveAttribute("height", "14");
+    expect(retry.lastElementChild).toBe(icon);
+    expect(icon?.previousElementSibling).toHaveTextContent("agent.storage.retry");
+    expect(retry.querySelector("svg.lucide-rotate-cw")).toBeNull();
+  });
+
   test("places the outlined recovery action in its own bottom-right row", () => {
     render(<AgentStorageStatus pressure={pressure} onRetrySaving={vi.fn()} />);
     const region = screen.getByRole("alert");
@@ -37,8 +51,8 @@ describe("AgentStorageStatus", () => {
     expect(region.querySelector(":scope > svg")).toBeNull();
     expectRegularCommand(retry);
     expect(retry).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
-    expect(retry.querySelector("svg")).toHaveAttribute("width", "16");
-    expect(retry.querySelector("svg")).toHaveAttribute("height", "16");
+    expect(retry.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(retry.querySelector("svg")).toHaveAttribute("height", "14");
     expect(retry.querySelector("svg")).toHaveClass("shrink-0");
   });
 
@@ -71,7 +85,7 @@ describe("AgentStorageStatus", () => {
     expect(details).toHaveAttribute("data-agent-error-details");
     expect(details).toHaveClass("min-h-7", "px-2", "gap-1.5", "text-control", "hover:bg-control-bg");
     expect(details).not.toHaveClass("underline", "decoration-dotted");
-    expect(details.querySelector("svg")).toHaveAttribute("width", "16");
+    expect(details.querySelector("svg")).toHaveAttribute("width", "14");
     expect(details).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText(rawError)).toBeNull();
     await act(async () => fireEvent.click(details));
@@ -138,7 +152,7 @@ describe("AgentStorageStatus", () => {
     render(<AgentStorageStatus pressure={pressure} onRetrySaving={onRetrySaving} />);
     await act(async () => fireEvent.click(screen.getByRole("button")));
     expect(screen.getByRole("alert")).toHaveTextContent(/^agent.storage.save-failedagent.storage.retry$/);
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getAllByRole("alert", { hidden: true })).toHaveLength(1);
     expect(screen.getByRole("button")).toBeEnabled();
     await act(async () => fireEvent.click(screen.getByRole("button")));
     expect(onRetrySaving).toHaveBeenCalledTimes(2);
@@ -163,12 +177,14 @@ describe("AgentStorageStatus", () => {
     expect(recovery).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
     expect(recovery.parentElement).toHaveClass("justify-start", "flex-wrap");
     expect(recovery.parentElement).toHaveAttribute("data-slot", "alert-actions");
-    expect(recovery.querySelector("svg")).toHaveAttribute("width", "16");
-    expect(recovery.querySelector("svg")).toHaveAttribute("height", "16");
+    expect(recovery.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(recovery.querySelector("svg")).toHaveAttribute("height", "14");
     await act(async () => fireEvent.click(recovery));
     const dialog = await screen.findByRole("dialog", { name: "agent.storage.free-title" });
     expect(dialog.closest("[data-bb-layer-family]")).toHaveAttribute("data-bb-layer-family", "agent");
-    expect(dialog).toHaveClass("w-64", "p-3");
+    expect(dialog).toHaveClass("max-w-lg", "p-6");
+    expect(dialog).toHaveAttribute("data-agent-dialog-content");
+    expect(within(dialog).getByText("agent.storage.free-description")).toBeVisible();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     const cancel = within(dialog).getByRole("button", { name: "common.cancel" });
     const confirm = within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" });
@@ -231,7 +247,7 @@ describe("AgentStorageStatus", () => {
     expect(screen.getByRole("dialog")).toBe(dialog);
     expect(within(dialog).getByRole("status")).toHaveTextContent("agent.storage.free-failed");
     expect(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" })).toBeEnabled();
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getAllByRole("alert", { hidden: true })).toHaveLength(1);
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" })));
     expect(onFreeSpaceAndRetry).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

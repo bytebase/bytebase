@@ -11,6 +11,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { Switch } from "@/components/ui/switch";
 import { formatTokenLimit, parseTokenLimit } from "../logic/tokenLimit";
 import { useAgentStore } from "../store/agent";
@@ -205,7 +206,11 @@ export function AgentPreferences() {
                 />
               }
             >
-              <RotateCcw className="size-4 shrink-0" aria-hidden="true" />
+              <RotateCcw
+                size={agentControlIconSize.compactLabel}
+                className="shrink-0"
+                aria-hidden="true"
+              />
               {t("agent.preferences.reset")}
             </AgentPopoverTrigger>
             <AgentPopoverContent

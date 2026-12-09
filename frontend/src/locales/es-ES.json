@@ -191,6 +191,7 @@
     "delete-all-chats-confirmation": "¿Eliminar todos los chats archivados ({{count}})? Esta acción no se puede deshacer.",
     "delete-chat": "Eliminar chat",
     "delete-chat-confirmation": "¿Está seguro de que desea eliminar este chat? Esta acción no se puede deshacer.",
+    "delete-chat-title": "¿Eliminar \"{{title}}\"?",
     "diagnostic-help": {
       "ask-agent": "Preguntar al Agente",
       "scope-mismatch": "Este chat de diagnóstico está vinculado a su recurso original. Abre una nueva solicitud de ayuda para otro recurso."
@@ -521,6 +522,7 @@
     "stop": "Detener",
     "storage": {
       "free-and-retry": "Liberar espacio y reintentar",
+      "free-description": "Esto puede eliminar otros chats guardados y sus borradores, mensajes y datos de recuperación de este navegador, incluidos los de otras cuentas y espacios de trabajo. Se conserva el chat actual, pero se pueden borrar las vistas previas de resultados. Se conservan los chats en uso y la evidencia protegida de recuperación de API ilegible.",
       "free-failed": "No se pudo liberar suficiente espacio. Cierra otras pestañas de Agent o finaliza las ejecuciones activas y vuelve a intentarlo.",
       "free-title": "¿Eliminar otros chats guardados de Agent?",
       "full": "El almacenamiento del historial de Agent está lleno.",
@@ -740,12 +742,6 @@
     "license-expires": "Su licencia para {{plan}} caducará en {{days}} días el {{expireAt}}.",
     "trial-expires": "Su prueba gratuita para {{plan}} caducará en {{days}} días el {{expireAt}}."
   },
-  "bbkit": {
-    "confirm-button": {
-      "cannot-undo": "Esta acción no se puede deshacer.",
-      "sure-to-delete": "¿Estás seguro de que deseas eliminar?"
-    }
-  },
   "cel": {
     "agent-help": {
       "applied-raw": "Aplicado como CEL sin procesar",
@@ -836,7 +832,6 @@
     "configure": "Configurar",
     "configure-now": "Configurar ahora",
     "confirm": "Confirmar",
-    "confirm-archive": "¿Archivar recurso?",
     "confirm-delete": "¿Eliminar recurso?",
     "confirm-to-revert": "¿Confirmar para revertir su edición?",
     "continue-anyway": "De todas maneras, continúe",
@@ -942,6 +937,7 @@
     "members": "Miembros",
     "members_one": "Miembro",
     "members_other": "Miembros",
+    "merge": "Combinar",
     "minutes": "Minutos",
     "missing-permission": "Faltan permisos requeridos",
     "missing-required-permission": "Faltan permisos requeridos {{permissions}}",
@@ -1147,6 +1143,7 @@
         "presets-title": "Plantillas"
       }
     },
+    "delete-rule-title": "¿Eliminar la regla de aprobación \"{{name}}\"?",
     "issue-review": {
       "and-n-other-users": "{{names}} y {{count}} otros usuarios",
       "approved-by": "Aprobado por",
@@ -1329,6 +1326,8 @@
       "available-files-description": "Seleccionar archivos para importar como nuevas revisiones",
       "content-preview": "Vista previa del contenido",
       "delete-confirm-dialog": "Esto eliminará las revisiones aplicadas y el esquema de la base de datos no se modificará. Esta acción no se puede deshacer.",
+      "delete-description": "Eliminar {{count}} registros de revisión de Bytebase. Esto no modifica la base de datos.",
+      "delete-status-unverified": "No se pudo verificar el resultado de la eliminación. Verifica el estado de las revisiones antes de volver a eliminar.",
       "drag-drop-or-click": "Arrastre y suelte archivos aquí, o haga clic para seleccionar",
       "filename": "Nombre del archivo",
       "files-already-imported": "Ya importado",
@@ -1354,7 +1353,8 @@
       "upload-files": "Subir archivos",
       "upload-files-description": "Cargue archivos SQL desde su computadora local para crear revisiones de base de datos",
       "uploaded-files": "Archivos subidos",
-      "version-already-exists": "Esta versión ya existe en la base de datos"
+      "version-already-exists": "Esta versión ya existe en la base de datos",
+      "versioned-delete-description": "¿Eliminar {{count}} registros de migración? Eliminar una revisión versionada puede permitir que SQL ya aplicado se ejecute de nuevo."
     },
     "row-count-est": "Conteo estimado de filas",
     "row-count-estimate": "Estimación de la cantidad de filas",
@@ -1394,9 +1394,10 @@
     "sync-status": "Estado de sincronización",
     "sync-status-failed": "Sincronización fallida",
     "transfer-project": "Transferir proyecto",
+    "transfer-source-changed": "Cambió la propiedad de las bases de datos. Cierra esta revisión y vuelve a seleccionarlas.",
     "unassign": "Desasignar",
-    "unassign-alert-description": "Las bases de datos seleccionadas serán eliminadas del proyecto",
     "unassign-alert-title": "Desasignar bases de datos",
+    "unassign-review-description": "Mover {{count}} bases de datos a {{project}}. Dejarán de regirse por las políticas del proyecto de origen y se aplicarán las del destino. No se eliminan las bases de datos.",
     "unique": "Único",
     "visible": "Visible"
   },
@@ -1404,6 +1405,7 @@
     "condition": {
       "self": "Condición"
     },
+    "delete-description": "Se elimina el selector de bases de datos, no las bases de datos que coinciden.",
     "delete-group": "Eliminar el grupo de bases de datos {{name}}",
     "load-database-failed": "Error al cargar bases de datos",
     "matched-databases": "Bases de datos coincidentes",
@@ -1681,7 +1683,9 @@
   "identity-provider": {
     "attributes-description": "Los siguientes atributos fueron devueltos por la entrada del directorio coincidente. Utilice estos nombres de atributo exactos en la asignación de campos de información del usuario.",
     "claims-description": "El proveedor de identidad devolvió las siguientes notificaciones. Esta información puede ayudarle a configurar las asignaciones de campos.",
-    "delete-warning": "¿Seguro que desea eliminar este proveedor de identidad? Los usuarios que se registraron con este SSO ya no podrán iniciar sesión con él. Si el inicio de sesión con contraseña está deshabilitado en la configuración de su espacio de trabajo, es posible que estos usuarios queden completamente bloqueados.",
+    "delete-description": "Los usuarios ya no podrán iniciar sesión con este proveedor. Los otros métodos configurados no cambian.",
+    "delete-last-signin-path": "Habilita otro método de inicio de sesión antes de eliminar este proveedor.",
+    "delete-title": "¿Eliminar el proveedor de identidad \"{{name}}\"?",
     "identity-provider-create-failed": "No se pudo crear el proveedor de identidad",
     "identity-provider-created": "Proveedor de identidad creado exitosamente",
     "identity-provider-delete-failed": "No se pudo eliminar el proveedor de identidad",
@@ -2032,9 +2036,6 @@
           "interval-title_one": "Definir el intervalo de sincronización de {{count}} fila",
           "interval-title_other": "Definir el intervalo de sincronización de {{count}} filas",
           "remove": "Quitar de la importación",
-          "remove-body": "Puedes volver a seleccionarlas en el paso Seleccionar ramas.",
-          "remove-title_one": "¿Quitar {{count}} fila de la importación?",
-          "remove-title_other": "¿Quitar {{count}} filas de la importación?",
           "set-environment": "Definir entorno",
           "set-interval": "Definir intervalo de sincronización",
           "use-shared": "Usar ajustes compartidos",
@@ -2492,7 +2493,6 @@
     "project-bound-description": "Esta instancia está vinculada a este proyecto. Todas sus bases de datos se transfieren automáticamente al proyecto y no se pueden transferir ni desasignar.",
     "project-bound-title": "Instancia vinculada al proyecto",
     "project-id": "ID del proyecto",
-    "restore-instance-instance-name-to-normal-state": "¿Restaurar la instancia '{{0}}' al estado normal?",
     "role-arn": "ARN del rol",
     "role-arn-description": "Rol IAM para asumir en acceso entre cuentas. Dejar vacío para acceso en la misma cuenta.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2983,8 +2983,6 @@
       "rerun-all": "Volver a ejecutar todo",
       "retry": "Reintentar",
       "reviewing": "Revisando…",
-      "run-again-description": "Cada ejecución llama al modelo por cada base de datos revisada y puede encontrar problemas distintos. Un hallazgo que vuelve a aparecer conserva su hilo, y uno que ya no aparece queda resuelto.",
-      "run-again-title": "¿Ejecutar de nuevo la revisión?",
       "running": "En ejecución",
       "sampled": "La revisión cubrió una muestra de {{count}} de {{total}} bases de datos",
       "save-first": "Guarda o descarta tus cambios para ejecutar la revisión.",
@@ -3310,6 +3308,8 @@
         "new-change": "Nuevo cambio",
         "tooltip-title": "Cambio {{index}}"
       },
+      "delete-description": "Se elimina la entrada guardada de la propuesta. No se ejecuta SQL ni se elimina su hoja SQL guardada.",
+      "delete-title": "¿Eliminar el cambio {{name}}?",
       "type": {
         "database-change": "Cambio de base de datos"
       }
@@ -3318,7 +3318,8 @@
       "close-confirm": "¿Cerrar este plan?",
       "close-review-confirm": "¿Cerrar esta revisión?",
       "reopen-confirm": "¿Reabrir este plan?",
-      "reopen-review-confirm": "¿Reabrir esta revisión?"
+      "reopen-review-confirm": "¿Reabrir esta revisión?",
+      "updated-refresh-needed": "El estado se actualizó. Actualiza el plan y la discusión para ver el resultado."
     },
     "status-scope": {
       "description": "Filtrar por el estado actual de las tareas del plan",
@@ -3644,7 +3645,8 @@
         "view-doc": "Ver documentación de {{destination}}"
       },
       "deletion": {
-        "confirm-title": "¿Eliminar el webhook '{{title}}'?"
+        "confirm-title": "¿Eliminar el webhook '{{title}}'?",
+        "description": "Este endpoint dejará de recibir notificaciones del proyecto."
       },
       "destination": "Destino",
       "direct-messages": "Mensajes directos",
@@ -3818,6 +3820,7 @@
     },
     "stage": {
       "confirm-create": "¿Confirmas la creación de tareas para esta etapa?",
+      "created-refresh-needed": "La etapa se creó. Actualiza para cargar sus tareas.",
       "self_one": "Etapa",
       "self_other": "Etapas"
     },
@@ -3940,6 +3943,9 @@
       "provider": "Proveedor"
     },
     "general": {
+      "im": {
+        "delete-title": "¿Eliminar la integración {{name}}?"
+      },
       "workspace": {
         "access-token-duration": {
           "description": "Cuánto tiempo permanecen válidos los tokens de acceso antes de requerir una renovación. Las duraciones más cortas mejoran la seguridad.",
@@ -4035,8 +4041,7 @@
           "exit-description": "Abandonar este espacio de trabajo y eliminar su acceso. Necesitará ser reinvitado para volver a unirse.",
           "exit-failed": "Error al salir del espacio de trabajo.",
           "exit-workspace": "Salir del espacio de trabajo",
-          "exited": "Ha salido del espacio de trabajo.",
-          "exiting": "Saliendo..."
+          "exited": "Ha salido del espacio de trabajo."
         },
         "data-copy": "Habilitar la copia de datos",
         "default-landing-page": {
@@ -4385,6 +4390,7 @@
       },
       "grant-access": "Conceder acceso",
       "groups": {
+        "delete-title": "¿Eliminar el grupo \"{{name}}\"?",
         "external-readonly": "El grupo externo es de solo lectura.",
         "form": {
           "description": "Descripción",
@@ -4408,6 +4414,8 @@
       "revoke-access": "Revocar acceso",
       "revoke-access-alert": "¿Está seguro de revocar el acceso?",
       "revoke-allusers-alert": "Revocar \"Todos los usuarios\" revocará los roles relacionados de todos los demás usuarios de su espacio de trabajo. ¿Desea continuar?",
+      "revoke-member-title": "¿Revocar el acceso de {{name}}?",
+      "revoke-selected-title": "¿Revocar el acceso de los miembros seleccionados ({{count}})?",
       "revoked": "Revocado",
       "search-member": "Buscar miembro",
       "select-account-hint": "Puede buscar usuarios y grupos, o introducir el correo electrónico completo para seleccionar la cuenta de servicio o identidad de carga de trabajo.",
@@ -4491,7 +4499,9 @@
         }
       },
       "apply-masking": "Marcar como sensible",
+      "catalog-cleanup-pending": "Se eliminaron los metadatos del catálogo de {{target}}. Aún queda limpiar las exenciones de enmascaramiento coincidentes.",
       "classification": {
+        "clear-title": "¿Borrar la clasificación de datos?",
         "empty-classification": "El campo \"classification\" está vacío",
         "guide-classification": "\"classification\" asigna cada categoría por ID. Las categorías hoja deben referenciar un número de nivel; las categorías padre omiten el nivel.",
         "guide-hierarchy": "Los ID utilizan una jerarquía separada por guiones (por ejemplo, \"1\" es un padre, \"1-1\" y \"1-2\" son sus hijos).",
@@ -4543,6 +4553,7 @@
       "mark-sensitive-data-description": "Selecciona las columnas para etiquetarlas con un tipo semántico y que las reglas de enmascaramiento y políticas de gobierno puedan aplicarlas.",
       "never-expires": "Nunca expira",
       "open-global-masking-rules": "Abrir Enmascaramiento Global",
+      "remove-sensitive-column-scope": "Eliminar la clasificación del catálogo para {{target}}. También se eliminan por completo las exenciones de enmascaramiento coincidentes del proyecto, incluidas las que pueden abarcar otras columnas o bases de datos. No se elimina la columna.",
       "remove-sensitive-column-tips": "¿Exponer esta columna?",
       "semantic-type-description": "Los tipos semánticos categorizan las columnas que representan el mismo tipo de datos para que las reglas globales de enmascaramiento las identifiquen de forma coherente.",
       "semantic-types": {
@@ -4570,7 +4581,10 @@
           "title": "Título"
         }
       },
-      "unmasked-semantic-type-warning": "Este tipo semántico no tiene un algoritmo de enmascaramiento integrado y ninguna regla de enmascaramiento global coincide actualmente con los tipos semánticos. Las columnas marcadas permanecerán sin enmascarar hasta que una regla de enmascaramiento global las cubra."
+      "unmasked-semantic-type-warning": "Este tipo semántico no tiene un algoritmo de enmascaramiento integrado y ninguna regla de enmascaramiento global coincide actualmente con los tipos semánticos. Las columnas marcadas permanecerán sin enmascarar hasta que una regla de enmascaramiento global las cubra.",
+      "unset-catalog-field-description": "Solo se borra este campo del catálogo. No se eliminan objetos de base de datos ni exenciones de enmascaramiento.",
+      "unset-classification-title": "¿Quitar la clasificación de {{target}}?",
+      "unset-semantic-type-title": "¿Quitar el tipo semántico de {{target}}?"
     },
     "sharepoint": {
       "caption": "Aplicación de Microsoft Entra",
@@ -4702,15 +4716,15 @@
       "show-shared": "Mostrar compartidas"
     },
     "hint-tips": {
-      "confirm-multi-delete-content": "Las consultas guardadas y carpetas seleccionadas se eliminarán permanentemente.",
+      "confirm-multi-delete-scope": "¿Eliminar {{count}} consultas cargadas seleccionadas y quitar {{folderCount}} carpetas? Las consultas no seleccionadas se conservan y se mueven a la carpeta raíz.",
       "confirm-multi-delete-title": "¿Eliminar los elementos seleccionados?",
-      "confirm-to-delete-sheet-title": "¿Eliminar esta consulta guardada?",
-      "confirm-to-duplicate-sheet": "¿Duplicar esta consulta guardada?",
-      "delete-all-sheets": "Eliminar todo",
+      "delete-loaded-sheets": "Eliminar consultas cargadas ({{count}})",
+      "delete-saved-query-title": "¿Eliminar \"{{name}}\"?",
+      "delete-status-unverified": "No se pudo verificar el resultado de la eliminación. Verifica el estado de las consultas guardadas antes de volver a eliminar o mover esta carpeta.",
       "duplicate-folder-name-content": "¿Desea fusionar todas las subcarpetas y consultas guardadas en la carpeta existente \"{{folder}}\"?",
       "duplicate-folder-name-title": "Nombre de carpeta duplicado",
       "move-to-root-folder": "Mover a la carpeta raíz",
-      "non-empty-folder-content": "¿Desea mover todas las consultas guardadas a la carpeta raíz o simplemente eliminarlas?",
+      "non-empty-folder-loaded-content": "Las {{count}} consultas cargadas se pueden eliminar o conservar moviéndolas a la carpeta raíz. Las consultas no cargadas en este árbol siempre se conservan y se mueven a la carpeta raíz.",
       "non-empty-folder-title": "Carpeta no vacía"
     },
     "mine": "Mío",
@@ -5090,6 +5104,8 @@
       "people-with-access": "Usuarios con acceso",
       "policy-changed": "El uso compartido cambió en otro lugar. Se recargó la versión más reciente.",
       "private-hint": "Solo tú y los administradores del espacio de trabajo pueden abrir esta consulta guardada.",
+      "remove-description": "Esto elimina el acceso de este miembro mediante la política de uso compartido de esta consulta guardada.",
+      "remove-title": "¿Quitar el acceso de {{member}}?",
       "share-title": "“{{title}}”",
       "viewer": "Lector"
     },

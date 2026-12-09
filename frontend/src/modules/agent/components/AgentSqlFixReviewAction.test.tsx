@@ -127,7 +127,10 @@ const expectPreview = () => {
 describe("AgentSqlFixReviewAction", () => {
   test("offers only Review SQL fix when the exact source is ready", () => {
     show();
-    expect(screen.getByRole("button", { name: "agent.sql-fix.review" })).toBeEnabled();
+    const review = screen.getByRole("button", { name: "agent.sql-fix.review" });
+    expect(review).toBeEnabled();
+    expect(review.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(review.querySelector("svg")).toHaveAttribute("height", "14");
     expect(screen.queryByRole("button", { name: "agent.sql-fix.view-suggestion" })).toBeNull();
     expect(screen.queryByRole("button", { name: "agent.sql-fix.review-current" })).toBeNull();
     expect(screen.queryByRole("button", { name: "agent.sql-fix.open-original" })).toBeNull();
@@ -298,8 +301,8 @@ describe("AgentSqlFixReviewAction", () => {
     expect(view.lastChild).toBe(view.lastElementChild);
     expect(view.firstChild).not.toBe(view.lastElementChild);
     expect(view.lastElementChild).toHaveClass("lucide-eye", "shrink-0");
-    expect(view.lastElementChild).toHaveAttribute("width", "16");
-    expect(view.lastElementChild).toHaveAttribute("height", "16");
+    expect(view.lastElementChild).toHaveAttribute("width", "14");
+    expect(view.lastElementChild).toHaveAttribute("height", "14");
     open();
     expectPreview();
     expect(dialog().getByRole("alert")).toHaveTextContent(message);

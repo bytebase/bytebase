@@ -100,11 +100,11 @@ describe("buttonVariants", () => {
   });
 
   test.each([
-    ["default", "h-9", "px-3", "text-sm", "gap-1.5"],
-    ["xs", "h-6", "px-1.5", "text-xs", "gap-1"],
-    ["sm", "h-7", "px-2", "text-xs", "gap-1"],
-    ["md", "h-9", "px-3", "text-sm", "gap-1.5"],
-    ["lg", "h-10", "px-4", "text-sm", "gap-1.5"],
+    ["default", "h-9", "px-3", "text-sm", "gap-2"],
+    ["xs", "h-6", "px-1.5", "text-xs", "gap-1.5"],
+    ["sm", "h-7", "px-2", "text-xs", "gap-1.5"],
+    ["md", "h-9", "px-3", "text-sm", "gap-2"],
+    ["lg", "h-10", "px-4", "text-sm", "gap-2"],
   ] as const)(
     "preserves the %s size and interaction contracts for ghost buttons",
     (size, height, padding, text, gap) => {
@@ -148,6 +148,7 @@ describe("buttonVariants", () => {
     expect(className).toContain("text-sm");
     expect(className).not.toContain("h-9");
     expect(className).not.toContain("gap-1.5");
+    expect(className).not.toContain("gap-2");
     expect(className).not.toContain("px-3");
   });
 });

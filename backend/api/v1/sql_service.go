@@ -31,6 +31,7 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/db"
+	"github.com/bytebase/bytebase/backend/plugin/db/drivers"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/plugin/sharepoint"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
@@ -800,6 +801,41 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 	}
 }
 
+var errReadOnlyStatementsOnly = errors.New("Support read-only command statements only")
+
+// queryPermission returns the permission a statement of type t needs. Without
+// the new query ACL every read needs bb.sql.select and a write is refused,
+// since the read-only gate should already have stopped it. Any other type is
+// refused.
+func queryPermission(t omnianalysis.QueryType, newACL bool) (permission.Permission, error) {
+	switch t {
+	case omnianalysis.Select:
+		return permission.SQLSelect, nil
+	case omnianalysis.SelectInfoSchema:
+		if newACL {
+			return permission.SQLInfo, nil
+		}
+		return permission.SQLSelect, nil
+	case omnianalysis.Explain:
+		if newACL {
+			return permission.SQLExplain, nil
+		}
+		return permission.SQLSelect, nil
+	case omnianalysis.DDL:
+		if !newACL {
+			return "", errReadOnlyStatementsOnly
+		}
+		return permission.SQLDdl, nil
+	case omnianalysis.DML:
+		if !newACL {
+			return "", errReadOnlyStatementsOnly
+		}
+		return permission.SQLDml, nil
+	default:
+		return "", errors.New("Bytebase cannot tell what this statement does, so it does not run it")
+	}
+}
+
 // accessCheckWithGrantedTargets authorizes each statement span. For Export,
 // reading data, including info-schema output, requires bb.sql.export in place
 // of bb.sql.select or bb.sql.info; explain, DML and DDL keep their permissions.
@@ -856,7 +892,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		return perm != permission.SQLExplain
 	}
 
-	checkDatabaseAccess := func(perm permission.Permission) error {
+	checkDatabaseAccess := func(database *store.DatabaseMessage, perm permission.Permission) error {
 		databaseFullName := formatDatabaseResourceName(instance, database)
 		if grantSatisfies(databaseFullName, perm) {
 			return nil
@@ -907,44 +943,32 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		if isExplain {
 			perm = permission.SQLExplain
 		}
-		return checkDatabaseAccess(perm)
+		return checkDatabaseAccess(database, perm)
 	}
 
+	newACL := engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL)
 	for i, span := range spans {
-		var perm permission.Permission
-		// New query ACL experience.
-		if engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL) {
-			switch span.Type {
-			case omnianalysis.QueryTypeUnknown:
-				return connect.NewError(connect.CodePermissionDenied, errors.New("disallowed query type"))
-			case omnianalysis.DDL:
-				perm = permission.SQLDdl
-			case omnianalysis.DML:
-				perm = permission.SQLDml
-			case omnianalysis.Explain:
-				perm = permission.SQLExplain
-			case omnianalysis.SelectInfoSchema:
-				perm = permission.SQLInfo
-			case omnianalysis.Select:
-				perm = permission.SQLSelect
-			default:
-			}
-		} else if span.Type == omnianalysis.Select {
-			perm = permission.SQLSelect
-		}
-
-		if perm == "" {
-			// always fallback to bb.sql.select
-			perm = permission.SQLSelect
+		// An explain request plans a write without running it on these engines,
+		// so it needs only bb.sql.explain, checked below.
+		perm, err := queryPermission(span.Type, newACL || isExplain)
+		if err != nil {
+			return permissionDeniedError(ctx, err)
 		}
 		perm = readPermission(perm)
+		// The statement runs in the database an earlier statement switched to.
+		target := database
+		if span.Database != "" {
+			if target, err = s.sessionDatabase(ctx, instance, database, span.Database, perm); err != nil {
+				return err
+			}
+		}
 
 		// A plan names the tables it reads, so reading one needs bb.sql.explain on
 		// every database the statement references, not only the connected one.
 		// A plain EXPLAIN, typed or requested, executes nothing and is done here;
 		// an explain that executes is checked for what it executes, below.
-		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL)) {
-			if err := s.checkExplainAccess(ctx, user, instance, database, span, workspacePolicy.Policy, projectPolicy.Policy); err != nil {
+		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && newACL) {
+			if err := s.checkExplainAccess(ctx, user, instance, target, span, workspacePolicy.Policy, projectPolicy.Policy); err != nil {
 				return err
 			}
 			// An engine that plans a statement only by running it, as
@@ -972,14 +996,14 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 			if i < len(statements) {
 				stmtText = statements[i].Text
 			}
-			targets, err := s.resolveWriteTargets(ctx, instance, database, stmtText, requestSchema)
+			targets, err := s.resolveWriteTargets(ctx, instance, target, stmtText, requestSchema)
 			if err != nil {
 				return connect.NewError(connect.CodeInternal, errors.Errorf("failed to resolve write targets: %v", err))
 			}
 			if len(targets) == 0 {
 				// No resolvable table target (non-table DDL, unsupported engine, parse failure) →
-				// database-level check on the request database.
-				if err := checkDatabaseAccess(perm); err != nil {
+				// database-level check on the database the statement runs in.
+				if err := checkDatabaseAccess(target, perm); err != nil {
 					return err
 				}
 				continue
@@ -990,7 +1014,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 				// An export grant satisfies only bb.sql.export; see grantSatisfies.
 				writeGrantedTargets = nil
 			}
-			deniedResources, err := s.authorizeWriteTargets(ctx, user, instance, database, perm, targets, writeGrantedTargets, databaseLevelOnly, workspacePolicy.Policy, projectPolicy.Policy)
+			deniedResources, err := s.authorizeWriteTargets(ctx, user, instance, target, perm, targets, writeGrantedTargets, databaseLevelOnly, workspacePolicy.Policy, projectPolicy.Policy)
 			if err != nil {
 				return err
 			}
@@ -1003,7 +1027,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// For non-SELECT queries or SELECT queries with no source columns (e.g., SELECT 1),
 		// check at database level and skip column-level checks
 		if span.Type != omnianalysis.Select || len(span.SourceColumns) == 0 {
-			if err := checkDatabaseAccess(perm); err != nil {
+			if err := checkDatabaseAccess(target, perm); err != nil {
 				return err
 			}
 			continue
@@ -1021,7 +1045,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 			}
 			// An authorization, so like the grant check below it reads only what the
 			// statement names.
-			if qe, err := s.refuseLinkedTargetsOutsideProject(ctx, span.SourceColumns, instance, database, perm); err != nil {
+			if qe, err := s.refuseLinkedTargetsOutsideProject(ctx, span.SourceColumns, instance, target, perm); err != nil {
 				return err
 			} else if qe != nil {
 				return qe
@@ -1075,6 +1099,25 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 	}
 
 	return nil
+}
+
+// sessionDatabase returns the database named name that an earlier statement of
+// the script switched the session to (USE). The check reads the request
+// project's policy only, so a database of another project, or one Bytebase
+// does not manage, is refused, as authorizeWriteTargets refuses such a target.
+func (s *SQLService) sessionDatabase(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, name string, perm permission.Permission) (*store.DatabaseMessage, error) {
+	switched, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{
+		Workspace:    common.GetWorkspaceIDFromContext(ctx),
+		InstanceID:   &instance.ResourceID,
+		DatabaseName: &name,
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database %q: %v", name, err))
+	}
+	if switched == nil || switched.ProjectID != database.ProjectID {
+		return nil, deniedResourcesError(ctx, []string{formatDatabaseResourceName(instance, &store.DatabaseMessage{InstanceID: instance.ResourceID, DatabaseName: name})}, perm)
+	}
+	return switched, nil
 }
 
 func deniedResourcesError(ctx context.Context, resources []string, perm permission.Permission) error {
@@ -1493,7 +1536,7 @@ func (s *SQLService) prepareRelatedMessage(ctx context.Context, requestName stri
 // map whatever reaches them onto their own syntax, so a request that slipped
 // through would silently come back in a format the caller cannot parse.
 func validateExplainFormat(engine storepb.Engine, format v1pb.QueryOption_ExplainFormat) error {
-	supported := db.SupportedExplainFormats(engine)
+	supported := drivers.ExplainFormats(engine)
 	// An engine with no explain at all is refused whatever the caller asked for,
 	// including nothing. Its driver would otherwise run the statement as an
 	// ordinary query — and an explain request skips the read-only validation
@@ -1570,7 +1613,7 @@ func validateQueryRequest(ctx context.Context, instance *store.InstanceMessage, 
 	}
 	if verdict != verdictRead {
 		return &queryError{
-			err:         connect.NewError(connect.CodeInvalidArgument, errors.New("Support read-only command statements only")),
+			err:         connect.NewError(connect.CodeInvalidArgument, errReadOnlyStatementsOnly),
 			commandType: v1pb.QueryResult_CommandError_NON_READ_ONLY,
 		}
 	}

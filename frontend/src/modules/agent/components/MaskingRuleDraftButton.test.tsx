@@ -329,8 +329,8 @@ describe("MaskingRuleDraftButton", () => {
     expect(button.textContent).toContain("agent.masking-rule-draft.open");
     expect(button).toHaveClass("text-accent", "bg-accent/10", "h-auto", "min-h-7", "text-xs", "gap-1.5");
     expect(button.querySelector("svg")).toHaveClass("lucide-arrow-up-right");
-    expect(button.querySelector("svg")).toHaveAttribute("width", "16");
-    expect(button.querySelector("svg")).toHaveAttribute("height", "16");
+    expect(button.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(button.querySelector("svg")).toHaveAttribute("height", "14");
     expect(button.querySelector("svg")).not.toHaveClass("size-4");
     expect(button).not.toHaveClass("border");
     expect(container.textContent).toContain("agent.masking-rule-draft.unsaved");
@@ -351,8 +351,8 @@ describe("MaskingRuleDraftButton", () => {
     expect(button.disabled).toBe(true);
     expect(button.textContent).toContain("agent.masking-rule-draft.opened");
     expect(button.querySelector("svg")).toHaveClass("lucide-check");
-    expect(button.querySelector("svg")).toHaveAttribute("width", "16");
-    expect(button.querySelector("svg")).toHaveAttribute("height", "16");
+    expect(button.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(button.querySelector("svg")).toHaveAttribute("height", "14");
     expect(button.querySelector("svg")).not.toHaveClass("size-4");
     expect(mocks.minimize).toHaveBeenCalledOnce();
     expect(mocks.updatePolicy).not.toHaveBeenCalled();

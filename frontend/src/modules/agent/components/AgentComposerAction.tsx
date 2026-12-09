@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { Button, type ButtonProps } from "@/components/ui/button";
-import { controlSize } from "@/components/ui/styles.stylex";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import { AgentTooltip } from "./ui/AgentTooltip";
 
@@ -27,8 +27,8 @@ export function AgentComposerAction({
         )}
       >
         <Icon
-          size={controlSize.sm.iconSize}
-          className="shrink-0"
+          size={agentControlIconSize.utility}
+          className="shrink-0 @lg/agent-composer:size-3.5"
           aria-hidden="true"
         />
         <span className="hidden min-w-0 truncate @lg/agent-composer:block">

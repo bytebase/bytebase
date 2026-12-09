@@ -8,7 +8,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { controlSize } from "@/components/ui/styles.stylex";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 
 export function AgentErrorDetailsTrigger() {
@@ -20,7 +20,7 @@ export function AgentErrorDetailsTrigger() {
       data-agent-error-details
     >
       <ChevronRight
-        size={controlSize.sm.iconSize}
+        size={agentControlIconSize.compactLabel}
         className="shrink-0 group-aria-expanded:rotate-90"
         aria-hidden="true"
       />

@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/v1review"
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 
@@ -443,7 +444,7 @@ loop:
 						Content: estimateWarning,
 					})
 				}
-				if engines.Supports(engine, engines.SQLReview) {
+				if _, ok := parser.Capability[v1review.Reviewer](engine); ok {
 					adviceStatus, sqlReviewAdvices, err := s.runSQLReviewCheckForFile(ctx, project, originMetadata, finalMetadata, instance, database, statement)
 					if err != nil {
 						return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check SQL review"))
@@ -566,22 +567,18 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 			sdlFiles = append(sdlFiles, omnianalysis.SDLFile{Path: file.Path, Text: string(file.Statement)})
 		}
 		sdlAdvices := parser.CheckSDL(engine, sdlFiles)
+		syntaxAdvices := releaseSyntaxAdvices(engine, files)
 		var sdlDropAdvices []*storepb.Advice
 		if sdlAdvices != nil {
-			// Run SDL DROP operation checks (all supported engines).
-			// This checks for data loss risks from DROP operations by analyzing the schema diff
 			dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
 				Workspace:    common.GetWorkspaceIDFromContext(ctx),
 				InstanceID:   database.InstanceID,
 				DatabaseName: database.DatabaseName,
 			})
-			if err == nil && dbMetadata != nil {
-				// MySQL reports a server older than 8.0 as an error advice.
-				advices, err := parser.SDLDropAdvices(engine, combinedTargetSDL, dbMetadata, instance.Metadata.GetVersion())
-				if err == nil {
-					sdlDropAdvices = advices
-				}
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database schema"))
 			}
+			sdlDropAdvices = releaseSDLDropAdvices(engine, combinedTargetSDL, syntaxAdvices, dbMetadata, instance.Metadata.GetVersion())
 		}
 
 		// Batch AI linting for all declarative files (if custom rules provided)
@@ -594,15 +591,8 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 				Target: target.name,
 			}
 
-			// statement is guaranteed to be populated by loadReleaseFileStatements
-			statement := string(file.Statement)
-			if texter, ok := parser.Capability[omnianalysis.SDLParseTexter](engine); ok {
-				statement = texter.SDLParseText(statement)
-			}
-
-			// Check if any syntax error in the statement.
-			if engines.Supports(engine, engines.SyntaxCheck) {
-				_, advices := parser.StatementsForChecks(engine, statement)
+			if syntaxAdvices != nil {
+				advices := syntaxAdvices[i]
 				if len(advices) == 0 && sdlAdvices != nil {
 					advices = sdlAdvices[i]
 					// The DROP warnings are about the whole migration, so they go to the first file.
@@ -643,6 +633,52 @@ func (s *ReleaseService) checkReleaseDeclarative(ctx context.Context, files []*v
 	return &v1pb.CheckReleaseResponse{
 		Results: results,
 	}, nil
+}
+
+// releaseSyntaxAdvices returns each file's syntax errors, or nil when the
+// engine has no syntax check.
+func releaseSyntaxAdvices(engine storepb.Engine, files []*v1pb.Release_File) [][]*storepb.Advice {
+	if !engines.Supports(engine, engines.SyntaxCheck) {
+		return nil
+	}
+	texter, hasTexter := parser.Capability[omnianalysis.SDLParseTexter](engine)
+	result := make([][]*storepb.Advice, len(files))
+	for i, file := range files {
+		statement := string(file.Statement)
+		if hasTexter {
+			statement = texter.SDLParseText(statement)
+		}
+		_, result[i] = parser.StatementsForChecks(engine, statement)
+	}
+	return result
+}
+
+// releaseSDLDropAdvices warns about the data a declarative release would drop
+// from current. It adds nothing when a file has a syntax error, since that
+// error is already reported, and reports a schema change it cannot compute as
+// an error because rollout computes the same migration and would fail.
+func releaseSDLDropAdvices(engine storepb.Engine, targetSDL string, syntaxAdvices [][]*storepb.Advice, current *model.DatabaseMetadata, engineVersion string) []*storepb.Advice {
+	if slices.ContainsFunc(syntaxAdvices, func(advices []*storepb.Advice) bool { return len(advices) > 0 }) {
+		return nil
+	}
+	if current == nil {
+		return []*storepb.Advice{{
+			Status:  storepb.Advice_WARNING,
+			Code:    int32(code.Internal),
+			Title:   "DROP check skipped",
+			Content: "Bytebase has not synced this database yet. Sync it, then run the check again.",
+		}}
+	}
+	advices, err := parser.SDLDropAdvices(engine, targetSDL, current, engineVersion)
+	if err != nil {
+		return []*storepb.Advice{{
+			Status:  storepb.Advice_ERROR,
+			Code:    int32(code.Internal),
+			Title:   "Schema change cannot be computed",
+			Content: "Bytebase cannot compute the schema change for this release, so its rollout would fail: " + err.Error(),
+		}}
+	}
+	return advices
 }
 
 // lintReleaseFiles returns the AI-powered lint's advices by file path. A failed lint is logged.
@@ -725,13 +761,14 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 		return storepb.Advice_ERROR, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database driver"))
 	}
 	defer driver.Close(ctx)
+	prober, _ := db.As[db.Prober](driver)
 
 	context := parser.Context{
 		DBSchema:              dbMetadataProto,
 		DBType:                instance.Metadata.GetEngine(),
 		OriginalMetadata:      originMetadata,
 		FinalMetadata:         finalMetadata,
-		Prober:                db.ProberOf(driver),
+		Prober:                prober,
 		CurrentDatabase:       database.DatabaseName,
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
 		ListDatabaseNamesFunc: parser.BuildListDatabaseNamesFunc(s.store, instance.ResourceID),

@@ -212,6 +212,24 @@ export const createDefaultMaskingRules =
       }),
     }),
     create(MaskingRulePolicy_MaskingRuleSchema, {
+      id: "bb-default-bank-account",
+      condition: create(ExprSchema, {
+        title: "Mask Bank Account",
+        expression: 'resource.semantic_type == "bb.bank_account"',
+      }),
+      algorithm: create(AlgorithmSchema, {
+        mask: {
+          case: "innerOuterMask",
+          value: create(Algorithm_InnerOuterMaskSchema, {
+            type: Algorithm_InnerOuterMask_MaskType.INNER,
+            prefixLen: 0,
+            suffixLen: 4,
+            substitution: "*",
+          }),
+        },
+      }),
+    }),
+    create(MaskingRulePolicy_MaskingRuleSchema, {
       id: "bb-default-semantic-type",
       condition: create(ExprSchema, {
         title: "Mask All Tagged Columns",

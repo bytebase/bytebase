@@ -3,7 +3,7 @@ import type { ComponentProps } from "react";
 import { RouterLink, type RouterLinkProps } from "@/components/RouterLink";
 import { useAlertActionClassName } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { controlSize } from "@/components/ui/styles.stylex";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 
 interface ActionPresentation {
@@ -39,7 +39,7 @@ function ActionContent({
       <span className="min-w-0 wrap-anywhere">{children}</span>
       {Icon && (
         <Icon
-          size={controlSize.sm.iconSize}
+          size={agentControlIconSize.compactLabel}
           className={cn("shrink-0", loading && "animate-spin")}
           aria-hidden="true"
         />

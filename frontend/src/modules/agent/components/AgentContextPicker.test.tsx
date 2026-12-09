@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 describe("AgentContextPicker", () => {
-  test("shows only the context title while preserving its full accessible name and tooltip", () => {
+  test("keeps the context content-sized with a responsive label and full accessible name", () => {
     const contextTitle = "A long project title for database development";
     render(
       <AgentContextPicker
@@ -37,10 +37,17 @@ describe("AgentContextPicker", () => {
     const trigger = screen.getByRole("button", {
       name: `agent.context: ${contextTitle}`,
     });
-    expect(trigger.textContent).toBe(contextTitle);
+    expect(trigger.querySelector("[data-agent-context]")?.textContent).toBe(contextTitle);
     expect(trigger).toHaveAttribute("title", contextTitle);
-    expect(trigger).toHaveClass("min-w-0", "flex-1");
+    expect(trigger).toHaveClass("min-w-0", "max-w-full");
+    expect(trigger).not.toHaveClass("flex-1");
+    const label = trigger.querySelector("[data-agent-context-label]");
+    expect(label).toHaveTextContent("agent.context:");
+    expect(label).toHaveClass("hidden", "shrink-0", "@lg/agent-metadata:inline");
+    expect(label).toHaveAttribute("aria-hidden", "true");
     expect(trigger.querySelector("[data-agent-context]")).toHaveClass("truncate");
+    expect(trigger.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(trigger.querySelector("svg")).toHaveAttribute("height", "14");
   });
 
   test("keeps the context resource available when its title has not loaded", () => {
@@ -55,7 +62,7 @@ describe("AgentContextPicker", () => {
     const trigger = screen.getByRole("button", {
       name: "agent.context: agent.context-select",
     });
-    expect(trigger.textContent).toBe("agent.context-select");
+    expect(trigger.querySelector("[data-agent-context]")?.textContent).toBe("agent.context-select");
     expect(trigger).toHaveAttribute("title", "projects/database-development");
     expect(trigger).toBeDisabled();
   });
@@ -90,6 +97,12 @@ describe("AgentContextPicker", () => {
       expect(positioner.style.position).toBe("fixed");
       expect(agentLayer.contains(positioner)).toBe(true);
       await waitFor(() => expect(input).toHaveFocus());
+      const option = screen.getByRole("button", { name: "Test Workspace" });
+      expect(option).toHaveClass("text-sm");
+      expect(option.querySelectorAll("svg")).toHaveLength(2);
+      for (const icon of option.querySelectorAll("svg")) {
+        expect(icon).toHaveClass("size-4");
+      }
 
       fireEvent.click(trigger);
       await waitFor(() => expect(input).not.toBeInTheDocument());

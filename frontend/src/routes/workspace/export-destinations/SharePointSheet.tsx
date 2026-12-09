@@ -5,14 +5,8 @@ import { useTranslation } from "react-i18next";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { SecretInput } from "@/components/SecretInput";
 import { Alert } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FormField, FormFieldGroup, FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import {
@@ -153,6 +147,7 @@ function SharePointForm({
       onClose();
     } catch {
       setSaving(false);
+      return false;
     }
   };
 
@@ -251,15 +246,25 @@ function SharePointForm({
       </SheetBody>
       <SheetFooter>
         {configured && allowEdit && (
-          <Button
-            variant="destructive"
-            appearance="outline"
-            className="mr-auto"
+          <ConfirmationPopover
+            open={confirmingRemove}
+            onOpenChange={setConfirmingRemove}
+            title={t("settings.sharepoint.remove.title")}
+            description={t("settings.sharepoint.remove.description")}
+            confirmLabel={t("common.remove")}
+            onConfirm={remove}
             disabled={saving}
-            onClick={() => setConfirmingRemove(true)}
-          >
-            {t("common.remove")}
-          </Button>
+            trigger={
+              <Button
+                variant="destructive"
+                appearance="outline"
+                className="mr-auto"
+                disabled={saving}
+              >
+                {t("common.remove")}
+              </Button>
+            }
+          />
         )}
         <Button appearance="outline" disabled={saving} onClick={onClose}>
           {t("common.cancel")}
@@ -273,38 +278,6 @@ function SharePointForm({
           </Button>
         )}
       </SheetFooter>
-      <AlertDialog
-        open={confirmingRemove}
-        onOpenChange={(next) => !next && setConfirmingRemove(false)}
-      >
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {t("settings.sharepoint.remove.title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("settings.sharepoint.remove.description")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button
-              appearance="outline"
-              disabled={saving}
-              onClick={() => setConfirmingRemove(false)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={saving}
-              onClick={() => {
-                setConfirmingRemove(false);
-                void remove();
-              }}
-            >
-              {t("common.remove")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }

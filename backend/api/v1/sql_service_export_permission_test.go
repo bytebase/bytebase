@@ -176,6 +176,23 @@ func TestExportRequiresExportPermission(t *testing.T) {
 	})
 }
 
+func TestExplainOfWriteOnLegacyACLEngine(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	f := newExportAccessFixture(ctx, t)
+	instance := *f.instance
+	instance.Metadata = &storepb.Instance{Engine: storepb.Engine_MARIADB, Activation: true}
+	const statement = "DELETE FROM t1"
+	write := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML}
+	check := func(email string, isExplain bool) error {
+		return f.service.accessCheckWithGrant(nil, false)(ctx, &instance, f.database, &store.UserMessage{Email: email}, []*omnianalysis.ResolvedSpan{write}, isExplain, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", false)
+	}
+
+	require.ErrorIs(t, check("reader@example.com", false), errReadOnlyStatementsOnly)
+	require.NoError(t, check("reader@example.com", true))
+	requireDenied(t, check("writer@example.com", true), permission.SQLExplain, "instances/test/databases/db")
+}
+
 func TestExportRefusalIsPermissionDenied(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")

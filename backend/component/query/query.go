@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -68,7 +69,7 @@ func (e Env) Run(
 	// spans and executed whole.
 	var qm *queryMasker
 	if err != nil || parser.Execution(instance.Metadata.GetEngine()).ScriptScoped {
-		results, spans, duration, err := e.executeStatements(ctx, user, instance, database, driver, statements, statement, queryContext, optionalAccessCheck, len(statements) > 1, &qm)
+		results, spans, duration, err := e.executeStatements(ctx, user, instance, database, driver, statements, e.executionSpans(instance, database, statements, queryContext.Schema), statement, queryContext, optionalAccessCheck, len(statements) > 1, &qm)
 		if len(results) == 0 {
 			results = resultForTimeout(statement, err)
 		}
@@ -84,8 +85,14 @@ func (e Env) Run(
 	var allSpans []*omnianalysis.ResolvedSpan
 	var totalDuration time.Duration
 
-	for _, stmt := range statements {
-		results, spans, duration, err := e.executeStatements(ctx, user, instance, database, driver, []omnianalysis.QuerySpanStatement{stmt}, stmt.Text, queryContext, optionalAccessCheck, multiStatement, &qm)
+	script := &scriptSpans{
+		resolve: func(ctx context.Context, statements []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error) {
+			return BuildSpans(ctx, e.Store, instance, database, statements, queryContext.Schema)
+		},
+		statements: statements,
+	}
+	for i, stmt := range statements {
+		results, spans, duration, err := e.executeStatements(ctx, user, instance, database, driver, []omnianalysis.QuerySpanStatement{stmt}, script.statement(i), stmt.Text, queryContext, optionalAccessCheck, multiStatement, &qm)
 		totalDuration += duration
 
 		if err != nil {
@@ -128,13 +135,83 @@ func (e Env) RunStatements(
 	multiStatement bool,
 ) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {
 	var qm *queryMasker
-	return e.executeStatements(ctx, user, instance, database, driver, statements, originalStatement, queryContext, optionalAccessCheck, multiStatement, &qm)
+	return e.executeStatements(ctx, user, instance, database, driver, statements, e.executionSpans(instance, database, statements, queryContext.Schema), originalStatement, queryContext, optionalAccessCheck, multiStatement, &qm)
 }
 
-func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, statements []omnianalysis.QuerySpanStatement, originalStatement string, queryContext db.QueryContext, optionalAccessCheck AccessCheck, multiStatement bool, qm **queryMasker) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {
+// spanResolver resolves the spans of the statements one execution runs. fresh
+// asks for them again after a metadata sync.
+type spanResolver func(ctx context.Context, fresh bool) ([]*omnianalysis.ResolvedSpan, error)
+
+// executionSpans resolves statements that run as one execution.
+func (e Env) executionSpans(instance *store.InstanceMessage, database *store.DatabaseMessage, statements []omnianalysis.QuerySpanStatement, schema string) spanResolver {
+	return func(ctx context.Context, _ bool) ([]*omnianalysis.ResolvedSpan, error) {
+		return BuildSpans(ctx, e.Store, instance, database, statements, schema)
+	}
+}
+
+// scriptSpans resolves a script's statements together although each runs as an
+// execution of its own, since they run on one session: a statement that
+// switches the session's database or schema (USE, SET search_path) switches it
+// for the statements after it.
+type scriptSpans struct {
+	resolve    func(ctx context.Context, statements []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error)
+	statements []omnianalysis.QuerySpanStatement
+	loaded     bool
+	// spans are the spans of the statements before the first one that cannot
+	// be resolved, whose error is err.
+	spans []*omnianalysis.ResolvedSpan
+	err   error
+}
+
+// statement resolves the script's i-th statement.
+func (s *scriptSpans) statement(i int) spanResolver {
+	return func(ctx context.Context, fresh bool) ([]*omnianalysis.ResolvedSpan, error) {
+		if !s.loaded || fresh {
+			s.load(ctx)
+		}
+		switch {
+		case i < len(s.spans):
+			return s.spans[i : i+1], nil
+		case s.err != nil:
+			return nil, s.err
+		default:
+			// An engine without a span resolver.
+			return nil, nil
+		}
+	}
+}
+
+// load resolves the script. Resolution stops at the first statement that
+// cannot be resolved, so a script that fails is resolved again up to that
+// statement, found by bisection: the statements before it still run, as they
+// did one by one.
+func (s *scriptSpans) load(ctx context.Context) {
+	s.loaded = true
+	if s.spans, s.err = s.resolve(ctx, s.statements); s.err == nil {
+		return
+	}
+	failing := sort.Search(len(s.statements), func(n int) bool {
+		_, err := s.resolve(ctx, s.statements[:n+1])
+		return err != nil
+	})
+	if failing == len(s.statements) {
+		// The script failed and none of its prefixes did: a lookup error that
+		// did not repeat. Report it for every statement.
+		s.spans = nil
+		return
+	}
+	var err error
+	if s.spans, err = s.resolve(ctx, s.statements[:failing]); err != nil {
+		s.spans, s.err = nil, err
+		return
+	}
+	_, s.err = s.resolve(ctx, s.statements[:failing+1])
+}
+
+func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, statements []omnianalysis.QuerySpanStatement, resolveSpans spanResolver, originalStatement string, queryContext db.QueryContext, optionalAccessCheck AccessCheck, multiStatement bool, qm **queryMasker) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {
 	// An explain request carries the bare statements the driver will wrap, so
 	// their spans name the databases the plan describes.
-	spans, err := BuildSpans(ctx, e.Store, instance, database, statements, queryContext.Schema)
+	spans, err := resolveSpans(ctx, false)
 	if err != nil {
 		return nil, nil, time.Duration(0), err
 	}
@@ -166,7 +243,7 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 				return nil, nil, time.Duration(0), err
 			}
 			(*qm).invalidateSchemas(unresolved)
-			if spans, err = BuildSpans(ctx, e.Store, instance, database, statements, queryContext.Schema); err != nil {
+			if spans, err = resolveSpans(ctx, true); err != nil {
 				return nil, nil, time.Duration(0), err
 			}
 		}
@@ -218,7 +295,7 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 			synced[name] = true
 		}
 		slog.Debug("retry query after sync metadata", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
-		spans, err = BuildSpans(ctx, e.Store, instance, database, statements, queryContext.Schema)
+		spans, err = resolveSpans(ctx, true)
 		if err != nil {
 			return nil, nil, time.Duration(0), err
 		}

@@ -1,5 +1,5 @@
 import { Bot } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
 import { RouterLink } from "@/components/RouterLink";
@@ -72,7 +72,6 @@ export function OpenAIButton({ size = "sm", fallback = false }: Props) {
   );
 }
 
-/** Hover-triggered popover shown when AI is not configured. */
 function AINotConfiguredButton({
   size,
   className,
@@ -82,46 +81,28 @@ function AINotConfiguredButton({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const allowConfigure = hasWorkspacePermissionV2("bb.settings.set");
 
-  const handleEnter = useCallback(() => {
-    if (closeTimerRef.current !== null) clearTimeout(closeTimerRef.current);
-    setOpen(true);
-  }, []);
-
-  const handleLeave = useCallback(() => {
-    closeTimerRef.current = setTimeout(() => setOpen(false), 150);
-  }, []);
-
-  useEffect(
-    () => () => {
-      if (closeTimerRef.current !== null) clearTimeout(closeTimerRef.current);
-    },
-    []
-  );
-
   return (
-    <Popover open={open}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
+        openOnHover
+        delay={0}
+        closeDelay={150}
         render={
           <IconButton
             appearance="secondary"
             size={size === "default" ? "md" : size}
             icon={Bot}
-            aria-disabled
-            className={cn(className, "opacity-50 cursor-default")}
+            className={cn(className, "opacity-50")}
             aria-label={t("agent.self")}
-            onMouseEnter={handleEnter}
-            onMouseLeave={handleLeave}
           />
         }
       />
       <PopoverContent
         align="end"
         className="max-w-[20rem]"
-        onMouseEnter={handleEnter}
-        onMouseLeave={handleLeave}
+        aria-label={t("agent.self")}
       >
         <div className="flex flex-col">
           <div className="border-b pb-1 font-semibold">{t("agent.self")}</div>
@@ -137,7 +118,6 @@ function AINotConfiguredButton({
                       [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
                     },
                   }}
-                  tabIndex={-1}
                   className={buttonVariants({
                     appearance: "link",
                     size: "sm",

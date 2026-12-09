@@ -7,6 +7,10 @@
             "description": "Physical street or mailing address",
             "title": "Address"
           },
+          "bb-bank_account": {
+            "description": "Bank account or IBAN number",
+            "title": "Bank Account"
+          },
           "bb-birth_date": {
             "description": "Date of birth",
             "title": "Birth Date"
@@ -35,13 +39,17 @@
             "description": "Email address",
             "title": "Email"
           },
-          "bb-full_name": {
-            "description": "Personal name",
-            "title": "Full Name"
-          },
           "bb-ip_address": {
             "description": "IPv4 or IPv6 network address",
             "title": "IP Address"
+          },
+          "bb-national_id": {
+            "description": "Government-issued national ID or Social Security Number",
+            "title": "National ID"
+          },
+          "bb-person_name": {
+            "description": "Personal name",
+            "title": "Person Name"
           },
           "bb-phone": {
             "description": "Telephone or mobile number",
@@ -54,10 +62,6 @@
           "bb-sensitive": {
             "description": "General sensitive data",
             "title": "Sensitive"
-          },
-          "bb-ssn": {
-            "description": "Social Security Number or national ID",
-            "title": "SSN"
           }
         }
       }

@@ -50,7 +50,7 @@ export function ApprovalStepsTable({
 
   return (
     <div>
-      <div className="overflow-hidden rounded-sm border border-block-border">
+      <div className="overflow-x-auto rounded-sm border border-block-border">
         <Table>
           <TableHeader className="bg-control-bg">
             <TableRow>

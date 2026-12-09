@@ -7,11 +7,19 @@ import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_PLAN_DETAIL } from "@/app/router/handles";
 import { Button } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { FormError } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import {
   createPlanWithDraftReview,
@@ -73,6 +81,18 @@ export function PlanDetailHeader() {
   const [editingTitle, setEditingTitle] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [submittingReview, setSubmittingReview] = useState(false);
+  const [lifecycleAction, setLifecycleAction] = useState<{
+    label: string;
+    description: string;
+    run: () => Promise<void>;
+  } | null>(null);
+  const [lifecyclePending, setLifecyclePending] = useState(false);
+  const [lifecycleError, setLifecycleError] = useState("");
+  const lifecyclePendingRef = useRef(false);
+  const statusRecoveryRef = useRef<{
+    key: string;
+    run: () => Promise<void>;
+  } | null>(null);
   const { emptySpecIdSet } = usePlanDetailSpecValidation(page.plan.specs ?? []);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const titleAutoFocusedRef = useRef(false);
@@ -96,6 +116,9 @@ export function PlanDetailHeader() {
     setEditingTitle(false);
     setUpdating(false);
     setSubmittingReview(false);
+    setLifecycleAction(null);
+    setLifecycleError("");
+    statusRecoveryRef.current = null;
     titleAutoFocusedRef.current = false;
     setEditing("title", false);
   }, [page.pageKey]);
@@ -275,6 +298,7 @@ export function PlanDetailHeader() {
         title: t("common.failed"),
         description: String(error),
       });
+      throw error;
     }
   };
 
@@ -282,6 +306,11 @@ export function PlanDetailHeader() {
     const issue = page.issue;
     if (!issue) return;
     const actionPageKey = page.pageKey;
+    const recoveryKey = `${issue.name}:${status}`;
+    if (statusRecoveryRef.current?.key === recoveryKey) {
+      await statusRecoveryRef.current.run();
+      return;
+    }
     try {
       await issueServiceClientConnect.batchUpdateIssuesStatus(
         create(BatchUpdateIssuesStatusRequestSchema, {
@@ -295,23 +324,36 @@ export function PlanDetailHeader() {
       // subsequent detail refresh observing an Issue update-time change.
       invalidateProjectPlansPagedDataCache(page.projectId);
       if (pageKeyRef.current !== actionPageKey) return;
-      // Closing / reopening records a system comment — refresh page state and the
-      // issue comments so the review timeline reflects it (like issue detail).
-      await Promise.all([
-        page.refreshState(),
-        useAppStore.getState().fetchIssueCommentThreads({
-          parent: issue.name,
-        }),
-      ]);
-      if (pageKeyRef.current !== actionPageKey) return;
-      // Land on the review section so the close/reopen system comment and the
-      // updated status are visible (consistent with the other header advances).
-      focusPlanPhase("review", page.expandPhase);
-      pushNotification({
-        module: "bytebase",
-        style: "SUCCESS",
-        title: t("common.updated"),
+      const updatedIssue = clone(IssueSchema, issue);
+      updatedIssue.status = status;
+      patchState({ issue: updatedIssue });
+      const recover = async () => {
+        // Closing / reopening records a system comment — refresh page state and the
+        // issue comments so the review timeline reflects it (like issue detail).
+        await Promise.all([
+          page.refreshState(),
+          useAppStore.getState().fetchIssueCommentThreads({
+            parent: issue.name,
+          }),
+        ]);
+        if (pageKeyRef.current !== actionPageKey) return;
+        // Land on the review section so the close/reopen system comment and the
+        // updated status are visible (consistent with the other header advances).
+        focusPlanPhase("review", page.expandPhase);
+        pushNotification({
+          module: "bytebase",
+          style: "SUCCESS",
+          title: t("common.updated"),
+        });
+        statusRecoveryRef.current = null;
+      };
+      statusRecoveryRef.current = { key: recoveryKey, run: recover };
+      setLifecycleAction({
+        label: t("common.refresh"),
+        description: t("plan.state.updated-refresh-needed"),
+        run: recover,
       });
+      await recover();
     } catch (error) {
       if (pageKeyRef.current !== actionPageKey) return;
       pushNotification({
@@ -320,6 +362,7 @@ export function PlanDetailHeader() {
         title: t("common.failed"),
         description: String(error),
       });
+      throw error;
     }
   };
 
@@ -336,9 +379,12 @@ export function PlanDetailHeader() {
       key: "close-plan",
       label: t("common.close"),
       onSelect: () => {
-        if (window.confirm(t("plan.state.close-confirm"))) {
-          void updatePlanState(State.DELETED);
-        }
+        setLifecycleError("");
+        setLifecycleAction({
+          label: t("common.close"),
+          description: t("plan.state.close-confirm"),
+          run: () => updatePlanState(State.DELETED),
+        });
       },
     });
   }
@@ -347,9 +393,12 @@ export function PlanDetailHeader() {
       key: "reopen-plan",
       label: t("common.reopen"),
       onSelect: () => {
-        if (window.confirm(t("plan.state.reopen-confirm"))) {
-          void updatePlanState(State.ACTIVE);
-        }
+        setLifecycleError("");
+        setLifecycleAction({
+          label: t("common.reopen"),
+          description: t("plan.state.reopen-confirm"),
+          run: () => updatePlanState(State.ACTIVE),
+        });
       },
     });
   }
@@ -358,9 +407,12 @@ export function PlanDetailHeader() {
       key: "close-issue",
       label: t("issue.batch-transition.close"),
       onSelect: () => {
-        if (window.confirm(t("plan.state.close-review-confirm"))) {
-          void updateIssueStatus(IssueStatus.CANCELED);
-        }
+        setLifecycleError("");
+        setLifecycleAction({
+          label: t("issue.batch-transition.close"),
+          description: t("plan.state.close-review-confirm"),
+          run: () => updateIssueStatus(IssueStatus.CANCELED),
+        });
       },
     });
   }
@@ -369,9 +421,12 @@ export function PlanDetailHeader() {
       key: "reopen-issue",
       label: t("issue.batch-transition.reopen"),
       onSelect: () => {
-        if (window.confirm(t("plan.state.reopen-review-confirm"))) {
-          void updateIssueStatus(IssueStatus.OPEN);
-        }
+        setLifecycleError("");
+        setLifecycleAction({
+          label: t("issue.batch-transition.reopen"),
+          description: t("plan.state.reopen-review-confirm"),
+          run: () => updateIssueStatus(IssueStatus.OPEN),
+        });
       },
     });
   }
@@ -668,6 +723,50 @@ export function PlanDetailHeader() {
           )}
         </div>
       </div>
+      <Dialog
+        open={lifecycleAction !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !lifecyclePendingRef.current)
+            setLifecycleAction(null);
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogTitle>{lifecycleAction?.label}</DialogTitle>
+          <DialogDescription>{lifecycleAction?.description}</DialogDescription>
+          {lifecycleError && <FormError>{lifecycleError}</FormError>}
+          <DialogFooter>
+            <Button
+              appearance="secondary"
+              disabled={lifecyclePending}
+              onClick={() => setLifecycleAction(null)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              disabled={lifecyclePending}
+              onClick={async () => {
+                if (!lifecycleAction || lifecyclePendingRef.current) return;
+                lifecyclePendingRef.current = true;
+                setLifecyclePending(true);
+                setLifecycleError("");
+                try {
+                  await lifecycleAction.run();
+                  setLifecycleAction(null);
+                } catch (error) {
+                  setLifecycleError(
+                    error instanceof Error ? error.message : String(error)
+                  );
+                } finally {
+                  lifecyclePendingRef.current = false;
+                  setLifecyclePending(false);
+                }
+              }}
+            >
+              {lifecycleAction?.label}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

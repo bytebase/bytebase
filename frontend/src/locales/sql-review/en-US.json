@@ -39,6 +39,7 @@
     "label-project": "The SQL review policy will affect all databases belonging to the selected project. This will supersede the database environment-level policy.",
     "no-linked-resources": "No attached resources",
     "override-warning": "The following resources are already linked to other SQL review policies. Clicking \"{{button}}\" will override the configuration.",
+    "overwrite-bindings": "Overwrite resource bindings",
     "self": "Attach to resources"
   },
   "category": {
@@ -66,6 +67,7 @@
     "configure-rule": {
       "change-template": "Change the template",
       "confirm-override-description": "Your rules will be overridden",
+      "confirm-override-title": "Replace current rules?",
       "name": "Configure rule"
     }
   },
@@ -74,8 +76,8 @@
   "delete-policy-title": "Delete {{name}}?",
   "description": "Lint rules that check each SQL change and SQL Editor query. A policy applies to the environments or projects it is attached to.",
   "disable-description": "Disabling this policy will stop enforcing its rules on the attached resources. You can re-enable it later.",
+  "disable-policy-title": "Disable SQL review policy \"{{name}}\"?",
   "disabled": "SQL review is disabled",
-  "enable-description": "Enabling this policy will start enforcing its rules on the attached resources.",
   "enabled-rules": "Enabled rules",
   "finding-code": {
     "dc101": "Drops a constraint",

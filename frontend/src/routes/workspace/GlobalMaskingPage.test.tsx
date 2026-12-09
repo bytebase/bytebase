@@ -2417,6 +2417,7 @@ describe("GlobalMaskingPage", () => {
       "bb-default-email",
       "bb-default-phone",
       "bb-default-credit-card",
+      "bb-default-bank-account",
       "bb-default-semantic-type",
     ]);
     await waitFor(() =>

@@ -39,6 +39,7 @@
     "label-project": "SQL レビューポリシーは、選択したプロジェクト内のすべてのデータベースに影響します。環境の SQL レビューポリシーは無視されます。",
     "no-linked-resources": "リソースのバインドはありません",
     "override-warning": "次のリソースは、他の SQL レビューポリシーにバインドされています。 \"{{button}}\" をクリックすると設定が上書きされます。",
+    "overwrite-bindings": "リソースの関連付けを上書き",
     "self": "リソースにバインドする"
   },
   "category": {
@@ -66,6 +67,7 @@
     "configure-rule": {
       "change-template": "テンプレートの変更",
       "confirm-override-description": "以前のルールは上書きされます",
+      "confirm-override-title": "現在のルールを置き換えますか？",
       "name": "ルールを設定する"
     }
   },
@@ -74,8 +76,8 @@
   "delete-policy-title": "{{name}} を削除しますか？",
   "description": "各 SQL 変更と SQL エディターのクエリをチェックするルールです。ポリシーは、アタッチされた環境またはプロジェクトに適用されます。",
   "disable-description": "このポリシーを無効にすると、関連付けられたリソースへのルール適用が停止されます。後で再度有効にすることができます。",
+  "disable-policy-title": "SQL レビューポリシー「{{name}}」を無効にしますか？",
   "disabled": "SQL レビューポリシーが無効になっています",
-  "enable-description": "このポリシーを有効にすると、関連付けられたリソースへのルール適用が開始されます。",
   "enabled-rules": "開かれたルールの数",
   "finding-code": {
     "dc101": "制約を削除する",

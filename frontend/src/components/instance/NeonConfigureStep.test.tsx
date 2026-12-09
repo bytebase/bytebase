@@ -412,16 +412,8 @@ test("bulk edits go through the selection action bar and removal is confirmed wi
   fireEvent.click(
     screen.getByRole("button", { name: "instance.neon.configure.bulk.remove" })
   );
-  const confirm = await screen.findByRole("alertdialog");
-  expect(
-    within(confirm).getByText(/bulk.remove-title.*"count":2/)
-  ).toBeVisible();
-  expect(handlers.onRemove).not.toHaveBeenCalled();
-  fireEvent.click(
-    within(confirm).getByRole("button", {
-      name: "instance.neon.configure.bulk.remove",
-    })
-  );
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(handlers.onRemove).toHaveBeenCalledWith(
     latest.map((row) => branchKey(row.branch))
   );

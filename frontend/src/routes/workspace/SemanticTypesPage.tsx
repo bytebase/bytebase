@@ -8,6 +8,7 @@ import { MaskingAlgorithmDrawer } from "@/components/MaskingAlgorithmDrawer";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FormError } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import {
@@ -321,7 +322,7 @@ export function SemanticTypesPage() {
 
   const onRemove = useCallback(
     async (index: number): Promise<boolean> => {
-      if (savingRef.current) return false;
+      if (savingRef.current || !hasCurrentOwner()) return false;
       const current = items[index];
       if (!current) return false;
       const next = [...items];
@@ -336,7 +337,7 @@ export function SemanticTypesPage() {
       try {
         const types = getPersistedSemanticTypes(next, configuredSemanticTypes);
         await upsertSetting(types, t("common.deleted"));
-        if (mounted.current) setItems(next);
+        if (mounted.current && hasCurrentOwner()) setItems(next);
         return true;
       } catch (err) {
         notifySaveFailure(err);
@@ -346,7 +347,14 @@ export function SemanticTypesPage() {
         if (mounted.current) setSaving(false);
       }
     },
-    [upsertSetting, notifySaveFailure, t, items, configuredSemanticTypes]
+    [
+      upsertSetting,
+      notifySaveFailure,
+      t,
+      items,
+      configuredSemanticTypes,
+      hasCurrentOwner,
+    ]
   );
 
   const saveAgentDraft = useCallback(
@@ -1128,39 +1136,24 @@ function DeleteConfirmButton({
   const { t } = useTranslation();
 
   return (
-    <Popover open={show} onOpenChange={onShowChange}>
-      <PopoverTrigger
-        disabled={disabled}
-        aria-label={t("common.delete")}
-        className="relative rounded-xs p-1 text-error outline-hidden hover:bg-error/10 focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50 after:absolute after:-inset-1.5 after:content-['']"
-      >
-        <Trash2 className="size-4" />
-      </PopoverTrigger>
-      <PopoverContent className="whitespace-nowrap">
-        <p className="mb-2 text-sm">{message}</p>
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            appearance="outline"
-            size="sm"
-            disabled={disabled}
-            onClick={() => onShowChange(false)}
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            disabled={disabled}
-            onClick={async () => {
-              if (await onConfirm()) onShowChange(false);
-            }}
-          >
-            {t("common.delete")}
-          </Button>
-        </div>
-      </PopoverContent>
-    </Popover>
+    <ConfirmationPopover
+      open={show}
+      onOpenChange={onShowChange}
+      title={message}
+      confirmLabel={t("common.delete")}
+      disabled={disabled}
+      onConfirm={onConfirm}
+      trigger={
+        <Button
+          appearance="secondary"
+          size="xs"
+          disabled={disabled}
+          className="relative rounded-xs p-1 text-error outline-hidden hover:bg-error/10 focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50 after:absolute after:-inset-1.5 after:content-['']"
+          aria-label={t("common.delete")}
+        >
+          <Trash2 className="size-4" />
+        </Button>
+      }
+    />
   );
 }

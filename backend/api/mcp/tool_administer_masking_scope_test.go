@@ -200,7 +200,7 @@ func TestMaskingScopePhraseAgreesWithMaskingEvaluation(t *testing.T) {
 		`resource.classification_level != 0`,
 		`resource.classification_level >= 2`,
 		`resource.classification_level > 0 && resource.classification_level <= 2`,
-		`resource.environment_id == "prod" && resource.semantic_type == "bb.ssn" && resource.classification_level >= 3`,
+		`resource.environment_id == "prod" && resource.semantic_type == "bb.national_id" && resource.classification_level >= 3`,
 	} {
 		scope, ok := parseMaskingScope(condition)
 		require.True(t, ok, condition)

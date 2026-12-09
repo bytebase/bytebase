@@ -469,6 +469,17 @@ async function expectContained(element: Locator, container: Locator) {
   ).toBeLessThanOrEqual(1);
 }
 
+async function expectCompactIconButton(control: Locator) {
+  await expect(control).toHaveCSS("width", "28px");
+  await expect(control).toHaveCSS("height", "28px");
+  await expect(control).toHaveCSS("padding-left", "0px");
+  await expect(control).toHaveCSS("padding-right", "0px");
+  const icon = control.locator(":scope > svg");
+  await expect(icon).toHaveCount(1);
+  await expect(icon).toHaveCSS("width", "16px");
+  await expect(icon).toHaveCSS("height", "16px");
+}
+
 async function expectComposerToolbar(composer: Locator, actions: Locator[]) {
   const footer = composer.locator("[data-agent-composer-footer]");
   const metadata = composer.locator("[data-agent-input-footer]");
@@ -494,6 +505,19 @@ async function expectComposerToolbar(composer: Locator, actions: Locator[]) {
   await expectContained(metadata, footer);
   await expectContained(commands, footer);
   await expectAgentActionGroupHierarchy(commands);
+  const metadataBounds = (await metadata.boundingBox())!;
+  const showMetadataLabels = metadataBounds.width >= 512;
+  for (const label of [
+    metadata.locator("[data-agent-context-label]"),
+    metadata.locator("[data-agent-token-label]"),
+  ]) {
+    if (showMetadataLabels) {
+      await expect(label).toBeVisible();
+    } else {
+      await expect(label).toBeHidden();
+    }
+  }
+  await expect(metadata.locator("[data-agent-context-trigger]")).toHaveCSS("flex-grow", "0");
 
   let previousRight = footerBounds.x + padding.left - 8;
   for (const control of [...await metadata.getByRole("button").all(), ...actions]) {
@@ -505,8 +529,10 @@ async function expectComposerToolbar(composer: Locator, actions: Locator[]) {
     previousRight = bounds.x + bounds.width;
     const icon = control.locator(":scope > svg");
     await expect(icon).toHaveCount(1);
-    await expect(icon).toHaveCSS("width", "16px");
-    await expect(icon).toHaveCSS("height", "16px");
+    const isCommand = actions.some((action) => action === control);
+    const iconSize = isCommand && composerInlineSize < 512 ? "16px" : "14px";
+    await expect(icon).toHaveCSS("width", iconSize);
+    await expect(icon).toHaveCSS("height", iconSize);
   }
   expect(Math.abs(previousRight - footerBounds.x - footerBounds.width + padding.right)).toBeLessThanOrEqual(1);
 
@@ -1014,6 +1040,27 @@ for (const width of widths) {
       const control = queue.getByRole("button", { name, exact: true });
       await expect(control).toBeEnabled();
       await expectContained(control, queue);
+      await expectCompactIconButton(control);
+    }
+    const resumeBounds = (await queue
+      .getByRole("button", { name: "Resume queue", exact: true })
+      .boundingBox())!;
+    for (const remove of await queue
+      .getByRole("button", { name: /Remove queued message/ })
+      .all()) {
+      const bounds = (await remove.boundingBox())!;
+      expect(
+        Math.abs(bounds.x + bounds.width - resumeBounds.x - resumeBounds.width)
+      ).toBeLessThanOrEqual(1);
+    }
+    if (width >= 480) {
+      const rail = agent.locator("[data-agent-compact-rail]");
+      const controls = rail.getByRole("button");
+      await expect(controls).toHaveCount(3);
+      for (const control of await controls.all()) {
+        await expectContained(control, rail);
+        await expectCompactIconButton(control);
+      }
     }
     await expectContained(queue, agent);
     await captureScenario(
@@ -1034,6 +1081,8 @@ for (const width of widths) {
     const agent = await openLayoutFixture(page, "interrupted-unexpected");
     const composer = agent.locator("[data-agent-composer]");
     const input = agent.locator("textarea").last();
+    const composerWidth = await composer.evaluate((node) => node.clientWidth);
+    await expect(input).toHaveCSS("height", composerWidth >= 768 ? "96px" : "36px");
     await input.fill("Review the development database access policy.");
     const send = composer.getByRole("button", { name: "Send", exact: true });
     await expect(send).toBeEnabled();

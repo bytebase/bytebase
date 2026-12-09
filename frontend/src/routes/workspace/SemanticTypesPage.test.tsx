@@ -269,6 +269,121 @@ function changeInput(input: HTMLInputElement | null, value: string) {
 }
 
 describe("SemanticTypesPage", () => {
+  test("retains a semantic type until its confirmed deletion is persisted", async () => {
+    mocks.getSettingByName.mockReturnValue({
+      value: { value: { case: "semanticType", value: {
+        types: [{ id: "custom-email", title: "Custom email" }],
+      } } },
+    });
+    let finish!: () => void;
+    mocks.upsertSetting.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const { container } = await renderPage();
+    const row = Array.from(container.querySelectorAll("tbody tr")).find(
+      (entry) => entry.textContent?.includes("custom-email")
+    );
+    const edit = Array.from(row?.querySelectorAll<HTMLButtonElement>("button") ?? []).at(-1);
+    act(() => edit?.click());
+    const deleteTrigger = row?.querySelector<HTMLButtonElement>(
+      "button:has(svg.lucide-trash-2)"
+    );
+    expect(deleteTrigger).toHaveClass("h-6", "p-1");
+    expect(deleteTrigger).toHaveClass("relative", "after:-inset-1.5");
+    expect(deleteTrigger).not.toHaveClass("h-7", "px-2");
+    expect(deleteTrigger?.querySelector("svg")).toHaveClass("size-4");
+    act(() => deleteTrigger?.click());
+    await act(async () => {
+      Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
+        .find((button) => button.textContent === "common.delete")?.click();
+    });
+    expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("custom-email");
+    expect(deleteTrigger).toBeDisabled();
+    expect(
+      document.querySelector<HTMLButtonElement>(
+        '[role="dialog"] button:last-child'
+      )
+    ).toBeDisabled();
+    await act(async () => finish());
+    expect(container.textContent).not.toContain("custom-email");
+  });
+
+  test.each(["user", "workspace", "permission", "feature"])(
+    "does not delete a semantic type after its %s ownership changes",
+    async (change) => {
+      mocks.getSettingByName.mockReturnValue({
+        value: {
+          value: {
+            case: "semanticType",
+            value: { types: [{ id: "custom-email", title: "Custom email" }] },
+          },
+        },
+      });
+      const { container } = await renderPage();
+      const row = Array.from(container.querySelectorAll("tbody tr")).find(
+        (entry) => entry.textContent?.includes("custom-email")
+      );
+      act(() =>
+        row?.querySelector<HTMLButtonElement>('button[aria-label="common.edit"]')?.click()
+      );
+      act(() =>
+        row?.querySelector<HTMLButtonElement>('button[aria-label="common.delete"]')?.click()
+      );
+      if (change === "user") mocks.userName = "users/another@example.com";
+      if (change === "workspace") mocks.workspaceName = "workspaces/another";
+      if (change === "permission") mocks.hasPermission = false;
+      if (change === "feature") mocks.hasFeature = false;
+      await act(async () => {
+        document.querySelector<HTMLButtonElement>(
+          '[role="dialog"] button:last-child'
+        )?.click();
+      });
+      expect(mocks.upsertSetting).not.toHaveBeenCalled();
+      expect(container.textContent).toContain("custom-email");
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+        "common.failed"
+      );
+    }
+  );
+
+  test("retains a semantic type and its confirmation when deletion fails", async () => {
+    mocks.getSettingByName.mockReturnValue({ value: { value: { case: "semanticType", value: {
+      types: [{ id: "custom-email", title: "Custom email" }],
+    } } } });
+    mocks.upsertSetting.mockRejectedValueOnce(new Error("Unavailable"));
+    const { container } = await renderPage();
+    const row = Array.from(container.querySelectorAll("tbody tr")).find((entry) => entry.textContent?.includes("custom-email"));
+    act(() => Array.from(row?.querySelectorAll<HTMLButtonElement>("button") ?? []).at(-1)?.click());
+    act(() => row?.querySelector<HTMLButtonElement>("button:has(svg.lucide-trash-2)")?.click());
+    await act(async () => {
+      Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
+        .find((button) => button.textContent === "common.delete")?.click();
+    });
+    expect(container.textContent).toContain("custom-email");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("common.failed");
+  });
+
+  test("deletes only the confirmed persisted type while preserving another type's local edits", async () => {
+    mocks.getSettingByName.mockReturnValue({ value: { value: { case: "semanticType", value: {
+      types: [{ id: "type-a", title: "Type A" }, { id: "type-b", title: "Type B" }],
+    } } } });
+    const { container } = await renderPage();
+    const rowFor = (id: string) => Array.from(container.querySelectorAll("tbody tr")).find((row) => row.querySelector("td:nth-child(2)")?.textContent === id)!;
+    for (const id of ["type-a", "type-b"]) {
+      act(() => Array.from(rowFor(id).querySelectorAll<HTMLButtonElement>("button")).at(-1)?.click());
+    }
+    const draftTitle = rowFor("type-b").querySelector<HTMLInputElement>('input[placeholder="settings.sensitive-data.semantic-types.table.title"]')!;
+    act(() => changeInput(draftTitle, "Unsaved Type B"));
+    act(() => rowFor("type-a").querySelector<HTMLButtonElement>('button[aria-label="common.delete"]')?.click());
+    await act(async () => {
+      Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "common.delete")?.click();
+    });
+    expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
+    const savedTypes = (mocks.upsertSetting.mock.calls[0][0] as { value: { value: { value: { types: Array<{ id: string; title: string }> } } } }).value.value.value.types;
+    expect(savedTypes).toEqual([expect.objectContaining({ id: "type-b", title: "Type B" })]);
+    expect(container.textContent).not.toContain("type-a");
+    expect(rowFor("type-b").querySelector<HTMLInputElement>('input[placeholder="settings.sensitive-data.semantic-types.table.title"]')?.value).toBe("Unsaved Type B");
+  });
+
   test("keeps the MD5 salt editable by the member but hidden from Agent DOM inspection", async () => {
     const { container } = await renderPage();
     const secret = "PRIVATE_MD5_SALT";
@@ -1021,12 +1136,13 @@ describe("SemanticTypesPage", () => {
     expect(renderedIds).toEqual([
       "bb.email",
       "bb.phone",
-      "bb.ssn",
-      "bb.credit_card",
-      "bb.ip_address",
-      "bb.full_name",
+      "bb.person_name",
       "bb.address",
       "bb.birth_date",
+      "bb.national_id",
+      "bb.credit_card",
+      "bb.bank_account",
+      "bb.ip_address",
       "bb.secret",
       "bb.sensitive",
       "email",
@@ -1189,7 +1305,7 @@ describe("SemanticTypesPage", () => {
     ]);
   });
 
-  test("displays the 10 new built-in entity types with Built-in badges and hides legacy bb.default/bb.default-partial", async () => {
+  test("displays the 11 new built-in entity types with Built-in badges and hides legacy bb.default/bb.default-partial", async () => {
     const { container } = await renderPage();
     const rowIds = Array.from(container.querySelectorAll("tbody tr")).map(
       (row) => row.querySelector("td:nth-child(2)")?.textContent
@@ -1197,12 +1313,13 @@ describe("SemanticTypesPage", () => {
     expect(rowIds).toEqual([
       "bb.email",
       "bb.phone",
-      "bb.ssn",
-      "bb.credit_card",
-      "bb.ip_address",
-      "bb.full_name",
+      "bb.person_name",
       "bb.address",
       "bb.birth_date",
+      "bb.national_id",
+      "bb.credit_card",
+      "bb.bank_account",
+      "bb.ip_address",
       "bb.secret",
       "bb.sensitive",
     ]);

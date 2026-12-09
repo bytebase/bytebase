@@ -1,11 +1,12 @@
 import { create } from "@bufbuild/protobuf";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { workspaceServiceClientConnect } from "@/api";
 import { ExternalUrlAlert } from "@/components/ExternalUrlAlert";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { CopyButton } from "@/components/ui/copy-button";
 import {
   FormControlGroup,
@@ -60,6 +61,8 @@ export function AADSyncSheet({
   // out of order and leave the admin copying a token the server has already
   // replaced. One at a time.
   const [rotating, setRotating] = useState(false);
+  const rotatingRef = useRef(false);
+  const [confirmRotate, setConfirmRotate] = useState(false);
   // Set on a successful rotation and deliberately NOT cleared on close, unlike
   // the plaintext above. loadWorkspaceProfile swallows its error and resolves
   // undefined, so a failed refresh leaves the store reporting no token; without
@@ -71,20 +74,14 @@ export function AADSyncSheet({
   const tokenConfigured = storedTokenConfigured || rotatedSinceMount;
 
   const handleClose = () => {
+    if (rotatingRef.current) return;
     setMintedToken("");
     onClose();
   };
 
   const handleRotateToken = async () => {
-    if (rotating) return;
-
-    if (tokenConfigured) {
-      const confirmed = window.confirm(
-        t("settings.members.entra-sync.regenerate-token-warning")
-      );
-      if (!confirmed) return;
-    }
-
+    if (rotatingRef.current) return false;
+    rotatingRef.current = true;
     setRotating(true);
     try {
       const resp = await workspaceServiceClientConnect.rotateDirectorySyncToken(
@@ -101,8 +98,9 @@ export function AADSyncSheet({
         title: t("common.updated"),
       });
     } catch {
-      // error already shown by the client interceptor
+      return false;
     } finally {
+      rotatingRef.current = false;
       setRotating(false);
     }
   };
@@ -177,19 +175,42 @@ export function AADSyncSheet({
                 )}
                 {hasWorkspacePermissionV2(
                   "bb.workspaces.rotateDirectorySyncToken"
-                ) && (
-                  <Button
-                    appearance="outline"
-                    size="sm"
-                    className="self-start"
-                    disabled={rotating}
-                    onClick={handleRotateToken}
-                  >
-                    {tokenConfigured
-                      ? t("settings.members.entra-sync.regenerate-token")
-                      : t("settings.members.entra-sync.generate-token")}
-                  </Button>
-                )}
+                ) &&
+                  (tokenConfigured ? (
+                    <ConfirmationPopover
+                      open={confirmRotate}
+                      onOpenChange={setConfirmRotate}
+                      title={t("settings.members.entra-sync.regenerate-token")}
+                      description={t(
+                        "settings.members.entra-sync.regenerate-token-warning"
+                      )}
+                      confirmLabel={t(
+                        "settings.members.entra-sync.regenerate-token"
+                      )}
+                      onConfirm={handleRotateToken}
+                      disabled={rotating}
+                      trigger={
+                        <Button
+                          appearance="outline"
+                          size="sm"
+                          className="self-start"
+                          disabled={rotating}
+                        >
+                          {t("settings.members.entra-sync.regenerate-token")}
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <Button
+                      appearance="outline"
+                      size="sm"
+                      className="self-start"
+                      disabled={rotating}
+                      onClick={() => void handleRotateToken()}
+                    >
+                      {t("settings.members.entra-sync.generate-token")}
+                    </Button>
+                  ))}
               </FormControlGroup>
             </FormField>
           </FormFieldGroup>

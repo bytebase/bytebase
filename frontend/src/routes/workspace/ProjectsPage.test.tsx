@@ -1,11 +1,17 @@
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { StrictMode, type MouseEvent, type ReactNode } from "react";
 import { describe, expect, test, vi } from "vitest";
 import { PROJECT_V1_ROUTE_DETAIL } from "@/app/router/handles";
+import type { SelectionAction } from "@/components/SelectionActionBar";
+import { State } from "@/types/proto-es/v1/common_pb";
 import { ProjectsPage } from "./ProjectsPage";
 
 const mocks = vi.hoisted(() => ({
   fetchProjectList: vi.fn(),
+  getProjectByName: vi.fn(),
+  getProject: vi.fn(),
+  restoreProject: vi.fn(),
+  canManage: vi.fn(() => false),
   routerPush: vi.fn(),
   routerResolve: vi.fn(() => ({ fullPath: "/projects/visible" })),
 }));
@@ -13,6 +19,8 @@ vi.mock("@/stores/app", () => {
   const state = {
     isLoggedIn: () => true,
     fetchProjectList: mocks.fetchProjectList,
+    getProjectByName: mocks.getProjectByName,
+    restoreProject: mocks.restoreProject,
   };
   return {
     useAppStore: Object.assign(
@@ -21,6 +29,11 @@ vi.mock("@/stores/app", () => {
     ),
   };
 });
+vi.mock("@/api", async (original) => ({
+  ...(await original<typeof import("@/api")>()),
+  projectServiceClientConnect: { getProject: mocks.getProject },
+}));
+vi.mock("@/stores", () => ({ pushNotification: vi.fn() }));
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
   useTranslation: () => ({ t: (key: string) => key }),
@@ -43,15 +56,27 @@ vi.mock("@/components/header/ProjectCreateDialog", () => ({
 vi.mock("@/components/PermissionGuard", () => ({
   PermissionGuard: () => null,
 }));
+vi.mock("@/components/SelectionActionBar", () => ({
+  SelectionActionBar: ({ actions }: { actions: SelectionAction[] }) =>
+    actions.filter((action) => !action.hidden).map((action) => (
+      <button key={action.key} disabled={action.disabled} onClick={() => action.onClick()}>{action.label}</button>
+    )),
+}));
 vi.mock("@/components/ProjectTable", () => ({
   ProjectTable: ({
     projectList,
     onRowClick,
+    onSelectedChange,
+    selectedProjectNames,
   }: {
     projectList: { name: string }[];
     onRowClick?: (project: { name: string }, event: MouseEvent<HTMLElement>) => void;
+    onSelectedChange: (names: string[]) => void;
+    selectedProjectNames: string[];
   }) => (
     <div>
+      <button onClick={() => onSelectedChange(projectList.map((p) => p.name))}>Select projects</button>
+      <output aria-label="Selected projects">{selectedProjectNames.join(",")}</output>
       {projectList.map((project) => (
         <button
           key={project.name}
@@ -97,10 +122,45 @@ vi.mock("@/lib/productIntro", () => ({
 }));
 vi.mock("@/utils", async (original) => ({
   ...(await original<typeof import("@/utils")>()),
-  hasWorkspacePermissionV2: () => false,
+  hasWorkspacePermissionV2: mocks.canManage,
 }));
 
 describe("ProjectsPage", () => {
+  test("restores once and retains only projects still needing restoration after a partial failure", async () => {
+    mocks.canManage.mockReturnValue(true);
+    const names = ["projects/ok", "projects/lost", "projects/failed"];
+    const projects = names.map((name) => ({ name, state: State.DELETED }));
+    mocks.fetchProjectList.mockResolvedValue({ projects, nextPageToken: "" });
+    mocks.getProjectByName.mockImplementation((name: string) => projects.find((p) => p.name === name));
+    const restored = new Set<string>();
+    mocks.getProject.mockImplementation(async ({ name }: { name: string }) => ({
+      name, state: restored.has(name) ? State.ACTIVE : State.DELETED,
+    }));
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => { finish = resolve; });
+    mocks.restoreProject.mockImplementation(async ({ name }: { name: string }) => {
+      await gate;
+      if (name !== names[2]) restored.add(name);
+      if (name !== names[0]) throw new Error("lost response");
+    });
+    const view = render(<ProjectsPage />);
+    await view.findByText(names[0]);
+    fireEvent.click(view.getByRole("button", { name: "Select projects" }));
+    const restore = view.getByRole("button", { name: "common.restore" });
+    act(() => { restore.click(); restore.click(); });
+    expect(restore).toBeDisabled();
+    await waitFor(() => expect(mocks.restoreProject).toHaveBeenCalledTimes(3));
+    await act(async () => finish());
+    await waitFor(() => expect(view.getByLabelText("Selected projects")).toHaveTextContent(/^projects\/failed$/));
+    expect(mocks.fetchProjectList.mock.calls.length).toBeGreaterThan(1);
+    restored.add(names[2]);
+    fireEvent.click(view.getByRole("button", { name: "common.restore" }));
+    await waitFor(() => expect(view.getByLabelText("Selected projects")).toBeEmptyDOMElement());
+    expect(mocks.restoreProject).toHaveBeenCalledTimes(3);
+    view.unmount();
+    mocks.canManage.mockReturnValue(false);
+  });
+
   test("opens Project Home from a project row and in a new tab", async () => {
     mocks.fetchProjectList.mockResolvedValue({
       projects: [{ name: "projects/visible" }],

@@ -6,13 +6,6 @@ import { useTranslation } from "react-i18next";
 import { EnvironmentSelect } from "@/components/EnvironmentSelect";
 import { SecretInput } from "@/components/SecretInput";
 import { SelectionActionBar } from "@/components/SelectionActionBar";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -65,7 +58,7 @@ import {
 } from "./neon-import";
 
 type Tab = "all" | "needs" | "changed";
-type BulkAction = "environment" | "interval" | "remove";
+type BulkAction = "environment" | "interval";
 type DraftUpdate = (draft: NeonImportDraft) => NeonImportDraft;
 
 const checkedState = (selected: number, total: number) =>
@@ -198,7 +191,10 @@ export function NeonConfigureStep({
           key: "remove",
           label: t("instance.neon.configure.bulk.remove"),
           tone: "destructive",
-          onClick: () => setBulk("remove"),
+          onClick: () => {
+            onRemove(selectedKeys);
+            setChecked(new Set());
+          },
         },
       ]}
     />
@@ -645,37 +641,6 @@ export function NeonConfigureStep({
           />
         </DialogContent>
       </Dialog>
-
-      <AlertDialog
-        open={bulk === "remove"}
-        onOpenChange={(open) => !open && setBulk(undefined)}
-      >
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {t("instance.neon.configure.bulk.remove-title", {
-              count: selectedKeys.length,
-            })}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("instance.neon.configure.bulk.remove-body")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button appearance="outline" onClick={() => setBulk(undefined)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                onRemove(selectedKeys);
-                setChecked(new Set());
-                setBulk(undefined);
-              }}
-            >
-              {t("instance.neon.configure.bulk.remove")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

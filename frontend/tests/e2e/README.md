@@ -50,6 +50,7 @@ pnpm exec playwright test masking-exemption
 |----------|----------|---------|-------------|
 | `BYTEBASE_BIN` | No | `./bytebase-build/bytebase` | Path to pre-built binary |
 | `BYTEBASE_STARTUP_TIMEOUT` | No | `300000` (5 min) | Server startup timeout in ms |
+| `BYTEBASE_E2E_PID_FILE` | No | `/tmp/bytebase-e2e-pid` | Use a unique path when running concurrently with another checkout, so cleanup touches only this run's server |
 | `BYTEBASE_HEADED` | No | — | Set to `1` for headed browser |
 | `BYTEBASE_BROWSER_CHANNEL` | No | — | Drive a locally installed browser channel (e.g. `chrome`) instead of the downloaded Chromium; skips the Chromium auto-install. Useful when the download is unavailable (offline). |
 | `BYTEBASE_E2E_LICENSE` | No | dev license from `frontend/.env.dev` | Enterprise license JWT override (see below) |

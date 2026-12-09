@@ -210,9 +210,10 @@ function WorkloadIdentityTable({
   const canRestore = can("bb.workloadIdentities.undelete");
 
   const [deactivating, setDeactivating] = useState<WorkloadIdentity>();
+  const [actionAnchor, setActionAnchor] = useState<HTMLElement | null>(null);
   const [isDeactivating, setIsDeactivating] = useState(false);
   const handleDeactivate = async () => {
-    if (!deactivating) return;
+    if (!deactivating) return false;
     setIsDeactivating(true);
     try {
       await deleteWorkloadIdentity(
@@ -231,7 +232,7 @@ function WorkloadIdentityTable({
         title: t("common.updated"),
       });
     } catch {
-      // error already shown by store
+      return false;
     } finally {
       setIsDeactivating(false);
     }
@@ -276,7 +277,10 @@ function WorkloadIdentityTable({
         key: "deactivate",
         label: t("common.deactivate"),
         destructive: true,
-        onSelect: () => setDeactivating(wi),
+        onSelect: (anchor) => {
+          setActionAnchor(anchor);
+          setDeactivating(wi);
+        },
       });
     }
     return items;
@@ -360,7 +364,8 @@ function WorkloadIdentityTable({
         account={deactivating}
         pending={isDeactivating}
         onCancel={() => setDeactivating(undefined)}
-        onConfirm={() => void handleDeactivate()}
+        onConfirm={handleDeactivate}
+        anchor={actionAnchor}
       />
     </div>
   );

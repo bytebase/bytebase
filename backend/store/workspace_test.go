@@ -77,7 +77,8 @@ func TestCreateWorkspaceInitializesDefaults(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, maskingRulePolicy.GetRules(), len(masker.DefaultMaskingRules()))
 	require.Equal(t, masker.DefaultMaskingRules()[0].GetId(), maskingRulePolicy.GetRules()[0].GetId())
-	require.Equal(t, masker.DefaultMaskingRules()[3].GetCondition().GetExpression(), maskingRulePolicy.GetRules()[3].GetCondition().GetExpression())
+	last := len(masker.DefaultMaskingRules()) - 1
+	require.Equal(t, masker.DefaultMaskingRules()[last].GetCondition().GetExpression(), maskingRulePolicy.GetRules()[last].GetCondition().GetExpression())
 }
 
 // TestCreateWorkspaceSwitchesEveryReviewRuleOn pins that a new workspace has

@@ -11,12 +11,7 @@ import { TabsByEngine } from "@/components/sql-review/TabsByEngine";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { Input } from "@/components/ui/input";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import {
@@ -96,9 +91,9 @@ export function SQLReviewDetailPage({
   const [editMode, setEditMode] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [showDisableModal, setShowDisableModal] = useState(false);
-  const [showEnableModal, setShowEnableModal] = useState(false);
   const [showResourcePanel, setShowResourcePanel] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [actionAnchor, setActionAnchor] = useState<HTMLElement | null>(null);
   const [rulesUpdated, setRulesUpdated] = useState(false);
   const [ruleMapByEngine, setRuleMapByEngine] = useState<
     Map<Engine, Map<SQLReviewRule_Type, RuleTemplateV2>>
@@ -214,7 +209,6 @@ export function SQLReviewDetailPage({
 
   const onRestore = useCallback(async () => {
     await store.upsertReviewPolicy({ id: reviewPolicy.id, enforce: true });
-    setShowEnableModal(false);
     pushUpdatedNotify();
   }, [store, reviewPolicy.id, pushUpdatedNotify]);
 
@@ -287,7 +281,10 @@ export function SQLReviewDetailPage({
                 <Button
                   appearance="outline"
                   disabled={!hasUpdatePermission}
-                  onClick={() => setShowDisableModal(true)}
+                  onClick={(event) => {
+                    setActionAnchor(event.currentTarget);
+                    setShowDisableModal(true);
+                  }}
                 >
                   {t("common.disable")}
                 </Button>
@@ -295,7 +292,7 @@ export function SQLReviewDetailPage({
                 <Button
                   appearance="outline"
                   disabled={!hasUpdatePermission}
-                  onClick={() => setShowEnableModal(true)}
+                  onClick={() => void onRestore()}
                 >
                   {t("common.enable")}
                 </Button>
@@ -380,7 +377,10 @@ export function SQLReviewDetailPage({
               appearance="outline"
               className="self-start"
               disabled={!hasDeletePermission}
-              onClick={() => setShowDeleteConfirm(true)}
+              onClick={(event) => {
+                setActionAnchor(event.currentTarget);
+                setShowDeleteConfirm(true);
+              }}
             >
               <Trash2 className="w-4 h-4 mr-1" />
               {t("sql-review.delete")}
@@ -402,72 +402,28 @@ export function SQLReviewDetailPage({
         />
       )}
 
-      {/* Disable confirmation dialog */}
-      <Dialog open={showDisableModal} onOpenChange={setShowDisableModal}>
-        <DialogContent className="max-w-md p-6">
-          <DialogTitle>
-            {t("common.disable")} &apos;{reviewPolicy.name}&apos;?
-          </DialogTitle>
-          <DialogDescription className="mt-2">
-            {t("sql-review.disable-description")}
-          </DialogDescription>
-          <div className="flex justify-end gap-x-2 mt-6">
-            <Button
-              appearance="outline"
-              onClick={() => setShowDisableModal(false)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button variant="destructive" onClick={onArchive}>
-              {t("common.disable")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Enable confirmation dialog */}
-      <Dialog open={showEnableModal} onOpenChange={setShowEnableModal}>
-        <DialogContent className="max-w-md p-6">
-          <DialogTitle>
-            {t("common.enable")} &apos;{reviewPolicy.name}&apos;?
-          </DialogTitle>
-          <DialogDescription className="mt-2">
-            {t("sql-review.enable-description")}
-          </DialogDescription>
-          <div className="flex justify-end gap-x-2 mt-6">
-            <Button
-              appearance="outline"
-              onClick={() => setShowEnableModal(false)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button onClick={onRestore}>{t("common.enable")}</Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete confirmation dialog */}
-      <Dialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
-        <DialogContent className="max-w-md p-6">
-          <DialogTitle>
-            {t("common.delete")} &apos;{reviewPolicy.name}&apos;?
-          </DialogTitle>
-          <DialogDescription className="mt-2">
-            {t("sql-review.delete-description")}
-          </DialogDescription>
-          <div className="flex justify-end gap-x-2 mt-6">
-            <Button
-              appearance="outline"
-              onClick={() => setShowDeleteConfirm(false)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button variant="destructive" onClick={onRemove}>
-              {t("common.delete")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ConfirmationPopover
+        open={showDisableModal}
+        onOpenChange={setShowDisableModal}
+        anchor={actionAnchor}
+        finalFocus={actionAnchor ? { current: actionAnchor } : undefined}
+        title={t("sql-review.disable-policy-title", {
+          name: reviewPolicy.name,
+        })}
+        description={t("sql-review.disable-description")}
+        confirmLabel={t("common.disable")}
+        onConfirm={onArchive}
+      />
+      <ConfirmationPopover
+        open={showDeleteConfirm}
+        onOpenChange={setShowDeleteConfirm}
+        anchor={actionAnchor}
+        finalFocus={actionAnchor ? { current: actionAnchor } : undefined}
+        title={t("sql-review.delete-policy-title", { name: reviewPolicy.name })}
+        description={t("sql-review.delete-description")}
+        confirmLabel={t("common.delete")}
+        onConfirm={onRemove}
+      />
 
       {/* Attach resources panel */}
       <AttachResourcesPanel

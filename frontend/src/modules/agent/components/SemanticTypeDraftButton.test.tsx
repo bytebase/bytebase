@@ -184,8 +184,8 @@ describe("SemanticTypeDraftButton", () => {
     const { button, container } = renderButton();
     expect(button).toHaveClass("text-accent", "bg-accent/10", "h-auto", "min-h-7", "text-xs", "gap-1.5");
     expect(button.querySelector("svg")).toHaveClass("lucide-arrow-up-right");
-    expect(button.querySelector("svg")).toHaveAttribute("width", "16");
-    expect(button.querySelector("svg")).toHaveAttribute("height", "16");
+    expect(button.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(button.querySelector("svg")).toHaveAttribute("height", "14");
     expect(button.querySelector("svg")).not.toHaveClass("size-4");
     expect(container.textContent).toContain(draft.title);
     expect(container.textContent).toContain(draft.description);

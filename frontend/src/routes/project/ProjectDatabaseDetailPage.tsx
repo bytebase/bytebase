@@ -1,11 +1,10 @@
-import { create } from "@bufbuild/protobuf";
-import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import { LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { ComponentPermissionGuard } from "@/components/ComponentPermissionGuard";
 import { TransferProjectSheet } from "@/components/database";
+import { transferDatabasesToProject } from "@/components/database/transferDatabases";
 import { SampleExpirationAlert } from "@/components/SampleExpirationAlert";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -15,12 +14,7 @@ import {
   PRODUCT_INTRO_QUERY_KEY,
 } from "@/lib/productIntro";
 import { pushNotification } from "@/stores";
-import { useAppStore } from "@/stores/app";
-import {
-  BatchUpdateDatabasesRequestSchema,
-  DatabaseSchema$,
-  UpdateDatabaseRequestSchema,
-} from "@/types/proto-es/v1/database_service_pb";
+import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import {
   autoDatabaseRoute,
   getDatabaseEngine,
@@ -118,27 +112,16 @@ export function ProjectDatabaseDetailPage({
   }, [handleTabChange]);
 
   const handleTransferProject = useCallback(
-    async (projectName: string) => {
+    async (projectName: string, reviewedDatabases: Database[]) => {
+      if (
+        reviewedDatabases.length !== 1 ||
+        reviewedDatabases[0].name !== detail.database.name
+      ) {
+        throw new Error(t("database.transfer-source-changed"));
+      }
+      await transferDatabasesToProject(reviewedDatabases, projectName);
+      const updatedDatabase = { ...reviewedDatabases[0], project: projectName };
       try {
-        await useAppStore.getState().batchUpdateDatabases(
-          create(BatchUpdateDatabasesRequestSchema, {
-            parent: "-",
-            requests: [
-              create(UpdateDatabaseRequestSchema, {
-                database: create(DatabaseSchema$, {
-                  name: detail.database.name,
-                  project: projectName,
-                }),
-                updateMask: create(FieldMaskSchema, {
-                  paths: ["project"],
-                }),
-              }),
-            ],
-          })
-        );
-        const updatedDatabase = await useAppStore
-          .getState()
-          .getOrFetchDatabaseByName(detail.database.name);
         pushNotification({
           module: "bytebase",
           style: "SUCCESS",

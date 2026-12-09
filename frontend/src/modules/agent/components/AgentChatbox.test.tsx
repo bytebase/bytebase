@@ -67,6 +67,54 @@ function renderChatbox(overrides: Partial<ComponentProps<typeof AgentChatbox>> =
 
 describe("AgentChatbox", () => {
   test.each([
+    { width: 767, parentHeight: 500, height: 36 },
+    { width: 768, parentHeight: 500, height: 96 },
+    { width: 1200, parentHeight: 102, height: 60 },
+    { width: 1200, parentHeight: 78, height: 36 },
+  ])("reserves $height px for an empty input at $width px within $parentHeight px of height", ({ width, parentHeight, height }) => {
+    let resize: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    const { container, textareaRef } = renderChatbox();
+    const composer = container.querySelector<HTMLElement>("[data-agent-composer]")!;
+    const input = textareaRef.current!;
+    input.style.minHeight = "36px";
+    Object.defineProperties(input, { scrollHeight: { value: 36 }, offsetHeight: { value: 36 }, clientHeight: { value: 36 } });
+    Object.defineProperties(composer, { clientWidth: { value: width }, scrollHeight: { value: 78 }, offsetHeight: { value: 78 }, clientHeight: { value: 78 } });
+    Object.defineProperty(composer.parentElement, "clientHeight", { value: parentHeight });
+
+    act(() => resize!([], {} as ResizeObserver));
+
+    expect(input.style.height).toBe(`${height}px`);
+  });
+
+  test("returns to a compact resting height when the composer becomes narrow", () => {
+    let resize: ResizeObserverCallback | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    const { container, textareaRef } = renderChatbox();
+    const composer = container.querySelector<HTMLElement>("[data-agent-composer]")!;
+    const input = textareaRef.current!;
+    let width = 1000;
+    input.style.minHeight = "36px";
+    Object.defineProperties(input, { scrollHeight: { value: 36 }, offsetHeight: { value: 36 }, clientHeight: { value: 36 } });
+    Object.defineProperties(composer, { clientWidth: { get: () => width }, scrollHeight: { value: 78 }, offsetHeight: { value: 78 }, clientHeight: { value: 78 } });
+    Object.defineProperty(composer.parentElement, "clientHeight", { value: 500 });
+
+    act(() => resize!([], {} as ResizeObserver));
+    expect(input.style.height).toBe("96px");
+    width = 390;
+    act(() => resize!([], {} as ResizeObserver));
+    expect(input.style.height).toBe("36px");
+  });
+
+  test.each([
     { processing: false, allowQueue: false, commands: ["Send"] },
     { processing: true, allowQueue: false, commands: ["Stop"] },
     { processing: true, allowQueue: true, commands: ["Stop", "Queue"] },
@@ -126,6 +174,7 @@ describe("AgentChatbox", () => {
     expect(input.getAttribute("rows")).toBe("1");
     expect(input.getAttribute("placeholder")).toBeNull();
     expect(container.querySelector("[data-agent-input-placeholder]")?.textContent).toBe("Ask a question · Enter sends");
+    expect(container.querySelector("[data-agent-input-placeholder]")).toHaveClass("items-start", "pt-2");
     expect(container.querySelector("[data-agent-composer-footer]")?.textContent).toContain("Current context");
   });
 
@@ -244,8 +293,8 @@ describe("AgentChatboxFooter", () => {
     for (const trigger of triggers) {
       expect(trigger).toHaveClass("h-7", "px-2", "gap-1.5", "text-control", "hover:bg-control-bg");
       expect(trigger).not.toHaveClass("h-auto", "px-0", "py-0", "hover:bg-transparent");
-      expect(trigger.querySelector("svg")).toHaveAttribute("width", "16");
-      expect(trigger.querySelector("svg")).toHaveAttribute("height", "16");
+      expect(trigger.querySelector("svg")).toHaveAttribute("width", "14");
+      expect(trigger.querySelector("svg")).toHaveAttribute("height", "14");
     }
   });
 
@@ -261,7 +310,7 @@ describe("AgentChatboxFooter", () => {
     />);
     expect(screen.getByRole("button", { name: "Chat tokens: 150" })).toHaveTextContent("150");
     const trigger = container.querySelector<HTMLButtonElement>("[data-agent-context-trigger]")!;
-    expect(trigger.textContent).toBe("Demo workspace");
+    expect(trigger.querySelector("[data-agent-context]")?.textContent).toBe("Demo workspace");
     expect(trigger).toHaveAccessibleName("Context: Demo workspace");
     await act(async () => trigger.click());
     const project = document.querySelector<HTMLButtonElement>('[data-agent-context-option="projects/orders"]')!;

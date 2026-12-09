@@ -64,7 +64,7 @@ vi.mock("@/components/RoleSelect", () => ({ RoleSelect: () => null }));
 
 vi.mock("@/components/ui/alert-dialog", () => ({
   AlertDialog: ({ open, children }: { open: boolean; children: ReactNode }) =>
-    open ? createElement("div", { role: "alertdialog" }, children) : null,
+    open ? createElement("div", { role: "dialog" }, children) : null,
   AlertDialogContent: passThrough,
   AlertDialogDescription: passThrough,
   AlertDialogFooter: passThrough,
@@ -278,7 +278,7 @@ describe("ServiceAccountsPage", () => {
 
   const dialogButton = (label: string) =>
     Array.from(
-      document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')
+      document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
     ).find((button) => button.textContent === label);
 
   const tableText = () => container.querySelector("tbody")?.textContent ?? "";
@@ -328,7 +328,7 @@ describe("ServiceAccountsPage", () => {
     await act(async () => root.render(createElement(ServiceAccountsPage)));
 
     await act(async () => menuItem("settings.members.reset-service-key")?.click());
-    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       "settings.members.reset-service-key-alert"
     );
 
@@ -337,7 +337,7 @@ describe("ServiceAccountsPage", () => {
 
     expect(mockUpdateServiceAccount).toHaveBeenCalledOnce();
     expect(mockWriteTextToClipboard).toHaveBeenCalledWith("new-service-key");
-    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(mockUpdateCache).toHaveBeenCalledWith([
       expect.objectContaining({ serviceKey: "" }),
     ]);
@@ -376,15 +376,25 @@ describe("ServiceAccountsPage", () => {
     await act(async () => menuItem("settings.members.reset-service-key")?.click());
     await act(async () => dialogButton("common.cancel")?.click());
 
-    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(mockUpdateServiceAccount).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed key reset open without copying a credential", async () => {
+    mockUpdateServiceAccount.mockRejectedValueOnce(new Error("Unavailable"));
+    await act(async () => root.render(createElement(ServiceAccountsPage)));
+    await act(async () => menuItem("settings.members.reset-service-key")?.click());
+    await act(async () => dialogButton("common.reset")?.click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("common.failed");
+    expect(mockWriteTextToClipboard).not.toHaveBeenCalled();
+    expect(mockUpdateCache).not.toHaveBeenCalled();
   });
 
   it("names the account when deactivating and drops it from the active list", async () => {
     await act(async () => root.render(createElement(ServiceAccountsPage)));
 
     await act(async () => menuItem("common.deactivate")?.click());
-    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       "account-list.deactivate-title:bot"
     );
 
@@ -396,7 +406,7 @@ describe("ServiceAccountsPage", () => {
     expect(mockRemoveCache).toHaveBeenCalledWith(
       expect.objectContaining({ email: "bot@service.bytebase.com", state: 2 })
     );
-    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it("refetches when deactivating the last loaded row leaves more pages", async () => {

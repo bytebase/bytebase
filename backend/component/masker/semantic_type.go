@@ -16,27 +16,29 @@ const (
 	DefaultSemanticTypeID        = "bb.default"
 	DefaultPartialSemanticTypeID = "bb.default-partial"
 
-	EmailSemanticTypeID      = "bb.email"
-	PhoneSemanticTypeID      = "bb.phone"
-	SSNSemanticTypeID        = "bb.ssn"
-	CreditCardSemanticTypeID = "bb.credit_card"
-	IPAddressSemanticTypeID  = "bb.ip_address"
-	FullNameSemanticTypeID   = "bb.full_name"
-	AddressSemanticTypeID    = "bb.address"
-	BirthDateSemanticTypeID  = "bb.birth_date"
-	SecretSemanticTypeID     = "bb.secret"
-	SensitiveSemanticTypeID  = "bb.sensitive"
+	EmailSemanticTypeID       = "bb.email"
+	PhoneSemanticTypeID       = "bb.phone"
+	PersonNameSemanticTypeID  = "bb.person_name"
+	AddressSemanticTypeID     = "bb.address"
+	BirthDateSemanticTypeID   = "bb.birth_date"
+	NationalIDSemanticTypeID  = "bb.national_id"
+	CreditCardSemanticTypeID  = "bb.credit_card"
+	BankAccountSemanticTypeID = "bb.bank_account"
+	IPAddressSemanticTypeID   = "bb.ip_address"
+	SecretSemanticTypeID      = "bb.secret"
+	SensitiveSemanticTypeID   = "bb.sensitive"
 )
 
 var builtinTypeTemplates = []*storepb.SemanticTypeSetting_SemanticType{
 	{Id: EmailSemanticTypeID, Title: "Email"},
 	{Id: PhoneSemanticTypeID, Title: "Phone"},
-	{Id: SSNSemanticTypeID, Title: "SSN"},
-	{Id: CreditCardSemanticTypeID, Title: "Credit Card"},
-	{Id: IPAddressSemanticTypeID, Title: "IP Address"},
-	{Id: FullNameSemanticTypeID, Title: "Full Name"},
+	{Id: PersonNameSemanticTypeID, Title: "Person Name"},
 	{Id: AddressSemanticTypeID, Title: "Address"},
 	{Id: BirthDateSemanticTypeID, Title: "Birth Date"},
+	{Id: NationalIDSemanticTypeID, Title: "National ID"},
+	{Id: CreditCardSemanticTypeID, Title: "Credit Card"},
+	{Id: BankAccountSemanticTypeID, Title: "Bank Account"},
+	{Id: IPAddressSemanticTypeID, Title: "IP Address"},
 	{Id: SecretSemanticTypeID, Title: "Secret"},
 	{Id: SensitiveSemanticTypeID, Title: "Sensitive"},
 	{Id: DefaultSemanticTypeID, Title: "Default", Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}}},
@@ -90,6 +92,7 @@ func DefaultMaskingRules() []*storepb.MaskingRulePolicy_MaskingRule {
 		defaultInnerRule("bb-default-email", "Mask Email", EmailSemanticTypeID, 2),
 		defaultInnerRule("bb-default-phone", "Mask Phone", PhoneSemanticTypeID, 0),
 		defaultInnerRule("bb-default-credit-card", "Mask Credit Card", CreditCardSemanticTypeID, 0),
+		defaultInnerRule("bb-default-bank-account", "Mask Bank Account", BankAccountSemanticTypeID, 0),
 		{
 			Id:        "bb-default-semantic-type",
 			Condition: &expr.Expr{Title: "Mask All Tagged Columns", Expression: `resource.semantic_type != ""`},
