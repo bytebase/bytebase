@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
@@ -90,15 +91,16 @@ func (*capableDriver) Activity(context.Context, string) (*odriver.Activity, erro
 func TestDriverCapabilities(t *testing.T) {
 	ctx := context.Background()
 	plain := fakeOmni(spec{}, &fakeDriver{})
-	require.Nil(t, db.ProberOf(plain))
-	_, ok := db.As[db.TaskRunSessionReader](plain)
+	_, ok := db.As[db.Prober](plain)
+	require.False(t, ok)
+	_, ok = db.As[db.TaskRunSessionReader](plain)
 	require.False(t, ok)
 	_, err := fakeOmni(spec{}, struct{ odriver.Driver }{}).Execute(ctx, "SELECT 1", db.ExecuteOptions{})
 	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
 
 	capable := fakeOmni(spec{}, &capableDriver{})
-	prober := db.ProberOf(capable)
-	require.NotNil(t, prober)
+	prober, ok := db.As[db.Prober](capable)
+	require.True(t, ok)
 	// The advisor asks the probe it holds for the driver's other capabilities.
 	_, ok = db.As[db.RowEstimator](prober)
 	require.True(t, ok)
@@ -254,4 +256,26 @@ func TestSync(t *testing.T) {
 	require.ErrorIs(t, err, odriver.ErrNotFound)
 	// A driver that renders no DDL dumps nothing.
 	require.NoError(t, d.Dump(ctx, nil, nil))
+}
+
+// TestExplainFormats pins which engines are refused an explain request
+// outright. An explain request skips the read-only validation an ordinary query
+// gets, on the understanding that the driver turns the statement into a plan, so
+// an engine whose driver would run the statement as written has to report no
+// format at all.
+func TestExplainFormats(t *testing.T) {
+	for _, engine := range []storepb.Engine{
+		storepb.Engine_REDIS,
+		storepb.Engine_DYNAMODB,
+		storepb.Engine_CASSANDRA,
+	} {
+		require.Emptyf(t, ExplainFormats(engine), "%v", engine)
+	}
+	// Elasticsearch has one plan and it is its profile, which it states only
+	// for a search it ran: explaining there runs the search, and the driver
+	// refuses to profile anything that is not one.
+	require.Equal(t, []v1pb.QueryOption_ExplainFormat{v1pb.QueryOption_JSON}, ExplainFormats(storepb.Engine_ELASTICSEARCH))
+	// Databricks plans a statement through its own SQL, so it takes the text
+	// plan every engine without a reader of its own reports.
+	require.Equal(t, []v1pb.QueryOption_ExplainFormat{v1pb.QueryOption_TEXT}, ExplainFormats(storepb.Engine_DATABRICKS))
 }

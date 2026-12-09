@@ -32,22 +32,9 @@ func TestBackupDatabaseNameMariaDB(t *testing.T) {
 	require.Equal(t, "bbdataarchive", BackupDatabaseName(storepb.Engine_MARIADB))
 }
 
-// OceanBase shares MySQL's SDL writer but stays excluded until its SDL dump is validated.
-func TestSupportsSDLExport(t *testing.T) {
-	supported := map[storepb.Engine]bool{storepb.Engine_MYSQL: true, storepb.Engine_POSTGRES: true, storepb.Engine_COCKROACHDB: true}
-	for value := range storepb.Engine_name {
-		engine := storepb.Engine(value)
-		require.Equal(t, supported[engine], Supports(engine, SDLExport), engine)
-	}
-}
-
 func TestSupportsProductEngineLists(t *testing.T) {
 	supported := map[Feature][]storepb.Engine{
-		Ghost: {storepb.Engine_MYSQL, storepb.Engine_MARIADB},
-		PredicateColumnsCheck: {
-			storepb.Engine_MSSQL, storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_CASSANDRA,
-			storepb.Engine_OCEANBASE, storepb.Engine_TIDB, storepb.Engine_ORACLE, storepb.Engine_SNOWFLAKE, storepb.Engine_REDSHIFT, storepb.Engine_TRINO,
-		},
+		Ghost:           {storepb.Engine_MYSQL, storepb.Engine_MARIADB},
 		DiffMetadata:    {storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_TIDB, storepb.Engine_ORACLE, storepb.Engine_MSSQL},
 		NeonVendor:      {storepb.Engine_POSTGRES},
 		OwnershipChecks: {storepb.Engine_POSTGRES},

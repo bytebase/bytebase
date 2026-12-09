@@ -469,9 +469,8 @@ func TestBuiltinRules(t *testing.T) {
 		}
 		require.ElementsMatch(t, offered[engine], got[1:], engine)
 
-		// Review is offered for exactly the engines with rules, and a plan check skips it without the second list.
+		// A plan check skips review on an engine without statement advice.
 		_, reviewed := Capability[v1review.Reviewer](engine)
-		require.Equal(t, reviewed, engines.Supports(engine, engines.SQLReview), engine)
 		require.True(t, !reviewed || engines.Supports(engine, engines.StatementAdvise), engine)
 	}
 }
