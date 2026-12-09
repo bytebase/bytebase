@@ -54,10 +54,8 @@ func ExplainFormats(engine storepb.Engine) []v1pb.QueryOption_ExplainFormat {
 		return nil
 	}
 	var formats []v1pb.QueryOption_ExplainFormat
-	for _, name := range e.ExplainFormats() {
-		if format, ok := v1pb.QueryOption_ExplainFormat_value[name]; ok {
-			formats = append(formats, v1pb.QueryOption_ExplainFormat(format))
-		}
+	for _, format := range e.ExplainFormats() {
+		formats = append(formats, db.ExplainFormatProto(format))
 	}
 	return formats
 }

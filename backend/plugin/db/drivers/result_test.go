@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	odriver "github.com/bytebase/omni/driver"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -38,7 +39,7 @@ func TestQueryOptions(t *testing.T) {
 		Schema:         "app",
 		Limit:          25,
 		Explain:        true,
-		ExplainFormat:  "JSON",
+		ExplainFormat:  omnianalysis.ExplainFormatJSON,
 		MaxResultBytes: 4096,
 		MaskingEnabled: true,
 	}, session.opts)

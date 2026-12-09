@@ -34,11 +34,12 @@ func TestCheck(t *testing.T) {
 			{Code: code.Internal, Title: "Internal", Content: "b", Warning: true},
 		}, nil
 	}
-	engine.Rules["NAMING_INDEX_IDX"] = rule
-	engine.Rules["BUILTIN_PRIOR_BACKUP_CHECK"] = rule
-	engine.LiveRules["STATEMENT_AFFECTED_ROW_LIMIT"] = func(context.Context, *v1review.Input[any], *v1review.Live) ([]v1review.Advice, error) {
-		return nil, &v1review.UnsupportedError{Need: "estimate affected rows"}
-	}
+	engine.AddRules(map[string]v1review.Rule[any]{"NAMING_INDEX_IDX": rule, "BUILTIN_PRIOR_BACKUP_CHECK": rule})
+	engine.AddLiveRules(map[string]v1review.LiveRule[any]{
+		"STATEMENT_AFFECTED_ROW_LIMIT": func(context.Context, *v1review.Input[any], *v1review.Live) ([]v1review.Advice, error) {
+			return nil, &v1review.UnsupportedError{Need: "estimate affected rows"}
+		},
+	})
 	r := &ruleReview{
 		Context:  Context{DBType: storepb.Engine_POSTGRES},
 		reviewer: engine,
