@@ -105,6 +105,9 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 		if err != nil {
 			return err
 		}
+		if err := checkRequestSchema(instance, request.Schema); err != nil {
+			return err
+		}
 
 		// We only need to get the driver and connection once.
 		if driver == nil || connectionName != request.Name {
@@ -168,6 +171,15 @@ func buildQueryContext(restriction *store.EffectiveQueryDataPolicy, userEmail st
 		qc.Schema = *schema
 	}
 	return qc
+}
+
+// checkRequestSchema refuses a schema on an engine whose databases hold none,
+// where it would name another database than the request's.
+func checkRequestSchema(instance *store.InstanceMessage, schema *string) error {
+	if schema == nil || *schema == "" || engines.Supports(instance.Metadata.GetEngine(), engines.Schemas) {
+		return nil
+	}
+	return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%s databases have no schemas, so the request cannot set schema %q; query database %q instead", instance.Metadata.GetEngine(), *schema, *schema))
 }
 
 // preCheckAccess returns the user's most capable active access grant matching
@@ -260,6 +272,9 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	// Prepare related message.
 	user, instance, database, err := s.prepareRelatedMessage(ctx, request.Name)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkRequestSchema(instance, request.Schema); err != nil {
 		return nil, err
 	}
 
@@ -542,6 +557,9 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 	// Prepare related message.
 	user, instance, database, err := s.prepareRelatedMessage(ctx, request.Name)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkRequestSchema(instance, request.Schema); err != nil {
 		return nil, err
 	}
 
