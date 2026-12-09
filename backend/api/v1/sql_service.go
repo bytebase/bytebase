@@ -892,7 +892,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		return perm != permission.SQLExplain
 	}
 
-	checkDatabaseAccess := func(perm permission.Permission) error {
+	checkDatabaseAccess := func(database *store.DatabaseMessage, perm permission.Permission) error {
 		databaseFullName := formatDatabaseResourceName(instance, database)
 		if grantSatisfies(databaseFullName, perm) {
 			return nil
@@ -943,7 +943,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		if isExplain {
 			perm = permission.SQLExplain
 		}
-		return checkDatabaseAccess(perm)
+		return checkDatabaseAccess(database, perm)
 	}
 
 	newACL := engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL)
@@ -955,13 +955,20 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 			return permissionDeniedError(ctx, err)
 		}
 		perm = readPermission(perm)
+		// The statement runs in the database an earlier statement switched to.
+		target := database
+		if span.Database != "" {
+			if target, err = s.sessionDatabase(ctx, instance, database, span.Database, perm); err != nil {
+				return err
+			}
+		}
 
 		// A plan names the tables it reads, so reading one needs bb.sql.explain on
 		// every database the statement references, not only the connected one.
 		// A plain EXPLAIN, typed or requested, executes nothing and is done here;
 		// an explain that executes is checked for what it executes, below.
 		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && newACL) {
-			if err := s.checkExplainAccess(ctx, user, instance, database, span, workspacePolicy.Policy, projectPolicy.Policy); err != nil {
+			if err := s.checkExplainAccess(ctx, user, instance, target, span, workspacePolicy.Policy, projectPolicy.Policy); err != nil {
 				return err
 			}
 			// An engine that plans a statement only by running it, as
@@ -989,14 +996,14 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 			if i < len(statements) {
 				stmtText = statements[i].Text
 			}
-			targets, err := s.resolveWriteTargets(ctx, instance, database, stmtText, requestSchema)
+			targets, err := s.resolveWriteTargets(ctx, instance, target, stmtText, requestSchema)
 			if err != nil {
 				return connect.NewError(connect.CodeInternal, errors.Errorf("failed to resolve write targets: %v", err))
 			}
 			if len(targets) == 0 {
 				// No resolvable table target (non-table DDL, unsupported engine, parse failure) →
-				// database-level check on the request database.
-				if err := checkDatabaseAccess(perm); err != nil {
+				// database-level check on the database the statement runs in.
+				if err := checkDatabaseAccess(target, perm); err != nil {
 					return err
 				}
 				continue
@@ -1007,7 +1014,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 				// An export grant satisfies only bb.sql.export; see grantSatisfies.
 				writeGrantedTargets = nil
 			}
-			deniedResources, err := s.authorizeWriteTargets(ctx, user, instance, database, perm, targets, writeGrantedTargets, databaseLevelOnly, workspacePolicy.Policy, projectPolicy.Policy)
+			deniedResources, err := s.authorizeWriteTargets(ctx, user, instance, target, perm, targets, writeGrantedTargets, databaseLevelOnly, workspacePolicy.Policy, projectPolicy.Policy)
 			if err != nil {
 				return err
 			}
@@ -1020,7 +1027,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// For non-SELECT queries or SELECT queries with no source columns (e.g., SELECT 1),
 		// check at database level and skip column-level checks
 		if span.Type != omnianalysis.Select || len(span.SourceColumns) == 0 {
-			if err := checkDatabaseAccess(perm); err != nil {
+			if err := checkDatabaseAccess(target, perm); err != nil {
 				return err
 			}
 			continue
@@ -1038,7 +1045,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 			}
 			// An authorization, so like the grant check below it reads only what the
 			// statement names.
-			if qe, err := s.refuseLinkedTargetsOutsideProject(ctx, span.SourceColumns, instance, database, perm); err != nil {
+			if qe, err := s.refuseLinkedTargetsOutsideProject(ctx, span.SourceColumns, instance, target, perm); err != nil {
 				return err
 			} else if qe != nil {
 				return qe
@@ -1092,6 +1099,25 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 	}
 
 	return nil
+}
+
+// sessionDatabase returns the database named name that an earlier statement of
+// the script switched the session to (USE). The check reads the request
+// project's policy only, so a database of another project, or one Bytebase
+// does not manage, is refused, as authorizeWriteTargets refuses such a target.
+func (s *SQLService) sessionDatabase(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, name string, perm permission.Permission) (*store.DatabaseMessage, error) {
+	switched, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{
+		Workspace:    common.GetWorkspaceIDFromContext(ctx),
+		InstanceID:   &instance.ResourceID,
+		DatabaseName: &name,
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database %q: %v", name, err))
+	}
+	if switched == nil || switched.ProjectID != database.ProjectID {
+		return nil, deniedResourcesError(ctx, []string{formatDatabaseResourceName(instance, &store.DatabaseMessage{InstanceID: instance.ResourceID, DatabaseName: name})}, perm)
+	}
+	return switched, nil
 }
 
 func deniedResourcesError(ctx context.Context, resources []string, perm permission.Permission) error {

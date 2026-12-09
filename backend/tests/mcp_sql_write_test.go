@@ -248,7 +248,7 @@ func TestMCPExportRunsOnlyReads(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
 	ctl, ctx := startWorkspace(context.Background(), t)
-	database, _ := ctl.createTestMySQLDatabase(ctx, t)
+	database := ctl.createTestMySQLDatabase(ctx, t)
 	ctl.changeDatabase(ctx, t, ctl.project, database, `CREATE TABLE employee(id INT PRIMARY KEY); INSERT INTO employee VALUES (1);`)
 
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
