@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/v1review"
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 
@@ -443,7 +444,7 @@ loop:
 						Content: estimateWarning,
 					})
 				}
-				if engines.Supports(engine, engines.SQLReview) {
+				if _, ok := parser.Capability[v1review.Reviewer](engine); ok {
 					adviceStatus, sqlReviewAdvices, err := s.runSQLReviewCheckForFile(ctx, project, originMetadata, finalMetadata, instance, database, statement)
 					if err != nil {
 						return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check SQL review"))
@@ -760,13 +761,14 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 		return storepb.Advice_ERROR, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database driver"))
 	}
 	defer driver.Close(ctx)
+	prober, _ := db.As[db.Prober](driver)
 
 	context := parser.Context{
 		DBSchema:              dbMetadataProto,
 		DBType:                instance.Metadata.GetEngine(),
 		OriginalMetadata:      originMetadata,
 		FinalMetadata:         finalMetadata,
-		Prober:                db.ProberOf(driver),
+		Prober:                prober,
 		CurrentDatabase:       database.DatabaseName,
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
 		ListDatabaseNamesFunc: parser.BuildListDatabaseNamesFunc(s.store, instance.ResourceID),

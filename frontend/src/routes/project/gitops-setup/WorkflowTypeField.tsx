@@ -10,9 +10,8 @@ import type { Database } from "@/types/proto-es/v1/database_service_pb";
 // holds the whole schema, and Bytebase generates the DDL.
 export type WorkflowType = "migration" | "state";
 
-// The engines state-based works on. The schema export (EngineSupportSDLExport
-// on the server) and the deploy (the engines that register an SDL diff) cover
-// the same three.
+// The engines state-based works on: the server offers the schema export and
+// the deploy for the engines omni has an SDL migrator for, the same three.
 const STATE_BASED_ENGINES = new Set([
   Engine.POSTGRES,
   Engine.COCKROACHDB,
