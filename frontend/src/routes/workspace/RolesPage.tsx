@@ -13,7 +13,7 @@ import {
   type ResourceIdFieldRef,
 } from "@/components/ResourceIdField";
 import { RoleSelect } from "@/components/RoleSelect";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
@@ -638,12 +638,18 @@ function RoleSheet({
                           <li key={p}>{p}</li>
                         ))}
                       </ul>
-                      <div className="mt-2">
-                        <Button size="sm" onClick={addMissingPermissions}>
-                          {t("common.add-permissions")}
-                        </Button>
-                      </div>
                     </>
+                  }
+                  actions={
+                    <AlertActions>
+                      <Button
+                        size="sm"
+                        className="h-auto min-h-7 min-w-0 max-w-full justify-start gap-1.5 py-1 text-left whitespace-normal wrap-anywhere"
+                        onClick={addMissingPermissions}
+                      >
+                        {t("common.add-permissions")}
+                      </Button>
+                    </AlertActions>
                   }
                 />
               )}

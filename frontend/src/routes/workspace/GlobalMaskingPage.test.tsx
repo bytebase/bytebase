@@ -1078,9 +1078,25 @@ describe("GlobalMaskingPage", () => {
     else freshSemanticSetting.mockResolvedValue({ value: { value: { case: "semanticType", value: { types: [{ id: "changed" }] } } } } as never);
     fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);
     const recheck = await screen.findByRole("button", { name: "agent.masking-rule-draft.queue.recheck" });
+    const actions = recheck.closest('[data-slot="alert-actions"]');
+    expect(actions).toHaveClass("mt-3", "justify-start", "gap-2");
+    const footer = actions?.parentElement;
+    expect(footer).toHaveAttribute("data-slot", "alert-footer");
+    expect(footer?.parentElement?.lastElementChild).toBe(footer);
+    expect(actions?.closest('[role="alert"]')).toHaveTextContent("agent.masking-rule-draft.queue.needs-recheck");
+    expect(recheck).toHaveClass(
+      "min-h-7",
+      "text-xs",
+      "leading-4",
+      "border-control-border",
+      "bg-background",
+      "text-control",
+      "whitespace-normal"
+    );
     expect(state.upsertPolicy).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue("Preserved edits");
     fireEvent.click(recheck);
+    expect(recheck).toBeDisabled();
     await waitFor(() => expect(screen.queryByRole("button", { name: "agent.masking-rule-draft.queue.recheck" })).not.toBeInTheDocument());
     expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue("Preserved edits");
     fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { WORKSPACE_ROUTE_LANDING } from "@/app/router/handles";
 import { RouterLink } from "@/components/RouterLink";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import type { Permission } from "@/types";
 
@@ -33,7 +33,27 @@ export function Page403() {
 
   return (
     <div className="mx-6 my-2">
-      <Alert variant="error" showIcon={false} className="rounded-sm p-4">
+      <Alert
+        variant="error"
+        showIcon={false}
+        className="rounded-sm p-4"
+        actions={
+          <AlertActions className="pl-8">
+            <RouterLink
+              to={{ name: WORKSPACE_ROUTE_LANDING }}
+              className={buttonVariants({
+                appearance: "outline",
+                size: "sm",
+                className:
+                  "h-auto min-h-7 min-w-0 max-w-full justify-start gap-1.5 bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover",
+              })}
+            >
+              <ChevronLeft className="size-3.5" />
+              {t("error-page.go-back-home")}
+            </RouterLink>
+          </AlertActions>
+        }
+      >
         <div className="flex items-start gap-3">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-error" />
           <div className="flex min-w-0 flex-1 flex-col gap-2 wrap-anywhere">
@@ -62,18 +82,6 @@ export function Page403() {
                 </ul>
               </div>
             )}
-            <div className="mt-2">
-              <RouterLink
-                to={{ name: WORKSPACE_ROUTE_LANDING }}
-                className={buttonVariants({
-                  appearance: "outline",
-                  size: "sm",
-                })}
-              >
-                <ChevronLeft className="h-4 w-4" />
-                {t("error-page.go-back-home")}
-              </RouterLink>
-            </div>
           </div>
         </div>
       </Alert>

@@ -12,7 +12,7 @@ import {
   ReadonlyMonaco,
 } from "@/components/monaco";
 import { ReleaseInfoCard } from "@/components/release/ReleaseInfoCard";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -477,23 +477,24 @@ export function IssueDetailStatementSection({
       {isSheetOversize && (
         <Alert
           variant="warning"
-          description={
-            <div className="flex items-center justify-between gap-x-4">
-              <span>{t("issue.statement-from-sheet-warning")}</span>
-              {sheetName && (
+          description={t("issue.statement-from-sheet-warning")}
+          actions={
+            sheetName ? (
+              <AlertActions>
                 <Button
                   disabled={isDownloading}
                   onClick={() => void downloadSheet()}
-                  size="xs"
+                  size="sm"
                   appearance="outline"
+                  className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
                 >
                   {isDownloading && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="size-3.5 animate-spin" />
                   )}
                   {t("common.download")}
                 </Button>
-              )}
-            </div>
+              </AlertActions>
+            ) : undefined
           }
         />
       )}

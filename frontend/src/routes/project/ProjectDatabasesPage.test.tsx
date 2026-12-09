@@ -658,6 +658,11 @@ describe("ProjectDatabasesPage", () => {
     const refreshButton = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent?.includes("common.refresh")
     ) as HTMLButtonElement;
+    expect(refreshButton.closest('[data-slot="alert-actions"]')).toHaveClass(
+      "mt-3"
+    );
+    expect(refreshButton.closest('[data-slot="alert-actions"]')?.parentElement).toHaveAttribute("data-slot", "alert-footer");
+    expect(refreshButton).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs", "leading-4", "whitespace-normal", "wrap-anywhere");
     await act(async () => {
       refreshButton.click();
     });
@@ -778,6 +783,12 @@ describe("ProjectDatabasesPage", () => {
         .querySelector("[role='alert']")
         ?.getAttribute("data-product-intro-target")
     ).toBe("project-instance-synced");
+    const actions = container.querySelector(
+      '[role="alert"] [data-slot="alert-actions"]'
+    );
+    expect(actions).toHaveClass("mt-3", "justify-start", "gap-2");
+    expect(actions?.parentElement).toHaveAttribute("data-slot", "alert-footer");
+    expect(actions).not.toHaveClass("ml-auto");
     expect(mocks.useProductIntro).toHaveBeenCalledWith({
       id: "project-instance-synced",
       title: "db.project-instance-synced-title",
@@ -805,6 +816,8 @@ describe("ProjectDatabasesPage", () => {
       )
     ) as HTMLAnchorElement;
     expect(sqlEditorButton.className).toContain("bg-accent");
+    expect(sqlEditorButton).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "gap-1.5", "whitespace-normal", "wrap-anywhere", "[&>svg]:size-3.5");
+    expect(sqlEditorButton.querySelector(":scope > svg")).not.toBeNull();
     expect(nextActionButton.className).toContain("border-control-border");
     expect(
       nextActionButton.compareDocumentPosition(sqlEditorButton) &

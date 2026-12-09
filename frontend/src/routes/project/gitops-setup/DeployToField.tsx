@@ -6,7 +6,7 @@ import {
 } from "@/app/router/handles";
 import { DatabaseSelect } from "@/components/DatabaseSelect";
 import { RouterLink } from "@/components/RouterLink";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { FormField } from "@/components/ui/form";
@@ -20,8 +20,6 @@ import { setupFieldId } from "./setupField";
 import type { DeployTargets } from "./useDeployTargets";
 
 export type TargetTab = "group" | "databases";
-
-const linkClass = "text-sm font-medium text-accent hover:underline";
 
 // The database group, or the databases, GitOps deploys to, and the order the
 // deploy reaches them.
@@ -131,17 +129,25 @@ export function DeployToField({
                 description={t(
                   "gitops.setup.databases.none-pickable-description"
                 )}
-              >
-                <RouterLink
-                  to={{
-                    name: PROJECT_V1_ROUTE_DATABASES,
-                    params: { projectId },
-                  }}
-                  className={linkClass}
-                >
-                  {t("gitops.setup.databases.view-databases")}
-                </RouterLink>
-              </Alert>
+                actions={
+                  <AlertActions>
+                    <RouterLink
+                      to={{
+                        name: PROJECT_V1_ROUTE_DATABASES,
+                        params: { projectId },
+                      }}
+                      className={buttonVariants({
+                        appearance: "outline",
+                        size: "sm",
+                        className:
+                          "h-auto min-h-7 min-w-0 max-w-full justify-start bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover",
+                      })}
+                    >
+                      {t("gitops.setup.databases.view-databases")}
+                    </RouterLink>
+                  </AlertActions>
+                }
+              />
             ) : (
               <div className="flex flex-col gap-y-1.5">
                 <DatabaseSelect

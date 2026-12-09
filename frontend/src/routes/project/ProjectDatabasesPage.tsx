@@ -34,7 +34,7 @@ import {
   ProjectPageToolbar,
 } from "@/components/ProjectPageLayout";
 import { SQLEditorButton } from "@/components/SQLEditorButton";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -765,13 +765,18 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
               }}
             />
           }
-          description={
-            <div className="flex flex-col gap-y-3 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
-              <span>{t("db.project-instance-syncing-description")}</span>
-              <Button size="sm" appearance="outline" onClick={refresh}>
+          description={t("db.project-instance-syncing-description")}
+          actions={
+            <AlertActions>
+              <Button
+                size="sm"
+                appearance="outline"
+                className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                onClick={refresh}
+              >
                 {t("common.refresh")}
               </Button>
-            </div>
+            </AlertActions>
           }
         />
       )}
@@ -781,56 +786,55 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
           variant="info"
           data-product-intro-target={PROJECT_INSTANCE_SYNCED_PRODUCT_INTRO}
           title={databaseNextAction.title}
-          description={
-            <div className="flex flex-col gap-y-3">
-              <span>{databaseNextAction.description}</span>
-              <div className="ml-auto flex flex-wrap items-center gap-x-2 gap-y-2">
-                {databaseNextAction.showCreateChange && (
-                  <PermissionGuard
-                    permissions={PERMISSIONS_FOR_DATABASE_CREATE_ISSUE}
-                    project={project}
-                  >
-                    <Button
-                      size="sm"
-                      appearance={
-                        databaseNextAction.showSqlEditor ? "outline" : undefined
-                      }
-                      onClick={handleCreateFirstChange}
-                    >
-                      {t("db.project-instance-synced-action")}
-                    </Button>
-                  </PermissionGuard>
-                )}
-                {databaseNextAction.showSqlEditor && (
-                  <PermissionGuard
-                    permissions={["bb.sql.select"]}
-                    project={project}
-                  >
-                    <span
-                      className="inline-flex"
-                      onClickCapture={handleOpenFirstDatabaseInSQLEditor}
-                    >
-                      <SQLEditorButton
-                        size="sm"
-                        database={visibleDatabases[0]}
-                        label={t(
-                          "db.project-instance-synced-sql-editor-action"
-                        )}
-                      />
-                    </span>
-                  </PermissionGuard>
-                )}
-                {databaseNextAction.showMarkSensitiveData && (
+          description={databaseNextAction.description}
+          actions={
+            <AlertActions>
+              {databaseNextAction.showCreateChange && (
+                <PermissionGuard
+                  permissions={PERMISSIONS_FOR_DATABASE_CREATE_ISSUE}
+                  project={project}
+                >
                   <Button
                     size="sm"
-                    disabled={!maskingDatabase}
-                    onClick={handleMarkSensitiveData}
+                    className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                    appearance={
+                      databaseNextAction.showSqlEditor ? "outline" : undefined
+                    }
+                    onClick={handleCreateFirstChange}
                   >
-                    {t("db.project-instance-synced-mark-sensitive-data-action")}
+                    {t("db.project-instance-synced-action")}
                   </Button>
-                )}
-              </div>
-            </div>
+                </PermissionGuard>
+              )}
+              {databaseNextAction.showSqlEditor && (
+                <PermissionGuard
+                  permissions={["bb.sql.select"]}
+                  project={project}
+                >
+                  <span
+                    className="inline-flex min-w-0 max-w-full"
+                    onClickCapture={handleOpenFirstDatabaseInSQLEditor}
+                  >
+                    <SQLEditorButton
+                      size="sm"
+                      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere [&>svg]:size-3.5"
+                      database={visibleDatabases[0]}
+                      label={t("db.project-instance-synced-sql-editor-action")}
+                    />
+                  </span>
+                </PermissionGuard>
+              )}
+              {databaseNextAction.showMarkSensitiveData && (
+                <Button
+                  size="sm"
+                  className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                  disabled={!maskingDatabase}
+                  onClick={handleMarkSensitiveData}
+                >
+                  {t("db.project-instance-synced-mark-sensitive-data-action")}
+                </Button>
+              )}
+            </AlertActions>
           }
         />
       )}

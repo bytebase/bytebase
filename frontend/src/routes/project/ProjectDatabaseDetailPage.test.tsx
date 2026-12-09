@@ -316,43 +316,6 @@ vi.mock("./database-detail/panels/DatabaseSettingsPanel", () => ({
   )),
 }));
 
-vi.mock("@/components/ui/alert", () => ({
-  Alert: vi.fn(
-    ({
-      children,
-      title,
-      description,
-    }: {
-      children?: ReactNode;
-      title?: ReactNode;
-      description?: ReactNode;
-    }) => (
-      <div data-testid="alert">
-        {title}
-        {description}
-        {children}
-      </div>
-    )
-  ),
-}));
-
-vi.mock("@/components/ui/button", () => ({
-  Button: vi.fn(
-    ({
-      children,
-      onClick,
-      ...props
-    }: {
-      children: ReactNode;
-      onClick?: () => void;
-    }) => (
-      <button type="button" onClick={onClick} {...props}>
-        {children}
-      </button>
-    )
-  ),
-}));
-
 vi.mock("@/components/ui/dialog", () => ({
   Dialog: vi.fn(({ children }: { children: ReactNode }) => (
     <div data-testid="dialog">{children}</div>
@@ -817,6 +780,11 @@ describe("ProjectDatabaseDetailPage", () => {
       (button) => button.textContent === "database.edit-environment"
     );
     expect(warningAction).toBeDefined();
+    expect(warningAction?.closest('[data-slot="alert-actions"]')).toHaveClass(
+      "mt-3"
+    );
+    expect(warningAction?.closest('[data-slot="alert-actions"]')?.parentElement).toHaveAttribute("data-slot", "alert-footer");
+    expect(warningAction).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs", "leading-4", "bg-background", "text-control", "border-control-border", "whitespace-normal", "wrap-anywhere");
 
     await act(async () => {
       warningAction?.dispatchEvent(

@@ -8,7 +8,8 @@ import {
 import { ExternalUrlAlert } from "@/components/ExternalUrlAlert";
 import { ProjectPageLayout } from "@/components/ProjectPageLayout";
 import { RouterLink } from "@/components/RouterLink";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
+import { buttonVariants } from "@/components/ui/button";
 import { FormFieldGroup, ResponsiveFormLayout } from "@/components/ui/form";
 import { Separator } from "@/components/ui/separator";
 import { WorkloadIdentitySheet } from "@/components/WorkloadIdentityFlow/WorkloadIdentitySheet";
@@ -322,14 +323,25 @@ export function ProjectGitOpsPage({ projectId }: { projectId: string }) {
             variant="warning"
             title={t("gitops.setup.no-database.title")}
             description={t("gitops.setup.no-database.description")}
-          >
-            <RouterLink
-              to={{ name: PROJECT_V1_ROUTE_DATABASES, params: { projectId } }}
-              className="text-sm font-medium text-accent hover:underline"
-            >
-              {t("gitops.setup.databases.view-databases")}
-            </RouterLink>
-          </Alert>
+            actions={
+              <AlertActions>
+                <RouterLink
+                  to={{
+                    name: PROJECT_V1_ROUTE_DATABASES,
+                    params: { projectId },
+                  }}
+                  className={buttonVariants({
+                    appearance: "outline",
+                    size: "sm",
+                    className:
+                      "h-auto min-h-7 min-w-0 max-w-full justify-start bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover",
+                  })}
+                >
+                  {t("gitops.setup.databases.view-databases")}
+                </RouterLink>
+              </AlertActions>
+            }
+          />
         ) : noIdentity ? (
           <Alert
             variant="warning"
