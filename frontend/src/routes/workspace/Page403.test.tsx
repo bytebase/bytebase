@@ -77,6 +77,22 @@ describe("Page403", () => {
       el.textContent?.includes("error-page.go-back-home")
     );
     expect(link).toBeTruthy();
+    const actions = link?.closest('[data-slot="alert-actions"]');
+    const footer = actions?.parentElement;
+    expect(actions).toHaveClass("mt-3", "gap-2", "pl-8", "flex-wrap");
+    expect(footer).toHaveAttribute("data-slot", "alert-footer");
+    expect(footer?.parentElement?.lastElementChild).toBe(footer);
+    expect(link).toHaveClass(
+      "min-h-7",
+      "text-xs",
+      "leading-4",
+      "px-2",
+      "border-control-border",
+      "bg-background",
+      "text-control",
+      "whitespace-normal"
+    );
+    expect(link?.querySelector("svg")).toHaveClass("size-3.5");
 
     act(() => {
       link?.dispatchEvent(

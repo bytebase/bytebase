@@ -1,5 +1,10 @@
 import type { TFunction } from "i18next";
-import { CircleCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import {
+  CircleCheck,
+  Folder,
+  SlidersHorizontal,
+  TriangleAlert,
+} from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -39,6 +44,10 @@ import {
   CHECKBOX_HIT_AREA,
   CHECKBOX_HIT_AREA_DENSE,
   groupByNeonProject,
+  NEON_CHILD_PRIMARY_CELL_CLASS,
+  NEON_CHILD_ROW_CLASS,
+  NEON_GROUP_ROW_CLASS,
+  NEON_GROUPED_TABLE_CLASS,
 } from "./NeonSelectStep";
 import {
   branchKey,
@@ -349,7 +358,7 @@ export function NeonConfigureStep({
           />
         </div>
         <div className="overflow-x-auto rounded-sm border border-block-border">
-          <Table>
+          <Table className={NEON_GROUPED_TABLE_CLASS}>
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10">
@@ -381,7 +390,7 @@ export function NeonConfigureStep({
               const groupChecked = keys.filter((key) => checked.has(key));
               return (
                 <TableBody key={group.projectId} striped={false}>
-                  <TableRow className="bg-control-bg/70 hover:bg-control-bg/70">
+                  <TableRow className={NEON_GROUP_ROW_CLASS}>
                     <TableCell className="w-10 py-2">
                       <Checkbox
                         className={CHECKBOX_HIT_AREA_DENSE}
@@ -395,15 +404,24 @@ export function NeonConfigureStep({
                     </TableCell>
                     <TableCell colSpan={COLUMN_COUNT - 1} className="py-2">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <span className="text-xs text-control-light">
-                          {t("instance.neon.neon-project")}
-                        </span>
-                        <span className="font-medium text-main">
-                          {group.projectTitle}
+                        <span className="inline-flex min-w-0 items-start gap-1.5">
+                          <Folder
+                            className="mt-0.5 size-4 shrink-0 text-control-light"
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0 font-semibold wrap-anywhere text-main">
+                            {group.projectTitle}
+                          </span>
                         </span>
                         <span className="hidden font-mono text-xs text-control-light sm:inline">
                           {group.projectId}
                         </span>
+                        <Badge
+                          size="xs"
+                          className="border-block-border bg-background font-normal text-control-light"
+                        >
+                          {t("instance.neon.neon-project")}
+                        </Badge>
                         <span className="ml-auto text-xs tabular-nums text-control-light">
                           {t("instance.neon.count.instances", {
                             count: group.rows.length,
@@ -424,6 +442,7 @@ export function NeonConfigureStep({
                     return (
                       <TableRow
                         key={key}
+                        className={NEON_CHILD_ROW_CLASS}
                         data-state={checked.has(key) ? "selected" : undefined}
                       >
                         <TableCell className="align-top">
@@ -437,7 +456,7 @@ export function NeonConfigureStep({
                             onCheckedChange={(on) => check([key], on)}
                           />
                         </TableCell>
-                        <TableCell className="w-full max-w-0 align-top">
+                        <TableCell className={NEON_CHILD_PRIMARY_CELL_CLASS}>
                           <Button
                             appearance="secondary"
                             className="block h-auto max-w-full p-0 text-left font-medium text-main wrap-anywhere whitespace-normal hover:bg-transparent hover:text-accent"

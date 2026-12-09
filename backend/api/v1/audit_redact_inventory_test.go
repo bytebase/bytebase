@@ -314,7 +314,6 @@ var auditRecordedFields = []string{
 	"bytebase.v1.CollationMetadata.provider",
 	"bytebase.v1.CollationMetadata.rules",
 	"bytebase.v1.ColumnCatalog.classification",
-	"bytebase.v1.ColumnCatalog.labels",
 	"bytebase.v1.ColumnCatalog.name",
 	"bytebase.v1.ColumnCatalog.semantic_type",
 	"bytebase.v1.ColumnFamilyMetadata.columns",

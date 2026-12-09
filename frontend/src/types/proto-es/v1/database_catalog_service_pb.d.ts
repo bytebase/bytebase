@@ -193,13 +193,6 @@ export declare type ColumnCatalog = Message<"bytebase.v1.ColumnCatalog"> & {
   semanticType: string;
 
   /**
-   * User-defined labels for this column.
-   *
-   * @generated from field: map<string, string> labels = 3;
-   */
-  labels: { [key: string]: string };
-
-  /**
    * The data classification level for this column.
    *
    * @generated from field: string classification = 4;
@@ -380,7 +373,7 @@ export declare const DatabaseCatalogService: GenService<{
     output: typeof DatabaseCatalogSchema;
   },
   /**
-   * Updates catalog metadata such as classifications and labels.
+   * Updates catalog metadata such as classifications and semantic types.
    * Permissions required: bb.databaseCatalogs.update
    *
    * @generated from rpc bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog

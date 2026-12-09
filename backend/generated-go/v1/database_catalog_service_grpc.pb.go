@@ -32,7 +32,7 @@ type DatabaseCatalogServiceClient interface {
 	// Gets the catalog metadata for a database.
 	// Permissions required: bb.databaseCatalogs.get
 	GetDatabaseCatalog(ctx context.Context, in *GetDatabaseCatalogRequest, opts ...grpc.CallOption) (*DatabaseCatalog, error)
-	// Updates catalog metadata such as classifications and labels.
+	// Updates catalog metadata such as classifications and semantic types.
 	// Permissions required: bb.databaseCatalogs.update
 	UpdateDatabaseCatalog(ctx context.Context, in *UpdateDatabaseCatalogRequest, opts ...grpc.CallOption) (*DatabaseCatalog, error)
 }
@@ -74,7 +74,7 @@ type DatabaseCatalogServiceServer interface {
 	// Gets the catalog metadata for a database.
 	// Permissions required: bb.databaseCatalogs.get
 	GetDatabaseCatalog(context.Context, *GetDatabaseCatalogRequest) (*DatabaseCatalog, error)
-	// Updates catalog metadata such as classifications and labels.
+	// Updates catalog metadata such as classifications and semantic types.
 	// Permissions required: bb.databaseCatalogs.update
 	UpdateDatabaseCatalog(context.Context, *UpdateDatabaseCatalogRequest) (*DatabaseCatalog, error)
 	mustEmbedUnimplementedDatabaseCatalogServiceServer()

@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { issueServiceClientConnect } from "@/api";
 import { HumanizeTs } from "@/components/HumanizeTs";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { principalLabel, usePrincipal } from "@/hooks/usePrincipal";
@@ -83,6 +83,22 @@ export function ReviewRejectionBanner({
       className="mx-4 mt-3 w-auto px-3 py-2"
       showIcon={false}
       variant="error"
+      actions={
+        isCreator && !page.readonly ? (
+          <AlertActions>
+            <Button
+              appearance="outline"
+              className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+              disabled={reRequesting}
+              onClick={() => void handleReRequest()}
+              size="sm"
+              type="button"
+            >
+              {t("plan.review.rejection.re-request-review")}
+            </Button>
+          </AlertActions>
+        ) : undefined
+      }
       title={
         <span className="flex items-center gap-x-2 text-error">
           <span>
@@ -110,19 +126,7 @@ export function ReviewRejectionBanner({
         )}
         <span>
           {t("plan.review.rejection.guidance-prefix")}{" "}
-          {isCreator && !page.readonly ? (
-            <Button
-              appearance="link"
-              disabled={reRequesting}
-              onClick={() => void handleReRequest()}
-              size="xs"
-              type="button"
-            >
-              {t("plan.review.rejection.re-request-review")}
-            </Button>
-          ) : (
-            <span>{t("plan.review.rejection.re-request-review")}</span>
-          )}{" "}
+          {t("plan.review.rejection.re-request-review")}{" "}
           {t("plan.review.rejection.guidance-suffix")}
         </span>
       </div>

@@ -4524,7 +4524,6 @@
       "columns-to-mask": "要标记的列",
       "global-rules": {
         "algorithm": "脱敏算法",
-        "change-algorithm": "更改算法",
         "condition": "规则条件",
         "condition-order": "条件序列",
         "configure-algorithm": "配置算法",
@@ -4548,14 +4547,11 @@
         "legacy-migration-notice": "保存此规则后，将迁移为使用所配置的脱敏算法，并清除已弃用的语义类型引用。",
         "legacy-preserve-notice": "此规则使用旧版语义类型引用。仅修改名称或条件并保存时，将保留当前的脱敏行为，直到您将其替换为脱敏算法。",
         "legacy-rule-badge": "旧版语义类型规则",
-        "move-down": "下移规则",
-        "move-up": "上移规则",
         "name": "规则名称",
         "no-algorithm": "未选择脱敏算法",
         "re-order": "排序",
         "replace-algorithm": "替换为算法",
         "rule-count": "规则（{{count}}）",
-        "save-order": "保存顺序",
         "save-rule": "保存规则"
       },
       "grant-access": "授予访问权限",
