@@ -4514,7 +4514,6 @@
       "columns-to-mask": "Columnas para marcar",
       "global-rules": {
         "algorithm": "Algoritmo de enmascaramiento",
-        "change-algorithm": "Cambiar algoritmo",
         "condition": "Condición de la regla",
         "condition-order": "Orden de condición",
         "configure-algorithm": "Configurar algoritmo",
@@ -4538,14 +4537,11 @@
         "legacy-migration-notice": "Al guardar esta regla se migrará al algoritmo de enmascaramiento configurado y se eliminará la referencia obsoleta al tipo semántico.",
         "legacy-preserve-notice": "Esta regla usa una referencia heredada a un tipo semántico. Guardar cambios en el nombre o la condición conserva su comportamiento de enmascaramiento actual hasta que lo reemplaces por un algoritmo.",
         "legacy-rule-badge": "Regla heredada de tipo semántico",
-        "move-down": "Bajar regla",
-        "move-up": "Subir regla",
         "name": "Nombre de la regla",
         "no-algorithm": "Ningún algoritmo de enmascaramiento seleccionado",
         "re-order": "Reordenar",
         "replace-algorithm": "Reemplazar con algoritmo",
         "rule-count": "Reglas ({{count}})",
-        "save-order": "Guardar orden",
         "save-rule": "Guardar regla"
       },
       "grant-access": "Conceder acceso",

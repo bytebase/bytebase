@@ -4514,7 +4514,6 @@
       "columns-to-mask": "マークするカラム",
       "global-rules": {
         "algorithm": "マスキングアルゴリズム",
-        "change-algorithm": "アルゴリズムを変更",
         "condition": "ルール条件",
         "condition-order": "条件付きシーケンス",
         "configure-algorithm": "アルゴリズムを設定",
@@ -4538,14 +4537,11 @@
         "legacy-migration-notice": "このルールを保存すると、設定したマスキングアルゴリズムへ移行され、非推奨のセマンティックタイプ参照がクリアされます。",
         "legacy-preserve-notice": "このルールは旧形式のセマンティックタイプ参照を使用しています。名前や条件の変更を保存しても、アルゴリズムに置き換えるまで現在のマスキング動作が維持されます。",
         "legacy-rule-badge": "レガシーセマンティックタイプルール",
-        "move-down": "ルールを下へ移動",
-        "move-up": "ルールを上へ移動",
         "name": "ルール名",
         "no-algorithm": "マスキングアルゴリズムが選択されていません",
         "re-order": "並び替え",
         "replace-algorithm": "アルゴリズムに置き換える",
         "rule-count": "ルール（{{count}}）",
-        "save-order": "順序を保存",
         "save-rule": "ルールを保存"
       },
       "grant-access": "アクセスを許可する",
