@@ -60,6 +60,7 @@ import {
   getLayerRoot,
   usePreserveHigherLayerAccess,
 } from "@/components/ui/layer";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import {
   getProjectName,
   projectNamePrefix,
@@ -2468,9 +2469,10 @@ export function AgentWindow() {
             />
             <div className="flex shrink-0 items-center gap-x-1">
               <AgentTooltip content={t("common.save")}>
-                <Button
+                <IconButton
+                  icon={Check}
                   appearance="secondary"
-                  size="xs"
+                  size="sm"
                   aria-label={t("common.save")}
                   data-agent-save-chat-title
                   disabled={
@@ -2478,20 +2480,17 @@ export function AgentWindow() {
                     renamingTitle.trim() === getEditableChatTitle(chat)
                   }
                   onClick={() => commitRenameChat()}
-                >
-                  <Check className="size-3.5" aria-hidden="true" />
-                </Button>
+                />
               </AgentTooltip>
               <AgentTooltip content={t("common.cancel")}>
-                <Button
+                <IconButton
+                  icon={X}
                   appearance="secondary"
-                  size="xs"
+                  size="sm"
                   aria-label={t("common.cancel")}
                   data-agent-cancel-chat-title
                   onClick={() => cancelRenameChat(true)}
-                >
-                  <X className="size-3.5" aria-hidden="true" />
-                </Button>
+                />
               </AgentTooltip>
             </div>
           </>
@@ -2691,7 +2690,11 @@ export function AgentWindow() {
                   className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
                   onClick={restoreCurrentChat}
                 >
-                  <Undo2 className="size-4 shrink-0" aria-hidden="true" />
+                  <Undo2
+                    size={agentControlIconSize.compactLabel}
+                    className="shrink-0"
+                    aria-hidden="true"
+                  />
                   {t("agent.unarchive-chat")}
                 </Button>
               </div>
@@ -2748,14 +2751,13 @@ export function AgentWindow() {
       aria-label={t("agent.chat-list-label")}
     >
       <AgentTooltip content={t("agent.chat-list-label")}>
-        <Button
+        <IconButton
           appearance="secondary"
-          size="xs"
+          size="sm"
+          icon={MessageSquare}
           className={cn(
-            "hover:bg-control-bg-hover",
-            (isCompactWindow ? compactPanel === "chats" : !showArchivedOnly)
-              ? "bg-accent/10 text-accent"
-              : "text-control-light"
+            (isCompactWindow ? compactPanel === "chats" : !showArchivedOnly) &&
+              "bg-accent/10 text-accent"
           )}
           aria-label={t("agent.chat-list-label")}
           aria-current={
@@ -2772,30 +2774,26 @@ export function AgentWindow() {
               setCompactPanel(null);
             }
           }}
-        >
-          <MessageSquare className="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </AgentTooltip>
       <AgentTooltip content={t("agent.new-chat")}>
-        <Button
+        <IconButton
           appearance="secondary"
-          size="xs"
-          className="text-control-light hover:bg-control-bg-hover"
+          size="sm"
+          icon={Plus}
           aria-label={t("agent.new-chat")}
           onClick={createChat}
-        >
-          <Plus className="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </AgentTooltip>
       <AgentTooltip content={t("agent.archived-only-chats")}>
-        <Button
+        <IconButton
           appearance="secondary"
-          size="xs"
+          size="sm"
+          icon={Archive}
           className={cn(
-            "hover:bg-control-bg-hover",
-            (isCompactWindow ? compactPanel === "archived" : showArchivedOnly)
-              ? "bg-accent/10 text-accent"
-              : "text-control-light"
+            (isCompactWindow
+              ? compactPanel === "archived"
+              : showArchivedOnly) && "bg-accent/10 text-accent"
           )}
           aria-label={t("agent.archived-only-chats")}
           aria-current={
@@ -2812,9 +2810,7 @@ export function AgentWindow() {
               setCompactPanel(null);
             }
           }}
-        >
-          <Archive className="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </AgentTooltip>
     </nav>
   );
@@ -3030,17 +3026,19 @@ export function AgentWindow() {
               {!preferencesOpen &&
                 isMobileWindow &&
                 mobileScreen === "archived" && (
-                  <IconButton
-                    appearance="secondary"
-                    size="sm"
-                    icon={ChevronLeft}
-                    data-agent-window-action
-                    aria-label={t("agent.chat-list-label")}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openMobileChatList();
-                    }}
-                  />
+                  <AgentTooltip content={t("agent.chat-list-label")}>
+                    <IconButton
+                      appearance="secondary"
+                      size="sm"
+                      icon={ChevronLeft}
+                      data-agent-window-action
+                      aria-label={t("agent.chat-list-label")}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openMobileChatList();
+                      }}
+                    />
+                  </AgentTooltip>
                 )}
               <h2 className="truncate text-sm font-medium">
                 {!preferencesOpen && isMobileWindow && mobileScreen === "chats"
@@ -3215,16 +3213,15 @@ export function AgentWindow() {
                             <AgentTooltip
                               content={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
                             >
-                              <Button
+                              <IconButton
+                                icon={Plus}
                                 appearance="secondary"
-                                size="xs"
+                                size="sm"
                                 className="mr-2 shrink-0 text-control-light hover:bg-control/25"
                                 aria-label={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
                                 data-agent-new-chat-for-context={group.context}
                                 onClick={() => createMobileChat(group.context)}
-                              >
-                                <Plus className="size-3.5" aria-hidden="true" />
-                              </Button>
+                              />
                             </AgentTooltip>
                           )}
                         </div>
@@ -3322,6 +3319,7 @@ export function AgentWindow() {
                                       size="sm"
                                       icon={X}
                                       aria-label={t("agent.close")}
+                                      title={t("agent.close")}
                                     />
                                   }
                                 />
@@ -3432,9 +3430,10 @@ export function AgentWindow() {
                                         <AgentTooltip
                                           content={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
                                         >
-                                          <Button
+                                          <IconButton
+                                            icon={Plus}
                                             appearance="secondary"
-                                            size="xs"
+                                            size="sm"
                                             className="mr-2 shrink-0 text-control-light hover:bg-control/25"
                                             aria-label={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
                                             data-agent-new-chat-for-context={
@@ -3445,12 +3444,7 @@ export function AgentWindow() {
                                                 group.context!
                                               )
                                             }
-                                          >
-                                            <Plus
-                                              className="size-3.5"
-                                              aria-hidden="true"
-                                            />
-                                          </Button>
+                                          />
                                         </AgentTooltip>
                                       )}
                                     </div>
@@ -3754,9 +3748,10 @@ function ChatRowMenu({
           <AgentDropdownMenuTrigger
             ref={triggerRef}
             render={
-              <Button
+              <IconButton
+                icon={Ellipsis}
                 appearance="secondary"
-                size="xs"
+                size="sm"
                 className={cn(
                   "pointer-events-none shrink-0 text-control-light opacity-0 transition-opacity group-hover/agent-chat:pointer-events-auto group-hover/agent-chat:opacity-100 group-has-[:focus-visible]/agent-chat:pointer-events-auto group-has-[:focus-visible]/agent-chat:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
                   (menuOpen || archiveOpen || deleting) &&
@@ -3768,9 +3763,7 @@ function ChatRowMenu({
                 onClick={(event) => event.stopPropagation()}
               />
             }
-          >
-            <Ellipsis className="size-3.5" aria-hidden="true" />
-          </AgentDropdownMenuTrigger>
+          />
         </AgentTooltip>
         <AgentDropdownMenuContent
           finalFocus={() =>

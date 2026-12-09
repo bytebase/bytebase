@@ -103,6 +103,9 @@ Do not replace the managed height with another fixed `h-*` or `size-*` value.
 | `md` | 36px | 12px | 14/20px | 16px | 8px |
 | `lg` | 40px | 16px | 14/20px | 20px | 8px |
 
+- Agent owners select the labeled or icon-only variant documented in
+  [Agent Controls](#agent-controls). Consumers MUST NOT resize those icons
+  independently to imitate another button group.
 - `md` is the default for ordinary forms and commands.
 - `sm` is for dense toolbars, table controls, and repeated row actions.
 - `xs` is for exceptional compact surfaces, not a way to fit too many actions.
@@ -179,15 +182,26 @@ icon sizing, and interaction contract. Use the same semantic color and hover
 variants for equivalent intent and state; preserve the contextual variants and
 hierarchy below.
 
+Agent icons follow the visible label, not a single size for every control:
+compact commands with 12px text use 14px icons; standard `md` commands with 14px
+text use 16px icons. Icon-only utilities keep 16px icons in their 28px square
+controls. The minimized launcher keeps its distinct 20px icon. Measurements
+belong to `agentControlIconSize` in the shared StyleX module; Agent owners
+apply the role, including responsive label changes. Changing icon size MUST
+NOT shrink button height, padding, focus indicators, or pointer hit-area minimums.
+Do not resize status or resource icons owned by embedded composite content
+solely because that content appears inside a button.
+
 | Purpose | Owner | Contract |
 | --- | --- | --- |
-| Workspace/project dashboard header entry | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in `DashboardHeader` | `sm`, neutral `outline`, 16px Bot icon. Keep the visible control border, including the narrow icon-only state. |
+| Workspace/project dashboard header entry | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in `DashboardHeader` | `sm`, neutral `outline`, 14px Bot icon beside the 12px label; use a 16px icon in the narrow icon-only state. Keep the visible control border in both states. |
 | SQL Editor toolbar and fallback entry | [OpenAIButton](../../frontend/src/modules/sql-editor/components/OpenAIButton.tsx) | Shared `IconButton`, normally `sm`/28px square, neutral `secondary`, 16px Bot icon. Preserve the selected accent treatment and fallback/configuration states; do not copy the dashboard header border into this group. |
-| Contextual page, form, expression, and diagnostic help | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) | Normally `ghost`/`md` for page/form help; use the contextual compact size for dense headers and rows, and `sm` square for icon-only expression help. Preserve explicit outlined approval controls and the neutral bordered `AlertActions` treatment described below. |
-| Window chrome, message utilities, and SQL-block tools | [IconButton](../../frontend/src/components/ui/icon-button.tsx), or [CopyButton](../../frontend/src/components/ui/copy-button.tsx) with `shape="square"` | Use the `sm` base contract: 28px square, zero inline padding, and managed 16px icons. Preserve existing 44px coarse-pointer minimum hit areas. Use neutral `secondary` appearance; preserve copied, disabled, loading, and selected feedback. Do not size Copy differently from its adjacent tools. |
-| Composer commands and metadata triggers | [AgentComposerAction](../../frontend/src/modules/agent/components/AgentComposerAction.tsx), `AgentContextPicker`, and `AgentTokenUsage` | Fixed 28px height and 16px icons in one aligned footer; use the compact composer recipe below. |
-| Response and recovery commands | [AgentPrimaryAction](../../frontend/src/modules/agent/components/AgentPrimaryAction.tsx) and `AgentPrimaryActionLink` | Use the wrapping compact command contract in [Alerts And Recovery Messages](#alerts-and-recovery-messages), not the fixed-height composer contract. Retry is neutral outline with a trailing 16px `RefreshCw` icon. |
-| Error disclosure in responses and continuation notices | [AgentErrorDetailsTrigger](../../frontend/src/modules/agent/components/AgentErrorDetails.tsx) | Neutral `secondary`, `sm` with a 28px minimum height, 8px inline padding, 6px internal gap, and a leading 16px chevron that rotates when expanded. Labels may wrap. Do not create a second style for the same disclosure above the composer. |
+| Contextual page, form, expression, and diagnostic help | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) | Normally `ghost`/`md` with a 16px icon for page/form help; compact 12px labels use 14px icons. Icon-only expression help remains `sm` square with a 16px icon. Preserve explicit outlined approval controls and the neutral bordered `AlertActions` treatment described below. |
+| Window chrome, navigation rail, queued-message utilities, message utilities, and SQL-block tools | [IconButton](../../frontend/src/components/ui/icon-button.tsx), or [CopyButton](../../frontend/src/components/ui/copy-button.tsx) with `shape="square"` | Use the `sm` base contract: 28px square, zero inline padding, and managed 16px icons. Preserve existing 44px coarse-pointer minimum hit areas. Use neutral `secondary` appearance; preserve copied, disabled, loading, and selected feedback. Keep selected rail destinations accented and queue Remove's destructive hover/focus feedback. Rail and sidebar New Chat controls share this contract. Do not size Copy differently from its adjacent tools. |
+| Composer commands and metadata triggers | [AgentComposerAction](../../frontend/src/modules/agent/components/AgentComposerAction.tsx), `AgentContextPicker`, and `AgentTokenUsage` | Fixed 28px height in one aligned footer. Labeled controls use 14px icons; composer commands use 16px icons when their labels are hidden. Use the compact composer recipe below. |
+| Landing-page suggested prompts | [LandingStarterSelector](../../frontend/src/modules/agent/components/LandingStarterSelector.tsx) | Borderless neutral `secondary`/`sm`, with a 28px minimum height, wrapping 12px labels, and neutral hover feedback. The overflow uses the matching `sm` IconButton. Keep the composer frame and the dashboard header Agent entry outlined; do not copy those borders onto suggested prompts. |
+| Response and recovery commands | [AgentPrimaryAction](../../frontend/src/modules/agent/components/AgentPrimaryAction.tsx) and `AgentPrimaryActionLink` | Use the wrapping compact command contract in [Alerts And Recovery Messages](#alerts-and-recovery-messages), not the fixed-height composer contract. Retry is neutral outline with a trailing 14px `RefreshCw` icon. |
+| Error disclosure in responses and continuation notices | [AgentErrorDetailsTrigger](../../frontend/src/modules/agent/components/AgentErrorDetails.tsx) | Neutral `secondary`, `sm` with a 28px minimum height, 8px inline padding, 6px internal gap, and a leading 14px chevron that rotates when expanded. Labels may wrap. Do not create a second style for the same disclosure above the composer. |
 | Minimized Agent launcher | [AgentMinimizedLauncher](../../frontend/src/modules/agent/components/AgentMinimizedLauncher.tsx) | Keep the distinct circular 40px primary launcher and 20px Bot icon. Waiting-conversation preview rows retain their full-width, content-sized row contract. |
 
 - Native form, permission, dialog, and popover decisions retain their existing
@@ -198,26 +212,42 @@ hierarchy below.
   surfaces so they remain in the owning layer family.
 - Visual changes MUST preserve command handlers, open versus toggle behavior,
   permission and AI-configuration gates, confirmations, and state feedback.
+- Queue header and per-message actions MUST align in one trailing control column.
+- Adjacent actions in one command or form-decision group MUST use the same
+  base control height and typography. Content-sized commands MAY grow for
+  wrapped labels. Outline, primary, and destructive emphasis MUST NOT select
+  different base sizes within the same group.
 
 ### Compact Composer
 
+- Active-chat inputs prefer a 96px resting height at 768px or more of composer
+  content width; narrower inputs retain the 36px minimum. Keep placeholders
+  top-aligned with input text. Drafts may grow, but available parent height,
+  sibling content, and footer chrome MUST cap growth even in wide, short windows.
+  Use `agentComposerSize` for the expanded input measurements.
 - `AgentComposer` MUST keep metadata and commands in a single non-wrapping row
   with 8px sibling gaps. Context selection, token usage, Send, Stop, and Queue
   have the same 28px height and aligned bottom edges. This is an explicit
   exception to the ordinary wrapping button-group recipe.
 - Use `AgentComposerAction` for composer commands, including landing-page Send.
-  It owns 12/16px text, 16px icons, and a 6px icon/label gap. Below 512px of
+  It owns 12/16px text, 14px labeled icons, and a 6px icon/label gap. Below 512px of
   composer content width, commands are 28px square with zero inline padding and
-  hidden visible labels. At or above that width, use 8px inline padding and
+  hidden visible labels; their icons remain 16px. At or above that width, use
+  14px icons, 8px inline padding, and
   single-line labels, with each command bounded to 128px and truncated as
   needed. Keep the full accessible name and tooltip in both modes. Do not use a
   long label to create a full-width or multi-line Queue button.
 - Metadata triggers use `secondary`/`sm`, 8px inline padding, a 6px internal gap,
-  and managed 16px chevrons. The context title takes the remaining space and
-  truncates; token usage and commands do not shrink. Preserve the full context
-  in its accessible name and title rather than repeating a visible `Context:`
-  prefix that competes with the commands.
-- Show localized compact token usage in the footer. Keep the unabridged count
+  and managed 14px chevrons. Context-picker popup options keep 16px icons beside
+  their 14px labels. The context trigger fits its content rather than expanding
+  across unused footer space; its title may shrink and truncate. Token usage and
+  commands do not shrink. At 512px or more of available metadata width, show
+  localized `Context:` and `Token usage:` prefixes. Below that width, hide the
+  prefixes while retaining the context title and compact count. Measure the
+  metadata area after commands take their space, not the viewport. Preserve full
+  accessible names and titles in both modes.
+- Show localized compact token usage in the footer. Use the selected application
+  language consistently for compact and exact counts. Keep the unabridged count
   in the accessible name, title, and usage popover. Preserve the partial-usage
   lower-bound indicator; compact rounding MUST NOT overstate that lower bound.
   Feature-detect downward-rounding support rather than assuming an option is
@@ -263,7 +293,7 @@ hierarchy below.
 - Use `AgentPrimaryAction` or `AgentPrimaryActionLink` for response commands.
   They own the persistent accent-soft surface, wrapping labels, and trailing
   icons. Response, alert, and recovery actions use the compact `sm` command
-  contract: 12/16px text, 16px icons, 8px inline padding, a 6px internal gap,
+  contract: 12/16px text, 14px icons, 8px inline padding, a 6px internal gap,
   and a 28px minimum height that grows for wrapped labels.
   Each Agent command row MUST have at most one filled or soft-background action.
   Secondary response commands use the shared neutral `outline` appearance with
@@ -738,6 +768,10 @@ Before considering a UI workflow complete, verify:
 - Keyboard focus order follows the visual task order.
 - Permission-disabled actions are hidden or explained consistently with the
   product's authorization pattern.
+- Icon-size comparisons vary only the icon recipe; check adjacent action
+  heights, text sizes, and alignment as well as equality across variants.
+  Clearly label synthetic component previews as mockups, not live-product
+  screenshots or evidence that a scenario exists in the product.
 
 ## Enforcement And Exceptions
 

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Separator } from "@/components/ui/separator";
-import { controlSize } from "@/components/ui/styles.stylex";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import {
   Table,
   TableBody,
@@ -22,7 +22,6 @@ import {
   AgentPopoverTrigger,
 } from "./ui/AgentPopover";
 
-const formatter = new Intl.NumberFormat();
 type Metric =
   | "totalTokens"
   | "inputTokens"
@@ -42,6 +41,8 @@ export function AgentTokenUsage({
   if (!chat && !showEmpty) return null;
   const calls = chat?.lastRunUsage?.calls ?? [];
   const run = chat ? getRunTokenBudget(chat, pendingAttemptId) : null;
+  const locale = i18n?.resolvedLanguage ?? i18n?.language;
+  const formatter = new Intl.NumberFormat(locale);
   const format = (value: number | undefined) =>
     value === undefined
       ? t("agent.token-usage.not-reported")
@@ -64,7 +65,6 @@ export function AgentTokenUsage({
   const chatTotal = chat?.hasUnreportedUsage
     ? partial(chat.totalTokensUsed)
     : format(chat?.totalTokensUsed ?? 0);
-  const locale = i18n?.resolvedLanguage ?? i18n?.language;
   const compactFormatter = new Intl.NumberFormat(locale, {
     notation: "compact",
     maximumFractionDigits: 1,
@@ -74,7 +74,7 @@ export function AgentTokenUsage({
   const compactChatTotal =
     chat?.hasUnreportedUsage &&
     compactFormatter.resolvedOptions().roundingMode !== "floor"
-      ? new Intl.NumberFormat(locale).format(chat.totalTokensUsed)
+      ? formatter.format(chat.totalTokensUsed)
       : compactFormatter.format(chat?.totalTokensUsed ?? 0);
   const chatTotalLabel = t("agent.chat-total-tokens", { count: chatTotal });
   const callName = (call: AgentModelCallUsage) =>
@@ -95,12 +95,19 @@ export function AgentTokenUsage({
         title={chatTotalLabel}
         aria-label={chatTotalLabel}
       >
-        <span className="tabular-nums">
+        <span
+          className="hidden shrink-0 whitespace-nowrap @lg/agent-metadata:inline"
+          aria-hidden="true"
+          data-agent-token-label
+        >
+          {t("agent.token-usage.title")}:
+        </span>
+        <span className="tabular-nums" data-agent-token-count>
           {chat?.hasUnreportedUsage ? ">=" : ""}
           {compactChatTotal}
         </span>
         <ChevronDownIcon
-          size={controlSize.sm.iconSize}
+          size={agentControlIconSize.compactLabel}
           className="shrink-0 group-data-popup-open:rotate-180"
           aria-hidden="true"
         />
@@ -120,6 +127,7 @@ export function AgentTokenUsage({
                 size="sm"
                 icon={XIcon}
                 aria-label={t("common.close")}
+                title={t("common.close")}
               />
             }
           />

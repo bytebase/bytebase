@@ -307,8 +307,8 @@ const expectPrimaryResponseAction = (
   expect(action?.firstElementChild).toHaveClass("wrap-anywhere");
   if (icon) {
     expect(action?.lastElementChild).toHaveClass(`lucide-${icon}`);
-    expect(action?.lastElementChild).toHaveAttribute("width", "16");
-    expect(action?.lastElementChild).toHaveAttribute("height", "16");
+    expect(action?.lastElementChild).toHaveAttribute("width", "14");
+    expect(action?.lastElementChild).toHaveAttribute("height", "14");
     expect(action?.lastElementChild).not.toHaveClass("size-4");
   } else {
     expect(action?.querySelector("svg")).toBeNull();
@@ -982,7 +982,7 @@ describe("AgentChat", () => {
       expect(retry?.textContent).toBe("agent.retry-last-chat-turn");
       expect(retry?.firstElementChild).toHaveTextContent("agent.retry-last-chat-turn");
       expect(retry?.lastElementChild).toHaveClass("lucide-refresh-cw", "shrink-0");
-      expect(retry?.lastElementChild).toHaveAttribute("width", "16");
+      expect(retry?.lastElementChild).toHaveAttribute("width", "14");
       expect(retry).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "bg-transparent", "border", "max-w-full", "whitespace-normal", "wrap-anywhere");
       const footer = container.querySelector("[data-agent-error-actions]");
       expect(footer).toContainElement(retry);
@@ -3774,7 +3774,8 @@ describe("AgentChat", () => {
     for (const button of container.querySelectorAll("[data-agent-empty-suggestion]")) {
       expect(button).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "bg-transparent", "whitespace-normal");
       expect(button).not.toHaveClass("py-2", "text-sm");
-      expect(button.querySelector("svg")).toHaveClass("size-4");
+      expect(button.querySelector("svg")).toHaveAttribute("width", "14");
+      expect(button.querySelector("svg")).toHaveAttribute("height", "14");
     }
 
     act(() => {
@@ -4100,7 +4101,7 @@ describe("AgentChat", () => {
       expect(retry).toBeDefined();
       expect(retry?.firstElementChild).toHaveTextContent("agent.retry-last-chat-turn");
       expect(retry?.lastElementChild).toHaveClass("lucide-refresh-cw", "shrink-0");
-      expect(retry?.lastElementChild).toHaveAttribute("width", "16");
+      expect(retry?.lastElementChild).toHaveAttribute("width", "14");
       expect(retry?.parentElement).toHaveAttribute("data-agent-interruption-actions");
       expect(retry?.parentElement).toHaveClass("flex-wrap", "justify-start", "w-full");
       expect(retry?.parentElement).toHaveAttribute("data-slot", "alert-actions");

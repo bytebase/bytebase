@@ -1,6 +1,7 @@
 import { ListPlus, Send, Square } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { agentComposerSize } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import type { AgentChat } from "../logic/types";
 import { AgentComposer } from "./AgentComposer";
@@ -66,9 +67,16 @@ export function AgentChatbox({
     const minHeight =
       Number.parseFloat(styles.minHeight) || el.getBoundingClientRect().height;
     const borderHeight = el.offsetHeight - el.clientHeight;
-    const desiredHeight = Math.max(minHeight, el.scrollHeight + borderHeight);
-    const composer =
-      containerRef?.current ?? el.closest<HTMLElement>("[data-agent-composer]");
+    const composerElement = el.closest<HTMLElement>("[data-agent-composer]");
+    const preferredMinHeight =
+      (composerElement?.clientWidth ?? 0) >= agentComposerSize.expandedMinWidth
+        ? Math.max(minHeight, agentComposerSize.expandedInputHeight)
+        : minHeight;
+    const desiredHeight = Math.max(
+      preferredMinHeight,
+      el.scrollHeight + borderHeight
+    );
+    const composer = containerRef?.current ?? composerElement;
     const parent = composer?.parentElement;
     // Flex containers can shrink while their textarea and footer still overflow.
     const composerChrome = composer
@@ -181,7 +189,7 @@ export function AgentChatbox({
       <div className="relative w-full">
         {!textareaProps.value && (
           <div
-            className="pointer-events-none absolute inset-x-3 inset-y-0 z-10 flex items-center truncate text-sm leading-5 text-control-light"
+            className="pointer-events-none absolute inset-x-3 inset-y-0 z-10 flex items-start truncate pt-2 text-sm leading-5 text-control-light"
             data-agent-input-placeholder
           >
             {processing && !queueing
@@ -218,7 +226,7 @@ export function AgentChatboxFooter({
 }: AgentChatboxFooterProps) {
   return (
     <div
-      className="flex min-w-0 flex-1 flex-nowrap items-center justify-between gap-2 text-xs text-control-light"
+      className="@container/agent-metadata flex min-w-0 flex-1 flex-nowrap items-center justify-between gap-2 text-xs text-control-light"
       data-agent-input-footer
     >
       <AgentContextPicker

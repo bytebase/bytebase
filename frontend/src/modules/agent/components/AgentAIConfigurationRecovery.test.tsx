@@ -108,8 +108,8 @@ describe("AgentAIConfigurationRecovery", () => {
     expect(link.lastElementChild).toHaveClass(
       "lucide-arrow-up-right"
     );
-    expect(link.lastElementChild).toHaveAttribute("width", "16");
-    expect(link.lastElementChild).toHaveAttribute("height", "16");
+    expect(link.lastElementChild).toHaveAttribute("width", "14");
+    expect(link.lastElementChild).toHaveAttribute("height", "14");
     expect(link.lastElementChild).not.toHaveClass("size-4");
     act(() => link.click());
     expect(mocks.clearError).toHaveBeenCalledWith("chat-1");

@@ -17,7 +17,10 @@ import {
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
-import { controlSize } from "@/components/ui/styles.stylex";
+import {
+  agentControlIconSize,
+  controlSize,
+} from "@/components/ui/styles.stylex";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import {
@@ -426,7 +429,7 @@ export function AgentSqlFixReviewAction({
           onClick={viewSuggestion}
         >
           {t("agent.sql-fix.view-suggestion")}
-          <Eye size={controlSize.sm.iconSize} className="shrink-0" />
+          <Eye size={agentControlIconSize.compactLabel} className="shrink-0" />
         </Button>
       )}
     </>

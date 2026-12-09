@@ -14,6 +14,7 @@ import {
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { projectNamePrefix } from "@/lib/resourceName";
 import type { AgentPageResource } from "../logic/chatContext";
 import { isAgentSendShortcut } from "../logic/sendShortcut";
@@ -361,7 +362,8 @@ export function AgentContextualStart({
                     <span className="min-w-0 flex-1 break-words">
                       {loading ? (
                         <LoaderCircle
-                          className="size-4 animate-spin"
+                          size={agentControlIconSize.compactLabel}
+                          className="animate-spin"
                           aria-label={t("common.loading")}
                         />
                       ) : (
@@ -369,7 +371,8 @@ export function AgentContextualStart({
                       )}
                     </span>
                     <ArrowUpRight
-                      className="size-4 shrink-0"
+                      size={agentControlIconSize.compactLabel}
+                      className="shrink-0"
                       aria-hidden="true"
                     />
                   </Button>
@@ -411,7 +414,8 @@ export function AgentContextualStart({
                   >
                     <span className="min-w-0 flex-1 break-words">{text}</span>
                     <ArrowUpRight
-                      className="size-4 shrink-0"
+                      size={agentControlIconSize.compactLabel}
+                      className="shrink-0"
                       aria-hidden="true"
                     />
                   </Button>

@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/collapsible";
 import { CopyButton } from "@/components/ui/copy-button";
 import { IconButton } from "@/components/ui/icon-button";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { Table } from "@/components/ui/table";
 import { useReactiveRoute } from "@/hooks/useReactiveRoute";
 import {
@@ -1478,7 +1479,8 @@ export function AgentChat({
                       {t(`agent.landing-starters.${starterId}`)}
                     </span>
                     <ArrowUpRight
-                      className="size-4 shrink-0"
+                      size={agentControlIconSize.compactLabel}
+                      className="shrink-0"
                       aria-hidden="true"
                     />
                   </Button>

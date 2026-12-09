@@ -2,7 +2,6 @@ import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { AlertActions } from "@/components/ui/alert";
-import { controlSize } from "@/components/ui/styles.stylex";
 import { AgentPrimaryAction, AgentPrimaryActionLink } from "./AgentPrimaryAction";
 
 const mocks = vi.hoisted(() => ({ push: vi.fn() }));
@@ -32,8 +31,8 @@ function expectResponseCommand(action: Element) {
 function expectTrailingIcon(action: Element, iconClass: string) {
   const icon = action.lastElementChild!;
   expect(icon).toHaveClass(iconClass, "shrink-0");
-  expect(icon).toHaveAttribute("width", String(controlSize.sm.iconSize));
-  expect(icon).toHaveAttribute("height", String(controlSize.sm.iconSize));
+  expect(icon).toHaveAttribute("width", "14");
+  expect(icon).toHaveAttribute("height", "14");
   expect(Array.from(icon.classList).filter((name) => name.startsWith("size-"))).toEqual([]);
 }
 
