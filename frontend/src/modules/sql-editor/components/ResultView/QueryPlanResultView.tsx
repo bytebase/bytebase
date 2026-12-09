@@ -170,7 +170,7 @@ export function QueryPlanResultView({
     source.trim() ? (
       <AgentHelpButton
         size="sm"
-        appearance="secondary"
+        appearance="outline"
         onClick={() =>
           onAnalyze(source, isEstimate ? "on-demand" : "execution")
         }

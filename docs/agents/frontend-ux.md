@@ -206,7 +206,7 @@ solely because that content appears inside a button.
 | --- | --- | --- |
 | Workspace/project dashboard header entry | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in `DashboardHeader` | `sm`, neutral `outline`, 14px Bot icon beside the 12px label; use a 16px icon in the narrow icon-only state. Keep the visible control border in both states. |
 | SQL Editor toolbar and fallback entry | [OpenAIButton](../../frontend/src/modules/sql-editor/components/OpenAIButton.tsx) | Shared `IconButton`, normally `sm`/28px square, neutral `secondary`, 16px Bot icon. Preserve the selected accent treatment and fallback/configuration states; do not copy the dashboard header border into this group. |
-| SQL execution-plan toolbar | [QueryPlanToolbar](../../frontend/src/apps/explain-visualizer/QueryPlanToolbar.tsx) with `AgentHelpButton` | Align plan status with the view labels' text baseline, not the padded tab buttons, and keep commands in a separate trailing group outside the tablist. Analyze uses neutral `secondary`/`sm` with a 14px Bot icon. Keep both groups visible across views and let commands wrap on narrow screens without shrinking controls. |
+| SQL execution-plan toolbar | [QueryPlanToolbar](../../frontend/src/apps/explain-visualizer/QueryPlanToolbar.tsx) with `AgentHelpButton` | Align plan status with the view labels' text baseline, not the padded tab buttons, and keep commands in a separate trailing group outside the tablist. Analyze uses neutral `outline`/`sm` with a 14px Bot icon and an 8px gap above the bottom divider. Keep both groups visible across views and let commands wrap on narrow screens without shrinking controls. |
 | Contextual page, form, expression, and diagnostic help | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) | Normally `ghost`/`md` with a 16px icon for page/form help; compact 12px labels use 14px icons. Icon-only expression help remains `sm` square with a 16px icon. Preserve explicit outlined approval controls and the neutral bordered `AlertActions` treatment described below. |
 | Window chrome, navigation rail, queued-message utilities, message utilities, and SQL-block tools | [IconButton](../../frontend/src/components/ui/icon-button.tsx), or [CopyButton](../../frontend/src/components/ui/copy-button.tsx) with `shape="square"` | Use the `sm` base contract: 28px square, zero inline padding, and managed 16px icons. Preserve existing 44px coarse-pointer minimum hit areas. Use neutral `secondary` appearance; preserve copied, disabled, loading, and selected feedback. Keep selected rail destinations accented and queue Remove's destructive hover/focus feedback. Rail and sidebar New Chat controls share this contract. Do not size Copy differently from its adjacent tools. |
 | Composer commands and metadata triggers | [AgentComposerAction](../../frontend/src/modules/agent/components/AgentComposerAction.tsx), `AgentContextPicker`, and `AgentTokenUsage` | Fixed 28px height in one aligned footer. Labeled controls use 14px icons; composer commands use 16px icons when their labels are hidden. Use the compact composer recipe below. |
@@ -228,9 +228,11 @@ solely because that content appears inside a button.
   no query, retry, export, or write tools. SQL proposals use the shared native
   Review dialog before Apply, disclose normal autosave, and revalidate the
   original editor and connection. Apply MUST NOT execute the query.
-- Execution-help availability MUST use public AI readiness, not permission to
-  read private AI settings. Evidence sharing MUST stay blocked until applicable
-  copy policies are known and allow it, including during a pending refresh.
+- Agent availability MUST use public `ActuatorInfo.ai_enabled`, not private
+  `settings/AI` reads or permission to read settings. Availability checks MUST NOT
+  fetch private AI configuration; configuration editing retains its own permissions.
+- Execution evidence sharing MUST stay blocked until applicable copy policies
+  are known and allow it, including during a pending refresh.
 - Queue header and per-message actions MUST align in one trailing control column.
 - Adjacent actions in one command or form-decision group MUST use the same
   base control height and typography. Content-sized commands MAY grow for

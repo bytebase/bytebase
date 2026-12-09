@@ -31,12 +31,8 @@ import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import type { Issue } from "@/types/proto-es/v1/issue_service_pb";
 import type { Plan } from "@/types/proto-es/v1/plan_service_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { runAgentLoop } from "../logic/agentLoop";
-import {
-  getAgentAIConfigurationEnabled,
-  isAgentAIConfigurationError,
-} from "../logic/aiConfiguration";
+import { isAgentAIConfigurationError } from "../logic/aiConfiguration";
 import { priorUncertainApiAttemptIds } from "../logic/apiAttempt";
 import { getAgentApiRecoveryGuidance } from "../logic/apiResponseGuidance";
 import { parseCallApiResult } from "../logic/callApiResult";
@@ -760,7 +756,6 @@ export function AgentInput({
       ? state.followUpQueuesByChatId[state.currentChatId]
       : undefined
   );
-  const getOrFetchSettingByName = useAppStore((s) => s.getOrFetchSettingByName);
   const currentUserName = useAppStore((s) => s.currentUser?.name ?? "");
   const editor = sqlHost && getCurrentAgentSqlEditorContext();
   const editorScoped = Boolean(editor);
@@ -1430,23 +1425,16 @@ export function AgentInput({
     }
   }, [contextProject, getOrFetchProjectByName, projectContext]);
 
-  const blockWhenAIIsNotConfigured = useCallback(
-    async (chatId: string) => {
-      const scope = useAgentStore.getState();
-      const setting = await getOrFetchSettingByName(
-        Setting_SettingName.AI,
-        true
-      );
-      if (!isCurrentChatScope(scope, chatId)) return true;
-      if (getAgentAIConfigurationEnabled(setting) !== false) return false;
+  const blockWhenAIIsNotConfigured = useCallback(async (chatId: string) => {
+    const scope = useAgentStore.getState();
+    if (!isCurrentChatScope(scope, chatId)) return true;
+    if (useAppStore.getState().serverInfo?.aiEnabled !== false) return false;
 
-      useAgentStore.getState().setChatStatus(chatId, "error", {
-        requiresAIConfiguration: true,
-      });
-      return true;
-    },
-    [getOrFetchSettingByName]
-  );
+    useAgentStore.getState().setChatStatus(chatId, "error", {
+      requiresAIConfiguration: true,
+    });
+    return true;
+  }, []);
 
   useEffect(() => {
     const chat = useAgentStore.getState().getChat(currentChatId);
@@ -1463,12 +1451,6 @@ export function AgentInput({
       useAgentStore.getState().clearError(chat.id);
     }
   }, [aiEnabled, currentChatId]);
-
-  useEffect(() => {
-    const chat = useAgentStore.getState().getChat(currentChatId);
-    if (!chat) return;
-    void blockWhenAIIsNotConfigured(chat.id);
-  }, [blockWhenAIIsNotConfigured, currentChatId]);
 
   const defaultAskDraft = useMemo<AgentDraft>(() => {
     const text = currentPendingAsk?.defaultValue ?? "";

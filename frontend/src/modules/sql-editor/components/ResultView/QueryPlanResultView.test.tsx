@@ -44,7 +44,7 @@ const ANALYZE_PLAN = "sql-editor.agent.analyze-plan";
 describe("QueryPlanResultView", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  test("separates estimate status from a neutral compact analysis action", () => {
+  test("separates estimate status from a neutral compact outlined analysis action", () => {
     const onAnalyze = vi.fn();
     render(
       <QueryPlanResultView
@@ -59,7 +59,7 @@ describe("QueryPlanResultView", () => {
     expect(status).toHaveTextContent("sql-editor.plan-estimated");
     expect(within(status).queryByRole("button", { name: ANALYZE_PLAN })).toBeNull();
     const action = within(screen.getByTestId("plan-actions")).getByRole("button", { name: ANALYZE_PLAN });
-    expect(action).toHaveClass("h-7", "text-xs", "text-control");
+    expect(action).toHaveClass("h-7", "text-xs", "text-control", "border", "border-control-border");
     expect(action).not.toHaveClass("text-accent");
     fireEvent.click(action);
     expect(onAnalyze).toHaveBeenCalledExactlyOnceWith("structured estimate", "on-demand");

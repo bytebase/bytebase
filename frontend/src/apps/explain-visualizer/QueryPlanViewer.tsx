@@ -7,6 +7,7 @@ import {
   Separator as PanelResizeHandle,
 } from "react-resizable-panels";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Tabs, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -159,14 +160,7 @@ function PlanTotalsLine({ tree, legend }: { tree: PlanTree; legend?: string }) {
         .join(" · ")}
       {legend ? (
         <Tooltip content={legend}>
-          <Button
-            size="xs"
-            appearance="secondary"
-            aria-label={legend}
-            className="w-6 p-0"
-          >
-            <Info aria-hidden="true" />
-          </Button>
+          <IconButton icon={Info} size="xs" aria-label={legend} />
         </Tooltip>
       ) : null}
     </p>

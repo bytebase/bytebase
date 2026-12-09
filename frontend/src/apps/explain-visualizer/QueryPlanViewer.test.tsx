@@ -105,6 +105,17 @@ describe("QueryPlanViewer", () => {
     expect(screen.getByText("2 nodes · estimated cost 39.18")).toBeVisible();
   });
 
+  test("uses a compact info icon beside the plan totals without losing its legend label", () => {
+    renderViewer();
+
+    const totals = screen.getByText("2 nodes · estimated cost 39.18");
+    const legend = within(totals).getByRole("button", {
+      name: /each card's bar is that node's share of the plan's estimated cost/i,
+    });
+    expect(legend.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(legend.querySelector("svg")).toHaveAttribute("height", "14");
+  });
+
   test("ranks the costliest operators beside the diagram", () => {
     renderViewer();
 
@@ -374,7 +385,8 @@ describe("QueryPlanViewer", () => {
     expect(controls).not.toContainElement(action);
     expect(note.closest('[role="tablist"]')).toBeNull();
     expect(action.closest('[role="tablist"]')).toBeNull();
-    expect(screen.getByTestId("query-plan-actions")).toHaveClass("ml-auto", "shrink-0");
+    expect(screen.getByTestId("query-plan-actions")).toHaveClass("ml-auto", "shrink-0", "pb-2");
+    expect(screen.getByTestId("query-plan-toolbar")).toHaveClass("items-end");
     expect(note.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     for (const tab of ["Table", "Text", "Diagram"]) {
