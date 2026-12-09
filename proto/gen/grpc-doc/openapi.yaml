@@ -1628,7 +1628,7 @@ paths:
         - DatabaseCatalogService
       summary: UpdateDatabaseCatalog
       description: |-
-        Updates catalog metadata such as classifications and labels.
+        Updates catalog metadata such as classifications and semantic types.
          Permissions required: bb.databaseCatalogs.update
       operationId: DatabaseCatalogService_UpdateDatabaseCatalog
       parameters:
@@ -11636,7 +11636,7 @@ paths:
         - DatabaseCatalogService
       summary: UpdateDatabaseCatalog
       description: |-
-        Updates catalog metadata such as classifications and labels.
+        Updates catalog metadata such as classifications and semantic types.
          Permissions required: bb.databaseCatalogs.update
       operationId: DatabaseCatalogService_UpdateDatabaseCatalog2
       parameters:
@@ -28383,13 +28383,6 @@ components:
           type: string
           title: semantic_type
           description: The semantic type describing the data purpose.
-        labels:
-          type: object
-          title: labels
-          additionalProperties:
-            type: string
-            title: value
-          description: User-defined labels for this column.
         classification:
           type: string
           title: classification

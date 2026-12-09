@@ -456,12 +456,10 @@ func (x *TableCatalog) GetObjectSchema() *ObjectSchema {
 type ColumnCatalog struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The name of the column.
-	Name         string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	SemanticType string `protobuf:"bytes,2,opt,name=semantic_type,json=semanticType,proto3" json:"semantic_type,omitempty"`
-	// The user labels for a column.
-	Labels         map[string]string `protobuf:"bytes,3,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Classification string            `protobuf:"bytes,4,opt,name=classification,proto3" json:"classification,omitempty"`
-	ObjectSchema   *ObjectSchema     `protobuf:"bytes,5,opt,name=object_schema,json=objectSchema,proto3,oneof" json:"object_schema,omitempty"`
+	Name           string        `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	SemanticType   string        `protobuf:"bytes,2,opt,name=semantic_type,json=semanticType,proto3" json:"semantic_type,omitempty"`
+	Classification string        `protobuf:"bytes,4,opt,name=classification,proto3" json:"classification,omitempty"`
+	ObjectSchema   *ObjectSchema `protobuf:"bytes,5,opt,name=object_schema,json=objectSchema,proto3,oneof" json:"object_schema,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -508,13 +506,6 @@ func (x *ColumnCatalog) GetSemanticType() string {
 		return x.SemanticType
 	}
 	return ""
-}
-
-func (x *ColumnCatalog) GetLabels() map[string]string {
-	if x != nil {
-		return x.Labels
-	}
-	return nil
 }
 
 func (x *ColumnCatalog) GetClassification() string {
@@ -638,7 +629,7 @@ type ObjectSchema_StructKind struct {
 
 func (x *ObjectSchema_StructKind) Reset() {
 	*x = ObjectSchema_StructKind{}
-	mi := &file_store_database_proto_msgTypes[9]
+	mi := &file_store_database_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -650,7 +641,7 @@ func (x *ObjectSchema_StructKind) String() string {
 func (*ObjectSchema_StructKind) ProtoMessage() {}
 
 func (x *ObjectSchema_StructKind) ProtoReflect() protoreflect.Message {
-	mi := &file_store_database_proto_msgTypes[9]
+	mi := &file_store_database_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -682,7 +673,7 @@ type ObjectSchema_ArrayKind struct {
 
 func (x *ObjectSchema_ArrayKind) Reset() {
 	*x = ObjectSchema_ArrayKind{}
-	mi := &file_store_database_proto_msgTypes[10]
+	mi := &file_store_database_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -694,7 +685,7 @@ func (x *ObjectSchema_ArrayKind) String() string {
 func (*ObjectSchema_ArrayKind) ProtoMessage() {}
 
 func (x *ObjectSchema_ArrayKind) ProtoReflect() protoreflect.Message {
-	mi := &file_store_database_proto_msgTypes[10]
+	mi := &file_store_database_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -749,16 +740,12 @@ const file_store_database_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x127\n" +
 	"\acolumns\x18\x02 \x03(\v2\x1d.bytebase.store.ColumnCatalogR\acolumns\x12F\n" +
 	"\robject_schema\x18\a \x01(\v2\x1c.bytebase.store.ObjectSchemaH\x00R\fobjectSchema\x88\x01\x01B\x10\n" +
-	"\x0e_object_schemaJ\x04\b\x03\x10\aR\x0eclassification\"\xc8\x02\n" +
+	"\x0e_object_schemaJ\x04\b\x03\x10\aR\x0eclassification\"\xca\x01\n" +
 	"\rColumnCatalog\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
-	"\rsemantic_type\x18\x02 \x01(\tR\fsemanticType\x12A\n" +
-	"\x06labels\x18\x03 \x03(\v2).bytebase.store.ColumnCatalog.LabelsEntryR\x06labels\x12&\n" +
+	"\rsemantic_type\x18\x02 \x01(\tR\fsemanticType\x12&\n" +
 	"\x0eclassification\x18\x04 \x01(\tR\x0eclassification\x12F\n" +
-	"\robject_schema\x18\x05 \x01(\v2\x1c.bytebase.store.ObjectSchemaH\x00R\fobjectSchema\x88\x01\x01\x1a9\n" +
-	"\vLabelsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x10\n" +
+	"\robject_schema\x18\x05 \x01(\v2\x1c.bytebase.store.ObjectSchemaH\x00R\fobjectSchema\x88\x01\x01B\x10\n" +
 	"\x0e_object_schema\"\xe5\x04\n" +
 	"\fObjectSchema\x125\n" +
 	"\x04type\x18\x01 \x01(\x0e2!.bytebase.store.ObjectSchema.TypeR\x04type\x12J\n" +
@@ -808,7 +795,7 @@ func file_store_database_proto_rawDescGZIP() []byte {
 }
 
 var file_store_database_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_store_database_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_store_database_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_store_database_proto_goTypes = []any{
 	(SyncStatus)(0),                 // 0: bytebase.store.SyncStatus
 	(ObjectSchema_Type)(0),          // 1: bytebase.store.ObjectSchema.Type
@@ -820,33 +807,31 @@ var file_store_database_proto_goTypes = []any{
 	(*ColumnCatalog)(nil),           // 7: bytebase.store.ColumnCatalog
 	(*ObjectSchema)(nil),            // 8: bytebase.store.ObjectSchema
 	nil,                             // 9: bytebase.store.DatabaseMetadata.LabelsEntry
-	nil,                             // 10: bytebase.store.ColumnCatalog.LabelsEntry
-	(*ObjectSchema_StructKind)(nil), // 11: bytebase.store.ObjectSchema.StructKind
-	(*ObjectSchema_ArrayKind)(nil),  // 12: bytebase.store.ObjectSchema.ArrayKind
-	nil,                             // 13: bytebase.store.ObjectSchema.StructKind.PropertiesEntry
-	(*timestamppb.Timestamp)(nil),   // 14: google.protobuf.Timestamp
+	(*ObjectSchema_StructKind)(nil), // 10: bytebase.store.ObjectSchema.StructKind
+	(*ObjectSchema_ArrayKind)(nil),  // 11: bytebase.store.ObjectSchema.ArrayKind
+	nil,                             // 12: bytebase.store.ObjectSchema.StructKind.PropertiesEntry
+	(*timestamppb.Timestamp)(nil),   // 13: google.protobuf.Timestamp
 }
 var file_store_database_proto_depIdxs = []int32{
 	9,  // 0: bytebase.store.DatabaseMetadata.labels:type_name -> bytebase.store.DatabaseMetadata.LabelsEntry
-	14, // 1: bytebase.store.DatabaseMetadata.last_sync_time:type_name -> google.protobuf.Timestamp
+	13, // 1: bytebase.store.DatabaseMetadata.last_sync_time:type_name -> google.protobuf.Timestamp
 	0,  // 2: bytebase.store.DatabaseMetadata.sync_status:type_name -> bytebase.store.SyncStatus
 	5,  // 3: bytebase.store.DatabaseConfig.schemas:type_name -> bytebase.store.SchemaCatalog
 	6,  // 4: bytebase.store.SchemaCatalog.tables:type_name -> bytebase.store.TableCatalog
 	7,  // 5: bytebase.store.TableCatalog.columns:type_name -> bytebase.store.ColumnCatalog
 	8,  // 6: bytebase.store.TableCatalog.object_schema:type_name -> bytebase.store.ObjectSchema
-	10, // 7: bytebase.store.ColumnCatalog.labels:type_name -> bytebase.store.ColumnCatalog.LabelsEntry
-	8,  // 8: bytebase.store.ColumnCatalog.object_schema:type_name -> bytebase.store.ObjectSchema
-	1,  // 9: bytebase.store.ObjectSchema.type:type_name -> bytebase.store.ObjectSchema.Type
-	11, // 10: bytebase.store.ObjectSchema.struct_kind:type_name -> bytebase.store.ObjectSchema.StructKind
-	12, // 11: bytebase.store.ObjectSchema.array_kind:type_name -> bytebase.store.ObjectSchema.ArrayKind
-	13, // 12: bytebase.store.ObjectSchema.StructKind.properties:type_name -> bytebase.store.ObjectSchema.StructKind.PropertiesEntry
-	8,  // 13: bytebase.store.ObjectSchema.ArrayKind.kind:type_name -> bytebase.store.ObjectSchema
-	8,  // 14: bytebase.store.ObjectSchema.StructKind.PropertiesEntry.value:type_name -> bytebase.store.ObjectSchema
-	15, // [15:15] is the sub-list for method output_type
-	15, // [15:15] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	8,  // 7: bytebase.store.ColumnCatalog.object_schema:type_name -> bytebase.store.ObjectSchema
+	1,  // 8: bytebase.store.ObjectSchema.type:type_name -> bytebase.store.ObjectSchema.Type
+	10, // 9: bytebase.store.ObjectSchema.struct_kind:type_name -> bytebase.store.ObjectSchema.StructKind
+	11, // 10: bytebase.store.ObjectSchema.array_kind:type_name -> bytebase.store.ObjectSchema.ArrayKind
+	12, // 11: bytebase.store.ObjectSchema.StructKind.properties:type_name -> bytebase.store.ObjectSchema.StructKind.PropertiesEntry
+	8,  // 12: bytebase.store.ObjectSchema.ArrayKind.kind:type_name -> bytebase.store.ObjectSchema
+	8,  // 13: bytebase.store.ObjectSchema.StructKind.PropertiesEntry.value:type_name -> bytebase.store.ObjectSchema
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_store_database_proto_init() }
@@ -866,7 +851,7 @@ func file_store_database_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_database_proto_rawDesc), len(file_store_database_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   12,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
