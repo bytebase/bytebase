@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	celast "github.com/google/cel-go/common/ast"
 	celoperators "github.com/google/cel-go/common/operators"
@@ -782,7 +783,7 @@ func (s *DatabaseService) GetDatabaseSDLSchema(ctx context.Context, req *connect
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("database metadata not found for database %q", databaseID))
 	}
 
-	if !engines.Supports(database.Engine, engines.SDLExport) {
+	if _, ok := parser.Capability[omnianalysis.SDLMigrator](database.Engine); !ok {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("SDL schema export is not supported for engine %s", database.Engine))
 	}
 
@@ -948,7 +949,7 @@ func (s *DatabaseService) getDiffSchemaDatabase(ctx context.Context, name string
 // oneof presence, should take the omni SDL diff path, which only engines that export SDL
 // have. Changelog targets fall through to the metadata diff.
 func shouldDiffSchemaViaSDL(engine storepb.Engine, req *v1pb.DiffSchemaRequest) bool {
-	if !engines.Supports(engine, engines.SDLExport) {
+	if _, ok := parser.Capability[omnianalysis.SDLMigrator](engine); !ok {
 		return false
 	}
 	_, ok := req.GetTarget().(*v1pb.DiffSchemaRequest_Schema)

@@ -350,6 +350,43 @@ func TestResolveDataSourceIDKeepsReadOnlyForDocumentEngineAutomaticReadQueryWhen
 // driver states them. A format an engine cannot produce has to be refused here,
 // because the drivers below map anything that reaches them onto their own
 // default rather than failing.
+func TestQueryPermission(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		typ     omnianalysis.QueryType
+		newACL  bool
+		want    permission.Permission
+		wantErr bool
+	}{
+		{name: "select", typ: omnianalysis.Select, newACL: true, want: permission.SQLSelect},
+		{name: "info schema", typ: omnianalysis.SelectInfoSchema, newACL: true, want: permission.SQLInfo},
+		{name: "explain", typ: omnianalysis.Explain, newACL: true, want: permission.SQLExplain},
+		{name: "ddl", typ: omnianalysis.DDL, newACL: true, want: permission.SQLDdl},
+		{name: "dml", typ: omnianalysis.DML, newACL: true, want: permission.SQLDml},
+		{name: "unknown", typ: omnianalysis.QueryTypeUnknown, newACL: true, wantErr: true},
+		{name: "a type added later", typ: omnianalysis.DML + 1, newACL: true, wantErr: true},
+		{name: "legacy select", typ: omnianalysis.Select, want: permission.SQLSelect},
+		{name: "legacy info schema reads as select", typ: omnianalysis.SelectInfoSchema, want: permission.SQLSelect},
+		{name: "legacy explain reads as select", typ: omnianalysis.Explain, want: permission.SQLSelect},
+		{name: "legacy ddl", typ: omnianalysis.DDL, wantErr: true},
+		{name: "legacy dml", typ: omnianalysis.DML, wantErr: true},
+		{name: "legacy unknown", typ: omnianalysis.QueryTypeUnknown, wantErr: true},
+		{name: "legacy type added later", typ: omnianalysis.DML + 1, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := queryPermission(tc.typ, tc.newACL)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestValidateExplainFormat(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

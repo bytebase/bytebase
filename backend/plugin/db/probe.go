@@ -12,15 +12,6 @@ type RowEstimator = odriver.RowEstimator
 // ColumnExtraLookup is a driver's read of one column's catalog extra.
 type ColumnExtraLookup = odriver.ColumnExtraLookup
 
-// ProberOf returns the driver's probe, or nil when the driver has none.
-func ProberOf(driver Driver) Prober {
-	prober, ok := As[Prober](driver)
-	if !ok {
-		return nil
-	}
-	return prober
-}
-
 // As returns v as a T, looking also through the values v's Unwrap() []any
 // returns. A driver that adapts another names the capabilities it has that way,
 // so a capability is asked for with As rather than a type assertion.

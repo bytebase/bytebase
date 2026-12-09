@@ -123,13 +123,14 @@ func (e *StatementAdviseExecutor) runReview(
 		return nil, err
 	}
 	defer driver.Close(ctx)
+	prober, _ := db.As[db.Prober](driver)
 
 	adviceList, err := parser.SQLReviewCheck(ctx, statement, reviewConfig.SqlReviewRules, parser.Context{
 		DBSchema:              dbMetadata.GetProto(),
 		DBType:                instance.Metadata.GetEngine(),
 		OriginalMetadata:      originMetadata,
 		FinalMetadata:         finalMetadata,
-		Prober:                db.ProberOf(driver),
+		Prober:                prober,
 		EnablePriorBackup:     enablePriorBackup,
 		EnableGhost:           enableGhost,
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
