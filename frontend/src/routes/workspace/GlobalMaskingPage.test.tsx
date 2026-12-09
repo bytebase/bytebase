@@ -237,13 +237,14 @@ vi.mock("@/components/ExprEditor", () => ({
     );
   },
 }));
-vi.mock("@/components/MaskingAlgorithmFields", () => ({
-  createDefaultFullMaskAlgorithm: () => fullMaskAlgorithm,
-  MaskingAlgorithmFields: ({
+vi.mock("@/components/MaskingAlgorithmFields", async () => {
+  const { useEffect } = await import("react");
+  const MockFields = ({
+    initialAlgorithm,
     disabled,
     onChange,
   }: {
-    initialAlgorithm?: unknown;
+    initialAlgorithm?: { mask?: { case?: string; value?: { salt?: string } } };
     disabled?: boolean;
     submitted?: boolean;
     onChange: (next: {
@@ -251,50 +252,69 @@ vi.mock("@/components/MaskingAlgorithmFields", () => ({
       errorMessage: string;
       maskingType: string;
     }) => void;
-  }) => (
-    <div data-testid="masking-algorithm-fields">
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() =>
-          onChange({
-            algorithm: fullMaskAlgorithm,
-            errorMessage: "",
-            maskingType: "full-mask",
-          })
-        }
-      >
-        Apply full mask
-      </button>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() =>
-          onChange({
-            algorithm: sha256MaskAlgorithm,
-            errorMessage: "",
-            maskingType: "sha256-mask",
-          })
-        }
-      >
-        Apply sha256 mask
-      </button>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() =>
-          onChange({
-            algorithm: innerOuterMaskAlgorithm,
-            errorMessage: "",
-            maskingType: "inner-outer-mask",
-          })
-        }
-      >
-        Apply inner-outer mask
-      </button>
-    </div>
-  ),
-}));
+  }) => {
+    const isEmptyMd5 =
+      initialAlgorithm?.mask?.case === "md5Mask" &&
+      !initialAlgorithm.mask.value?.salt;
+    useEffect(() => {
+      if (isEmptyMd5) {
+        onChange({
+          algorithm: initialAlgorithm,
+          errorMessage:
+            "settings.sensitive-data.algorithms.error.salt-required",
+          maskingType: "md5-mask",
+        });
+      }
+    }, [initialAlgorithm, isEmptyMd5, onChange]);
+    return (
+      <div data-testid="masking-algorithm-fields">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() =>
+            onChange({
+              algorithm: fullMaskAlgorithm,
+              errorMessage: "",
+              maskingType: "full-mask",
+            })
+          }
+        >
+          Apply full mask
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() =>
+            onChange({
+              algorithm: sha256MaskAlgorithm,
+              errorMessage: "",
+              maskingType: "sha256-mask",
+            })
+          }
+        >
+          Apply sha256 mask
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() =>
+            onChange({
+              algorithm: innerOuterMaskAlgorithm,
+              errorMessage: "",
+              maskingType: "inner-outer-mask",
+            })
+          }
+        >
+          Apply inner-outer mask
+        </button>
+      </div>
+    );
+  };
+  return {
+    createDefaultFullMaskAlgorithm: () => fullMaskAlgorithm,
+    MaskingAlgorithmFields: MockFields,
+  };
+});
 vi.mock("@/components/FeatureAttention", () => ({
   FeatureAttention: () => null,
 }));
@@ -2271,5 +2291,46 @@ describe("GlobalMaskingPage", () => {
         screen.queryByText(prefix + "default-rules-banner.title")
       ).not.toBeInTheDocument()
     );
+  });
+
+  it("allows saving name edits on an existing rule with an untouched historical empty-salt MD5 algorithm", async () => {
+    const legacyMd5Rule = {
+      id: "rule-md5",
+      semanticType: "",
+      algorithm: {
+        mask: { case: "md5Mask" as const, value: { salt: "" } },
+      },
+      condition: {
+        title: "Historical MD5 rule",
+        expression: 'resource.column_name == "email"',
+      },
+    };
+    state.getOrFetchPolicyByParentAndType.mockResolvedValue({
+      policy: {
+        case: "maskingRulePolicy",
+        value: { rules: [structuredClone(legacyMd5Rule)] },
+      },
+    });
+    render(<GlobalMaskingPage />);
+    await screen.findByText("Historical MD5 rule");
+
+    fireEvent.click(screen.getByRole("button", { name: prefix + "edit-rule" }));
+    const name = await screen.findByRole("textbox", { name: prefix + "name" });
+    await waitFor(() => expect(name).toBeEnabled());
+
+    fireEvent.change(name, { target: { value: "Renamed MD5 rule" } });
+    fireEvent.click(screen.getByRole("button", { name: prefix + "save-rule" }));
+    await screen.findByText("Renamed MD5 rule");
+
+    expect(state.upsertPolicy).toHaveBeenCalledTimes(1);
+    expect(savedRules()).toEqual([
+      {
+        ...legacyMd5Rule,
+        condition: {
+          ...legacyMd5Rule.condition,
+          title: "Renamed MD5 rule",
+        },
+      },
+    ]);
   });
 });

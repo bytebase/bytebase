@@ -394,9 +394,14 @@ function MaskingRuleEditForm({
   }, [dirty, onDirtyChange]);
 
   const currentSemanticType = preservingLegacy ? maskingRule.semanticType : "";
+  const algorithmUnchanged =
+    mode === "EDIT" &&
+    Boolean(maskingRule.algorithm?.mask?.case) &&
+    isEqual(algorithm, maskingRule.algorithm);
   const invalidCondition = !validateSimpleExpr(expr);
   const missingAlgorithm = !preservingLegacy && !getMaskingType(algorithm);
-  const invalidAlgorithm = missingAlgorithm || Boolean(algorithmErrorMessage);
+  const invalidAlgorithm =
+    missingAlgorithm || (!algorithmUnchanged && Boolean(algorithmErrorMessage));
   const invalidFields = invalidAlgorithm || invalidCondition;
 
   const fieldSignature = JSON.stringify([
@@ -667,7 +672,7 @@ function MaskingRuleEditForm({
           : {
               ...maskingRule,
               semanticType: "",
-              algorithm,
+              algorithm: algorithmUnchanged ? maskingRule.algorithm : algorithm,
               condition: nextCondition,
             }
       );
@@ -776,7 +781,7 @@ function MaskingRuleEditForm({
                   key={algorithmFieldsKey}
                   initialAlgorithm={algorithmInitialForFields}
                   disabled={locked}
-                  submitted={submitted}
+                  submitted={submitted && !algorithmUnchanged}
                   onChange={handleAlgorithmFieldsChange}
                 />
               </div>
