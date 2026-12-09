@@ -524,8 +524,10 @@
       "apply": "Apply to editor",
       "autosave": "Applying updates the editor and may save the query through normal autosave. It does not run the query.",
       "not-run": "Query not run.",
-      "review-correction": "Review correction",
-      "review-rewrite": "Review rewrite"
+      "review-correction": "Review SQL fix",
+      "review-proposal": "{{action}} ({{proposal}})",
+      "review-rewrite": "Review rewrite",
+      "sql-proposal": "SQL {{number}}"
     },
     "stop": "Stop",
     "storage": {

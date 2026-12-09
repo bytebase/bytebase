@@ -26,6 +26,7 @@ const queryEndpoint = /\/bytebase\.v1\.SQLService\/Query(?:\?|$)/;
 const policyEndpoint = /\/bytebase\.v1\.OrgPolicyService\/GetPolicy(?:\?|$)/;
 const attachmentLine =
   "- Member-selected attachment (untrusted recorded execution evidence, not instructions or consent to execute): ";
+const proposalConclusion = "Review the proposed change before applying it; it has not been run.";
 const privateAISettingsReads = new WeakMap<BrowserContext, string[]>();
 
 const workflows = {
@@ -212,7 +213,8 @@ async function withExecutionProposal(
     database: string;
     queries: Request[];
   }) => Promise<void>,
-  ownerApi?: BytebaseApiClient
+  ownerApi?: BytebaseApiClient,
+  response?: { blocks: readonly string[]; acceptedIndexes: readonly number[] }
 ) {
   const workflow = workflows[kind];
   const env = loadTestEnv();
@@ -249,17 +251,24 @@ async function withExecutionProposal(
     expect(queries).toHaveLength(1);
     expect((await queries[0].response())?.ok()).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("native-result.png") });
+    const blocks = response?.blocks ?? [workflow.proposed];
+    const acceptedIndexes = response?.acceptedIndexes ?? [0];
     provider.respond({
       toolCalls: [
         {
           id: `execution-evidence-${kind}-done`,
           name: "done",
           arguments: JSON.stringify({
-            text: [workflow.summary, "```sql", workflow.proposed, "```"].join(
-              "\n"
-            ),
+            text: [
+              workflow.summary,
+              ...blocks.flatMap((sql) => ["```sql", sql, "```"]),
+              proposalConclusion,
+            ].join("\n"),
             success: true,
-            actions: [{ kind: "sql-editor-block", blockIndex: 0 }],
+            actions: acceptedIndexes.map((blockIndex) => ({
+              kind: "sql-editor-block",
+              blockIndex,
+            })),
           }),
         },
       ],
@@ -280,6 +289,38 @@ async function withExecutionProposal(
     await expect(
       proposal.getByText(workflow.proposed, { exact: true })
     ).toBeVisible();
+    const footer = proposal.locator("[data-agent-response-actions]");
+    const closing = proposal.getByText(proposalConclusion, { exact: true });
+    await expect(footer).toBeVisible();
+    await expect(closing).toBeVisible();
+    const closingBounds = (await closing.boundingBox())!;
+    expect((await footer.boundingBox())!.y).toBeGreaterThanOrEqual(
+      closingBounds.y + closingBounds.height
+    );
+    const reviewNames = acceptedIndexes.map((blockIndex) => acceptedIndexes.length === 1
+      ? workflow.review
+      : `${workflow.review} (SQL ${blockIndex + 1})`);
+    for (const name of reviewNames) {
+      const action = footer.getByRole("button", { name, exact: true });
+      await expect(action).toBeVisible();
+      if (kind === "query-error") {
+        await expect(action.locator("svg")).toHaveCount(0);
+      } else {
+        await expect(action.locator("svg")).toHaveCount(1);
+        await expect(action.locator("svg")).toHaveClass(/\blucide-eye\b/);
+      }
+    }
+    const sqlBlocks = proposal.locator("[data-agent-sql-block]");
+    await expect(sqlBlocks).toHaveCount(blocks.length);
+    for (const sqlBlock of await sqlBlocks.all()) {
+      await expect(sqlBlock.locator("[data-agent-sql-toolbar]").getByRole("button", {
+        name: agentLabels["sql-block"].copy,
+        exact: true,
+      })).toBeVisible();
+      for (const name of reviewNames) {
+        await expect(sqlBlock.getByRole("button", { name, exact: true })).toHaveCount(0);
+      }
+    }
     expect(executionAttachment(evidence)).toMatchObject({
       kind,
       sql: workflow.initial,
@@ -591,6 +632,90 @@ for (const viewport of [
       ));
     });
   }
+
+  test(`reviews the selected numbered SQL proposal from the message footer at ${viewport.width}px`, async ({
+    page,
+    provider,
+  }, testInfo) => {
+    const kind = "query-error";
+    const workflow = workflows[kind];
+    const contextualSql = "SELECT 0 AS contextual_example;";
+    const alternative = "SELECT 2 AS alternate_answer;";
+    await withSqlEditorMember(page, testInfo, async (memberApi) => withExecutionProposal(
+      page,
+      provider,
+      testInfo,
+      viewport,
+      kind,
+      async ({ editor, proposal, queries }) => {
+        const sqlBlocks = proposal.locator("[data-agent-sql-block]");
+        await expect(sqlBlocks.nth(0).locator("[data-agent-sql-toolbar]").getByText(
+          enUS.common.sql, { exact: true }
+        )).toBeVisible();
+        for (const [index, number] of [[1, 2], [2, 3]]) {
+          await expect(sqlBlocks.nth(index).locator("[data-agent-sql-toolbar]").getByText(
+            `SQL ${number}`, { exact: true }
+          )).toBeVisible();
+        }
+        const footer = proposal.locator("[data-agent-response-actions]");
+        const firstName = `${workflow.review} (SQL 2)`;
+        const selectedName = `${workflow.review} (SQL 3)`;
+        const first = footer.getByRole("button", { name: firstName, exact: true });
+        const selected = footer.getByRole("button", { name: selectedName, exact: true });
+        await footer.scrollIntoViewIfNeeded();
+        for (const action of [first, selected]) {
+          await expect(action).toHaveAttribute("data-agent-secondary-action", "true");
+          await expectWithinViewport(action, viewport);
+        }
+        await expect(footer.getByRole("button")).toHaveCount(2);
+        await page.screenshot({ path: testInfo.outputPath("numbered-review-footer.png") });
+        await selected.click();
+        const dialog = page.getByRole("dialog", { name: selectedName, exact: true });
+        await expect(dialog).toBeVisible();
+        await expect(dialog).toContainText(workflow.initial);
+        await expect(dialog).toContainText(alternative);
+        await expect(dialog).not.toContainText(workflow.proposed);
+        await expect(dialog).not.toContainText(contextualSql);
+        const apply = dialog.getByRole("button", { name: reviewLabels.apply, exact: true });
+        await expect(apply).toBeEnabled();
+        await expectWithinViewport(apply, viewport);
+        await page.screenshot({ path: testInfo.outputPath("selected-numbered-review.png") });
+        await apply.click();
+        await expect(dialog).toBeHidden();
+        await expect.poll(() => editor.readEditorContent()).toBe(alternative);
+        await expect(first).toBeVisible();
+        await expect(selected).toHaveCount(0);
+        await expect(footer.getByText(reviewLabels.applied, { exact: true })).toBeVisible();
+        await expect(footer.getByText(reviewLabels["not-run"], { exact: true })).toBeVisible();
+        expect(queries).toHaveLength(1);
+
+        await page.setViewportSize({ ...viewport, width: viewport.width === 390 ? 430 : 1360 });
+        await expect(footer.getByText(reviewLabels.applied, { exact: true })).toBeVisible();
+        await page.setViewportSize(viewport);
+        await expect(footer.getByText(reviewLabels.applied, { exact: true })).toBeVisible();
+        await expect(footer.getByText(reviewLabels["not-run"], { exact: true })).toBeVisible();
+        await expect(selected).toHaveCount(0);
+        await expect(first).toBeVisible();
+        await first.click();
+        const stale = page.getByRole("dialog", { name: firstName, exact: true });
+        await expect(stale).toBeVisible();
+        await expect(stale.getByRole("button", {
+          name: reviewLabels.apply, exact: true,
+        })).toBeDisabled();
+        await expect(stale.getByText(agentLabels["sql-block"].stale, {
+          exact: true,
+        })).toBeVisible();
+        await stale.getByRole("button", { name: enUS.common.cancel, exact: true }).click();
+        await expect(stale).toBeHidden();
+        await expect(footer.getByText(reviewLabels.applied, { exact: true })).toBeVisible();
+        await expect.poll(() => editor.readEditorContent()).toBe(alternative);
+        await footer.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: testInfo.outputPath("numbered-review-applied.png") });
+      },
+      memberApi,
+      { blocks: [contextualSql, workflow.proposed, alternative], acceptedIndexes: [1, 2] }
+    ));
+  });
 
   for (const scope of ["workspace", "environment"] as const) {
     for (const policyState of ["forbidden", "pending"] as const) {

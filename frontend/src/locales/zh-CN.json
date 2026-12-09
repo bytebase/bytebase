@@ -524,8 +524,10 @@
       "apply": "应用到编辑器",
       "autosave": "应用后会更新编辑器，并可能通过常规的自动保存功能保存查询。此操作不会运行查询。",
       "not-run": "未运行查询。",
-      "review-correction": "查看修正建议",
-      "review-rewrite": "查看改写建议"
+      "review-correction": "审阅 SQL 修复",
+      "review-proposal": "{{action}} ({{proposal}})",
+      "review-rewrite": "查看改写建议",
+      "sql-proposal": "SQL {{number}}"
     },
     "stop": "停止",
     "storage": {

@@ -228,6 +228,11 @@ solely because that content appears inside a button.
   no query, retry, export, or write tools. SQL proposals use the shared native
   Review dialog before Apply, disclose normal autosave, and revalidate the
   original editor and connection. Apply MUST NOT execute the query.
+- Review actions for execution-evidence SQL proposals belong in the response's
+  bottom action bar, not the SQL-block toolbar. Keep Copy in the SQL header.
+  Multiple proposals MUST have matching SQL numbers in their headers and review
+  actions, with each action bound to its own proposal. The SQL fix review action
+  is text-only; other response actions retain their existing icons.
 - Agent availability MUST use public `ActuatorInfo.ai_enabled`, not private
   `settings/AI` reads or permission to read settings. Availability checks MUST NOT
   fetch private AI configuration; configuration editing retains its own permissions.

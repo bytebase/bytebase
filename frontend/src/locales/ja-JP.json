@@ -524,8 +524,10 @@
       "apply": "エディターに適用",
       "autosave": "適用するとエディターの内容が更新され、自動保存によってクエリが保存される場合があります。クエリは実行されません。",
       "not-run": "クエリは実行されていません。",
-      "review-correction": "修正案を確認",
-      "review-rewrite": "書き換え案を確認"
+      "review-correction": "SQL 修正を確認",
+      "review-proposal": "{{action}} ({{proposal}})",
+      "review-rewrite": "書き換え案を確認",
+      "sql-proposal": "SQL {{number}}"
     },
     "stop": "停止",
     "storage": {

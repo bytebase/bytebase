@@ -25,7 +25,6 @@ import {
 } from "../logic/sqlResponse";
 import { useAgentStore } from "../store/agent";
 import { AgentActionGroup } from "./AgentActionGroup";
-import { AgentSqlReviewAction } from "./AgentSqlReviewAction";
 import { AgentTooltip } from "./ui/AgentTooltip";
 
 interface AgentSqlBlockProps {
@@ -34,6 +33,7 @@ interface AgentSqlBlockProps {
   source?: AgentSqlActionSource;
   onRun?: (source: AgentSqlActionSource) => Promise<boolean>;
   executed?: boolean;
+  proposalNumber?: number;
 }
 
 export function AgentSqlBlock({
@@ -42,6 +42,7 @@ export function AgentSqlBlock({
   source,
   onRun,
   executed = false,
+  proposalNumber,
 }: AgentSqlBlockProps) {
   const { t } = useTranslation();
   const review = isAgentSqlExecutionSource(source);
@@ -105,11 +106,12 @@ export function AgentSqlBlock({
           </CollapsibleTrigger>
         ) : (
           <span className="shrink-0 text-xs font-medium text-control-light">
-            {t("common.sql")}
+            {review && proposalNumber !== undefined
+              ? t("agent.sql-review.sql-proposal", { number: proposalNumber })
+              : t("common.sql")}
           </span>
         )}
         <AgentActionGroup
-          align={review ? "start" : undefined}
           role="group"
           aria-label={t("agent.sql-block.actions")}
           className="flex-1"
@@ -122,12 +124,6 @@ export function AgentSqlBlock({
             shape="square"
             tooltipLayer="agent"
           />
-          {source && review && (
-            <AgentSqlReviewAction
-              key={`${source.chatId}:${source.messageId}:${source.blockIndex}:${source.sourceHash}`}
-              source={source}
-            />
-          )}
           {directSource && (
             <>
               <AgentTooltip

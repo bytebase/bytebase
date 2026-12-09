@@ -38,8 +38,12 @@ const diffOptions = {
 
 export function AgentSqlReviewAction({
   source,
+  proposalNumber,
+  emphasis,
 }: {
   source: AgentSqlActionSource;
+  proposalNumber?: number;
+  emphasis?: "primary" | "secondary";
 }) {
   const { t } = useTranslation();
   const reasonId = useId();
@@ -56,10 +60,19 @@ export function AgentSqlReviewAction({
   );
   const { attachment, connection } = source.snapshot;
   if (!isAgentSqlExecutionAttachment(attachment)) return null;
-  const label =
+  const action =
     attachment.kind === "execution-plan"
       ? t("agent.sql-review.review-rewrite")
       : t("agent.sql-review.review-correction");
+  const label =
+    proposalNumber === undefined
+      ? action
+      : t("agent.sql-review.review-proposal", {
+          action,
+          proposal: t("agent.sql-review.sql-proposal", {
+            number: proposalNumber,
+          }),
+        });
   const reason =
     status === "unavailable"
       ? t("agent.sql-block.unavailable")
@@ -105,7 +118,13 @@ export function AgentSqlReviewAction({
       ) : (
         <AgentDialogTrigger
           render={
-            <AgentPrimaryAction actionKind="view">{label}</AgentPrimaryAction>
+            <AgentPrimaryAction
+              actionKind="view"
+              emphasis={emphasis}
+              showIcon={attachment.kind !== "query-error"}
+            >
+              {label}
+            </AgentPrimaryAction>
           }
         />
       )}

@@ -108,6 +108,7 @@ import {
   bindAgentCompletedQueryActions,
   bindAgentSqlBlockActions,
   isAgentSqlActionChat,
+  isAgentSqlExecutionSource,
   readAgentSqlBlocks,
 } from "../logic/sqlResponse";
 import { getApiMethodDescriptor } from "../logic/tools/apiMethodClass";
@@ -143,6 +144,7 @@ import {
 import { AgentQueryResult } from "./AgentQueryResult";
 import { AgentSqlBlock } from "./AgentSqlBlock";
 import { AgentSqlFixReviewAction } from "./AgentSqlFixReviewAction";
+import { AgentSqlReviewAction } from "./AgentSqlReviewAction";
 import { AgentStorageStatus } from "./AgentStorageStatus";
 import { ApprovalRuleDraftButton } from "./ApprovalRuleDraftButton";
 import { MaskingExemptionDraftButton } from "./MaskingExemptionDraftButton";
@@ -193,6 +195,7 @@ const AgentCodeBlockContext = createContext(false);
 interface AgentMarkdownSqlBlocks {
   positions: Map<number, ReturnType<typeof readAgentSqlBlocks>[number]>;
   sources: Map<number, AgentSqlActionSource>;
+  executionReviews: AgentSqlActionSource[];
 }
 
 const AgentMarkdownSqlContext = createContext<{
@@ -236,6 +239,13 @@ function AgentMarkdownPre({
   );
   if (!block || block.end !== node?.position?.end.offset) return pre;
   const source = sqlBlocks?.sources.get(block.blockIndex);
+  const boundSource =
+    source &&
+    currentChat &&
+    source.chatId === currentChat.id &&
+    isAgentSqlActionChat(currentChat, source.snapshot, workspaceName)
+      ? source
+      : undefined;
   return (
     <AgentSqlBlock
       key={
@@ -244,12 +254,12 @@ function AgentMarkdownPre({
           : block.sql
       }
       sql={block.sql}
-      source={
-        source &&
-        currentChat &&
-        source.chatId === currentChat.id &&
-        isAgentSqlActionChat(currentChat, source.snapshot, workspaceName)
-          ? source
+      source={boundSource}
+      proposalNumber={
+        boundSource &&
+        isAgentSqlExecutionSource(boundSource) &&
+        (sqlBlocks?.executionReviews.length ?? 0) > 1
+          ? boundSource.blockIndex + 1
           : undefined
       }
       onRun={onRun}
@@ -1142,14 +1152,11 @@ export function AgentChat({
         continue;
       const blocks = readAgentSqlBlocks(message.content);
       if (!blocks.length) continue;
+      const sources = bindAgentSqlBlockActions(message, messages);
       answers.set(message.id, {
         positions: new Map(blocks.map((block) => [block.start, block])),
-        sources: new Map(
-          bindAgentSqlBlockActions(message, messages).map((source) => [
-            source.blockIndex,
-            source,
-          ])
-        ),
+        sources: new Map(sources.map((source) => [source.blockIndex, source])),
+        executionReviews: sources.filter(isAgentSqlExecutionSource),
       });
     }
     return answers;
@@ -1575,6 +1582,17 @@ export function AgentChat({
           onRetry;
         const isPending = msg.metadata?.pending === true;
         const sqlBlocks = sqlBlocksByMessageId.get(msg.id);
+        const sqlReviewSources = currentChat
+          ? (sqlBlocks?.executionReviews.filter(
+              (source) =>
+                source.chatId === currentChat.id &&
+                isAgentSqlActionChat(
+                  currentChat,
+                  source.snapshot,
+                  workspaceName
+                )
+            ) ?? [])
+          : [];
         const completedQueries =
           completedQueryViews.byAnswerId.get(msg.id) ?? [];
         const actions = responseActionsByMessageId.get(msg.id) ?? [];
@@ -1620,6 +1638,18 @@ export function AgentChat({
         );
         const semanticTypeDraftAction = actions.find(
           (action) => action.kind === "draft-semantic-type"
+        );
+        const hasResponseAction = Boolean(
+          handoff ||
+            sqlFixAction ||
+            planDraftAction ||
+            issueCommentDraftAction ||
+            maskingRuleDraftAction ||
+            approvalRuleDraftAction ||
+            maskingExemptionDraftAction ||
+            semanticTypeDraftAction ||
+            msg.metadata?.accessRequestDraft ||
+            actionReceipts?.length
         );
         const boundReferences = normalizeAgentResourceReferences(
           msg.metadata?.resourceReferences,
@@ -1847,76 +1877,92 @@ export function AgentChat({
                       {!currentChat?.archived &&
                         !msg.metadata?.pending &&
                         !msg.metadata?.error &&
-                        (handoff ||
-                          sqlFixAction ||
-                          planDraftAction ||
-                          issueCommentDraftAction ||
-                          maskingRuleDraftAction ||
-                          approvalRuleDraftAction ||
-                          maskingExemptionDraftAction ||
-                          semanticTypeDraftAction ||
-                          msg.metadata?.accessRequestDraft ||
-                          actionReceipts?.length) && (
-                          <AgentActionGroup align="start" className="mt-2">
-                            {actionReceipts?.length ? (
-                              <div className="flex min-w-0 flex-col gap-2">
-                                {actionReceipts.map((receipt) => (
-                                  <AgentActionReceiptActions
-                                    key={actionReceiptKey(receipt)}
-                                    chatId={msg.chatId}
-                                    messageId={msg.id}
-                                    receipt={receipt}
-                                  />
-                                ))}
-                              </div>
-                            ) : sqlFixAction ? (
-                              <AgentSqlFixReviewAction
-                                action={sqlFixAction}
-                                chatId={msg.chatId}
+                        (hasResponseAction || sqlReviewSources.length > 0) && (
+                          <AgentActionGroup
+                            align="start"
+                            className="mt-2"
+                            data-agent-response-actions
+                          >
+                            {sqlReviewSources.map((source) => (
+                              <AgentSqlReviewAction
+                                key={`${source.chatId}:${source.messageId}:${source.blockIndex}:${source.sourceHash}`}
+                                source={source}
+                                proposalNumber={
+                                  sqlReviewSources.length > 1
+                                    ? source.blockIndex + 1
+                                    : undefined
+                                }
+                                emphasis={
+                                  hasResponseAction ||
+                                  expressionDraft ||
+                                  sqlReviewSources.length > 1
+                                    ? "secondary"
+                                    : "primary"
+                                }
                               />
-                            ) : approvalRuleDraftAction ? (
-                              <ApprovalRuleDraftButton
-                                draftId={approvalRuleDraftAction.draftId}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                              />
-                            ) : semanticTypeDraftAction ? (
-                              <SemanticTypeDraftButton
-                                draftId={semanticTypeDraftAction.draftId}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                              />
-                            ) : maskingExemptionDraftAction ? (
-                              <MaskingExemptionDraftButton
-                                draftId={maskingExemptionDraftAction.draftId}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                              />
-                            ) : maskingRuleDraftAction ? (
-                              <MaskingRuleDraftButton
-                                draftId={maskingRuleDraftAction.draftId}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                              />
-                            ) : planDraftAction ? (
-                              <PlanDraftButton
-                                action={planDraftAction}
-                                answer={msg.content}
-                              />
-                            ) : issueCommentDraftAction ? (
-                              <IssueCommentDraftButton
-                                action={issueCommentDraftAction}
-                              />
-                            ) : msg.metadata?.accessRequestDraft ? (
-                              <AccessRequestDraftButton
-                                draft={msg.metadata.accessRequestDraft}
-                                chatId={msg.chatId}
-                                messageId={msg.id}
-                                onOpenAccessGrantDraft={onOpenAccessGrantDraft}
-                              />
-                            ) : (
-                              <HandoffLink handoff={handoff} />
-                            )}
+                            ))}
+                            {hasResponseAction &&
+                              (actionReceipts?.length ? (
+                                <div className="flex min-w-0 flex-col gap-2">
+                                  {actionReceipts.map((receipt) => (
+                                    <AgentActionReceiptActions
+                                      key={actionReceiptKey(receipt)}
+                                      chatId={msg.chatId}
+                                      messageId={msg.id}
+                                      receipt={receipt}
+                                    />
+                                  ))}
+                                </div>
+                              ) : sqlFixAction ? (
+                                <AgentSqlFixReviewAction
+                                  action={sqlFixAction}
+                                  chatId={msg.chatId}
+                                />
+                              ) : approvalRuleDraftAction ? (
+                                <ApprovalRuleDraftButton
+                                  draftId={approvalRuleDraftAction.draftId}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                />
+                              ) : semanticTypeDraftAction ? (
+                                <SemanticTypeDraftButton
+                                  draftId={semanticTypeDraftAction.draftId}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                />
+                              ) : maskingExemptionDraftAction ? (
+                                <MaskingExemptionDraftButton
+                                  draftId={maskingExemptionDraftAction.draftId}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                />
+                              ) : maskingRuleDraftAction ? (
+                                <MaskingRuleDraftButton
+                                  draftId={maskingRuleDraftAction.draftId}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                />
+                              ) : planDraftAction ? (
+                                <PlanDraftButton
+                                  action={planDraftAction}
+                                  answer={msg.content}
+                                />
+                              ) : issueCommentDraftAction ? (
+                                <IssueCommentDraftButton
+                                  action={issueCommentDraftAction}
+                                />
+                              ) : msg.metadata?.accessRequestDraft ? (
+                                <AccessRequestDraftButton
+                                  draft={msg.metadata.accessRequestDraft}
+                                  chatId={msg.chatId}
+                                  messageId={msg.id}
+                                  onOpenAccessGrantDraft={
+                                    onOpenAccessGrantDraft
+                                  }
+                                />
+                              ) : (
+                                <HandoffLink handoff={handoff} />
+                              ))}
                           </AgentActionGroup>
                         )}
                       {expressionDraft && !currentChat?.archived && (

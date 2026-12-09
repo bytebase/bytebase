@@ -1,6 +1,11 @@
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import enUS from "@/locales/en-US.json";
+import esES from "@/locales/es-ES.json";
+import jaJP from "@/locales/ja-JP.json";
+import viVN from "@/locales/vi-VN.json";
+import zhCN from "@/locales/zh-CN.json";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { DiffMonacoProps } from "@/components/monaco/DiffMonaco";
 import type { AgentSqlTargetState } from "../logic/sqlEditorHost";
@@ -81,6 +86,37 @@ async function openReview() {
 }
 
 describe("AgentSqlReviewAction", () => {
+  test("names the proposed correction as a SQL fix in every locale", () => {
+    expect(enUS.agent["sql-review"]["review-correction"]).toBe("Review SQL fix");
+    for (const locale of [enUS, esES, jaJP, viVN, zhCN]) {
+      expect(locale.agent["sql-review"]["review-correction"]).toBe(
+        locale.agent["sql-fix"].review
+      );
+    }
+  });
+
+  test("keeps the SQL fix review text-only without changing the rewrite review icon", () => {
+    const view = render(<AgentSqlReviewAction source={source} />);
+    const correction = view.getByRole("button", { name: "agent.sql-review.review-correction" });
+    expect(correction.querySelector("svg")).toBeNull();
+    expect(correction).toBeEnabled();
+    view.rerender(<AgentSqlReviewAction source={{
+      ...source,
+      snapshot: {
+        ...snapshot,
+        attachment: {
+          kind: "execution-plan",
+          sql: snapshot.attachment.sql,
+          statement: snapshot.attachment.statement,
+          execution: snapshot.attachment.execution,
+          plan: { source: "Seq Scan on sample", truncated: false, origin: "execution", executed: false },
+        },
+      },
+    }} />);
+    expect(view.getByRole("button", { name: "agent.sql-review.review-rewrite" }).querySelector("svg"))
+      .toHaveClass("lucide-eye");
+  });
+
   test("shows the read-only SQL comparison and target without editing on Review or Cancel", async () => {
     const { dialog, queryByRole } = await openReview();
     const original = dialog.getByRole("textbox", { name: "Original" });
@@ -97,6 +133,23 @@ describe("AgentSqlReviewAction", () => {
     fireEvent.click(dialog.getByRole("button", { name: "common.cancel" }));
     expect(queryByRole("dialog")).not.toBeInTheDocument();
     expect(apply).not.toHaveBeenCalled();
+  });
+
+  test("identifies a numbered proposal without changing the source applied", async () => {
+    inspect.mockReturnValue({ status: "ready" });
+    apply.mockReturnValue(true);
+    const view = render(
+      <AgentSqlReviewAction source={source} proposalNumber={3} emphasis="secondary" />
+    );
+    const review = view.getByRole("button", { name: /agent.sql-review.review-proposal/ });
+    expect(review).toHaveTextContent("3");
+    expect(review).toHaveAttribute("data-agent-secondary-action", "true");
+    fireEvent.click(review);
+    const dialog = view.getByRole("dialog", { name: /agent.sql-review.review-proposal/ });
+    await within(dialog).findByRole("textbox", { name: "Original" });
+    expect(within(dialog).getByRole("textbox", { name: "Proposed" })).toHaveValue(source.sql);
+    fireEvent.click(within(dialog).getByRole("button", { name: "agent.sql-review.apply" }));
+    expect(apply).toHaveBeenCalledExactlyOnceWith(source);
   });
 
   test("applies the exact reviewed source once and reports that the query did not run", async () => {

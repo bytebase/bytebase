@@ -524,8 +524,10 @@
       "apply": "Áp dụng vào trình chỉnh sửa",
       "autosave": "Khi áp dụng, trình chỉnh sửa sẽ được cập nhật và truy vấn có thể được lưu tự động như bình thường. Truy vấn sẽ không được chạy.",
       "not-run": "Truy vấn chưa được chạy.",
-      "review-correction": "Xem phương án sửa lỗi",
-      "review-rewrite": "Xem phương án viết lại"
+      "review-correction": "Xem lại bản sửa SQL",
+      "review-proposal": "{{action}} ({{proposal}})",
+      "review-rewrite": "Xem phương án viết lại",
+      "sql-proposal": "SQL {{number}}"
     },
     "stop": "Dừng",
     "storage": {

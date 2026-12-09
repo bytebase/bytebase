@@ -524,8 +524,10 @@
       "apply": "Aplicar al editor",
       "autosave": "Al aplicar los cambios, se actualiza el editor y es posible que la consulta se guarde automáticamente. La consulta no se ejecuta.",
       "not-run": "No se ejecutó la consulta.",
-      "review-correction": "Revisar la corrección",
-      "review-rewrite": "Revisar la reescritura"
+      "review-correction": "Revisar corrección SQL",
+      "review-proposal": "{{action}} ({{proposal}})",
+      "review-rewrite": "Revisar la reescritura",
+      "sql-proposal": "SQL {{number}}"
     },
     "stop": "Detener",
     "storage": {
