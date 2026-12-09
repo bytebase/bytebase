@@ -210,6 +210,10 @@ export const createPolicySlice: AppSliceCreator<PolicySlice> = (set, get) => {
           ...state.policyMapByName,
           [response.name]: response,
         },
+        policyErrorsByName: {
+          ...state.policyErrorsByName,
+          [name]: undefined,
+        },
       }));
       return response;
     },
