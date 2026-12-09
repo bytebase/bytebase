@@ -121,18 +121,6 @@ func (x *ColumnCatalog) Equal(y *ColumnCatalog) bool {
 	if x.SemanticType != y.SemanticType {
 		return false
 	}
-	if len(x.Labels) != len(y.Labels) {
-		return false
-	}
-	for k := range x.Labels {
-		_, ok := y.Labels[k]
-		if !ok {
-			return false
-		}
-		if x.Labels[k] != y.Labels[k] {
-			return false
-		}
-	}
 	if x.Classification != y.Classification {
 		return false
 	}

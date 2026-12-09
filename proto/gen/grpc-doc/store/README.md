@@ -52,7 +52,6 @@
   
 - [store/database.proto](#store_database-proto)
     - [ColumnCatalog](#bytebase-store-ColumnCatalog)
-    - [ColumnCatalog.LabelsEntry](#bytebase-store-ColumnCatalog-LabelsEntry)
     - [DatabaseConfig](#bytebase-store-DatabaseConfig)
     - [DatabaseMetadata](#bytebase-store-DatabaseMetadata)
     - [DatabaseMetadata.LabelsEntry](#bytebase-store-DatabaseMetadata-LabelsEntry)
@@ -1033,25 +1032,8 @@ It also reads last_attempt_at differently: for this kind the column is the windo
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name of the column. |
 | semantic_type | [string](#string) |  |  |
-| labels | [ColumnCatalog.LabelsEntry](#bytebase-store-ColumnCatalog-LabelsEntry) | repeated | The user labels for a column. |
 | classification | [string](#string) |  |  |
 | object_schema | [ObjectSchema](#bytebase-store-ObjectSchema) | optional |  |
-
-
-
-
-
-
-<a name="bytebase-store-ColumnCatalog-LabelsEntry"></a>
-
-### ColumnCatalog.LabelsEntry
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| key | [string](#string) |  |  |
-| value | [string](#string) |  |  |
 
 
 
