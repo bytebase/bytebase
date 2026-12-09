@@ -11,6 +11,7 @@ import {
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertActions } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/ui/search-input";
@@ -88,6 +89,17 @@ export const CHECKBOX_HIT_AREA =
   "relative after:absolute after:-inset-x-3.5 after:-inset-y-3 after:content-['']";
 export const CHECKBOX_HIT_AREA_DENSE =
   "relative after:absolute after:-inset-x-3.5 after:-inset-y-2 after:content-['']";
+
+export const NEON_GROUPED_TABLE_CLASS =
+  "[&_tbody+tbody>tr:first-child]:border-t [&_tbody+tbody>tr:first-child]:border-block-border";
+export const NEON_GROUP_ROW_CLASS = "bg-control-bg hover:bg-control-bg";
+export const NEON_CHILD_ROW_CLASS =
+  "data-[state=selected]:!bg-accent/5 data-[state=selected]:hover:!bg-accent/10";
+// Aligns the 1px guide with the center of the 16px leading icon in the group
+// header (16px cell padding + 8px half-icon = 24px = left-6) and steps child
+// content in by 24px (16px + 24px = 40px = pl-10).
+export const NEON_CHILD_PRIMARY_CELL_CLASS =
+  "relative w-full max-w-0 pl-10 align-top before:pointer-events-none before:absolute before:inset-y-0 before:left-6 before:w-px before:bg-block-border before:content-['']";
 
 export function NeonSelectStep({
   drafts,
@@ -345,7 +357,7 @@ export function NeonSelectStep({
       )}
 
       <div className="overflow-x-auto rounded-sm border border-block-border">
-        <Table>
+        <Table className={NEON_GROUPED_TABLE_CLASS}>
           <TableHeader>
             <TableRow>
               <TableHead className="w-10">
@@ -470,7 +482,7 @@ export function NeonSelectStep({
             const totals = projectTotals.get(group.projectId);
             return (
               <TableBody key={group.projectId} striped={false}>
-                <TableRow className="bg-control-bg/70 hover:bg-control-bg/70">
+                <TableRow className={NEON_GROUP_ROW_CLASS}>
                   <TableCell className="w-10 py-2">
                     <Checkbox
                       className={CHECKBOX_HIT_AREA_DENSE}
@@ -510,16 +522,19 @@ export function NeonSelectStep({
                         ) : (
                           <ChevronDown className="mt-0.5 size-4 shrink-0 text-control-light" />
                         )}
-                        <span className="mt-0.5 shrink-0 text-xs font-normal text-control-light">
-                          {t("instance.neon.neon-project")}
-                        </span>
-                        <span className="min-w-0 font-medium wrap-anywhere text-main">
+                        <span className="min-w-0 font-semibold wrap-anywhere text-main">
                           {group.projectTitle}
                         </span>
                       </Button>
                       <span className="hidden font-mono text-xs text-control-light sm:inline">
                         {group.projectId}
                       </span>
+                      <Badge
+                        size="xs"
+                        className="border-block-border bg-background font-normal text-control-light"
+                      >
+                        {t("instance.neon.neon-project")}
+                      </Badge>
                       <span className="ml-auto text-xs tabular-nums text-control-light">
                         {t("instance.neon.select.group-summary", {
                           selected: totals?.selected ?? selected,
@@ -541,6 +556,7 @@ export function NeonSelectStep({
                     return (
                       <TableRow
                         key={branchKey(branch)}
+                        className={NEON_CHILD_ROW_CLASS}
                         data-state={row.selected ? "selected" : undefined}
                       >
                         <TableCell className="align-top">
@@ -558,7 +574,7 @@ export function NeonSelectStep({
                             }
                           />
                         </TableCell>
-                        <TableCell className="w-full max-w-0 align-top">
+                        <TableCell className={NEON_CHILD_PRIMARY_CELL_CLASS}>
                           <label
                             htmlFor={checkboxId}
                             className={cn(
