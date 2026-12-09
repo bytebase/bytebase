@@ -177,7 +177,6 @@ func convertColumnCatalog(c *storepb.ColumnCatalog) *v1pb.ColumnCatalog {
 	return &v1pb.ColumnCatalog{
 		Name:           c.Name,
 		SemanticType:   c.SemanticType,
-		Labels:         c.Labels,
 		Classification: c.Classification,
 		ObjectSchema:   convertStoreObjectSchema(c.ObjectSchema),
 	}
@@ -314,7 +313,6 @@ func convertV1ColumnCatalog(c *v1pb.ColumnCatalog) *storepb.ColumnCatalog {
 	return &storepb.ColumnCatalog{
 		Name:           c.Name,
 		SemanticType:   c.SemanticType,
-		Labels:         c.Labels,
 		Classification: c.Classification,
 		ObjectSchema:   convertV1ObjectSchema(c.GetObjectSchema()),
 	}

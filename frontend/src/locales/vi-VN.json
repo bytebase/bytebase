@@ -4514,7 +4514,6 @@
       "columns-to-mask": "Các cột cần đánh dấu",
       "global-rules": {
         "algorithm": "Thuật toán che giấu",
-        "change-algorithm": "Đổi thuật toán",
         "condition": "Điều kiện quy tắc",
         "condition-order": "Thứ tự điều kiện",
         "configure-algorithm": "Cấu hình thuật toán",
@@ -4538,14 +4537,11 @@
         "legacy-migration-notice": "Lưu quy tắc này sẽ chuyển sang sử dụng thuật toán che giấu đã cấu hình và xóa tham chiếu loại ngữ nghĩa cũ.",
         "legacy-preserve-notice": "Quy tắc này đang dùng tham chiếu loại ngữ nghĩa cũ. Lưu thay đổi về tên hoặc điều kiện sẽ giữ nguyên hành vi che giấu hiện tại cho đến khi bạn thay bằng một thuật toán.",
         "legacy-rule-badge": "Quy tắc loại ngữ nghĩa cũ",
-        "move-down": "Di chuyển quy tắc xuống",
-        "move-up": "Di chuyển quy tắc lên",
         "name": "Tên quy tắc",
         "no-algorithm": "Chưa chọn thuật toán che giấu",
         "re-order": "Sắp xếp lại",
         "replace-algorithm": "Thay bằng thuật toán",
         "rule-count": "Quy tắc ({{count}})",
-        "save-order": "Lưu thứ tự",
         "save-rule": "Lưu quy tắc"
       },
       "grant-access": "Cấp Quyền truy cập",

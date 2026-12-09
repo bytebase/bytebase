@@ -4514,7 +4514,6 @@
       "columns-to-mask": "Columns to mark",
       "global-rules": {
         "algorithm": "Masking algorithm",
-        "change-algorithm": "Change algorithm",
         "condition": "Rule condition",
         "condition-order": "Condition order",
         "configure-algorithm": "Configure algorithm",
@@ -4538,14 +4537,11 @@
         "legacy-migration-notice": "Saving this rule migrates it to the configured masking algorithm and clears the deprecated semantic type reference.",
         "legacy-preserve-notice": "This rule uses a legacy semantic type reference. Saving changes to the name or condition preserves its current masking behavior until you replace it with an algorithm.",
         "legacy-rule-badge": "Legacy semantic type rule",
-        "move-down": "Move rule down",
-        "move-up": "Move rule up",
         "name": "Rule name",
         "no-algorithm": "No masking algorithm selected",
         "re-order": "Reorder",
         "replace-algorithm": "Replace with algorithm",
         "rule-count": "Rules ({{count}})",
-        "save-order": "Save order",
         "save-rule": "Save rule"
       },
       "grant-access": "Grant Access",

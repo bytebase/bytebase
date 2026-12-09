@@ -1816,10 +1816,6 @@
                 </li>
               
                 <li>
-                  <a href="#bytebase.v1.ColumnCatalog.LabelsEntry"><span class="badge">M</span>ColumnCatalog.LabelsEntry</a>
-                </li>
-              
-                <li>
                   <a href="#bytebase.v1.DatabaseCatalog"><span class="badge">M</span>DatabaseCatalog</a>
                 </li>
               
@@ -20741,13 +20737,6 @@ Permissions required: bb.changelogs.get</p></td>
                 </tr>
               
                 <tr>
-                  <td>labels</td>
-                  <td><a href="#bytebase.v1.ColumnCatalog.LabelsEntry">ColumnCatalog.LabelsEntry</a></td>
-                  <td>repeated</td>
-                  <td><p>User-defined labels for this column. </p></td>
-                </tr>
-              
-                <tr>
                   <td>classification</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
@@ -20759,37 +20748,6 @@ Permissions required: bb.changelogs.get</p></td>
                   <td><a href="#bytebase.v1.ObjectSchema">ObjectSchema</a></td>
                   <td>optional</td>
                   <td><p>Object schema for complex column types like JSON. </p></td>
-                </tr>
-              
-            </tbody>
-          </table>
-
-          
-
-        
-      
-        <h3 id="bytebase.v1.ColumnCatalog.LabelsEntry">ColumnCatalog.LabelsEntry</h3>
-        <p></p>
-
-        
-          <table class="field-table">
-            <thead>
-              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
-            </thead>
-            <tbody>
-              
-                <tr>
-                  <td>key</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-                <tr>
-                  <td>value</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p> </p></td>
                 </tr>
               
             </tbody>
@@ -21175,7 +21133,7 @@ Permissions required: bb.databaseCatalogs.get</p></td>
                 <td>UpdateDatabaseCatalog</td>
                 <td><a href="#bytebase.v1.UpdateDatabaseCatalogRequest">UpdateDatabaseCatalogRequest</a></td>
                 <td><a href="#bytebase.v1.DatabaseCatalog">DatabaseCatalog</a></td>
-                <td><p>Updates catalog metadata such as classifications and labels.
+                <td><p>Updates catalog metadata such as classifications and semantic types.
 Permissions required: bb.databaseCatalogs.update</p></td>
               </tr>
             

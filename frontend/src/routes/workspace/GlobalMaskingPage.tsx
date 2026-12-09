@@ -1,67 +1,60 @@
 import { create } from "@bufbuild/protobuf";
+import {
+  closestCenter,
+  DndContext,
+  type DragEndEvent,
+  DragOverlay,
+  type DragStartEvent,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { isEqual } from "lodash-es";
-import {
-  ArrowDown,
-  ArrowUp,
-  ListOrdered,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react";
-import {
-  type Ref,
-  useCallback,
-  useEffect,
-  useId,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { GripVertical, Pencil, Plus, Shield, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { v4 as uuidv4 } from "uuid";
-import { router } from "@/app/router";
 import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
-import { ExprEditor, type OptionConfig } from "@/components/ExprEditor";
+import type { OptionConfig } from "@/components/ExprEditor";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
-import { MaskingAlgorithmDrawer } from "@/components/MaskingAlgorithmDrawer";
 import { ProjectLabel } from "@/components/ProjectLabel";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FormError, FormField, FormFieldGroup } from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { ColumnResizeHandle } from "@/components/ui/column-resize-handle";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
+import { IconButton } from "@/components/ui/icon-button";
 import { Separator } from "@/components/ui/separator";
-import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { Tooltip } from "@/components/ui/tooltip";
 import {
   WorkspacePageInfo,
   WorkspacePageLayout,
   WorkspacePageToolbar,
 } from "@/components/WorkspacePageLayout";
+import { useColumnWidths } from "@/hooks/useColumnWidths";
 import { useSemanticTypes } from "@/hooks/useSemanticTypes";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
   createDefaultMaskingRules,
   formatAlgorithmSummary,
   getClassificationLevelOptions,
-  getMaskingType,
   hasSemanticTypeMaskingRule,
-  resolveLegacyRuleAlgorithm,
   resolveLegacySemanticTypeAlgorithmLabel,
 } from "@/lib/sensitive-data/components-utils";
 import { cn } from "@/lib/utils";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
 import { createMaskingRuleActionReceipt } from "@/modules/agent/logic/actionReceipt";
 import { openAgentPageHelp } from "@/modules/agent/logic/contextualHelp";
-import { DraftHandoffBlockedError } from "@/modules/agent/logic/draftHandoffError";
-import { openAgentWithPrompt } from "@/modules/agent/logic/instanceConnectionHelp";
 import {
   type MaskingRuleDraft,
   parseMaskingRuleDraftCondition,
@@ -73,19 +66,10 @@ import {
   registerMaskingRuleDraftTarget,
 } from "@/modules/agent/logic/maskingRuleDraftTarget";
 import { readSemanticTypeSetting } from "@/modules/agent/logic/semanticTypeSetting";
-import { type AgentState, useAgentStore } from "@/modules/agent/store/agent";
-import type { ConditionGroupExpr, Factor, SimpleExpr } from "@/modules/cel";
-import {
-  buildCELExpr,
-  ExprType,
-  emptySimpleExpr,
-  resolveCELExpr,
-  validateSimpleExpr,
-  wrapAsGroup,
-} from "@/modules/cel";
+import { useAgentStore } from "@/modules/agent/store/agent";
+import type { ConditionGroupExpr, Factor } from "@/modules/cel";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
-import { ExprSchema } from "@/types/proto-es/google/type/expr_pb";
 import type {
   MaskingRulePolicy_MaskingRule,
   Policy,
@@ -96,17 +80,16 @@ import {
   PolicyResourceType,
   PolicyType,
 } from "@/types/proto-es/v1/org_policy_service_pb";
-import type { Algorithm } from "@/types/proto-es/v1/setting_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
+import {
+  type SemanticTypeSetting_SemanticType,
+  Setting_SettingName,
+} from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   filterSelectableSemanticTypes,
   isLegacyBuiltinSemanticTypeId,
 } from "@/types/semanticTypes";
 import {
-  arraySwap,
-  batchConvertCELStringToParsedExpr,
-  batchConvertParsedExprToCELString,
   getDatabaseIdOptionConfig,
   getInstanceIdOptionConfig,
   getProjectIdOptionConfig,
@@ -123,708 +106,290 @@ import {
   CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
 } from "@/utils/cel-attributes";
+import {
+  type MaskingRuleEditorHandle,
+  MaskingRuleEditSheet,
+  type MaskingRuleInitialDraft,
+} from "./MaskingRuleEditSheet";
 
-type MaskingRuleMode = "NORMAL" | "EDIT" | "CREATE";
-interface MaskingRuleItem {
-  mode: MaskingRuleMode;
-  rule: MaskingRulePolicy_MaskingRule;
-  initialDraft?: {
-    draft: MaskingRuleDraft;
-    expr: ConditionGroupExpr;
-    chatId: string;
-  };
-}
-
-interface MaskingRuleEditorHandle {
-  getLocalState: () => {
-    title: string;
-    algorithm?: Algorithm;
-    semanticType: string;
-    expr: ConditionGroupExpr;
-  };
-  openHelp: () => void;
-  getSnapshot: () => Promise<MaskingRuleEditorSnapshot | undefined>;
-  assertSource: (expected: MaskingRuleEditorSnapshot, chatId: string) => void;
-  apply: (
-    draft: MaskingRuleDraft,
-    expr: ConditionGroupExpr,
-    expected: MaskingRuleEditorSnapshot,
-    chatId: string
-  ) => Promise<void>;
-}
-
-function reviewChatUnavailable(state: AgentState, chatId: string): boolean {
-  const chat = state.chats.find((item) => item.id === chatId);
-  return (
-    !chat ||
-    chat.archived ||
-    chat.status === "running" ||
-    chat.status === "awaiting_user" ||
-    !!state.pendingAskByChatId[chatId] ||
-    !!state.queuedUserMessagesByChatId[chatId] ||
-    !!state.queuedUserMessageInFlightByChatId[chatId] ||
-    !!state.abortControllersByChatId[chatId]
-  );
-}
-
-function singleRawCondition(expr: SimpleExpr): string | undefined {
-  if (expr.type === ExprType.RawString) return expr.content;
-  if (expr.type === ExprType.ConditionGroup && expr.args.length === 1)
-    return singleRawCondition(expr.args[0]);
-  return undefined;
-}
-
-async function parseRuleCondition(
-  expression: string
-): Promise<ConditionGroupExpr> {
-  let resolved: SimpleExpr = expression
-    ? { type: ExprType.RawString, content: expression }
-    : emptySimpleExpr();
-  try {
-    if (expression) {
-      const [parsed] = await batchConvertCELStringToParsedExpr([expression]);
-      if (parsed?.exprKind.case) {
-        resolved = resolveCELExpr(parsed, {
-          collapseClassificationUpperBoundGuard: true,
-        });
-      }
-    }
-  } catch {
-    // Retain the original CEL if the selector cannot be loaded.
-  }
-  return wrapAsGroup(resolved);
-}
-
-function MaskingRuleCondition({
-  expression,
-  factorList,
-  optionConfigMap,
-}: {
-  expression: string;
-  factorList: Factor[];
-  optionConfigMap: Map<Factor, OptionConfig>;
-}) {
-  const [expr, setExpr] = useState(() =>
-    wrapAsGroup({ type: ExprType.RawString, content: expression })
-  );
-  useEffect(() => {
-    let cancelled = false;
-    void parseRuleCondition(expression).then((parsed) => {
-      if (!cancelled) setExpr(parsed);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [expression]);
-
-  return (
-    <ExprEditor
-      bordered={false}
-      readonly
-      guardClassificationUpperBound
-      expr={expr}
-      factorList={factorList}
-      optionConfigMap={optionConfigMap}
-      onUpdate={() => {}}
-    />
-  );
-}
-
-function MaskingRuleEditor({
-  index,
-  disabled,
-  mode,
-  factorList,
-  optionConfigMap,
-  maskingRule,
-  initialDraft,
-  editorRef,
-  onCancel,
-  onDelete,
-  onConfirm,
-  onDirtyChange,
-}: {
+interface ActiveRuleEditor {
+  mode: "CREATE" | "EDIT";
   index: number;
-  disabled: boolean;
-  mode: "EDIT" | "CREATE";
-  factorList: Factor[];
-  optionConfigMap: Map<Factor, OptionConfig>;
-  maskingRule: MaskingRulePolicy_MaskingRule;
-  initialDraft?: MaskingRuleItem["initialDraft"];
-  editorRef: Ref<MaskingRuleEditorHandle>;
-  onCancel: () => void;
-  onDelete: () => Promise<boolean>;
-  onConfirm: (rule: MaskingRulePolicy_MaskingRule) => Promise<boolean>;
-  onDirtyChange: (dirty: boolean) => void;
+  rule: MaskingRulePolicy_MaskingRule;
+  initialDraft?: MaskingRuleInitialDraft;
+}
+
+function RuleAlgorithmSummary({
+  rule,
+  semanticTypes,
+}: {
+  rule: MaskingRulePolicy_MaskingRule;
+  semanticTypes: SemanticTypeSetting_SemanticType[];
 }) {
   const { t } = useTranslation();
-  const { semanticTypes } = useSemanticTypes();
-  const isLegacyRule =
-    mode === "EDIT" &&
-    !maskingRule.algorithm?.mask?.case &&
-    Boolean(maskingRule.semanticType);
-  const legacySemanticType = useMemo(
-    () =>
-      isLegacyRule
-        ? semanticTypes.find((type) => type.id === maskingRule.semanticType)
-        : undefined,
-    [isLegacyRule, maskingRule.semanticType, semanticTypes]
-  );
-  const suggestedLegacyAlgorithm = useMemo(
-    () =>
-      isLegacyRule
-        ? resolveLegacyRuleAlgorithm(
-            legacySemanticType,
-            maskingRule.semanticType
-          )
-        : undefined,
-    [isLegacyRule, legacySemanticType, maskingRule.semanticType]
-  );
-  const [title, setTitle] = useState(
-    initialDraft?.draft.title ?? maskingRule.condition?.title ?? ""
-  );
-  const [algorithm, setAlgorithm] = useState<Algorithm | undefined>(() => {
-    if (initialDraft?.draft.algorithm?.mask?.case) {
-      return initialDraft.draft.algorithm;
-    }
-    if (maskingRule.algorithm?.mask?.case) {
-      return maskingRule.algorithm;
-    }
-    if (mode === "CREATE" && initialDraft?.draft.semanticType) {
-      const st = semanticTypes.find(
-        (type) => type.id === initialDraft.draft.semanticType
-      );
-      return resolveLegacyRuleAlgorithm(st, initialDraft.draft.semanticType);
-    }
-    return undefined;
-  });
-  const [algorithmTouched, setAlgorithmTouched] = useState(false);
-  const [algorithmDrawerOpen, setAlgorithmDrawerOpen] = useState(false);
-  const preservingLegacy = isLegacyRule && !getMaskingType(algorithm);
-  const [expr, setExpr] = useState<ConditionGroupExpr>(
-    initialDraft?.expr ?? wrapAsGroup(emptySimpleExpr())
-  );
-  const [savedExpr, setSavedExpr] = useState(() =>
-    wrapAsGroup(emptySimpleExpr())
-  );
-  const [parsing, setParsing] = useState(!initialDraft);
-  const [chatId, setChatId] = useState(initialDraft?.chatId);
-  const [touchedCondition, setTouchedCondition] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const [helpOwner] = useState(() => ({
-    userName: useAppStore.getState().currentUser?.name,
-    workspaceName: useAppStore.getState().workspaceResourceName(),
-  }));
-  const helpActive = useRef(true);
-  const helpReadinessListeners = useRef(new Set<() => void>());
-  const revokeHelp = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => {
-    helpActive.current = true;
-    return () => {
-      helpActive.current = false;
-      revokeHelp.current?.();
-    };
-  }, []);
-  const [sessionId] = useState(() => uuidv4());
-  const [preparing, setPreparing] = useState(false);
-  const [conversionError, setConversionError] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const conditionErrorId = useId();
-  const algorithmErrorId = useId();
-  const locked = disabled || parsing || preparing;
 
-  useEffect(() => {
-    if (initialDraft) return;
-    let cancelled = false;
-    const load = async () => {
-      const group = await parseRuleCondition(
-        maskingRule.condition?.expression ?? ""
-      );
-      if (cancelled) return;
-      setExpr(group);
-      setSavedExpr(group);
-      setParsing(false);
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [maskingRule, initialDraft]);
-
-  const dirty =
-    title !== (maskingRule.condition?.title ?? "") ||
-    algorithmTouched ||
-    !isEqual(algorithm, maskingRule.algorithm) ||
-    !isEqual(expr, savedExpr);
-  useEffect(() => {
-    onDirtyChange(dirty);
-  }, [dirty, onDirtyChange]);
-
-  const currentSemanticType = preservingLegacy ? maskingRule.semanticType : "";
-  const invalidCondition = !validateSimpleExpr(expr);
-  const invalidAlgorithm = !preservingLegacy && !getMaskingType(algorithm);
-  const invalidFields = invalidAlgorithm || invalidCondition;
-  const fieldSignature = JSON.stringify([
-    title,
-    algorithm,
-    currentSemanticType,
-    expr,
-  ]);
-  const revision = useRef({ signature: fieldSignature, value: 0 });
-  if (revision.current.signature !== fieldSignature) {
-    revision.current = {
-      signature: fieldSignature,
-      value: revision.current.value + 1,
-    };
-  }
-  const currentFields = useRef({
-    title,
-    algorithm,
-    semanticType: currentSemanticType,
-    expr,
-    savedExpr,
-    chatId,
-    locked,
-    revision: String(revision.current.value),
-  });
-  currentFields.current = {
-    title,
-    algorithm,
-    semanticType: currentSemanticType,
-    expr,
-    savedExpr,
-    chatId,
-    locked,
-    revision: String(revision.current.value),
-  };
-  useEffect(() => {
-    for (const listener of helpReadinessListeners.current) listener();
-  }, [locked, chatId]);
-  const assertSource = useCallback(
-    (expected: MaskingRuleEditorSnapshot, originatingChatId: string) => {
-      const fields = currentFields.current;
-      if (
-        mode !== "CREATE" ||
-        expected.sessionId !== sessionId ||
-        expected.revision !== fields.revision ||
-        expected.chatId !== fields.chatId ||
-        (fields.chatId && fields.chatId !== originatingChatId)
-      )
-        throw new DraftHandoffBlockedError(
-          "The masking rule draft has changed. Prepare it again."
-        );
-    },
-    [mode, sessionId]
-  );
-  useImperativeHandle(
-    editorRef,
-    () => ({
-      getLocalState: () => ({
-        title: currentFields.current.title,
-        algorithm: currentFields.current.algorithm
-          ? structuredClone(currentFields.current.algorithm)
-          : undefined,
-        semanticType: currentFields.current.semanticType,
-        expr: structuredClone(currentFields.current.expr),
-      }),
-      openHelp: () => {
-        const isAvailable = () => {
-          const app = useAppStore.getState();
-          return (
-            helpActive.current &&
-            app.currentUser?.name === helpOwner.userName &&
-            app.workspaceResourceName() === helpOwner.workspaceName
-          );
-        };
-        const canStart = () => {
-          const fields = currentFields.current;
-          return (
-            !fields.locked &&
-            (!fields.chatId ||
-              !reviewChatUnavailable(useAgentStore.getState(), fields.chatId))
-          );
-        };
-        revokeHelp.current?.();
-        revokeHelp.current = openAgentPageHelp({
-          page: { kind: "global-masking" },
-          maskingRuleEditor: true,
-          isAvailable,
-          canStart,
-          subscribeCanStart: (listener) => {
-            helpReadinessListeners.current.add(listener);
-            const unsubscribe = useAgentStore.subscribe(listener);
-            return () => {
-              helpReadinessListeners.current.delete(listener);
-              unsubscribe();
-            };
-          },
-          onStart: (prompt) => {
-            if (!isAvailable() || !canStart()) return false;
-            const text = `${prompt}\n${t("agent.masking-rule-draft.help-prompt")}`;
-            const owner = currentFields.current.chatId;
-            if (!owner) {
-              openAgentWithPrompt(text, undefined, (id) => {
-                currentFields.current.chatId = id;
-                setChatId(id);
-              });
-              return true;
-            }
-            const store = useAgentStore.getState();
-            store.setCurrentChat(owner);
-            if (useAgentStore.getState().currentChatId !== owner) return false;
-            store.queueUserMessage({
-              chatId: owner,
-              text,
-              page: {
-                path: router.currentRoute.value.fullPath,
-                title: document.title,
-              },
-              runMode: "read-only",
-            });
-            store.open();
-            return true;
-          },
-        });
-      },
-      getSnapshot: async () => {
-        const fields = currentFields.current;
-        if (fields.locked) return undefined;
-        const rawCondition = singleRawCondition(fields.expr);
-        let condition = rawCondition ?? "";
-        let incomplete = !validateSimpleExpr(fields.expr);
-        try {
-          if (!incomplete && !isEqual(fields.expr, fields.savedExpr)) {
-            const parsed = await buildCELExpr(fields.expr, {
-              guardClassificationUpperBound: true,
-            });
-            if (parsed) {
-              const [converted] = await batchConvertParsedExprToCELString([
-                parsed,
-              ]);
-              condition = rawCondition ?? converted ?? "";
-              incomplete = !converted;
-            } else incomplete = true;
-          } else if (!incomplete) {
-            condition = rawCondition ?? maskingRule.condition?.expression ?? "";
-          }
-        } catch {
-          return undefined;
-        }
-        incomplete ||= !condition;
-        if (
-          fields.revision !== currentFields.current.revision ||
-          currentFields.current.locked ||
-          fields.title.length > 200 ||
-          condition.length > 20000
-        )
-          return undefined;
-        return {
-          mode: mode === "EDIT" ? "edit" : "create",
-          sessionId,
-          revision: fields.revision,
-          title: fields.title,
-          condition,
-          algorithm: fields.algorithm
-            ? structuredClone(fields.algorithm)
-            : undefined,
-          semanticType: fields.semanticType,
-          chatId: fields.chatId,
-          ...(incomplete ? { conditionStatus: "incomplete" as const } : {}),
-        };
-      },
-      assertSource,
-      apply: async (draft, nextExpr, expected, originatingChatId) => {
-        assertSource(expected, originatingChatId);
-        const fields = currentFields.current;
-        const nextAlgorithm =
-          draft.algorithm ??
-          (draft.semanticType
-            ? resolveLegacyRuleAlgorithm(
-                semanticTypes.find((type) => type.id === draft.semanticType),
-                draft.semanticType
-              )
-            : undefined);
-        setTitle(draft.title);
-        setAlgorithm(nextAlgorithm);
-        setAlgorithmTouched(false);
-        setExpr(nextExpr);
-        setChatId(originatingChatId);
-        setConversionError(false);
-        const signature = JSON.stringify([
-          draft.title,
-          nextAlgorithm,
-          "",
-          nextExpr,
-        ]);
-        if (revision.current.signature !== signature) {
-          revision.current = {
-            signature,
-            value: revision.current.value + 1,
-          };
-        }
-        currentFields.current = {
-          ...fields,
-          title: draft.title,
-          algorithm: nextAlgorithm,
-          semanticType: "",
-          expr: nextExpr,
-          chatId: originatingChatId,
-          revision: String(revision.current.value),
-        };
-      },
-    }),
-    [assertSource, helpOwner, maskingRule, mode, semanticTypes, sessionId, t]
-  );
-  const showConditionError =
-    !parsing &&
-    (((touchedCondition || submitted) && invalidCondition) || conversionError);
-  const showAlgorithmError = !parsing && submitted && invalidAlgorithm;
-  const shouldAutoFocusName =
-    Boolean(initialDraft) &&
-    !(
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches
+  if (rule.algorithm?.mask?.case) {
+    const summary = formatAlgorithmSummary(rule.algorithm, t);
+    return (
+      <span className="block truncate text-sm text-main" title={summary}>
+        {summary}
+      </span>
     );
-  const handleConfirm = async () => {
-    setSubmitted(true);
-    if (locked || !dirty || invalidFields) return;
-    if (!preservingLegacy && !algorithm) return;
-    setPreparing(true);
-    setConversionError(false);
-    try {
-      let expression = maskingRule.condition?.expression ?? "";
-      // Renaming or changing algorithm must not rewrite an untouched expression.
-      if (!isEqual(expr, savedExpr)) {
-        const celExpr = await buildCELExpr(expr, {
-          guardClassificationUpperBound: true,
-        });
-        if (!celExpr) {
-          setConversionError(true);
-          return;
-        }
-        const [converted] = await batchConvertParsedExprToCELString([celExpr]);
-        if (!converted) {
-          setConversionError(true);
-          return;
-        }
-        expression = converted;
-      }
-      const nextCondition = maskingRule.condition
-        ? { ...maskingRule.condition, expression, title }
-        : create(ExprSchema, { expression, title });
-      await onConfirm(
-        preservingLegacy
-          ? {
-              ...maskingRule,
-              condition: nextCondition,
-            }
-          : {
-              ...maskingRule,
-              semanticType: "",
-              algorithm,
-              condition: nextCondition,
-            }
-      );
-    } catch {
-      setConversionError(true);
-    } finally {
-      setPreparing(false);
-    }
+  }
+
+  if (rule.semanticType) {
+    const semanticType = semanticTypes.find(
+      (type) => type.id === rule.semanticType
+    );
+    const label =
+      resolveLegacySemanticTypeAlgorithmLabel(
+        semanticType,
+        rule.semanticType,
+        t
+      ) ||
+      semanticType?.title ||
+      rule.semanticType;
+    return (
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate text-sm text-main" title={label}>
+          {label}
+        </span>
+        <Badge variant="attention" className="shrink-0">
+          {t("settings.sensitive-data.global-rules.legacy-rule-badge")}
+        </Badge>
+      </div>
+    );
+  }
+
+  return <span className="text-sm text-control-light">—</span>;
+}
+
+function SortableMaskingRuleRow({
+  rule,
+  index,
+  semanticTypes,
+  canEdit,
+  canDrag,
+  actionsDisabled,
+  gridStyle,
+  onEdit,
+  onDelete,
+}: {
+  rule: MaskingRulePolicy_MaskingRule;
+  index: number;
+  semanticTypes: SemanticTypeSetting_SemanticType[];
+  canEdit: boolean;
+  canDrag: boolean;
+  actionsDisabled: boolean;
+  gridStyle: React.CSSProperties;
+  onEdit: (index: number) => void;
+  onDelete: (index: number) => Promise<boolean>;
+}) {
+  const { t } = useTranslation();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: rule.id, disabled: !canDrag });
+
+  const style: React.CSSProperties = {
+    ...gridStyle,
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.45 : undefined,
   };
 
-  const cancelButton = (
-    <Button appearance="outline" disabled={locked} onClick={onCancel}>
-      {t("common.cancel")}
-    </Button>
-  );
-  const saveButton = (
-    <Button
-      disabled={locked || !dirty || (submitted && invalidFields)}
-      onClick={handleConfirm}
-    >
-      {mode === "CREATE"
-        ? t("settings.sensitive-data.global-rules.create-rule")
-        : t("settings.sensitive-data.global-rules.save-rule")}
-    </Button>
-  );
-  const deleteButton = mode === "EDIT" && (
-    <Popover open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
-      <PopoverTrigger
-        disabled={locked}
-        render={<Button appearance="secondary" variant="destructive" />}
-      >
-        <Trash2 className="size-4" />
-        {t("settings.sensitive-data.global-rules.delete-rule")}
-      </PopoverTrigger>
-      <PopoverContent aria-label={t("common.delete")}>
-        <p className="mb-3 text-sm">
-          {t("settings.sensitive-data.global-rules.delete-rule-tip")}
-        </p>
-        <div className="flex justify-end gap-2">
-          <Button
-            appearance="outline"
-            size="sm"
-            disabled={locked}
-            onClick={() => setShowDeleteConfirm(false)}
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={locked}
-            onClick={async () => {
-              if (await onDelete()) setShowDeleteConfirm(false);
-            }}
-          >
-            {t("common.delete")}
-          </Button>
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-  const saveActions = (
-    <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-      {cancelButton}
-      {saveButton}
-    </div>
-  );
+  const title =
+    rule.condition?.title ||
+    `${t("settings.sensitive-data.global-rules.condition-order")} ${index + 1}`;
+  const expression = rule.condition?.expression || "";
 
   return (
-    <div className="w-full min-w-0">
-      <FormFieldGroup>
-        <FormField title={t("settings.sensitive-data.global-rules.name")}>
-          <Input
-            autoFocus={shouldAutoFocusName}
-            aria-label={t("settings.sensitive-data.global-rules.name")}
-            value={title}
-            disabled={locked}
-            placeholder={`${t("settings.sensitive-data.global-rules.condition-order")} ${index}`}
-            onChange={(event) => setTitle(event.target.value)}
-          />
-        </FormField>
-        <FormField
-          title={t("settings.sensitive-data.global-rules.condition")}
-          role="group"
-          aria-label={t("settings.sensitive-data.global-rules.condition")}
-          aria-invalid={showConditionError || undefined}
-          aria-describedby={showConditionError ? conditionErrorId : undefined}
-        >
-          <ExprEditor
-            expr={expr}
-            readonly={locked}
-            guardClassificationUpperBound
-            factorList={factorList}
-            optionConfigMap={optionConfigMap}
-            onUpdate={(next) => {
-              setTouchedCondition(true);
-              setExpr(next);
-            }}
-          />
-          {showConditionError && (
-            <FormError id={conditionErrorId}>
-              {t(
-                "settings.sensitive-data.global-rules.error.invalid-condition"
-              )}
-            </FormError>
-          )}
-        </FormField>
-        <FormField
-          title={t("settings.sensitive-data.global-rules.algorithm")}
-          description={
-            isLegacyRule
-              ? preservingLegacy
-                ? t(
-                    "settings.sensitive-data.global-rules.legacy-preserve-notice"
-                  )
-                : t(
-                    "settings.sensitive-data.global-rules.legacy-migration-notice"
-                  )
-              : undefined
-          }
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            {getMaskingType(algorithm) ? (
-              <span className="text-sm text-main">
-                {formatAlgorithmSummary(algorithm, t)}
-              </span>
-            ) : preservingLegacy ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="wrap-anywhere text-sm text-main">
-                  {resolveLegacySemanticTypeAlgorithmLabel(
-                    legacySemanticType,
-                    maskingRule.semanticType,
-                    t
-                  ) ||
-                    legacySemanticType?.title ||
-                    maskingRule.semanticType}
-                </span>
-                <span className="text-xs text-control-light">
-                  ({legacySemanticType?.title || maskingRule.semanticType})
-                </span>
-                <Badge variant="attention">
-                  {t("settings.sensitive-data.global-rules.legacy-rule-badge")}
-                </Badge>
-              </div>
-            ) : (
-              <span className="text-sm text-control-placeholder">
-                {t("settings.sensitive-data.global-rules.no-algorithm")}
-              </span>
+    <div
+      ref={setNodeRef}
+      style={style}
+      data-testid="masking-rule-row"
+      className="grid min-h-12 items-center border-b border-block-border transition-colors last:border-b-0 hover:bg-control-bg/50"
+    >
+      <div className="flex items-center gap-1 px-2 py-2">
+        {canEdit && (
+          <IconButton
+            type="button"
+            icon={GripVertical}
+            size="xs"
+            appearance="ghost"
+            disabled={!canDrag}
+            aria-label={t("settings.sensitive-data.global-rules.re-order")}
+            className={cn(
+              "text-control-placeholder",
+              canDrag
+                ? "cursor-grab hover:text-main active:cursor-grabbing"
+                : "cursor-default"
             )}
-            <Button
+            {...(canDrag ? attributes : {})}
+            {...(canDrag ? listeners : {})}
+          />
+        )}
+        <span className="min-w-5 text-center text-xs tabular-nums text-control-light">
+          {index + 1}
+        </span>
+      </div>
+
+      <div className="min-w-0 px-3 py-2">
+        <span className="block truncate font-medium text-main" title={title}>
+          {title}
+        </span>
+      </div>
+
+      <div className="min-w-0 px-3 py-2">
+        <code
+          className="block truncate font-mono text-xs text-control"
+          title={expression || "true"}
+        >
+          {expression || "true"}
+        </code>
+      </div>
+
+      <div className="min-w-0 px-3 py-2">
+        <RuleAlgorithmSummary rule={rule} semanticTypes={semanticTypes} />
+      </div>
+
+      {canEdit && (
+        <div className="flex items-center justify-end gap-1 px-3 py-2">
+          <Tooltip
+            content={t(
+              "settings.sensitive-data.global-rules.edit-rule-tooltip"
+            )}
+          >
+            <IconButton
               type="button"
-              appearance="outline"
+              icon={Pencil}
               size="sm"
-              disabled={locked}
-              aria-describedby={
-                showAlgorithmError ? algorithmErrorId : undefined
-              }
-              onClick={() => setAlgorithmDrawerOpen(true)}
-            >
-              {getMaskingType(algorithm)
-                ? t("settings.sensitive-data.global-rules.change-algorithm")
-                : preservingLegacy
-                  ? t("settings.sensitive-data.global-rules.replace-algorithm")
-                  : t(
-                      "settings.sensitive-data.global-rules.configure-algorithm"
-                    )}
-            </Button>
-          </div>
-          {showAlgorithmError && (
-            <FormError id={algorithmErrorId}>
-              {t(
-                "settings.sensitive-data.global-rules.error.missing-algorithm"
-              )}
-            </FormError>
-          )}
-        </FormField>
-      </FormFieldGroup>
-      <MaskingAlgorithmDrawer
-        open={algorithmDrawerOpen}
-        algorithm={algorithm ?? suggestedLegacyAlgorithm}
-        allowUnchangedSubmit={preservingLegacy}
-        onApply={(nextAlgorithm) => {
-          setAlgorithm(nextAlgorithm);
-          setAlgorithmTouched(true);
-          setAlgorithmDrawerOpen(false);
-        }}
-        onDismiss={() => setAlgorithmDrawerOpen(false)}
-      />
-      {dirty ? (
-        <StickyActionFooter
-          className="mt-6"
-          contentClassName="flex-wrap"
-          contentPadding={false}
-          rightClassName="ml-auto"
-          left={deleteButton}
-          right={saveActions}
-        />
-      ) : (
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
-          {deleteButton}
-          {saveActions}
+              appearance="secondary"
+              aria-label={t("settings.sensitive-data.global-rules.edit-rule", {
+                name: title,
+              })}
+              disabled={actionsDisabled}
+              onClick={() => onEdit(index)}
+            />
+          </Tooltip>
+          <ConfirmationPopover
+            open={confirmingDelete}
+            onOpenChange={setConfirmingDelete}
+            title={t("settings.sensitive-data.global-rules.delete-rule-tip")}
+            description={title}
+            confirmLabel={t("common.delete")}
+            disabled={actionsDisabled}
+            onConfirm={() => onDelete(index)}
+            trigger={
+              <IconButton
+                type="button"
+                icon={Trash2}
+                size="sm"
+                appearance="secondary"
+                aria-label={t(
+                  "settings.sensitive-data.global-rules.delete-rule"
+                )}
+                disabled={actionsDisabled}
+              />
+            }
+          />
         </div>
       )}
+    </div>
+  );
+}
+
+function MaskingRuleRowOverlay({
+  rule,
+  index,
+  semanticTypes,
+  canEdit,
+  gridStyle,
+}: {
+  rule: MaskingRulePolicy_MaskingRule;
+  index: number;
+  semanticTypes: SemanticTypeSetting_SemanticType[];
+  canEdit: boolean;
+  gridStyle: React.CSSProperties;
+}) {
+  const { t } = useTranslation();
+  const title =
+    rule.condition?.title ||
+    `${t("settings.sensitive-data.global-rules.condition-order")} ${index + 1}`;
+  const expression = rule.condition?.expression || "";
+
+  return (
+    <div
+      style={gridStyle}
+      className="grid min-h-12 items-center rounded-sm border border-accent/40 bg-background text-sm shadow-md"
+    >
+      <div className="flex items-center gap-1 px-2 py-2">
+        {canEdit && (
+          <span className="inline-flex size-6 items-center justify-center text-control-placeholder">
+            <GripVertical className="size-4" aria-hidden="true" />
+          </span>
+        )}
+        <span className="min-w-5 text-center text-xs tabular-nums text-control-light">
+          {index + 1}
+        </span>
+      </div>
+      <div className="min-w-0 px-3 py-2">
+        <span className="block truncate font-medium text-main">{title}</span>
+      </div>
+      <div className="min-w-0 px-3 py-2">
+        <code className="block truncate font-mono text-xs text-control">
+          {expression || "true"}
+        </code>
+      </div>
+      <div className="min-w-0 px-3 py-2">
+        <RuleAlgorithmSummary rule={rule} semanticTypes={semanticTypes} />
+      </div>
+      {canEdit && <div className="px-3 py-2" />}
+    </div>
+  );
+}
+
+function TableLoadingSkeleton({
+  gridStyle,
+  canEdit,
+}: {
+  gridStyle: React.CSSProperties;
+  canEdit: boolean;
+}) {
+  return (
+    <div aria-busy="true" aria-label="Loading">
+      {[0, 1, 2].map((row) => (
+        <div
+          key={row}
+          style={gridStyle}
+          className="grid min-h-12 items-center border-b border-block-border last:border-b-0"
+        >
+          <div className="flex items-center justify-center px-2 py-2">
+            <div className="h-4 w-8 animate-pulse rounded-xs bg-control-bg" />
+          </div>
+          <div className="px-3 py-2">
+            <div className="h-4 w-3/4 animate-pulse rounded-xs bg-control-bg" />
+          </div>
+          <div className="px-3 py-2">
+            <div className="h-4 w-5/6 animate-pulse rounded-xs bg-control-bg" />
+          </div>
+          <div className="px-3 py-2">
+            <div className="h-4 w-2/3 animate-pulse rounded-xs bg-control-bg" />
+          </div>
+          {canEdit && (
+            <div className="flex justify-end gap-1 px-3 py-2">
+              <div className="size-7 animate-pulse rounded-xs bg-control-bg" />
+              <div className="size-7 animate-pulse rounded-xs bg-control-bg" />
+            </div>
+          )}
+        </div>
+      ))}
     </div>
   );
 }
@@ -839,13 +404,16 @@ export function GlobalMaskingPage() {
   );
   const canEdit = hasPermission && hasSensitiveDataFeature;
   const { semanticTypes } = useSemanticTypes();
-  const [items, setItems] = useState<MaskingRuleItem[]>([]);
+
+  const [rules, setRules] = useState<MaskingRulePolicy_MaskingRule[]>([]);
+  const [editorState, setEditorState] = useState<ActiveRuleEditor | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [processing, setProcessing] = useState(false);
-  const [reorderRules, setReorderRules] = useState(false);
   const [draftDirty, setDraftDirty] = useState(false);
   const [mutationError, setMutationError] = useState(false);
   const [draftPreparing, setDraftPreparing] = useState(false);
+  const [activeDragId, setActiveDragId] = useState<string | null>(null);
+
   type QueuedDraft = {
     id: string;
     draft: MaskingRuleDraft;
@@ -882,35 +450,59 @@ export function GlobalMaskingPage() {
       pageActive.current = false;
     };
   }, []);
+
   const editorRef = useRef<MaskingRuleEditorHandle>(null);
   const draftOrigins = useRef(new Map<string, MaskingRuleDraftOrigin>());
   const workspaceName = useAppStore((s) => s.workspaceResourceName());
   const userName = useAppStore((s) => s.currentUser?.name);
-  const reorderSnapshot = useRef<MaskingRuleItem[]>([]);
+
   const pageState = useRef({
-    items,
+    rules,
+    editorState,
     loaded,
     canEdit,
     processing,
-    reorderRules,
   });
-  pageState.current = { items, loaded, canEdit, processing, reorderRules };
-  const updateItems = (next: MaskingRuleItem[]) => {
-    pageState.current.items = next;
-    setItems(next);
+  pageState.current = { rules, editorState, loaded, canEdit, processing };
+
+  const updateRules = (next: MaskingRulePolicy_MaskingRule[]) => {
+    pageState.current.rules = next;
+    setRules(next);
   };
-  const activeEditor = items.some((item) => item.mode !== "NORMAL");
+  const updateEditor = (next: ActiveRuleEditor | null) => {
+    pageState.current.editorState = next;
+    setEditorState(next);
+  };
+
+  const activeEditor = editorState !== null;
   const hasPendingQueue = unfinishedDrafts.length > 0;
-  const reorderDirty =
-    reorderRules &&
-    !isEqual(
-      items.map((item) => item.rule.id),
-      reorderSnapshot.current.map((item) => item.rule.id)
-    );
   useUnsavedChangesGuard(
     (activeEditor && draftDirty) ||
-      reorderDirty ||
       ruleDrafts.some((draft) => draft.status !== "created")
+  );
+
+  const { widths: resizableWidths, onResizeStart } = useColumnWidths([
+    { defaultWidth: 200, minWidth: 120 },
+    { defaultWidth: 260, minWidth: 160 },
+  ]);
+  const [nameWidth, algorithmWidth] = resizableWidths;
+
+  const gridStyle = useMemo<React.CSSProperties>(() => {
+    const orderColWidth = canEdit ? 64 : 44;
+    const opsColWidth = canEdit ? 92 : 0;
+    return {
+      gridTemplateColumns: canEdit
+        ? `${orderColWidth}px ${nameWidth}px minmax(200px, 1fr) ${algorithmWidth}px ${opsColWidth}px`
+        : `${orderColWidth}px ${nameWidth}px minmax(200px, 1fr) ${algorithmWidth}px`,
+      minWidth: orderColWidth + nameWidth + 200 + algorithmWidth + opsColWidth,
+    };
+  }, [canEdit, nameWidth, algorithmWidth]);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
   );
 
   const assertQueueOwner = () => {
@@ -933,6 +525,7 @@ export function GlobalMaskingPage() {
       throw new Error("The masking rule draft queue is no longer current.");
     return owner;
   };
+
   const readQueueBaseline = async () => {
     const app = useAppStore.getState();
     const policy = await app.fetchPolicyByParentAndType({
@@ -961,6 +554,7 @@ export function GlobalMaskingPage() {
       semantic: structuredClone(setting.value),
     };
   };
+
   const captureQueueEditor = () => {
     const fields = editorRef.current?.getLocalState();
     const owner = queue.current;
@@ -982,6 +576,7 @@ export function GlobalMaskingPage() {
       )
     );
   };
+
   const checkQueue = async (recheck = false) => {
     let owner = assertQueueOwner();
     if (!(await useAppStore.getState().refreshSubscription()))
@@ -1012,13 +607,7 @@ export function GlobalMaskingPage() {
     if (recheck) {
       owner = { ...owner, baseline, needsRecheck: false };
       replaceQueue(owner);
-      const active = pageState.current.items.filter(
-        (item) => item.mode !== "NORMAL"
-      );
-      updateItems([
-        ...baseline.rules.map((rule) => ({ mode: "NORMAL" as const, rule })),
-        ...active,
-      ]);
+      updateRules(baseline.rules);
     }
     return owner;
   };
@@ -1046,6 +635,7 @@ export function GlobalMaskingPage() {
       _origin?: MaskingRuleDraftOrigin
     ) => {},
   });
+
   const assertDraftAvailable = (
     active: () => boolean,
     expectsEditor: boolean,
@@ -1056,16 +646,16 @@ export function GlobalMaskingPage() {
     const app = useAppStore.getState();
     const agent = useAgentStore.getState();
     const chat = agent.getChat(chatId);
+    const hasEditor = current.editorState !== null;
     if (
       !active() ||
       !current.loaded ||
       !current.canEdit ||
       current.processing ||
-      current.reorderRules ||
-      current.items.some((item) => item.mode !== "NORMAL") !== expectsEditor ||
+      hasEditor !== expectsEditor ||
       (expectsEditor &&
         !allowExisting &&
-        !current.items.some((item) => item.mode === "CREATE")) ||
+        current.editorState?.mode !== "CREATE") ||
       agent.currentChatId !== chatId ||
       !chat ||
       chat.archived ||
@@ -1077,13 +667,13 @@ export function GlobalMaskingPage() {
         "The masking rule editor is unavailable or already in use."
       );
   };
+
   draftCallbacks.current = {
     getSnapshot: async () => {
       if (
         draftOperation.current ||
         pageState.current.processing ||
-        pageState.current.reorderRules ||
-        !pageState.current.items.some((item) => item.mode !== "NORMAL")
+        !pageState.current.editorState
       )
         return undefined;
       const chatId = useAgentStore.getState().currentChatId;
@@ -1113,14 +703,12 @@ export function GlobalMaskingPage() {
         setMutationError(false);
         setDraftDirty(true);
         const id = uuidv4();
-        updateItems([
-          ...pageState.current.items,
-          {
-            mode: "CREATE",
-            rule: create(MaskingRulePolicy_MaskingRuleSchema, { id }),
-            initialDraft: { draft, expr, chatId },
-          },
-        ]);
+        updateEditor({
+          mode: "CREATE",
+          index: pageState.current.rules.length,
+          rule: create(MaskingRulePolicy_MaskingRuleSchema, { id }),
+          initialDraft: { draft, expr, chatId },
+        });
         if (origin) draftOrigins.current.set(id, origin);
       } finally {
         draftOperation.current = false;
@@ -1170,14 +758,13 @@ export function GlobalMaskingPage() {
         setMutationError(false);
         setDraftDirty(true);
         const first = parsed[0];
-        updateItems([
-          ...baseline.rules.map((rule) => ({ mode: "NORMAL" as const, rule })),
-          {
-            mode: "CREATE",
-            rule: create(MaskingRulePolicy_MaskingRuleSchema, { id: first.id }),
-            initialDraft: { draft: first.draft, expr: first.expr, chatId },
-          },
-        ]);
+        updateRules(baseline.rules);
+        updateEditor({
+          mode: "CREATE",
+          index: baseline.rules.length,
+          rule: create(MaskingRulePolicy_MaskingRuleSchema, { id: first.id }),
+          initialDraft: { draft: first.draft, expr: first.expr, chatId },
+        });
       } finally {
         draftOperation.current = false;
         setDraftPreparing(false);
@@ -1202,9 +789,10 @@ export function GlobalMaskingPage() {
         if (editor !== editorRef.current)
           throw new Error("The masking rule editor has changed.");
         await editor.apply(draft, expr, expected, chatId);
-        const activeRuleId = pageState.current.items.find(
-          (item) => item.mode === "CREATE"
-        )?.rule.id;
+        const activeRuleId =
+          pageState.current.editorState?.mode === "CREATE"
+            ? pageState.current.editorState.rule.id
+            : undefined;
         if (activeRuleId) {
           if (origin) draftOrigins.current.set(activeRuleId, origin);
           else draftOrigins.current.delete(activeRuleId);
@@ -1226,6 +814,7 @@ export function GlobalMaskingPage() {
       }
     },
   };
+
   useEffect(() => {
     if (!loaded || !canEdit || !workspaceName || !userName) return;
     let active = true;
@@ -1283,8 +872,8 @@ export function GlobalMaskingPage() {
   );
   const referencedLegacySemanticTypeIds = useMemo(() => {
     const referenced = new Set<string>();
-    for (const item of items) {
-      const exprText = item.rule.condition?.expression ?? "";
+    for (const rule of rules) {
+      const exprText = rule.condition?.expression ?? "";
       for (const st of semanticTypes) {
         if (isLegacyBuiltinSemanticTypeId(st.id) && exprText.includes(st.id)) {
           referenced.add(st.id);
@@ -1292,7 +881,7 @@ export function GlobalMaskingPage() {
       }
     }
     return referenced;
-  }, [items, semanticTypes]);
+  }, [rules, semanticTypes]);
   const semanticTypeOptions = useMemo(
     () =>
       filterSelectableSemanticTypes(
@@ -1305,7 +894,7 @@ export function GlobalMaskingPage() {
     [semanticTypes, referencedLegacySemanticTypeIds]
   );
   const factorOptionsMap = useMemo((): Map<Factor, OptionConfig> => {
-    const workspaceName = useAppStore.getState().workspaceResourceName();
+    const wsName = useAppStore.getState().workspaceResourceName();
     return factorList.reduce((map, factor) => {
       switch (factor) {
         case CEL_ATTRIBUTE_RESOURCE_ENVIRONMENT_ID:
@@ -1324,7 +913,7 @@ export function GlobalMaskingPage() {
           map.set(factor, { options: classificationOptions });
           break;
         case CEL_ATTRIBUTE_RESOURCE_DATABASE_NAME:
-          map.set(factor, getDatabaseIdOptionConfig(workspaceName));
+          map.set(factor, getDatabaseIdOptionConfig(wsName));
           break;
         default:
           map.set(factor, { options: [] });
@@ -1348,11 +937,11 @@ export function GlobalMaskingPage() {
           policyType: PolicyType.MASKING_RULE,
         });
       if (cancelled) return;
-      const rules =
+      const loadedRules =
         policy?.policy?.case === "maskingRulePolicy"
           ? policy.policy.value.rules
           : [];
-      updateItems(rules.map((rule) => ({ mode: "NORMAL", rule })));
+      updateRules(loadedRules);
       setLoaded(true);
       await Promise.all([
         useAppStore
@@ -1372,27 +961,28 @@ export function GlobalMaskingPage() {
     };
   }, []);
 
-  const upsertPolicy = useCallback(async (currentItems: MaskingRuleItem[]) => {
-    const patch: Partial<Policy> = {
-      type: PolicyType.MASKING_RULE,
-      resourceType: PolicyResourceType.WORKSPACE,
-      policy: {
-        case: "maskingRulePolicy",
-        value: create(MaskingRulePolicySchema, {
-          rules: currentItems
-            .filter((item) => item.mode === "NORMAL")
-            .map((item) => item.rule),
-        }),
-      },
-    };
-    await useAppStore.getState().upsertPolicy({
-      parentPath: useAppStore.getState().workspaceResourceName(),
-      policy: patch,
-    });
-  }, []);
+  const upsertPolicy = useCallback(
+    async (currentRules: MaskingRulePolicy_MaskingRule[]) => {
+      const patch: Partial<Policy> = {
+        type: PolicyType.MASKING_RULE,
+        resourceType: PolicyResourceType.WORKSPACE,
+        policy: {
+          case: "maskingRulePolicy",
+          value: create(MaskingRulePolicySchema, {
+            rules: currentRules,
+          }),
+        },
+      };
+      await useAppStore.getState().upsertPolicy({
+        parentPath: useAppStore.getState().workspaceResourceName(),
+        policy: patch,
+      });
+    },
+    []
+  );
 
   const persist = async (
-    nextItems: MaskingRuleItem[],
+    nextRules: MaskingRulePolicy_MaskingRule[],
     notification: string
   ) => {
     if (
@@ -1405,8 +995,8 @@ export function GlobalMaskingPage() {
     setProcessing(true);
     setMutationError(false);
     try {
-      await upsertPolicy(nextItems);
-      updateItems(nextItems);
+      await upsertPolicy(nextRules);
+      updateRules(nextRules);
       setDraftDirty(false);
       pushNotification({
         module: "bytebase",
@@ -1422,13 +1012,13 @@ export function GlobalMaskingPage() {
       pageState.current.processing = false;
     }
   };
+
   const addNewRule = () => {
     const current = pageState.current;
     if (
       !current.canEdit ||
       !current.loaded ||
-      current.items.some((item) => item.mode !== "NORMAL") ||
-      current.reorderRules ||
+      current.editorState !== null ||
       current.processing ||
       draftOperation.current ||
       hasPendingQueue
@@ -1436,20 +1026,20 @@ export function GlobalMaskingPage() {
       return;
     setMutationError(false);
     setDraftDirty(false);
-    updateItems([
-      ...pageState.current.items,
-      {
-        mode: "CREATE",
-        rule: create(MaskingRulePolicy_MaskingRuleSchema, { id: uuidv4() }),
-      },
-    ]);
+    updateEditor({
+      mode: "CREATE",
+      index: current.rules.length,
+      rule: create(MaskingRulePolicy_MaskingRuleSchema, { id: uuidv4() }),
+    });
   };
+
   const onEdit = (index: number) => {
     const current = pageState.current;
+    const rule = current.rules[index];
     if (
+      !rule ||
       !current.canEdit ||
-      current.items.some((item) => item.mode !== "NORMAL") ||
-      current.reorderRules ||
+      current.editorState !== null ||
       current.processing ||
       draftOperation.current ||
       hasPendingQueue
@@ -1457,15 +1047,16 @@ export function GlobalMaskingPage() {
       return;
     setMutationError(false);
     setDraftDirty(false);
-    updateItems(
-      pageState.current.items.map((item, i) =>
-        i === index ? { ...item, mode: "EDIT" } : item
-      )
-    );
+    updateEditor({
+      mode: "EDIT",
+      index,
+      rule,
+    });
   };
-  const onCancel = (index: number) => {
+
+  const onCancel = () => {
     if (pageState.current.processing || draftOperation.current) return;
-    const cancelledId = pageState.current.items[index]?.rule.id;
+    const cancelledId = pageState.current.editorState?.rule.id;
     if (
       queue.current?.drafts.some(
         (entry) => entry.id === cancelledId && entry.status !== "created"
@@ -1477,22 +1068,15 @@ export function GlobalMaskingPage() {
         )
       );
     else if (cancelledId) draftOrigins.current.delete(cancelledId);
-    updateItems(
-      pageState.current.items.flatMap((item, i) =>
-        i !== index
-          ? [item]
-          : item.mode === "CREATE"
-            ? []
-            : [{ ...item, mode: "NORMAL" as const }]
-      )
-    );
+    updateEditor(null);
     setDraftDirty(false);
     setMutationError(false);
   };
+
   const onConfirm = async (rule: MaskingRulePolicy_MaskingRule) => {
-    const index = items.findIndex((item) => item.rule.id === rule.id);
-    if (index < 0) return false;
-    const isCreate = items[index].mode === "CREATE";
+    const active = pageState.current.editorState;
+    if (!active) return false;
+    const isCreate = active.mode === "CREATE";
     const origin = draftOrigins.current.get(rule.id);
     const queued = queue.current?.drafts.find(
       (entry) => entry.id === rule.id && entry.status !== "created"
@@ -1536,14 +1120,20 @@ export function GlobalMaskingPage() {
         draftOperation.current = false;
       }
     }
-    const next = items.map((item, i) =>
-      i === index ? { mode: "NORMAL" as const, rule } : item
-    );
+
+    const currentRules = pageState.current.rules;
+    const nextRules = isCreate
+      ? [...currentRules, rule]
+      : currentRules.map((item, i) => (i === active.index ? rule : item));
     const saved = await persist(
-      next,
+      nextRules,
       t(isCreate ? "common.created" : "common.updated")
     );
-    if (saved && origin) {
+    if (!saved) return false;
+
+    updateEditor(null);
+
+    if (origin) {
       draftOrigins.current.delete(rule.id);
       const app = useAppStore.getState();
       if (
@@ -1569,77 +1159,61 @@ export function GlobalMaskingPage() {
         }
       }
     }
-    if (saved && queued && queue.current) {
+    if (queued && queue.current) {
       replaceQueue({
         ...queue.current,
         baseline: {
           ...queue.current.baseline,
-          rules: structuredClone(
-            next
-              .filter((item) => item.mode === "NORMAL")
-              .map((item) => item.rule)
-          ),
+          rules: structuredClone(nextRules),
         },
         drafts: queue.current.drafts.map((entry) =>
           entry.id === rule.id ? { ...entry, status: "created" } : entry
         ),
       });
     }
-    return saved;
+    return true;
   };
+
   const onRuleDelete = (index: number) =>
     persist(
-      items.filter((_, i) => i !== index),
+      pageState.current.rules.filter((_, i) => i !== index),
       t("common.deleted")
     );
-  const onReorder = (index: number, offset: number) => {
-    if (
-      processing ||
-      draftOperation.current ||
-      !reorderRules ||
-      index + offset < 0 ||
-      index + offset >= items.length
-    )
-      return;
-    const next = [...pageState.current.items];
-    arraySwap(next, index, index + offset);
-    updateItems(next);
+
+  const handleDragStart = (event: DragStartEvent) => {
+    setActiveDragId(String(event.active.id));
   };
-  const startReorder = () => {
-    const current = pageState.current;
+
+  const handleDragEnd = async (event: DragEndEvent) => {
+    const { active, over } = event;
+    setActiveDragId(null);
+
+    if (!over || active.id === over.id) return;
     if (
-      !current.canEdit ||
-      !current.loaded ||
-      current.processing ||
-      current.items.some((item) => item.mode !== "NORMAL") ||
-      current.items.length < 2 ||
-      draftOperation.current ||
+      !canEdit ||
+      processing ||
+      draftPreparing ||
+      activeEditor ||
       hasPendingQueue
     )
       return;
-    reorderSnapshot.current = current.items;
-    setMutationError(false);
-    setReorderRules(true);
-    pageState.current.reorderRules = true;
-  };
-  const cancelReorder = () => {
-    if (pageState.current.processing || draftOperation.current) return;
-    updateItems(reorderSnapshot.current);
-    setReorderRules(false);
-    pageState.current.reorderRules = false;
-    setMutationError(false);
-  };
-  const saveReorder = async () => {
-    if (!reorderDirty) return;
-    if (await persist(items, t("common.updated"))) setReorderRules(false);
+
+    const previous = pageState.current.rules;
+    const oldIndex = previous.findIndex((r) => r.id === active.id);
+    const newIndex = previous.findIndex((r) => r.id === over.id);
+    if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return;
+
+    const reordered = arrayMove(previous, oldIndex, newIndex);
+    updateRules(reordered);
+    const saved = await persist(reordered, t("common.updated"));
+    if (!saved) {
+      updateRules(previous);
+    }
   };
 
   const hasSemanticTypeRule = useMemo(
-    () =>
-      hasSemanticTypeMaskingRule(
-        items.filter((item) => item.mode === "NORMAL").map((item) => item.rule)
-      ),
-    [items]
+    () => hasSemanticTypeMaskingRule(rules),
+    [rules]
   );
 
   const addDefaultRules = async () => {
@@ -1648,18 +1222,17 @@ export function GlobalMaskingPage() {
       !current.canEdit ||
       !current.loaded ||
       current.processing ||
-      current.reorderRules ||
-      current.items.some((item) => item.mode !== "NORMAL") ||
+      current.editorState !== null ||
       draftOperation.current ||
       hasPendingQueue
     )
       return;
-    const existingIds = new Set(current.items.map((item) => item.rule.id));
-    const defaultsToAppend = createDefaultMaskingRules()
-      .filter((rule) => !existingIds.has(rule.id))
-      .map((rule) => ({ mode: "NORMAL" as const, rule }));
+    const existingIds = new Set(current.rules.map((rule) => rule.id));
+    const defaultsToAppend = createDefaultMaskingRules().filter(
+      (rule) => !existingIds.has(rule.id)
+    );
     if (defaultsToAppend.length === 0) return;
-    await persist([...current.items, ...defaultsToAppend], t("common.updated"));
+    await persist([...current.rules, ...defaultsToAppend], t("common.updated"));
   };
 
   const reviewQueuedDraft = async (id: string) => {
@@ -1682,18 +1255,16 @@ export function GlobalMaskingPage() {
               : entry
         )
       );
-      updateItems([
-        ...pageState.current.items.filter((item) => item.mode === "NORMAL"),
-        {
-          mode: "CREATE",
-          rule: create(MaskingRulePolicy_MaskingRuleSchema, { id }),
-          initialDraft: {
-            draft: selected.draft,
-            expr: selected.expr,
-            chatId: owner.chatId,
-          },
+      updateEditor({
+        mode: "CREATE",
+        index: pageState.current.rules.length,
+        rule: create(MaskingRulePolicy_MaskingRuleSchema, { id }),
+        initialDraft: {
+          draft: selected.draft,
+          expr: selected.expr,
+          chatId: owner.chatId,
         },
-      ]);
+      });
       setDraftDirty(true);
       setMutationError(false);
     } catch {
@@ -1703,6 +1274,129 @@ export function GlobalMaskingPage() {
       setDraftPreparing(false);
     }
   };
+
+  const actionsDisabled =
+    processing || draftPreparing || activeEditor || hasPendingQueue;
+  const canDrag = canEdit && loaded && !actionsDisabled && rules.length > 1;
+
+  const activeDragIndex = activeDragId
+    ? rules.findIndex((r) => r.id === activeDragId)
+    : -1;
+  const activeDragRule = activeDragIndex >= 0 ? rules[activeDragIndex] : null;
+
+  const pendingQueueSection = hasPendingQueue ? (
+    <section
+      aria-label={t("agent.masking-rule-draft.queue.title", {
+        count: unfinishedDrafts.length,
+      })}
+      className="flex min-w-0 flex-col gap-2"
+    >
+      <h2 className="text-base font-semibold">
+        {t("agent.masking-rule-draft.queue.title", {
+          count: unfinishedDrafts.length,
+        })}
+      </h2>
+      {queueNeedsRecheck && (
+        <Alert
+          variant="warning"
+          description={t("agent.masking-rule-draft.queue.needs-recheck")}
+          actions={
+            <AlertActions>
+              <Button
+                appearance="outline"
+                size="sm"
+                className="h-auto min-h-7 min-w-0 max-w-full justify-start gap-1.5 bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover"
+                disabled={draftPreparing || processing || !canEdit}
+                onClick={async () => {
+                  if (draftOperation.current) return;
+                  captureQueueEditor();
+                  draftOperation.current = true;
+                  setDraftPreparing(true);
+                  try {
+                    await checkQueue(true);
+                    setMutationError(false);
+                  } catch {
+                    setMutationError(true);
+                  } finally {
+                    draftOperation.current = false;
+                    setDraftPreparing(false);
+                  }
+                }}
+              >
+                {t("agent.masking-rule-draft.queue.recheck")}
+              </Button>
+            </AlertActions>
+          }
+        />
+      )}
+      <ul className="flex min-w-0 flex-col gap-2">
+        {unfinishedDrafts.map((entry) => (
+          <li
+            key={entry.id}
+            className="flex min-w-0 flex-wrap items-center gap-2"
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="wrap-anywhere text-sm">{entry.draft.title}</span>
+              <dl className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-control-light">
+                <dt className="sr-only">
+                  {t("agent.masking-rule-draft.scope")}
+                </dt>
+                <dd className="min-w-0 max-w-full">
+                  {entry.draft.scope.kind === "workspace" ? (
+                    t("agent.masking-rule-draft.all-databases")
+                  ) : entry.draft.scope.kind === "project" ? (
+                    <ProjectLabel
+                      projectName={entry.draft.scope.project}
+                      className="inline-flex min-w-0 max-w-full"
+                    />
+                  ) : (
+                    <DatabaseTargetDisplay
+                      target={entry.draft.scope.database}
+                      showEngine={false}
+                      className="text-xs"
+                    />
+                  )}
+                </dd>
+                <dt className="sr-only">
+                  {t("settings.sensitive-data.global-rules.algorithm")}
+                </dt>
+                <dd className="flex min-w-0 items-baseline gap-2 wrap-anywhere">
+                  <span aria-hidden="true">&middot;</span>
+                  {entry.draft.algorithm?.mask?.case
+                    ? formatAlgorithmSummary(entry.draft.algorithm, t)
+                    : (semanticTypes.find(
+                        (type) => type.id === entry.draft.semanticType
+                      )?.title ?? entry.draft.semanticType)}
+                </dd>
+              </dl>
+            </div>
+            <Badge
+              variant={entry.status === "editing" ? "secondary" : "default"}
+            >
+              {entry.status === "editing"
+                ? t("agent.masking-rule-draft.queue.editing")
+                : t("agent.masking-rule-draft.queue.pending")}
+            </Badge>
+            {entry.status === "pending" && (
+              <Button
+                appearance="ghost"
+                size="sm"
+                disabled={
+                  draftPreparing || processing || queueNeedsRecheck || !canEdit
+                }
+                onClick={() => {
+                  void reviewQueuedDraft(entry.id);
+                }}
+              >
+                {t("agent.masking-rule-draft.queue.review")}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <Separator />
+    </section>
+  ) : null;
 
   return (
     <WorkspacePageLayout>
@@ -1718,19 +1412,18 @@ export function GlobalMaskingPage() {
           </>
         }
       />
+
       <div className="flex min-w-0 flex-col gap-4">
         <WorkspacePageToolbar className="flex-wrap gap-y-3">
-          <span className="shrink-0 whitespace-nowrap text-sm text-control-light">
+          <span className="shrink-0 whitespace-nowrap text-sm tabular-nums text-control-light">
             {t("settings.sensitive-data.global-rules.rule-count", {
-              count: items.length,
+              count: rules.length,
             })}
           </span>
           <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
             <AgentHelpButton
               onClick={() => {
-                if (
-                  pageState.current.items.some((item) => item.mode !== "NORMAL")
-                ) {
+                if (pageState.current.editorState) {
                   editorRef.current?.openHelp();
                 } else {
                   openAgentPageHelp({ page: { kind: "global-masking" } });
@@ -1739,59 +1432,17 @@ export function GlobalMaskingPage() {
             >
               {t("agent.masking.ask-agent-short")}
             </AgentHelpButton>
-            {reorderRules ? (
-              <>
-                <Button
-                  appearance="outline"
-                  disabled={processing || draftPreparing}
-                  onClick={cancelReorder}
-                >
-                  {t("common.cancel")}
-                </Button>
-                <Button
-                  disabled={processing || draftPreparing || !reorderDirty}
-                  onClick={saveReorder}
-                >
-                  {t("settings.sensitive-data.global-rules.save-order")}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  appearance="outline"
-                  disabled={
-                    !canEdit ||
-                    !loaded ||
-                    activeEditor ||
-                    processing ||
-                    draftPreparing ||
-                    hasPendingQueue ||
-                    items.length <= 1
-                  }
-                  onClick={startReorder}
-                >
-                  <ListOrdered className="size-4" />
-                  {t("settings.sensitive-data.global-rules.re-order")}
-                </Button>
-                <Button
-                  disabled={
-                    !canEdit ||
-                    !loaded ||
-                    activeEditor ||
-                    processing ||
-                    draftPreparing ||
-                    hasPendingQueue
-                  }
-                  onClick={addNewRule}
-                >
-                  <Plus className="size-4" />
-                  {t("settings.sensitive-data.global-rules.create-rule")}
-                </Button>
-              </>
-            )}
+            <Button
+              disabled={!canEdit || !loaded || actionsDisabled}
+              onClick={addNewRule}
+            >
+              <Plus className="size-4" />
+              {t("settings.sensitive-data.global-rules.create-rule")}
+            </Button>
           </div>
         </WorkspacePageToolbar>
-        {mutationError && (
+
+        {mutationError && !activeEditor && (
           <Alert
             variant="error"
             description={t(
@@ -1799,6 +1450,7 @@ export function GlobalMaskingPage() {
             )}
           />
         )}
+
         {loaded && !hasSemanticTypeRule && (
           <Alert
             variant="info"
@@ -1813,14 +1465,9 @@ export function GlobalMaskingPage() {
               <AlertActions>
                 <Button
                   type="button"
+                  appearance="outline"
                   size="sm"
-                  disabled={
-                    processing ||
-                    draftPreparing ||
-                    activeEditor ||
-                    reorderRules ||
-                    hasPendingQueue
-                  }
+                  disabled={actionsDisabled}
                   onClick={() => void addDefaultRules()}
                 >
                   <Plus />
@@ -1832,316 +1479,115 @@ export function GlobalMaskingPage() {
             )}
           </Alert>
         )}
-        {hasPendingQueue && (
-          <section
-            aria-label={t("agent.masking-rule-draft.queue.title", {
-              count: unfinishedDrafts.length,
-            })}
-            className="flex min-w-0 flex-col gap-2"
+
+        {!activeEditor && pendingQueueSection}
+
+        <div className="overflow-x-auto rounded-sm border border-block-border text-sm">
+          <div
+            style={gridStyle}
+            className="grid h-10 items-center border-b border-block-border bg-control-bg/50 text-xs font-medium text-control-light"
           >
-            <h2 className="text-base font-semibold">
-              {t("agent.masking-rule-draft.queue.title", {
-                count: unfinishedDrafts.length,
-              })}
-            </h2>
-            {queueNeedsRecheck && (
-              <Alert
-                variant="warning"
-                description={t("agent.masking-rule-draft.queue.needs-recheck")}
-                actions={
-                  <AlertActions>
-                    <Button
-                      appearance="outline"
-                      size="sm"
-                      className="h-auto min-h-7 min-w-0 max-w-full justify-start gap-1.5 bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover"
-                      disabled={draftPreparing || processing || !canEdit}
-                      onClick={async () => {
-                        if (draftOperation.current) return;
-                        captureQueueEditor();
-                        draftOperation.current = true;
-                        setDraftPreparing(true);
-                        try {
-                          await checkQueue(true);
-                          setMutationError(false);
-                        } catch {
-                          setMutationError(true);
-                        } finally {
-                          draftOperation.current = false;
-                          setDraftPreparing(false);
-                        }
-                      }}
-                    >
-                      {t("agent.masking-rule-draft.queue.recheck")}
-                    </Button>
-                  </AlertActions>
-                }
-              />
+            <div className="px-2 text-center">#</div>
+            <div className="relative px-3">
+              {t("settings.sensitive-data.global-rules.name")}
+              <ColumnResizeHandle onMouseDown={(e) => onResizeStart(0, e)} />
+            </div>
+            <div className="px-3">
+              {t("settings.sensitive-data.global-rules.condition")}
+            </div>
+            <div className="relative px-3">
+              {t("settings.sensitive-data.global-rules.algorithm")}
+              <ColumnResizeHandle onMouseDown={(e) => onResizeStart(1, e)} />
+            </div>
+            {canEdit && (
+              <div className="px-3 text-right">{t("common.operations")}</div>
             )}
-            <ul className="flex min-w-0 flex-col gap-2">
-              {unfinishedDrafts.map((entry) => (
-                <li
-                  key={entry.id}
-                  className="flex min-w-0 flex-wrap items-center gap-2"
+          </div>
+
+          {!loaded ? (
+            <TableLoadingSkeleton gridStyle={gridStyle} canEdit={canEdit} />
+          ) : rules.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+              <div className="flex size-10 items-center justify-center rounded-sm bg-control-bg text-control-light">
+                <Shield className="size-5" aria-hidden="true" />
+              </div>
+              <div className="flex max-w-md flex-col gap-1">
+                <p className="text-sm font-medium text-main">
+                  {t("common.no-data")}
+                </p>
+                <p className="text-xs text-control-light">
+                  {t("settings.sensitive-data.global-rules.description")}
+                </p>
+              </div>
+              {canEdit && (
+                <Button
+                  size="sm"
+                  disabled={actionsDisabled}
+                  onClick={addNewRule}
                 >
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="wrap-anywhere text-sm">
-                      {entry.draft.title}
-                    </span>
-                    <dl className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-control-light">
-                      <dt className="sr-only">
-                        {t("agent.masking-rule-draft.scope")}
-                      </dt>
-                      <dd className="min-w-0 max-w-full">
-                        {entry.draft.scope.kind === "workspace" ? (
-                          t("agent.masking-rule-draft.all-databases")
-                        ) : entry.draft.scope.kind === "project" ? (
-                          <ProjectLabel
-                            projectName={entry.draft.scope.project}
-                            className="inline-flex min-w-0 max-w-full"
-                          />
-                        ) : (
-                          <DatabaseTargetDisplay
-                            target={entry.draft.scope.database}
-                            showEngine={false}
-                            className="text-xs"
-                          />
-                        )}
-                      </dd>
-                      <dt className="sr-only">
-                        {t("settings.sensitive-data.global-rules.algorithm")}
-                      </dt>
-                      <dd className="flex min-w-0 items-baseline gap-2 wrap-anywhere">
-                        <span aria-hidden="true">&middot;</span>
-                        {entry.draft.algorithm?.mask?.case
-                          ? formatAlgorithmSummary(entry.draft.algorithm, t)
-                          : (semanticTypes.find(
-                              (type) => type.id === entry.draft.semanticType
-                            )?.title ?? entry.draft.semanticType)}
-                      </dd>
-                    </dl>
-                  </div>
-                  <Badge
-                    variant={
-                      entry.status === "editing" ? "secondary" : "default"
-                    }
-                  >
-                    {entry.status === "editing"
-                      ? t("agent.masking-rule-draft.queue.editing")
-                      : t("agent.masking-rule-draft.queue.pending")}
-                  </Badge>
-                  {entry.status === "pending" && (
-                    <Button
-                      appearance="ghost"
-                      size="sm"
-                      disabled={
-                        draftPreparing ||
-                        processing ||
-                        queueNeedsRecheck ||
-                        !canEdit
-                      }
-                      onClick={() => {
-                        void reviewQueuedDraft(entry.id);
-                      }}
-                    >
-                      {t("agent.masking-rule-draft.queue.review")}
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <Separator />
-          </section>
-        )}
-        {!loaded ? (
-          <p className="text-sm text-control-light">{t("common.loading")}</p>
-        ) : items.length === 0 ? (
-          <p className="py-8 text-sm text-control-light">
-            {t("common.no-data")}
-          </p>
-        ) : (
-          <ol className="m-0 flex min-w-0 list-decimal flex-col gap-4 pl-6 text-sm marker:text-control-light">
-            {items.map((item, index) => {
-              const semanticType = semanticTypes.find(
-                (type) => type.id === item.rule.semanticType
-              );
-              const title =
-                item.rule.condition?.title ||
-                `${t("settings.sensitive-data.global-rules.condition-order")} ${index + 1}`;
-              return (
-                <li key={item.rule.id} className="min-w-0 pl-2">
-                  {item.mode !== "NORMAL" ? (
-                    <MaskingRuleEditor
-                      key={item.rule.id}
-                      index={index + 1}
-                      mode={item.mode}
-                      disabled={processing || draftPreparing || !canEdit}
-                      maskingRule={item.rule}
-                      initialDraft={item.initialDraft}
-                      editorRef={editorRef}
-                      factorList={factorList}
-                      optionConfigMap={factorOptionsMap}
-                      onCancel={() => onCancel(index)}
-                      onDelete={() => onRuleDelete(index)}
-                      onConfirm={onConfirm}
-                      onDirtyChange={setDraftDirty}
-                    />
-                  ) : (
-                    <div className="flex min-w-0 flex-col gap-4">
-                      <div
-                        className={cn(
-                          "flex min-w-0 items-start",
-                          reorderRules ? "justify-between gap-4" : "gap-2"
-                        )}
-                      >
-                        <h2
-                          className={cn(
-                            "min-w-0 wrap-anywhere text-base font-semibold text-main",
-                            reorderRules && "flex-1"
-                          )}
-                        >
-                          {title}
-                        </h2>
-                        {canEdit &&
-                          (reorderRules ? (
-                            <div className="flex shrink-0 gap-1">
-                              {[
-                                [
-                                  -1,
-                                  ArrowUp,
-                                  t(
-                                    "settings.sensitive-data.global-rules.move-up"
-                                  ),
-                                ],
-                                [
-                                  1,
-                                  ArrowDown,
-                                  t(
-                                    "settings.sensitive-data.global-rules.move-down"
-                                  ),
-                                ],
-                              ].map(([offset, Icon, key]) => {
-                                const DirectionIcon = Icon as typeof ArrowUp;
-                                const direction = offset as number;
-                                return (
-                                  <Tooltip
-                                    key={direction}
-                                    content={key as string}
-                                  >
-                                    <Button
-                                      appearance="secondary"
-                                      size="sm"
-                                      aria-label={key as string}
-                                      disabled={
-                                        processing ||
-                                        draftPreparing ||
-                                        index + direction < 0 ||
-                                        index + direction >= items.length
-                                      }
-                                      onClick={() =>
-                                        onReorder(index, direction)
-                                      }
-                                    >
-                                      <DirectionIcon className="size-4" />
-                                    </Button>
-                                  </Tooltip>
-                                );
-                              })}
-                            </div>
-                          ) : (
-                            <Tooltip
-                              content={t(
-                                "settings.sensitive-data.global-rules.edit-rule-tooltip"
-                              )}
-                              render={
-                                <Button
-                                  appearance="secondary"
-                                  size="sm"
-                                  className="shrink-0"
-                                  aria-label={t(
-                                    "settings.sensitive-data.global-rules.edit-rule",
-                                    { name: title }
-                                  )}
-                                  disabled={
-                                    processing ||
-                                    draftPreparing ||
-                                    activeEditor ||
-                                    hasPendingQueue
-                                  }
-                                  onClick={() => onEdit(index)}
-                                />
-                              }
-                            >
-                              <Pencil className="size-4" />
-                            </Tooltip>
-                          ))}
-                      </div>
-                      <dl className="flex min-w-0 flex-col gap-4">
-                        <div className="flex min-w-0 flex-col gap-2">
-                          <dt className="text-xs text-control-light">
-                            {t(
-                              "settings.sensitive-data.global-rules.algorithm"
-                            )}
-                          </dt>
-                          <dd className="min-w-0">
-                            {item.rule.algorithm?.mask?.case ? (
-                              <span className="wrap-anywhere text-sm text-main">
-                                {formatAlgorithmSummary(item.rule.algorithm, t)}
-                              </span>
-                            ) : item.rule.semanticType ? (
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="wrap-anywhere text-sm text-main">
-                                  {resolveLegacySemanticTypeAlgorithmLabel(
-                                    semanticType,
-                                    item.rule.semanticType,
-                                    t
-                                  ) ||
-                                    semanticType?.title ||
-                                    item.rule.semanticType}
-                                </span>
-                                <span className="text-xs text-control-light">
-                                  (
-                                  {semanticType?.title ||
-                                    item.rule.semanticType}
-                                  )
-                                </span>
-                                <Badge variant="attention">
-                                  {t(
-                                    "settings.sensitive-data.global-rules.legacy-rule-badge"
-                                  )}
-                                </Badge>
-                              </div>
-                            ) : (
-                              <span className="text-sm text-control-light">
-                                —
-                              </span>
-                            )}
-                          </dd>
-                        </div>
-                        <div className="flex min-w-0 flex-col gap-2">
-                          <dt className="text-xs text-control-light">
-                            {t(
-                              "settings.sensitive-data.global-rules.condition"
-                            )}
-                          </dt>
-                          <dd className="min-w-0">
-                            <MaskingRuleCondition
-                              key={item.rule.condition?.expression ?? ""}
-                              expression={item.rule.condition?.expression ?? ""}
-                              factorList={factorList}
-                              optionConfigMap={factorOptionsMap}
-                            />
-                          </dd>
-                        </div>
-                      </dl>
-                    </div>
-                  )}
-                  {index < items.length - 1 && <Separator className="mt-4" />}
-                </li>
-              );
-            })}
-          </ol>
-        )}
+                  <Plus className="size-4" />
+                  {t("settings.sensitive-data.global-rules.create-rule")}
+                </Button>
+              )}
+            </div>
+          ) : (
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragStart={handleDragStart}
+              onDragEnd={(event) => void handleDragEnd(event)}
+            >
+              <SortableContext
+                items={rules.map((r) => r.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                {rules.map((rule, index) => (
+                  <SortableMaskingRuleRow
+                    key={rule.id}
+                    rule={rule}
+                    index={index}
+                    semanticTypes={semanticTypes}
+                    canEdit={canEdit}
+                    canDrag={canDrag}
+                    actionsDisabled={actionsDisabled}
+                    gridStyle={gridStyle}
+                    onEdit={onEdit}
+                    onDelete={onRuleDelete}
+                  />
+                ))}
+              </SortableContext>
+              <DragOverlay>
+                {activeDragRule ? (
+                  <MaskingRuleRowOverlay
+                    rule={activeDragRule}
+                    index={activeDragIndex}
+                    semanticTypes={semanticTypes}
+                    canEdit={canEdit}
+                    gridStyle={gridStyle}
+                  />
+                ) : null}
+              </DragOverlay>
+            </DndContext>
+          )}
+        </div>
       </div>
+
+      <MaskingRuleEditSheet
+        open={activeEditor}
+        index={(editorState?.index ?? rules.length) + 1}
+        disabled={processing || draftPreparing || !canEdit}
+        mode={editorState?.mode ?? "CREATE"}
+        factorList={factorList}
+        optionConfigMap={factorOptionsMap}
+        maskingRule={editorState?.rule}
+        initialDraft={editorState?.initialDraft}
+        saveError={mutationError && activeEditor}
+        topContent={pendingQueueSection}
+        editorRef={editorRef}
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+        onDirtyChange={setDraftDirty}
+      />
     </WorkspacePageLayout>
   );
 }

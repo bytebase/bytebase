@@ -63,7 +63,6 @@ export const updateColumnCatalog = async ({
         create(ColumnCatalogSchema, {
           name,
           semanticType: columnCatalog.semanticType,
-          labels: columnCatalog.labels,
           classification: columnCatalog.classification,
           objectSchema: columnCatalog.objectSchema,
         })

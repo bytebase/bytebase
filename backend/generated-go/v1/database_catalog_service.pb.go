@@ -397,8 +397,6 @@ type ColumnCatalog struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The semantic type describing the data purpose.
 	SemanticType string `protobuf:"bytes,2,opt,name=semantic_type,json=semanticType,proto3" json:"semantic_type,omitempty"`
-	// User-defined labels for this column.
-	Labels map[string]string `protobuf:"bytes,3,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// The data classification level for this column.
 	Classification string `protobuf:"bytes,4,opt,name=classification,proto3" json:"classification,omitempty"`
 	// Object schema for complex column types like JSON.
@@ -449,13 +447,6 @@ func (x *ColumnCatalog) GetSemanticType() string {
 		return x.SemanticType
 	}
 	return ""
-}
-
-func (x *ColumnCatalog) GetLabels() map[string]string {
-	if x != nil {
-		return x.Labels
-	}
-	return nil
 }
 
 func (x *ColumnCatalog) GetClassification() string {
@@ -632,7 +623,7 @@ type ObjectSchema_StructKind struct {
 
 func (x *ObjectSchema_StructKind) Reset() {
 	*x = ObjectSchema_StructKind{}
-	mi := &file_v1_database_catalog_service_proto_msgTypes[9]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -644,7 +635,7 @@ func (x *ObjectSchema_StructKind) String() string {
 func (*ObjectSchema_StructKind) ProtoMessage() {}
 
 func (x *ObjectSchema_StructKind) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_catalog_service_proto_msgTypes[9]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -678,7 +669,7 @@ type ObjectSchema_ArrayKind struct {
 
 func (x *ObjectSchema_ArrayKind) Reset() {
 	*x = ObjectSchema_ArrayKind{}
-	mi := &file_v1_database_catalog_service_proto_msgTypes[10]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -690,7 +681,7 @@ func (x *ObjectSchema_ArrayKind) String() string {
 func (*ObjectSchema_ArrayKind) ProtoMessage() {}
 
 func (x *ObjectSchema_ArrayKind) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_database_catalog_service_proto_msgTypes[10]
+	mi := &file_v1_database_catalog_service_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -736,16 +727,12 @@ const file_v1_database_catalog_service_proto_rawDesc = "" +
 	"\robject_schema\x18\x03 \x01(\v2\x19.bytebase.v1.ObjectSchemaH\x00R\fobjectSchema\x1a?\n" +
 	"\aColumns\x124\n" +
 	"\acolumns\x18\x01 \x03(\v2\x1a.bytebase.v1.ColumnCatalogR\acolumnsB\x06\n" +
-	"\x04kindJ\x04\b\x04\x10\x05R\x0eclassification\"\xc2\x02\n" +
+	"\x04kindJ\x04\b\x04\x10\x05R\x0eclassification\"\xc7\x01\n" +
 	"\rColumnCatalog\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
-	"\rsemantic_type\x18\x02 \x01(\tR\fsemanticType\x12>\n" +
-	"\x06labels\x18\x03 \x03(\v2&.bytebase.v1.ColumnCatalog.LabelsEntryR\x06labels\x12&\n" +
+	"\rsemantic_type\x18\x02 \x01(\tR\fsemanticType\x12&\n" +
 	"\x0eclassification\x18\x04 \x01(\tR\x0eclassification\x12C\n" +
-	"\robject_schema\x18\x05 \x01(\v2\x19.bytebase.v1.ObjectSchemaH\x00R\fobjectSchema\x88\x01\x01\x1a9\n" +
-	"\vLabelsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x10\n" +
+	"\robject_schema\x18\x05 \x01(\v2\x19.bytebase.v1.ObjectSchemaH\x00R\fobjectSchema\x88\x01\x01B\x10\n" +
 	"\x0e_object_schema\"\xd3\x04\n" +
 	"\fObjectSchema\x122\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x1e.bytebase.v1.ObjectSchema.TypeR\x04type\x12G\n" +
@@ -793,7 +780,7 @@ func file_v1_database_catalog_service_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_database_catalog_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_v1_database_catalog_service_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_v1_database_catalog_service_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_v1_database_catalog_service_proto_goTypes = []any{
 	(ObjectSchema_Type)(0),               // 0: bytebase.v1.ObjectSchema.Type
 	(*GetDatabaseCatalogRequest)(nil),    // 1: bytebase.v1.GetDatabaseCatalogRequest
@@ -804,10 +791,9 @@ var file_v1_database_catalog_service_proto_goTypes = []any{
 	(*ColumnCatalog)(nil),                // 6: bytebase.v1.ColumnCatalog
 	(*ObjectSchema)(nil),                 // 7: bytebase.v1.ObjectSchema
 	(*TableCatalog_Columns)(nil),         // 8: bytebase.v1.TableCatalog.Columns
-	nil,                                  // 9: bytebase.v1.ColumnCatalog.LabelsEntry
-	(*ObjectSchema_StructKind)(nil),      // 10: bytebase.v1.ObjectSchema.StructKind
-	(*ObjectSchema_ArrayKind)(nil),       // 11: bytebase.v1.ObjectSchema.ArrayKind
-	nil,                                  // 12: bytebase.v1.ObjectSchema.StructKind.PropertiesEntry
+	(*ObjectSchema_StructKind)(nil),      // 9: bytebase.v1.ObjectSchema.StructKind
+	(*ObjectSchema_ArrayKind)(nil),       // 10: bytebase.v1.ObjectSchema.ArrayKind
+	nil,                                  // 11: bytebase.v1.ObjectSchema.StructKind.PropertiesEntry
 }
 var file_v1_database_catalog_service_proto_depIdxs = []int32{
 	3,  // 0: bytebase.v1.UpdateDatabaseCatalogRequest.catalog:type_name -> bytebase.v1.DatabaseCatalog
@@ -815,24 +801,23 @@ var file_v1_database_catalog_service_proto_depIdxs = []int32{
 	5,  // 2: bytebase.v1.SchemaCatalog.tables:type_name -> bytebase.v1.TableCatalog
 	8,  // 3: bytebase.v1.TableCatalog.columns:type_name -> bytebase.v1.TableCatalog.Columns
 	7,  // 4: bytebase.v1.TableCatalog.object_schema:type_name -> bytebase.v1.ObjectSchema
-	9,  // 5: bytebase.v1.ColumnCatalog.labels:type_name -> bytebase.v1.ColumnCatalog.LabelsEntry
-	7,  // 6: bytebase.v1.ColumnCatalog.object_schema:type_name -> bytebase.v1.ObjectSchema
-	0,  // 7: bytebase.v1.ObjectSchema.type:type_name -> bytebase.v1.ObjectSchema.Type
-	10, // 8: bytebase.v1.ObjectSchema.struct_kind:type_name -> bytebase.v1.ObjectSchema.StructKind
-	11, // 9: bytebase.v1.ObjectSchema.array_kind:type_name -> bytebase.v1.ObjectSchema.ArrayKind
-	6,  // 10: bytebase.v1.TableCatalog.Columns.columns:type_name -> bytebase.v1.ColumnCatalog
-	12, // 11: bytebase.v1.ObjectSchema.StructKind.properties:type_name -> bytebase.v1.ObjectSchema.StructKind.PropertiesEntry
-	7,  // 12: bytebase.v1.ObjectSchema.ArrayKind.kind:type_name -> bytebase.v1.ObjectSchema
-	7,  // 13: bytebase.v1.ObjectSchema.StructKind.PropertiesEntry.value:type_name -> bytebase.v1.ObjectSchema
-	1,  // 14: bytebase.v1.DatabaseCatalogService.GetDatabaseCatalog:input_type -> bytebase.v1.GetDatabaseCatalogRequest
-	2,  // 15: bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog:input_type -> bytebase.v1.UpdateDatabaseCatalogRequest
-	3,  // 16: bytebase.v1.DatabaseCatalogService.GetDatabaseCatalog:output_type -> bytebase.v1.DatabaseCatalog
-	3,  // 17: bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog:output_type -> bytebase.v1.DatabaseCatalog
-	16, // [16:18] is the sub-list for method output_type
-	14, // [14:16] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	7,  // 5: bytebase.v1.ColumnCatalog.object_schema:type_name -> bytebase.v1.ObjectSchema
+	0,  // 6: bytebase.v1.ObjectSchema.type:type_name -> bytebase.v1.ObjectSchema.Type
+	9,  // 7: bytebase.v1.ObjectSchema.struct_kind:type_name -> bytebase.v1.ObjectSchema.StructKind
+	10, // 8: bytebase.v1.ObjectSchema.array_kind:type_name -> bytebase.v1.ObjectSchema.ArrayKind
+	6,  // 9: bytebase.v1.TableCatalog.Columns.columns:type_name -> bytebase.v1.ColumnCatalog
+	11, // 10: bytebase.v1.ObjectSchema.StructKind.properties:type_name -> bytebase.v1.ObjectSchema.StructKind.PropertiesEntry
+	7,  // 11: bytebase.v1.ObjectSchema.ArrayKind.kind:type_name -> bytebase.v1.ObjectSchema
+	7,  // 12: bytebase.v1.ObjectSchema.StructKind.PropertiesEntry.value:type_name -> bytebase.v1.ObjectSchema
+	1,  // 13: bytebase.v1.DatabaseCatalogService.GetDatabaseCatalog:input_type -> bytebase.v1.GetDatabaseCatalogRequest
+	2,  // 14: bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog:input_type -> bytebase.v1.UpdateDatabaseCatalogRequest
+	3,  // 15: bytebase.v1.DatabaseCatalogService.GetDatabaseCatalog:output_type -> bytebase.v1.DatabaseCatalog
+	3,  // 16: bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog:output_type -> bytebase.v1.DatabaseCatalog
+	15, // [15:17] is the sub-list for method output_type
+	13, // [13:15] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_v1_database_catalog_service_proto_init() }
@@ -856,7 +841,7 @@ func file_v1_database_catalog_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_database_catalog_service_proto_rawDesc), len(file_v1_database_catalog_service_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   12,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
