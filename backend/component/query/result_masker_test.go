@@ -175,22 +175,56 @@ func TestCheckPredicatesAndColumnOnlyClassification(t *testing.T) {
 	require.Nil(t, cat)
 }
 
+// spanLocation is where a test's users(id, email) table lives on an engine.
+// Oracle and Snowflake store unquoted names in upper case, and Oracle's
+// database is its schema.
+type spanLocation struct{ database, schema, table, id, email string }
+
+func spanLocationOn(engine storepb.Engine) spanLocation {
+	switch engine {
+	case storepb.Engine_POSTGRES, storepb.Engine_REDSHIFT, storepb.Engine_TRINO:
+		return spanLocation{"app", "public", "users", "id", "email"}
+	case storepb.Engine_MSSQL:
+		return spanLocation{"app", "dbo", "users", "id", "email"}
+	case storepb.Engine_ORACLE:
+		return spanLocation{"APP", "", "USERS", "ID", "EMAIL"}
+	case storepb.Engine_SNOWFLAKE:
+		return spanLocation{"APP", "PUBLIC", "USERS", "ID", "EMAIL"}
+	default:
+		return spanLocation{"app", "", "users", "id", "email"}
+	}
+}
+
+// resolveMaskedSpans returns a masker whose policy masks users.email with
+// algorithm, and the omni spans of statement against that table.
+func resolveMaskedSpans(t *testing.T, engine storepb.Engine, algorithm *storepb.Algorithm, statement string) (*queryMasker, []*omnianalysis.ResolvedSpan) {
+	t.Helper()
+	policy := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{{
+		Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`}, Algorithm: algorithm,
+	}}}
+	loc := spanLocationOn(engine)
+	cols := []*storepb.ColumnCatalog{{Name: loc.id}, {Name: loc.email, SemanticType: masker.EmailSemanticTypeID}}
+	qm := newTestQueryMaskerIn(engine, loc.database, loc.schema, loc.table, "prod", policy, nil, cols)
+	database := qm.dbs[loc.database].schema.Omni()
+	request := omnianalysis.QuerySpanRequest{
+		DefaultDatabase: loc.database,
+		DefaultSchema:   loc.schema,
+		Catalog: omnianalysis.Catalog{
+			ListDatabaseNames:   func(context.Context) ([]string, error) { return []string{loc.database}, nil },
+			GetDatabase:         func(context.Context, string) (*omnianalysis.Database, error) { return database, nil },
+			GetInstanceDatabase: func(context.Context, string, string) (*omnianalysis.Database, error) { return database, nil },
+		},
+	}
+	statements, err := parser.SplitMultiSQL(engine, statement)
+	require.NoError(t, err)
+	spans, err := parser.GetQuerySpan(context.Background(), engine, request, statements)
+	require.NoError(t, err)
+	return qm, spans
+}
+
 func TestCheckPredicatesFromQuerySpans(t *testing.T) {
 	t.Parallel()
-	policy := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{{
-		Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`},
-		Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}},
-	}}}
-	// Oracle and Snowflake store unquoted names in upper case, and Oracle's
-	// database is its schema.
-	type location struct{ database, schema, table, id, email string }
-	lower := location{"app", "", "users", "id", "email"}
-	locations := map[storepb.Engine]location{
-		storepb.Engine_REDSHIFT:  {"app", "public", "users", "id", "email"},
-		storepb.Engine_TRINO:     {"app", "public", "users", "id", "email"},
-		storepb.Engine_ORACLE:    {"APP", "", "USERS", "ID", "EMAIL"},
-		storepb.Engine_SNOWFLAKE: {"APP", "PUBLIC", "USERS", "ID", "EMAIL"},
-	}
+	fullMask := &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}}
 	const refused = "Using sensitive columns in query conditions is not allowed: "
 	for _, tc := range []struct {
 		engine    storepb.Engine
@@ -218,33 +252,49 @@ func TestCheckPredicatesFromQuerySpans(t *testing.T) {
 		{storepb.Engine_TRINO, "SELECT id FROM users WHERE email = 'a@example.com'", refused + "app.public.users.email"},
 		{storepb.Engine_TRINO, "SELECT d.id FROM (SELECT id, email AS e FROM users) d WHERE d.e = 'a'", refused + "app.public.users.email"},
 		{storepb.Engine_TRINO, "SELECT email FROM users WHERE id = 1", ""},
+		{storepb.Engine_BIGQUERY, "SELECT id FROM users WHERE email = 'a@example.com'", refused + "app.users.email"},
+		{storepb.Engine_BIGQUERY, "SELECT email FROM users WHERE id = 1", ""},
+		{storepb.Engine_SPANNER, "SELECT id FROM users WHERE email = 'a@example.com'", refused + "app.users.email"},
+		{storepb.Engine_SPANNER, "SELECT email FROM users WHERE id = 1", ""},
 	} {
 		t.Run(tc.engine.String()+" "+tc.statement, func(t *testing.T) {
 			t.Parallel()
-			loc, ok := locations[tc.engine]
-			if !ok {
-				loc = lower
-			}
-			cols := []*storepb.ColumnCatalog{{Name: loc.id}, {Name: loc.email, SemanticType: masker.EmailSemanticTypeID}}
-			qm := newTestQueryMaskerIn(tc.engine, loc.database, loc.schema, loc.table, "prod", policy, nil, cols)
-			database := qm.dbs[loc.database].schema.Omni()
-			request := omnianalysis.QuerySpanRequest{
-				DefaultDatabase: loc.database,
-				DefaultSchema:   loc.schema,
-				Catalog: omnianalysis.Catalog{
-					ListDatabaseNames:   func(context.Context) ([]string, error) { return []string{loc.database}, nil },
-					GetDatabase:         func(context.Context, string) (*omnianalysis.Database, error) { return database, nil },
-					GetInstanceDatabase: func(context.Context, string, string) (*omnianalysis.Database, error) { return database, nil },
-				},
-			}
-			statements, err := parser.SplitMultiSQL(tc.engine, tc.statement)
-			require.NoError(t, err)
-			spans, err := parser.GetQuerySpan(context.Background(), tc.engine, request, statements)
-			require.NoError(t, err)
+			qm, spans := resolveMaskedSpans(t, tc.engine, fullMask, tc.statement)
 			refusal, err := qm.checkPredicates(context.Background(), spans, instanceOn(tc.engine), nil)
 			require.NoError(t, err)
 			require.Equal(t, tc.refusal, refusal)
 		})
+	}
+}
+
+// TestSpanMaskersFromQuerySpans holds every masking engine to one rule: a
+// masked column read as is keeps its own masker, and one read through an
+// expression is masked in full.
+func TestSpanMaskersFromQuerySpans(t *testing.T) {
+	t.Parallel()
+	partial := &storepb.Algorithm{Mask: &storepb.Algorithm_InnerOuterMask_{InnerOuterMask: &storepb.Algorithm_InnerOuterMask{
+		PrefixLen: 1, SuffixLen: 1, Type: storepb.Algorithm_InnerOuterMask_INNER,
+	}}}
+	for _, engine := range []storepb.Engine{
+		storepb.Engine_BIGQUERY, storepb.Engine_CASSANDRA, storepb.Engine_MARIADB, storepb.Engine_MSSQL, storepb.Engine_MYSQL,
+		storepb.Engine_OCEANBASE, storepb.Engine_ORACLE, storepb.Engine_POSTGRES, storepb.Engine_REDSHIFT, storepb.Engine_SNOWFLAKE,
+		storepb.Engine_SPANNER, storepb.Engine_TIDB, storepb.Engine_TRINO,
+	} {
+		for statement, full := range map[string]bool{
+			"SELECT email FROM users":        false,
+			"SELECT UPPER(email) FROM users": true,
+		} {
+			t.Run(engine.String()+" "+statement, func(t *testing.T) {
+				t.Parallel()
+				qm, spans := resolveMaskedSpans(t, engine, partial, statement)
+				require.Len(t, spans, 1)
+				maskers, _, err := qm.spanMaskers(context.Background(), instanceOn(engine), nil, spans[0])
+				require.NoError(t, err)
+				require.Len(t, maskers, 1)
+				require.True(t, masker.MasksValues(maskers[0]))
+				require.Equal(t, full, masker.MasksEveryValue(maskers[0]))
+			})
+		}
 	}
 }
 
