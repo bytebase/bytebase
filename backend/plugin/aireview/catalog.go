@@ -546,20 +546,7 @@ func (c *catalogTools) schemaless() bool {
 // index lists every object of the database on the first call.
 func (c *catalogTools) index() []*describe.Object {
 	if c.objects == nil {
-		c.objects = describe.Objects(engines.Kind(c.engine), c.schema, describe.Renderers{
-			Table: func(schemaName string, table *metadatapb.TableMetadata, owned []*metadatapb.SequenceMetadata) (string, error) {
-				return parser.GetTableDefinition(c.engine, schemaName, table, owned)
-			},
-			View:             renderer(c.engine, parser.GetViewDefinition),
-			MaterializedView: renderer(c.engine, parser.GetMaterializedViewDefinition),
-			Function:         renderer(c.engine, parser.GetFunctionDefinition),
-			Procedure:        renderer(c.engine, parser.GetProcedureDefinition),
-			Sequence:         renderer(c.engine, parser.GetSequenceDefinition),
-		})
+		c.objects = describe.Objects(engines.Kind(c.engine), c.schema, parser.ObjectDefinitions(c.engine))
 	}
 	return c.objects
-}
-
-func renderer[T any](engine storepb.Engine, render func(storepb.Engine, string, T) (string, error)) func(string, T) (string, error) {
-	return func(schemaName string, object T) (string, error) { return render(engine, schemaName, object) }
 }

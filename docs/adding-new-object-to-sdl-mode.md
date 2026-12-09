@@ -58,17 +58,16 @@ whole-database definition, there is usually nothing to wire: the engine's
 `DatabaseDefinition`.
 
 The definers are `DatabaseDefiner` (`GetDatabaseDefinition`),
-`MultiFileDefiner` (`GetMultiFileDatabaseDefinition`), and `SchemaDefiner`,
-`TableDefiner`, `ViewDefiner`, `MaterializedViewDefiner`, `FunctionDefiner`,
-`ProcedureDefiner` and `SequenceDefiner` for the per-object definition
-endpoints. The engine's other interfaces decide metadata from schema text
+`MultiFileDefiner` (`GetMultiFileDatabaseDefinition`), `SchemaDefiner`, and
+`ObjectDefiner`, whose `ObjectDefinitions` holds a renderer per object kind
+for the per-object definition endpoints. The engine's other interfaces decide metadata from schema text
 (`GetDatabaseMetadata`), metadata migration (`DiffMigration`), SDL migration
 (`SDLMigration`, `DiffSDLMigration`), SDL checks (`CheckSDL`), drop warnings
 (`SDLDropAdvices`) and the DDL walk-through (`WalkThrough`).
 
-If the new object needs a new per-object definition endpoint, add a definer
-interface in omni, implement it on the engine's value, then add a `Get...`
-entry point to `backend/plugin/parser/schema.go`. Do not add a Bytebase-side
+If the new object needs a new per-object definition endpoint, add a field to
+omni's `analysis.ObjectDefinitions`, fill it in the engine's value, then add a
+`Get...` entry point to `backend/plugin/parser/schema.go`. Do not add a Bytebase-side
 differ, chunk extractor, or generator; those responsibilities are in the
 catalog.
 

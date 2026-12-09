@@ -20,19 +20,18 @@ import (
 // starts. A script that is not blank but holds no statement, such as one of
 // only comments, is one statement with a zero Start, so it still runs.
 func SplitMultiSQL(engine storepb.Engine, script string) ([]omnianalysis.QuerySpanStatement, error) {
-	var statements []omnianalysis.Statement
-	if splitter, ok := Capability[omnianalysis.StrictSplitter](engine); ok {
-		var err error
-		if statements, err = splitter.SplitStrict(script); err != nil {
-			return nil, err
-		}
-		if len(statements) == 0 && strings.TrimSpace(script) != "" {
-			return []omnianalysis.QuerySpanStatement{{Text: script}}, nil
-		}
-	} else if splitter, ok := Capability[omnianalysis.Splitter](engine); ok {
-		statements = splitter.Split(script)
-	} else {
+	splitter, ok := Capability[omnianalysis.Splitter](engine)
+	if !ok {
 		return nil, unsupported(engine)
+	}
+	statements, err := splitter.Split(script)
+	if err != nil {
+		return nil, err
+	}
+	// An engine that splits by parsing returns no segment for a script holding
+	// no statement.
+	if len(statements) == 0 && strings.TrimSpace(script) != "" {
+		return []omnianalysis.QuerySpanStatement{{Text: script}}, nil
 	}
 	positions := omnianalysis.NewPositions(script)
 	var result []omnianalysis.QuerySpanStatement

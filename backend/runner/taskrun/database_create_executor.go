@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"strings"
 
-	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -108,7 +107,7 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 	}
 
 	var connectTo *store.DatabaseMessage
-	if _, ok := parser.Capability[omnianalysis.InCreatedDatabase](instance.Metadata.GetEngine()); ok {
+	if parser.Execution(instance.Metadata.GetEngine()).CreateDatabaseInDatabase {
 		connectTo = database
 	}
 	defaultDBDriver, err := exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, connectTo, db.ConnectionContext{})

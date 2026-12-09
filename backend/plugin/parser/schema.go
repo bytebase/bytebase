@@ -28,40 +28,48 @@ func backupSchemas(engine storepb.Engine) []string {
 	return nil
 }
 
-func definition[D, O any](engine storepb.Engine, render func(D, string, O) (string, error), schemaName string, object O) (string, error) {
-	definer, ok := Capability[D](engine)
-	if !ok {
+// ObjectDefinitions returns the engine's renderer of each kind of object, nil
+// for a kind it does not render.
+func ObjectDefinitions(engine storepb.Engine) omnianalysis.ObjectDefinitions {
+	if definer, ok := Capability[omnianalysis.ObjectDefiner](engine); ok {
+		return definer.ObjectDefinitions()
+	}
+	return omnianalysis.ObjectDefinitions{}
+}
+
+func definition[O any](engine storepb.Engine, render func(string, O) (string, error), schemaName string, object O) (string, error) {
+	if render == nil {
 		return "", notSupportedError(engine, "")
 	}
-	return render(definer, schemaName, object)
+	return render(schemaName, object)
 }
 
 func GetSequenceDefinition(engine storepb.Engine, schemaName string, sequence *metadatapb.SequenceMetadata) (string, error) {
-	return definition(engine, omnianalysis.SequenceDefiner.SequenceDefinition, schemaName, sequence)
+	return definition(engine, ObjectDefinitions(engine).Sequence, schemaName, sequence)
 }
 
 func GetFunctionDefinition(engine storepb.Engine, schemaName string, function *metadatapb.FunctionMetadata) (string, error) {
-	return definition(engine, omnianalysis.FunctionDefiner.FunctionDefinition, schemaName, function)
+	return definition(engine, ObjectDefinitions(engine).Function, schemaName, function)
 }
 
 func GetProcedureDefinition(engine storepb.Engine, schemaName string, procedure *metadatapb.ProcedureMetadata) (string, error) {
-	return definition(engine, omnianalysis.ProcedureDefiner.ProcedureDefinition, schemaName, procedure)
+	return definition(engine, ObjectDefinitions(engine).Procedure, schemaName, procedure)
 }
 
 func GetMaterializedViewDefinition(engine storepb.Engine, schemaName string, view *metadatapb.MaterializedViewMetadata) (string, error) {
-	return definition(engine, omnianalysis.MaterializedViewDefiner.MaterializedViewDefinition, schemaName, view)
+	return definition(engine, ObjectDefinitions(engine).MaterializedView, schemaName, view)
 }
 
 func GetViewDefinition(engine storepb.Engine, schemaName string, view *metadatapb.ViewMetadata) (string, error) {
-	return definition(engine, omnianalysis.ViewDefiner.ViewDefinition, schemaName, view)
+	return definition(engine, ObjectDefinitions(engine).View, schemaName, view)
 }
 
 func GetTableDefinition(engine storepb.Engine, schemaName string, table *metadatapb.TableMetadata, sequences []*metadatapb.SequenceMetadata) (string, error) {
-	definer, ok := Capability[omnianalysis.TableDefiner](engine)
-	if !ok {
+	render := ObjectDefinitions(engine).Table
+	if render == nil {
 		return "", notSupportedError(engine, "")
 	}
-	return definer.TableDefinition(schemaName, table, sequences)
+	return render(schemaName, table, sequences)
 }
 
 func GetSchemaDefinition(engine storepb.Engine, schema *metadatapb.SchemaMetadata) (string, error) {

@@ -1223,7 +1223,7 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 
 // generateRestoreSQL returns the SQL that restores the rows of a prior backup of script.
 func generateRestoreSQL(ctx context.Context, engine storepb.Engine, catalog omnianalysis.Catalog, caseSensitive bool, script string, backupItem *storepb.PriorBackupDetail_Item) (string, error) {
-	generator, ok := parser.Capability[omnianalysis.RestoreGenerator](engine)
+	generator, ok := parser.Capability[omnianalysis.BackupGenerator](engine)
 	if !ok {
 		return "", errors.Errorf("engine %s is not supported", engine)
 	}
