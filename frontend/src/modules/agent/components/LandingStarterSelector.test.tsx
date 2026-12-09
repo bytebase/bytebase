@@ -55,7 +55,7 @@ const render = (props: React.ComponentProps<typeof LandingStarterSelector>) => {
 };
 
 describe("LandingStarterSelector", () => {
-  test("pairs a compact neutral starter with a shared icon-only overflow control", () => {
+  test("pairs a borderless neutral starter with a matching icon-only overflow control", () => {
     const view = render({
       starterIds: ["project-next", "project-propose-change"],
       disabled: false,
@@ -63,11 +63,14 @@ describe("LandingStarterSelector", () => {
     });
     try {
       const primary = view.container.querySelector('[data-testid="landing-starter-primary"]');
-      expect(primary).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere", "border", "border-control-border", "bg-transparent", "text-control");
-      expect(primary).not.toHaveClass("px-0", "h-6", "text-xs", "text-accent", "hover:underline");
+      expect(primary).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere", "text-control", "hover:bg-control-bg");
+      expect(primary).not.toHaveClass("border");
+      expect(primary).not.toHaveClass("border-control-border");
+      expect(primary).not.toHaveClass("px-0", "h-6", "text-accent", "hover:underline");
       expect(primary?.parentElement).toHaveClass("gap-2", "items-center");
       const overflow = view.container.querySelector('[data-testid="landing-starter-overflow"]');
       expect(overflow).toHaveClass("h-7", "text-xs", "shrink-0");
+      expect(overflow).not.toHaveClass("border");
       expect(overflow).not.toHaveClass("h-6", "px-1.5");
       expect(overflow?.querySelector("svg")).toHaveAttribute("width", "16");
       expect(overflow?.querySelector("svg")).toHaveAttribute("height", "16");

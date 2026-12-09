@@ -38,7 +38,7 @@ export function LandingStarterSelector<T extends string = LandingStarterId>({
     <div className="flex min-w-0 items-center gap-2">
       <Button
         type="button"
-        appearance="outline"
+        appearance="secondary"
         size="sm"
         className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 text-left whitespace-normal wrap-anywhere"
         disabled={disabled}
