@@ -1300,32 +1300,34 @@ export function GlobalMaskingPage() {
         <Alert
           variant="warning"
           description={t("agent.masking-rule-draft.queue.needs-recheck")}
+          actions={
+            <AlertActions>
+              <Button
+                appearance="outline"
+                size="sm"
+                className="h-auto min-h-7 min-w-0 max-w-full justify-start gap-1.5 bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover"
+                disabled={draftPreparing || processing || !canEdit}
+                onClick={async () => {
+                  if (draftOperation.current) return;
+                  captureQueueEditor();
+                  draftOperation.current = true;
+                  setDraftPreparing(true);
+                  try {
+                    await checkQueue(true);
+                    setMutationError(false);
+                  } catch {
+                    setMutationError(true);
+                  } finally {
+                    draftOperation.current = false;
+                    setDraftPreparing(false);
+                  }
+                }}
+              >
+                {t("agent.masking-rule-draft.queue.recheck")}
+              </Button>
+            </AlertActions>
+          }
         />
-      )}
-      {queueNeedsRecheck && (
-        <Button
-          appearance="ghost"
-          size="sm"
-          className="self-start"
-          disabled={draftPreparing || processing || !canEdit}
-          onClick={async () => {
-            if (draftOperation.current) return;
-            captureQueueEditor();
-            draftOperation.current = true;
-            setDraftPreparing(true);
-            try {
-              await checkQueue(true);
-              setMutationError(false);
-            } catch {
-              setMutationError(true);
-            } finally {
-              draftOperation.current = false;
-              setDraftPreparing(false);
-            }
-          }}
-        >
-          {t("agent.masking-rule-draft.queue.recheck")}
-        </Button>
       )}
       <ul className="flex min-w-0 flex-col gap-2">
         {unfinishedDrafts.map((entry) => (

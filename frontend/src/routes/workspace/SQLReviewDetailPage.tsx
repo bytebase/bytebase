@@ -8,7 +8,7 @@ import { AttachResourcesPanel } from "@/components/sql-review/Panels";
 import { ResourceLink } from "@/components/sql-review/ResourceLink";
 import { RuleTableWithFilter } from "@/components/sql-review/RuleTable";
 import { TabsByEngine } from "@/components/sql-review/TabsByEngine";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
@@ -324,23 +324,26 @@ export function SQLReviewDetailPage({
             <Alert
               variant="warning"
               description={
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="font-medium">
-                      {t("sql-review.attach-resource.no-linked-resources")}
-                    </p>
-                    <p className="text-sm mt-1">
-                      {t("sql-review.attach-resource.label")}
-                    </p>
-                  </div>
+                <div>
+                  <p className="font-medium">
+                    {t("sql-review.attach-resource.no-linked-resources")}
+                  </p>
+                  <p className="text-sm mt-1">
+                    {t("sql-review.attach-resource.label")}
+                  </p>
+                </div>
+              }
+              actions={
+                <AlertActions>
                   <Button
                     appearance="outline"
                     size="sm"
+                    className="h-auto min-h-7 min-w-0 max-w-full justify-start gap-1.5 bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover"
                     onClick={() => setShowResourcePanel(true)}
                   >
                     {t("sql-review.attach-resource.self")}
                   </Button>
-                </div>
+                </AlertActions>
               }
             />
           )}

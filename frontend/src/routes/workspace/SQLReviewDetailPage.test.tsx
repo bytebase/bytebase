@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   removeReviewPolicy: vi.fn(),
   replace: vi.fn(),
   upsertReviewPolicy: vi.fn(),
+  attachResourcesPanel: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -31,7 +32,10 @@ vi.mock("@/components/PermissionGuard", () => ({
 }));
 
 vi.mock("@/components/sql-review/Panels", () => ({
-  AttachResourcesPanel: () => null,
+  AttachResourcesPanel: (props: object) => {
+    mocks.attachResourcesPanel(props);
+    return null;
+  },
 }));
 
 vi.mock("@/components/sql-review/ResourceLink", () => ({
@@ -121,6 +125,56 @@ beforeEach(async () => {
 });
 
 describe("SQLReviewDetailPage", () => {
+  test("places resource attachment below the complete warning in the alert action row", () => {
+    mocks.getReviewPolicyByName.mockReturnValue({
+      id: "policy-1",
+      enforce: true,
+      name: "Sample SQL Review Config",
+      ruleList: [],
+      resources: [],
+    });
+    const { container, unmount } = renderIntoContainer(
+      <SQLReviewDetailPage sqlReviewPolicySlug="policy-1" />
+    );
+    const action = [...container.querySelectorAll("button")].find(
+      button => button.textContent === "sql-review.attach-resource.self"
+    )!;
+    const actions = action.closest('[data-slot="alert-actions"]');
+    expect(actions).toHaveClass("mt-3", "justify-start", "gap-2");
+    const footer = actions?.parentElement;
+    expect(footer).toHaveAttribute("data-slot", "alert-footer");
+    expect(footer?.parentElement?.lastElementChild).toBe(footer);
+    expect(actions?.closest('[role="alert"]')).toContainElement(action);
+    expect(actions?.textContent).not.toContain("sql-review.attach-resource.label");
+    expect(action).toHaveClass(
+      "min-h-7",
+      "text-xs",
+      "leading-4",
+      "bg-background",
+      "text-control",
+      "border-control-border",
+      "whitespace-normal"
+    );
+    act(() => action.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(mocks.attachResourcesPanel).toHaveBeenLastCalledWith(
+      expect.objectContaining({ show: true })
+    );
+    unmount();
+  });
+
+  test("does not show attachment recovery when resources are linked", () => {
+    const { container, unmount } = renderIntoContainer(
+      <SQLReviewDetailPage sqlReviewPolicySlug="policy-1" />
+    );
+    expect(
+      [...container.querySelectorAll("button")].some(
+        (button) => button.textContent === "sql-review.attach-resource.self"
+      )
+    ).toBe(false);
+    expect(container.querySelector('[data-slot="alert-footer"]')).toBeNull();
+    unmount();
+  });
+
   test("keeps changed-rule actions at the bottom without extra side inset", () => {
     const { container, unmount } = renderIntoContainer(
       <SQLReviewDetailPage sqlReviewPolicySlug="policy-1" />

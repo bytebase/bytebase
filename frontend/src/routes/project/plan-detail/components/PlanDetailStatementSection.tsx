@@ -25,7 +25,7 @@ import {
   type MonacoModule,
   ReadonlyMonaco,
 } from "@/components/monaco";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -1009,26 +1009,27 @@ export function PlanDetailStatementSection({
         <Alert
           variant="warning"
           description={
-            <div className="flex items-center justify-between gap-x-4">
-              <span>
-                {isEditing
-                  ? t("issue.statement-exceeds-preview-limit")
-                  : t("issue.statement-from-sheet-warning")}
-              </span>
-              {!isEditing && sheetName && (
+            isEditing
+              ? t("issue.statement-exceeds-preview-limit")
+              : t("issue.statement-from-sheet-warning")
+          }
+          actions={
+            !isEditing && sheetName ? (
+              <AlertActions>
                 <Button
                   disabled={isDownloading}
                   onClick={() => void downloadSheet()}
-                  size="xs"
+                  size="sm"
                   appearance="outline"
+                  className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
                 >
                   {isDownloading && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="size-3.5 animate-spin" />
                   )}
                   {t("common.download")}
                 </Button>
-              )}
-            </div>
+              </AlertActions>
+            ) : undefined
           }
         />
       )}

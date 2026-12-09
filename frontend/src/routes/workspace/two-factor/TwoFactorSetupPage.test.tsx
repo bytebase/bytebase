@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -111,17 +111,6 @@ vi.mock("@/components/LearnMoreLink", () => ({
   LearnMoreLink: () => <a href="https://example.com">learn</a>,
 }));
 
-vi.mock("@/components/ui/button", () => ({
-  Button: ({
-    children,
-    ...props
-  }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button type="button" {...props}>
-      {children}
-    </button>
-  ),
-}));
-
 vi.mock("@/components/ui/otp-input", () => ({
   OtpInput: () => <div data-testid="otp-input" />,
 }));
@@ -156,6 +145,7 @@ const renderIntoContainer = (element: ReactElement) => {
         root.render(element);
         await Promise.resolve();
       });
+      await act(async () => vi.advanceTimersByTime(1000));
     },
     unmount: () => {
       act(() => root.unmount());
@@ -165,11 +155,50 @@ const renderIntoContainer = (element: ReactElement) => {
 };
 
 beforeEach(async () => {
+  vi.useFakeTimers();
   vi.clearAllMocks();
   ({ TwoFactorSetupPage } = await import("./TwoFactorSetupPage"));
 });
 
+afterEach(() => vi.useRealTimers());
+
 describe("TwoFactorSetupPage", () => {
+  test("places expired-session regeneration below the notice without changing announcement semantics", async () => {
+    mocks.startMFAEnrollment.mockResolvedValueOnce({
+      ...mintedEnrollment,
+      expireTime: { seconds: BigInt(Math.floor(Date.now() / 1000) - 1), nanos: 0 },
+    });
+    const { container, render, unmount } = renderIntoContainer(<TwoFactorSetupPage />);
+    try {
+      await render();
+      const regenerate = [...container.querySelectorAll("button")].find(button =>
+        button.textContent === "two-factor.setup-steps.setup-auth-app.regenerate"
+      )!;
+      const actions = regenerate.closest('[data-slot="alert-actions"]');
+      expect(actions).toHaveClass("mt-3", "justify-start", "gap-2");
+      const footer = actions?.parentElement;
+      expect(footer).toHaveAttribute("data-slot", "alert-footer");
+      expect(footer?.parentElement?.lastElementChild).toBe(footer);
+      expect(actions?.closest('[role="none"]')).toContainElement(regenerate);
+      expect(actions?.textContent).not.toContain("expired-notice");
+      expect(regenerate).toHaveClass(
+        "min-h-7",
+        "text-xs",
+        "leading-4",
+        "whitespace-normal"
+      );
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+      await act(async () =>
+        regenerate.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+      );
+      await act(async () => vi.advanceTimersByTime(1000));
+      expect(mocks.startMFAEnrollment).toHaveBeenCalledTimes(2);
+      expect(container.querySelector('[data-slot="alert-footer"]')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
   test("does not announce the changing countdown as an alert", async () => {
     const { container, render, unmount } = renderIntoContainer(
       <TwoFactorSetupPage />
@@ -179,6 +208,7 @@ describe("TwoFactorSetupPage", () => {
       await render();
 
       expect(container.querySelector('[role="alert"]')).toBeNull();
+      expect(container.querySelector('[data-slot="alert-footer"]')).toBeNull();
     } finally {
       unmount();
     }

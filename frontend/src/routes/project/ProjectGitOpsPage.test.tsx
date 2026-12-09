@@ -113,6 +113,8 @@ const mocks = vi.hoisted(() => {
     state,
     store,
     canCreate: true,
+    routerPush: vi.fn(),
+    routerResolve: vi.fn(({ name }: { name: string }) => ({ href: `/${name}` })),
     serverState: {
       serverInfo: { version: "3.14.0" },
       externalUrl: "https://bytebase.example.com",
@@ -164,14 +166,9 @@ vi.mock("@/utils/role", () => ({
   displayRoleTitle: (role: string) => role,
 }));
 
-vi.mock("@/components/RouterLink", () => ({
-  RouterLink: ({
-    children,
-    to,
-  }: {
-    children: React.ReactNode;
-    to: { name: string };
-  }) => <a data-route={to.name}>{children}</a>,
+vi.mock("@/app/router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/app/router")>()),
+  router: { resolve: mocks.routerResolve, push: mocks.routerPush },
 }));
 
 vi.mock("@/components/ExternalUrlAlert", () => ({
@@ -530,6 +527,21 @@ afterEach(() => {
 });
 
 describe("ProjectGitOpsPage", () => {
+  test("separates the no-database recovery link from the alert copy", async () => {
+    setProject({ databases: [] });
+    await render();
+
+    const link = Array.from(container.querySelectorAll("a")).find(
+      (element) => element.textContent === "gitops.setup.databases.view-databases"
+    );
+    expect(link?.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
+    expect(link?.closest('[data-slot="alert-actions"]')?.parentElement).toHaveAttribute("data-slot", "alert-footer");
+    expect(link).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs", "leading-4", "bg-background", "text-control", "border-control-border", "whitespace-normal", "wrap-anywhere");
+    expect(link?.getAttribute("href")).toBe("/workspace.project.database");
+    await act(async () => { (link as HTMLAnchorElement).click(); });
+    expect(mocks.routerPush).toHaveBeenCalledWith({ name: "workspace.project.database", params: { projectId: "shop" } });
+  });
+
   test("shows a loading region until the lists load", async () => {
     setProject({ identities: [DEPLOY_CI], members: [DEPLOY_CI] });
     let release = () => {};

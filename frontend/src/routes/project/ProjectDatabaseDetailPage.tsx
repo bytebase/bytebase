@@ -6,7 +6,7 @@ import { ComponentPermissionGuard } from "@/components/ComponentPermissionGuard"
 import { TransferProjectSheet } from "@/components/database";
 import { transferDatabasesToProject } from "@/components/database/transferDatabases";
 import { SampleExpirationAlert } from "@/components/SampleExpirationAlert";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -176,13 +176,18 @@ export function ProjectDatabaseDetailPage({
       {!detail.database.effectiveEnvironment && (
         <Alert
           variant="warning"
-          description={
-            <div className="flex flex-row items-center justify-between gap-x-2">
-              <div>{t("instance.no-environment")}</div>
-              <Button size="sm" onClick={handleSetEnvironment}>
+          description={t("instance.no-environment")}
+          actions={
+            <AlertActions>
+              <Button
+                size="sm"
+                appearance="outline"
+                className="h-auto min-h-7 min-w-0 max-w-full justify-start bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover"
+                onClick={handleSetEnvironment}
+              >
                 {t("database.edit-environment")}
               </Button>
-            </div>
+            </AlertActions>
           }
         />
       )}

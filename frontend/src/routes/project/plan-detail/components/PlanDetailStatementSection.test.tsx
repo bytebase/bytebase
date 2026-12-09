@@ -274,6 +274,13 @@ test("shows the large-sheet warning as soon as the saved sheet changes", async (
   await waitFor(() =>
     expect(queryByText("issue.statement-from-sheet-warning")).not.toBeNull()
   );
+  const download = queryByText("common.download")!;
+  const actions = download.closest('[data-slot="alert-actions"]');
+  expect(actions).toHaveClass("mt-3", "justify-start", "gap-2");
+  expect(actions?.parentElement).toHaveAttribute("data-slot", "alert-footer");
+  expect(download).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs", "leading-4", "border-control-border", "whitespace-normal", "wrap-anywhere");
+  expect(actions?.closest('[role="alert"]')).toContainElement(download);
+  expect(actions).not.toContainElement(queryByText("issue.statement-from-sheet-warning"));
   expect(getByTestId("statement").textContent).toContain("SELECT 2;");
 });
 
