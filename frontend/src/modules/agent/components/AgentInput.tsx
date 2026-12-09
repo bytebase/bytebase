@@ -116,7 +116,10 @@ import {
   getMaskingSkillGuidance,
   type MaskingSkillSection,
 } from "../logic/skills";
-import { getAgentSourceSqlEditorContext } from "../logic/sqlEditorContext";
+import {
+  getAgentSourceSqlEditorContext,
+  isAgentSqlExecutionAttachment,
+} from "../logic/sqlEditorContext";
 import {
   getCurrentAgentSqlEditorContext,
   getRegisteredAgentSqlEditorHost,
@@ -1838,6 +1841,15 @@ export function AgentInput({
             ]
       );
       const toolOptions = {
+        ...(isAgentSqlExecutionAttachment(page.sqlEditor?.attachment) &&
+        page.sqlEditor?.connection
+          ? {
+              sqlExecutionReview: {
+                database: page.sqlEditor.connection.database,
+                project: page.sqlEditor.connection.project,
+              },
+            }
+          : {}),
         ...(page.sqlEditor?.editorTarget?.mountId &&
         page.sqlEditor.tab?.mode === "SAVED_QUERY" &&
         !page.sqlEditor.batchActive
@@ -1888,6 +1900,9 @@ export function AgentInput({
         (pageToolPath === undefined ||
           getCurrentPageSnapshot().path === pageToolPath);
       const executor = createToolExecutor(router, {
+        ...(toolOptions.sqlExecutionReview
+          ? { sqlExecutionReview: toolOptions.sqlExecutionReview }
+          : {}),
         ...(approvalRootIndex >= 0
           ? { approvalRuleDraftHistory: messages.slice(approvalRootIndex) }
           : {}),

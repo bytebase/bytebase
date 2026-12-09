@@ -51,7 +51,8 @@ afterEach(() => {
 function prepareBlock(
   selection: { start: number; end: number; caret: number },
   connected = false,
-  executed = false
+  executed = false,
+  evidence?: "execution-plan" | "query-error"
 ) {
   const workspaceName = "workspaces/sample";
   useAppStore.setState({ currentUser: create(UserSchema, { name: "users/member" }) });
@@ -66,9 +67,28 @@ function prepareBlock(
       }
     : undefined;
   const chat = store.ensureCurrentChat(undefined, connection?.project, workspaceName);
+  const originalSql = "SELECT 2;";
+  const execution = { id: "execution", resultIndex: 0, resultCount: 1 };
   const snapshot: AgentSqlEditorSnapshot = {
     version: 1,
     ...(connection ? { project: connection.project, connection, rowLimit: 100 } : {}),
+    attachment: evidence === "execution-plan"
+      ? {
+          kind: evidence,
+          sql: originalSql,
+          statement: originalSql,
+          execution,
+          plan: { source: "Seq Scan", truncated: false, origin: "execution", executed: false },
+        }
+      : evidence === "query-error"
+        ? {
+            kind: evidence,
+            sql: originalSql,
+            statement: originalSql,
+            execution,
+            error: { message: "Syntax error", truncated: false },
+          }
+        : undefined,
     tab: { id: "tab", mode: "SAVED_QUERY" },
     editorTarget: {
       actor: "users/member",
@@ -143,6 +163,22 @@ function prepareBlock(
 }
 
 describe("AgentSqlBlock", () => {
+  test.each([
+    ["execution-plan", "review-rewrite"],
+    ["query-error", "review-correction"],
+  ] as const)("offers review instead of direct editor and Run actions for %s evidence", (evidence, reviewLabel) => {
+    const view = prepareBlock({ start: 2, end: 5, caret: 5 }, true, false, evidence);
+    try {
+      for (const label of ["insert", "replace-selection", "run-query"]) {
+        expect(view.queryByRole("button", { name: `agent.sql-block.${label}` })).not.toBeInTheDocument();
+      }
+      expect(view.getByRole("button", { name: `agent.sql-review.${reviewLabel}` })).toBeEnabled();
+      expect(view.getByRole("button", { name: "agent.sql-block.copy" })).toBeEnabled();
+    } finally {
+      view.dispose();
+    }
+  });
+
   test("collapses executed SQL while keeping explicit Run again available", async () => {
     const view = prepareBlock({ start: 2, end: 2, caret: 2 }, true, true);
     try {

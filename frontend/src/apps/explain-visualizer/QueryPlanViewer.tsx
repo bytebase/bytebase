@@ -7,7 +7,7 @@ import {
   Separator as PanelResizeHandle,
 } from "react-resizable-panels";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/utils";
@@ -35,6 +35,7 @@ import { QueryPlanDiagram } from "./QueryPlanDiagram";
 import { QueryPlanGrid } from "./QueryPlanGrid";
 import { QueryPlanNodeDetails } from "./QueryPlanNodeDetails";
 import { QueryPlanSummary } from "./QueryPlanSummary";
+import { QueryPlanToolbar } from "./QueryPlanToolbar";
 
 interface Props {
   readonly tree: PlanTree;
@@ -42,8 +43,9 @@ interface Props {
   readonly rawPlan: string;
   /** The plan output shown on the text tab, when it differs from rawPlan. */
   readonly textPlan?: string;
-  /** Shown at the end of the tab row, such as a reminder that the plan is an estimate. */
+  /** Plan status shown beside the view tabs, such as an estimate reminder. */
   readonly note?: ReactNode;
+  readonly actions?: ReactNode;
   /** What Bytebase knows about a table a node reads; nothing is shown without it. */
   readonly describeTable?: PlanTableLookup;
   readonly disallowCopyingData?: boolean;
@@ -352,6 +354,7 @@ export function QueryPlanViewer({
   rawPlan,
   textPlan = rawPlan,
   note,
+  actions,
   describeTable,
   disallowCopyingData = false,
 }: Props) {
@@ -431,16 +434,11 @@ export function QueryPlanViewer({
         disallowCopyingData && "select-none"
       )}
     >
-      <TabsList className="shrink-0 flex-wrap px-4 pt-3">
+      <QueryPlanToolbar note={note} actions={actions}>
         <TabsTrigger value="diagram">{translate("tab.diagram")}</TabsTrigger>
         <TabsTrigger value="grid">{translate("tab.grid")}</TabsTrigger>
         <TabsTrigger value="text">{translate("tab.text")}</TabsTrigger>
-        {note ? (
-          <span className="ml-auto self-center text-sm text-control-light">
-            {note}
-          </span>
-        ) : null}
-      </TabsList>
+      </QueryPlanToolbar>
 
       <TabsPanel
         value="diagram"

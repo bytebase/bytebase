@@ -143,6 +143,7 @@ describe("policy store", () => {
       store.fetchPolicyByParentAndType(find)
     ).resolves.toBeUndefined();
     expect(store.getPolicyByParentAndType(find)).toBe(row);
+    expect(store.policyErrorsByName[row.name]).toBeInstanceOf(ConnectError);
 
     // An absent policy caches a stand-in without a payload.
     mocks.getPolicy.mockRejectedValueOnce(
@@ -150,6 +151,7 @@ describe("policy store", () => {
     );
     await expect(store.fetchPolicyByParentAndType(find)).resolves.toBeNull();
     expect(store.getPolicyByParentAndType(find)?.policy.case).toBeUndefined();
+    expect(store.policyErrorsByName[row.name]).toBeUndefined();
 
     mocks.getPolicy.mockRejectedValueOnce(
       new ConnectError("missing", Code.NotFound)
@@ -157,5 +159,14 @@ describe("policy store", () => {
     await expect(
       store.getOrFetchPolicyByParentAndType(find)
     ).resolves.toBeUndefined();
+
+    mocks.getPolicy.mockRejectedValueOnce(
+      new ConnectError("forbidden", Code.PermissionDenied)
+    );
+    await store.fetchPolicyByParentAndType(find);
+    expect(store.policyErrorsByName[row.name]).toBeInstanceOf(ConnectError);
+    mocks.getPolicy.mockResolvedValueOnce(row);
+    await expect(store.fetchPolicyByParentAndType(find)).resolves.toBe(row);
+    expect(store.policyErrorsByName[row.name]).toBeUndefined();
   });
 });

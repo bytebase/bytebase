@@ -7,14 +7,16 @@ import {
   type QueryPlanTranslate,
 } from "@/apps/explain-visualizer/plan-i18n";
 import type { PlanTableLookup } from "@/apps/explain-visualizer/plan-model";
+import { QueryPlanToolbar } from "@/apps/explain-visualizer/QueryPlanToolbar";
 import { QueryPlanView } from "@/apps/explain-visualizer/QueryPlanView";
 import { formatPlanSource } from "@/apps/explain-visualizer/QueryPlanViewer";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
 import type { VisualizerEngine } from "@/utils/queryPlanEngines";
 
 export interface InlineQueryPlan {
@@ -23,6 +25,7 @@ export interface InlineQueryPlan {
 
 /** Fetches the plan; the signal fires when the reader cancels the load. */
 type LoadPlan = (signal: AbortSignal) => Promise<InlineQueryPlan | undefined>;
+type PlanOrigin = "execution" | "on-demand";
 
 interface Props {
   rawPlan: string;
@@ -34,6 +37,7 @@ interface Props {
   estimated?: boolean;
   describeTable?: PlanTableLookup;
   onCancel?: () => void;
+  onAnalyze?: (source: string, origin: PlanOrigin) => void;
   disallowCopyingData?: boolean;
 }
 
@@ -42,6 +46,11 @@ interface LoadRequest {
   promise: ReturnType<LoadPlan>;
   abort: () => void;
 }
+
+type LoadOutcome = { rawPlan: string } & (
+  | { plan: InlineQueryPlan; failure?: never }
+  | { failure: string; plan?: never }
+);
 
 function TextPlan({
   source,
@@ -87,34 +96,32 @@ export function QueryPlanResultView({
   estimated = false,
   describeTable,
   onCancel,
+  onAnalyze,
   disallowCopyingData = false,
 }: Props) {
   const { t } = useTranslation();
-  const [plan, setPlan] = useState(initialPlan);
-  const [loading, setLoading] = useState(!initialPlan && !!loadPlan);
-  // null while nothing failed; the engine's message, or "" when there is none.
-  const [failure, setFailure] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<LoadOutcome>();
   const loadRequest = useRef<LoadRequest | undefined>(undefined);
   // The loader's identity changes with unrelated state (e.g. language); only
   // the plan inputs decide whether to load again.
   const loadPlanRef = useRef(loadPlan);
   loadPlanRef.current = loadPlan;
   const canLoad = !!loadPlan;
+  const currentOutcome =
+    !initialPlan && canLoad && outcome?.rawPlan === rawPlan
+      ? outcome
+      : undefined;
+  const plan = initialPlan ?? currentOutcome?.plan;
+  const loading = !initialPlan && canLoad && !currentOutcome;
+  const failure = currentOutcome?.failure;
   const translatePlan = useCallback<QueryPlanTranslate>(
     (key, values) => t(`sql-editor.query-plan-viewer.${key}`, values),
     [t]
   );
 
   useEffect(() => {
+    if (initialPlan || !canLoad) return;
     let cancelled = false;
-    setPlan(initialPlan);
-    setFailure(null);
-    if (initialPlan || !canLoad) {
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
     if (loadRequest.current?.rawPlan !== rawPlan) {
       const controller = new AbortController();
       loadRequest.current = {
@@ -126,15 +133,16 @@ export function QueryPlanResultView({
     void loadRequest.current.promise
       .then((loaded) => {
         if (cancelled) return;
-        if (loaded) setPlan(loaded);
-        else setFailure("");
+        setOutcome(
+          loaded ? { rawPlan, plan: loaded } : { rawPlan, failure: "" }
+        );
       })
       .catch((error: unknown) => {
         if (cancelled) return;
-        setFailure(error instanceof Error ? error.message : String(error));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        setOutcome({
+          rawPlan,
+          failure: error instanceof Error ? error.message : String(error),
+        });
       });
     return () => {
       cancelled = true;
@@ -147,13 +155,29 @@ export function QueryPlanResultView({
     onCancel?.();
   };
 
-  // One word in the tab row; the reason it matters is a hover away.
-  const estimateNote = estimated ? (
+  const isEstimate = estimated || !!currentOutcome?.plan;
+  const estimateNote = isEstimate ? (
     <Tooltip content={t("sql-editor.query-plan-estimated")}>
       <Badge variant="default">{t("sql-editor.plan-estimated")}</Badge>
     </Tooltip>
   ) : undefined;
-
+  const source = plan?.source ?? rawPlan;
+  const analyzeAction =
+    onAnalyze &&
+    !disallowCopyingData &&
+    !loading &&
+    failure === undefined &&
+    source.trim() ? (
+      <AgentHelpButton
+        size="sm"
+        appearance="secondary"
+        onClick={() =>
+          onAnalyze(source, isEstimate ? "on-demand" : "execution")
+        }
+      >
+        {t("sql-editor.agent.analyze-plan")}
+      </AgentHelpButton>
+    ) : null;
   if (plan && engine) {
     return (
       <QueryPlanView
@@ -161,6 +185,7 @@ export function QueryPlanResultView({
         planSource={plan.source}
         textPlanSource={rawPlan || undefined}
         note={estimateNote}
+        actions={analyzeAction}
         describeTable={describeTable}
         translate={translatePlan}
         disallowCopyingData={disallowCopyingData}
@@ -182,7 +207,7 @@ export function QueryPlanResultView({
     );
   }
 
-  if (failure !== null) {
+  if (failure !== undefined) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-4">
         <Alert
@@ -203,21 +228,16 @@ export function QueryPlanResultView({
 
   return (
     <Tabs value="plan" className="flex min-h-0 flex-1 flex-col">
-      <TabsList className="shrink-0 px-2 pt-2">
+      <QueryPlanToolbar note={estimateNote} actions={analyzeAction}>
         <TabsTrigger value="plan">{t("common.plan")}</TabsTrigger>
-        {estimateNote ? (
-          <span className="ml-auto self-center text-sm text-control-light">
-            {estimateNote}
-          </span>
-        ) : null}
-      </TabsList>
+      </QueryPlanToolbar>
 
       <TabsPanel
         value="plan"
         className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden"
       >
         <TextPlan
-          source={plan?.source ?? rawPlan}
+          source={source}
           disallowCopyingData={disallowCopyingData}
           translate={translatePlan}
         />

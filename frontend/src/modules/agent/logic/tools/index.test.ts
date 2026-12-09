@@ -39,6 +39,111 @@ import { getHistoricalMaskingDatabase } from "../outboundHistory";
 import { getMaskingSkillGuidance } from "../skills";
 import type { AgentMessage, Message } from "../types";
 
+describe("SQL execution evidence analysis", () => {
+  test("keeps metadata reads and completion markers but excludes page and draft mutations", () => {
+    const definitions = getToolDefinitions({
+      sqlExecutionReview: {
+        database: "instances/sample/databases/main",
+        project: "projects/sample",
+      },
+      enableSqlEditorBlocks: true,
+    });
+    const names = definitions.map((tool) => tool.name);
+    expect(names).toContain("search_api");
+    expect(names).toContain("call_api");
+    expect(names).toContain("done");
+    expect(names).not.toContain("dom_action");
+    expect(names).not.toContain("navigate");
+    expect(names).not.toContain("prepare_access_grant_draft");
+    expect(
+      JSON.stringify(definitions.find((tool) => tool.name === "done"))
+    ).toContain("sql-editor-block");
+  });
+
+  test.each([
+    [
+      "SQLService/Query",
+      { name: "instances/sample/databases/main", statement: "SELECT 1" },
+    ],
+    [
+      "SQLService/Export",
+      { name: "instances/sample/databases/main", statement: "SELECT 1" },
+    ],
+    ["SettingService/GetSetting", { name: "settings/WORKSPACE_PROFILE" }],
+    [
+      "SavedQueryService/CreateSavedQuery",
+      {
+        parent: "projects/sample",
+        savedQuery: { title: "Changed", content: "SELECT 1" },
+      },
+    ],
+  ])("rejects %s before permission or dispatch", async (operationId, body) => {
+    mockDispatch.mockClear();
+    const execute = createToolExecutor({} as AppRouterInstance, {
+      sqlExecutionReview: {
+        database: "instances/sample/databases/main",
+        project: "projects/sample",
+      },
+      context: "projects/sample",
+    });
+    const result = await execute(
+      "call_api",
+      { operationId, body },
+      "analysis-call"
+    );
+    expect(result).toMatchObject({
+      kind: "tool_result",
+      result: expect.stringContaining("Execution analysis is review-only"),
+    });
+    expect(mockDispatch).not.toHaveBeenCalled();
+  });
+
+  test("allows a schema read without permitting query execution", async () => {
+    mockDispatch.mockClear();
+    const execute = createToolExecutor({} as AppRouterInstance, {
+      sqlExecutionReview: {
+        database: "instances/sample/databases/main",
+        project: "projects/sample",
+      },
+      context: "projects/sample",
+    });
+    expect(
+      await execute(
+        "call_api",
+        {
+          operationId: "DatabaseService/GetDatabaseSchema",
+          body: { name: "instances/sample/databases/main/schema" },
+        },
+        "schema"
+      )
+    ).toMatchObject({ kind: "tool_result", result: "call_api" });
+    expect(mockDispatch).toHaveBeenCalledOnce();
+  });
+
+  test("rejects schema reads for a different database", async () => {
+    mockDispatch.mockClear();
+    const execute = createToolExecutor({} as AppRouterInstance, {
+      sqlExecutionReview: {
+        database: "instances/sample/databases/main",
+        project: "projects/sample",
+      },
+    });
+    expect(
+      await execute(
+        "call_api",
+        {
+          operationId: "DatabaseService/GetDatabaseSchema",
+          body: { name: "instances/sample/databases/other/schema" },
+        },
+        "other-schema"
+      )
+    ).toMatchObject({
+      result: expect.stringContaining("Execution analysis is review-only"),
+    });
+    expect(mockDispatch).not.toHaveBeenCalled();
+  });
+});
+
 describe("approval reviewer lookup policy", () => {
   test.each([undefined, "projects/referenced"])(
     "keeps captured-flow lookups read-only with Project %s",

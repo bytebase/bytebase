@@ -378,6 +378,34 @@ const DIAGNOSTIC_TOOL_ERROR =
 
 const READ_ONLY_TOOL_ERROR =
   "This tool is not available during a read-only request. Ask a follow-up question to take action.";
+
+type SqlExecutionReviewScope = { database: string; project: string };
+const SQL_EXECUTION_REVIEW_TOOLS = new Set([
+  "search_api",
+  "call_api",
+  "get_skill",
+  "ask_user",
+  "done",
+]);
+const SQL_EXECUTION_REVIEW_ERROR =
+  "Execution analysis is review-only. Only metadata reads for the captured database are available; query execution, export, and changes require a separate request.";
+
+function isSqlExecutionMetadataRead(
+  call: PreparedApiCall,
+  scope: SqlExecutionReviewScope
+) {
+  try {
+    const body = JSON.parse(call.body) as { name?: unknown };
+    return (
+      (call.path === "/bytebase.v1.DatabaseService/GetDatabase" &&
+        body.name === scope.database) ||
+      (call.path === "/bytebase.v1.DatabaseService/GetDatabaseSchema" &&
+        body.name === `${scope.database}/schema`)
+    );
+  } catch {
+    return false;
+  }
+}
 const REFERENCED_PROJECT_TOOL_ERROR =
   "This tool is not available for a referenced-project turn. Use the available API tools or ask a follow-up question without the reference.";
 
@@ -476,6 +504,7 @@ const targetsSelectedPlan = (
 };
 
 export interface AgentToolDefinitionOptions {
+  sqlExecutionReview?: SqlExecutionReviewScope;
   approvalReviewerLookup?: true;
   approvalReviewerFlow?: ApprovalReviewerFlow | null;
   enableSqlEditorBlocks?: boolean;
@@ -1578,6 +1607,11 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
           : tool
       );
   }
+  if (options.sqlExecutionReview) {
+    return enabledTools.filter((tool) =>
+      SQL_EXECUTION_REVIEW_TOOLS.has(tool.name)
+    );
+  }
   if (referencedProject) {
     return enabledTools.filter((tool) =>
       REFERENCED_PROJECT_TOOL_NAMES.has(tool.name)
@@ -1597,6 +1631,7 @@ Read nonsensitive content or scroll. Use click/input/select only for the exact r
 }
 
 interface CreateToolExecutorOptions {
+  sqlExecutionReview?: SqlExecutionReviewScope;
   approvalReviewerLookup?: true;
   approvalReviewerFlow?: ApprovalReviewerFlow | null;
   approvalScope?: AgentActionOrigin;
@@ -1976,6 +2011,11 @@ export function createToolExecutor(
     args: Record<string, unknown>,
     toolCallId: string
   ): Promise<ToolExecutionResult> => {
+    if (options.sqlExecutionReview && !SQL_EXECUTION_REVIEW_TOOLS.has(name)) {
+      return toToolResult(
+        JSON.stringify({ error: SQL_EXECUTION_REVIEW_ERROR })
+      );
+    }
     if (options.approvalReviewerLookup && name === "get_approval_reviewers") {
       args = { ...args };
     }
@@ -2106,6 +2146,14 @@ export function createToolExecutor(
         const prepared = await prepareApiCall(apiArgs);
         if (prepared.kind === "error") {
           return toToolResult(prepared.result);
+        }
+        if (
+          options.sqlExecutionReview &&
+          !isSqlExecutionMetadataRead(prepared.call, options.sqlExecutionReview)
+        ) {
+          return toToolResult(
+            notSentApiResult(SQL_EXECUTION_REVIEW_ERROR, "preflight-rejected")
+          );
         }
         return admitPreparedCall(prepared.call, toolCallId);
       }

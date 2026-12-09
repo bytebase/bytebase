@@ -386,6 +386,62 @@ afterEach(() => {
 });
 
 describe("AgentChat", () => {
+  test("preserves SQL block feedback when its parent rerenders", async () => {
+    const store = useAgentStore.getState();
+    const chat = store.ensureCurrentChat();
+    store.addMessage({ chatId: chat.id, role: "user", content: "Show SQL" });
+    store.addMessage({
+      chatId: chat.id,
+      role: "assistant",
+      content: "```sql\nSELECT 1;\n```",
+    });
+    function Host() {
+      const [revision, setRevision] = useState(0);
+      return (
+        <>
+          <button onClick={() => setRevision((value) => value + 1)}>
+            Refresh host
+          </button>
+          <AgentChat className={`host-revision-${revision}`} />
+        </>
+      );
+    }
+    const view = renderIntoContainer(<Host />);
+    view.render();
+    try {
+      const copy = within(view.container).getByRole("button", {
+        name: "agent.sql-block.copy",
+      });
+      await act(async () => copy.click());
+      expect(copy.querySelector(".lucide-check")).not.toBeNull();
+
+      fireEvent.click(
+        within(view.container).getByRole("button", { name: "Refresh host" })
+      );
+      const updatedCopy = within(view.container).getByRole("button", {
+        name: "agent.sql-block.copy",
+      });
+      expect(updatedCopy).toBe(copy);
+      expect(updatedCopy.querySelector(".lucide-check")).not.toBeNull();
+
+      act(() => {
+        store.addMessage({
+          chatId: chat.id,
+          role: "assistant",
+          content: "```sql\nSELECT 1;\n```",
+        });
+      });
+      const copies = within(view.container).getAllByRole("button", {
+        name: "agent.sql-block.copy",
+      });
+      expect(copies[0]).toBe(copy);
+      expect(copies[0].querySelector(".lucide-check")).not.toBeNull();
+      expect(copies[1].querySelector(".lucide-copy")).not.toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("selected imported chat uses shared Markdown and stays read-only even after unarchive", async () => {
     const active = useAgentStore.getState().ensureCurrentChat();
     useAgentStore.getState().addMessage({chatId:active.id,role:"user",content:"Other private chat"});

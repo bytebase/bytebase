@@ -1,50 +1,31 @@
-import { useMemo } from "react";
-import type { SQLResultSetV1 } from "@/types";
 import type { QueryResult_PostgresError } from "@/types/proto-es/v1/sql_service_pb";
 
-interface PostgresErrorProps {
-  resultSet: SQLResultSetV1;
-}
-
-export function PostgresError({ resultSet }: PostgresErrorProps) {
-  const errors = useMemo<QueryResult_PostgresError[]>(() => {
-    const out: QueryResult_PostgresError[] = [];
-    for (const r of resultSet.results) {
-      if (r.detailedError?.case === "postgresError") {
-        out.push(r.detailedError.value);
-      }
-    }
-    return out;
-  }, [resultSet.results]);
+export function PostgresError({ error }: { error: QueryResult_PostgresError }) {
+  if (!error.detail && !error.hint && !error.where) return null;
 
   return (
-    <>
-      {errors.map((error, i) => (
-        <div
-          key={i}
-          className="text-sm grid gap-1 pl-8"
-          style={{ gridTemplateColumns: "auto 1fr" }}
-        >
-          {error.detail && (
-            <>
-              <div>DETAIL:</div>
-              <div>{error.detail}</div>
-            </>
-          )}
-          {error.hint && (
-            <>
-              <div>HINT:</div>
-              <div>{error.hint}</div>
-            </>
-          )}
-          {error.where && (
-            <>
-              <div>WHERE:</div>
-              <div>{error.where}</div>
-            </>
-          )}
-        </div>
-      ))}
-    </>
+    <dl
+      className="mt-1 grid gap-1 text-sm text-main"
+      style={{ gridTemplateColumns: "auto minmax(0, 1fr)" }}
+    >
+      {error.detail && (
+        <>
+          <dt>DETAIL:</dt>
+          <dd className="wrap-anywhere">{error.detail}</dd>
+        </>
+      )}
+      {error.hint && (
+        <>
+          <dt>HINT:</dt>
+          <dd className="wrap-anywhere">{error.hint}</dd>
+        </>
+      )}
+      {error.where && (
+        <>
+          <dt>WHERE:</dt>
+          <dd className="wrap-anywhere">{error.where}</dd>
+        </>
+      )}
+    </dl>
   );
 }

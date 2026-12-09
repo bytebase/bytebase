@@ -519,6 +519,14 @@
       "unsaved-only": "未保存の下書きにのみ適用",
       "view-suggestion": "提案を表示"
     },
+    "sql-review": {
+      "applied": "エディターに適用済み",
+      "apply": "エディターに適用",
+      "autosave": "適用するとエディターの内容が更新され、自動保存によってクエリが保存される場合があります。クエリは実行されません。",
+      "not-run": "クエリは実行されていません。",
+      "review-correction": "修正案を確認",
+      "review-rewrite": "書き換え案を確認"
+    },
     "stop": "停止",
     "storage": {
       "free-and-retry": "空き容量を確保して再試行",
@@ -4761,6 +4769,13 @@
     "admin-mode": {
       "exit": "管理者モードを終了する",
       "self": "管理者モード"
+    },
+    "agent": {
+      "analyze-plan": "Agent で分析",
+      "context-unavailable": "この実行は利用できなくなりました。現在の結果を開いて、もう一度お試しください。",
+      "diagnose-error": "Agent で診断",
+      "error-prompt": "SQL を実行せずに、このクエリのエラーを診断し、修正案を提示してください。",
+      "plan-prompt": "SQL を実行せずに、この実行計画を分析し、安全な改善案を提示してください。"
     },
     "and-more-grant": "他 {{count}} 件のアクセス付与",
     "and-more-grants": "他 {{count}} 件のアクセス付与",

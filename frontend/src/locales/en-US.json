@@ -519,6 +519,14 @@
       "unsaved-only": "Unsaved draft only",
       "view-suggestion": "View suggestion"
     },
+    "sql-review": {
+      "applied": "Applied to editor",
+      "apply": "Apply to editor",
+      "autosave": "Applying updates the editor and may save the query through normal autosave. It does not run the query.",
+      "not-run": "Query not run.",
+      "review-correction": "Review correction",
+      "review-rewrite": "Review rewrite"
+    },
     "stop": "Stop",
     "storage": {
       "free-and-retry": "Free space and retry",
@@ -4761,6 +4769,13 @@
     "admin-mode": {
       "exit": "Exit admin mode",
       "self": "Admin mode"
+    },
+    "agent": {
+      "analyze-plan": "Analyze with Agent",
+      "context-unavailable": "This execution is no longer available. Open its current result and try again.",
+      "diagnose-error": "Diagnose with Agent",
+      "error-prompt": "Diagnose this query error and propose a correction without running SQL.",
+      "plan-prompt": "Analyze this execution plan and suggest a safe improvement without running SQL."
     },
     "and-more-grant": "… and {{count}} more grant",
     "and-more-grants": "… and {{count}} more grants",

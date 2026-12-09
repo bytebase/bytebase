@@ -15,7 +15,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { router } from "@/app/router";
 import {
@@ -189,6 +189,75 @@ const EMPTY_CHAT_STARTERS: Record<"workspace" | "project", LandingStarterId[]> =
   };
 
 const AgentCodeBlockContext = createContext(false);
+
+interface AgentMarkdownSqlBlocks {
+  positions: Map<number, ReturnType<typeof readAgentSqlBlocks>[number]>;
+  sources: Map<number, AgentSqlActionSource>;
+}
+
+const AgentMarkdownSqlContext = createContext<{
+  sqlBlocks?: AgentMarkdownSqlBlocks;
+  completedQueries: ReturnType<typeof getAgentCompletedQueries>;
+  currentChat: ReturnType<typeof selectCurrentChat>;
+  workspaceName: string | null;
+  onRun?: AgentChatProps["onRun"];
+}>({ completedQueries: [], currentChat: null, workspaceName: null });
+
+function AgentMarkdownPre({
+  children,
+  node,
+}: ComponentProps<"pre"> & ExtraProps) {
+  const { sqlBlocks, completedQueries, currentChat, workspaceName, onRun } =
+    useContext(AgentMarkdownSqlContext);
+  const start = node?.position?.start.offset;
+  const block =
+    start === undefined ? undefined : sqlBlocks?.positions.get(start);
+  const isSqlBlock = !!block && block.end === node?.position?.end.offset;
+  if (
+    isSqlBlock &&
+    completedQueries.some(
+      (query) => query.statement.trim() === block.sql.trim()
+    )
+  )
+    return null;
+  const pre = (
+    <AgentCodeBlockContext.Provider value={true}>
+      <pre
+        className={cn(
+          "max-w-full overflow-x-auto p-2 text-xs whitespace-pre",
+          isSqlBlock
+            ? "m-0 bg-background"
+            : "my-1 rounded-xs bg-control-bg-hover"
+        )}
+      >
+        {children}
+      </pre>
+    </AgentCodeBlockContext.Provider>
+  );
+  if (!block || block.end !== node?.position?.end.offset) return pre;
+  const source = sqlBlocks?.sources.get(block.blockIndex);
+  return (
+    <AgentSqlBlock
+      key={
+        source
+          ? `${source.chatId}:${source.messageId}:${source.blockIndex}:${source.sourceHash}`
+          : block.sql
+      }
+      sql={block.sql}
+      source={
+        source &&
+        currentChat &&
+        source.chatId === currentChat.id &&
+        isAgentSqlActionChat(currentChat, source.snapshot, workspaceName)
+          ? source
+          : undefined
+      }
+      onRun={onRun}
+    >
+      {pre}
+    </AgentSqlBlock>
+  );
+}
 
 function AgentMarkdownCode({ children, className }: ComponentProps<"code">) {
   const block = useContext(AgentCodeBlockContext);
@@ -1063,13 +1132,7 @@ export function AgentChat({
     return accepted;
   }, [messages, currentChat?.capability, t]);
   const sqlBlocksByMessageId = useMemo(() => {
-    const answers = new Map<
-      string,
-      {
-        positions: Map<number, ReturnType<typeof readAgentSqlBlocks>[number]>;
-        sources: Map<number, AgentSqlActionSource>;
-      }
-    >();
+    const answers = new Map<string, AgentMarkdownSqlBlocks>();
     for (const message of messages) {
       if (
         message.role !== "assistant" ||
@@ -1660,129 +1723,82 @@ export function AgentChat({
                       className="w-fit min-w-0 max-w-full rounded-sm bg-control-bg px-3 py-2 text-sm wrap-anywhere"
                       data-agent-answer
                     >
-                      <ReactMarkdown
-                        remarkPlugins={[remarkGfm]}
-                        components={{
-                          p: ({ children }) => (
-                            <p className="my-1 first:mt-0 last:mb-0">
-                              {children}
-                            </p>
-                          ),
-                          pre: ({ children, node }) => {
-                            const start = node?.position?.start.offset;
-                            const block =
-                              start === undefined
-                                ? undefined
-                                : sqlBlocks?.positions.get(start);
-                            const isSqlBlock =
-                              !!block &&
-                              block.end === node?.position?.end.offset;
-                            if (
-                              isSqlBlock &&
-                              completedQueries.some(
-                                (query) =>
-                                  query.statement.trim() === block.sql.trim()
-                              )
-                            )
-                              return null;
-                            const pre = (
-                              <AgentCodeBlockContext.Provider value={true}>
-                                <pre
-                                  className={cn(
-                                    "max-w-full overflow-x-auto p-2 text-xs whitespace-pre",
-                                    isSqlBlock
-                                      ? "m-0 bg-background"
-                                      : "my-1 rounded-xs bg-control-bg-hover"
-                                  )}
-                                >
-                                  {children}
-                                </pre>
-                              </AgentCodeBlockContext.Provider>
-                            );
-                            if (
-                              !block ||
-                              block.end !== node?.position?.end.offset
-                            )
-                              return pre;
-                            const source = sqlBlocks?.sources.get(
-                              block.blockIndex
-                            );
-                            return (
-                              <AgentSqlBlock
-                                sql={block.sql}
-                                source={
-                                  source &&
-                                  currentChat &&
-                                  source.chatId === currentChat.id &&
-                                  isAgentSqlActionChat(
-                                    currentChat,
-                                    source.snapshot,
-                                    workspaceName
-                                  )
-                                    ? source
-                                    : undefined
-                                }
-                                onRun={onRun}
-                              >
-                                {pre}
-                              </AgentSqlBlock>
-                            );
-                          },
-                          code: AgentMarkdownCode,
-                          ul: ({ children }) => (
-                            <ul className="my-1 list-disc pl-5">{children}</ul>
-                          ),
-                          ol: ({ children }) => (
-                            <ol className="my-1 list-decimal pl-5">
-                              {children}
-                            </ol>
-                          ),
-                          li: ({ children }) => (
-                            <li className="my-0.5">{children}</li>
-                          ),
-                          h1: ({ children }) => (
-                            <h1 className="my-1 font-semibold">{children}</h1>
-                          ),
-                          h2: ({ children }) => (
-                            <h2 className="my-1 font-semibold">{children}</h2>
-                          ),
-                          h3: ({ children }) => (
-                            <h3 className="my-1 font-semibold">{children}</h3>
-                          ),
-                          a: ({ children, href }) => (
-                            <a
-                              className="break-all text-accent underline"
-                              href={href}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              {children}
-                            </a>
-                          ),
-                          blockquote: ({ children }) => (
-                            <blockquote className="my-1 border-l-2 border-control-border pl-2 text-control-light">
-                              {children}
-                            </blockquote>
-                          ),
-                          table: ({ children }) => (
-                            <Table className="my-1 border-collapse text-xs">
-                              {children}
-                            </Table>
-                          ),
-                          th: ({ children }) => (
-                            <th className="border border-control-border px-2 py-1">
-                              {children}
-                            </th>
-                          ),
-                          td: ({ children }) => (
-                            <td className="border border-control-border px-2 py-1">
-                              {children}
-                            </td>
-                          ),
+                      <AgentMarkdownSqlContext.Provider
+                        value={{
+                          sqlBlocks,
+                          completedQueries,
+                          currentChat,
+                          workspaceName,
+                          onRun,
                         }}
                       >
-                        {msg.content}
-                      </ReactMarkdown>
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          components={{
+                            p: ({ children }) => (
+                              <p className="my-1 first:mt-0 last:mb-0">
+                                {children}
+                              </p>
+                            ),
+                            pre: AgentMarkdownPre,
+                            code: AgentMarkdownCode,
+                            ul: ({ children }) => (
+                              <ul className="my-1 list-disc pl-5">
+                                {children}
+                              </ul>
+                            ),
+                            ol: ({ children }) => (
+                              <ol className="my-1 list-decimal pl-5">
+                                {children}
+                              </ol>
+                            ),
+                            li: ({ children }) => (
+                              <li className="my-0.5">{children}</li>
+                            ),
+                            h1: ({ children }) => (
+                              <h1 className="my-1 font-semibold">{children}</h1>
+                            ),
+                            h2: ({ children }) => (
+                              <h2 className="my-1 font-semibold">{children}</h2>
+                            ),
+                            h3: ({ children }) => (
+                              <h3 className="my-1 font-semibold">{children}</h3>
+                            ),
+                            a: ({ children, href }) => (
+                              <a
+                                className="break-all text-accent underline"
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                {children}
+                              </a>
+                            ),
+                            blockquote: ({ children }) => (
+                              <blockquote className="my-1 border-l-2 border-control-border pl-2 text-control-light">
+                                {children}
+                              </blockquote>
+                            ),
+                            table: ({ children }) => (
+                              <Table className="my-1 border-collapse text-xs">
+                                {children}
+                              </Table>
+                            ),
+                            th: ({ children }) => (
+                              <th className="border border-control-border px-2 py-1">
+                                {children}
+                              </th>
+                            ),
+                            td: ({ children }) => (
+                              <td className="border border-control-border px-2 py-1">
+                                {children}
+                              </td>
+                            ),
+                          }}
+                        >
+                          {msg.content}
+                        </ReactMarkdown>
+                      </AgentMarkdownSqlContext.Provider>
                       {completedQueries.map((query) => {
                         const source = completedQueryViews.sourcesByAnswerId
                           .get(msg.id)

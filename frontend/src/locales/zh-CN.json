@@ -519,6 +519,14 @@
       "unsaved-only": "仅应用到未保存的草稿",
       "view-suggestion": "查看建议"
     },
+    "sql-review": {
+      "applied": "已应用到编辑器",
+      "apply": "应用到编辑器",
+      "autosave": "应用后会更新编辑器，并可能通过常规的自动保存功能保存查询。此操作不会运行查询。",
+      "not-run": "未运行查询。",
+      "review-correction": "查看修正建议",
+      "review-rewrite": "查看改写建议"
+    },
     "stop": "停止",
     "storage": {
       "free-and-retry": "释放空间并重试",
@@ -4761,6 +4769,13 @@
     "admin-mode": {
       "exit": "退出管理员模式",
       "self": "管理员模式"
+    },
+    "agent": {
+      "analyze-plan": "让 Agent 分析",
+      "context-unavailable": "此执行记录已不可用。请打开当前结果后重试。",
+      "diagnose-error": "让 Agent 诊断",
+      "error-prompt": "请在不运行 SQL 的情况下诊断此查询错误，并提出修正建议。",
+      "plan-prompt": "请在不运行 SQL 的情况下分析此执行计划，并提出安全的改进建议。"
     },
     "and-more-grant": "… 还有 {{count}} 个授权",
     "and-more-grants": "… 还有 {{count}} 个授权",

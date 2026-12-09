@@ -519,6 +519,14 @@
       "unsaved-only": "Solo en el borrador sin guardar",
       "view-suggestion": "Ver sugerencia"
     },
+    "sql-review": {
+      "applied": "Aplicado en el editor",
+      "apply": "Aplicar al editor",
+      "autosave": "Al aplicar los cambios, se actualiza el editor y es posible que la consulta se guarde automáticamente. La consulta no se ejecuta.",
+      "not-run": "No se ejecutó la consulta.",
+      "review-correction": "Revisar la corrección",
+      "review-rewrite": "Revisar la reescritura"
+    },
     "stop": "Detener",
     "storage": {
       "free-and-retry": "Liberar espacio y reintentar",
@@ -4761,6 +4769,13 @@
     "admin-mode": {
       "exit": "Salir del modo administrador",
       "self": "Modo administrador"
+    },
+    "agent": {
+      "analyze-plan": "Analizar con Agent",
+      "context-unavailable": "Esta ejecución ya no está disponible. Abre su resultado actual y vuelve a intentarlo.",
+      "diagnose-error": "Diagnosticar con Agent",
+      "error-prompt": "Diagnostica este error de consulta y propón una corrección sin ejecutar SQL.",
+      "plan-prompt": "Analiza este plan de ejecución y sugiere una mejora segura sin ejecutar SQL."
     },
     "and-more-grant": "… y {{count}} concesión más",
     "and-more-grants": "… y {{count}} concesiones más",
