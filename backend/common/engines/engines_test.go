@@ -65,13 +65,6 @@ func TestSupportsProductEngineLists(t *testing.T) {
 	}
 }
 
-func TestSupportsMasking(t *testing.T) {
-	for value := range storepb.Engine_name {
-		engine := storepb.Engine(value)
-		require.Equal(t, Supports(engine, ColumnMasking) || Supports(engine, DocumentMasking), SupportsMasking(engine), engine)
-	}
-}
-
 func TestExportDefaultSchema(t *testing.T) {
 	for value := range storepb.Engine_name {
 		engine := storepb.Engine(value)

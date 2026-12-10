@@ -89,11 +89,6 @@ func Supports(e storepb.Engine, feature Feature) bool {
 	return engines[e].features&feature != 0
 }
 
-// SupportsMasking reports whether Bytebase offers any data masking for e.
-func SupportsMasking(e storepb.Engine) bool {
-	return Supports(e, ColumnMasking) || Supports(e, DocumentMasking)
-}
-
 // BackupDatabaseName returns the database prior backups are written to, or on
 // PostgreSQL the schema. Oracle's name is uppercase, as an unquoted Oracle
 // identifier folds to it.

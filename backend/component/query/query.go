@@ -224,11 +224,13 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 	}
 	engine := instance.Metadata.GetEngine()
+	supportsColumn := engines.Supports(engine, engines.ColumnMasking)
+	supportsDocument := engines.Supports(engine, engines.DocumentMasking)
 	var docPlan *documentMaskingPlan
-	maskingEnabled := engines.SupportsMasking(engine) && !queryContext.Explain && !queryContext.SkipMasking &&
+	maskingEnabled := (supportsColumn || supportsDocument) && !queryContext.Explain && !queryContext.SkipMasking &&
 		e.License.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance) == nil
-	columnMasking := maskingEnabled && engines.Supports(engine, engines.ColumnMasking)
-	documentMasking := maskingEnabled && engines.Supports(engine, engines.DocumentMasking)
+	columnMasking := maskingEnabled && supportsColumn
+	documentMasking := maskingEnabled && supportsDocument
 	queryContext.MaskingEnabled = columnMasking
 
 	if maskingEnabled {
