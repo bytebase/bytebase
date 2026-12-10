@@ -83,7 +83,7 @@ export function SelectionCopyTooltips() {
             return (
               <span key={i} className="inline-flex items-center">
                 <Button
-                  size="sm"
+                  size="xs"
                   appearance="outline"
                   className="rounded-r-none border-r-0"
                   onClick={() => copy("selected", formatAsText)}
@@ -97,7 +97,7 @@ export function SelectionCopyTooltips() {
                     delay={100}
                     render={
                       <Button
-                        size="sm"
+                        size="xs"
                         appearance="outline"
                         aria-label={t("common.copy-format")}
                         title={t("common.copy-format")}
@@ -132,8 +132,8 @@ export function SelectionCopyTooltips() {
           return <span key={i}>{token}</span>;
         })}
       </p>
-      <div className="ml-1">
-        <Button size="sm" appearance="secondary" onClick={deselect}>
+      <div className="ml-1 flex items-center">
+        <Button size="xs" appearance="secondary" onClick={deselect}>
           {t("sql-editor.cancel-selection")}
         </Button>
       </div>

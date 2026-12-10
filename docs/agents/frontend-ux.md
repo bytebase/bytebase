@@ -176,6 +176,12 @@ Use semantic utilities backed by CSS custom properties:
 
 ## Copy Controls
 
+Determine the owning interaction group first: inline hint, toolbar, field, or
+dialog. The same Copy action does not imply the same geometry. Match the
+group's density, height, and sibling roles, preserve meaningful state and
+hierarchy, and apply the complete contextual recipe rather than a blanket
+default.
+
 Group Copy commands by purpose. Use [CopyButton](../../frontend/src/components/ui/copy-button.tsx)
 for ordinary text copying; icon-only CopyButton delegates its square geometry
 and managed icon to [IconButton](../../frontend/src/components/ui/icon-button.tsx).
@@ -187,7 +193,8 @@ or icon size at the caller.
 | Inline identifier, value, or dense metadata/gutter utility | Icon-only CopyButton defaults to `xs`: 24px square, zero inline padding, and a 14px icon. The compact history-metadata pair and document gutter use this contract; standalone row/block toolbars use `sm` instead. |
 | Toolbar, row, message, or block utility | Icon-only `sm`: 28px square, zero inline padding, and a 16px icon. Use neutral `secondary` appearance and match adjacent tools. |
 | Form field suffix | Icon-only `md`: 36px square with a 16px icon when paired with a 36px field. Read-only content does not justify a smaller Copy target. |
-| Compact labeled or split Copy | Labeled Copy defaults to neutral `outline`/`sm`: 28px high, 8px inline padding, 12/16px text, a 14px icon, and a 6px icon-label gap. A split format trigger MUST share the command's height and use the shared menu. |
+| Standalone labeled or split Copy | Labeled Copy defaults to neutral `outline`/`sm`: 28px high, 8px inline padding, 12/16px text, a 14px icon, and a 6px icon-label gap. A split format trigger MUST share the command's height and use the shared menu. |
+| Inline selection-help group | Use `xs`: 24px high, 12/16px text, 14px icons, 6px inline padding on labeled commands, and a 6px icon-label gap. The neutral-outline Copy/caret split, keyboard hint, and Cancel MUST share the 24px height. Keep 16px menu icons; standalone Copy all and toolbar commands remain `sm`/28px. |
 | Menu or context-menu command | Use the shared menu row and a 16px leading icon where an icon is present. Keep copied scope and format explicit in the visible label; a format trigger names the choice, not just Copy. |
 | Compact joined field | The Share link's 28px input and 28px Copy inside a 32px group are a legitimate aligned composition. Preserve this compact contract rather than stretching every joined field to 36px. |
 | Dialog footer | The 2FA Copy command keeps the `md` contract: 36px high with a 16px icon, matching Close. Do not shrink it to the compact labeled default. |

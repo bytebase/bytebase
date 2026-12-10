@@ -70,12 +70,35 @@ function renderSelection(engine = Engine.POSTGRES, disallowCopyingData = false) 
 beforeEach(() => vi.clearAllMocks());
 
 describe("SelectionCopyTooltips", () => {
+  test("keeps inline selection controls as compact as the keyboard hint", () => {
+    renderSelection();
+    fireEvent.click(screen.getByRole("button", { name: "Select row" }));
+
+    const keyboardHint = screen.getByRole("button", { name: /C$/ });
+    const copy = screen.getByRole("button", { name: "common.copy" });
+    const format = screen.getByRole("button", { name: "common.copy-format" });
+    const cancel = screen.getByRole("button", {
+      name: "sql-editor.cancel-selection",
+    });
+
+    expect(keyboardHint).toBeDisabled();
+    expect(cancel.parentElement).toHaveClass("flex", "items-center");
+    for (const control of [keyboardHint, copy, format, cancel]) {
+      expect(control).toHaveClass("h-6", "text-xs", "leading-4");
+      expect(control).not.toHaveClass("h-7");
+    }
+    expect(copy).toHaveClass("px-1.5", "gap-1.5", "border-control-border");
+    expect(format).toHaveClass("w-6", "px-0", "border-control-border");
+    expect(copy.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(format.querySelector("svg")).toHaveAttribute("width", "14");
+  });
+
   test("copies a selected cell without clearing selection", async () => {
     renderSelection();
     expect(screen.queryByRole("button", { name: "common.copy" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Select cell" }));
     const button = screen.getByRole("button", { name: "common.copy" });
-    expect(button).toHaveClass("h-7", "text-xs", "leading-4", "gap-1.5");
+    expect(button).toHaveClass("h-6", "text-xs", "leading-4", "gap-1.5");
     expect(button.querySelector("svg")).toHaveAttribute("width", "14");
     fireEvent.click(button);
     await waitFor(() => {
