@@ -75,7 +75,9 @@ var specs = map[storepb.Engine]spec{
 	},
 	storepb.Engine_SPANNER:   {config: []step{fallbackDatabase, gcpCredential, spannerOptions, spannerTLS}},
 	storepb.Engine_STARROCKS: {config: []step{bytebaseApplicationName, tunnel, staticTLS}},
-	storepb.Engine_TIDB:      {config: []step{bytebaseApplicationName, extraParams, tunnel, staticTLS}},
+	storepb.Engine_TIDB: {
+		config: []step{bytebaseApplicationName, extraParams, tunnel, staticTLS}, passIsolation: true,
+	},
 	// Trino's database is the catalog.
 	storepb.Engine_TRINO: {config: []step{fallbackDatabase, staticTLS}, fillZeroAffectedRows: true},
 }

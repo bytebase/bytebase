@@ -3,6 +3,7 @@ import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import type { Plan_Spec } from "@/types/proto-es/v1/plan_service_pb";
 import { getInstanceResource, semverCompare } from "@/utils";
+import type { IsolationLevel } from "@/utils/v1/instance";
 
 const MIN_GHOST_SUPPORT_MYSQL_VERSION = "5.6.0";
 const MIN_GHOST_SUPPORT_MARIADB_VERSION = "10.6.0";
@@ -14,12 +15,6 @@ const ROLE_SETTER_REGEX =
   /\/\*\s*=== Bytebase Role Setter\. DO NOT EDIT\. === \*\/\s*SET ROLE ([a-zA-Z_][a-zA-Z0-9_]{0,62});/;
 const GHOST_DIRECTIVE_REGEX =
   /^\s*--\s*gh-ost\s*=\s*(\{[^}]*\})\s*(?:\/\*.*\*\/)?\s*$/i;
-
-export type IsolationLevel =
-  | "READ_UNCOMMITTED"
-  | "READ_COMMITTED"
-  | "REPEATABLE_READ"
-  | "SERIALIZABLE";
 
 interface ParsedStatement {
   transactionMode?: "on" | "off";
