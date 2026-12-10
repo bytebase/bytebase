@@ -577,7 +577,7 @@ describe("AgentChat", () => {
     const { container, render, unmount } = renderIntoContainer(<AgentChat />);
     render();
     try {
-      const buttons = container.querySelectorAll<HTMLButtonElement>('button[aria-label="common.copy"]');
+      const buttons = container.querySelectorAll<HTMLButtonElement>('button[aria-label="common.copy-message"]');
       expect(buttons).toHaveLength(2);
       await act(async () => buttons[0].click());
       await act(async () => buttons[1].click());
@@ -599,7 +599,7 @@ describe("AgentChat", () => {
     render();
     try {
       const footer = container.querySelector("[data-agent-message-actions]");
-      const copy = footer?.querySelector('button[aria-label="common.copy"]');
+      const copy = footer?.querySelector('button[aria-label="common.copy-message"]');
       const resend = footer?.querySelector('button[aria-label="agent.resend-message"]');
       const timestamp = footer?.querySelector("[data-agent-message-timestamp]");
       expect(copy).not.toBeNull();
@@ -633,7 +633,7 @@ describe("AgentChat", () => {
       const { container, render, unmount } = renderIntoContainer(<AgentChat onResend={vi.fn()} />);
       render();
       try {
-        const copy = container.querySelector<HTMLButtonElement>('button[aria-label="common.copy"]');
+        const copy = container.querySelector<HTMLButtonElement>('button[aria-label="common.copy-message"]');
         expect(copy).not.toBeNull();
         expect(copy).not.toBeDisabled();
         await act(async () => copy?.click());
@@ -664,7 +664,7 @@ describe("AgentChat", () => {
       expect(resend).toBeDisabled();
       act(() => resend?.click());
       expect(onResend).not.toHaveBeenCalled();
-      expect(view.container.querySelector('button[aria-label="common.copy"]')).toBeEnabled();
+      expect(view.container.querySelector('button[aria-label="common.copy-message"]')).toBeEnabled();
     } finally {
       view.unmount();
     }
@@ -688,7 +688,7 @@ describe("AgentChat", () => {
       expect(view.container.textContent).toContain("Run query");
       expect(view.container.querySelector('button[aria-label="agent.resend-message"]')).toBeNull();
       expect(within(view.container).queryByRole("button", { name: "agent.retry-last-chat-turn" })).toBeNull();
-      expect(view.container.querySelector('button[aria-label="common.copy"]')).toBeEnabled();
+      expect(view.container.querySelector('button[aria-label="common.copy-message"]')).toBeEnabled();
     } finally {
       view.unmount();
     }
@@ -819,7 +819,7 @@ describe("AgentChat", () => {
       ).toBeNull();
       expect(container.querySelector("[data-agent-follow-up]")).toBeNull();
       const copy = container.querySelector<HTMLButtonElement>(
-        '[aria-label="common.copy"]'
+        '[aria-label="common.copy-message"]'
       );
       expect(copy).not.toBeNull();
       expect(copy).not.toBeDisabled();

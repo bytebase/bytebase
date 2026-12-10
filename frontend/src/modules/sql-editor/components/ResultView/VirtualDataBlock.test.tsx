@@ -60,7 +60,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
+  Tooltip: ({ children, render }: { children: ReactNode; render?: ReactNode }) => <>{children ?? render}</>,
 }));
 
 vi.mock("@/modules/sql-editor/components/MaskingReasonPopover", () => ({
@@ -203,7 +203,7 @@ describe("VirtualDataBlock", () => {
       rows.length * rowHeight + (rows.length - 1) * gap + 96
     );
 
-    const copyButtons = screen.getAllByRole("button", { name: "common.copy" });
+    const copyButtons = screen.getAllByRole("button", { name: "common.copy-row" });
     fireEvent.click(copyButtons[copyButtons.length - 1]);
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(

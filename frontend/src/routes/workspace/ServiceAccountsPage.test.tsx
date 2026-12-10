@@ -1,3 +1,4 @@
+import { getByRole } from "@testing-library/react";
 import type { ButtonHTMLAttributes, ReactElement, ReactNode } from "react";
 import { act, cloneElement, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -368,6 +369,31 @@ describe("ServiceAccountsPage", () => {
       expect.objectContaining({ style: "CRITICAL", title: "common.copy-failed" })
     );
     expect(tableText()).toContain("settings.members.copy-service-key");
+  });
+
+  it("redacts a retried service key only after copying succeeds", async () => {
+    mockWriteTextToClipboard.mockResolvedValue(false);
+    await act(async () => root.render(createElement(ServiceAccountsPage)));
+    await act(async () => menuItem("settings.members.reset-service-key")?.click());
+    await act(async () => dialogButton("common.reset")?.click());
+    const copy = getByRole(container, "button", {
+      name: "settings.members.copy-service-key",
+    });
+    mockWriteTextToClipboard.mockResolvedValue(true);
+    vi.useFakeTimers();
+    await act(async () => copy.click());
+
+    expect(mockWriteTextToClipboard).toHaveBeenLastCalledWith("new-service-key");
+    expect(mockUpdateCache).toHaveBeenLastCalledWith([
+      expect.objectContaining({ serviceKey: "" }),
+    ]);
+    const feedback = getByRole(container, "button", { name: "common.copied" });
+    expect(feedback).toBeDisabled();
+    expect(mockPushNotification).toHaveBeenLastCalledWith(
+      expect.objectContaining({ style: "SUCCESS", title: "common.copied" })
+    );
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(container.contains(feedback)).toBe(false);
   });
 
   it("closes the reset confirmation without resetting on cancel", async () => {

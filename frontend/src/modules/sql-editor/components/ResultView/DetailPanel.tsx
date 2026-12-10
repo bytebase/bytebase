@@ -17,6 +17,7 @@ import {
   PlainCellValue,
 } from "@/components/PlainCellValue";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   Sheet,
   SheetContent,
@@ -322,6 +323,12 @@ export function DetailPanel({
   }, [copyContent]);
 
   const isOpen = !!detail;
+  const copyLabel =
+    detailContent?.kind === "row"
+      ? t("common.copy-row")
+      : detailContent?.kind === "document"
+        ? t("common.copy-document")
+        : t("common.copy-value");
   const handleOpenChange = (next: boolean) => {
     if (!next) setDetail(undefined);
   };
@@ -432,19 +439,18 @@ export function DetailPanel({
               )}
 
             {!disallowCopyingData && (
-              <Tooltip content={t("common.copy")}>
-                <Button
-                  size="sm"
-                  appearance="secondary"
-                  className="w-7 p-0"
-                  onClick={handleCopy}
-                >
-                  {copied ? (
-                    <CheckIcon className="size-4" />
-                  ) : (
-                    <CopyIcon className="size-4" />
-                  )}
-                </Button>
+              <Tooltip
+                content={copyLabel}
+                render={
+                  <IconButton
+                    icon={copied ? CheckIcon : CopyIcon}
+                    size="sm"
+                    aria-label={copyLabel}
+                    onClick={handleCopy}
+                  />
+                }
+              >
+                {null}
               </Tooltip>
             )}
           </div>

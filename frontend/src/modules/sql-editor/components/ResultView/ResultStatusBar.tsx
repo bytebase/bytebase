@@ -122,9 +122,10 @@ export function ResultStatusBar({
           {hasStatement && (
             <CopyButton
               content={statement}
+              label={t("common.copy-sql")}
               size="xs"
               appearance="secondary"
-              className="shrink-0 text-control-light hover:bg-transparent hover:text-control"
+              className="shrink-0"
             />
           )}
         </div>

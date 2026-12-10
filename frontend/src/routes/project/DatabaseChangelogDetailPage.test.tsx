@@ -528,7 +528,7 @@ describe("DatabaseChangelogDetailPage", () => {
     ).not.toBeNull();
 
     const copyButton = container.querySelector(
-      '[aria-label="common.copy"]'
+      '[aria-label="common.copy-schema"]'
     ) as HTMLButtonElement | null;
     expect(copyButton).not.toBeNull();
 

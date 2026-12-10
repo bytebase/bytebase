@@ -439,9 +439,13 @@ function FileBlock({
         <CopyButton
           content={content}
           size="sm"
-          appearance="solid"
+          appearance="outline"
           disabled={copyOff}
-          label={copyOff ? t("gitops.setup.files.copy-off") : undefined}
+          label={
+            copyOff
+              ? t("gitops.setup.files.copy-off")
+              : t("common.copy-file-contents")
+          }
           className="shrink-0"
         >
           {t("common.copy")}

@@ -204,9 +204,9 @@ describe("DataExplorerResultView", () => {
     const copyAllButton = screen.getByRole("button", {
       name: "common.copy-all",
     });
-    expect(copyAllButton).toHaveClass("h-9");
-    expect(screen.getByRole("button", { name: "common.copy" })).toHaveClass(
-      "h-9"
+    expect(copyAllButton).toHaveClass("h-7");
+    expect(screen.getByRole("button", { name: "common.copy-format" })).toHaveClass(
+      "h-7"
     );
     fireEvent.click(copyAllButton);
     await waitFor(() => {

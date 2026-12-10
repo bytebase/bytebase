@@ -32,10 +32,15 @@ vi.mock("@/components/ui/tooltip", () => ({
   Tooltip: ({
     children,
     content,
+    render,
   }: {
-    children: React.ReactElement<{ title?: string }>;
+    children: React.ReactElement<{ title?: string }> | null;
     content?: string;
-  }) => (content ? cloneElement(children, { title: content }) : children),
+    render?: React.ReactElement<{ title?: string }>;
+  }) => {
+    const trigger = render ?? children;
+    return content && trigger ? cloneElement(trigger, { title: content }) : trigger;
+  },
   BlockTooltip: ({
     children,
     render,
@@ -176,7 +181,7 @@ describe("ResultStatusBar", () => {
     );
 
     const statement = screen.getByTestId("result-status-statement");
-    const copyButton = screen.getByRole("button", { name: "common.copy" });
+    const copyButton = screen.getByRole("button", { name: "common.copy-sql" });
     const statementText = statement.querySelector("span");
 
     expect(statement.className).toContain("flex-1");
@@ -193,7 +198,7 @@ describe("ResultStatusBar", () => {
     );
 
     expect(
-      screen.queryByRole("button", { name: "common.copy" })
+      screen.queryByRole("button", { name: "common.copy-sql" })
     ).not.toBeInTheDocument();
   });
 
@@ -260,7 +265,7 @@ describe("ResultStatusBar", () => {
     const databaseLabel = screen.getByTestId("result-status-database");
     const statement = screen.getByTestId("result-status-statement");
     const statementText = statementTextOf(statement);
-    const copyButton = screen.getByRole("button", { name: "common.copy" });
+    const copyButton = screen.getByRole("button", { name: "common.copy-sql" });
 
     // 250px of text, then a 4px gap and a 24px copy control; the label is 230px
     // and sits 8px from the statement. The row needs 516px in all.

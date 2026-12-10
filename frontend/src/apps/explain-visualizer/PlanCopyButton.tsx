@@ -1,6 +1,7 @@
 import { Check, Copy } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { copyControlIconSize } from "@/components/ui/styles.stylex";
 import { writeTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { useQueryPlanTranslation } from "./plan-i18n";
@@ -49,11 +50,35 @@ export function PlanCopyButton({ content, label, disabled }: Props) {
         className={cn("bg-background", state === "failed" && "text-error")}
       >
         {state === "copied" ? (
-          <Check aria-hidden="true" className="size-3.5 text-success" />
+          <Check
+            aria-hidden="true"
+            size={copyControlIconSize.compactLabel}
+            className="text-success"
+          />
         ) : (
-          <Copy aria-hidden="true" className="size-3.5" />
+          <Copy aria-hidden="true" size={copyControlIconSize.compactLabel} />
         )}
-        {outcome ?? label}
+        <span className="grid">
+          <span
+            aria-hidden="true"
+            className="invisible col-start-1 row-start-1"
+          >
+            {label}
+          </span>
+          <span
+            aria-hidden="true"
+            className="invisible col-start-1 row-start-1"
+          >
+            {translate("copy.copied")}
+          </span>
+          <span
+            aria-hidden="true"
+            className="invisible col-start-1 row-start-1"
+          >
+            {translate("copy.failed")}
+          </span>
+          <span className="col-start-1 row-start-1">{outcome ?? label}</span>
+        </span>
       </Button>
       {/* The button's own text already changed; this announces it to a reader
           whose focus is elsewhere on the page. */}

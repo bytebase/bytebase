@@ -7,27 +7,23 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { cn } from "@/lib/utils";
+import { copyControlIconSize } from "@/components/ui/styles.stylex";
 import { useSelectionContext } from "./context";
 import { formatAsCSV, formatAsSQL, formatAsText } from "./copy-formats";
 
-interface CopyAllButtonProps {
-  size?: "sm" | "md";
-}
-
-export function CopyAllButton({ size = "sm" }: CopyAllButtonProps) {
+export function CopyAllButton() {
   const { t } = useTranslation();
   const { copy, canCopyAsInsert } = useSelectionContext();
 
   return (
     <div className="flex items-center">
       <Button
-        size={size}
+        size="sm"
         appearance="outline"
-        className="px-2 rounded-r-none border-r-0 text-control border-control-border hover:bg-control-bg-hover"
+        className="rounded-r-none border-r-0"
         onClick={() => copy("all", formatAsText)}
       >
-        <CopyIcon className="size-4" />
+        <CopyIcon size={copyControlIconSize.compactLabel} />
         {t("common.copy-all")}
       </Button>
       <DropdownMenu>
@@ -36,32 +32,24 @@ export function CopyAllButton({ size = "sm" }: CopyAllButtonProps) {
           delay={100}
           render={
             <Button
-              size={size}
+              size="sm"
               appearance="outline"
-              aria-label={t("common.copy")}
-              className={cn(
-                "px-0 rounded-l-none text-control border-control-border hover:bg-control-bg-hover",
-                size === "md" ? "w-8" : "w-6"
-              )}
+              aria-label={t("common.copy-format")}
+              title={t("common.copy-format")}
+              className="w-6 px-0 rounded-l-none"
             >
-              <ChevronDownIcon className="size-4" />
+              <ChevronDownIcon size={copyControlIconSize.compactLabel} />
             </Button>
           }
         />
         <DropdownMenuContent align="end" className="min-w-0">
-          <DropdownMenuItem
-            onClick={() => copy("all", formatAsCSV)}
-            className="px-2 py-1 text-xs gap-x-1.5"
-          >
-            <CopyIcon className="size-3" />
+          <DropdownMenuItem onClick={() => copy("all", formatAsCSV)}>
+            <CopyIcon size={copyControlIconSize.menu} />
             {t("sql-editor.copy-all-rows-as-csv")}
           </DropdownMenuItem>
           {canCopyAsInsert && (
-            <DropdownMenuItem
-              onClick={() => copy("all", formatAsSQL)}
-              className="px-2 py-1 text-xs gap-x-1.5"
-            >
-              <CopyIcon className="size-3" />
+            <DropdownMenuItem onClick={() => copy("all", formatAsSQL)}>
+              <CopyIcon size={copyControlIconSize.menu} />
               {t("sql-editor.copy-all-rows-as-sql")}
             </DropdownMenuItem>
           )}

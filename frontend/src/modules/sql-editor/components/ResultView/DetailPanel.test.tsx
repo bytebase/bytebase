@@ -47,7 +47,7 @@ vi.mock("@/stores/app", () => {
 });
 
 vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Tooltip: ({ children, render }: { children: React.ReactNode; render?: React.ReactNode }) => <>{children ?? render}</>,
 }));
 
 vi.mock("@/modules/sql-editor/components/MaskingReasonPopover", () => ({
@@ -254,6 +254,11 @@ describe("DetailPanel", () => {
     );
     expect(document.body.textContent).toContain("common.column:payload");
     expect(getDetailContentRegion().className).toContain("select-text");
+    const copyButton = document.body.querySelector(
+      'button[aria-label="common.copy-value"]'
+    );
+    expect(copyButton).toHaveClass("h-7");
+    expect(copyButton?.querySelector("svg")).toHaveAttribute("width", "16");
 
     unmount();
   });
@@ -265,6 +270,9 @@ describe("DetailPanel", () => {
     render();
 
     expect(getDetailContentRegion().className).toContain("select-none");
+    expect(
+      document.body.querySelector('button[aria-label="common.copy-value"]')
+    ).toBeNull();
 
     unmount();
   });
@@ -519,6 +527,9 @@ describe("DetailPanel", () => {
       expect(contentRegion.textContent).toContain("dark");
     });
     expect(document.body.querySelector(".lucide-braces")).toBeNull();
+    expect(
+      document.body.querySelector('button[aria-label="common.copy-document"]')
+    ).not.toBeNull();
 
     unmount();
   });
@@ -595,6 +606,9 @@ describe("DetailPanel", () => {
     render();
 
     const contentRegion = getDetailContentRegion("id: 1");
+    expect(
+      document.body.querySelector('button[aria-label="common.copy-row"]')
+    ).not.toBeNull();
     expect(
       contentRegion.querySelector('[data-testid="row-data-block"]')
     ).toBeInstanceOf(HTMLDivElement);

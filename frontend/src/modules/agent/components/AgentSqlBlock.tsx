@@ -112,7 +112,6 @@ export function AgentSqlBlock({
             label={t("agent.sql-block.copy")}
             appearance="secondary"
             size="sm"
-            shape="square"
             tooltipLayer="agent"
           />
           {source && (

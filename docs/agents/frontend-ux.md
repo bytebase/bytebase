@@ -174,6 +174,40 @@ Use semantic utilities backed by CSS custom properties:
   in `frontend/AGENTS.md`. Feature code MUST NOT establish global stacking with
   raw z-index values or portal directly to `document.body`.
 
+## Copy Controls
+
+Group Copy commands by purpose. Use [CopyButton](../../frontend/src/components/ui/copy-button.tsx)
+for ordinary text copying; icon-only CopyButton delegates its square geometry
+and managed icon to [IconButton](../../frontend/src/components/ui/icon-button.tsx).
+Choose a complete size contract rather than overriding padding, width, height,
+or icon size at the caller.
+
+| Purpose | Contract |
+| --- | --- |
+| Inline identifier, value, or dense metadata/gutter utility | Icon-only CopyButton defaults to `xs`: 24px square, zero inline padding, and a 14px icon. The compact history-metadata pair and document gutter use this contract; standalone row/block toolbars use `sm` instead. |
+| Toolbar, row, message, or block utility | Icon-only `sm`: 28px square, zero inline padding, and a 16px icon. Use neutral `secondary` appearance and match adjacent tools. |
+| Form field suffix | Icon-only `md`: 36px square with a 16px icon when paired with a 36px field. Read-only content does not justify a smaller Copy target. |
+| Compact labeled or split Copy | Labeled Copy defaults to neutral `outline`/`sm`: 28px high, 8px inline padding, 12/16px text, a 14px icon, and a 6px icon-label gap. A split format trigger MUST share the command's height and use the shared menu. |
+| Menu or context-menu command | Use the shared menu row and a 16px leading icon where an icon is present. Keep copied scope and format explicit in the visible label; a format trigger names the choice, not just Copy. |
+| Compact joined field | The Share link's 28px input and 28px Copy inside a 32px group are a legitimate aligned composition. Preserve this compact contract rather than stretching every joined field to 36px. |
+| Dialog footer | The 2FA Copy command keeps the `md` contract: 36px high with a 16px icon, matching Close. Do not shrink it to the compact labeled default. |
+| Diagram image capture | Keep the canvas-owned toolbar contract. Image capture/download is not an ordinary text-copy utility; do not replace its role or geometry with the text-copy default. |
+
+- Icon-only Copy commands MUST have a localized, contextual accessible name
+  and matching tooltip identifying the copied object or format. The tooltip
+  MUST be discoverable on hover and keyboard focus and remain in the owning
+  semantic layer; Agent Copy tooltips belong to `agent`.
+- Preserve complete control geometry across copied, disabled, and loading
+  states, including existing coarse-pointer hit-area minimums. Do not size
+  Copy differently from equivalent adjacent commands.
+- Visual normalization MUST preserve handlers, copied payloads and formats,
+  selection scope, masking, permission and policy guards, disabled/loading
+  behavior, clipboard outcomes, toasts, and feedback timers. Copying MUST NOT
+  introduce SQL execution, saving, export, or another side effect.
+- Secret-copy controls retain their existing reveal, retry, redaction, and
+  one-time-secret lifecycle. Styling changes MUST NOT create, reset, rotate,
+  reveal, or revoke a credential or change those lifecycle callbacks.
+
 ## Agent Controls
 
 Group Agent controls by purpose, not by the presence of a Bot icon. Controls
@@ -197,7 +231,7 @@ solely because that content appears inside a button.
 | Workspace/project dashboard header entry | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in `DashboardHeader` | `sm`, neutral `outline`, 14px Bot icon beside the 12px label; use a 16px icon in the narrow icon-only state. Keep the visible control border in both states. |
 | SQL Editor toolbar and fallback entry | [OpenAIButton](../../frontend/src/modules/sql-editor/components/OpenAIButton.tsx) | Shared `IconButton`, normally `sm`/28px square, neutral `secondary`, 16px Bot icon. Preserve the selected accent treatment and fallback/configuration states; do not copy the dashboard header border into this group. |
 | Contextual page, form, expression, and diagnostic help | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) | Normally `ghost`/`md` with a 16px icon for page/form help; compact 12px labels use 14px icons. Icon-only expression help remains `sm` square with a 16px icon. Preserve explicit outlined approval controls and the neutral bordered `AlertActions` treatment described below. |
-| Window chrome, navigation rail, queued-message utilities, message utilities, and SQL-block tools | [IconButton](../../frontend/src/components/ui/icon-button.tsx), or [CopyButton](../../frontend/src/components/ui/copy-button.tsx) with `shape="square"` | Use the `sm` base contract: 28px square, zero inline padding, and managed 16px icons. Preserve existing 44px coarse-pointer minimum hit areas. Use neutral `secondary` appearance; preserve copied, disabled, loading, and selected feedback. Keep selected rail destinations accented and queue Remove's destructive hover/focus feedback. Rail and sidebar New Chat controls share this contract. Do not size Copy differently from its adjacent tools. |
+| Window chrome, navigation rail, queued-message utilities, message utilities, and SQL-block tools | [IconButton](../../frontend/src/components/ui/icon-button.tsx), or icon-only [CopyButton](../../frontend/src/components/ui/copy-button.tsx) | Use the `sm` base contract: 28px square, zero inline padding, and managed 16px icons. Preserve existing 44px coarse-pointer minimum hit areas. Use neutral `secondary` appearance; preserve copied, disabled, loading, and selected feedback. Keep selected rail destinations accented and queue Remove's destructive hover/focus feedback. Rail and sidebar New Chat controls share this contract. Do not size Copy differently from its adjacent tools. |
 | Composer commands and metadata triggers | [AgentComposerAction](../../frontend/src/modules/agent/components/AgentComposerAction.tsx), `AgentContextPicker`, and `AgentTokenUsage` | Fixed 28px height in one aligned footer. Labeled controls use 14px icons; composer commands use 16px icons when their labels are hidden. Use the compact composer recipe below. |
 | Landing-page suggested prompts | [LandingStarterSelector](../../frontend/src/modules/agent/components/LandingStarterSelector.tsx) | Borderless neutral `secondary`/`sm`, with a 28px minimum height, wrapping 12px labels, and neutral hover feedback. The overflow uses the matching `sm` IconButton. Keep the composer frame and the dashboard header Agent entry outlined; do not copy those borders onto suggested prompts. |
 | Response and recovery commands | [AgentPrimaryAction](../../frontend/src/modules/agent/components/AgentPrimaryAction.tsx) and `AgentPrimaryActionLink` | Use the wrapping compact command contract in [Alerts And Recovery Messages](#alerts-and-recovery-messages), not the fixed-height composer contract. Retry is neutral outline with a trailing 14px `RefreshCw` icon. |

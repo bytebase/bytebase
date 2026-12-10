@@ -1609,7 +1609,11 @@ function DiffViewPanel({
             <div className="w-full flex flex-col justify-start">
               <div className="flex flex-row justify-start items-center gap-x-2">
                 <span>{t("database.sync-schema.synchronize-statements")}</span>
-                <CopyButton content={statement} size="sm" />
+                <CopyButton
+                  content={statement}
+                  size="sm"
+                  label={t("common.copy-sql")}
+                />
               </div>
               <div className="textinfolabel">
                 {t("database.sync-schema.synchronize-statements-description")}

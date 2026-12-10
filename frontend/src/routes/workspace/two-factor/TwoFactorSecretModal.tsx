@@ -7,6 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { controlSize } from "@/components/ui/styles.stylex";
 import { writeTextToClipboard } from "@/lib/clipboard";
 import { pushNotification } from "@/stores";
 
@@ -50,8 +51,12 @@ export function TwoFactorSecretModal({
           <Button appearance="outline" onClick={onClose}>
             {t("common.close")}
           </Button>
-          <Button onClick={copySecret}>
-            <Copy className="w-4 h-4" />
+          <Button
+            appearance="outline"
+            aria-label={t("common.copy-secret")}
+            onClick={copySecret}
+          >
+            <Copy size={controlSize.md.iconSize} />
             {t("common.copy")}
           </Button>
         </div>

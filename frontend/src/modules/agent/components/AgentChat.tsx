@@ -1620,8 +1620,8 @@ export function AgentChat({
                 >
                   <CopyButton
                     content={content}
+                    label={t("common.copy-message")}
                     size="sm"
-                    shape="square"
                     tooltipLayer="agent"
                   />
                   {onResend &&
