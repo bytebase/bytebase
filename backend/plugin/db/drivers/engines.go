@@ -40,7 +40,7 @@ var specs = map[storepb.Engine]spec{
 	// changes data, and the omni driver has no Executor.
 	storepb.Engine_COSMOSDB:   {config: []step{cosmosdbCredential}, query: cosmosdbQuery},
 	storepb.Engine_DATABRICKS: {config: []step{databricksToken}},
-	storepb.Engine_DORIS:      {config: []step{bytebaseApplicationName, plainTunnel, staticTLS}},
+	storepb.Engine_DORIS:      {config: []step{bytebaseApplicationName, tunnel, staticTLS}},
 	storepb.Engine_DYNAMODB:   {config: []step{dynamodbLogin}},
 	storepb.Engine_ELASTICSEARCH: {
 		config: []step{elasticsearchTLS, openSearchIAMOrTunnel},
@@ -74,8 +74,8 @@ var specs = map[storepb.Engine]spec{
 		config: []step{snowflakeKey}, fillZeroAffectedRows: true, formatTimestamp: snowflakeTimestamp,
 	},
 	storepb.Engine_SPANNER:   {config: []step{fallbackDatabase, gcpCredential, spannerOptions, spannerTLS}},
-	storepb.Engine_STARROCKS: {config: []step{bytebaseApplicationName, plainTunnel, staticTLS}},
-	storepb.Engine_TIDB:      {config: []step{bytebaseApplicationName, extraParams, plainTunnel, staticTLS}},
+	storepb.Engine_STARROCKS: {config: []step{bytebaseApplicationName, tunnel, staticTLS}},
+	storepb.Engine_TIDB:      {config: []step{bytebaseApplicationName, extraParams, tunnel, staticTLS}},
 	// Trino's database is the catalog.
 	storepb.Engine_TRINO: {config: []step{fallbackDatabase, staticTLS}, fillZeroAffectedRows: true},
 }
@@ -246,7 +246,7 @@ func mysqlLogin(o *opening) error {
 		o.setParam("allowCleartextPasswords", "true")
 		return nil
 	default:
-		if err := plainTunnel(o); err != nil {
+		if err := tunnel(o); err != nil {
 			return err
 		}
 		return staticTLS(o)
@@ -316,7 +316,7 @@ func redisTopology(o *opening) error {
 	default:
 		return errors.Errorf("unsupported redis type %s", ds.GetRedisType().String())
 	}
-	return noDeadlineTunnel(o)
+	return tunnel(o)
 }
 
 func snowflakeKey(o *opening) error {

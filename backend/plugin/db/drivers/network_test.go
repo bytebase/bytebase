@@ -13,6 +13,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"os"
 	"testing"
 	"time"
 
@@ -185,7 +186,7 @@ func TestPingThroughSSHTunnelReturnsWhenContextEnds(t *testing.T) {
 			require.FailNow(t, "Ping was still blocked long after its context ended")
 		}
 	}
-	for _, engine := range []storepb.Engine{storepb.Engine_COCKROACHDB, storepb.Engine_REDSHIFT} {
+	for _, engine := range []storepb.Engine{storepb.Engine_COCKROACHDB, storepb.Engine_REDIS, storepb.Engine_REDSHIFT} {
 		t.Run(engine.String(), func(t *testing.T) {
 			t.Parallel()
 			ping(t, engine)
@@ -193,23 +194,60 @@ func TestPingThroughSSHTunnelReturnsWhenContextEnds(t *testing.T) {
 	}
 }
 
-// TestRedisTunnelIgnoresDeadlines holds a tunneled connection to taking the
-// deadlines go-redis sets on it, which an ssh channel refuses.
-func TestRedisTunnelIgnoresDeadlines(t *testing.T) {
+// TestTunnelHonorsDeadlines holds every engine that dials through an SSH
+// tunnel to connections whose read deadline interrupts a blocked read.
+func TestTunnelHonorsDeadlines(t *testing.T) {
+	t.Parallel()
 	sshServer := testcontainer.NewSSHServer(t)
-	config := testConnection()
-	ds := config.DataSource
-	ds.SshHost, ds.SshPort, ds.SshUser, ds.SshPrivateKey = sshServer.GetHost(), sshServer.GetPort(), sshServer.GetUser(), sshServer.GetPrivateKey()
-	cfg, err := mapConfig(t, storepb.Engine_REDIS, config)
-	require.NoError(t, err)
-	conn, err := cfg.Dial(context.Background(), "tcp", net.JoinHostPort(testcontainer.NewTCPServer(t, func(conn net.Conn) { _, _ = io.Copy(conn, conn) })))
-	require.NoError(t, err)
-	defer conn.Close()
-	require.NoError(t, conn.SetDeadline(time.Now().Add(-time.Second)))
-	_, err = conn.Write([]byte("ping"))
-	require.NoError(t, err)
-	_, err = io.ReadFull(conn, make([]byte, 4))
-	require.NoError(t, err)
+	echo := net.JoinHostPort(testcontainer.NewTCPServer(t, func(conn net.Conn) { _, _ = io.Copy(conn, conn) }))
+	for _, engine := range []storepb.Engine{
+		storepb.Engine_CASSANDRA,
+		storepb.Engine_CLICKHOUSE,
+		storepb.Engine_COCKROACHDB,
+		storepb.Engine_DORIS,
+		storepb.Engine_ELASTICSEARCH,
+		storepb.Engine_MARIADB,
+		storepb.Engine_MONGODB,
+		storepb.Engine_MYSQL,
+		storepb.Engine_OCEANBASE,
+		storepb.Engine_ORACLE,
+		storepb.Engine_POSTGRES,
+		storepb.Engine_REDIS,
+		storepb.Engine_REDSHIFT,
+		storepb.Engine_STARROCKS,
+		storepb.Engine_TIDB,
+	} {
+		t.Run(engine.String(), func(t *testing.T) {
+			t.Parallel()
+			config := testConnection()
+			ds := config.DataSource
+			ds.SshHost, ds.SshPort, ds.SshUser, ds.SshPrivateKey = sshServer.GetHost(), sshServer.GetPort(), sshServer.GetUser(), sshServer.GetPrivateKey()
+			cfg, err := mapConfig(t, engine, config)
+			require.NoError(t, err)
+			require.NotNil(t, cfg.Dial)
+			conn, err := cfg.Dial(context.Background(), "tcp", echo)
+			require.NoError(t, err)
+			defer conn.Close()
+
+			_, err = conn.Write([]byte("ping"))
+			require.NoError(t, err)
+			_, err = io.ReadFull(conn, make([]byte, 4))
+			require.NoError(t, err)
+
+			require.NoError(t, conn.SetReadDeadline(time.Now().Add(100*time.Millisecond)))
+			read := make(chan error, 1)
+			go func() {
+				_, err := conn.Read(make([]byte, 1))
+				read <- err
+			}()
+			select {
+			case err := <-read:
+				require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+			case <-time.After(10 * time.Second):
+				require.FailNow(t, "the read was still blocked long after its deadline")
+			}
+		})
+	}
 }
 
 func TestElasticsearchSecure(t *testing.T) {
