@@ -2,6 +2,8 @@ package query
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -129,6 +131,12 @@ func TestMaskSingleValue(t *testing.T) {
 		{full, json.Number("42"), "******"},
 		{full, json.Number("1e400"), "******"},
 		{inner, json.Number("1e400"), "1***0"},
+		{inner, json.Number("1234567890123456789"), "1*****************9"},
+		{inner, json.Number("-9223372036854775807"), "-******************7"},
+		{inner, json.Number("18446744073709551615"), "1******************5"},
+		{inner, json.Number("123456789012345678901234567890"), "1****************************0"},
+		{inner, json.Number("12.5"), "1**5"},
+		{none, json.Number("1234567890123456789"), json.Number("1234567890123456789")},
 		{none, true, true},
 		{full, nil, "******"},
 	} {
@@ -138,6 +146,13 @@ func TestMaskSingleValue(t *testing.T) {
 	}
 	_, err = maskSingleValue(full, struct{}{})
 	require.Error(t, err)
+
+	md5Masker, err := masker.ForAlgorithm(&storepb.Algorithm{Mask: &storepb.Algorithm_Md5Mask{Md5Mask: &storepb.Algorithm_MD5Mask{Salt: "s"}}}, nil)
+	require.NoError(t, err)
+	got, err := maskSingleValue(md5Masker, json.Number("1234567890123456789"))
+	require.NoError(t, err)
+	want := md5.Sum([]byte("1234567890123456789s"))
+	require.Equal(t, hex.EncodeToString(want[:]), got)
 }
 
 func TestEvaluateDocumentTableV11(t *testing.T) {
