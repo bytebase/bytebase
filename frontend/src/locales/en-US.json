@@ -90,6 +90,7 @@
       "append-warning": "New rules are appended. Earlier matching rules may take precedence.",
       "applied": "Applied to draft",
       "apply": "Apply to draft",
+      "edit-note": "Updates this rule in place. Other rules and rule order stay unchanged.",
       "handoff-note": "Opening or applying a draft does not save the rule.",
       "inactive": "This draft is no longer available. Ask Agent to prepare it again.",
       "no-approval-title": "No approval required",
@@ -99,7 +100,8 @@
       "source": "Request type",
       "steps": "Approval steps",
       "unavailable": "Couldn't apply this draft. The editor, permissions, or configuration may have changed. Review the current form and ask Agent to prepare it again.",
-      "unsaved": "Not saved. Review the rule before selecting Create."
+      "unsaved": "Not saved. Review the rule before selecting Create.",
+      "unsaved-edit": "Not saved. Review the changes before selecting Update."
     },
     "archive-all-chats": "Archive all chats",
     "archive-all-chats-confirmation": "Archive all chats ({{count}})?",

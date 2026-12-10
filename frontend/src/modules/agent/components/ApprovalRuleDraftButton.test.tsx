@@ -154,6 +154,23 @@ describe("ApprovalRuleDraftButton", () => {
     expect(actions?.parentElement?.lastElementChild).toBe(actions);
     expect(container.querySelector("ol")).toBeNull();
   });
+  test("explains in-place refinement and applies to the existing editor without saving", async () => {
+    const editDraft = { ...draft, ruleIndex: 1 };
+    const editSource = { ...source, mode: "edit", savedRule: { index: 1, baselineHash: "a09a5cb3b8de32d4d3068f4fe8f7d9d7c08d858b4917e4a9d96ae995c9b4c0a9" } };
+    mocks.getDraft.mockReturnValue(editDraft);
+    mocks.getSource.mockReturnValue(editSource);
+    mocks.revalidate.mockResolvedValue(editDraft);
+    const { container, button } = renderButton();
+    expect(container.textContent).toContain("agent.approval-rule-draft.edit-note");
+    expect(container.textContent).toContain("agent.approval-rule-draft.unsaved-edit");
+    expect(container.textContent).not.toContain("agent.approval-rule-draft.append-warning");
+    expect(button.textContent).toBe("agent.approval-rule-draft.apply");
+    await act(async () => button.click());
+    expect(mocks.apply).toHaveBeenCalledWith(editDraft, editSource, context, action);
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.updateSetting).not.toHaveBeenCalled();
+  });
   test("opens only after a member click and records an unsaved handoff without writing settings", async () => {
     const { button } = renderButton();
     expect(button.textContent).toBe("agent.approval-rule-draft.open");
