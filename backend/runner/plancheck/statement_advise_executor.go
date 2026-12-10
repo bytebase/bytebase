@@ -189,6 +189,7 @@ func ReviewContext(
 		Prober:                prober,
 		CurrentDatabase:       database.DatabaseName,
 		SessionUser:           SessionUser(project, instance, original.GetProto().GetOwner()),
+		EngineVersion:         instance.Metadata.GetVersion(),
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
 		ListDatabaseNamesFunc: parser.BuildListDatabaseNamesFunc(s, instance.ResourceID),
 		IsObjectCaseSensitive: original.GetIsObjectCaseSensitive(),

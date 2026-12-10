@@ -153,16 +153,18 @@ func adviceStatus(isError bool) storepb.Advice_Status {
 	return storepb.Advice_WARNING
 }
 
-// DiffMigration computes the migration SQL between two database metadata states.
-func DiffMigration(engine storepb.Engine, oldSchema, newSchema *model.DatabaseMetadata) (string, error) {
+// DiffMigration computes the migration SQL between two database metadata states,
+// for a server of engineVersion ("" when unknown).
+func DiffMigration(engine storepb.Engine, oldSchema, newSchema *model.DatabaseMetadata, engineVersion string) (string, error) {
 	migrator, ok := Capability[omnianalysis.MetadataMigrator](engine)
 	if !ok {
 		return "", notSupportedError(engine, "")
 	}
 	return migrator.MetadataMigration(context.Background(), omnianalysis.MetadataMigrationRequest{
-		From:        oldSchema.Omni(),
-		To:          newSchema.Omni(),
-		SkipSchemas: backupSchemas(engine),
+		From:          oldSchema.Omni(),
+		To:            newSchema.Omni(),
+		EngineVersion: engineVersion,
+		SkipSchemas:   backupSchemas(engine),
 	})
 }
 
@@ -183,15 +185,16 @@ func HasWalkThrough(engine storepb.Engine) bool {
 // WalkThrough simulates script, whose statements are given parsed, on d, and returns
 // the first problem it finds. It replaces d with the schema after the script
 // when the walk-through returns one.
-func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser string, d *model.DatabaseMetadata, statements []omnianalysis.ParsedStatement) *storepb.Advice {
+func WalkThrough(ctx context.Context, engine storepb.Engine, script, sessionUser, engineVersion string, d *model.DatabaseMetadata, statements []omnianalysis.ParsedStatement) *storepb.Advice {
 	walker, ok := Capability[omnianalysis.WalkThrougher](engine)
 	if !ok {
 		return nil
 	}
 	result := walker.WalkThrough(ctx, omnianalysis.WalkThroughRequest{
-		Database:    d.Omni(),
-		Script:      script,
-		SessionUser: sessionUser,
+		Database:      d.Omni(),
+		Script:        script,
+		SessionUser:   sessionUser,
+		EngineVersion: engineVersion,
 	}, statements)
 	if result.Database != nil {
 		d.ReplaceFrom(model.NewDatabaseMetadata(result.Database.Metadata, nil, d.GetConfig(), engine, result.Database.ObjectCaseSensitive))

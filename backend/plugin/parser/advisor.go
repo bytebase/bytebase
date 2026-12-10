@@ -32,6 +32,8 @@ type Context struct {
 	IsObjectCaseSensitive bool
 	CurrentDatabase       string
 	SessionUser           string
+	// EngineVersion is the server version the instance's sync recorded.
+	EngineVersion         string
 	EnablePriorBackup     bool
 	EnableGhost           bool
 	ListDatabaseNamesFunc func(context.Context) ([]string, error)
@@ -79,7 +81,7 @@ func SQLReviewCheck(ctx context.Context, statements string, ruleList []*storepb.
 	}
 
 	if checkContext.FinalMetadata != nil {
-		if advice := WalkThrough(ctx, checkContext.DBType, statements, checkContext.SessionUser, checkContext.FinalMetadata, stmts); advice != nil {
+		if advice := WalkThrough(ctx, checkContext.DBType, statements, checkContext.SessionUser, checkContext.EngineVersion, checkContext.FinalMetadata, stmts); advice != nil {
 			for _, rule := range ruleList {
 				if rule.Engine == checkContext.DBType && rule.Type == storepb.SQLReviewRule_BUILTIN_WALK_THROUGH_CHECK {
 					if status, err := statusOf(rule.Level); err == nil {
