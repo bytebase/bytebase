@@ -73,7 +73,7 @@ export function SharePopoverBody({ savedQuery }: Props) {
       disabled={!sharedTabLink}
       onClick={handleCopyLink}
       aria-label={t("common.copy-link")}
-      className="rounded-none border-l border-control-border focus-visible:ring-inset focus-visible:ring-offset-0"
+      className="rounded-none border-l border-control-border disabled:bg-control-bg focus-visible:ring-inset focus-visible:ring-offset-0"
     />
   );
 

@@ -28,11 +28,11 @@ beforeAll(async () => {
 afterEach(cleanup);
 beforeEach(() => { mocks.canConfigure = true; });
 
-function renderDoneStep(providerType = WorkloadIdentityConfig_ProviderType.GITHUB) {
+function renderDoneStep(providerType = WorkloadIdentityConfig_ProviderType.GITHUB, updated = true) {
   return render(
     <DoneStep
       email="automation@example.com"
-      updated
+      updated={updated}
       providerType={providerType}
       fields={{ owner: "example-org", ownerId: "", repo: "example-app" }}
       subjectPattern="repo:example-org/example-app:*"
@@ -40,6 +40,15 @@ function renderDoneStep(providerType = WorkloadIdentityConfig_ProviderType.GITHU
     />
   );
 }
+
+test("keeps email Copy a quiet link within the completed identity field", () => {
+  renderDoneStep(WorkloadIdentityConfig_ProviderType.GITHUB, false);
+
+  const copy = screen.getByRole("button", { name: "Copy email" });
+  expect(copy).toHaveClass("text-accent", "hover:underline", "h-7", "text-xs", "gap-1.5");
+  expect(copy).not.toHaveClass("border-control-border", "bg-accent");
+  expect(copy.querySelector("svg")).toHaveAttribute("width", "14");
+});
 
 test.each([
   WorkloadIdentityConfig_ProviderType.GITHUB,

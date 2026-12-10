@@ -52,7 +52,7 @@ export function TwoFactorSecretModal({
             {t("common.close")}
           </Button>
           <Button
-            appearance="outline"
+            appearance="solid"
             aria-label={t("common.copy-secret")}
             onClick={copySecret}
           >

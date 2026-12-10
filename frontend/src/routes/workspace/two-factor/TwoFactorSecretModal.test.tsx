@@ -25,8 +25,10 @@ test.each([true, false])("preserves secret copy and close behavior for outcome %
   const onClose = vi.fn();
   render(<TwoFactorSecretModal secret="example-secret" open onClose={onClose} />);
   const copy = screen.getByRole("button", { name: "common.copy-secret" });
-  expect(copy).toHaveClass("h-9", "border-control-border");
-  expect(screen.getByRole("button", { name: "common.close" })).toHaveClass("h-9");
+  expect(copy).toHaveClass("h-9", "bg-accent", "text-accent-text");
+  expect(copy).not.toHaveClass("border-control-border");
+  expect(copy.querySelector("svg")).toHaveAttribute("width", "16");
+  expect(screen.getByRole("button", { name: "common.close" })).toHaveClass("h-9", "border-control-border");
 
   await act(async () => fireEvent.click(copy));
 

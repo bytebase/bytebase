@@ -439,7 +439,7 @@ function FileBlock({
         <CopyButton
           content={content}
           size="sm"
-          appearance="outline"
+          appearance="solid"
           disabled={copyOff}
           label={
             copyOff

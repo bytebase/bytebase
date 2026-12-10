@@ -150,7 +150,7 @@ export function DoneStep(props: DoneStepProps) {
               </span>
               <Button
                 type="button"
-                appearance="outline"
+                appearance="link"
                 size="sm"
                 className="shrink-0"
                 aria-label={t("common.copy-email")}

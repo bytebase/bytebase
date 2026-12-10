@@ -84,8 +84,8 @@ export function SelectionCopyTooltips() {
               <span key={i} className="inline-flex items-center">
                 <Button
                   size="xs"
-                  appearance="outline"
-                  className="rounded-r-none border-r-0"
+                  appearance="solid"
+                  className="rounded-r-none"
                   onClick={() => copy("selected", formatAsText)}
                 >
                   <CopyIcon size={copyControlIconSize.compactLabel} />
@@ -98,10 +98,10 @@ export function SelectionCopyTooltips() {
                     render={
                       <Button
                         size="xs"
-                        appearance="outline"
+                        appearance="solid"
                         aria-label={t("common.copy-format")}
                         title={t("common.copy-format")}
-                        className="w-6 px-0 rounded-l-none"
+                        className="w-6 px-0 rounded-l-none border-l border-accent-text/30"
                       >
                         <ChevronDownIcon
                           size={copyControlIconSize.compactLabel}

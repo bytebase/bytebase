@@ -87,10 +87,27 @@ describe("SelectionCopyTooltips", () => {
       expect(control).toHaveClass("h-6", "text-xs", "leading-4");
       expect(control).not.toHaveClass("h-7");
     }
-    expect(copy).toHaveClass("px-1.5", "gap-1.5", "border-control-border");
-    expect(format).toHaveClass("w-6", "px-0", "border-control-border");
+    expect(copy).toHaveClass("px-1.5", "gap-1.5");
+    expect(format).toHaveClass("w-6", "px-0");
     expect(copy.querySelector("svg")).toHaveAttribute("width", "14");
     expect(format.querySelector("svg")).toHaveAttribute("width", "14");
+  });
+
+  test("preserves primary emphasis for Copy and secondary emphasis for Cancel", () => {
+    renderSelection();
+    fireEvent.click(screen.getByRole("button", { name: "Select row" }));
+
+    for (const name of ["common.copy", "common.copy-format"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveClass("bg-accent", "text-accent-text", "hover:bg-accent-hover");
+      expect(button).not.toHaveClass("border-control-border");
+    }
+    expect(screen.getByRole("button", { name: "common.copy-format" })).toHaveClass(
+      "border-l", "border-accent-text/30"
+    );
+    expect(screen.getByRole("button", { name: "sql-editor.cancel-selection" })).toHaveClass(
+      "text-control", "hover:bg-control-bg"
+    );
   });
 
   test("copies a selected cell without clearing selection", async () => {

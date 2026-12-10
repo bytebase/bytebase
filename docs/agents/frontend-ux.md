@@ -182,6 +182,12 @@ group's density, height, and sibling roles, preserve meaningful state and
 hierarchy, and apply the complete contextual recipe rather than a blanket
 default.
 
+Geometry and emphasis are independent. Size and alignment normalization MUST
+preserve the workflow's primary, secondary, link, destructive, and disabled
+treatments unless its action hierarchy is intentionally being redesigned.
+Do not add outlines to quiet links or demote a primary Copy action merely to
+match another Copy utility.
+
 Group Copy commands by purpose. Use [CopyButton](../../frontend/src/components/ui/copy-button.tsx)
 for ordinary text copying; icon-only CopyButton delegates its square geometry
 and managed icon to [IconButton](../../frontend/src/components/ui/icon-button.tsx).
@@ -193,11 +199,12 @@ or icon size at the caller.
 | Inline identifier, value, or dense metadata/gutter utility | Icon-only CopyButton defaults to `xs`: 24px square, zero inline padding, and a 14px icon. The compact history-metadata pair and document gutter use this contract; standalone row/block toolbars use `sm` instead. |
 | Toolbar, row, message, or block utility | Icon-only `sm`: 28px square, zero inline padding, and a 16px icon. Use neutral `secondary` appearance and match adjacent tools. |
 | Form field suffix | Icon-only `md`: 36px square with a 16px icon when paired with a 36px field. Read-only content does not justify a smaller Copy target. |
-| Standalone labeled or split Copy | Labeled Copy defaults to neutral `outline`/`sm`: 28px high, 8px inline padding, 12/16px text, a 14px icon, and a 6px icon-label gap. A split format trigger MUST share the command's height and use the shared menu. |
-| Inline selection-help group | Use `xs`: 24px high, 12/16px text, 14px icons, 6px inline padding on labeled commands, and a 6px icon-label gap. The neutral-outline Copy/caret split, keyboard hint, and Cancel MUST share the 24px height. Keep 16px menu icons; standalone Copy all and toolbar commands remain `sm`/28px. |
+| Standalone labeled or split Copy | Use `sm`: 28px high, 8px inline padding, 12/16px text, a 14px icon, and a 6px icon-label gap. A neutral utility may use the labeled CopyButton's default `outline`; preserve explicit primary emphasis for the main artifact action, such as copying a GitOps setup file. A split format trigger MUST share the command's height and use the shared menu. |
+| Inline selection-help group | Use `xs`: 24px high, 12/16px text, 14px icons, 6px inline padding on labeled commands, and a 6px icon-label gap. The Copy/caret split retains primary `solid` emphasis, with a subtle contrasting divider; Cancel remains neutral `secondary`. Both commands and the keyboard hint MUST share the 24px height. Keep 16px menu icons; standalone Copy all and toolbar commands remain `sm`/28px. |
 | Menu or context-menu command | Use the shared menu row and a 16px leading icon where an icon is present. Keep copied scope and format explicit in the visible label; a format trigger names the choice, not just Copy. |
 | Compact joined field | The Share link's 28px input and 28px Copy inside a 32px group are a legitimate aligned composition. Preserve this compact contract rather than stretching every joined field to 36px. |
-| Dialog footer | The 2FA Copy command keeps the `md` contract: 36px high with a 16px icon, matching Close. Do not shrink it to the compact labeled default. |
+| Dialog footer | The 2FA Copy command keeps primary `solid` emphasis and the `md` contract: 36px high with a 16px icon, beside neutral-outline Close. Do not shrink it to the compact labeled default or flatten the footer's action hierarchy. |
+| Inline copy link | Preserve a quiet `link` appearance when Copy accompanies an inline value, such as the workload-identity email. Do not introduce a bordered command solely because the action copies text. |
 | Diagram image capture | Keep the canvas-owned toolbar contract. Image capture/download is not an ordinary text-copy utility; do not replace its role or geometry with the text-copy default. |
 
 - Icon-only Copy commands MUST have a localized, contextual accessible name
