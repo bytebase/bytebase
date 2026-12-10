@@ -4773,6 +4773,7 @@
       "context-unavailable": "Esta ejecución ya no está disponible. Abre su resultado actual y vuelve a intentarlo.",
       "diagnose-error": "Diagnosticar con Agent",
       "error-prompt": "Diagnostica este error de consulta y propón una corrección sin ejecutar SQL.",
+      "evidence-sharing-blocked": "No se pueden enviar las evidencias de ejecución mientras su base de datos o política de copia de datos no esté disponible, esté restringida o se esté comprobando.",
       "plan-prompt": "Analiza este plan de ejecución y sugiere una mejora segura sin ejecutar SQL."
     },
     "and-more-grant": "… y {{count}} concesión más",

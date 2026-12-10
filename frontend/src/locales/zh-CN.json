@@ -4773,6 +4773,7 @@
       "context-unavailable": "此执行记录已不可用。请打开当前结果后重试。",
       "diagnose-error": "让 Agent 诊断",
       "error-prompt": "请在不运行 SQL 的情况下诊断此查询错误，并提出修正建议。",
+      "evidence-sharing-blocked": "数据库或数据复制策略不可用、受限或仍在检查中，无法发送执行信息。",
       "plan-prompt": "请在不运行 SQL 的情况下分析此执行计划，并提出安全的改进建议。"
     },
     "and-more-grant": "… 还有 {{count}} 个授权",

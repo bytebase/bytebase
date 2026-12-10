@@ -7,6 +7,7 @@ import {
 } from "../../../src/types/proto-es/v1/ai_service_pb";
 import { GetPolicyRequestSchema } from "../../../src/types/proto-es/v1/org_policy_service_pb";
 import { GetSettingRequestSchema } from "../../../src/types/proto-es/v1/setting_service_pb";
+import { QueryRequestSchema } from "../../../src/types/proto-es/v1/sql_service_pb";
 import {
   type DeterministicProvider,
   expect,
@@ -71,6 +72,13 @@ function chatRequest(request: Request) {
   return isProto(request)
     ? fromBinary(AIChatRequestSchema, body)
     : fromJsonString(AIChatRequestSchema, body.toString());
+}
+
+function queryStatement(request: Request) {
+  const body = request.postDataBuffer()!;
+  return (isProto(request)
+    ? fromBinary(QueryRequestSchema, body)
+    : fromJsonString(QueryRequestSchema, body.toString())).statement;
 }
 
 function executionAttachment(request: Request) {
@@ -827,6 +835,176 @@ for (const viewport of [
       });
     }
   }
+}
+
+for (const { kind, scope, policyState } of [
+  { kind: "execution-plan", scope: "workspace", policyState: "restricted" },
+  { kind: "query-error", scope: "environment", policyState: "pending" },
+] as const) {
+  test(`rechecks ${scope} copy policy before retrying restored ${kind} evidence`, async ({
+    page,
+    context,
+    provider,
+  }, testInfo) => {
+    const env = loadTestEnv();
+    await env.api.login(env.adminEmail, env.adminPassword);
+    const { workspace } = await env.api.getActuatorInfo();
+    const originalPolicy = scope === "workspace"
+      ? await env.api.getPolicy(`${workspace}/policies/data_query`)
+      : undefined;
+    const restorePolicy = async () => {
+      if (scope !== "workspace") return;
+      if (originalPolicy) {
+        await env.api.upsertPolicy(workspace, "data_query", originalPolicy);
+      } else {
+        await env.api.deletePolicy(workspace, "data_query");
+      }
+    };
+    const workflow = workflows[kind];
+    const title = `Restored ${kind} copy policy`;
+    const savedQuery = await env.api.createSavedQuery(
+      env.project,
+      title,
+      env.database,
+      workflow.initial
+    );
+    let releasePolicy!: () => void;
+    const policyGate = new Promise<void>((resolve) => { releasePolicy = resolve; });
+    const pendingPolicies: Request[] = [];
+    const evidenceRequests: Request[] = [];
+    const queries: Request[] = [];
+    page.on("request", (request) => {
+      if (queryEndpoint.test(request.url())) queries.push(request);
+      if (executionAttachment(request)) evidenceRequests.push(request);
+    });
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`${env.baseURL}/sql-editor/${savedQuery.name}`);
+      const editor = new SqlEditorPage(page, env.baseURL);
+      await expect(editor.activeTab()).toContainText(title);
+      await expect.poll(() => editor.readEditorContent()).toBe(workflow.initial);
+      await runNativeWorkflow(page, editor, kind);
+      const help = page.getByRole("button", { name: workflow.action, exact: true });
+      await expect(help).toBeVisible();
+      provider.fail();
+      provider.fail();
+      provider.fail();
+      const [firstRequest] = await Promise.all([
+        page.waitForRequest((request) => Boolean(executionAttachment(request))),
+        help.click(),
+      ]);
+      const originalEvidence = executionAttachment(firstRequest);
+      const originalConnection = chatRequest(firstRequest).messages
+        .flatMap(({ content }) => content.split("\n"))
+        .find((line) => line.startsWith("- Frozen execution connection "));
+      expect(originalEvidence).toMatchObject({ kind, sql: workflow.initial });
+      expect(originalConnection).toContain(env.database);
+      const agent = page.locator("[data-agent-window][data-agent-presentation]");
+      const error = agent.locator("[data-agent-error-summary]");
+      await expect(error).toBeVisible();
+      expect(provider.calls).toBe(3);
+      expect(evidenceRequests).toHaveLength(3);
+      expect(queries).toHaveLength(1);
+      const originalStatement = queryStatement(queries[0]);
+      expect(originalStatement).toContain(workflow.initial);
+
+      if (policyState === "restricted") {
+        await env.api.upsertPolicy(workspace, "data_query", {
+          ...originalPolicy,
+          name: `${workspace}/policies/data_query`,
+          type: "DATA_QUERY",
+          resourceType: "WORKSPACE",
+          queryDataPolicy: {
+            ...(originalPolicy?.queryDataPolicy as object | undefined),
+            disableCopyData: true,
+          },
+        });
+      } else {
+        await context.route(policyEndpoint, async (route) => {
+          const request = route.request();
+          const { name } = isProto(request)
+            ? fromBinary(GetPolicyRequestSchema, request.postDataBuffer()!)
+            : fromJsonString(GetPolicyRequestSchema, request.postData()!);
+          if (
+            !name.startsWith("environments/") ||
+            !name.toLowerCase().endsWith("/policies/data_query")
+          ) return route.fallback();
+          pendingPolicies.push(request);
+          await policyGate;
+          return route.fallback();
+        });
+      }
+      await page.reload();
+      await expect(editor.activeTab()).toContainText(title);
+      const edited = kind === "query-error"
+        ? "SELECT agent_evidence_changed_missing;"
+        : "SELECT 7 AS edited_after_execution;";
+      await editor.setEditorContent(edited);
+      await expect.poll(() => editor.readEditorContent()).toBe(edited);
+      // A new member-run result reloads its Environment policy without
+      // replacing the failed Agent turn's recorded execution.
+      await editor.runButton.click();
+      await expect.poll(() => queries.length).toBe(2);
+      expect((await queries[1].response())?.ok()).toBe(true);
+      if (!(await agent.isVisible())) {
+        await page.getByRole("button", { name: agentLabels.self, exact: true }).click();
+      }
+      await agent.getByRole("button", {
+        name: agentLabels["contextual-start"]["continue-chat"], exact: true,
+      }).click();
+      const retry = agent.getByRole("button", {
+        name: agentLabels["retry-last-chat-turn"], exact: true,
+      });
+      await expect(retry).toBeVisible();
+      if (policyState === "pending") {
+        await expect.poll(() => pendingPolicies.length).toBeGreaterThan(0);
+      }
+      await retry.click();
+      await expect(error).toHaveText(editorLabels.agent["evidence-sharing-blocked"]);
+      expect(provider.calls).toBe(3);
+      expect(evidenceRequests).toHaveLength(3);
+      expect(queries.map(queryStatement)).toEqual([originalStatement, edited]);
+      await page.screenshot({ path: testInfo.outputPath("restored-evidence-blocked.png") });
+
+      if (policyState === "restricted") return;
+      const confirmed = page.waitForResponse((response) =>
+        pendingPolicies.includes(response.request())
+      );
+      releasePolicy();
+      await confirmed;
+      await expect(help).toBeVisible();
+      const summary = "The original recorded evidence was retained without rerunning SQL.";
+      provider.respond({
+        toolCalls: [{
+          id: `restored-copy-policy-${kind}`,
+          name: "done",
+          arguments: JSON.stringify({ text: summary, success: true, actions: [] }),
+        }],
+        stopReason: "TURN_COMPLETED",
+      });
+      const [retriedRequest] = await Promise.all([
+        page.waitForRequest((request) => Boolean(executionAttachment(request))),
+        retry.click(),
+      ]);
+      expect(executionAttachment(retriedRequest)).toEqual(originalEvidence);
+      expect(chatRequest(retriedRequest).messages
+        .flatMap(({ content }) => content.split("\n"))
+        .find((line) => line.startsWith("- Frozen execution connection "))
+      ).toBe(originalConnection);
+      await expect(agent.locator("[data-agent-answer]").getByText(summary, {
+        exact: true,
+      })).toBeVisible();
+      expect(provider.calls).toBe(4);
+      expect(evidenceRequests).toHaveLength(4);
+      expect(queries.map(queryStatement)).toEqual([originalStatement, edited]);
+      await expect.poll(() => editor.readEditorContent()).toBe(edited);
+    } finally {
+      releasePolicy();
+      await page.close();
+      await restorePolicy();
+      await env.api.deleteSavedQuery(savedQuery.name);
+    }
+  });
 }
 
 test("does not overwrite SQL edited after the Agent proposal", async ({

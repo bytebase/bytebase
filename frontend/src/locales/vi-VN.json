@@ -4773,6 +4773,7 @@
       "context-unavailable": "Lần thực thi này không còn khả dụng. Hãy mở kết quả hiện tại và thử lại.",
       "diagnose-error": "Chẩn đoán với Agent",
       "error-prompt": "Chẩn đoán lỗi truy vấn này và đề xuất cách sửa mà không chạy SQL.",
+      "evidence-sharing-blocked": "Không thể gửi thông tin thực thi khi cơ sở dữ liệu hoặc chính sách sao chép dữ liệu không khả dụng, bị hạn chế hoặc đang được kiểm tra.",
       "plan-prompt": "Phân tích kế hoạch thực thi này và đề xuất cải tiến an toàn mà không chạy SQL."
     },
     "and-more-grant": "… và {{count}} cấp quyền nữa",

@@ -237,7 +237,9 @@ solely because that content appears inside a button.
   `settings/AI` reads or permission to read settings. Availability checks MUST NOT
   fetch private AI configuration; configuration editing retains its own permissions.
 - Execution evidence sharing MUST stay blocked until applicable copy policies
-  are known and allow it, including during a pending refresh.
+  are known and allow it, including during a pending refresh. Recheck before
+  every AI request, including retries and recovered runs. Check captured targets
+  and retained evidence history, never the active editor's replacement target.
 - Queue header and per-message actions MUST align in one trailing control column.
 - Adjacent actions in one command or form-decision group MUST use the same
   base control height and typography. Content-sized commands MAY grow for

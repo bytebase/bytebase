@@ -4773,6 +4773,7 @@
       "context-unavailable": "This execution is no longer available. Open its current result and try again.",
       "diagnose-error": "Diagnose with Agent",
       "error-prompt": "Diagnose this query error and propose a correction without running SQL.",
+      "evidence-sharing-blocked": "Execution evidence cannot be sent while its database or data-copy policy is unavailable, restricted, or still being checked.",
       "plan-prompt": "Analyze this execution plan and suggest a safe improvement without running SQL."
     },
     "and-more-grant": "… and {{count}} more grant",

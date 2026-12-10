@@ -2,19 +2,58 @@ import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { orgPolicyServiceClientConnect } from "@/api";
+import type { AgentSqlEditorSnapshot } from "@/modules/agent/logic/sqlEditorContext";
 import { useAppStore } from "@/stores/app";
 import { ActuatorInfoSchema } from "@/types/proto-es/v1/actuator_service_pb";
+import { Engine, State } from "@/types/proto-es/v1/common_pb";
+import { DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
 import {
   type Policy,
   PolicySchema,
   PolicyType,
   QueryDataPolicySchema,
 } from "@/types/proto-es/v1/org_policy_service_pb";
-import { canShareSqlExecutionEvidence } from "./executionEvidencePolicy";
+import {
+  canShareSqlExecutionEvidence,
+  canShareSqlExecutionSnapshots,
+} from "./executionEvidencePolicy";
 
 const workspace = "workspaces/demo";
 const environment = "environments/prod";
 const workspaceKey = `${workspace}/policies/data_query`;
+const database = "instances/primary/databases/app";
+const project = "projects/app";
+const executionSnapshot: AgentSqlEditorSnapshot = {
+  version: 1,
+  project,
+  connection: { database, project, engine: Engine.POSTGRES },
+  attachment: {
+    kind: "query-error",
+    sql: "SELECT missing_column;",
+    statement: "SELECT missing_column;",
+    execution: { id: "recorded", resultIndex: 0, resultCount: 1 },
+    error: { message: "Unknown column", truncated: false },
+  },
+};
+
+function allowSnapshotSharing() {
+  useAppStore.setState({
+    databasesByName: {
+      [database]: create(DatabaseSchema$, {
+        name: database,
+        project,
+        state: State.ACTIVE,
+        effectiveEnvironment: environment,
+      }),
+    },
+    policyMapByName: {
+      [workspaceKey]: create(PolicySchema, { name: workspaceKey }),
+      [`${environment}/policies/data_query`]: create(PolicySchema, {
+        name: `${environment}/policies/data_query`,
+      }),
+    },
+  });
+}
 
 beforeEach(() => {
   useAppStore.setState(useAppStore.getInitialState(), true);
@@ -24,6 +63,147 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+test("dispatch checks leave turns without execution evidence unchanged", () => {
+  expect(
+    canShareSqlExecutionSnapshots(useAppStore.getState(), [
+      undefined,
+      { version: 1, project },
+    ])
+  ).toBe(true);
+});
+
+test("dispatch checks the frozen execution target rather than the active database", () => {
+  allowSnapshotSharing();
+  const frozen = structuredClone(executionSnapshot);
+  expect(canShareSqlExecutionSnapshots(useAppStore.getState(), [frozen])).toBe(
+    true
+  );
+  const other = {
+    ...frozen,
+    attachment: undefined,
+    connection: {
+      ...frozen.connection!,
+      database: "instances/other/databases/other",
+    },
+  };
+  const policyName = `${environment}/policies/data_query`;
+  useAppStore.setState((state) => ({
+    policyMapByName: {
+      ...state.policyMapByName,
+      [policyName]: create(PolicySchema, {
+        name: policyName,
+        policy: {
+          case: "queryDataPolicy",
+          value: create(QueryDataPolicySchema, { disableCopyData: true }),
+        },
+      }),
+    },
+  }));
+  expect(
+    canShareSqlExecutionSnapshots(useAppStore.getState(), [other, frozen])
+  ).toBe(false);
+  expect(frozen).toEqual(executionSnapshot);
+});
+
+test.each([
+  "missing",
+  "pending",
+  "failed",
+  "project-changed",
+  "deleted",
+] as const)("dispatch fails closed when the frozen database is %s", (state) => {
+  allowSnapshotSharing();
+  const row = useAppStore.getState().databasesByName[database];
+  if (state === "missing") useAppStore.setState({ databasesByName: {} });
+  if (state === "pending")
+    useAppStore.setState({
+      databaseRequests: { [database]: new Promise(() => {}) },
+    });
+  if (state === "failed")
+    useAppStore.setState({
+      databaseErrorsByName: { [database]: new Error("Read failed") },
+    });
+  if (state === "project-changed")
+    useAppStore.setState({
+      databasesByName: { [database]: { ...row, project: "projects/other" } },
+    });
+  if (state === "deleted")
+    useAppStore.setState({
+      databasesByName: { [database]: { ...row, state: State.DELETED } },
+    });
+  expect(
+    canShareSqlExecutionSnapshots(useAppStore.getState(), [executionSnapshot])
+  ).toBe(false);
+});
+
+test.each([workspace, environment])(
+  "dispatch blocks a pending, failed, or restricted policy for %s",
+  (parent) => {
+    allowSnapshotSharing();
+    const name = `${parent}/policies/data_query`;
+    expect(
+      canShareSqlExecutionSnapshots(useAppStore.getState(), [executionSnapshot])
+    ).toBe(true);
+    useAppStore.setState({ policyRequests: { [name]: new Promise(() => {}) } });
+    expect(
+      canShareSqlExecutionSnapshots(useAppStore.getState(), [executionSnapshot])
+    ).toBe(false);
+    useAppStore.setState({
+      policyRequests: {},
+      policyErrorsByName: { [name]: new Error("Read failed") },
+    });
+    expect(
+      canShareSqlExecutionSnapshots(useAppStore.getState(), [executionSnapshot])
+    ).toBe(false);
+    useAppStore.setState((state) => ({
+      policyErrorsByName: {},
+      policyMapByName: {
+        ...state.policyMapByName,
+        [name]: create(PolicySchema, {
+          name,
+          policy: {
+            case: "queryDataPolicy",
+            value: create(QueryDataPolicySchema, { disableCopyData: true }),
+          },
+        }),
+      },
+    }));
+    expect(
+      canShareSqlExecutionSnapshots(useAppStore.getState(), [executionSnapshot])
+    ).toBe(false);
+  }
+);
+
+test("dispatch rechecks the database's current environment without changing evidence", () => {
+  allowSnapshotSharing();
+  useAppStore.setState((state) => ({
+    databasesByName: {
+      [database]: {
+        ...state.databasesByName[database],
+        effectiveEnvironment: "environments/new",
+      },
+    },
+  }));
+  expect(
+    canShareSqlExecutionSnapshots(useAppStore.getState(), [executionSnapshot])
+  ).toBe(false);
+});
+
+test("a known database without an environment needs only the workspace policy", () => {
+  allowSnapshotSharing();
+  useAppStore.setState((state) => ({
+    databasesByName: {
+      [database]: {
+        ...state.databasesByName[database],
+        effectiveEnvironment: "",
+      },
+    },
+  }));
+  expect(
+    canShareSqlExecutionSnapshots(useAppStore.getState(), [executionSnapshot])
+  ).toBe(true);
+});
 
 test("unknown and forbidden policy reads stay closed, unlike confirmed absence", async () => {
   const getPolicy = vi.spyOn(orgPolicyServiceClientConnect, "getPolicy");

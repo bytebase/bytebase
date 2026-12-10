@@ -21,6 +21,7 @@ import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { projectNamePrefix } from "@/lib/resourceName";
 import type { AccessGrantDraft } from "@/modules/sql-editor/model/accessGrantDraft";
+import { canShareSqlExecutionSnapshots } from "@/modules/sql-editor/model/executionEvidencePolicy";
 import { useAppStore } from "@/stores/app";
 import {
   getNameParentTokens,
@@ -1810,6 +1811,22 @@ export function AgentInput({
         ...(capability ? { capability } : {}),
       });
       const messages = store.getMessages(chatId);
+      // Earlier answers can retain execution evidence even on a new plain turn.
+      const executionSnapshots = [
+        page.sqlEditor,
+        ...messages.map((message) => message.metadata?.sqlEditor),
+      ].filter((snapshot) =>
+        isAgentSqlExecutionAttachment(snapshot?.attachment)
+      );
+      const getRequestBlockReason = () => {
+        if (!executionSnapshots.length) return undefined;
+        const app = useAppStore.getState();
+        return isCurrentChatScope(store, chatId) &&
+          app.workspaceResourceName() === store.workspaceName &&
+          canShareSqlExecutionSnapshots(app, executionSnapshots)
+          ? undefined
+          : t("sql-editor.agent.evidence-sharing-blocked");
+      };
       const maskingResumeArgs = capability
         ? undefined
         : getMaskingResumeArgs(messages);
@@ -2676,6 +2693,7 @@ export function AgentInput({
             allowPlainTextCompletion: runMode === "read-only",
             maxTotalTokens,
             resolveRequestContext,
+            getRequestBlockReason,
             ...(managed
               ? {
                   runId,

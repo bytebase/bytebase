@@ -1,3 +1,4 @@
+import { create } from "@bufbuild/protobuf";
 import { fireEvent, screen, within } from "@testing-library/react";
 import type { ComponentProps, ReactElement } from "react";
 import { act, createRef } from "react";
@@ -8,6 +9,13 @@ import esES from "@/locales/es-ES.json";
 import jaJP from "@/locales/ja-JP.json";
 import viVN from "@/locales/vi-VN.json";
 import zhCN from "@/locales/zh-CN.json";
+import type { AppStoreState } from "@/stores/app";
+import { DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
+import {
+  PolicySchema,
+  PolicyType,
+  QueryDataPolicySchema,
+} from "@/types/proto-es/v1/org_policy_service_pb";
 import { WorkspaceApprovalSetting_Rule_Source as ApprovalRuleSource } from "@/types/proto-es/v1/setting_service_pb";
 import {
   type AIChatRequest,
@@ -116,6 +124,12 @@ const mocks = vi.hoisted(() => ({
   currentContext: "projects/orders" as string | undefined,
   currentPath: "/demo",
   currentPageResource: undefined as AgentMaskingPageResource | undefined,
+  databasesByName: {} as AppStoreState["databasesByName"],
+  databaseRequests: {} as AppStoreState["databaseRequests"],
+  databaseErrorsByName: {} as AppStoreState["databaseErrorsByName"],
+  policyMapByName: {} as AppStoreState["policyMapByName"],
+  policyRequests: {} as AppStoreState["policyRequests"],
+  policyErrorsByName: {} as AppStoreState["policyErrorsByName"],
 }));
 
 vi.mock("@/api", async (importOriginal) => ({
@@ -236,6 +250,13 @@ vi.mock("@/stores/app", () => {
       return mocks.workspace;
     },
     workspaceResourceName: () => mocks.workspace?.name ?? "",
+    get databasesByName() { return mocks.databasesByName; },
+    get databaseRequests() { return mocks.databaseRequests; },
+    get databaseErrorsByName() { return mocks.databaseErrorsByName; },
+    get policyRequests() { return mocks.policyRequests; },
+    get policyErrorsByName() { return mocks.policyErrorsByName; },
+    getPolicyByParentAndType: ({ parentPath }: { parentPath: string }) =>
+      mocks.policyMapByName[`${parentPath}/policies/data_query`],
   };
   const useAppStore = <T,>(selector: (value: typeof state) => T) =>
     selector(state);
@@ -530,6 +551,12 @@ beforeEach(async () => {
   mocks.currentPath = "/demo";
   mocks.currentPageResource = undefined;
   mocks.aiEnabled = undefined;
+  mocks.databasesByName = {};
+  mocks.databaseRequests = {};
+  mocks.databaseErrorsByName = {};
+  mocks.policyMapByName = {};
+  mocks.policyRequests = {};
+  mocks.policyErrorsByName = {};
 
   ({ AgentInput } = await import("./AgentInput"));
   ({ AgentChat } = await import("./AgentChat"));
@@ -1085,6 +1112,246 @@ describe("AgentInput", () => {
       },
     };
     const publish = publishSqlEditor;
+
+    describe("execution evidence dispatch policy", () => {
+      const environment = "environments/prod";
+      const workspacePolicy = "workspaces/demo/policies/data_query";
+      const environmentPolicy = `${environment}/policies/data_query`;
+      const executionSnapshots: AgentSqlEditorSnapshot[] = [
+        {
+          ...connected,
+          attachment: {
+            kind: "execution-plan",
+            sql: "SELECT label FROM items;",
+            statement: "SELECT label FROM items;",
+            execution: { id: "recorded-plan", resultIndex: 0, resultCount: 1 },
+            plan: {
+              source: "Seq Scan on items (cost=0.00..18.00 rows=800 width=32)",
+              truncated: false,
+              origin: "execution",
+              executed: false,
+              format: "text",
+            },
+          },
+        },
+        {
+          ...connected,
+          attachment: {
+            kind: "query-error",
+            sql: "SELECT label FROM items;",
+            statement: "SELECT label FROM items;",
+            execution: { id: "recorded-error", resultIndex: 0, resultCount: 1 },
+            error: {
+              message: "column label does not exist",
+              truncated: false,
+              code: "42703",
+            },
+          },
+        },
+      ];
+
+      beforeEach(async () => {
+        enableRunRecovery();
+        mocks.runAgentLoop.mockImplementation(
+          (await vi.importActual<typeof import("../logic/agentLoop")>("../logic/agentLoop")).runAgentLoop
+        );
+        mocks.buildSystemPrompt.mockImplementation(
+          (await vi.importActual<typeof import("../logic/prompt")>("../logic/prompt")).buildSystemPrompt
+        );
+        mocks.buildOutboundHistory.mockImplementation(
+          (await vi.importActual<typeof import("../logic/outboundHistory")>("../logic/outboundHistory")).buildOutboundHistory
+        );
+        mocks.databasesByName = {
+          [connected.connection!.database]: create(DatabaseSchema$, {
+            name: connected.connection!.database,
+            project,
+            state: State.ACTIVE,
+            effectiveEnvironment: environment,
+          }),
+        };
+        mocks.policyMapByName = Object.fromEntries(
+          [workspacePolicy, environmentPolicy].map((name) => [
+            name,
+            create(PolicySchema, {
+              name,
+              type: PolicyType.DATA_QUERY,
+              policy: {
+                case: "queryDataPolicy",
+                value: create(QueryDataPolicySchema),
+              },
+            }),
+          ])
+        );
+        mocks.aiChat.mockResolvedValue({
+          content: "",
+          toolCalls: [{
+            id: "explanation",
+            name: "done",
+            arguments: JSON.stringify({ text: "Execution explanation", success: true }),
+          }],
+          stopReason: AIChatResponse_StopReason.TURN_COMPLETED,
+        });
+        mocks.executeTool.mockResolvedValue({
+          kind: "done",
+          text: "Execution explanation",
+          success: true,
+        });
+      });
+
+      const blockPolicy = (parent: "workspace" | "environment", pending: boolean) => {
+        const name = parent === "workspace" ? workspacePolicy : environmentPolicy;
+        if (pending) mocks.policyRequests[name] = Promise.resolve(undefined);
+        else mocks.policyMapByName[name] = create(PolicySchema, {
+          name,
+          type: PolicyType.DATA_QUERY,
+          policy: {
+            case: "queryDataPolicy",
+            value: create(QueryDataPolicySchema, { disableCopyData: true }),
+          },
+        });
+      };
+
+      test.each(executionSnapshots.flatMap((snapshot) =>
+        (["queued", "resend", "retry", "recovered startup", "continuation"] as const).flatMap((action) =>
+          (["workspace", "environment"] as const).flatMap((parent) =>
+            [false, true].map((pending) => ({
+              snapshot, kind: snapshot.attachment!.kind, action, parent, pending,
+            }))
+          )
+        )
+      ))("does not dispatch $kind from $action when $parent copy policy is blocked (pending=$pending)", async ({ snapshot, action, parent, pending }) => {
+        const store = useAgentStore.getState();
+        const page = { path: "/sql", title: "Editor", sqlEditor: snapshot };
+        const chat = store.createChat({ context: project, page });
+        let sourceId: string | undefined;
+        if (action === "queued") {
+          store.queueUserMessage({ chatId: chat.id, text: "Explain this execution", page });
+        } else {
+          sourceId = store.addMessage({
+            chatId: chat.id,
+            role: "user",
+            content: "Explain this execution",
+            metadata: { route: page.path, sqlEditor: snapshot },
+          })!.id;
+          if (action === "recovered startup" || action === "continuation") {
+            const lease = await withAgentRunLease(
+              getAgentStateKey(store.workspaceName!, store.userEmail!)!,
+              chat.id,
+              async () => {
+                expect(await store.beginChatRun(chat.id, sourceId!, {
+                  page, context: project, references: [], runMode: "default",
+                })).toBeTruthy();
+                if (action === "continuation") {
+                  expect(await store.saveChatRunCheckpoint(chat.id, {
+                    ...store.getChat(chat.id)!.runCheckpoint!,
+                    startupComplete: true,
+                  })).toBe(true);
+                }
+                store.setChatStatus(chat.id, "error", { lastError: "Interrupted" });
+                expect(await store.flushRunPersistence()).toBe(true);
+              }
+            );
+            expect(lease.acquired).toBe(true);
+            store.loadState();
+          } else store.setChatStatus(chat.id, "error", { lastError: "Interrupted" });
+        }
+        blockPolicy(parent, pending);
+        publish(projectOnly);
+        const resend = createRef<((id: string) => void) | null>();
+        const retry = createRef<(() => void) | null>();
+        const view = renderIntoContainer(<AgentInput resendActionRef={resend} retryActionRef={retry} />);
+        try {
+          view.render();
+          await act(async () => {
+            if (action === "resend") resend.current?.(sourceId!);
+            else if (action !== "queued") retry.current?.();
+            await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalledOnce());
+            await vi.waitFor(() => expect(store.getAbortController(chat.id)).toBeFalsy());
+          });
+          expect(mocks.aiChat).not.toHaveBeenCalled();
+          expect(store.getMessages(chat.id).findLast((message) => message.role === "user")?.metadata?.sqlEditor).toEqual(snapshot);
+        } finally { view.unmount(); }
+      });
+
+      test.each(executionSnapshots)("dispatches the allowed original $attachment.kind without recapturing another tab", async (snapshot) => {
+        const store = useAgentStore.getState();
+        const page = { path: "/sql", title: "Editor", sqlEditor: snapshot };
+        const chat = store.createChat({ context: project, page });
+        store.queueUserMessage({ chatId: chat.id, text: "Explain this execution", page });
+        publish({
+          ...connected,
+          tab: { id: "unrelated-tab", mode: "SAVED_QUERY" },
+          connection: { ...connected.connection!, database: "instances/prod/databases/unrelated" },
+          attachment: { kind: "selection", sql: "SELECT unrelated FROM another_table;" },
+        });
+        const view = renderIntoContainer(<AgentInput />);
+        try {
+          view.render();
+          await act(async () => {
+            await vi.waitFor(() => expect(store.getChat(chat.id)?.status).toBe("idle"));
+          });
+          expect(mocks.aiChat).toHaveBeenCalledOnce();
+          const outbound = JSON.stringify((mocks.aiChat.mock.lastCall![0] as AIChatRequest).messages);
+          expect(outbound).toContain("SELECT label FROM items;");
+          expect(outbound).toContain(snapshot.attachment!.kind === "execution-plan" ? "Seq Scan on items" : "column label does not exist");
+          expect(outbound).not.toContain("unrelated");
+          expect(store.getMessages(chat.id).find((message) => message.role === "user")?.metadata?.sqlEditor).toEqual(snapshot);
+        } finally { view.unmount(); }
+      });
+
+      test("rechecks live copy policy before finalization after the initial provider request", async () => {
+        const store = useAgentStore.getState();
+        const page = { path: "/sql", title: "Editor", sqlEditor: executionSnapshots[0] };
+        const chat = store.createChat({ context: project, page });
+        store.queueUserMessage({ chatId: chat.id, text: "Explain this execution", page });
+        mocks.aiChat.mockImplementationOnce(async () => {
+          blockPolicy("environment", false);
+          return {
+            content: "The recorded plan has a sequential scan.",
+            toolCalls: [],
+            stopReason: AIChatResponse_StopReason.TURN_COMPLETED,
+          };
+        });
+        publish(projectOnly);
+        const view = renderIntoContainer(<AgentInput />);
+        try {
+          view.render();
+          await act(async () => {
+            await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalledOnce());
+            await vi.waitFor(() => expect(store.getAbortController(chat.id)).toBeFalsy(), { timeout: 4000 });
+          });
+          expect(mocks.aiChat).toHaveBeenCalledOnce();
+          expect(store.getChat(chat.id)?.status).toBe("error");
+          expect(store.getMessages(chat.id).find((message) => message.role === "user")?.metadata?.sqlEditor).toEqual(executionSnapshots[0]);
+        } finally { view.unmount(); }
+      });
+
+      test.each([false, true])("rechecks historical execution evidence for an ordinary follow-up (evidence=%s)", async (hasEvidence) => {
+        const store = useAgentStore.getState();
+        const chat = store.createChat({ context: project });
+        store.addMessage({
+          chatId: chat.id,
+          role: "user",
+          content: "Explain the recorded execution",
+          metadata: { route: "/sql", sqlEditor: hasEvidence ? executionSnapshots[0] : connected },
+        });
+        store.addMessage({ chatId: chat.id, role: "assistant", content: "Earlier execution explanation" });
+        store.setDraft(chat.id, { text: "What should I check next?" });
+        blockPolicy("workspace", false);
+        publish(projectOnly);
+        const view = renderIntoContainer(<AgentInput />);
+        try {
+          view.render();
+          await act(async () => {
+            view.container.querySelector<HTMLButtonElement>("[data-agent-send]")!.click();
+            await vi.waitFor(() => expect(mocks.runAgentLoop).toHaveBeenCalledOnce());
+            await vi.waitFor(() => expect(store.getAbortController(chat.id)).toBeFalsy());
+          });
+          expect(mocks.aiChat).toHaveBeenCalledTimes(hasEvidence ? 0 : 1);
+          expect(store.getMessages(chat.id).findLast((message) => message.role === "user")?.metadata?.sqlEditor).toEqual(projectOnly);
+        } finally { view.unmount(); }
+      });
+    });
 
     test.each([projectOnly, connected].flatMap((snapshot) =>
       [undefined, "workspaces/demo", "projects/billing"].map((landingContext) => ({ snapshot, landingContext }))
