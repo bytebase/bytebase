@@ -117,29 +117,6 @@ vi.mock("@/lib/clipboard", () => ({
   writeTextToClipboard,
 }));
 
-vi.mock("@/components/ui/button", () => ({
-  Button: ({
-    children,
-    onClick,
-    disabled,
-    "aria-label": ariaLabel,
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    disabled?: boolean;
-    "aria-label"?: string;
-  }) => (
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  ),
-}));
-
 vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   DropdownMenuContent: ({ children }: { children: React.ReactNode }) => (
@@ -426,6 +403,9 @@ describe("SingleResultView document view", () => {
 
       expect(screen.getByText("sql-editor.table-view")).toBeInTheDocument();
       expect(screen.getByText("sql-editor.json-view")).toBeInTheDocument();
+      expect(screen.getByRole("radiogroup", {
+        name: "sql-editor.result-view-mode",
+      })).toHaveClass("min-h-7", "flex-nowrap");
       expect(
         screen.getByText("sql-editor.json-view").closest("label")
       ).toHaveClass("bg-accent/10", "text-accent");
@@ -1246,6 +1226,16 @@ describe("SingleResultView plan view", () => {
     // No button to load one: there is nothing left to ask the server for.
     expect(screen.queryByRole("button", { name: "common.plan" })).toBeNull();
     expect(runQuery).not.toHaveBeenCalled();
+  });
+
+  test("keeps the bordered view selector aligned with compact toolbar commands", () => {
+    renderRows(Engine.POSTGRES);
+
+    expect(screen.getByRole("radiogroup", {
+      name: "sql-editor.result-view-mode",
+    })).toHaveClass("min-h-7", "flex-nowrap");
+    expect(screen.getByRole("button", { name: "common.copy-all" })).toHaveClass("h-7");
+    expect(screen.getByRole("button", { name: "common.copy-format" })).toHaveClass("h-7");
   });
 
   test("offers Plan beside Table and Vertical and shows the plan in place", () => {

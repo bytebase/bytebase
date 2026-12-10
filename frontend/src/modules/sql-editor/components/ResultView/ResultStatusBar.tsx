@@ -125,7 +125,7 @@ export function ResultStatusBar({
               label={t("common.copy-sql")}
               size="xs"
               appearance="secondary"
-              className="shrink-0"
+              className="shrink-0 text-control-light hover:bg-transparent hover:text-control"
             />
           )}
         </div>

@@ -732,7 +732,7 @@ function SingleResultViewInner({
                   onValueChange={setDocumentViewMode}
                   ariaLabel={t("sql-editor.result-view-mode")}
                   appearance="soft"
-                  className="flex-nowrap"
+                  className="min-h-7 flex-nowrap"
                   size="xs"
                 />
               ) : supportsTableViewToggle ? (
@@ -753,7 +753,7 @@ function SingleResultViewInner({
                   onValueChange={setLayout}
                   ariaLabel={t("sql-editor.result-view-mode")}
                   appearance="soft"
-                  className="flex-nowrap"
+                  className="min-h-7 flex-nowrap"
                   size="xs"
                 />
               ) : (

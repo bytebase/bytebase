@@ -190,6 +190,7 @@ describe("ResultStatusBar", () => {
     expect(copyButton.className).toContain("shrink-0");
     expect(copyButton.className).toContain("h-6");
     expect(copyButton.className).not.toContain("h-auto");
+    expect(copyButton).toHaveClass("text-control-light", "hover:bg-transparent", "hover:text-control");
   });
 
   test("hides the statement copy button when the statement is empty", () => {

@@ -152,7 +152,7 @@ export function DoneStep(props: DoneStepProps) {
                 type="button"
                 appearance="link"
                 size="sm"
-                className="shrink-0"
+                className="h-auto shrink-0 p-0 text-sm leading-5"
                 aria-label={t("common.copy-email")}
                 onClick={() => void copyEmail()}
               >

@@ -36,7 +36,11 @@ const rows: ResultTableRow[] = ["first", "second"].map((value, key) => ({
   }),
 }));
 
-function renderCopy(engine = Engine.POSTGRES, disallowCopyingData = false) {
+function renderCopy(
+  engine = Engine.POSTGRES,
+  disallowCopyingData = false,
+  size?: "sm" | "md"
+) {
   return render(
     <SQLResultViewProvider
       engine={engine}
@@ -45,7 +49,7 @@ function renderCopy(engine = Engine.POSTGRES, disallowCopyingData = false) {
       columns={columns}
       disallowCopyingData={disallowCopyingData}
     >
-      <CopyAllButton />
+      <CopyAllButton size={size} />
     </SQLResultViewProvider>
   );
 }
@@ -56,8 +60,13 @@ describe("CopyAllButton", () => {
   test("copies all rows as TSV from a compact outlined command", async () => {
     renderCopy();
     const button = screen.getByRole("button", { name: "common.copy-all" });
-    expect(button).toHaveClass("h-7", "text-xs", "leading-4", "gap-1.5");
+    expect(button).toHaveClass("h-7", "px-2", "text-xs", "leading-4", "gap-1.5");
     expect(button.querySelector("svg")).toHaveAttribute("width", "14");
+    const formatButton = screen.getByRole("button", {
+      name: "common.copy-format",
+    });
+    expect(formatButton).toHaveClass("h-7", "w-6", "px-0");
+    expect(formatButton.querySelector("svg")).toHaveAttribute("width", "14");
     fireEvent.click(button);
     await waitFor(() => {
       expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith(
@@ -66,21 +75,36 @@ describe("CopyAllButton", () => {
     });
   });
 
-  test("opens formats without copying and copies CSV only after selection", async () => {
-    renderCopy();
-    fireEvent.click(screen.getByRole("button", { name: "common.copy-format" }));
-    const csv = await screen.findByRole("menuitem", {
-      name: "sql-editor.copy-all-rows-as-csv",
+  test("uses the complete regular density when the toolbar selects md", () => {
+    renderCopy(Engine.POSTGRES, false, "md");
+    const button = screen.getByRole("button", { name: "common.copy-all" });
+    expect(button).toHaveClass("h-9", "px-3", "text-sm", "leading-5", "gap-2");
+    expect(button.querySelector("svg")).toHaveAttribute("width", "16");
+    const formatButton = screen.getByRole("button", {
+      name: "common.copy-format",
     });
-    expect(mocks.writeTextToClipboard).not.toHaveBeenCalled();
-    expect(csv.querySelector("svg")).toHaveAttribute("width", "16");
-    fireEvent.click(csv);
-    await waitFor(() => {
-      expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith(
-        "name\nfirst\nsecond"
-      );
-    });
+    expect(formatButton).toHaveClass("h-9", "w-8", "px-0");
+    expect(formatButton.querySelector("svg")).toHaveAttribute("width", "16");
   });
+
+  test.each(["sm", "md"] as const)(
+    "opens %s formats without copying and copies CSV only after selection",
+    async (size) => {
+      renderCopy(Engine.POSTGRES, false, size);
+      fireEvent.click(screen.getByRole("button", { name: "common.copy-format" }));
+      const csv = await screen.findByRole("menuitem", {
+        name: "sql-editor.copy-all-rows-as-csv",
+      });
+      expect(mocks.writeTextToClipboard).not.toHaveBeenCalled();
+      expect(csv.querySelector("svg")).toHaveAttribute("width", "16");
+      fireEvent.click(csv);
+      await waitFor(() => {
+        expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith(
+          "name\nfirst\nsecond"
+        );
+      });
+    }
+  );
 
   test("keeps the SQL formatter separate from TSV and CSV", async () => {
     renderCopy();
@@ -113,10 +137,13 @@ describe("CopyAllButton", () => {
     ).not.toBeInTheDocument();
   });
 
-  test("retains the provider's copy restriction", () => {
-    renderCopy(Engine.POSTGRES, true);
-    fireEvent.click(screen.getByRole("button", { name: "common.copy-all" }));
-    expect(mocks.writeTextToClipboard).not.toHaveBeenCalled();
-    expect(mocks.notify).not.toHaveBeenCalled();
-  });
+  test.each(["sm", "md"] as const)(
+    "retains the provider's copy restriction at %s density",
+    (size) => {
+      renderCopy(Engine.POSTGRES, true, size);
+      fireEvent.click(screen.getByRole("button", { name: "common.copy-all" }));
+      expect(mocks.writeTextToClipboard).not.toHaveBeenCalled();
+      expect(mocks.notify).not.toHaveBeenCalled();
+    }
+  );
 });
