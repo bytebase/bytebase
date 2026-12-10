@@ -47,6 +47,15 @@ import (
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/runner/taskrun"
 	"github.com/bytebase/bytebase/backend/store"
+
+	// IM webhooks register themselves.
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/dingtalk"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/discord"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/feishu"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/googlechat"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/slack"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/teams"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/wecom"
 )
 
 const (
