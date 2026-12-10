@@ -115,7 +115,7 @@ func TestDiffMetadataPreservesSRIDInvisible(t *testing.T) {
 
 	source := model.NewDatabaseMetadata(storeSource, nil, nil, storepb.Engine_MYSQL, true)
 	target := model.NewDatabaseMetadata(storeTarget, nil, nil, storepb.Engine_MYSQL, true)
-	diff, err := parser.DiffMigration(storepb.Engine_MYSQL, source, target)
+	diff, err := parser.DiffMigration(storepb.Engine_MYSQL, source, target, "")
 	require.NoError(t, err)
 
 	// The only change is the unrelated comment edit; SRID/INVISIBLE stay put, so the diff
@@ -127,7 +127,7 @@ func TestDiffMetadataPreservesSRIDInvisible(t *testing.T) {
 	// are stable under the v1<->store conversion (no phantom churn).
 	same := model.NewDatabaseMetadata(convertV1DatabaseMetadata(nil, mkV1("same")), nil, nil, storepb.Engine_MYSQL, true)
 	sameDiff, err := parser.DiffMigration(storepb.Engine_MYSQL, same,
-		model.NewDatabaseMetadata(convertV1DatabaseMetadata(nil, mkV1("same")), nil, nil, storepb.Engine_MYSQL, true))
+		model.NewDatabaseMetadata(convertV1DatabaseMetadata(nil, mkV1("same")), nil, nil, storepb.Engine_MYSQL, true), "")
 	require.NoError(t, err)
 	require.Empty(t, strings.TrimSpace(sameDiff), "identical metadata must self-diff empty")
 }

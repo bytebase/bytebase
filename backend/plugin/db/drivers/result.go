@@ -34,6 +34,7 @@ func instanceMetadata(instance *odriver.Instance) *db.InstanceMetadata {
 		Metadata: &storepb.Instance{
 			MysqlLowerCaseTableNames:   instance.LowerCaseTableNames,
 			CaseSensitiveDatabaseNames: instance.CaseSensitiveDatabaseNames,
+			MysqlForeignKeyChecks:      instance.ForeignKeyChecks,
 			Roles:                      roles,
 		},
 	}
@@ -48,6 +49,7 @@ func queryOptions(queryContext db.QueryContext) odriver.QueryOptions {
 		ExplainFormat:  db.ExplainFormat(queryContext.Option.GetExplainFormat()),
 		MaxResultBytes: queryContext.MaximumSQLResultSize,
 		MaskingEnabled: queryContext.MaskingEnabled,
+		AllNodes:       queryContext.Option.GetRedisRunCommandsOn() == v1pb.QueryOption_ALL_NODES,
 	}
 }
 

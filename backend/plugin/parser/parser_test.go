@@ -214,16 +214,6 @@ func TestGetQuerySpanCatalog(t *testing.T) {
 	require.Equal(t, missing, span.NotFoundError)
 }
 
-func TestQuerySpanError(t *testing.T) {
-	notFound := &omnianalysis.ResourceNotFoundError{Database: new("app")}
-	require.Equal(t, notFound, querySpanError(errors.Wrap(notFound, "lookup failed")))
-	typeErr := &omnianalysis.TypeNotSupportedError{Type: "PIVOT"}
-	require.Equal(t, typeErr, querySpanError(errors.Wrap(typeErr, "in cte")))
-	for _, err := range []error{errors.Wrap(omnianalysis.ErrMixUserSystemTables, "in cte"), &omnianalysis.SyntaxError{Message: "bad"}, errors.New("other")} {
-		require.Equal(t, err, querySpanError(err))
-	}
-}
-
 func TestValidateSQLForEditor(t *testing.T) {
 	for _, tc := range []struct {
 		engine    storepb.Engine

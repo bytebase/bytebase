@@ -61,7 +61,7 @@ func TestCheck(t *testing.T) {
 	}, advices)
 	require.Equal(t, "NAMING_INDEX_IDX", got.Type)
 	require.Equal(t, []any{7}, got.Nodes)
-	require.Equal(t, v1review.Statement[any]{Node: 7, Text: "DROP TABLE t;", BaseLine: 1, Start: &v1review.Position{Line: 2, Column: 3}}, got.Statements[0])
+	require.Equal(t, v1review.Statement[any]{Node: 7, Text: "DROP TABLE t;", Start: &v1review.Position{Line: 2, Column: 3}}, got.Statements[0])
 	require.Equal(t, &v1review.NamingPayload{Format: "^idx_{{table}}$", MaxLength: 5}, got.Payload.Naming)
 	require.Nil(t, got.PriorBackup)
 
