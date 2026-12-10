@@ -349,7 +349,12 @@ export function RulesSection({
     try {
       if (agentSave) {
         if (
-          dialogMode !== "create" ||
+          (dialogMode === "edit" &&
+            (!editingRule ||
+              ruleData.uid !== editingRule.uid ||
+              agentSave.draft.ruleIndex === undefined)) ||
+          (dialogMode === "create" &&
+            agentSave.draft.ruleIndex !== undefined) ||
           !dialogOpenRef.current ||
           !agentSave.isCurrent()
         )

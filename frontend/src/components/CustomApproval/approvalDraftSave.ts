@@ -2,8 +2,10 @@ import { create } from "@bufbuild/protobuf";
 import { Code, createContextValues } from "@connectrpc/connect";
 import { celServiceClientConnect, settingServiceClientConnect } from "@/api";
 import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
+import { approvalRuleBaselineHash } from "@/modules/agent/logic/approvalPageContext";
 import {
   type ApprovalRuleDraft,
+  ApprovalRuleDraftBaselineChangedError,
   type ApprovalRuleDraftContext,
   assertApprovalRuleDraftContext,
   buildApprovalRuleDraftSetting,
@@ -127,17 +129,32 @@ export async function saveApprovalRuleDraft(
   try {
     check();
     if (rule.source !== draft.source) throw new ApprovalDraftSaveError("stale");
-    const validated = await validateApprovalRuleDraft(
-      {
-        source: Source[rule.source],
-        title: rule.title,
-        description: rule.description,
-        condition: rule.condition,
-        roles: [...rule.flow.roles],
-        noApprovalRequired,
-      },
-      context
-    );
+    let validated: ApprovalRuleDraft;
+    try {
+      validated = await validateApprovalRuleDraft(
+        {
+          source: Source[rule.source],
+          title: rule.title,
+          description: rule.description,
+          condition: rule.condition,
+          roles: [...rule.flow.roles],
+          noApprovalRequired,
+        },
+        context,
+        draft.ruleIndex === undefined
+          ? undefined
+          : {
+              index: draft.ruleIndex,
+              baselineHash: approvalRuleBaselineHash(draft.baseline),
+            }
+      );
+    } catch (error) {
+      if (!(error instanceof ApprovalRuleDraftBaselineChangedError))
+        throw error;
+      check();
+      await synchronize(await read());
+      throw new ApprovalDraftSaveError("changed");
+    }
     check();
     if (validated.baseline !== draft.baseline) {
       await synchronize(await read());

@@ -3,6 +3,8 @@ import { useAppStore } from "@/stores/app";
 import { WorkspaceApprovalSetting_Rule_Source as Source } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { type AgentState, useAgentStore } from "../store/agent";
+import { getAgentAIConfigurationEnabled } from "./aiConfiguration";
+import { isSavedApprovalRuleTarget } from "./approvalPageContext";
 import type { ApprovalRuleDraftEditorSnapshot } from "./approvalRuleDraftTarget";
 
 export interface ApprovalRuleHelpContext {
@@ -25,7 +27,9 @@ function ownsWorkspace(context: ApprovalRuleHelpContext, state: AgentState) {
     state.userEmail === app.currentUser.email &&
     app.hasWorkspacePermission("bb.settings.get") &&
     app.hasWorkspacePermission("bb.settings.set") &&
-    app.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW)
+    app.hasInstanceFeature(PlanFeature.FEATURE_APPROVAL_WORKFLOW) &&
+    app.serverInfo.aiEnabled !== false &&
+    getAgentAIConfigurationEnabled(app.settingsByName["settings/AI"]) !== false
   );
 }
 
@@ -82,10 +86,15 @@ export function startApprovalRuleHelp(options: {
 }): boolean {
   const { context, editor, prompt, isCurrent, bindChat } = options;
   const source = editor.source;
+  const mode = editor.mode;
+  const savedRule = editor.savedRule ? { ...editor.savedRule } : undefined;
   const sessionId = editor.sessionId;
   const revision = editor.revision;
   if (
-    editor.mode !== "create" ||
+    (mode !== "create" && mode !== "edit") ||
+    (mode === "edit"
+      ? !isSavedApprovalRuleTarget(savedRule)
+      : savedRule !== undefined) ||
     !sessionId?.trim() ||
     !revision?.trim() ||
     ![
@@ -106,7 +115,9 @@ export function startApprovalRuleHelp(options: {
   };
   const current = () =>
     isCurrent() &&
-    editor.mode === "create" &&
+    editor.mode === mode &&
+    editor.savedRule?.index === savedRule?.index &&
+    editor.savedRule?.baselineHash === savedRule?.baselineHash &&
     editor.source === source &&
     editor.sessionId === sessionId &&
     editor.revision === revision &&

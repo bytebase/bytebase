@@ -1,4 +1,9 @@
-import { create, fromJsonString, toJsonString } from "@bufbuild/protobuf";
+import {
+  create,
+  fromJsonString,
+  toJson,
+  toJsonString,
+} from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
 import { isEqual } from "lodash-es";
@@ -28,13 +33,21 @@ import {
 } from "@/modules/cel/types";
 import { useAppStore } from "@/stores/app";
 import { hasFeature } from "@/types/plan";
-import type { Expr } from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
+import {
+  type Expr,
+  ExprSchema,
+} from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
+import { ExprSchema as ConditionSchema } from "@/types/proto-es/google/type/expr_pb";
 import {
   BatchDeparseRequestSchema,
   BatchParseRequestSchema,
 } from "@/types/proto-es/v1/cel_service_pb";
 import { State } from "@/types/proto-es/v1/common_pb";
 import { GetInstanceRequestSchema } from "@/types/proto-es/v1/instance_service_pb";
+import {
+  ApprovalFlowSchema,
+  ApprovalTemplateSchema,
+} from "@/types/proto-es/v1/issue_service_pb";
 import { GetProjectRequestSchema } from "@/types/proto-es/v1/project_service_pb";
 import { GetRoleRequestSchema } from "@/types/proto-es/v1/role_service_pb";
 import {
@@ -59,11 +72,20 @@ import {
 } from "@/utils/cel-attributes";
 import { useAgentStore } from "../store/agent";
 import {
+  approvalRuleBaselineHash,
+  isSavedApprovalRuleTarget,
+  type SavedApprovalRuleTarget,
+} from "./approvalPageContext";
+import {
   type ApprovalRuleDraftEditorSnapshot,
   getApprovalRuleEditorSnapshot,
 } from "./approvalRuleDraftTarget";
 import { DraftHandoffBlockedError } from "./draftHandoffError";
 import { getMaskingDraftCELShape } from "./maskingDraftCEL";
+
+export class ApprovalRuleDraftBaselineChangedError extends DraftHandoffBlockedError {
+  override name = "ApprovalRuleDraftBaselineChangedError";
+}
 
 export interface ApprovalRuleDraftContext {
   workspaceName: string;
@@ -80,9 +102,13 @@ export interface ApprovalRuleDraft {
   roles: string[];
   noApprovalRequired: boolean;
   baseline: string;
+  ruleIndex?: number;
 }
 
-type Proposal = Omit<ApprovalRuleDraft, "conditionExpr" | "baseline">;
+type Proposal = Omit<
+  ApprovalRuleDraft,
+  "conditionExpr" | "baseline" | "ruleIndex"
+>;
 interface DraftEntry {
   draft: ApprovalRuleDraft;
   context: ApprovalRuleDraftContext;
@@ -245,17 +271,29 @@ export function buildApprovalRuleDraftSetting(
     WorkspaceApprovalSettingSchema,
     draft.baseline
   );
-  approval.rules.push(
-    create(WorkspaceApprovalSetting_RuleSchema, {
-      source: draft.source,
-      condition: { expression: draft.condition },
-      template: {
-        title: draft.title,
-        description: draft.description,
-        flow: { roles: [...draft.roles] },
-      },
-    })
-  );
+  const existing =
+    draft.ruleIndex === undefined ? undefined : approval.rules[draft.ruleIndex];
+  if (
+    draft.ruleIndex !== undefined &&
+    (!Number.isInteger(draft.ruleIndex) ||
+      draft.ruleIndex < 0 ||
+      !existing ||
+      existing.source !== draft.source)
+  )
+    throw new DraftHandoffBlockedError(
+      "The saved approval rule target changed."
+    );
+  const rule = existing ?? create(WorkspaceApprovalSetting_RuleSchema);
+  rule.source = draft.source;
+  rule.condition ??= create(ConditionSchema);
+  rule.condition.expression = draft.condition;
+  rule.template ??= create(ApprovalTemplateSchema);
+  rule.template.title = draft.title;
+  rule.template.description = draft.description;
+  rule.template.flow ??= create(ApprovalFlowSchema);
+  rule.template.flow.roles = [...draft.roles];
+  if (draft.ruleIndex === undefined) approval.rules.push(rule);
+  else approval.rules[draft.ruleIndex] = rule;
   return create(SettingSchema, {
     name: SETTING_NAME,
     value: { value: { case: "workspaceApproval", value: approval } },
@@ -280,11 +318,62 @@ async function parseCondition(
   return response.expressions[0];
 }
 
+export async function resolveSavedApprovalCondition(
+  condition: string,
+  expression: Expr,
+  source: RuleSource
+): Promise<ConditionGroupExpr> {
+  const resolved = resolveCELExpr(expression);
+  const raw = wrapAsGroup({ type: ExprType.RawString, content: condition });
+  if (
+    !canRenderAsSelector(resolved, getApprovalFactorList(source)) ||
+    !validateSimpleExpr(resolved)
+  )
+    return raw;
+  const built = await buildCELExpr(resolved);
+  if (!built) return raw;
+  try {
+    if (
+      isEqual(
+        getMaskingDraftCELShape(expression, "rule"),
+        getMaskingDraftCELShape(built, "rule")
+      )
+    )
+      return wrapAsGroup(resolved);
+  } catch {
+    // Unsupported saved expressions remain in their original raw form.
+  }
+  return raw;
+}
+
 async function resolveCondition(
   proposal: Proposal,
-  context: ApprovalRuleDraftContext
-): Promise<{ condition: string; conditionExpr: ConditionGroupExpr }> {
+  context: ApprovalRuleDraftContext,
+  savedCondition?: string
+): Promise<{
+  condition: string;
+  conditionExpr: ConditionGroupExpr;
+  preserved?: true;
+}> {
   const parsed = await parseCondition(proposal.condition, context);
+  if (savedCondition !== undefined) {
+    const original = await parseCondition(savedCondition, context);
+    if (
+      isEqual(approvalConditionShape(parsed), approvalConditionShape(original))
+    ) {
+      const conditionExpr = await resolveSavedApprovalCondition(
+        savedCondition,
+        original,
+        proposal.source
+      );
+      assertAccess(context);
+      return {
+        condition: savedCondition,
+        conditionExpr,
+        preserved: true,
+      };
+    }
+  }
   if (
     parsed.exprKind.case === "constExpr" &&
     parsed.exprKind.value.constantKind.case === "boolValue" &&
@@ -335,6 +424,21 @@ async function resolveCondition(
   )
     throw new Error("The approval rule condition changed during conversion.");
   return { condition, conditionExpr: wrapAsGroup(resolved) };
+}
+
+function approvalConditionShape(expression: Expr): unknown {
+  // CEL expression and struct-entry IDs locate source text, not policy semantics.
+  const normalize = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(normalize);
+    if (value && typeof value === "object")
+      return Object.fromEntries(
+        Object.entries(value)
+          .filter(([key]) => key !== "id")
+          .map(([key, item]) => [key, normalize(item)])
+      );
+    return value;
+  };
+  return normalize(toJson(ExprSchema, expression));
 }
 
 function literalIdentities(
@@ -399,11 +503,11 @@ function requiredProject(expr: SimpleExpr): string | undefined {
 
 async function verifyIdentities(
   proposal: Proposal,
-  condition: ConditionGroupExpr,
+  condition: ConditionGroupExpr | undefined,
   context: ApprovalRuleDraftContext
 ): Promise<void> {
   const roles = new Set(proposal.roles);
-  const identities = literalIdentities(condition);
+  const identities = condition ? literalIdentities(condition) : [];
   const projectIds = new Set<string>();
   const instanceIds = new Set<string>();
   const environmentIds = new Set<string>();
@@ -429,7 +533,7 @@ async function verifyIdentities(
     if (factor === "resource.environment_id") environmentIds.add(value);
   }
   // Only a globally required positive Project constraint can qualify an instance name.
-  const projectId = requiredProject(condition);
+  const projectId = condition ? requiredProject(condition) : undefined;
   const lookupCount =
     roles.size + projectIds.size + instanceIds.size * (projectId ? 2 : 1);
   if (lookupCount > MAX_IDENTITY_LOOKUPS)
@@ -511,9 +615,14 @@ async function verifyIdentities(
 
 export async function validateApprovalRuleDraft(
   raw: unknown,
-  context: ApprovalRuleDraftContext
+  context: ApprovalRuleDraftContext,
+  savedRule?: SavedApprovalRuleTarget
 ): Promise<ApprovalRuleDraft> {
   const proposal = parseProposal(raw);
+  if (savedRule && !isSavedApprovalRuleTarget(savedRule))
+    throw new DraftHandoffBlockedError(
+      "The saved approval rule target is invalid."
+    );
   assertAccess(context, false);
   let subscription: Subscription | undefined;
   try {
@@ -548,9 +657,42 @@ export async function validateApprovalRuleDraft(
     )
   );
   const baseline = canonicalApprovalRuleDraftBaseline(setting);
-  const condition = await resolveCondition(proposal, context);
-  await verifyIdentities(proposal, condition.conditionExpr, context);
-  const draft: ApprovalRuleDraft = { ...proposal, ...condition, baseline };
+  if (
+    savedRule &&
+    savedRule.baselineHash !== approvalRuleBaselineHash(baseline)
+  )
+    throw new ApprovalRuleDraftBaselineChangedError(
+      "The saved approval configuration changed. Prepare a newly reviewed draft."
+    );
+  if (
+    savedRule &&
+    (setting.value?.value.case !== "workspaceApproval" ||
+      setting.value.value.value.rules[savedRule.index]?.source !==
+        proposal.source)
+  )
+    throw new DraftHandoffBlockedError(
+      "The saved approval rule target changed."
+    );
+  const savedCondition =
+    savedRule && setting.value?.value.case === "workspaceApproval"
+      ? setting.value.value.value.rules[savedRule.index].condition?.expression
+      : undefined;
+  const { preserved, ...condition } = await resolveCondition(
+    proposal,
+    context,
+    savedCondition
+  );
+  await verifyIdentities(
+    proposal,
+    preserved ? undefined : condition.conditionExpr,
+    context
+  );
+  const draft: ApprovalRuleDraft = {
+    ...proposal,
+    ...condition,
+    baseline,
+    ...(savedRule ? { ruleIndex: savedRule.index } : {}),
+  };
   const proposedSetting = buildApprovalRuleDraftSetting(draft);
   const validatedSetting = await checked(context, () =>
     settingServiceClientConnect.updateSetting(
@@ -603,13 +745,83 @@ function assertSource(
   if (
     !isEqual(source, current) ||
     (current &&
-      (current.mode !== "create" ||
+      ((current.mode !== "create" && current.mode !== "edit") ||
+        (current.mode === "edit" &&
+          !isSavedApprovalRuleTarget(current.savedRule)) ||
+        (current.mode === "create" && current.savedRule !== undefined) ||
         current.source !== proposal.source ||
         (current.chatId && current.chatId !== context.chatId)))
   )
     throw new DraftHandoffBlockedError(
       "The approval rule editor changed or an unrelated form is open. Prepare a new draft."
     );
+}
+
+async function resolveProposal(
+  raw: unknown,
+  source: ApprovalRuleDraftEditorSnapshot | undefined,
+  context: ApprovalRuleDraftContext
+): Promise<Proposal> {
+  if (source?.mode !== "edit") return parseProposal(raw);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    throw new Error("An approval rule draft is required.");
+  const patch = raw as Record<string, unknown>;
+  const proposal = parseProposal({
+    source: RuleSource[source.source],
+    title: source.title,
+    description: source.description,
+    condition: "true",
+    roles: [...source.roles],
+    noApprovalRequired: source.noApprovalRequired,
+    ...patch,
+  });
+  if (Object.hasOwn(patch, "condition")) return proposal;
+  if (!source.conditionComplete || !validateSimpleExpr(source.condition))
+    throw new Error(
+      "The approval rule condition is incomplete. Provide a complete condition."
+    );
+  if (
+    source.condition.args.length === 1 &&
+    source.condition.args[0].type === ExprType.RawString
+  )
+    return {
+      ...proposal,
+      condition: text(source.condition.args[0].content, 20_000).trim(),
+    };
+  const built = await buildCELExpr(source.condition, async (expressions) => {
+    const result = await checked(context, () =>
+      celServiceClientConnect.batchParse(
+        create(BatchParseRequestSchema, { expressions }),
+        options
+      )
+    );
+    if (
+      result.expressions.length !== expressions.length ||
+      result.expressions.some((expression) => !expression.exprKind.case)
+    )
+      throw new Error("The approval rule condition could not be parsed.");
+    return result.expressions;
+  });
+  if (!built)
+    throw new Error("The approval rule condition could not be converted.");
+  const result = await checked(context, () =>
+    celServiceClientConnect.batchDeparse(
+      create(BatchDeparseRequestSchema, { expressions: [built] }),
+      options
+    )
+  );
+  if (result.expressions.length !== 1)
+    throw new Error("The approval rule condition could not be converted.");
+  const condition = text(result.expressions[0], 20_000).trim();
+  const roundtrip = await parseCondition(condition, context);
+  if (
+    !isEqual(
+      getMaskingDraftCELShape(built, "rule"),
+      getMaskingDraftCELShape(roundtrip, "rule")
+    )
+  )
+    throw new Error("The approval rule condition changed during conversion.");
+  return { ...proposal, condition };
 }
 
 export async function prepareApprovalRuleDraft(
@@ -620,17 +832,22 @@ export async function prepareApprovalRuleDraft(
     source?: ApprovalRuleDraftEditorSnapshot;
   }
 ): Promise<{ draftId: string; draft: ApprovalRuleDraft }> {
-  const proposal = parseProposal(raw);
   assertAccess(context, false);
   const source = await getApprovalRuleEditorSnapshot(context);
   assertAccess(context, false);
   assertSource(
     options?.requireSourceMatch ? options.source : source,
     source,
-    proposal,
+    { source: source?.source ?? RuleSource.SOURCE_UNSPECIFIED },
     context
   );
-  const draft = await validateApprovalRuleDraft(raw, context);
+  const proposal = await resolveProposal(raw, source, context);
+  assertSource(source, source, proposal, context);
+  const draft = await validateApprovalRuleDraft(
+    { ...proposal, source: RuleSource[proposal.source] },
+    context,
+    source?.savedRule
+  );
   assertSource(
     source,
     await getApprovalRuleEditorSnapshot(context),
@@ -677,13 +894,19 @@ export async function revalidateApprovalRuleDraft(
     );
   const source = await getApprovalRuleEditorSnapshot(context);
   assertSource(entry.source, source, entry.draft, context);
-  const { conditionExpr: _, baseline: __, ...proposal } = entry.draft;
+  const {
+    conditionExpr: _,
+    baseline: __,
+    ruleIndex: ___,
+    ...proposal
+  } = entry.draft;
   const draft = await validateApprovalRuleDraft(
     { ...proposal, source: RuleSource[proposal.source] },
-    context
+    context,
+    entry.source?.savedRule
   );
   if (draft.baseline !== entry.draft.baseline)
-    throw new DraftHandoffBlockedError(
+    throw new ApprovalRuleDraftBaselineChangedError(
       "The saved approval configuration changed. Prepare a newly reviewed draft."
     );
   assertSource(

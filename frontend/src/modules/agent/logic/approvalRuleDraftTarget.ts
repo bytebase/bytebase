@@ -3,7 +3,11 @@ import { useAppStore } from "@/stores/app";
 import type { WorkspaceApprovalSetting_Rule_Source as RuleSource } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { useAgentStore } from "../store/agent";
-import type { ApprovalRuleEditorSnapshot } from "./approvalPageContext";
+import {
+  type ApprovalRuleEditorSnapshot,
+  approvalRuleBaselineHash,
+  isSavedApprovalRuleTarget,
+} from "./approvalPageContext";
 import type {
   ApprovalRuleDraft,
   ApprovalRuleDraftContext,
@@ -164,12 +168,30 @@ async function readSnapshot(
   return structuredClone(snapshot);
 }
 
+function matchesDraftTarget(
+  snapshot: ApprovalRuleDraftEditorSnapshot,
+  draft: ApprovalRuleDraft
+): boolean {
+  if (draft.ruleIndex === undefined)
+    return snapshot.mode === "create" && snapshot.savedRule === undefined;
+  return (
+    snapshot.mode === "edit" &&
+    isSavedApprovalRuleTarget(snapshot.savedRule) &&
+    snapshot.savedRule.index === draft.ruleIndex &&
+    snapshot.savedRule.baselineHash === approvalRuleBaselineHash(draft.baseline)
+  );
+}
+
 export async function openApprovalRuleDraftInEditor(
   draft: ApprovalRuleDraft,
   context: ApprovalRuleDraftContext,
   action: ApprovalRuleDraftAction
 ): Promise<void> {
   assertContext(context);
+  if (draft.ruleIndex !== undefined)
+    throw new DraftHandoffBlockedError(
+      "A saved approval rule refinement requires its original editor."
+    );
   if (busy || opening) throw new Error("The approval rule editor is busy.");
   if (editor) throw new Error("An approval rule form is already open.");
   const owner = openers.get(draft.source);
@@ -217,7 +239,7 @@ export async function applyApprovalRuleDraftInEditor(
   if (!owner || !matches(context, owner))
     throw new Error("The approval rule editor is not available.");
   if (
-    expected.mode !== "create" ||
+    !matchesDraftTarget(expected, draft) ||
     expected.source !== draft.source ||
     (expected.chatId && expected.chatId !== context.chatId)
   )
@@ -231,7 +253,7 @@ export async function applyApprovalRuleDraftInEditor(
     if (
       editor !== owner ||
       !isEqual(current, expected) ||
-      current?.mode !== "create" ||
+      !matchesDraftTarget(current, draft) ||
       current.source !== draft.source ||
       (current.chatId && current.chatId !== context.chatId)
     )

@@ -1,3 +1,4 @@
+import { SHA256 } from "crypto-js";
 import type { ConditionGroupExpr } from "@/modules/cel/types";
 import { WorkspaceApprovalSetting_Rule_Source as Source } from "@/types/proto-es/v1/setting_service_pb";
 import type { ApprovalReviewerFlow } from "./types";
@@ -26,6 +27,29 @@ export function normalizeApprovalReviewerFlow(
   return JSON.stringify(flow).length <= 20_000 ? flow : null;
 }
 
+export interface SavedApprovalRuleTarget {
+  index: number;
+  baselineHash: string;
+}
+
+export function approvalRuleBaselineHash(baseline: string): string {
+  return SHA256(baseline).toString();
+}
+
+export function isSavedApprovalRuleTarget(
+  value: unknown
+): value is SavedApprovalRuleTarget {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const { index, baselineHash } = value as Partial<SavedApprovalRuleTarget>;
+  return (
+    typeof index === "number" &&
+    Number.isSafeInteger(index) &&
+    index >= 0 &&
+    typeof baselineHash === "string" &&
+    /^[a-f0-9]{64}$/.test(baselineHash)
+  );
+}
+
 export interface ApprovalRuleEditorSnapshot {
   mode: "create" | "edit";
   source: Source;
@@ -35,6 +59,7 @@ export interface ApprovalRuleEditorSnapshot {
   conditionComplete: boolean;
   roles: string[];
   noApprovalRequired: boolean;
+  savedRule?: SavedApprovalRuleTarget;
 }
 
 interface EditorScope {

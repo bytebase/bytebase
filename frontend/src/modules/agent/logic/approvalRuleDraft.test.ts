@@ -32,7 +32,9 @@ import {
   SubscriptionSchema,
   SubscriptionService,
 } from "@/types/proto-es/v1/subscription_service_pb";
+import { approvalRuleBaselineHash } from "./approvalPageContext";
 import {
+  ApprovalRuleDraftBaselineChangedError,
   assertApprovalRuleDraftContext,
   buildApprovalRuleDraftSetting,
   canonicalApprovalRuleDraftBaseline,
@@ -194,6 +196,26 @@ const snapshot = (): ApprovalRuleDraftEditorSnapshot => ({
   conditionComplete: false,
   roles: [],
   noApprovalRequired: false,
+});
+const editSnapshot = (): ApprovalRuleDraftEditorSnapshot => ({
+  ...snapshot(),
+  mode: "edit",
+  source: Source.REQUEST_ACCESS,
+  title: "Local title",
+  description: "Local description",
+  condition: {
+    type: ExprType.ConditionGroup,
+    operator: "_&&_",
+    args: [{ type: ExprType.RawString, content: "true" }],
+  },
+  conditionComplete: true,
+  roles: ["roles/projectOwner"],
+  savedRule: {
+    index: 0,
+    baselineHash: approvalRuleBaselineHash(
+      canonicalApprovalRuleDraftBaseline(saved())
+    ),
+  },
 });
 const ids: string[] = [];
 
@@ -615,6 +637,440 @@ describe("validated approval rule drafts", () => {
     ).rejects.toThrow(/editor|changed/i);
   });
 
+  it("refines an observed saved rule with only the requested fields", async () => {
+    const current = editSnapshot();
+    mocks.getSnapshot.mockResolvedValue(current);
+    mocks.batchDeparse.mockResolvedValue({ expressions: ["true"] });
+    const prepared = await prepareApprovalRuleDraft(
+      { roles: ["roles/workspaceDBA", "roles/projectOwner"] },
+      context,
+      { requireSourceMatch: true, source: current }
+    );
+    ids.push(prepared.draftId);
+    expect(prepared.draft).toMatchObject({
+      source: Source.REQUEST_ACCESS,
+      title: "Local title",
+      description: "Local description",
+      condition: "true",
+      roles: ["roles/workspaceDBA", "roles/projectOwner"],
+      noApprovalRequired: false,
+      ruleIndex: 0,
+    });
+    const setting = buildApprovalRuleDraftSetting(prepared.draft);
+    if (setting.value?.value.case !== "workspaceApproval")
+      throw new Error("missing approval");
+    expect(setting.value.value.value.rules).toHaveLength(1);
+    expect(setting.value.value.value.rules[0]).toMatchObject({
+      condition: { expression: "true", title: "Keep condition metadata" },
+      template: {
+        title: "Local title",
+        description: "Local description",
+        flow: { roles: ["roles/workspaceDBA", "roles/projectOwner"] },
+      },
+    });
+    expect(
+      mocks.updateSetting.mock.calls.every(([request]) => request.validateOnly)
+    ).toBe(true);
+    expect(
+      await revalidateApprovalRuleDraft(prepared.draftId, context)
+    ).toMatchObject({ ruleIndex: 0 });
+  });
+
+  it("replaces only the captured rule at its original position", async () => {
+    const setting = saved();
+    if (setting.value?.value.case !== "workspaceApproval")
+      throw new Error("missing approval");
+    const rules = setting.value.value.value.rules;
+    rules.push(structuredClone(rules[0]), structuredClone(rules[0]));
+    rules[0].template!.title = "Before";
+    rules[1].template!.title = "Selected";
+    rules[2].template!.title = "After";
+    mocks.getSetting.mockResolvedValue(setting);
+    const current = {
+      ...editSnapshot(),
+      savedRule: {
+        index: 1,
+        baselineHash: approvalRuleBaselineHash(
+          canonicalApprovalRuleDraftBaseline(setting)
+        ),
+      },
+    };
+    mocks.getSnapshot.mockResolvedValue(current);
+    const prepared = await prepareApprovalRuleDraft(
+      { title: "Refined", condition: "true" },
+      context
+    );
+    ids.push(prepared.draftId);
+    const proposed = buildApprovalRuleDraftSetting(prepared.draft);
+    if (proposed.value?.value.case !== "workspaceApproval")
+      throw new Error("missing approval");
+    expect(
+      proposed.value.value.value.rules.map((rule) => rule.template!.title)
+    ).toEqual(["Before", "Refined", "After"]);
+    expect(proposed.value.value.value.rules[0]).toEqual(rules[0]);
+    expect(proposed.value.value.value.rules[2]).toEqual(rules[2]);
+    expect(rules[1].template!.title).toBe("Selected");
+  });
+
+  it("prepares a large saved policy through a compact observed form and rejects later unrelated edits", async () => {
+    const setting = saved();
+    if (setting.value?.value.case !== "workspaceApproval")
+      throw new Error("missing approval");
+    const rules = setting.value.value.value.rules;
+    for (let index = 0; index < 100; index++) {
+      const sibling = structuredClone(rules[0]);
+      sibling.template!.title = `Unrelated ${index}`;
+      sibling.template!.description = "x".repeat(120);
+      rules.push(sibling);
+    }
+    const baseline = canonicalApprovalRuleDraftBaseline(setting);
+    expect(baseline.length).toBeGreaterThan(20_000);
+    const current = {
+      ...editSnapshot(),
+      savedRule: { index: 0, baselineHash: approvalRuleBaselineHash(baseline) },
+    };
+    mocks.getSetting.mockResolvedValue(setting);
+    mocks.getSnapshot.mockResolvedValue(current);
+    const observed = getObservedApprovalRuleDraft(
+      [
+        { role: "user", content: "Refine reviewers" },
+        {
+          role: "assistant",
+          toolCalls: [
+            { id: "read", name: "get_approval_rule_draft", arguments: "{}" },
+          ],
+        },
+        {
+          role: "tool",
+          toolCallId: "read",
+          content: JSON.stringify({
+            status: "unsaved",
+            provenance: "local-unsaved",
+            draft: current,
+          }),
+        },
+      ],
+      context.chatId
+    );
+    expect(observed).toEqual(current);
+    const prepared = await prepareApprovalRuleDraft(
+      { roles: ["roles/workspaceDBA", "roles/projectOwner"] },
+      context,
+      { requireSourceMatch: true, source: observed }
+    );
+    ids.push(prepared.draftId);
+    expect(prepared.draft.baseline).toBe(baseline);
+    expect(
+      JSON.stringify(getApprovalRuleDraftSource(prepared.draftId, context))
+    ).not.toContain("Unrelated 99");
+    const proposed = buildApprovalRuleDraftSetting(prepared.draft);
+    if (proposed.value?.value.case !== "workspaceApproval")
+      throw new Error("missing approval");
+    expect(proposed.value.value.value.rules.slice(1)).toEqual(rules.slice(1));
+    rules[100].template!.description = "Changed unrelated rule";
+    await expect(
+      revalidateApprovalRuleDraft(prepared.draftId, context)
+    ).rejects.toBeInstanceOf(ApprovalRuleDraftBaselineChangedError);
+    expect(getApprovalRuleDraft(prepared.draftId, context)?.baseline).toBe(
+      baseline
+    );
+  });
+
+  it.each(["changed", "reordered", "missing"])(
+    "refuses a saved target whose configuration is %s",
+    async (kind) => {
+      const current = editSnapshot();
+      const changed = saved();
+      if (changed.value?.value.case !== "workspaceApproval")
+        throw new Error("missing approval");
+      if (kind === "missing") changed.value.value.value.rules = [];
+      else changed.value.value.value.rules[0].template!.title = kind;
+      mocks.getSetting.mockResolvedValue(changed);
+      mocks.getSnapshot.mockResolvedValue(current);
+      await expect(
+        prepareApprovalRuleDraft(
+          { title: "Refined", condition: "true" },
+          context
+        )
+      ).rejects.toBeInstanceOf(ApprovalRuleDraftBaselineChangedError);
+      expect(mocks.updateSetting).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([-1, 0.5, 1, NaN])(
+    "refuses invalid saved-rule index %s",
+    async (index) => {
+      const current = {
+        ...editSnapshot(),
+        savedRule: {
+          index,
+          baselineHash: approvalRuleBaselineHash(
+            canonicalApprovalRuleDraftBaseline(saved())
+          ),
+        },
+      };
+      mocks.getSnapshot.mockResolvedValue(current);
+      await expect(
+        prepareApprovalRuleDraft(
+          { title: "Refined", condition: "true" },
+          context
+        )
+      ).rejects.toThrow(/saved|editor|target|rule|index/i);
+      expect(mocks.updateSetting).not.toHaveBeenCalled();
+    }
+  );
+
+  it("does not infer no approval from an empty roles patch", async () => {
+    mocks.getSnapshot.mockResolvedValue(editSnapshot());
+    await expect(
+      prepareApprovalRuleDraft({ roles: [], condition: "true" }, context)
+    ).rejects.toThrow(/approval|reviewer/i);
+    expect(mocks.updateSetting).not.toHaveBeenCalled();
+  });
+
+  it("does not replace an omitted local condition with a changed conversion result", async () => {
+    mocks.getSnapshot.mockResolvedValue({
+      ...editSnapshot(),
+      condition: {
+        type: ExprType.ConditionGroup,
+        operator: "_&&_",
+        args: [
+          {
+            type: ExprType.Condition,
+            operator: "_==_",
+            args: ["resource.project_id", "example"],
+          },
+        ],
+      },
+    });
+    mocks.batchDeparse.mockResolvedValue({ expressions: ["true"] });
+    await expect(
+      prepareApprovalRuleDraft({ title: "Refined" }, context)
+    ).rejects.toThrow(/condition|changed|conversion/i);
+    expect(mocks.updateSetting).not.toHaveBeenCalled();
+  });
+
+  describe("unchanged saved raw conditions", () => {
+    const rawConditionCases = [
+      {
+        name: "literal false",
+        condition: " false ",
+        parsed: () => boolean(false),
+      },
+      {
+        name: "a function outside the selector",
+        condition: 'resource.database_name.matches("^prod-")',
+        parsed: () =>
+          create(ExprSchema, {
+            exprKind: {
+              case: "callExpr",
+              value: {
+                function: "matches",
+                target: ident("resource.database_name"),
+                args: [string("^prod-")],
+              },
+            },
+          }),
+      },
+    ];
+    const selectSavedRawRule = (condition: string, parsed: Expr) => {
+      const setting = saved();
+      if (setting.value?.value.case !== "workspaceApproval")
+        throw new Error("missing approval");
+      setting.value.value.value.rules[0].condition!.expression = condition;
+      const sibling = structuredClone(setting.value.value.value.rules[0]);
+      sibling.template!.title = "Unrelated rule";
+      setting.value.value.value.rules.push(sibling);
+      expressions.set(condition, parsed);
+      expressions.set(condition.trim(), { ...parsed, id: 999n });
+      mocks.getSetting.mockResolvedValue(setting);
+      const current = {
+        ...editSnapshot(),
+        condition: {
+          type: ExprType.ConditionGroup,
+          operator: "_&&_",
+          args: [{ type: ExprType.RawString, content: condition }],
+        },
+        savedRule: {
+          index: 0,
+          baselineHash: approvalRuleBaselineHash(
+            canonicalApprovalRuleDraftBaseline(setting)
+          ),
+        },
+      };
+      mocks.getSnapshot.mockResolvedValue(current);
+      return { setting, current };
+    };
+
+    it.each(rawConditionCases)(
+      "preserves $name while refining reviewers",
+      async ({ condition, parsed }) => {
+        const { setting } = selectSavedRawRule(condition, parsed());
+        mocks.batchDeparse.mockRejectedValue(
+          new Error("Unchanged raw conditions must not be rewritten")
+        );
+        const prepared = await prepareApprovalRuleDraft(
+          { roles: ["roles/workspaceDBA", "roles/projectOwner"] },
+          context
+        );
+        ids.push(prepared.draftId);
+        expect(prepared.draft).toMatchObject({
+          condition,
+          title: "Local title",
+          ruleIndex: 0,
+          roles: ["roles/workspaceDBA", "roles/projectOwner"],
+        });
+        const proposed = buildApprovalRuleDraftSetting(prepared.draft);
+        if (
+          proposed.value?.value.case !== "workspaceApproval" ||
+          setting.value?.value.case !== "workspaceApproval"
+        )
+          throw new Error("missing approval");
+        expect(proposed.value.value.value.rules).toHaveLength(2);
+        expect(proposed.value.value.value.rules[0].condition).toEqual(
+          setting.value.value.value.rules[0].condition
+        );
+        expect(proposed.value.value.value.rules[1]).toEqual(
+          setting.value.value.value.rules[1]
+        );
+        expect(
+          mocks.getRole.mock.calls.map(([request]) => request.name)
+        ).toEqual(["roles/workspaceDBA", "roles/projectOwner"]);
+        expect(
+          await revalidateApprovalRuleDraft(prepared.draftId, context)
+        ).toMatchObject({ condition, ruleIndex: 0 });
+        expect(
+          mocks.updateSetting.mock.calls.every(
+            ([request]) => request.validateOnly
+          )
+        ).toBe(true);
+        expect(mocks.batchDeparse).not.toHaveBeenCalled();
+      }
+    );
+
+    it("recognizes equivalent parsed conditions despite formatting and source ID differences", async () => {
+      const condition = ' resource.database_name.matches("^prod-") ';
+      const parsed = rawConditionCases[1].parsed();
+      const { current } = selectSavedRawRule(condition, parsed);
+      const draft = await validateApprovalRuleDraft(
+        { ...input, source: "REQUEST_ACCESS", condition: condition.trim() },
+        context,
+        current.savedRule
+      );
+      expect(draft.condition).toBe(condition);
+      expect(draft.ruleIndex).toBe(0);
+      expect(mocks.updateSetting.mock.calls[0][0].validateOnly).toBe(true);
+    });
+
+    it("does not admit a different unsupported raw condition", async () => {
+      selectSavedRawRule("false", boolean(false));
+      const changed = rawConditionCases[1];
+      expressions.set(changed.condition, changed.parsed());
+      await expect(
+        prepareApprovalRuleDraft({ condition: changed.condition }, context)
+      ).rejects.toThrow(/selector|condition/i);
+      expect(mocks.updateSetting).not.toHaveBeenCalled();
+    });
+
+    it("does not prepare an unchanged raw condition when backend validation denies it", async () => {
+      selectSavedRawRule("false", boolean(false));
+      mocks.updateSetting.mockRejectedValue(
+        new ConnectError("denied", Code.PermissionDenied)
+      );
+      await expect(
+        prepareApprovalRuleDraft({ title: "Refined" }, context)
+      ).rejects.toMatchObject({ code: Code.PermissionDenied });
+      expect(mocks.getRole).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "roles/projectOwner" }),
+        expect.anything()
+      );
+      expect(mocks.updateSetting).toHaveBeenCalledOnce();
+      expect(mocks.updateSetting.mock.calls[0][0].validateOnly).toBe(true);
+    });
+
+    it("still verifies reviewer identities for an unchanged raw condition", async () => {
+      selectSavedRawRule("false", boolean(false));
+      mocks.getRole.mockRejectedValue(
+        new ConnectError("not found", Code.NotFound)
+      );
+      await expect(
+        prepareApprovalRuleDraft({ title: "Refined" }, context)
+      ).rejects.toMatchObject({ code: Code.NotFound });
+      expect(mocks.updateSetting).not.toHaveBeenCalled();
+    });
+  });
+
+  it("requires fresh settings permission for a saved-rule refinement", async () => {
+    mocks.getSnapshot.mockResolvedValue(editSnapshot());
+    mocks.permission.mockImplementation(
+      (permission) => permission !== "bb.settings.set"
+    );
+    await expect(
+      prepareApprovalRuleDraft({ title: "Refined", condition: "true" }, context)
+    ).rejects.toThrow(/permission/i);
+    expect(mocks.getSetting).not.toHaveBeenCalled();
+    expect(mocks.updateSetting).not.toHaveBeenCalled();
+  });
+
+  it("requires explicit no approval and an empty role list when refining", async () => {
+    mocks.getSnapshot.mockResolvedValue(editSnapshot());
+    const prepared = await prepareApprovalRuleDraft(
+      { condition: "true", noApprovalRequired: true, roles: [] },
+      context
+    );
+    ids.push(prepared.draftId);
+    expect(prepared.draft).toMatchObject({
+      ruleIndex: 0,
+      noApprovalRequired: true,
+      roles: [],
+    });
+  });
+
+  it("does not retarget a saved-rule refinement after the saved configuration changes", async () => {
+    mocks.getSnapshot.mockResolvedValue(editSnapshot());
+    const prepared = await prepareApprovalRuleDraft(
+      { title: "Refined", condition: "true" },
+      context
+    );
+    ids.push(prepared.draftId);
+    const changed = saved();
+    if (changed.value?.value.case !== "workspaceApproval")
+      throw new Error("missing approval");
+    changed.value.value.value.rules[0].template!.description =
+      "Concurrent edit";
+    mocks.getSetting.mockResolvedValue(changed);
+    await expect(
+      revalidateApprovalRuleDraft(prepared.draftId, context)
+    ).rejects.toBeInstanceOf(ApprovalRuleDraftBaselineChangedError);
+    expect(getApprovalRuleDraft(prepared.draftId, context)?.baseline).toBe(
+      canonicalApprovalRuleDraftBaseline(saved())
+    );
+    expect(
+      mocks.updateSetting.mock.calls.every(([request]) => request.validateOnly)
+    ).toBe(true);
+  });
+
+  it("blocks a saved-rule proposal when the local editor changes during validation", async () => {
+    const current = editSnapshot();
+    mocks.getSnapshot
+      .mockResolvedValueOnce(current)
+      .mockResolvedValue({ ...current, revision: "edited" });
+    await expect(
+      prepareApprovalRuleDraft({ title: "Refined", condition: "true" }, context)
+    ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
+  });
+
+  it("keeps internal saved-rule targeting out of model input", async () => {
+    mocks.getSnapshot.mockResolvedValue(editSnapshot());
+    await expect(
+      prepareApprovalRuleDraft(
+        { title: "Refined", condition: "true", ruleIndex: 0 },
+        context
+      )
+    ).rejects.toThrow(/unexpected/i);
+    expect(mocks.getSetting).not.toHaveBeenCalled();
+  });
+
   it.each([
     {},
     { revision: "edited" },
@@ -742,7 +1198,7 @@ describe("validated approval rule drafts", () => {
     ).rejects.toThrow(/configuration|changed/i);
     await expect(
       revalidateApprovalRuleDraft(prepared.draftId, context)
-    ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
+    ).rejects.toBeInstanceOf(ApprovalRuleDraftBaselineChangedError);
     expect(getApprovalRuleDraft(prepared.draftId, context)?.baseline).toBe(
       canonicalApprovalRuleDraftBaseline(saved())
     );
@@ -1246,6 +1702,92 @@ describe("validated approval rule drafts", () => {
         /feature|subscription/i
       );
       expect(mocks.getSetting).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("lossless saved-condition refinement", () => {
+  it.each([
+    {
+      name: "a computed boolean operand",
+      source: Source.REQUEST_ACCESS,
+      condition: "request.unmask == !false",
+      parsed: () =>
+        call("_==_", [ident("request.unmask"), call("!_", [boolean(false)])]),
+    },
+    {
+      name: "an integer beyond JavaScript precision",
+      source: Source.CHANGE_DATABASE,
+      condition: "statement.affected_rows >= 9007199254740993",
+      parsed: () =>
+        call("_>=_", [
+          ident("statement.affected_rows"),
+          integer(9007199254740993n),
+        ]),
+    },
+  ])("keeps $name as exact raw CEL", async ({ source, condition, parsed }) => {
+    const setting = saved();
+    if (setting.value?.value.case !== "workspaceApproval")
+      throw new Error("missing approval");
+    const rule = setting.value.value.value.rules[0];
+    rule.source = source;
+    rule.condition!.expression = condition;
+    mocks.getSetting.mockResolvedValue(setting);
+    expressions.set(condition, parsed());
+
+    const draft = await validateApprovalRuleDraft(
+      { ...input, source: Source[source], condition },
+      context,
+      {
+        index: 0,
+        baselineHash: approvalRuleBaselineHash(
+          canonicalApprovalRuleDraftBaseline(setting)
+        ),
+      }
+    );
+
+    expect(draft.condition).toBe(condition);
+    expect(draft.conditionExpr).toEqual({
+      type: ExprType.ConditionGroup,
+      operator: "_&&_",
+      args: [{ type: ExprType.RawString, content: condition }],
+    });
+  });
+
+  it("keeps a losslessly representable saved predicate in the selector", async () => {
+    const condition = "request.unmask == true";
+    const setting = saved();
+    if (setting.value?.value.case !== "workspaceApproval")
+      throw new Error("missing approval");
+    setting.value.value.value.rules[0].condition!.expression = condition;
+    mocks.getSetting.mockResolvedValue(setting);
+    expressions.set(
+      condition,
+      call("_==_", [ident("request.unmask"), boolean(true)])
+    );
+
+    const draft = await validateApprovalRuleDraft(
+      { ...input, source: "REQUEST_ACCESS", condition },
+      context,
+      {
+        index: 0,
+        baselineHash: approvalRuleBaselineHash(
+          canonicalApprovalRuleDraftBaseline(setting)
+        ),
+      }
+    );
+
+    expect(draft.condition).toBe(condition);
+    expect(draft.conditionExpr).toEqual({
+      type: ExprType.ConditionGroup,
+      operator: "_&&_",
+      args: [
+        {
+          type: ExprType.Condition,
+          operator: "_==_",
+          args: ["request.unmask", true],
+        },
+      ],
     });
   });
 });

@@ -21,7 +21,10 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAgentDiagnosticHelpAvailable } from "@/modules/agent/components/AgentDiagnosticHelpButton";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
-import { registerApprovalRuleEditor } from "@/modules/agent/logic/approvalPageContext";
+import {
+  approvalRuleBaselineHash,
+  registerApprovalRuleEditor,
+} from "@/modules/agent/logic/approvalPageContext";
 import {
   APPROVAL_REVIEWER_PERMISSIONS,
   canStartApprovalReviewerHelp,
@@ -30,6 +33,8 @@ import {
 import {
   type ApprovalRuleDraft,
   assertApprovalRuleDraftContext,
+  canonicalApprovalRuleDraftBaseline,
+  resolveSavedApprovalCondition,
 } from "@/modules/agent/logic/approvalRuleDraft";
 import {
   type ApprovalRuleDraftEditorSnapshot,
@@ -46,11 +51,11 @@ import type { ConditionGroupExpr } from "@/modules/cel";
 import {
   buildCELExpr,
   emptySimpleExpr,
-  resolveCELExpr,
   validateSimpleExpr,
   wrapAsGroup,
 } from "@/modules/cel";
 import { useAppStore } from "@/stores/app";
+import { useWorkspaceApprovalSettingStore } from "@/stores/workspaceApprovalSetting";
 import type { LocalApprovalRule } from "@/types";
 import { ApprovalFlowSchema } from "@/types/proto-es/v1/issue_service_pb";
 import type { WorkspaceApprovalSetting_Rule_Source } from "@/types/proto-es/v1/setting_service_pb";
@@ -110,6 +115,41 @@ const emptyFields = () => ({
 });
 type RuleFields = ReturnType<typeof emptyFields>;
 
+function captureSavedRule(rule: LocalApprovalRule) {
+  const localRules = useWorkspaceApprovalSettingStore.getState().config.rules;
+  const setting =
+    useAppStore.getState().settingsByName["settings/WORKSPACE_APPROVAL"];
+  const value = setting?.value?.value;
+  const index = localRules.findIndex((item) => item.uid === rule.uid);
+  if (
+    index < 0 ||
+    value?.case !== "workspaceApproval" ||
+    value.value.rules.length !== localRules.length ||
+    !localRules.every((local, position) => {
+      const saved = value.value.rules[position];
+      return (
+        saved.source === local.source &&
+        (saved.condition?.expression ?? "") === local.condition &&
+        (saved.template?.title ?? "") === local.title &&
+        (saved.template?.description ?? "") === local.description &&
+        isEqual(saved.template?.flow?.roles ?? [], local.flow.roles)
+      );
+    }) ||
+    !isEqual(localRules[index], rule)
+  )
+    return undefined;
+  try {
+    return {
+      index,
+      baselineHash: approvalRuleBaselineHash(
+        canonicalApprovalRuleDraftBaseline(setting)
+      ),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export function RuleEditSheet({
   open,
   onOpenChange,
@@ -138,6 +178,12 @@ export function RuleEditSheet({
   }, []);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const [conditionLoading, setConditionLoading] = useState(false);
+  const conditionLoadingRef = useRef(false);
+  const [conditionReady, setConditionReady] = useState(true);
+  const conditionReadyRef = useRef(true);
+  const savedRule =
+    useRef<ApprovalRuleDraftEditorSnapshot["savedRule"]>(undefined);
   const [saveError, setSaveError] = useState<{
     message: string;
     variant: "warning" | "error";
@@ -169,13 +215,28 @@ export function RuleEditSheet({
       }
     | undefined
   >(undefined);
-  const currentProps = useRef({ open, mode, source, allowAdmin, hasFeature });
+  const currentProps = useRef({
+    open,
+    mode,
+    source,
+    allowAdmin,
+    hasFeature,
+    ruleUid: rule?.uid,
+  });
   if (
     currentProps.current.mode !== mode ||
-    currentProps.current.source !== source
+    currentProps.current.source !== source ||
+    currentProps.current.ruleUid !== rule?.uid
   )
     revision.current++;
-  currentProps.current = { open, mode, source, allowAdmin, hasFeature };
+  currentProps.current = {
+    open,
+    mode,
+    source,
+    allowAdmin,
+    hasFeature,
+    ruleUid: rule?.uid,
+  };
   const updateFields = (updates: Partial<RuleFields>) => {
     const next = { ...fieldsRef.current, ...updates };
     fieldsRef.current = next;
@@ -207,12 +268,16 @@ export function RuleEditSheet({
       conditionComplete: validateSimpleExpr(current.conditionExpr) === true,
       roles: current.flow.roles,
       noApprovalRequired: current.noApprovalRequired,
+      ...(props.mode === "edit" && savedRule.current
+        ? { savedRule: { ...savedRule.current } }
+        : {}),
     };
     const chatId = appliedDraft.current?.origin.chatId ?? helpChat.current;
+    const { savedRule: _savedRule, ...revisionFields } = value;
     return {
       ...value,
       sessionId: editorScope.current!.sessionId,
-      revision: `${revision.current}:${JSON.stringify(value)}`,
+      revision: `${revision.current}:${JSON.stringify(revisionFields)}`,
       ...(chatId === undefined ? {} : { chatId }),
     };
   };
@@ -236,6 +301,11 @@ export function RuleEditSheet({
   useEffect(() => {
     helpChat.current = undefined;
     setHelpChatId(undefined);
+    savedRule.current = undefined;
+    conditionLoadingRef.current = false;
+    setConditionLoading(false);
+    conditionReadyRef.current = mode === "create";
+    setConditionReady(mode === "create");
     if (!open) {
       editorScope.current = undefined;
       appliedDraft.current = undefined;
@@ -270,6 +340,7 @@ export function RuleEditSheet({
       return;
     }
     if (mode === "edit" && rule) {
+      savedRule.current = captureSavedRule(rule);
       updateFields({
         title: rule.title || "",
         description: rule.description || "",
@@ -278,23 +349,54 @@ export function RuleEditSheet({
       });
       const sessionId = editorScope.current?.sessionId;
       if (rule.condition) {
-        batchConvertCELStringToParsedExpr([rule.condition]).then(
-          (parsedExprs) => {
+        conditionLoadingRef.current = true;
+        setConditionLoading(true);
+        batchConvertCELStringToParsedExpr([rule.condition])
+          .then(async (parsedExprs) => {
             const celExpr = parsedExprs[0];
             if (
-              celExpr &&
               isOwnerCurrent() &&
               editorScope.current?.sessionId === sessionId
             ) {
-              updateFields({
-                conditionExpr: wrapAsGroup(resolveCELExpr(celExpr)),
-              });
+              if (!celExpr)
+                throw new Error("The approval condition is unavailable.");
+              const conditionExpr = await resolveSavedApprovalCondition(
+                rule.condition,
+                celExpr,
+                source
+              );
+              if (
+                !isOwnerCurrent() ||
+                editorScope.current?.sessionId !== sessionId
+              )
+                return;
+              updateFields({ conditionExpr });
+              conditionReadyRef.current = true;
+              setConditionReady(true);
             }
-          }
-        );
+          })
+          .catch(() => {
+            if (
+              isOwnerCurrent() &&
+              editorScope.current?.sessionId === sessionId
+            )
+              setSaveError({
+                message: t("custom-approval.agent-draft.save-failed"),
+                variant: "error",
+              });
+          })
+          .finally(() => {
+            if (
+              isOwnerCurrent() &&
+              editorScope.current?.sessionId === sessionId
+            ) {
+              conditionLoadingRef.current = false;
+              setConditionLoading(false);
+            }
+          });
       }
     }
-  }, [open, mode, rule]);
+  }, [open, mode, source, rule?.uid]);
 
   useEffect(() => {
     if (!open || !userName || !workspaceName || !isOwnerCurrent()) return;
@@ -325,7 +427,14 @@ export function RuleEditSheet({
           throw new Error("The approval rule editor is unavailable or busy.");
         if (
           !isEqual(current, expected) ||
-          current.mode !== "create" ||
+          (current.mode === "edit"
+            ? !current.savedRule ||
+              draft.ruleIndex !== current.savedRule.index ||
+              approvalRuleBaselineHash(draft.baseline) !==
+                current.savedRule.baselineHash
+            : draft.ruleIndex !== undefined) ||
+          conditionLoadingRef.current ||
+          !conditionReadyRef.current ||
           current.source !== draft.source ||
           (current.chatId && current.chatId !== origin.chatId)
         )
@@ -372,26 +481,30 @@ export function RuleEditSheet({
       const current = getSnapshot();
       return Boolean(
         current &&
-          current.mode === "create" &&
+          current.mode === expected.mode &&
+          (current.mode !== "edit" || Boolean(current.savedRule)) &&
           current.sessionId === expected.sessionId &&
           current.source === expected.source &&
           current.revision === expected.revision &&
           current.chatId === chatId &&
           currentProps.current.allowAdmin &&
           currentProps.current.hasFeature &&
-          !savingRef.current
+          !savingRef.current &&
+          !conditionLoadingRef.current &&
+          conditionReadyRef.current
       );
     };
     const started = startApprovalRuleHelp({
       context: { userName, workspaceName },
       editor: expected,
-      prompt: isEqual(fieldsRef.current, emptyFields())
-        ? t("custom-approval.agent-draft.help-prompt", {
-            source: approvalSourceText(expected.source),
-          })
-        : t("custom-approval.agent-draft.refine-prompt", {
-            source: approvalSourceText(expected.source),
-          }),
+      prompt:
+        expected.mode === "create" && isEqual(fieldsRef.current, emptyFields())
+          ? t("custom-approval.agent-draft.help-prompt", {
+              source: approvalSourceText(expected.source),
+            })
+          : t("custom-approval.agent-draft.refine-prompt", {
+              source: approvalSourceText(expected.source),
+            }),
       isCurrent,
       bindChat: (id) => {
         if (!isCurrent() || (chatId && chatId !== id)) return false;
@@ -437,35 +550,6 @@ export function RuleEditSheet({
             message: t("custom-approval.reviewers.help-unavailable"),
             variant: "error",
           }
-    );
-  };
-
-  const handleReviewerPreview = () => {
-    const current = fieldsRef.current;
-    if (
-      !isOwnerCurrent() ||
-      !userName ||
-      !workspaceName ||
-      !currentProps.current.hasFeature ||
-      savingRef.current ||
-      current.noApprovalRequired ||
-      !isApprovalFlowValid(current.flow.roles, false)
-    )
-      return;
-    const context = { userName, workspaceName };
-    if (!canStartApprovalReviewerHelp(context)) return;
-    setSaveError(
-      startApprovalReviewerHelp(
-        context,
-        t("custom-approval.reviewers.help-prompt"),
-        {
-          source: currentProps.current.source,
-          title: current.title,
-          roles: [...current.flow.roles],
-        }
-      )
-        ? undefined
-        : t("custom-approval.reviewers.help-unavailable")
     );
   };
 
@@ -553,15 +637,26 @@ export function RuleEditSheet({
         <SheetHeader
           className="items-center"
           actions={
-            mode === "create" && allowAdmin && hasFeature ? (
+            allowAdmin &&
+            hasFeature &&
+            agentAvailable &&
+            useAppStore.getState().hasWorkspacePermission("bb.settings.get") &&
+            useAppStore.getState().hasWorkspacePermission("bb.settings.set") ? (
               <AgentHelpButton
                 appearance="outline"
                 size="sm"
                 className="text-accent"
-                disabled={saving || !canStartHelp || !isOwnerCurrent()}
+                disabled={
+                  saving ||
+                  conditionLoading ||
+                  !conditionReady ||
+                  (mode === "edit" && !savedRule.current) ||
+                  !canStartHelp ||
+                  !isOwnerCurrent()
+                }
                 onClick={handleAgentHelp}
               >
-                {isEqual(fields, emptyFields())
+                {mode === "create" && isEqual(fields, emptyFields())
                   ? t("custom-approval.agent-draft.draft-with-agent")
                   : t("custom-approval.agent-draft.refine-with-agent")}
               </AgentHelpButton>
@@ -658,12 +753,14 @@ export function RuleEditSheet({
             >
               <ExprEditor
                 expr={conditionExpr}
-                readonly={!allowAdmin}
+                readonly={!allowAdmin || conditionLoading}
                 factorList={factorList}
                 optionConfigMap={optionConfigMap}
-                onUpdate={(conditionExpr: ConditionGroupExpr) =>
-                  updateFields({ conditionExpr })
-                }
+                onUpdate={(conditionExpr: ConditionGroupExpr) => {
+                  conditionReadyRef.current = true;
+                  setConditionReady(true);
+                  updateFields({ conditionExpr });
+                }}
               />
             </FormField>
 
