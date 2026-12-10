@@ -327,6 +327,7 @@ const ENGINE_NAMES: Partial<Record<Engine, string>> = {
 
 export const engineNameV1 = (type: Engine): string => ENGINE_NAMES[type] ?? "";
 
+// The server refuses a query schema on any other engine (engines.Schemas).
 export const hasSchemaProperty = (databaseEngine: Engine) => {
   return [
     Engine.POSTGRES,

@@ -44,6 +44,11 @@ func TestSupportsProductEngineLists(t *testing.T) {
 		},
 		ExportOtherDatabases: {storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB},
 		ExportUnvalidated:    {storepb.Engine_MYSQL},
+		// The frontend's hasSchemaProperty lists the same engines.
+		Schemas: {
+			storepb.Engine_POSTGRES, storepb.Engine_SNOWFLAKE, storepb.Engine_MSSQL, storepb.Engine_REDSHIFT,
+			storepb.Engine_COCKROACHDB, storepb.Engine_SPANNER, storepb.Engine_TRINO, storepb.Engine_DATABRICKS,
+		},
 	}
 	for feature, list := range supported {
 		for value := range storepb.Engine_name {

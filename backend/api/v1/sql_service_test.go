@@ -746,3 +746,20 @@ func TestExplainOfAWriteNamesItsTables(t *testing.T) {
 	require.NoError(t, f.check(ctx, "explain-a@example.com", true, "CALL p()", call))
 	requireExplainDenied(t, f.check(ctx, "select-a@example.com", true, "CALL p()", call), permission.SQLExplain, "instances/test/databases/db_a")
 }
+
+func TestCheckRequestSchema(t *testing.T) {
+	t.Parallel()
+	instance := func(engine storepb.Engine) *store.InstanceMessage {
+		return &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
+	}
+	schema := func(s string) *string { return &s }
+	oracle := instance(storepb.Engine_ORACLE)
+	require.NoError(t, checkRequestSchema(oracle, nil))
+	require.NoError(t, checkRequestSchema(oracle, schema("")))
+	for _, engine := range []storepb.Engine{storepb.Engine_ORACLE, storepb.Engine_HIVE, storepb.Engine_MYSQL} {
+		err := checkRequestSchema(instance(engine), schema("HR"))
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), engine)
+		require.ErrorContains(t, err, `query database "HR" instead`)
+	}
+	require.NoError(t, checkRequestSchema(instance(storepb.Engine_POSTGRES), schema("hr")))
+}
