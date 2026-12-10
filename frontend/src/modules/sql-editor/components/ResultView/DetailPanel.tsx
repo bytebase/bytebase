@@ -410,23 +410,28 @@ export function DetailPanel({
             )}
           />
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-2">
             {guessedIsJSON && detailContent?.kind === "cell" && (
-              <Tooltip content={t("sql-editor.format")}>
-                <Button
-                  size="sm"
-                  appearance={format ? "solid" : "outline"}
-                  className="px-1.5"
-                  onClick={() => setFormat(!format)}
-                >
-                  <BracesIcon className="size-4" />
-                </Button>
+              <Tooltip
+                content={t("sql-editor.format")}
+                render={
+                  <IconButton
+                    icon={BracesIcon}
+                    size="sm"
+                    appearance={format ? "solid" : "outline"}
+                    aria-label={t("sql-editor.format")}
+                    onClick={() => setFormat(!format)}
+                  />
+                }
+              >
+                {null}
               </Tooltip>
             )}
 
             {detailContent?.kind === "cell" &&
               detailContent.value?.kind?.case === "bytesValue" && (
                 <BinaryFormatButton
+                  context="toolbar"
                   format={detailContent.binaryFormat}
                   onFormatChange={(next) =>
                     setBinaryFormat({

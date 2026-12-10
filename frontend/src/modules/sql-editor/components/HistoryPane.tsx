@@ -233,6 +233,7 @@ export function HistoryPane() {
               <IconButton
                 icon={Link2}
                 size="xs"
+                className="hover:bg-control-bg-hover"
                 data-copy-link-btn
                 onClick={(e) => {
                   e.stopPropagation();
@@ -253,6 +254,7 @@ export function HistoryPane() {
               <IconButton
                 icon={Copy}
                 size="xs"
+                className="hover:bg-control-bg-hover"
                 data-copy-btn
                 onClick={(e) => {
                   e.stopPropagation();

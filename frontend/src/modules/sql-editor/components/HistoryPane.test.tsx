@@ -815,6 +815,29 @@ describe("HistoryPane", () => {
     unmount();
   });
 
+  test("keeps compact Copy actions distinct from the hovered history row", () => {
+    mocks.historyEntry = {
+      queryHistories: [makeHistory("histories/h1", "SELECT 1")],
+      nextPageToken: "",
+    };
+
+    const { container, render, unmount } = renderIntoContainer(<HistoryPane />);
+    render();
+
+    const historyRow = container.querySelector("[data-history-row]");
+    expect(historyRow).toHaveClass("hover:bg-control-bg");
+    const actions = historyRow?.querySelectorAll(
+      "[data-copy-btn], [data-copy-link-btn]"
+    );
+    expect(actions).toHaveLength(2);
+    for (const action of actions ?? []) {
+      expect(action).toHaveClass("h-6", "hover:bg-control-bg-hover");
+      expect(action).not.toHaveClass("hover:bg-control-bg");
+      expect(action.querySelector("svg")).toHaveAttribute("width", "14");
+    }
+    unmount();
+  });
+
   test("click copy button → clipboard writeText and pushNotification called", async () => {
     mocks.historyEntry = {
       queryHistories: [makeHistory("histories/h1", "SELECT * FROM users")],

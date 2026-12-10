@@ -201,6 +201,9 @@ Measure the entire group, including borders and wrappers, against neighboring
 controls. Its local bordered view selector has a 28px outer minimum while
 retaining compact segment content; this is not a global segmented-control size
 change. Metadata Copy remains muted, not promoted to toolbar emphasis.
+Cell-detail Format and Copy tools share the `sm` square contract and an 8px
+sibling gap; binary-format controls inside the table keep their compact inline
+contract. Keep square tool dimensions stable when their emphasis changes.
 
 | Purpose | Contract |
 | --- | --- |
@@ -222,6 +225,9 @@ change. Metadata Copy remains muted, not promoted to toolbar emphasis.
 - Preserve complete control geometry across copied, disabled, and loading
   states, including existing coarse-pointer hit-area minimums. Do not size
   Copy differently from equivalent adjacent commands.
+- Nested Copy actions MUST retain distinct hover feedback against the owning
+  row's hover surface; matching geometry must not make the action blend into
+  its clickable parent.
 - Visual normalization MUST preserve handlers, copied payloads and formats,
   selection scope, masking, permission and policy guards, disabled/loading
   behavior, clipboard outcomes, toasts, and feedback timers. Copying MUST NOT

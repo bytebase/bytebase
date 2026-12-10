@@ -245,6 +245,53 @@ afterEach(() => {
 });
 
 describe("DetailPanel", () => {
+  test("keeps JSON Format and Copy in a stable square toolbar group", () => {
+    const { render, unmount } = renderIntoContainer(<TestDetailPanel />);
+    render();
+
+    const formatButton = document.body.querySelector(".lucide-braces")?.closest("button");
+    const copyButton = document.body.querySelector('button[aria-label="common.copy-value"]');
+    expect(formatButton).toHaveClass("h-7", "rounded-xs");
+    expect(formatButton).not.toHaveClass("px-1.5");
+    expect(formatButton?.querySelector("svg")).toHaveAttribute("width", "16");
+    expect(formatButton?.parentElement).toBe(copyButton?.parentElement);
+    expect(copyButton?.parentElement).toHaveClass("gap-2");
+
+    act(() => {
+      formatButton?.click();
+    });
+    expect(formatButton).toHaveClass("h-7", "bg-accent");
+    expect(formatButton).not.toHaveClass("px-1.5");
+    expect(formatButton?.querySelector("svg")).toHaveAttribute("width", "16");
+
+    unmount();
+  });
+
+  test("gives Binary Format the same toolbar density as its Copy sibling", () => {
+    const binaryRows: ResultTableRow[] = [{
+      key: 0,
+      item: create(QueryRowSchema, {
+        values: [create(RowValueSchema, {
+          kind: { case: "bytesValue", value: new Uint8Array([1, 2, 3]) },
+        })],
+      }),
+    }];
+    const { render, unmount } = renderIntoContainer(
+      <TestDetailPanel panelRows={binaryRows} panelColumns={[{ id: "payload", name: "payload", columnType: "bytea" }]} />
+    );
+    render();
+
+    const formatButton = document.body.querySelector(".lucide-code")?.closest("button");
+    const copyButton = document.body.querySelector('button[aria-label="common.copy-value"]');
+    expect(formatButton).toHaveClass("h-7", "rounded-xs");
+    expect(formatButton).not.toHaveClass("ml-1", "rounded-full");
+    expect(formatButton?.querySelector("svg")).toHaveAttribute("width", "16");
+    expect(formatButton?.parentElement).toBe(copyButton?.parentElement);
+    expect(copyButton?.parentElement).toHaveClass("gap-2");
+
+    unmount();
+  });
+
   test("keeps allowed drawer text selectable", () => {
     const { render, unmount } = renderIntoContainer(<TestDetailPanel />);
     render();
