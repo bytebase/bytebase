@@ -1,10 +1,6 @@
-import { create } from "@bufbuild/protobuf";
-import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { Loader2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { rolloutServiceClientConnect } from "@/api";
-import { listAllTaskRuns } from "@/api/taskRun";
 import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
 import { TaskStatusIcon } from "@/components/TaskStatusIcon";
 import { Button } from "@/components/ui/button";
@@ -24,20 +20,17 @@ import { useProjectByName } from "@/hooks/useProjectByName";
 import {
   ScheduledRunTimeInput,
   TASK_ROLLOUT_ACTION_SHEET_WIDTH,
+  TaskRolloutRecoveryNotice,
+  useTaskRolloutAction,
 } from "@/routes/project/utils/taskRolloutActionPanel";
-import { pushNotification } from "@/stores";
+import type { TaskRolloutAction } from "@/routes/project/utils/taskRolloutSubmission";
 import { useAppStore } from "@/stores/app";
 import { projectNamePrefix } from "@/stores/modules/v1/common";
 import {
-  BatchCancelTaskRunsRequestSchema,
-  BatchRunTasksRequestSchema,
-  BatchSkipTasksRequestSchema,
   type Stage,
   type Task,
   Task_Type,
-  TaskRun_Status,
 } from "@/types/proto-es/v1/rollout_service_pb";
-import { extractStageUID } from "@/utils";
 import { useIssueDetailContext } from "../context/IssueDetailContext";
 import {
   CANCELABLE_TASK_STATUSES,
@@ -48,7 +41,7 @@ import {
 
 const DEFAULT_RUN_DELAY_MS = 60 * 60 * 1000;
 
-export type IssueDetailTaskRolloutAction = "RUN" | "SKIP" | "CANCEL";
+export type IssueDetailTaskRolloutAction = TaskRolloutAction;
 
 export type IssueDetailTaskRolloutTarget = {
   type: "tasks";
@@ -85,8 +78,6 @@ export function IssueDetailTaskRolloutActionPanel({
   const projectsByName = useAppStore((s) => s.projectsByName);
   void projectsByName;
   const project = useProjectByName(projectName);
-  const [loading, setLoading] = useState(false);
-  const submittingRef = useRef(false);
   const [permissionLoading, setPermissionLoading] = useState(false);
   const [canRun, setCanRun] = useState(true);
   const [comment, setComment] = useState("");
@@ -114,7 +105,23 @@ export function IssueDetailTaskRolloutActionPanel({
     }
     return target.stage?.tasks ?? [];
   }, [allRolloutTasks, isDatabaseCreate, target.stage, target.tasks]);
+  const {
+    handleConfirm,
+    handleOpenChange,
+    isReadRecovery,
+    loading,
+    recovery,
+    retry,
+  } = useTaskRolloutAction({
+    action,
+    open,
+    onConfirm,
+    onOpenChange,
+    rolloutName: page.rollout?.name,
+    scope: baseTasks,
+  });
   const eligibleTasks = useMemo(() => {
+    if (retry) return retry.batches.flatMap((batch) => batch.tasks);
     if (action === "RUN" || action === "SKIP") {
       return baseTasks.filter((task) =>
         RUNNABLE_TASK_STATUSES.includes(task.status)
@@ -126,7 +133,7 @@ export function IssueDetailTaskRolloutActionPanel({
       );
     }
     return [];
-  }, [action, baseTasks]);
+  }, [action, baseTasks, retry]);
   const hasPriorBackupTasks = useMemo(() => {
     return eligibleTasks.some((task) => {
       const spec = page.plan?.specs.find((item) => item.id === task.specId);
@@ -136,8 +143,11 @@ export function IssueDetailTaskRolloutActionPanel({
       );
     });
   }, [eligibleTasks, page.plan?.specs]);
-  const showStageInfo = !isDatabaseCreate;
-  const showTaskInfo = rolloutType !== "DATABASE_CREATE";
+  const showStageInfo = !isDatabaseCreate && !recovery;
+  const showTaskInfo = !isReadRecovery && (!isDatabaseCreate || !!retry);
+  const permissionEnvironment = retry
+    ? retry.options.permissionEnvironment
+    : target.stage?.environment;
   const taskCountSuffix = useMemo(() => {
     if (
       eligibleTasks.length <= 1 ||
@@ -165,7 +175,7 @@ export function IssueDetailTaskRolloutActionPanel({
       setPermissionLoading(true);
       setCanRun(false);
       await preloadRolloutPermissionContext({
-        environment: target.stage?.environment,
+        environment: permissionEnvironment,
         projectName: project?.name ?? "",
         tasks: eligibleTasks,
       });
@@ -176,7 +186,7 @@ export function IssueDetailTaskRolloutActionPanel({
         project
           ? canRolloutTasks({
               currentUser,
-              environment: target.stage?.environment,
+              environment: permissionEnvironment,
               issue: page.issue,
               project,
               tasks: eligibleTasks,
@@ -197,11 +207,15 @@ export function IssueDetailTaskRolloutActionPanel({
     open,
     page.issue,
     project,
-    target.stage?.environment,
+    permissionEnvironment,
   ]);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || isReadRecovery) return;
+    if (retry) {
+      setComment(retry.options.comment);
+      setRunTimeInMS(retry.options.runTimeInMS);
+      setSkipPriorBackup(retry.options.skipPriorBackup);
       return;
     }
     const runTimes = new Set(
@@ -215,7 +229,7 @@ export function IssueDetailTaskRolloutActionPanel({
       return;
     }
     setRunTimeInMS(Number(runTime.seconds) * 1000 + runTime.nanos / 1000000);
-  }, [eligibleTasks, open]);
+  }, [eligibleTasks, isReadRecovery, open, retry]);
 
   const validationErrors = useMemo(() => {
     const errors: string[] = [];
@@ -235,63 +249,6 @@ export function IssueDetailTaskRolloutActionPanel({
     return errors;
   }, [action, canRun, eligibleTasks.length, page.issue?.type, runTimeInMS, t]);
 
-  const handleConfirm = useCallback(async () => {
-    if (
-      submittingRef.current ||
-      !page.rollout ||
-      !action ||
-      validationErrors.length > 0
-    ) {
-      return;
-    }
-    submittingRef.current = true;
-    try {
-      setLoading(true);
-      if (action === "RUN") {
-        await runTasks({
-          rolloutName: page.rollout.name,
-          runTimeInMS,
-          skipPriorBackup,
-          tasks: eligibleTasks,
-        });
-      } else if (action === "SKIP") {
-        await skipTasks({
-          comment,
-          rolloutName: page.rollout.name,
-          tasks: eligibleTasks,
-        });
-      } else {
-        await cancelTasks({
-          rolloutName: page.rollout.name,
-          tasks: eligibleTasks,
-        });
-      }
-      await onConfirm?.();
-      onOpenChange(false);
-    } catch (error) {
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("common.error"),
-        description: String(error),
-      });
-    } finally {
-      submittingRef.current = false;
-      setLoading(false);
-    }
-  }, [
-    action,
-    comment,
-    eligibleTasks,
-    onConfirm,
-    onOpenChange,
-    page.rollout,
-    runTimeInMS,
-    skipPriorBackup,
-    t,
-    validationErrors.length,
-  ]);
-
   if (!action) {
     return null;
   }
@@ -303,26 +260,26 @@ export function IssueDetailTaskRolloutActionPanel({
         ? pluralizedLabel(t("task.skip-task"), eligibleTasks.length)
         : pluralizedLabel(t("task.cancel-task"), eligibleTasks.length);
   const confirmButtonText =
-    action === "RUN"
-      ? t("common.run")
-      : action === "SKIP"
-        ? t("common.skip")
-        : t("common.cancel");
+    recovery?.type === "refresh"
+      ? t("common.refresh")
+      : recovery?.type === "verify"
+        ? t("task.check-status")
+        : action === "RUN"
+          ? t("common.run")
+          : action === "SKIP"
+            ? t("common.skip")
+            : t("common.cancel");
 
   return (
-    <Sheet
-      onOpenChange={(nextOpen) => {
-        if (!submittingRef.current) onOpenChange(nextOpen);
-      }}
-      open={open}
-    >
-      <SheetContent width={TASK_ROLLOUT_ACTION_SHEET_WIDTH}>
+    <Sheet onOpenChange={handleOpenChange} open={open}>
+      <SheetContent aria-busy={loading} width={TASK_ROLLOUT_ACTION_SHEET_WIDTH}>
         <SheetHeader closeDisabled={loading}>
           <SheetTitle>{title}</SheetTitle>
         </SheetHeader>
         <SheetBody className="relative">
           <div className="flex h-full flex-col gap-y-4 px-1">
-            {validationErrors.length > 0 && (
+            <TaskRolloutRecoveryNotice recovery={recovery} />
+            {!isReadRecovery && validationErrors.length > 0 && (
               <div className="rounded-xs border border-error/30 bg-error/5 px-4 py-3">
                 <div className="mb-1 font-medium text-error">
                   {t("rollout.task-execution-errors")}
@@ -370,13 +327,13 @@ export function IssueDetailTaskRolloutActionPanel({
               </div>
             )}
 
-            {action === "CANCEL" && (
+            {!isReadRecovery && action === "CANCEL" && (
               <p className="text-sm text-control-light">
                 {t("task.cancel-task-description")}
               </p>
             )}
 
-            {action === "RUN" && (
+            {!isReadRecovery && action === "RUN" && (
               <div className="flex flex-col">
                 <h3 className="mb-1 font-medium text-control">
                   {t("task.execution-time")}
@@ -408,7 +365,7 @@ export function IssueDetailTaskRolloutActionPanel({
               </div>
             )}
 
-            {action === "RUN" && hasPriorBackupTasks && (
+            {!isReadRecovery && action === "RUN" && hasPriorBackupTasks && (
               <div className="flex flex-col">
                 <label className="inline-flex items-center gap-x-2 text-sm">
                   <Checkbox
@@ -423,7 +380,7 @@ export function IssueDetailTaskRolloutActionPanel({
               </div>
             )}
 
-            {action === "SKIP" && page.issue && (
+            {!isReadRecovery && action === "SKIP" && page.issue && (
               <div className="flex shrink-0 flex-col gap-y-1">
                 <p className="font-medium text-control">{t("common.reason")}</p>
                 <Textarea
@@ -437,7 +394,7 @@ export function IssueDetailTaskRolloutActionPanel({
             )}
           </div>
 
-          {(loading || permissionLoading) && (
+          {(loading || (!isReadRecovery && permissionLoading)) && (
             <div className="absolute inset-0 flex items-center justify-center bg-background/50">
               <Loader2 className="h-6 w-6 animate-spin text-control" />
             </div>
@@ -446,16 +403,30 @@ export function IssueDetailTaskRolloutActionPanel({
         <SheetFooter>
           <Button
             disabled={loading}
-            onClick={() => onOpenChange(false)}
+            onClick={() => handleOpenChange(false)}
             appearance="secondary"
           >
             {t("common.close")}
           </Button>
           <Button
             disabled={
-              loading || permissionLoading || validationErrors.length > 0
+              loading ||
+              (!isReadRecovery &&
+                (permissionLoading || validationErrors.length > 0))
             }
-            onClick={() => void handleConfirm()}
+            onClick={() =>
+              void handleConfirm({
+                allowWrite: !permissionLoading && validationErrors.length === 0,
+                options: {
+                  comment,
+                  permissionEnvironment,
+                  runTimeInMS,
+                  skipPriorBackup,
+                },
+                tasks: eligibleTasks,
+                taskRuns: page.taskRuns,
+              })
+            }
           >
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             {confirmButtonText}
@@ -464,112 +435,6 @@ export function IssueDetailTaskRolloutActionPanel({
       </SheetContent>
     </Sheet>
   );
-}
-
-async function runTasks({
-  rolloutName,
-  runTimeInMS,
-  skipPriorBackup,
-  tasks,
-}: {
-  rolloutName: string;
-  runTimeInMS?: number;
-  skipPriorBackup: boolean;
-  tasks: Task[];
-}) {
-  const tasksByStage = groupTasksByStage(tasks);
-  for (const [stageId, stageTasks] of tasksByStage) {
-    const request = create(BatchRunTasksRequestSchema, {
-      parent: `${rolloutName}/stages/${stageId}`,
-      tasks: stageTasks.map((task) => task.name),
-    });
-    if (runTimeInMS !== undefined) {
-      request.runTime = create(TimestampSchema, {
-        seconds: BigInt(Math.floor(runTimeInMS / 1000)),
-        nanos: (runTimeInMS % 1000) * 1000000,
-      });
-    }
-    request.skipPriorBackup = skipPriorBackup;
-    await rolloutServiceClientConnect.batchRunTasks(request);
-  }
-}
-
-async function skipTasks({
-  comment,
-  rolloutName,
-  tasks,
-}: {
-  comment: string;
-  rolloutName: string;
-  tasks: Task[];
-}) {
-  const tasksByStage = groupTasksByStage(tasks);
-  for (const [stageId, stageTasks] of tasksByStage) {
-    await rolloutServiceClientConnect.batchSkipTasks(
-      create(BatchSkipTasksRequestSchema, {
-        parent: `${rolloutName}/stages/${stageId}`,
-        reason: comment,
-        tasks: stageTasks.map((task) => task.name),
-      })
-    );
-  }
-}
-
-async function cancelTasks({
-  rolloutName,
-  tasks,
-}: {
-  rolloutName: string;
-  tasks: Task[];
-}) {
-  const tasksByStage = groupTasksByStage(tasks);
-  const cancelableRuns = new Map<string, string[]>();
-  for (const [stageId, stageTasks] of tasksByStage) {
-    const taskNames = new Set(stageTasks.map((task) => task.name));
-    const taskRuns = await listAllTaskRuns(
-      `${rolloutName}/stages/${stageId}/tasks/-`
-    );
-    const runs = taskRuns
-      .filter((run) => {
-        const taskName = run.name.split("/taskRuns/")[0];
-        return (
-          taskNames.has(taskName) &&
-          (run.status === TaskRun_Status.PENDING ||
-            run.status === TaskRun_Status.AVAILABLE ||
-            run.status === TaskRun_Status.RUNNING)
-        );
-      })
-      .map((run) => run.name);
-    if (runs.length > 0) {
-      cancelableRuns.set(`${rolloutName}/stages/${stageId}`, runs);
-    }
-  }
-
-  await Promise.all(
-    [...cancelableRuns.entries()].map(([stageName, taskRuns]) =>
-      rolloutServiceClientConnect.batchCancelTaskRuns(
-        create(BatchCancelTaskRunsRequestSchema, {
-          parent: `${stageName}/tasks/-`,
-          taskRuns,
-        })
-      )
-    )
-  );
-}
-
-function groupTasksByStage(tasks: Task[]) {
-  const grouped = new Map<string, Task[]>();
-  for (const task of tasks) {
-    const stageId = extractStageUID(task.name);
-    if (!stageId) {
-      continue;
-    }
-    if (!grouped.has(stageId)) {
-      grouped.set(stageId, []);
-    }
-    grouped.get(stageId)?.push(task);
-  }
-  return grouped;
 }
 
 function IssueDetailTaskDatabaseName({ task }: { task: Task }) {

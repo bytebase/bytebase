@@ -105,6 +105,7 @@
     "archive-all-chats-confirmation": "Lưu trữ tất cả cuộc trò chuyện ({{count}})?",
     "archive-chat": "Lưu trữ cuộc trò chuyện",
     "archive-chat-confirmation": "Lưu trữ cuộc trò chuyện này?",
+    "archive-chat-consequences": "Lưu trữ sẽ xóa các tin nhắn tiếp theo trong hàng đợi và bản nháp sửa SQL. Lượt chạy hoặc phê duyệt đang chờ có thể kết thúc. Khôi phục cuộc trò chuyện không khôi phục công việc đã bị loại bỏ.",
     "archived-only-chats": "Xem các cuộc trò chuyện đã lưu trữ",
     "args": "Tham số",
     "assistant-title": "Trợ lý AI",
@@ -521,6 +522,8 @@
     },
     "stop": "Dừng",
     "storage": {
+      "cleanup-count-limit": "Đây là số lượng tối đa. Các cuộc trò chuyện đang được sử dụng và lịch sử API không đọc được thuộc diện bảo vệ được giữ lại. Bản xem trước kết quả truy vấn cũng có thể bị xóa.",
+      "current-chat-kept": "Cuộc trò chuyện hiện tại: được giữ lại.",
       "free-and-retry": "Giải phóng bộ nhớ và thử lại",
       "free-description": "Thao tác này có thể xóa các cuộc trò chuyện đã lưu khác cùng bản nháp, tin nhắn và chi tiết khôi phục trong trình duyệt này, kể cả tài khoản và không gian làm việc khác. Cuộc trò chuyện hiện tại được giữ, nhưng bản xem trước kết quả truy vấn có thể bị xóa. Các cuộc trò chuyện đang dùng và bằng chứng khôi phục API không đọc được đã bảo vệ sẽ được giữ.",
       "free-failed": "Không thể giải phóng đủ bộ nhớ. Hãy đóng các thẻ Agent khác hoặc kết thúc các lượt chạy đang hoạt động rồi thử lại.",
@@ -528,10 +531,14 @@
       "full": "Bộ nhớ lịch sử Agent đã đầy.",
       "load-unavailable": "Agent không khả dụng",
       "load-unavailable-description": "Không thể tải cuộc trò chuyện cho tài khoản và không gian làm việc này. Lịch sử đã lưu chưa bị xóa.",
+      "other-current-chats": "Cuộc trò chuyện khác trong không gian làm việc này: tối đa {{count}}.",
+      "other-saved-histories": "Lịch sử đã lưu khác trong trình duyệt này: tối đa {{count}}, bao gồm tài khoản và không gian làm việc khác.",
       "retention-info": "Lưu giữ lịch sử trò chuyện",
       "retention-policy": "Bản xem trước kết quả truy vấn được xóa trước. Nếu cần thêm dung lượng, các cuộc trò chuyện đã hoàn tất cũ nhất sẽ bị xóa, dù đã lưu trữ hay chưa. Các cuộc trò chuyện đang mở, lượt chạy chưa hoàn tất và bản nháp được giữ lại.",
       "retry": "Thử lưu lại",
       "retry-loading": "Thử lại",
+      "review-changed": "Lịch sử đã lưu đã thay đổi. Xem lại phạm vi mới trước khi xác nhận lần nữa.",
+      "review-unavailable": "Không thể xem lại lịch sử đã lưu. Tải lại thông tin trước khi xóa bất kỳ dữ liệu nào.",
       "save-failed": "Không thể lưu lịch sử Agent. Hãy thử lại.",
       "title": "Bộ nhớ lịch sử Agent"
     },
@@ -1143,6 +1150,8 @@
         "presets-title": "Mẫu có sẵn"
       }
     },
+    "delete-rule-status-changed": "Các quy tắc phê duyệt đã lưu đã thay đổi. Tải lại trang và xem lại các quy tắc hiện tại trước khi xóa.",
+    "delete-rule-status-unknown": "Yêu cầu xóa chưa trả về kết quả. Kiểm tra các quy tắc đã lưu trước khi thử lại.",
     "delete-rule-title": "Xóa quy tắc phê duyệt \"{{name}}\"?",
     "issue-review": {
       "and-n-other-users": "{{names}} và {{count}} người dùng khác",
@@ -1212,6 +1221,7 @@
     "connection-string-schema": "Lược đồ chuỗi kết nối",
     "connection-type": "Loại kết nối",
     "delete-read-only-data-source": "Xóa nguồn dữ liệu chỉ đọc",
+    "delete-read-only-data-source-unverified": "Không thể xác minh nguồn dữ liệu đã được xóa hay chưa. Kiểm tra lại trước khi thử xóa lại.",
     "direct-connection": "Kết nối trực tiếp",
     "extra-params": {
       "description": "Các tham số bổ sung cho chuỗi kết nối cơ sở dữ liệu",
@@ -1481,7 +1491,11 @@
     "views": "Khung nhìn"
   },
   "environment": {
+    "delete-check-failed": "Không thể kiểm tra các instance và cơ sở dữ liệu liên quan. Chưa gửi yêu cầu xóa.",
+    "delete-checking": "Đang kiểm tra các instance và cơ sở dữ liệu liên quan...",
     "delete-description": "Xóa môi trường cũng sẽ xóa nó khỏi các phiên bản và cơ sở dữ liệu liên quan. Bạn không thể hoàn tác hành động này.",
+    "delete-refresh-failed": "Môi trường đã được xóa nhưng không thể tải lại danh sách môi trường.",
+    "delete-status-unknown": "Yêu cầu xóa chưa trả về kết quả. Kiểm tra xem môi trường còn tồn tại trước khi thử lại.",
     "reorder": "Sắp xếp lại môi trường",
     "select": "Chọn môi trường",
     "successfully-updated-environment": "Đã cập nhật thành công môi trường '{{name}}'."
@@ -1922,7 +1936,11 @@
     "filter-instance-name": "Lọc tên phiên bản",
     "find-gcp-project-id": "Để tìm ID dự án GCP, xem",
     "find-gcp-project-id-and-instance-id": "Để tìm ID dự án GCP và ID phiên bản, xem",
-    "force-archive-description": "Buộc lưu trữ. Tất cả cơ sở dữ liệu sẽ bị hủy gán.",
+    "force-archive-destination": "Đích: {{project}} (Chưa được gán)",
+    "force-archive-no-databases": "Không có cơ sở dữ liệu nào cần chuyển.",
+    "force-archive-review": "Buộc lưu trữ và chuyển cơ sở dữ liệu sang dự án mặc định",
+    "force-archive-review-changed": "Các cơ sở dữ liệu bị ảnh hưởng đã thay đổi. Xem lại phạm vi mới và chọn buộc lưu trữ lần nữa.",
+    "force-archive-review-unavailable": "Không thể xác minh những cơ sở dữ liệu sẽ được chuyển.",
     "gcp-endpoint-tip": "Tùy chọn. Ghi đè điểm cuối Google API mặc định, ví dụ: điểm cuối Private Service Connect như {{example}}.",
     "gcp-endpoint-toggle": "Thiết lập điểm cuối API tùy chỉnh",
     "grants": "Quyền",
@@ -3394,7 +3412,8 @@
         "title_other": "Lưu trữ {{count}} Dự án?"
       },
       "delete": {
-        "description": "Thao tác này sẽ xóa vĩnh viễn các dự án đã chọn và chuyển tất cả cơ sở dữ liệu sang dự án mặc định.",
+        "archive-first": "Lưu trữ tất cả dự án đã chọn trước khi xóa vĩnh viễn.",
+        "description": "Cơ sở dữ liệu trên instance của không gian làm việc được chuyển sang dự án mặc định. Instance của dự án, thông tin đăng ký cơ sở dữ liệu và lịch sử của chúng bị xóa khỏi Bytebase. Cơ sở dữ liệu bạn đã kết nối không bị xóa vật lý. Cơ sở dữ liệu mẫu do Bytebase cung cấp, nếu có, sẽ bị xóa.",
         "error": "Không xóa được dự án",
         "success_one": "Đã xóa thành công {{count}} dự án",
         "success_other": "Đã xóa thành công {{count}} dự án",
@@ -3520,8 +3539,9 @@
     },
     "select": "Chọn dự án",
     "settings": {
+      "archive-before-delete": "Lưu trữ dự án này trước khi xóa vĩnh viễn.",
       "confirm-archive-project": "Việc lưu trữ \"{{name}}\" sẽ khiến nó trở thành chỉ đọc và ẩn khỏi danh sách dự án đang hoạt động. Tất cả issue, cơ sở dữ liệu và cài đặt sẽ được giữ lại. Bạn có thể khôi phục lại sau từ danh sách dự án đã lưu trữ.",
-      "confirm-delete-project": "Việc xóa \"{{name}}\" sẽ xóa vĩnh viễn dự án và tất cả dữ liệu liên quan bao gồm issue, cấu hình và lịch sử. Tất cả cơ sở dữ liệu trong dự án này sẽ được chuyển sang dự án mặc định. Hành động này không thể hoàn tác.",
+      "confirm-delete-project": "Xóa \"{{name}}\" sẽ xóa vĩnh viễn dự án, các issue, cài đặt và lịch sử triển khai. Cơ sở dữ liệu trên instance của không gian làm việc được chuyển sang dự án mặc định. Instance của dự án, thông tin đăng ký cơ sở dữ liệu và lịch sử của chúng bị xóa khỏi Bytebase. Cơ sở dữ liệu bạn đã kết nối không bị xóa vật lý. Cơ sở dữ liệu mẫu do Bytebase cung cấp, nếu có, sẽ bị xóa. Không thể hoàn tác thao tác này.",
       "export-destination": {
         "description": "Nơi tải lên các bản xuất của dự án này.",
         "self": "Đích xuất",
@@ -5293,9 +5313,15 @@
     }
   },
   "task": {
+    "action-applied-refresh-needed": "Thao tác tác vụ đã được gửi thành công nhưng không thể tải lại đợt triển khai.",
+    "action-outcome-unknown": "Thao tác tác vụ có thể đã được áp dụng. Kiểm tra trạng thái mới nhất trước khi thử lại.",
+    "action-retry-remaining": "Chỉ những tác vụ hoặc lượt chạy hiển thị dưới đây mới có thể được thử lại.",
+    "action-verification-failed": "Không thể xác minh thao tác tác vụ. Kiểm tra lại trạng thái trước khi thử lại.",
+    "action-verified-refresh-needed": "Đã kiểm tra trạng thái tác vụ nhưng không thể tải lại đợt triển khai.",
     "affected-rows": "Hàng bị ảnh hưởng",
     "cancel-task": "Hủy tác vụ | Hủy các tác vụ",
     "cancel-task-description": "Các tác vụ đang chờ hoặc ở trạng thái sẵn sàng sẽ bị hủy ngay lập tức. Những tiến trình đang chạy sẽ nhận được yêu cầu hủy trên cơ sở nỗ lực tối đa và có thể vẫn tiếp tục chạy; hãy thử lại nếu cần.",
+    "check-status": "Kiểm tra trạng thái",
     "check-type": {
       "affected-rows": {
         "description": "Ước tính theo thông tin thống kê.",

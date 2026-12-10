@@ -1,7 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { router } from "@/app/router";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { SecretInput } from "@/components/SecretInput";
 import { Alert } from "@/components/ui/alert";
@@ -95,14 +96,69 @@ export function SharePointSheet({
   if (open) {
     storedRef.current = stored;
   }
+  const current = useRef({ open, sessionKey, allowEdit, onClose });
+  current.current = { open, sessionKey, allowEdit, onClose };
+  const mounted = useRef(false);
+  const pendingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    const guard = router.beforeEach((_to, _from, next, options) => {
+      if (!current.current.open || !pendingRef.current) {
+        next();
+        return;
+      }
+      next(false);
+      options?.reset?.();
+    });
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!current.current.open || !pendingRef.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => {
+      mounted.current = false;
+      guard();
+      window.removeEventListener("beforeunload", beforeUnload);
+    };
+  }, []);
+
+  const requestClose = () => {
+    if (!pendingRef.current) onClose();
+  };
+
+  const run = async (action: () => Promise<void>, title: string) => {
+    const isCurrent = () =>
+      mounted.current &&
+      current.current.open &&
+      current.current.sessionKey === sessionKey;
+    if (pendingRef.current || !isCurrent() || !current.current.allowEdit)
+      return false;
+    pendingRef.current = true;
+    setSaving(true);
+    try {
+      await action();
+      pushNotification({ module: "bytebase", style: "SUCCESS", title });
+      if (isCurrent()) current.current.onClose();
+    } catch {
+      return false;
+    } finally {
+      pendingRef.current = false;
+      if (mounted.current) setSaving(false);
+    }
+  };
   return (
-    <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
-      <SheetContent width="standard">
+    <Sheet open={open} onOpenChange={(next) => !next && requestClose()}>
+      <SheetContent width="standard" aria-busy={saving}>
         <SharePointForm
           key={sessionKey}
           stored={storedRef.current}
           allowEdit={allowEdit}
-          onClose={onClose}
+          onClose={requestClose}
+          saving={saving}
+          run={run}
         />
       </SheetContent>
     </Sheet>
@@ -113,10 +169,17 @@ function SharePointForm({
   stored,
   allowEdit,
   onClose,
+  saving,
+  run,
 }: {
   stored: SharePointSetting;
   allowEdit: boolean;
   onClose: () => void;
+  saving: boolean;
+  run: (
+    action: () => Promise<void>,
+    title: string
+  ) => Promise<false | undefined>;
 }) {
   const { t } = useTranslation();
   const configured = stored.tenantId !== "";
@@ -125,7 +188,6 @@ function SharePointForm({
   const [clientSecret, setClientSecret] = useState<string | undefined>(
     undefined
   );
-  const [saving, setSaving] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
 
   const update = buildSharePointUpdate(stored, {
@@ -138,18 +200,6 @@ function SharePointForm({
     update.setting.tenantId !== "" &&
     update.setting.clientId !== "" &&
     (stored.clientSecretSet ? clientSecret !== "" : !!clientSecret);
-
-  const run = async (action: () => Promise<void>, title: string) => {
-    setSaving(true);
-    try {
-      await action();
-      pushNotification({ module: "bytebase", style: "SUCCESS", title });
-      onClose();
-    } catch {
-      setSaving(false);
-      return false;
-    }
-  };
 
   const save = () =>
     run(
@@ -170,7 +220,7 @@ function SharePointForm({
 
   return (
     <>
-      <SheetHeader>
+      <SheetHeader closeDisabled={saving}>
         <SheetTitle>{t("export-data.destination.sharepoint")}</SheetTitle>
         <SheetDescription>{t("settings.sharepoint.caption")}</SheetDescription>
       </SheetHeader>

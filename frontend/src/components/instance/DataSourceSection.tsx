@@ -1,15 +1,26 @@
+import { create } from "@bufbuild/protobuf";
+import { createContextValues } from "@connectrpc/connect";
 import { Plus } from "lucide-react";
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
+import { instanceServiceClientConnect } from "@/api";
+import { silentContextKey } from "@/api/context-key";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FormFieldGroup } from "@/components/ui/form";
 import { useAppStore } from "@/stores/app";
 import { DATASOURCE_READONLY_USER_NAME } from "@/types";
-import { Engine } from "@/types/proto-es/v1/common_pb";
+import { Engine, State } from "@/types/proto-es/v1/common_pb";
 import {
   DataSourceType,
+  GetInstanceRequestSchema,
   Vendor,
 } from "@/types/proto-es/v1/instance_service_pb";
 import { CreateDataSourceExample } from "./CreateDataSourceExample";
@@ -39,8 +50,12 @@ export function DataSourceSection({
   const [deleteTarget, setDeleteTarget] = useState<{
     ds: EditDataSource;
     anchor: HTMLElement;
-    instanceName?: string;
+    instanceName: string;
+    workspaceName: string | undefined;
+    userName: string | undefined;
   } | null>(null);
+  const scopeRef = useRef<AbortController | null>(null);
+  const [uncertainRemovals, setUncertainRemovals] = useState(new Set<string>());
   const {
     instance,
     isCreating,
@@ -56,6 +71,14 @@ export function DataSourceSection({
     checkDataSource,
     isEditing,
   } = ctx;
+  const instanceName = instance?.name;
+  useLayoutEffect(() => {
+    const scope = new AbortController();
+    scopeRef.current = scope;
+    setDeleteTarget(null);
+    setUncertainRemovals(new Set());
+    return () => scope.abort();
+  }, [instanceName]);
 
   // Only the open tab renders its own field errors, and any data source that
   // fails the check disables Update from anywhere. Say which tab to open —
@@ -105,24 +128,112 @@ export function DataSourceSection({
     setDataSourceEditState,
   ]);
 
-  const handleDeleteDataSource = useCallback(
-    async (ds: EditDataSource) => {
-      if (instance && !ds.pendingCreate) {
-        await useAppStore.getState().deleteDataSource(instance, ds);
-      }
+  const removeLocalDataSource = useCallback(
+    (id: string) => {
       setDataSourceEditState((prev) => {
-        const dataSources = prev.dataSources.filter((d) => d.id !== ds.id);
+        const dataSources = prev.dataSources.filter((d) => d.id !== id);
         let editingDataSourceId = prev.editingDataSourceId;
-        if (ds.id === editingDataSourceId) {
-          const index = prev.dataSources.findIndex((d) => d.id === ds.id);
+        if (id === editingDataSourceId) {
+          const index = prev.dataSources.findIndex((d) => d.id === id);
           const siblingIndex = Math.min(index, dataSources.length - 1);
           editingDataSourceId = dataSources[siblingIndex]?.id;
         }
         return { dataSources, editingDataSourceId };
       });
     },
-    [instance, setDataSourceEditState]
+    [setDataSourceEditState]
   );
+
+  const removalKey = deleteTarget
+    ? JSON.stringify([
+        deleteTarget.workspaceName,
+        deleteTarget.userName,
+        deleteTarget.ds.id,
+      ])
+    : null;
+  const needsRemovalCheck = !!removalKey && uncertainRemovals.has(removalKey);
+
+  const confirmRemoval = async () => {
+    const signal = scopeRef.current?.signal;
+    if (
+      !signal ||
+      signal.aborted ||
+      !deleteTarget ||
+      !removalKey ||
+      !instance ||
+      deleteTarget.instanceName !== instance.name ||
+      instance.state !== State.ACTIVE ||
+      !hasPermission("bb.instances.update")
+    ) {
+      return false;
+    }
+    const { ds, instanceName } = deleteTarget;
+    const inCurrentScope = () => {
+      const { workspace, currentUser } = useAppStore.getState();
+      return (
+        !signal.aborted &&
+        deleteTarget.workspaceName === workspace?.name &&
+        deleteTarget.userName === currentUser?.name
+      );
+    };
+    if (
+      !inCurrentScope() ||
+      !readonlyDataSourceList.some(
+        (current) => current.id === ds.id && !current.pendingCreate
+      )
+    ) {
+      return false;
+    }
+    if (!needsRemovalCheck) {
+      try {
+        await useAppStore.getState().deleteDataSource(instance, ds);
+        if (inCurrentScope()) removeLocalDataSource(ds.id);
+        return;
+      } catch {
+        if (!inCurrentScope()) return false;
+      }
+    }
+
+    // A missing or failed instance read does not tell us whether the write committed.
+    setUncertainRemovals((prev) => new Set(prev).add(removalKey));
+    const cached = useAppStore.getState().instancesByName[instanceName];
+    const current = await instanceServiceClientConnect.getInstance(
+      create(GetInstanceRequestSchema, { name: instanceName }),
+      {
+        signal,
+        contextValues: createContextValues().set(silentContextKey, true),
+      }
+    );
+    if (
+      !inCurrentScope() ||
+      current.name !== instanceName ||
+      current.state !== State.ACTIVE ||
+      !current.dataSources.some(
+        (source) => source.type === DataSourceType.ADMIN
+      )
+    ) {
+      return false;
+    }
+    setUncertainRemovals((prev) => {
+      const next = new Set(prev);
+      next.delete(removalKey);
+      return next;
+    });
+    if (current.dataSources.some((source) => source.id === ds.id)) return false;
+
+    // Preserve newer cache state if another operation updated it during readback.
+    useAppStore.setState((state) =>
+      state.instancesByName[instanceName] === cached
+        ? {
+            instancesByName: {
+              ...state.instancesByName,
+              [instanceName]: current,
+            },
+          }
+        : state
+    );
+    removeLocalDataSource(ds.id);
+  };
 
   const handleDataSourceChange = useCallback(
     (updated: EditDataSource) => {
@@ -204,13 +315,16 @@ export function DataSourceSection({
                   aria-label={t("data-source.delete-read-only-data-source")}
                   disabled={!allowUpdate}
                   onClick={(event) => {
-                    if (ds.pendingCreate) void handleDeleteDataSource(ds);
-                    else {
+                    if (ds.pendingCreate) removeLocalDataSource(ds.id);
+                    else if (instanceName) {
+                      const { workspace, currentUser } = useAppStore.getState();
                       deleteAnchorRef.current = event.currentTarget;
                       setDeleteTarget({
                         ds,
                         anchor: event.currentTarget,
-                        instanceName: instance?.name,
+                        instanceName,
+                        workspaceName: workspace?.name,
+                        userName: currentUser?.name,
                       });
                     }
                   }}
@@ -252,13 +366,15 @@ export function DataSourceSection({
             : (tabsRef.current?.querySelector("button") ?? false)
         }
         title={t("data-source.delete-read-only-data-source")}
-        confirmLabel={t("common.delete")}
+        description={
+          needsRemovalCheck
+            ? t("data-source.delete-read-only-data-source-unverified")
+            : undefined
+        }
+        confirmLabel={t(needsRemovalCheck ? "common.refresh" : "common.delete")}
+        variant={needsRemovalCheck ? "default" : "destructive"}
         disabled={!allowUpdate}
-        onConfirm={async () => {
-          if (!deleteTarget || deleteTarget.instanceName !== instance?.name)
-            return false;
-          await handleDeleteDataSource(deleteTarget.ds);
-        }}
+        onConfirm={confirmRemoval}
       />
 
       {showROTips && (

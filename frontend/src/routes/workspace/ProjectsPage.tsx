@@ -71,6 +71,7 @@ import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { getProjectName } from "@/stores/modules/v1/common";
+import { isDefaultProject } from "@/types";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
   GetProjectRequestSchema,
@@ -89,6 +90,20 @@ function projectHomeRoute(project: Project) {
     name: PROJECT_V1_ROUTE_DETAIL,
     params: { projectId: getProjectName(project.name) },
   };
+}
+
+const isPurgeableProject = (project: Project) =>
+  project.state === State.DELETED && !isDefaultProject(project.name);
+
+function getPurgeableProjects(names: Iterable<string>) {
+  const store = useAppStore.getState();
+  const projects: Project[] = [];
+  for (const name of names) {
+    const project = store.getProjectByName(name);
+    if (project?.name !== name || !isPurgeableProject(project)) return;
+    projects.push(project);
+  }
+  return projects.length ? projects : undefined;
 }
 
 // ============================================================
@@ -501,7 +516,7 @@ export function ProjectsPage() {
 
   // Batch confirm dialog state + handlers (lifted from old BatchOperationsBar)
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<Project[]>();
   const [restoring, setRestoring] = useState(false);
   const restoringRef = useRef(false);
 
@@ -511,6 +526,10 @@ export function ProjectsPage() {
   const hasArchivedProjects = selectedProjectList.some(
     (p) => p.state === State.DELETED
   );
+  const canPurgeSelection =
+    selectedNames.size > 0 &&
+    selectedNames.size === selectedProjectList.length &&
+    selectedProjectList.every(isPurgeableProject);
 
   const handleBatchArchive = useCallback(async () => {
     try {
@@ -602,18 +621,23 @@ export function ProjectsPage() {
   }, [selectedProjectList, t, fetchProjects]);
 
   const handleBatchDelete = useCallback(async () => {
+    if (
+      !deleteTargets?.length ||
+      !hasWorkspacePermissionV2("bb.projects.delete")
+    )
+      return false;
+    const names = deleteTargets.map(({ name }) => name);
+    if (!getPurgeableProjects(names)) return false;
     try {
-      await useAppStore
-        .getState()
-        .batchPurgeProjects(selectedProjectList.map((p) => p.name));
+      await useAppStore.getState().batchPurgeProjects(names);
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
         title: t("project.batch.delete.success", {
-          count: selectedProjectList.length,
+          count: names.length,
         }),
       });
-      setShowDeleteConfirm(false);
+      setDeleteTargets(undefined);
       handleBatchOperation();
     } catch (error: unknown) {
       const err = error as { message?: string };
@@ -625,7 +649,7 @@ export function ProjectsPage() {
       });
       return false;
     }
-  }, [selectedProjectList, t, handleBatchOperation]);
+  }, [deleteTargets, t, handleBatchOperation]);
 
   const batchActions: SelectionAction[] = [
     {
@@ -647,8 +671,14 @@ export function ProjectsPage() {
       key: "delete",
       label: t("common.delete"),
       icon: Trash2,
-      onClick: () => setShowDeleteConfirm(true),
-      disabled: restoring,
+      onClick: () => {
+        if (canPurgeSelection)
+          setDeleteTargets(getPurgeableProjects(selectedNames));
+      },
+      disabled: restoring || !canPurgeSelection,
+      disabledReason: !canPurgeSelection
+        ? t("project.batch.delete.archive-first")
+        : undefined,
       tone: "destructive",
     },
   ];
@@ -794,19 +824,19 @@ export function ProjectsPage() {
       </ConfirmDialog>
 
       <ConfirmDialog
-        open={showDeleteConfirm}
+        open={!!deleteTargets}
         variant="error"
         title={t("project.batch.delete.title", {
-          count: selectedProjectList.length,
+          count: deleteTargets?.length ?? 0,
         })}
         description={t("project.batch.delete.description")}
         okText={t("common.delete")}
         onOk={handleBatchDelete}
-        onCancel={() => setShowDeleteConfirm(false)}
+        onCancel={() => setDeleteTargets(undefined)}
       >
         <div className="flex flex-col gap-y-3">
           <ProjectListPreview
-            projects={selectedProjectList}
+            projects={deleteTargets ?? []}
             iconColor="text-error"
           />
           <div className="rounded-sm border border-error bg-error/5 p-3">

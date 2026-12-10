@@ -1,9 +1,10 @@
-import { Trash2 } from "lucide-react";
+import { RefreshCw, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { agentControlIconSize } from "@/components/ui/styles.stylex";
+import type { AgentStorageCleanupReview } from "../store/storageCleanupReview";
 import { AgentErrorDetails } from "./AgentErrorDetails";
 import { AgentPrimaryAction } from "./AgentPrimaryAction";
 import {
@@ -22,7 +23,10 @@ interface AgentStorageStatusProps {
     otherScopeBytes?: number;
   };
   onRetrySaving: () => Promise<boolean>;
-  onFreeSpaceAndRetry?: () => Promise<boolean>;
+  onFreeSpaceAndRetry?: (
+    review?: AgentStorageCleanupReview
+  ) => Promise<boolean>;
+  onReviewCleanup?: () => AgentStorageCleanupReview | null;
   disabled?: boolean;
   error?: string | null;
 }
@@ -31,6 +35,7 @@ export function AgentStorageStatus({
   pressure,
   onRetrySaving,
   onFreeSpaceAndRetry,
+  onReviewCleanup,
   disabled = false,
   error,
 }: AgentStorageStatusProps) {
@@ -39,6 +44,8 @@ export function AgentStorageStatus({
   const pendingRef = useRef(false);
   const [confirmationOpen, setConfirmationOpen] = useState(false);
   const [freeFailed, setFreeFailed] = useState(false);
+  const [review, setReview] = useState<AgentStorageCleanupReview | null>(null);
+  const [reviewChanged, setReviewChanged] = useState(false);
   const recoveryRef = useRef<HTMLButtonElement>(null);
 
   const retrySaving = async () => {
@@ -57,11 +64,21 @@ export function AgentStorageStatus({
 
   const freeSpaceAndRetry = async () => {
     if (pendingRef.current || disabled || !onFreeSpaceAndRetry) return;
+    if (onReviewCleanup) {
+      const latest = onReviewCleanup();
+      if (!latest || latest.token !== review?.token) {
+        setReview(latest);
+        setReviewChanged(true);
+        return;
+      }
+    }
     pendingRef.current = true;
     setPending(true);
     setFreeFailed(false);
     try {
-      if (await onFreeSpaceAndRetry()) {
+      if (
+        await (review ? onFreeSpaceAndRetry(review) : onFreeSpaceAndRetry())
+      ) {
         setConfirmationOpen(false);
       } else {
         setFreeFailed(true);
@@ -104,6 +121,8 @@ export function AgentStorageStatus({
                 aria-expanded={confirmationOpen}
                 onClick={() => {
                   setFreeFailed(false);
+                  setReviewChanged(false);
+                  setReview(onReviewCleanup?.() ?? null);
                   setConfirmationOpen(true);
                 }}
               >
@@ -144,6 +163,48 @@ export function AgentStorageStatus({
           <AgentDialogDescription className="mt-2 mb-4">
             {t("agent.storage.free-description")}
           </AgentDialogDescription>
+          {onReviewCleanup && (
+            <div className="mb-4 flex flex-col gap-2 text-sm text-control-light">
+              {review ? (
+                <>
+                  <p>{t("agent.storage.current-chat-kept")}</p>
+                  <p>
+                    {t("agent.storage.other-current-chats", {
+                      count: review.otherChatCount,
+                    })}
+                  </p>
+                  <p>
+                    {t("agent.storage.other-saved-histories", {
+                      count: review.otherHistoryCount,
+                    })}
+                  </p>
+                  <p>{t("agent.storage.cleanup-count-limit")}</p>
+                </>
+              ) : (
+                <p role="status">{t("agent.storage.review-unavailable")}</p>
+              )}
+              {reviewChanged && review && (
+                <p role="status">{t("agent.storage.review-changed")}</p>
+              )}
+              <Button
+                appearance="outline"
+                size="sm"
+                className="self-start"
+                disabled={pending}
+                onClick={() => {
+                  setReview(onReviewCleanup());
+                  setReviewChanged(false);
+                }}
+              >
+                <RefreshCw
+                  size={agentControlIconSize.compactLabel}
+                  className="shrink-0"
+                  aria-hidden="true"
+                />
+                {t("common.refresh")}
+              </Button>
+            </div>
+          )}
           {freeFailed && (
             <p role="status" className="mb-3 text-xs text-error">
               {t("agent.storage.free-failed")}
@@ -163,7 +224,12 @@ export function AgentStorageStatus({
               variant="destructive"
               size="md"
               className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
-              disabled={disabled || pending || !onFreeSpaceAndRetry}
+              disabled={
+                disabled ||
+                pending ||
+                !onFreeSpaceAndRetry ||
+                (!!onReviewCleanup && !review)
+              }
               aria-busy={pending}
               onClick={() => void freeSpaceAndRetry()}
             >

@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { State } from "@/types/proto-es/v1/common_pb";
+import { DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
 import { InstanceSchema } from "@/types/proto-es/v1/instance_service_pb";
 import {
   type Project,
@@ -27,7 +28,14 @@ const mocks = vi.hoisted(() => ({
   archiveInstance: vi.fn(),
   restoreInstance: vi.fn(),
   deleteInstance: vi.fn(),
+  getInstance: vi.fn(),
+  listDatabases: vi.fn(),
   routerReplace: vi.fn(),
+}));
+
+vi.mock("@/api", () => ({
+  instanceServiceClientConnect: { getInstance: mocks.getInstance },
+  databaseServiceClientConnect: { listDatabases: mocks.listDatabases },
 }));
 
 vi.mock("./permission", () => ({
@@ -37,7 +45,8 @@ vi.mock("./permission", () => ({
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, values?: { project?: string }) =>
+      values?.project ? `${key}: ${values.project}` : key,
   }),
 }));
 
@@ -53,6 +62,7 @@ vi.mock("@/stores/app", () => ({
       archiveInstance: mocks.archiveInstance,
       restoreInstance: mocks.restoreInstance,
       deleteInstance: mocks.deleteInstance,
+      serverInfo: { defaultProject: "projects/default-test" },
     }),
   },
 }));
@@ -111,6 +121,13 @@ describe("InstanceActionDropdown", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     document.body.innerHTML = "";
+    mocks.getInstance.mockReset().mockResolvedValue(
+      create(InstanceSchema, { name: "instances/prod", state: State.ACTIVE })
+    );
+    mocks.listDatabases.mockReset().mockResolvedValue({
+      databases: [],
+      nextPageToken: "",
+    });
   });
 
   test("offers permanent delete for an active instance", async () => {
@@ -242,6 +259,77 @@ describe("InstanceActionDropdown", () => {
     await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
     expect(mocks.archiveInstance).toHaveBeenCalledWith(expect.objectContaining({ name: "instances/prod" }), true);
     act(() => menu.root.unmount());
+  });
+
+  test("reviews the complete database move scope and explicit default-project destination before forcing archive", async () => {
+    const existing = create(DatabaseSchema$, {
+      name: "instances/prod/databases/already_unassigned",
+      project: "projects/default-test",
+    });
+    const analytics = create(DatabaseSchema$, {
+      name: "instances/prod/databases/analytics",
+      project: "projects/reporting",
+    });
+    const history = create(DatabaseSchema$, {
+      name: "instances/prod/databases/old_ledger",
+      project: "projects/finance",
+      state: State.DELETED,
+    });
+    mocks.listDatabases.mockImplementation(async ({ pageToken }) =>
+      pageToken
+        ? { databases: [history], nextPageToken: "" }
+        : { databases: [existing, analytics], nextPageToken: "next" }
+    );
+    const menu = await renderMenu(State.ACTIVE);
+    try {
+      await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
+      await act(async () => screen.getByRole("checkbox").click());
+      expect(mocks.listDatabases).toHaveBeenCalledWith(
+        expect.objectContaining({ parent: "instances/prod", showDeleted: true, pageToken: "next" }),
+        expect.anything()
+      );
+      const review = screen.getByRole("dialog");
+      expect(review).toHaveTextContent("instance.force-archive-destination: projects/default-test");
+      expect(review).toHaveTextContent("analytics");
+      expect(review).toHaveTextContent("old_ledger");
+      expect(review).not.toHaveTextContent("already_unassigned");
+      expect(mocks.archiveInstance).not.toHaveBeenCalled();
+      await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
+      expect(mocks.archiveInstance).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ name: "instances/prod" }),
+        true
+      );
+    } finally {
+      act(() => menu.root.unmount());
+    }
+  });
+
+  test("requires renewed force acknowledgment when a database owner changes after review", async () => {
+    const database = create(DatabaseSchema$, {
+      name: "instances/prod/databases/analytics",
+      project: "projects/reporting",
+    });
+    mocks.listDatabases
+      .mockResolvedValueOnce({ databases: [database], nextPageToken: "" })
+      .mockResolvedValue({ databases: [{ ...database, project: "projects/other" }], nextPageToken: "" });
+    const menu = await renderMenu(State.ACTIVE);
+    try {
+      await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
+      await act(async () => screen.getByRole("checkbox").click());
+      await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
+      expect(mocks.archiveInstance).not.toHaveBeenCalled();
+      expect(screen.getByRole("checkbox")).not.toBeChecked();
+      expect(screen.getByRole("dialog")).toHaveTextContent("instance.force-archive-review-changed");
+      expect(screen.getByRole("dialog")).toHaveTextContent("projects/other");
+      await act(async () => screen.getByRole("checkbox").click());
+      await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
+      expect(mocks.archiveInstance).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ name: "instances/prod" }),
+        true
+      );
+    } finally {
+      act(() => menu.root.unmount());
+    }
   });
 
   test("restores directly without a browser confirmation", async () => {

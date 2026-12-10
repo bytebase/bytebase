@@ -1224,6 +1224,93 @@ describe("SheetTree", () => {
     unmount();
   });
 
+  const setupFolderDropCollision = () => {
+    const defaults = setupDefaultMocks();
+    const moving = makeFolderNode("/my/source/reports");
+    const destination = makeFolderNode("/my/dest", [
+      makeFolderNode("/my/dest/reports"),
+    ]);
+    defaults.viewContext._sheetTree.value = makeFolderNode("/my", [
+      makeFolderNode("/my/source", [moving]),
+      destination,
+    ]);
+    const tree = renderIntoContainer(<SheetTree view="my" />);
+    tree.render();
+    const drop = () =>
+      (mocks.treeProps.onMove as (args: unknown) => Promise<void>)({
+        dragNodes: [{ data: { data: moving } }],
+        parentNode: { data: { data: destination } },
+      });
+    const choice = (label: string) =>
+      Array.from(
+        tree.container.querySelectorAll<HTMLButtonElement>(
+          '[data-testid="dialog-content"] button'
+        )
+      ).find((button) => button.textContent === label);
+    return { ...tree, ...defaults, drop, choice };
+  };
+
+  test("keeps a colliding folder move pending through the write and retries a failed merge only on demand", async () => {
+    const { drop, choice, container, sheetContext, folderContext, unmount } =
+      setupFolderDropCollision();
+    let rejectWrite!: (reason: Error) => void;
+    sheetContext.batchUpdateSavedQueryFolderPaths.mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        rejectWrite = reject;
+      })
+    );
+    const moved = vi.fn();
+    let pendingMove!: Promise<void>;
+    try {
+      await act(async () => {
+        pendingMove = drop().then(moved, moved);
+      });
+      await act(async () => choice("common.merge")!.click());
+      expect(choice("common.cancel")).toBeDisabled();
+      expect(choice("common.merge")).toBeDisabled();
+      expect(moved).not.toHaveBeenCalled();
+      expect(folderContext.moveFolder).not.toHaveBeenCalled();
+      await act(async () => rejectWrite(new Error("write failed")));
+      expect(container.querySelector('[role="alert"]')).toHaveTextContent(
+        "common.failed"
+      );
+      expect(choice("common.merge")).toBeEnabled();
+      expect(moved).not.toHaveBeenCalled();
+      expect(sheetContext.batchUpdateSavedQueryFolderPaths).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        choice("common.merge")!.click();
+        await pendingMove;
+      });
+      expect(sheetContext.batchUpdateSavedQueryFolderPaths).toHaveBeenCalledTimes(2);
+      expect(folderContext.moveFolder).toHaveBeenCalledExactlyOnceWith(
+        "/my/source/reports",
+        "/my/dest/reports"
+      );
+      expect(choice("common.merge")).toBeUndefined();
+    } finally {
+      unmount();
+    }
+  });
+
+  test.each(["cancel", "unmount"])(
+    "settles the colliding drop without a write on %s",
+    async (exit) => {
+      const { drop, choice, sheetContext, unmount } = setupFolderDropCollision();
+      let pendingMove!: Promise<void>;
+      await act(async () => {
+        pendingMove = drop();
+      });
+      if (exit === "cancel") {
+        await act(async () => choice("common.cancel")!.click());
+        unmount();
+      } else {
+        unmount();
+      }
+      await pendingMove;
+      expect(sheetContext.batchUpdateSavedQueryFolderPaths).not.toHaveBeenCalled();
+    }
+  );
+
   test("bulk deletion promises settle on cancellation and unmount without deleting", async () => {
     setupDefaultMocks();
     const handle = { current: null } as { current: import("./SheetTree").SheetTreeHandle | null };

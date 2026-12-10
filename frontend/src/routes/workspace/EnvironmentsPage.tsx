@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import {
   closestCenter,
   DndContext,
@@ -17,7 +18,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { cloneDeep, isEqual } from "lodash-es";
-import { GripVertical, ListOrdered, Plus, X } from "lucide-react";
+import { GripVertical, ListOrdered, Loader2, Plus, X } from "lucide-react";
 import {
   forwardRef,
   useCallback,
@@ -40,10 +41,17 @@ import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import { ResourceIdField } from "@/components/ResourceIdField";
 import { RouterLink } from "@/components/RouterLink";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ColorSwatchInput } from "@/components/ui/color-input";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -519,6 +527,265 @@ function SQLReviewSectionInner(
 
 const SQLReviewSection = forwardRef(SQLReviewSectionInner);
 
+type EnvironmentDeleteTarget = {
+  environment: Environment;
+  workspace: string;
+  trigger: HTMLElement;
+};
+
+type DependencyCheck = "checking" | "failed" | "ready";
+
+function EnvironmentDeleteDialog({
+  open,
+  target,
+  eligible,
+  outcomeUnknown,
+  onOutcomeUnknownChange,
+  onPendingChange,
+  onClose,
+  onDeleted,
+  finalFocus,
+}: {
+  open: boolean;
+  target: EnvironmentDeleteTarget;
+  eligible: boolean;
+  outcomeUnknown: boolean;
+  onOutcomeUnknownChange: (unknown: boolean) => void;
+  onPendingChange: (pending: boolean) => void;
+  onClose: () => void;
+  onDeleted: (refresh: boolean) => void;
+  finalFocus: () => HTMLElement | false;
+}) {
+  const { t } = useTranslation();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const checkVersion = useRef(0);
+  const pendingRef = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [dependencyCheck, setDependencyCheck] =
+    useState<DependencyCheck>("checking");
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const checkDependencies = useCallback(async () => {
+    const version = ++checkVersion.current;
+    setDependencyCheck("checking");
+    setAcknowledged(false);
+    const store = useAppStore.getState();
+    const filter = { environment: target.environment.name };
+    try {
+      await Promise.all([
+        store.fetchInstanceList({ pageSize: 1, filter, silent: true }),
+        store.fetchDatabases({
+          pageSize: 1,
+          parent: target.workspace,
+          filter,
+          silent: true,
+        }),
+      ]);
+      if (
+        version !== checkVersion.current ||
+        useAppStore.getState().workspaceResourceName() !== target.workspace
+      )
+        return;
+      // Workspace instance listings exclude project instances, so empty
+      // results cannot rule out every dependency.
+      setDependencyCheck("ready");
+    } catch {
+      if (version === checkVersion.current) setDependencyCheck("failed");
+    }
+  }, [target]);
+
+  useEffect(() => {
+    if (open && eligible && !outcomeUnknown) void checkDependencies();
+    return () => {
+      checkVersion.current += 1;
+    };
+  }, [open, eligible, outcomeUnknown, checkDependencies]);
+
+  const lock = (busy: boolean) => {
+    pendingRef.current = busy;
+    setPending(busy);
+    onPendingChange(busy);
+  };
+
+  const canDelete =
+    eligible && !outcomeUnknown && dependencyCheck === "ready" && acknowledged;
+
+  const submit = async () => {
+    if (!open || pendingRef.current || !canDelete) return;
+    const store = useAppStore.getState();
+    if (
+      !store.hasWorkspacePermission("bb.settings.setEnvironment") ||
+      store.workspaceResourceName() !== target.workspace ||
+      store.environmentList.length <= 1 ||
+      !store.environmentList.some(
+        (env) =>
+          env.name === target.environment.name &&
+          env.title === target.environment.title
+      )
+    ) {
+      setFailed(true);
+      return;
+    }
+    lock(true);
+    setFailed(false);
+    try {
+      await store.deleteEnvironment(target.environment.name);
+    } catch (error) {
+      const code = ConnectError.from(error).code;
+      if (
+        code === Code.PermissionDenied ||
+        code === Code.Unauthenticated ||
+        code === Code.InvalidArgument ||
+        code === Code.FailedPrecondition
+      ) {
+        setFailed(true);
+      } else {
+        setDependencyCheck("checking");
+        setAcknowledged(false);
+        onOutcomeUnknownChange(true);
+      }
+      return;
+    } finally {
+      lock(false);
+    }
+    onDeleted(true);
+  };
+
+  const checkStatus = async () => {
+    if (
+      !open ||
+      pendingRef.current ||
+      useAppStore.getState().workspaceResourceName() !== target.workspace
+    )
+      return;
+    lock(true);
+    let deleted = false;
+    try {
+      const environments = await useAppStore
+        .getState()
+        .refreshEnvironmentList();
+      if (
+        environments.length === 0 ||
+        useAppStore.getState().workspaceResourceName() !== target.workspace
+      )
+        return;
+      onOutcomeUnknownChange(false);
+      deleted = !environments.some(
+        (env) => env.name === target.environment.name
+      );
+    } catch {
+      // Keep the unknown outcome until the settings read succeeds.
+    } finally {
+      lock(false);
+    }
+    if (deleted) onDeleted(false);
+  };
+
+  const cancel = () => {
+    if (!pendingRef.current) onClose();
+  };
+  const showEligibilityError = open && !pending && !eligible;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) cancel();
+      }}
+    >
+      <DialogContent
+        className="w-[calc(100vw-2rem)] max-w-md"
+        initialFocus={cancelRef}
+        finalFocus={finalFocus}
+        aria-busy={
+          pending ||
+          (eligible && !outcomeUnknown && dependencyCheck === "checking")
+        }
+      >
+        <DialogTitle>
+          {t("common.delete")} '{target.environment.title}'?
+        </DialogTitle>
+        {outcomeUnknown ? (
+          <DialogDescription>
+            {t("environment.delete-status-unknown")}
+          </DialogDescription>
+        ) : showEligibilityError || dependencyCheck === "failed" ? (
+          <Alert className="mt-2" variant="error" appearance="caption">
+            {showEligibilityError
+              ? t("common.failed")
+              : t("environment.delete-check-failed")}
+          </Alert>
+        ) : dependencyCheck === "checking" ? (
+          <DialogDescription role="status">
+            {t("environment.delete-checking")}
+          </DialogDescription>
+        ) : (
+          <DialogDescription render={<div />}>
+            <label className="flex items-start gap-2">
+              <Checkbox
+                checked={acknowledged}
+                disabled={pending}
+                onCheckedChange={setAcknowledged}
+                className="mt-0.5"
+              />
+              {t("environment.delete-description")}
+            </label>
+          </DialogDescription>
+        )}
+        {failed && eligible && (
+          <Alert className="mt-2" variant="error" appearance="caption">
+            {t("common.failed")}
+          </Alert>
+        )}
+        <DialogFooter>
+          <Button
+            ref={cancelRef}
+            appearance="outline"
+            disabled={pending}
+            onClick={cancel}
+          >
+            {t("common.cancel")}
+          </Button>
+          {outcomeUnknown ? (
+            <Button
+              appearance="outline"
+              disabled={pending}
+              onClick={() => void checkStatus()}
+            >
+              {pending && (
+                <Loader2 aria-hidden="true" className="animate-spin" />
+              )}
+              {t("common.refresh")}
+            </Button>
+          ) : (
+            <>
+              {eligible && dependencyCheck === "failed" && (
+                <Button
+                  appearance="outline"
+                  onClick={() => void checkDependencies()}
+                >
+                  {t("common.retry")}
+                </Button>
+              )}
+              <Button
+                variant="destructive"
+                disabled={!canDelete || pending}
+                onClick={() => void submit()}
+              >
+                {pending && (
+                  <Loader2 aria-hidden="true" className="animate-spin" />
+                )}
+                {t("common.delete")}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // ============================================================
 // EnvironmentDetail - detail panel for a single environment
 // ============================================================
@@ -526,17 +793,20 @@ function EnvironmentDetail({
   environment,
   onDelete,
   onDirtyChange: onDetailDirtyChange,
+  writesBlocked,
 }: {
   environment: Environment;
-  onDelete: (env: Environment) => void;
+  onDelete: (env: Environment, trigger: HTMLElement) => void;
   onDirtyChange: (dirty: boolean) => void;
+  writesBlocked: boolean;
 }) {
   const { t } = useTranslation();
   const refreshEnvironmentList = useAppStore(
     (state) => state.refreshEnvironmentList
   );
 
-  const canEdit = hasWorkspacePermissionV2("bb.settings.setEnvironment");
+  const canEdit =
+    hasWorkspacePermissionV2("bb.settings.setEnvironment") && !writesBlocked;
   const canGetPolicy = hasWorkspacePermissionV2("bb.policies.get");
 
   const sqlReviewRef = useRef<SQLReviewSectionRef>(null);
@@ -552,9 +822,6 @@ function EnvironmentDetail({
   const [rolloutPolicy, setRolloutPolicy] = useState<Policy | null>(null);
   const [originalRolloutPolicy, setOriginalRolloutPolicy] =
     useState<Policy | null>(null);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [existRelatedResource, setExistRelatedResource] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [sqlReviewDirty, setSqlReviewDirty] = useState(false);
 
   const hasEnvironmentTiers = useAppStore((s) =>
@@ -568,7 +835,6 @@ function EnvironmentDetail({
     setEditTitle(environment.title);
     setEditColor(environment.color || DEFAULT_ENVIRONMENT_COLOR);
     setEditProtected(environment.tags?.protected === "protected");
-    setShowDeleteConfirm(false);
   }, [environment.id, environment.title, environment.color, environment.tags]);
 
   // Fetch rollout policy
@@ -594,37 +860,6 @@ function EnvironmentDetail({
     };
     fetchPolicy();
   }, [environment.id]);
-
-  // Check for related resources (instances/databases)
-  useEffect(() => {
-    const checkRelatedResources = async () => {
-      if (!canEdit || environmentList.length <= 1) {
-        setExistRelatedResource(false);
-        return;
-      }
-      try {
-        const [instResp, dbResp] = await Promise.all([
-          useAppStore.getState().fetchInstanceList({
-            pageSize: 1,
-            filter: { environment: environment.name },
-            silent: true,
-          }),
-          useAppStore.getState().fetchDatabases({
-            pageSize: 1,
-            parent: useAppStore.getState().workspaceResourceName(),
-            filter: { environment: environment.name },
-            silent: true,
-          }),
-        ]);
-        setExistRelatedResource(
-          instResp.instances.length > 0 || dbResp.databases.length > 0
-        );
-      } catch {
-        setExistRelatedResource(false);
-      }
-    };
-    checkRelatedResources();
-  }, [environment.id, environment.name, canEdit, environmentList.length]);
 
   const envChanged = useMemo(() => {
     return (
@@ -656,6 +891,7 @@ function EnvironmentDetail({
   };
 
   const save = async () => {
+    if (!canEdit) return;
     // Check feature gate for production tier
     if (editProtected && !hasEnvironmentTiers) {
       return;
@@ -830,7 +1066,7 @@ function EnvironmentDetail({
               <Button
                 variant="destructive"
                 appearance="outline"
-                onClick={() => setShowDeleteConfirm(true)}
+                onClick={(event) => onDelete(environment, event.currentTarget)}
               >
                 {t("common.delete")}
               </Button>
@@ -849,66 +1085,6 @@ function EnvironmentDetail({
           }
           right={<Button onClick={save}>{t("common.update")}</Button>}
         />
-      )}
-
-      {/* Delete confirmation dialog */}
-      {showDeleteConfirm && (
-        <Dialog
-          open={showDeleteConfirm}
-          onOpenChange={(open) => {
-            if (!open) {
-              setShowDeleteConfirm(false);
-              setConfirmDelete(false);
-            }
-          }}
-        >
-          <DialogContent className="max-w-md p-6">
-            <DialogTitle className="mb-2 text-lg font-medium">
-              {t("common.delete")} '{editTitle}'?
-            </DialogTitle>
-            <div className="mt-3">
-              {existRelatedResource && (
-                <label className="flex items-start gap-x-2 mb-2">
-                  <Checkbox
-                    checked={confirmDelete}
-                    onCheckedChange={(checked) => setConfirmDelete(checked)}
-                    className="mt-0.5"
-                  />
-                  <span className="text-sm text-control">
-                    {t("environment.delete-description")}
-                  </span>
-                </label>
-              )}
-              {!existRelatedResource && (
-                <span className="text-sm text-control">
-                  {t("common.cannot-undo-this-action")}
-                </span>
-              )}
-            </div>
-            <div className="flex justify-end gap-x-2 mt-4">
-              <Button
-                appearance="outline"
-                onClick={() => {
-                  setShowDeleteConfirm(false);
-                  setConfirmDelete(false);
-                }}
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={existRelatedResource && !confirmDelete}
-                onClick={() => {
-                  setShowDeleteConfirm(false);
-                  setConfirmDelete(false);
-                  onDelete(environment);
-                }}
-              >
-                {t("common.delete")}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
       )}
     </div>
   );
@@ -1331,11 +1507,30 @@ export function EnvironmentsPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [showReorder, setShowReorder] = useState(false);
   const [detailDirty, setDetailDirty] = useState(false);
+  const [deleteReview, setDeleteReview] = useState<{
+    target: EnvironmentDeleteTarget;
+    key: number;
+    open: boolean;
+  }>();
+  const deletePending = useRef(false);
+  const deletedTabDestination = useRef<string | null>(null);
+  const [unknownDeleteOutcomes, setUnknownDeleteOutcomes] = useState<
+    Set<string>
+  >(new Set());
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const tabRefs = useRef(new Map<string, HTMLElement>());
   const detailDirtyRef = useRef(false);
   // Keep ref in sync so event handlers always see the latest value
   detailDirtyRef.current = detailDirty;
 
   const canEdit = hasWorkspacePermissionV2("bb.settings.setEnvironment");
+  const workspace = useAppStore((state) => state.workspaceResourceName());
+  const closeDeleteReview = useCallback(() => {
+    setDeleteReview((review) =>
+      review?.open ? { ...review, open: false } : review
+    );
+  }, []);
 
   useEffect(() => {
     void useAppStore.getState().fetchEnvironments();
@@ -1356,6 +1551,7 @@ export function EnvironmentsPage() {
   // Listen for hash changes
   useEffect(() => {
     const onHashChange = () => {
+      if (deletePending.current) return;
       const hash = window.location.hash.slice(1);
       if (hash && environmentList.find((e) => e.id === hash)) {
         if (detailDirtyRef.current) {
@@ -1363,25 +1559,66 @@ export function EnvironmentsPage() {
             return;
           }
         }
+        closeDeleteReview();
         setSelectedId(hash);
         setDetailDirty(false);
       }
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
-  }, [environmentListKey, t]);
+  }, [closeDeleteReview, environmentListKey, t]);
 
-  // Guard browser refresh/close + in-app router navigation
+  useEffect(() => {
+    const unregister = router.beforeEach((_to, _from, next, options) => {
+      if (deletePending.current) {
+        next(false);
+        options?.reset?.();
+        return;
+      }
+      next();
+    });
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!deletePending.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => {
+      unregister();
+      window.removeEventListener("beforeunload", beforeUnload);
+    };
+  }, []);
+
+  // Guard browser refresh/close + in-app router navigation for edits.
   useUnsavedChangesGuard(detailDirty);
 
+  useEffect(() => {
+    if (
+      !deletedTabDestination.current ||
+      selectedId !== deletedTabDestination.current
+    )
+      return;
+    deletedTabDestination.current = null;
+    const currentRoute = router.currentRoute.value;
+    void router.replace({
+      name: currentRoute.name ?? undefined,
+      hash: `#${selectedId}`,
+    });
+  }, [deleteReview?.open, selectedId]);
+
   const selectTab = (id: string) => {
-    if (id === selectedId) return;
+    if (deletePending.current || id === selectedId) return;
     if (detailDirty) {
       if (!window.confirm(t("common.leave-without-saving"))) {
         return;
       }
     }
+    closeDeleteReview();
     setDetailDirty(false);
+    navigateToTab(id);
+  };
+
+  const navigateToTab = (id: string) => {
     setSelectedId(id);
     const currentRoute = router.currentRoute.value;
     router.replace({
@@ -1394,6 +1631,7 @@ export function EnvironmentsPage() {
     environment: Partial<Environment>;
     rolloutPolicy: Policy;
   }) => {
+    if (deletePending.current || unknownDeleteOutcomes.size > 0) return;
     const { environment, rolloutPolicy } = params;
     const DEFAULT_POLICY = getEmptyRolloutPolicy(
       "",
@@ -1420,23 +1658,61 @@ export function EnvironmentsPage() {
     selectTab(createdEnvironment.id);
   };
 
-  const handleDelete = async (environment: Environment) => {
-    await useAppStore
-      .getState()
-      .deleteEnvironment(formatEnvironmentName(environment.id));
+  const openDeleteReview = (environment: Environment, trigger: HTMLElement) => {
+    if (
+      deletePending.current ||
+      (unknownDeleteOutcomes.size > 0 &&
+        !unknownDeleteOutcomes.has(environment.name))
+    )
+      return;
+    setDeleteReview((previous) => ({
+      target: { environment, trigger, workspace },
+      key: (previous?.key ?? 0) + 1,
+      open: true,
+    }));
+  };
+
+  const refreshAfterDeletion = async () => {
+    if (refreshing) return;
+    const expectedWorkspace = workspace;
+    setRefreshing(true);
+    try {
+      const environments = await refreshEnvironmentList();
+      if (useAppStore.getState().workspaceResourceName() !== expectedWorkspace)
+        return;
+      // The settings loader returns an empty list on RPC failure; a successful
+      // deletion cannot leave zero environments.
+      setRefreshFailed(environments.length === 0);
+      if (environments.length > 0) setUnknownDeleteOutcomes(new Set());
+    } catch {
+      setRefreshFailed(true);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleDeleted = (target: EnvironmentDeleteTarget, refresh: boolean) => {
+    closeDeleteReview();
     pushNotification({
       module: "bytebase",
       style: "SUCCESS",
       title: t("common.deleted"),
     });
-    const remaining = await refreshEnvironmentList();
-    // Select first remaining environment
-    if (remaining.length > 0) {
-      selectTab(remaining[0].id);
+    const remaining = useAppStore
+      .getState()
+      .environmentList.find(
+        (environment) => environment.name !== target.environment.name
+      );
+    setDetailDirty(false);
+    if (remaining) {
+      deletedTabDestination.current = remaining.id;
+      setSelectedId(remaining.id);
     }
+    if (refresh) void refreshAfterDeletion();
   };
 
   const handleReorder = async (reordered: Environment[]) => {
+    if (deletePending.current || unknownDeleteOutcomes.size > 0) return;
     await useAppStore.getState().reorderEnvironmentList(reordered);
     await refreshEnvironmentList();
     setShowReorder(false);
@@ -1449,6 +1725,27 @@ export function EnvironmentsPage() {
 
   return (
     <div className="pt-4 w-full h-full flex flex-col gap-4">
+      {(refreshFailed || unknownDeleteOutcomes.size > 0) && (
+        <Alert
+          variant="error"
+          actions={
+            <AlertActions>
+              <Button
+                appearance="outline"
+                size="sm"
+                disabled={refreshing}
+                onClick={() => void refreshAfterDeletion()}
+              >
+                {t("common.refresh")}
+              </Button>
+            </AlertActions>
+          }
+        >
+          {unknownDeleteOutcomes.size > 0
+            ? t("environment.delete-status-unknown")
+            : t("environment.delete-refresh-failed")}
+        </Alert>
+      )}
       <Tabs
         value={selectedId}
         onValueChange={(v) => selectTab(v as string)}
@@ -1456,7 +1753,15 @@ export function EnvironmentsPage() {
       >
         <TabsList className="flex-wrap">
           {environmentList.map((env, index) => (
-            <TabsTrigger key={env.id} value={env.id} className="px-4">
+            <TabsTrigger
+              key={env.id}
+              value={env.id}
+              className="px-4"
+              ref={(node) => {
+                if (node) tabRefs.current.set(env.id, node);
+                else tabRefs.current.delete(env.id);
+              }}
+            >
               <span className="opacity-60 mr-1">{index + 1}.</span>
               <EnvironmentLabel environment={env} />
             </TabsTrigger>
@@ -1467,13 +1772,20 @@ export function EnvironmentsPage() {
             <div className="flex items-center gap-x-2 pb-2 mr-2 shrink-0">
               <Button
                 appearance="outline"
-                disabled={!canEdit || environmentList.length <= 1}
+                disabled={
+                  !canEdit ||
+                  environmentList.length <= 1 ||
+                  unknownDeleteOutcomes.size > 0
+                }
                 onClick={() => setShowReorder(true)}
               >
                 <ListOrdered className="h-4 w-4 mr-1" />
                 {t("common.reorder")}
               </Button>
-              <Button disabled={!canEdit} onClick={() => setShowCreate(true)}>
+              <Button
+                disabled={!canEdit || unknownDeleteOutcomes.size > 0}
+                onClick={() => setShowCreate(true)}
+              >
                 <Plus className="h-4 w-4 mr-1" />
                 {t("common.create")}
               </Button>
@@ -1491,12 +1803,54 @@ export function EnvironmentsPage() {
           >
             <EnvironmentDetail
               environment={env}
-              onDelete={handleDelete}
+              onDelete={openDeleteReview}
               onDirtyChange={setDetailDirty}
+              writesBlocked={unknownDeleteOutcomes.size > 0}
             />
           </TabsPanel>
         ))}
       </Tabs>
+
+      {deleteReview && (
+        <EnvironmentDeleteDialog
+          key={deleteReview.key}
+          open={deleteReview.open}
+          target={deleteReview.target}
+          eligible={
+            canEdit &&
+            environmentList.length > 1 &&
+            workspace === deleteReview.target.workspace &&
+            selectedId === deleteReview.target.environment.id &&
+            environmentList.some(
+              (env) =>
+                env.name === deleteReview.target.environment.name &&
+                env.title === deleteReview.target.environment.title
+            )
+          }
+          outcomeUnknown={unknownDeleteOutcomes.has(
+            deleteReview.target.environment.name
+          )}
+          onOutcomeUnknownChange={(unknown) =>
+            setUnknownDeleteOutcomes((current) => {
+              const next = new Set(current);
+              const name = deleteReview.target.environment.name;
+              if (unknown) next.add(name);
+              else next.delete(name);
+              return next;
+            })
+          }
+          onPendingChange={(pending) => {
+            deletePending.current = pending;
+          }}
+          onClose={closeDeleteReview}
+          onDeleted={(refresh) => handleDeleted(deleteReview.target, refresh)}
+          finalFocus={() =>
+            deleteReview.target.trigger.isConnected
+              ? deleteReview.target.trigger
+              : (tabRefs.current.get(selectedId) ?? false)
+          }
+        />
+      )}
 
       {/* Create sheet */}
       <CreateSheet

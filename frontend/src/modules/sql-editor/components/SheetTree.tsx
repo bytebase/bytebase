@@ -133,7 +133,7 @@ type DeleteDialogState =
   | {
       type: "duplicate-folder-name";
       existingLabel: string;
-      resolve: (merge: boolean) => void | Promise<void>;
+      merge: () => Promise<void>;
     };
 
 // ---------------------------------------------------------------------------
@@ -354,6 +354,9 @@ export function SheetTree({
   const refreshDeletedQueriesRef = useRef(false);
   const duplicateRef = useRef<AbortController | null>(null);
   const contextGenerationRef = useRef(0);
+  const settleFolderMergeRef = useRef<((cancelled?: boolean) => void) | null>(
+    null
+  );
   const deleteTargetNames =
     deleteDialogState.type === "delete-sheet"
       ? [deleteDialogState.savedQueryName]
@@ -776,6 +779,39 @@ export function SheetTree({
   // ---- handleRenameNode (debounced via ref) ---------------------------------
   const renameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const requestFolderMerge = useCallback(
+    (
+      existingLabel: string,
+      merge: () => Promise<void>,
+      onCancel?: () => void
+    ): Promise<void> => {
+      if (
+        dialogStateRef.current.type !== "none" ||
+        settleFolderMergeRef.current
+      )
+        return Promise.resolve();
+
+      return new Promise<void>((resolve) => {
+        const settle = (cancelled?: boolean) => {
+          if (settleFolderMergeRef.current !== settle) return;
+          settleFolderMergeRef.current = null;
+          if (cancelled) onCancel?.();
+          resolve();
+        };
+        settleFolderMergeRef.current = settle;
+        setDeleteDialogState({
+          type: "duplicate-folder-name",
+          existingLabel,
+          merge: async () => {
+            await merge();
+            settle();
+          },
+        });
+      });
+    },
+    []
+  );
+
   const execRenameNode = useCallback(async () => {
     const editing = editingNode;
     if (!editing) return;
@@ -846,28 +882,20 @@ export function SheetTree({
       );
 
       if (sameNode) {
-        // Show duplicate folder name dialog
         const generation = contextGenerationRef.current;
-        await new Promise<void>((resolve) => {
-          setDeleteDialogState({
-            type: "duplicate-folder-name",
-            existingLabel: sameNode.label,
-            resolve: async (merge) => {
-              if (merge) {
-                await updateFolderFolders(editing.node.key, newKey);
-                if (generation !== contextGenerationRef.current) return;
-                replaceExpandedKeys({ oldKey: editing.node.key, newKey });
-                folderContext.moveFolder(editing.node.key, newKey);
-                rebuildTree();
-                cleanup();
-              } else {
-                // User declined the merge — abort, leave the node as-is.
-                cleanup();
-              }
-              resolve();
-            },
-          });
-        });
+        await requestFolderMerge(
+          sameNode.label,
+          async () => {
+            if (generation !== contextGenerationRef.current) return;
+            await updateFolderFolders(editing.node.key, newKey);
+            if (generation !== contextGenerationRef.current) return;
+            replaceExpandedKeys({ oldKey: editing.node.key, newKey });
+            folderContext.moveFolder(editing.node.key, newKey);
+            rebuildTree();
+            cleanup();
+          },
+          cleanup
+        );
       } else {
         await updateFolderFolders(editing.node.key, newKey);
         replaceExpandedKeys({ oldKey: editing.node.key, newKey });
@@ -880,6 +908,7 @@ export function SheetTree({
     editingNode,
     setEditingNode,
     findParentNode,
+    requestFolderMerge,
     sheetTree,
     updateFolderFolders,
     replaceExpandedKeys,
@@ -1090,8 +1119,7 @@ export function SheetTree({
 
   const cancelDialog = useCallback(() => {
     if (dialogPendingRef.current) return;
-    const state = dialogStateRef.current;
-    if (state.type === "duplicate-folder-name") state.resolve(false);
+    settleFolderMergeRef.current?.(true);
     deleteFoldersResolveRef.current?.resolve(false);
     deleteFoldersResolveRef.current = null;
     multiDeleteResolveRef.current?.();
@@ -1107,13 +1135,13 @@ export function SheetTree({
     refreshDeletedQueriesRef.current = false;
     setDeleteDialogState({ type: "none" });
     setDialogPending(false);
+    setDialogFailed(false);
     dialogPendingRef.current = false;
     return () => {
       contextGenerationRef.current++;
       duplicateRef.current?.abort();
       duplicateRef.current = null;
-      const state = dialogStateRef.current;
-      if (state.type === "duplicate-folder-name") state.resolve(false);
+      settleFolderMergeRef.current?.();
       deleteFoldersResolveRef.current?.resolve(false);
       deleteFoldersResolveRef.current = null;
       multiDeleteResolveRef.current?.();
@@ -1257,27 +1285,6 @@ export function SheetTree({
     []
   );
 
-  // ---- handleDuplicateFolderNameDrop: promise-based duplicate check for DnD --
-  // Resolves true (merge) or false (cancel).
-  const handleDuplicateFolderNameDrop = useCallback(
-    (parentNode: SavedQueryFolderNode, newKey: string): Promise<boolean> => {
-      const sameNode = parentNode.children.find(
-        (child) => child.key === newKey
-      );
-      if (!sameNode) {
-        return Promise.resolve(true);
-      }
-      return new Promise<boolean>((resolve) => {
-        setDeleteDialogState({
-          type: "duplicate-folder-name",
-          existingLabel: sameNode.label,
-          resolve,
-        });
-      });
-    },
-    []
-  );
-
   // ---- handleMove (DnD via react-arborist) ---------------------------------
   // react-arborist provides the destination parentNode (always a folder —
   // arborist resolves drop-on-leaf to its parent) and an array of dragged
@@ -1286,19 +1293,10 @@ export function SheetTree({
     useCallback(
       async ({ dragNodes, parentNode: arboristParent }) => {
         // Resolve the destination folder node
-        let parentFolderNode: SavedQueryFolderNode | undefined;
-        if (arboristParent === null) {
-          // Dropped at root level — use the root of sheetTree
-          parentFolderNode = sheetTree;
-        } else {
-          const candidate = arboristParent.data.data;
-          if (candidate.savedQuery) {
-            // Should not happen given disableDrop predicate, but guard anyway.
-            parentFolderNode = findParentNode(sheetTree, candidate.key);
-          } else {
-            parentFolderNode = candidate;
-          }
-        }
+        const candidate = arboristParent?.data.data ?? sheetTree;
+        const parentFolderNode = candidate.savedQuery
+          ? findParentNode(sheetTree, candidate.key)
+          : candidate;
         if (!parentFolderNode || parentFolderNode.loadMore) return;
 
         // Only handle single drag
@@ -1320,47 +1318,49 @@ export function SheetTree({
           `${parentFolderNode.key}/${nodeId}`
         );
 
-        // Check for duplicate folder name (shows dialog if collision)
-        const merge = await handleDuplicateFolderNameDrop(
-          parentFolderNode,
-          newKey
-        );
-        if (!merge) return;
-
+        const generation = contextGenerationRef.current;
         const shouldCloseOldParent =
           !draggedNode.savedQuery && oldParentNode.children.length === 1;
 
-        if (draggedNode.savedQuery) {
-          await updateSavedQueryFolders(
-            draggedNode,
-            oldParentNode.key,
-            parentFolderNode.key
-          );
-        } else {
-          await updateFolderFolders(draggedNode.key, newKey);
-          // Folder move — update folderContext too
-          folderContext.moveFolder(draggedNode.key, newKey);
-          rebuildTree();
-        }
-
-        // Update expanded keys
-        setTimeout(() => {
-          replaceExpandedKeys({ oldKey: draggedNode.key, newKey });
-          setExpandedKeys((prev) => {
-            const next = new Set(prev);
-            next.add(parentFolderNode!.key);
-            return next;
-          });
-          if (shouldCloseOldParent) {
-            replaceExpandedKeys({ oldKey: oldParentNode.key });
+        const move = async () => {
+          if (generation !== contextGenerationRef.current) return;
+          if (draggedNode.savedQuery) {
+            await updateSavedQueryFolders(
+              draggedNode,
+              oldParentNode.key,
+              parentFolderNode.key
+            );
+          } else {
+            await updateFolderFolders(draggedNode.key, newKey);
           }
-        }, 0);
+          if (generation !== contextGenerationRef.current) return;
+
+          if (!draggedNode.savedQuery) {
+            folderContext.moveFolder(draggedNode.key, newKey);
+            rebuildTree();
+          }
+
+          setTimeout(() => {
+            if (generation !== contextGenerationRef.current) return;
+            replaceExpandedKeys({ oldKey: draggedNode.key, newKey });
+            setExpandedKeys((prev) => new Set(prev).add(parentFolderNode.key));
+            if (shouldCloseOldParent) {
+              replaceExpandedKeys({ oldKey: oldParentNode.key });
+            }
+          }, 0);
+        };
+
+        const collision = parentFolderNode.children.find(
+          (child) => child.key === newKey
+        );
+        if (collision) await requestFolderMerge(collision.label, move);
+        else await move();
       },
       [
         sheetTree,
         findParentNode,
         folderContext,
-        handleDuplicateFolderNameDrop,
+        requestFolderMerge,
         updateSavedQueryFolders,
         updateFolderFolders,
         rebuildTree,
@@ -1811,7 +1811,7 @@ export function SheetTree({
           if (!open) cancelDialog();
         }}
       >
-        <DialogContent className="max-w-xl">
+        <DialogContent className="max-w-xl" aria-busy={dialogPending}>
           <DialogTitle>
             {t("sheet.hint-tips.duplicate-folder-name-title")}
           </DialogTitle>
@@ -1842,7 +1842,7 @@ export function SheetTree({
                 void runDialogAction(async () => {
                   if (deleteDialogState.type !== "duplicate-folder-name")
                     return;
-                  await deleteDialogState.resolve(true);
+                  await deleteDialogState.merge();
                 })
               }
             >

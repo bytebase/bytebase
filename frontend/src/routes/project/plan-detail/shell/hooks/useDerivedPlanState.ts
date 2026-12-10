@@ -6,6 +6,7 @@ import type {
   PlanDetailPageSnapshot,
   PlanDetailPageState,
   PlanDetailPhase,
+  PlanDetailRefresh,
 } from "./types";
 import type { useEditingScopes } from "./useEditingScopes";
 import type { usePhaseState } from "./usePhaseState";
@@ -27,7 +28,7 @@ export function useDerivedPlanState(params: {
   routeStageId?: string;
   routeTaskId?: string;
   patchState: (patch: Partial<PlanDetailPageSnapshot>) => void;
-  refreshState: () => Promise<void>;
+  refreshState: PlanDetailRefresh;
   resolveLeaveConfirm: (confirmed: boolean) => void;
 }): PlanDetailPageState {
   const {

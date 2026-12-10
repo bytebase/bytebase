@@ -336,7 +336,8 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
         createProto(RemoveDataSourceRequestSchema, {
           name: instance.name,
           dataSource,
-        })
+        }),
+        callOptions({ byCaller: true })
       );
       return upsertInstances([response])[0];
     },

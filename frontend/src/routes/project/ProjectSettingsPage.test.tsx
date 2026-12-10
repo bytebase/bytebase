@@ -78,6 +78,35 @@ afterEach(() => {
 });
 
 describe("ProjectSettingsPage", () => {
+  test("does not offer permanent deletion for an active project", () => {
+    mocks.project = create(ProjectSchema, {
+      name: "projects/sample",
+      title: "Sample project",
+      state: State.ACTIVE,
+    });
+    render(<ProjectSettingsPage />);
+
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  test("describes both instance scopes in the archived project deletion dialog", async () => {
+    mocks.project = create(ProjectSchema, {
+      name: "projects/sample",
+      title: "Sample project",
+      state: State.DELETED,
+    });
+    render(<ProjectSettingsPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveAccessibleDescription(/workspace instances move to the default project/i);
+    expect(dialog).toHaveAccessibleDescription(/database registrations, and their history are removed from Bytebase/i);
+    expect(dialog).toHaveAccessibleDescription(/databases you connected are not dropped/i);
+    expect(dialog).toHaveAccessibleDescription(/sample database, if present, is removed/i);
+  });
+
   test.each([
     ["en-US", "Archive Project"],
     ["es-ES", "Archivar Proyecto"],

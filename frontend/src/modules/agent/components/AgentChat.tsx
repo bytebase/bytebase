@@ -130,6 +130,7 @@ import {
   selectMessages,
   useAgentStore,
 } from "../store/agent";
+import type { AgentStorageCleanupReview } from "../store/storageCleanupReview";
 import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentActionReceiptActions } from "./AgentActionReceiptActions";
 import { AgentAIConfigurationRecovery } from "./AgentAIConfigurationRecovery";
@@ -161,7 +162,9 @@ interface AgentChatProps {
   contextLabel?: string;
   context?: string;
   onRetry?: () => void;
-  onFreeSpaceAndRetry?: () => Promise<boolean>;
+  onFreeSpaceAndRetry?: (
+    review?: AgentStorageCleanupReview
+  ) => Promise<boolean>;
   onResend?: (messageId: string) => void;
   onRun?: (source: AgentSqlActionSource) => Promise<boolean>;
   onSelectSuggestion?: (starterId: LandingStarterId) => void;
@@ -2076,6 +2079,9 @@ export function AgentChat({
           error={error}
           onRetrySaving={() => useAgentStore.getState().flushRunPersistence()}
           onFreeSpaceAndRetry={onFreeSpaceAndRetry}
+          onReviewCleanup={() =>
+            useAgentStore.getState().reviewAgentStorageCleanup()
+          }
         />
       ) : (
         feedback === "error" &&

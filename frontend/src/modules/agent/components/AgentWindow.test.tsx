@@ -8032,6 +8032,7 @@ describe("AgentWindow", () => {
         expect(confirmation).toHaveAttribute("role", "dialog");
         expectRegularAgentConfirmation(confirmation);
         expect(confirmation.textContent).toContain("agent.archive-chat-confirmation");
+        expect(confirmation.textContent).toContain("agent.archive-chat-consequences");
         expect(within(confirmation).getByRole("button", { name: "common.archive" })).toHaveClass("bg-error");
         expect(
           getLayerRoot("overlay").querySelector(

@@ -105,6 +105,7 @@
     "archive-all-chats-confirmation": "すべてのチャット（{{count}}件）をアーカイブしますか？",
     "archive-chat": "チャットをアーカイブ",
     "archive-chat-confirmation": "このチャットをアーカイブしますか？",
+    "archive-chat-consequences": "アーカイブすると、待機中の追加メッセージと SQL 修正の下書きが消去されます。保留中の実行や承認が終了する場合があります。チャットを復元しても、破棄された作業は復元されません。",
     "archived-only-chats": "アーカイブ済みのチャットを表示",
     "args": "引数",
     "assistant-title": "AI アシスタント",
@@ -521,6 +522,8 @@
     },
     "stop": "停止",
     "storage": {
+      "cleanup-count-limit": "これらは上限です。使用中のチャットと保護された読み取れない API 履歴は保持されます。クエリ結果のプレビューが消去される場合もあります。",
+      "current-chat-kept": "現在のチャット: 保持されます。",
       "free-and-retry": "空き容量を確保して再試行",
       "free-description": "このブラウザーの他の保存済みチャットとその下書き、メッセージ、復旧情報が削除される場合があります。他のアカウントやワークスペースも対象です。現在のチャットは保持されますが、クエリ結果のプレビューは消去される場合があります。使用中のチャットと、保護された読み取り不能な API 復旧証跡は保持されます。",
       "free-failed": "十分な空き容量を確保できませんでした。他の Agent タブを閉じるか、進行中の実行を終了してから再試行してください。",
@@ -528,10 +531,14 @@
       "full": "Agent 履歴のストレージがいっぱいです。",
       "load-unavailable": "Agent を利用できません",
       "load-unavailable-description": "このアカウントとワークスペースの会話を読み込めませんでした。保存済みの履歴は削除されていません。",
+      "other-current-chats": "このワークスペースの他のチャット: 最大 {{count}} 件。",
+      "other-saved-histories": "このブラウザーの他の保存済み履歴: 他のアカウントやワークスペースを含め、最大 {{count}} 件。",
       "retention-info": "チャット履歴の保持",
       "retention-policy": "クエリ結果のプレビューを最初に削除します。さらに空き容量が必要な場合は、アーカイブの有無にかかわらず、完了した古いチャットを削除します。開いているチャット、未完了の実行、下書きは保持されます。",
       "retry": "保存を再試行",
       "retry-loading": "再試行",
+      "review-changed": "保存済み履歴が変更されました。更新された範囲を確認してから、もう一度確定してください。",
+      "review-unavailable": "保存済み履歴を確認できませんでした。削除する前に確認内容を更新してください。",
       "save-failed": "Agent の履歴を保存できませんでした。再試行してください。",
       "title": "Agent 履歴のストレージ"
     },
@@ -1143,6 +1150,8 @@
         "presets-title": "プリセット"
       }
     },
+    "delete-rule-status-changed": "保存済みの承認ルールが変更されました。ページを再読み込みし、現在のルールを確認してから削除してください。",
+    "delete-rule-status-unknown": "削除リクエストの結果を確認できませんでした。再試行する前に保存済みルールを確認してください。",
     "delete-rule-title": "承認ルール「{{name}}」を削除しますか？",
     "issue-review": {
       "and-n-other-users": "{{names}} と他の {{count}} 人のユーザー",
@@ -1212,6 +1221,7 @@
     "connection-string-schema": "接続文字列モード",
     "connection-type": "接続タイプ",
     "delete-read-only-data-source": "読み取り専用データソースを削除する",
+    "delete-read-only-data-source-unverified": "データソースが削除されたか確認できませんでした。再試行する前にもう一度確認してください。",
     "direct-connection": "直接接続",
     "extra-params": {
       "description": "データベース接続文字列の追加パラメーター",
@@ -1481,7 +1491,11 @@
     "views": "ビュー"
   },
   "environment": {
+    "delete-check-failed": "関連するインスタンスとデータベースを確認できませんでした。削除は送信されていません。",
+    "delete-checking": "関連するインスタンスとデータベースを確認中...",
     "delete-description": "環境を削除すると、関連するインスタンスとデータベースからも削除されます。この操作は元に戻せません",
+    "delete-refresh-failed": "環境は削除されましたが、環境一覧を更新できませんでした。",
+    "delete-status-unknown": "削除リクエストの結果を確認できませんでした。再試行する前に環境が存在するか確認してください。",
     "reorder": "環境の並べ替え",
     "select": "環境を選ぶ",
     "successfully-updated-environment": "環境「{{name}}」は正常に更新されました"
@@ -1922,7 +1936,11 @@
     "filter-instance-name": "インスタンス名のフィルタリング",
     "find-gcp-project-id": "GCP プロジェクト ID とインスタンス ID を表示するには、次を参照してください。",
     "find-gcp-project-id-and-instance-id": "GCP プロジェクト ID の確認方法については、次を参照してください",
-    "force-archive-description": "アーカイブを強制します。すべてのデータベースの割り当てが解除されます。",
+    "force-archive-destination": "移動先: {{project}} (未割り当て)",
+    "force-archive-no-databases": "移動が必要なデータベースはありません。",
+    "force-archive-review": "強制アーカイブし、データベースをデフォルトのプロジェクトに移動する",
+    "force-archive-review-changed": "対象のデータベースが変更されました。更新された範囲を確認し、強制アーカイブを再度選択してください。",
+    "force-archive-review-unavailable": "移動対象のデータベースを確認できませんでした。",
     "gcp-endpoint-tip": "省略可能。デフォルトの Google API エンドポイントを上書きします（例：Private Service Connect エンドポイント {{example}}）。",
     "gcp-endpoint-toggle": "カスタム API エンドポイントを設定",
     "grants": "権限",
@@ -3394,7 +3412,8 @@
         "title_other": "{{count}} 件のプロジェクトをアーカイブしますか?"
       },
       "delete": {
-        "description": "選択したプロジェクトを完全に削除し、すべてのデータベースをデフォルトプロジェクトに移動します。",
+        "archive-first": "選択したすべてのプロジェクトを完全に削除する前にアーカイブしてください。",
+        "description": "ワークスペースインスタンスのデータベースはデフォルトのプロジェクトへ移動します。プロジェクトインスタンス、そのデータベース登録情報と履歴は Bytebase から削除されます。接続したデータベース自体は削除されません。Bytebase 提供のサンプルデータベースがある場合は削除されます。",
         "error": "プロジェクトを削除できませんでした",
         "success_one": "{{count}} 件のプロジェクトを正常に削除しました",
         "success_other": "{{count}} 件のプロジェクトを正常に削除しました",
@@ -3520,8 +3539,9 @@
     },
     "select": "プロジェクトを選択",
     "settings": {
+      "archive-before-delete": "このプロジェクトを完全に削除する前にアーカイブしてください。",
       "confirm-archive-project": "\"{{name}}\" をアーカイブすると、読み取り専用になり、アクティブなプロジェクト一覧から非表示になります。すべての Issue、データベース、設定は保持されます。後でアーカイブ済みプロジェクト一覧から復元できます。",
-      "confirm-delete-project": "\"{{name}}\" を削除すると、Issue、設定、履歴を含むプロジェクトとそれに関連するすべてのデータが完全に削除されます。このプロジェクト内のすべてのデータベースはデフォルトプロジェクトに移動されます。この操作は元に戻せません。",
+      "confirm-delete-project": "\"{{name}}\" を削除すると、プロジェクト、課題、設定、ロールアウト履歴が完全に削除されます。ワークスペースインスタンスのデータベースはデフォルトのプロジェクトへ移動します。プロジェクトインスタンス、そのデータベース登録情報と履歴は Bytebase から削除されます。接続したデータベース自体は削除されません。Bytebase 提供のサンプルデータベースがある場合は削除されます。この操作は取り消せません。",
       "export-destination": {
         "description": "このプロジェクトのエクスポートのアップロード先です。",
         "self": "エクスポート先",
@@ -5293,9 +5313,15 @@
     }
   },
   "task": {
+    "action-applied-refresh-needed": "タスク操作は正常に送信されましたが、ロールアウトを更新できませんでした。",
+    "action-outcome-unknown": "タスク操作が適用された可能性があります。再試行する前に最新のタスク状態を確認してください。",
+    "action-retry-remaining": "以下のタスクまたはタスク実行のみ再試行できます。",
+    "action-verification-failed": "タスク操作を確認できませんでした。再試行する前に状態をもう一度確認してください。",
+    "action-verified-refresh-needed": "タスク状態は確認できましたが、ロールアウトを更新できませんでした。",
     "affected-rows": "影響を受けた行数",
     "cancel-task": "タスクをキャンセルする",
     "cancel-task-description": "保留中および利用可能なタスク実行はすぐにキャンセルされます。実行中のタスク実行にはベストエフォートのキャンセル要求が送信されますが、実行が続く場合があります。必要に応じて再試行してください。",
+    "check-status": "状態を確認",
     "check-type": {
       "affected-rows": {
         "description": "統計情報に基づく推定です。",

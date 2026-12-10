@@ -26,6 +26,7 @@ import { RouterLink } from "@/components/RouterLink";
 import {
   AlertDialog,
   AlertDialogContent,
+  AlertDialogDescription,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -291,6 +292,7 @@ export function ProjectSettingsPage() {
   const [executing, setExecuting] = useState(false);
   const executingRef = useRef(false);
   const archiveAnchor = useRef<HTMLButtonElement>(null);
+  const [purgeTargetName, setPurgeTargetName] = useState<string>();
   const [dangerError, setDangerError] = useState("");
 
   // -----------------------------------------------------------------------
@@ -656,6 +658,14 @@ export function ProjectSettingsPage() {
   const handleDangerConfirm = useCallback(
     async (action = dangerAction) => {
       if (!project || !action || executingRef.current) return false;
+      if (
+        action === "delete" &&
+        (project.name !== purgeTargetName ||
+          isDefault ||
+          project.state !== State.DELETED ||
+          !hasPermission("bb.projects.delete"))
+      )
+        return false;
       executingRef.current = true;
       setExecuting(true);
       setDangerError("");
@@ -693,7 +703,7 @@ export function ProjectSettingsPage() {
         setExecuting(false);
       }
     },
-    [project, dangerAction, t]
+    [project, purgeTargetName, isDefault, hasPermission, dangerAction, t]
   );
 
   // Label validation errors (set by LabelListEditor via onErrorsChange)
@@ -742,6 +752,7 @@ export function ProjectSettingsPage() {
   const canUpdatePolicies = hasPermission("bb.policies.update");
   const canDelete = hasPermission("bb.projects.delete");
   const canUndelete = hasPermission("bb.projects.undelete");
+  const canPurge = canDelete && !isDefault && project.state === State.DELETED;
 
   // -----------------------------------------------------------------------
   // Render
@@ -1224,14 +1235,21 @@ export function ProjectSettingsPage() {
                     })}
                   </span>
                 }
-                description={t("common.delete-resource-description", {
-                  name: project.title || project.name,
-                })}
+                description={
+                  project.state === State.ACTIVE && !isDefault
+                    ? t("project.settings.archive-before-delete")
+                    : t("common.delete-resource-description", {
+                        name: project.title || project.name,
+                      })
+                }
               />
               <Button
                 variant="destructive"
-                disabled={!canDelete || executing}
-                onClick={() => setDangerAction("delete")}
+                disabled={!canPurge || executing}
+                onClick={() => {
+                  setPurgeTargetName(project.name);
+                  setDangerAction("delete");
+                }}
               >
                 {t("common.delete")}
               </Button>
@@ -1352,19 +1370,22 @@ export function ProjectSettingsPage() {
         <FormError>{dangerError}</FormError>
       )}
       <AlertDialog
-        open={dangerAction === "delete"}
+        open={
+          dangerAction === "delete" &&
+          (canPurge || executing) &&
+          purgeTargetName === project.name
+        }
         onOpenChange={(open) => {
           if (!open && !executingRef.current) setDangerAction(null);
         }}
       >
-        <AlertDialogContent className="max-w-md">
+        <AlertDialogContent aria-busy={executing}>
           <AlertDialogTitle>{t("common.confirm-delete")}</AlertDialogTitle>
-          <p className="text-sm text-control-light mt-2">
-            {dangerAction === "delete" &&
-              t("project.settings.confirm-delete-project", {
-                name: project.title || project.name,
-              })}
-          </p>
+          <AlertDialogDescription>
+            {t("project.settings.confirm-delete-project", {
+              name: project.title || project.name,
+            })}
+          </AlertDialogDescription>
           {dangerError && <FormError>{dangerError}</FormError>}
           <div className="mt-6 flex justify-end items-center gap-x-2">
             <Button
@@ -1377,7 +1398,7 @@ export function ProjectSettingsPage() {
             <Button
               variant="destructive"
               onClick={() => void handleDangerConfirm()}
-              disabled={executing}
+              disabled={executing || !canPurge}
             >
               {t("common.delete")}
             </Button>

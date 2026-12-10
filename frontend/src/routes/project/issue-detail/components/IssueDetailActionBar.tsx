@@ -479,7 +479,9 @@ export function IssueDetailActionBar() {
               ? "CANCEL"
               : undefined
         }
-        onConfirm={handleRefreshIssueDetailState}
+        onConfirm={() =>
+          refreshIssueDetailState(page, { requireRollout: true })
+        }
         open={Boolean(pendingRolloutAction && page.rollout)}
         onOpenChange={(open) => {
           if (!open) {

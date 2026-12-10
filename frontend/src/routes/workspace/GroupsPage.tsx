@@ -467,6 +467,7 @@ function GroupRow({
 
 interface CreateGroupSheetProps {
   open: boolean;
+  sessionKey: number;
   group: Group | undefined;
   onClose: () => void;
   onUpdated: (group: Group) => void;
@@ -481,13 +482,17 @@ type PendingLeaveTarget = {
 };
 
 function CreateGroupSheet(props: CreateGroupSheetProps) {
-  const { open, group, onClose } = props;
+  const { open, sessionKey, group, onClose } = props;
   const { t } = useTranslation();
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [pendingLeaveConfirm, setPendingLeaveConfirm] = useState(false);
   const [pendingLeaveTarget, setPendingLeaveTarget] =
     useState<PendingLeaveTarget | null>(null);
   const bypassLeaveGuardRef = useRef(false);
+  const requestingRef = useRef(false);
+  const [isRequesting, setIsRequesting] = useState(false);
+  const current = useRef({ open, sessionKey });
+  current.current = { open, sessionKey };
   // Freeze the entity while open=false so the inner form stays visually
   // stable during the Sheet's close animation.
   const openEntityRef = useRef(group);
@@ -508,12 +513,32 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
   }, [clearPendingLeave, pendingLeaveTarget]);
 
   const closeWithoutConfirm = useCallback(() => {
+    if (!current.current.open || current.current.sessionKey !== sessionKey)
+      return;
     setHasUnsavedChanges(false);
     clearPendingLeave();
     onClose();
-  }, [clearPendingLeave, onClose]);
+  }, [clearPendingLeave, onClose, sessionKey]);
+
+  const startRequest = () => {
+    if (
+      requestingRef.current ||
+      !current.current.open ||
+      current.current.sessionKey !== sessionKey
+    )
+      return false;
+    requestingRef.current = true;
+    setIsRequesting(true);
+    return true;
+  };
+
+  const finishRequest = () => {
+    requestingRef.current = false;
+    setIsRequesting(false);
+  };
 
   const requestClose = useCallback(() => {
+    if (requestingRef.current) return;
     if (hasUnsavedChanges) {
       setPendingLeaveConfirm(true);
       return;
@@ -522,6 +547,7 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
   }, [closeWithoutConfirm, hasUnsavedChanges]);
 
   const discardChanges = useCallback(() => {
+    if (requestingRef.current) return;
     const target = pendingLeaveTarget;
     closeWithoutConfirm();
     if (target) {
@@ -544,9 +570,10 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
   }, [clearPendingLeave, open]);
 
   useEffect(() => {
-    if (!open || !hasUnsavedChanges) return;
+    if (!open) return;
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!requestingRef.current && !hasUnsavedChanges) return;
       e.preventDefault();
       e.returnValue = "";
     };
@@ -555,6 +582,15 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
     const removeGuard = router.beforeEach((to, _from, next, options) => {
       if (bypassLeaveGuardRef.current) {
         bypassLeaveGuardRef.current = false;
+        next();
+        return;
+      }
+      if (requestingRef.current) {
+        next(false);
+        options?.reset?.();
+        return;
+      }
+      if (!hasUnsavedChanges) {
         next();
         return;
       }
@@ -577,15 +613,18 @@ function CreateGroupSheet(props: CreateGroupSheetProps) {
   return (
     <>
       <Sheet open={open} onOpenChange={(next) => !next && requestClose()}>
-        <SheetContent width="standard">
+        <SheetContent width="standard" aria-busy={isRequesting}>
           <GroupForm
-            key={stableGroup?.name ?? "new"}
+            key={sessionKey}
             group={stableGroup}
             onClose={requestClose}
             onCloseWithoutConfirm={closeWithoutConfirm}
             onDirtyChange={setHasUnsavedChanges}
             onUpdated={props.onUpdated}
             onRemoved={props.onRemoved}
+            isRequesting={isRequesting}
+            onRequestStart={startRequest}
+            onRequestFinish={finishRequest}
           />
         </SheetContent>
       </Sheet>
@@ -620,9 +659,15 @@ function GroupForm({
   onDirtyChange,
   onUpdated,
   onRemoved,
-}: Omit<CreateGroupSheetProps, "open"> & {
+  isRequesting,
+  onRequestStart,
+  onRequestFinish,
+}: Omit<CreateGroupSheetProps, "open" | "sessionKey"> & {
   onCloseWithoutConfirm: () => void;
   onDirtyChange: (dirty: boolean) => void;
+  isRequesting: boolean;
+  onRequestStart: () => boolean;
+  onRequestFinish: () => void;
 }) {
   const { t } = useTranslation();
   const currentUser = useCurrentUser();
@@ -670,7 +715,6 @@ function GroupForm({
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(initialDescription);
   const [members, setMembers] = useState<GroupMember[]>(initialMembers);
-  const [isRequesting, setIsRequesting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const isExternalGroup = !!group?.source;
@@ -792,8 +836,7 @@ function GroupForm({
   };
 
   const handleSubmit = async () => {
-    if (!allowConfirm || !allowEdit) return;
-    setIsRequesting(true);
+    if (!allowConfirm || !allowEdit || !onRequestStart()) return;
     try {
       const normalizedMembers = members
         .filter((m) => m.member.trim())
@@ -823,7 +866,6 @@ function GroupForm({
             style: "WARN",
             title: `User not found: ${notFound.join(", ")}`,
           });
-          setIsRequesting(false);
           return;
         }
       }
@@ -862,13 +904,12 @@ function GroupForm({
     } catch {
       // error shown by store
     } finally {
-      setIsRequesting(false);
+      onRequestFinish();
     }
   };
 
   const handleDelete = async () => {
-    if (!group) return false;
-    setIsRequesting(true);
+    if (!group || !canDelete || !onRequestStart()) return false;
     try {
       await deleteGroup(group.name);
       onRemoved(group);
@@ -881,7 +922,7 @@ function GroupForm({
     } catch {
       return false;
     } finally {
-      setIsRequesting(false);
+      onRequestFinish();
     }
   };
 
@@ -897,7 +938,7 @@ function GroupForm({
 
   return (
     <>
-      <SheetHeader>
+      <SheetHeader closeDisabled={isRequesting}>
         <SheetTitle>{t("common.group")}</SheetTitle>
       </SheetHeader>
 
@@ -1090,7 +1131,11 @@ function GroupForm({
           )}
         </div>
         <div className="flex items-center gap-x-2">
-          <Button appearance="outline" onClick={onClose}>
+          <Button
+            appearance="outline"
+            disabled={isRequesting}
+            onClick={onClose}
+          >
             {t("common.cancel")}
           </Button>
           <Button
@@ -1125,10 +1170,16 @@ export function GroupsPage() {
 
   const [groupSearchText, setGroupSearchText] = useState("");
   const [showCreateGroupDrawer, setShowCreateGroupDrawer] = useState(false);
+  const [groupSheetSession, setGroupSheetSession] = useState(0);
   const [showAadSyncDrawer, setShowAadSyncDrawer] = useState(false);
   const [editingGroup, setEditingGroup] = useState<Group | undefined>(
     undefined
   );
+  const openGroupSheet = useCallback((group?: Group) => {
+    setEditingGroup(group);
+    setGroupSheetSession((session) => session + 1);
+    setShowCreateGroupDrawer(true);
+  }, []);
 
   // Groups paged data
   const fetchGroups = useCallback(
@@ -1164,8 +1215,7 @@ export function GroupsPage() {
         fetchGroup(name)
           .then((group) => {
             if (group) {
-              setEditingGroup(group);
-              setShowCreateGroupDrawer(true);
+              openGroupSheet(group);
             }
           })
           .catch(() => {
@@ -1181,11 +1231,6 @@ export function GroupsPage() {
     });
     return () => unregister();
   }, []); // mount-only setup, router.afterEach handles subsequent changes
-
-  const handleGroupSelected = (group: Group) => {
-    setEditingGroup(group);
-    setShowCreateGroupDrawer(true);
-  };
 
   const handleGroupDeleted = (group: Group) => {
     groupPaged.removeCache(group);
@@ -1249,10 +1294,7 @@ export function GroupsPage() {
                 !hasUserGroupFeature ||
                 !hasWorkspacePermissionV2("bb.groups.create")
               }
-              onClick={() => {
-                setEditingGroup(undefined);
-                setShowCreateGroupDrawer(true);
-              }}
+              onClick={() => openGroupSheet()}
             >
               <FeatureBadge
                 feature={PlanFeature.FEATURE_USER_GROUPS}
@@ -1276,7 +1318,7 @@ export function GroupsPage() {
             <GroupTable
               groups={groupPaged.dataList}
               searchText={groupSearchText}
-              onGroupSelected={handleGroupSelected}
+              onGroupSelected={openGroupSheet}
               onGroupDeleted={handleGroupDeleted}
             />
             <WorkspacePageFooter>
@@ -1295,6 +1337,7 @@ export function GroupsPage() {
 
       <CreateGroupSheet
         open={showCreateGroupDrawer}
+        sessionKey={groupSheetSession}
         group={editingGroup}
         onClose={() => {
           setShowCreateGroupDrawer(false);
@@ -1303,11 +1346,7 @@ export function GroupsPage() {
         onUpdated={(group) => {
           groupPaged.updateCache([group]);
         }}
-        onRemoved={(group) => {
-          groupPaged.removeCache(group);
-          setShowCreateGroupDrawer(false);
-          setEditingGroup(undefined);
-        }}
+        onRemoved={handleGroupDeleted}
       />
 
       <AADSyncSheet

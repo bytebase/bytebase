@@ -128,6 +128,7 @@ import {
   selectOrderedChats,
   useAgentStore,
 } from "../store/agent";
+import type { AgentStorageCleanupReview } from "../store/storageCleanupReview";
 import {
   MIN_HEIGHT,
   MIN_MAIN_PANEL_WIDTH,
@@ -1665,9 +1666,14 @@ export function AgentWindow() {
     ((source: AgentSqlActionSource) => Promise<boolean>) | null
   >(null);
   const retryLastTurn = useCallback(() => retryLastTurnRef.current?.(), []);
-  const freeSpaceAndRetryRef = useRef<(() => Promise<boolean>) | null>(null);
+  const freeSpaceAndRetryRef = useRef<
+    ((review?: AgentStorageCleanupReview) => Promise<boolean>) | null
+  >(null);
   const freeSpaceAndRetry = useCallback(
-    () => freeSpaceAndRetryRef.current?.() ?? Promise.resolve(false),
+    (review?: AgentStorageCleanupReview) =>
+      (review
+        ? freeSpaceAndRetryRef.current?.(review)
+        : freeSpaceAndRetryRef.current?.()) ?? Promise.resolve(false),
     []
   );
   const resendMessageRef = useRef<((messageId: string) => void) | null>(null);
@@ -3683,6 +3689,11 @@ function ChatListMenu({
               <> {t("agent.api-recovery.delete-warning")}</>
             )}
           </AgentPopoverTitle>
+          {!archived && (
+            <p className="mb-3 text-sm text-control-light wrap-anywhere">
+              {t("agent.archive-chat-consequences")}
+            </p>
+          )}
           <AgentActionGroup>
             <Button
               appearance="outline"
@@ -3836,6 +3847,9 @@ function ChatRowMenu({
           <AgentPopoverTitle className="mb-3 font-normal">
             {t("agent.archive-chat-confirmation")}
           </AgentPopoverTitle>
+          <p className="mb-3 text-sm text-control-light wrap-anywhere">
+            {t("agent.archive-chat-consequences")}
+          </p>
           <AgentActionGroup>
             <Button
               appearance="outline"

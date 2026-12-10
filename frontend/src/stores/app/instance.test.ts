@@ -7,6 +7,7 @@ import {
   skipErrorNotificationContextKey,
 } from "@/api/context-key";
 import {
+  DataSourceSchema,
   InstanceSchema,
   type ListInstancesRequest,
 } from "@/types/proto-es/v1/instance_service_pb";
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   listInstances: vi.fn(),
   createInstance: vi.fn(),
   prepareSampleProjectInstance: vi.fn(),
+  removeDataSource: vi.fn(),
   batchSyncInstances: vi.fn(),
   batchUpdateInstances: vi.fn(),
   refreshServerInfo: vi.fn(),
@@ -31,6 +33,7 @@ vi.mock("@/api", () => ({
     listInstances: mocks.listInstances,
     createInstance: mocks.createInstance,
     prepareSampleProjectInstance: mocks.prepareSampleProjectInstance,
+    removeDataSource: mocks.removeDataSource,
     batchSyncInstances: mocks.batchSyncInstances,
     batchUpdateInstances: mocks.batchUpdateInstances,
   },
@@ -219,6 +222,23 @@ describe("instance store project parent", () => {
       parent: "projects/app",
     });
   });
+});
+
+test("lets the data source confirmation verify a lost reply before reporting failure", async () => {
+  const store = createStore();
+  const instance = create(InstanceSchema, { name: "instances/reporting" });
+  const source = create(DataSourceSchema, { id: "replica" });
+  const failure = new ConnectError("reply lost", Code.Unavailable);
+  mocks.removeDataSource.mockRejectedValueOnce(failure);
+
+  await expect(store.deleteDataSource(instance, source)).rejects.toBe(failure);
+
+  const [request, options] = mocks.removeDataSource.mock.lastCall!;
+  expect(request).toMatchObject({ name: instance.name, dataSource: source });
+  expect(options?.contextValues?.get(skipErrorNotificationContextKey)).toBe(
+    true
+  );
+  expect(options?.contextValues?.get(silentContextKey)).toBe(false);
 });
 
 describe("getListInstanceFilter", () => {
