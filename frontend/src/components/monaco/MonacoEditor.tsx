@@ -781,12 +781,9 @@ const resolveActiveRangeByCursor = (
     if (range.endLineNumber < position.lineNumber) continue;
     if (range.startLineNumber > position.lineNumber) break;
     // Cursor line is inside [startLine, endLine]. Apply column gates only
-    // at the boundary lines. LSP ranges (and the Monaco conversion used
-    // here) are END-EXCLUSIVE, so `position.column >= range.endColumn` on
-    // the end line means the cursor sits past the last covered position
-    // and is NOT inside the range — e.g. cursor at the start of the
-    // blank line that follows `SELECT 1;\n` was incorrectly matching the
-    // statement range that ends at that exact position.
+    // at the boundary lines. A range ends right after its statement's last
+    // character, so a cursor there, as one is just after typing `SELECT 1;`,
+    // is in the statement.
     if (
       range.startLineNumber === position.lineNumber &&
       position.column < range.startColumn
@@ -795,7 +792,7 @@ const resolveActiveRangeByCursor = (
     }
     if (
       range.endLineNumber === position.lineNumber &&
-      position.column >= range.endColumn
+      position.column > range.endColumn
     ) {
       continue;
     }

@@ -199,7 +199,7 @@ func NewMigrationContext(ctx context.Context, taskID int64, database *store.Data
 	migrationContext.GhostDatabaseName = engines.BackupDatabaseName(storepb.Engine_MYSQL)
 	migrationContext.DatabaseName = database.DatabaseName
 	migrationContext.OriginalTableName = tableName
-	alterStatement, err := singleLineStatement(statement)
+	alterStatement, err := singleLineStatement(database.Engine, statement)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -368,8 +368,8 @@ func backquote(name string) string {
 }
 
 // GetTableNameFromStatement gets the table name from statement for gh-ost.
-func GetTableNameFromStatement(statement string) (string, error) {
-	statement, err := singleLineStatement(statement)
+func GetTableNameFromStatement(engine storepb.Engine, statement string) (string, error) {
+	statement, err := singleLineStatement(engine, statement)
 	if err != nil {
 		return "", err
 	}
@@ -383,10 +383,10 @@ func GetTableNameFromStatement(statement string) (string, error) {
 // singleLineStatement returns statement on one line, as gh-ost's parser reads
 // the table name with single-line regular expressions. A quoted value holding a
 // line break cannot be put on one line, so it is refused.
-func singleLineStatement(statement string) (string, error) {
-	liner, ok := parser.Capability[omnianalysis.SingleLiner](storepb.Engine_MYSQL)
+func singleLineStatement(engine storepb.Engine, statement string) (string, error) {
+	liner, ok := parser.Capability[omnianalysis.SingleLiner](engine)
 	if !ok {
-		return "", errors.New("MySQL statements cannot be written on one line")
+		return "", errors.Errorf("%v statements cannot be written on one line", engine)
 	}
 	line, err := liner.SingleLine(statement)
 	var lineBreak *omnianalysis.LineBreakError
