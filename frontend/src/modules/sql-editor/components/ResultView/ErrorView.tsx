@@ -26,18 +26,15 @@ export function ErrorView({
 }: ErrorViewProps) {
   const { t } = useTranslation();
 
-  const failingStatement = useMemo(() => {
-    const failed = resultSet?.results?.find((r) => r.error);
-    return failed?.statement?.trim();
-  }, [resultSet]);
-
-  const errorPosition = useMemo(() => {
-    const result = resultSet?.results?.[0];
-    if (result?.detailedError.case === "syntaxError") {
-      return result.detailedError.value.startPosition;
-    }
-    return undefined;
-  }, [resultSet]);
+  const failed = useMemo(
+    () => resultSet?.results?.find((r) => r.error),
+    [resultSet]
+  );
+  const failingStatement = failed?.statement?.trim();
+  const errorPosition =
+    failed?.detailedError.case === "syntaxError"
+      ? failed.detailedError.value.startPosition
+      : undefined;
 
   const hasErrorPosition = (errorPosition?.line ?? 0) > 0;
   const canShowInEditor = hasErrorPosition || !!failingStatement;

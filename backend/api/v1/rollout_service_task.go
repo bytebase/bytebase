@@ -103,9 +103,6 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 	if !ok {
 		return nil, errors.Errorf("unsupported database type %s", engine)
 	}
-	if err := creator.CheckCreateDatabase(request); err != nil {
-		return nil, err
-	}
 
 	dbEnvironmentID := ""
 	if c.Environment != "" {
@@ -125,7 +122,10 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 	}
 	request.ConnectedUser = adminDataSource.GetUsername()
 
-	databaseName, statement := creator.CreateDatabase(request)
+	databaseName, statement, err := creator.CreateDatabase(request)
+	if err != nil {
+		return nil, err
+	}
 	sheets, err := s.CreateSheets(ctx, projectID, &store.SheetMessage{
 		Statement: statement,
 	})

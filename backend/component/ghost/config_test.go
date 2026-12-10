@@ -36,7 +36,7 @@ func TestNewMigrationContextUsesContextAttrs(t *testing.T) {
 		slog.Int64("task_run_id", 9213),
 	)
 
-	database := &store.DatabaseMessage{DatabaseName: "ghostdb"}
+	database := &store.DatabaseMessage{DatabaseName: "ghostdb", Engine: storepb.Engine_MYSQL}
 	dataSource := &storepb.DataSource{
 		Host:               "127.0.0.1",
 		Port:               "3306",
@@ -57,7 +57,7 @@ func TestNewMigrationContextUsesContextAttrs(t *testing.T) {
 
 func TestNewMigrationContextTrimsTrailingSemicolon(t *testing.T) {
 	ctx := context.Background()
-	database := &store.DatabaseMessage{DatabaseName: "ghostdb"}
+	database := &store.DatabaseMessage{DatabaseName: "ghostdb", Engine: storepb.Engine_MYSQL}
 	dataSource := &storepb.DataSource{
 		Host:               "127.0.0.1",
 		Port:               "3306",
@@ -99,7 +99,7 @@ func TestNewMigrationContextTrimsTrailingSemicolon(t *testing.T) {
 
 func TestNewMigrationContextSkipMetadataLockCheck(t *testing.T) {
 	ctx := context.Background()
-	database := &store.DatabaseMessage{DatabaseName: "ghostdb"}
+	database := &store.DatabaseMessage{DatabaseName: "ghostdb", Engine: storepb.Engine_MYSQL}
 	dataSource := &storepb.DataSource{
 		Host:               "127.0.0.1",
 		Port:               "3306",
@@ -138,7 +138,7 @@ func TestNewMigrationContextWritesTLSMaterialToTempFiles(t *testing.T) {
 	certPEM, keyPEM := generateSelfSignedPEM(t)
 
 	ctx := context.Background()
-	database := &store.DatabaseMessage{DatabaseName: "ghostdb"}
+	database := &store.DatabaseMessage{DatabaseName: "ghostdb", Engine: storepb.Engine_MYSQL}
 	dataSource := &storepb.DataSource{
 		Host:                 "127.0.0.1",
 		Port:                 "3306",
@@ -171,7 +171,7 @@ func TestNewMigrationContextRespectsVerifyTlsCertificate(t *testing.T) {
 	certPEM, keyPEM := generateSelfSignedPEM(t)
 
 	ctx := context.Background()
-	database := &store.DatabaseMessage{DatabaseName: "ghostdb"}
+	database := &store.DatabaseMessage{DatabaseName: "ghostdb", Engine: storepb.Engine_MYSQL}
 	dataSource := &storepb.DataSource{
 		Host:                 "127.0.0.1",
 		Port:                 "3306",
@@ -192,7 +192,7 @@ func TestNewMigrationContextRespectsVerifyTlsCertificate(t *testing.T) {
 func TestNewMigrationContextUsesSSHNetworkDialersAndCleanup(t *testing.T) {
 	originalGetSSHDialer := getSSHDialer
 	fakeDialer := &fakeSSHDialer{}
-	getSSHDialer = func(_ *storepb.DataSource) (sshDialer, error) {
+	getSSHDialer = func(context.Context, *storepb.DataSource) (sshDialer, error) {
 		return fakeDialer, nil
 	}
 	t.Cleanup(func() {
@@ -200,7 +200,7 @@ func TestNewMigrationContextUsesSSHNetworkDialersAndCleanup(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	database := &store.DatabaseMessage{DatabaseName: "ghostdb"}
+	database := &store.DatabaseMessage{DatabaseName: "ghostdb", Engine: storepb.Engine_MYSQL}
 	dataSource := &storepb.DataSource{
 		Host:               "172.29.0.10",
 		Port:               "3306",
@@ -320,13 +320,15 @@ func TestGetTableNameFromStatement(t *testing.T) {
 		{statement: "ALTER TABLE `db`.`my  t`\nADD `c  1` INT", table: "my  t"},
 		{statement: "ALTER TABLE t ADD a INT -- note\n, ADD b INT", table: "t"},
 	}
-	for _, tc := range testCases {
-		table, err := GetTableNameFromStatement(tc.statement)
-		require.NoError(t, err)
-		require.Equal(t, tc.table, table)
+	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_MARIADB} {
+		for _, tc := range testCases {
+			table, err := GetTableNameFromStatement(engine, tc.statement)
+			require.NoError(t, err)
+			require.Equal(t, tc.table, table)
+		}
 	}
 
-	_, err := GetTableNameFromStatement("ALTER TABLE t ADD c VARCHAR(9) DEFAULT 'a\nb'")
+	_, err := GetTableNameFromStatement(storepb.Engine_MARIADB, "ALTER TABLE t ADD c VARCHAR(9) DEFAULT 'a\nb'")
 	require.EqualError(t, err, "gh-ost cannot run a statement whose quoted value 'a\nb' spans lines")
 }
 

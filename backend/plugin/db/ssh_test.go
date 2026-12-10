@@ -19,7 +19,7 @@ import (
 func newSSHClient(t *testing.T) *ssh.Client {
 	t.Helper()
 	sshServer := testcontainer.NewSSHServer(t)
-	client, err := GetSSHClient(&storepb.DataSource{
+	client, err := GetSSHClient(context.Background(), &storepb.DataSource{
 		SshHost:       sshServer.GetHost(),
 		SshPort:       sshServer.GetPort(),
 		SshUser:       sshServer.GetUser(),
@@ -66,6 +66,20 @@ func requireTimeout(t *testing.T, err error) {
 	var netErr net.Error
 	require.ErrorAs(t, err, &netErr)
 	require.True(t, netErr.Timeout(), "want a timeout, got %v", err)
+}
+
+func TestGetSSHClientStopsWhenContextEnds(t *testing.T) {
+	t.Parallel()
+	// The server accepts the connection and never starts the handshake.
+	host, port := testcontainer.NewTCPServer(t, silent)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+
+	err := within(t, 10*time.Second, func() error {
+		_, err := GetSSHClient(ctx, &storepb.DataSource{SshHost: host, SshPort: port, SshUser: "bytebase", SshPassword: "secret"})
+		return err
+	})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func TestSSHTunnelConnRelaysBothDirections(t *testing.T) {

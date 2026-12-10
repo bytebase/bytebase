@@ -2,6 +2,16 @@
 import { expect, test } from "vitest";
 import { skill } from "./approvalConfiguration";
 
+test("refines the exact saved-rule form without replacing unrelated configuration", () => {
+  expect(skill.content).toContain("omit unchanged fields");
+  expect(skill.content).toContain("rule position");
+  expect(skill.content).toContain("explicit native Create or Update");
+  expect(skill.content).not.toContain("Saved-rule editors are review-only");
+  expect(skill.content).not.toContain(
+    "Saved-rule editing, deletion, replacement"
+  );
+});
+
 test("reviewer lookup uses one clarification workflow with an optional preselected form", () => {
   expect(skill.content).toContain('"Who can review?"');
   expect(skill.content).toContain("same read-only workflow");

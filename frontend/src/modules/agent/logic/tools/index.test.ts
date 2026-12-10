@@ -703,7 +703,73 @@ describe("approval configuration explanations", () => {
     expect(tool.description).toContain("derive a concise editable title");
     expect(tool.description).toContain("one missing policy decision at a time");
     expect(tool.description).toContain("noApprovalRequired must be explicit");
-    expect(tool.parametersSchema.required).toContain("title");
+    expect(tool.parametersSchema.required ?? []).toEqual([]);
+    expect(tool.description).toContain("omit unchanged fields");
+    expect(tool.description).toContain("existing rule in place");
+  });
+
+  test("prepares a partial existing-rule refinement without appending or exposing its target", async () => {
+    const snapshot = {
+      sessionId: "existing-editor",
+      revision: "unchanged",
+      mode: "edit",
+      source: ApprovalSource.CHANGE_DATABASE,
+      title: "Production approval",
+      description: "Keep this description",
+      condition: { type: "ConditionGroup", operator: "_&&_", args: [] },
+      conditionComplete: true,
+      roles: ["roles/projectOwner"],
+      noApprovalRequired: false,
+      savedRule: { index: 2, baselineHash: "a".repeat(64) },
+    };
+    approvalDraftApi.snapshot.mockResolvedValue(snapshot);
+    approvalDraftApi.prepare.mockResolvedValue({
+      draftId: "refinement",
+      draft: {
+        ...snapshot,
+        condition: "true",
+        conditionExpr: snapshot.condition,
+        roles: ["roles/workspaceDBA", "roles/projectOwner"],
+        baseline: "private saved policy",
+        ruleIndex: 2,
+      },
+    });
+    const context = {
+      workspaceName: approvalScope.workspaceName,
+      userName: "users/member@example.com",
+      chatId: "approval-chat",
+    };
+    const execute = createToolExecutor({} as AppRouterInstance, {
+      ...context,
+      context: context.workspaceName,
+      approvalScope,
+    });
+    const read = await execute("get_approval_rule_draft", {}, "read-existing");
+    if (read.kind !== "tool_result") throw new Error("Expected editor read");
+    expect(JSON.parse(read.result)).toMatchObject({
+      reviewOnly: false,
+      draft: snapshot,
+    });
+    const patch = { roles: ["roles/workspaceDBA", "roles/projectOwner"] };
+    const result = await execute(
+      "prepare_approval_rule_draft",
+      patch,
+      "refine"
+    );
+    expect(approvalDraftApi.prepare).toHaveBeenLastCalledWith(patch, context, {
+      requireSourceMatch: true,
+      source: snapshot,
+    });
+    if (result.kind !== "tool_result") throw new Error("Expected proposal");
+    const output = JSON.parse(result.result);
+    expect(output).toMatchObject({
+      draftId: "refinement",
+      persisted: false,
+      placement: "replace",
+    });
+    expect(output.draft).not.toHaveProperty("ruleIndex");
+    expect(output.draft).not.toHaveProperty("baseline");
+    expect(output.draft).not.toHaveProperty("conditionExpr");
   });
 
   test("binds preparation to the last inspected editor and hides its private baseline", async () => {

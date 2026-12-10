@@ -340,4 +340,13 @@ func TestMaskResultsErrorRedactionAndFailClosed(t *testing.T) {
 	require.ErrorContains(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{badSpan}, []*v1pb.QueryResult{{}}, pg, nil), "unknown table")
 	require.ErrorContains(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{badSpan}, []*v1pb.QueryResult{{Error: "mid-stream fail", Rows: res.Rows}}, pg, nil), "unknown table")
 	require.NoError(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{badSpan}, []*v1pb.QueryResult{{}}, instanceOn(storepb.Engine_COCKROACHDB), nil))
+
+	// Non-column-masking engines return early without preloading schemas from store.
+	unpreloaded := &omnianalysis.ResolvedSpan{
+		Type:    omnianalysis.Select,
+		Results: []omnianalysis.QuerySpanResult{{Name: "email", IsPlainField: true, SourceColumns: omnianalysis.ColumnSet{{Database: "other", Schema: "public", Table: "users", Column: "email"}: true}}},
+	}
+	for _, engine := range []storepb.Engine{storepb.Engine_COCKROACHDB, storepb.Engine_MONGODB} {
+		require.NoError(t, (&queryMasker{}).MaskResults(ctx, []*omnianalysis.ResolvedSpan{unpreloaded}, []*v1pb.QueryResult{{ColumnNames: []string{"email"}}}, instanceOn(engine), nil), engine)
+	}
 }

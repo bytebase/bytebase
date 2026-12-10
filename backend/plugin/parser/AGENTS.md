@@ -9,14 +9,13 @@ between database metadata and DDL that Bytebase offers per engine
 
 Every conversion here is an omni contract looked up through
 `Capability`: the database and per-object definitions (metadata to DDL,
-`analysis.DatabaseDefiner`, `MultiFileDefiner`, `SchemaDefiner` and
-`ObjectDefiner`), `GetDatabaseMetadata` (schema text to metadata), the
+`analysis.Definer`), `GetDatabaseMetadata` (schema text to metadata), the
 metadata and SDL migrations, the SDL check and drop warnings, and the DDL
 walk-through. Every one runs in omni (`<engine>/catalog`,
 `<engine>/analysis`, `clickhouse/deparse`, `trino/deparse`), and their golden
 corpora and record process live beside those packages in omni. An engine
-offers a definition when its omni `Engine` value implements the definer and,
-for one object, fills that object's renderer in `ObjectDefinitions`.
+offers a definition when its omni `Engine` value implements the definer and
+fills that writer in its `Definitions`.
 
 What stays here is Bytebase's own decisions:
 

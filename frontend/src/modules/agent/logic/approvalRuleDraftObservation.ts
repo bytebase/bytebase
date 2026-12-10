@@ -1,5 +1,6 @@
 import { ExprType } from "@/modules/cel/types";
 import { WorkspaceApprovalSetting_Rule_Source as Source } from "@/types/proto-es/v1/setting_service_pb";
+import { isSavedApprovalRuleTarget } from "./approvalPageContext";
 import type { ApprovalRuleDraftEditorSnapshot } from "./approvalRuleDraftTarget";
 import { getCurrentTurnToolCalls } from "./toolObservations";
 import type { Message } from "./types";
@@ -22,6 +23,9 @@ function isSnapshot(
     typeof value.revision === "string" &&
     !!value.revision.trim() &&
     (value.mode === "create" || value.mode === "edit") &&
+    (value.mode === "create"
+      ? value.savedRule === undefined
+      : isSavedApprovalRuleTarget(value.savedRule)) &&
     typeof value.source === "number" &&
     [
       Source.SOURCE_UNSPECIFIED,

@@ -67,12 +67,10 @@ func TestExecuteLogger(t *testing.T) {
 // locatingExecutor reports each of its statements at the byte range where it
 // occurs in the script it is handed, as the contract's Command does.
 type locatingExecutor struct {
+	fakeDriver
 	statements []string
 	script     string
 }
-
-func (*locatingExecutor) Ping(context.Context) error { return nil }
-func (*locatingExecutor) Close() error               { return nil }
 
 func (e *locatingExecutor) Execute(_ context.Context, script string, opts odriver.ExecuteOptions) (int64, error) {
 	e.script = script

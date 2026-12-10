@@ -16,7 +16,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/utils"
 )
 
 // maxBackupSize is the largest SQL text prior backup can handle, the same
@@ -192,11 +191,25 @@ func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.P
 		Input: review.Target{
 			Schema:               schema,
 			BackupDatabaseExists: backupDatabaseExists,
-			SessionUser:          sessionUser(project, instance, schema.GetOwner()),
+			SessionUser:          plancheck.SessionUser(project, instance, schema.GetOwner()),
 			LowerCaseTableNames:  int(instance.Metadata.GetMysqlLowerCaseTableNames()),
+			ForeignKeyChecks:     foreignKeyChecks(instance.Metadata),
 			DefaultSchema:        schema.GetDefaultSchema(),
+			EngineVersion:        instance.Metadata.GetVersion(),
 		},
 	}, nil
+}
+
+// foreignKeyChecks is the instance's foreign_key_checks as its last sync read
+// it, unknown when no sync has recorded it.
+func foreignKeyChecks(instance *storepb.Instance) review.Switch {
+	if instance.MysqlForeignKeyChecks == nil {
+		return review.SwitchUnknown
+	}
+	if instance.GetMysqlForeignKeyChecks() {
+		return review.SwitchOn
+	}
+	return review.SwitchOff
 }
 
 // backupDatabaseExists reports whether the engine's backup location is in
@@ -224,19 +237,6 @@ func (e *RuleExecutor) backupDatabaseExists(ctx context.Context, instance *store
 		return false, errors.Wrapf(err, "failed to look up backup database %q", name)
 	}
 	return backupDatabase != nil, nil
-}
-
-// sessionUser is the role the change runs as: the database owner when the
-// project's PostgreSQL tenant mode switches to it, else the admin data
-// source's login user. Empty opts out of the engine's ownership checks.
-func sessionUser(project *store.ProjectMessage, instance *store.InstanceMessage, owner string) string {
-	if !engines.Supports(instance.Metadata.GetEngine(), engines.OwnershipChecks) {
-		return ""
-	}
-	if project.Setting.GetPostgresDatabaseTenantMode() {
-		return owner
-	}
-	return utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_ADMIN).GetUsername()
 }
 
 // unitErrors is the failures of a run's units as one error. It unwraps to

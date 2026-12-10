@@ -2,12 +2,13 @@ package drivers
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
 	odriver "github.com/bytebase/omni/driver"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -21,6 +22,15 @@ import (
 
 func stringValue(s string) *v1pb.RowValue {
 	return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: s}}
+}
+
+func TestInstanceMetadata(t *testing.T) {
+	got := instanceMetadata(&odriver.Instance{Version: "8.0.46", LowerCaseTableNames: 1, ForeignKeyChecks: new(false)})
+	require.Equal(t, "8.0.46", got.Version)
+	require.Equal(t, int32(1), got.Metadata.GetMysqlLowerCaseTableNames())
+	require.NotNil(t, got.Metadata.MysqlForeignKeyChecks)
+	require.False(t, got.Metadata.GetMysqlForeignKeyChecks())
+	require.Nil(t, instanceMetadata(&odriver.Instance{}).Metadata.MysqlForeignKeyChecks)
 }
 
 func TestQueryOptions(t *testing.T) {
@@ -105,6 +115,14 @@ func TestQueryResult(t *testing.T) {
 			want:   &v1pb.QueryResult{ColumnNames: []string{"Affected Rows"}, ColumnTypeNames: []string{"INT"}, Rows: affectedRows(0), RowsCount: 1},
 		},
 		{name: "a failure has no count", spec: specs[storepb.Engine_POSTGRES], result: &odriver.Result{Err: errors.New("failed")}, want: &v1pb.QueryResult{Error: "failed"}},
+		{
+			name:   "a server error keeps its fields",
+			result: &odriver.Result{Err: errors.Wrap(&pgconn.PgError{Severity: "ERROR", Code: "42P01", Message: "missing", Position: 15}, "query")},
+			want: &v1pb.QueryResult{
+				Error:         "query: ERROR: missing (SQLSTATE 42P01)",
+				DetailedError: &v1pb.QueryResult_PostgresError_{PostgresError: &v1pb.QueryResult_PostgresError{Severity: "ERROR", Code: "42P01", Message: "missing", Position: 15}},
+			},
+		},
 		{
 			name:   "truncation wins over the error",
 			spec:   specs[storepb.Engine_POSTGRES],

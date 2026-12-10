@@ -832,7 +832,7 @@ func (s *DatabaseService) DiffSchema(ctx context.Context, req *connect.Request[v
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get target schema"))
 	}
-	migrationSQL, err := parser.DiffMigration(instance.Metadata.GetEngine(), sourceDBSchema, targetDBSchema)
+	migrationSQL, err := parser.DiffMigration(instance.Metadata.GetEngine(), sourceDBSchema, targetDBSchema, instance.Metadata.GetVersion())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to compute schema diff"))
 	}
@@ -878,7 +878,7 @@ func (s *DatabaseService) DiffMetadata(ctx context.Context, req *connect.Request
 	storeTargetMetadata := convertV1DatabaseMetadata(sourceDBSchema.GetProto(), request.TargetMetadata)
 	targetDBSchema := model.NewDatabaseMetadata(storeTargetMetadata, nil, nil, engine, store.IsObjectCaseSensitive(instance))
 
-	migrationSQL, err := parser.DiffMigration(engine, sourceDBSchema, targetDBSchema)
+	migrationSQL, err := parser.DiffMigration(engine, sourceDBSchema, targetDBSchema, instance.Metadata.GetVersion())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to compute diff between source and target schemas"))
 	}
@@ -963,12 +963,7 @@ func (s *DatabaseService) diffSchemaViaSDL(ctx context.Context, req *v1pb.DiffSc
 	if err != nil {
 		return "", err
 	}
-	engine := instance.Metadata.GetEngine()
-	sourceSDL, err := parser.MetadataToSDL(engine, sourceMetadata)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to generate source SDL")
-	}
-	return parser.DiffSDLMigration(engine, sourceSDL, req.GetSchema(), instance.Metadata.GetVersion())
+	return parser.SDLMigration(instance.Metadata.GetEngine(), req.GetSchema(), sourceMetadata, instance.Metadata.GetVersion())
 }
 
 // getChangelogMetadata returns the schema a changelog recorded, or the
@@ -1208,14 +1203,13 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 	if schemaMetadata == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("schema %q not found", schemaName))
 	}
-	definitions := parser.ObjectDefinitions(database.Engine)
+	definitions := parser.Definitions(database.Engine)
 	var definition string
 	found, supported := true, false
 	switch req.Msg.Type {
 	case v1pb.GetSchemaStringRequest_SCHEMA:
-		var definer omnianalysis.SchemaDefiner
-		if definer, supported = parser.Capability[omnianalysis.SchemaDefiner](database.Engine); supported {
-			definition, err = definer.SchemaDefinition(schemaMetadata.Proto())
+		if supported = definitions.Schema != nil; supported {
+			definition, err = definitions.Schema(schemaMetadata.Proto())
 		}
 	case v1pb.GetSchemaStringRequest_TABLE:
 		table := schemaMetadata.GetTable(object)
@@ -1287,12 +1281,12 @@ func (*DatabaseService) getMultiFileSDL(engine storepb.Engine, metadata *metadat
 	zipWriter := zip.NewWriter(&buf)
 
 	for _, file := range files {
-		writer, err := zipWriter.Create(file.Name)
+		writer, err := zipWriter.Create(file.Path)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to create zip entry %s: %v", file.Name, err))
+			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to create zip entry %s: %v", file.Path, err))
 		}
-		if _, err := writer.Write([]byte(file.Content)); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to write content to %s: %v", file.Name, err))
+		if _, err := writer.Write([]byte(file.Text)); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to write content to %s: %v", file.Path, err))
 		}
 	}
 
