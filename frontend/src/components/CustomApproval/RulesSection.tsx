@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import {
   closestCenter,
   DndContext,
@@ -61,7 +62,6 @@ function SortableRow({
   gridStyle,
   mutationsLocked,
   deleteBlocked,
-  deleteStatus,
   onEdit,
   onDelete,
   onShowFeatureModal,
@@ -73,13 +73,13 @@ function SortableRow({
   gridStyle: React.CSSProperties;
   mutationsLocked: boolean;
   deleteBlocked: boolean;
-  deleteStatus?: "unknown" | "changed";
   onEdit: (rule: LocalApprovalRule) => void;
   onDelete: (rule: LocalApprovalRule) => Promise<boolean>;
   onShowFeatureModal: () => void;
 }) {
   const { t } = useTranslation();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [reloadRequired, setReloadRequired] = useState(false);
 
   const {
     attributes,
@@ -156,20 +156,29 @@ function SortableRow({
             }}
             title={t("custom-approval.delete-rule-title", { name: rule.title })}
             description={
-              deleteStatus
-                ? deleteStatus === "changed"
-                  ? t("custom-approval.delete-rule-status-changed")
-                  : t("custom-approval.delete-rule-status-unknown")
-                : undefined
+              reloadRequired ? t("common.action-outcome-unknown") : undefined
             }
-            confirmLabel={t(deleteStatus ? "common.refresh" : "common.delete")}
-            variant={deleteStatus ? "default" : "destructive"}
-            disabled={deleteBlocked}
-            onConfirm={() => onDelete(rule)}
+            confirmLabel={t("common.delete")}
+            disabled={deleteBlocked || reloadRequired}
+            onConfirm={async () => {
+              try {
+                return await onDelete(rule);
+              } catch (error) {
+                const code = ConnectError.from(error).code;
+                if (
+                  code !== Code.PermissionDenied &&
+                  code !== Code.Unauthenticated &&
+                  code !== Code.InvalidArgument &&
+                  code !== Code.FailedPrecondition
+                )
+                  setReloadRequired(true);
+                throw error;
+              }
+            }}
             trigger={
               <Button
                 type="button"
-                disabled={deleteBlocked}
+                disabled={deleteBlocked || reloadRequired}
                 appearance="secondary"
                 size="xs"
                 aria-label={t("common.delete")}
@@ -221,7 +230,7 @@ export function RulesSection({
 }: RulesSectionProps) {
   const { t } = useTranslation();
   const store = useWorkspaceApprovalSettingStore();
-  const mutationsLocked = !!(store.deletingRuleUid || store.pendingDelete);
+  const mutationsLocked = !!store.deletingRuleUid;
   const [canEdit] = usePermissionCheck(["bb.settings.set"]);
 
   const [localRules, setLocalRules] = useState(rules);
@@ -349,14 +358,14 @@ export function RulesSection({
       !current.current.canEdit ||
       rule.source !== current.current.source
     ) {
-      throw new Error("The approval rule can no longer be deleted.");
+      throw new ConnectError(
+        "The approval rule can no longer be deleted.",
+        Code.FailedPrecondition
+      );
     }
     deletedRuleRef.current = rule.uid;
     try {
-      if (!(await store.deleteRule(rule.uid))) {
-        deletedRuleRef.current = null;
-        return false;
-      }
+      await store.deleteRule(rule.uid);
     } catch (error) {
       deletedRuleRef.current = null;
       throw error;
@@ -513,14 +522,7 @@ export function RulesSection({
                 gridStyle={gridStyle}
                 mutationsLocked={mutationsLocked}
                 deleteBlocked={
-                  mutationsLocked &&
-                  store.deletingRuleUid !== rule.uid &&
-                  store.pendingDelete?.uid !== rule.uid
-                }
-                deleteStatus={
-                  store.pendingDelete?.uid === rule.uid
-                    ? store.pendingDelete.status
-                    : undefined
+                  mutationsLocked && store.deletingRuleUid !== rule.uid
                 }
                 onEdit={handleEditRule}
                 onDelete={handleDeleteRule}

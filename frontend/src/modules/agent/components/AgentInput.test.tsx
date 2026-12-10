@@ -4206,7 +4206,6 @@ describe("AgentInput", () => {
       expect(mocks.runAgentLoop).not.toHaveBeenCalled();
       expect(mocks.resolvePendingApiCall).not.toHaveBeenCalled();
       expect(view.container.querySelector("[data-agent-token-budget]")).toBeNull();
-      await waitForLeaseRelease(chat.id);
       await act(async () => {
         retryActionRef.current?.();
         await vi.waitFor(() => expect(store.getChat(chat.id)?.runId).toBeNull(), { timeout: 5000 });

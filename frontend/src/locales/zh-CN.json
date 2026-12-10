@@ -524,8 +524,6 @@
     },
     "stop": "停止",
     "storage": {
-      "cleanup-count-limit": "以上为数量上限。正在使用的对话和受保护的不可读 API 历史会被保留。查询结果预览也可能被清除。",
-      "current-chat-kept": "当前对话：保留。",
       "free-and-retry": "释放空间并重试",
       "free-description": "这可能移除此浏览器中其他已保存的对话及其草稿、消息和恢复详情，包括其他账号和工作空间的内容。当前对话会保留，但查询结果预览可能被清除。正在使用的对话和受保护的不可读 API 恢复证据会保留。",
       "free-failed": "无法释放足够的空间。请关闭其他 Agent 标签页或结束正在进行的运行，然后重试。",
@@ -533,14 +531,10 @@
       "full": "Agent 历史记录存储空间已满。",
       "load-unavailable": "Agent 暂不可用",
       "load-unavailable-description": "无法加载当前账号和工作空间的对话。已保存的历史记录未被删除。",
-      "other-current-chats": "此工作空间中的其他对话：最多 {{count}} 个。",
-      "other-saved-histories": "此浏览器中的其他已保存历史：最多 {{count}} 份，可能包含其他账户和工作空间。",
       "retention-info": "聊天历史保留",
       "retention-policy": "优先清理查询结果预览。如果仍需释放空间，则删除较早完成的聊天，无论是否已归档。已打开的聊天、未完成的运行和草稿会被保留。",
       "retry": "重新保存",
       "retry-loading": "重试",
-      "review-changed": "已保存的历史已更改。请检查更新后的范围，再次确认。",
-      "review-unavailable": "无法检查已保存的历史。请先刷新检查结果，再移除任何内容。",
       "save-failed": "无法保存 Agent 历史记录。请重试。",
       "title": "Agent 历史记录存储"
     },
@@ -803,6 +797,7 @@
   "common": {
     "Default": "默认",
     "access-denied": "拒绝访问",
+    "action-outcome-unknown": "操作可能已完成。请刷新此页面后再重试。",
     "action-required": "需要操作",
     "actions": "操作",
     "activated": "已激活",
@@ -1152,8 +1147,6 @@
         "presets-title": "预设模板"
       }
     },
-    "delete-rule-status-changed": "已保存的审批规则已更改。请刷新页面并检查当前规则后再删除。",
-    "delete-rule-status-unknown": "删除请求未返回结果。请先检查已保存的规则，再重试。",
     "delete-rule-title": "删除审批规则“{{name}}”？",
     "issue-review": {
       "and-n-other-users": "{{names}} 和另外 {{count}} 位用户",
@@ -1223,7 +1216,6 @@
     "connection-string-schema": "连接串模式",
     "connection-type": "连接类型",
     "delete-read-only-data-source": "删除只读数据源",
-    "delete-read-only-data-source-unverified": "无法确认此数据源是否已移除。请先重新检查，再重试删除。",
     "direct-connection": "直接连接",
     "extra-params": {
       "description": "数据库连接字符串的其他参数",
@@ -1493,11 +1485,7 @@
     "views": "视图"
   },
   "environment": {
-    "delete-check-failed": "无法检查关联的实例和数据库。尚未提交删除请求。",
-    "delete-checking": "正在检查关联的实例和数据库...",
     "delete-description": "删除环境也会将其从相关实例和数据库中删除。这个操作无法撤销",
-    "delete-refresh-failed": "环境已删除，但无法刷新环境列表。",
-    "delete-status-unknown": "删除请求未返回结果。请先确认环境是否仍然存在，再重试。",
     "reorder": "重新排序环境",
     "select": "选择环境",
     "successfully-updated-environment": "环境'{{name}}'更新成功"
@@ -1941,7 +1929,6 @@
     "force-archive-destination": "目标项目：{{project}}（未分配）",
     "force-archive-no-databases": "没有需要移动的数据库。",
     "force-archive-review": "强制归档并将数据库移至默认项目",
-    "force-archive-review-changed": "受影响的数据库已更改。请检查更新后的范围，并重新选择强制归档。",
     "force-archive-review-unavailable": "无法确认将移动哪些数据库。",
     "gcp-endpoint-tip": "可选。覆盖默认的 Google API 端点，例如 Private Service Connect 端点 {{example}}。",
     "gcp-endpoint-toggle": "设置自定义 API 端点",
@@ -5315,15 +5302,9 @@
     }
   },
   "task": {
-    "action-applied-refresh-needed": "任务操作已成功提交，但无法刷新发布执行状态。",
-    "action-outcome-unknown": "任务操作可能已生效。请先检查最新任务状态，再重试。",
-    "action-retry-remaining": "只有下方显示的任务或任务运行可以重试。",
-    "action-verification-failed": "无法确认任务操作结果。请先重新检查状态，再重试。",
-    "action-verified-refresh-needed": "已检查任务状态，但无法刷新发布执行状态。",
     "affected-rows": "影响行数",
     "cancel-task": "取消任务",
     "cancel-task-description": "待运行和就绪的任务运行会立即取消。运行中的任务运行会收到尽力而为的取消请求，可能会继续运行；如有需要请重试。",
-    "check-status": "检查状态",
     "check-type": {
       "affected-rows": {
         "description": "根据统计信息估算。",

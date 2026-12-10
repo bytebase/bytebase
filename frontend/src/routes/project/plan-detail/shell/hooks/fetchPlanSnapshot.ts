@@ -91,8 +91,7 @@ export const fetchPlanSnapshot = async (
   // on transient failures — the poll runs every few seconds, so a flaky backend
   // would otherwise spam toasts. The initial load stays loud (default) so a
   // first-load failure is visible; 404/403 are handled explicitly by the caller.
-  silent = false,
-  requireRollout = false
+  silent = false
 ): Promise<PlanDetailFetchPatch> => {
   const silentCtx = silent
     ? { contextValues: createContextValues().set(silentContextKey, true) }
@@ -171,12 +170,6 @@ export const fetchPlanSnapshot = async (
         ? requestRolloutState(rolloutName)
         : Promise.resolve({ rollout: undefined, taskRuns: [] as TaskRun[] }),
     ]);
-
-  if (requireRollout) {
-    if (rolloutStateResult.status === "rejected")
-      throw rolloutStateResult.reason;
-    if (!rolloutStateResult.value.rollout) throw new Error("Rollout not found");
-  }
 
   // Rollout creation commits plan.hasRollout before marking the issue DONE. If
   // those two RPCs straddle that commit, refresh the older plan half once so a

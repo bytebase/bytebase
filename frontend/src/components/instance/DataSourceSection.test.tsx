@@ -1,10 +1,9 @@
 import { create } from "@bufbuild/protobuf";
-import { Code, ConnectError } from "@connectrpc/connect";
 import { fireEvent, screen } from "@testing-library/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { Engine, State } from "@/types/proto-es/v1/common_pb";
+import { Engine } from "@/types/proto-es/v1/common_pb";
 import {
   DataSourceSchema,
   DataSource_AuthenticationType,
@@ -24,11 +23,6 @@ const mocks = vi.hoisted(() => ({
   context: undefined as Record<string, unknown> | undefined,
   checkDataSource: vi.fn((_dataSources: EditDataSource[]) => true),
   deleteDataSource: vi.fn(),
-  getInstance: vi.fn(),
-}));
-
-vi.mock("@/api", () => ({
-  instanceServiceClientConnect: { getInstance: mocks.getInstance },
 }));
 
 vi.mock("react-i18next", () => ({
@@ -53,13 +47,7 @@ vi.mock("./DataSourceForm", () => ({
 }));
 
 vi.mock("@/stores/app", () => ({
-  useAppStore: {
-    getState: () => ({
-      deleteDataSource: mocks.deleteDataSource,
-      instancesByName: {},
-    }),
-    setState: vi.fn(),
-  },
+  useAppStore: { getState: () => ({ deleteDataSource: mocks.deleteDataSource }) },
 }));
 
 vi.mock("@/types", () => ({
@@ -95,7 +83,7 @@ beforeEach(() => {
   document.body.innerHTML = "";
   mocks.checkDataSource.mockImplementation(() => true);
   mocks.context = {
-    instance: create(InstanceSchema, { name: "instances/hive", state: State.ACTIVE }),
+    instance: create(InstanceSchema, { name: "instances/hive" }),
     isCreating: false,
     allowEdit: true,
     basicInfo: create(InstanceSchema, { engine: Engine.HIVE }),
@@ -112,13 +100,6 @@ beforeEach(() => {
     checkDataSource: mocks.checkDataSource,
     isEditing: true,
   };
-  mocks.getInstance.mockReset().mockResolvedValue(
-    create(InstanceSchema, {
-      name: "instances/hive",
-      state: State.ACTIVE,
-      dataSources: [adminDataSource, readonlyDataSource],
-    })
-  );
 });
 
 const renderSection = async () => {
@@ -248,61 +229,6 @@ test("removing an unsaved data-source draft does not prompt or call the server",
     await act(async () => screen.getByRole("button", { name: "data-source.delete-read-only-data-source" }).click());
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(mocks.deleteDataSource).not.toHaveBeenCalled();
-    expect(mocks.context?.setDataSourceEditState).toHaveBeenCalledOnce();
-  } finally { unmount(); }
-});
-
-test("reconciles a committed removal with a lost response without sending a second write", async () => {
-  const { unmount } = await renderSection();
-  try {
-    mocks.deleteDataSource.mockRejectedValueOnce(new ConnectError("reply lost", Code.Unavailable));
-    mocks.getInstance.mockResolvedValueOnce(create(InstanceSchema, {
-      name: "instances/hive",
-      state: State.ACTIVE,
-      dataSources: [adminDataSource],
-    }));
-    await act(async () => screen.getByRole("button", { name: "data-source.delete-read-only-data-source" }).click());
-    await act(async () => screen.getByRole("button", { name: "common.delete" }).click());
-    expect(mocks.getInstance).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "instances/hive" }),
-      expect.anything()
-    );
-    expect(mocks.deleteDataSource).toHaveBeenCalledOnce();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    const apply = vi.mocked(mocks.context?.setDataSourceEditState as (update: (previous: DataSourceEditState) => DataSourceEditState) => void).mock.calls[0][0];
-    expect(apply({ dataSources: [adminDataSource, readonlyDataSource], editingDataSourceId: "readonly" })).toEqual({
-      dataSources: [adminDataSource],
-      editingDataSourceId: "admin",
-    });
-  } finally { unmount(); }
-});
-
-test("only rechecks an uncertain removal until the same live instance confirms the source is still present", async () => {
-  const { unmount } = await renderSection();
-  try {
-    mocks.deleteDataSource
-      .mockRejectedValueOnce(new ConnectError("reply lost", Code.Unavailable))
-      .mockResolvedValueOnce(undefined);
-    mocks.getInstance
-      .mockRejectedValueOnce(new ConnectError("read masked", Code.NotFound))
-      .mockResolvedValueOnce(create(InstanceSchema, {
-        name: "projects/other/instances/hive",
-        state: State.ACTIVE,
-        dataSources: [adminDataSource],
-      }));
-    const remove = () => screen.getByRole("button", { name: "data-source.delete-read-only-data-source" });
-    await act(async () => remove().click());
-    await act(async () => screen.getByRole("button", { name: "common.delete" }).click());
-    expect(await screen.findByText("data-source.delete-read-only-data-source-unverified")).toBeVisible();
-    await act(async () => screen.getByRole("button", { name: "common.cancel" }).click());
-    await act(async () => remove().click());
-    await act(async () => screen.getByRole("button", { name: "common.refresh" }).click());
-    expect(mocks.context?.setDataSourceEditState).not.toHaveBeenCalled();
-    expect(mocks.deleteDataSource).toHaveBeenCalledOnce();
-    await act(async () => screen.getByRole("button", { name: "common.refresh" }).click());
-    expect(mocks.deleteDataSource).toHaveBeenCalledOnce();
-    await act(async () => screen.getByRole("button", { name: "common.delete" }).click());
-    expect(mocks.deleteDataSource).toHaveBeenCalledTimes(2);
     expect(mocks.context?.setDataSourceEditState).toHaveBeenCalledOnce();
   } finally { unmount(); }
 });

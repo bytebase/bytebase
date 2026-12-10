@@ -53,6 +53,7 @@ const mocks = vi.hoisted(() => ({
     onMove?: unknown;
     renderCursor?: unknown;
   },
+  dialogOnOpenChange: undefined as ((open: boolean) => void) | undefined,
 }));
 
 vi.mock("@/api", () => ({ savedQueryServiceClientConnect: { getSavedQuery: mocks.getSavedQuery, listSavedQueries: mocks.listSavedQueries } }));
@@ -243,7 +244,10 @@ vi.mock("@/components/ui/alert-dialog", () => ({
 }));
 
 vi.mock("@/components/ui/dialog", () => ({
-  Dialog: ({ open, children }: { open?: boolean; children: React.ReactNode }) => open ? children : null,
+  Dialog: ({ open, children, onOpenChange }: { open?: boolean; children: React.ReactNode; onOpenChange?: (open: boolean) => void }) => {
+    mocks.dialogOnOpenChange = onOpenChange;
+    return open ? children : null;
+  },
   DialogContent: ({ children }: { children: React.ReactNode }) => <div data-testid="dialog-content">{children}</div>,
   DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
   DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
@@ -1265,12 +1269,14 @@ describe("SheetTree", () => {
       await act(async () => {
         pendingMove = drop().then(moved, moved);
       });
-      await act(async () => choice("common.merge")!.click());
+      await act(async () => { choice("common.merge")!.click(); choice("common.merge")!.click(); });
+      await act(async () => { mocks.dialogOnOpenChange?.(false); await drop(); });
       expect(choice("common.cancel")).toBeDisabled();
       expect(choice("common.merge")).toBeDisabled();
+      expect(sheetContext.batchUpdateSavedQueryFolderPaths).toHaveBeenCalledOnce();
       expect(moved).not.toHaveBeenCalled();
       expect(folderContext.moveFolder).not.toHaveBeenCalled();
-      await act(async () => rejectWrite(new Error("write failed")));
+      await act(async () => rejectWrite(new ConnectError("write rejected", Code.FailedPrecondition)));
       expect(container.querySelector('[role="alert"]')).toHaveTextContent(
         "common.failed"
       );
@@ -1287,6 +1293,26 @@ describe("SheetTree", () => {
         "/my/dest/reports"
       );
       expect(choice("common.merge")).toBeUndefined();
+    } finally {
+      unmount();
+    }
+  });
+
+  test("stops folder merge after an unknown write outcome without rereading or repeating it", async () => {
+    const { drop, choice, container, sheetContext, folderContext, unmount } = setupFolderDropCollision();
+    sheetContext.batchUpdateSavedQueryFolderPaths.mockRejectedValueOnce(new ConnectError("reply lost", Code.Unavailable));
+    let pendingMove!: Promise<void>;
+    try {
+      await act(async () => { pendingMove = drop(); });
+      await act(async () => choice("common.merge")!.click());
+      expect(container.querySelector('[role="alert"]')).toHaveTextContent("common.action-outcome-unknown");
+      expect(choice("common.merge")).toBeDisabled();
+      expect(choice("common.cancel")).toBeEnabled();
+      await act(async () => choice("common.merge")!.click());
+      expect(sheetContext.batchUpdateSavedQueryFolderPaths).toHaveBeenCalledOnce();
+      expect(folderContext.moveFolder).not.toHaveBeenCalled();
+      await act(async () => choice("common.cancel")!.click());
+      await pendingMove;
     } finally {
       unmount();
     }

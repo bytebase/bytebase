@@ -344,47 +344,29 @@ export const usePlanDetailPage = ({
   // (a poll tick overlapping a user-action refresh) carries older data and must
   // not overwrite the fresher snapshot when it resolves late.
   const fetchSeqRef = useRef(0);
-  const appliedRolloutSeqRef = useRef(0);
-  const fetchState = useCallback(
-    async (requireRollout = false) => {
-      const current = latestSnapshotRef.current;
-      fetchSeqRef.current += 1;
-      const seq = fetchSeqRef.current;
-      const patch = await fetchPlanSnapshot(
-        current.projectId,
-        current.planId,
-        routeQueryRef.current,
-        // Background poll / post-action refresh: stay silent so a transient
-        // failure doesn't spam the global toast (the initial load is loud).
-        true,
-        requireRollout
-      );
-      // The keyed page provider remounts for normal plan-to-plan navigation. Keep
-      // the page-identity check as a defensive hook-level guard for any caller
-      // that reuses the hook instance while a request is still in flight.
-      if (latestSnapshotRef.current.pageKey !== current.pageKey) {
-        if (requireRollout)
-          throw new Error("Rollout no longer belongs to this page");
-        return;
-      }
-      if (seq !== fetchSeqRef.current) {
-        // A newer poll can still be pending or have failed its rollout read.
-        // Publish just this verified rollout unless a newer one already won.
-        if (
-          requireRollout &&
-          seq > appliedRolloutSeqRef.current &&
-          patch.rollout
-        ) {
-          appliedRolloutSeqRef.current = seq;
-          patchState({ rollout: patch.rollout, taskRuns: patch.taskRuns });
-        }
-        return;
-      }
-      if (patch.rollout) appliedRolloutSeqRef.current = seq;
-      patchState(patch);
-    },
-    [patchState]
-  );
+  const fetchState = useCallback(async () => {
+    const current = latestSnapshotRef.current;
+    fetchSeqRef.current += 1;
+    const seq = fetchSeqRef.current;
+    const patch = await fetchPlanSnapshot(
+      current.projectId,
+      current.planId,
+      routeQueryRef.current,
+      // Background poll / post-action refresh: stay silent so a transient
+      // failure doesn't spam the global toast (the initial load is loud).
+      true
+    );
+    // The keyed page provider remounts for normal plan-to-plan navigation. Keep
+    // the page-identity check as a defensive hook-level guard for any caller
+    // that reuses the hook instance while a request is still in flight.
+    if (
+      seq !== fetchSeqRef.current ||
+      latestSnapshotRef.current.pageKey !== current.pageKey
+    ) {
+      return;
+    }
+    patchState(patch);
+  }, [patchState]);
 
   useInitialFetch({
     projectId,
@@ -536,13 +518,10 @@ export const usePlanDetailPage = ({
   });
 
   // Public refresh used by user actions (run/skip/cancel a task, edits, etc.).
-  const refreshState = useCallback(
-    async (options?: { requireRollout?: boolean }) => {
-      await fetchState(options?.requireRollout);
-      restartPolling();
-    },
-    [fetchState, restartPolling]
-  );
+  const refreshState = useCallback(async () => {
+    await fetchState();
+    restartPolling();
+  }, [fetchState, restartPolling]);
 
   return useDerivedPlanState({
     snapshot,

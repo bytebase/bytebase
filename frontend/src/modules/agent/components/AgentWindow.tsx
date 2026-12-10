@@ -128,7 +128,6 @@ import {
   selectOrderedChats,
   useAgentStore,
 } from "../store/agent";
-import type { AgentStorageCleanupReview } from "../store/storageCleanupReview";
 import {
   MIN_HEIGHT,
   MIN_MAIN_PANEL_WIDTH,
@@ -1666,14 +1665,9 @@ export function AgentWindow() {
     ((source: AgentSqlActionSource) => Promise<boolean>) | null
   >(null);
   const retryLastTurn = useCallback(() => retryLastTurnRef.current?.(), []);
-  const freeSpaceAndRetryRef = useRef<
-    ((review?: AgentStorageCleanupReview) => Promise<boolean>) | null
-  >(null);
+  const freeSpaceAndRetryRef = useRef<(() => Promise<boolean>) | null>(null);
   const freeSpaceAndRetry = useCallback(
-    (review?: AgentStorageCleanupReview) =>
-      (review
-        ? freeSpaceAndRetryRef.current?.(review)
-        : freeSpaceAndRetryRef.current?.()) ?? Promise.resolve(false),
+    () => freeSpaceAndRetryRef.current?.() ?? Promise.resolve(false),
     []
   );
   const resendMessageRef = useRef<((messageId: string) => void) | null>(null);

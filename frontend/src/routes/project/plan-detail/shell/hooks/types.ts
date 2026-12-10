@@ -10,10 +10,6 @@ import type { PlanDetailPhase } from "../../shared/stores/types";
 
 export type { PlanDetailPhase } from "../../shared/stores/types";
 
-export type PlanDetailRefresh = (options?: {
-  requireRollout?: boolean;
-}) => Promise<void>;
-
 export interface PlanDetailPageSnapshot {
   projectId: string;
   planId: string;
@@ -52,7 +48,7 @@ export interface PlanDetailPageState extends PlanDetailPageSnapshot {
   taskRunsByTaskName: Map<string, TaskRun[]>;
   pendingLeaveConfirm: boolean;
   patchState: (patch: Partial<PlanDetailPageSnapshot>) => void;
-  refreshState: PlanDetailRefresh;
+  refreshState: () => Promise<void>;
   bypassLeaveGuardOnce: () => void;
   setEditing: (scope: string, editing: boolean) => void;
   togglePhase: (phase: PlanDetailPhase) => void;

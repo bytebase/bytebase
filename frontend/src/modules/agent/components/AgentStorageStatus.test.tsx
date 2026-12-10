@@ -24,40 +24,6 @@ function expectRegularCommand(command: Element, compact = true) {
 }
 
 describe("AgentStorageStatus", () => {
-  test("reviews cleanup scope and requires a new confirmation when its targets change", async () => {
-    const first = { token: "first", otherChatCount: 2, otherHistoryCount: 1 };
-    const second = { token: "second", otherChatCount: 3, otherHistoryCount: 1 };
-    const onReviewCleanup = vi.fn().mockReturnValue(first);
-    const onFreeSpaceAndRetry = vi.fn(async () => true);
-    render(<AgentStorageStatus pressure={fullPressure} onRetrySaving={vi.fn()} onFreeSpaceAndRetry={onFreeSpaceAndRetry} onReviewCleanup={onReviewCleanup} />);
-    fireEvent.click(screen.getByRole("button", { name: "agent.storage.free-and-retry" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(onReviewCleanup).toHaveBeenCalledOnce();
-    expect(within(dialog).getByText("agent.storage.current-chat-kept")).toBeVisible();
-    expect(within(dialog).getByText("agent.storage.other-current-chats")).toBeVisible();
-    expect(within(dialog).getByText("agent.storage.other-saved-histories")).toBeVisible();
-    const refresh = within(dialog).getByRole("button", { name: "common.refresh" });
-    expect(refresh).toHaveClass("self-start");
-    expect(refresh.querySelector("svg")).toHaveAttribute("width", "14");
-    expect(refresh.querySelector("svg")).toHaveAttribute("height", "14");
-    onReviewCleanup.mockReturnValue(second);
-    fireEvent.click(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" }));
-    expect(onFreeSpaceAndRetry).not.toHaveBeenCalled();
-    expect(await within(dialog).findByText("agent.storage.review-changed")).toBeVisible();
-    fireEvent.click(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" }));
-    await waitFor(() => expect(onFreeSpaceAndRetry).toHaveBeenCalledExactlyOnceWith(second));
-  });
-
-  test("keeps cleanup unavailable when its scope cannot be reviewed", async () => {
-    const onFreeSpaceAndRetry = vi.fn(async () => true);
-    render(<AgentStorageStatus pressure={fullPressure} onRetrySaving={vi.fn()} onFreeSpaceAndRetry={onFreeSpaceAndRetry} onReviewCleanup={() => null} />);
-    fireEvent.click(screen.getByRole("button", { name: "agent.storage.free-and-retry" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("button", { name: "agent.storage.free-and-retry" })).toBeDisabled();
-    expect(within(dialog).getByText("agent.storage.review-unavailable")).toBeVisible();
-    expect(onFreeSpaceAndRetry).not.toHaveBeenCalled();
-  });
-
   test("uses the neutral recovery contract with a trailing RefreshCw for Retry", () => {
     render(<AgentStorageStatus pressure={pressure} onRetrySaving={vi.fn()} />);
     const retry = screen.getByRole("button", { name: "agent.storage.retry" });

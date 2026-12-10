@@ -95,14 +95,6 @@ describe("fetchPlanSnapshot", () => {
     expect("taskRuns" in patch).toBe(false);
   });
 
-  test("explicit task-action refresh propagates a rollout read failure", async () => {
-    mocks.listTaskRuns.mockRejectedValue(new Error("temporary failure"));
-
-    await expect(fetchPlanSnapshot("foo", "1", {}, true, true)).rejects.toThrow(
-      "temporary failure"
-    );
-  });
-
   test("does not publish stale rollout absence when reconciliation fails", async () => {
     mocks.getPlan
       .mockResolvedValueOnce(plan(false))

@@ -1,6 +1,10 @@
+import { create } from "@bufbuild/protobuf";
+import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { Loader2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { rolloutServiceClientConnect } from "@/api";
+import { listAllTaskRuns } from "@/api/taskRun";
 import {
   firstLineOf,
   parseReleaseFileError,
@@ -21,10 +25,19 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useCurrentUser } from "@/hooks/useAppState";
+import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { projectNamePrefix } from "@/stores/modules/v1/common";
 import type { Stage, Task } from "@/types/proto-es/v1/rollout_service_pb";
-import { Task_Status, Task_Type } from "@/types/proto-es/v1/rollout_service_pb";
+import {
+  BatchCancelTaskRunsRequestSchema,
+  BatchRunTasksRequestSchema,
+  BatchSkipTasksRequestSchema,
+  Task_Status,
+  Task_Type,
+  TaskRun_Status,
+} from "@/types/proto-es/v1/rollout_service_pb";
+import { extractStageUID } from "@/utils";
 import { isReleaseBasedTask } from "@/utils/v1/issue/rollout";
 import {
   CANCELABLE_TASK_STATUSES,
@@ -35,16 +48,13 @@ import {
 import {
   ScheduledRunTimeInput,
   TASK_ROLLOUT_ACTION_SHEET_WIDTH,
-  TaskRolloutRecoveryNotice,
-  useTaskRolloutAction,
 } from "../../utils/taskRolloutActionPanel";
-import type { TaskRolloutAction } from "../../utils/taskRolloutSubmission";
 import { usePlanDetailContext } from "../shell/PlanDetailContext";
 import { PlanTargetDisplay } from "./PlanTargetDisplay";
 
 const DEFAULT_RUN_DELAY_MS = 60 * 60 * 1000;
 
-export type PlanDetailTaskRolloutAction = TaskRolloutAction;
+export type PlanDetailTaskRolloutAction = "RUN" | "SKIP" | "CANCEL";
 
 export type PlanDetailTaskRolloutTarget = {
   type: "tasks";
@@ -80,6 +90,8 @@ export function PlanDetailTaskRolloutActionPanel({
     () => useAppStore.getState().getProjectByName(projectName),
     [projectsByName, projectName]
   );
+  const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   const [permissionLoading, setPermissionLoading] = useState(false);
   const [canRun, setCanRun] = useState(true);
   const [comment, setComment] = useState("");
@@ -108,23 +120,7 @@ export function PlanDetailTaskRolloutActionPanel({
     }
     return target.stage?.tasks ?? [];
   }, [allRolloutTasks, isDatabaseCreate, target.stage, target.tasks]);
-  const {
-    handleConfirm,
-    handleOpenChange,
-    isReadRecovery,
-    loading,
-    recovery,
-    retry,
-  } = useTaskRolloutAction({
-    action,
-    open,
-    onConfirm,
-    onOpenChange,
-    rolloutName: page.rollout?.name,
-    scope: baseTasks,
-  });
   const eligibleTasks = useMemo(() => {
-    if (retry) return retry.batches.flatMap((batch) => batch.tasks);
     if (action === "RUN" || action === "SKIP") {
       return baseTasks.filter((task) =>
         RUNNABLE_TASK_STATUSES.includes(task.status)
@@ -136,7 +132,7 @@ export function PlanDetailTaskRolloutActionPanel({
       );
     }
     return [];
-  }, [action, baseTasks, retry]);
+  }, [action, baseTasks]);
   const hasPriorBackupTasks = useMemo(() => {
     return eligibleTasks.some((task) => {
       const spec = page.plan.specs.find((item) => item.id === task.specId);
@@ -150,11 +146,8 @@ export function PlanDetailTaskRolloutActionPanel({
   // bypassed (D7); a UIOps skip keeps the API's optional reason.
   const reasonRequired =
     action === "SKIP" && eligibleTasks.some(isReleaseBasedTask);
-  const showStageInfo = !isDatabaseCreate && !recovery;
-  const showTaskInfo = !isReadRecovery && (!isDatabaseCreate || !!retry);
-  const permissionEnvironment = retry
-    ? retry.options.permissionEnvironment
-    : target.stage?.environment;
+  const showStageInfo = !isDatabaseCreate;
+  const showTaskInfo = rolloutType !== "DATABASE_CREATE";
   const taskCountSuffix = useMemo(() => {
     if (
       eligibleTasks.length <= 1 ||
@@ -182,7 +175,7 @@ export function PlanDetailTaskRolloutActionPanel({
       setPermissionLoading(true);
       setCanRun(false);
       await preloadRolloutPermissionContext({
-        environment: permissionEnvironment,
+        environment: target.stage?.environment,
         projectName: project?.name ?? "",
         tasks: eligibleTasks,
       });
@@ -191,7 +184,7 @@ export function PlanDetailTaskRolloutActionPanel({
         project
           ? canRolloutTasks({
               currentUser,
-              environment: permissionEnvironment,
+              environment: target.stage?.environment,
               issue: page.issue,
               project,
               tasks: eligibleTasks,
@@ -211,17 +204,11 @@ export function PlanDetailTaskRolloutActionPanel({
     open,
     page.issue,
     project,
-    permissionEnvironment,
+    target.stage?.environment,
   ]);
 
   useEffect(() => {
-    if (!open || isReadRecovery) return;
-    if (retry) {
-      setComment(retry.options.comment);
-      setRunTimeInMS(retry.options.runTimeInMS);
-      setSkipPriorBackup(retry.options.skipPriorBackup);
-      return;
-    }
+    if (!open) return;
     const runTimes = new Set(
       eligibleTasks.map((task) => task.runTime).filter(Boolean)
     );
@@ -229,7 +216,7 @@ export function PlanDetailTaskRolloutActionPanel({
     const runTime = [...runTimes][0];
     if (!runTime) return;
     setRunTimeInMS(Number(runTime.seconds) * 1000 + runTime.nanos / 1000000);
-  }, [eligibleTasks, isReadRecovery, open, retry]);
+  }, [eligibleTasks, open]);
 
   const validationErrors = useMemo(() => {
     const errors: string[] = [];
@@ -260,6 +247,63 @@ export function PlanDetailTaskRolloutActionPanel({
     t,
   ]);
 
+  const handleConfirm = useCallback(async () => {
+    if (
+      submittingRef.current ||
+      !page.rollout ||
+      !action ||
+      validationErrors.length > 0
+    ) {
+      return;
+    }
+    submittingRef.current = true;
+    try {
+      setLoading(true);
+      if (action === "RUN") {
+        await runTasks({
+          rolloutName: page.rollout.name,
+          runTimeInMS,
+          skipPriorBackup,
+          tasks: eligibleTasks,
+        });
+      } else if (action === "SKIP") {
+        await skipTasks({
+          comment,
+          rolloutName: page.rollout.name,
+          tasks: eligibleTasks,
+        });
+      } else {
+        await cancelTasks({
+          rolloutName: page.rollout.name,
+          tasks: eligibleTasks,
+        });
+      }
+      await onConfirm?.();
+      onOpenChange(false);
+    } catch (error) {
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: t("common.error"),
+        description: String(error),
+      });
+    } finally {
+      submittingRef.current = false;
+      setLoading(false);
+    }
+  }, [
+    action,
+    comment,
+    eligibleTasks,
+    onConfirm,
+    onOpenChange,
+    page.rollout,
+    runTimeInMS,
+    skipPriorBackup,
+    t,
+    validationErrors.length,
+  ]);
+
   if (!action) {
     return null;
   }
@@ -271,26 +315,26 @@ export function PlanDetailTaskRolloutActionPanel({
         ? pluralizedLabel(t("task.skip-task"), eligibleTasks.length)
         : pluralizedLabel(t("task.cancel-task"), eligibleTasks.length);
   const confirmButtonText =
-    recovery?.type === "refresh"
-      ? t("common.refresh")
-      : recovery?.type === "verify"
-        ? t("task.check-status")
-        : action === "RUN"
-          ? t("common.run")
-          : action === "SKIP"
-            ? t("common.skip")
-            : t("common.cancel");
+    action === "RUN"
+      ? t("common.run")
+      : action === "SKIP"
+        ? t("common.skip")
+        : t("common.cancel");
 
   return (
-    <Sheet onOpenChange={handleOpenChange} open={open}>
-      <SheetContent aria-busy={loading} width={TASK_ROLLOUT_ACTION_SHEET_WIDTH}>
+    <Sheet
+      onOpenChange={(nextOpen) => {
+        if (!submittingRef.current) onOpenChange(nextOpen);
+      }}
+      open={open}
+    >
+      <SheetContent width={TASK_ROLLOUT_ACTION_SHEET_WIDTH}>
         <SheetHeader closeDisabled={loading}>
           <SheetTitle>{title}</SheetTitle>
         </SheetHeader>
         <SheetBody className="relative">
           <div className="flex h-full flex-col gap-y-4 px-1">
-            <TaskRolloutRecoveryNotice recovery={recovery} />
-            {!isReadRecovery && validationErrors.length > 0 && (
+            {validationErrors.length > 0 && (
               <div className="rounded-xs border border-error/30 bg-error/5 px-4 py-3">
                 <div className="mb-1 font-medium text-error">
                   {t("rollout.task-execution-errors")}
@@ -364,13 +408,13 @@ export function PlanDetailTaskRolloutActionPanel({
               </div>
             )}
 
-            {!isReadRecovery && action === "CANCEL" && (
+            {action === "CANCEL" && (
               <p className="text-sm text-control-light">
                 {t("task.cancel-task-description")}
               </p>
             )}
 
-            {!isReadRecovery && action === "RUN" && (
+            {action === "RUN" && (
               <div className="flex flex-col">
                 <h3 className="mb-1 font-medium text-control">
                   {t("task.execution-time")}
@@ -402,7 +446,7 @@ export function PlanDetailTaskRolloutActionPanel({
               </div>
             )}
 
-            {!isReadRecovery && action === "RUN" && hasPriorBackupTasks && (
+            {action === "RUN" && hasPriorBackupTasks && (
               <div className="flex flex-col">
                 <label className="inline-flex items-center gap-x-2 text-sm">
                   <Checkbox
@@ -417,7 +461,7 @@ export function PlanDetailTaskRolloutActionPanel({
               </div>
             )}
 
-            {!isReadRecovery && action === "SKIP" && (
+            {action === "SKIP" && (
               <FormField data-testid="skip-reason-field">
                 <FormLabel htmlFor="skip-reason">
                   {t("common.reason")}
@@ -438,7 +482,7 @@ export function PlanDetailTaskRolloutActionPanel({
             )}
           </div>
 
-          {(loading || (!isReadRecovery && permissionLoading)) && (
+          {(loading || permissionLoading) && (
             <div className="absolute inset-0 flex items-center justify-center bg-background/50">
               <Loader2 className="h-6 w-6 animate-spin text-control" />
             </div>
@@ -447,14 +491,14 @@ export function PlanDetailTaskRolloutActionPanel({
         <SheetFooter>
           <Button
             disabled={loading}
-            onClick={() => handleOpenChange(false)}
+            onClick={() => onOpenChange(false)}
             appearance="secondary"
           >
             {t("common.close")}
           </Button>
           <Tooltip
             content={
-              !isReadRecovery && validationErrors.length > 0 ? (
+              validationErrors.length > 0 ? (
                 <ul className="flex list-inside list-disc flex-col gap-y-1">
                   {validationErrors.map((error) => (
                     <li key={error}>{error}</li>
@@ -466,24 +510,9 @@ export function PlanDetailTaskRolloutActionPanel({
             <div>
               <Button
                 disabled={
-                  loading ||
-                  (!isReadRecovery &&
-                    (permissionLoading || validationErrors.length > 0))
+                  loading || permissionLoading || validationErrors.length > 0
                 }
-                onClick={() =>
-                  void handleConfirm({
-                    allowWrite:
-                      !permissionLoading && validationErrors.length === 0,
-                    options: {
-                      comment,
-                      permissionEnvironment,
-                      runTimeInMS,
-                      skipPriorBackup,
-                    },
-                    tasks: eligibleTasks,
-                    taskRuns: page.taskRuns,
-                  })
-                }
+                onClick={() => void handleConfirm()}
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                 {confirmButtonText}
@@ -494,6 +523,110 @@ export function PlanDetailTaskRolloutActionPanel({
       </SheetContent>
     </Sheet>
   );
+}
+
+async function runTasks({
+  rolloutName,
+  runTimeInMS,
+  skipPriorBackup,
+  tasks,
+}: {
+  rolloutName: string;
+  runTimeInMS?: number;
+  skipPriorBackup: boolean;
+  tasks: Task[];
+}) {
+  const tasksByStage = groupTasksByStage(tasks);
+  for (const [stageId, stageTasks] of tasksByStage) {
+    const request = create(BatchRunTasksRequestSchema, {
+      parent: `${rolloutName}/stages/${stageId}`,
+      tasks: stageTasks.map((task) => task.name),
+    });
+    if (runTimeInMS !== undefined) {
+      request.runTime = create(TimestampSchema, {
+        seconds: BigInt(Math.floor(runTimeInMS / 1000)),
+        nanos: (runTimeInMS % 1000) * 1000000,
+      });
+    }
+    request.skipPriorBackup = skipPriorBackup;
+    await rolloutServiceClientConnect.batchRunTasks(request);
+  }
+}
+
+async function skipTasks({
+  comment,
+  rolloutName,
+  tasks,
+}: {
+  comment: string;
+  rolloutName: string;
+  tasks: Task[];
+}) {
+  const tasksByStage = groupTasksByStage(tasks);
+  for (const [stageId, stageTasks] of tasksByStage) {
+    await rolloutServiceClientConnect.batchSkipTasks(
+      create(BatchSkipTasksRequestSchema, {
+        parent: `${rolloutName}/stages/${stageId}`,
+        reason: comment,
+        tasks: stageTasks.map((task) => task.name),
+      })
+    );
+  }
+}
+
+async function cancelTasks({
+  rolloutName,
+  tasks,
+}: {
+  rolloutName: string;
+  tasks: Task[];
+}) {
+  const tasksByStage = groupTasksByStage(tasks);
+  const cancelableRuns = new Map<string, string[]>();
+  for (const [stageId, stageTasks] of tasksByStage) {
+    const taskNames = new Set(stageTasks.map((task) => task.name));
+    const taskRuns = await listAllTaskRuns(
+      `${rolloutName}/stages/${stageId}/tasks/-`
+    );
+    const runs = taskRuns
+      .filter((run) => {
+        const taskName = run.name.split("/taskRuns/")[0];
+        return (
+          taskNames.has(taskName) &&
+          (run.status === TaskRun_Status.PENDING ||
+            run.status === TaskRun_Status.AVAILABLE ||
+            run.status === TaskRun_Status.RUNNING)
+        );
+      })
+      .map((run) => run.name);
+    if (runs.length > 0) {
+      cancelableRuns.set(`${rolloutName}/stages/${stageId}`, runs);
+    }
+  }
+
+  await Promise.all(
+    [...cancelableRuns.entries()].map(([stageName, taskRuns]) =>
+      rolloutServiceClientConnect.batchCancelTaskRuns(
+        create(BatchCancelTaskRunsRequestSchema, {
+          parent: `${stageName}/tasks/-`,
+          taskRuns,
+        })
+      )
+    )
+  );
+}
+
+function groupTasksByStage(tasks: Task[]) {
+  const grouped = new Map<string, Task[]>();
+  for (const task of tasks) {
+    const stageId = extractStageUID(task.name);
+    if (!stageId) continue;
+    if (!grouped.has(stageId)) {
+      grouped.set(stageId, []);
+    }
+    grouped.get(stageId)?.push(task);
+  }
+  return grouped;
 }
 
 const TASK_STATUS_VARIANT: Partial<

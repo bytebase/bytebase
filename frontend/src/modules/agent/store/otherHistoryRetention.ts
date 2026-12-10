@@ -26,7 +26,6 @@ interface ReclaimOptions {
   mode: "automatic" | "confirmed";
   isCurrent: () => boolean;
   force?: boolean;
-  canDiscardHistory?: (key: string, value: string) => boolean;
 }
 
 interface PeerHistory {
@@ -294,11 +293,6 @@ export async function reclaimOtherAgentHistory(
       try {
         const source = storage.getItem(key);
         if (source === null) continue;
-        if (
-          options.canDiscardHistory &&
-          !options.canDiscardHistory(key, source)
-        )
-          continue;
         let raw: unknown;
         try {
           raw = decode(source);

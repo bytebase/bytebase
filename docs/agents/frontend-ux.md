@@ -633,9 +633,7 @@ needs a new reusable size.
   an operation already submitted.
 - Prevent duplicate submissions, show the pending state, and keep failures in
   the popover with a retry path rather than silently closing it.
-- Pending guards MUST also cover an enclosing Sheet or Dialog. Keep unresolved
-  operation state with its route or resource owner when a confirmation can unmount
-  and reopen, so closing it cannot turn recovery into a repeated mutation.
+- Pending guards MUST also cover an enclosing Sheet or Dialog.
 - Await actual mutation success before closing or removing the target. Snapshot
   target IDs and scope, revalidate eligibility before submission, and reconcile
   partial results instead of retrying successful writes. An unknown write

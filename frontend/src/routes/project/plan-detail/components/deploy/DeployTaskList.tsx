@@ -237,7 +237,7 @@ export function DeployTaskList({
         <DeployTaskToolbar
           allTasks={filteredTasks}
           onActionComplete={async () => {
-            await page.refreshState({ requireRollout: true });
+            await page.refreshState();
           }}
           onClearSelection={() => setSelectedTaskNames(new Set())}
           onSelectAll={() =>
@@ -265,9 +265,7 @@ export function DeployTaskList({
             isSelected={selectedTaskNames.has(task.name)}
             isSelectable={!readonly && isDeployTaskSelectable(task)}
             issue={page.issue}
-            onRefresh={async () => {
-              await page.refreshState({ requireRollout: true });
-            }}
+            onRefresh={page.refreshState}
             onToggleExpand={toggleTask}
             onToggleSelect={toggleSelect}
             plan={page.plan}

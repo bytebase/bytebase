@@ -14,7 +14,7 @@
  */
 
 import { create } from "@bufbuild/protobuf";
-import { createContextValues } from "@connectrpc/connect";
+import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
 import { Loader2 } from "lucide-react";
 import type { CSSProperties, Ref } from "react";
 import {
@@ -345,6 +345,7 @@ export function SheetTree({
   );
   const [dialogPending, setDialogPending] = useState(false);
   const [dialogFailed, setDialogFailed] = useState(false);
+  const [mergeOutcomeUnknown, setMergeOutcomeUnknown] = useState(false);
   const dialogPendingRef = useRef(false);
   const dialogStateRef = useRef(deleteDialogState);
   dialogStateRef.current = deleteDialogState;
@@ -1126,6 +1127,7 @@ export function SheetTree({
     multiDeleteResolveRef.current = null;
     setDeleteDialogState({ type: "none" });
     setDialogFailed(false);
+    setMergeOutcomeUnknown(false);
   }, []);
 
   useEffect(() => {
@@ -1136,6 +1138,7 @@ export function SheetTree({
     setDeleteDialogState({ type: "none" });
     setDialogPending(false);
     setDialogFailed(false);
+    setMergeOutcomeUnknown(false);
     dialogPendingRef.current = false;
     return () => {
       contextGenerationRef.current++;
@@ -1150,7 +1153,7 @@ export function SheetTree({
   }, [project, view]);
 
   const runDialogAction = async (action: () => Promise<void>) => {
-    if (dialogPendingRef.current) return;
+    if (dialogPendingRef.current || mergeOutcomeUnknown) return;
     const generation = contextGenerationRef.current;
     dialogPendingRef.current = true;
     setDialogPending(true);
@@ -1159,8 +1162,21 @@ export function SheetTree({
       await action();
       if (generation !== contextGenerationRef.current) return;
       setDeleteDialogState({ type: "none" });
-    } catch {
-      if (generation === contextGenerationRef.current) setDialogFailed(true);
+    } catch (error) {
+      if (generation === contextGenerationRef.current) {
+        setDialogFailed(true);
+        if (dialogStateRef.current.type === "duplicate-folder-name") {
+          const rejected =
+            error instanceof ConnectError &&
+            [
+              Code.InvalidArgument,
+              Code.PermissionDenied,
+              Code.Unauthenticated,
+              Code.FailedPrecondition,
+            ].includes(error.code);
+          if (!rejected) setMergeOutcomeUnknown(true);
+        }
+      }
     } finally {
       if (generation === contextGenerationRef.current) {
         dialogPendingRef.current = false;
@@ -1822,7 +1838,11 @@ export function SheetTree({
           </DialogDescription>
           {dialogFailed && (
             <Alert variant="error" appearance="caption">
-              {t("common.failed")}
+              {t(
+                mergeOutcomeUnknown
+                  ? "common.action-outcome-unknown"
+                  : "common.failed"
+              )}
             </Alert>
           )}
           <div className="mt-4 flex flex-wrap justify-end gap-2">
@@ -1837,7 +1857,7 @@ export function SheetTree({
             <Button
               variant="default"
               size="sm"
-              disabled={dialogPending}
+              disabled={dialogPending || mergeOutcomeUnknown}
               onClick={() =>
                 void runDialogAction(async () => {
                   if (deleteDialogState.type !== "duplicate-folder-name")

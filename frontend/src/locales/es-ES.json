@@ -524,8 +524,6 @@
     },
     "stop": "Detener",
     "storage": {
-      "cleanup-count-limit": "Estas cifras son límites máximos. Se conservan los chats en uso y los historiales de API ilegibles protegidos. También pueden borrarse las vistas previas de resultados.",
-      "current-chat-kept": "Chat actual: se conserva.",
       "free-and-retry": "Liberar espacio y reintentar",
       "free-description": "Esto puede eliminar otros chats guardados y sus borradores, mensajes y datos de recuperación de este navegador, incluidos los de otras cuentas y espacios de trabajo. Se conserva el chat actual, pero se pueden borrar las vistas previas de resultados. Se conservan los chats en uso y la evidencia protegida de recuperación de API ilegible.",
       "free-failed": "No se pudo liberar suficiente espacio. Cierra otras pestañas de Agent o finaliza las ejecuciones activas y vuelve a intentarlo.",
@@ -533,14 +531,10 @@
       "full": "El almacenamiento del historial de Agent está lleno.",
       "load-unavailable": "Agent no disponible",
       "load-unavailable-description": "No se pudieron cargar las conversaciones de esta cuenta y espacio de trabajo. El historial guardado no se ha eliminado.",
-      "other-current-chats": "Otros chats en este espacio de trabajo: hasta {{count}}.",
-      "other-saved-histories": "Otros historiales guardados en este navegador: hasta {{count}}, incluidas otras cuentas y espacios de trabajo.",
       "retention-info": "Conservación del historial de chats",
       "retention-policy": "Primero se eliminan las vistas previas de los resultados de las consultas. Si se necesita más espacio, se eliminan los chats completados más antiguos, estén archivados o no. Se conservan los chats abiertos, las ejecuciones sin finalizar y los borradores.",
       "retry": "Volver a guardar",
       "retry-loading": "Reintentar",
-      "review-changed": "El historial guardado ha cambiado. Revisa el alcance actualizado antes de confirmar de nuevo.",
-      "review-unavailable": "No se pudo revisar el historial guardado. Actualiza la revisión antes de eliminar cualquier elemento.",
       "save-failed": "No se pudo guardar el historial de Agent. Vuelve a intentarlo.",
       "title": "Almacenamiento del historial de Agent"
     },
@@ -803,6 +797,7 @@
   "common": {
     "Default": "Predeterminado",
     "access-denied": "Acceso denegado",
+    "action-outcome-unknown": "Es posible que la operación se haya completado. Actualiza esta página antes de volver a intentarlo.",
     "action-required": "Acción requerida",
     "actions": "Acciones",
     "activated": "Activado",
@@ -1152,8 +1147,6 @@
         "presets-title": "Plantillas"
       }
     },
-    "delete-rule-status-changed": "Las reglas de aprobación guardadas han cambiado. Actualiza la página y revisa las reglas actuales antes de eliminarlas.",
-    "delete-rule-status-unknown": "La solicitud de eliminación no devolvió un resultado. Comprueba las reglas guardadas antes de volver a intentarlo.",
     "delete-rule-title": "¿Eliminar la regla de aprobación \"{{name}}\"?",
     "issue-review": {
       "and-n-other-users": "{{names}} y {{count}} otros usuarios",
@@ -1223,7 +1216,6 @@
     "connection-string-schema": "Esquema de cadena de conexión",
     "connection-type": "Tipo de conección",
     "delete-read-only-data-source": "Eliminar origen de datos de solo lectura",
-    "delete-read-only-data-source-unverified": "No se pudo verificar si se eliminó esta fuente de datos. Compruébalo de nuevo antes de reintentar.",
     "direct-connection": "Conexión directa",
     "extra-params": {
       "description": "Parámetros adicionales para la cadena de conexión de la base de datos",
@@ -1493,11 +1485,7 @@
     "views": "Vistas"
   },
   "environment": {
-    "delete-check-failed": "No se pudieron comprobar las instancias y bases de datos relacionadas. No se ha enviado ninguna eliminación.",
-    "delete-checking": "Comprobando instancias y bases de datos relacionadas...",
     "delete-description": "Eliminar el entorno también lo eliminará de las instancias y bases de datos relacionadas. No se puede deshacer esta acción",
-    "delete-refresh-failed": "El entorno se ha eliminado, pero no se pudo actualizar la lista de entornos.",
-    "delete-status-unknown": "La solicitud de eliminación no devolvió un resultado. Comprueba si el entorno sigue existiendo antes de volver a intentarlo.",
     "reorder": "Reordenar entornos",
     "select": "Seleccionar entorno",
     "successfully-updated-environment": "entorno '{{name}}' actualizado exitosamente."
@@ -1941,7 +1929,6 @@
     "force-archive-destination": "Destino: {{project}} (Sin asignar)",
     "force-archive-no-databases": "No es necesario mover ninguna base de datos.",
     "force-archive-review": "Forzar el archivado y mover las bases de datos al proyecto predeterminado",
-    "force-archive-review-changed": "Las bases de datos afectadas han cambiado. Revisa el alcance actualizado y vuelve a seleccionar el archivado forzado.",
     "force-archive-review-unavailable": "No se pudo verificar qué bases de datos se moverían.",
     "gcp-endpoint-tip": "Opcional. Reemplaza el punto de conexión predeterminado de la API de Google, p. ej., un punto de conexión de Private Service Connect como {{example}}.",
     "gcp-endpoint-toggle": "Configurar un punto de conexión de API personalizado",
@@ -5315,15 +5302,9 @@
     }
   },
   "task": {
-    "action-applied-refresh-needed": "La acción de la tarea se ha enviado correctamente, pero no se pudo actualizar el despliegue.",
-    "action-outcome-unknown": "Es posible que la acción de la tarea se haya aplicado. Comprueba su estado más reciente antes de volver a intentarlo.",
-    "action-retry-remaining": "Solo las tareas o ejecuciones de tareas que se muestran a continuación pueden volver a intentarse.",
-    "action-verification-failed": "No se pudo verificar la acción de la tarea. Comprueba de nuevo el estado antes de reintentar.",
-    "action-verified-refresh-needed": "Se ha comprobado el estado de la tarea, pero no se pudo actualizar el despliegue.",
     "affected-rows": "Filas afectadas",
     "cancel-task": "Cancelar tarea | Cancelar tareas",
     "cancel-task-description": "Las ejecuciones de tareas pendientes y disponibles se cancelan inmediatamente. Las ejecuciones en curso reciben una solicitud de cancelación de mejor esfuerzo y pueden seguir ejecutándose; vuelva a intentarlo si es necesario.",
-    "check-status": "Comprobar estado",
     "check-type": {
       "affected-rows": {
         "description": "Estimado por información estadística.",

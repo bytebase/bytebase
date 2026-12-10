@@ -169,7 +169,6 @@ import {
   selectMessages,
   useAgentStore,
 } from "../store/agent";
-import type { AgentStorageCleanupReview } from "../store/storageCleanupReview";
 import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentChatbox, AgentChatboxFooter } from "./AgentChatbox";
 import {
@@ -710,9 +709,7 @@ export function AgentInput({
   >;
   resendActionRef?: RefObject<((messageId: string) => void) | null>;
   focusActionRef?: RefObject<((atEnd?: boolean) => void) | null>;
-  freeSpaceAndRetryActionRef?: RefObject<
-    ((review?: AgentStorageCleanupReview) => Promise<boolean>) | null
-  >;
+  freeSpaceAndRetryActionRef?: RefObject<(() => Promise<boolean>) | null>;
 }) {
   const { t, i18n } = useTranslation();
   // Zustand selectors
@@ -4299,49 +4296,41 @@ export function AgentInput({
     [blockWhenAIIsNotConfigured, canContinueChatRun, startChatRun, t]
   );
 
-  const freeSpaceAndRetry = useCallback(
-    async (review?: AgentStorageCleanupReview) => {
-      const scope = useAgentStore.getState();
-      const chatId = scope.currentChatId;
-      if (!chatId || storageRecoveryInFlightRef.current) return false;
-      const action = Symbol();
-      storageRecoveryInFlightRef.current = action;
-      try {
-        if (
-          !(await (review
-            ? scope.freeAgentStorage({ review })
-            : scope.freeAgentStorage()))
-        )
-          return false;
-        const current = useAgentStore.getState();
-        if (
-          storageRecoveryInFlightRef.current !== action ||
-          !isCurrentChatScope(scope, chatId) ||
-          current.currentChatId !== chatId
-        )
-          return false;
-        const chat = current.getChat(chatId);
-        if (!chat || chat.archived) return false;
-        if (current.getPendingAsk(chatId)) return true;
-        const continuation = getAgentRunContinuation(
-          chat,
-          current.getMessages(chatId)
-        );
-        if (continuation) {
-          return Boolean(await runMessageAction(undefined, "continue"));
-        } else if (getAgentRunStartup(chat, current.getMessages(chatId))) {
-          return Boolean(await runMessageAction(undefined, "startup"));
-        } else if (!chat.runId && !chat.runCheckpoint) {
-          return Boolean(await runMessageAction(undefined, "new"));
-        }
+  const freeSpaceAndRetry = useCallback(async () => {
+    const scope = useAgentStore.getState();
+    const chatId = scope.currentChatId;
+    if (!chatId || storageRecoveryInFlightRef.current) return false;
+    const action = Symbol();
+    storageRecoveryInFlightRef.current = action;
+    try {
+      if (!(await scope.freeAgentStorage())) return false;
+      const current = useAgentStore.getState();
+      if (
+        storageRecoveryInFlightRef.current !== action ||
+        !isCurrentChatScope(scope, chatId) ||
+        current.currentChatId !== chatId
+      )
         return false;
-      } finally {
-        if (storageRecoveryInFlightRef.current === action)
-          storageRecoveryInFlightRef.current = null;
+      const chat = current.getChat(chatId);
+      if (!chat || chat.archived) return false;
+      if (current.getPendingAsk(chatId)) return true;
+      const continuation = getAgentRunContinuation(
+        chat,
+        current.getMessages(chatId)
+      );
+      if (continuation) {
+        return Boolean(await runMessageAction(undefined, "continue"));
+      } else if (getAgentRunStartup(chat, current.getMessages(chatId))) {
+        return Boolean(await runMessageAction(undefined, "startup"));
+      } else if (!chat.runId && !chat.runCheckpoint) {
+        return Boolean(await runMessageAction(undefined, "new"));
       }
-    },
-    [runMessageAction]
-  );
+      return false;
+    } finally {
+      if (storageRecoveryInFlightRef.current === action)
+        storageRecoveryInFlightRef.current = null;
+    }
+  }, [runMessageAction]);
 
   useEffect(() => {
     if (!sqlExecutionRef) return;

@@ -9,11 +9,12 @@ import { EnvironmentsPage } from "./EnvironmentsPage";
 const mocks = vi.hoisted(() => ({
   notify: vi.fn(),
   replace: vi.fn(),
+  beforeEach: vi.fn((_guard: (...args: any[]) => void) => () => {}),
 }));
 vi.mock("@/app/router", () => ({ router: {
   currentRoute: { value: {} },
   replace: mocks.replace,
-  beforeEach: () => () => {},
+  beforeEach: mocks.beforeEach,
 } }));
 vi.mock("@/stores", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/stores")>(),
@@ -79,123 +80,118 @@ const acknowledgeConsequences = async (dialog: HTMLElement) => {
   fireEvent.click(await within(dialog).findByRole("checkbox"));
 };
 
-test("requires a successful, current dependency check before permitting the delete", async () => {
-  let rejectCheck!: (error: Error) => void;
-  fetchInstances.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectCheck = reject; }));
+test("always requires impact acknowledgment without a non-authoritative dependency lookup", async () => {
   render(<EnvironmentsPage />);
   const { dialog, confirm } = openDelete();
   expect(confirm).toBeDisabled();
   fireEvent.click(confirm);
   expect(deleteEnvironment).not.toHaveBeenCalled();
-  await act(async () => rejectCheck(new Error("unavailable")));
-  expect(within(dialog).getByRole("alert")).toHaveTextContent("environment.delete-check-failed");
-  expect(confirm).toBeDisabled();
-  useAppStore.setState({ fetchInstanceList: async () => ({ instances: [{} as never], nextPageToken: "" }) });
-  fireEvent.click(within(dialog).getByRole("button", { name: "common.retry" }));
   const acknowledgment = await within(dialog).findByRole("checkbox");
-  expect(confirm).toBeDisabled();
+  expect(acknowledgment).not.toBeChecked();
+  expect(within(dialog).getByText("environment.delete-description")).toBeVisible();
   fireEvent.click(acknowledgment);
   expect(confirm).toBeEnabled();
   expect(deleteEnvironment).not.toHaveBeenCalled();
+  expect(fetchInstances).not.toHaveBeenCalled();
+  expect(fetchDatabases).not.toHaveBeenCalled();
 });
 
 test("holds a failed environment deletion open for explicit retry and locks it while pending", async () => {
   let rejectWrite!: (error: Error) => void;
   deleteEnvironment.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectWrite = reject; }));
   render(<EnvironmentsPage />);
+  const create = screen.getByRole("button", { name: "common.create" });
+  const reorder = screen.getByRole("button", { name: "common.reorder" });
+  const guard = mocks.beforeEach.mock.calls[0][0];
+  const next = vi.fn();
+  const reset = vi.fn();
   const { dialog, confirm } = openDelete();
   await acknowledgeConsequences(dialog);
   fireEvent.click(confirm);
   expect(dialog).toBeVisible();
   expect(confirm).toBeDisabled();
   expect(within(dialog).getByRole("button", { name: "common.cancel" })).toBeDisabled();
+  expect(create).toBeDisabled();
+  expect(reorder).toBeDisabled();
+  guard({}, {}, next, { reset });
+  expect(next).toHaveBeenCalledExactlyOnceWith(false);
+  expect(reset).toHaveBeenCalledTimes(1);
+  const unload = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
   fireEvent.keyDown(dialog, { key: "Escape" });
   fireEvent.click(confirm);
   expect(deleteEnvironment).toHaveBeenCalledExactlyOnceWith("environments/development");
   await act(async () => rejectWrite(new ConnectError("cannot delete", Code.FailedPrecondition)));
   expect(within(dialog).getByRole("alert")).toHaveTextContent("common.failed");
   expect(confirm).toBeEnabled();
+  expect(create).toBeEnabled();
+  expect(reorder).toBeEnabled();
+  next.mockClear();
+  guard({}, {}, next);
+  expect(next).toHaveBeenCalledExactlyOnceWith();
   expect(mocks.notify).not.toHaveBeenCalled();
   fireEvent.click(confirm);
   await screen.findByRole("tabpanel", { name: /Staging/ });
   expect(deleteEnvironment).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("tab", { name: /Staging/ })).toHaveFocus());
 });
 
-test("recovers from a post-delete refresh failure without submitting another delete", async () => {
-  refreshEnvironmentList.mockResolvedValueOnce([]);
+test("does not refresh or replay an acknowledged delete after the store updates its environment cache", async () => {
   render(<EnvironmentsPage />);
   const { dialog, confirm } = openDelete();
   await acknowledgeConsequences(dialog);
   fireEvent.click(confirm);
-  expect(await screen.findByText("environment.delete-refresh-failed")).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  fireEvent.click(screen.getByRole("button", { name: "common.refresh" }));
   await screen.findByRole("tabpanel", { name: /Staging/ });
-  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-  expect(refreshEnvironmentList).toHaveBeenCalledTimes(2);
+  expect(refreshEnvironmentList).not.toHaveBeenCalled();
   expect(deleteEnvironment).toHaveBeenCalledTimes(1);
 });
 
-test("does not let an old environment's resource lookup authorize the current review", async () => {
-  let resolveOld!: (value: typeof emptyDatabases) => void;
-  let resolveCurrent!: (value: typeof emptyDatabases) => void;
-  fetchDatabases.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
-  fetchDatabases.mockImplementationOnce(() => new Promise((resolve) => { resolveCurrent = resolve; }));
+test("requires fresh acknowledgment after closing a review and selecting another environment", async () => {
   render(<EnvironmentsPage />);
   const first = openDelete();
+  await acknowledgeConsequences(first.dialog);
+  expect(first.confirm).toBeEnabled();
   fireEvent.click(within(first.dialog).getByRole("button", { name: "common.cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   fireEvent.click(screen.getByRole("tab", { name: /Staging/ }));
   const second = openDelete();
-  await act(async () => resolveOld(emptyDatabases));
   expect(second.dialog).toHaveAccessibleName("common.delete 'Staging'?");
   expect(second.confirm).toBeDisabled();
-  await act(async () => resolveCurrent(emptyDatabases));
-  expect(second.confirm).toBeDisabled();
+  expect(within(second.dialog).getByRole("checkbox")).not.toBeChecked();
   await acknowledgeConsequences(second.dialog);
   expect(second.confirm).toBeEnabled();
-  expect(fetchDatabases.mock.calls).toEqual([
-    [expect.objectContaining({ filter: { environment: development.name } })],
-    [expect.objectContaining({ filter: { environment: staging.name } })],
-  ]);
+  expect(deleteEnvironment).not.toHaveBeenCalled();
 });
 
-test("checks an unknown delete outcome without replaying the write after a failed read", async () => {
+test("requires a page reload after an ambiguous delete without readback or blind retry", async () => {
   deleteEnvironment.mockRejectedValueOnce(new ConnectError("response lost", Code.Unavailable));
-  refreshEnvironmentList.mockResolvedValueOnce([]);
-  refreshEnvironmentList.mockImplementationOnce(async () => {
-    useAppStore.setState({ environmentList: [staging] });
-    return [staging];
-  });
   render(<EnvironmentsPage />);
   const { dialog, confirm } = openDelete();
   await acknowledgeConsequences(dialog);
   fireEvent.click(confirm);
-  await within(dialog).findByText("environment.delete-status-unknown");
-  expect(within(dialog).queryByRole("button", { name: "common.delete" })).not.toBeInTheDocument();
-  fireEvent.click(within(dialog).getByRole("button", { name: "common.refresh" }));
-  await waitFor(() => expect(within(dialog).getByRole("button", { name: "common.refresh" })).toBeEnabled());
-  expect(within(dialog).getByText("environment.delete-status-unknown")).toBeInTheDocument();
-  fireEvent.click(within(dialog).getByRole("button", { name: "common.refresh" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await screen.findAllByText("common.action-outcome-unknown");
+  expect(confirm).toBeDisabled();
+  expect(within(dialog).queryByRole("button", { name: "common.refresh" })).not.toBeInTheDocument();
+  fireEvent.click(confirm);
   expect(deleteEnvironment).toHaveBeenCalledTimes(1);
-  expect(refreshEnvironmentList).toHaveBeenCalledTimes(2);
+  expect(refreshEnvironmentList).not.toHaveBeenCalled();
 });
 
-test("blocks sibling environment writes after closing an unresolved delete until an authoritative read", async () => {
+test("keeps a page-local reload requirement after closing an ambiguous delete", async () => {
   deleteEnvironment.mockRejectedValueOnce(new ConnectError("response lost", Code.Unavailable));
-  refreshEnvironmentList.mockResolvedValueOnce([development, staging]);
   render(<EnvironmentsPage />);
   const { dialog, confirm } = openDelete();
   await acknowledgeConsequences(dialog);
   fireEvent.click(confirm);
-  await within(dialog).findByText("environment.delete-status-unknown");
+  await screen.findAllByText("common.action-outcome-unknown");
   fireEvent.click(within(dialog).getByRole("button", { name: "common.cancel" }));
   expect(screen.getByRole("button", { name: "common.create" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "common.reorder" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "common.refresh" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "common.create" })).toBeEnabled());
+  expect(screen.queryByRole("button", { name: "common.refresh" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "common.delete" })).not.toBeInTheDocument();
   expect(deleteEnvironment).toHaveBeenCalledTimes(1);
-  expect(refreshEnvironmentList).toHaveBeenCalledTimes(1);
+  expect(refreshEnvironmentList).not.toHaveBeenCalled();
 });

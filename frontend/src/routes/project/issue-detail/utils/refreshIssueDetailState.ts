@@ -17,13 +17,11 @@ import { getRolloutFromPlan } from "@/utils";
 import type { IssueDetailPageState } from "../hooks/useIssueDetailPage";
 
 export async function refreshIssueDetailState(
-  page: Pick<IssueDetailPageState, "issue" | "patchState" | "plan">,
-  { requireRollout = false } = {}
+  page: Pick<IssueDetailPageState, "issue" | "patchState" | "plan">
 ) {
   // Issues without a plan (e.g., access/role grants) use an UNKNOWN placeholder.
   // Fetching it would hit "project -1 not found" — refresh only the issue instead.
   if (!page.plan?.name || page.plan.name === UNKNOWN_PLAN_NAME) {
-    if (requireRollout) throw new Error("Rollout not found");
     if (!page.issue?.name) {
       return;
     }
@@ -44,13 +42,6 @@ export async function refreshIssueDetailState(
     })
   );
 
-  if (requireRollout && !nextPlan.hasRollout)
-    throw new Error("Rollout not found");
-
-  const tolerateReadFailure = (error: unknown) => {
-    if (requireRollout) throw error;
-    return undefined;
-  };
   const [issueResult, planCheckRunResult, rolloutResult] = await Promise.all([
     page.issue?.name
       ? issueServiceClientConnect
@@ -76,19 +67,19 @@ export async function refreshIssueDetailState(
               name: getRolloutFromPlan(nextPlan.name),
             })
           )
-          .catch(tolerateReadFailure)
+          .catch(() => undefined)
       : Promise.resolve(undefined),
   ]);
 
   const nextTaskRuns =
     rolloutResult !== undefined
       ? await listAllTaskRuns(`${rolloutResult.name}/stages/-/tasks/-`).catch(
-          (error) => tolerateReadFailure(error) ?? []
+          () => []
         )
       : [];
 
   page.patchState({
-    ...(!requireRollout || issueResult ? { issue: issueResult } : {}),
+    issue: issueResult,
     plan: nextPlan,
     planCheckRuns: planCheckRunResult,
     rollout: rolloutResult,

@@ -1,12 +1,9 @@
 import { create } from "@bufbuild/protobuf";
-import { createContextValues } from "@connectrpc/connect";
+import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
 import { EllipsisVertical } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  databaseServiceClientConnect,
-  instanceServiceClientConnect,
-} from "@/api";
+import { databaseServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import { router } from "@/app/router";
 import { INSTANCE_ROUTE_DASHBOARD } from "@/app/router/handles";
@@ -25,10 +22,7 @@ import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { State } from "@/types/proto-es/v1/common_pb";
 import { ListDatabasesRequestSchema } from "@/types/proto-es/v1/database_service_pb";
-import {
-  GetInstanceRequestSchema,
-  type Instance,
-} from "@/types/proto-es/v1/instance_service_pb";
+import type { Instance } from "@/types/proto-es/v1/instance_service_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { extractDatabaseResourceName } from "@/utils/v1/database";
 import { InstanceDeleteDialog } from "./InstanceDeleteDialog";
@@ -50,7 +44,7 @@ type ForceArchiveScope = {
 
 type ForceArchiveReview =
   | { status: "idle" | "loading" | "error" }
-  | { status: "ready" | "changed"; scope: ForceArchiveScope };
+  | { status: "ready"; scope: ForceArchiveScope };
 
 const idleForceReview: ForceArchiveReview = { status: "idle" };
 
@@ -101,18 +95,6 @@ async function readForceArchiveScope(
   };
 }
 
-function sameForceArchiveScope(a: ForceArchiveScope, b: ForceArchiveScope) {
-  return (
-    a.destination === b.destination &&
-    a.databases.length === b.databases.length &&
-    a.databases.every(
-      ({ name, project }, index) =>
-        name === b.databases[index].name &&
-        project === b.databases[index].project
-    )
-  );
-}
-
 export function InstanceActionDropdown({
   instance,
   project,
@@ -127,7 +109,8 @@ export function InstanceActionDropdown({
   const [forceArchive, setForceArchive] = useState(false);
   const [forceReview, setForceReview] =
     useState<ForceArchiveReview>(idleForceReview);
-  const [forceSubmitting, setForceSubmitting] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [archiveOutcomeUnknown, setArchiveOutcomeUnknown] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const restoringRef = useRef(false);
@@ -139,7 +122,7 @@ export function InstanceActionDropdown({
     user: string | undefined;
   } | null>(null);
   const scopeRequestRef = useRef<AbortController | null>(null);
-  const forceSubmittingRef = useRef(false);
+  const archivingRef = useRef(false);
   const instanceContextRef = useRef({ instance, project });
 
   useLayoutEffect(() => {
@@ -153,6 +136,7 @@ export function InstanceActionDropdown({
     setShowArchiveConfirm(false);
     setForceArchive(false);
     setForceReview(idleForceReview);
+    setArchiveOutcomeUnknown(false);
   }, []);
 
   useLayoutEffect(() => {
@@ -202,14 +186,10 @@ export function InstanceActionDropdown({
   };
 
   const changeForceArchive = (checked: boolean) => {
-    if (forceSubmittingRef.current) return;
+    if (archivingRef.current || archiveOutcomeUnknown) return;
     setForceArchive(checked);
     if (checked) {
-      if (forceReview.status === "changed") {
-        setForceReview({ status: "ready", scope: forceReview.scope });
-      } else {
-        void loadForceReview();
-      }
+      void loadForceReview();
     } else {
       scopeRequestRef.current?.abort();
       scopeRequestRef.current = null;
@@ -219,52 +199,44 @@ export function InstanceActionDropdown({
 
   const handleArchive = async () => {
     const target = archiveTargetRef.current;
-    if (!target || !isCurrentArchiveTarget(target)) return false;
+    if (
+      archivingRef.current ||
+      archiveOutcomeUnknown ||
+      !target ||
+      !isCurrentArchiveTarget(target)
+    )
+      return false;
     const force =
       target.name.startsWith("instances/") && !project && forceArchive;
     if (force) {
-      const signal = scopeRequestRef.current?.signal;
-      if (forceReview.status !== "ready" || !signal || signal.aborted)
+      if (forceReview.status !== "ready") return false;
+      if (
+        forceReview.scope.destination !==
+        useAppStore.getState().serverInfo?.defaultProject
+      ) {
+        setForceReview({ status: "error" });
         return false;
-      forceSubmittingRef.current = true;
-      setForceSubmitting(true);
-      try {
-        const freshInstance = await instanceServiceClientConnect.getInstance(
-          create(GetInstanceRequestSchema, { name: target.name }),
-          {
-            signal,
-            contextValues: createContextValues().set(silentContextKey, true),
-          }
-        );
-        if (
-          freshInstance.name !== target.name ||
-          freshInstance.state !== State.ACTIVE
-        ) {
-          return false;
-        }
-        let scope: ForceArchiveScope;
-        try {
-          scope = await readForceArchiveScope(target.name, signal);
-        } catch {
-          if (!signal.aborted && isCurrentArchiveTarget(target)) {
-            setForceReview({ status: "error" });
-          }
-          return false;
-        }
-        if (signal.aborted || !isCurrentArchiveTarget(target)) return false;
-        if (!sameForceArchiveScope(forceReview.scope, scope)) {
-          setForceArchive(false);
-          setForceReview({ status: "changed", scope });
-          return false;
-        }
-        await useAppStore.getState().archiveInstance(freshInstance, true);
-      } finally {
-        forceSubmittingRef.current = false;
-        setForceSubmitting(false);
       }
-    } else {
-      if (forceReview.status === "changed") return false;
-      await useAppStore.getState().archiveInstance(instance, false);
+    }
+    archivingRef.current = true;
+    setArchiving(true);
+    try {
+      await useAppStore.getState().archiveInstance(instance, force);
+    } catch (error) {
+      const rejected =
+        error instanceof ConnectError &&
+        [
+          Code.InvalidArgument,
+          Code.PermissionDenied,
+          Code.Unauthenticated,
+          Code.FailedPrecondition,
+        ].includes(error.code);
+      if (!rejected && archiveTargetRef.current === target)
+        setArchiveOutcomeUnknown(true);
+      return false;
+    } finally {
+      archivingRef.current = false;
+      setArchiving(false);
     }
     if (archiveTargetRef.current !== target) return;
     pushNotification({
@@ -382,7 +354,7 @@ export function InstanceActionDropdown({
       <ConfirmationPopover
         open={showArchiveConfirm}
         onOpenChange={(open) => {
-          if (!open) closeArchiveReview();
+          if (!open && !archivingRef.current) closeArchiveReview();
         }}
         anchor={triggerRef}
         title={t("instance.archive-instance-instance-name", {
@@ -392,7 +364,7 @@ export function InstanceActionDropdown({
         confirmLabel={t("common.archive")}
         disabled={
           !showArchive ||
-          forceReview.status === "changed" ||
+          archiveOutcomeUnknown ||
           (forceArchive && forceReview.status !== "ready")
         }
         onConfirm={handleArchive}
@@ -401,7 +373,7 @@ export function InstanceActionDropdown({
           <label className="flex items-start gap-2 text-sm text-control-light">
             <Checkbox
               checked={forceArchive}
-              disabled={forceSubmitting}
+              disabled={archiving || archiveOutcomeUnknown}
               onCheckedChange={changeForceArchive}
             />
             {t("instance.force-archive-review")}
@@ -430,13 +402,12 @@ export function InstanceActionDropdown({
             }
           />
         )}
-        {forceReview.status === "changed" && (
-          <Alert variant="warning" appearance="caption">
-            {t("instance.force-archive-review-changed")}
+        {archiveOutcomeUnknown && (
+          <Alert variant="error" appearance="caption">
+            {t("common.action-outcome-unknown")}
           </Alert>
         )}
-        {(forceReview.status === "ready" ||
-          forceReview.status === "changed") && (
+        {forceReview.status === "ready" && (
           <div className="flex flex-col gap-2 text-control-light wrap-anywhere">
             <p>
               {t("instance.force-archive-destination", {

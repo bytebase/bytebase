@@ -1,5 +1,4 @@
 import { createContext, type ReactNode, useContext } from "react";
-import { TaskRolloutRecoveryProvider } from "../../utils/taskRolloutActionPanel";
 import type { PlanDetailPageState } from "./hooks/types";
 
 const PlanDetailContext = createContext<PlanDetailPageState | null>(null);
@@ -13,9 +12,7 @@ export const PlanDetailProvider = ({
 }) => {
   return (
     <PlanDetailContext.Provider value={value}>
-      <TaskRolloutRecoveryProvider key={value.pageKey}>
-        {children}
-      </TaskRolloutRecoveryProvider>
+      {children}
     </PlanDetailContext.Provider>
   );
 };

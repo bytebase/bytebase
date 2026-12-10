@@ -120,7 +120,7 @@ export function RunStageAction({ stage }: { stage: Stage }) {
       <PlanDetailTaskRolloutActionPanel
         action="RUN"
         onConfirm={async () => {
-          await page.refreshState({ requireRollout: true });
+          await page.refreshState();
           // Land on the stage that was run: switch the deploy selection to it if
           // another stage is currently selected, then bring the phase into view.
           const stageId = stage.name.split("/").pop();

@@ -167,11 +167,6 @@ import {
   estimateAgentStorageBytes,
 } from "./storageBudget";
 import {
-  type AgentStorageCleanupReview,
-  captureAgentStorageCleanup,
-  reviewAgentStorageCleanup,
-} from "./storageCleanupReview";
-import {
   omitAgentQuerySamples,
   retainAgentQuerySamples,
 } from "./storageRetention";
@@ -1791,10 +1786,8 @@ export interface AgentState {
   endPausedRun: (chatId: string) => Promise<boolean>;
   flushRunPersistence: () => Promise<boolean>;
   checkAgentStorageAdmission: () => Promise<boolean>;
-  reviewAgentStorageCleanup: () => AgentStorageCleanupReview | null;
   freeAgentStorage: (options?: {
     resetCurrentChat?: boolean;
-    review?: AgentStorageCleanupReview;
   }) => Promise<boolean>;
   getRunPersistenceError: () => unknown;
   canUseAgentExecution: () => boolean;
@@ -5184,15 +5177,6 @@ export const createAgentStore = () => {
           }
         },
 
-        reviewAgentStorageCleanup: () => {
-          const state = get();
-          const key = currentScopeKey(state);
-          const storage = getSafeStorage();
-          return key && storage
-            ? reviewAgentStorageCleanup(persistedSnapshot(state), storage, key)
-            : null;
-        },
-
         freeAgentStorage: (options) => freeAgentStorage(options),
 
         getRunPersistenceError: () => {
@@ -6281,10 +6265,7 @@ export const createAgentStore = () => {
   };
 
   const freeAgentStorage = async (
-    options: {
-      resetCurrentChat?: boolean;
-      review?: AgentStorageCleanupReview;
-    } = {}
+    options: { resetCurrentChat?: boolean } = {}
   ): Promise<boolean> => {
     const initial = store.getState();
     const key = currentScopeKey(initial);
@@ -6292,14 +6273,6 @@ export const createAgentStore = () => {
     const revision = selectionRevision;
     const storage = getSafeStorage();
     if (reclaimingStorage || !key || !storage || !supportsAgentChatProtection())
-      return false;
-    const cleanupSnapshot = options.review
-      ? captureAgentStorageCleanup(persistedSnapshot(initial), storage, key)
-      : undefined;
-    if (
-      options.review &&
-      cleanupSnapshot?.review.token !== options.review.token
-    )
       return false;
     const canReset = (state: AgentState, id: string) => {
       const chat = state.chats.find((chat) => chat.id === id);
@@ -6360,7 +6333,6 @@ export const createAgentStore = () => {
     };
     reclaimingStorage = true;
     try {
-      const reviewedEntries = cleanupSnapshot?.entries;
       const legacyKey = key.replace(AGENT_RUN_STATE_KEY, AGENT_STATE_KEY);
       const legacyValue = storage.getItem(legacyKey);
       await automaticCleanups.get(key);
@@ -6371,9 +6343,6 @@ export const createAgentStore = () => {
         userEmail: initial.userEmail!,
         mode: "confirmed",
         isCurrent,
-        canDiscardHistory: reviewedEntries
-          ? (key, value) => reviewedEntries.get(key) === value
-          : undefined,
       });
       if (!isCurrent()) return false;
       const state = store.getState();
