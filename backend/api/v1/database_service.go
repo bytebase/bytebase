@@ -832,7 +832,7 @@ func (s *DatabaseService) DiffSchema(ctx context.Context, req *connect.Request[v
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get target schema"))
 	}
-	migrationSQL, err := parser.DiffMigration(instance.Metadata.GetEngine(), sourceDBSchema, targetDBSchema)
+	migrationSQL, err := parser.DiffMigration(instance.Metadata.GetEngine(), sourceDBSchema, targetDBSchema, instance.Metadata.GetVersion())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to compute schema diff"))
 	}
@@ -878,7 +878,7 @@ func (s *DatabaseService) DiffMetadata(ctx context.Context, req *connect.Request
 	storeTargetMetadata := convertV1DatabaseMetadata(sourceDBSchema.GetProto(), request.TargetMetadata)
 	targetDBSchema := model.NewDatabaseMetadata(storeTargetMetadata, nil, nil, engine, store.IsObjectCaseSensitive(instance))
 
-	migrationSQL, err := parser.DiffMigration(engine, sourceDBSchema, targetDBSchema)
+	migrationSQL, err := parser.DiffMigration(engine, sourceDBSchema, targetDBSchema, instance.Metadata.GetVersion())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to compute diff between source and target schemas"))
 	}

@@ -30,6 +30,7 @@ func TestReviewContext(t *testing.T) {
 		rule      storepb.SQLReviewRule_Type
 		payload   *storepb.SQLReviewRule
 		schema    *metadatapb.DatabaseSchemaMetadata
+		version   string
 		statement string
 		want      []string
 	}{
@@ -55,11 +56,27 @@ func TestReviewContext(t *testing.T) {
 			}},
 			statement: "ALTER TABLE t ADD COLUMN c int;",
 		},
+		{
+			name:   "postgres 18 syntax on a 17 server",
+			engine: storepb.Engine_POSTGRES, rule: storepb.SQLReviewRule_BUILTIN_WALK_THROUGH_CHECK,
+			schema:    &metadatapb.DatabaseSchemaMetadata{Name: "app", SearchPath: "public", Schemas: []*metadatapb.SchemaMetadata{{Name: "public"}}},
+			version:   "17.0.12",
+			statement: "CREATE TABLE vg (x int, y int GENERATED ALWAYS AS (x + 1) VIRTUAL);",
+			want:      []string{"ERROR: syntax error: PostgreSQL 17 requires STORED after a generation expression; a VIRTUAL generated column, written so or with the kind left out, is PostgreSQL 18 (SQLSTATE 42601)"},
+		},
+		{
+			name:   "postgres 18 syntax on an 18 server",
+			engine: storepb.Engine_POSTGRES, rule: storepb.SQLReviewRule_BUILTIN_WALK_THROUGH_CHECK,
+			schema:    &metadatapb.DatabaseSchemaMetadata{Name: "app", SearchPath: "public", Schemas: []*metadatapb.SchemaMetadata{{Name: "public"}}},
+			version:   "18.0.7",
+			statement: "CREATE TABLE vg (x int, y int GENERATED ALWAYS AS (x + 1) VIRTUAL);",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			instance := &store.InstanceMessage{ResourceID: "prod", Metadata: &storepb.Instance{
 				Engine:      tc.engine,
+				Version:     tc.version,
 				DataSources: []*storepb.DataSource{{Type: storepb.DataSourceType_ADMIN, Username: "admin"}},
 			}}
 			snapshot := func() *model.DatabaseMetadata {

@@ -1722,6 +1722,7 @@ Instance is the proto for instances.
 | labels | [Instance.LabelsEntry](#bytebase-store-Instance-LabelsEntry) | repeated | Labels are key-value pairs that can be attached to the instance. For example, { &#34;org_group&#34;: &#34;infrastructure&#34;, &#34;environment&#34;: &#34;production&#34; } |
 | vendor | [Vendor](#bytebase-store-Vendor) |  |  |
 | case_sensitive_database_names | [bool](#bool) |  | Whether the server compares database names as written, as SQL Server does under a case-sensitive server collation. |
+| mysql_foreign_key_checks | [bool](#bool) | optional | The MySQL family&#39;s foreign_key_checks as the admin data source&#39;s connection reads it at sync. Unset for other engines and before the instance&#39;s next sync. |
 
 
 
