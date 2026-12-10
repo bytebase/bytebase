@@ -168,7 +168,7 @@ func (m *queryMasker) preloadColumns(ctx context.Context, instance *store.Instan
 }
 
 func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis.ResolvedSpan, instance *store.InstanceMessage, user *store.UserMessage) (string, error) {
-	if instance == nil || !engines.Supports(instance.Metadata.GetEngine(), engines.Masking) {
+	if instance == nil || !engines.Supports(instance.Metadata.GetEngine(), engines.ColumnMasking) {
 		return "", nil
 	}
 	allCols := make(omnianalysis.ColumnSet)
@@ -204,13 +204,15 @@ func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis
 
 // MaskResults masks query results in-place based on dynamic masking policies.
 func (m *queryMasker) MaskResults(ctx context.Context, spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, instance *store.InstanceMessage, user *store.UserMessage) error {
-	supportsMasking := instance != nil && engines.Supports(instance.Metadata.GetEngine(), engines.Masking)
+	if instance == nil || !engines.Supports(instance.Metadata.GetEngine(), engines.ColumnMasking) {
+		return nil
+	}
 	for i := range min(len(spans), len(results)) {
 		span, result := spans[i], results[i]
 		if span == nil || returnsPlan(span) {
 			continue
 		}
-		if (result.Error == "" || len(result.Rows) > 0) && supportsMasking {
+		if result.Error == "" || len(result.Rows) > 0 {
 			if span.FunctionNotSupportedError != nil {
 				return errors.Errorf("masking error: %v", span.FunctionNotSupportedError)
 			}
@@ -310,7 +312,7 @@ func (m *queryMasker) spanMaskers(ctx context.Context, instance *store.InstanceM
 }
 
 func (m *queryMasker) columnMasker(instance *store.InstanceMessage, col omnianalysis.ColumnResource) (masker.Masker, *v1pb.MaskingReason, error) {
-	if instance != nil && !engines.Supports(instance.Metadata.GetEngine(), engines.Masking) {
+	if instance == nil || !engines.Supports(instance.Metadata.GetEngine(), engines.ColumnMasking) {
 		return masker.NewNoneMasker(), nil, nil
 	}
 	scope := m.dbs[col.Database]
@@ -347,7 +349,7 @@ func returnsPlan(span *omnianalysis.ResolvedSpan) bool {
 
 // maskingBlockedByUnresolvedColumns keeps the re-sync trigger and masking refusal aligned.
 func maskingBlockedByUnresolvedColumns(span *omnianalysis.ResolvedSpan, instance *store.InstanceMessage) bool {
-	return span != nil && span.UnresolvedColumnsError != nil && instance != nil && engines.Supports(instance.Metadata.GetEngine(), engines.Masking)
+	return span != nil && span.UnresolvedColumnsError != nil && instance != nil && engines.Supports(instance.Metadata.GetEngine(), engines.ColumnMasking)
 }
 
 func columnsMisalignedWithSpan(span *omnianalysis.ResolvedSpan, result *v1pb.QueryResult) bool {

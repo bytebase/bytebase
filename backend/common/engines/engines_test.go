@@ -34,9 +34,16 @@ func TestBackupDatabaseNameMariaDB(t *testing.T) {
 
 func TestSupportsProductEngineLists(t *testing.T) {
 	supported := map[Feature][]storepb.Engine{
-		Ghost:           {storepb.Engine_MYSQL, storepb.Engine_MARIADB},
-		DiffMetadata:    {storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_TIDB, storepb.Engine_ORACLE, storepb.Engine_MSSQL},
-		NeonVendor:      {storepb.Engine_POSTGRES},
+		Ghost:        {storepb.Engine_MYSQL, storepb.Engine_MARIADB},
+		DiffMetadata: {storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_TIDB, storepb.Engine_ORACLE, storepb.Engine_MSSQL},
+		NeonVendor:   {storepb.Engine_POSTGRES},
+		ColumnMasking: {
+			storepb.Engine_BIGQUERY, storepb.Engine_CASSANDRA, storepb.Engine_MARIADB, storepb.Engine_MSSQL, storepb.Engine_MYSQL,
+			storepb.Engine_OCEANBASE, storepb.Engine_ORACLE, storepb.Engine_POSTGRES, storepb.Engine_REDSHIFT, storepb.Engine_SNOWFLAKE,
+			storepb.Engine_SPANNER, storepb.Engine_TIDB, storepb.Engine_TRINO,
+		},
+		// The frontend's instanceV1MaskingForNoSQL lists the same engines.
+		DocumentMasking: {storepb.Engine_COSMOSDB, storepb.Engine_ELASTICSEARCH, storepb.Engine_MONGODB},
 		OwnershipChecks: {storepb.Engine_POSTGRES},
 		ExportResolvesTables: {
 			storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB,
