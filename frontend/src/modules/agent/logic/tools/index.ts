@@ -42,7 +42,10 @@ import { normalizeAgentResponseActions } from "../responseActions";
 import { extractAgentSqlBlocks } from "../sqlResponse";
 import { agentApiErrorResult } from "../apiResponse";
 import { createApprovalReadScope } from "../approvalReadScope";
-import { normalizeApprovalReviewerFlow } from "../approvalPageContext";
+import {
+  isSavedApprovalRuleTarget,
+  normalizeApprovalReviewerFlow,
+} from "../approvalPageContext";
 import { APPROVAL_REVIEWER_PERMISSIONS } from "../approvalReviewerHelp";
 import { prepareApprovalRuleDraft } from "../approvalRuleDraft";
 import { getObservedApprovalRuleDraft } from "../approvalRuleDraftObservation";
@@ -527,7 +530,7 @@ export function getToolDefinitions(
     {
       name: "get_approval_rule_draft",
       description:
-        "Read the active native approval-rule editor as detached local-unsaved evidence, with its session and field revision. Read before preparing or refining a proposal. Saved-rule editors are explanation-only. This does not read saved policy, open a form, apply fields, or save anything.",
+        "Read the active native approval-rule editor as detached local-unsaved evidence, with its session, field revision, and saved-rule target when editing. Read before preparing or refining a proposal. This does not open a form, apply fields, or save anything.",
       parametersSchema: {
         type: "object",
         properties: {},
@@ -537,7 +540,7 @@ export function getToolDefinitions(
     {
       name: "prepare_approval_rule_draft",
       description:
-        "Prepare one NEW unsaved approval rule in a Workspace chat without a resource reference. Load approval-configuration guidance and read saved approval overview plus the active editor first. Reuse confirmed request type, scope, and exact reviewer roles in order; ask only one missing policy decision at a time. Preserve an entered title or derive a concise editable title from confirmed intent; description is optional. Use source-supported CEL; noApprovalRequired must be explicit, never inferred from missing roles. Validates fresh configuration access, feature availability, identities, roles, CEL, and the last observed new-rule editor. Existing saved rules cannot be edited, replaced, deleted, or reordered. A new rule appends and may be shadowed by earlier rules. This tool never persists, navigates, opens, or applies a form; done supplies the member-clicked Open/Apply action. Only explicit native Create saves.",
+        "Prepare an unsaved approval proposal in a Workspace chat without a resource reference. Load approval-configuration guidance and read saved approval overview plus the active editor first. For an existing-rule editor, omit unchanged fields: they inherit the current form, including unsaved edits. Refine only that existing rule in place; preserve its request type, rule position, and all other rules. New rules require source, title, condition, roles, and noApprovalRequired; they append and may be shadowed. Reuse confirmed scope and reviewer order; ask only one missing policy decision at a time. Preserve an entered title or derive a concise editable title; description is optional. Use source-supported CEL; noApprovalRequired must be explicit when changing approval requirements, never inferred from missing roles. Validates fresh access, feature, identities, CEL, saved baseline, and the last observed editor. Deletion and reordering are unsupported. This tool never persists, navigates, opens, or applies a form; done supplies the member-clicked Open/Apply action. Only explicit native Create or Update persists.",
       parametersSchema: {
         type: "object",
         properties: {
@@ -557,13 +560,6 @@ export function getToolDefinitions(
           roles: { type: "array", maxItems: 20, items: { type: "string" } },
           noApprovalRequired: { type: "boolean" },
         },
-        required: [
-          "source",
-          "title",
-          "condition",
-          "roles",
-          "noApprovalRequired",
-        ],
         additionalProperties: false,
       },
     },
@@ -2192,7 +2188,11 @@ export function createToolExecutor(
                     status: "unsaved",
                     provenance: "local-unsaved",
                     draft: observedApprovalRuleDraft,
-                    reviewOnly: observedApprovalRuleDraft.mode === "edit",
+                    reviewOnly:
+                      observedApprovalRuleDraft.mode === "edit" &&
+                      !isSavedApprovalRuleTarget(
+                        observedApprovalRuleDraft.savedRule
+                      ),
                   }
                 : { status: "unavailable" }
             )
@@ -2215,6 +2215,7 @@ export function createToolExecutor(
           const {
             baseline: _baseline,
             conditionExpr: _conditionExpr,
+            ruleIndex: _ruleIndex,
             ...draft
           } = prepared.draft;
           return toToolResult(
@@ -2222,7 +2223,8 @@ export function createToolExecutor(
               draftId: prepared.draftId,
               draft,
               persisted: false,
-              placement: "append",
+              placement:
+                prepared.draft.ruleIndex === undefined ? "append" : "replace",
             })
           );
         } catch (error) {

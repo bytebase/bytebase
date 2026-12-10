@@ -183,7 +183,9 @@ export function ApprovalRuleDraftButton({
             />
           )}
           <p className="text-xs text-control-light">
-            {t("agent.approval-rule-draft.append-warning")}
+            {draft.ruleIndex === undefined
+              ? t("agent.approval-rule-draft.append-warning")
+              : t("agent.approval-rule-draft.edit-note")}
           </p>
         </>
       )}
@@ -192,7 +194,9 @@ export function ApprovalRuleDraftButton({
           ? t("agent.approval-rule-draft.handoff-note")
           : !draft && !failure
             ? t("agent.approval-rule-draft.inactive")
-            : t("agent.approval-rule-draft.unsaved")}
+            : draft?.ruleIndex === undefined
+              ? t("agent.approval-rule-draft.unsaved")
+              : t("agent.approval-rule-draft.unsaved-edit")}
       </p>
       <AgentDraftAction
         data-agent-action-draft-approval-rule

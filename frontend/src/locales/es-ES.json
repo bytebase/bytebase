@@ -90,6 +90,7 @@
       "append-warning": "Las reglas nuevas se agregan al final. Las reglas anteriores que coincidan pueden tener prioridad.",
       "applied": "Aplicado al borrador",
       "apply": "Aplicar al borrador",
+      "edit-note": "Actualiza esta regla en su posición actual. Las demás reglas y su orden no cambian.",
       "handoff-note": "Abrir o aplicar un borrador no guarda la regla.",
       "inactive": "Este borrador ya no está disponible. Pide a Agent que lo prepare de nuevo.",
       "no-approval-title": "No requiere aprobación",
@@ -99,7 +100,8 @@
       "source": "Tipo de solicitud",
       "steps": "Pasos de aprobación",
       "unavailable": "No se pudo aplicar este borrador. El editor, los permisos o la configuración pueden haber cambiado. Revisa el formulario actual y pide a Agent que lo prepare de nuevo.",
-      "unsaved": "Sin guardar. Revisa la regla antes de seleccionar Crear."
+      "unsaved": "Sin guardar. Revisa la regla antes de seleccionar Crear.",
+      "unsaved-edit": "Sin guardar. Revisa los cambios antes de seleccionar Actualizar."
     },
     "archive-all-chats": "Archivar todos los chats",
     "archive-all-chats-confirmation": "¿Archivar todos los chats ({{count}})?",

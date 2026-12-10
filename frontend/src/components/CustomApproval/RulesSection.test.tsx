@@ -196,3 +196,26 @@ test("agent native Create uses the guarded save path instead of cached mutators"
   expect(mocks.add).not.toHaveBeenCalled();
   expect(mocks.update).not.toHaveBeenCalled();
 });
+
+test("agent native Save refines the opened rule instead of appending or using cached mutators", async () => {
+  const original = { uid: "saved-rule", source: Source.REQUEST_ACCESS, title: "Existing", description: "Keep", condition: "true", flow: create(ApprovalFlowSchema, { roles: ["roles/projectOwner"] }) };
+  render(<RulesSection {...props()} rules={[original]} />);
+  fireEvent.click(document.querySelector(".lucide-pencil")!.closest("button")!);
+  const rule = { ...original, title: "Refined" };
+  const refined = { ...draft, ruleIndex: 1 };
+  const agentSave = { draft: refined, origin, isCurrent: () => true, noApprovalRequired: false };
+  await act(async () => mocks.sheet?.onSave(rule, agentSave));
+  expect(mocks.save).toHaveBeenCalledWith(rule, refined, origin, agentSave.isCurrent, false);
+  expect(mocks.add).not.toHaveBeenCalled();
+  expect(mocks.update).not.toHaveBeenCalled();
+});
+
+test("agent native Save rejects another rule identity", async () => {
+  const original = { uid: "saved-rule", source: Source.REQUEST_ACCESS, title: "Existing", description: "Keep", condition: "true", flow: create(ApprovalFlowSchema, { roles: ["roles/projectOwner"] }) };
+  render(<RulesSection {...props()} rules={[original]} />);
+  fireEvent.click(document.querySelector(".lucide-pencil")!.closest("button")!);
+  const agentSave = { draft: { ...draft, ruleIndex: 1 }, origin, isCurrent: () => true, noApprovalRequired: false };
+  await expect(mocks.sheet?.onSave({ ...original, uid: "another-rule" }, agentSave)).rejects.toThrow("editor changed");
+  expect(mocks.save).not.toHaveBeenCalled();
+  expect(mocks.update).not.toHaveBeenCalled();
+});

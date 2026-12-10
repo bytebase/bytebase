@@ -90,6 +90,7 @@
       "append-warning": "Quy tắc mới được thêm vào cuối. Các quy tắc khớp trước đó có thể được ưu tiên.",
       "applied": "Đã áp dụng vào bản nháp",
       "apply": "Áp dụng vào bản nháp",
+      "edit-note": "Cập nhật quy tắc này tại vị trí hiện tại. Các quy tắc khác và thứ tự quy tắc không thay đổi.",
       "handoff-note": "Mở hoặc áp dụng bản nháp không lưu quy tắc.",
       "inactive": "Bản nháp này không còn khả dụng. Hãy yêu cầu Agent chuẩn bị lại.",
       "no-approval-title": "Không cần phê duyệt",
@@ -99,7 +100,8 @@
       "source": "Loại yêu cầu",
       "steps": "Các bước phê duyệt",
       "unavailable": "Không thể áp dụng bản nháp này. Trình chỉnh sửa, quyền hoặc cấu hình có thể đã thay đổi. Hãy kiểm tra biểu mẫu hiện tại và yêu cầu Agent chuẩn bị lại.",
-      "unsaved": "Chưa lưu. Hãy kiểm tra quy tắc trước khi chọn Tạo."
+      "unsaved": "Chưa lưu. Hãy kiểm tra quy tắc trước khi chọn Tạo.",
+      "unsaved-edit": "Chưa lưu. Hãy kiểm tra các thay đổi trước khi chọn Cập nhật."
     },
     "archive-all-chats": "Lưu trữ tất cả cuộc trò chuyện",
     "archive-all-chats-confirmation": "Lưu trữ tất cả cuộc trò chuyện ({{count}})?",

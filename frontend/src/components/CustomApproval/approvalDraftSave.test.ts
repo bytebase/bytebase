@@ -4,7 +4,10 @@ import { createConnectTransport } from "@connectrpc/connect-web";
 import { waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { authInterceptor } from "@/api/middlewares/authInterceptorMiddleware";
-import type { ApprovalRuleDraft } from "@/modules/agent/logic/approvalRuleDraft";
+import {
+  type ApprovalRuleDraft,
+  ApprovalRuleDraftBaselineChangedError,
+} from "@/modules/agent/logic/approvalRuleDraft";
 import { emptySimpleExpr, wrapAsGroup } from "@/modules/cel";
 import { ExprSchema } from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
 import {
@@ -33,6 +36,7 @@ const mocks = vi.hoisted(() => ({
   feature: true,
   refresh: vi.fn(),
   parse: vi.fn(),
+  BaselineChangedError: class extends Error {},
 }));
 vi.mock("@/api/refreshToken", () => ({ refreshTokens: mocks.refresh }));
 vi.mock("@/app/router", () => ({
@@ -55,6 +59,7 @@ vi.mock("@/modules/agent/logic/approvalRuleDraft", () => ({
   assertApprovalRuleDraftContext: mocks.assert,
   buildApprovalRuleDraftSetting: mocks.build,
   canonicalApprovalRuleDraftBaseline: mocks.baseline,
+  ApprovalRuleDraftBaselineChangedError: mocks.BaselineChangedError,
 }));
 vi.mock("@/stores/app", () => ({
   useAppStore: {
@@ -329,13 +334,88 @@ test("explicit native save validates current fields and rereads before synchroni
       roles: ["roles/workspaceAdmin"],
       noApprovalRequired: false,
     },
-    context
+    context,
+    undefined
   );
   expect(mocks.update).toHaveBeenCalledOnce();
   expect(mocks.update.mock.calls[0][0].validateOnly).toBe(false);
   expect(mocks.get).toHaveBeenCalledTimes(2);
   expect(mocks.cache).toHaveBeenCalledOnce();
   expect(mocks.sync).toHaveBeenCalledWith({ config: { rules: [] } });
+});
+
+test("saved-rule refinement validates and saves the captured replacement target", async () => {
+  const draft = { ...makeDraft(), ruleIndex: 1 };
+  mocks.validate.mockResolvedValue(draft);
+  await saveApprovalRuleDraft(rule(), draft, context, () => true);
+  expect(mocks.validate).toHaveBeenCalledWith(
+    expect.objectContaining({ title: "Native review", description: "Edited" }),
+    context,
+    {
+      index: 1,
+      baselineHash:
+        "6db7d803e74f1ffa7d8f5adc0bf95b3e15bf4c8373fffadf546227cc6c6742cb",
+    }
+  );
+  expect(mocks.build).toHaveBeenCalledWith(draft);
+  expect(mocks.update).toHaveBeenCalledOnce();
+});
+
+test("a saved-rule baseline validation mismatch refreshes the saved policy without writing or rebasing the draft", async () => {
+  const draft = { ...makeDraft(), ruleIndex: 1 };
+  const localRule = rule();
+  const before = structuredClone({ draft, localRule });
+  const latest = setting();
+  mocks.validate.mockRejectedValue(new ApprovalRuleDraftBaselineChangedError());
+  mocks.get.mockResolvedValue(latest);
+  await expect(
+    saveApprovalRuleDraft(localRule, draft, context, () => true)
+  ).rejects.toMatchObject({ reason: "changed" });
+  expect(mocks.get).toHaveBeenCalledOnce();
+  expect(mocks.cache).toHaveBeenCalledExactlyOnceWith(latest);
+  expect(mocks.sync).toHaveBeenCalledExactlyOnceWith({ config: { rules: [] } });
+  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.build).not.toHaveBeenCalled();
+  expect({ draft, localRule }).toEqual(before);
+});
+
+test("permission loss during a saved-rule baseline mismatch prevents the recovery read", async () => {
+  mocks.validate.mockImplementation(async () => {
+    mocks.allowed = false;
+    throw new ApprovalRuleDraftBaselineChangedError();
+  });
+  await expect(
+    saveApprovalRuleDraft(
+      rule(),
+      { ...makeDraft(), ruleIndex: 1 },
+      context,
+      () => true
+    )
+  ).rejects.toMatchObject({ reason: "stale" });
+  expect(mocks.get).not.toHaveBeenCalled();
+  expect(mocks.cache).not.toHaveBeenCalled();
+  expect(mocks.sync).not.toHaveBeenCalled();
+  expect(mocks.update).not.toHaveBeenCalled();
+});
+
+test("local edits during the baseline recovery read prevent stale cache synchronization", async () => {
+  let current = true;
+  mocks.validate.mockRejectedValue(new ApprovalRuleDraftBaselineChangedError());
+  mocks.get.mockImplementation(async () => {
+    current = false;
+    return setting();
+  });
+  await expect(
+    saveApprovalRuleDraft(
+      rule(),
+      { ...makeDraft(), ruleIndex: 1 },
+      context,
+      () => current
+    )
+  ).rejects.toMatchObject({ reason: "stale" });
+  expect(mocks.cache).not.toHaveBeenCalled();
+  expect(mocks.sync).not.toHaveBeenCalled();
+  expect(mocks.update).not.toHaveBeenCalled();
 });
 
 test("changed saved configuration refreshes native rules without dispatch", async () => {

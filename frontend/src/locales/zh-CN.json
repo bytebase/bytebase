@@ -90,6 +90,7 @@
       "append-warning": "新规则将追加到末尾。前面匹配的规则可能优先生效。",
       "applied": "已应用到草稿",
       "apply": "应用到草稿",
+      "edit-note": "原位更新此规则。其他规则和规则顺序保持不变。",
       "handoff-note": "打开或应用草稿不会保存规则。",
       "inactive": "此草稿已不可用。请让 Agent 重新准备。",
       "no-approval-title": "无需审批",
@@ -99,7 +100,8 @@
       "source": "请求类型",
       "steps": "审批步骤",
       "unavailable": "无法应用此草稿。编辑器、权限或配置可能已更改。请检查当前表单并让 Agent 重新准备。",
-      "unsaved": "尚未保存。选择创建之前请检查此规则。"
+      "unsaved": "尚未保存。选择创建之前请检查此规则。",
+      "unsaved-edit": "尚未保存。选择更新之前请检查更改。"
     },
     "archive-all-chats": "归档所有对话",
     "archive-all-chats-confirmation": "归档所有对话（{{count}} 个）？",
