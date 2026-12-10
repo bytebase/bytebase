@@ -16,7 +16,7 @@ capabilities and keeps Bytebase's own decisions.
 | Engine driver | `github.com/bytebase/omni/<engine>/driver` and `backend/plugin/db/drivers/` | `SyncDatabase` queries the live server and populates `DatabaseSchemaMetadata`; the Bytebase driver adapter's `SyncDBSchema` delegates to it for every engine. |
 | Engine catalog | `github.com/bytebase/omni/<engine>/catalog` | Loads SDL, SQL, or synced metadata; renders database and per-object definitions; diffs two catalogs and emits a migration plan. |
 | Engine registry | `github.com/bytebase/omni/engines` and `backend/common/engines` | omni answers each engine's capability values by `engine.Kind`; Bytebase maps `storepb.Engine` to the `Kind`. |
-| Dispatch | `backend/plugin/parser/schema.go` | Finds the engine's omni capabilities with `parser.Capability`. The main entry points are `GetDatabaseDefinition`, `GetDatabaseMetadata`, `SDLMigration`, `DiffSDLMigration`, and `DiffMigration`. |
+| Dispatch | `backend/plugin/parser/schema.go` | Finds the engine's omni capabilities with `parser.Capability`. The main entry points are `GetDatabaseDefinition`, `GetDatabaseMetadata`, `SDLMigration`, and `DiffMigration`. |
 | MySQL-family metadata migration | `github.com/bytebase/omni/analysis` (`mysql_metadata_migration.go` in omni) | `MySQLMetadataMigration` shares the metadata-diff flow across MySQL, MariaDB, OceanBase, and TiDB. |
 
 ## 1. Add the object to omni first
@@ -62,7 +62,7 @@ The definers are `DatabaseDefiner` (`GetDatabaseDefinition`),
 `ObjectDefiner`, whose `ObjectDefinitions` holds a renderer per object kind
 for the per-object definition endpoints. The engine's other interfaces decide metadata from schema text
 (`GetDatabaseMetadata`), metadata migration (`DiffMigration`), SDL migration
-(`SDLMigration`, `DiffSDLMigration`), SDL checks (`CheckSDL`), drop warnings
+(`SDLMigration`), SDL checks (`CheckSDL`), drop warnings
 (`SDLDropAdvices`) and the DDL walk-through (`WalkThrough`).
 
 If the new object needs a new per-object definition endpoint, add a field to
