@@ -10,7 +10,6 @@ import (
 	odriver "github.com/bytebase/omni/driver"
 	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
@@ -62,18 +61,6 @@ func TestElasticsearchQueryFailsTheCall(t *testing.T) {
 	results, err := fakeOmni(specs[storepb.Engine_ELASTICSEARCH], &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "GET /nope/_search", db.QueryContext{})
 	require.Nil(t, results)
 	require.EqualError(t, err, "index_not_found_exception")
-}
-
-func TestPGQueryAttachesTheServersErrorFields(t *testing.T) {
-	session := &fakeSession{results: []*odriver.Result{
-		{Err: &pgconn.PgError{Severity: "ERROR", Code: "42P01", Message: `relation "missing" does not exist`, Position: 15}},
-		{Err: errors.New("connection lost")},
-	}}
-	results, err := fakeOmni(specs[storepb.Engine_POSTGRES], &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "SELECT * FROM missing", db.QueryContext{})
-	require.NoError(t, err)
-	require.Equal(t, "42P01", results[0].GetPostgresError().GetCode())
-	require.Equal(t, int32(15), results[0].GetPostgresError().GetPosition())
-	require.Nil(t, results[1].DetailedError)
 }
 
 type dumpingPGDriver struct {

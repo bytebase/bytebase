@@ -7,7 +7,6 @@ import (
 	"connectrpc.com/connect"
 	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 
@@ -57,47 +56,6 @@ func elasticsearchPing(ctx context.Context, d *Driver) error {
 		return openSearchConnectionError(d.config.DataSource, err)
 	}
 	return nil
-}
-
-func pgQuery(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-	results, err := d.querySession(ctx, statement, queryOptions(queryContext))
-	if err != nil {
-		return nil, err
-	}
-	var converted []*v1pb.QueryResult
-	for _, result := range results {
-		queryResult := d.spec.queryResult(result, queryContext.MaximumSQLResultSize)
-		var pgErr *pgconn.PgError
-		if errors.As(result.Err, &pgErr) {
-			queryResult.DetailedError = postgresErrorDetail(pgErr)
-		}
-		converted = append(converted, queryResult)
-	}
-	return converted, nil
-}
-
-func postgresErrorDetail(pgErr *pgconn.PgError) *v1pb.QueryResult_PostgresError_ {
-	return &v1pb.QueryResult_PostgresError_{
-		PostgresError: &v1pb.QueryResult_PostgresError{
-			Severity:         pgErr.Severity,
-			Code:             pgErr.Code,
-			Message:          pgErr.Message,
-			Detail:           pgErr.Detail,
-			Hint:             pgErr.Hint,
-			Position:         pgErr.Position,
-			InternalPosition: pgErr.InternalPosition,
-			InternalQuery:    pgErr.InternalQuery,
-			Where:            pgErr.Where,
-			SchemaName:       pgErr.SchemaName,
-			TableName:        pgErr.TableName,
-			ColumnName:       pgErr.ColumnName,
-			DataTypeName:     pgErr.DataTypeName,
-			ConstraintName:   pgErr.ConstraintName,
-			File:             pgErr.File,
-			Line:             pgErr.Line,
-			Routine:          pgErr.Routine,
-		},
-	}
 }
 
 // dumpWithout leaves out the schema the product keeps prior backups in, since a
