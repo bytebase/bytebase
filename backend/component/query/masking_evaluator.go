@@ -207,8 +207,12 @@ func evalProgram(prg cel.Program, compileErr error, attrs map[string]any) (bool,
 	return b, nil
 }
 
+var iamConditionPrograms = common.NewCELPrograms(func(expression string) (cel.Program, error) {
+	return compileCEL(common.IAMConditionCELEnv, expression)
+})
+
 // EvaluateQueryExportPolicyCondition evaluates a query and export policy condition.
 func EvaluateQueryExportPolicyCondition(expression string, attributes map[string]any) (bool, error) {
-	prg, err := compileCEL(common.IAMConditionCELEnv, expression)
+	prg, err := iamConditionPrograms.Get(expression)
 	return evalProgram(prg, err, attributes)
 }

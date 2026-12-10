@@ -148,8 +148,8 @@ databases until it expires. Requests follow existing rules:
 
 ### Export check
 
-The per-statement access check runs with an export flag, captured in the `accessCheckWithGrant`
-closure so `accessCheckFunc` keeps its signature.
+The per-statement access check runs with an export flag, held by the request's `accessChecker`
+so `query.AccessCheck` keeps its signature.
 
 | Statement type | `Query` (unchanged) | `Export` |
 |---|---|---|
@@ -173,7 +173,7 @@ Databricks used to be an exception, with neither, so a write passed the database
 check; it now registers a validator.
 
 The CEL input is unchanged: database, schema and table per source column (`sql_service.go:1756`),
-and the database-level fallback. `hasDatabaseAccessRights` strips the environment condition for
+and the database-level fallback. `accessChecker.allowed` strips the environment condition for
 non-DDL/DML permissions today, and `bb.sql.export` is treated the same way.
 
 An export grant satisfies `bb.sql.export` on its target databases. It is looked up with

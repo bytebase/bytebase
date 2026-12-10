@@ -379,13 +379,13 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 
 	// 8. Empty-target fail-safe fallback (SUP-222). The DML/DDL access check resolves
 	//    this statement's write targets via ExtractChangedResources; when that yields
-	//    ZERO table targets it falls back to checkDatabaseAccess, which must stay
+	//    ZERO table targets it falls back to requireDatabase, which must stay
 	//    fail-CLOSED. resolveWriteTargets returns zero targets in two converging cases:
 	//      (a) a newACL engine WITHOUT a ChangedResources extractor — BigQuery,
 	//          Snowflake, Spanner, MongoDB, Elasticsearch; and
 	//      (b) DDL on a non-table object — ExtractChangedResources tracks tables only.
-	//    Both hit the SAME engine-agnostic `len(targets)==0 → checkDatabaseAccess(perm)`
-	//    guard in accessCheckWithGrantedTargets. Standing up BigQuery/Snowflake in the
+	//    Both hit the SAME engine-agnostic `len(targets)==0 → requireDatabase(perm)`
+	//    guard in accessChecker.checkWrite. Standing up BigQuery/Snowflake in the
 	//    harness is expensive, so we exercise the IDENTICAL guard on Postgres with a
 	//    non-table DDL — CREATE SEQUENCE — which parses to *ast.CreateSeqStmt: it
 	//    classifies as DDL (perm = bb.sql.ddl) but is NOT handled by the pg
@@ -406,7 +406,7 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 
 		// 8a. Db-scoped DDL grant → the empty-target fallback ALLOWS. The condition
 		//     scopes by database + environment only (no table/schema clause), exactly
-		//     the attributes checkDatabaseAccess supplies, so the fallback matches and
+		//     the attributes requireDatabase supplies, so the fallback matches and
 		//     the CREATE SEQUENCE executes.
 		t.Run("DbScopedAllows", func(t *testing.T) {
 			ra := require.New(t)
@@ -424,7 +424,7 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 		// 8b. Table-scoped DDL grant → the empty-target fallback DENIES (never fail
 		//     open). Same CREATE SEQUENCE, but the grant adds a resource.table_name
 		//     clause. Because the statement has ZERO table targets, the code falls back
-		//     to checkDatabaseAccess, whose attributes carry NO resource.table_name, so
+		//     to requireDatabase, whose attributes carry NO resource.table_name, so
 		//     the table-scoped condition cannot match → denied at the database level.
 		//     The db-level denial (resource = the bare database, not a /tables/… path)
 		//     is itself the proof that targets were empty: had a non-empty target been
@@ -435,14 +435,14 @@ func TestSQLEditorTableScopedDMLEdgeCases(t *testing.T) {
 			setProjectBindings(t, readBinding(email), scopedBinding("roles/repro-ddl", email, ddlCond(tableClause)))
 
 			resp, qErr := runAs(token, createSeq)
-			// Denied on the bare database (the fallback's checkDatabaseAccess resource),
+			// Denied on the bare database (the fallback's requireDatabase resource),
 			// NOT on a /tables/… path — confirming the empty-target path was taken.
 			assertDeniedOn(t, resp, qErr, dbFullName)
 			// assertDeniedOn does a substring Contains on dbFullName, which is a PREFIX of
 			// any per-target resource name (instances/…/databases/…/schemas/…/tables/…), so
 			// it alone cannot distinguish the bare-db fallback from a per-target denial.
 			// Assert the denied resources carry NO /tables/ segment to PROVE the empty-target
-			// fallback (checkDatabaseAccess) ran — guarding against a future regression where
+			// fallback (requireDatabase) ran — guarding against a future regression where
 			// resolveWriteTargets returns a spurious target.
 			last := resp.Results[len(resp.Results)-1]
 			require.New(t).NotContains(

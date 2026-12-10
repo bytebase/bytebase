@@ -119,10 +119,10 @@ func TestAccessGrantDoesNotExemptExplain(t *testing.T) {
 	service := &SQLService{store: stores, iamManager: iamManager}
 	instance := &store.InstanceMessage{ResourceID: "test", Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}
 	database := &store.DatabaseMessage{ProjectID: "grant-project", InstanceID: "test", DatabaseName: "db"}
-	granted := map[string]struct{}{"instances/test/databases/db": {}}
+	grant := &store.AccessGrantMessage{Payload: &storepb.AccessGrantPayload{Targets: []string{"instances/test/databases/db"}}}
 	check := func(email string, isExplain bool) error {
 		user := &store.UserMessage{Email: email}
-		return service.accessCheckWithGrantedTargets(ctx, instance, database, user, nil, isExplain, nil, granted, false, "", false)
+		return (&accessChecker{s: service, user: user, instance: instance, database: database, grant: grant, explain: isExplain}).check(ctx, nil, nil, false)
 	}
 
 	require.NoError(t, check("selector@example.com", false), "the grant covers select")

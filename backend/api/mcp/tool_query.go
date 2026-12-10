@@ -562,7 +562,7 @@ func parseLatencyMs(latency string) int64 {
 
 // grantLifts reports whether an approved access grant lifts a refusal that
 // required these permissions. Writes and DDL cannot be granted, and a granted
-// target still needs bb.sql.explain (SQLService.accessCheckWithGrantedTargets).
+// target still needs bb.sql.explain (accessChecker.grantSatisfies).
 func grantLifts(required []permission.Permission) bool {
 	if len(required) == 0 {
 		return false
