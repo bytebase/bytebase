@@ -41,18 +41,14 @@ func instanceMetadata(instance *odriver.Instance) *db.InstanceMetadata {
 
 // queryOptions maps the product's query context onto the contract's options.
 func queryOptions(queryContext db.QueryContext) odriver.QueryOptions {
-	opts := odriver.QueryOptions{
+	return odriver.QueryOptions{
 		Schema:         queryContext.Schema,
 		Limit:          queryContext.Limit,
 		Explain:        queryContext.Explain,
+		ExplainFormat:  db.ExplainFormat(queryContext.Option.GetExplainFormat()),
 		MaxResultBytes: queryContext.MaximumSQLResultSize,
 		MaskingEnabled: queryContext.MaskingEnabled,
 	}
-	// The contract names a format by its enum name, and none as empty.
-	if format := queryContext.Option.GetExplainFormat(); format != v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED {
-		opts.ExplainFormat = format.String()
-	}
-	return opts
 }
 
 // queryResults converts a script's results into the API's.

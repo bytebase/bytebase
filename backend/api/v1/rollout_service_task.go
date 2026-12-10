@@ -125,7 +125,7 @@ func getTaskCreatesFromCreateDatabaseConfig(ctx context.Context, s *store.Store,
 	}
 	request.ConnectedUser = adminDataSource.GetUsername()
 
-	databaseName, statement := omnianalysis.CreatedDatabaseName(creator, request), creator.CreateDatabase(request)
+	databaseName, statement := creator.CreateDatabase(request)
 	sheets, err := s.CreateSheets(ctx, projectID, &store.SheetMessage{
 		Statement: statement,
 	})
