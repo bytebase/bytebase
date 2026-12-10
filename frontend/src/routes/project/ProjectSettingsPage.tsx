@@ -1338,7 +1338,7 @@ export function ProjectSettingsPage() {
         }}
         anchor={archiveAnchor}
         title={t("common.archive-resource", {
-          name: project.title || project.name,
+          type: t("common.project"),
         })}
         description={t("project.settings.confirm-archive-project", {
           name: project.title || project.name,

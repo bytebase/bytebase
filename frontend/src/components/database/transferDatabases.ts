@@ -8,18 +8,56 @@ import {
   type Database,
   DatabaseSchema$ as DatabaseSchema,
   GetDatabaseRequestSchema,
+  ListDatabasesRequestSchema,
   UpdateDatabaseRequestSchema,
 } from "@/types/proto-es/v1/database_service_pb";
+import { celString } from "@/utils/v1/celLiteral";
+import { extractDatabaseResourceName } from "@/utils/v1/database";
+
+const findDatabaseInWorkspace = async (
+  name: string,
+  workspaceName: string
+): Promise<Database> => {
+  const { instance, database, databaseName } =
+    extractDatabaseResourceName(name);
+  if (database !== name) {
+    throw new Error(i18n.t("database.transfer-source-changed"));
+  }
+
+  const filter = `instance == ${celString(instance)} && name.contains(${celString(databaseName)})`;
+  let pageToken = "";
+  do {
+    const response = await databaseServiceClientConnect.listDatabases(
+      create(ListDatabasesRequestSchema, {
+        parent: workspaceName,
+        filter,
+        pageSize: 100,
+        pageToken,
+      })
+    );
+    const current = response.databases.find(
+      (database) => database.name === name
+    );
+    if (current) return current;
+    pageToken = response.nextPageToken;
+  } while (pageToken);
+
+  throw new Error(i18n.t("database.transfer-source-changed"));
+};
 
 export async function transferDatabasesToProject(
   databases: readonly Database[],
-  projectName: string
+  projectName: string,
+  workspaceName?: string
 ): Promise<void> {
+  // Workspace transfers must also work with list/update-only custom roles.
   const current = await Promise.all(
     databases.map((database) =>
-      databaseServiceClientConnect.getDatabase(
-        create(GetDatabaseRequestSchema, { name: database.name })
-      )
+      workspaceName === undefined
+        ? databaseServiceClientConnect.getDatabase(
+            create(GetDatabaseRequestSchema, { name: database.name })
+          )
+        : findDatabaseInWorkspace(database.name, workspaceName)
     )
   );
   const remaining = current.filter((database, index) => {
