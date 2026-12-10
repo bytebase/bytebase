@@ -164,16 +164,13 @@ func TestDefinerCapabilities(t *testing.T) {
 			_, err := GetMultiFileDatabaseDefinition(e, meta)
 			return err
 		},
-		"schema": func(e storepb.Engine) error {
-			_, ok := Capability[omnianalysis.SchemaDefiner](e)
-			return supported(ok)
-		},
-		"table":             func(e storepb.Engine) error { return supported(ObjectDefinitions(e).Table != nil) },
-		"view":              func(e storepb.Engine) error { return supported(ObjectDefinitions(e).View != nil) },
-		"materialized view": func(e storepb.Engine) error { return supported(ObjectDefinitions(e).MaterializedView != nil) },
-		"function":          func(e storepb.Engine) error { return supported(ObjectDefinitions(e).Function != nil) },
-		"procedure":         func(e storepb.Engine) error { return supported(ObjectDefinitions(e).Procedure != nil) },
-		"sequence":          func(e storepb.Engine) error { return supported(ObjectDefinitions(e).Sequence != nil) },
+		"schema":            func(e storepb.Engine) error { return supported(Definitions(e).Schema != nil) },
+		"table":             func(e storepb.Engine) error { return supported(Definitions(e).Table != nil) },
+		"view":              func(e storepb.Engine) error { return supported(Definitions(e).View != nil) },
+		"materialized view": func(e storepb.Engine) error { return supported(Definitions(e).MaterializedView != nil) },
+		"function":          func(e storepb.Engine) error { return supported(Definitions(e).Function != nil) },
+		"procedure":         func(e storepb.Engine) error { return supported(Definitions(e).Procedure != nil) },
+		"sequence":          func(e storepb.Engine) error { return supported(Definitions(e).Sequence != nil) },
 		"metadata": func(e storepb.Engine) error {
 			_, err := GetDatabaseMetadata(e, "")
 			return err
@@ -252,7 +249,7 @@ func TestPGBackupSchemaIsLeftOut(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, files)
 	for _, f := range files {
-		require.NotContains(t, f.Name+f.Content, backup, f.Name)
+		require.NotContains(t, f.Path+f.Text, backup, f.Path)
 	}
 	require.Len(t, meta.Schemas, 2, "caller metadata must not be mutated")
 

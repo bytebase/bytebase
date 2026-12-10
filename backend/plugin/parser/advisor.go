@@ -178,7 +178,7 @@ func newScript(statements string, stmts []omnianalysis.ParsedStatement) *v1revie
 	for _, stmt := range stmts {
 		at := positions.At(stmt.Start)
 		start := &v1review.Position{Line: int32(at.Line), Column: int32(at.Column)}
-		script = append(script, v1review.Statement[any]{Node: stmt.Node, Text: stmt.Text, BaseLine: at.Line - 1, Start: start})
+		script = append(script, v1review.Statement[any]{Node: stmt.Node, Text: stmt.Text, Start: start})
 	}
 	return v1review.NewScript(script)
 }

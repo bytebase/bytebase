@@ -28,13 +28,12 @@ func backupSchemas(engine storepb.Engine) []string {
 	return nil
 }
 
-// ObjectDefinitions returns the engine's renderer of each kind of object, nil
-// for a kind it does not render.
-func ObjectDefinitions(engine storepb.Engine) omnianalysis.ObjectDefinitions {
-	if definer, ok := Capability[omnianalysis.ObjectDefiner](engine); ok {
-		return definer.ObjectDefinitions()
+// Definitions returns the engine's DDL writers, nil for one it does not offer.
+func Definitions(engine storepb.Engine) omnianalysis.Definitions {
+	if definer, ok := Capability[omnianalysis.Definer](engine); ok {
+		return definer.Definitions()
 	}
-	return omnianalysis.ObjectDefinitions{}
+	return omnianalysis.Definitions{}
 }
 
 // GetDatabaseDefinition returns the DDL that recreates the database, backup schema included.
@@ -43,21 +42,21 @@ func GetDatabaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseS
 }
 
 func databaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata, options omnianalysis.DefinitionOptions) (string, error) {
-	definer, ok := Capability[omnianalysis.DatabaseDefiner](engine)
-	if !ok {
+	define := Definitions(engine).Database
+	if define == nil {
 		return "", notSupportedError(engine, "")
 	}
-	return definer.DatabaseDefinition(metadata, options)
+	return define(metadata, options)
 }
 
 // GetMultiFileDatabaseDefinition returns the database's SDL as a file per object,
 // without the backup schema.
-func GetMultiFileDatabaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) ([]omnianalysis.DefinitionFile, error) {
-	definer, ok := Capability[omnianalysis.MultiFileDefiner](engine)
-	if !ok {
+func GetMultiFileDatabaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) ([]omnianalysis.SDLFile, error) {
+	define := Definitions(engine).MultiFile
+	if define == nil {
 		return nil, notSupportedError(engine, "multi-file database definition")
 	}
-	return definer.MultiFileDefinition(omnianalysis.WithoutSchemas(metadata, backupSchemas(engine)))
+	return define(omnianalysis.WithoutSchemas(metadata, backupSchemas(engine)))
 }
 
 func GetDatabaseMetadata(engine storepb.Engine, schemaText string) (*metadatapb.DatabaseSchemaMetadata, error) {

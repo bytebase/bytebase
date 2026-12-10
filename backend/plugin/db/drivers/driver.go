@@ -165,6 +165,9 @@ func (d *Driver) QueryConn(ctx context.Context, statement string, queryContext d
 	if d.spec.query != nil {
 		return d.spec.query(ctx, d, statement, queryContext)
 	}
+	if runOn := queryContext.Option.GetRedisRunCommandsOn(); v1pb.QueryOption_RedisRunCommandsOn_name[int32(runOn)] == "" {
+		return nil, errors.Errorf("unknown RedisRunCommandOn enum %v", runOn)
+	}
 	results, err := d.querySession(ctx, statement, queryOptions(queryContext))
 	if err != nil {
 		return nil, err
@@ -174,11 +177,7 @@ func (d *Driver) QueryConn(ctx context.Context, statement string, queryContext d
 
 // SyncInstance reads the server's version, databases and roles.
 func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error) {
-	syncer, ok := d.Driver.(odriver.Syncer)
-	if !ok {
-		return nil, errors.Errorf("driver %T does not implement omni/driver.Syncer", d.Driver)
-	}
-	instance, err := syncer.SyncInstance(ctx)
+	instance, err := d.Driver.SyncInstance(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -187,11 +186,7 @@ func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error)
 
 // SyncDBSchema reads the connected database's schema.
 func (d *Driver) SyncDBSchema(ctx context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
-	syncer, ok := d.Driver.(odriver.Syncer)
-	if !ok {
-		return nil, errors.Errorf("driver %T does not implement omni/driver.Syncer", d.Driver)
-	}
-	return syncer.SyncDatabase(ctx)
+	return d.SyncDatabase(ctx)
 }
 
 // Dump writes the database's schema DDL, nothing for an engine whose omni driver
@@ -200,19 +195,12 @@ func (d *Driver) Dump(ctx context.Context, out io.Writer, metadata *metadatapb.D
 	if d.spec.dump != nil {
 		return d.spec.dump(ctx, d, out, metadata)
 	}
-	if dumper, ok := d.Driver.(odriver.Dumper); ok {
-		return dumper.Dump(ctx, out, metadata)
-	}
-	return nil
+	return d.Driver.Dump(ctx, out, metadata)
 }
 
 // openSession opens a query session.
 func (d *Driver) openSession(ctx context.Context) (odriver.Session, error) {
-	querier, ok := d.Driver.(odriver.Querier)
-	if !ok {
-		return nil, errors.Errorf("driver %T does not implement omni/driver.Querier", d.Driver)
-	}
-	return querier.Session(ctx)
+	return d.Session(ctx)
 }
 
 // querySession runs statement on the held session, which it opens when there is
