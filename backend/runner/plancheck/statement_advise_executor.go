@@ -17,6 +17,7 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
+	"github.com/bytebase/bytebase/backend/utils"
 )
 
 // StatementAdviseExecutor is the plan check statement advise executor.
@@ -118,18 +119,10 @@ func (e *StatementAdviseExecutor) runReview(
 	defer driver.Close(ctx)
 	prober, _ := db.As[odriver.Prober](driver)
 
-	adviceList, err := parser.SQLReviewCheck(ctx, statement, reviewConfig.SqlReviewRules, parser.Context{
-		DBSchema:              dbMetadata.GetProto(),
-		DBType:                instance.Metadata.GetEngine(),
-		OriginalMetadata:      dbMetadata,
-		FinalMetadata:         finalMetadata,
-		Prober:                prober,
-		EnablePriorBackup:     enablePriorBackup,
-		EnableGhost:           enableGhost,
-		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
-		ListDatabaseNamesFunc: parser.BuildListDatabaseNamesFunc(e.store, instance.ResourceID),
-		IsObjectCaseSensitive: dbMetadata.GetIsObjectCaseSensitive(),
-	})
+	checkContext := ReviewContext(e.store, project, instance, database, dbMetadata, finalMetadata, prober)
+	checkContext.EnablePriorBackup = enablePriorBackup
+	checkContext.EnableGhost = enableGhost
+	adviceList, err := parser.SQLReviewCheck(ctx, statement, reviewConfig.SqlReviewRules, checkContext)
 	if err != nil {
 		return nil, err
 	}
@@ -175,4 +168,42 @@ func (e *StatementAdviseExecutor) runReview(
 	}
 
 	return results, nil
+}
+
+// ReviewContext is the SQL review context of a change to database: its synced
+// schema before and after the change, and the database and user the change
+// runs as.
+func ReviewContext(
+	s *store.Store,
+	project *store.ProjectMessage,
+	instance *store.InstanceMessage,
+	database *store.DatabaseMessage,
+	original, final *model.DatabaseMetadata,
+	prober odriver.Prober,
+) parser.Context {
+	return parser.Context{
+		DBSchema:              original.GetProto(),
+		DBType:                instance.Metadata.GetEngine(),
+		OriginalMetadata:      original,
+		FinalMetadata:         final,
+		Prober:                prober,
+		CurrentDatabase:       database.DatabaseName,
+		SessionUser:           SessionUser(project, instance, original.GetProto().GetOwner()),
+		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
+		ListDatabaseNamesFunc: parser.BuildListDatabaseNamesFunc(s, instance.ResourceID),
+		IsObjectCaseSensitive: original.GetIsObjectCaseSensitive(),
+	}
+}
+
+// SessionUser is the role the change runs as: the database owner when the
+// project's PostgreSQL tenant mode switches to it, else the admin data
+// source's login user. Empty opts out of the engine's ownership checks.
+func SessionUser(project *store.ProjectMessage, instance *store.InstanceMessage, owner string) string {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.OwnershipChecks) {
+		return ""
+	}
+	if project.Setting.GetPostgresDatabaseTenantMode() {
+		return owner
+	}
+	return utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_ADMIN).GetUsername()
 }

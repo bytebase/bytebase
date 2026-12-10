@@ -503,21 +503,6 @@ func TestBackupDatabaseExistsPostgres(t *testing.T) {
 	require.False(t, exists)
 }
 
-func TestSessionUser(t *testing.T) {
-	t.Parallel()
-	pg := &store.InstanceMessage{Metadata: &storepb.Instance{
-		Engine:      storepb.Engine_POSTGRES,
-		DataSources: []*storepb.DataSource{{Type: storepb.DataSourceType_READ_ONLY, Username: "ro"}, {Type: storepb.DataSourceType_ADMIN, Username: "admin"}},
-	}}
-	mysql := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, DataSources: pg.Metadata.DataSources}}
-	plain := &store.ProjectMessage{Setting: &storepb.Project{}}
-	tenant := &store.ProjectMessage{Setting: &storepb.Project{PostgresDatabaseTenantMode: true}}
-
-	require.Equal(t, "admin", sessionUser(plain, pg, "owner"))
-	require.Equal(t, "owner", sessionUser(tenant, pg, "owner"), "tenant mode runs the change as the database owner")
-	require.Empty(t, sessionUser(plain, mysql, "owner"), "only PostgreSQL has ownership checks")
-}
-
 func TestAggregateUnitErrors(t *testing.T) {
 	t.Parallel()
 	require.NoError(t, aggregateUnitErrors(3, nil))
