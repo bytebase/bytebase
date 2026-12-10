@@ -444,7 +444,11 @@ export function DatabasesPage() {
   const handleTransferProject = useCallback(
     async (projectName: string, reviewedDatabases: Database[]) => {
       try {
-        await transferDatabasesToProject(reviewedDatabases, projectName);
+        await transferDatabasesToProject(
+          reviewedDatabases,
+          projectName,
+          useAppStore.getState().workspaceResourceName()
+        );
       } catch (error) {
         pushNotification({
           module: "bytebase",

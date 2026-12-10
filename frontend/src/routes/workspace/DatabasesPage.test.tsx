@@ -212,6 +212,7 @@ vi.mock("@/stores/app", () => {
     getDatabaseByName: (name: string) => mocks.databasesByName[name] ?? { name },
     removeDatabaseMetadataCache: mocks.removeDatabaseMetadataCache,
     serverInfo: { defaultProject: "projects/default" },
+    workspaceResourceName: () => "workspaces/test",
   };
   const useAppStore = (selector: (state: typeof appState) => unknown) =>
     selector(appState);
@@ -292,7 +293,7 @@ describe("DatabasesPage", () => {
 
     fireEvent.click(transfer);
 
-    await waitFor(() => expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith([first], "projects/destination"));
+    await waitFor(() => expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith([first], "projects/destination", "workspaces/test"));
     expect(mocks.batchUpdateDatabases).not.toHaveBeenCalled();
     expect(screen.getByTestId("transfer-project-sheet")).toHaveAttribute("data-open", "false");
   });
@@ -314,8 +315,8 @@ describe("DatabasesPage", () => {
 
     await waitFor(() => expect(screen.getByTestId("transfer-project-sheet")).toHaveAttribute("data-open", "false"));
     expect(mocks.transferDatabasesToProject.mock.calls).toEqual([
-      [[first], "projects/destination"],
-      [[first], "projects/destination"],
+      [[first], "projects/destination", "workspaces/test"],
+      [[first], "projects/destination", "workspaces/test"],
     ]);
     expect(screen.getByTestId("database-table")).toHaveAttribute("data-refresh-token", "1");
     expect(mocks.pushNotification.mock.calls.filter(([notification]) => notification.style === "SUCCESS")).toHaveLength(1);
