@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/netip"
 	"strings"
-	"time"
 
 	"github.com/pkg/errors"
 	"golang.org/x/crypto/ssh"
@@ -130,8 +129,8 @@ func elasticsearchTLSConfig(ds *storepb.DataSource, host string) (*tls.Config, e
 }
 
 // tunnel dials through the data source's SSH server when it names one, with
-// connections that honor deadlines, which a client needs that interrupts a
-// blocked read by setting one, as pgx does.
+// connections that honor deadlines, which pgx, go-redis and go-sql-driver/mysql
+// set to bound or interrupt a blocked read.
 func tunnel(o *opening) error {
 	client, err := sshClient(o)
 	if client == nil || err != nil {
@@ -142,42 +141,6 @@ func tunnel(o *opening) error {
 	}
 	return nil
 }
-
-// plainTunnel dials through the data source's SSH server with the ssh
-// channel's own connections.
-func plainTunnel(o *opening) error {
-	client, err := sshClient(o)
-	if client == nil || err != nil {
-		return err
-	}
-	o.cfg.Dial = func(_ context.Context, network, address string) (net.Conn, error) {
-		return client.Dial(network, address)
-	}
-	return nil
-}
-
-// noDeadlineTunnel is plainTunnel whose connections ignore deadlines, which an
-// ssh channel refuses, for a client that fails a connection that refuses one.
-func noDeadlineTunnel(o *opening) error {
-	if err := plainTunnel(o); err != nil || o.cfg.Dial == nil {
-		return err
-	}
-	dial := o.cfg.Dial
-	o.cfg.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
-		conn, err := dial(ctx, network, address)
-		if err != nil {
-			return nil, err
-		}
-		return &noDeadlineConn{Conn: conn}, nil
-	}
-	return nil
-}
-
-type noDeadlineConn struct{ net.Conn }
-
-func (*noDeadlineConn) SetDeadline(time.Time) error      { return nil }
-func (*noDeadlineConn) SetReadDeadline(time.Time) error  { return nil }
-func (*noDeadlineConn) SetWriteDeadline(time.Time) error { return nil }
 
 // sshClient connects to the data source's SSH server, nil when it names none.
 func sshClient(o *opening) (*ssh.Client, error) {
