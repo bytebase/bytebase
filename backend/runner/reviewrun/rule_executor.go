@@ -193,9 +193,23 @@ func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.P
 			BackupDatabaseExists: backupDatabaseExists,
 			SessionUser:          plancheck.SessionUser(project, instance, schema.GetOwner()),
 			LowerCaseTableNames:  int(instance.Metadata.GetMysqlLowerCaseTableNames()),
+			ForeignKeyChecks:     foreignKeyChecks(instance.Metadata),
 			DefaultSchema:        schema.GetDefaultSchema(),
+			EngineVersion:        instance.Metadata.GetVersion(),
 		},
 	}, nil
+}
+
+// foreignKeyChecks is the instance's foreign_key_checks as its last sync read
+// it, unknown when no sync has recorded it.
+func foreignKeyChecks(instance *storepb.Instance) review.Switch {
+	if instance.MysqlForeignKeyChecks == nil {
+		return review.SwitchUnknown
+	}
+	if instance.GetMysqlForeignKeyChecks() {
+		return review.SwitchOn
+	}
+	return review.SwitchOff
 }
 
 // backupDatabaseExists reports whether the engine's backup location is in

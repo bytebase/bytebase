@@ -24,6 +24,15 @@ func stringValue(s string) *v1pb.RowValue {
 	return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: s}}
 }
 
+func TestInstanceMetadata(t *testing.T) {
+	got := instanceMetadata(&odriver.Instance{Version: "8.0.46", LowerCaseTableNames: 1, ForeignKeyChecks: new(false)})
+	require.Equal(t, "8.0.46", got.Version)
+	require.Equal(t, int32(1), got.Metadata.GetMysqlLowerCaseTableNames())
+	require.NotNil(t, got.Metadata.MysqlForeignKeyChecks)
+	require.False(t, got.Metadata.GetMysqlForeignKeyChecks())
+	require.Nil(t, instanceMetadata(&odriver.Instance{}).Metadata.MysqlForeignKeyChecks)
+}
+
 func TestQueryOptions(t *testing.T) {
 	session := &fakeSession{}
 	_, err := fakeOmni(specs[storepb.Engine_MYSQL], &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "SELECT 1", db.QueryContext{

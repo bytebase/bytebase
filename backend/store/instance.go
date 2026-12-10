@@ -389,12 +389,13 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 			LastSyncTime:               v.LastSyncTime,
 			MysqlLowerCaseTableNames:   v.MysqlLowerCaseTableNames,
 			CaseSensitiveDatabaseNames: v.CaseSensitiveDatabaseNames,
+			MysqlForeignKeyChecks:      v.MysqlForeignKeyChecks,
 			Roles:                      v.Roles,
 		})
 		if err != nil {
 			return nil, err
 		}
-		set.Comma("metadata = (metadata - 'version' - 'lastSyncTime' - 'mysqlLowerCaseTableNames' - 'caseSensitiveDatabaseNames' - 'roles') || ?::jsonb", metadata)
+		set.Comma("metadata = (metadata - 'version' - 'lastSyncTime' - 'mysqlLowerCaseTableNames' - 'caseSensitiveDatabaseNames' - 'mysqlForeignKeyChecks' - 'roles') || ?::jsonb", metadata)
 	}
 
 	if set.Len() == 0 {

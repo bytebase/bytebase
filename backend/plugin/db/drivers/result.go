@@ -34,6 +34,7 @@ func instanceMetadata(instance *odriver.Instance) *db.InstanceMetadata {
 		Metadata: &storepb.Instance{
 			MysqlLowerCaseTableNames:   instance.LowerCaseTableNames,
 			CaseSensitiveDatabaseNames: instance.CaseSensitiveDatabaseNames,
+			MysqlForeignKeyChecks:      instance.ForeignKeyChecks,
 			Roles:                      roles,
 		},
 	}
