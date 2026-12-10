@@ -562,6 +562,7 @@ beforeEach(() => {
   mocks.issueComments = [];
   mocks.sheetsByName = {};
   mocks.getPlanOptionVisibility.mockReturnValue({
+    isolationLevels: [],
     shouldShow: false,
     showGhost: false,
     showInstanceRole: false,
@@ -1285,6 +1286,7 @@ describe("PlanDetailChangesBranch", () => {
       contentSize: 0n,
     });
     mocks.getPlanOptionVisibility.mockReturnValue({
+      isolationLevels: [],
       shouldShow: true,
       showGhost: false,
       showInstanceRole: false,
@@ -1811,6 +1813,7 @@ describe("PlanDetailChangesBranch", () => {
 
   it("refreshes the statement section after changing create-plan options", async () => {
     mocks.getPlanOptionVisibility.mockReturnValue({
+      isolationLevels: [],
       shouldShow: true,
       showGhost: false,
       showInstanceRole: false,
@@ -1860,6 +1863,7 @@ describe("PlanDetailChangesBranch", () => {
 
   it("clears the selected role with the default role option", async () => {
     mocks.getPlanOptionVisibility.mockReturnValue({
+      isolationLevels: [],
       shouldShow: true,
       showGhost: false,
       showInstanceRole: true,

@@ -18,7 +18,7 @@ import (
 
 func TestExecuteOptions(t *testing.T) {
 	opts := db.ExecuteOptions{CreateDatabase: true, MaximumRetries: 3}
-	isolating := []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE}
+	isolating := []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE, storepb.Engine_TIDB}
 	for engine, s := range specs {
 		script, got := s.executeOptions("-- txn-mode = off\n-- txn-isolation = read committed\nDELETE FROM t", opts)
 		require.Equal(t, "DELETE FROM t", script)

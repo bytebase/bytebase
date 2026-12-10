@@ -57,6 +57,32 @@ describe("getPlanOptionVisibility", () => {
     });
   });
 
+  test("offers only the isolation levels every target engine runs", () => {
+    const levels = (...engines: Engine[]) =>
+      getPlanOptionVisibility({
+        databases: engines.map((engine) => databaseWithEngine(engine)),
+        isChangeDatabaseConfig: true,
+        isSheetBasedDatabaseChange: true,
+      }).isolationLevels;
+    expect(levels(Engine.MARIADB)).toEqual([
+      "READ_UNCOMMITTED",
+      "READ_COMMITTED",
+      "REPEATABLE_READ",
+      "SERIALIZABLE",
+    ]);
+    expect(levels(Engine.TIDB)).toEqual(["READ_COMMITTED", "REPEATABLE_READ"]);
+    expect(levels(Engine.OCEANBASE)).toEqual([
+      "READ_COMMITTED",
+      "REPEATABLE_READ",
+      "SERIALIZABLE",
+    ]);
+    expect(levels(Engine.MYSQL, Engine.TIDB)).toEqual([
+      "READ_COMMITTED",
+      "REPEATABLE_READ",
+    ]);
+    expect(levels(Engine.MYSQL, Engine.POSTGRES)).toEqual([]);
+  });
+
   test("hides all options until target databases are loaded", () => {
     expect(
       getPlanOptionVisibility({

@@ -111,7 +111,10 @@ import {
 } from "@/utils";
 import { getStatementSize } from "@/utils/sheet";
 import { extractDatabaseGroupName } from "@/utils/v1/databaseGroup";
-import { BACKUP_AVAILABLE_ENGINES } from "@/utils/v1/instance";
+import {
+  BACKUP_AVAILABLE_ENGINES,
+  type IsolationLevel,
+} from "@/utils/v1/instance";
 import { sheetNameOfSpec } from "@/utils/v1/issue/plan";
 import { extractSheetUID, getSheetStatement } from "@/utils/v1/sheet";
 import { usePlanChangeReferenceData } from "../hooks/usePlanChangeReferenceData";
@@ -172,12 +175,6 @@ const pushSpecDetailRoute = (
     },
     { preventScrollReset: true }
   );
-
-type IsolationLevel =
-  | "READ_UNCOMMITTED"
-  | "READ_COMMITTED"
-  | "REPEATABLE_READ"
-  | "SERIALIZABLE";
 
 type DraftCheckResultState = {
   results: CheckReleaseResponse_CheckResult[];
@@ -885,6 +882,7 @@ function OptionsSection({
     !selectedSpec.config.value.release;
 
   const {
+    isolationLevels,
     shouldShow,
     showGhost,
     showInstanceRole,
@@ -901,6 +899,12 @@ function OptionsSection({
       }),
     [databases, isSheetBasedDatabaseChange, selectedSpec.config?.case]
   );
+  const isolationLevelLabels: Record<IsolationLevel, string> = {
+    READ_UNCOMMITTED: t("plan.isolation-level.read-uncommitted"),
+    READ_COMMITTED: t("plan.isolation-level.read-committed"),
+    REPEATABLE_READ: t("plan.isolation-level.repeatable-read"),
+    SERIALIZABLE: t("plan.isolation-level.serializable"),
+  };
   const allowChange = useMemo(() => {
     if (page.readonly) return false;
     if (page.plan.hasRollout && !page.issue?.draft) return false;
@@ -1212,43 +1216,20 @@ function OptionsSection({
                 >
                   <SelectTrigger className="w-44" size="sm">
                     <SelectValue>
-                      {[
-                        {
-                          label: t("plan.isolation-level.read-uncommitted"),
-                          value: "READ_UNCOMMITTED",
-                        },
-                        {
-                          label: t("plan.isolation-level.read-committed"),
-                          value: "READ_COMMITTED",
-                        },
-                        {
-                          label: t("plan.isolation-level.repeatable-read"),
-                          value: "REPEATABLE_READ",
-                        },
-                        {
-                          label: t("plan.isolation-level.serializable"),
-                          value: "SERIALIZABLE",
-                        },
-                      ].find((option) => option.value === selectedIsolation)
-                        ?.label || t("plan.select-isolation-level")}
+                      {selectedIsolation
+                        ? isolationLevelLabels[selectedIsolation]
+                        : t("plan.select-isolation-level")}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={EMPTY_SELECT_VALUE}>
                       {t("plan.select-isolation-level")}
                     </SelectItem>
-                    <SelectItem value="READ_UNCOMMITTED">
-                      {t("plan.isolation-level.read-uncommitted")}
-                    </SelectItem>
-                    <SelectItem value="READ_COMMITTED">
-                      {t("plan.isolation-level.read-committed")}
-                    </SelectItem>
-                    <SelectItem value="REPEATABLE_READ">
-                      {t("plan.isolation-level.repeatable-read")}
-                    </SelectItem>
-                    <SelectItem value="SERIALIZABLE">
-                      {t("plan.isolation-level.serializable")}
-                    </SelectItem>
+                    {isolationLevels.map((level) => (
+                      <SelectItem key={level} value={level}>
+                        {isolationLevelLabels[level]}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

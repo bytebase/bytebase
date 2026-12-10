@@ -52,7 +52,10 @@ import {
 import { extractDatabaseGroupName } from "@/utils/v1/databaseGroup";
 import {
   BACKUP_AVAILABLE_ENGINES,
+  ISOLATION_LEVELS,
+  type IsolationLevel,
   instanceV1SupportsTransactionMode,
+  isolationLevelsForEngines,
 } from "@/utils/v1/instance";
 import { sheetNameOfSpec } from "@/utils/v1/issue/plan";
 import { useIssueDetailContext } from "../context/IssueDetailContext";
@@ -60,7 +63,6 @@ import { useIssueDetailSpecValidation } from "../hooks/useIssueDetailSpecValidat
 import {
   allowGhostForDatabase,
   getGhostConfig,
-  type IsolationLevel,
   isDatabaseChangeSpec,
   parseStatement,
 } from "../utils/databaseChange";
@@ -256,10 +258,10 @@ function IssueDetailDatabaseChangeOptions({
     if (!isSheetBasedDatabaseChange) {
       return false;
     }
-    return databases.every((database) =>
-      [Engine.MYSQL, Engine.MARIADB, Engine.TIDB].includes(
-        getInstanceResource(database).engine
-      )
+    return (
+      isolationLevelsForEngines(
+        databases.map((database) => getInstanceResource(database).engine)
+      ).length > 0
     );
   }, [databases, isSheetBasedDatabaseChange]);
   const showPreBackup = useMemo(() => {
@@ -297,24 +299,16 @@ function IssueDetailDatabaseChangeOptions({
     ? t("issue.options-disabled-due-to-oversize")
     : undefined;
   const isolationLevelOptions = useMemo(() => {
-    return [
-      {
-        label: t("plan.isolation-level.read-uncommitted"),
-        value: "READ_UNCOMMITTED",
-      },
-      {
-        label: t("plan.isolation-level.read-committed"),
-        value: "READ_COMMITTED",
-      },
-      {
-        label: t("plan.isolation-level.repeatable-read"),
-        value: "REPEATABLE_READ",
-      },
-      {
-        label: t("plan.isolation-level.serializable"),
-        value: "SERIALIZABLE",
-      },
-    ] satisfies Array<{ label: string; value: IsolationLevel }>;
+    const labels: Record<IsolationLevel, string> = {
+      READ_UNCOMMITTED: t("plan.isolation-level.read-uncommitted"),
+      READ_COMMITTED: t("plan.isolation-level.read-committed"),
+      REPEATABLE_READ: t("plan.isolation-level.repeatable-read"),
+      SERIALIZABLE: t("plan.isolation-level.serializable"),
+    };
+    return ISOLATION_LEVELS.map((level) => ({
+      label: labels[level],
+      value: level,
+    }));
   }, [t]);
 
   useEffect(() => {
