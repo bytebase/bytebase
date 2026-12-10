@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
-	metadatapb "github.com/bytebase/omni/metadata"
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/bytebase/omni/v1review"
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
@@ -348,15 +348,8 @@ loop:
 		if dbMetadata == nil {
 			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database schema not found for %s", database.DatabaseName))
 		}
-		// Create original metadata as read-only
-		originMetadata := model.NewDatabaseMetadata(dbMetadata.GetProto(), nil, nil, engine, store.IsObjectCaseSensitive(instance))
-
-		// Clone metadata for final to avoid modifying the original
-		clonedMetadata, ok := proto.Clone(dbMetadata.GetProto()).(*metadatapb.DatabaseSchemaMetadata)
-		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.New("failed to clone database schema metadata"))
-		}
-		finalMetadata := model.NewDatabaseMetadata(clonedMetadata, nil, nil, engine, store.IsObjectCaseSensitive(instance))
+		// The review walks the statements through the final metadata, so it gets a copy.
+		finalMetadata := model.NewDatabaseMetadata(proto.CloneOf(dbMetadata.GetProto()), nil, nil, engine, store.IsObjectCaseSensitive(instance))
 		// Batch fetch all revisions for this database
 		revisions, err := s.store.ListRevisions(ctx, &store.FindRevisionMessage{
 			InstanceID:   database.InstanceID,
@@ -445,7 +438,7 @@ loop:
 					})
 				}
 				if _, ok := parser.Capability[v1review.Reviewer](engine); ok {
-					adviceStatus, sqlReviewAdvices, err := s.runSQLReviewCheckForFile(ctx, project, originMetadata, finalMetadata, instance, database, statement)
+					adviceStatus, sqlReviewAdvices, err := s.runSQLReviewCheckForFile(ctx, project, dbMetadata, finalMetadata, instance, database, statement)
 					if err != nil {
 						return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check SQL review"))
 					}
@@ -739,19 +732,6 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 	database *store.DatabaseMessage,
 	statement string,
 ) (storepb.Advice_Status, []*v1pb.Advice, error) {
-	dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    instance.Workspace,
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-	})
-	if err != nil {
-		return storepb.Advice_ERROR, nil, errors.Wrapf(err, "failed to fetch database schema for database %s", database.String())
-	}
-	if dbMetadata == nil {
-		return storepb.Advice_ERROR, nil, errors.Wrapf(err, "cannot found schema for database %s", database.String())
-	}
-
-	dbMetadataProto := dbMetadata.GetProto()
 	driver, err := s.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{
 		// A live rule's probe switches to the database owner inside the driver, so the
 		// driver, not only the advisor context, must know the project is in tenant mode.
@@ -761,10 +741,10 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 		return storepb.Advice_ERROR, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database driver"))
 	}
 	defer driver.Close(ctx)
-	prober, _ := db.As[db.Prober](driver)
+	prober, _ := db.As[odriver.Prober](driver)
 
 	context := parser.Context{
-		DBSchema:              dbMetadataProto,
+		DBSchema:              originMetadata.GetProto(),
 		DBType:                instance.Metadata.GetEngine(),
 		OriginalMetadata:      originMetadata,
 		FinalMetadata:         finalMetadata,

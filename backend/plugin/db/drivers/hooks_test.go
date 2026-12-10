@@ -46,7 +46,7 @@ func TestCosmosDBQueryConn(t *testing.T) {
 // TestElasticsearchReadsFieldMappings pins that an opened Elasticsearch
 // driver offers the field mapping reader data masking asks for through db.As.
 func TestElasticsearchReadsFieldMappings(t *testing.T) {
-	driver, err := newDriver(specs[storepb.Engine_ELASTICSEARCH]).Open(context.Background(), storepb.Engine_ELASTICSEARCH, db.ConnectionConfig{DataSource: &storepb.DataSource{Host: "localhost", Port: "9200"}})
+	driver, err := Open(context.Background(), storepb.Engine_ELASTICSEARCH, db.ConnectionConfig{DataSource: &storepb.DataSource{Host: "localhost", Port: "9200"}})
 	require.NoError(t, err)
 	defer func() { _ = driver.Close(context.Background()) }()
 	_, ok := db.As[interface {

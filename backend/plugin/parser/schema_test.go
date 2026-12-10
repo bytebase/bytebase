@@ -113,10 +113,7 @@ func TestWalkThrough(t *testing.T) {
 func TestUnsupportedEngineErrors(t *testing.T) {
 	const missing = storepb.Engine(99913)
 
-	_, err := GetSchemaDefinition(missing, &metadatapb.SchemaMetadata{})
-	require.EqualError(t, err, "engine 99913 is not supported")
-
-	_, err = GetDatabaseMetadata(missing, "")
+	_, err := GetDatabaseMetadata(missing, "")
 	require.EqualError(t, err, "engine 99913 is not supported")
 
 	_, err = GetMultiFileDatabaseDefinition(missing, &metadatapb.DatabaseSchemaMetadata{})
@@ -135,6 +132,12 @@ func TestUnsupportedEngineErrors(t *testing.T) {
 // TestEngineCapabilities pins which schema capabilities each engine offers.
 func TestDefinerCapabilities(t *testing.T) {
 	meta := &metadatapb.DatabaseSchemaMetadata{Name: "d", Schemas: []*metadatapb.SchemaMetadata{{Name: "s"}}}
+	supported := func(ok bool) error {
+		if !ok {
+			return errors.New("is not supported")
+		}
+		return nil
+	}
 	capabilities := map[string]func(storepb.Engine) error{
 		"database": func(e storepb.Engine) error {
 			_, err := GetDatabaseDefinition(e, meta)
@@ -145,33 +148,15 @@ func TestDefinerCapabilities(t *testing.T) {
 			return err
 		},
 		"schema": func(e storepb.Engine) error {
-			_, err := GetSchemaDefinition(e, &metadatapb.SchemaMetadata{Name: "s"})
-			return err
+			_, ok := Capability[omnianalysis.SchemaDefiner](e)
+			return supported(ok)
 		},
-		"table": func(e storepb.Engine) error {
-			_, err := GetTableDefinition(e, "s", &metadatapb.TableMetadata{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "c", Type: "int"}}}, nil)
-			return err
-		},
-		"view": func(e storepb.Engine) error {
-			_, err := GetViewDefinition(e, "s", &metadatapb.ViewMetadata{Name: "v", Definition: "SELECT 1"})
-			return err
-		},
-		"materialized view": func(e storepb.Engine) error {
-			_, err := GetMaterializedViewDefinition(e, "s", &metadatapb.MaterializedViewMetadata{Name: "v", Definition: "SELECT 1"})
-			return err
-		},
-		"function": func(e storepb.Engine) error {
-			_, err := GetFunctionDefinition(e, "s", &metadatapb.FunctionMetadata{Name: "f"})
-			return err
-		},
-		"procedure": func(e storepb.Engine) error {
-			_, err := GetProcedureDefinition(e, "s", &metadatapb.ProcedureMetadata{Name: "p"})
-			return err
-		},
-		"sequence": func(e storepb.Engine) error {
-			_, err := GetSequenceDefinition(e, "s", &metadatapb.SequenceMetadata{Name: "q", Start: "1", Increment: "1"})
-			return err
-		},
+		"table":             func(e storepb.Engine) error { return supported(ObjectDefinitions(e).Table != nil) },
+		"view":              func(e storepb.Engine) error { return supported(ObjectDefinitions(e).View != nil) },
+		"materialized view": func(e storepb.Engine) error { return supported(ObjectDefinitions(e).MaterializedView != nil) },
+		"function":          func(e storepb.Engine) error { return supported(ObjectDefinitions(e).Function != nil) },
+		"procedure":         func(e storepb.Engine) error { return supported(ObjectDefinitions(e).Procedure != nil) },
+		"sequence":          func(e storepb.Engine) error { return supported(ObjectDefinitions(e).Sequence != nil) },
 		"metadata": func(e storepb.Engine) error {
 			_, err := GetDatabaseMetadata(e, "")
 			return err

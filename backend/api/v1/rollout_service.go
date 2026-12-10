@@ -2,13 +2,13 @@ package v1
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -678,16 +678,15 @@ func (s *RolloutService) GetTaskRunSession(ctx context.Context, req *connect.Req
 	}
 	defer driver.Close(ctx)
 
-	appName := fmt.Sprintf("bytebase-taskrun-%d", taskRunUID)
-	reader, ok := db.As[db.TaskRunSessionReader](driver)
+	reader, ok := db.As[odriver.ActivityReader](driver)
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get session: session monitoring is only supported for PostgreSQL and CockroachDB"))
 	}
-	session, err := reader.TaskRunSession(ctx, appName)
+	activity, err := reader.Activity(ctx, db.TaskRunApplicationName(taskRunUID))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get session"))
 	}
-
+	session := convertToTaskRunSession(activity)
 	session.Name = request.Parent + "/session"
 
 	return connect.NewResponse(session), nil

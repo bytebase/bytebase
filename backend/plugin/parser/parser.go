@@ -9,6 +9,7 @@ import (
 	"time"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
+	"github.com/bytebase/omni/v1review/code"
 	lru "github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/pkg/errors"
 
@@ -22,7 +23,7 @@ import (
 func SplitMultiSQL(engine storepb.Engine, script string) ([]omnianalysis.QuerySpanStatement, error) {
 	splitter, ok := Capability[omnianalysis.Splitter](engine)
 	if !ok {
-		return nil, unsupported(engine)
+		return nil, notSupportedError(engine, "")
 	}
 	statements, err := splitter.Split(script)
 	if err != nil {
@@ -67,7 +68,7 @@ func StorePosition(p omnianalysis.Position) *storepb.Position {
 func GetStatementTypes(engine storepb.Engine, statements []omnianalysis.ParsedStatement) ([]storepb.StatementType, error) {
 	classifier, ok := Capability[omnianalysis.StatementClassifier](engine)
 	if !ok {
-		return nil, unsupported(engine)
+		return nil, notSupportedError(engine, "")
 	}
 	var types []storepb.StatementType
 	for _, statement := range statements {
@@ -80,6 +81,16 @@ func GetStatementTypes(engine storepb.Engine, statements []omnianalysis.ParsedSt
 		}
 	}
 	return types, nil
+}
+
+// StatementTypes parses script and returns GetStatementTypes of its
+// statements.
+func StatementTypes(engine storepb.Engine, script string) ([]storepb.StatementType, error) {
+	statements, advices := StatementsForChecks(engine, script)
+	if len(advices) > 0 {
+		return nil, errors.New(advices[0].Content)
+	}
+	return GetStatementTypes(engine, statements)
 }
 
 // GetQuerySpan resolves one span for each statement, in order. A statement
@@ -136,7 +147,7 @@ func querySpanError(err error) error {
 func ValidateSQLForEditor(engine storepb.Engine, statement string) (bool, bool, error) {
 	validator, ok := Capability[omnianalysis.QueryValidator](engine)
 	if !ok {
-		return false, false, unsupported(engine)
+		return false, false, notSupportedError(engine, "")
 	}
 	return validator.ValidateQuery(statement)
 }
@@ -164,7 +175,7 @@ type ChangeSummary struct {
 func ExtractChangedResources(engine storepb.Engine, currentDatabase string, currentSchema string, dbMetadata *model.DatabaseMetadata, statements []omnianalysis.ParsedStatement, script string) (*ChangeSummary, error) {
 	extractor, ok := Capability[omnianalysis.ChangeExtractor](engine)
 	if !ok {
-		return nil, unsupported(engine)
+		return nil, notSupportedError(engine, "")
 	}
 	changes, err := extractor.ExtractChanges(omnianalysis.ChangeRequest{
 		DefaultDatabase: currentDatabase,
@@ -178,12 +189,8 @@ func ExtractChangedResources(engine storepb.Engine, currentDatabase string, curr
 	return &ChangeSummary{Changes: *changes, ChangedResources: model.NewChangedResources(dbMetadata, changes.Resources...)}, nil
 }
 
-const (
-	// SyntaxErrorTitle is the error title for syntax error.
-	SyntaxErrorTitle         string = "Syntax error"
-	StatementSyntaxErrorCode int32  = 201
-	InternalErrorCode        int32  = 1
-)
+// SyntaxErrorTitle is the error title for syntax error.
+const SyntaxErrorTitle = "Syntax error"
 
 type checksKey struct {
 	engine    storepb.Engine
@@ -230,7 +237,7 @@ func convertErrorToAdvice(err error) []*storepb.Advice {
 		return []*storepb.Advice{
 			{
 				Status:        storepb.Advice_ERROR,
-				Code:          StatementSyntaxErrorCode,
+				Code:          int32(code.StatementSyntaxError),
 				Title:         SyntaxErrorTitle,
 				Content:       syntaxErr.Message,
 				StartPosition: StorePosition(syntaxErr.Position),
@@ -240,7 +247,7 @@ func convertErrorToAdvice(err error) []*storepb.Advice {
 	return []*storepb.Advice{
 		{
 			Status:        storepb.Advice_ERROR,
-			Code:          InternalErrorCode,
+			Code:          int32(code.Internal),
 			Title:         SyntaxErrorTitle,
 			Content:       err.Error(),
 			StartPosition: nil,

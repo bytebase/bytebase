@@ -159,7 +159,7 @@ func TestPingThroughSSHTunnelReturnsWhenContextEnds(t *testing.T) {
 		host, port := testcontainer.NewTCPServer(t, func(net.Conn) {})
 
 		background := context.Background()
-		driver, err := newDriver(specs[engine]).Open(background, engine, db.ConnectionConfig{
+		driver, err := Open(background, engine, db.ConnectionConfig{
 			DataSource: &storepb.DataSource{
 				Host:          host,
 				Port:          port,
@@ -271,7 +271,7 @@ func TestPGQueryThroughSSHTunnelStopsServerQueryWhenContextEnds(t *testing.T) {
 			}
 
 			background := context.Background()
-			driver, err := newDriver(specs[storepb.Engine_POSTGRES]).Open(background, storepb.Engine_POSTGRES, db.ConnectionConfig{
+			driver, err := Open(background, storepb.Engine_POSTGRES, db.ConnectionConfig{
 				DataSource:        dataSource,
 				Password:          "root-password",
 				ConnectionContext: db.ConnectionContext{DatabaseName: dbName},

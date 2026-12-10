@@ -904,11 +904,7 @@ func isAllDML(engine storepb.Engine, statement string) bool {
 }
 
 func isAllDMLImpl(engine storepb.Engine, statement string) bool {
-	stmts, err := parser.ParseStatements(engine, statement)
-	if err != nil {
-		return false
-	}
-	types, err := parser.GetStatementTypes(engine, stmts)
+	types, err := parser.StatementTypes(engine, statement)
 	if err != nil || len(types) == 0 {
 		return false
 	}

@@ -1,17 +1,5 @@
 package db
 
-import odriver "github.com/bytebase/omni/driver"
-
-// Prober is a driver's probe: the statement a rule runs to read the engine's
-// plan or dry run, in a transaction the driver rolls back.
-type Prober = odriver.Prober
-
-// RowEstimator is a driver's planner estimate of the rows a change modifies.
-type RowEstimator = odriver.RowEstimator
-
-// ColumnExtraLookup is a driver's read of one column's catalog extra.
-type ColumnExtraLookup = odriver.ColumnExtraLookup
-
 // As returns v as a T, looking also through the values v's Unwrap() []any
 // returns. A driver that adapts another names the capabilities it has that way,
 // so a capability is asked for with As rather than a type assertion.

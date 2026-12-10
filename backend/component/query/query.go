@@ -506,14 +506,7 @@ func BuildSpans(
 	statements []omnianalysis.QuerySpanStatement,
 	schema string,
 ) ([]*omnianalysis.ResolvedSpan, error) {
-	spans, err := parser.GetQuerySpan(ctx, instance.Metadata.GetEngine(), omnianalysis.QuerySpanRequest{
-		Instance:                   instance.ResourceID,
-		DefaultDatabase:            database.DatabaseName,
-		DefaultSchema:              schema,
-		IgnoreCaseSensitive:        !store.IsObjectCaseSensitive(instance),
-		CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
-		Catalog:                    parser.Catalog(stores, instance),
-	}, statements)
+	spans, err := parser.GetQuerySpan(ctx, instance.Metadata.GetEngine(), parser.SpanRequest(stores, instance, database.DatabaseName, schema), statements)
 	if err != nil {
 		return nil, err
 	}
