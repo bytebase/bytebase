@@ -340,7 +340,7 @@ func TestAdministerMaskingRulesStatesWhatEachMaskDoes(t *testing.T) {
 		"outer-noop":         {`"Outer noop" (masks nothing)`, false},
 		"outer":              {`"Outer" (Inner/Outer mask)`, false},
 		"bb.email":           {`"Email" (masks nothing)`, false},
-		"bb.typo":            {`"bb.typo" (no such type, masks nothing)`, false},
+		"bb.typo":            {`"bb.typo" (no such type, Full mask)`, true},
 		"":                   {"no type (each column's own type)", false},
 	} {
 		rule := maskingRule("r1", "", `resource.environment_id == "prod"`, id)
@@ -467,7 +467,7 @@ func TestAdministerMaskingRulesMoveAndPassedRuleNaming(t *testing.T) {
 	}{
 		"same mask":               {"bb.default", []string{"bb.default", "bb.default"}, "Full mask, now behind 2 rules with the same mask"},
 		"hash and partial":        {"bb.default", []string{"email", "bb.default-partial"}, "Full mask, now behind 2 rules with no full mask"},
-		"noop, unknown, empty":    {"redacted", []string{"plain", "bb.typo", ""}, `"Redacted" (Full mask), now behind 3 rules with no full mask`},
+		"noop, unknown, empty":    {"redacted", []string{"plain", "bb.typo", ""}, `"Redacted" (Full mask), now behind 3 rules, 2 with no full mask and 1 with other masks`},
 		"mixed full and weak":     {"bb.default", []string{"bb.default", "email", "", "redacted"}, "Full mask, now behind 4 rules, 2 with no full mask and 1 with other masks"},
 		"weak mover behind mixed": {"bb.default-partial", []string{"bb.default-partial", "email", "bb.default"}, "Partial mask, now behind 3 rules, 2 with other masks (1 with no full mask)"},
 		"no-type mover same":      {"", []string{"", ""}, "no type (each column's own type), now behind 2 rules with the same mask"},

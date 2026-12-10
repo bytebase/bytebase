@@ -350,6 +350,21 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 			}
 			idMap[tp.Id] = true
 		}
+		var removedIDs []string
+		for id := range existingAlgorithms {
+			if !idMap[id] {
+				removedIDs = append(removedIDs, id)
+			}
+		}
+		if len(removedIDs) > 0 {
+			rulePolicy, err := s.store.GetMaskingRulePolicy(ctx, workspaceID)
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get masking rule policy"))
+			}
+			if ruleID, typeID := findLegacyRuleUsingSemanticType(rulePolicy.GetRules(), removedIDs); ruleID != "" {
+				return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("semantic type %q is used by masking rule %q; change the rule to use an algorithm or delete it first", typeID, ruleID))
+			}
+		}
 		storeSettingValue = storeSemanticTypeSetting
 	case storepb.SettingName_AI:
 		return s.updateAISetting(ctx, request, workspaceID)
@@ -1469,6 +1484,16 @@ func validateMCPCapability(capability storepb.MCPSetting_Capability) error {
 		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unknown capability value %d", capability))
 	}
 	return nil
+}
+
+// findLegacyRuleUsingSemanticType returns the first legacy masking rule whose semantic_type is one of typeIDs.
+func findLegacyRuleUsingSemanticType(rules []*storepb.MaskingRulePolicy_MaskingRule, typeIDs []string) (ruleID, typeID string) {
+	for _, rule := range rules {
+		if st := rule.GetSemanticType(); st != "" && slices.Contains(typeIDs, st) { //nolint:staticcheck // legacy semantic_type rules still reference semantic types
+			return rule.GetId(), st
+		}
+	}
+	return "", ""
 }
 
 func (s *SettingService) validateEnvironments(ctx context.Context, workspaceID string, envs []*v1pb.EnvironmentSetting_Environment) error {

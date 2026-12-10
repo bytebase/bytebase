@@ -388,7 +388,7 @@ func (d *maskingRulesDiff) typePhrase(id string) string {
 	}
 	st, ok := d.types[id]
 	if !ok {
-		return fmt.Sprintf("%q (no such type, masks nothing)", id)
+		return fmt.Sprintf("%q (no such type, %s)", id, masker.AlgorithmName(&storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{}}))
 	}
 	if masker.IsLegacyBuiltinSemanticTypeID(id) {
 		return masker.AlgorithmName(st.GetAlgorithm())
@@ -430,11 +430,15 @@ func (d *maskingRulesDiff) masksEveryValue(rule *v1pb.MaskingRulePolicy_MaskingR
 }
 
 func (d *maskingRulesDiff) typeMasker(id string) masker.Masker {
-	if st := d.types[id]; id != "" && st != nil {
+	if id == "" {
+		return nil
+	}
+	if st := d.types[id]; st != nil {
 		m, _ := masker.ForSemanticType(st, nil)
 		return m
 	}
-	return nil
+	// The query-time evaluator fully masks columns matched by a rule whose semantic type is missing.
+	return masker.NewDefaultFullMasker()
 }
 
 func maskingRulesForm(ctx context.Context, diff *maskingRulesDiff, link string) (*adminForm, error) {

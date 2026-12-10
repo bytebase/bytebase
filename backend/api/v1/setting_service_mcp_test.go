@@ -251,3 +251,37 @@ func TestSemanticTypesSettingV0BackwardCompatibility(t *testing.T) {
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	}
 }
+
+func TestSemanticTypesSettingRejectsDeletingTypeUsedByLegacyRule(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	service, stores := setupSemanticTypeTestService(t, false, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	callerCtx := settingCallerContext("admin@example.com", false)
+
+	st := func(id string) *v1pb.SemanticTypeSetting_SemanticType {
+		return &v1pb.SemanticTypeSetting_SemanticType{Id: id, Title: id}
+	}
+	require.NoError(t, updateSemanticTypes(callerCtx, service, st("used"), st("unused")))
+
+	payload, err := protojson.Marshal(&storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
+		{Id: "legacy-used", Condition: &expr.Expr{Expression: "true"}, SemanticType: "used"},        //nolint:staticcheck // legacy semantic_type rule
+		{Id: "legacy-dangling", Condition: &expr.Expr{Expression: "true"}, SemanticType: "deleted"}, //nolint:staticcheck // legacy semantic_type rule
+	}})
+	require.NoError(t, err)
+	_, err = stores.CreatePolicy(ctx, &store.PolicyMessage{
+		Workspace:    "default",
+		ResourceType: storepb.Policy_WORKSPACE,
+		Resource:     common.FormatWorkspace("default"),
+		Type:         storepb.Policy_MASKING_RULE,
+		Enforce:      true,
+		Payload:      string(payload),
+	})
+	require.NoError(t, err)
+
+	err = updateSemanticTypes(callerCtx, service, st("unused"))
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	require.ErrorContains(t, err, `masking rule "legacy-used"`)
+
+	// The already-dangling rule does not block removing an unreferenced type.
+	require.NoError(t, updateSemanticTypes(callerCtx, service, st("used")))
+}

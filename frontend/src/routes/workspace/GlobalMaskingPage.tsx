@@ -141,6 +141,23 @@ function RuleAlgorithmSummary({
     const semanticType = semanticTypes.find(
       (type) => type.id === rule.semanticType
     );
+    if (!semanticType) {
+      // Queries fully mask whatever a rule with a deleted semantic type matches.
+      const missingLabel = t(
+        "settings.sensitive-data.global-rules.missing-semantic-type",
+        { id: rule.semanticType }
+      );
+      return (
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-sm text-main">
+            {`${t("settings.sensitive-data.algorithms.full-mask.self")} (******)`}
+          </span>
+          <Badge variant="destructive" className="min-w-0" title={missingLabel}>
+            <span className="truncate">{missingLabel}</span>
+          </Badge>
+        </div>
+      );
+    }
     const label =
       resolveLegacySemanticTypeAlgorithmLabel(
         semanticType,

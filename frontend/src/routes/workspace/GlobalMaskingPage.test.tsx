@@ -1850,6 +1850,25 @@ describe("GlobalMaskingPage", () => {
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.queryByText("Change conditions")).not.toBeInTheDocument();
   });
+  it("flags a legacy rule whose semantic type no longer exists", async () => {
+    state.getOrFetchPolicyByParentAndType.mockResolvedValue({
+      policy: {
+        case: "maskingRulePolicy",
+        value: { rules: [{ ...fixtures[0], semanticType: "DELETED" }] },
+      },
+    });
+    await renderPage();
+    const [row] = screen.getAllByTestId("masking-rule-row");
+    expect(
+      within(row).getByText(prefix + "missing-semantic-type")
+    ).toBeVisible();
+    expect(
+      within(row).getByText("settings.sensitive-data.algorithms.full-mask.self (******)")
+    ).toBeVisible();
+    expect(
+      within(row).queryByText(prefix + "legacy-rule-badge")
+    ).not.toBeInTheDocument();
+  });
   it("keeps semantic type descriptions out of the rule summary rows", async () => {
     await renderPage();
     expect(screen.queryByText("Mask all values")).not.toBeInTheDocument();

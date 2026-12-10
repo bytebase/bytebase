@@ -54,13 +54,13 @@ func TestMaskingEvaluator(t *testing.T) {
 	l3Rule := []*storepb.MaskingRulePolicy_MaskingRule{rule("r-l3", `resource.classification_level >= 3`, fullAlg, "")}
 
 	cases := []struct {
-		name, schema, wantST, wantTitle, wantRule, wantAlg, wantOut string
-		db                                                          *store.DatabaseMessage
-		cat                                                         *storepb.ColumnCatalog
-		rules                                                       []*storepb.MaskingRulePolicy_MaskingRule
-		exemptions                                                  []*storepb.MaskingExemptionPolicy_Exemption
-		wantMasked, wantExempt                                      bool
-		wantLevel                                                   int32
+		name, schema, wantST, wantTitle, wantRule, wantAlg, wantOut, wantContext string
+		db                                                                       *store.DatabaseMessage
+		cat                                                                      *storepb.ColumnCatalog
+		rules                                                                    []*storepb.MaskingRulePolicy_MaskingRule
+		exemptions                                                               []*storepb.MaskingExemptionPolicy_Exemption
+		wantMasked, wantExempt                                                   bool
+		wantLevel                                                                int32
 	}{
 		{name: "legacy rule by classification", cat: &storepb.ColumnCatalog{Classification: "1-2"}, rules: []*storepb.MaskingRulePolicy_MaskingRule{rule("r1", `resource.table_name == "nope" || resource.classification_level == 3`, nil, "legacy_full")}, wantMasked: true, wantST: "legacy_full", wantTitle: "Legacy Full", wantRule: "r1", wantAlg: "Full mask", wantLevel: 3},
 		{name: "legacy rule builtin semantic type", rules: []*storepb.MaskingRulePolicy_MaskingRule{rule("r1", "true", nil, masker.DefaultSemanticTypeID)}, wantMasked: true, wantST: masker.DefaultSemanticTypeID, wantTitle: "Default", wantRule: "r1", wantAlg: "Full mask"},
@@ -80,6 +80,9 @@ func TestMaskingEvaluator(t *testing.T) {
 		{name: "level-less parent resolves to 0", cat: &storepb.ColumnCatalog{Classification: "1"}, rules: l3Rule},
 		{name: "unclassified resolves to 0", rules: l3Rule},
 		{name: "legacy empty-both falls through to column algorithm", cat: &storepb.ColumnCatalog{SemanticType: "legacy_full"}, rules: []*storepb.MaskingRulePolicy_MaskingRule{rule("r-empty", `resource.environment_id == "prod"`, nil, ""), rule("r-never", "true", shaAlg, "")}, wantMasked: true, wantST: "legacy_full", wantTitle: "Legacy Full", wantAlg: "Full mask", wantOut: "REDACTED"},
+		{name: "legacy rule with deleted semantic type full masks", rules: []*storepb.MaskingRulePolicy_MaskingRule{rule("r-gone", "true", nil, "deleted-type")}, wantMasked: true, wantST: "deleted-type", wantRule: "r-gone", wantAlg: "Full mask", wantOut: "******", wantContext: `Global masking rule: r-gone (semantic type "deleted-type" not found)`},
+		{name: "legacy rule with deleted semantic type wins over later rules", rules: []*storepb.MaskingRulePolicy_MaskingRule{rule("r-gone", "true", nil, "deleted-type"), rule("r-sha", "true", shaAlg, "")}, wantMasked: true, wantST: "deleted-type", wantRule: "r-gone", wantAlg: "Full mask", wantOut: "******"},
+		{name: "legacy rule with deleted semantic type wins over column algorithm", cat: &storepb.ColumnCatalog{SemanticType: "salary-amount"}, rules: []*storepb.MaskingRulePolicy_MaskingRule{rule("r-gone", "true", nil, "deleted-type")}, wantMasked: true, wantST: "salary-amount", wantRule: "r-gone", wantAlg: "Full mask", wantOut: "******"},
 		{name: "legacy OUTER (0,0) no-op", cat: &storepb.ColumnCatalog{SemanticType: masker.EmailSemanticTypeID}, rules: []*storepb.MaskingRulePolicy_MaskingRule{rule("r-noop", `resource.semantic_type == "bb.email"`, outerZeroAlg, "")}},
 	}
 
@@ -113,6 +116,9 @@ func TestMaskingEvaluator(t *testing.T) {
 			require.Equal(t, tc.wantRule, reason.MaskingRuleId)
 			require.Equal(t, tc.wantAlg, reason.Algorithm)
 			require.Equal(t, tc.wantLevel, reason.ClassificationLevel)
+			if tc.wantContext != "" {
+				require.Equal(t, tc.wantContext, reason.Context)
+			}
 			if tc.wantOut != "" {
 				require.Equal(t, tc.wantOut, mk.Mask(&v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: "secret"}}).GetStringValue())
 			}

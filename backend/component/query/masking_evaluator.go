@@ -2,6 +2,7 @@ package query
 
 import (
 	"cmp"
+	"fmt"
 	"strings"
 	"time"
 
@@ -127,19 +128,25 @@ func (m *maskingEvaluator) evaluate(t maskTarget) (masker.Masker, *v1pb.MaskingR
 		rule := compiled.rule
 		var mk masker.Masker
 		var algName string
+		ruleContext := "Global masking rule: " + cmp.Or(rule.GetCondition().GetTitle(), rule.GetId())
 		reasonSTID, reasonST := stID, colST
 		if alg := rule.GetAlgorithm(); alg != nil && alg.GetMask() != nil {
 			mk, err = masker.ForAlgorithm(alg, m.querySalt)
 			algName = masker.AlgorithmName(alg)
 		} else if ruleSTID := rule.GetSemanticType(); ruleSTID != "" { //nolint:staticcheck // backward compatibility for legacy semantic_type rules
-			ruleST := m.semanticTypes[ruleSTID]
-			if ruleST == nil {
-				return masker.NewNoneMasker(), nil, false, nil
-			}
-			mk, err = masker.ForSemanticType(ruleST, m.querySalt)
-			algName = masker.AlgorithmName(ruleST.GetAlgorithm())
-			if reasonSTID == "" {
-				reasonSTID, reasonST = ruleST.GetId(), ruleST
+			if ruleST := m.semanticTypes[ruleSTID]; ruleST != nil {
+				mk, err = masker.ForSemanticType(ruleST, m.querySalt)
+				algName = masker.AlgorithmName(ruleST.GetAlgorithm())
+				if reasonSTID == "" {
+					reasonSTID, reasonST = ruleST.GetId(), ruleST
+				}
+			} else {
+				// The rule still asks for masking after its semantic type was deleted, so mask fully rather than reveal the value.
+				mk, algName = masker.NewDefaultFullMasker(), masker.AlgorithmName(&storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{}})
+				ruleContext += fmt.Sprintf(" (semantic type %q not found)", ruleSTID)
+				if reasonSTID == "" {
+					reasonSTID = ruleSTID
+				}
 			}
 		} else {
 			break // legacy empty-both rule falls through to column fallback
@@ -150,7 +157,7 @@ func (m *maskingEvaluator) evaluate(t maskTarget) (masker.Masker, *v1pb.MaskingR
 		if !masker.MasksValues(mk) {
 			return masker.NewNoneMasker(), nil, false, nil
 		}
-		return mk, newMaskingReason(reasonSTID, reasonST, rule.GetId(), algName, "Global masking rule: "+cmp.Or(rule.GetCondition().GetTitle(), rule.GetId()), classLevel), false, nil
+		return mk, newMaskingReason(reasonSTID, reasonST, rule.GetId(), algName, ruleContext, classLevel), false, nil
 	}
 
 	if stID != "" && colST != nil {

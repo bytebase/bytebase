@@ -4537,6 +4537,7 @@
         "legacy-migration-notice": "Lưu quy tắc này sẽ chuyển sang sử dụng thuật toán che giấu đã cấu hình và xóa tham chiếu loại ngữ nghĩa cũ.",
         "legacy-preserve-notice": "Quy tắc này đang dùng tham chiếu loại ngữ nghĩa cũ. Lưu thay đổi về tên hoặc điều kiện sẽ giữ nguyên hành vi che giấu hiện tại cho đến khi bạn thay bằng một thuật toán.",
         "legacy-rule-badge": "Quy tắc loại ngữ nghĩa cũ",
+        "missing-semantic-type": "Không tìm thấy loại ngữ nghĩa \"{{id}}\"",
         "name": "Tên quy tắc",
         "no-algorithm": "Chưa chọn thuật toán che giấu",
         "re-order": "Sắp xếp lại",

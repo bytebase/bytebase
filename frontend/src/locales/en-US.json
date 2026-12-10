@@ -4537,6 +4537,7 @@
         "legacy-migration-notice": "Saving this rule migrates it to the configured masking algorithm and clears the deprecated semantic type reference.",
         "legacy-preserve-notice": "This rule uses a legacy semantic type reference. Saving changes to the name or condition preserves its current masking behavior until you replace it with an algorithm.",
         "legacy-rule-badge": "Legacy semantic type rule",
+        "missing-semantic-type": "Semantic type \"{{id}}\" not found",
         "name": "Rule name",
         "no-algorithm": "No masking algorithm selected",
         "re-order": "Reorder",

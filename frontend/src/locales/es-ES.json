@@ -4537,6 +4537,7 @@
         "legacy-migration-notice": "Al guardar esta regla se migrará al algoritmo de enmascaramiento configurado y se eliminará la referencia obsoleta al tipo semántico.",
         "legacy-preserve-notice": "Esta regla usa una referencia heredada a un tipo semántico. Guardar cambios en el nombre o la condición conserva su comportamiento de enmascaramiento actual hasta que lo reemplaces por un algoritmo.",
         "legacy-rule-badge": "Regla heredada de tipo semántico",
+        "missing-semantic-type": "No se encontró el tipo semántico \"{{id}}\"",
         "name": "Nombre de la regla",
         "no-algorithm": "Ningún algoritmo de enmascaramiento seleccionado",
         "re-order": "Reordenar",

@@ -4537,6 +4537,7 @@
         "legacy-migration-notice": "保存此规则后，将迁移为使用所配置的脱敏算法，并清除已弃用的语义类型引用。",
         "legacy-preserve-notice": "此规则使用旧版语义类型引用。仅修改名称或条件并保存时，将保留当前的脱敏行为，直到您将其替换为脱敏算法。",
         "legacy-rule-badge": "旧版语义类型规则",
+        "missing-semantic-type": "未找到语义类型“{{id}}”",
         "name": "规则名称",
         "no-algorithm": "未选择脱敏算法",
         "re-order": "排序",
