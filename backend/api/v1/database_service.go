@@ -1188,14 +1188,14 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 			stored = dbMetadata.GetProto()
 		}
 		storeSchema := convertV1DatabaseMetadata(stored, req.Msg.Metadata)
-		s, err := parser.GetDatabaseDefinition(database.Engine, storeSchema, omnianalysis.DefinitionOptions{})
+		s, err := parser.GetDatabaseDefinition(database.Engine, storeSchema)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get database schema: %v", err))
 		}
 		return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: s}), nil
 	case v1pb.GetSchemaStringRequest_DATABASE:
 		metadata := dbMetadata.GetProto()
-		s, err := parser.GetDatabaseDefinition(database.Engine, metadata, omnianalysis.DefinitionOptions{})
+		s, err := parser.GetDatabaseDefinition(database.Engine, metadata)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get database schema: %v", err))
 		}

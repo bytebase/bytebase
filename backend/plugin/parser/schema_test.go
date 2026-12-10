@@ -140,7 +140,7 @@ func TestDefinerCapabilities(t *testing.T) {
 	}
 	capabilities := map[string]func(storepb.Engine) error{
 		"database": func(e storepb.Engine) error {
-			_, err := GetDatabaseDefinition(e, meta, omnianalysis.DefinitionOptions{})
+			_, err := GetDatabaseDefinition(e, meta)
 			return err
 		},
 		"multi-file": func(e storepb.Engine) error {
@@ -228,7 +228,7 @@ func TestPGBackupSchemaIsLeftOut(t *testing.T) {
 		}
 	}
 	meta := metadata(table("t"))
-	definition, err := GetDatabaseDefinition(storepb.Engine_POSTGRES, meta, omnianalysis.DefinitionOptions{})
+	definition, err := GetDatabaseDefinition(storepb.Engine_POSTGRES, meta)
 	require.NoError(t, err)
 	require.Contains(t, definition, backup)
 	files, err := GetMultiFileDatabaseDefinition(storepb.Engine_POSTGRES, meta)

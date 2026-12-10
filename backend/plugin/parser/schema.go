@@ -37,9 +37,12 @@ func ObjectDefinitions(engine storepb.Engine) omnianalysis.ObjectDefinitions {
 	return omnianalysis.ObjectDefinitions{}
 }
 
-// GetDatabaseDefinition returns the DDL that recreates the database, backup
-// schema included.
-func GetDatabaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata, options omnianalysis.DefinitionOptions) (string, error) {
+// GetDatabaseDefinition returns the DDL that recreates the database, backup schema included.
+func GetDatabaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
+	return databaseDefinition(engine, metadata, omnianalysis.DefinitionOptions{})
+}
+
+func databaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata, options omnianalysis.DefinitionOptions) (string, error) {
 	definer, ok := Capability[omnianalysis.DatabaseDefiner](engine)
 	if !ok {
 		return "", notSupportedError(engine, "")
@@ -159,7 +162,7 @@ func MetadataToSDL(engine storepb.Engine, meta *model.DatabaseMetadata) (string,
 	if meta.GetProto() == nil {
 		return "", nil
 	}
-	return GetDatabaseDefinition(engine, omnianalysis.WithoutSchemas(meta.GetProto(), backupSchemas(engine)), omnianalysis.DefinitionOptions{SDLFormat: true})
+	return databaseDefinition(engine, omnianalysis.WithoutSchemas(meta.GetProto(), backupSchemas(engine)), omnianalysis.DefinitionOptions{SDLFormat: true})
 }
 
 // DiffSDLMigration computes migration SQL between two SDL texts. engineVersion is the
