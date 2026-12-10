@@ -30,8 +30,8 @@ type sshDialer interface {
 	Close() error
 }
 
-var getSSHDialer = func(dataSource *storepb.DataSource) (sshDialer, error) {
-	return db.GetSSHClient(dataSource)
+var getSSHDialer = func(ctx context.Context, dataSource *storepb.DataSource) (sshDialer, error) {
+	return db.GetSSHClient(ctx, dataSource)
 }
 
 // defaultFlags are the flag values used unless the directive sets its own.
@@ -269,19 +269,19 @@ func NewMigrationContext(ctx context.Context, taskID int64, database *store.Data
 	if migrationContext.SwitchToRowBinlogFormat && migrationContext.AssumeRBR {
 		return nil, nil, errors.Errorf("switchToRBR and assumeRBR are mutually exclusive")
 	}
-	cleanup, err := setupSSHNetwork(dataSource, migrationContext)
+	cleanup, err := setupSSHNetwork(ctx, dataSource, migrationContext)
 	if err != nil {
 		return nil, nil, err
 	}
 	return migrationContext, cleanup, nil
 }
 
-func setupSSHNetwork(dataSource *storepb.DataSource, migrationContext *ghostbase.MigrationContext) (func(), error) {
+func setupSSHNetwork(ctx context.Context, dataSource *storepb.DataSource, migrationContext *ghostbase.MigrationContext) (func(), error) {
 	if dataSource.GetSshHost() == "" {
 		return noopCleanup, nil
 	}
 
-	sshClient, err := getSSHDialer(dataSource)
+	sshClient, err := getSSHDialer(ctx, dataSource)
 	if err != nil {
 		return nil, err
 	}
