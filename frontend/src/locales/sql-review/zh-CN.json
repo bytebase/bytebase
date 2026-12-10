@@ -39,6 +39,7 @@
     "label-project": "SQL 审核策略将影响所选项目下的所有数据库。数据库所属环境的 SQL 审核策略将被忽略。",
     "no-linked-resources": "没有绑定的资源",
     "override-warning": "以下资源已与其他 SQL 审核策略绑定。点击\"{{button}}\"将覆盖配置。",
+    "overwrite-bindings": "覆盖资源绑定",
     "self": "绑定到资源"
   },
   "category": {
@@ -66,6 +67,7 @@
     "configure-rule": {
       "change-template": "更改模板",
       "confirm-override-description": "之前的规则将会被覆盖",
+      "confirm-override-title": "替换当前规则？",
       "name": "配置规则"
     }
   },
@@ -74,8 +76,8 @@
   "delete-policy-title": "删除 {{name}}？",
   "description": "检查每次 SQL 变更和 SQL 编辑器查询的规则。策略作用于它所绑定的环境或项目。",
   "disable-description": "禁用此策略将停止对已关联资源应用规则。您可以稍后重新启用。",
+  "disable-policy-title": "禁用 SQL 审核策略“{{name}}”？",
   "disabled": "SQL 审核策略已禁用",
-  "enable-description": "启用此策略将开始对已关联资源应用规则。",
   "enabled-rules": "开启的规则数",
   "finding-code": {
     "dc101": "删除约束",

@@ -11,21 +11,67 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
+func setupSemanticTypeTestService(t *testing.T, enableCache bool, roles map[string]string) (*SettingService, *store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	db, stores, _ := testcontainer.NewMetadataDBWithCache(t, enableCache)
+	_, err := db.ExecContext(ctx, `INSERT INTO workspace (resource_id) VALUES ('default');`)
+	require.NoError(t, err)
+	for email, role := range roles {
+		_, err := stores.PatchIamPolicy(ctx, "default", storepb.Policy_WORKSPACE, common.FormatWorkspace("default"), func(policy *storepb.IamPolicy) error {
+			policy.Bindings = append(policy.Bindings, &storepb.Binding{Role: role, Members: []string{common.FormatUserEmail(email)}})
+			return nil
+		})
+		require.NoError(t, err)
+	}
+	iamManager, err := iam.NewManager(stores, nil, false)
+	require.NoError(t, err)
+	return &SettingService{store: stores, iamManager: iamManager, profile: &config.Profile{}}, stores
+}
+
+func settingCallerContext(email string, mcp bool) context.Context {
+	authCtx := &common.AuthContext{}
+	if mcp {
+		authCtx.DelegatedGrant = &common.DelegatedGrant{}
+	}
+	ctx := context.WithValue(context.Background(), common.AuthContextKey, authCtx)
+	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
+	return context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: email})
+}
+
+func updateSemanticTypes(callerCtx context.Context, service *SettingService, types ...*v1pb.SemanticTypeSetting_SemanticType) error {
+	_, err := service.UpdateSetting(callerCtx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+		AllowMissing: true,
+		Setting: &v1pb.Setting{
+			Name: common.SettingNamePrefix + v1pb.Setting_SEMANTIC_TYPES.String(),
+			Value: &v1pb.SettingValue{
+				Value: &v1pb.SettingValue_SemanticType{
+					SemanticType: &v1pb.SemanticTypeSetting{Types: types},
+				},
+			},
+		},
+	}))
+	return err
+}
+
 func TestGetSettingForMCPSessions(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	const salt = "mcp-test-salt-7f3a"
-	// With the cache on, a read that blanked the cached value would show in the
-	// console read that follows it.
-	db, stores, _ := testcontainer.NewMetadataDBWithCache(t, true)
-	_, err := db.ExecContext(ctx, `INSERT INTO workspace (resource_id) VALUES ('default');`)
-	require.NoError(t, err)
+	// Cache stays on to verify stripping an MCP response does not mutate the cached value.
+	service, stores := setupSemanticTypeTestService(t, true, map[string]string{
+		"admin@example.com":  "roles/workspaceAdmin",
+		"dba@example.com":    "roles/workspaceDBA",
+		"member@example.com": "roles/workspaceMember",
+	})
 	for _, setting := range []*store.SettingMessage{
 		{Name: storepb.SettingName_WORKSPACE_APPROVAL, Value: &storepb.WorkspaceApprovalSetting{Rules: []*storepb.WorkspaceApprovalSetting_Rule{{
 			Source:    storepb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE,
@@ -47,30 +93,11 @@ func TestGetSettingForMCPSessions(t *testing.T) {
 		_, err := stores.UpsertSetting(ctx, setting)
 		require.NoError(t, err)
 	}
-	for email, role := range map[string]string{
-		"admin@example.com":  "roles/workspaceAdmin",
-		"dba@example.com":    "roles/workspaceDBA",
-		"member@example.com": "roles/workspaceMember",
-	} {
-		_, err := stores.PatchIamPolicy(ctx, "default", storepb.Policy_WORKSPACE, common.FormatWorkspace("default"), func(policy *storepb.IamPolicy) error {
-			policy.Bindings = append(policy.Bindings, &storepb.Binding{Role: role, Members: []string{common.FormatUserEmail(email)}})
-			return nil
-		})
-		require.NoError(t, err)
-	}
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
-	service := &SettingService{store: stores, iamManager: iamManager}
 
 	get := func(email string, mcp bool, name v1pb.Setting_SettingName) (*v1pb.Setting, error) {
-		authCtx := &common.AuthContext{}
-		if mcp {
-			authCtx.DelegatedGrant = &common.DelegatedGrant{}
-		}
-		callerCtx := context.WithValue(ctx, common.AuthContextKey, authCtx)
-		callerCtx = context.WithValue(callerCtx, common.WorkspaceIDContextKey, "default")
-		callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: email})
-		resp, err := service.GetSetting(callerCtx, connect.NewRequest(&v1pb.GetSettingRequest{Name: common.SettingNamePrefix + name.String()}))
+		resp, err := service.GetSetting(settingCallerContext(email, mcp), connect.NewRequest(&v1pb.GetSettingRequest{
+			Name: common.SettingNamePrefix + name.String(),
+		}))
 		if err != nil {
 			return nil, err
 		}
@@ -104,16 +131,123 @@ func TestGetSettingForMCPSessions(t *testing.T) {
 		require.NoError(t, err)
 		types := setting.GetValue().GetSemanticType().GetTypes()
 		require.Len(t, types, 2)
-		require.NotNil(t, types[0].GetAlgorithm().GetMd5Mask(), "the MD5 mask stays visible, without its salt")
+		require.NotNil(t, types[0].GetAlgorithm().GetMd5Mask())
 		require.Empty(t, types[0].GetAlgorithm().GetMd5Mask().GetSalt())
-		require.Equal(t, "***", types[1].GetAlgorithm().GetFullMask().GetSubstitution(), "other masks are not secret")
+		require.Equal(t, "***", types[1].GetAlgorithm().GetFullMask().GetSubstitution())
 		serialized, err := protojson.Marshal(setting)
 		require.NoError(t, err)
 		require.NotContains(t, string(serialized), salt)
 
 		console, err := get("admin@example.com", false, v1pb.Setting_SEMANTIC_TYPES)
 		require.NoError(t, err)
-		require.Equal(t, salt, console.GetValue().GetSemanticType().GetTypes()[0].GetAlgorithm().GetMd5Mask().GetSalt(),
-			"the console's semantic-type editor writes the salt back, so it still reads it")
+		require.Equal(t, salt, console.GetValue().GetSemanticType().GetTypes()[0].GetAlgorithm().GetMd5Mask().GetSalt())
 	})
+}
+
+func TestSemanticTypesSettingV11ValidationAndTerraformRoundTrip(t *testing.T) {
+	t.Parallel()
+	service, _ := setupSemanticTypeTestService(t, false, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	callerCtx := settingCallerContext("admin@example.com", false)
+
+	for _, reserved := range []string{
+		masker.DefaultSemanticTypeID, masker.DefaultPartialSemanticTypeID,
+		masker.EmailSemanticTypeID, masker.PhoneSemanticTypeID,
+		masker.PersonNameSemanticTypeID, masker.AddressSemanticTypeID,
+		masker.BirthDateSemanticTypeID, masker.NationalIDSemanticTypeID,
+		masker.CreditCardSemanticTypeID, masker.BankAccountSemanticTypeID,
+		masker.IPAddressSemanticTypeID, masker.SecretSemanticTypeID,
+		masker.SensitiveSemanticTypeID,
+	} {
+		err := updateSemanticTypes(callerCtx, service, &v1pb.SemanticTypeSetting_SemanticType{Id: reserved, Title: "Collision"})
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), reserved)
+	}
+
+	err := updateSemanticTypes(callerCtx, service, &v1pb.SemanticTypeSetting_SemanticType{
+		Id: "bad-inner", Title: "Bad Inner",
+		Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_InnerOuterMask_{
+			InnerOuterMask: &v1pb.Algorithm_InnerOuterMask{Type: v1pb.Algorithm_InnerOuterMask_MASK_TYPE_UNSPECIFIED},
+		}},
+	})
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	// Custom type without algorithm coexists with legacy custom type, and GetSetting returns only custom types.
+	err = updateSemanticTypes(callerCtx, service,
+		&v1pb.SemanticTypeSetting_SemanticType{Id: "customer_id", Title: "Customer ID"},
+		&v1pb.SemanticTypeSetting_SemanticType{
+			Id: "legacy_ssn", Title: "Legacy SSN",
+			Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{Substitution: "***"}}},
+		},
+	)
+	require.NoError(t, err)
+
+	got, err := service.GetSetting(callerCtx, connect.NewRequest(&v1pb.GetSettingRequest{
+		Name: common.SettingNamePrefix + v1pb.Setting_SEMANTIC_TYPES.String(),
+	}))
+	require.NoError(t, err)
+	gotTypes := got.Msg.GetValue().GetSemanticType().GetTypes()
+	require.Len(t, gotTypes, 2)
+	require.Equal(t, "customer_id", gotTypes[0].GetId())
+	require.Nil(t, gotTypes[0].GetAlgorithm())
+	require.Equal(t, "legacy_ssn", gotTypes[1].GetId())
+	require.Equal(t, "***", gotTypes[1].GetAlgorithm().GetFullMask().GetSubstitution())
+}
+
+func TestSemanticTypesSettingV0BackwardCompatibility(t *testing.T) {
+	t.Parallel()
+	service, stores := setupSemanticTypeTestService(t, false, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	callerCtx := settingCallerContext("admin@example.com", false)
+
+	const longSub = "12345678901234567" // 17 bytes (> 16-byte v1.1 limit)
+	st := func(id, title string, alg *v1pb.Algorithm) *v1pb.SemanticTypeSetting_SemanticType {
+		return &v1pb.SemanticTypeSetting_SemanticType{Id: id, Title: title, Algorithm: alg}
+	}
+	fullMask := func(sub string) *v1pb.Algorithm {
+		return &v1pb.Algorithm{Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{Substitution: sub}}}
+	}
+	ioMask := func(kind v1pb.Algorithm_InnerOuterMask_MaskType, pre, suf int32, sub string) *v1pb.Algorithm {
+		return &v1pb.Algorithm{Mask: &v1pb.Algorithm_InnerOuterMask_{
+			InnerOuterMask: &v1pb.Algorithm_InnerOuterMask{Type: kind, PrefixLen: pre, SuffixLen: suf, Substitution: sub},
+		}}
+	}
+	emptyRange := &v1pb.Algorithm{Mask: &v1pb.Algorithm_RangeMask_{RangeMask: &v1pb.Algorithm_RangeMask{}}}
+
+	v0LongFull := st("v0_long_full", "V0 Long Full", fullMask(longSub))
+	v0LongInner := st("v0_long_inner", "V0 Long Inner", ioMask(v1pb.Algorithm_InnerOuterMask_INNER, 1, 1, longSub))
+	v0EmptyRange := st("v0_empty_range", "V0 Empty Range", emptyRange)
+	v0OuterZero := st("v0_outer_zero", "V0 Outer Zero", ioMask(v1pb.Algorithm_InnerOuterMask_OUTER, 0, 0, ""))
+
+	// Seed pre-v1.1 custom types directly in Postgres (bypassing v1.1 API validation).
+	_, err := stores.UpsertSetting(context.Background(), &store.SettingMessage{
+		Workspace: "default",
+		Name:      storepb.SettingName_SEMANTIC_TYPES,
+		Value: masker.SemanticTypeSettingFromV1(&v1pb.SemanticTypeSetting{
+			Types: []*v1pb.SemanticTypeSetting_SemanticType{v0LongFull, v0LongInner, v0EmptyRange, v0OuterZero},
+		}),
+	})
+	require.NoError(t, err)
+
+	// Empty algorithm `{}` normalizes to nil and succeeds alongside untouched v0 types.
+	require.NoError(t, updateSemanticTypes(callerCtx, service,
+		v0LongFull, v0LongInner, v0EmptyRange, v0OuterZero, st("empty_alg", "Empty Algorithm", &v1pb.Algorithm{}),
+	))
+	got, err := service.GetSetting(callerCtx, connect.NewRequest(&v1pb.GetSettingRequest{
+		Name: common.SettingNamePrefix + v1pb.Setting_SEMANTIC_TYPES.String(),
+	}))
+	require.NoError(t, err)
+	gotTypes := got.Msg.GetValue().GetSemanticType().GetTypes()
+	require.Len(t, gotTypes, 5)
+	require.Equal(t, "empty_alg", gotTypes[4].GetId())
+	require.Nil(t, gotTypes[4].GetAlgorithm())
+
+	// New or modified invalid algorithms are still rejected.
+	for _, invalid := range [][]*v1pb.SemanticTypeSetting_SemanticType{
+		{v0LongFull, st("new_long_full", "New Long Full", fullMask(longSub))},
+		{st("v0_long_full", "V0 Long Full", fullMask(longSub+"!"))},
+		{v0OuterZero, st("new_outer_zero", "New Outer Zero", ioMask(v1pb.Algorithm_InnerOuterMask_OUTER, 0, 0, "*"))},
+		{v0OuterZero, st("new_empty_io_sub", "New Empty IO Sub", ioMask(v1pb.Algorithm_InnerOuterMask_INNER, 1, 1, ""))},
+		{v0LongFull, st("new_empty_range", "New Empty Range", emptyRange)},
+	} {
+		err := updateSemanticTypes(callerCtx, service, invalid...)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	}
 }

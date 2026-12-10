@@ -96,11 +96,7 @@ function Alert({
   return (
     <div
       role="alert"
-      className={cn(
-        alertVariants({ appearance, variant }),
-        actions && "flex-wrap",
-        className
-      )}
+      className={cn(alertVariants({ appearance, variant }), className)}
       {...props}
     >
       {showIcon && (
@@ -109,16 +105,9 @@ function Alert({
       <div className="min-w-0 flex-1">
         {hasStructuredContent ? (
           <>
-            {title !== undefined && (
-              <h5 className="font-semibold leading-5">{title}</h5>
-            )}
+            {title !== undefined && <h5 className="font-semibold">{title}</h5>}
             {description !== undefined && (
-              <div
-                className={cn(
-                  "text-sm leading-5",
-                  title !== undefined && "mt-1"
-                )}
-              >
+              <div className={title !== undefined ? "mt-1" : undefined}>
                 {description}
               </div>
             )}
@@ -127,6 +116,11 @@ function Alert({
         ) : (
           children
         )}
+        {actions ? (
+          <div className="w-full min-w-0" data-slot="alert-footer">
+            {actions}
+          </div>
+        ) : null}
       </div>
       {onDismiss && (
         <button
@@ -138,11 +132,6 @@ function Alert({
           <X className="size-4" />
         </button>
       )}
-      {actions ? (
-        <div className="w-full min-w-0" data-slot="alert-footer">
-          {actions}
-        </div>
-      ) : null}
     </div>
   );
 }

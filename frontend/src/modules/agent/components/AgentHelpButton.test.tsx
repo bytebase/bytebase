@@ -17,9 +17,10 @@ describe("AgentHelpButton", () => {
     expect(help).not.toHaveClass("h-7", "min-h-9", "text-sm", "whitespace-nowrap");
     expect(help.querySelector("span")).toHaveClass("wrap-anywhere");
     expect(help.querySelector("span")).not.toHaveClass("truncate");
-    expect(help.querySelector("svg")).toHaveAttribute("width", "16");
-    expect(help.querySelector("svg")).toHaveAttribute("height", "16");
+    expect(help.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(help.querySelector("svg")).toHaveAttribute("height", "14");
     expect(screen.getByRole("button", { name: "Compact help" })).toHaveClass("h-7", "w-7", "px-0", "text-xs");
+    expect(screen.getByRole("button", { name: "Compact help" }).querySelector("svg")).toHaveAttribute("width", "16");
   });
 
   test.each([false, true])("uses neutral alert action styling with iconOnly=%s", (iconOnly) => {
@@ -54,8 +55,11 @@ describe("AgentHelpButton", () => {
       if (iconOnly) {
         expect(help).toHaveClass("w-7", "px-0");
         expect(help).toHaveTextContent("");
+        expect(help.querySelector("svg")).toHaveAttribute("width", "16");
       } else {
+        expect(help).toHaveClass("gap-1.5");
         expect(help).toHaveTextContent("Agent");
+        expect(help.querySelector("svg")).toHaveAttribute("width", "14");
       }
     }
   );
@@ -64,14 +68,28 @@ describe("AgentHelpButton", () => {
     const click = vi.fn();
     render(<><AgentHelpButton onClick={click}>Ask Agent</AgentHelpButton><Button>Create rule</Button></>);
     const help = screen.getByRole("button", { name: "Ask Agent" });
-    expect(help).toHaveClass("h-9", "px-3", "text-sm", "text-accent", "bg-transparent");
-    expect(screen.getByRole("button", { name: "Create rule" })).toHaveClass("h-9", "px-3", "text-sm");
+    expect(help).toHaveClass("h-9", "px-3", "text-sm", "gap-2", "text-accent", "bg-transparent");
+    expect(screen.getByRole("button", { name: "Create rule" })).toHaveClass("h-9", "px-3", "text-sm", "gap-2");
     expect(help).not.toHaveClass("border", "h-auto");
     expect(help.querySelector("svg")).toHaveAttribute("width", "16");
     expect(help.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(help).toHaveAttribute("type", "button");
     fireEvent.click(help);
     expect(click).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    ["xs", "h-6", "text-xs", "14"],
+    ["sm", "h-7", "text-xs", "14"],
+    ["md", "h-9", "text-sm", "16"],
+    ["lg", "h-10", "text-sm", "20"],
+  ] as const)("uses the labeled %s icon recipe without changing button size", (size, height, text, icon) => {
+    render(<AgentHelpButton size={size}>Ask Agent</AgentHelpButton>);
+    const help = screen.getByRole("button", { name: "Ask Agent" });
+    expect(help).toHaveClass(height, text);
+    expect(help.querySelector("svg")).toHaveAttribute("width", icon);
+    expect(help.querySelector("svg")).toHaveAttribute("height", icon);
+    expect(help).toHaveTextContent("Ask Agent");
   });
 
   test.each([

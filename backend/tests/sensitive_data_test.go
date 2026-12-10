@@ -14,6 +14,7 @@ import (
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/testing/protocmp"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -205,26 +206,26 @@ func TestSensitiveData(t *testing.T) {
 	a.NoError(err)
 	a.Equal(1, len(queryResp.Msg.Results))
 
-	// Build expected masked data dynamically with the correct instance name
-	// Extract instance ID from instance.Name (which is in format "instances/instance-id")
-	instanceParts := strings.Split(instance.Name, "/")
-	instanceID := instanceParts[len(instanceParts)-1]
-
+	// Build expected masked data dynamically with the correct instance name.
+	// New workspaces seed default masking rules (bb-default-semantic-type catch-all),
+	// which mask tagged columns with FullMask while preserving the column's semantic type metadata.
 	expectedMaskedData := &v1pb.QueryResult{
 		ColumnNames:     []string{"id", "name", "author"},
 		ColumnTypeNames: []string{"INT4", "VARCHAR", "VARCHAR"},
 		Masked: []*v1pb.MaskingReason{
 			{
 				SemanticTypeId:    "default",
+				MaskingRuleId:     "bb-default-semantic-type",
 				Algorithm:         "Full mask",
-				Context:           fmt.Sprintf("Column-level semantic type: %s.%s.public.%s.%s", instanceID, databaseName, tableName, "id"),
+				Context:           "Global masking rule: Mask All Tagged Columns",
 				SemanticTypeTitle: "Default",
 			},
 			nil,
 			{
 				SemanticTypeId:    "default",
+				MaskingRuleId:     "bb-default-semantic-type",
 				Algorithm:         "Full mask",
-				Context:           fmt.Sprintf("Column-level semantic type: %s.%s.public.%s.%s", instanceID, databaseName, tableName, "author"),
+				Context:           "Global masking rule: Mask All Tagged Columns",
 				SemanticTypeTitle: "Default",
 			},
 		},
@@ -391,4 +392,214 @@ func TestSensitiveData(t *testing.T) {
 	a.Less(time.Since(start), 20*time.Second)
 	a.Len(ghostResp.Msg.Results, 1)
 	a.True(strings.HasPrefix(ghostResp.Msg.Results[0].Error, refusedPredicate), ghostResp.Msg.Results[0].Error)
+}
+
+func TestDataMaskingV11(t *testing.T) {
+	t.Parallel()
+	a := require.New(t)
+	ctx := context.Background()
+	ctl, ctx := startWorkspace(ctx, t)
+
+	// Configure data classification with level 1 (Public) and level 3 (Confidential).
+	_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+		AllowMissing: true,
+		Setting: &v1pb.Setting{
+			Name: "settings/" + v1pb.Setting_DATA_CLASSIFICATION.String(),
+			Value: &v1pb.SettingValue{
+				Value: &v1pb.SettingValue_DataClassification{
+					DataClassification: &v1pb.DataClassificationSetting{
+						Configs: []*v1pb.DataClassificationSetting_DataClassificationConfig{{
+							Id:    "v11-cfg",
+							Title: "v1.1 Config",
+							Levels: []*v1pb.DataClassificationSetting_DataClassificationConfig_Level{
+								{Level: 1, Title: "Public"},
+								{Level: 2, Title: "Internal"},
+								{Level: 3, Title: "Confidential"},
+							},
+							Classification: map[string]*v1pb.DataClassificationSetting_DataClassificationConfig_DataClassification{
+								"1":   {Id: "1", Title: "Parent"},
+								"1-1": {Id: "1-1", Title: "Public ID", Level: new(int32(1))},
+								"1-3": {Id: "1-3", Title: "Confidential", Level: new(int32(3))},
+							},
+						}},
+					},
+				},
+			},
+		},
+	}))
+	a.NoError(err)
+
+	database := ctl.createTestDatabase(ctx, t)
+	ctl.changeDatabase(ctx, t, ctl.project, database, `
+		CREATE TABLE customers (
+			id int PRIMARY KEY,
+			email text,
+			phone text,
+			ssn text,
+			note text,
+			tier text
+		);
+		INSERT INTO customers VALUES
+			(1, 'alice@example.com', '555-123-4567', '123-45-6789', 'vip', 'internal-tier'),
+			(2, 'alice@example.com', '555-987-6543', '987-65-4321', 'vip2', 'internal-tier-2');
+		CREATE TABLE events (
+			id int NOT NULL,
+			created_year int NOT NULL,
+			payload text
+		) PARTITION BY RANGE (created_year);
+		CREATE TABLE events_2025 PARTITION OF events FOR VALUES FROM (2025) TO (2026);
+		INSERT INTO events VALUES (10, 2025, 'partition-secret');
+	`)
+
+	// Tag customers.tier and events.payload with column-level L3 classification, id with L1,
+	// note with a level-less parent, and email/phone/ssn with built-in entity types.
+	_, err = ctl.databaseCatalogServiceClient.UpdateDatabaseCatalog(ctx, connect.NewRequest(&v1pb.UpdateDatabaseCatalogRequest{
+		Catalog: &v1pb.DatabaseCatalog{
+			Name: database.Name + "/catalog",
+			Schemas: []*v1pb.SchemaCatalog{{
+				Name: "public",
+				Tables: []*v1pb.TableCatalog{
+					{
+						Name: "customers",
+						Kind: &v1pb.TableCatalog_Columns_{Columns: &v1pb.TableCatalog_Columns{
+							Columns: []*v1pb.ColumnCatalog{
+								{Name: "id", Classification: "1-1"},
+								{Name: "email", SemanticType: "bb.email"},
+								{Name: "phone", SemanticType: "bb.phone"},
+								{Name: "ssn", SemanticType: "bb.national_id"},
+								{Name: "note", Classification: "1"},
+								{Name: "tier", Classification: "1-3"},
+							},
+						}},
+					},
+					{
+						Name: "events",
+						Kind: &v1pb.TableCatalog_Columns_{Columns: &v1pb.TableCatalog_Columns{
+							Columns: []*v1pb.ColumnCatalog{
+								{Name: "payload", Classification: "1-3"},
+							},
+						}},
+					},
+				},
+			}},
+		},
+	}))
+	a.NoError(err)
+
+	// 1. Seeded default rules work immediately on a new workspace:
+	//    email -> InnerOuter, phone -> InnerOuter, ssn -> FullMask.
+	resp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: "SELECT id, email, phone, ssn, note, tier FROM customers ORDER BY id",
+	}))
+	a.NoError(err)
+	a.Len(resp.Msg.Results, 1)
+	a.Empty(resp.Msg.Results[0].Error)
+	row0 := resp.Msg.Results[0].Rows[0].Values
+	a.Equal(int64(1), row0[0].GetInt64Value())
+	a.Equal("al***********.com", row0[1].GetStringValue())
+	a.Equal("********4567", row0[2].GetStringValue())
+	a.Equal("******", row0[3].GetStringValue())
+	a.Equal("vip", row0[4].GetStringValue())
+	a.Equal("internal-tier", row0[5].GetStringValue())
+
+	// 2. Add SHA256Mask rule for bb.email and classification_level >= 3 -> FullMask.
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	a.NoError(err)
+	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+		Policy: &v1pb.Policy{
+			Name: workspace.Msg.Name + "/policies/masking_rule",
+			Type: v1pb.PolicyType_MASKING_RULE,
+			Policy: &v1pb.Policy_MaskingRulePolicy{
+				MaskingRulePolicy: &v1pb.MaskingRulePolicy{
+					Rules: []*v1pb.MaskingRulePolicy_MaskingRule{
+						{
+							Id:        "rule-email-sha256",
+							Condition: &expr.Expr{Title: "Hash Email", Expression: `resource.semantic_type == "bb.email"`},
+							Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}}},
+						},
+						{
+							Id:        "rule-l3",
+							Condition: &expr.Expr{Title: "Mask L3", Expression: `resource.classification_level >= 3`},
+							Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{}}},
+						},
+					},
+				},
+			},
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
+	}))
+	a.NoError(err)
+
+	// Query with WHERE id = 1 and WHERE note = 'vip' succeeds (level-less parent note resolves to 0),
+	// tier (ColumnCatalog L3) is masked, and SHA256Mask hashes identical emails identically within one
+	// query but differently across queries.
+	q1, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: "SELECT id, email, note, tier FROM customers WHERE id IN (1, 2) ORDER BY id",
+	}))
+	a.NoError(err)
+	a.Empty(q1.Msg.Results[0].Error)
+	a.Len(q1.Msg.Results[0].Rows, 2)
+	hashRow0 := q1.Msg.Results[0].Rows[0].Values[1].GetStringValue()
+	hashRow1 := q1.Msg.Results[0].Rows[1].Values[1].GetStringValue()
+	a.Len(hashRow0, 64)
+	a.Equal(hashRow0, hashRow1, "intra-query SHA-256 equality preserved")
+	a.Equal("vip", q1.Msg.Results[0].Rows[0].Values[2].GetStringValue(), "level-less parent resolves to 0 and stays unmasked")
+	a.Equal("******", q1.Msg.Results[0].Rows[0].Values[3].GetStringValue(), "column-level L3 classification masks tier")
+
+	q2, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: "SELECT email FROM customers WHERE note = 'vip'",
+	}))
+	a.NoError(err)
+	a.Empty(q2.Msg.Results[0].Error, "WHERE on note must succeed when classification level is 0")
+	a.NotEqual(hashRow0, q2.Msg.Results[0].Rows[0].Values[0].GetStringValue(), "cross-query SHA-256 salt differs")
+
+	// WHERE on column-classified L3 tier is refused.
+	refusedTier, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: "SELECT id FROM customers WHERE tier = 'internal-tier'",
+	}))
+	a.NoError(err)
+	a.Contains(refusedTier.Msg.Results[0].Error, "Using sensitive columns in query conditions is not allowed")
+
+	// 3. Querying PostgreSQL partition directly inherits root table's column-level L3 classification!
+	partResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: "SELECT payload FROM events_2025",
+	}))
+	a.NoError(err)
+	a.Empty(partResp.Msg.Results[0].Error)
+	a.Equal("******", partResp.Msg.Results[0].Rows[0].Values[0].GetStringValue())
+
+	// 4. MaskingExemptionPolicy with resource.semantic_type unmasks bb.email.
+	meResp, err := ctl.userServiceClient.GetCurrentUser(ctx, connect.NewRequest(&emptypb.Empty{}))
+	a.NoError(err)
+	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+		AllowMissing: true,
+		Policy: &v1pb.Policy{
+			Name: ctl.project.Name + "/policies/masking_exemption",
+			Type: v1pb.PolicyType_MASKING_EXEMPTION,
+			Policy: &v1pb.Policy_MaskingExemptionPolicy{
+				MaskingExemptionPolicy: &v1pb.MaskingExemptionPolicy{
+					Exemptions: []*v1pb.MaskingExemptionPolicy_Exemption{{
+						Members:   []string{"user:" + meResp.Msg.Email},
+						Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`},
+					}},
+				},
+			},
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_exemption_policy"}},
+	}))
+	a.NoError(err)
+
+	exemptResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: "SELECT email, tier FROM customers WHERE email = 'alice@example.com' ORDER BY id",
+	}))
+	a.NoError(err)
+	a.Empty(exemptResp.Msg.Results[0].Error)
+	a.Equal("alice@example.com", exemptResp.Msg.Results[0].Rows[0].Values[0].GetStringValue())
+	a.Equal("******", exemptResp.Msg.Results[0].Rows[0].Values[1].GetStringValue())
 }

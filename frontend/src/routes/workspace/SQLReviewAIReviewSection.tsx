@@ -11,7 +11,8 @@ import {
   useReviewAIPolicyDraft,
 } from "@/components/sql-review/ReviewAIPolicyField";
 import { SwitchRow } from "@/components/sql-review/SwitchRow";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
+import { buttonVariants } from "@/components/ui/button";
 import { FormFieldGroup, FormSection } from "@/components/ui/form";
 import {
   usePlanFeature,
@@ -157,27 +158,29 @@ export function SQLReviewAIReviewSection({
       {licensed && !aiReview.aiEnabled && (
         <Alert
           variant="warning"
-          description={
-            <>
-              {t("sql-review.ai-review.ai-off")}
-              {canTurnOnAI && (
-                <>
-                  {" "}
-                  <RouterLink
-                    to={{
-                      name: SETTING_ROUTE_WORKSPACE_GENERAL,
-                      hash: "#ai-assistant",
-                      query: {
-                        [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
-                      },
-                    }}
-                    className="text-accent hover:underline"
-                  >
-                    {t("sql-review.ai-review.turn-on-ai")}
-                  </RouterLink>
-                </>
-              )}
-            </>
+          description={t("sql-review.ai-review.ai-off")}
+          actions={
+            canTurnOnAI ? (
+              <AlertActions>
+                <RouterLink
+                  to={{
+                    name: SETTING_ROUTE_WORKSPACE_GENERAL,
+                    hash: "#ai-assistant",
+                    query: {
+                      [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
+                    },
+                  }}
+                  className={buttonVariants({
+                    appearance: "outline",
+                    size: "sm",
+                    className:
+                      "h-auto min-h-7 min-w-0 max-w-full justify-start gap-1.5 bg-background py-1 text-left whitespace-normal wrap-anywhere hover:bg-control-bg-hover hover:text-control-hover",
+                  })}
+                >
+                  {t("sql-review.ai-review.turn-on-ai")}
+                </RouterLink>
+              </AlertActions>
+            ) : undefined
           }
         />
       )}

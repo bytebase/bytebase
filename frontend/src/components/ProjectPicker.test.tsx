@@ -178,10 +178,15 @@ describe("ProjectPicker", () => {
     fireEvent.change(search, { target: { value: "billing" } });
     expect(await screen.findByRole("button", { name: "Billing" })).toBeVisible();
     fireEvent.click(screen.getByRole("tab", { name: "common.all" }));
+    const refreshed = deferred<{ projects: Project[] }>();
+    mocks.searchProjects.mockReturnValueOnce(refreshed.promise);
     fireEvent.change(search, { target: { value: "" } });
     await waitFor(() => expect(mocks.searchProjects).toHaveBeenLastCalledWith(expect.objectContaining({ filter: "exclude_default == true" }), expect.anything()));
     expect(screen.getByRole("tab", { name: "common.all" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("button", { name: "Billing" })).toBeVisible();
+    expect(screen.getByRole("tabpanel", { name: "common.all" })).toHaveTextContent("common.loading");
+    await act(async () => refreshed.resolve({ projects: [project("billing", "Billing")] }));
+    expect(await screen.findByRole("button", { name: "Billing" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "common.all" })).toHaveAttribute("aria-selected", "true");
   });
 
   test("shows recent failures with retry while keeping All usable", async () => {

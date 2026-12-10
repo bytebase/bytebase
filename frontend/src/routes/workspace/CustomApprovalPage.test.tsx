@@ -87,7 +87,8 @@ test("shows one reviewer entry in the existing guidance without settings-write o
   const note = screen.getByRole("note");
   const footer = buttons[0].closest('[data-slot="alert-footer"]');
   expect(footer).not.toBeNull();
-  expect(footer?.parentElement).toBe(note);
+  expect(footer?.parentElement).toBe(screen.getByRole("list").parentElement);
+  expect(footer?.parentElement?.parentElement).toBe(note);
   expect(footer).not.toContainElement(screen.getByRole("list"));
   expect(useAgentStore.getState().chats).toHaveLength(0);
 });

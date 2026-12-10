@@ -19,6 +19,7 @@ import {
   LabelEditorSheet,
   TransferProjectSheet,
 } from "@/components/database";
+import { transferDatabasesToProject } from "@/components/database/transferDatabases";
 import { EditEnvironmentSheet } from "@/components/EditEnvironmentSheet";
 import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentLabel } from "@/components/EnvironmentLabel";
@@ -33,7 +34,7 @@ import {
   useInstanceFormContext,
 } from "@/components/instance";
 import { SampleExpirationAlert } from "@/components/SampleExpirationAlert";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ResponsiveFormLayout } from "@/components/ui/form";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
@@ -281,28 +282,22 @@ export function InstanceDetailView({
   );
 
   const handleTransferProject = useCallback(
-    async (projectName: string) => {
+    async (projectName: string, reviewedDatabases: Database[]) => {
+      if (
+        reviewedDatabases.some(
+          (database) => !database.name.startsWith(`${instanceName}/databases/`)
+        )
+      ) {
+        throw new Error(t("database.transfer-source-changed"));
+      }
+      await transferDatabasesToProject(reviewedDatabases, projectName);
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("database.successfully-transferred-databases"),
+      });
       try {
-        await useAppStore.getState().batchUpdateDatabases(
-          create(BatchUpdateDatabasesRequestSchema, {
-            parent: "-",
-            requests: selectedDatabasesRef.current.map((database) =>
-              create(UpdateDatabaseRequestSchema, {
-                database: create(DatabaseSchema$, {
-                  name: database.name,
-                  project: projectName,
-                }),
-                updateMask: create(FieldMaskSchema, { paths: ["project"] }),
-              })
-            ),
-          })
-        );
         refresh();
-        pushNotification({
-          module: "bytebase",
-          style: "SUCCESS",
-          title: t("database.successfully-transferred-databases"),
-        });
         void router.push({
           name: PROJECT_V1_ROUTE_DATABASES,
           params: {
@@ -317,7 +312,7 @@ export function InstanceDetailView({
         });
       }
     },
-    [refresh, t]
+    [instanceName, refresh, t]
   );
   // Trigger a fetch on mount so the instance is hydrated into the
   // `useAppStore` cache. Without this, hard-refreshing the page shows
@@ -669,13 +664,13 @@ export function InstanceDetailView({
                     }}
                   />
                 }
-                description={
-                  <div className="flex flex-col gap-y-3 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
-                    <span>{t("db.project-instance-syncing-description")}</span>
+                description={t("db.project-instance-syncing-description")}
+                actions={
+                  <AlertActions>
                     <Button size="sm" appearance="outline" onClick={refresh}>
                       {t("common.refresh")}
                     </Button>
-                  </div>
+                  </AlertActions>
                 }
               />
             )}
@@ -683,13 +678,13 @@ export function InstanceDetailView({
               <Alert
                 variant="info"
                 title={t("db.instance-databases-synced-title")}
-                description={
-                  <div className="flex flex-col gap-y-3 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
-                    <span>{t("db.instance-databases-synced-description")}</span>
+                description={t("db.instance-databases-synced-description")}
+                actions={
+                  <AlertActions>
                     <Button size="sm" onClick={handleTransferSyncedDatabases}>
                       {t("db.instance-databases-synced-action")}
                     </Button>
-                  </div>
+                  </AlertActions>
                 }
               />
             )}
@@ -697,10 +692,10 @@ export function InstanceDetailView({
               <Alert
                 variant="info"
                 title={t("db.instance-no-databases-title")}
-                description={
-                  <div className="flex flex-col gap-y-3 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
-                    <span>{t("db.instance-no-databases-description")}</span>
-                    {!isProjectOwned && (
+                description={t("db.instance-no-databases-description")}
+                actions={
+                  !isProjectOwned ? (
+                    <AlertActions>
                       <Button
                         size="sm"
                         appearance="outline"
@@ -708,8 +703,8 @@ export function InstanceDetailView({
                       >
                         {t("db.instance-no-databases-action")}
                       </Button>
-                    )}
-                  </div>
+                    </AlertActions>
+                  ) : undefined
                 }
               />
             )}

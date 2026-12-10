@@ -6,61 +6,85 @@ import (
 	omnianalysis "github.com/bytebase/omni/analysis"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
-func isReadOnlyStatementForAccessGrant(ctx context.Context, engine storepb.Engine, statement string) (bool, error) {
-	readOnly, _, err := parserbase.ValidateSQLForEditor(engine, statement)
-	if err != nil {
-		return false, err
-	}
-	if !readOnly {
-		return false, nil
-	}
+// readVerdict is whether a statement only reads.
+type readVerdict int
 
-	if !shouldClassifyStatementByQuerySpan(engine) {
-		return true, nil
+const (
+	// verdictUnknown means Bytebase cannot tell. No caller may treat it as a read.
+	verdictUnknown readVerdict = iota
+	verdictWrite
+	verdictRead
+)
+
+// classifyRead is the one answer to "does this statement only read?", and for a
+// read whether every statement returns data. An engine's read-only validator
+// answers when it has one, and its query spans otherwise; an engine with
+// neither answers verdictUnknown. On error the verdict is verdictUnknown.
+func classifyRead(ctx context.Context, engine storepb.Engine, statement string) (verdict readVerdict, returnsData bool, err error) {
+	if parser.HasQueryValidator(engine) {
+		read, returnsData, err := parser.ValidateSQLForEditor(engine, statement)
+		if err != nil {
+			return verdictUnknown, false, err
+		}
+		if !read {
+			return verdictWrite, false, nil
+		}
+		return verdictRead, returnsData, nil
+	}
+	if _, ok := parser.Capability[omnianalysis.QuerySpanResolver](engine); !ok {
+		return verdictUnknown, false, nil
 	}
 	spans, err := getQuerySpansForStatement(ctx, engine, statement)
 	if err != nil {
-		return false, err
+		return verdictUnknown, false, err
 	}
+	verdict = spansReadVerdict(spans)
+	return verdict, verdict == verdictRead, nil
+}
+
+// spansReadVerdict is a read when every span is one, and a write when any span
+// writes.
+func spansReadVerdict(spans []*omnianalysis.ResolvedSpan) readVerdict {
 	if len(spans) == 0 {
-		return false, nil
+		return verdictUnknown
 	}
+	verdict := verdictRead
 	for _, span := range spans {
 		if span == nil {
-			return false, nil
+			verdict = verdictUnknown
+			continue
 		}
 		switch span.Type {
 		case omnianalysis.Select, omnianalysis.SelectInfoSchema, omnianalysis.Explain:
-		case omnianalysis.QueryTypeUnknown, omnianalysis.DDL, omnianalysis.DML:
-			return false, nil
+		case omnianalysis.DDL, omnianalysis.DML:
+			return verdictWrite
 		default:
-			return false, nil
+			verdict = verdictUnknown
 		}
 	}
-	return true, nil
+	return verdict
+}
+
+// isReadOnlyStatementForAccessGrant reports whether an access grant may cover
+// statement: only a statement shown to be a read.
+func isReadOnlyStatementForAccessGrant(ctx context.Context, engine storepb.Engine, statement string) (bool, error) {
+	verdict, _, err := classifyRead(ctx, engine, statement)
+	return verdict == verdictRead, err
 }
 
 func getQuerySpansForStatement(ctx context.Context, engine storepb.Engine, statement string) ([]*omnianalysis.ResolvedSpan, error) {
-	return parserbase.GetQuerySpan(ctx, engine, omnianalysis.QuerySpanRequest{}, splitStatements(engine, statement))
+	return parser.GetQuerySpan(ctx, engine, omnianalysis.QuerySpanRequest{}, splitStatements(engine, statement))
 }
 
 // splitStatements returns the whole text as one statement for an engine with no
 // splitter, or a text that fails to split.
 func splitStatements(engine storepb.Engine, statement string) []omnianalysis.QuerySpanStatement {
-	statements, err := parserbase.SplitMultiSQL(engine, statement)
+	statements, err := parser.SplitMultiSQL(engine, statement)
 	if err != nil {
 		return []omnianalysis.QuerySpanStatement{{Text: statement}}
 	}
 	return statements
-}
-
-// shouldClassifyStatementByQuerySpan reports whether engine's reads are told
-// apart by their spans: an engine with no read-only validator, such as a
-// document engine, whose spans name what each statement does.
-func shouldClassifyStatementByQuerySpan(engine storepb.Engine) bool {
-	_, hasSpans := parserbase.Capability[omnianalysis.QuerySpanResolver](engine)
-	return hasSpans && !parserbase.HasQueryValidator(engine)
 }

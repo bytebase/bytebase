@@ -221,9 +221,9 @@ func TestUpsertDBSchemaKeepsCatalogConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "1-1", schema.GetConfig().GetSchemas()[0].GetTables()[0].GetColumns()[0].GetClassification())
 
-	// Legacy JSONB rows containing the removed TableCatalog.classification key still unmarshal cleanly.
+	// Legacy JSONB rows containing removed TableCatalog.classification and ColumnCatalog.labels keys still unmarshal cleanly.
 	var legacyCfg storepb.DatabaseConfig
-	err = common.ProtojsonUnmarshaler.Unmarshal([]byte(`{"schemas":[{"name":"public","tables":[{"name":"t","classification":"1-3","columns":[{"name":"email","classification":"1-1"}]}]}]}`), &legacyCfg)
+	err = common.ProtojsonUnmarshaler.Unmarshal([]byte(`{"schemas":[{"name":"public","tables":[{"name":"t","classification":"1-3","columns":[{"name":"email","classification":"1-1","labels":{"owner":"sales"}}]}]}]}`), &legacyCfg)
 	require.NoError(t, err)
 	require.Equal(t, "1-1", legacyCfg.GetSchemas()[0].GetTables()[0].GetColumns()[0].GetClassification())
 }

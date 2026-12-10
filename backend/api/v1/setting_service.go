@@ -21,6 +21,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/component/masker"
 
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -204,6 +205,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 
 	var storeSettingValue proto.Message
 	var resetClassification bool
+	var classificationConfigID string
 
 	switch storeSettingName {
 	case storepb.SettingName_MCP:
@@ -244,16 +246,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("EXPORT_DATA approval source is removed from the API"))
 			}
 
-			// Validate the condition.
-			if _, err := common.ConvertUnparsedApproval(rule.Condition); err != nil {
-				return nil, err
-			}
-			conditionExpr := ""
-			if rule.Condition != nil {
-				conditionExpr = rule.Condition.Expression
-			}
-
-			if err := common.ValidateApprovalExprForSource(conditionExpr, storepb.WorkspaceApprovalSetting_Rule_Source(rule.Source)); err != nil {
+			if err := common.ValidateApprovalExprForSource(rule.GetCondition().GetExpression(), storepb.WorkspaceApprovalSetting_Rule_Source(rule.Source)); err != nil {
 				return nil, err
 			}
 
@@ -315,23 +308,44 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("classification %q references invalid level %d", id, *c.Level))
 				}
 			}
+			classificationConfigID = config.Id
 		}
 		resetClassification = true
 		storeSettingValue = payload
 	case storepb.SettingName_SEMANTIC_TYPES:
-		storeSemanticTypeSetting := convertSemanticTypeSetting(request.Msg.Setting.Value.GetSemanticType())
+		storeSemanticTypeSetting := masker.SemanticTypeSettingFromV1(request.Msg.Setting.Value.GetSemanticType())
+		if storeSemanticTypeSetting == nil {
+			storeSemanticTypeSetting = &storepb.SemanticTypeSetting{}
+		}
+		existingAlgorithms := make(map[string]*storepb.Algorithm)
+		if existedSetting != nil {
+			if existing, ok := existedSetting.Value.(*storepb.SemanticTypeSetting); ok {
+				for _, tp := range existing.GetTypes() {
+					existingAlgorithms[tp.GetId()] = tp.GetAlgorithm()
+				}
+			}
+		}
 		idMap := make(map[string]bool)
 		for _, tp := range storeSemanticTypeSetting.Types {
 			if tp.Title == "" {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("category title cannot be empty: %s", tp.Id))
 			}
+			if masker.IsBuiltinSemanticTypeID(tp.Id) {
+				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("semantic type id %q is reserved for built-in semantic types", tp.Id))
+			}
 			if idMap[tp.Id] {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("duplicate semantic type id: %s", tp.Id))
 			}
-			m, ok := tp.GetAlgorithm().GetMask().(*storepb.Algorithm_InnerOuterMask_)
-			if ok && m.InnerOuterMask != nil {
-				if m.InnerOuterMask.Type == storepb.Algorithm_InnerOuterMask_MASK_TYPE_UNSPECIFIED {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("inner outer mask type has to be specified"))
+			if tp.Algorithm != nil && tp.Algorithm.GetMask() == nil {
+				tp.Algorithm = nil
+			}
+			if tp.GetAlgorithm() != nil {
+				// Skip strict validation when an existing stored algorithm is unchanged so
+				// pre-v1.1 types do not block unrelated edits or Terraform round-trips.
+				if prevAlg, existed := existingAlgorithms[tp.Id]; !existed || !proto.Equal(prevAlg, tp.Algorithm) {
+					if err := masker.ValidateAlgorithm(tp.GetAlgorithm()); err != nil {
+						return nil, connect.NewError(connect.CodeInvalidArgument, err)
+					}
 				}
 			}
 			idMap[tp.Id] = true
@@ -449,15 +463,6 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 
 	// It's a temporary solution to map the classification to all projects before we support it in the UX.
 	if resetClassification {
-		classification, err := s.store.GetDataClassificationSetting(ctx, workspaceID)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get classification setting message: %v", err))
-		}
-		var classificationID string
-		if len(classification.Configs) > 0 {
-			classificationID = classification.Configs[0].Id
-		}
-
 		projects, err := s.store.ListProjects(ctx, &store.FindProjectMessage{Workspace: workspaceID, ShowDeleted: false})
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list projects with error: %v", err))
@@ -466,7 +471,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		batchUpdate := []*store.UpdateProjectMessage{}
 		for _, project := range projects {
 			setting := proto.CloneOf(project.Setting)
-			setting.DataClassificationConfigId = classificationID
+			setting.DataClassificationConfigId = classificationConfigID
 			batchUpdate = append(batchUpdate, &store.UpdateProjectMessage{
 				ResourceID: project.ResourceID,
 				Workspace:  project.Workspace,

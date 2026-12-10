@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/tls"
-	"fmt"
 	"maps"
 	"strings"
 	"time"
@@ -24,7 +23,6 @@ import (
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
 )
 
 // specs is every engine's driver. Its config steps run in order, so an engine
@@ -42,7 +40,7 @@ var specs = map[storepb.Engine]spec{
 	// changes data, and the omni driver has no Executor.
 	storepb.Engine_COSMOSDB:   {config: []step{cosmosdbCredential}, query: cosmosdbQuery},
 	storepb.Engine_DATABRICKS: {config: []step{databricksToken}},
-	storepb.Engine_DORIS:      {config: []step{bytebaseApplicationName, plainTunnel, staticTLS}},
+	storepb.Engine_DORIS:      {config: []step{bytebaseApplicationName, tunnel, staticTLS}},
 	storepb.Engine_DYNAMODB:   {config: []step{dynamodbLogin}},
 	storepb.Engine_ELASTICSEARCH: {
 		config: []step{elasticsearchTLS, openSearchIAMOrTunnel},
@@ -65,7 +63,7 @@ var specs = map[storepb.Engine]spec{
 	storepb.Engine_ORACLE: {config: []step{extraParams, oracleService, oracleTLS, tunnel}},
 	storepb.Engine_POSTGRES: {
 		config:               []step{certKeyPair, fallbackDatabase, extraParams, taskRunApplicationName, pgLogin, tunnel, pgMode},
-		fillZeroAffectedRows: true, formatTimestamp: pgdriver.FormatTimestamp, query: pgQuery,
+		fillZeroAffectedRows: true, formatTimestamp: pgdriver.FormatTimestamp,
 	},
 	storepb.Engine_REDIS: {config: []step{redisTopology}, ephemeral: true, query: redisQuery},
 	storepb.Engine_REDSHIFT: {
@@ -76,8 +74,8 @@ var specs = map[storepb.Engine]spec{
 		config: []step{snowflakeKey}, fillZeroAffectedRows: true, formatTimestamp: snowflakeTimestamp,
 	},
 	storepb.Engine_SPANNER:   {config: []step{fallbackDatabase, gcpCredential, spannerOptions, spannerTLS}},
-	storepb.Engine_STARROCKS: {config: []step{bytebaseApplicationName, plainTunnel, staticTLS}},
-	storepb.Engine_TIDB:      {config: []step{bytebaseApplicationName, extraParams, plainTunnel, staticTLS}},
+	storepb.Engine_STARROCKS: {config: []step{bytebaseApplicationName, tunnel, staticTLS}},
+	storepb.Engine_TIDB:      {config: []step{bytebaseApplicationName, extraParams, tunnel, staticTLS}},
 	// Trino's database is the catalog.
 	storepb.Engine_TRINO: {config: []step{fallbackDatabase, staticTLS}, fillZeroAffectedRows: true},
 }
@@ -149,12 +147,12 @@ func bytebaseApplicationName(o *opening) error {
 	return nil
 }
 
-// taskRunApplicationName names a task run's session "bytebase-taskrun-<uid>",
-// which TaskRunSession looks it up by, and any other "bytebase".
+// taskRunApplicationName names a task run's session by
+// db.TaskRunApplicationName, and any other "bytebase".
 func taskRunApplicationName(o *opening) error {
 	o.cfg.ApplicationName = "bytebase"
 	if uid := o.config.ConnectionContext.TaskRunUID; uid != nil {
-		o.cfg.ApplicationName = fmt.Sprintf("bytebase-taskrun-%d", *uid)
+		o.cfg.ApplicationName = db.TaskRunApplicationName(*uid)
 	}
 	return nil
 }
@@ -239,7 +237,7 @@ func mysqlLogin(o *opening) error {
 		if err != nil {
 			return err
 		}
-		tlsConfig, err := util.RDSTLSConfig(o.ctx, o.ds)
+		tlsConfig, err := db.RDSTLSConfig(o.ctx, o.ds)
 		if err != nil {
 			return err
 		}
@@ -248,7 +246,7 @@ func mysqlLogin(o *opening) error {
 		o.setParam("allowCleartextPasswords", "true")
 		return nil
 	default:
-		if err := plainTunnel(o); err != nil {
+		if err := tunnel(o); err != nil {
 			return err
 		}
 		return staticTLS(o)
@@ -318,7 +316,7 @@ func redisTopology(o *opening) error {
 	default:
 		return errors.Errorf("unsupported redis type %s", ds.GetRedisType().String())
 	}
-	return noDeadlineTunnel(o)
+	return tunnel(o)
 }
 
 func snowflakeKey(o *opening) error {

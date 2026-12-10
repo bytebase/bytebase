@@ -44,14 +44,11 @@ the boundary as implemented and the conventions that keep it clean.
 
 Non-test Go footprint under `backend/plugin`:
 
-- `backend/plugin/advisor`: 5 files, 565 lines (down from ~58k)
-- `backend/plugin/parser`: 9 files, 1,266 lines (down from ~63k; one package, `parser/base`, with
-  the engine table in `engines.go`)
-- `backend/plugin/schema`: 2 files, 503 lines (down from ~35k; one package, with the
-  engine table in `engines.go`)
-- `backend/plugin/db`: 32 files, 3,209 lines (down from ~38k; includes `db/util` at 795 lines
-  across 5 files, `db/drivers` at 2,029 lines across 23 files, `db/transaction` at 35 lines, and
-  root files)
+- `backend/plugin/parser`: Bytebase's glue to omni's analysis, schema and SQL review contracts
+  in one package (down from ~63k parser, ~58k advisor and ~35k schema lines), finding each
+  engine's capabilities through omni's registry (`engines.go`)
+- `backend/plugin/db`: the driver interface plus SSH and TLS helpers, and `db/drivers`, one
+  driver over omni configured by an engine table (down from ~38k)
 
 **Parsing and AST — in omni.** Every production parse goes through omni (25 `omni/<engine>/parser`
 packages plus `omni/cockroachdb/analysis`, which encapsulates `cockroachdb-parser` inside omni as
@@ -99,14 +96,14 @@ classification, completion, diagnostics, explain generation, result-limit rewrit
 backup transforms, and restore SQL: those of `omni/<engine>/analysis` and
 `omni/<engine>/completion`. The shared `omni/analysis` contract owns `QueryType`,
 `StatementType`, `CandidateType`, `WalkThroughStatement`, `ResolvedSpan`, `ColumnResource`,
-`ChangedResource`, `Statement`, and analysis error types. `backend/plugin/parser/base` looks an
+`ChangedResource`, `Statement`, and analysis error types. `backend/plugin/parser` looks an
 engine's contracts up in that table and translates omni contract values into product/LSP types;
 `parser/tokenizer`, `split_test_runner.go`, regex `ValidateSQLForEditor` implementations, and
 duplicated analysis/completion corpora have been deleted.
 
 **Document masking walks — in omni.** `omni/document` walks a JSON document against a schema that
 tags the fields to mask, and `omni/{mongo,cosmosdb,elasticsearch}/analysis` place a result's
-documents and a request's conditions on that schema. `backend/api/v1/document_masking.go` keeps the
+documents and a request's conditions on that schema. `backend/component/query/document_masking.go` keeps the
 product side: it builds the schema from the stored masking configuration, resolves the masker of
 each semantic type, and words the refusals.
 
@@ -133,8 +130,8 @@ Bytebase keeps the product seam: `db.ConnectionConfig` / `*storepb.DataSource` t
 (`backend/plugin/db/util/ssl.go`), AWS IAM / RDS auth (`backend/plugin/db/util/aws.go`), Google
 Cloud SQL dialers (`cloudsqlconn`), secret resolution (`backend/component/secret`),
 `v1pb.QueryResult` and task-run log conversion (`backend/plugin/db/util/omnidriver.go`), and
-`db.Prober` / `db.RowEstimator` / `db.ColumnExtraLookup`, the omni driver capabilities the review
-and plan checks look up through `db.As`.
+the omni driver capabilities (`Prober`, `RowEstimator`, `ColumnExtraLookup`, `ActivityReader`)
+that the review, plan checks and task-run session view look up through `db.As`.
 
 Every target-engine client SDK and parser dependency that belonged only to `backend/plugin` is now
 `// indirect` in `go.mod` — including `go-ora/v2`, `go-mssqldb`, `gosnowflake/v2`,
@@ -226,7 +223,7 @@ The contract style is the one `omni/review` already states:
   material as values and keep their SDK in omni; injected dialers keep the IAM and tunnel
   machinery out of omni for TCP engines.
 - **Engine dispatch stays in Bytebase.** The `storepb.Engine` enum, the registries in
-  `parser/base` / `schema` / `advisor` / `db`, and per-layer aliasing (e.g., `cockroachdb` sharing
+  `parser` / `schema` / `advisor` / `db`, and per-layer aliasing (e.g., `cockroachdb` sharing
   `schema/pg`, `bigquery`/`spanner` sharing `googlesql/analysis`, `dynamodb` using
   `partiql/analysis`) are the Bytebase-side seam. Omni stays package-per-engine with no engine
   enum.
@@ -238,7 +235,7 @@ The contract style is the one `omni/review` already states:
 | `advisor/<engine>` (~380 rule files, 58k lines) | one generic adapter over each engine's omni `v1review` `Engine` (10 engines, 0.6k lines total); judgment lives in `omni/<engine>/v1review` behind `omni/v1review` |
 | `advisor` root (registry, `sql_review.go`) | stays as V1's product shell (`v1review.go`, `builtin_rules.go`); deleted only if the review V2 track retires V1 |
 | `parser/<engine>` capability implementations (63k lines) | deleted; omni's registry `omni/engines` names each engine's omni `analysis` and `completion` values, and a capability is a contract those values implement |
-| `parser/base` | stays: `Capability[T]` over omni's registry (`engines.go`), dispatch, product/LSP conversions; shared semantic types (`QueryType`, `StatementType`, `CandidateType`, `WalkThroughStatement`, `ResolvedSpan`, `ColumnResource`, span errors, `ExplainFormat`, etc.) live in `omni/analysis` and are used directly |
+| `parser` | stays: `Capability[T]` over omni's registry (`engines.go`), dispatch, product/LSP conversions; shared semantic types (`QueryType`, `StatementType`, `CandidateType`, `WalkThroughStatement`, `ResolvedSpan`, `ColumnResource`, span errors, `ExplainFormat`, etc.) live in `omni/analysis` and are used directly |
 | `schema/<engine>` deparse/differ/migration (35k lines) | one table (`engines.go`, 0.5k lines total) mapping engines to `omni/<engine>/catalog` and `omni/{clickhouse,trino}/deparse` functions, plus the Bytebase decisions beside them |
 | `schema` comparers, `differ.go` | deleted; replaced by omni catalog diff via the `schema/engines.go` table |
 | `db/<engine>`, `db/transaction`, `db/util` engine helpers (38k lines) | one package, `db/drivers` (2.8k lines total including `db/util`): a single `Driver` over `omni/<engine>/driver`, configured by one `spec` value per engine that maps the data source onto `omni/driver.Config` and states the engine's execute, query, and probe options; capabilities pass through to the omni driver via `db.As` |
@@ -302,7 +299,7 @@ one package:
 
 - `omni/analysis` owns the shared contract types (`QueryType`, `StatementType`, `CandidateType`,
   `WalkThroughStatement`, `ResolvedSpan`, `ColumnResource`, `ChangedResource`, `Statement`, error
-  types), and `backend/plugin/parser/base` retains the engine table (`engines.go`)
+  types), and `backend/plugin/parser` retains the engine table (`engines.go`)
   and product/LSP conversions so consumers (`backend/api/v1`, lsp, plancheck, export, taskrun,
   sheet) keep their existing call sites.
 - `backend/plugin/parser/tokenizer`, `split_test_runner.go`, regex `ValidateSQLForEditor`
@@ -340,8 +337,7 @@ shrinking `backend/plugin/db` from ~38k to 3.2k non-test Go lines:
   `db.ConnectionConfig` / `*storepb.DataSource` into `omni/driver.Config`, wires engine-specific
   credential/network paths (SSH tunnels, TLS material, AWS IAM / RDS auth, AWS SigV4 signing, Cloud
   SQL dialers, Entra ID / OAuth token providers), and states the engine's execute, query, and
-  probe options. `db.TaskRunSessionReader` comes from the spec; `db.Prober`, `db.RowEstimator`
-  and the other omni capabilities pass through via `db.As`.
+  probe options. The omni driver's capabilities pass through via `db.As`.
 - Target-engine driver SDK dependencies (including `opensearch-go/v5` and the old `azcosmos`
   replace) were removed or moved to `// indirect` in `go.mod`, and unused engine testcontainers were
   pruned from `backend/common/testcontainer/`. Bytebase keeps direct driver dependencies only

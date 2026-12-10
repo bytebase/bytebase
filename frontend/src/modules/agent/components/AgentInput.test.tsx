@@ -2620,6 +2620,10 @@ describe("AgentInput", () => {
         const notice = screen.getByRole("alert");
         expect(notice).not.toHaveClass("items-center");
         const details = within(notice).getByRole("button", { name: "error-page.error-details" });
+        expect(details).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "gap-1.5", "text-xs", "leading-4", "text-control", "whitespace-normal", "wrap-anywhere");
+        expect(details.firstElementChild).toHaveClass("lucide-chevron-right", "group-aria-expanded:rotate-90");
+        expect(details.firstElementChild).toHaveAttribute("width", "14");
+        expect(details.firstElementChild).toHaveAttribute("height", "14");
         const header = details.parentElement;
         expect(header).toHaveTextContent("agent.token-budget.continuation-unavailable");
         await act(async () => details.click());
@@ -3930,8 +3934,10 @@ describe("AgentInput", () => {
     }
   });
 
-  test.each([enUS, zhCN, esES, jaJP, viVN])("localizes a provider-attempt stop at the UI boundary", async locale => {
-    mocks.useTranslation.mockReturnValue({ t: key => key === "agent.provider-attempt-limit" ? locale.agent["provider-attempt-limit"] : key, i18n: { language: "test" } });
+  test.each([
+    ["en-US", enUS], ["zh-CN", zhCN], ["es-ES", esES], ["ja-JP", jaJP], ["vi-VN", viVN],
+  ] as const)("localizes a provider-attempt stop at the UI boundary in %s", async (language, locale) => {
+    mocks.useTranslation.mockReturnValue({ t: key => key === "agent.provider-attempt-limit" ? locale.agent["provider-attempt-limit"] : key, i18n: { language } });
     mocks.runAgentLoop.mockResolvedValue({ kind: "stopped", reason: "provider-attempt-limit", totalTokensUsed: 10 });
     const store = useAgentStore.getState();
     const page = { path: "/demo", title: "Demo" };
@@ -16081,9 +16087,9 @@ describe("AgentInput", () => {
 
     render();
 
-    const inputFooter = container.querySelector("[data-agent-input-footer]");
+    const inputFooter = container.querySelector<HTMLElement>("[data-agent-input-footer]")!;
     expect(inputFooter).toBeInstanceOf(HTMLDivElement);
-    expect(inputFooter?.textContent).toContain("Tokens used: 1,234");
+    expect(within(inputFooter).getByRole("button", { name: "Tokens used: 1,234" })).toHaveTextContent("1.2K");
 
     unmount();
   });
@@ -16118,9 +16124,9 @@ describe("AgentInput", () => {
 
     render();
 
-    const inputFooter = container.querySelector("[data-agent-input-footer]");
+    const inputFooter = container.querySelector<HTMLElement>("[data-agent-input-footer]")!;
     expect(inputFooter).toBeInstanceOf(HTMLDivElement);
-    expect(inputFooter?.textContent).toContain("Tokens used: 5,678");
+    expect(within(inputFooter).getByRole("button", { name: "Tokens used: 5,678" })).toHaveTextContent("5.7K");
     expect(container.textContent).toContain("Continue?");
     for (const label of ["agent.confirm", "agent.cancel"]) {
       const button = [...container.querySelectorAll("button")].find(
@@ -17088,7 +17094,8 @@ describe("AgentInput", () => {
     expect(placeholder?.className).toContain("truncate");
     expect(placeholder?.className).toContain("pointer-events-none");
     expect(placeholder?.className).toContain("inset-y-0");
-    expect(placeholder?.className).toContain("items-center");
+    expect(placeholder?.className).toContain("items-start");
+    expect(placeholder?.className).toContain("pt-2");
 
     const textarea = container.querySelector("textarea");
     expect(textarea).toBeInstanceOf(HTMLTextAreaElement);
@@ -17112,14 +17119,14 @@ describe("AgentInput", () => {
 
     const composer = container.querySelector("[data-agent-composer]");
     const body = composer?.querySelector("[data-agent-composer-body]");
-    const footer = composer?.querySelector("[data-agent-composer-footer]");
+    const footer = composer?.querySelector<HTMLElement>("[data-agent-composer-footer]")!;
     const textarea = container.querySelector("textarea");
     expect(textarea).toBeInstanceOf(HTMLTextAreaElement);
     expect(body?.contains(textarea)).toBe(true);
     expect(footer?.contains(textarea)).toBe(false);
     expect(footer?.querySelector("[data-agent-input-footer]")).not.toBeNull();
-    expect(footer?.textContent).toContain("agent.context");
-    expect(footer?.textContent).toContain("agent.chat-total-tokens");
+    expect(within(footer).getByRole("button", { name: /^agent\.context: / })).toBeInTheDocument();
+    expect(within(footer).getByRole("button", { name: "agent.chat-total-tokens" })).toBeInTheDocument();
     expect(footer?.querySelector("[data-agent-send]")).not.toBeNull();
     expect(footer?.querySelector(".lucide-send")).not.toBeNull();
     expect(textarea?.className).toContain("h-9");

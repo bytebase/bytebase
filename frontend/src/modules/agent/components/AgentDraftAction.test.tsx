@@ -45,6 +45,10 @@ describe("AgentDraftAction", () => {
     expect(button).toHaveTextContent("common.retry");
     expect(button).toHaveClass("border", "text-control");
     expect(button).not.toHaveClass("bg-accent/10");
+    expect(button).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "gap-1.5", "text-xs", "leading-4");
+    expect(button.firstElementChild).toHaveTextContent("common.retry");
+    expect(button.lastElementChild).toHaveClass("lucide-refresh-cw", "shrink-0");
+    expect(button.lastElementChild).toHaveAttribute("width", "14");
     act(() => button.click());
     expect(click).toHaveBeenCalledOnce();
   });

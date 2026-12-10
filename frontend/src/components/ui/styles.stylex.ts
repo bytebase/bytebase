@@ -51,6 +51,30 @@ export const controlSize = {
 
 export type ControlSize = keyof typeof controlSize;
 
+export const agentControlIconSize = {
+  compactLabel: 14,
+  standardLabel: controlSize.md.iconSize,
+  utility: controlSize.sm.iconSize,
+  launcher: controlSize.lg.iconSize,
+} as const;
+
+export const agentComposerSize = {
+  expandedMinWidth: 768,
+  expandedInputHeight: 96,
+} as const;
+
+const iconButtonStyles = stylex.create({
+  base: { paddingInline: 0, flexShrink: 0 },
+  xs: { width: 24 },
+  sm: { width: 28 },
+  md: { width: 36 },
+  lg: { width: 40 },
+});
+
+export function iconButtonSizeStyle(size: ControlSize) {
+  return [iconButtonStyles.base, iconButtonStyles[size]];
+}
+
 interface ControlSizeOptions {
   gap?: boolean;
   paddingInline?: boolean;

@@ -5,6 +5,8 @@ import { ExprType, type SimpleExpr } from "@/modules/cel";
 import { ExprSchema } from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
 import {
   CEL_ATTRIBUTE_ISSUE_LABELS,
+  CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
+  CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE,
   CEL_ATTRIBUTE_STATEMENT_TEXT,
 } from "@/utils/cel-attributes";
 import { buildCELExpr } from "./build";
@@ -50,6 +52,167 @@ describe("buildCELExpr", () => {
       buildCELExpr({ type: ExprType.RawString, content: "true" }, parse)
     ).rejects.toThrow("Owner changed");
     expect(mocks.parse).not.toHaveBeenCalled();
+  });
+
+  it("compiles @is_set on resource.semantic_type to resource.semantic_type != ''", async () => {
+    const expr: SimpleExpr = {
+      type: ExprType.Condition,
+      operator: "@is_set",
+      args: [CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE],
+    };
+
+    const built = await buildCELExpr(expr);
+
+    expect(built?.exprKind.case).toBe("callExpr");
+    if (built?.exprKind.case !== "callExpr") {
+      throw new Error("expected callExpr");
+    }
+    expect(built.exprKind.value.function).toBe("_!=_");
+    const [lhs, rhs] = built.exprKind.value.args;
+    expect(lhs.exprKind).toEqual({
+      case: "identExpr",
+      value: expect.objectContaining({
+        name: CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE,
+      }),
+    });
+    expect(rhs.exprKind).toEqual({
+      case: "constExpr",
+      value: expect.objectContaining({
+        constantKind: { case: "stringValue", value: "" },
+      }),
+    });
+  });
+
+  it("guards classification_level < K and <= K with > 0 only when guardClassificationUpperBound is enabled", async () => {
+    const expr: SimpleExpr = {
+      type: ExprType.Condition,
+      operator: "_<=_",
+      args: [CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL, 3],
+    };
+
+    const unguarded = await buildCELExpr(expr);
+    expect(unguarded?.exprKind.case).toBe("callExpr");
+    if (unguarded?.exprKind.case !== "callExpr")
+      throw new Error("expected callExpr");
+    expect(unguarded.exprKind.value.function).toBe("_<=_");
+
+    const guarded = await buildCELExpr(expr, {
+      guardClassificationUpperBound: true,
+    });
+    expect(guarded?.exprKind.case).toBe("callExpr");
+    if (guarded?.exprKind.case !== "callExpr")
+      throw new Error("expected callExpr");
+    expect(guarded.exprKind.value.function).toBe("_&&_");
+    const [lower, upper] = guarded.exprKind.value.args;
+    expect(
+      lower.exprKind.case === "callExpr" && lower.exprKind.value.function
+    ).toBe("_>_");
+    expect(
+      upper.exprKind.case === "callExpr" && upper.exprKind.value.function
+    ).toBe("_<=_");
+  });
+
+  it("does not duplicate classification_level > 0 guard when already present in the group", async () => {
+    const expr: SimpleExpr = {
+      type: ExprType.ConditionGroup,
+      operator: "_&&_",
+      args: [
+        {
+          type: ExprType.Condition,
+          operator: "_>_",
+          args: [CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL, 0],
+        },
+        {
+          type: ExprType.Condition,
+          operator: "_<=_",
+          args: [CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL, 2],
+        },
+      ],
+    };
+
+    const guarded = await buildCELExpr(expr, {
+      guardClassificationUpperBound: true,
+    });
+    expect(guarded?.exprKind.case).toBe("callExpr");
+    if (guarded?.exprKind.case !== "callExpr")
+      throw new Error("expected callExpr");
+    expect(guarded.exprKind.value.function).toBe("_&&_");
+    const [first, second] = guarded.exprKind.value.args;
+    expect(
+      first.exprKind.case === "callExpr" && first.exprKind.value.function
+    ).toBe("_>_");
+    expect(
+      second.exprKind.case === "callExpr" && second.exprKind.value.function
+    ).toBe("_<=_");
+  });
+
+  it("recognizes >= 1 and > 1 as positive classification guards without adding a redundant > 0", async () => {
+    for (const lower of [
+      { operator: "_>=_" as const, value: 1 },
+      { operator: "_>_" as const, value: 1 },
+    ]) {
+      const expr: SimpleExpr = {
+        type: ExprType.ConditionGroup,
+        operator: "_&&_",
+        args: [
+          {
+            type: ExprType.Condition,
+            operator: lower.operator,
+            args: [CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL, lower.value],
+          },
+          {
+            type: ExprType.Condition,
+            operator: "_<=_",
+            args: [CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL, 2],
+          },
+        ],
+      };
+
+      const built = await buildCELExpr(expr, {
+        guardClassificationUpperBound: true,
+      });
+      expect(built?.exprKind.case).toBe("callExpr");
+      if (built?.exprKind.case !== "callExpr")
+        throw new Error("expected callExpr");
+      expect(built.exprKind.value.function).toBe("_&&_");
+      const [first, second] = built.exprKind.value.args;
+      expect(
+        first.exprKind.case === "callExpr" && first.exprKind.value.function
+      ).toBe(lower.operator);
+      expect(
+        second.exprKind.case === "callExpr" && second.exprKind.value.function
+      ).toBe("_<=_");
+    }
+  });
+
+  it("still adds > 0 guard when lower bound is >= 0", async () => {
+    const expr: SimpleExpr = {
+      type: ExprType.ConditionGroup,
+      operator: "_&&_",
+      args: [
+        {
+          type: ExprType.Condition,
+          operator: "_>=_",
+          args: [CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL, 0],
+        },
+        {
+          type: ExprType.Condition,
+          operator: "_<=_",
+          args: [CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL, 2],
+        },
+      ],
+    };
+
+    const built = await buildCELExpr(expr, {
+      guardClassificationUpperBound: true,
+    });
+    expect(built?.exprKind.case).toBe("callExpr");
+    if (built?.exprKind.case !== "callExpr")
+      throw new Error("expected callExpr");
+    const [, second] = built.exprKind.value.args;
+    expect(
+      second.exprKind.case === "callExpr" && second.exprKind.value.function
+    ).toBe("_&&_");
   });
 
   it("builds label membership as value in issue.labels", async () => {

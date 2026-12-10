@@ -4,18 +4,16 @@ import (
 	"context"
 	"fmt"
 
-	metadatapb "github.com/bytebase/omni/metadata"
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
-	"github.com/bytebase/bytebase/backend/component/sheet"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
@@ -23,9 +21,8 @@ import (
 
 // StatementAdviseExecutor is the plan check statement advise executor.
 type StatementAdviseExecutor struct {
-	store        *store.Store
-	sheetManager *sheet.Manager
-	dbFactory    *dbfactory.DBFactory
+	store     *store.Store
+	dbFactory *dbfactory.DBFactory
 }
 
 // RunForTarget runs the statement advise check for a single target.
@@ -107,15 +104,8 @@ func (e *StatementAdviseExecutor) runReview(
 		}
 	}
 
-	// Create original metadata as read-only
-	originMetadata := model.NewDatabaseMetadata(dbMetadata.GetProto(), nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
-
-	// Clone metadata for final to avoid modifying the original
-	clonedMetadata, ok := proto.Clone(dbMetadata.GetProto()).(*metadatapb.DatabaseSchemaMetadata)
-	if !ok {
-		return nil, common.Wrapf(errors.New("failed to clone database schema metadata"), common.Internal, "failed to create a catalog")
-	}
-	finalMetadata := model.NewDatabaseMetadata(clonedMetadata, nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
+	// The review walks the statements through the final metadata, so it gets a copy.
+	finalMetadata := model.NewDatabaseMetadata(proto.CloneOf(dbMetadata.GetProto()), nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
 
 	project, err := e.store.GetProject(ctx, &store.FindProjectMessage{Workspace: instance.Workspace, ResourceID: &database.ProjectID})
 	if err != nil {
@@ -126,18 +116,19 @@ func (e *StatementAdviseExecutor) runReview(
 		return nil, err
 	}
 	defer driver.Close(ctx)
+	prober, _ := db.As[odriver.Prober](driver)
 
-	adviceList, err := advisor.SQLReviewCheck(ctx, e.sheetManager, statement, reviewConfig.SqlReviewRules, advisor.Context{
+	adviceList, err := parser.SQLReviewCheck(ctx, statement, reviewConfig.SqlReviewRules, parser.Context{
 		DBSchema:              dbMetadata.GetProto(),
 		DBType:                instance.Metadata.GetEngine(),
-		OriginalMetadata:      originMetadata,
+		OriginalMetadata:      dbMetadata,
 		FinalMetadata:         finalMetadata,
-		Prober:                db.ProberOf(driver),
+		Prober:                prober,
 		EnablePriorBackup:     enablePriorBackup,
 		EnableGhost:           enableGhost,
 		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
-		ListDatabaseNamesFunc: parsercontext.BuildListDatabaseNamesFunc(e.store, instance.ResourceID),
-		IsObjectCaseSensitive: originMetadata.GetIsObjectCaseSensitive(),
+		ListDatabaseNamesFunc: parser.BuildListDatabaseNamesFunc(e.store, instance.ResourceID),
+		IsObjectCaseSensitive: dbMetadata.GetIsObjectCaseSensitive(),
 	})
 	if err != nil {
 		return nil, err

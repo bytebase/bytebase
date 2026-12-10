@@ -7,19 +7,18 @@ import (
 	"net"
 	"net/netip"
 	"strings"
-	"time"
 
 	"github.com/pkg/errors"
 	"golang.org/x/crypto/ssh"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
 // staticTLS answers every host with the data source's TLS settings, nil when
 // SSL is off. Bad TLS material fails here.
 func staticTLS(o *opening) error {
-	tlsConfig, err := util.GetTLSConfig(o.ds)
+	tlsConfig, err := db.GetTLSConfig(o.ds)
 	if err != nil || tlsConfig == nil {
 		return err
 	}
@@ -44,7 +43,7 @@ func hostTLS(o *opening) error {
 		return nil
 	}
 	o.cfg.TLS = func(host string) (*tls.Config, error) {
-		return util.GetTLSConfigForHost(ds, host)
+		return db.GetTLSConfigForHost(ds, host)
 	}
 	return nil
 }
@@ -52,10 +51,10 @@ func hostTLS(o *opening) error {
 // certKeyPair refuses half a client certificate whether or not TLS is asked
 // for, rather than leave it to a connection that never presents it.
 func certKeyPair(o *opening) error {
-	return util.ValidateTLSCertKeyPair(o.ds)
+	return db.ValidateTLSCertKeyPair(o.ds)
 }
 
-// oracleTLS leaves the name check to crypto/tls instead of util.GetTLSConfig's
+// oracleTLS leaves the name check to crypto/tls instead of db.GetTLSConfig's
 // verifier, which checks the data source's Host: go-ora sets ServerName to each
 // server it dials, so a SERVER address or a listener redirect is checked against
 // its own name.
@@ -65,7 +64,7 @@ func oracleTLS(o *opening) error {
 		return nil
 	}
 	o.cfg.TLS = func(string) (*tls.Config, error) {
-		config, err := util.GetTLSConfig(ds)
+		config, err := db.GetTLSConfig(ds)
 		if err != nil || config == nil {
 			return config, err
 		}
@@ -79,7 +78,7 @@ func oracleTLS(o *opening) error {
 // spannerTLS verifies the certificate against the data source's host whichever
 // endpoint is named in SNI.
 func spannerTLS(o *opening) error {
-	tlsConfig, err := util.GetTLSConfig(o.ds)
+	tlsConfig, err := db.GetTLSConfig(o.ds)
 	if err != nil || tlsConfig == nil {
 		return err
 	}
@@ -111,7 +110,7 @@ func elasticsearchSecure(ds *storepb.DataSource) bool {
 // source with no TLS settings encrypts without verifying, and a CA certificate
 // joins the endpoint's roots whether or not verification is on.
 func elasticsearchTLSConfig(ds *storepb.DataSource, host string) (*tls.Config, error) {
-	tlsConfig, err := util.GetTLSConfigForHost(ds, host)
+	tlsConfig, err := db.GetTLSConfigForHost(ds, host)
 	if err != nil {
 		return nil, err
 	}
@@ -130,61 +129,25 @@ func elasticsearchTLSConfig(ds *storepb.DataSource, host string) (*tls.Config, e
 }
 
 // tunnel dials through the data source's SSH server when it names one, with
-// connections that honor deadlines, which a client needs that interrupts a
-// blocked read by setting one, as pgx does.
+// connections that honor deadlines, which pgx, go-redis and go-sql-driver/mysql
+// set to bound or interrupt a blocked read.
 func tunnel(o *opening) error {
 	client, err := sshClient(o)
 	if client == nil || err != nil {
 		return err
 	}
 	o.cfg.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
-		return util.DialSSHTunnel(ctx, client, network, address)
+		return db.DialSSHTunnel(ctx, client, network, address)
 	}
 	return nil
 }
-
-// plainTunnel dials through the data source's SSH server with the ssh
-// channel's own connections.
-func plainTunnel(o *opening) error {
-	client, err := sshClient(o)
-	if client == nil || err != nil {
-		return err
-	}
-	o.cfg.Dial = func(_ context.Context, network, address string) (net.Conn, error) {
-		return client.Dial(network, address)
-	}
-	return nil
-}
-
-// noDeadlineTunnel is plainTunnel whose connections ignore deadlines, which an
-// ssh channel refuses, for a client that fails a connection that refuses one.
-func noDeadlineTunnel(o *opening) error {
-	if err := plainTunnel(o); err != nil || o.cfg.Dial == nil {
-		return err
-	}
-	dial := o.cfg.Dial
-	o.cfg.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
-		conn, err := dial(ctx, network, address)
-		if err != nil {
-			return nil, err
-		}
-		return &noDeadlineConn{Conn: conn}, nil
-	}
-	return nil
-}
-
-type noDeadlineConn struct{ net.Conn }
-
-func (*noDeadlineConn) SetDeadline(time.Time) error      { return nil }
-func (*noDeadlineConn) SetReadDeadline(time.Time) error  { return nil }
-func (*noDeadlineConn) SetWriteDeadline(time.Time) error { return nil }
 
 // sshClient connects to the data source's SSH server, nil when it names none.
 func sshClient(o *opening) (*ssh.Client, error) {
 	if o.ds.GetSshHost() == "" {
 		return nil, nil
 	}
-	client, err := util.GetSSHClient(o.ds)
+	client, err := db.GetSSHClient(o.ctx, o.ds)
 	if err != nil {
 		return nil, err
 	}

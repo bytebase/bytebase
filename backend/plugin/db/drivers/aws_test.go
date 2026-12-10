@@ -195,7 +195,7 @@ func TestElasticsearchPingKeepsTheAWSHints(t *testing.T) {
 }
 
 func TestOpenSearchSigV4(t *testing.T) {
-	_, err := newDriver(specs[storepb.Engine_ELASTICSEARCH]).Open(context.Background(), storepb.Engine_ELASTICSEARCH, db.ConnectionConfig{DataSource: &storepb.DataSource{
+	_, err := Open(context.Background(), storepb.Engine_ELASTICSEARCH, db.ConnectionConfig{DataSource: &storepb.DataSource{
 		Host:               "search.us-east-1.es.amazonaws.com",
 		AuthenticationType: storepb.DataSource_AWS_RDS_IAM,
 	}})

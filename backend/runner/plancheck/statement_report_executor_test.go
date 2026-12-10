@@ -14,7 +14,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -133,7 +133,7 @@ func TestCalculateAffectedRows(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			changeSummary := &parserbase.ChangeSummary{
+			changeSummary := &parser.ChangeSummary{
 				ChangedResources: model.NewChangedResources(nil /* dbMetadata */),
 				Changes:          omnianalysis.Changes{DMLCount: tc.dmlCount, InsertCount: tc.insertCount},
 			}
@@ -190,7 +190,7 @@ func dedupeStatementTypes(types []storepb.StatementType) []storepb.StatementType
 
 // The approval evaluator reads statement.sql_type from the report, so every
 // report engine must classify the sheet (BYT-10136).
-func TestSummaryStatementTypesCoverEveryReportEngine(t *testing.T) {
+func TestStatementTypesCoverEveryReportEngine(t *testing.T) {
 	const sheet = "CREATE TABLE t (id INT);\nUPDATE t SET id = 1 WHERE id = 2;\nDROP TABLE t;"
 	want := []storepb.StatementType{
 		storepb.StatementType_CREATE_TABLE,
@@ -203,10 +203,7 @@ func TestSummaryStatementTypesCoverEveryReportEngine(t *testing.T) {
 
 	for _, engine := range reported {
 		t.Run(engine.String(), func(t *testing.T) {
-			stmts, err := parserbase.ParseStatements(engine, sheet)
-			require.NoError(t, err)
-
-			got, err := SummaryStatementTypes(engine, stmts)
+			got, err := parser.StatementTypes(engine, sheet)
 			require.NoError(t, err)
 			require.ElementsMatch(t, want, dedupeStatementTypes(got))
 		})
@@ -215,8 +212,8 @@ func TestSummaryStatementTypesCoverEveryReportEngine(t *testing.T) {
 
 // An engine without a registered classifier must error rather than yield an
 // empty list, which would silently drop every statement.sql_type rule.
-func TestSummaryStatementTypesRejectsEngineWithoutClassifier(t *testing.T) {
-	_, err := SummaryStatementTypes(storepb.Engine_SNOWFLAKE, nil)
+func TestStatementTypesRejectsEngineWithoutClassifier(t *testing.T) {
+	_, err := parser.GetStatementTypes(storepb.Engine_SNOWFLAKE, nil)
 	require.Error(t, err)
 }
 
@@ -232,9 +229,9 @@ func TestBuildSQLSummaryReportReportsMariaDBOnlyStatements(t *testing.T) {
 		{name: "mariadb_only_dml", statement: "UPDATE t SET a = 1 WHERE id = 1;\nDELETE FROM t WHERE id = 2 RETURNING id;", wantRows: 14},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stmts, err := parserbase.ParseStatements(storepb.Engine_MARIADB, tc.statement)
+			stmts, err := parser.ParseStatements(storepb.Engine_MARIADB, tc.statement)
 			require.NoError(t, err)
-			changeSummary, err := parserbase.ExtractChangedResources(storepb.Engine_MARIADB, "db", "", nil /* dbMetadata */, stmts, tc.statement)
+			changeSummary, err := parser.ExtractChangedResources(storepb.Engine_MARIADB, "db", "", nil /* dbMetadata */, stmts, tc.statement)
 			require.NoError(t, err)
 			explain := func(context.Context, string) (int64, error) { return 7, nil }
 

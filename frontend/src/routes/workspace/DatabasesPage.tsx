@@ -19,6 +19,7 @@ import {
   LabelEditorSheet,
   TransferProjectSheet,
 } from "@/components/database";
+import { transferDatabasesToProject } from "@/components/database/transferDatabases";
 import { EditEnvironmentSheet } from "@/components/EditEnvironmentSheet";
 import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentLabel } from "@/components/EnvironmentLabel";
@@ -441,35 +442,27 @@ export function DatabasesPage() {
   );
 
   const handleTransferProject = useCallback(
-    async (projectName: string) => {
+    async (projectName: string, reviewedDatabases: Database[]) => {
       try {
-        await useAppStore.getState().batchUpdateDatabases(
-          create(BatchUpdateDatabasesRequestSchema, {
-            parent: "-",
-            requests: selectedDatabasesRef.current.map((database) =>
-              create(UpdateDatabaseRequestSchema, {
-                database: create(DatabaseSchema$, {
-                  name: database.name,
-                  project: projectName,
-                }),
-                updateMask: create(FieldMaskSchema, { paths: ["project"] }),
-              })
-            ),
-          })
+        await transferDatabasesToProject(
+          reviewedDatabases,
+          projectName,
+          useAppStore.getState().workspaceResourceName()
         );
-        refresh();
-        pushNotification({
-          module: "bytebase",
-          style: "SUCCESS",
-          title: t("database.successfully-transferred-databases"),
-        });
-      } catch {
+      } catch (error) {
         pushNotification({
           module: "bytebase",
           style: "CRITICAL",
           title: t("common.failed"),
         });
+        throw error;
       }
+      refresh();
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("database.successfully-transferred-databases"),
+      });
     },
     [refresh, t]
   );

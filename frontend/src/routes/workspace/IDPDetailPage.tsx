@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
   FormControlGroup,
   FormField,
@@ -28,6 +29,7 @@ import {
   WorkspacePageInfo,
   WorkspacePageLayout,
 } from "@/components/WorkspacePageLayout";
+import { useServerState } from "@/hooks/useAppState";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import {
@@ -56,6 +58,7 @@ import {
   identityProviderTypeToString,
 } from "@/utils";
 import { TestConnectionButton } from "./IdpTestConnection";
+import { wouldRemoveLastSignInPath } from "./identityProviderDeletion";
 
 // ============================================================
 // Types
@@ -75,29 +78,27 @@ interface FieldMappingState {
 function DeleteConfirmDialog({
   onConfirm,
   onCancel,
+  anchor,
+  name,
 }: {
-  onConfirm: () => void;
+  onConfirm: () => Promise<void | boolean>;
   onCancel: () => void;
+  anchor: HTMLElement | null;
+  name: string;
 }) {
   const { t } = useTranslation();
 
   return (
-    <AlertDialog open onOpenChange={(nextOpen) => !nextOpen && onCancel()}>
-      <AlertDialogContent>
-        <AlertDialogTitle>{t("settings.sso.delete")}</AlertDialogTitle>
-        <AlertDialogDescription className="mt-2">
-          {t("identity-provider.delete-warning")}
-        </AlertDialogDescription>
-        <div className="mt-6 flex justify-end gap-x-2">
-          <Button appearance="outline" onClick={onCancel}>
-            {t("common.cancel")}
-          </Button>
-          <Button variant="destructive" onClick={onConfirm}>
-            {t("common.delete")}
-          </Button>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmationPopover
+      open
+      onOpenChange={(nextOpen) => !nextOpen && onCancel()}
+      anchor={anchor}
+      finalFocus={anchor ? { current: anchor } : undefined}
+      title={t("identity-provider.delete-title", { name })}
+      description={t("identity-provider.delete-description")}
+      confirmLabel={t("common.delete")}
+      onConfirm={onConfirm}
+    />
   );
 }
 
@@ -822,6 +823,7 @@ function extractConfigState(idp: IdentityProvider) {
 
 export function IDPDetailPage() {
   const { t } = useTranslation();
+  const { isSaaSMode } = useServerState();
   const fetchIdentityProvider = useAppStore(
     (state) => state.fetchIdentityProvider
   );
@@ -838,6 +840,11 @@ export function IDPDetailPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isUpdating, setIsUpdating] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteAnchor, setDeleteAnchor] = useState<HTMLElement | null>(null);
+  const [showSignInBlocker, setShowSignInBlocker] = useState(false);
+  const [checkingDelete, setCheckingDelete] = useState(false);
+  const checkingDeleteRef = useRef(false);
+  const deleteTargetRef = useRef<{ name: string; title: string } | null>(null);
 
   // The original IDP from the store
   const [originalIdp, setOriginalIdp] = useState<IdentityProvider | null>(null);
@@ -873,6 +880,13 @@ export function IDPDetailPage() {
     if (!idpId) return "";
     return `${idpNamePrefix}${idpId}`;
   }, [idpId]);
+  const currentIdpNameRef = useRef(idpName);
+  currentIdpNameRef.current = idpName;
+  useEffect(() => {
+    deleteTargetRef.current = null;
+    setShowDeleteConfirm(false);
+    setShowSignInBlocker(false);
+  }, [idpName]);
 
   const initializeFromIdp = useCallback((idp: IdentityProvider) => {
     setLocalIdp(cloneDeep(idp));
@@ -1076,6 +1090,55 @@ export function IDPDetailPage() {
     }
   };
 
+  const canRemoveProvider = async (targetName: string) => {
+    if (currentIdpNameRef.current !== targetName) return false;
+    const info = await useAppStore.getState().fetchAuthenticationInfo();
+    if (
+      currentIdpNameRef.current !== targetName ||
+      !hasWorkspacePermissionV2("bb.identityProviders.delete")
+    )
+      return false;
+    if (!info?.restriction)
+      throw new Error("Authentication information is unavailable.");
+    if (wouldRemoveLastSignInPath(info, targetName, isSaaSMode)) {
+      setShowDeleteConfirm(false);
+      setShowSignInBlocker(true);
+      return false;
+    }
+    return true;
+  };
+
+  const requestDelete = async (anchor: HTMLElement) => {
+    if (
+      checkingDeleteRef.current ||
+      !originalIdp ||
+      originalIdp.name !== currentIdpNameRef.current ||
+      !hasWorkspacePermissionV2("bb.identityProviders.delete")
+    )
+      return;
+    const target = { name: originalIdp.name, title: originalIdp.title };
+    deleteTargetRef.current = target;
+    checkingDeleteRef.current = true;
+    setCheckingDelete(true);
+    setDeleteAnchor(anchor);
+    try {
+      if (
+        (await canRemoveProvider(target.name)) &&
+        deleteTargetRef.current === target
+      )
+        setShowDeleteConfirm(true);
+    } catch {
+      pushNotification({
+        module: "bytebase",
+        style: "CRITICAL",
+        title: t("common.failed"),
+      });
+    } finally {
+      checkingDeleteRef.current = false;
+      setCheckingDelete(false);
+    }
+  };
+
   const handleDelete = async () => {
     if (!hasWorkspacePermissionV2("bb.identityProviders.delete")) {
       pushNotification({
@@ -1083,13 +1146,24 @@ export function IDPDetailPage() {
         style: "WARN",
         title: t("identity-provider.identity-provider-permission-denied"),
       });
-      return;
+      return false;
     }
 
-    if (!originalIdp) return;
+    const target = deleteTargetRef.current;
+    if (!target || currentIdpNameRef.current !== target.name) return false;
 
     try {
-      await deleteIdentityProvider(originalIdp.name);
+      if (
+        !(await canRemoveProvider(target.name)) ||
+        deleteTargetRef.current !== target
+      )
+        return false;
+      await deleteIdentityProvider(target.name);
+      if (
+        currentIdpNameRef.current !== target.name ||
+        deleteTargetRef.current !== target
+      )
+        return;
 
       pushNotification({
         module: "bytebase",
@@ -1106,6 +1180,7 @@ export function IDPDetailPage() {
         style: "CRITICAL",
         title: t("identity-provider.identity-provider-delete-failed"),
       });
+      return false;
     }
 
     setShowDeleteConfirm(false);
@@ -1288,8 +1363,9 @@ export function IDPDetailPage() {
             <PermissionGuard permissions={["bb.identityProviders.delete"]}>
               <Button
                 variant="destructive"
-                onClick={() => setShowDeleteConfirm(true)}
+                onClick={(event) => void requestDelete(event.currentTarget)}
                 disabled={
+                  checkingDelete ||
                   !hasWorkspacePermissionV2("bb.identityProviders.delete")
                 }
               >
@@ -1317,10 +1393,32 @@ export function IDPDetailPage() {
 
       {showDeleteConfirm && (
         <DeleteConfirmDialog
+          anchor={deleteAnchor}
+          name={deleteTargetRef.current?.title ?? ""}
           onConfirm={handleDelete}
           onCancel={() => setShowDeleteConfirm(false)}
         />
       )}
+      <AlertDialog open={showSignInBlocker} onOpenChange={setShowSignInBlocker}>
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogTitle>
+            {t("identity-provider.delete-title", {
+              name: deleteTargetRef.current?.title,
+            })}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("identity-provider.delete-last-signin-path")}
+          </AlertDialogDescription>
+          <div className="mt-6 flex justify-end">
+            <Button
+              appearance="outline"
+              onClick={() => setShowSignInBlocker(false)}
+            >
+              {t("common.close")}
+            </Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
     </WorkspacePageLayout>
   );
 }

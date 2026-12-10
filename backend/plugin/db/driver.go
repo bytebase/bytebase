@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"sync"
 	"time"
 
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common/log"
@@ -25,13 +23,6 @@ type InstanceMetadata struct {
 	Databases []*metadatapb.DatabaseSchemaMetadata
 	Metadata  *storepb.Instance
 }
-
-var (
-	driversMu sync.RWMutex
-	drivers   = make(map[storepb.Engine]driverFunc)
-)
-
-type driverFunc func() Driver
 
 // ConnectionConfig is the configuration for connections.
 type ConnectionConfig struct {
@@ -69,10 +60,9 @@ type QueryContext struct {
 	// Mainly used for CosmosDB.
 	Container string
 	// Limit is the maximum row count returned. No limit enforced if limit <= 0
-	Limit         int
-	Explain       bool
-	OperatorEmail string
-	Option        *v1pb.QueryOption
+	Limit   int
+	Explain bool
+	Option  *v1pb.QueryOption
 	// SkipMasking skips data masking when the query is authorized by an access grant with unmask=true.
 	SkipMasking bool
 	// MaskingEnabled means the results will be masked. Masking finds the columns to mask
@@ -89,10 +79,6 @@ type QueryContext struct {
 
 // Driver is the interface for database driver.
 type Driver interface {
-	// General execution
-	// A driver might support multiple engines (e.g. MySQL driver can support both MySQL and TiDB),
-	// So we pass the dbType to tell the exact engine.
-	Open(ctx context.Context, dbType storepb.Engine, config ConnectionConfig) (Driver, error)
 	// Remember to call Close to avoid connection leak
 	Close(ctx context.Context) error
 	Ping(ctx context.Context) error
@@ -111,40 +97,10 @@ type Driver interface {
 	Dump(ctx context.Context, out io.Writer, dbMetadata *metadatapb.DatabaseSchemaMetadata) error
 }
 
-// TaskRunSessionReader is the capability a driver offers when its engine can
-// describe one of its own sessions by application_name, with the sessions it
-// blocks and the sessions blocking it (pg: pg_stat_activity and
-// pg_blocking_pids; cockroachdb: crdb_internal.cluster_queries and
-// crdb_internal.cluster_sessions).
-type TaskRunSessionReader interface {
-	TaskRunSession(ctx context.Context, applicationName string) (*v1pb.TaskRunSession, error)
-}
-
-// Register makes a database driver available by the provided type.
-// If Register is called twice with the same name or if driver is nil,
-// it panics.
-func Register(dbType storepb.Engine, f driverFunc) {
-	driversMu.Lock()
-	defer driversMu.Unlock()
-	if f == nil {
-		panic("db: Register driver is nil")
-	}
-	if _, dup := drivers[dbType]; dup {
-		panic(fmt.Sprintf("db: Register called twice for driver %s", dbType))
-	}
-	drivers[dbType] = f
-}
-
-// Open opens a database specified by its database driver type and connection config without verifying the connection.
-func Open(ctx context.Context, dbType storepb.Engine, connectionConfig ConnectionConfig) (Driver, error) {
-	driversMu.RLock()
-	f, ok := drivers[dbType]
-	driversMu.RUnlock()
-	if !ok {
-		return nil, errors.Errorf("db: unknown driver %v", dbType)
-	}
-
-	return f().Open(ctx, dbType, connectionConfig)
+// TaskRunApplicationName is the application name a task run's session
+// carries, which its activity is looked up by.
+func TaskRunApplicationName(taskRunUID int64) string {
+	return fmt.Sprintf("bytebase-taskrun-%d", taskRunUID)
 }
 
 // ExecuteOptions is the options for execute.

@@ -368,8 +368,21 @@ function expectRegularAgentCommand(button: Element | null | undefined, compact =
     expect(button).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
   }
   for (const icon of button?.querySelectorAll("svg") ?? []) {
-    expect(icon).toHaveClass("size-4", "shrink-0");
+    if (compact) {
+      expect(icon).toHaveAttribute("width", "14");
+      expect(icon).toHaveAttribute("height", "14");
+      expect(icon).toHaveClass("shrink-0");
+    } else {
+      expect(icon).toHaveClass("size-4", "shrink-0");
+    }
   }
+}
+
+function expectAgentUtilityButton(button: Element | null | undefined) {
+  expect(button).toHaveClass("h-7");
+  expect(button).not.toHaveClass("h-6", "px-1.5");
+  expect(button?.querySelector("svg")).toHaveAttribute("width", "16");
+  expect(button?.querySelector("svg")).toHaveAttribute("height", "16");
 }
 
 function expectRegularAgentConfirmation(surface: HTMLElement) {
@@ -441,6 +454,8 @@ const selectChatMenuAction = async (chatId: string, selector: string) => {
     await Promise.resolve();
   });
 };
+
+const deleteChatConfirmation = () => getLayerRoot("agent").querySelector("[data-agent-delete-chat-confirmation]")?.closest<HTMLElement>('[role="dialog"]') ?? null;
 
 beforeEach(async () => {
   mocks.freeSpaceAndRetryActionRef = undefined;
@@ -552,6 +567,27 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
+});
+
+test.each([1200, 700, 390])("uses compact neutral header controls at width %s", (width) => {
+  useAgentStore.setState({ size: { width, height: 600 } });
+  const { render, unmount } = renderIntoContainer(<AgentWindow />);
+  render();
+  try {
+    const header = document.querySelector<HTMLElement>("[data-agent-window-header]")!;
+    const close = within(header).getByRole("button", { name: "agent.close" });
+    for (const control of within(header).getAllByRole("button")) {
+      expect(control).toHaveClass("h-7", "text-control");
+      expect(control).not.toHaveClass("text-accent", "text-control-placeholder");
+      expect(control.querySelector("svg")).toHaveAttribute("width", "16");
+      expect(control.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    }
+    expect(close.querySelector("svg")).toHaveClass("lucide-x");
+    act(() => close.click());
+    expect(useAgentStore.getState().visible).toBe(false);
+  } finally {
+    unmount();
+  }
 });
 
 test("offers non-destructive recovery when saved conversations cannot initialize", async () => {
@@ -712,6 +748,8 @@ test.each([
 
     const trigger = screen.getByRole("button", { name: "agent.storage.retention-info" });
     expect(trigger).toBeVisible();
+    expect(trigger).toHaveClass("h-7", "text-control");
+    expect(trigger.querySelector("svg")).toHaveAttribute("width", "16");
     trigger.focus();
     await act(async () => {
       trigger.click();
@@ -1338,7 +1376,7 @@ describe("SQL Editor scoped history", () => {
         const confirmation = getLayerRoot("agent").querySelector<HTMLElement>("[data-agent-archive-chat-confirmation]")!;
         act(() => within(confirmation).getByRole("button", { name: "common.archive" }).click());
       } else if (action === "delete") {
-        act(() => within(getLayerRoot("agent")).getByRole("button", { name: "common.confirm" }).click());
+        act(() => within(getLayerRoot("agent")).getByRole("button", { name: "common.delete" }).click());
       }
       expect(useAgentStore.getState().currentChatId).toBeNull();
       expect(store.getChat(foreign.id)).not.toBeNull();
@@ -1359,7 +1397,7 @@ describe("SQL Editor scoped history", () => {
       await openChatList(1200, true);
       act(() => document.querySelector<HTMLButtonElement>(`[data-agent-chat-row="${project.id}"] button`)!.click());
       await selectChatMenuAction(project.id, "[data-agent-delete-chat]");
-      act(() => within(getLayerRoot("agent")).getByRole("button", { name: "common.confirm" }).click());
+      act(() => within(getLayerRoot("agent")).getByRole("button", { name: "common.delete" }).click());
       expect(useAgentStore.getState().currentChatId).not.toBe(foreign.id);
       expect(store.getChat(foreign.id)?.status).toBe("running");
       expect(store.getDraft(foreign.id).text).toBe("Keep running draft");
@@ -1381,7 +1419,7 @@ describe("SQL Editor scoped history", () => {
         await act(async () => document.querySelector<HTMLButtonElement>('[data-agent-chat-sidebar-actions] [aria-label="common.more"]')!.click());
         await act(async () => getLayerRoot("agent").querySelector<HTMLElement>("[data-agent-archive-all-chats]")!.click());
       }
-      const selector = archived ? "[data-agent-dialog-content]" : "[data-agent-archive-all-chats-confirmation]";
+      const selector = archived ? "[data-agent-delete-chat-confirmation]" : "[data-agent-archive-all-chats-confirmation]";
       expect(getLayerRoot("agent").querySelector(selector)).not.toBeNull();
       act(() => host.update({ kind: "ready", snapshot: { version: 1, project: "projects/analytics" } }));
       expect(getLayerRoot("agent").querySelector(selector)).toBeNull();
@@ -3310,10 +3348,10 @@ describe("AgentWindow", () => {
       const { render, unmount } = renderIntoContainer(<AgentWindow />);
       try {
         render();
-        const footer = document.querySelector("[data-agent-contextual-input] [data-agent-input-footer]");
+        const footer = document.querySelector<HTMLElement>("[data-agent-contextual-input] [data-agent-input-footer]")!;
         expect(footer?.textContent).toContain("Order service");
-        expect(footer?.textContent).toContain("Chat tokens: 0");
-        expect(footer?.textContent).not.toContain("1,234");
+        expect(within(footer).getByRole("button", { name: "Chat tokens: 0" })).toHaveTextContent("0");
+        expect(within(footer).queryByRole("button", { name: "Chat tokens: 1,234" })).toBeNull();
         expect(store.getChat(previous.id)?.totalTokensUsed).toBe(1234);
       } finally {
         unmount();
@@ -4550,6 +4588,7 @@ describe("AgentWindow", () => {
         await openChatList(width, archived);
         const trigger = await openChatMenu(target.id);
         expect(trigger).toHaveAccessibleName("common.more: Saved database discussion");
+        expectAgentUtilityButton(trigger);
         const menu = getLayerRoot("agent").querySelector("[data-agent-dropdown-menu-content]");
         expect(menu).toHaveAttribute("role", "menu");
         expect(menu?.querySelector("[data-agent-rename-chat]")).toBeInstanceOf(HTMLElement);
@@ -4571,6 +4610,8 @@ describe("AgentWindow", () => {
         act(() => fireEvent.change(input, { target: { value: "  Renamed discussion  " } }));
         const save = row?.querySelector("[data-agent-save-chat-title]") as HTMLButtonElement;
         expect(save).toHaveAccessibleName("common.save");
+        expectAgentUtilityButton(save);
+        expectAgentUtilityButton(row?.querySelector("[data-agent-cancel-chat-title]"));
         act(() => save.click());
         expect(store.getChat(target.id)?.title).toBe("Renamed discussion");
         expect(store.getChat(target.id)?.archived).toBe(archived);
@@ -5499,6 +5540,35 @@ describe("AgentWindow", () => {
     }
   });
 
+  test.each([750, 700, 480])("uses shared compact utility controls in the %ipx navigation rail", (width) => {
+    useAgentStore.setState({ size: { width, height: 450 } });
+    const { render, unmount } = renderIntoContainer(<AgentWindow />);
+    render();
+
+    try {
+      const rail = document.body.querySelector("[data-agent-compact-rail]")!;
+      const controls = rail.querySelectorAll<HTMLButtonElement>("button");
+      expect(controls).toHaveLength(3);
+      for (const control of controls) {
+        expect(control).toHaveClass("h-7", "hover:bg-control-bg");
+        expect(control).not.toHaveClass("h-6", "text-control-light", "hover:bg-control-bg-hover");
+        expect(control.querySelector("svg")).toHaveAttribute("width", "16");
+        expect(control.querySelector("svg")).toHaveAttribute("height", "16");
+        expect(control.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+      }
+      const newChat = within(rail as HTMLElement).getByRole("button", { name: "agent.new-chat" });
+      expect(newChat).toHaveClass("text-control");
+      expect(newChat.querySelector("svg")).toHaveClass("lucide-plus");
+      const archived = within(rail as HTMLElement).getByRole("button", { name: "agent.archived-only-chats" });
+      expect(archived).toHaveClass("text-control");
+      act(() => archived.click());
+      expect(archived).toHaveClass("bg-accent/10", "text-accent");
+      expect(archived).toHaveAttribute("aria-current", "page");
+    } finally {
+      unmount();
+    }
+  });
+
   test("switches the persistent chat list between active and archived chats from the rail", () => {
     useAgentStore.setState({ size: { width: 750, height: 450 } });
     const archivedChat = useAgentStore.getState().createChat({
@@ -5582,11 +5652,15 @@ describe("AgentWindow", () => {
         const closeButton = document.body.querySelector(
           '[data-agent-compact-drawer] [aria-label="agent.close"]'
         ) as HTMLButtonElement;
+        expect(closeButton).toHaveClass("h-7", "text-control");
+        expect(closeButton.querySelector("svg")).toHaveClass("lucide-x");
+        expect(closeButton.querySelector("svg")).toHaveAttribute("width", "16");
         await act(async () => {
           closeButton.click();
           await Promise.resolve();
         });
         expect(archiveButton).not.toHaveAttribute("aria-current");
+        expect(useAgentStore.getState().visible).toBe(true);
       }
     } finally {
       unmount();
@@ -5752,7 +5826,6 @@ describe("AgentWindow", () => {
       expect(restoreButton).toHaveAccessibleName("agent.unarchive-chat");
       expectRegularAgentCommand(restoreButton, true);
       expect(restoreButton).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
-      expect.soft(restoreButton?.querySelector("svg")).toHaveClass("size-4");
       expect(store.getMessages(archivedChat.id)).toEqual(messages);
       expect(store.getDraft(archivedChat.id)?.text).toBe("Saved unsent question");
 
@@ -5910,12 +5983,10 @@ describe("AgentWindow", () => {
           ) as HTMLElement
         ).click()
       );
-      const confirmation = getLayerRoot("agent").querySelector(
-        "[data-agent-dialog-content]"
-      ) as HTMLElement;
+      const confirmation = deleteChatConfirmation()!;
       const confirmButton = Array.from(
         confirmation.querySelectorAll("button")
-      ).find((button) => button.textContent === "common.confirm");
+      ).find((button) => button.textContent === "common.delete");
       act(() => confirmButton?.click());
 
       expect(useAgentStore.getState().getChat(deletedChat.id)).toBeNull();
@@ -6225,22 +6296,54 @@ describe("AgentWindow", () => {
         await Promise.resolve();
       });
 
-      const confirmation = getLayerRoot("agent").querySelector(
-        "[data-agent-dialog-content]"
-      ) as HTMLElement;
+      const confirmation = deleteChatConfirmation()!;
       expect(confirmation?.textContent).toContain(
         "agent.delete-chat-confirmation"
       );
-      expectRegularAgentConfirmation(confirmation);
-      const confirmButton = Array.from(confirmation.querySelectorAll("button")).find(
-        (button) => button.textContent === "common.confirm"
-      );
-      act(() => confirmButton?.click());
+      const cancelButton = within(confirmation).getByRole("button", { name: "common.cancel" });
+      const confirmButton = within(confirmation).getByRole("button", { name: "common.delete" });
+      expect(confirmation).toHaveAttribute("role", "dialog");
+      expect(cancelButton).toHaveClass("h-7", "px-2", "text-xs", "leading-4", "border", "border-control-border", "bg-transparent", "text-control");
+      expect(confirmButton).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs", "leading-4", "bg-error");
+      expect(confirmButton.parentElement).toHaveClass("flex-wrap", "justify-end", "gap-2");
+      act(() => confirmButton.click());
 
       expect(useAgentStore.getState().getChat(archivedChat.id)).toBeNull();
     } finally {
       unmount();
     }
+  });
+
+  test("reviews named chat deletion at its surviving row trigger and returns focus on Cancel", async () => {
+    useAgentStore.setState({ size: { width: 750, height: 600 } });
+    const store = useAgentStore.getState();
+    const chat = store.createChat({ title: "Saved investigation", archived: true, select: false });
+    const { normalizeAgentApiAttempts } = await import("../logic/apiAttempt");
+    const [reviewed] = normalizeAgentApiAttempts([null], chat.id)!;
+    useAgentStore.setState((state) => { state.chats.find((item) => item.id === chat.id)!.apiAttempts = [{ ...reviewed, reviewedExternallyAt: 10 }]; });
+    mocks.useTranslation.mockReturnValue({ t: (key: string, values?: Record<string, unknown>) => key === "agent.delete-chat-title" ? `Delete ${values?.title}` : key, i18n: { language: "en-US" } });
+    const { render, unmount } = renderIntoContainer(<AgentWindow />);
+    render();
+    try {
+      await openChatList(750, true);
+      const trigger = document.querySelector<HTMLButtonElement>(`[data-agent-chat-row="${chat.id}"] [data-agent-chat-menu]`)!;
+      await selectChatMenuAction(chat.id, "[data-agent-delete-chat]");
+      const confirmation = deleteChatConfirmation()!;
+      expect(confirmation).toHaveAttribute("role", "dialog");
+      expect(confirmation).toHaveAccessibleName("Delete Saved investigation");
+      expect(confirmation).toHaveTextContent("agent.api-recovery.delete-warning");
+      expect(confirmation.closest("[data-bb-layer-family]")).toBe(getLayerRoot("agent"));
+      expect(getLayerRoot("overlay").querySelector("[data-agent-delete-chat-confirmation]")).toBeNull();
+      expect(getLayerRoot("agent").querySelector("[data-agent-dialog-content]")).toBeNull();
+      expect(trigger.isConnected).toBe(true);
+      expect(trigger).toHaveClass("opacity-100");
+      expect(store.getChat(chat.id)).not.toBeNull();
+      expect(within(confirmation).getByRole("button", { name: "common.delete" })).toBeVisible();
+      await act(async () => within(confirmation).getByRole("button", { name: "common.cancel" }).click());
+      await waitFor(() => expect(deleteChatConfirmation()).toBeNull());
+      expect(store.getChat(chat.id)).not.toBeNull();
+      await waitFor(() => expect(trigger).toHaveFocus());
+    } finally { unmount(); }
   });
 
   test("renders the compact drawer as a bounded dialog", async () => {
@@ -6313,6 +6416,34 @@ describe("AgentWindow", () => {
         expect(criticalRoot).not.toHaveAttribute("inert");
         expect(criticalRoot).not.toHaveAttribute("data-base-ui-inert");
       });
+    } finally {
+      unmount();
+    }
+  });
+
+  test("names the compact drawer Close hint and restores focus to its rail trigger", async () => {
+    useAgentStore.setState({ size: { width: 700, height: 450 } });
+    const { render, unmount } = renderIntoContainer(<AgentWindow />);
+    render();
+
+    try {
+      const listButton = document.body.querySelector<HTMLButtonElement>(
+        '[data-agent-compact-rail] [aria-label="agent.chat-list-label"]'
+      )!;
+      await act(async () => {
+        listButton.focus();
+        listButton.click();
+      });
+
+      const drawer = document.body.querySelector<HTMLElement>(
+        "[data-agent-compact-drawer]"
+      )!;
+      const close = within(drawer).getByRole("button", { name: "agent.close" });
+      expect(close).toHaveAttribute("title", "agent.close");
+      await act(async () => close.click());
+
+      expect(document.body.querySelector("[data-agent-compact-drawer]")).toBeNull();
+      await waitFor(() => expect(listButton).toHaveFocus());
     } finally {
       unmount();
     }
@@ -6417,6 +6548,7 @@ describe("AgentWindow", () => {
       const newChatButton = document.body.querySelector(
         '[data-agent-compact-drawer] [data-agent-new-chat-for-context="projects/analytics"]'
       ) as HTMLButtonElement;
+      expectAgentUtilityButton(newChatButton);
       act(() => newChatButton.click());
 
       expect(document.body.querySelector('[data-agent-contextual-start="project"]')?.textContent).toContain("Analytics");
@@ -6609,6 +6741,68 @@ describe("AgentWindow", () => {
     unmount();
   });
 
+  test("names the archived mobile Back hint and returns to active chats", async () => {
+    useAgentStore.setState({ size: { width: 479, height: 450 } });
+    const activeChatId = useAgentStore.getState().currentChatId!;
+    const archivedChat = useAgentStore.getState().createChat({
+      title: "Archived mobile chat",
+      archived: true,
+      select: false,
+    });
+    const { render, unmount } = renderIntoContainer(<AgentWindow />);
+    render();
+
+    try {
+      const conversationMenu = screen.getByRole("button", { name: "agent.chat-list-label" });
+      act(() => conversationMenu.click());
+      act(() => screen.getByRole("button", { name: "agent.archived-only-chats" }).click());
+
+      const back = screen.getByRole("button", { name: "agent.chat-list-label" });
+      expect(back.querySelector("svg.lucide-chevron-left")).not.toBeNull();
+      const matches = back.matches.bind(back);
+      vi.spyOn(back, "matches").mockImplementation(
+        (selector) => selector === ":focus-visible" || matches(selector)
+      );
+      await act(async () => back.focus());
+      const tooltip = await screen.findByText("agent.chat-list-label");
+      expect(tooltip).toHaveAttribute("data-agent-tooltip-content");
+      expect(tooltip.closest("#bb-react-layer-agent")).not.toBeNull();
+      act(() => back.click());
+
+      expect(document.body.querySelector(`[data-agent-chat-row="${activeChatId}"]`)).not.toBeNull();
+      expect(document.body.querySelector(`[data-agent-chat-row="${archivedChat.id}"]`)).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
+  test.each(["restored", "unavailable"])("does not delete an archived chat when fresh storage is %s", async (outcome) => {
+    useAgentStore.setState({ size: { width: 750, height: 600 } });
+    const archivedChat = useAgentStore.getState().createChat({ title: "Review before deleting", archived: true, select: false });
+    const { render, unmount } = renderIntoContainer(<AgentWindow />);
+    render();
+    const originalSync = useAgentStore.getState().syncState;
+    const originalDelete = useAgentStore.getState().deleteChat;
+    const deleteStoredChat = vi.fn(originalDelete);
+    try {
+      await openChatList(750, true);
+      await selectChatMenuAction(archivedChat.id, "[data-agent-delete-chat]");
+      const confirmation = deleteChatConfirmation();
+      expect(confirmation).not.toBeNull();
+      act(() => useAgentStore.setState({ deleteChat: deleteStoredChat, syncState: () => {
+          if (outcome === "unavailable") return false;
+          useAgentStore.setState({ chats: useAgentStore.getState().chats.map((chat) => chat.id === archivedChat.id ? { ...chat, archived: false } : chat) });
+          return true;
+        } }));
+      await act(async () => within(confirmation!).getByRole("button", { name: "common.delete" }).click());
+      expect(deleteStoredChat).not.toHaveBeenCalled();
+      expect(useAgentStore.getState().getChat(archivedChat.id)).not.toBeNull();
+    } finally {
+      act(() => useAgentStore.setState({ syncState: originalSync, deleteChat: originalDelete }));
+      unmount();
+    }
+  });
+
   test("restores and deletes archived chats from the mobile archive view", async () => {
     useAgentStore.setState({ size: { width: 479, height: 450 } });
     const store = useAgentStore.getState();
@@ -6644,7 +6838,7 @@ describe("AgentWindow", () => {
     await selectChatMenuAction(deletedChat.id, "[data-agent-delete-chat]");
     const confirmButton = Array.from(
       document.body.querySelectorAll("button")
-    ).find((button) => button.textContent === "common.confirm");
+    ).find((button) => button.textContent === "common.delete");
     act(() => confirmButton?.click());
     expect(useAgentStore.getState().getChat(deletedChat.id)).toBeNull();
 
@@ -7027,6 +7221,7 @@ describe("AgentWindow", () => {
       '[data-agent-new-chat-for-context="workspaces/acme"]'
     ) as HTMLButtonElement | null;
     expect(workspaceButton).toBeInstanceOf(HTMLButtonElement);
+    expectAgentUtilityButton(workspaceButton);
     await act(async () => workspaceButton?.click());
 
     const workspaceChatId = useAgentStore.getState().currentChatId!;
@@ -7049,6 +7244,7 @@ describe("AgentWindow", () => {
       '[data-agent-new-chat-for-context="projects/analytics"]'
     ) as HTMLButtonElement | null;
     expect(projectButton).toBeInstanceOf(HTMLButtonElement);
+    expectAgentUtilityButton(projectButton);
     await act(async () => projectButton?.click());
     expect(document.body.querySelector('[data-agent-contextual-start="project"]')?.textContent).toContain("Analytics");
     act(() => {
@@ -7180,7 +7376,7 @@ describe("AgentWindow", () => {
       expect(confirmation).toHaveAttribute("role", "dialog");
       expect(confirmation).toHaveAccessibleName(`agent.${action}-all-chats-confirmation`);
       expect(within(confirmation).getByRole("button", { name: label })).toHaveClass("bg-error");
-      expect(agentRoot.querySelector("[data-agent-dialog-content]")).toBeNull();
+      expect(agentRoot.querySelector("[data-agent-delete-chat-confirmation]")).toBeNull();
       expect(getLayerRoot("overlay").querySelector(selector)).toBeNull();
       await waitFor(() => expect(confirmation).toContainElement(document.activeElement as HTMLElement));
       await act(async () => within(confirmation).getByRole("button", { name: "common.cancel" }).click());
@@ -7515,16 +7711,12 @@ describe("AgentWindow", () => {
     const controls = actions?.querySelectorAll("button");
 
     expect(controls).toHaveLength(2);
-    expect(controls?.[0]?.className).toContain("h-6");
-    expect(controls?.[0]?.className).not.toContain("border");
-    expect(controls?.[0]?.querySelector("svg")?.className.baseVal).toContain(
-      "size-3.5"
-    );
-    expect(controls?.[1]?.className).toContain("size-6");
-    expect(controls?.[1]?.className).not.toContain("border");
-    expect(controls?.[1]?.querySelector("svg")?.className.baseVal).toContain(
-      "size-3.5"
-    );
+    for (const control of controls ?? []) {
+      expect(control).toHaveClass("h-7", "text-control");
+      expect(control).not.toHaveClass("border");
+      expect(control.querySelector("svg")).toHaveAttribute("width", "16");
+      expect(control.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    }
 
     unmount();
   });
@@ -7656,13 +7848,13 @@ describe("AgentWindow", () => {
       });
 
       expect(
-        agentRoot?.querySelector("[data-agent-dialog-content]")
+        agentRoot?.querySelector("[data-agent-delete-chat-confirmation]")
       ).toBeInstanceOf(HTMLDivElement);
       expect(agentRoot?.textContent?.includes("agent.delete-chat-confirmation")).toBe(
         true
       );
       expect(
-        overlayRoot?.querySelector("[data-agent-dialog-content]") ?? null
+        overlayRoot?.querySelector("[data-agent-delete-chat-confirmation]") ?? null
       ).toBeNull();
     } finally {
       unmount();
@@ -7767,7 +7959,7 @@ describe("AgentWindow", () => {
 
       const confirmButton = Array.from(
         document.body.querySelectorAll("button")
-      ).find((button) => button.textContent === "common.confirm");
+      ).find((button) => button.textContent === "common.delete");
 
       act(() => {
         confirmButton?.dispatchEvent(

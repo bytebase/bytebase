@@ -223,7 +223,8 @@ async function expectLeftActions(
   expect(await controls.count()).toBeGreaterThan(0);
   const first = (await controls.first().boundingBox())!;
   const copyBounds = (await copy.boundingBox())!;
-  const contentLeft = surface
+  const inFooter = await actions.evaluate((node) => !!node.closest('[data-slot="alert-footer"]'));
+  const contentLeft = surface && !inFooter
     ? await surface.evaluate((node) => {
         const bounds = node.getBoundingClientRect();
         const style = getComputedStyle(node);
@@ -335,7 +336,7 @@ for (const viewport of [
         copy = surface.getByText("AI Not Configured", { exact: true });
         actions = surface.locator("[data-agent-ai-configuration-actions]");
         await expect(surface).toHaveAttribute("role", "alert");
-        const footer = surface.locator(':scope > [data-slot="alert-footer"]');
+        const footer = surface.locator('[data-slot="alert-footer"]');
         await expect(footer).toBeVisible();
         await expect(footer.locator("[data-agent-ai-configuration-actions]")).toHaveCount(1);
         await expect(actions.getByRole("link", { name: "Configure", exact: true })).toBeVisible();
@@ -379,23 +380,31 @@ for (const viewport of [
             : [];
       await expectLeftActions(actions, copy, viewport.width, preceding, surface);
       if (scenario === "ai-configuration") {
-        const footer = surface.locator(':scope > [data-slot="alert-footer"]');
+        const footer = surface.locator('[data-slot="alert-footer"]');
         const bounds = await footer.evaluate((node) => {
-          const alert = node.parentElement!;
+          const content = node.parentElement!;
+          const alert = node.closest('[role="alert"]')!;
           const surface = alert.getBoundingClientRect();
+          const column = content.getBoundingClientRect();
           const style = getComputedStyle(alert);
           const footer = node.getBoundingClientRect();
           return {
+            contentIsAlertChild: content.parentElement === alert,
+            footerIsLast: node === content.lastElementChild,
             left: footer.left,
             right: footer.right,
             bottom: footer.bottom,
-            contentLeft: surface.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft),
-            contentRight: surface.right - Number.parseFloat(style.borderRightWidth) - Number.parseFloat(style.paddingRight),
+            contentLeft: column.left,
+            contentRight: column.right,
+            frameRight: surface.right - Number.parseFloat(style.borderRightWidth) - Number.parseFloat(style.paddingRight),
             contentBottom: surface.bottom - Number.parseFloat(style.borderBottomWidth) - Number.parseFloat(style.paddingBottom),
           };
         });
+        expect(bounds.contentIsAlertChild).toBe(true);
+        expect(bounds.footerIsLast).toBe(true);
         expect(Math.abs(bounds.left - bounds.contentLeft)).toBeLessThanOrEqual(1);
         expect(bounds.right).toBeLessThanOrEqual(bounds.contentRight + 1);
+        expect(bounds.right).toBeLessThanOrEqual(bounds.frameRight + 1);
         expect(Math.abs(bounds.bottom - bounds.contentBottom)).toBeLessThanOrEqual(1);
       }
       await expectUntintedHeaderAgent(page);

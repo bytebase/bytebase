@@ -18,7 +18,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/schema"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 const (
@@ -546,20 +546,7 @@ func (c *catalogTools) schemaless() bool {
 // index lists every object of the database on the first call.
 func (c *catalogTools) index() []*describe.Object {
 	if c.objects == nil {
-		c.objects = describe.Objects(engines.Kind(c.engine), c.schema, describe.Renderers{
-			Table: func(schemaName string, table *metadatapb.TableMetadata, owned []*metadatapb.SequenceMetadata) (string, error) {
-				return schema.GetTableDefinition(c.engine, schemaName, table, owned)
-			},
-			View:             renderer(c.engine, schema.GetViewDefinition),
-			MaterializedView: renderer(c.engine, schema.GetMaterializedViewDefinition),
-			Function:         renderer(c.engine, schema.GetFunctionDefinition),
-			Procedure:        renderer(c.engine, schema.GetProcedureDefinition),
-			Sequence:         renderer(c.engine, schema.GetSequenceDefinition),
-		})
+		c.objects = describe.Objects(engines.Kind(c.engine), c.schema, parser.ObjectDefinitions(c.engine))
 	}
 	return c.objects
-}
-
-func renderer[T any](engine storepb.Engine, render func(storepb.Engine, string, T) (string, error)) func(string, T) (string, error) {
-	return func(schemaName string, object T) (string, error) { return render(engine, schemaName, object) }
 }

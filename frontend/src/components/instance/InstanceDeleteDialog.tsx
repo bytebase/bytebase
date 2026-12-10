@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -32,6 +33,9 @@ export function InstanceDeleteDialog({
   const { t } = useTranslation();
   const [confirmText, setConfirmText] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const deletingRef = useRef(false);
+  const archivedNameRef = useRef<string | null>(null);
   const instanceId = useMemo(
     () => extractInstanceResourceName(instance.name),
     [instance.name]
@@ -49,20 +53,28 @@ export function InstanceDeleteDialog({
       });
 
   useEffect(() => {
-    if (open) {
+    if (open && !deletingRef.current) {
       setConfirmText("");
-      setDeleting(false);
+      setFailed(false);
+      archivedNameRef.current = null;
     }
-  }, [open, instanceId]);
+  }, [open, instance.name]);
+
+  useEffect(() => {
+    // An observed restore invalidates the step; unchanged stale active props do not.
+    if (instance.state === State.ACTIVE) archivedNameRef.current = null;
+  }, [instance.state]);
 
   const handleDelete = async () => {
-    if (!canConfirm) return;
-
+    if (!canConfirm || deletingRef.current) return;
+    deletingRef.current = true;
     setDeleting(true);
+    setFailed(false);
     try {
       const store = useAppStore.getState();
-      if (!isArchived) {
+      if (!isArchived && archivedNameRef.current !== instance.name) {
         await store.archiveInstance(instance, forceArchive);
+        archivedNameRef.current = instance.name;
       }
       await store.deleteInstance(instance.name);
       pushNotification({
@@ -73,6 +85,7 @@ export function InstanceDeleteDialog({
       onOpenChange(false);
       onDeleted?.();
     } catch (error: unknown) {
+      setFailed(true);
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
@@ -80,12 +93,18 @@ export function InstanceDeleteDialog({
         description: (error as { message?: string }).message,
       });
     } finally {
+      deletingRef.current = false;
       setDeleting(false);
     }
   };
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!deletingRef.current) onOpenChange(nextOpen);
+      }}
+    >
       <AlertDialogContent className="max-w-lg">
         <AlertDialogTitle>
           {t("common.delete-resource", { type: instance.title })}
@@ -102,6 +121,11 @@ export function InstanceDeleteDialog({
             autoComplete="off"
           />
         </div>
+        {failed && (
+          <Alert variant="error" appearance="caption" className="mt-3">
+            {t("common.failed")}
+          </Alert>
+        )}
         <div className="mt-6 flex justify-end gap-x-2">
           <Button
             appearance="outline"

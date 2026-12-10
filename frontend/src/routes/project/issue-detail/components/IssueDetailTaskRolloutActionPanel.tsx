@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { Loader2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rolloutServiceClientConnect } from "@/api";
 import { listAllTaskRuns } from "@/api/taskRun";
@@ -86,6 +86,7 @@ export function IssueDetailTaskRolloutActionPanel({
   void projectsByName;
   const project = useProjectByName(projectName);
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   const [permissionLoading, setPermissionLoading] = useState(false);
   const [canRun, setCanRun] = useState(true);
   const [comment, setComment] = useState("");
@@ -235,10 +236,15 @@ export function IssueDetailTaskRolloutActionPanel({
   }, [action, canRun, eligibleTasks.length, page.issue?.type, runTimeInMS, t]);
 
   const handleConfirm = useCallback(async () => {
-    if (!page.rollout || !action || validationErrors.length > 0) {
+    if (
+      submittingRef.current ||
+      !page.rollout ||
+      !action ||
+      validationErrors.length > 0
+    ) {
       return;
     }
-
+    submittingRef.current = true;
     try {
       setLoading(true);
       if (action === "RUN") {
@@ -270,6 +276,7 @@ export function IssueDetailTaskRolloutActionPanel({
         description: String(error),
       });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }, [
@@ -303,9 +310,14 @@ export function IssueDetailTaskRolloutActionPanel({
         : t("common.cancel");
 
   return (
-    <Sheet onOpenChange={onOpenChange} open={open}>
+    <Sheet
+      onOpenChange={(nextOpen) => {
+        if (!submittingRef.current) onOpenChange(nextOpen);
+      }}
+      open={open}
+    >
       <SheetContent width={TASK_ROLLOUT_ACTION_SHEET_WIDTH}>
-        <SheetHeader>
+        <SheetHeader closeDisabled={loading}>
           <SheetTitle>{title}</SheetTitle>
         </SheetHeader>
         <SheetBody className="relative">
@@ -432,11 +444,17 @@ export function IssueDetailTaskRolloutActionPanel({
           )}
         </SheetBody>
         <SheetFooter>
-          <Button onClick={() => onOpenChange(false)} appearance="secondary">
+          <Button
+            disabled={loading}
+            onClick={() => onOpenChange(false)}
+            appearance="secondary"
+          >
             {t("common.close")}
           </Button>
           <Button
-            disabled={permissionLoading || validationErrors.length > 0}
+            disabled={
+              loading || permissionLoading || validationErrors.length > 0
+            }
             onClick={() => void handleConfirm()}
           >
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}

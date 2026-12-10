@@ -173,8 +173,9 @@ describe("AgentSqlBlock", () => {
         const button = view.getByRole("button", { name: `agent.sql-block.${label}` });
         expect(actions).toContainElement(button);
         expect(button.textContent).toBe("");
-        expect(button).toHaveClass("h-6");
-        expect(button.querySelector("svg")).toHaveClass("size-3.5");
+        expect(button).toHaveClass("h-7", "text-control", "hover:bg-control-bg");
+        expect(button.querySelector("svg")).toHaveAttribute("width", "16");
+        expect(button.querySelector("svg")).toHaveAttribute("height", "16");
       }
     } finally { view.dispose(); }
   });

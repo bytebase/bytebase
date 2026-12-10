@@ -191,6 +191,7 @@
     "delete-all-chats-confirmation": "アーカイブ済みのチャット（{{count}}件）をすべて削除しますか？この操作は元に戻せません。",
     "delete-chat": "チャットを削除",
     "delete-chat-confirmation": "このチャットを削除しますか？この操作は元に戻せません。",
+    "delete-chat-title": "「{{title}}」を削除しますか？",
     "diagnostic-help": {
       "ask-agent": "Agent に質問",
       "scope-mismatch": "この診断チャットは元のリソースに紐付いています。別のリソースには新しいヘルプリクエストを開始してください。"
@@ -521,6 +522,7 @@
     "stop": "停止",
     "storage": {
       "free-and-retry": "空き容量を確保して再試行",
+      "free-description": "このブラウザーの他の保存済みチャットとその下書き、メッセージ、復旧情報が削除される場合があります。他のアカウントやワークスペースも対象です。現在のチャットは保持されますが、クエリ結果のプレビューは消去される場合があります。使用中のチャットと、保護された読み取り不能な API 復旧証跡は保持されます。",
       "free-failed": "十分な空き容量を確保できませんでした。他の Agent タブを閉じるか、進行中の実行を終了してから再試行してください。",
       "free-title": "他の保存済み Agent チャットを削除しますか？",
       "full": "Agent 履歴のストレージがいっぱいです。",
@@ -740,12 +742,6 @@
     "license-expires": "{{plan}} ライセンスは {{days}} 日後の {{expireAt}} に期限切れになります",
     "trial-expires": "{{plan}} トライアルは {{days}} 日後の {{expireAt}} に期限切れになります"
   },
-  "bbkit": {
-    "confirm-button": {
-      "cannot-undo": "この操作は元に戻すことができません。",
-      "sure-to-delete": "本当に削除してもよろしいですか?"
-    }
-  },
   "cel": {
     "agent-help": {
       "applied-raw": "Raw CEL として適用済み",
@@ -836,7 +832,6 @@
     "configure": "設定",
     "configure-now": "今すぐ設定する",
     "confirm": "確認する",
-    "confirm-archive": "リソースをアーカイブしますか？",
     "confirm-delete": "リソースを削除しますか？",
     "confirm-to-revert": "編集内容を元に戻してもよろしいですか？",
     "continue-anyway": "まだ続けたい",
@@ -942,6 +937,7 @@
     "members": "メンバー",
     "members_one": "メンバー",
     "members_other": "メンバー",
+    "merge": "結合",
     "minutes": "分",
     "missing-permission": "必要な権限がありません",
     "missing-required-permission": "必要な権限がありません {{permissions}}",
@@ -1147,6 +1143,7 @@
         "presets-title": "プリセット"
       }
     },
+    "delete-rule-title": "承認ルール「{{name}}」を削除しますか？",
     "issue-review": {
       "and-n-other-users": "{{names}} と他の {{count}} 人のユーザー",
       "approved-by": "承認者",
@@ -1329,6 +1326,8 @@
       "available-files-description": "新しいリビジョンとしてインポートするファイルを選択",
       "content-preview": "コンテンツプレビュー",
       "delete-confirm-dialog": "これにより、適用されたリビジョンが削除され、データベース スキーマは変更されません。このアクションは元に戻せません。",
+      "delete-description": "Bytebase からリビジョン記録を {{count}} 件削除します。データベースは変更されません。",
+      "delete-status-unverified": "削除結果を確認できませんでした。再度削除する前にリビジョンの状態を確認してください。",
       "drag-drop-or-click": "ファイルをここにドラッグアンドドロップするか、クリックして選択してください",
       "filename": "ファイル名",
       "files-already-imported": "すでにインポート済み",
@@ -1354,7 +1353,8 @@
       "upload-files": "ファイルをアップロードする",
       "upload-files-description": "ローカルコンピュータからSQLファイルをアップロードしてデータベースのリビジョンを作成します",
       "uploaded-files": "アップロードされたファイル",
-      "version-already-exists": "このバージョンは既にデータベースに存在します"
+      "version-already-exists": "このバージョンは既にデータベースに存在します",
+      "versioned-delete-description": "移行履歴を {{count}} 件削除しますか？バージョン付きリビジョンの削除により、適用済みの SQL が再実行される可能性があります。"
     },
     "row-count-est": "推定行数",
     "row-count-estimate": "推定行数",
@@ -1394,9 +1394,10 @@
     "sync-status": "同期ステータス",
     "sync-status-failed": "同期に失敗しました",
     "transfer-project": "プロジェクトの転送",
+    "transfer-source-changed": "データベースの所有先が変更されました。この確認を閉じてデータベースを選択し直してください。",
     "unassign": "割り当てを解除する",
-    "unassign-alert-description": "選択したデータベースがプロジェクトから削除されます",
     "unassign-alert-title": "データベースの割り当てを解除する",
+    "unassign-review-description": "{{count}} 個のデータベースを {{project}} に移動します。移動元のポリシーに代わり、移動先のプロジェクトのポリシーが適用されます。データベースは削除されません。",
     "unique": "唯一",
     "visible": "見える"
   },
@@ -1404,6 +1405,7 @@
     "condition": {
       "self": "条件"
     },
+    "delete-description": "データベースセレクターを削除します。対象のデータベースは削除されません。",
     "delete-group": "データベースグループ {{name}} を削除",
     "load-database-failed": "データベースの読み込みに失敗しました",
     "matched-databases": "一致したデータベース",
@@ -1681,7 +1683,9 @@
   "identity-provider": {
     "attributes-description": "一致したディレクトリエントリから返された属性は以下のとおりです。ユーザー情報のフィールドマッピングには、これらの属性名をそのまま使用してください。",
     "claims-description": "IDプロバイダーから以下のクレームが返されました。この情報は、フィールドマッピングの設定に役立ちます。",
-    "delete-warning": "このアイデンティティプロバイダを削除してもよろしいですか？このSSO経由でサインアップしたユーザーは、今後このSSOでサインインできなくなります。ワークスペースの設定でパスワードによるサインインが無効になっている場合、これらのユーザーは完全にロックアウトされる可能性があります。",
+    "delete-description": "このプロバイダーでサインインできなくなります。他の設定済みのサインイン方法は変更されません。",
+    "delete-last-signin-path": "このプロバイダーを削除する前に、別のサインイン方法を有効にしてください。",
+    "delete-title": "ID プロバイダー「{{name}}」を削除しますか？",
     "identity-provider-create-failed": "IDプロバイダの作成に失敗しました",
     "identity-provider-created": "ID プロバイダが正常に作成されました",
     "identity-provider-delete-failed": "IDプロバイダの削除に失敗しました",
@@ -2032,9 +2036,6 @@
           "interval-title_one": "{{count}} 行の同期間隔を設定",
           "interval-title_other": "{{count}} 行の同期間隔を設定",
           "remove": "インポートから除外",
-          "remove-body": "「ブランチを選択」ステップで再度選択できます。",
-          "remove-title_one": "{{count}} 行をインポートから除外しますか？",
-          "remove-title_other": "{{count}} 行をインポートから除外しますか？",
           "set-environment": "環境を設定",
           "set-interval": "同期間隔を設定",
           "use-shared": "共通設定を使用",
@@ -2492,7 +2493,6 @@
     "project-bound-description": "このインスタンスはこのプロジェクトに紐付けられています。すべてのデータベースは自動的にこのプロジェクトへ移管され、移管や割り当て解除はできません。",
     "project-bound-title": "プロジェクトに紐付けられたインスタンス",
     "project-id": "プロジェクトID",
-    "restore-instance-instance-name-to-normal-state": "インスタンス '{{0}}' を通常の状態に復元しますか?",
     "role-arn": "ロール ARN",
     "role-arn-description": "クロスアカウントアクセス用の IAM ロール。同一アカウントアクセスの場合は空のままにしてください。",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2857,6 +2857,13 @@
     }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "完全マスク",
+      "hash-md5": "ハッシュ (MD5)",
+      "hash-sha256": "ハッシュ (SHA-256)",
+      "inner-outer-mask": "内側/外側マスク",
+      "partial-mask": "部分マスク"
+    },
     "reason": {
       "algorithm": "マスキング方法",
       "classification": "分類レベル",
@@ -2976,8 +2983,6 @@
       "rerun-all": "すべて再実行",
       "retry": "再試行",
       "reviewing": "レビュー中…",
-      "run-again-description": "実行するたびにレビュー対象の各データベースでモデルを呼び出すため、結果が異なる場合があります。再び報告された検出事項はスレッドを引き継ぎ、報告されなくなったものは解決済みになります。",
-      "run-again-title": "レビューを再実行しますか？",
       "running": "実行中",
       "sampled": "レビューは {{total}} 個中 {{count}} 個のデータベースを抽出して実行されました",
       "save-first": "レビューを実行するには、編集内容を保存または破棄してください。",
@@ -3303,6 +3308,8 @@
         "new-change": "新しい変更",
         "tooltip-title": "変更 {{index}}"
       },
+      "delete-description": "保存済みの提案項目を削除します。SQL の実行や保存済み SQL シートの削除は行いません。",
+      "delete-title": "変更 {{name}} を削除しますか？",
       "type": {
         "database-change": "データベース変更"
       }
@@ -3311,7 +3318,8 @@
       "close-confirm": "このプランを閉じますか？",
       "close-review-confirm": "このレビューを閉じますか？",
       "reopen-confirm": "このプランを再開きますか？",
-      "reopen-review-confirm": "このレビューを再開しますか？"
+      "reopen-review-confirm": "このレビューを再開しますか？",
+      "updated-refresh-needed": "状態は更新されました。結果を表示するにはプランとディスカッションを更新してください。"
     },
     "status-scope": {
       "description": "プラン内のタスクの現在のステータスで絞り込みます",
@@ -3637,7 +3645,8 @@
         "view-doc": "{{destination}} の公式ドキュメント"
       },
       "deletion": {
-        "confirm-title": "Webhook '{{title}}' を削除しますか?"
+        "confirm-title": "Webhook '{{title}}' を削除しますか?",
+        "description": "このエンドポイントはプロジェクト通知を受信しなくなります。"
       },
       "destination": "外部アプリケーション",
       "direct-messages": "プライベートメッセージ通知",
@@ -3811,6 +3820,7 @@
     },
     "stage": {
       "confirm-create": "このステージのタスクを作成しますか？",
+      "created-refresh-needed": "ステージは作成されました。タスクを読み込むには更新してください。",
       "self_one": "ステージ",
       "self_other": "ステージ"
     },
@@ -3933,6 +3943,9 @@
       "provider": "プロバイダー"
     },
     "general": {
+      "im": {
+        "delete-title": "{{name}} 連携を削除しますか？"
+      },
       "workspace": {
         "access-token-duration": {
           "description": "アクセストークンが更新を必要とするまで有効な期間です。期間を短くするとセキュリティが向上します。",
@@ -4028,8 +4041,7 @@
           "exit-description": "このワークスペースを離れ、アクセス権を削除します。再参加するには再度招待を受ける必要があります。",
           "exit-failed": "ワークスペースの退出に失敗しました。",
           "exit-workspace": "ワークスペースを退出",
-          "exited": "ワークスペースを退出しました。",
-          "exiting": "退出中..."
+          "exited": "ワークスペースを退出しました。"
         },
         "data-copy": "データのコピーを有効にする",
         "default-landing-page": {
@@ -4378,6 +4390,7 @@
       },
       "grant-access": "アクセスを許可する",
       "groups": {
+        "delete-title": "グループ「{{name}}」を削除しますか？",
         "external-readonly": "外部グループは読み取り専用です。",
         "form": {
           "description": "説明",
@@ -4401,6 +4414,8 @@
       "revoke-access": "アクセスを取り消す",
       "revoke-access-alert": "アクセスを取り消してもよろしいですか?",
       "revoke-allusers-alert": "「すべてのユーザー」を取り消すと、ワークスペース内の他のすべてのユーザーの関連ロールが取り消されます。続行しますか?",
+      "revoke-member-title": "{{name}} のアクセスを取り消しますか？",
+      "revoke-selected-title": "選択したメンバーのアクセスを取り消しますか ({{count}})？",
       "revoked": "取り消されました",
       "search-member": "メンバーを検索",
       "select-account-hint": "ユーザーやグループを検索するか、完全なメールアドレスを入力してサービスアカウントまたはワークロードアイデンティティを選択できます。",
@@ -4439,6 +4454,7 @@
     "sensitive-data": {
       "algorithms": {
         "error": {
+          "outer-margin-required": "プレフィックス長またはサフィックス長は 0 より大きくする必要があります",
           "salt-required": "塩分値を入力してください",
           "slice-invalid-number": "マスク範囲の開始値と終了値は数値である必要があります",
           "slice-overlap": "マスキング範囲は重複できません",
@@ -4461,6 +4477,7 @@
           "suffix-length": "サフィックスの長さ",
           "type": "マスクタイプ"
         },
+        "legacy": "レガシー",
         "md5-mask": {
           "salt": "ソルト値",
           "salt-label": "ソルト値は、元の値からハッシュ値を生成するために使用されます。",
@@ -4473,12 +4490,18 @@
           "slice-start": "出発点",
           "substitution": "マスク文字列"
         },
+        "sha256-mask": {
+          "description": "クエリごとにランダム生成されるソルトを使い、値を小文字の 16 進 SHA-256 ダイジェストに置き換えます。",
+          "self": "ハッシュ (SHA-256)"
+        },
         "table": {
           "masking-type": "アルゴリズムの種類"
         }
       },
-      "apply-masking": "マスキングを適用",
+      "apply-masking": "機密としてマーク",
+      "catalog-cleanup-pending": "{{target}} のカタログメタデータは削除されました。一致するマスキング除外の削除はまだ完了していません。",
       "classification": {
+        "clear-title": "データ分類をクリアしますか？",
         "empty-classification": "「classification」フィールドが空です",
         "guide-classification": "「classification」は各カテゴリを ID でマッピングします。リーフカテゴリはレベル番号を参照する必要があり、親カテゴリはレベルを省略します。",
         "guide-hierarchy": "ID はダッシュ区切りの階層を使用します（例: 「1」は親、「1-1」と「1-2」はその子）。",
@@ -4488,43 +4511,61 @@
         "missing-classification": "「classification」フィールドがありません",
         "missing-levels": "「levels」フィールドがありません"
       },
-      "columns-to-mask": "マスキングするカラム",
+      "columns-to-mask": "マークするカラム",
       "global-rules": {
+        "algorithm": "マスキングアルゴリズム",
         "condition": "ルール条件",
         "condition-order": "条件付きシーケンス",
+        "configure-algorithm": "アルゴリズムを設定",
         "create-rule": "ルールを作成",
+        "default-rules-banner": {
+          "action": "デフォルトルールを追加",
+          "description": "resource.semantic_type に一致するグローバルマスキングルールがまだありません。メール、電話番号、クレジットカード、およびその他のタグ付き列をマスクする 4 つのデフォルトルールを追加します。",
+          "title": "デフォルトのセマンティックタイプマスキングルールが未設定です"
+        },
         "delete-rule": "ルールを削除",
         "delete-rule-tip": "このルールを削除しますか?",
-        "description": "グローバル ルールを使用してバッチでマスキングを適用します。たとえば、「email」という名前のすべての列は特定のセマンティック タイプでマスキングされ、マスキング アルゴリズムが適用されます。",
+        "description": "カラム名、セマンティックタイプ、分類レベルなどの条件に一致するカラムへ、マスキングアルゴリズムを直接適用するワークスペース全体のルールを定義します。",
         "edit-rule": "{{name}}を編集",
         "edit-rule-tooltip": "ルールを編集",
         "error": {
           "invalid-condition": "条件が無効です",
-          "missing-semantic-type": "セマンティックタイプは必須です",
+          "missing-algorithm": "マスキングアルゴリズムを設定してください。",
           "save-failed": "変更を保存できませんでした。下書きは保持されています。再試行してください。"
         },
-        "move-down": "ルールを下へ移動",
-        "move-up": "ルールを上へ移動",
+        "legacy-default-partial": "デフォルト部分マスク",
+        "legacy-migration-notice": "このルールを保存すると、設定したマスキングアルゴリズムへ移行され、非推奨のセマンティックタイプ参照がクリアされます。",
+        "legacy-preserve-notice": "このルールは旧形式のセマンティックタイプ参照を使用しています。名前や条件の変更を保存しても、アルゴリズムに置き換えるまで現在のマスキング動作が維持されます。",
+        "legacy-rule-badge": "レガシーセマンティックタイプルール",
         "name": "ルール名",
+        "no-algorithm": "マスキングアルゴリズムが選択されていません",
         "re-order": "並び替え",
+        "replace-algorithm": "アルゴリズムに置き換える",
         "rule-count": "ルール（{{count}}）",
-        "save-order": "順序を保存",
-        "save-rule": "ルールを保存",
-        "semantic-type": "セマンティックタイプ"
+        "save-rule": "ルールを保存"
       },
       "grant-access": "アクセスを許可する",
       "mark-sensitive-data": "機密データをマークする",
-      "mark-sensitive-data-description": "クエリ結果で値を非表示にするカラムを選択します。",
+      "mark-sensitive-data-description": "セマンティックタイプでタグ付けするカラムを選択し、マスキングルールやガバナンスポリシーで一致させられるようにします。",
       "never-expires": "有効期限なし",
+      "open-global-masking-rules": "グローバルマスキングを開く",
+      "remove-sensitive-column-scope": "{{target}} のカタログ分類を削除します。一致するプロジェクトのマスキング除外も全体が削除され、他の列やデータベースに適用される除外も含まれる場合があります。列自体は削除されません。",
       "remove-sensitive-column-tips": "このデータ列を表示しますか？",
-      "semantic-type-description": "セマンティックタイプは同じ種類のデータを表すカラムをグループ化し、Bytebase が一貫したマスキングを適用できるようにします。",
+      "semantic-type-description": "セマンティックタイプは同じ種類のデータを表すカラムを分類し、グローバルマスキングルールで一貫して一致させられるようにします。",
       "semantic-types": {
+        "built-in": "組み込み",
+        "edit-fallback-algorithm": "フォールバックアルゴリズムを編集",
         "error": {
+          "icon-too-large": "アイコンファイルは 2 MiB 以下にしてください。",
           "no-changes-to-save": "保存する変更はありません",
+          "save-failed": "変更を保存できませんでした。下書きは保持されています。再試行してください。",
           "title-required": "タイトルは必須です"
         },
-        "label": "同じセマンティック タイプの列は、同じマスキング アルゴリズムを使用します。",
+        "label": "セマンティックタイプは、データ分類やグローバルマスキングルールでの条件一致のために、カラムにデータ種別（メールや電話番号など）のタグを付けます。",
+        "legacy-fallback-algorithm": "レガシーフォールバックアルゴリズム",
+        "managed-by-rules": "グローバルマスキングルールで管理",
         "masking-effect": "マスキング効果: {{effect}}",
+        "remove-fallback-algorithm": "フォールバックアルゴリズムを削除",
         "select": "セマンティックタイプの選択",
         "self": "セマンティックタイプ",
         "table": {
@@ -4535,7 +4576,11 @@
           "semantic-type": "セマンティックタイプ",
           "title": "タイトル"
         }
-      }
+      },
+      "unmasked-semantic-type-warning": "このセマンティックタイプには組み込みのマスキングアルゴリズムがなく、現在セマンティックタイプに一致するグローバルマスキングルールもありません。グローバルマスキングルールが設定されるまで、マークされた列はマスクされません。",
+      "unset-catalog-field-description": "このカタログ項目のみをクリアします。データベースオブジェクトやマスキング除外は削除されません。",
+      "unset-classification-title": "{{target}} の分類を削除しますか？",
+      "unset-semantic-type-title": "{{target}} のセマンティック型を削除しますか？"
     },
     "sharepoint": {
       "caption": "Microsoft Entra アプリケーション",
@@ -4667,15 +4712,15 @@
       "show-shared": "共有を表示"
     },
     "hint-tips": {
-      "confirm-multi-delete-content": "選択した保存済みクエリとフォルダーは完全に削除されます。",
+      "confirm-multi-delete-scope": "選択した読み込み済みクエリ {{count}} 件とフォルダー {{folderCount}} 個を削除しますか？選択されていないクエリは保持され、ルートフォルダーに移動されます。",
       "confirm-multi-delete-title": "選択した項目を削除しますか?",
-      "confirm-to-delete-sheet-title": "この保存済みクエリを削除しますか?",
-      "confirm-to-duplicate-sheet": "この保存済みクエリを複製しますか?",
-      "delete-all-sheets": "すべて削除",
+      "delete-loaded-sheets": "読み込み済みのクエリを削除 ({{count}})",
+      "delete-saved-query-title": "「{{name}}」を削除しますか？",
+      "delete-status-unverified": "削除結果を確認できませんでした。再度削除またはこのフォルダーの移動を行う前に保存済みクエリの状態を確認してください。",
       "duplicate-folder-name-content": "すべてのサブフォルダーと保存済みクエリを既存のフォルダー \"{{folder}}\" にマージしますか?",
       "duplicate-folder-name-title": "重複したフォルダ名",
       "move-to-root-folder": "ルートフォルダに移動する",
-      "non-empty-folder-content": "すべての保存済みクエリをルート フォルダーに移動しますか、それとも削除するだけですか?",
+      "non-empty-folder-loaded-content": "読み込み済みの {{count}} 件のクエリを削除するか、ルートフォルダーに移動して保持できます。このツリーに読み込まれていないクエリは常に保持され、ルートフォルダーに移動されます。",
       "non-empty-folder-title": "空でないフォルダ"
     },
     "mine": "マイクエリ",
@@ -5055,6 +5100,8 @@
       "people-with-access": "アクセスできるユーザー",
       "policy-changed": "共有設定が別の場所で変更されました。最新の状態を再読み込みしました。",
       "private-hint": "この保存済みクエリを開けるのは、あなたとワークスペース管理者のみです。",
+      "remove-description": "この保存済みクエリの共有ポリシーによるメンバーのアクセスを削除します。",
+      "remove-title": "{{member}} のアクセスを削除しますか？",
       "share-title": "「{{title}}」",
       "viewer": "閲覧者"
     },

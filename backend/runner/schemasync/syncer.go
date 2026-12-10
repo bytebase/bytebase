@@ -28,7 +28,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -428,14 +428,14 @@ func (s *Syncer) SyncDatabasesAsync(databases []*store.DatabaseMessage) {
 
 // GetInstanceMeta gets the instance metadata.
 func (s *Syncer) GetInstanceMeta(ctx context.Context, instance *store.InstanceMessage) (*db.InstanceMetadata, error) {
-	driver, err := s.dbFactory.GetAdminDatabaseDriver(ctx, instance, nil /* database */, db.ConnectionContext{})
+	deadlineCtx, cancelFunc := context.WithDeadline(ctx, time.Now().Add(syncTimeout))
+	defer cancelFunc()
+	driver, err := s.dbFactory.GetAdminDatabaseDriver(deadlineCtx, instance, nil /* database */, db.ConnectionContext{})
 	if err != nil {
 		return nil, err
 	}
 	defer driver.Close(ctx)
 
-	deadlineCtx, cancelFunc := context.WithDeadline(ctx, time.Now().Add(syncTimeout))
-	defer cancelFunc()
 	instanceMeta, err := driver.SyncInstance(deadlineCtx)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to sync instance: %s", instance.ResourceID)
@@ -557,14 +557,13 @@ func (s *Syncer) doSyncDatabaseSchema(ctx context.Context, database *store.Datab
 	if instance == nil {
 		return "", errors.Errorf("instance %q not found", database.InstanceID)
 	}
-	driver, err := s.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{})
+	deadlineCtx, cancelFunc := context.WithDeadline(ctx, time.Now().Add(syncTimeout))
+	defer cancelFunc()
+	driver, err := s.dbFactory.GetAdminDatabaseDriver(deadlineCtx, instance, database, db.ConnectionContext{})
 	if err != nil {
 		return "", err
 	}
 	defer driver.Close(ctx)
-	// Sync database schema
-	deadlineCtx, cancelFunc := context.WithDeadline(ctx, time.Now().Add(syncTimeout))
-	defer cancelFunc()
 	// Everything below describes the database as of this instant, so it is what
 	// orders this sync against the other syncs writing the same projection.
 	readAt := time.Now()
@@ -661,7 +660,7 @@ func (s *Syncer) SyncDatabaseSchema(ctx context.Context, database *store.Databas
 
 func (s *Syncer) databaseBackupAvailable(ctx context.Context, instance *store.InstanceMessage, dbMetadata *metadatapb.DatabaseSchemaMetadata) bool {
 	engine := instance.Metadata.GetEngine()
-	if _, ok := parserbase.Capability[omnianalysis.BackupGenerator](engine); !ok {
+	if _, ok := parser.Capability[omnianalysis.BackupGenerator](engine); !ok {
 		return false
 	}
 	dbName := engines.BackupDatabaseName(engine)

@@ -30,7 +30,6 @@ import (
 	"github.com/bytebase/bytebase/backend/component/sample"
 	"github.com/bytebase/bytebase/backend/component/sample/saas"
 	"github.com/bytebase/bytebase/backend/component/sample/selfhost"
-	"github.com/bytebase/bytebase/backend/component/sheet"
 	"github.com/bytebase/bytebase/backend/component/telemetry"
 	"github.com/bytebase/bytebase/backend/component/webhook"
 	"github.com/bytebase/bytebase/backend/enterprise"
@@ -48,6 +47,15 @@ import (
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/runner/taskrun"
 	"github.com/bytebase/bytebase/backend/store"
+
+	// IM webhooks register themselves.
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/dingtalk"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/discord"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/feishu"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/googlechat"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/slack"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/teams"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/wecom"
 )
 
 const (
@@ -148,7 +156,6 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 		return nil, errors.Wrapf(err, "failed to migrate schema")
 	}
 	s.store = stores
-	sheetManager := sheet.NewManager()
 
 	s.licenseService, err = enterprise.NewLicenseService(profile.Mode, stores, profile.SaaS, profile.LicensePrivateKey)
 	if err != nil {
@@ -247,7 +254,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 		ruleReviewCovers = reviewrun.ReviewsEngine
 	}
 	rulesOffMeansV1 := profile.Mode == common.ReleaseModeDev
-	combinedExecutor := plancheck.NewCombinedExecutor(stores, sheetManager, s.dbFactory, ruleReviewCovers, rulesOffMeansV1)
+	combinedExecutor := plancheck.NewCombinedExecutor(stores, s.dbFactory, ruleReviewCovers, rulesOffMeansV1)
 	s.planCheckScheduler = plancheck.NewScheduler(stores, s.bus, combinedExecutor, s.licenseService, productMetrics)
 
 	var ruleReviewExecutor *reviewrun.RuleExecutor
@@ -272,7 +279,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 
 	stripeWebhookHandler := stripeapi.NewWebhookHandler(s.store, s.licenseService, profile.StripeWebhookSecret)
 
-	internalMCPHandler, err := configureGrpcRouters(ctx, s.echoServer, s.store, sheetManager, s.dbFactory, s.licenseService, s.profile, s.bus, s.schemaSyncer, s.webhookManager, s.iamManager, secret, s.sampleManager)
+	internalMCPHandler, err := configureGrpcRouters(ctx, s.echoServer, s.store, s.dbFactory, s.licenseService, s.profile, s.bus, s.schemaSyncer, s.webhookManager, s.iamManager, secret, s.sampleManager)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to configure gRPC routers")
 	}

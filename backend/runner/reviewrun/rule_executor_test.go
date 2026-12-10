@@ -13,7 +13,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 
 	_ "github.com/bytebase/bytebase/backend/plugin/db/drivers"
@@ -353,7 +353,7 @@ func TestReviewExecutorSortsTheRulesResults(t *testing.T) {
 func reviewers() map[storepb.Engine]review.Reviewer {
 	byEngine := make(map[storepb.Engine]review.Reviewer)
 	for value := range storepb.Engine_name {
-		if reviewer, ok := parserbase.Capability[review.Reviewer](storepb.Engine(value)); ok {
+		if reviewer, ok := parser.Capability[review.Reviewer](storepb.Engine(value)); ok {
 			byEngine[storepb.Engine(value)] = reviewer
 		}
 	}

@@ -272,6 +272,36 @@ afterEach(() => {
 });
 
 describe("AgentResourcePicker", () => {
+  test("uses compact label icons in every resource category", () => {
+    render(<PickerHarness projectName={project.name} />);
+    for (const name of ["Projects", "Databases", "Issues", "Plans"]) {
+      const category = screen.getByRole("button", { name });
+      const icons = category.querySelectorAll("svg");
+      expect(icons).toHaveLength(2);
+      for (const icon of icons) {
+        expect(icon).toHaveAttribute("width", "14");
+        expect(icon).toHaveAttribute("height", "14");
+      }
+    }
+  });
+
+  test.each([
+    { category: "Projects", search: mocks.searchAgentProjects, item: project, rowName: "Orders projects/orders" },
+    { category: "Plans", search: mocks.searchAgentPlans, item: plan, rowName: /Add an orders index.*#42/ },
+  ])("uses compact label icons in $category results and Back", async ({ category, search, item, rowName }) => {
+    search.mockResolvedValueOnce({ items: [item], nextPageToken: "" });
+    render(<PickerHarness projectName={project.name} />);
+    fireEvent.click(screen.getByRole("button", { name: category }));
+    const row = await screen.findByRole("button", { name: rowName });
+    const back = screen.getByRole("button", { name: "Back" });
+    for (const button of [row, back]) {
+      expect(button.querySelector("svg")).toHaveAttribute("width", "14");
+      expect(button.querySelector("svg")).toHaveAttribute("height", "14");
+    }
+    fireEvent.click(back);
+    expect(screen.getByRole("button", { name: category })).toBeInTheDocument();
+  });
+
   test("requires a project before offering database discovery when requested", async () => {
     mocks.searchAgentDatabases.mockResolvedValue({
       items: [database],
@@ -1388,6 +1418,8 @@ describe("AgentResourcePicker", () => {
     const loading = screen.getByRole("button", { name: "Loading" });
     expect(loading).toBeDisabled();
     expect(loading.querySelector(".animate-spin")).not.toBeNull();
+    expect(loading.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(loading.querySelector("svg")).toHaveAttribute("height", "14");
     expect(screen.getByRole("button", {
       name: "Orders projects/orders",
     })).toBeInTheDocument();

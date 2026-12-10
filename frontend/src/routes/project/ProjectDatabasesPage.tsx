@@ -25,6 +25,7 @@ import {
   LabelEditorSheet,
   TransferProjectSheet,
 } from "@/components/database";
+import { transferDatabasesToProject } from "@/components/database/transferDatabases";
 import { EditEnvironmentSheet } from "@/components/EditEnvironmentSheet";
 import { InstanceLabel } from "@/components/InstanceLabel";
 import { PermissionGuard } from "@/components/PermissionGuard";
@@ -33,14 +34,15 @@ import {
   ProjectPageToolbar,
 } from "@/components/ProjectPageLayout";
 import { SQLEditorButton } from "@/components/SQLEditorButton";
-import { Alert } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { FormError } from "@/components/ui/form";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import type { DatabaseFilter } from "@/lib/databaseFilter";
 import { preCreateIssue } from "@/lib/plan/issue";
@@ -133,7 +135,13 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
   const [showLabelEditor, setShowLabelEditor] = useState(false);
   const [showEditEnvDrawer, setShowEditEnvDrawer] = useState(false);
   const [showTransferDrawer, setShowTransferDrawer] = useState(false);
+  const [transferTargets, setTransferTargets] = useState<Database[]>([]);
   const [showUnassignConfirm, setShowUnassignConfirm] = useState(false);
+  const [unassignTargets, setUnassignTargets] = useState<Database[]>([]);
+  const [unassignDestination, setUnassignDestination] = useState("");
+  const [unassignPending, setUnassignPending] = useState(false);
+  const [unassignError, setUnassignError] = useState("");
+  const unassignPendingRef = useRef(false);
   const [refreshToken, setRefreshToken] = useState(0);
   const [availableInstanceCount, setAvailableInstanceCount] = useState<
     number | undefined
@@ -474,77 +482,68 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
   );
 
   const handleTransferProject = useCallback(
-    async (projectName: string) => {
+    async (projectName: string, databases = transferTargets) => {
       try {
-        await useAppStore.getState().batchUpdateDatabases(
-          create(BatchUpdateDatabasesRequestSchema, {
-            parent: "-",
-            requests: selectedDatabasesRef.current.map((database) =>
-              create(UpdateDatabaseRequestSchema, {
-                database: create(DatabaseSchema$, {
-                  name: database.name,
-                  project: projectName,
-                }),
-                updateMask: create(FieldMaskSchema, { paths: ["project"] }),
-              })
-            ),
-          })
-        );
-        refresh();
-        pushNotification({
-          module: "bytebase",
-          style: "SUCCESS",
-          title: t("database.successfully-transferred-databases"),
-        });
-        router.push({
-          name: PROJECT_V1_ROUTE_DATABASES,
-          params: {
-            projectId: extractProjectResourceName(projectName),
-          },
-        });
-      } catch {
+        await transferDatabasesToProject(databases, projectName);
+      } catch (error) {
         pushNotification({
           module: "bytebase",
           style: "CRITICAL",
           title: t("common.failed"),
         });
+        throw error;
       }
-    },
-    [refresh, t]
-  );
-
-  const handleUnassign = useCallback(async () => {
-    const defaultProject =
-      useAppStore.getState().serverInfo?.defaultProject ?? "";
-    try {
-      await useAppStore.getState().batchUpdateDatabases(
-        create(BatchUpdateDatabasesRequestSchema, {
-          parent: "-",
-          requests: selectedDatabasesRef.current.map((database) =>
-            create(UpdateDatabaseRequestSchema, {
-              database: create(DatabaseSchema$, {
-                name: database.name,
-                project: defaultProject,
-              }),
-              updateMask: create(FieldMaskSchema, { paths: ["project"] }),
-            })
-          ),
-        })
-      );
       refresh();
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
         title: t("database.successfully-transferred-databases"),
       });
-    } catch {
+      try {
+        await router.push({
+          name: PROJECT_V1_ROUTE_DATABASES,
+          params: {
+            projectId: extractProjectResourceName(projectName),
+          },
+        });
+      } catch (error) {
+        pushNotification({
+          module: "bytebase",
+          style: "CRITICAL",
+          title: t("common.failed"),
+          description: String(error),
+        });
+      }
+    },
+    [refresh, t, transferTargets]
+  );
+
+  const handleUnassign = useCallback(async () => {
+    if (unassignPendingRef.current) return;
+    unassignPendingRef.current = true;
+    setUnassignPending(true);
+    setUnassignError("");
+    try {
+      await transferDatabasesToProject(unassignTargets, unassignDestination);
+      refresh();
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("database.successfully-transferred-databases"),
+      });
+      setShowUnassignConfirm(false);
+    } catch (error) {
+      setUnassignError(error instanceof Error ? error.message : String(error));
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
         title: t("common.failed"),
       });
+    } finally {
+      unassignPendingRef.current = false;
+      setUnassignPending(false);
     }
-  }, [refresh, t]);
+  }, [refresh, t, unassignTargets, unassignDestination]);
 
   const handleChangeDatabase = useCallback(() => {
     preCreateIssue(projectName, selectedDatabaseNames);
@@ -766,13 +765,18 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
               }}
             />
           }
-          description={
-            <div className="flex flex-col gap-y-3 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
-              <span>{t("db.project-instance-syncing-description")}</span>
-              <Button size="sm" appearance="outline" onClick={refresh}>
+          description={t("db.project-instance-syncing-description")}
+          actions={
+            <AlertActions>
+              <Button
+                size="sm"
+                appearance="outline"
+                className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                onClick={refresh}
+              >
                 {t("common.refresh")}
               </Button>
-            </div>
+            </AlertActions>
           }
         />
       )}
@@ -782,56 +786,55 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
           variant="info"
           data-product-intro-target={PROJECT_INSTANCE_SYNCED_PRODUCT_INTRO}
           title={databaseNextAction.title}
-          description={
-            <div className="flex flex-col gap-y-3">
-              <span>{databaseNextAction.description}</span>
-              <div className="ml-auto flex flex-wrap items-center gap-x-2 gap-y-2">
-                {databaseNextAction.showCreateChange && (
-                  <PermissionGuard
-                    permissions={PERMISSIONS_FOR_DATABASE_CREATE_ISSUE}
-                    project={project}
-                  >
-                    <Button
-                      size="sm"
-                      appearance={
-                        databaseNextAction.showSqlEditor ? "outline" : undefined
-                      }
-                      onClick={handleCreateFirstChange}
-                    >
-                      {t("db.project-instance-synced-action")}
-                    </Button>
-                  </PermissionGuard>
-                )}
-                {databaseNextAction.showSqlEditor && (
-                  <PermissionGuard
-                    permissions={["bb.sql.select"]}
-                    project={project}
-                  >
-                    <span
-                      className="inline-flex"
-                      onClickCapture={handleOpenFirstDatabaseInSQLEditor}
-                    >
-                      <SQLEditorButton
-                        size="sm"
-                        database={visibleDatabases[0]}
-                        label={t(
-                          "db.project-instance-synced-sql-editor-action"
-                        )}
-                      />
-                    </span>
-                  </PermissionGuard>
-                )}
-                {databaseNextAction.showMarkSensitiveData && (
+          description={databaseNextAction.description}
+          actions={
+            <AlertActions>
+              {databaseNextAction.showCreateChange && (
+                <PermissionGuard
+                  permissions={PERMISSIONS_FOR_DATABASE_CREATE_ISSUE}
+                  project={project}
+                >
                   <Button
                     size="sm"
-                    disabled={!maskingDatabase}
-                    onClick={handleMarkSensitiveData}
+                    className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                    appearance={
+                      databaseNextAction.showSqlEditor ? "outline" : undefined
+                    }
+                    onClick={handleCreateFirstChange}
                   >
-                    {t("db.project-instance-synced-mark-sensitive-data-action")}
+                    {t("db.project-instance-synced-action")}
                   </Button>
-                )}
-              </div>
-            </div>
+                </PermissionGuard>
+              )}
+              {databaseNextAction.showSqlEditor && (
+                <PermissionGuard
+                  permissions={["bb.sql.select"]}
+                  project={project}
+                >
+                  <span
+                    className="inline-flex min-w-0 max-w-full"
+                    onClickCapture={handleOpenFirstDatabaseInSQLEditor}
+                  >
+                    <SQLEditorButton
+                      size="sm"
+                      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere [&>svg]:size-3.5"
+                      database={visibleDatabases[0]}
+                      label={t("db.project-instance-synced-sql-editor-action")}
+                    />
+                  </span>
+                </PermissionGuard>
+              )}
+              {databaseNextAction.showMarkSensitiveData && (
+                <Button
+                  size="sm"
+                  className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                  disabled={!maskingDatabase}
+                  onClick={handleMarkSensitiveData}
+                >
+                  {t("db.project-instance-synced-mark-sensitive-data-action")}
+                </Button>
+              )}
+            </AlertActions>
           }
         />
       )}
@@ -873,9 +876,33 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
         onEditLabels={() => setShowLabelEditor(true)}
         onEditEnvironment={() => setShowEditEnvDrawer(true)}
         onTransferProject={
-          isDefault ? () => setShowTransferDrawer(true) : undefined
+          isDefault
+            ? () => {
+                setTransferTargets(
+                  selectedDatabasesRef.current.map((database) => ({
+                    ...database,
+                  }))
+                );
+                setShowTransferDrawer(true);
+              }
+            : undefined
         }
-        onUnassign={isDefault ? undefined : () => setShowUnassignConfirm(true)}
+        onUnassign={
+          isDefault
+            ? undefined
+            : () => {
+                setUnassignTargets(
+                  selectedDatabasesRef.current.map((database) => ({
+                    ...database,
+                  }))
+                );
+                setUnassignDestination(
+                  useAppStore.getState().serverInfo?.defaultProject ?? ""
+                );
+                setUnassignError("");
+                setShowUnassignConfirm(true);
+              }
+        }
         onChangeDatabase={isDefault ? undefined : handleChangeDatabase}
         allSelected={
           visibleDatabases.length > 0 &&
@@ -909,44 +936,56 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
       />
       <TransferProjectSheet
         open={showTransferDrawer}
-        databases={selectedDatabases}
+        databases={transferTargets}
         onClose={() => setShowTransferDrawer(false)}
         onTransfer={handleTransferProject}
       />
 
       {/* Unassign confirmation dialog */}
       {showUnassignConfirm && (
-        <AlertDialog
+        <Dialog
           open
           onOpenChange={(nextOpen) =>
-            !nextOpen && setShowUnassignConfirm(false)
+            !nextOpen &&
+            !unassignPendingRef.current &&
+            setShowUnassignConfirm(false)
           }
         >
-          <AlertDialogContent>
-            <AlertDialogTitle>
-              {t("database.unassign-alert-title")}
-            </AlertDialogTitle>
-            <AlertDialogDescription className="mt-2">
-              {t("database.unassign-alert-description")}
-            </AlertDialogDescription>
+          <DialogContent className="max-w-lg">
+            <DialogTitle>{t("database.unassign-alert-title")}</DialogTitle>
+            <DialogDescription className="mt-2">
+              {t("database.unassign-review-description", {
+                count: unassignTargets.length,
+                project: unassignDestination,
+              })}
+            </DialogDescription>
+            <ul className="max-h-56 overflow-y-auto break-all text-sm">
+              {unassignTargets.map(({ name }) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+            {unassignError && <FormError>{unassignError}</FormError>}
             <div className="mt-6 flex items-center justify-end gap-x-2">
               <Button
                 appearance="secondary"
+                disabled={unassignPending}
                 onClick={() => setShowUnassignConfirm(false)}
               >
                 {t("common.cancel")}
               </Button>
               <Button
-                onClick={async () => {
-                  setShowUnassignConfirm(false);
-                  await handleUnassign();
-                }}
+                disabled={
+                  unassignPending ||
+                  !unassignDestination ||
+                  unassignTargets.length === 0
+                }
+                onClick={handleUnassign}
               >
-                {t("common.confirm")}
+                {t("database.unassign")}
               </Button>
             </div>
-          </AlertDialogContent>
-        </AlertDialog>
+          </DialogContent>
+        </Dialog>
       )}
     </ProjectPageLayout>
   );

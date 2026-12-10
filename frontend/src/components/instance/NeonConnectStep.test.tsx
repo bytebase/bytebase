@@ -100,10 +100,30 @@ test("Enter in a field starts discovery", () => {
 
 test("offers retry after an outage or deadline", () => {
   const { onSubmit } = renderStep({ failure: failure("unavailable") });
-  fireEvent.click(
-    screen.getByRole("button", { name: "instance.neon.connect.try-again" })
-  );
+  const retry = screen.getByRole("button", {
+    name: "instance.neon.connect.try-again",
+  });
+  const actions = retry.closest('[data-slot="alert-actions"]');
+  expect(actions).toHaveClass("mt-3", "flex-wrap");
+  expect(actions?.parentElement).toHaveAttribute("data-slot", "alert-footer");
+  expect(retry).not.toHaveClass("mt-3");
+  expect(screen.getByRole("alert")).toContainElement(retry);
+  fireEvent.click(retry);
   expect(onSubmit).toHaveBeenCalledOnce();
+});
+
+test("keeps the outage retry disabled while discovery is busy", () => {
+  const { onSubmit } = renderStep({
+    failure: failure("unavailable"),
+    busy: true,
+  });
+  const retry = screen.getByRole("button", {
+    name: "instance.neon.connect.try-again",
+  });
+  expect(retry).toBeDisabled();
+  expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+  fireEvent.click(retry);
+  expect(onSubmit).not.toHaveBeenCalled();
 });
 
 test("names the destination when Bytebase denies adding instances", () => {

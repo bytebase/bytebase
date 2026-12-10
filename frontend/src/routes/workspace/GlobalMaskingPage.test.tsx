@@ -16,6 +16,9 @@ const {
   state,
   guard,
   fixtures,
+  fullMaskAlgorithm,
+  sha256MaskAlgorithm,
+  innerOuterMaskAlgorithm,
   parsedExpr,
   parseCondition,
   validateCondition,
@@ -27,7 +30,21 @@ const {
   openAgentPrompt,
   openPageHelp,
   revokePageHelp,
+  capturedFactorLists,
 } = vi.hoisted(() => ({
+  capturedFactorLists: [] as string[][],
+  fullMaskAlgorithm: {
+    mask: { case: "fullMask" as const, value: { substitution: "******" } },
+  },
+  sha256MaskAlgorithm: {
+    mask: { case: "sha256Mask" as const, value: {} },
+  },
+  innerOuterMaskAlgorithm: {
+    mask: {
+      case: "innerOuterMask" as const,
+      value: { type: 1, prefixLen: 2, suffixLen: 4, substitution: "*" },
+    },
+  },
   fixtures: [
     {
       id: "rule-1",
@@ -161,60 +178,143 @@ vi.mock("@/components/ExprEditor", () => ({
   ExprEditor: ({
     expr,
     readonly,
+    factorList,
     onUpdate,
     bordered = true,
   }: {
     expr: unknown;
     readonly?: boolean;
+    factorList?: string[];
     onUpdate: (expr: unknown) => void;
     bordered?: boolean;
-  }) => (
-    <>
-      <output
-        data-testid="condition-editor"
-        data-readonly={readonly}
-        data-bordered={bordered}
-        data-agent-help={!readonly}
-      >
-        {JSON.stringify(expr)}
-      </output>
-      {!readonly && (
-        <>
-          <button
-            type="button"
-            onClick={() =>
-              onUpdate({
-                ...parsedExpr,
-                args: [
-                  {
-                    type: "Condition",
-                    operator: "_==_",
-                    args: ["resource.column_name", "email"],
-                  },
-                ],
-              })
-            }
-          >
-            Change conditions
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              onUpdate({
-                ...parsedExpr,
-                args: [
-                  { type: "RawString", content: "resource.column_name == " },
-                ],
-              })
-            }
-          >
-            Incomplete raw condition
-          </button>
-        </>
-      )}
-    </>
-  ),
+  }) => {
+    if (factorList) capturedFactorLists.push(factorList);
+    return (
+      <>
+        <output
+          data-testid="condition-editor"
+          data-readonly={readonly}
+          data-bordered={bordered}
+          data-agent-help={!readonly}
+        >
+          {JSON.stringify(expr)}
+        </output>
+        {!readonly && (
+          <>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdate({
+                  ...parsedExpr,
+                  args: [
+                    {
+                      type: "Condition",
+                      operator: "_==_",
+                      args: ["resource.column_name", "email"],
+                    },
+                  ],
+                })
+              }
+            >
+              Change conditions
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdate({
+                  ...parsedExpr,
+                  args: [
+                    { type: "RawString", content: "resource.column_name == " },
+                  ],
+                })
+              }
+            >
+              Incomplete raw condition
+            </button>
+          </>
+        )}
+      </>
+    );
+  },
 }));
+vi.mock("@/components/MaskingAlgorithmFields", async () => {
+  const { useEffect } = await import("react");
+  const MockFields = ({
+    initialAlgorithm,
+    disabled,
+    onChange,
+  }: {
+    initialAlgorithm?: { mask?: { case?: string; value?: { salt?: string } } };
+    disabled?: boolean;
+    submitted?: boolean;
+    onChange: (next: {
+      algorithm: unknown;
+      errorMessage: string;
+      maskingType: string;
+    }) => void;
+  }) => {
+    const isEmptyMd5 =
+      initialAlgorithm?.mask?.case === "md5Mask" &&
+      !initialAlgorithm.mask.value?.salt;
+    useEffect(() => {
+      if (isEmptyMd5) {
+        onChange({
+          algorithm: initialAlgorithm,
+          errorMessage:
+            "settings.sensitive-data.algorithms.error.salt-required",
+          maskingType: "md5-mask",
+        });
+      }
+    }, [initialAlgorithm, isEmptyMd5, onChange]);
+    return (
+      <div data-testid="masking-algorithm-fields">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() =>
+            onChange({
+              algorithm: fullMaskAlgorithm,
+              errorMessage: "",
+              maskingType: "full-mask",
+            })
+          }
+        >
+          Apply full mask
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() =>
+            onChange({
+              algorithm: sha256MaskAlgorithm,
+              errorMessage: "",
+              maskingType: "sha256-mask",
+            })
+          }
+        >
+          Apply sha256 mask
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() =>
+            onChange({
+              algorithm: innerOuterMaskAlgorithm,
+              errorMessage: "",
+              maskingType: "inner-outer-mask",
+            })
+          }
+        >
+          Apply inner-outer mask
+        </button>
+      </div>
+    );
+  };
+  return {
+    createDefaultFullMaskAlgorithm: () => fullMaskAlgorithm,
+    MaskingAlgorithmFields: MockFields,
+  };
+});
 vi.mock("@/components/FeatureAttention", () => ({
   FeatureAttention: () => null,
 }));
@@ -270,20 +370,53 @@ vi.mock("@/components/SemanticTypeSelect", () => ({
 vi.mock("@/hooks/useSemanticTypes", () => ({
   useSemanticTypes: () => ({
     semanticTypes: [
-      { id: "DEFAULT", title: "Default", description: "Mask all values" },
+      {
+        id: "DEFAULT",
+        title: "Default",
+        description: "Mask all values",
+        algorithm: fullMaskAlgorithm,
+      },
       {
         id: "PARTIAL",
         title: "Default Partial",
         description: "Mask part of each value",
+        algorithm: innerOuterMaskAlgorithm,
       },
-      { id: "CUSTOM", title: "Custom", description: "Custom masking" },
-    ].filter((type) => state.availableSemanticTypeIds.includes(type.id)),
+      {
+        id: "CUSTOM",
+        title: "Custom",
+        description: "Custom masking",
+        algorithm: sha256MaskAlgorithm,
+      },
+      {
+        id: "bb.email",
+        title: "Email",
+        description: "Email address",
+      },
+      {
+        id: "bb.default",
+        title: "Default",
+        description: "Default built-in",
+      },
+      {
+        id: "bb.default-partial",
+        title: "Default Partial",
+        description: "Default partial built-in",
+      },
+    ].filter(
+      (type) =>
+        type.id.startsWith("bb.") ||
+        state.availableSemanticTypeIds.includes(type.id)
+    ),
   }),
 }));
 vi.mock("@/hooks/useUnsavedChangesGuard", () => ({
   useUnsavedChangesGuard: guard,
 }));
-vi.mock("@/lib/sensitive-data/components-utils", () => ({
+vi.mock("@/lib/sensitive-data/components-utils", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/sensitive-data/components-utils")
+  >()),
   getClassificationLevelOptions: () => [],
 }));
 vi.mock("@/stores/app", () => ({
@@ -357,13 +490,14 @@ const agentContext = {
 };
 const agentDraft = {
   title: "Agent email masking",
-  semanticType: "DEFAULT",
+  algorithm: fullMaskAlgorithm as never,
   condition: 'resource.environment_id in ["test"]',
   scope: { kind: "workspace" as const },
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  capturedFactorLists.length = 0;
   openPageHelp.mockReturnValue(revokePageHelp);
   parseDraftCondition.mockReset().mockResolvedValue({
     ...parsedExpr,
@@ -449,14 +583,23 @@ async function editFirstRule() {
   );
   return await screen.findByRole("textbox", { name: prefix + "name" });
 }
+async function selectAlgorithm(
+  buttonName: "Apply full mask" | "Apply sha256 mask" | "Apply inner-outer mask" = "Apply full mask"
+) {
+  const trigger =
+    screen.queryByRole("button", { name: prefix + "configure-algorithm" }) ??
+    screen.queryByRole("button", { name: prefix + "replace-algorithm" });
+  if (trigger) {
+    fireEvent.click(trigger);
+  }
+  fireEvent.click(await screen.findByRole("button", { name: buttonName }));
+}
 async function createDraftForm() {
   fireEvent.click(screen.getByRole("button", { name: prefix + "create-rule" }));
   const name = await screen.findByRole("textbox", { name: prefix + "name" });
   await waitFor(() => expect(name).toBeEnabled());
   fireEvent.change(name, { target: { value: "Manual draft" } });
-  fireEvent.change(screen.getByRole("combobox"), {
-    target: { value: "DEFAULT" },
-  });
+  await selectAlgorithm("Apply full mask");
   fireEvent.click(screen.getByRole("button", { name: "Change conditions" }));
   return name;
 }
@@ -484,7 +627,7 @@ describe("GlobalMaskingPage", () => {
     fireEvent.change(screen.getByRole("textbox", { name: prefix + "name" }), {
       target: { value: "Edited before save" },
     });
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "PARTIAL" } });
+    await selectAlgorithm("Apply sha256 mask");
     fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);
     await waitFor(() => expect(agentState.recordActionReceipt).toHaveBeenCalledOnce());
     expect(agentState.recordActionReceipt).toHaveBeenCalledWith(
@@ -496,7 +639,8 @@ describe("GlobalMaskingPage", () => {
         policy: "workspaces/default/policies/MASKING_RULE",
         rule: expect.objectContaining({
           id: "new-rule",
-          semanticType: "PARTIAL",
+          semanticType: "",
+          algorithm: sha256MaskAlgorithm,
           condition: expect.objectContaining({ title: "Edited before save" }),
         }),
       }),
@@ -531,7 +675,7 @@ describe("GlobalMaskingPage", () => {
       state.getOrFetchPolicyByParentAndType.mockResolvedValue(policy);
     });
     await act(async () => openMaskingRuleDraftsInEditor(
-      [agentDraft, { ...agentDraft, title: "Second draft", semanticType: "PARTIAL" }],
+      [agentDraft, { ...agentDraft, title: "Second draft", algorithm: sha256MaskAlgorithm as never }],
       agentContext,
       { messageId: "batch-message", draftId: "batch-draft" }
     ));
@@ -541,7 +685,7 @@ describe("GlobalMaskingPage", () => {
     const first = agentState.recordActionReceipt.mock.calls[0];
     expect(first.slice(0, 3)).toMatchObject([
       "chat-1", "batch-message",
-      { draftId: "batch-draft", rule: { semanticType: "DEFAULT", condition: { title: agentDraft.title } } },
+      { draftId: "batch-draft", rule: { algorithm: fullMaskAlgorithm, condition: { title: agentDraft.title } } },
     ]);
     fireEvent.click(await screen.findByRole("button", { name: "agent.masking-rule-draft.queue.review" }));
     await screen.findByDisplayValue("Second draft");
@@ -550,7 +694,7 @@ describe("GlobalMaskingPage", () => {
     const second = agentState.recordActionReceipt.mock.calls[1];
     expect(second.slice(0, 3)).toMatchObject([
       "chat-1", "batch-message",
-      { draftId: "batch-draft", rule: { semanticType: "PARTIAL", condition: { title: "Second draft" } } },
+      { draftId: "batch-draft", rule: { algorithm: sha256MaskAlgorithm, condition: { title: "Second draft" } } },
     ]);
     expect(first[2].rule.id).not.toBe(second[2].rule.id);
   });
@@ -627,7 +771,7 @@ describe("GlobalMaskingPage", () => {
 
     await act(async () =>
       openMaskingRuleDraftsInEditor(
-        [agentDraft, { ...agentDraft, title: "Name masking", semanticType: "PARTIAL" }],
+        [agentDraft, { ...agentDraft, title: "Name masking", algorithm: sha256MaskAlgorithm as never }],
         agentContext
       )
     );
@@ -640,7 +784,7 @@ describe("GlobalMaskingPage", () => {
     await waitFor(() => expect(state.upsertPolicy).toHaveBeenCalledTimes(2));
 
     expect(savedRules().slice(0, 2)).toEqual(fixtures);
-    expect(savedRules().slice(2).map((rule) => rule.semanticType)).toEqual(["DEFAULT", "PARTIAL"]);
+    expect(savedRules().slice(2).map((rule) => (rule as unknown as { algorithm?: unknown }).algorithm)).toEqual([fullMaskAlgorithm, sha256MaskAlgorithm]);
   });
 
   it.each([Code.PermissionDenied, Code.Unavailable])(
@@ -761,7 +905,8 @@ describe("GlobalMaskingPage", () => {
 
     expect(savedRules()).toHaveLength(1);
     expect(savedRules()[0]).toMatchObject({
-      semanticType: "DEFAULT",
+      algorithm: fullMaskAlgorithm,
+      semanticType: "",
       condition: { title: agentDraft.title },
     });
   });
@@ -843,13 +988,15 @@ describe("GlobalMaskingPage", () => {
     await act(async () => openMaskingRuleDraftsInEditor([agentDraft, { ...agentDraft, title: "Second draft" }], agentContext));
     const name = screen.getByRole("textbox", { name: prefix + "name" });
     fireEvent.change(name, { target: { value: "Edited first draft" } });
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "PARTIAL" } });
+    await selectAlgorithm("Apply sha256 mask");
     fireEvent.click(screen.getByRole("button", { name: "Incomplete raw condition" }));
     fireEvent.click(screen.getAllByRole("button", { name: "agent.masking-rule-draft.queue.review" })[0]);
     await waitFor(() => expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue("Second draft"));
     fireEvent.click(screen.getAllByRole("button", { name: "agent.masking-rule-draft.queue.review" })[0]);
     await waitFor(() => expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue("Edited first draft"));
-    expect(screen.getByRole("combobox")).toHaveValue("PARTIAL");
+    expect(
+      within(screen.getByRole("dialog")).getByTestId("masking-algorithm-fields")
+    ).toBeInTheDocument();
     expect(screen.getAllByTestId("condition-editor").find((item) => item.dataset.readonly !== "true")).toHaveTextContent("resource.column_name == ");
     expect(state.upsertPolicy).not.toHaveBeenCalled();
   });
@@ -905,8 +1052,8 @@ describe("GlobalMaskingPage", () => {
     await waitFor(() => expect(state.upsertPolicy).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole("textbox", { name: prefix + "name" })).not.toBeInTheDocument());
     expect(savedRules()).toHaveLength(fixtures.length + 1);
-    expect(within(queue).queryByText(agentDraft.title)).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: agentDraft.title })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "agent.masking-rule-draft.queue.title" })).queryByText(agentDraft.title)).not.toBeInTheDocument();
+    expect(screen.getByText(agentDraft.title)).toBeInTheDocument();
     expect(screen.queryByText("agent.masking-rule-draft.queue.created")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "agent.masking-rule-draft.queue.review" })).toBeInTheDocument();
   });
@@ -926,10 +1073,10 @@ describe("GlobalMaskingPage", () => {
     await waitFor(() => expect(screen.queryByRole("textbox", { name: prefix + "name" })).not.toBeInTheDocument());
 
     expect(screen.queryByRole("region", { name: "agent.masking-rule-draft.queue.title" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: agentDraft.title })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Second draft" })).toBeInTheDocument();
+    expect(screen.getByText(agentDraft.title)).toBeInTheDocument();
+    expect(screen.getByText("Second draft")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: prefix + "create-rule" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: prefix + "re-order" })).toBeEnabled();
+    expect(screen.getAllByRole("button", { name: prefix + "re-order" })[0]).toBeEnabled();
     expect(screen.getAllByRole("button", { name: prefix + "edit-rule" }).every((button) => !button.hasAttribute("disabled"))).toBe(true);
     expect(guard).toHaveBeenLastCalledWith(false);
     expect(savedRules()).toHaveLength(fixtures.length + 2);
@@ -959,7 +1106,7 @@ describe("GlobalMaskingPage", () => {
     expect(within(queue).getAllByText("app_db")).toHaveLength(2);
     expect(within(queue).getAllByText(cached ? "Example PostgreSQL" : "example-postgres")).toHaveLength(2);
     expect(queue).not.toHaveTextContent(database);
-    expect(within(queue).getAllByText("Default")).toHaveLength(2);
+    expect(within(queue).getAllByText(/settings\.sensitive-data\.algorithms\.full-mask\.self/)).toHaveLength(2);
   });
 
   it("shows project titles instead of resource paths in the unfinished queue", async () => {
@@ -980,9 +1127,25 @@ describe("GlobalMaskingPage", () => {
     else freshSemanticSetting.mockResolvedValue({ value: { value: { case: "semanticType", value: { types: [{ id: "changed" }] } } } } as never);
     fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);
     const recheck = await screen.findByRole("button", { name: "agent.masking-rule-draft.queue.recheck" });
+    const actions = recheck.closest('[data-slot="alert-actions"]');
+    expect(actions).toHaveClass("mt-3", "justify-start", "gap-2");
+    const footer = actions?.parentElement;
+    expect(footer).toHaveAttribute("data-slot", "alert-footer");
+    expect(footer?.parentElement?.lastElementChild).toBe(footer);
+    expect(actions?.closest('[role="alert"]')).toHaveTextContent("agent.masking-rule-draft.queue.needs-recheck");
+    expect(recheck).toHaveClass(
+      "min-h-7",
+      "text-xs",
+      "leading-4",
+      "border-control-border",
+      "bg-background",
+      "text-control",
+      "whitespace-normal"
+    );
     expect(state.upsertPolicy).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue("Preserved edits");
     fireEvent.click(recheck);
+    expect(recheck).toBeDisabled();
     await waitFor(() => expect(screen.queryByRole("button", { name: "agent.masking-rule-draft.queue.recheck" })).not.toBeInTheDocument());
     expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue("Preserved edits");
     fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);
@@ -1030,17 +1193,17 @@ describe("GlobalMaskingPage", () => {
     expect(savedRules()).toHaveLength(fixtures.length + 2);
   });
 
-  it("continues valid drafts after recheck and permits repairing a removed pending semantic type", async () => {
+  it("continues valid drafts after recheck and permits configuring an algorithm on a pending draft", async () => {
     await renderPage();
     state.upsertPolicy.mockImplementation(async (request) => {
       const { policy } = request as { policy: { policy: unknown } };
       state.getOrFetchPolicyByParentAndType.mockResolvedValue(policy);
     });
-    await act(async () => openMaskingRuleDraftsInEditor([agentDraft, { ...agentDraft, title: "Custom draft", semanticType: "CUSTOM" }], agentContext));
+    await act(async () => openMaskingRuleDraftsInEditor([agentDraft, { ...agentDraft, title: "Custom draft", algorithm: undefined, semanticType: "CUSTOM" }], agentContext));
     state.availableSemanticTypeIds = ["DEFAULT", "PARTIAL"];
     freshSemanticSetting.mockResolvedValue({ value: { value: { case: "semanticType", value: { types: [{ id: "remaining" }] } } } } as never);
     validateDraft.mockImplementation(async (draft, _context, options) => {
-      const proposal = draft as typeof agentDraft;
+      const proposal = draft as { semanticType?: string };
       if (proposal.semanticType === "CUSTOM" && !(options as { purpose?: string } | undefined)?.purpose) throw new Error("Semantic type removed");
       return draft;
     });
@@ -1052,12 +1215,10 @@ describe("GlobalMaskingPage", () => {
     expect(state.upsertPolicy).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "agent.masking-rule-draft.queue.review" }));
     await screen.findByDisplayValue("Custom draft");
-    expect(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!).toBeDisabled();
-    expect(screen.getByText(prefix + "error.missing-semantic-type")).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "PARTIAL" } });
+    await selectAlgorithm("Apply sha256 mask");
     fireEvent.click(screen.getAllByRole("button", { name: prefix + "create-rule" }).at(-1)!);
     await waitFor(() => expect(state.upsertPolicy).toHaveBeenCalledTimes(2));
-    expect(savedRules().at(-1)?.semanticType).toBe("PARTIAL");
+    expect((savedRules().at(-1) as unknown as { algorithm?: unknown })?.algorithm).toEqual(sha256MaskAlgorithm);
   });
 
   it.each(["user", "chat", "permission", "feature"])("blocks queued saves after %s changes", async (changed) => {
@@ -1088,13 +1249,13 @@ describe("GlobalMaskingPage", () => {
     fireEvent.click(screen.getByRole("button", { name: prefix + "create-rule" }));
     const name = await screen.findByRole("textbox", { name: prefix + "name" });
     await waitFor(() => expect(name).toBeEnabled());
-    expect(screen.getByRole("button", { name: "agent.masking.ask-agent-short" })).toBe(help);
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "agent.masking.ask-agent-short" })).toBeEnabled();
     expect(screen.getAllByTestId("condition-editor").find((editor) => editor.dataset.readonly !== "true")).toHaveAttribute("data-agent-help", "true");
     expect(screen.queryByRole("button", { name: "agent.masking-rule-draft.review" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
     fireEvent.click(screen.getAllByRole("button", { name: prefix + "edit-rule" })[0]);
     await waitFor(() => expect(screen.getByRole("textbox", { name: prefix + "name" })).toBeEnabled());
-    expect(screen.getByRole("button", { name: "agent.masking.ask-agent-short" })).toBe(help);
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "agent.masking.ask-agent-short" })).toBeEnabled();
     expect(screen.getAllByTestId("condition-editor").find((editor) => editor.dataset.readonly !== "true")).toHaveAttribute("data-agent-help", "true");
     expect(screen.queryByRole("button", { name: "agent.masking-rule-draft.review" })).not.toBeInTheDocument();
     expect(state.upsertPolicy).not.toHaveBeenCalled();
@@ -1108,12 +1269,14 @@ describe("GlobalMaskingPage", () => {
       agentDraft.title
     );
     expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveFocus();
-    expect(screen.getByRole("combobox")).toHaveValue("DEFAULT");
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByTestId("masking-algorithm-fields")
+    ).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "agent.masking-rule-draft.queue.title" })).not.toBeInTheDocument();
     expect(state.upsertPolicy).not.toHaveBeenCalled();
     expect(guard).toHaveBeenLastCalledWith(true);
-    const editor = screen.getAllByRole("listitem").at(-1)!;
-    const create = within(editor).getByRole("button", {
+    const create = within(dialog).getByRole("button", {
       name: prefix + "create-rule",
     });
     expect(create).toBeEnabled();
@@ -1122,13 +1285,14 @@ describe("GlobalMaskingPage", () => {
     expect(savedRules().slice(0, 2)).toEqual(fixtures);
     expect(savedRules()[2]).toMatchObject({
       id: "new-rule",
-      semanticType: "DEFAULT",
+      semanticType: "",
+      algorithm: fullMaskAlgorithm,
       condition: { title: agentDraft.title },
     });
     expect(await getMaskingRuleEditorSnapshot(agentContext)).toBeUndefined();
   });
 
-  it.each(["create", "edit", "reorder"])(
+  it.each(["create", "edit"])(
     "never replaces an existing %s workflow",
     async (mode) => {
       await renderPage();
@@ -1136,7 +1300,7 @@ describe("GlobalMaskingPage", () => {
         mode === "edit"
           ? screen.getAllByRole("button", { name: prefix + "edit-rule" })[0]
           : screen.getByRole("button", {
-              name: prefix + (mode === "create" ? "create-rule" : "re-order"),
+              name: prefix + "create-rule",
             })
       );
       await expect(
@@ -1181,7 +1345,7 @@ describe("GlobalMaskingPage", () => {
       })
     ).rejects.toThrow();
     fireEvent.click(
-      within(screen.getAllByRole("listitem").at(-1)!).getByRole("button", {
+      within(screen.getByRole("dialog")).getByRole("button", {
         name: prefix + "create-rule",
       })
     );
@@ -1244,7 +1408,7 @@ describe("GlobalMaskingPage", () => {
       complete(parsedExpr);
       await pending;
     });
-    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.getAllByTestId("masking-rule-row")).toHaveLength(2);
     expect(screen.getAllByRole("textbox")).toHaveLength(1);
     expect(state.upsertPolicy).not.toHaveBeenCalled();
   });
@@ -1340,15 +1504,13 @@ describe("GlobalMaskingPage", () => {
     const name = await createManualDraft();
     const before = await getMaskingRuleEditorSnapshot(agentContext);
     fireEvent.change(name, { target: { value: "Local phone rule" } });
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "PARTIAL" },
-    });
+    await selectAlgorithm("Apply sha256 mask");
     fireEvent.click(screen.getByRole("button", { name: "Change conditions" }));
     convertCondition.mockResolvedValueOnce(['resource.column_name == "phone"']);
     const snapshot = await getMaskingRuleEditorSnapshot(agentContext);
     expect(snapshot).toMatchObject({
       title: "Local phone rule",
-      semanticType: "PARTIAL",
+      algorithm: sha256MaskAlgorithm,
       condition: 'resource.column_name == "phone"',
       sessionId: before!.sessionId,
     });
@@ -1518,9 +1680,7 @@ describe("GlobalMaskingPage", () => {
     const name = await screen.findByRole("textbox", { name: prefix + "name" });
     await waitFor(() => expect(name).toBeEnabled());
     fireEvent.change(name, { target: { value: "Manual draft" } });
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "DEFAULT" },
-    });
+    await selectAlgorithm("Apply full mask");
     fireEvent.click(screen.getByRole("button", { name: "Change conditions" }));
     const request = openRuleHelp();
     expect(openAgentPrompt).not.toHaveBeenCalled();
@@ -1556,10 +1716,13 @@ describe("GlobalMaskingPage", () => {
       await applyMaskingRuleDraftInEditor(agentDraft, source!, reviewContext);
     });
     expect(name).toHaveValue(agentDraft.title);
-    expect(screen.getByRole("combobox")).toHaveValue(agentDraft.semanticType);
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByTestId("masking-algorithm-fields")
+    ).toBeInTheDocument();
     expect(state.upsertPolicy).not.toHaveBeenCalled();
     expect(
-      within(screen.getAllByRole("listitem").at(-1)!).getByRole("button", {
+      within(dialog).getByRole("button", {
         name: prefix + "create-rule",
       })
     ).toBeEnabled();
@@ -1669,88 +1832,35 @@ describe("GlobalMaskingPage", () => {
       ).not.toBeInTheDocument();
     }
   );
-  it("renders ordered conditions with the read-only expression editor", async () => {
+  it("renders ordered rules in a compact table with monospace conditions and algorithm summaries", async () => {
     await renderPage();
-    expect(screen.getByText("Production masking")).toBeVisible();
-    expect(screen.getByText("Default Partial")).toBeVisible();
-    await waitFor(() => {
-      for (const editor of screen.getAllByTestId("condition-editor")) {
-        expect(editor).toHaveAttribute("data-readonly", "true");
-        expect(editor).toHaveAttribute("data-bordered", "false");
-        expect(editor.textContent).toBe(JSON.stringify(parsedExpr));
-      }
-    });
+    const rows = screen.getAllByTestId("masking-rule-row");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText("1")).toBeVisible();
+    expect(within(rows[0]).getByText("Test masking")).toBeVisible();
+    expect(
+      within(rows[0]).getByText(fixtures[0].condition.expression)
+    ).toBeVisible();
+    expect(within(rows[0]).getByText(prefix + "legacy-rule-badge")).toBeVisible();
+    expect(within(rows[1]).getByText("2")).toBeVisible();
+    expect(within(rows[1]).getByText("Production masking")).toBeVisible();
+    expect(
+      within(rows[1]).getByText(fixtures[1].condition.expression)
+    ).toBeVisible();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.queryByText("Change conditions")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("listitem")).toHaveLength(2);
-  });
-  it.each([
-    "parse failure",
-    "missing parsed expression",
-    "empty parsed expression",
-  ])("keeps raw CEL in the read-only editor on %s", async (failure) => {
-    if (failure === "parse failure") {
-      parseCondition.mockRejectedValue(new Error("Cannot parse expression"));
-    } else if (failure === "empty parsed expression") {
-      parseCondition.mockResolvedValue([{ exprKind: { case: undefined } }]);
-    } else {
-      parseCondition.mockResolvedValue([]);
-    }
-    await renderPage();
-    await waitFor(() => {
-      const editors = screen.getAllByTestId("condition-editor");
-      expect(editors).toHaveLength(fixtures.length);
-      editors.forEach((editor, index) => {
-        expect(JSON.parse(editor.textContent!)).toEqual({
-          type: "RawString",
-          content: fixtures[index].condition.expression,
-        });
-        expect(editor).toHaveAttribute("data-readonly", "true");
-      });
-    });
-    expect(state.upsertPolicy).not.toHaveBeenCalled();
-  });
-  it("stacks semantic type above condition details below the rule header", async () => {
-    await renderPage();
-    const rule = screen.getAllByRole("listitem")[0];
-    const title = within(rule).getByText("Test masking");
-    const edit = within(rule).getByRole("button", {
-      name: prefix + "edit-rule",
-    });
-    const conditionLabel = within(rule).getByText(prefix + "condition");
-    const semanticLabel = within(rule).getByText(prefix + "semantic-type");
-    const condition = within(rule).getByTestId("condition-editor");
-    const semanticType = within(rule).getByText("Default");
-    const details = conditionLabel.closest("dl");
-    expect(details).not.toBeNull();
-    expect(semanticLabel.closest("dl")).toBe(details);
-    expect(conditionLabel.tagName).toBe("DT");
-    expect(semanticLabel.tagName).toBe("DT");
-    expect(conditionLabel.nextElementSibling).toBe(condition.closest("dd"));
-    expect(semanticLabel.nextElementSibling).toBe(semanticType.closest("dd"));
-    expect(
-      title.compareDocumentPosition(semanticLabel) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    expect(
-      semanticLabel.compareDocumentPosition(conditionLabel) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    expect(details).not.toContainElement(title);
-    expect(title.parentElement).toContainElement(edit);
   });
   it("keeps semantic type descriptions out of the rule summary rows", async () => {
     await renderPage();
-    expect(screen.getByText("Default")).toBeVisible();
     expect(screen.queryByText("Mask all values")).not.toBeInTheDocument();
     expect(
       screen.queryByText("Mask part of each value")
     ).not.toBeInTheDocument();
   });
-  it("identifies the edit action on keyboard focus and opens its rule", async () => {
+  it("identifies the edit action on keyboard focus and opens its rule in a sheet", async () => {
     await renderPage();
-    const rule = screen.getAllByRole("listitem")[1];
-    const edit = within(rule).getByRole("button", {
+    const row = screen.getAllByTestId("masking-rule-row")[1];
+    const edit = within(row).getByRole("button", {
       name: prefix + "edit-rule",
     });
     fireEvent.focus(edit);
@@ -1759,17 +1869,20 @@ describe("GlobalMaskingPage", () => {
     expect(
       await screen.findByRole("textbox", { name: prefix + "name" })
     ).toHaveValue("Production masking");
-    expect(screen.getByText("Test masking")).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: prefix + "edit-rule" })
-    ).toBeDisabled();
   });
-  it("groups condition feedback with the expression field", async () => {
+  it("groups condition feedback with the expression field after interaction without showing premature errors in edit mode", async () => {
     validateCondition.mockReturnValue(false);
     await editFirstRule();
     const conditionField = await screen.findByRole("group", {
       name: prefix + "condition",
     });
+    // No premature condition error before user touches the condition or submits.
+    expect(within(conditionField).queryByRole("alert")).not.toBeInTheDocument();
+    expect(conditionField).not.toHaveAttribute("aria-invalid");
+
+    fireEvent.click(
+      within(conditionField).getByRole("button", { name: "Change conditions" })
+    );
     const error = within(conditionField).getByRole("alert");
     expect(error).toHaveAttribute("data-slot", "form-error");
     expect(error).toHaveTextContent(prefix + "error.invalid-condition");
@@ -1780,62 +1893,52 @@ describe("GlobalMaskingPage", () => {
     const nameField = screen
       .getByRole("textbox", { name: prefix + "name" })
       .closest('[data-slot="form-field"]');
-    const semanticField = screen
-      .getByRole("combobox")
+    const algorithmField = screen
+      .getByRole("button", { name: prefix + "replace-algorithm" })
       .closest('[data-slot="form-field"]');
     expect(conditionField.parentElement).toBe(nameField?.parentElement);
-    expect(semanticField?.parentElement).toBe(conditionField.parentElement);
+    expect(algorithmField?.parentElement).toBe(conditionField.parentElement);
     expect(nameField?.nextElementSibling).toBe(conditionField);
-    expect(conditionField.nextElementSibling).toBe(semanticField);
+    expect(conditionField.nextElementSibling).toBe(algorithmField);
   });
-  it("constrains only the semantic selector while keeping the editor full width", async () => {
-    const name = await editFirstRule();
-    const selector = screen.getByRole("combobox", {
-      name: prefix + "semantic-type",
-    });
-    expect(selector).toHaveClass("w-full", "max-w-sm");
-    const fields = name.closest('[data-slot="form-field-group"]')!;
-    expect(fields.parentElement).toHaveClass("w-full");
-    expect(fields.parentElement).not.toHaveClass("max-w-sm");
-    expect(fields.parentElement).not.toHaveClass("max-w-4xl");
-    expect(name).not.toHaveClass("max-w-sm");
-  });
-  it.each([false, true])(
-    "separates Delete rule from grouped Cancel and Save actions when dirty is %s",
-    async (dirty) => {
-      const name = await editFirstRule();
-      if (dirty) fireEvent.change(name, { target: { value: "Unsaved title" } });
-      const remove = screen.getByRole("button", {
-        name: prefix + "delete-rule",
+
+  it("skips autoFocus on touch-primary viewports when opening an Agent draft", async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(hover: none) and (pointer: coarse)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    try {
+      await renderPage();
+      await act(async () => {
+        await openMaskingRuleDraftInEditor(agentDraft, agentContext);
       });
-      const cancel = screen.getByRole("button", { name: "common.cancel" });
-      const save = screen.getByRole("button", { name: prefix + "save-rule" });
-      expect(remove).toHaveTextContent(prefix + "delete-rule");
-      expect(cancel.parentElement).toBe(save.parentElement);
-      expect(cancel.parentElement).not.toContainElement(remove);
       expect(
-        name.closest('[data-slot="form-field-group"]')
-      ).not.toContainElement(remove);
-      expect(
-        remove.compareDocumentPosition(cancel) &
-          Node.DOCUMENT_POSITION_FOLLOWING
-      ).toBeTruthy();
-      if (dirty) {
-        const footer = save.closest('[data-slot="sticky-action-footer"]');
-        expect(footer).toContainElement(remove);
-        expect(footer).toContainElement(cancel);
-        expect(
-          remove.closest('[data-slot="sticky-action-footer-left"]')
-        ).not.toBeNull();
-        expect(
-          cancel.closest('[data-slot="sticky-action-footer-right"]')
-        ).not.toBeNull();
-      } else {
-        expect(save.closest('[data-slot="sticky-action-footer"]')).toBeNull();
-        expect(cancel.parentElement?.parentElement).toContainElement(remove);
-      }
+        screen.getByRole("textbox", { name: prefix + "name" })
+      ).not.toHaveFocus();
+    } finally {
+      window.matchMedia = originalMatchMedia;
     }
-  );
+  });
+  it("renders the rule editor inside a wide sheet with Cancel and Save actions in the footer", async () => {
+    const name = await editFirstRule();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toContainElement(name);
+    const cancel = within(dialog).getByRole("button", { name: "common.cancel" });
+    const save = within(dialog).getByRole("button", {
+      name: prefix + "save-rule",
+    });
+    expect(cancel.parentElement).toBe(save.parentElement);
+    expect(
+      cancel.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
   it("uses external field titles and delegates the editor frame", async () => {
     await editFirstRule();
     const conditionField = screen.getByRole("group", {
@@ -1848,49 +1951,19 @@ describe("GlobalMaskingPage", () => {
       within(conditionField).getByText(prefix + "condition")
     ).toBeVisible();
     expect(
-      screen.getByRole("combobox", { name: prefix + "semantic-type" })
+      screen.getByRole("button", { name: prefix + "replace-algorithm" })
     ).toBeVisible();
-  });
-  it("connects missing semantic type feedback to the selector", async () => {
-    await renderPage();
-    fireEvent.click(
-      screen.getByRole("button", { name: prefix + "create-rule" })
-    );
-    const selector = await screen.findByRole("combobox");
-    await waitFor(() => expect(selector).toBeEnabled());
-    const semanticField = selector.closest('[data-slot="form-field"]')!;
-    expect(
-      within(semanticField as HTMLElement).getByRole("alert")
-    ).toHaveTextContent(prefix + "error.missing-semantic-type");
-    expect(selector).toHaveAttribute("aria-invalid", "true");
-    expect(selector).toHaveAccessibleDescription(
-      prefix + "error.missing-semantic-type"
-    );
-    fireEvent.change(selector, { target: { value: "PARTIAL" } });
-    expect(
-      within(semanticField as HTMLElement).queryByRole("alert")
-    ).not.toBeInTheDocument();
-    expect(selector).not.toHaveAttribute("aria-describedby");
   });
   it("allows one editor and cancels without changing the saved rule", async () => {
     const name = await editFirstRule();
     fireEvent.change(name, { target: { value: "Unsaved title" } });
-    expect(
-      screen.getByRole("button", { name: prefix + "create-rule" })
-    ).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: prefix + "re-order" })
-    ).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: prefix + "edit-rule" })
-    ).toBeDisabled();
     await waitFor(() => expect(guard).toHaveBeenLastCalledWith(true));
     fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
     expect(await screen.findByText("Test masking")).toBeVisible();
     expect(state.upsertPolicy).not.toHaveBeenCalled();
     expect(guard).toHaveBeenLastCalledWith(false);
   });
-  it("saves only the edited rule and preserves metadata and other rules", async () => {
+  it("saves only the edited rule and preserves legacy semanticType verbatim when algorithm is untouched", async () => {
     const name = await editFirstRule();
     expect(
       screen.getByRole("button", { name: prefix + "save-rule" })
@@ -1905,6 +1978,116 @@ describe("GlobalMaskingPage", () => {
       },
       fixtures[1],
     ]);
+  });
+
+  it("preserves legacy bb.default-partial verbatim on rename or condition edit and only clears semanticType after explicit replacement", async () => {
+    const legacyPartialRule = {
+      id: "rule-partial",
+      semanticType: "bb.default-partial",
+      condition: {
+        title: "Legacy partial rule",
+        expression: 'resource.environment_id in ["prod"]',
+      },
+    };
+    state.getOrFetchPolicyByParentAndType.mockResolvedValue({
+      policy: {
+        case: "maskingRulePolicy",
+        value: { rules: [structuredClone(legacyPartialRule)] },
+      },
+    });
+    render(<GlobalMaskingPage />);
+    await screen.findByText("Legacy partial rule");
+
+    fireEvent.click(screen.getByRole("button", { name: prefix + "edit-rule" }));
+    const name = await screen.findByRole("textbox", { name: prefix + "name" });
+    await waitFor(() => expect(name).toBeEnabled());
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText(prefix + "legacy-default-partial")
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(prefix + "legacy-preserve-notice")
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: prefix + "replace-algorithm" })
+    ).toBeVisible();
+
+    // Rename + edit condition without replacing algorithm: semanticType must stay verbatim.
+    fireEvent.change(name, { target: { value: "Renamed partial rule" } });
+    fireEvent.click(screen.getByRole("button", { name: "Change conditions" }));
+    convertCondition.mockResolvedValueOnce(['resource.column_name == "email"']);
+    fireEvent.click(screen.getByRole("button", { name: prefix + "save-rule" }));
+    await screen.findByText("Renamed partial rule");
+    expect(savedRules()).toEqual([
+      {
+        ...legacyPartialRule,
+        condition: {
+          ...legacyPartialRule.condition,
+          title: "Renamed partial rule",
+          expression: 'resource.column_name == "email"',
+        },
+      },
+    ]);
+    expect(
+      (savedRules()[0] as unknown as { algorithm?: unknown }).algorithm
+    ).toBeUndefined();
+
+    // Now reopen and explicitly replace with a chosen algorithm.
+    fireEvent.click(screen.getByRole("button", { name: prefix + "edit-rule" }));
+    const reopenedName = await screen.findByRole("textbox", {
+      name: prefix + "name",
+    });
+    await waitFor(() => expect(reopenedName).toBeEnabled());
+    await selectAlgorithm("Apply sha256 mask");
+    expect(
+      screen.getByText(prefix + "legacy-migration-notice")
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: prefix + "save-rule" }));
+    await waitFor(() => expect(state.upsertPolicy).toHaveBeenCalledTimes(2));
+    expect(savedRules()).toEqual([
+      {
+        ...legacyPartialRule,
+        semanticType: "",
+        algorithm: sha256MaskAlgorithm,
+        condition: {
+          ...legacyPartialRule.condition,
+          title: "Renamed partial rule",
+          expression: 'resource.column_name == "email"',
+        },
+      },
+    ]);
+  });
+
+  it("does not downgrade a legacy bb.default-partial agent draft to a range mask on apply", async () => {
+    await createManualDraft();
+    const snapshot = await getMaskingRuleEditorSnapshot(agentContext);
+    await act(async () => {
+      await applyMaskingRuleDraftInEditor(
+        {
+          title: "Legacy partial agent draft",
+          condition: 'resource.column_name == "email"',
+          semanticType: "bb.default-partial",
+          scope: { kind: "workspace" as const },
+        },
+        snapshot!,
+        agentContext
+      );
+    });
+    expect(screen.getByText(prefix + "no-algorithm")).toBeInTheDocument();
+    const afterApply = await getMaskingRuleEditorSnapshot(agentContext);
+    expect(afterApply?.algorithm).toBeUndefined();
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: prefix + "create-rule" })
+    );
+    expect(
+      within(dialog).getByText(prefix + "error.missing-algorithm")
+    ).toBeInTheDocument();
+    expect(state.upsertPolicy).not.toHaveBeenCalled();
+    await selectAlgorithm("Apply sha256 mask");
+    expect(
+      within(dialog).queryByText(prefix + "error.missing-algorithm")
+    ).not.toBeInTheDocument();
   });
   it("retains a failed save draft and permits retry", async () => {
     state.upsertPolicy.mockRejectedValueOnce(new Error("write failed"));
@@ -1934,9 +2117,6 @@ describe("GlobalMaskingPage", () => {
     expect(
       screen.getByRole("button", { name: "common.cancel" })
     ).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: prefix + "delete-rule" })
-    ).toBeDisabled();
     await act(async () => resolveWrite());
     await screen.findByText("Pending rule");
   });
@@ -1946,83 +2126,30 @@ describe("GlobalMaskingPage", () => {
       screen.getByRole("button", { name: prefix + "create-rule" })
     );
     await screen.findByRole("textbox", { name: prefix + "name" });
+    const dialog = screen.getByRole("dialog");
     expect(
-      screen.queryByRole("button", { name: prefix + "delete-rule" })
-    ).not.toBeInTheDocument();
-    expect(
-      screen
-        .getAllByRole("button", { name: prefix + "create-rule" })
-        .every((button) => button.hasAttribute("disabled"))
-    ).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
-    expect(screen.getAllByRole("listitem")).toHaveLength(2);
-    expect(state.upsertPolicy).not.toHaveBeenCalled();
-  });
-  it("restores canceled order without refetching or writing", async () => {
-    await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: prefix + "re-order" }));
-    fireEvent.click(
-      screen.getAllByRole("button", { name: prefix + "move-down" })[0]
-    );
-    expect(
-      within(screen.getAllByRole("listitem")[0]).getByText("Production masking")
-    ).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
-    expect(
-      within(screen.getAllByRole("listitem")[0]).getByText("Test masking")
-    ).toBeVisible();
-    expect(state.getOrFetchPolicyByParentAndType).toHaveBeenCalledTimes(1);
-    expect(state.upsertPolicy).not.toHaveBeenCalled();
-  });
-  it("writes reordered rules only on Save order", async () => {
-    await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: prefix + "re-order" }));
-    expect(
-      screen.getByRole("button", { name: prefix + "save-order" })
+      within(dialog).getByRole("button", { name: prefix + "create-rule" })
     ).toBeDisabled();
-    fireEvent.click(
-      screen.getAllByRole("button", { name: prefix + "move-down" })[0]
-    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "common.cancel" }));
+    expect(screen.getAllByTestId("masking-rule-row")).toHaveLength(2);
     expect(state.upsertPolicy).not.toHaveBeenCalled();
-    fireEvent.click(
-      screen.getByRole("button", { name: prefix + "save-order" })
-    );
-    await waitFor(() =>
-      expect(savedRules()).toEqual([fixtures[1], fixtures[0]])
-    );
-    await screen.findByRole("button", { name: prefix + "re-order" });
   });
-  it("retains a failed reorder draft", async () => {
-    state.upsertPolicy.mockRejectedValueOnce(new Error("write failed"));
+  it("uses a confirmation popover on the row and preserves other rules on deletion", async () => {
     await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: prefix + "re-order" }));
-    fireEvent.click(
-      screen.getAllByRole("button", { name: prefix + "move-down" })[0]
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: prefix + "save-order" })
-    );
-    await screen.findByRole("alert");
-    expect(
-      within(screen.getAllByRole("listitem")[0]).getByText("Production masking")
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: prefix + "save-order" })
-    ).toBeEnabled();
-  });
-  it("uses a confirmation popover and preserves other rules on deletion", async () => {
-    await editFirstRule();
-    const trigger = screen.getByRole("button", {
+    const firstRow = screen.getAllByTestId("masking-rule-row")[0];
+    const trigger = within(firstRow).getByRole("button", {
       name: prefix + "delete-rule",
     });
     fireEvent.click(trigger);
-    const popup = await screen.findByRole("dialog", { name: "common.delete" });
+    const popup = await screen.findByRole("dialog");
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(state.upsertPolicy).not.toHaveBeenCalled();
     fireEvent.click(
       within(popup).getByRole("button", { name: "common.cancel" })
     );
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    );
     fireEvent.click(trigger);
     fireEvent.click(
       within(await screen.findByRole("dialog")).getByRole("button", {
@@ -2030,9 +2157,7 @@ describe("GlobalMaskingPage", () => {
       })
     );
     await waitFor(() => expect(savedRules()).toEqual([fixtures[1]]));
-    await waitFor(() =>
-      expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
-    );
+    expect(screen.getAllByTestId("masking-rule-row")).toHaveLength(1);
   });
 
   it("creates a rule only after valid draft fields are confirmed", async () => {
@@ -2043,20 +2168,19 @@ describe("GlobalMaskingPage", () => {
     const name = await screen.findByRole("textbox", { name: prefix + "name" });
     await waitFor(() => expect(name).toBeEnabled());
     fireEvent.change(name, { target: { value: "New masking rule" } });
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "PARTIAL" },
-    });
+    await selectAlgorithm("Apply sha256 mask");
     fireEvent.click(screen.getByRole("button", { name: "Change conditions" }));
     expect(state.upsertPolicy).not.toHaveBeenCalled();
-    const editor = screen.getAllByRole("listitem").at(-1)!;
+    const dialog = screen.getByRole("dialog");
     fireEvent.click(
-      within(editor).getByRole("button", { name: prefix + "create-rule" })
+      within(dialog).getByRole("button", { name: prefix + "create-rule" })
     );
     await screen.findByText("New masking rule");
     expect(savedRules().slice(0, 2)).toEqual(fixtures);
     expect(savedRules()[2]).toMatchObject({
       id: "new-rule",
-      semanticType: "PARTIAL",
+      semanticType: "",
+      algorithm: sha256MaskAlgorithm,
       condition: {
         title: "New masking rule",
         expression: fixtures[0].condition.expression,
@@ -2067,30 +2191,26 @@ describe("GlobalMaskingPage", () => {
 
   it("retains a rule after failed deletion and permits retry", async () => {
     state.upsertPolicy.mockRejectedValueOnce(new Error("delete failed"));
-    await editFirstRule();
+    await renderPage();
+    const firstRow = screen.getAllByTestId("masking-rule-row")[0];
     fireEvent.click(
-      screen.getByRole("button", { name: prefix + "delete-rule" })
+      within(firstRow).getByRole("button", { name: prefix + "delete-rule" })
     );
     const popup = await screen.findByRole("dialog");
     fireEvent.click(
       within(popup).getByRole("button", { name: "common.delete" })
     );
-    await screen.findByRole("alert");
-    expect(screen.getAllByRole("listitem")).toHaveLength(2);
-    expect(screen.getByRole("textbox", { name: prefix + "name" })).toHaveValue(
-      "Test masking"
-    );
+    await within(popup).findByRole("alert");
+    expect(screen.getAllByTestId("masking-rule-row")).toHaveLength(2);
     fireEvent.click(
       within(popup).getByRole("button", { name: "common.delete" })
     );
     await waitFor(() => expect(savedRules()).toEqual([fixtures[1]]));
-    await waitFor(() =>
-      expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
-    );
+    expect(screen.getAllByTestId("masking-rule-row")).toHaveLength(1);
     expect(state.upsertPolicy).toHaveBeenCalledTimes(2);
   });
 
-  it("locks the editor and confirmation actions while deletion is pending", async () => {
+  it("locks confirmation actions while deletion is pending", async () => {
     let resolveWrite!: () => void;
     state.upsertPolicy.mockImplementationOnce(
       () =>
@@ -2098,32 +2218,30 @@ describe("GlobalMaskingPage", () => {
           resolveWrite = () => resolve(undefined);
         })
     );
-    const name = await editFirstRule();
-    const trigger = screen.getByRole("button", {
+    await renderPage();
+    const firstRow = screen.getAllByTestId("masking-rule-row")[0];
+    const trigger = within(firstRow).getByRole("button", {
       name: prefix + "delete-rule",
     });
     fireEvent.click(trigger);
-    const popup = await screen.findByRole("dialog", { name: "common.delete" });
+    const popup = await screen.findByRole("dialog");
     const confirm = within(popup).getByRole("button", {
       name: "common.delete",
     });
     fireEvent.click(confirm);
     await waitFor(() => expect(state.upsertPolicy).toHaveBeenCalledTimes(1));
-    expect(name).toBeDisabled();
     expect(trigger).toBeDisabled();
     expect(confirm).toBeDisabled();
-    for (const cancel of screen.getAllByRole("button", {
-      name: "common.cancel",
-    })) {
-      expect(cancel).toBeDisabled();
-    }
-    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(
+      within(popup).getByRole("button", { name: "common.cancel" })
+    ).toBeDisabled();
+    expect(screen.getAllByTestId("masking-rule-row")).toHaveLength(2);
     expect(popup).toBeVisible();
     await act(async () => resolveWrite());
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     );
-    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getAllByTestId("masking-rule-row")).toHaveLength(1);
   });
 
   it("disables saving again when an edit is reverted to the saved value", async () => {
@@ -2148,12 +2266,87 @@ describe("GlobalMaskingPage", () => {
         screen.getByRole("button", { name: prefix + "create-rule" })
       ).toBeDisabled();
       expect(
-        screen.getByRole("button", { name: prefix + "re-order" })
-      ).toBeDisabled();
+        screen.queryByRole("button", { name: prefix + "re-order" })
+      ).not.toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: prefix + "edit-rule" })
       ).not.toBeInTheDocument();
       expect(state.upsertPolicy).not.toHaveBeenCalled();
     }
   );
+
+  it("exposes resource.semantic_type and resource.schema_name in factorList", async () => {
+    await editFirstRule();
+    expect(capturedFactorLists.length).toBeGreaterThan(0);
+    expect(capturedFactorLists[0]).toContain("resource.semantic_type");
+    expect(capturedFactorLists[0]).toContain("resource.schema_name");
+  });
+
+  it("shows the default rules banner when no semantic_type rule exists and appends the 4 defaults while preserving legacy rules", async () => {
+    await renderPage();
+    expect(
+      screen.getByText(prefix + "default-rules-banner.title")
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: prefix + "default-rules-banner.action",
+      })
+    );
+    await waitFor(() => expect(state.upsertPolicy).toHaveBeenCalledOnce());
+    const rules = savedRules();
+    expect(rules.slice(0, 2)).toEqual(fixtures);
+    expect(rules.slice(2).map((r) => r.id)).toEqual([
+      "bb-default-email",
+      "bb-default-phone",
+      "bb-default-credit-card",
+      "bb-default-bank-account",
+      "bb-default-semantic-type",
+    ]);
+    await waitFor(() =>
+      expect(
+        screen.queryByText(prefix + "default-rules-banner.title")
+      ).not.toBeInTheDocument()
+    );
+  });
+
+  it("allows saving name edits on an existing rule with an untouched historical empty-salt MD5 algorithm", async () => {
+    const legacyMd5Rule = {
+      id: "rule-md5",
+      semanticType: "",
+      algorithm: {
+        mask: { case: "md5Mask" as const, value: { salt: "" } },
+      },
+      condition: {
+        title: "Historical MD5 rule",
+        expression: 'resource.column_name == "email"',
+      },
+    };
+    state.getOrFetchPolicyByParentAndType.mockResolvedValue({
+      policy: {
+        case: "maskingRulePolicy",
+        value: { rules: [structuredClone(legacyMd5Rule)] },
+      },
+    });
+    render(<GlobalMaskingPage />);
+    await screen.findByText("Historical MD5 rule");
+
+    fireEvent.click(screen.getByRole("button", { name: prefix + "edit-rule" }));
+    const name = await screen.findByRole("textbox", { name: prefix + "name" });
+    await waitFor(() => expect(name).toBeEnabled());
+
+    fireEvent.change(name, { target: { value: "Renamed MD5 rule" } });
+    fireEvent.click(screen.getByRole("button", { name: prefix + "save-rule" }));
+    await screen.findByText("Renamed MD5 rule");
+
+    expect(state.upsertPolicy).toHaveBeenCalledTimes(1);
+    expect(savedRules()).toEqual([
+      {
+        ...legacyMd5Rule,
+        condition: {
+          ...legacyMd5Rule.condition,
+          title: "Renamed MD5 rule",
+        },
+      },
+    ]);
+  });
 });

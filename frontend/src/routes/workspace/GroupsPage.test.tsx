@@ -90,8 +90,8 @@ vi.mock("@/components/ui/alert", () => ({
   }) => createElement("div", {}, description, children),
 }));
 
-vi.mock("@/components/ui/alert-dialog", () => ({
-  AlertDialog: ({
+vi.mock("@/components/ui/dialog", () => ({
+  Dialog: ({
     children,
     open,
   }: {
@@ -100,13 +100,13 @@ vi.mock("@/components/ui/alert-dialog", () => ({
     open: boolean;
   }) =>
     open
-      ? createElement("div", { "data-testid": "alert-dialog" }, children)
+      ? createElement("div", { "data-testid": "discard-dialog" }, children)
       : null,
-  AlertDialogContent: ({ children }: { children: ReactNode }) =>
+  DialogContent: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
-  AlertDialogFooter: ({ children }: { children: ReactNode }) =>
+  DialogFooter: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
-  AlertDialogTitle: ({ children }: { children: ReactNode }) =>
+  DialogTitle: ({ children }: { children: ReactNode }) =>
     createElement("h3", {}, children),
 }));
 
@@ -382,7 +382,7 @@ describe("GroupsPage create group sheet", () => {
 
     expect(container.querySelector("[data-testid='sheet']")).not.toBeNull();
     expect(
-      container.querySelector("[data-testid='alert-dialog']")
+      container.querySelector("[data-testid='discard-dialog']")
     ).not.toBeNull();
     expect(container.textContent).toContain("common.leave-without-saving");
 
@@ -429,7 +429,7 @@ describe("GroupsPage create group sheet", () => {
       await Promise.resolve();
     });
 
-    expect(container.querySelector("[data-testid='alert-dialog']")).toBeNull();
+    expect(container.querySelector("[data-testid='discard-dialog']")).toBeNull();
     expect(container.querySelector("[data-testid='sheet']")).toBeNull();
   });
 
@@ -466,7 +466,7 @@ describe("GroupsPage create group sheet", () => {
 
     expect(blocked).toBe(true);
     expect(
-      container.querySelector("[data-testid='alert-dialog']")
+      container.querySelector("[data-testid='discard-dialog']")
     ).not.toBeNull();
 
     const discardButton = [...container.querySelectorAll("button")].find(
@@ -515,11 +515,11 @@ describe("GroupsPage create group sheet", () => {
 
     expect(blocked).toBe(true);
     expect(
-      container.querySelector("[data-testid='alert-dialog']")
+      container.querySelector("[data-testid='discard-dialog']")
     ).not.toBeNull();
 
     const alertDialog = container.querySelector(
-      "[data-testid='alert-dialog']"
+      "[data-testid='discard-dialog']"
     ) as HTMLDivElement;
     const cancelButton = [...alertDialog.querySelectorAll("button")].find(
       (button) => button.textContent === "common.cancel"
@@ -531,7 +531,7 @@ describe("GroupsPage create group sheet", () => {
 
     expect(reset).toHaveBeenCalledTimes(1);
     expect(container.querySelector("[data-testid='sheet']")).not.toBeNull();
-    expect(container.querySelector("[data-testid='alert-dialog']")).toBeNull();
+    expect(container.querySelector("[data-testid='discard-dialog']")).toBeNull();
     expect(mocks.routerPush).not.toHaveBeenCalled();
     expect(mocks.routerReplace).not.toHaveBeenCalled();
   });
@@ -570,7 +570,7 @@ describe("GroupsPage create group sheet", () => {
 
     expect(blocked).toBe(true);
     expect(
-      container.querySelector("[data-testid='alert-dialog']")
+      container.querySelector("[data-testid='discard-dialog']")
     ).not.toBeNull();
 
     const discardButton = [...container.querySelectorAll("button")].find(
@@ -588,6 +588,20 @@ describe("GroupsPage create group sheet", () => {
 });
 
 describe("GroupsPage group table", () => {
+  it("keeps the row delete glyph at its original compact size", async () => {
+    mocks.pagedGroups = [
+      {
+        email: "",
+        members: [],
+        name: "groups/example",
+        source: "",
+        title: "Example group",
+      },
+    ];
+    await renderPage();
+    expect(container.querySelector("svg.lucide-trash-2")).toHaveClass("size-4");
+  });
+
   it("renders a copy action for a group name", async () => {
     mocks.pagedGroups = [
       {

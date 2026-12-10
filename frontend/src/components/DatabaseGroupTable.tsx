@@ -24,7 +24,10 @@ type Props = {
   readonly selectedDatabaseGroupNames?: string[];
   readonly onSelectedDatabaseGroupNamesChange?: (names: string[]) => void;
   readonly onRowClick?: (e: React.MouseEvent, group: DatabaseGroup) => void;
-  readonly onDelete?: (group: DatabaseGroup) => void;
+  readonly onDelete?: (
+    group: DatabaseGroup,
+    anchor: HTMLElement | null
+  ) => void;
   readonly pageSize?: number;
   /**
    * Controls who owns the fetched list. When set, the wrapper skips its

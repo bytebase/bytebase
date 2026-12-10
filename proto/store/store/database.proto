@@ -79,9 +79,6 @@ message ColumnCatalog {
 
   string semantic_type = 2;
 
-  // The user labels for a column.
-  map<string, string> labels = 3;
-
   string classification = 4;
 
   optional ObjectSchema object_schema = 5;

@@ -1,10 +1,11 @@
 import { ListPlus, Send, Square } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { agentComposerSize } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import type { AgentChat } from "../logic/types";
 import { AgentComposer } from "./AgentComposer";
+import { AgentComposerAction } from "./AgentComposerAction";
 import { AgentContextPicker } from "./AgentContextPicker";
 import {
   AgentMentionTextarea,
@@ -66,9 +67,16 @@ export function AgentChatbox({
     const minHeight =
       Number.parseFloat(styles.minHeight) || el.getBoundingClientRect().height;
     const borderHeight = el.offsetHeight - el.clientHeight;
-    const desiredHeight = Math.max(minHeight, el.scrollHeight + borderHeight);
-    const composer =
-      containerRef?.current ?? el.closest<HTMLElement>("[data-agent-composer]");
+    const composerElement = el.closest<HTMLElement>("[data-agent-composer]");
+    const preferredMinHeight =
+      (composerElement?.clientWidth ?? 0) >= agentComposerSize.expandedMinWidth
+        ? Math.max(minHeight, agentComposerSize.expandedInputHeight)
+        : minHeight;
+    const desiredHeight = Math.max(
+      preferredMinHeight,
+      el.scrollHeight + borderHeight
+    );
+    const composer = containerRef?.current ?? composerElement;
     const parent = composer?.parentElement;
     // Flex containers can shrink while their textarea and footer still overflow.
     const composerChrome = composer
@@ -149,36 +157,31 @@ export function AgentChatbox({
     <AgentComposer
       footer={footer}
       action={
-        <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
+        <div
+          className="flex shrink-0 flex-nowrap items-center justify-end gap-2"
+          data-agent-composer-actions
+        >
           {processing && (
-            <Button
+            <AgentComposerAction
+              icon={Square}
               variant={queueing ? "default" : "destructive"}
               appearance={queueing ? "outline" : "solid"}
-              size="md"
-              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
               disabled={stopDisabled}
               onClick={onStop}
             >
-              <Square className="size-4 shrink-0" />
               {t("agent.stop")}
-            </Button>
+            </AgentComposerAction>
           )}
           {(!processing || queueing) && (
-            <Button
-              size="md"
-              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+            <AgentComposerAction
+              icon={queueing ? ListPlus : Send}
               data-agent-send
               disabled={sendDisabled}
               onClick={onSend}
             >
-              {queueing ? (
-                <ListPlus className="size-4 shrink-0" />
-              ) : (
-                <Send className="size-4 shrink-0" />
-              )}
               {sendLabel ??
                 t(queueing ? "agent.follow-up-queue.enqueue" : "agent.send")}
-            </Button>
+            </AgentComposerAction>
           )}
         </div>
       }
@@ -186,7 +189,7 @@ export function AgentChatbox({
       <div className="relative w-full">
         {!textareaProps.value && (
           <div
-            className="pointer-events-none absolute inset-x-3 inset-y-0 z-10 flex items-center truncate text-sm leading-5 text-control-light"
+            className="pointer-events-none absolute inset-x-3 inset-y-0 z-10 flex items-start truncate pt-2 text-sm leading-5 text-control-light"
             data-agent-input-placeholder
           >
             {processing && !queueing
@@ -223,7 +226,7 @@ export function AgentChatboxFooter({
 }: AgentChatboxFooterProps) {
   return (
     <div
-      className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-xs text-control-light"
+      className="@container/agent-metadata flex min-w-0 flex-1 flex-nowrap items-center justify-between gap-2 text-xs text-control-light"
       data-agent-input-footer
     >
       <AgentContextPicker

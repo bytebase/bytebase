@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 
@@ -71,6 +72,13 @@ func TestCreateWorkspaceInitializesDefaults(t *testing.T) {
 	project, err := stores.GetProject(ctx, &store.FindProjectMessage{Workspace: workspaceID, ResourceID: &defaultProjectID})
 	require.NoError(t, err)
 	require.NotNil(t, project)
+
+	maskingRulePolicy, err := stores.GetMaskingRulePolicy(ctx, workspaceID)
+	require.NoError(t, err)
+	require.Len(t, maskingRulePolicy.GetRules(), len(masker.DefaultMaskingRules()))
+	require.Equal(t, masker.DefaultMaskingRules()[0].GetId(), maskingRulePolicy.GetRules()[0].GetId())
+	last := len(masker.DefaultMaskingRules()) - 1
+	require.Equal(t, masker.DefaultMaskingRules()[last].GetCondition().GetExpression(), maskingRulePolicy.GetRules()[last].GetCondition().GetExpression())
 }
 
 // TestCreateWorkspaceSwitchesEveryReviewRuleOn pins that a new workspace has

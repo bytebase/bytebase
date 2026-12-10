@@ -23,11 +23,9 @@ import (
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/ghost"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
-	"github.com/bytebase/bytebase/backend/plugin/schema"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
@@ -259,7 +257,7 @@ func (exec *DatabaseMigrateExecutor) runStandardMigration(ctx context.Context, d
 			})
 
 			// Check if we should skip backup or not.
-			if generator, ok := parserbase.Capability[omnianalysis.BackupGenerator](database.Engine); ok {
+			if generator, ok := parser.Capability[omnianalysis.BackupGenerator](database.Engine); ok {
 				var backupErr error
 				priorBackupDetail, backupErr = exec.backupData(ctx, driverCtx, generator, sheet.Statement, task.Payload, task, instance, database)
 				if backupErr != nil {
@@ -352,7 +350,7 @@ func executeGhostMigration(ctx context.Context, driverCtx context.Context, task 
 	)
 
 	// Remove all Bytebase directives from statement before passing to gh-ost.
-	cleanedStatement := parserbase.CleanDirectives(sheet.Statement)
+	cleanedStatement := parser.CleanDirectives(sheet.Statement)
 	statement := strings.TrimSpace(cleanedStatement)
 	statement = strings.TrimRight(statement, ";")
 
@@ -742,7 +740,7 @@ func (exec *DatabaseMigrateExecutor) backupData(
 
 	// The catalog reads the workspace from the context, which a task run's lacks.
 	catalogCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, instance.Workspace)
-	catalog := parsercontext.Catalog(exec.store, instance)
+	catalog := parser.Catalog(exec.store, instance)
 	getDatabase := catalog.GetDatabase
 	catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
 		// A deleted database keeps its synced schema.
@@ -785,22 +783,20 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		if _, err := driver.Execute(driverCtx, statement.Statement, db.ExecuteOptions{}); err != nil {
 			return nil, errors.Wrapf(err, "failed to execute backup statement %q", statement.Statement)
 		}
-		if commenter, ok := parserbase.Capability[omnianalysis.BackupCommenter](database.Engine); ok {
-			commentStatement, err := commenter.BackupComment(omnianalysis.BackupCommentRequest{
-				BackupDatabase: backupDatabaseName,
-				BackupTable:    statement.BackupTable,
-				Label:          bbSource,
-				SourceDatabase: database.DatabaseName,
-				SourceSchema:   statement.SourceSchema,
-				SourceTable:    statement.SourceTable,
-			})
-			if err != nil {
-				return nil, errors.Wrap(err, "failed to build table comment")
-			}
-			if commentStatement != "" {
-				if _, err := driver.Execute(driverCtx, commentStatement, db.ExecuteOptions{}); err != nil {
-					return nil, errors.Wrap(err, "failed to set table comment")
-				}
+		commentStatement, err := generator.BackupComment(omnianalysis.BackupCommentRequest{
+			BackupDatabase: backupDatabaseName,
+			BackupTable:    statement.BackupTable,
+			Label:          bbSource,
+			SourceDatabase: database.DatabaseName,
+			SourceSchema:   statement.SourceSchema,
+			SourceTable:    statement.SourceTable,
+		})
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to build table comment")
+		}
+		if commentStatement != "" {
+			if _, err := driver.Execute(driverCtx, commentStatement, db.ExecuteOptions{}); err != nil {
+				return nil, errors.Wrap(err, "failed to set table comment")
 			}
 		}
 
@@ -831,7 +827,7 @@ func backupPosition(p omnianalysis.Position) *storepb.Position {
 	if p == (omnianalysis.Position{}) {
 		return nil
 	}
-	return parserbase.StorePosition(p)
+	return parser.StorePosition(p)
 }
 
 func diff(ctx context.Context, s *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, sheetContent string) (string, error) {
@@ -849,7 +845,7 @@ func diff(ctx context.Context, s *store.Store, instance *store.InstanceMessage, 
 
 	// MySQL rejects a declarative change on a server older than 8.0, so it needs the
 	// synced server version, which model.DatabaseMetadata does not carry.
-	migrationSQL, err := schema.SDLMigration(instance.Metadata.GetEngine(), sheetContent, dbMetadata, instance.Metadata.GetVersion())
+	migrationSQL, err := parser.SDLMigration(instance.Metadata.GetEngine(), sheetContent, dbMetadata, instance.Metadata.GetVersion())
 	if err != nil {
 		return "", errors.Wrapf(err, "failed to compute SDL migration")
 	}
@@ -908,11 +904,7 @@ func isAllDML(engine storepb.Engine, statement string) bool {
 }
 
 func isAllDMLImpl(engine storepb.Engine, statement string) bool {
-	stmts, err := parserbase.ParseStatements(engine, statement)
-	if err != nil {
-		return false
-	}
-	types, err := parserbase.GetStatementTypes(engine, stmts)
+	types, err := parser.StatementTypes(engine, statement)
 	if err != nil || len(types) == 0 {
 		return false
 	}

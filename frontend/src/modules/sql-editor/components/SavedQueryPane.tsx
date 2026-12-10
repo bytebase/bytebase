@@ -49,6 +49,7 @@ export function SavedQueryPane() {
   const myViewContext = useSheetContextByView("my");
 
   const mineSheetTreeRef = useRef<SheetTreeHandle>(null);
+  const selectionActionAnchorRef = useRef<HTMLElement | null>(null);
 
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [checkedNodes, setCheckedNodes] = useState<SavedQueryFolderNode[]>([]);
@@ -92,7 +93,10 @@ export function SavedQueryPane() {
   const handleMultiDelete = async () => {
     setLoading(true);
     try {
-      await mineSheetTreeRef.current?.handleMultiDelete(checkedNodes);
+      await mineSheetTreeRef.current?.handleMultiDelete(
+        checkedNodes,
+        selectionActionAnchorRef.current
+      );
     } finally {
       setLoading(false);
     }
@@ -204,20 +208,29 @@ export function SavedQueryPane() {
       </div>
 
       {showMultiSelectToolbar && (
-        <SelectionActionBar
-          count={checkedNodes.length}
-          label={t("common.n-selected", { n: checkedNodes.length })}
-          allSelected={allSelected}
-          onToggleSelectAll={() => {
-            setCheckedNodes(allSelected ? [] : selectableNodes);
+        <div
+          className="contents"
+          onClickCapture={(event) => {
+            const button = (event.target as HTMLElement).closest("button");
+            if (button && !button.closest('[role="menu"]'))
+              selectionActionAnchorRef.current = button;
           }}
-          actions={batchActions}
-          maxVisibleActions={2}
-          forceVisible
-          placement="container"
-          hideLabel
-          density="compact"
-        />
+        >
+          <SelectionActionBar
+            count={checkedNodes.length}
+            label={t("common.n-selected", { n: checkedNodes.length })}
+            allSelected={allSelected}
+            onToggleSelectAll={() => {
+              setCheckedNodes(allSelected ? [] : selectableNodes);
+            }}
+            actions={batchActions}
+            maxVisibleActions={2}
+            forceVisible
+            placement="container"
+            hideLabel
+            density="compact"
+          />
+        </div>
       )}
     </div>
   );

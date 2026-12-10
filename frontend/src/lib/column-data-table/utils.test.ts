@@ -35,7 +35,7 @@ test("updates multiple columns and uses the provided localized notification", as
               case: "columns",
               value: {
                 columns: [
-                  { name: "email", labels: { owner: "sales" } },
+                  { name: "email", classification: "1-1" },
                   { name: "id", semanticType: "existing" },
                 ],
               },
@@ -69,7 +69,7 @@ test("updates multiple columns and uses the provided localized notification", as
                   {
                     name: "email",
                     semanticType: "bb.default",
-                    labels: { owner: "sales" },
+                    classification: "1-1",
                   },
                   { name: "id", semanticType: "existing" },
                   { name: "phone", semanticType: "bb.default" },

@@ -24,7 +24,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/aireview"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -437,7 +437,7 @@ func schemaObjectCount(s *metadatapb.SchemaMetadata) int {
 // to run there. A policy that switches the standard review off turns none on.
 func aiReviewStandardRules(policy *storepb.ReviewRulePolicy, engine storepb.Engine, runs bool) []aireview.StandardRule {
 	rules := make([]aireview.StandardRule, 0, len(policy.GetRules()))
-	reviewer, ok := base.Capability[review.Reviewer](engine)
+	reviewer, ok := parser.Capability[review.Reviewer](engine)
 	for _, rule := range policy.GetRules() {
 		rules = append(rules, aireview.StandardRule{
 			Type:     rule,
@@ -880,12 +880,12 @@ func restatesRule(finding *aiReviewFinding, rule storepb.ReviewRuleType) bool {
 	return aireview.CitesStandardRule(finding.Finding.Rule, rule) && !aireview.CitesPolicy(finding.Finding.Rule, finding.Unit.Policies...)
 }
 
-// foldedRule is the rule a problem on a rule finding cites in that finding's
-// comment, or empty for none. A policy sentence says why the problem is one,
-// so the most severe finding that quotes the policy gives it. Otherwise the
-// lead finding does, unless it quotes the review's own prompt or a standard
-// rule, which tells the author nothing the thread does not.
-func foldedRule(findings []*aiReviewFinding, lead *aiReviewFinding) string {
+// citedRule is the rule a problem cites in its comment, or empty for none. A
+// policy sentence says why the problem is one, so the most severe finding
+// that quotes the policy gives it. Otherwise the lead finding does, unless it
+// quotes the review's own prompt or a standard rule: the evidence already
+// says what goes wrong, and the author did not write that sentence.
+func citedRule(findings []*aiReviewFinding, lead *aiReviewFinding) string {
 	var quoting []*aiReviewFinding
 	for _, finding := range findings {
 		if aireview.CitesPolicy(finding.Finding.Rule, finding.Unit.Policies...) {
@@ -961,7 +961,7 @@ func aiReviewCommentParts(comment string) (rule, fix string) {
 // the bodies only with a review, and a review with no rules splits and parses
 // and nothing more.
 func statementBodies(ctx context.Context, engine storepb.Engine, sql string) ([]review.Range, bool) {
-	reviewer, ok := base.Capability[review.Reviewer](engine)
+	reviewer, ok := parser.Capability[review.Reviewer](engine)
 	if !ok {
 		return nil, false
 	}
@@ -1132,7 +1132,7 @@ func statementBlocks(engine storepb.Engine, statement string) ([]aireview.LineRa
 	if engine == storepb.Engine_ENGINE_UNSPECIFIED {
 		return whole, false
 	}
-	statements, err := base.SplitMultiSQL(engine, statement)
+	statements, err := parser.SplitMultiSQL(engine, statement)
 	if err != nil {
 		return whole, false
 	}
@@ -1198,11 +1198,11 @@ func problemBlock(problem *aiReviewProblem) aiReviewBlock {
 // aiReviewComments converts the problems into the review result comments to
 // post: one OPEN root per problem that is not held and joins no rule finding,
 // anchored to the line most of its findings start on, with every database it
-// applies to. The priority and rule are those of its lead finding. A problem
-// that keeps an earlier result carries that result's fingerprint and text, so
-// the run keeps its thread and moves it. Any other problem gets a new
-// fingerprint: its statement's segment, then a random part, since nothing else
-// about an AI finding holds across runs.
+// applies to. The priority is that of its lead finding, and the rule is the
+// one citedRule gives it. A problem that keeps an earlier result carries that
+// result's fingerprint and text, so the run keeps its thread and moves it. Any
+// other problem gets a new fingerprint: its statement's segment, then a random
+// part, since nothing else about an AI finding holds across runs.
 func aiReviewComments(projectID string, issueUID int64, problems []*aiReviewProblem) []*store.IssueCommentMessage {
 	onBlock := flaggedOnBlocks(problems)
 	comments := make([]*store.IssueCommentMessage, 0, len(problems))
@@ -1218,7 +1218,7 @@ func aiReviewComments(projectID string, issueUID int64, problems []*aiReviewProb
 		if problem.Earlier != nil {
 			title, comment, fingerprint = problem.Earlier.Title, problem.Earlier.Comment, problem.Earlier.Fingerprint
 		} else {
-			title, comment = aiReviewCommentText(problem, lead, findings, targets, onBlock[problemBlock(problem)], lead.Finding.Rule)
+			title, comment = aiReviewCommentText(problem, lead, findings, targets, onBlock[problemBlock(problem)], citedRule(findings, lead))
 			fingerprint = problem.Segment + "/" + uuid.NewString()
 		}
 		comments = append(comments, &store.IssueCommentMessage{
@@ -1250,7 +1250,7 @@ func aiReviewComments(projectID string, issueUID int64, problems []*aiReviewProb
 // result whose problems are all unchanged keeps the comment an earlier run
 // left instead. A problem adds its evidence and its fix as plain text, with no
 // title of its own, so that the thread reads as one finding, and with the
-// rule foldedRule gives it.
+// rule citedRule gives it.
 func foldAIReviewProblems(problems []*aiReviewProblem) {
 	onBlock := flaggedOnBlocks(problems)
 	for _, problem := range problems {
@@ -1264,7 +1264,7 @@ func foldAIReviewProblems(problems []*aiReviewProblem) {
 		}
 		findings := findingsByTarget(problem.Findings)
 		lead := leadFinding(findings)
-		_, text := aiReviewCommentText(problem, lead, findings, problemTargets(findings), onBlock[problemBlock(problem)], foldedRule(findings, lead))
+		_, text := aiReviewCommentText(problem, lead, findings, problemTargets(findings), onBlock[problemBlock(problem)], citedRule(findings, lead))
 		finding.folded = append(finding.folded, text)
 		if raised := raisedPriority(problem); priorityRank(raised) < priorityRank(finding.raised) {
 			finding.raised = raised

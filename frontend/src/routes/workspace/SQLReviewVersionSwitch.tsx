@@ -1,17 +1,17 @@
 import { create } from "@bufbuild/protobuf";
 import { ArrowLeftRight } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { STANDARD_RULE_TYPES } from "@/components/sql-review/standardRules";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { FormError } from "@/components/ui/form";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useWorkspaceResourceName } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
@@ -61,9 +61,14 @@ export function SQLReviewVersionSwitch() {
   const next: SqlReviewVersion = current === "v1" ? "v2" : "v1";
   const [target, setTarget] = useState<SqlReviewVersion>();
   const [switching, setSwitching] = useState(false);
+  const switchingRef = useRef(false);
+  const [failed, setFailed] = useState(false);
 
   const switchVersion = async (version: SqlReviewVersion) => {
+    if (switchingRef.current) return;
+    switchingRef.current = true;
     setSwitching(true);
+    setFailed(false);
     try {
       await useAppStore.getState().upsertPolicy({
         parentPath: workspace,
@@ -80,8 +85,9 @@ export function SQLReviewVersionSwitch() {
         },
       });
     } catch {
-      // The response middleware reports the failure.
+      switchingRef.current = false;
       setSwitching(false);
+      setFailed(true);
       return;
     }
     setDevSqlReviewVersion(version);
@@ -93,7 +99,10 @@ export function SQLReviewVersionSwitch() {
       <Button
         appearance="outline"
         className="h-auto whitespace-normal py-2 sm:ml-auto"
-        onClick={() => setTarget(next)}
+        onClick={() => {
+          setFailed(false);
+          setTarget(next);
+        }}
         disabled={!hasWorkspacePermissionV2("bb.policies.update") || switching}
       >
         <ArrowLeftRight size={16} className="shrink-0" aria-hidden="true" />
@@ -101,24 +110,25 @@ export function SQLReviewVersionSwitch() {
           ? t("sql-review.version-switch.to-v1.confirm")
           : t("sql-review.version-switch.to-v2.confirm")}
       </Button>
-      <AlertDialog
+      <Dialog
         open={target !== undefined}
         onOpenChange={(open) => {
-          if (!open && !switching) setTarget(undefined);
+          if (!open && !switchingRef.current) setTarget(undefined);
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogTitle>
+        <DialogContent>
+          <DialogTitle>
             {target === "v1"
               ? t("sql-review.version-switch.to-v1.title")
               : t("sql-review.version-switch.to-v2.title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
+          </DialogTitle>
+          <DialogDescription>
             {target === "v1"
               ? t("sql-review.version-switch.to-v1.description")
               : t("sql-review.version-switch.to-v2.description")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
+          </DialogDescription>
+          {failed && <FormError>{t("common.failed")}</FormError>}
+          <div className="mt-6 flex justify-end gap-x-2">
             <Button
               appearance="outline"
               disabled={switching}
@@ -136,9 +146,9 @@ export function SQLReviewVersionSwitch() {
                 ? t("sql-review.version-switch.to-v1.confirm")
                 : t("sql-review.version-switch.to-v2.confirm")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

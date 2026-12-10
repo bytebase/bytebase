@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { fireEvent } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -72,7 +72,7 @@ vi.mock("@/utils", async () => {
 const renderMenu = async (
   state: State,
   project?: Project,
-  callbacks?: { onArchived?: () => void; onDeleted?: () => void }
+  callbacks?: { onArchived?: () => void; onDeleted?: () => void; compact?: boolean }
 ) => {
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -116,6 +116,8 @@ describe("InstanceActionDropdown", () => {
   test("offers permanent delete for an active instance", async () => {
     const menu = await renderMenu(State.ACTIVE);
 
+    expect(screen.getByRole("button", { name: "common.more" })).toHaveClass("size-8");
+    expect(screen.getByRole("button", { name: "common.more" })).not.toHaveClass("h-7");
     expect(menu.text()).toContain("common.archive");
     expect(menu.text()).toContain("common.delete");
 
@@ -127,6 +129,15 @@ describe("InstanceActionDropdown", () => {
 
     expect(menu.text()).toContain("common.restore");
     expect(menu.text()).toContain("common.delete");
+
+    act(() => menu.root.unmount());
+  });
+
+  test("retains the compact dashboard menu trigger footprint", async () => {
+    const menu = await renderMenu(State.ACTIVE, undefined, { compact: true });
+
+    expect(screen.getByRole("button", { name: "common.more" })).toHaveClass("size-6");
+    expect(screen.getByRole("button", { name: "common.more" })).not.toHaveClass("size-8", "h-7");
 
     act(() => menu.root.unmount());
   });
@@ -160,6 +171,9 @@ describe("InstanceActionDropdown", () => {
       await Promise.resolve();
     });
 
+    expect(mocks.archiveInstance).not.toHaveBeenCalled();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
     expect(mocks.archiveInstance).toHaveBeenCalled();
     expect(mocks.routerReplace).toHaveBeenCalledWith({
       name: "workspace.instance",
@@ -183,6 +197,8 @@ describe("InstanceActionDropdown", () => {
       await Promise.resolve();
     });
 
+    expect(onArchived).not.toHaveBeenCalled();
+    await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
     expect(onArchived).toHaveBeenCalledOnce();
     expect(mocks.routerReplace).not.toHaveBeenCalled();
 
@@ -204,15 +220,53 @@ describe("InstanceActionDropdown", () => {
       await Promise.resolve();
     });
 
-    expect(confirmSpy).toHaveBeenCalledWith(
-      expect.not.stringContaining("instance.force-archive-description")
-    );
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain("instance.force-archive-description");
+    await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
     expect(mocks.archiveInstance).toHaveBeenCalledWith(
       expect.objectContaining({ name: "projects/app/instances/prod" }),
       false
     );
 
     confirmSpy.mockRestore();
+    act(() => menu.root.unmount());
+  });
+
+  test("requires explicit force acknowledgment for workspace archive", async () => {
+    mocks.archiveInstance.mockResolvedValue(undefined);
+    const menu = await renderMenu(State.ACTIVE);
+    const item = document.body.querySelector("[role='menuitem']") as HTMLElement;
+    await act(async () => item.click());
+    expect(mocks.archiveInstance).not.toHaveBeenCalled();
+    await act(async () => screen.getByRole("checkbox").click());
+    await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
+    expect(mocks.archiveInstance).toHaveBeenCalledWith(expect.objectContaining({ name: "instances/prod" }), true);
+    act(() => menu.root.unmount());
+  });
+
+  test("restores directly without a browser confirmation", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    mocks.restoreInstance.mockResolvedValue(undefined);
+    const menu = await renderMenu(State.DELETED);
+    const item = Array.from(document.body.querySelectorAll("[role='menuitem']")).find((el) => el.textContent === "common.restore") as HTMLElement;
+    await act(async () => item.click());
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(mocks.restoreInstance).toHaveBeenCalledOnce();
+    expect(document.body.querySelector("[role='dialog']")).toBeNull();
+    confirmSpy.mockRestore();
+    act(() => menu.root.unmount());
+  });
+
+  test("invalidates an archive confirmation when the instance scope changes", async () => {
+    const menu = await renderMenu(State.ACTIVE);
+    const item = Array.from(document.body.querySelectorAll("[role='menuitem']")).find((el) => el.textContent === "common.archive") as HTMLElement;
+    await act(async () => item.click());
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await act(async () => menu.root.render(<InstanceActionDropdown instance={create(InstanceSchema, {
+      name: "projects/other/instances/prod", title: "Other instance", state: State.ACTIVE,
+    })} />));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.archiveInstance).not.toHaveBeenCalled();
     act(() => menu.root.unmount());
   });
 
@@ -288,6 +342,23 @@ describe("InstanceActionDropdown", () => {
     expect(mocks.archiveInstance).not.toHaveBeenCalled();
     expect(mocks.deleteInstance).toHaveBeenCalledWith("instances/prod");
 
+    act(() => menu.root.unmount());
+  });
+
+  test("does not repeat successful archive when permanent deletion needs retry", async () => {
+    mocks.archiveInstance.mockResolvedValue(undefined);
+    mocks.deleteInstance.mockRejectedValueOnce(new Error("failed")).mockResolvedValueOnce(undefined);
+    const menu = await renderMenu(State.ACTIVE);
+    const item = Array.from(document.body.querySelectorAll("[role='menuitem']")).find((el) => el.textContent === "common.delete") as HTMLElement;
+    await act(async () => item.click());
+    await act(async () => fireEvent.change(document.body.querySelector("input")!, { target: { value: "prod" } }));
+    await act(async () => screen.getByRole("button", { name: "common.delete" }).click());
+    expect(mocks.archiveInstance).toHaveBeenCalledTimes(1);
+    expect(mocks.deleteInstance).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await act(async () => screen.getByRole("button", { name: "common.delete" }).click());
+    expect(mocks.archiveInstance).toHaveBeenCalledTimes(1);
+    expect(mocks.deleteInstance).toHaveBeenCalledTimes(2);
     act(() => menu.root.unmount());
   });
 

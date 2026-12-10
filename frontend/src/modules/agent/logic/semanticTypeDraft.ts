@@ -5,6 +5,7 @@ import { useAppStore } from "@/stores/app";
 import {
   type Algorithm,
   Algorithm_InnerOuterMask_MaskType,
+  Algorithm_SHA256MaskSchema,
   AlgorithmSchema,
   type SemanticTypeSetting_SemanticType,
 } from "@/types/proto-es/v1/setting_service_pb";
@@ -21,7 +22,7 @@ export interface SemanticTypeDraft {
   id: string;
   title: string;
   description: string;
-  algorithm: Algorithm;
+  algorithm?: Algorithm;
 }
 
 export type SemanticTypeDraftAlgorithm =
@@ -31,6 +32,7 @@ export type SemanticTypeDraftAlgorithm =
       slices: { start: number; end: number; substitution: string }[];
     }
   | { kind: "md5-mask" }
+  | { kind: "sha256-mask" }
   | {
       kind: "inner-outer-mask";
       type: "inner" | "outer";
@@ -94,7 +96,11 @@ function index(value: unknown): number {
   return value;
 }
 
-function parseAlgorithm(raw: unknown): SemanticTypeDraftAlgorithm {
+export function parseDraftAlgorithm(
+  raw: unknown,
+  options?: { allowMd5?: boolean }
+): SemanticTypeDraftAlgorithm {
+  const allowMd5 = options?.allowMd5 ?? true;
   const value = record(raw);
   switch (value.kind) {
     case "full-mask":
@@ -104,6 +110,14 @@ function parseAlgorithm(raw: unknown): SemanticTypeDraftAlgorithm {
         substitution: substitution(value.substitution),
       };
     case "md5-mask":
+      if (!allowMd5) {
+        throw new Error(
+          "MD5 masking is deprecated for new rules. Use sha256-mask instead."
+        );
+      }
+      fields(value, ["kind"]);
+      return { kind: value.kind };
+    case "sha256-mask":
       fields(value, ["kind"]);
       return { kind: value.kind };
     case "range-mask": {
@@ -141,6 +155,10 @@ function parseAlgorithm(raw: unknown): SemanticTypeDraftAlgorithm {
         throw new Error("Choose inner or outer masking.");
       const prefixLen = index(value.prefixLen);
       const suffixLen = index(value.suffixLen);
+      if (value.type === "outer" && prefixLen === 0 && suffixLen === 0)
+        throw new Error(
+          "Outer masking requires a prefix or suffix length greater than 0."
+        );
       if (prefixLen + suffixLen > 2147483647)
         throw new Error("The combined masking margins exceed the int32 range.");
       return {
@@ -152,11 +170,13 @@ function parseAlgorithm(raw: unknown): SemanticTypeDraftAlgorithm {
       };
     }
     default:
-      throw new Error("The semantic type masking algorithm is unsupported.");
+      throw new Error("The masking algorithm is unsupported.");
   }
 }
 
-function buildAlgorithm(value: SemanticTypeDraftAlgorithm): Algorithm {
+export function buildDraftAlgorithm(
+  value: SemanticTypeDraftAlgorithm
+): Algorithm {
   switch (value.kind) {
     case "full-mask":
       return create(AlgorithmSchema, {
@@ -169,6 +189,13 @@ function buildAlgorithm(value: SemanticTypeDraftAlgorithm): Algorithm {
     case "md5-mask":
       return create(AlgorithmSchema, {
         mask: { case: "md5Mask", value: { salt: uuidv4() } },
+      });
+    case "sha256-mask":
+      return create(AlgorithmSchema, {
+        mask: {
+          case: "sha256Mask",
+          value: create(Algorithm_SHA256MaskSchema, {}),
+        },
       });
     case "inner-outer-mask":
       return create(AlgorithmSchema, {
@@ -188,20 +215,21 @@ function buildAlgorithm(value: SemanticTypeDraftAlgorithm): Algorithm {
   }
 }
 
-export function getSafeSemanticTypeDraftSummary(draft: SemanticTypeDraft): Omit<
-  SemanticTypeDraft,
-  "algorithm"
-> & {
-  algorithm: SemanticTypeDraftAlgorithm;
-} {
-  const mask = draft.algorithm?.mask;
-  let algorithm: SemanticTypeDraftAlgorithm;
+export function summarizeDraftAlgorithm(
+  algorithm: Algorithm,
+  options?: { allowMd5?: boolean }
+): SemanticTypeDraftAlgorithm {
+  const mask = algorithm?.mask;
+  let summary: SemanticTypeDraftAlgorithm;
   switch (mask?.case) {
     case "fullMask":
-      algorithm = { kind: "full-mask", substitution: mask.value.substitution };
+      summary = {
+        kind: "full-mask",
+        substitution: mask.value.substitution || "******",
+      };
       break;
     case "rangeMask":
-      algorithm = {
+      summary = {
         kind: "range-mask",
         slices: mask.value.slices.map(({ start, end, substitution }) => ({
           start,
@@ -211,7 +239,10 @@ export function getSafeSemanticTypeDraftSummary(draft: SemanticTypeDraft): Omit<
       };
       break;
     case "md5Mask":
-      algorithm = { kind: "md5-mask" };
+      summary = { kind: "md5-mask" };
+      break;
+    case "sha256Mask":
+      summary = { kind: "sha256-mask" };
       break;
     case "innerOuterMask":
       if (
@@ -219,7 +250,7 @@ export function getSafeSemanticTypeDraftSummary(draft: SemanticTypeDraft): Omit<
         mask.value.type !== Algorithm_InnerOuterMask_MaskType.OUTER
       )
         throw new Error("Choose inner or outer masking.");
-      algorithm = {
+      summary = {
         kind: "inner-outer-mask",
         type:
           mask.value.type === Algorithm_InnerOuterMask_MaskType.INNER
@@ -231,13 +262,24 @@ export function getSafeSemanticTypeDraftSummary(draft: SemanticTypeDraft): Omit<
       };
       break;
     default:
-      throw new Error("The semantic type masking algorithm is unsupported.");
+      throw new Error("The masking algorithm is unsupported.");
   }
+  return parseDraftAlgorithm(summary, options);
+}
+
+export function getSafeSemanticTypeDraftSummary(draft: SemanticTypeDraft): Omit<
+  SemanticTypeDraft,
+  "algorithm"
+> & {
+  algorithm?: SemanticTypeDraftAlgorithm;
+} {
   return {
     id: draft.id,
     title: draft.title,
     description: draft.description,
-    algorithm: parseAlgorithm(algorithm),
+    ...(draft.algorithm
+      ? { algorithm: summarizeDraftAlgorithm(draft.algorithm) }
+      : {}),
   };
 }
 
@@ -278,9 +320,11 @@ export async function validateSemanticTypeDraftForSave(
     throw new Error("A new semantic type requires its own generated UUID.");
   text(draft.title, 200);
   text(draft.description, 2000, true);
-  getSafeSemanticTypeDraftSummary(draft);
-  if (draft.algorithm.mask.case === "md5Mask")
-    text(draft.algorithm.mask.value.salt, 1000);
+  if (draft.algorithm !== undefined) {
+    getSafeSemanticTypeDraftSummary(draft);
+    if (draft.algorithm.mask.case === "md5Mask")
+      text(draft.algorithm.mask.value.salt, 1000);
+  }
   let subscriptionVerified = false;
   try {
     subscriptionVerified = Boolean(
@@ -369,12 +413,20 @@ export async function prepareSemanticTypeDraft(
     2000,
     true
   );
-  const algorithm = buildAlgorithm(parseAlgorithm(value.algorithm));
+  const algorithm =
+    value.algorithm === undefined
+      ? undefined
+      : buildDraftAlgorithm(parseDraftAlgorithm(value.algorithm));
   assertContext(context);
   const source = await getSemanticTypeDraftEditorSnapshot(context);
   assertSource(source, source);
   const draft = await validateSemanticTypeDraft(
-    { id: uuidv4(), title, description, algorithm },
+    {
+      id: uuidv4(),
+      title,
+      description,
+      ...(algorithm ? { algorithm } : {}),
+    },
     context
   );
   assertSource(source, await getSemanticTypeDraftEditorSnapshot(context));

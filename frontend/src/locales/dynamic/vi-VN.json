@@ -3,6 +3,22 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
+          "bb-address": {
+            "description": "Địa chỉ nhà hoặc địa chỉ thư tín",
+            "title": "Địa chỉ"
+          },
+          "bb-bank_account": {
+            "description": "Số tài khoản ngân hàng hoặc mã IBAN",
+            "title": "Tài khoản ngân hàng"
+          },
+          "bb-birth_date": {
+            "description": "Ngày sinh cá nhân",
+            "title": "Ngày sinh"
+          },
+          "bb-credit_card": {
+            "description": "Số thẻ thanh toán",
+            "title": "Thẻ tín dụng"
+          },
           "bb-default": {
             "algorithm": {
               "description": "Tất cả các giá trị sẽ được che giấu thành \"******\"",
@@ -18,6 +34,34 @@
             },
             "description": "Loại mặc định một phần với che giấu một phần",
             "title": "Mặc định một phần"
+          },
+          "bb-email": {
+            "description": "Địa chỉ email",
+            "title": "Email"
+          },
+          "bb-ip_address": {
+            "description": "Địa chỉ mạng IPv4 hoặc IPv6",
+            "title": "Địa chỉ IP"
+          },
+          "bb-national_id": {
+            "description": "Số định danh cá nhân hoặc số an sinh xã hội",
+            "title": "Số định danh cá nhân"
+          },
+          "bb-person_name": {
+            "description": "Họ tên cá nhân",
+            "title": "Tên cá nhân"
+          },
+          "bb-phone": {
+            "description": "Số điện thoại cố định hoặc di động",
+            "title": "Số điện thoại"
+          },
+          "bb-secret": {
+            "description": "Mật khẩu, khóa API, token hoặc thông tin xác thực",
+            "title": "Bí mật"
+          },
+          "bb-sensitive": {
+            "description": "Dữ liệu nhạy cảm chung",
+            "title": "Nhạy cảm"
           }
         }
       }

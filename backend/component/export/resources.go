@@ -8,8 +8,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common/engines"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
@@ -28,18 +27,11 @@ func GetResources(
 		return []omnianalysis.ColumnResource{{Database: databaseName}}, nil
 	}
 
-	statements, err := base.SplitMultiSQL(engine, statement)
+	statements, err := parser.SplitMultiSQL(engine, statement)
 	if err != nil {
 		return nil, err
 	}
-	spans, err := base.GetQuerySpan(ctx, engine, omnianalysis.QuerySpanRequest{
-		Instance:                   instance.ResourceID,
-		DefaultDatabase:            databaseName,
-		DefaultSchema:              engines.ExportDefaultSchema(engine),
-		IgnoreCaseSensitive:        !store.IsObjectCaseSensitive(instance),
-		CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
-		Catalog:                    parsercontext.Catalog(storeInstance, instance),
-	}, statements)
+	spans, err := parser.GetQuerySpan(ctx, engine, parser.SpanRequest(storeInstance, instance, databaseName, engines.ExportDefaultSchema(engine)), statements)
 	if err != nil {
 		return nil, err
 	}

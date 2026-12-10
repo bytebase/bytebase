@@ -9,6 +9,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -121,7 +122,7 @@ func (s *DatabaseCatalogService) UpdateDatabaseCatalog(ctx context.Context, req 
 
 	databaseConfig := convertDatabaseCatalog(req.Msg.GetCatalog())
 
-	semanticTypesSetting, err := getSemanticTypesSettingWithBuiltins(ctx, s.store)
+	semanticTypesSetting, err := query.SemanticTypesSetting(ctx, s.store)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get semantic types setting"))
 	}
@@ -176,7 +177,6 @@ func convertColumnCatalog(c *storepb.ColumnCatalog) *v1pb.ColumnCatalog {
 	return &v1pb.ColumnCatalog{
 		Name:           c.Name,
 		SemanticType:   c.SemanticType,
-		Labels:         c.Labels,
 		Classification: c.Classification,
 		ObjectSchema:   convertStoreObjectSchema(c.ObjectSchema),
 	}
@@ -186,19 +186,9 @@ func convertStoreObjectSchema(objectSchema *storepb.ObjectSchema) *v1pb.ObjectSc
 	if objectSchema == nil {
 		return nil
 	}
-	o := &v1pb.ObjectSchema{}
-	switch objectSchema.Type {
-	case storepb.ObjectSchema_STRING:
-		o.Type = v1pb.ObjectSchema_STRING
-	case storepb.ObjectSchema_NUMBER:
-		o.Type = v1pb.ObjectSchema_NUMBER
-	case storepb.ObjectSchema_BOOLEAN:
-		o.Type = v1pb.ObjectSchema_BOOLEAN
-	case storepb.ObjectSchema_OBJECT:
-		o.Type = v1pb.ObjectSchema_OBJECT
-	case storepb.ObjectSchema_ARRAY:
-		o.Type = v1pb.ObjectSchema_ARRAY
-	default:
+	o := &v1pb.ObjectSchema{
+		Type:         v1pb.ObjectSchema_Type(objectSchema.Type),
+		SemanticType: objectSchema.SemanticType,
 	}
 	switch objectSchema.Kind.(type) {
 	case *storepb.ObjectSchema_StructKind_:
@@ -217,7 +207,6 @@ func convertStoreObjectSchema(objectSchema *storepb.ObjectSchema) *v1pb.ObjectSc
 		}
 	default:
 	}
-	o.SemanticType = objectSchema.SemanticType
 	return o
 }
 
@@ -251,73 +240,50 @@ func validateCatalogSemanticTypeIDs(config *storepb.DatabaseConfig, setting *sto
 	if config == nil {
 		return nil
 	}
-
-	validSemanticTypeIDs := make(map[string]bool)
-	for _, semanticType := range setting.GetTypes() {
-		validSemanticTypeIDs[semanticType.Id] = true
+	valid := make(map[string]bool, len(setting.GetTypes()))
+	for _, st := range setting.GetTypes() {
+		valid[st.Id] = true
 	}
-
+	checkID := func(id string) error {
+		if id != "" && !valid[id] {
+			return errors.Errorf("semantic type id %q not found", id)
+		}
+		return nil
+	}
+	var checkObject func(*storepb.ObjectSchema) error
+	checkObject = func(obj *storepb.ObjectSchema) error {
+		if obj == nil {
+			return nil
+		}
+		if err := checkID(obj.SemanticType); err != nil {
+			return err
+		}
+		for name, prop := range obj.GetStructKind().GetProperties() {
+			if err := checkObject(prop); err != nil {
+				return errors.Wrapf(err, "invalid semantic type for object property %q", name)
+			}
+		}
+		if err := checkObject(obj.GetArrayKind().GetKind()); err != nil {
+			return errors.Wrap(err, "invalid semantic type for array element")
+		}
+		return nil
+	}
 	for _, schema := range config.GetSchemas() {
 		for _, table := range schema.GetTables() {
-			if err := validateTableCatalogSemanticTypeIDs(table, validSemanticTypeIDs); err != nil {
+			for _, col := range table.GetColumns() {
+				if err := checkID(col.GetSemanticType()); err != nil {
+					return errors.Wrapf(err, "invalid semantic type for column %q", col.GetName())
+				}
+				if err := checkObject(col.GetObjectSchema()); err != nil {
+					return errors.Wrapf(err, "invalid object schema for column %q", col.GetName())
+				}
+			}
+			if err := checkObject(table.GetObjectSchema()); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
-}
-
-func validateTableCatalogSemanticTypeIDs(table *storepb.TableCatalog, validSemanticTypeIDs map[string]bool) error {
-	if table == nil {
-		return nil
-	}
-	for _, column := range table.GetColumns() {
-		if err := validateColumnCatalogSemanticTypeIDs(column, validSemanticTypeIDs); err != nil {
-			return err
-		}
-	}
-	return validateObjectSchemaSemanticTypeIDs(table.GetObjectSchema(), validSemanticTypeIDs)
-}
-
-func validateColumnCatalogSemanticTypeIDs(column *storepb.ColumnCatalog, validSemanticTypeIDs map[string]bool) error {
-	if column == nil {
-		return nil
-	}
-	if err := validateSemanticTypeID(column.SemanticType, validSemanticTypeIDs); err != nil {
-		return errors.Wrapf(err, "invalid semantic type for column %q", column.Name)
-	}
-	if err := validateObjectSchemaSemanticTypeIDs(column.GetObjectSchema(), validSemanticTypeIDs); err != nil {
-		return errors.Wrapf(err, "invalid object schema for column %q", column.Name)
-	}
-	return nil
-}
-
-func validateObjectSchemaSemanticTypeIDs(objectSchema *storepb.ObjectSchema, validSemanticTypeIDs map[string]bool) error {
-	if objectSchema == nil {
-		return nil
-	}
-	if err := validateSemanticTypeID(objectSchema.SemanticType, validSemanticTypeIDs); err != nil {
-		return err
-	}
-	for name, property := range objectSchema.GetStructKind().GetProperties() {
-		if err := validateObjectSchemaSemanticTypeIDs(property, validSemanticTypeIDs); err != nil {
-			return errors.Wrapf(err, "invalid semantic type for object property %q", name)
-		}
-	}
-	if err := validateObjectSchemaSemanticTypeIDs(objectSchema.GetArrayKind().GetKind(), validSemanticTypeIDs); err != nil {
-		return errors.Wrap(err, "invalid semantic type for array element")
-	}
-	return nil
-}
-
-func validateSemanticTypeID(semanticTypeID string, validSemanticTypeIDs map[string]bool) error {
-	if semanticTypeID == "" {
-		return nil
-	}
-	if validSemanticTypeIDs[semanticTypeID] {
-		return nil
-	}
-	return errors.Errorf("semantic type id %q not found", semanticTypeID)
 }
 
 func hasEmptySchemaName[T interface{ GetName() string }](schemas []T) bool {
@@ -347,7 +313,6 @@ func convertV1ColumnCatalog(c *v1pb.ColumnCatalog) *storepb.ColumnCatalog {
 	return &storepb.ColumnCatalog{
 		Name:           c.Name,
 		SemanticType:   c.SemanticType,
-		Labels:         c.Labels,
 		Classification: c.Classification,
 		ObjectSchema:   convertV1ObjectSchema(c.GetObjectSchema()),
 	}
@@ -357,19 +322,9 @@ func convertV1ObjectSchema(objectSchema *v1pb.ObjectSchema) *storepb.ObjectSchem
 	if objectSchema == nil {
 		return nil
 	}
-	o := &storepb.ObjectSchema{}
-	switch objectSchema.Type {
-	case v1pb.ObjectSchema_STRING:
-		o.Type = storepb.ObjectSchema_STRING
-	case v1pb.ObjectSchema_NUMBER:
-		o.Type = storepb.ObjectSchema_NUMBER
-	case v1pb.ObjectSchema_BOOLEAN:
-		o.Type = storepb.ObjectSchema_BOOLEAN
-	case v1pb.ObjectSchema_OBJECT:
-		o.Type = storepb.ObjectSchema_OBJECT
-	case v1pb.ObjectSchema_ARRAY:
-		o.Type = storepb.ObjectSchema_ARRAY
-	default:
+	o := &storepb.ObjectSchema{
+		Type:         storepb.ObjectSchema_Type(objectSchema.Type),
+		SemanticType: objectSchema.SemanticType,
 	}
 	switch objectSchema.Kind.(type) {
 	case *v1pb.ObjectSchema_StructKind_:
@@ -388,6 +343,5 @@ func convertV1ObjectSchema(objectSchema *v1pb.ObjectSchema) *storepb.ObjectSchem
 		}
 	default:
 	}
-	o.SemanticType = objectSchema.SemanticType
 	return o
 }

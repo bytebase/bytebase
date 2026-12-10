@@ -241,15 +241,11 @@ describe("AADSyncSheet SCIM token", () => {
     expect(buttonByText(entra("generate-token"))).toBeFalsy();
 
     // And a further rotation must go through the confirmation.
-    const confirmSpy = vi
-      .spyOn(window, "confirm")
-      .mockReturnValue(false) as unknown as { mock: { calls: unknown[] } };
     await act(async () => {
       buttonByText(entra("regenerate-token"))?.click();
     });
-    expect(confirmSpy.mock.calls.length).toBe(1);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(entra("regenerate-token-warning"));
     expect(mocks.rotate).toHaveBeenCalledTimes(1);
-    vi.spyOn(window, "confirm").mockRestore();
   });
 
   it("still knows a token exists after closing when the refresh failed", async () => {
@@ -274,15 +270,11 @@ describe("AADSyncSheet SCIM token", () => {
     expect(buttonByText(entra("regenerate-token"))).toBeTruthy();
     expect(buttonByText(entra("generate-token"))).toBeFalsy();
 
-    const confirmSpy = vi
-      .spyOn(window, "confirm")
-      .mockReturnValue(false) as unknown as { mock: { calls: unknown[] } };
     await act(async () => {
       buttonByText(entra("regenerate-token"))?.click();
     });
-    expect(confirmSpy.mock.calls.length).toBe(1);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(entra("regenerate-token-warning"));
     expect(mocks.rotate).toHaveBeenCalledTimes(1);
-    vi.spyOn(window, "confirm").mockRestore();
   });
 
   it("hides the rotate control without permission", async () => {

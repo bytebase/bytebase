@@ -7,14 +7,13 @@ import (
 	"connectrpc.com/connect"
 	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 // cosmosdbQuery runs `SELECT * FROM {container} [alias]` in the container the
@@ -24,7 +23,7 @@ func cosmosdbQuery(ctx context.Context, d *Driver, statement string, queryContex
 	if queryContext.Container == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("container argument is required for CosmosDB"))
 	}
-	if _, _, err := base.ValidateSQLForEditor(storepb.Engine_COSMOSDB, statement); err != nil {
+	if _, _, err := parser.ValidateSQLForEditor(storepb.Engine_COSMOSDB, statement); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("support simple SELECT statement for Cosmos DB engine only, err: %s", err.Error()))
 	}
 	opts := queryOptions(queryContext)
@@ -57,47 +56,6 @@ func elasticsearchPing(ctx context.Context, d *Driver) error {
 		return openSearchConnectionError(d.config.DataSource, err)
 	}
 	return nil
-}
-
-func pgQuery(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-	results, err := d.querySession(ctx, statement, queryOptions(queryContext))
-	if err != nil {
-		return nil, err
-	}
-	var converted []*v1pb.QueryResult
-	for _, result := range results {
-		queryResult := d.spec.queryResult(result, queryContext.MaximumSQLResultSize)
-		var pgErr *pgconn.PgError
-		if errors.As(result.Err, &pgErr) {
-			queryResult.DetailedError = postgresErrorDetail(pgErr)
-		}
-		converted = append(converted, queryResult)
-	}
-	return converted, nil
-}
-
-func postgresErrorDetail(pgErr *pgconn.PgError) *v1pb.QueryResult_PostgresError_ {
-	return &v1pb.QueryResult_PostgresError_{
-		PostgresError: &v1pb.QueryResult_PostgresError{
-			Severity:         pgErr.Severity,
-			Code:             pgErr.Code,
-			Message:          pgErr.Message,
-			Detail:           pgErr.Detail,
-			Hint:             pgErr.Hint,
-			Position:         pgErr.Position,
-			InternalPosition: pgErr.InternalPosition,
-			InternalQuery:    pgErr.InternalQuery,
-			Where:            pgErr.Where,
-			SchemaName:       pgErr.SchemaName,
-			TableName:        pgErr.TableName,
-			ColumnName:       pgErr.ColumnName,
-			DataTypeName:     pgErr.DataTypeName,
-			ConstraintName:   pgErr.ConstraintName,
-			File:             pgErr.File,
-			Line:             pgErr.Line,
-			Routine:          pgErr.Routine,
-		},
-	}
 }
 
 // dumpWithout leaves out the schema the product keeps prior backups in, since a

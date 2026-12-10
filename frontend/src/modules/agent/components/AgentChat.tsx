@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Folder,
   Repeat2,
-  RotateCcw,
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import {
@@ -34,6 +33,8 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { CopyButton } from "@/components/ui/copy-button";
+import { IconButton } from "@/components/ui/icon-button";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import { Table } from "@/components/ui/table";
 import { useReactiveRoute } from "@/hooks/useReactiveRoute";
 import {
@@ -1478,7 +1479,8 @@ export function AgentChat({
                       {t(`agent.landing-starters.${starterId}`)}
                     </span>
                     <ArrowUpRight
-                      className="size-4 shrink-0"
+                      size={agentControlIconSize.compactLabel}
+                      className="shrink-0"
                       aria-hidden="true"
                     />
                   </Button>
@@ -1613,31 +1615,30 @@ export function AgentChat({
                     )}
                 </div>
                 <div
-                  className="mt-1 flex max-w-full items-center justify-end gap-0"
+                  className="mt-1 flex max-w-full items-center justify-end gap-2"
                   data-agent-message-actions
                 >
                   <CopyButton
                     content={content}
-                    size="xs"
+                    size="sm"
+                    shape="square"
                     tooltipLayer="agent"
-                    className="px-1.5"
                   />
                   {onResend &&
                     !currentChat?.archived &&
                     !msg.metadata?.sqlExecutionAction && (
                       <AgentTooltip content={t("agent.resend-message")}>
-                        <Button
+                        <IconButton
+                          icon={Repeat2}
                           appearance="secondary"
-                          size="xs"
+                          size="sm"
                           aria-label={t("agent.resend-message")}
                           disabled={
                             isResendBlocked ||
                             msg.metadata?.sqlEditorContextInvalid
                           }
                           onClick={() => onResend(msg.id)}
-                        >
-                          <Repeat2 className="size-3.5" />
-                        </Button>
+                        />
                       </AgentTooltip>
                     )}
                   {showTimestamp && timestamp}
@@ -2031,14 +2032,9 @@ export function AgentChat({
                     className="mt-2"
                     data-agent-interruption-actions
                   >
-                    <Button
-                      appearance="outline"
-                      size="sm"
-                      className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
-                      onClick={onRetry}
-                    >
+                    <AgentPrimaryAction actionKind="retry" onClick={onRetry}>
                       {t("agent.retry-last-chat-turn")}
-                    </Button>
+                    </AgentPrimaryAction>
                   </AlertActions>
                 )}
               </div>
@@ -2095,16 +2091,13 @@ export function AgentChat({
               error={error}
               actions={
                 canRetryError ? (
-                  <Button
-                    appearance="outline"
-                    size="sm"
-                    className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+                  <AgentPrimaryAction
+                    actionKind="retry"
                     data-agent-retry
                     onClick={onRetry}
                   >
-                    <RotateCcw className="size-4" />
                     {t("agent.retry-last-chat-turn")}
-                  </Button>
+                  </AgentPrimaryAction>
                 ) : undefined
               }
             />

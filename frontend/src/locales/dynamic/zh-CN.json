@@ -3,6 +3,22 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
+          "bb-address": {
+            "description": "物理街道或邮寄地址",
+            "title": "地址"
+          },
+          "bb-bank_account": {
+            "description": "银行账号或 IBAN 号码",
+            "title": "银行账号"
+          },
+          "bb-birth_date": {
+            "description": "个人出生日期",
+            "title": "出生日期"
+          },
+          "bb-credit_card": {
+            "description": "信用卡或借记卡号",
+            "title": "银行卡号"
+          },
           "bb-default": {
             "algorithm": {
               "description": "所有值都将被屏蔽为“******”",
@@ -18,6 +34,34 @@
             },
             "description": "遮掩部分数据",
             "title": "半遮掩"
+          },
+          "bb-email": {
+            "description": "电子邮件地址",
+            "title": "电子邮箱"
+          },
+          "bb-ip_address": {
+            "description": "IPv4 或 IPv6 网络地址",
+            "title": "IP 地址"
+          },
+          "bb-national_id": {
+            "description": "国家身份证号或社会保障号",
+            "title": "身份证号"
+          },
+          "bb-person_name": {
+            "description": "个人真实姓名",
+            "title": "姓名"
+          },
+          "bb-phone": {
+            "description": "电话或手机号码",
+            "title": "手机号"
+          },
+          "bb-secret": {
+            "description": "密码、API 密钥、令牌或其他私密凭据",
+            "title": "密钥"
+          },
+          "bb-sensitive": {
+            "description": "通用敏感数据",
+            "title": "敏感数据"
           }
         }
       }

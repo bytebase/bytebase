@@ -191,6 +191,7 @@
     "delete-all-chats-confirmation": "Xóa tất cả cuộc trò chuyện đã lưu trữ ({{count}})? Hành động này không thể hoàn tác.",
     "delete-chat": "Xóa cuộc trò chuyện",
     "delete-chat-confirmation": "Bạn có chắc chắn muốn xóa cuộc trò chuyện này? Hành động này không thể hoàn tác.",
+    "delete-chat-title": "Xóa \"{{title}}\"?",
     "diagnostic-help": {
       "ask-agent": "Hỏi Agent",
       "scope-mismatch": "Cuộc trò chuyện chẩn đoán này được liên kết với tài nguyên ban đầu. Hãy tạo yêu cầu trợ giúp mới cho tài nguyên khác."
@@ -521,6 +522,7 @@
     "stop": "Dừng",
     "storage": {
       "free-and-retry": "Giải phóng bộ nhớ và thử lại",
+      "free-description": "Thao tác này có thể xóa các cuộc trò chuyện đã lưu khác cùng bản nháp, tin nhắn và chi tiết khôi phục trong trình duyệt này, kể cả tài khoản và không gian làm việc khác. Cuộc trò chuyện hiện tại được giữ, nhưng bản xem trước kết quả truy vấn có thể bị xóa. Các cuộc trò chuyện đang dùng và bằng chứng khôi phục API không đọc được đã bảo vệ sẽ được giữ.",
       "free-failed": "Không thể giải phóng đủ bộ nhớ. Hãy đóng các thẻ Agent khác hoặc kết thúc các lượt chạy đang hoạt động rồi thử lại.",
       "free-title": "Xóa các cuộc trò chuyện Agent đã lưu khác?",
       "full": "Bộ nhớ lịch sử Agent đã đầy.",
@@ -740,12 +742,6 @@
     "license-expires": "Giấy phép {{plan}} của bạn sẽ hết hạn sau {{days}} ngày vào {{expireAt}}.",
     "trial-expires": "Bản dùng thử miễn phí {{plan}} của bạn sẽ hết hạn trong {{days}} ngày nữa vào {{expireAt}}."
   },
-  "bbkit": {
-    "confirm-button": {
-      "cannot-undo": "Bạn không thể hoàn tác hành động này.",
-      "sure-to-delete": "Bạn có chắc chắn muốn xóa?"
-    }
-  },
   "cel": {
     "agent-help": {
       "applied-raw": "Đã áp dụng dưới dạng CEL thô",
@@ -836,7 +832,6 @@
     "configure": "Cấu hình",
     "configure-now": "Cấu hình ngay",
     "confirm": "Xác nhận",
-    "confirm-archive": "Lưu trữ tài nguyên?",
     "confirm-delete": "Xóa tài nguyên?",
     "confirm-to-revert": "Xác nhận hoàn tác chỉnh sửa của bạn?",
     "continue-anyway": "Tiếp tục",
@@ -942,6 +937,7 @@
     "members": "Thành viên",
     "members_one": "Thành viên",
     "members_other": "Thành viên",
+    "merge": "Hợp nhất",
     "minutes": "Phút",
     "missing-permission": "Thiếu quyền cần thiết",
     "missing-required-permission": "Thiếu quyền cần thiết {{permissions}}",
@@ -1147,6 +1143,7 @@
         "presets-title": "Mẫu có sẵn"
       }
     },
+    "delete-rule-title": "Xóa quy tắc phê duyệt \"{{name}}\"?",
     "issue-review": {
       "and-n-other-users": "{{names}} và {{count}} người dùng khác",
       "approved-by": "Được chấp thuận bởi",
@@ -1329,6 +1326,8 @@
       "available-files-description": "Chọn các tập tin để nhập dưới dạng bản sửa đổi mới",
       "content-preview": "Xem trước nội dung",
       "delete-confirm-dialog": "Thao tác này sẽ xóa các bản sửa đổi đã áp dụng này và lược đồ cơ sở dữ liệu sẽ không bị thay đổi. Hành động này không thể hoàn tác.",
+      "delete-description": "Xóa {{count}} bản ghi sửa đổi khỏi Bytebase. Thao tác này không thay đổi cơ sở dữ liệu.",
+      "delete-status-unverified": "Không thể xác minh kết quả xóa. Hãy xác minh trạng thái bản sửa đổi trước khi thử xóa lại.",
       "drag-drop-or-click": "Kéo và thả tệp vào đây hoặc nhấp để chọn",
       "filename": "Tên tệp",
       "files-already-imported": "Đã nhập khẩu",
@@ -1354,7 +1353,8 @@
       "upload-files": "Tải lên tập tin",
       "upload-files-description": "Tải lên các tệp SQL từ máy tính cục bộ của bạn để tạo bản sửa đổi cơ sở dữ liệu",
       "uploaded-files": "Tệp đã tải lên",
-      "version-already-exists": "Phiên bản này đã tồn tại trong cơ sở dữ liệu"
+      "version-already-exists": "Phiên bản này đã tồn tại trong cơ sở dữ liệu",
+      "versioned-delete-description": "Xóa {{count}} bản ghi di chuyển? Xóa bản sửa đổi có phiên bản có thể khiến SQL đã áp dụng đủ điều kiện chạy lại."
     },
     "row-count-est": "Ước tính số hàng",
     "row-count-estimate": "Ước tính số hàng",
@@ -1394,9 +1394,10 @@
     "sync-status": "Trạng thái đồng bộ",
     "sync-status-failed": "Đồng bộ thất bại",
     "transfer-project": "Chuyển dự án",
+    "transfer-source-changed": "Quyền sở hữu cơ sở dữ liệu đã thay đổi. Đóng phần xem xét này và chọn lại cơ sở dữ liệu.",
     "unassign": "Hủy gán",
-    "unassign-alert-description": "Các cơ sở dữ liệu đã chọn sẽ bị xóa khỏi dự án",
     "unassign-alert-title": "Hủy gán cơ sở dữ liệu",
+    "unassign-review-description": "Chuyển {{count}} cơ sở dữ liệu sang {{project}}. Chính sách dự án nguồn không còn áp dụng; chính sách dự án đích sẽ áp dụng. Các cơ sở dữ liệu không bị xóa.",
     "unique": "Duy nhất",
     "visible": "Hiển thị"
   },
@@ -1404,6 +1405,7 @@
     "condition": {
       "self": "Điều kiện"
     },
+    "delete-description": "Thao tác này xóa bộ chọn cơ sở dữ liệu, không xóa các cơ sở dữ liệu phù hợp.",
     "delete-group": "Xóa nhóm cơ sở dữ liệu {{name}}",
     "load-database-failed": "Không tải được cơ sở dữ liệu",
     "matched-databases": "Cơ sở dữ liệu khớp",
@@ -1681,7 +1683,9 @@
   "identity-provider": {
     "attributes-description": "Các thuộc tính sau được trả về từ mục thư mục khớp. Hãy dùng chính xác các tên thuộc tính này trong ánh xạ trường thông tin người dùng.",
     "claims-description": "Các yêu cầu sau đây đã được nhà cung cấp danh tính trả về. Thông tin này có thể giúp bạn cấu hình ánh xạ trường.",
-    "delete-warning": "Bạn có chắc chắn muốn xóa nhà cung cấp danh tính này không? Người dùng đã đăng ký qua SSO này sẽ không thể đăng nhập bằng SSO này nữa. Nếu đăng nhập bằng mật khẩu bị vô hiệu hóa trong cài đặt không gian làm việc của bạn, những người dùng này có thể bị khóa hoàn toàn.",
+    "delete-description": "Người dùng sẽ không thể đăng nhập qua nhà cung cấp này. Các phương thức đăng nhập khác đã cấu hình không thay đổi.",
+    "delete-last-signin-path": "Bật phương thức đăng nhập khác trước khi xóa nhà cung cấp này.",
+    "delete-title": "Xóa nhà cung cấp danh tính \"{{name}}\"?",
     "identity-provider-create-failed": "Không tạo được nhà cung cấp danh tính",
     "identity-provider-created": "Nhà cung cấp danh tính đã được tạo thành công",
     "identity-provider-delete-failed": "Không xóa được nhà cung cấp danh tính",
@@ -2032,9 +2036,6 @@
           "interval-title_one": "Đặt khoảng thời gian đồng bộ cho {{count}} hàng",
           "interval-title_other": "Đặt khoảng thời gian đồng bộ cho {{count}} hàng",
           "remove": "Loại khỏi lần nhập",
-          "remove-body": "Bạn có thể chọn lại chúng ở bước Chọn nhánh.",
-          "remove-title_one": "Loại {{count}} hàng khỏi lần nhập?",
-          "remove-title_other": "Loại {{count}} hàng khỏi lần nhập?",
           "set-environment": "Đặt môi trường",
           "set-interval": "Đặt khoảng thời gian đồng bộ",
           "use-shared": "Dùng cài đặt chung",
@@ -2492,7 +2493,6 @@
     "project-bound-description": "Phiên bản này được gắn với dự án này. Tất cả cơ sở dữ liệu của phiên bản sẽ tự động được chuyển vào dự án và không thể chuyển hoặc hủy gán.",
     "project-bound-title": "Phiên bản gắn với dự án",
     "project-id": "ID dự án",
-    "restore-instance-instance-name-to-normal-state": "Khôi phục phiên bản '{{0}}' về trạng thái bình thường?",
     "role-arn": "ARN vai trò",
     "role-arn-description": "Vai trò IAM để đảm nhận cho truy cập xuyên tài khoản. Để trống cho truy cập cùng tài khoản.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -2857,6 +2857,13 @@
     }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "Che giấu toàn bộ",
+      "hash-md5": "Băm (MD5)",
+      "hash-sha256": "Băm (SHA-256)",
+      "inner-outer-mask": "Che giấu trong/ngoài",
+      "partial-mask": "Che giấu một phần"
+    },
     "reason": {
       "algorithm": "Phương pháp che dữ liệu",
       "classification": "Mức phân loại",
@@ -2976,8 +2983,6 @@
       "rerun-all": "Chạy lại tất cả",
       "retry": "Thử lại",
       "reviewing": "Đang đánh giá…",
-      "run-again-description": "Mỗi lần chạy sẽ gọi mô hình cho từng cơ sở dữ liệu được đánh giá và có thể cho kết quả khác. Phát hiện được báo cáo lại sẽ giữ nguyên luồng thảo luận, còn phát hiện không còn được báo cáo sẽ được đánh dấu đã giải quyết.",
-      "run-again-title": "Chạy lại đánh giá?",
       "running": "Đang chạy",
       "sampled": "Đánh giá đã lấy mẫu {{count}}/{{total}} cơ sở dữ liệu",
       "save-first": "Hãy lưu hoặc hủy các thay đổi để chạy đánh giá.",
@@ -3303,6 +3308,8 @@
         "new-change": "Thay đổi mới",
         "tooltip-title": "Thay đổi {{index}}"
       },
+      "delete-description": "Thao tác này xóa mục đề xuất đã lưu. SQL không được thực thi và trang SQL đã lưu không bị xóa.",
+      "delete-title": "Xóa thay đổi {{name}}?",
       "type": {
         "database-change": "Thay đổi cơ sở dữ liệu"
       }
@@ -3311,7 +3318,8 @@
       "close-confirm": "Đóng kế hoạch này?",
       "close-review-confirm": "Đóng đợt xem xét này?",
       "reopen-confirm": "Mở lại kế hoạch này?",
-      "reopen-review-confirm": "Mở lại đợt xem xét này?"
+      "reopen-review-confirm": "Mở lại đợt xem xét này?",
+      "updated-refresh-needed": "Đã cập nhật trạng thái. Làm mới kế hoạch và thảo luận để xem kết quả."
     },
     "status-scope": {
       "description": "Lọc theo trạng thái hiện tại của các tác vụ trong kế hoạch",
@@ -3637,7 +3645,8 @@
         "view-doc": "Xem tài liệu của {{destination}}"
       },
       "deletion": {
-        "confirm-title": "Xóa webhook '{{title}}'?"
+        "confirm-title": "Xóa webhook '{{title}}'?",
+        "description": "Điểm cuối này sẽ không còn nhận thông báo dự án."
       },
       "destination": "Đích",
       "direct-messages": "Tin nhắn trực tiếp",
@@ -3811,6 +3820,7 @@
     },
     "stage": {
       "confirm-create": "Xác nhận tạo tác vụ cho giai đoạn này?",
+      "created-refresh-needed": "Đã tạo giai đoạn. Làm mới để tải các tác vụ.",
       "self_one": "Giai đoạn",
       "self_other": "Các giai đoạn"
     },
@@ -3933,6 +3943,9 @@
       "provider": "Nhà cung cấp"
     },
     "general": {
+      "im": {
+        "delete-title": "Xóa tích hợp {{name}}?"
+      },
       "workspace": {
         "access-token-duration": {
           "description": "Access token còn hiệu lực trong bao lâu trước khi cần làm mới. Thời lượng ngắn hơn giúp tăng cường bảo mật.",
@@ -4028,8 +4041,7 @@
           "exit-description": "Rời khỏi không gian làm việc này và xóa quyền truy cập của bạn. Bạn cần được mời lại để tham gia.",
           "exit-failed": "Không thể rời khỏi không gian làm việc.",
           "exit-workspace": "Rời khỏi không gian làm việc",
-          "exited": "Bạn đã rời khỏi không gian làm việc.",
-          "exiting": "Đang rời..."
+          "exited": "Bạn đã rời khỏi không gian làm việc."
         },
         "data-copy": "Bật sao chép dữ liệu",
         "default-landing-page": {
@@ -4378,6 +4390,7 @@
       },
       "grant-access": "Cấp Quyền truy cập",
       "groups": {
+        "delete-title": "Xóa nhóm \"{{name}}\"?",
         "external-readonly": "Nhóm bên ngoài là chỉ đọc.",
         "form": {
           "description": "Mô tả",
@@ -4401,6 +4414,8 @@
       "revoke-access": "Thu hồi Quyền truy cập",
       "revoke-access-alert": "Bạn có chắc muốn thu hồi quyền truy cập?",
       "revoke-allusers-alert": "Thu hồi \"Tất cả người dùng\" sẽ thu hồi các vai trò liên quan từ tất cả người dùng khác trong không gian làm việc của bạn. Bạn có chắc chắn muốn tiếp tục không?",
+      "revoke-member-title": "Thu hồi quyền truy cập của {{name}}?",
+      "revoke-selected-title": "Thu hồi quyền truy cập của thành viên đã chọn ({{count}})?",
       "revoked": "Đã thu hồi",
       "search-member": "Tìm kiếm thành viên",
       "select-account-hint": "Bạn có thể tìm kiếm người dùng và nhóm, hoặc nhập toàn bộ email để chọn tài khoản dịch vụ hoặc danh tính khối lượng công việc.",
@@ -4439,6 +4454,7 @@
     "sensitive-data": {
       "algorithms": {
         "error": {
+          "outer-margin-required": "Độ dài tiền tố hoặc hậu tố phải lớn hơn 0",
           "salt-required": "Yêu cầu muối",
           "slice-invalid-number": "Lát cắt bắt đầu hoặc kết thúc không phải là một số hợp lệ",
           "slice-overlap": "Phạm vi lát cắt không được chồng chéo",
@@ -4461,6 +4477,7 @@
           "suffix-length": "Độ dài hậu tố",
           "type": "Loại che"
         },
+        "legacy": "Cũ",
         "md5-mask": {
           "salt": "Muối",
           "salt-label": "Muối được sử dụng để tạo một hàm băm từ giá trị ban đầu.",
@@ -4473,12 +4490,18 @@
           "slice-start": "Bắt đầu lát cắt",
           "substitution": "Thay thế"
         },
+        "sha256-mask": {
+          "description": "Thay thế giá trị bằng chuỗi băm SHA-256 dạng thập lục phân chữ thường với muối ngẫu nhiên cho mỗi truy vấn.",
+          "self": "Băm (SHA-256)"
+        },
         "table": {
           "masking-type": "Loại che"
         }
       },
-      "apply-masking": "Áp dụng che dữ liệu",
+      "apply-masking": "Đánh dấu nhạy cảm",
+      "catalog-cleanup-pending": "Đã xóa siêu dữ liệu danh mục của {{target}}. Việc dọn các miễn trừ che dữ liệu phù hợp vẫn đang chờ.",
       "classification": {
+        "clear-title": "Xóa phân loại dữ liệu?",
         "empty-classification": "Trường \"classification\" đang trống",
         "guide-classification": "\"classification\" ánh xạ mỗi danh mục theo ID. Danh mục lá phải tham chiếu một số cấp độ; danh mục cha bỏ qua cấp độ.",
         "guide-hierarchy": "ID sử dụng cấu trúc phân cấp ngăn cách bằng dấu gạch ngang (ví dụ, \"1\" là cha, \"1-1\" và \"1-2\" là con của nó).",
@@ -4488,43 +4511,61 @@
         "missing-classification": "Thiếu trường \"classification\"",
         "missing-levels": "Thiếu trường \"levels\""
       },
-      "columns-to-mask": "Các cột cần che",
+      "columns-to-mask": "Các cột cần đánh dấu",
       "global-rules": {
+        "algorithm": "Thuật toán che giấu",
         "condition": "Điều kiện quy tắc",
         "condition-order": "Thứ tự điều kiện",
+        "configure-algorithm": "Cấu hình thuật toán",
         "create-rule": "Tạo quy tắc",
+        "default-rules-banner": {
+          "action": "Thêm quy tắc mặc định",
+          "description": "Chưa có quy tắc che giấu toàn cục nào khớp với resource.semantic_type. Thêm 4 quy tắc mặc định để che giấu Email, Số điện thoại, Thẻ tín dụng và các cột được gắn thẻ khác.",
+          "title": "Chưa cấu hình quy tắc che giấu loại ngữ nghĩa mặc định"
+        },
         "delete-rule": "Xóa quy tắc",
         "delete-rule-tip": "Xóa quy tắc này?",
-        "description": "Sử dụng quy tắc toàn cục để áp dụng che giấu hàng loạt, ví dụ: tất cả các cột có tên là \"email\" sẽ được che bằng loại ngữ nghĩa cụ thể và áp dụng thuật toán che.",
+        "description": "Định nghĩa các quy tắc che giấu toàn cục để áp dụng trực tiếp thuật toán che giấu cho các cột khớp với điều kiện như tên cột, loại ngữ nghĩa hoặc cấp độ phân loại.",
         "edit-rule": "Chỉnh sửa {{name}}",
         "edit-rule-tooltip": "Chỉnh sửa quy tắc",
         "error": {
           "invalid-condition": "Điều kiện không hợp lệ",
-          "missing-semantic-type": "Kiểu ngữ nghĩa là bắt buộc",
+          "missing-algorithm": "Hãy cấu hình thuật toán che giấu.",
           "save-failed": "Không thể lưu thay đổi. Bản nháp được giữ lại; hãy thử lại."
         },
-        "move-down": "Di chuyển quy tắc xuống",
-        "move-up": "Di chuyển quy tắc lên",
+        "legacy-default-partial": "Che một phần mặc định",
+        "legacy-migration-notice": "Lưu quy tắc này sẽ chuyển sang sử dụng thuật toán che giấu đã cấu hình và xóa tham chiếu loại ngữ nghĩa cũ.",
+        "legacy-preserve-notice": "Quy tắc này đang dùng tham chiếu loại ngữ nghĩa cũ. Lưu thay đổi về tên hoặc điều kiện sẽ giữ nguyên hành vi che giấu hiện tại cho đến khi bạn thay bằng một thuật toán.",
+        "legacy-rule-badge": "Quy tắc loại ngữ nghĩa cũ",
         "name": "Tên quy tắc",
+        "no-algorithm": "Chưa chọn thuật toán che giấu",
         "re-order": "Sắp xếp lại",
+        "replace-algorithm": "Thay bằng thuật toán",
         "rule-count": "Quy tắc ({{count}})",
-        "save-order": "Lưu thứ tự",
-        "save-rule": "Lưu quy tắc",
-        "semantic-type": "Kiểu ngữ nghĩa"
+        "save-rule": "Lưu quy tắc"
       },
       "grant-access": "Cấp Quyền truy cập",
       "mark-sensitive-data": "Đánh dấu dữ liệu nhạy cảm",
-      "mark-sensitive-data-description": "Chọn các cột có giá trị cần được ẩn trong kết quả truy vấn.",
+      "mark-sensitive-data-description": "Chọn các cột để gắn thẻ loại ngữ nghĩa nhằm giúp các quy tắc che giấu và chính sách quản trị khớp điều kiện.",
       "never-expires": "Không bao giờ hết hạn",
+      "open-global-masking-rules": "Mở Che giấu toàn cục",
+      "remove-sensitive-column-scope": "Xóa phân loại danh mục cho {{target}}. Thao tác này cũng xóa toàn bộ các miễn trừ che dữ liệu phù hợp của dự án, kể cả các miễn trừ có thể áp dụng cho cột hoặc cơ sở dữ liệu khác. Cột không bị xóa.",
       "remove-sensitive-column-tips": "Hiển thị cột này?",
-      "semantic-type-description": "Kiểu ngữ nghĩa nhóm các cột biểu thị cùng một loại dữ liệu để Bytebase áp dụng cách che nhất quán.",
+      "semantic-type-description": "Loại ngữ nghĩa phân loại các cột biểu thị cùng một loại dữ liệu để Quy tắc che giấu toàn cục khớp nhất quán.",
       "semantic-types": {
+        "built-in": "Tích hợp sẵn",
+        "edit-fallback-algorithm": "Chỉnh sửa thuật toán dự phòng",
         "error": {
+          "icon-too-large": "Tệp biểu tượng phải có dung lượng tối đa 2 MiB.",
           "no-changes-to-save": "Không có thay đổi để lưu",
+          "save-failed": "Không thể lưu thay đổi. Bản nháp được giữ lại; hãy thử lại.",
           "title-required": "Tiêu đề là bắt buộc"
         },
-        "label": "Các cột có cùng loại ngữ nghĩa sẽ sử dụng cùng một thuật toán che.",
+        "label": "Loại ngữ nghĩa gắn thẻ các cột theo danh mục dữ liệu (như email hoặc số điện thoại) để phân loại và khớp điều kiện trong Quy tắc che giấu toàn cục.",
+        "legacy-fallback-algorithm": "Thuật toán dự phòng cũ",
+        "managed-by-rules": "Quản lý bởi Quy tắc che giấu toàn cục",
         "masking-effect": "Hiệu ứng che: {{effect}}",
+        "remove-fallback-algorithm": "Xóa thuật toán dự phòng",
         "select": "Chọn loại ngữ nghĩa",
         "self": "Loại ngữ nghĩa",
         "table": {
@@ -4535,7 +4576,11 @@
           "semantic-type": "Loại ngữ nghĩa",
           "title": "Tiêu đề"
         }
-      }
+      },
+      "unmasked-semantic-type-warning": "Loại ngữ nghĩa này không có thuật toán che giấu tích hợp và hiện chưa có Quy tắc che giấu toàn cục nào khớp với loại ngữ nghĩa. Các cột được đánh dấu sẽ chưa được che giấu cho đến khi có Quy tắc che giấu toàn cục áp dụng.",
+      "unset-catalog-field-description": "Chỉ trường danh mục này bị xóa. Không xóa đối tượng cơ sở dữ liệu hay miễn trừ che dữ liệu.",
+      "unset-classification-title": "Xóa phân loại của {{target}}?",
+      "unset-semantic-type-title": "Xóa kiểu ngữ nghĩa của {{target}}?"
     },
     "sharepoint": {
       "caption": "Ứng dụng Microsoft Entra",
@@ -4667,15 +4712,15 @@
       "show-shared": "Hiển thị chia sẻ"
     },
     "hint-tips": {
-      "confirm-multi-delete-content": "Các truy vấn đã lưu và thư mục đã chọn sẽ bị xóa vĩnh viễn.",
+      "confirm-multi-delete-scope": "Xóa {{count}} truy vấn đã tải được chọn và {{folderCount}} thư mục? Các truy vấn không được chọn sẽ được giữ và chuyển vào thư mục gốc.",
       "confirm-multi-delete-title": "Xóa các mục đã chọn?",
-      "confirm-to-delete-sheet-title": "Xóa truy vấn đã lưu này?",
-      "confirm-to-duplicate-sheet": "Nhân bản truy vấn đã lưu này?",
-      "delete-all-sheets": "Xóa tất cả",
+      "delete-loaded-sheets": "Xóa truy vấn đã tải ({{count}})",
+      "delete-saved-query-title": "Xóa \"{{name}}\"?",
+      "delete-status-unverified": "Không thể xác minh kết quả xóa. Hãy xác minh trạng thái truy vấn đã lưu trước khi thử xóa hoặc di chuyển thư mục này lần nữa.",
       "duplicate-folder-name-content": "Bạn có muốn hợp nhất tất cả các thư mục con và truy vấn đã lưu vào thư mục hiện có \"{{folder}}\" không?",
       "duplicate-folder-name-title": "Tên thư mục trùng lặp",
       "move-to-root-folder": "Di chuyển đến thư mục gốc",
-      "non-empty-folder-content": "Bạn muốn di chuyển tất cả truy vấn đã lưu vào thư mục gốc hay chỉ xóa chúng?",
+      "non-empty-folder-loaded-content": "Có thể xóa {{count}} truy vấn đã tải hoặc giữ chúng bằng cách chuyển vào thư mục gốc. Các truy vấn chưa tải trong cây này luôn được giữ và chuyển vào thư mục gốc.",
       "non-empty-folder-title": "Thư mục không trống"
     },
     "mine": "Của tôi",
@@ -5055,6 +5100,8 @@
       "people-with-access": "Người có quyền truy cập",
       "policy-changed": "Cài đặt chia sẻ đã thay đổi ở nơi khác. Đã tải lại bản mới nhất.",
       "private-hint": "Chỉ bạn và quản trị viên workspace có thể mở truy vấn đã lưu này.",
+      "remove-description": "Thao tác này xóa quyền truy cập của thành viên qua chính sách chia sẻ của truy vấn đã lưu này.",
+      "remove-title": "Xóa quyền truy cập của {{member}}?",
       "share-title": "“{{title}}”",
       "viewer": "Người xem"
     },

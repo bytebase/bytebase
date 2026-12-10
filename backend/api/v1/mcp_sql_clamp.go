@@ -10,7 +10,7 @@ import (
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 )
 
 // SQLService/Query is classified READ, but on the engines.QueryNewACL
@@ -44,19 +44,21 @@ func mcpReadOnlyClampApplies(ctx context.Context) (bool, error) {
 }
 
 // refuseNonReadOnlyStatement refuses a request nonReadReason does not show to be
-// a read.
-func refuseNonReadOnlyStatement(engine storepb.Engine, statement string) error {
-	if reason := nonReadReason(engine, statement); reason != "" {
+// a read. The ceiling serves only engines with a read-only validator: span
+// classification decides access grants and MCP confirmations, but does not
+// carry the read-only ceiling.
+func refuseNonReadOnlyStatement(ctx context.Context, engine storepb.Engine, statement string) error {
+	if !parser.HasQueryValidator(engine) {
+		return refuseClampedStatement(fmt.Sprintf("Bytebase has no read-only classifier for %v, so no statement on this engine can be shown to be a read", engine))
+	}
+	if reason := nonReadReason(ctx, engine, statement); reason != "" {
 		return refuseClampedStatement(reason)
 	}
 	return nil
 }
 
-// nonReadReason classifies a request fail-closed: it says why the request is not
-// shown to be a read, or returns "" when every statement the driver would run is
-// one. Nothing here calls base.ValidateSQLForEditor bare: it answers "read-only"
-// for an engine with no registered validator, which suits a caller that only
-// routes on the verdict and admits every write for one that must refuse a write.
+// nonReadReason says why the request is not shown to be a read, or returns ""
+// when every statement the driver would run is a read that returns data.
 //
 // A statement that returns no data fails as well as one that is not a
 // read. Every unit of a request runs on one connection, and Postgres applies a
@@ -70,20 +72,21 @@ func refuseNonReadOnlyStatement(engine storepb.Engine, statement string) error {
 //
 // Not closed: a structurally-reading statement can still call a function that
 // rewrites the same setting (set_config, BOT-88).
-func nonReadReason(engine storepb.Engine, statement string) string {
-	if !parserbase.HasQueryValidator(engine) {
-		return fmt.Sprintf("Bytebase has no read-only classifier for %v, so no statement on this engine can be shown to be a read", engine)
-	}
+func nonReadReason(ctx context.Context, engine storepb.Engine, statement string) string {
 	units := mcpClampUnits(engine, statement)
 	for i, unit := range units {
-		readOnly, allQuery, err := parserbase.ValidateSQLForEditor(engine, unit)
+		verdict, returnsData, err := classifyRead(ctx, engine, unit)
 		if err != nil {
 			return fmt.Sprintf("%s could not be parsed, so it cannot be shown to be a read: %v", describeClampUnit(i, len(units)), err)
 		}
-		if !readOnly {
+		switch verdict {
+		case verdictRead:
+		case verdictWrite:
 			return fmt.Sprintf("%s is not a read", describeClampUnit(i, len(units)))
+		default:
+			return fmt.Sprintf("Bytebase cannot classify %s, so it cannot be shown to be a read", describeClampUnit(i, len(units)))
 		}
-		if !allQuery {
+		if !returnsData {
 			return fmt.Sprintf(
 				"%s returns no data, so it either rewrites the session it runs on, which can switch off the read-only session the rest of the request depends on, or runs the query to measure it. A read-only ceiling serves statements that only read",
 				describeClampUnit(i, len(units)))
@@ -92,7 +95,7 @@ func nonReadReason(engine storepb.Engine, statement string) string {
 	return ""
 }
 
-// mcpClampUnits splits a request the way queryRetryStopOnError does, including
+// mcpClampUnits splits a request the way query.Env.Run does, including
 // its whole-request fallback for an engine with no splitter (Redis) or a failed
 // split, so the clamp classifies the text that would execute.
 //

@@ -1,4 +1,5 @@
 import { act } from "react";
+import { fireEvent, screen } from "@testing-library/react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { preCreateIssue } from "@/lib/plan/issue";
@@ -16,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   routerCurrentQuery: {} as Record<string, unknown>,
   routerPush: vi.fn(),
   batchUpdateDatabases: vi.fn(),
+  transferDatabasesToProject: vi.fn(),
+  transferFailure: vi.fn(),
   useProductIntro: vi.fn(),
   captureMetric: vi.fn(),
   scenarioId: undefined as
@@ -139,10 +142,12 @@ vi.mock("@/components/database", async () => {
     DatabaseBatchOperationsBar: ({
       databases,
       onTransferProject,
+      onUnassign,
       onToggleSelectAll,
     }: {
       databases: { name: string }[];
       onTransferProject?: () => void;
+      onUnassign?: () => void;
       onToggleSelectAll: () => void;
     }) =>
       React.createElement(
@@ -160,6 +165,7 @@ vi.mock("@/components/database", async () => {
           },
           "select all"
         ),
+        onUnassign ? React.createElement("button", { "data-testid": "batch-unassign", onClick: onUnassign }, "unassign") : null,
         databases.length > 0 && onTransferProject
           ? React.createElement(
               "button",
@@ -196,9 +202,11 @@ vi.mock("@/components/database", async () => {
     TransferProjectSheet: ({
       open,
       onTransfer,
+      databases,
     }: {
       open: boolean;
-      onTransfer: (projectName: string) => Promise<void>;
+      databases: { name: string }[];
+      onTransfer: (projectName: string, databases?: { name: string }[]) => Promise<void>;
     }) =>
       open
         ? React.createElement(
@@ -206,7 +214,7 @@ vi.mock("@/components/database", async () => {
             {
               "data-testid": "transfer-project-sheet",
               onClick: () => {
-                void onTransfer("projects/target");
+                void onTransfer("projects/target", databases).catch(mocks.transferFailure);
               },
             },
             "transfer"
@@ -269,6 +277,10 @@ vi.mock("@/stores", () => ({
   pushNotification: vi.fn(),
 }));
 
+vi.mock("@/components/database/transferDatabases", () => ({
+  transferDatabasesToProject: mocks.transferDatabasesToProject,
+}));
+
 vi.mock("@/utils", async () => {
   const actual = await vi.importActual<typeof import("@/utils")>("@/utils");
   return {
@@ -296,6 +308,9 @@ beforeEach(async () => {
   mocks.routerCurrentQuery = {};
   mocks.scenarioId = undefined;
   mocks.batchUpdateDatabases.mockResolvedValue(undefined);
+  mocks.transferDatabasesToProject.mockImplementation(async (databases: { name: string }[], project: string) => {
+    await mocks.batchUpdateDatabases({ requests: databases.map(({ name }) => ({ database: { name, project } })) });
+  });
   mocks.workspacePermissions = new Set([
     "bb.instances.create",
     "bb.instances.get",
@@ -310,6 +325,45 @@ beforeEach(async () => {
 });
 
 describe("ProjectDatabasesPage", () => {
+  test("keeps unassign review open when reconciled transfer fails", async () => {
+    const name = "instances/prod/databases/app";
+    mocks.visibleDatabases = [{ name, project: "projects/demo" }];
+    mocks.databasesByName = { [name]: { name } };
+    mocks.transferDatabasesToProject.mockRejectedValue(new Error("Ownership could not be verified"));
+    const container = document.createElement("div"); document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => { root.render(<ProjectDatabasesPage projectId="demo" />); });
+    await act(async () => { (container.querySelector('[data-testid="batch-select-all"]') as HTMLButtonElement).click(); });
+    await act(async () => { (container.querySelector('[data-testid="batch-unassign"]') as HTMLButtonElement).click(); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "database.unassign" })); });
+    expect(screen.getByRole("dialog").textContent).toContain("Ownership could not be verified");
+    expect(mocks.batchUpdateDatabases).not.toHaveBeenCalled();
+    act(() => root.unmount()); container.remove();
+  });
+  test("reviews named unassign targets and the default destination before a single pending request", async () => {
+    const name = "instances/prod/databases/app";
+    mocks.visibleDatabases = [{ name }];
+    mocks.databasesByName = { [name]: { name } };
+    let resolve!: () => void;
+    mocks.batchUpdateDatabases.mockImplementation(() => new Promise<void>((done) => { resolve = done; }));
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => { root.render(<ProjectDatabasesPage projectId="demo" />); });
+    await act(async () => { (container.querySelector('[data-testid="batch-select-all"]') as HTMLButtonElement).click(); });
+    await act(async () => { (container.querySelector('[data-testid="batch-unassign"]') as HTMLButtonElement).click(); });
+    expect(screen.getByRole("dialog").textContent).toContain(name);
+    expect(mocks.batchUpdateDatabases).not.toHaveBeenCalled();
+    const confirm = screen.getByRole("button", { name: "database.unassign" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(mocks.batchUpdateDatabases).toHaveBeenCalledOnce();
+    expect(mocks.batchUpdateDatabases.mock.calls[0][0]).toMatchObject({ requests: [{ database: { name, project: "projects/default" } }] });
+    expect(confirm).toHaveProperty("disabled", true);
+    await act(async () => { resolve(); });
+    act(() => root.unmount());
+    container.remove();
+  });
   test("shows a connect instance action when the project has no databases and no workspace instances", async () => {
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -604,6 +658,11 @@ describe("ProjectDatabasesPage", () => {
     const refreshButton = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent?.includes("common.refresh")
     ) as HTMLButtonElement;
+    expect(refreshButton.closest('[data-slot="alert-actions"]')).toHaveClass(
+      "mt-3"
+    );
+    expect(refreshButton.closest('[data-slot="alert-actions"]')?.parentElement).toHaveAttribute("data-slot", "alert-footer");
+    expect(refreshButton).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs", "leading-4", "whitespace-normal", "wrap-anywhere");
     await act(async () => {
       refreshButton.click();
     });
@@ -724,6 +783,12 @@ describe("ProjectDatabasesPage", () => {
         .querySelector("[role='alert']")
         ?.getAttribute("data-product-intro-target")
     ).toBe("project-instance-synced");
+    const actions = container.querySelector(
+      '[role="alert"] [data-slot="alert-actions"]'
+    );
+    expect(actions).toHaveClass("mt-3", "justify-start", "gap-2");
+    expect(actions?.parentElement).toHaveAttribute("data-slot", "alert-footer");
+    expect(actions).not.toHaveClass("ml-auto");
     expect(mocks.useProductIntro).toHaveBeenCalledWith({
       id: "project-instance-synced",
       title: "db.project-instance-synced-title",
@@ -751,6 +816,8 @@ describe("ProjectDatabasesPage", () => {
       )
     ) as HTMLAnchorElement;
     expect(sqlEditorButton.className).toContain("bg-accent");
+    expect(sqlEditorButton).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "gap-1.5", "whitespace-normal", "wrap-anywhere", "[&>svg]:size-3.5");
+    expect(sqlEditorButton.querySelector(":scope > svg")).not.toBeNull();
     expect(nextActionButton.className).toContain("border-control-border");
     expect(
       nextActionButton.compareDocumentPosition(sqlEditorButton) &
@@ -1150,7 +1217,8 @@ describe("ProjectDatabasesPage", () => {
     });
   });
 
-  test("redirects to target project databases page after batch transfer", async () => {
+  test.each([false, true])("reports batch transfer failure truthfully instead of navigating (failure: %s)", async (fails) => {
+    if (fails) mocks.batchUpdateDatabases.mockRejectedValue(new Error("Transfer failed"));
     mocks.visibleDatabases = [{ name: "instances/prod/databases/app" }];
     mocks.databasesByName = {
       "instances/prod/databases/app": { name: "instances/prod/databases/app" },
@@ -1185,12 +1253,13 @@ describe("ProjectDatabasesPage", () => {
       await Promise.resolve();
     });
 
-    expect(mocks.routerPush).toHaveBeenCalledWith({
-      name: "workspace.project.database",
-      params: {
-        projectId: "target",
-      },
-    });
+    expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith([expect.objectContaining({ name: "instances/prod/databases/app" })], "projects/target");
+    if (fails) {
+      expect(mocks.transferFailure).toHaveBeenCalledWith(expect.objectContaining({ message: "Transfer failed" }));
+      expect(mocks.routerPush).not.toHaveBeenCalled();
+    } else {
+      expect(mocks.routerPush).toHaveBeenCalledWith({ name: "workspace.project.database", params: { projectId: "target" } });
+    }
 
     act(() => {
       root.unmount();

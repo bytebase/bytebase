@@ -51,6 +51,13 @@ test("keeps recovery actionable without an empty diagnostic disclosure", () => {
 test("preserves standalone diagnostic disclosure", () => {
   render(<AgentErrorDetails error="Connection failed" />);
   const details = screen.getByRole("button", { name: "error-page.error-details" });
+  expect(details).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "gap-1.5", "text-xs", "leading-4", "text-control", "whitespace-normal", "wrap-anywhere");
+  expect(details).not.toHaveClass("underline", "h-6", "gap-x-1");
+  expect(details.firstElementChild).toHaveClass("lucide-chevron-right", "group-aria-expanded:rotate-90");
+  expect(details.firstElementChild).toHaveAttribute("width", "14");
+  expect(details.firstElementChild).toHaveAttribute("height", "14");
+  expect(details.firstElementChild).toHaveAttribute("aria-hidden", "true");
+  expect(details.lastElementChild).toHaveTextContent("error-page.error-details");
   fireEvent.click(details);
   expect(screen.getByText("Connection failed")).toBeVisible();
   fireEvent.click(details);

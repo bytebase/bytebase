@@ -385,6 +385,11 @@ describe("AgentTokenBudgetStatus", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Retry" })).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
     expect(screen.getByRole("button", { name: "Retry" })).not.toHaveClass("bg-accent", "text-accent-text");
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expectRegularCommand(retry);
+    expect(retry.firstElementChild).toHaveTextContent("Retry");
+    expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw", "shrink-0");
+    expect(retry.lastElementChild).toHaveAttribute("width", "14");
     expect(screen.queryByRole("button", { name: "Increase limit" })).toBeNull();
     expect(screen.getAllByRole("button")).toHaveLength(2);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Retry" })));

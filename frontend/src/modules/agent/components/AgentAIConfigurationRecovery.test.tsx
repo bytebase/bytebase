@@ -62,7 +62,7 @@ afterEach(() => {
 });
 
 describe("AgentAIConfigurationRecovery", () => {
-  test("keeps Configure inside a full-width framed-alert footer", () => {
+  test("keeps Configure inside the title-aligned framed-alert footer", () => {
     const container = render(<AgentAIConfigurationRecovery />);
     const alert = container.querySelector('[role="alert"]')!;
     const actions = container.querySelector("[data-agent-ai-configuration-actions]")!;
@@ -70,12 +70,13 @@ describe("AgentAIConfigurationRecovery", () => {
 
     expect(alert).toHaveClass("p-2", "gap-x-2", "sm:px-4", "sm:py-3", "sm:gap-x-3");
     expect(recovery).toBe(alert);
-    expect(alert).toHaveClass("flex-wrap");
+    expect(alert).not.toHaveClass("flex-wrap");
     expect(actions).toHaveClass("mt-2", "sm:mt-3");
     const footer = actions.parentElement;
     expect(footer).toHaveAttribute("data-slot", "alert-footer");
-    expect(footer?.parentElement).toBe(alert);
-    expect(footer).toBe(alert.lastElementChild);
+    const content = alert.querySelector("h5")!.parentElement!;
+    expect(footer?.parentElement).toBe(content);
+    expect(footer).toBe(content.lastElementChild);
     expect(alert.contains(actions)).toBe(true);
   });
 
@@ -107,8 +108,8 @@ describe("AgentAIConfigurationRecovery", () => {
     expect(link.lastElementChild).toHaveClass(
       "lucide-arrow-up-right"
     );
-    expect(link.lastElementChild).toHaveAttribute("width", "16");
-    expect(link.lastElementChild).toHaveAttribute("height", "16");
+    expect(link.lastElementChild).toHaveAttribute("width", "14");
+    expect(link.lastElementChild).toHaveAttribute("height", "14");
     expect(link.lastElementChild).not.toHaveClass("size-4");
     act(() => link.click());
     expect(mocks.clearError).toHaveBeenCalledWith("chat-1");
@@ -141,7 +142,7 @@ describe("AgentAIConfigurationRecovery", () => {
     expect(actions).not.toHaveClass("justify-end");
     expect(alert.contains(actions)).toBe(true);
     expect(actions.parentElement).toHaveAttribute("data-slot", "alert-footer");
-    expect(actions.parentElement?.parentElement).toBe(alert);
+    expect(actions.parentElement?.parentElement).toBe(alert.querySelector("h5")!.parentElement);
     expect(actions.children).toHaveLength(1);
     expect(actions.lastElementChild).toBe(link);
     expect(container.querySelector("button")).toBeNull();

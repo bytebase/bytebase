@@ -14,7 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
@@ -136,9 +139,11 @@ func TestMCPAdministersTheMaskingRulesAfterAConfirmation(t *testing.T) {
 		a.NoError(json.Unmarshal(encoded, &decoded))
 		return decoded
 	}
-	rule := func(id, title, condition, semanticType string) *v1pb.MaskingRulePolicy_MaskingRule {
-		return &v1pb.MaskingRulePolicy_MaskingRule{Id: id, Condition: &expr.Expr{Expression: condition, Title: title}, SemanticType: semanticType} //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+	rule := func(id, title, condition string, alg *v1pb.Algorithm) *v1pb.MaskingRulePolicy_MaskingRule {
+		return &v1pb.MaskingRulePolicy_MaskingRule{Id: id, Condition: &expr.Expr{Expression: condition, Title: title}, Algorithm: alg}
 	}
+	fullMask := &v1pb.Algorithm{Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{Substitution: "******"}}}
+	sha256Mask := &v1pb.Algorithm{Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}}}
 	administer := func(body map[string]any) (bool, string) {
 		return callToolOnSession(ctx, t, session, "administer_workspace", map[string]any{
 			"operationId": "OrgPolicyService/UpdatePolicy",
@@ -146,34 +151,144 @@ func TestMCPAdministersTheMaskingRulesAfterAConfirmation(t *testing.T) {
 		})
 	}
 
-	_, found := stored()
-	a.False(found, "a new workspace stores no masking rules")
+	seededCount := len(masker.DefaultMaskingRules())
+	seeded, found := stored()
+	a.True(found, "a new workspace seeds default masking rules")
+	a.Len(seeded, seededCount)
 	prod := rule("6f1d2c3b-4a5e-4f60-8b7c-9d0e1f2a3b4c", "Personal data in prod",
-		`resource.environment_id == "prod" && resource.column_name in ["birth_date", "gender", "amount"]`, "bb.default")
+		`resource.environment_id == "prod" && resource.column_name in ["birth_date", "gender", "amount"]`, fullMask)
 
-	direct := callAPIOnSession(ctx, t, session, "OrgPolicyService/UpdatePolicy", body(true, prod))
+	direct := callAPIOnSession(ctx, t, session, "OrgPolicyService/UpdatePolicy", body(false, append(seeded, prod)...))
 	a.Equal(http.StatusForbidden, direct.Status, direct.Error)
 	a.Contains(direct.Error, "administer_workspace")
-	_, found = stored()
-	a.False(found, "call_api changed nothing")
+	afterDirect, _ := stored()
+	a.Len(afterDirect, seededCount, "call_api changed nothing")
 
-	failed, text := administer(body(true, prod))
+	failed, text := administer(body(false, append(seeded, prod)...))
 	a.False(failed, text)
 	a.Contains(text, "Applied")
 	a.Equal(int32(1), asked.Load())
 	rules, found := stored()
-	a.True(found, "the first save creates the policy")
-	a.Len(rules, 1)
-	a.Equal("bb.default", rules[0].GetSemanticType()) //nolint:staticcheck // legacy MaskingRule.semantic_type retained for backward compatibility
+	a.True(found)
+	a.Len(rules, seededCount+1)
+	a.NotNil(rules[seededCount].GetAlgorithm().GetFullMask())
 
-	test := rule("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "Test", `resource.environment_id == "test"`, "bb.default-partial")
+	test := rule("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "Test", `resource.environment_id == "test"`, sha256Mask)
 	failed, text = administer(body(false, append(rules, test)...))
 	a.False(failed, text)
 	a.Contains(text, "Applied")
 	a.Equal(int32(2), asked.Load())
 	rules, _ = stored()
-	a.Len(rules, 2)
-	a.Equal(`resource.environment_id == "test"`, rules[1].GetCondition().GetExpression())
+	a.Len(rules, seededCount+2)
+	a.Equal(`resource.environment_id == "test"`, rules[seededCount+1].GetCondition().GetExpression())
+	a.NotNil(rules[seededCount+1].GetAlgorithm().GetSha256Mask())
+}
+
+// TestMCPAdministerMaskingRulesPreservesLegacyMD5Salt verifies that updating a
+// sibling masking rule through MCP administer_workspace preserves the stored
+// md5_mask.salt in Postgres while never leaking the salt to the MCP session.
+func TestMCPAdministerMaskingRulesPreservesLegacyMD5Salt(t *testing.T) {
+	t.Parallel()
+	a := require.New(t)
+	ctx := context.Background()
+	ctl, ctx := startWorkspace(ctx, t)
+	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
+
+	const secretSalt = "legacy-md5-secret-salt-9b2e"
+
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	a.NoError(err)
+	policyName := workspace.Msg.GetName() + "/policies/masking_rule"
+
+	// Seed a legacy md5_mask rule with a secret salt via the non-MCP API.
+	existingResp, err := ctl.orgPolicyServiceClient.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	a.NoError(err)
+	legacyRule := &v1pb.MaskingRulePolicy_MaskingRule{
+		Id:        "11111111-2222-4333-8444-555555555555",
+		Condition: &expr.Expr{Title: "Legacy SSN MD5", Expression: `resource.column_name == "legacy_ssn"`},
+		Algorithm: &v1pb.Algorithm{
+			Mask: &v1pb.Algorithm_Md5Mask{
+				Md5Mask: &v1pb.Algorithm_MD5Mask{Salt: secretSalt},
+			},
+		},
+	}
+	seededRules := append(existingResp.Msg.GetMaskingRulePolicy().GetRules(), legacyRule)
+	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+		Policy: &v1pb.Policy{
+			Name: policyName,
+			Type: v1pb.PolicyType_MASKING_RULE,
+			Policy: &v1pb.Policy_MaskingRulePolicy{
+				MaskingRulePolicy: &v1pb.MaskingRulePolicy{Rules: seededRules},
+			},
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
+	}))
+	a.NoError(err)
+
+	var asked atomic.Int32
+	session := openMCPSessionWithOptions(ctx, t, ctl, ctl.authInterceptor.token, &mcp.ClientOptions{
+		ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			asked.Add(1)
+			return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"choice": "apply"}}, nil
+		},
+	})
+	defer session.Close()
+
+	// MCP GetPolicy returns the rules with the MD5 salt stripped.
+	mcpRead := callAPIOnSession(ctx, t, session, "OrgPolicyService/GetPolicy", map[string]any{"name": policyName})
+	a.Equal(http.StatusOK, mcpRead.Status, mcpRead.Error)
+	a.NotContains(mcpRead.RawResponse, secretSalt, "MCP GetPolicy must not leak md5_mask.salt")
+
+	var mcpPolicy v1pb.Policy
+	a.NoError(common.ProtojsonUnmarshaler.Unmarshal([]byte(mcpRead.RawResponse), &mcpPolicy))
+	mcpRules := mcpPolicy.GetMaskingRulePolicy().GetRules()
+	a.Len(mcpRules, len(seededRules))
+	a.Empty(mcpRules[len(mcpRules)-1].GetAlgorithm().GetMd5Mask().GetSalt())
+
+	// Append a sibling rule and apply through administer_workspace.
+	sibling := &v1pb.MaskingRulePolicy_MaskingRule{
+		Id:        "66666666-7777-4888-8999-aaaaaaaaaaaa",
+		Condition: &expr.Expr{Title: "Prod email", Expression: `resource.environment_id == "prod" && resource.column_name == "email"`},
+		Algorithm: &v1pb.Algorithm{
+			Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}},
+		},
+	}
+	encoded, err := protojson.Marshal(&v1pb.UpdatePolicyRequest{
+		Policy: &v1pb.Policy{
+			Name: policyName,
+			Type: v1pb.PolicyType_MASKING_RULE,
+			Policy: &v1pb.Policy_MaskingRulePolicy{
+				MaskingRulePolicy: &v1pb.MaskingRulePolicy{Rules: append(mcpRules, sibling)},
+			},
+		},
+	})
+	a.NoError(err)
+	var updateBody map[string]any
+	a.NoError(json.Unmarshal(encoded, &updateBody))
+
+	failed, text := callToolOnSession(ctx, t, session, "administer_workspace", map[string]any{
+		"operationId": "OrgPolicyService/UpdatePolicy",
+		"body":        updateBody,
+	})
+	a.False(failed, text)
+	a.Contains(text, "Applied")
+	a.NotContains(text, secretSalt)
+	a.Equal(int32(1), asked.Load())
+
+	// Non-MCP GetPolicy verifies Postgres retained the secret salt on the untouched legacy rule.
+	afterResp, err := ctl.orgPolicyServiceClient.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	a.NoError(err)
+	afterRules := afterResp.Msg.GetMaskingRulePolicy().GetRules()
+	a.Len(afterRules, len(seededRules)+1)
+	a.Equal(legacyRule.Id, afterRules[len(seededRules)-1].GetId())
+	a.Equal(secretSalt, afterRules[len(seededRules)-1].GetAlgorithm().GetMd5Mask().GetSalt())
+	a.Equal(sibling.Id, afterRules[len(seededRules)].GetId())
+	a.NotNil(afterRules[len(seededRules)].GetAlgorithm().GetSha256Mask())
+
+	// Subsequent MCP GetPolicy still strips the salt.
+	mcpReadAfter := callAPIOnSession(ctx, t, session, "OrgPolicyService/GetPolicy", map[string]any{"name": policyName})
+	a.Equal(http.StatusOK, mcpReadAfter.Status, mcpReadAfter.Error)
+	a.NotContains(mcpReadAfter.RawResponse, secretSalt)
 }
 
 // TestMCPAddsAPostgreSQLInstanceAfterAConfirmation provisions a server of its

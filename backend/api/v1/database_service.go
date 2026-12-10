@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 	celast "github.com/google/cel-go/common/ast"
 	celoperators "github.com/google/cel-go/common/operators"
@@ -24,7 +25,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
-	"github.com/bytebase/bytebase/backend/plugin/schema"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/store/model"
@@ -205,7 +206,7 @@ func (s *DatabaseService) BatchGetDatabases(ctx context.Context, req *connect.Re
 			// Same code and message as a missing database: a different one would
 			// tell the caller a database exists in a project they cannot see. The
 			// mark records the refusal the caller is not told about.
-			setPermissionDenied(ctx)
+			common.SetPermissionDenied(ctx)
 			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", name))
 		}
 		database, err := s.convertToDatabase(ctx, databaseMessage)
@@ -782,7 +783,7 @@ func (s *DatabaseService) GetDatabaseSDLSchema(ctx context.Context, req *connect
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("database metadata not found for database %q", databaseID))
 	}
 
-	if !engines.Supports(database.Engine, engines.SDLExport) {
+	if _, ok := parser.Capability[omnianalysis.SDLMigrator](database.Engine); !ok {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("SDL schema export is not supported for engine %s", database.Engine))
 	}
 
@@ -813,7 +814,7 @@ func (s *DatabaseService) DiffSchema(ctx context.Context, req *connect.Request[v
 	}
 
 	// PG/CockroachDB/MySQL raw schema text still needs the omni SDL diff path. Metadata
-	// targets such as changelogs use schema.DiffMigration's metadata path.
+	// targets such as changelogs use parser.DiffMigration's metadata path.
 	if shouldDiffSchemaViaSDL(instance.Metadata.GetEngine(), req.Msg) {
 		migrationSQL, err := s.diffSchemaViaSDL(ctx, req.Msg, instance)
 		if err != nil {
@@ -831,7 +832,7 @@ func (s *DatabaseService) DiffSchema(ctx context.Context, req *connect.Request[v
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get target schema"))
 	}
-	migrationSQL, err := schema.DiffMigration(instance.Metadata.GetEngine(), sourceDBSchema, targetDBSchema)
+	migrationSQL, err := parser.DiffMigration(instance.Metadata.GetEngine(), sourceDBSchema, targetDBSchema)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to compute schema diff"))
 	}
@@ -877,7 +878,7 @@ func (s *DatabaseService) DiffMetadata(ctx context.Context, req *connect.Request
 	storeTargetMetadata := convertV1DatabaseMetadata(sourceDBSchema.GetProto(), request.TargetMetadata)
 	targetDBSchema := model.NewDatabaseMetadata(storeTargetMetadata, nil, nil, engine, store.IsObjectCaseSensitive(instance))
 
-	migrationSQL, err := schema.DiffMigration(engine, sourceDBSchema, targetDBSchema)
+	migrationSQL, err := parser.DiffMigration(engine, sourceDBSchema, targetDBSchema)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to compute diff between source and target schemas"))
 	}
@@ -948,7 +949,7 @@ func (s *DatabaseService) getDiffSchemaDatabase(ctx context.Context, name string
 // oneof presence, should take the omni SDL diff path, which only engines that export SDL
 // have. Changelog targets fall through to the metadata diff.
 func shouldDiffSchemaViaSDL(engine storepb.Engine, req *v1pb.DiffSchemaRequest) bool {
-	if !engines.Supports(engine, engines.SDLExport) {
+	if _, ok := parser.Capability[omnianalysis.SDLMigrator](engine); !ok {
 		return false
 	}
 	_, ok := req.GetTarget().(*v1pb.DiffSchemaRequest_Schema)
@@ -962,12 +963,7 @@ func (s *DatabaseService) diffSchemaViaSDL(ctx context.Context, req *v1pb.DiffSc
 	if err != nil {
 		return "", err
 	}
-	engine := instance.Metadata.GetEngine()
-	sourceSDL, err := schema.MetadataToSDL(engine, sourceMetadata)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to generate source SDL")
-	}
-	return schema.DiffSDLMigration(engine, sourceSDL, req.GetSchema(), instance.Metadata.GetVersion())
+	return parser.SDLMigration(instance.Metadata.GetEngine(), req.GetSchema(), sourceMetadata, instance.Metadata.GetVersion())
 }
 
 // getChangelogMetadata returns the schema a changelog recorded, or the
@@ -1057,7 +1053,7 @@ func (s *DatabaseService) getTargetDBMetadata(ctx context.Context, request *v1pb
 		engine := instance.Metadata.GetEngine()
 
 		// Parse the schema string into metadata
-		metadata, err := schema.GetDatabaseMetadata(engine, schemaStr)
+		metadata, err := parser.GetDatabaseMetadata(engine, schemaStr)
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to parse target schema")
 		}
@@ -1187,14 +1183,14 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 			stored = dbMetadata.GetProto()
 		}
 		storeSchema := convertV1DatabaseMetadata(stored, req.Msg.Metadata)
-		s, err := schema.GetDatabaseDefinition(database.Engine, storeSchema)
+		s, err := parser.GetDatabaseDefinition(database.Engine, storeSchema)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get database schema: %v", err))
 		}
 		return connect.NewResponse(&v1pb.GetSchemaStringResponse{SchemaString: s}), nil
 	case v1pb.GetSchemaStringRequest_DATABASE:
 		metadata := dbMetadata.GetProto()
-		s, err := schema.GetDatabaseDefinition(database.Engine, metadata)
+		s, err := parser.GetDatabaseDefinition(database.Engine, metadata)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get database schema: %v", err))
 		}
@@ -1207,41 +1203,45 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 	if schemaMetadata == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("schema %q not found", schemaName))
 	}
+	definitions := parser.ObjectDefinitions(database.Engine)
 	var definition string
-	found := true
+	found, supported := true, false
 	switch req.Msg.Type {
 	case v1pb.GetSchemaStringRequest_SCHEMA:
-		definition, err = schema.GetSchemaDefinition(database.Engine, schemaMetadata.Proto())
+		var definer omnianalysis.SchemaDefiner
+		if definer, supported = parser.Capability[omnianalysis.SchemaDefiner](database.Engine); supported {
+			definition, err = definer.SchemaDefinition(schemaMetadata.Proto())
+		}
 	case v1pb.GetSchemaStringRequest_TABLE:
 		table := schemaMetadata.GetTable(object)
-		if found = table != nil; found {
-			definition, err = schema.GetTableDefinition(database.Engine, schemaName, table.GetProto(), schemaMetadata.GetSequencesByOwnerTable(object))
+		if found, supported = table != nil, definitions.Table != nil; found && supported {
+			definition, err = definitions.Table(schemaName, table.GetProto(), schemaMetadata.GetSequencesByOwnerTable(object))
 		}
 	case v1pb.GetSchemaStringRequest_VIEW:
 		view := schemaMetadata.View(object)
-		if found = view != nil; found {
-			definition, err = schema.GetViewDefinition(database.Engine, schemaName, view)
+		if found, supported = view != nil, definitions.View != nil; found && supported {
+			definition, err = definitions.View(schemaName, view)
 		}
 	case v1pb.GetSchemaStringRequest_MATERIALIZED_VIEW:
 		view := schemaMetadata.MaterializedView(object)
-		if found = view != nil; found {
-			definition, err = schema.GetMaterializedViewDefinition(database.Engine, schemaName, view)
+		if found, supported = view != nil, definitions.MaterializedView != nil; found && supported {
+			definition, err = definitions.MaterializedView(schemaName, view)
 		}
 	case v1pb.GetSchemaStringRequest_FUNCTION:
 		functions := schemaMetadata.Proto().GetFunctions()
 		i := slices.IndexFunc(functions, func(f *metadatapb.FunctionMetadata) bool { return f.Name == object })
-		if found = i >= 0; found {
-			definition, err = schema.GetFunctionDefinition(database.Engine, schemaName, functions[i])
+		if found, supported = i >= 0, definitions.Function != nil; found && supported {
+			definition, err = definitions.Function(schemaName, functions[i])
 		}
 	case v1pb.GetSchemaStringRequest_PROCEDURE:
 		procedure := schemaMetadata.Procedure(object)
-		if found = procedure != nil; found {
-			definition, err = schema.GetProcedureDefinition(database.Engine, schemaName, procedure)
+		if found, supported = procedure != nil, definitions.Procedure != nil; found && supported {
+			definition, err = definitions.Procedure(schemaName, procedure)
 		}
 	case v1pb.GetSchemaStringRequest_SEQUENCE:
 		sequence := schemaMetadata.Sequence(object)
-		if found = sequence != nil; found {
-			definition, err = schema.GetSequenceDefinition(database.Engine, schemaName, sequence)
+		if found, supported = sequence != nil, definitions.Sequence != nil; found && supported {
+			definition, err = definitions.Sequence(schemaName, sequence)
 		}
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported schema type %v", req.Msg.Type))
@@ -1250,6 +1250,9 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 	if !found {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("%s %q not found", kind, object))
 	}
+	if !supported {
+		err = errors.Errorf("engine %s is not supported", database.Engine)
+	}
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("Failed to get %s schema: %v", kind, err))
 	}
@@ -1257,7 +1260,7 @@ func (s *DatabaseService) GetSchemaString(ctx context.Context, req *connect.Requ
 }
 
 func (*DatabaseService) getSingleFileSDL(engine storepb.Engine, metadata *model.DatabaseMetadata) (*connect.Response[v1pb.DatabaseSDLSchema], error) {
-	sdlText, err := schema.MetadataToSDL(engine, metadata)
+	sdlText, err := parser.MetadataToSDL(engine, metadata)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate SDL schema: %v", err))
 	}
@@ -1269,7 +1272,7 @@ func (*DatabaseService) getSingleFileSDL(engine storepb.Engine, metadata *model.
 }
 
 func (*DatabaseService) getMultiFileSDL(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) (*connect.Response[v1pb.DatabaseSDLSchema], error) {
-	files, err := schema.GetMultiFileDatabaseDefinition(engine, metadata)
+	files, err := parser.GetMultiFileDatabaseDefinition(engine, metadata)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate multi-file SDL schema: %v", err))
 	}

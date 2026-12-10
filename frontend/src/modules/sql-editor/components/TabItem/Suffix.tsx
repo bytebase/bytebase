@@ -1,5 +1,7 @@
 import { Circle, LoaderCircle, X } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { SQLEditorTab } from "@/types/sqlEditor/tab";
 
@@ -15,6 +17,7 @@ type IconKind = "unsaved" | "saving" | "close" | "dummy";
  * depending on tab state + hover.
  */
 export function Suffix({ tab, onClose }: Props) {
+  const { t } = useTranslation();
   const [hovering, setHovering] = useState(false);
   const isAdmin = tab.mode === "ADMIN";
 
@@ -40,8 +43,19 @@ export function Suffix({ tab, onClose }: Props) {
       : "";
 
   return (
-    <div
-      className="suffix flex items-center min-w-5 cursor-pointer"
+    <Button
+      type="button"
+      appearance="secondary"
+      size="xs"
+      aria-label={t("sql-editor.close-sheet")}
+      data-tab-close
+      disabled={icon === "saving"}
+      onClick={(event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        onClose();
+      }}
+      className="suffix min-w-5 h-auto p-0 hover:bg-transparent"
       onMouseEnter={() => setHovering(true)}
       onMouseLeave={() => setHovering(false)}
     >
@@ -51,17 +65,8 @@ export function Suffix({ tab, onClose }: Props) {
       {icon === "unsaved" && (
         <Circle className={cn(iconBase, accent, "fill-current")} />
       )}
-      {icon === "close" && (
-        <X
-          className={iconBase}
-          onClick={(e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            onClose();
-          }}
-        />
-      )}
+      {icon === "close" && <X className={iconBase} />}
       {icon === "dummy" && <span className={cn(iconBase, "invisible")} />}
-    </div>
+    </Button>
   );
 }

@@ -100,32 +100,32 @@ vi.mock("@/utils", () => ({
     ds.projectId !== "",
 }));
 
-vi.mock("../ui/alert-dialog", () => ({
-  AlertDialog: ({
+vi.mock("../ui/dialog", () => ({
+  Dialog: ({
     children,
     open,
   }: {
     children: React.ReactNode;
     open?: boolean;
   }) => (open ? <div>{children}</div> : null),
-  AlertDialogContent: ({
+  DialogContent: ({
     children,
     className,
   }: {
     children: React.ReactNode;
     className?: string;
   }) => (
-    <div className={className} data-testid="alert-dialog-content">
+    <div className={className} data-testid="dialog-content">
       {children}
     </div>
   ),
-  AlertDialogDescription: ({ children }: { children: React.ReactNode }) => (
+  DialogDescription: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
-  AlertDialogFooter: ({ children }: { children: React.ReactNode }) => (
+  DialogFooter: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
-  AlertDialogTitle: ({ children }: { children: React.ReactNode }) => (
+  DialogTitle: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
 }));
@@ -731,8 +731,8 @@ describe("InstanceFormButtons", () => {
     const footer = alert?.querySelector('[data-slot="alert-footer"]');
     const actions = askAgentButton?.closest('[data-slot="alert-actions"]');
     expect(footer).not.toBeNull();
-    expect(footer?.parentElement).toBe(alert);
-    expect(footer).toBe(alert?.lastElementChild);
+    expect(footer?.parentElement).toBe(alert?.querySelector("h5")?.parentElement);
+    expect(footer).toBe(footer?.parentElement?.lastElementChild);
     expect(actions?.parentElement).toBe(footer);
     expect(actions).toHaveClass("justify-start", "w-full", "flex-wrap");
     expect(askAgentButton).toHaveClass("bg-background", "border-control-border", "text-control");
@@ -823,7 +823,7 @@ describe("InstanceFormButtons", () => {
     });
 
     expect(
-      container.querySelector('[data-testid="alert-dialog-content"]')
+      container.querySelector('[data-testid="dialog-content"]')
     ).toHaveClass("max-w-2xl");
 
     await act(async () => {

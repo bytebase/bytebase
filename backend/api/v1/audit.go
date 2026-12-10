@@ -72,7 +72,7 @@ func (in *AuditInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc 
 		})
 
 		var permissionDenied, handlerReached bool
-		ctx = withSetPermissionDenied(ctx, func() { permissionDenied = true })
+		ctx = common.WithSetPermissionDenied(ctx, func() { permissionDenied = true })
 		ctx = withSetHandlerReached(ctx, func() { handlerReached = true })
 
 		startTime := time.Now()

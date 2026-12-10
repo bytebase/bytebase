@@ -193,7 +193,7 @@ function normalizeReceipt(raw: unknown): AgentActionReceipt | undefined {
         );
         if (
           !rule.id.trim() ||
-          !rule.semanticType.trim() ||
+          (!rule.semanticType.trim() && !rule.algorithm?.mask?.case) ||
           !rule.condition?.expression.trim()
         )
           return undefined;

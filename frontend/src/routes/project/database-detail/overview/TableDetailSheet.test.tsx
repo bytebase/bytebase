@@ -60,6 +60,39 @@ vi.mock("@/components/ui/dialog", () => ({
   DialogTitle: ({ children }: { children: ReactNode }) => <h1>{children}</h1>,
 }));
 
+vi.mock("@/components/ui/confirmation-popover", () => ({
+  ConfirmationPopover: ({
+    open,
+    confirmLabel,
+    onConfirm,
+    onOpenChange,
+  }: {
+    open: boolean;
+    confirmLabel: string;
+    onConfirm: () => Promise<unknown>;
+    onOpenChange: (open: boolean) => void;
+  }) =>
+    open ? (
+      <>
+        <button
+          data-testid="cancel-remove"
+          onClick={() => onOpenChange(false)}
+        >
+          Cancel
+        </button>
+        <button
+          data-testid="confirm-remove"
+          onClick={async () => {
+            await onConfirm();
+            onOpenChange(false);
+          }}
+        >
+          {confirmLabel}
+        </button>
+      </>
+    ) : null,
+}));
+
 vi.mock("@/components/ui/sheet", () => ({
   Sheet: ({
     open,
@@ -175,14 +208,27 @@ vi.mock("@/components/FeatureAttention", () => ({
 
 vi.mock("@/types/semanticTypes", () => ({
   isBuiltinSemanticTypeId: (id: string) => id.startsWith("bb."),
+  isLegacyBuiltinSemanticTypeId: (id: string) =>
+    id === "bb.default" || id === "bb.default-partial",
+  filterSelectableSemanticTypes: (
+    semanticTypes: Array<{ id: string; title: string }>,
+    preserveIds?: Iterable<string>
+  ) => {
+    const preserved = preserveIds ? new Set(preserveIds) : undefined;
+    return semanticTypes.filter(
+      ({ id }) =>
+        (id !== "bb.default" && id !== "bb.default-partial") ||
+        preserved?.has(id) === true
+    );
+  },
   getSemanticTypeListWithBuiltins: (
     semanticTypeList: Array<{ id: string; title: string }>
   ) => [
+    { id: "bb.email", title: "Email" },
+    { id: "bb.sensitive", title: "Sensitive" },
     { id: "bb.default", title: "Default" },
     { id: "bb.default-partial", title: "Default Partial" },
-    ...semanticTypeList.filter(
-      ({ id }) => id !== "bb.default" && id !== "bb.default-partial"
-    ),
+    ...semanticTypeList.filter(({ id }) => !id.startsWith("bb.")),
   ],
 }));
 
@@ -672,6 +718,18 @@ describe("TableDetailSheet", () => {
 
     click(classificationRemoveButton as HTMLElement);
     await flush();
+    expect(mocks.updateColumnCatalog).toHaveBeenCalledTimes(2);
+    click(container.querySelector('[data-testid="cancel-remove"]') as HTMLElement);
+    await flush();
+    expect(mocks.updateColumnCatalog).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[data-testid="confirm-remove"]')).toBeNull();
+
+    click(classificationRemoveButton as HTMLElement);
+    await flush();
+    expect(mocks.updateColumnCatalog).toHaveBeenCalledTimes(2);
+    click(container.querySelector('[data-testid="confirm-remove"]') as HTMLElement);
+    await flush();
+    expect(mocks.updateColumnCatalog).toHaveBeenCalledTimes(3);
 
     expect(mocks.updateColumnCatalog).toHaveBeenNthCalledWith(
       1,
@@ -757,13 +815,21 @@ describe("TableDetailSheet", () => {
     await flush();
 
     expect(
-      container.querySelector('[data-testid="semantic-type-option-bb-default"]')
+      container.querySelector('[data-testid="semantic-type-option-bb-email"]')
     ).not.toBeNull();
+    expect(
+      container.querySelector(
+        '[data-testid="semantic-type-option-bb-sensitive"]'
+      )
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-testid="semantic-type-option-bb-default"]')
+    ).toBeNull();
     expect(
       container.querySelector(
         '[data-testid="semantic-type-option-bb-default-partial"]'
       )
-    ).not.toBeNull();
+    ).toBeNull();
 
     unmount();
   });

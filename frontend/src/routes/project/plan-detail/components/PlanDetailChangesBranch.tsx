@@ -27,16 +27,10 @@ import { EnvironmentLabel } from "@/components/EnvironmentLabel";
 import { GhostFlagsButton } from "@/components/ghost/GhostFlagsButton";
 import { RouterLink } from "@/components/RouterLink";
 import { Alert } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -216,6 +210,8 @@ export function PlanDetailChangesBranch({
   const [specPendingDelete, setSpecPendingDelete] = useState<Plan_Spec | null>(
     null
   );
+  const deleteAnchors = useRef(new Map<string, HTMLButtonElement>());
+  const [deleteLabel, setDeleteLabel] = useState("");
   // Locally-held new spec for an already-created plan. We don't persist a new
   // spec to the backend at the "pick targets" step — that would create a spec
   // with an empty SQL statement. The spec lives here until the user fills in
@@ -397,7 +393,7 @@ export function PlanDetailChangesBranch({
     const actionPageKey = page.pageKey;
     try {
       const updated = await commitSpecs(nextSpecs);
-      if (!updated || pageKeyRef.current !== actionPageKey) return;
+      if (!updated || pageKeyRef.current !== actionPageKey) return false;
       if (fallbackSpec) {
         selectSpec(fallbackSpec.id);
       }
@@ -406,18 +402,17 @@ export function PlanDetailChangesBranch({
         style: "SUCCESS",
         title: t("common.updated"),
       });
+      setSpecPendingDelete(null);
+      return true;
     } catch (error) {
-      if (pageKeyRef.current !== actionPageKey) return;
+      if (pageKeyRef.current !== actionPageKey) return false;
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
         title: t("common.error"),
         description: String(error),
       });
-    } finally {
-      if (pageKeyRef.current === actionPageKey) {
-        setSpecPendingDelete(null);
-      }
+      throw error;
     }
   };
 
@@ -650,21 +645,37 @@ export function PlanDetailChangesBranch({
               action={
                 canModifySpecs && visibleSpecs.length > 1 ? (
                   <DropdownMenu>
-                    <DropdownMenuTrigger className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-xs text-control-light outline-hidden transition-colors hover:bg-control-bg hover:text-control focus-visible:ring-2 focus-visible:ring-accent">
+                    <DropdownMenuTrigger
+                      ref={(element: HTMLButtonElement | null) => {
+                        if (element)
+                          deleteAnchors.current.set(spec.id, element);
+                        else deleteAnchors.current.delete(spec.id);
+                      }}
+                      className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-xs text-control-light outline-hidden transition-colors hover:bg-control-bg hover:text-control focus-visible:ring-2 focus-visible:ring-accent"
+                    >
                       <EllipsisVertical className="size-3.5" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent>
                       <DropdownMenuItem
                         className="text-error"
                         onClick={() => {
-                          if (isPending) {
+                          if (isPending || page.isCreating) {
                             // Drafts only live in local state; clear and
                             // fall back to the first real spec.
-                            setPendingNewSpec(null);
-                            setIsPendingSelected(false);
+                            if (isPending) {
+                              setPendingNewSpec(null);
+                              setIsPendingSelected(false);
+                            } else {
+                              void commitSpecs(
+                                page.plan.specs.filter(
+                                  (item) => item.id !== spec.id
+                                )
+                              );
+                            }
                             return;
                           }
                           setSpecPendingDelete(spec);
+                          setDeleteLabel(reference.fullLabel);
                         }}
                       >
                         {t("common.delete")}
@@ -764,35 +775,21 @@ export function PlanDetailChangesBranch({
         title={t("plan.add-spec")}
       />
 
-      <AlertDialog
+      <ConfirmationPopover
+        anchor={
+          specPendingDelete
+            ? deleteAnchors.current.get(specPendingDelete.id)
+            : null
+        }
         open={specPendingDelete !== null}
         onOpenChange={(open) => {
           if (!open) setSpecPendingDelete(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {t("bbkit.confirm-button.sure-to-delete")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("bbkit.confirm-button.cannot-undo")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button
-              appearance="outline"
-              onClick={() => setSpecPendingDelete(null)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void handleDeleteSpec()}
-            >
-              {t("common.delete")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={t("plan.spec.delete-title", { name: deleteLabel })}
+        description={t("plan.spec.delete-description")}
+        confirmLabel={t("common.delete")}
+        onConfirm={handleDeleteSpec}
+      />
     </div>
   );
 }

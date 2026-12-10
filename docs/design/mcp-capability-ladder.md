@@ -121,7 +121,8 @@ Bytebase does not gate per statement" — was false in the permissive direction,
 predicate is a conjunction (`HasQueryValidator && !engines.QueryNewACL`) that the sentence
 collapsed: on Databricks, outside the ACL set and with no validator, `ValidateSQLForEditor` returns
 its permissive default and the write executes. `mcp_sql_clamp.go` carries a comment warning against
-exactly that call, eight lines from where the clamp reads it.
+exactly that call, eight lines from where the clamp reads it. (Since fixed: Databricks registers a
+validator, and every read gate asks `classifyRead`, which has no permissive default.)
 
 So: **state the bound, never the behavior.** Where a claim's truth varies along an axis the card
 cannot enumerate, say what limits it — "as far as the engine and the user's own permissions allow",
@@ -177,7 +178,7 @@ refused through `Export`, and Export is a served row on the same card. The fourt
 it the other way: Databricks is outside the ACL set *and* registers no validator, so
 `ValidateSQLForEditor` returns its permissive default, `GetQuerySpan` returns no spans, and the
 access check falls back to `bb.sql.select` — a `DELETE` that runs unrefused, unclassified, and
-authorized by a read permission. **The same statement, mode and engine can get different answers from
+authorized by a read permission (since fixed, as above). **The same statement, mode and engine can get different answers from
 different RPCs; a claim about what runs has to name the operation as well as the engine.**
 
 Four wordings later, the Read-write consent line stated the bound and stopped: "Capped by your own Bytebase permissions, and by what Bytebase supports for each database engine and each operation".

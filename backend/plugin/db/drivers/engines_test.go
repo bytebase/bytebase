@@ -43,7 +43,7 @@ func testConnection() db.ConnectionConfig {
 // mapConfig maps config as the engine does, without opening its driver.
 func mapConfig(t *testing.T, engine storepb.Engine, config db.ConnectionConfig) (odriver.Config, error) {
 	t.Helper()
-	d := newDriver(specs[engine])
+	d := &Driver{spec: specs[engine]}
 	t.Cleanup(func() { _ = d.Close(context.Background()) })
 	return d.spec.mapConfig(context.Background(), d, config)
 }
@@ -402,7 +402,7 @@ func TestMSSQLOpenRequiresTLS(t *testing.T) {
 	config.DataSource.SslCa = "ca"
 	for useSSL, wantErr := range map[bool]bool{false: false, true: true} {
 		config.DataSource.UseSsl = useSSL
-		d, err := newDriver(specs[storepb.Engine_MSSQL]).Open(context.Background(), storepb.Engine_MSSQL, config)
+		d, err := Open(context.Background(), storepb.Engine_MSSQL, config)
 		require.Equal(t, wantErr, err != nil)
 		if err == nil {
 			require.NoError(t, d.Close(context.Background()))

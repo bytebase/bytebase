@@ -7,6 +7,7 @@ import {
   PRODUCT_INTRO_QUERY_KEY,
 } from "@/lib/productIntro";
 import { Engine } from "@/types/proto-es/v1/common_pb";
+import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import {
   PROJECT_DATABASE_DETAIL_TAB_OVERVIEW,
   PROJECT_DATABASE_DETAIL_TAB_REVISION,
@@ -43,6 +44,7 @@ const mocks = vi.hoisted(() => {
     windowOpen: vi.fn(),
     routerReplace: vi.fn(),
     routerPush: vi.fn(),
+    transferDatabasesToProject: vi.fn(),
     routerResolve: vi.fn(() => ({ fullPath: "/sql-editor/projects/proj1" })),
     useProjectDatabaseDetail: vi.fn(),
     LoaderCircle: vi.fn(() => <div data-testid="spinner" />),
@@ -71,10 +73,12 @@ const mocks = vi.hoisted(() => {
     transferProjectSheet: vi.fn(
       ({
         open,
+        databases,
         onTransfer,
       }: {
         open: boolean;
-        onTransfer: (projectName: string) => Promise<void>;
+        databases: Database[];
+        onTransfer: (projectName: string, databases: Database[]) => Promise<void>;
       }) => (
         <div
           data-testid="transfer-project-sheet"
@@ -84,7 +88,7 @@ const mocks = vi.hoisted(() => {
             <button
               type="button"
               data-testid="transfer-project-confirm"
-              onClick={() => void onTransfer("projects/proj2")}
+              onClick={() => void onTransfer("projects/proj2", databases).catch(() => {})}
             >
               transfer-project-confirm
             </button>
@@ -167,6 +171,8 @@ vi.mock("lucide-react", async (importOriginal) => {
     LoaderCircle: mocks.LoaderCircle,
   };
 });
+
+vi.mock("@/components/database/transferDatabases", () => ({ transferDatabasesToProject: mocks.transferDatabasesToProject }));
 
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
@@ -308,43 +314,6 @@ vi.mock("./database-detail/panels/DatabaseSettingsPanel", () => ({
   DatabaseSettingsPanel: vi.fn(() => (
     <div data-testid="database-settings-panel" />
   )),
-}));
-
-vi.mock("@/components/ui/alert", () => ({
-  Alert: vi.fn(
-    ({
-      children,
-      title,
-      description,
-    }: {
-      children?: ReactNode;
-      title?: ReactNode;
-      description?: ReactNode;
-    }) => (
-      <div data-testid="alert">
-        {title}
-        {description}
-        {children}
-      </div>
-    )
-  ),
-}));
-
-vi.mock("@/components/ui/button", () => ({
-  Button: vi.fn(
-    ({
-      children,
-      onClick,
-      ...props
-    }: {
-      children: ReactNode;
-      onClick?: () => void;
-    }) => (
-      <button type="button" onClick={onClick} {...props}>
-        {children}
-      </button>
-    )
-  ),
 }));
 
 vi.mock("@/components/ui/dialog", () => ({
@@ -811,6 +780,11 @@ describe("ProjectDatabaseDetailPage", () => {
       (button) => button.textContent === "database.edit-environment"
     );
     expect(warningAction).toBeDefined();
+    expect(warningAction?.closest('[data-slot="alert-actions"]')).toHaveClass(
+      "mt-3"
+    );
+    expect(warningAction?.closest('[data-slot="alert-actions"]')?.parentElement).toHaveAttribute("data-slot", "alert-footer");
+    expect(warningAction).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs", "leading-4", "bg-background", "text-control", "border-control-border", "whitespace-normal", "wrap-anywhere");
 
     await act(async () => {
       warningAction?.dispatchEvent(
@@ -1199,9 +1173,8 @@ describe("ProjectDatabaseDetailPage", () => {
       await Promise.resolve();
     });
 
-    expect(batchUpdateDatabases).toHaveBeenCalled();
-    expect(getOrFetchDatabaseByName).toHaveBeenCalledWith(
-      "instances/inst1/databases/db1"
+    expect(mocks.transferDatabasesToProject).toHaveBeenCalledWith(
+      [expect.objectContaining({ name: "instances/inst1/databases/db1", project: "projects/proj1" })], "projects/proj2"
     );
     expect(mocks.routerReplace).toHaveBeenCalledWith({
       name: mocks.routeNames.databaseDetail,

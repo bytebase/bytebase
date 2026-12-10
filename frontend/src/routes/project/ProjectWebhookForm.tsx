@@ -1,7 +1,7 @@
 import { clone } from "@bufbuild/protobuf";
 import { isEqual } from "lodash-es";
 import { EllipsisVertical, Info } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import {
@@ -11,15 +11,9 @@ import {
 } from "@/app/router/handles";
 import { ExternalUrlAlert } from "@/components/ExternalUrlAlert";
 import { RouterLink } from "@/components/RouterLink";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,6 +39,7 @@ import {
   projectWebhookV1ActivityItemList,
   projectWebhookV1TypeItemList,
 } from "@/types";
+import { State } from "@/types/proto-es/v1/common_pb";
 import type {
   Activity_Type,
   Project,
@@ -52,7 +47,7 @@ import type {
 } from "@/types/proto-es/v1/project_service_pb";
 import { WebhookSchema } from "@/types/proto-es/v1/project_service_pb";
 import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
-import { extractProjectWebhookID } from "@/utils";
+import { extractProjectWebhookID, hasProjectPermissionV2 } from "@/utils";
 import { findAddedWebhook } from "./webhookCreation";
 
 interface Props {
@@ -84,7 +79,28 @@ export function ProjectWebhookForm({
     clone(WebhookSchema, webhook)
   );
   const [loading, setLoading] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    projectName: string;
+    webhook: Webhook;
+  } | null>(null);
+  const [deleteAnchor, setDeleteAnchor] = useState<HTMLElement | null>(null);
+  const currentScope = useRef({
+    projectName: project.name,
+    webhookName: webhook.name,
+    allowEdit,
+    create,
+  });
+  currentScope.current = {
+    projectName: project.name,
+    webhookName: webhook.name,
+    allowEdit,
+    create,
+  };
+  const deleteTargetRef = useRef(deleteTarget);
+  deleteTargetRef.current = deleteTarget;
+  useEffect(() => {
+    setDeleteTarget(null);
+  }, [project.name, webhook.name]);
 
   // Sync state when webhook prop changes (e.g. navigating to a different webhook)
   useEffect(() => {
@@ -301,21 +317,45 @@ export function ProjectWebhookForm({
     });
   }, [project, state, webhook, updateProjectWebhook, t, withLoading]);
 
-  const deleteWebhook = useCallback(() => {
-    withLoading(async () => {
-      const name = state.title;
-      const updatedProject = await deleteProjectWebhook(state);
-      useAppStore
-        .getState()
-        .updateProjectCache({ ...project, ...updatedProject });
-      pushNotification({
-        module: "bytebase",
-        style: "SUCCESS",
-        title: t("project.webhook.success-deleted-prompt", { name }),
-      });
-      cancel();
+  const deleteWebhook = useCallback(async () => {
+    const target = deleteTarget;
+    const scope = currentScope.current;
+    if (
+      !target ||
+      deleteTargetRef.current !== target ||
+      scope.projectName !== target.projectName ||
+      scope.webhookName !== target.webhook.name ||
+      !scope.allowEdit ||
+      scope.create
+    )
+      return false;
+    const currentProject = useAppStore
+      .getState()
+      .getProjectByName(target.projectName);
+    if (
+      !currentProject ||
+      currentProject.state === State.DELETED ||
+      !hasProjectPermissionV2(currentProject, "bb.projects.update")
+    )
+      return false;
+    const name = target.webhook.title;
+    const updatedProject = await deleteProjectWebhook(target.webhook);
+    useAppStore
+      .getState()
+      .updateProjectCache({ ...currentProject, ...updatedProject });
+    if (
+      currentScope.current.projectName !== target.projectName ||
+      currentScope.current.webhookName !== target.webhook.name ||
+      deleteTargetRef.current !== target
+    )
+      return;
+    pushNotification({
+      module: "bytebase",
+      style: "SUCCESS",
+      title: t("project.webhook.success-deleted-prompt", { name }),
     });
-  }, [project, state, deleteProjectWebhook, t, withLoading, cancel]);
+    cancel();
+  }, [deleteTarget, deleteProjectWebhook, t, cancel]);
 
   const testWebhook = useCallback(() => {
     withLoading(async () => {
@@ -361,7 +401,19 @@ export function ProjectWebhookForm({
               {allowEdit && (
                 <DetailDropdown
                   loading={loading}
-                  onDelete={() => setDeleteOpen(true)}
+                  onDelete={(anchor) => {
+                    if (
+                      !allowEdit ||
+                      create ||
+                      !webhook.name.startsWith(`${project.name}/webhooks/`)
+                    )
+                      return;
+                    setDeleteAnchor(anchor);
+                    setDeleteTarget({
+                      projectName: project.name,
+                      webhook: clone(WebhookSchema, webhook),
+                    });
+                  }}
                 />
               )}
             </div>
@@ -600,27 +652,24 @@ export function ProjectWebhookForm({
         }
       />
 
-      {/* Delete confirmation dialog */}
-      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {t("project.webhook.deletion.confirm-title", {
-              title: state.title,
-            })}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("common.cannot-undo-this-action")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button appearance="outline" onClick={() => setDeleteOpen(false)}>
-              {t("common.cancel")}
-            </Button>
-            <Button variant="destructive" onClick={deleteWebhook}>
-              {t("common.delete")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmationPopover
+        key={`${project.name}:${webhook.name}`}
+        open={
+          deleteTarget !== null &&
+          deleteTarget.projectName === project.name &&
+          deleteTarget.webhook.name === webhook.name
+        }
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        anchor={deleteAnchor}
+        title={t("project.webhook.deletion.confirm-title", {
+          title: deleteTarget?.webhook.title,
+        })}
+        description={t("project.webhook.deletion.description")}
+        confirmLabel={t("common.delete")}
+        onConfirm={deleteWebhook}
+      />
     </div>
   );
 }
@@ -630,20 +679,24 @@ function DetailDropdown({
   onDelete,
 }: {
   loading: boolean;
-  onDelete: () => void;
+  onDelete: (anchor: HTMLElement | null) => void;
 }) {
   const { t } = useTranslation();
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="p-1 rounded-xs hover:bg-control-bg outline-hidden">
+      <DropdownMenuTrigger
+        ref={triggerRef}
+        className="p-1 rounded-xs hover:bg-control-bg outline-hidden"
+      >
         <EllipsisVertical className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         <DropdownMenuItem
           className="text-error"
           disabled={loading}
-          onClick={onDelete}
+          onClick={() => onDelete(triggerRef.current)}
         >
           {t("common.delete")}
         </DropdownMenuItem>

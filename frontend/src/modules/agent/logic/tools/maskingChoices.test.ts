@@ -319,14 +319,27 @@ test("rejects account drift while computing method availability", async () => {
     /context/
   );
 });
-test("offers built-in full and partial types before the semantic types setting exists", async () => {
+const ACTIVE_BUILTIN_VALUES = [
+  "semantic-type:bb.email",
+  "semantic-type:bb.phone",
+  "semantic-type:bb.person_name",
+  "semantic-type:bb.address",
+  "semantic-type:bb.birth_date",
+  "semantic-type:bb.national_id",
+  "semantic-type:bb.credit_card",
+  "semantic-type:bb.bank_account",
+  "semantic-type:bb.ip_address",
+  "semantic-type:bb.secret",
+  "semantic-type:bb.sensitive",
+];
+
+test("offers built-in entity types before the semantic types setting exists", async () => {
   mocks.setting.mockRejectedValue(new ConnectError("missing", Code.NotFound));
 
   const choices = await getMaskingSemanticTypeChoices(context);
 
   expect(choices.map((option) => option.value)).toEqual([
-    "semantic-type:bb.default",
-    "semantic-type:bb.default-partial",
+    ...ACTIVE_BUILTIN_VALUES,
     "action:create-semantic-type",
   ]);
 });
@@ -363,14 +376,13 @@ test("lists all types including duplicate titles/configurations, with creation l
     })
   );
   const choices = await getMaskingSemanticTypeChoices(context);
-  expect(choices).toHaveLength(113);
-  expect(choices.slice(0, 2).map((option) => option.value)).toEqual([
-    "semantic-type:bb.default",
-    "semantic-type:bb.default-partial",
-  ]);
-  expect(choices[111].value).toBe("semantic-type:custom-109");
+  expect(choices).toHaveLength(122);
+  expect(
+    choices.slice(0, ACTIVE_BUILTIN_VALUES.length).map((option) => option.value)
+  ).toEqual(ACTIVE_BUILTIN_VALUES);
+  expect(choices[120].value).toBe("semantic-type:custom-109");
   expect(choices.at(-1)?.value).toBe("action:create-semantic-type");
-  expect(choices[2].label).not.toBe(choices[3].label);
+  expect(choices[11].label).not.toBe(choices[12].label);
   expect(JSON.stringify(choices)).not.toContain("must-not-leak");
 });
 test.each(["allowed", "denied", "unknown"])(
@@ -399,15 +411,16 @@ test.each(["allowed", "denied", "unknown"])(
     const choices = await getMaskingSemanticTypeChoices(context);
     const values = choices.map((option) => option.value);
     expect(values).toEqual([
-      "semantic-type:bb.default",
-      "semantic-type:bb.default-partial",
+      ...ACTIVE_BUILTIN_VALUES,
       "semantic-type:create-semantic-type",
       "semantic-type:action:create-semantic-type",
       "semantic-type:semantic-type:custom-email",
       ...(status === "allowed" ? ["action:create-semantic-type"] : []),
     ]);
     expect(new Set(values).size).toBe(choices.length);
-    expect(choices[2].label).toBe("Email (create-semantic-type)");
+    expect(choices[ACTIVE_BUILTIN_VALUES.length].label).toBe(
+      "Email (create-semantic-type)"
+    );
   }
 );
 test.each(["denied", "unknown"])(
@@ -420,7 +433,7 @@ test.each(["denied", "unknown"])(
       (await getMaskingSemanticTypeChoices(context)).map(
         (option) => option.value
       )
-    ).toEqual(["semantic-type:bb.default", "semantic-type:bb.default-partial"]);
+    ).toEqual(ACTIVE_BUILTIN_VALUES);
   }
 );
 test.each(["denied", "unknown"])(

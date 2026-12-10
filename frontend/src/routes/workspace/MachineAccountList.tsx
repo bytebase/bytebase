@@ -1,18 +1,12 @@
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { EllipsisVertical } from "lucide-react";
-import { type ReactNode, useEffect, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { HumanizeTs } from "@/components/HumanizeTs";
 import { ProjectPageInfo } from "@/components/ProjectPageLayout";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { CopyButton } from "@/components/ui/copy-button";
 import {
   DropdownMenu,
@@ -244,7 +238,7 @@ export function AccountCreatedCell({
 export type AccountMenuItem = {
   readonly key: string;
   readonly label: string;
-  readonly onSelect: () => void;
+  readonly onSelect: (anchor: HTMLElement | null) => void;
   readonly destructive?: boolean;
 };
 
@@ -256,6 +250,7 @@ export function AccountRowMenu({
   readonly items: AccountMenuItem[];
 }) {
   const { t } = useTranslation();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   if (items.length === 0) return null;
   const regular = items.filter((item) => !item.destructive);
   const destructive = items.filter((item) => item.destructive);
@@ -263,7 +258,7 @@ export function AccountRowMenu({
     <DropdownMenuItem
       key={item.key}
       className={item.destructive ? "text-error" : undefined}
-      onClick={item.onSelect}
+      onClick={() => item.onSelect(triggerRef.current)}
     >
       {item.label}
     </DropdownMenuItem>
@@ -271,6 +266,7 @@ export function AccountRowMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
+        ref={triggerRef}
         render={
           <Button
             appearance="secondary"
@@ -297,39 +293,33 @@ export function DeactivateAccountDialog({
   pending,
   onCancel,
   onConfirm,
+  anchor,
 }: {
   readonly account: { title: string; email: string } | undefined;
   readonly pending: boolean;
   readonly onCancel: () => void;
-  readonly onConfirm: () => void;
+  readonly onConfirm: () => Promise<void | boolean>;
+  readonly anchor: HTMLElement | null;
 }) {
   const { t } = useTranslation();
   return (
-    <AlertDialog
+    <ConfirmationPopover
       open={!!account}
       onOpenChange={(open) => {
         if (!open && !pending) onCancel();
       }}
-    >
-      <AlertDialogContent className="max-w-lg">
-        <AlertDialogTitle>
-          {t("account-list.deactivate-title", {
-            name: account?.title || account?.email,
-          })}
-        </AlertDialogTitle>
-        <AlertDialogDescription>
-          {t("account-list.deactivate-description", { email: account?.email })}
-        </AlertDialogDescription>
-        <AlertDialogFooter>
-          <Button appearance="outline" disabled={pending} onClick={onCancel}>
-            {t("common.cancel")}
-          </Button>
-          <Button variant="destructive" disabled={pending} onClick={onConfirm}>
-            {t("common.deactivate")}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      anchor={anchor}
+      finalFocus={anchor ? { current: anchor } : undefined}
+      disabled={pending}
+      title={t("account-list.deactivate-title", {
+        name: account?.title || account?.email,
+      })}
+      description={t("account-list.deactivate-description", {
+        email: account?.email,
+      })}
+      confirmLabel={t("common.deactivate")}
+      onConfirm={onConfirm}
+    />
   );
 }
 

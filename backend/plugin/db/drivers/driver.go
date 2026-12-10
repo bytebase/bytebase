@@ -34,7 +34,6 @@ func init() {
 			s.dump = dumpWithout(schema)
 		}
 		specs[engine] = s
-		db.Register(engine, func() db.Driver { return newDriver(s) })
 	}
 }
 
@@ -89,20 +88,24 @@ type Driver struct {
 	session odriver.Session
 }
 
-func newDriver(s spec) *Driver {
-	return &Driver{spec: s}
+// Open opens engine's driver for the connection without verifying it.
+func Open(ctx context.Context, engine storepb.Engine, config db.ConnectionConfig) (db.Driver, error) {
+	s, ok := specs[engine]
+	if !ok {
+		return nil, errors.Errorf("db: unknown driver %v", engine)
+	}
+	return openSpec(ctx, s, config)
 }
 
-// Open opens the engine's driver for the connection.
-func (d *Driver) Open(ctx context.Context, _ storepb.Engine, config db.ConnectionConfig) (db.Driver, error) {
-	opened := &Driver{spec: d.spec, config: config}
-	cfg, err := d.spec.mapConfig(ctx, opened, config)
+func openSpec(ctx context.Context, s spec, config db.ConnectionConfig) (db.Driver, error) {
+	opened := &Driver{spec: s, config: config}
+	cfg, err := s.mapConfig(ctx, opened, config)
 	if err == nil {
 		var impl odriver.Driver
-		if d.spec.open != nil {
-			impl, err = d.spec.open(ctx, d.spec.engine, cfg, config)
+		if s.open != nil {
+			impl, err = s.open(ctx, s.engine, cfg, config)
 		} else {
-			impl, err = d.spec.engine.Open(ctx, cfg)
+			impl, err = s.engine.Open(ctx, cfg)
 		}
 		if err == nil {
 			opened.Driver = impl
@@ -113,23 +116,10 @@ func (d *Driver) Open(ctx context.Context, _ storepb.Engine, config db.Connectio
 	return nil, err
 }
 
-// Unwrap lists the capabilities db.As finds: the session reader the engine's
-// activity makes, then whatever the omni driver implements itself (db.Prober,
-// db.RowEstimator, db.ColumnExtraLookup, a private-link owner).
+// Unwrap lets db.As find the capabilities the omni driver implements, such as
+// odriver.Prober and odriver.ActivityReader.
 func (d *Driver) Unwrap() []any {
-	if reader, ok := d.Driver.(odriver.ActivityReader); ok {
-		return []any{taskRunSessionReader{reader}, d.Driver}
-	}
 	return []any{d.Driver}
-}
-
-// ExplainFormats lists the plan formats an explain request may ask for; none
-// means the engine is refused one.
-func (d *Driver) ExplainFormats() []string {
-	if d.spec.engine == nil {
-		return nil
-	}
-	return d.spec.engine.ExplainFormats()
 }
 
 // Close closes the held session, the omni driver, and what its config acquired.
