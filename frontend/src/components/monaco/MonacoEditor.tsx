@@ -777,13 +777,16 @@ const resolveActiveRangeByCursor = (
     | undefined
 ) => {
   if (!position) return undefined;
+  // A range ends right after its statement's last character, so a cursor
+  // there, as one is just after typing `SELECT 1;`, is in the statement. Where
+  // the next statement starts at that same place (`SELECT 1;SELECT 2;`), the
+  // later match wins and the cursor is in the statement it starts.
+  let active: MonacoTypeRange | undefined;
   for (const range of ranges) {
     if (range.endLineNumber < position.lineNumber) continue;
     if (range.startLineNumber > position.lineNumber) break;
     // Cursor line is inside [startLine, endLine]. Apply column gates only
-    // at the boundary lines. A range ends right after its statement's last
-    // character, so a cursor there, as one is just after typing `SELECT 1;`,
-    // is in the statement.
+    // at the boundary lines.
     if (
       range.startLineNumber === position.lineNumber &&
       position.column < range.startColumn
@@ -796,9 +799,9 @@ const resolveActiveRangeByCursor = (
     ) {
       continue;
     }
-    return range;
+    active = range;
   }
-  return undefined;
+  return active;
 };
 
 const buildAdviceDecorations = (advices: AdviceOption[], content: string) => {
