@@ -192,7 +192,7 @@ func TestNewMigrationContextRespectsVerifyTlsCertificate(t *testing.T) {
 func TestNewMigrationContextUsesSSHNetworkDialersAndCleanup(t *testing.T) {
 	originalGetSSHDialer := getSSHDialer
 	fakeDialer := &fakeSSHDialer{}
-	getSSHDialer = func(_ *storepb.DataSource) (sshDialer, error) {
+	getSSHDialer = func(context.Context, *storepb.DataSource) (sshDialer, error) {
 		return fakeDialer, nil
 	}
 	t.Cleanup(func() {
