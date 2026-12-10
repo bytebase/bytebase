@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { SQLResultSetV1 } from "@/types";
+import { positionWithOffset } from "@/components/monaco/utils";
 import {
   QueryResponseSchema,
   QueryResultSchema,
@@ -45,4 +46,27 @@ test("omits the footer when the error cannot be located in the editor", () => {
   render(<ErrorView error="The query failed" />);
   expect(screen.queryByRole("button")).toBeNull();
   expect(screen.getByRole("alert").querySelector('[data-slot="alert-footer"]')).toBeNull();
+});
+
+test("labels the action with the syntax error of the statement that failed", () => {
+  vi.mocked(positionWithOffset).mockImplementation((line, column) => [line, column]);
+  const error = 'syntax error at or near "WHERE"';
+  const resultSet: SQLResultSetV1 = {
+    ...create(QueryResponseSchema, {
+      results: [
+        create(QueryResultSchema, { statement: "SELECT 1;" }),
+        create(QueryResultSchema, {
+          statement: " SELECT * FROM WHERE;",
+          error,
+          detailedError: {
+            case: "syntaxError",
+            value: { startPosition: { line: 1, column: 24 } },
+          },
+        }),
+      ],
+    }),
+    error,
+  };
+  render(<ErrorView error={resultSet.error} resultSet={resultSet} />);
+  expect(screen.getByRole("button", { name: "L1:C24" })).toBeTruthy();
 });

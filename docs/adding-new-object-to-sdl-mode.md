@@ -54,19 +54,20 @@ Bytebase finds an engine's definitions and migrations as interfaces of
 implements, looked up with `parser.Capability` in
 `backend/plugin/parser/schema.go`. For an object that is only part of the
 whole-database definition, there is usually nothing to wire: the engine's
-`DatabaseDefiner` already renders it through the catalog's
+`Definitions().Database` already renders it through the catalog's
 `DatabaseDefinition`.
 
-The definers are `DatabaseDefiner` (`GetDatabaseDefinition`),
-`MultiFileDefiner` (`GetMultiFileDatabaseDefinition`), `SchemaDefiner`, and
-`ObjectDefiner`, whose `ObjectDefinitions` holds a renderer per object kind
-for the per-object definition endpoints. The engine's other interfaces decide metadata from schema text
+The engine's `Definer` returns its `Definitions`: the database writer
+(`GetDatabaseDefinition`), the multi-file writer
+(`GetMultiFileDatabaseDefinition`), the schema writer, and a renderer per
+object kind for the per-object definition endpoints, each nil where the
+engine has none. The engine's other interfaces decide metadata from schema text
 (`GetDatabaseMetadata`), metadata migration (`DiffMigration`), SDL migration
 (`SDLMigration`), SDL checks (`CheckSDL`), drop warnings
 (`SDLDropAdvices`) and the DDL walk-through (`WalkThrough`).
 
 If the new object needs a new per-object definition endpoint, add a field to
-omni's `analysis.ObjectDefinitions`, fill it in the engine's value, then add a
+omni's `analysis.Definitions`, fill it in the engine's value, then add a
 `Get...` entry point to `backend/plugin/parser/schema.go`. Do not add a Bytebase-side
 differ, chunk extractor, or generator; those responsibilities are in the
 catalog.

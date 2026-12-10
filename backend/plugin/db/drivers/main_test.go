@@ -2,9 +2,11 @@ package drivers
 
 import (
 	"context"
+	"io"
 	"testing"
 
 	odriver "github.com/bytebase/omni/driver"
+	metadatapb "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 )
@@ -27,6 +29,14 @@ type fakeDriver struct {
 func (f *fakeDriver) Ping(context.Context) error { return f.pingErr }
 func (f *fakeDriver) Close() error {
 	f.closed = true
+	return nil
+}
+
+func (*fakeDriver) SyncInstance(context.Context) (*odriver.Instance, error) { return nil, nil }
+func (*fakeDriver) SyncDatabase(context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
+	return nil, nil
+}
+func (*fakeDriver) Dump(context.Context, io.Writer, *metadatapb.DatabaseSchemaMetadata) error {
 	return nil
 }
 

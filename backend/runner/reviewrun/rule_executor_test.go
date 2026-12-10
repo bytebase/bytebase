@@ -403,13 +403,13 @@ func reviewers() map[storepb.Engine]review.Reviewer {
 }
 
 // postgresReview finds f as PostgreSQL's review and no review for another engine.
-func postgresReview(f review.ReviewFunc) func(storepb.Engine) (review.Reviewer, bool) {
+func postgresReview(f reviewFunc) func(storepb.Engine) (review.Reviewer, bool) {
 	return func(engine storepb.Engine) (review.Reviewer, bool) {
-		return reviewFunc(f), engine == storepb.Engine_POSTGRES
+		return f, engine == storepb.Engine_POSTGRES
 	}
 }
 
-type reviewFunc review.ReviewFunc
+type reviewFunc func(ctx context.Context, sql string, opts review.Options, targets []review.Target) (*review.Result, error)
 
 func (f reviewFunc) Review(ctx context.Context, sql string, opts review.Options, targets []review.Target) (*review.Result, error) {
 	return f(ctx, sql, opts, targets)
