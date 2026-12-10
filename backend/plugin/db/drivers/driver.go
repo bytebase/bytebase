@@ -56,8 +56,6 @@ type spec struct {
 
 	// passIsolation applies a script's -- txn-isolation directive.
 	passIsolation bool
-	// noRetries ignores the project's execution retry policy.
-	noRetries bool
 
 	// ephemeral runs each query on a session of its own rather than on the one
 	// the driver holds.

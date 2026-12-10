@@ -28,9 +28,7 @@ func (s spec) executeOptions(statement string, opts db.ExecuteOptions) (string, 
 	if s.passIsolation {
 		execOpts.Isolation = odriver.IsolationLevel(config.Isolation)
 	}
-	if !s.noRetries {
-		execOpts.MaxRetries = opts.MaximumRetries
-	}
+	execOpts.MaxRetries = opts.MaximumRetries
 	return script, execOpts
 }
 

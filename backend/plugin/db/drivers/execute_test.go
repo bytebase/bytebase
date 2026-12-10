@@ -24,15 +24,12 @@ func TestExecuteOptions(t *testing.T) {
 		require.Equal(t, "DELETE FROM t", script)
 		require.Equal(t, odriver.AutoCommit, got.Transaction)
 		require.True(t, got.CreateDatabase)
-		wantIsolation, wantRetries := odriver.IsolationLevel(""), 3
+		wantIsolation := odriver.IsolationLevel("")
 		if slices.Contains(isolating, engine) {
 			wantIsolation = odriver.ReadCommitted
 		}
-		if engine == storepb.Engine_MYSQL || engine == storepb.Engine_COCKROACHDB {
-			wantRetries = 0
-		}
 		require.Equal(t, wantIsolation, got.Isolation, engine)
-		require.Equal(t, wantRetries, got.MaxRetries, engine)
+		require.Equal(t, 3, got.MaxRetries, engine)
 	}
 
 	for _, statement := range []string{"SELECT 1;", "-- txn-mode = whatever\nSELECT 1;"} {
