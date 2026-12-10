@@ -88,11 +88,21 @@ func CheckSDL(engine storepb.Engine, files []omnianalysis.SDLFile) [][]*storepb.
 // "8.0.32"); MySQL returns an error for a server older than 8.0, and other engines
 // ignore it.
 func SDLMigration(engine storepb.Engine, userSDLText string, currentSchema *model.DatabaseMetadata, engineVersion string) (string, error) {
+	migrator, ok := Capability[omnianalysis.SDLMigrator](engine)
+	if !ok {
+		return "", notSupportedError(engine, "SDL migration")
+	}
 	sourceSDL, err := MetadataToSDL(engine, currentSchema)
 	if err != nil {
 		return "", errors.Wrap(err, "failed to convert current schema to SDL")
 	}
-	return runSDLMigration(engine, sourceSDL, userSDLText, engineVersion, currentSchema)
+	return migrator.SDLMigration(context.Background(), omnianalysis.SDLMigrationRequest{
+		Source:        sourceSDL,
+		Target:        userSDLText,
+		Current:       currentSchema.Omni(),
+		EngineVersion: engineVersion,
+		SkipSchemas:   backupSchemas(engine),
+	})
 }
 
 // SDLDropAdvices analyzes the SDL migration for destructive operations and returns warnings.
@@ -163,27 +173,6 @@ func MetadataToSDL(engine storepb.Engine, meta *model.DatabaseMetadata) (string,
 		return "", nil
 	}
 	return databaseDefinition(engine, omnianalysis.WithoutSchemas(meta.GetProto(), backupSchemas(engine)), omnianalysis.DefinitionOptions{SDLFormat: true})
-}
-
-// DiffSDLMigration computes migration SQL between two SDL texts. engineVersion is the
-// target server's version string: MySQL returns an error for a server older than 8.0,
-// and other engines ignore it. Pass "" when no version is known.
-func DiffSDLMigration(engine storepb.Engine, sourceSDL, targetSDL, engineVersion string) (string, error) {
-	return runSDLMigration(engine, sourceSDL, targetSDL, engineVersion, nil)
-}
-
-func runSDLMigration(engine storepb.Engine, sourceSDL, targetSDL, engineVersion string, current *model.DatabaseMetadata) (string, error) {
-	migrator, ok := Capability[omnianalysis.SDLMigrator](engine)
-	if !ok {
-		return "", notSupportedError(engine, "SDL diff migration")
-	}
-	return migrator.SDLMigration(context.Background(), omnianalysis.SDLMigrationRequest{
-		Source:        sourceSDL,
-		Target:        targetSDL,
-		Current:       current.Omni(),
-		EngineVersion: engineVersion,
-		SkipSchemas:   backupSchemas(engine),
-	})
 }
 
 // HasWalkThrough reports whether WalkThrough simulates engine's scripts.

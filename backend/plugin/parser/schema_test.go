@@ -77,6 +77,23 @@ func TestSDLDropAdvices(t *testing.T) {
 	require.Equal(t, int32(code.Unsupported), advices[0].Code)
 }
 
+// A MySQL routine is recreated under the session context the current schema
+// records for it, not the deploying session's.
+func TestSDLMigrationKeepsMySQLSessionContext(t *testing.T) {
+	current := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{Name: "app", Schemas: []*metadatapb.SchemaMetadata{{
+		Procedures: []*metadatapb.ProcedureMetadata{{
+			Name:                "p",
+			Definition:          "CREATE PROCEDURE `p`() SELECT 1",
+			SqlMode:             "PIPES_AS_CONCAT",
+			CharacterSetClient:  "latin1",
+			CollationConnection: "latin1_swedish_ci",
+		}},
+	}}}, nil, nil, storepb.Engine_MYSQL, false)
+	migration, err := SDLMigration(storepb.Engine_MYSQL, "CREATE PROCEDURE `p`() SELECT 2;", current, "8.0.32")
+	require.NoError(t, err)
+	require.Contains(t, migration, "SET sql_mode = 'PIPES_AS_CONCAT';\nSET @saved_cs_client = @@character_set_client;\nSET character_set_client = latin1;")
+}
+
 func TestWalkThrough(t *testing.T) {
 	for _, tc := range []struct {
 		engine    storepb.Engine
@@ -122,8 +139,8 @@ func TestUnsupportedEngineErrors(t *testing.T) {
 	_, err = SDLDropAdvices(missing, "", nil, "")
 	require.EqualError(t, err, "engine 99913 is not supported for SDL drop advices")
 
-	_, err = DiffSDLMigration(missing, "", "", "")
-	require.EqualError(t, err, "engine 99913 is not supported for SDL diff migration")
+	_, err = SDLMigration(missing, "", nil, "")
+	require.EqualError(t, err, "engine 99913 is not supported for SDL migration")
 
 	_, err = DiffMigration(missing, nil, nil)
 	require.EqualError(t, err, "engine 99913 is not supported")
@@ -166,7 +183,7 @@ func TestDefinerCapabilities(t *testing.T) {
 			return err
 		},
 		"SDL migration": func(e storepb.Engine) error {
-			_, err := DiffSDLMigration(e, "", "", "")
+			_, err := SDLMigration(e, "", nil, "")
 			return err
 		},
 		"SDL drop advices": func(e storepb.Engine) error {
@@ -253,10 +270,7 @@ func TestPGBackupSchemaIsLeftOut(t *testing.T) {
 	for _, declared := range []string{`CREATE EXTENSION IF NOT EXISTS "pg_trgm"`, `CREATE FOREIGN DATA WRAPPER "wrapper"`, `CREATE SERVER "server"`, `CREATE TABLE "public"."t"`} {
 		require.Contains(t, sdl, declared)
 	}
-	migration, err = DiffSDLMigration(storepb.Engine_POSTGRES, sdl+"CREATE SCHEMA "+backup+";", sdl, "")
-	require.NoError(t, err)
-	require.Empty(t, migration)
-	migration, err = SDLMigration(storepb.Engine_POSTGRES, sdl, snapshot(table("t")), "")
+	migration, err = SDLMigration(storepb.Engine_POSTGRES, sdl+"CREATE SCHEMA "+backup+";", snapshot(table("t")), "")
 	require.NoError(t, err)
 	require.Empty(t, migration)
 }
