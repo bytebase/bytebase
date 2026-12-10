@@ -1,15 +1,9 @@
-import {
-  create,
-  fromJsonString,
-  toJson,
-  toJsonString,
-} from "@bufbuild/protobuf";
+import { create, fromJsonString, toJsonString } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
 import { isEqual } from "lodash-es";
 import { v4 as uuidv4 } from "uuid";
 import {
-  celServiceClientConnect,
   instanceServiceClientConnect,
   projectServiceClientConnect,
   roleServiceClientConnect,
@@ -33,15 +27,7 @@ import {
 } from "@/modules/cel/types";
 import { useAppStore } from "@/stores/app";
 import { hasFeature } from "@/types/plan";
-import {
-  type Expr,
-  ExprSchema,
-} from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
 import { ExprSchema as ConditionSchema } from "@/types/proto-es/google/type/expr_pb";
-import {
-  BatchDeparseRequestSchema,
-  BatchParseRequestSchema,
-} from "@/types/proto-es/v1/cel_service_pb";
 import { State } from "@/types/proto-es/v1/common_pb";
 import { GetInstanceRequestSchema } from "@/types/proto-es/v1/instance_service_pb";
 import {
@@ -76,6 +62,11 @@ import {
   isSavedApprovalRuleTarget,
   type SavedApprovalRuleTarget,
 } from "./approvalPageContext";
+import {
+  approvalConditionShape,
+  createApprovalDraftCELConverters,
+  resolveSavedApprovalCondition,
+} from "./approvalRuleCEL";
 import {
   type ApprovalRuleDraftEditorSnapshot,
   getApprovalRuleEditorSnapshot,
@@ -300,52 +291,6 @@ export function buildApprovalRuleDraftSetting(
   });
 }
 
-async function parseCondition(
-  condition: string,
-  context: ApprovalRuleDraftContext
-): Promise<Expr> {
-  const response = await checked(context, () =>
-    celServiceClientConnect.batchParse(
-      create(BatchParseRequestSchema, { expressions: [condition] }),
-      options
-    )
-  );
-  if (
-    response.expressions.length !== 1 ||
-    !response.expressions[0]?.exprKind.case
-  )
-    throw new Error("The approval rule condition could not be parsed.");
-  return response.expressions[0];
-}
-
-export async function resolveSavedApprovalCondition(
-  condition: string,
-  expression: Expr,
-  source: RuleSource
-): Promise<ConditionGroupExpr> {
-  const resolved = resolveCELExpr(expression);
-  const raw = wrapAsGroup({ type: ExprType.RawString, content: condition });
-  if (
-    !canRenderAsSelector(resolved, getApprovalFactorList(source)) ||
-    !validateSimpleExpr(resolved)
-  )
-    return raw;
-  const built = await buildCELExpr(resolved);
-  if (!built) return raw;
-  try {
-    if (
-      isEqual(
-        getMaskingDraftCELShape(expression, "rule"),
-        getMaskingDraftCELShape(built, "rule")
-      )
-    )
-      return wrapAsGroup(resolved);
-  } catch {
-    // Unsupported saved expressions remain in their original raw form.
-  }
-  return raw;
-}
-
 async function resolveCondition(
   proposal: Proposal,
   context: ApprovalRuleDraftContext,
@@ -355,9 +300,10 @@ async function resolveCondition(
   conditionExpr: ConditionGroupExpr;
   preserved?: true;
 }> {
-  const parsed = await parseCondition(proposal.condition, context);
+  const cel = createApprovalDraftCELConverters(() => assertAccess(context));
+  const [parsed] = await cel.parse([proposal.condition]);
   if (savedCondition !== undefined) {
-    const original = await parseCondition(savedCondition, context);
+    const [original] = await cel.parse([savedCondition]);
     if (
       isEqual(approvalConditionShape(parsed), approvalConditionShape(original))
     ) {
@@ -406,39 +352,8 @@ async function resolveCondition(
     throw new Error(
       "The condition cannot be represented losslessly by the approval rule selector."
     );
-  const response = await checked(context, () =>
-    celServiceClientConnect.batchDeparse(
-      create(BatchDeparseRequestSchema, { expressions: [built] }),
-      options
-    )
-  );
-  if (response.expressions.length !== 1 || !response.expressions[0])
-    throw new Error("The approval rule condition could not be converted.");
-  const condition = text(response.expressions[0], 20_000).trim();
-  const roundtrip = await parseCondition(condition, context);
-  if (
-    !isEqual(
-      getMaskingDraftCELShape(built, "rule"),
-      getMaskingDraftCELShape(roundtrip, "rule")
-    )
-  )
-    throw new Error("The approval rule condition changed during conversion.");
+  const condition = await cel.deparseLosslessly(built);
   return { condition, conditionExpr: wrapAsGroup(resolved) };
-}
-
-function approvalConditionShape(expression: Expr): unknown {
-  // CEL expression and struct-entry IDs locate source text, not policy semantics.
-  const normalize = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(normalize);
-    if (value && typeof value === "object")
-      return Object.fromEntries(
-        Object.entries(value)
-          .filter(([key]) => key !== "id")
-          .map(([key, item]) => [key, normalize(item)])
-      );
-    return value;
-  };
-  return normalize(toJson(ExprSchema, expression));
 }
 
 function literalIdentities(
@@ -788,40 +703,11 @@ async function resolveProposal(
       ...proposal,
       condition: text(source.condition.args[0].content, 20_000).trim(),
     };
-  const built = await buildCELExpr(source.condition, async (expressions) => {
-    const result = await checked(context, () =>
-      celServiceClientConnect.batchParse(
-        create(BatchParseRequestSchema, { expressions }),
-        options
-      )
-    );
-    if (
-      result.expressions.length !== expressions.length ||
-      result.expressions.some((expression) => !expression.exprKind.case)
-    )
-      throw new Error("The approval rule condition could not be parsed.");
-    return result.expressions;
-  });
+  const cel = createApprovalDraftCELConverters(() => assertAccess(context));
+  const built = await buildCELExpr(source.condition, cel.parse);
   if (!built)
     throw new Error("The approval rule condition could not be converted.");
-  const result = await checked(context, () =>
-    celServiceClientConnect.batchDeparse(
-      create(BatchDeparseRequestSchema, { expressions: [built] }),
-      options
-    )
-  );
-  if (result.expressions.length !== 1)
-    throw new Error("The approval rule condition could not be converted.");
-  const condition = text(result.expressions[0], 20_000).trim();
-  const roundtrip = await parseCondition(condition, context);
-  if (
-    !isEqual(
-      getMaskingDraftCELShape(built, "rule"),
-      getMaskingDraftCELShape(roundtrip, "rule")
-    )
-  )
-    throw new Error("The approval rule condition changed during conversion.");
-  return { ...proposal, condition };
+  return { ...proposal, condition: await cel.deparseLosslessly(built) };
 }
 
 export async function prepareApprovalRuleDraft(

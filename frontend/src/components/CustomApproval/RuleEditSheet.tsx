@@ -31,10 +31,13 @@ import {
   startApprovalReviewerHelp,
 } from "@/modules/agent/logic/approvalReviewerHelp";
 import {
+  createApprovalDraftCELConverters,
+  resolveSavedApprovalCondition,
+} from "@/modules/agent/logic/approvalRuleCEL";
+import {
   type ApprovalRuleDraft,
   assertApprovalRuleDraftContext,
   canonicalApprovalRuleDraftBaseline,
-  resolveSavedApprovalCondition,
 } from "@/modules/agent/logic/approvalRuleDraft";
 import {
   type ApprovalRuleDraftEditorSnapshot,
@@ -65,10 +68,7 @@ import {
   batchConvertParsedExprToCELString,
 } from "@/utils";
 import { ApprovalStepsTable } from "./ApprovalStepsTable";
-import {
-  ApprovalDraftSaveError,
-  createApprovalDraftCELConverters,
-} from "./approvalDraftSave";
+import { ApprovalDraftSaveError } from "./approvalDraftSave";
 import {
   type ApprovalRuleTemplate,
   approvalRuleTemplates,
