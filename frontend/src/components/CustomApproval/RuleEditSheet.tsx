@@ -54,6 +54,7 @@ import type { ConditionGroupExpr } from "@/modules/cel";
 import {
   buildCELExpr,
   emptySimpleExpr,
+  isRawStringExpr,
   validateSimpleExpr,
   wrapAsGroup,
 } from "@/modules/cel";
@@ -592,12 +593,25 @@ export function RuleEditSheet({
       checkAgentOwner();
       const celexpr = await buildCELExpr(conditionExpr, converters?.parse);
       checkAgentOwner();
-      if (!celexpr) return;
-      const expressions = converters
-        ? await converters.deparse([celexpr])
-        : await batchConvertParsedExprToCELString([celexpr]);
+      if (!celexpr?.exprKind.case)
+        throw new Error("The approval rule condition could not be parsed.");
+      // Macro-expanded ASTs cannot always be deparsed back to saved raw CEL.
+      const rawCondition =
+        mode === "edit" &&
+        conditionExpr.args.length === 1 &&
+        isRawStringExpr(conditionExpr.args[0])
+          ? conditionExpr.args[0].content
+          : undefined;
+      const expressions =
+        rawCondition !== undefined
+          ? [rawCondition]
+          : converters
+            ? await converters.deparse([celexpr])
+            : await batchConvertParsedExprToCELString([celexpr]);
       checkAgentOwner();
       if (!isCurrent()) throw new Error("The approval rule editor changed.");
+      if (expressions.length !== 1 || !expressions[0]?.trim())
+        throw new Error("The approval rule condition could not be converted.");
       const ruleData: Omit<LocalApprovalRule, "uid"> & { uid?: string } = {
         title,
         description,
