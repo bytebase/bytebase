@@ -147,7 +147,7 @@ func sshClient(o *opening) (*ssh.Client, error) {
 	if o.ds.GetSshHost() == "" {
 		return nil, nil
 	}
-	client, err := db.GetSSHClient(o.ds)
+	client, err := db.GetSSHClient(o.ctx, o.ds)
 	if err != nil {
 		return nil, err
 	}
