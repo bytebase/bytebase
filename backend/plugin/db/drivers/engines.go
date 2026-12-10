@@ -65,7 +65,7 @@ var specs = map[storepb.Engine]spec{
 		config:               []step{certKeyPair, fallbackDatabase, extraParams, taskRunApplicationName, pgLogin, tunnel, pgMode},
 		fillZeroAffectedRows: true, formatTimestamp: pgdriver.FormatTimestamp,
 	},
-	storepb.Engine_REDIS: {config: []step{redisTopology}, ephemeral: true, query: redisQuery},
+	storepb.Engine_REDIS: {config: []step{redisTopology}, ephemeral: true},
 	storepb.Engine_REDSHIFT: {
 		config:          []step{certKeyPair, fallbackDatabase, redshiftDatashare, clientCertTLS, tunnel},
 		formatTimestamp: pgdriver.FormatTimestamp,

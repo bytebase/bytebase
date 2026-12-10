@@ -49,6 +49,7 @@ func queryOptions(queryContext db.QueryContext) odriver.QueryOptions {
 		ExplainFormat:  db.ExplainFormat(queryContext.Option.GetExplainFormat()),
 		MaxResultBytes: queryContext.MaximumSQLResultSize,
 		MaskingEnabled: queryContext.MaskingEnabled,
+		AllNodes:       queryContext.Option.GetRedisRunCommandsOn() == v1pb.QueryOption_ALL_NODES,
 	}
 }
 

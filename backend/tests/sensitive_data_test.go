@@ -154,10 +154,8 @@ func TestSensitiveData(t *testing.T) {
 	a.NotNil(syntaxErr)
 	a.NotNil(syntaxErr.StartPosition)
 	a.Equal(int32(1), syntaxErr.StartPosition.Line)
-	// Column 13 is where the pg parser puts "TO" in "SELECT hello TO world;".
-	// The MySQL parser reported 14 for the same statement; the column is a
-	// per-parser convention, not behavior this test is about.
-	a.Equal(int32(13), syntaxErr.StartPosition.Column)
+	// "TO" is the 14th character of "SELECT hello TO world;".
+	a.Equal(int32(14), syntaxErr.StartPosition.Column)
 
 	// Create an issue that updates database schema.
 	ctl.changeDatabase(ctx, t, ctl.project, database, createTable)

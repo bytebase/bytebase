@@ -259,8 +259,8 @@ Shared omni contract surface (all six packages now in production):
   `<engine>/completion` packages, while Bytebase resolves live metadata into product `Candidate`
   values.
 - `omni/driver`: the driver contract — `Config` (endpoint, resolved credentials, optional
-  `TokenProvider`, `TLS` callback, `Dial` func, `Params`, `EngineVersion`), `Driver`, `Syncer`,
-  `Dumper`, `Querier`, `Session`, `Executor`, `ExecuteLogger`, `Instance`, and `Result`/`Value`
+  `TokenProvider`, `TLS` callback, `Dial` func, `Params`, `EngineVersion`), `Driver` (which syncs,
+  dumps and opens sessions), `Session`, `Executor`, `ExecuteLogger`, `Instance`, and `Result`/`Value`
   types — implemented by 24 `<engine>/driver` packages. Bytebase converts `omni/driver.Result` to
   `v1pb.QueryResult` and streams `ExecuteLogger` callbacks into task-run logs in
   `backend/plugin/db/util/omnidriver.go`.

@@ -354,7 +354,7 @@ func executeGhostMigration(ctx context.Context, driverCtx context.Context, task 
 	statement := strings.TrimSpace(cleanedStatement)
 	statement = strings.TrimRight(statement, ";")
 
-	tableName, err := ghost.GetTableNameFromStatement(statement)
+	tableName, err := ghost.GetTableNameFromStatement(instance.Metadata.GetEngine(), statement)
 	if err != nil {
 		return err
 	}

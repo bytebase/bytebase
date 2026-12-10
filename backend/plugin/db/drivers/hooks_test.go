@@ -93,26 +93,9 @@ func TestPGDumpOmitsBackupSchema(t *testing.T) {
 	require.Len(t, input.Schemas, 2, "Dump does not mutate the caller's metadata")
 }
 
-type clusterSession struct {
-	fakeSession
-	allNodes bool
-}
-
-func (s *clusterSession) QueryAllNodes(ctx context.Context, script string, opts odriver.QueryOptions) ([]*odriver.Result, error) {
-	s.allNodes = true
-	return s.Query(ctx, script, opts)
-}
-
-type clusterDriver struct {
-	fakeDriver
-	session odriver.Session
-}
-
-func (d *clusterDriver) Session(context.Context) (odriver.Session, error) { return d.session, nil }
-
 func TestRedisRunCommandsOn(t *testing.T) {
-	query := func(session odriver.Session, runOn v1pb.QueryOption_RedisRunCommandsOn) error {
-		_, err := fakeOmni(specs[storepb.Engine_REDIS], &clusterDriver{session: session}).QueryConn(context.Background(), "DBSIZE", db.QueryContext{
+	query := func(session *fakeSession, runOn v1pb.QueryOption_RedisRunCommandsOn) error {
+		_, err := fakeOmni(specs[storepb.Engine_REDIS], &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "DBSIZE", db.QueryContext{
 			Option: &v1pb.QueryOption{RedisRunCommandsOn: runOn},
 		})
 		return err
@@ -122,14 +105,11 @@ func TestRedisRunCommandsOn(t *testing.T) {
 		v1pb.QueryOption_SINGLE_NODE:                       false,
 		v1pb.QueryOption_ALL_NODES:                         true,
 	} {
-		session := &clusterSession{}
+		session := &fakeSession{}
 		require.NoError(t, query(session, runOn))
-		require.Equal(t, allNodes, session.allNodes)
+		require.Equal(t, allNodes, session.opts.AllNodes)
 		require.True(t, session.closed)
 	}
 
-	require.ErrorContains(t, query(&clusterSession{}, 99), "unknown RedisRunCommandOn enum")
-	standalone := &fakeSession{}
-	require.ErrorContains(t, query(standalone, v1pb.QueryOption_ALL_NODES), "expect *redis.ClusterClient")
-	require.True(t, standalone.closed)
+	require.ErrorContains(t, query(&fakeSession{}, 99), "unknown RedisRunCommandOn enum")
 }

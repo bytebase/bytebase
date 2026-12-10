@@ -5,7 +5,6 @@ import (
 	"io"
 
 	"connectrpc.com/connect"
-	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
@@ -62,11 +61,7 @@ func elasticsearchPing(ctx context.Context, d *Driver) error {
 // dump restores the user's database.
 func dumpWithout(backupSchema string) func(context.Context, *Driver, io.Writer, *metadatapb.DatabaseSchemaMetadata) error {
 	return func(ctx context.Context, d *Driver, out io.Writer, metadata *metadatapb.DatabaseSchemaMetadata) error {
-		dumper, ok := d.Driver.(odriver.Dumper)
-		if !ok {
-			return errors.Errorf("driver %T does not implement omni/driver.Dumper", d.Driver)
-		}
-		return dumper.Dump(ctx, out, withoutSchema(metadata, backupSchema))
+		return d.Driver.Dump(ctx, out, withoutSchema(metadata, backupSchema))
 	}
 }
 
@@ -84,32 +79,4 @@ func withoutSchema(metadata *metadatapb.DatabaseSchemaMetadata, name string) *me
 	}
 	filtered.Schemas = schemas
 	return filtered
-}
-
-// redisQuery runs a script on every node of a cluster when the request asks for
-// it.
-func redisQuery(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-	var results []*odriver.Result
-	var err error
-	switch runOn := queryContext.Option.GetRedisRunCommandsOn(); runOn {
-	case v1pb.QueryOption_REDIS_RUN_COMMANDS_ON_UNSPECIFIED, v1pb.QueryOption_SINGLE_NODE:
-		results, err = d.querySession(ctx, statement, queryOptions(queryContext))
-	case v1pb.QueryOption_ALL_NODES:
-		session, openErr := d.openSession(ctx)
-		if openErr != nil {
-			return nil, openErr
-		}
-		defer func() { _ = session.Close() }()
-		querier, ok := session.(odriver.AllNodesQuerier)
-		if !ok {
-			return nil, errors.Errorf("expect *redis.ClusterClient, but get %T", d.Driver)
-		}
-		results, err = querier.QueryAllNodes(ctx, statement, queryOptions(queryContext))
-	default:
-		return nil, errors.Errorf("unknown RedisRunCommandOn enum %v", runOn)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return d.spec.queryResults(results, queryContext.MaximumSQLResultSize), nil
 }
