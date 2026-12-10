@@ -97,7 +97,7 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 				spans, err := query.BuildSpans(ctx, stores, instance, reporting, statements, "")
 				require.NoError(t, err)
 				require.Len(t, spans, 1)
-				return spans[0], service.accessCheckWithGrant(nil, false)(ctx, instance, reporting, user, spans, false, statements, "", false)
+				return spans[0], (&accessChecker{s: service, user: user, instance: instance, database: reporting}).check(ctx, spans, statements, false)
 			}
 
 			span, err := check("SELECT * FROM order_view")
@@ -149,8 +149,8 @@ func TestViewOverDatabaseLink(t *testing.T) {
 	service := &SQLService{store: stores, iamManager: iamManager}
 	check := func(span *omnianalysis.ResolvedSpan) error {
 		span.Type = omnianalysis.Select
-		return service.accessCheckWithGrant(nil, false)(ctx, instance, app, &store.UserMessage{Email: "reader@example.com"},
-			[]*omnianalysis.ResolvedSpan{span}, false, []omnianalysis.QuerySpanStatement{{Text: "SELECT * FROM LV"}}, "", false)
+		return (&accessChecker{s: service, user: &store.UserMessage{Email: "reader@example.com"}, instance: instance, database: app}).check(ctx,
+			[]*omnianalysis.ResolvedSpan{span}, []omnianalysis.QuerySpanStatement{{Text: "SELECT * FROM LV"}}, false)
 	}
 	view := omnianalysis.ColumnResource{Database: "APP", Table: "LV"}
 	otherProject := omnianalysis.ColumnResource{Instance: instance.ResourceID, Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}

@@ -589,8 +589,8 @@ Two ways that boundary leaked, both in `checkDatabaseAccess`
   db_b.secret` on `db_a` yielded `db_b`'s plan to someone with explain on `db_a`
   only. Now the inner statement's span names every database it references —
   typed and generated alike — and `bb.sql.explain` is required on each tracked
-  one, through the same per-target check a write uses (`checkExplainAccess`
-  over `authorizeWriteTargets`). One instance can hold databases owned by
+  one, through the same per-target check a write uses (`checkExplain`
+  over `deniedTargets`). One instance can hold databases owned by
   different projects, and the connected database's policy says nothing about
   another project's, so a database in another project fails closed, as it does
   for a write. A name is resolved as typed, and case-insensitively where the

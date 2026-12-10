@@ -674,7 +674,7 @@ func newExplainAccessFixture(ctx context.Context, t *testing.T, engine storepb.E
 
 func (f *explainAccessFixture) check(ctx context.Context, email string, isExplain bool, statement string, span *omnianalysis.ResolvedSpan) error {
 	user := &store.UserMessage{Email: email}
-	return f.service.accessCheckWithGrantedTargets(ctx, f.instance, f.database, user, []*omnianalysis.ResolvedSpan{span}, isExplain, []omnianalysis.QuerySpanStatement{{Text: statement}}, nil, false, "", false)
+	return (&accessChecker{s: f.service, user: user, instance: f.instance, database: f.database, explain: isExplain}).check(ctx, []*omnianalysis.ResolvedSpan{span}, []omnianalysis.QuerySpanStatement{{Text: statement}}, false)
 }
 
 func reads(databases ...string) omnianalysis.ColumnSet {

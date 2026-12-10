@@ -10,6 +10,7 @@ import (
 	"github.com/google/cel-go/cel"
 	celtypes "github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/ext"
+	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/genproto/googleapis/type/expr"
 
@@ -178,22 +179,62 @@ func ValidateProjectMemberCELExpr(expression *expr.Expr) (cel.Program, error) {
 	return compileConnectCEL(IAMConditionCELEnv, expression.Expression)
 }
 
+// CELPrograms memoizes the programs compile builds, by expression. A workspace
+// has few distinct conditions and every check would otherwise compile each
+// again; a cel.Program is safe for concurrent use.
+type CELPrograms struct {
+	compile func(expression string) (cel.Program, error)
+	cache   *lru.Cache[string, celProgram]
+}
+
+type celProgram struct {
+	program cel.Program
+	err     error
+}
+
+func NewCELPrograms(compile func(expression string) (cel.Program, error)) *CELPrograms {
+	cache, err := lru.New[string, celProgram](4096)
+	if err != nil {
+		panic(err)
+	}
+	return &CELPrograms{compile: compile, cache: cache}
+}
+
+func (p *CELPrograms) Get(expression string) (cel.Program, error) {
+	if cached, ok := p.cache.Get(expression); ok {
+		return cached.program, cached.err
+	}
+	program, err := p.compile(expression)
+	p.cache.Add(expression, celProgram{program: program, err: err})
+	return program, err
+}
+
+// bindingConditionPrograms evaluate partially, because only request.time is
+// supplied.
+var bindingConditionPrograms = NewCELPrograms(func(expression string) (cel.Program, error) {
+	e, err := IAMConditionCELEnv()
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to new cel env")
+	}
+	ast, iss := e.Compile(expression)
+	if iss != nil && iss.Err() != nil {
+		return nil, errors.Wrapf(iss.Err(), "failed to compile expr %q", expression)
+	}
+	prg, err := e.Program(ast, cel.EvalOptions(cel.OptPartialEval))
+	return prg, errors.Wrap(err, "failed to construct program")
+})
+
 func EvalBindingCondition(expression string, requestTime time.Time) (bool, error) {
 	if expression == "" {
 		return true, nil
 	}
+	prg, err := bindingConditionPrograms.Get(expression)
+	if err != nil {
+		return false, err
+	}
 	e, err := IAMConditionCELEnv()
 	if err != nil {
 		return false, errors.Wrap(err, "failed to new cel env")
-	}
-	ast, iss := e.Compile(expression)
-	if iss != nil && iss.Err() != nil {
-		return false, errors.Wrapf(iss.Err(), "failed to compile expr %q", expression)
-	}
-	// Enable partial evaluation because only request.time is supplied here.
-	prg, err := e.Program(ast, cel.EvalOptions(cel.OptPartialEval))
-	if err != nil {
-		return false, errors.Wrap(err, "failed to construct program")
 	}
 	vars, err := e.PartialVars(map[string]any{CELAttributeRequestTime: requestTime})
 	if err != nil {

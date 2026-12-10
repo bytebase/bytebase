@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -252,15 +253,22 @@ func newExportID() (string, error) {
 // buildExportFiles formats each result into its statement and result files.
 func buildExportFiles(ctx context.Context, stores *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, results []*v1pb.QueryResult, request *v1pb.ExportRequest) ([]sharepoint.File, error) {
 	var files []sharepoint.File
+	var format func(io.Writer, *v1pb.QueryResult) error
 	for i, result := range results {
 		if result.GetError() != "" {
 			return nil, errors.Errorf("failed to exec the SQL with error: %v", result.GetError())
 		}
-		baseName := fmt.Sprintf("statement-%d", i+1)
 		var buf bytes.Buffer
-		if err := formatExportResult(ctx, &buf, stores, instance, database, result, request); err != nil {
+		if format == nil {
+			var err error
+			if format, err = exportFormatter(ctx, stores, instance, database, request); err != nil {
+				return nil, errors.Wrap(err, "failed to write formatted result")
+			}
+		}
+		if err := format(&buf, result); err != nil {
 			return nil, errors.Wrap(err, "failed to write formatted result")
 		}
+		baseName := fmt.Sprintf("statement-%d", i+1)
 		files = append(files,
 			sharepoint.File{Name: baseName + ".sql", Content: []byte(result.Statement)},
 			sharepoint.File{Name: fmt.Sprintf("%s.result.%s", baseName, strings.ToLower(request.Format.String())), Content: buf.Bytes()},
@@ -272,6 +280,35 @@ func buildExportFiles(ctx context.Context, stores *store.Store, instance *store.
 		return nil, errors.Errorf("empty export data for database %s", database.DatabaseName)
 	}
 	return files, nil
+}
+
+// exportFormatter returns the function that writes a result in the request's
+// format. The tables an SQL export inserts into are resolved once for the
+// request's statement.
+func exportFormatter(ctx context.Context, stores *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, request *v1pb.ExportRequest) (func(io.Writer, *v1pb.QueryResult) error, error) {
+	switch request.Format {
+	case v1pb.ExportFormat_CSV:
+		return export.CSVToWriter, nil
+	case v1pb.ExportFormat_JSON:
+		return export.JSONToWriter, nil
+	case v1pb.ExportFormat_XLSX:
+		return export.XLSXToWriter, nil
+	case v1pb.ExportFormat_SQL:
+		engine := instance.Metadata.GetEngine()
+		resources, err := export.GetResources(ctx, stores, instance, database.DatabaseName, request.Statement)
+		if err != nil {
+			return nil, errors.Wrapf(err, "failed to extract resource list")
+		}
+		return func(w io.Writer, result *v1pb.QueryResult) error {
+			prefix, err := export.SQLStatementPrefix(engine, database.DatabaseName, resources, result.ColumnNames)
+			if err != nil {
+				return err
+			}
+			return export.SQLToWriter(w, engine, prefix, result)
+		}, nil
+	default:
+		return nil, errors.Errorf("unsupported export format: %s", request.Format.String())
+	}
 }
 
 // zipExportFiles packs files for download under <instance>/<database>/.

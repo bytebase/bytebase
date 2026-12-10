@@ -89,7 +89,7 @@ func newExportAccessFixture(ctx context.Context, t *testing.T) *exportAccessFixt
 
 func (f *exportAccessFixture) check(ctx context.Context, email string, export bool, grant *store.AccessGrantMessage, statement string, spans ...*omnianalysis.ResolvedSpan) error {
 	user := &store.UserMessage{Email: email}
-	return f.service.accessCheckWithGrant(grant, export)(ctx, f.instance, f.database, user, spans, false, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", false)
+	return (&accessChecker{s: f.service, user: user, instance: f.instance, database: f.database, grant: grant, export: export}).check(ctx, spans, []omnianalysis.QuerySpanStatement{{Text: statement}}, false)
 }
 
 func readsTable(database, table string) *omnianalysis.ResolvedSpan {
@@ -185,7 +185,7 @@ func TestExplainOfWriteOnLegacyACLEngine(t *testing.T) {
 	const statement = "DELETE FROM t1"
 	write := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML}
 	check := func(email string, isExplain bool) error {
-		return f.service.accessCheckWithGrant(nil, false)(ctx, &instance, f.database, &store.UserMessage{Email: email}, []*omnianalysis.ResolvedSpan{write}, isExplain, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", false)
+		return (&accessChecker{s: f.service, user: &store.UserMessage{Email: email}, instance: &instance, database: f.database, explain: isExplain}).check(ctx, []*omnianalysis.ResolvedSpan{write}, []omnianalysis.QuerySpanStatement{{Text: statement}}, false)
 	}
 
 	require.ErrorIs(t, check("reader@example.com", false), errReadOnlyStatementsOnly)
