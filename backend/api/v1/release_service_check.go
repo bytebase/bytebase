@@ -743,17 +743,7 @@ func (s *ReleaseService) runSQLReviewCheckForFile(
 	defer driver.Close(ctx)
 	prober, _ := db.As[odriver.Prober](driver)
 
-	context := parser.Context{
-		DBSchema:              originMetadata.GetProto(),
-		DBType:                instance.Metadata.GetEngine(),
-		OriginalMetadata:      originMetadata,
-		FinalMetadata:         finalMetadata,
-		Prober:                prober,
-		CurrentDatabase:       database.DatabaseName,
-		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
-		ListDatabaseNamesFunc: parser.BuildListDatabaseNamesFunc(s.store, instance.ResourceID),
-		IsObjectCaseSensitive: originMetadata.GetIsObjectCaseSensitive(),
-	}
+	context := plancheck.ReviewContext(s.store, project, instance, database, originMetadata, finalMetadata, prober)
 
 	reviewConfig, err := s.store.GetReviewConfigForDatabase(ctx, common.GetWorkspaceIDFromContext(ctx), database)
 	if err != nil {
