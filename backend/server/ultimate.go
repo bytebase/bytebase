@@ -1,9 +1,6 @@
 package server
 
 import (
-	// Drivers.
-	_ "github.com/bytebase/bytebase/backend/plugin/db/drivers"
-
 	// IM webhooks.
 	_ "github.com/bytebase/bytebase/backend/plugin/webhook/dingtalk"
 	_ "github.com/bytebase/bytebase/backend/plugin/webhook/discord"

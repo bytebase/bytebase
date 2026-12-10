@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/tls"
-	"fmt"
 	"maps"
 	"strings"
 	"time"
@@ -148,12 +147,12 @@ func bytebaseApplicationName(o *opening) error {
 	return nil
 }
 
-// taskRunApplicationName names a task run's session "bytebase-taskrun-<uid>",
-// which TaskRunSession looks it up by, and any other "bytebase".
+// taskRunApplicationName names a task run's session by
+// db.TaskRunApplicationName, and any other "bytebase".
 func taskRunApplicationName(o *opening) error {
 	o.cfg.ApplicationName = "bytebase"
 	if uid := o.config.ConnectionContext.TaskRunUID; uid != nil {
-		o.cfg.ApplicationName = fmt.Sprintf("bytebase-taskrun-%d", *uid)
+		o.cfg.ApplicationName = db.TaskRunApplicationName(*uid)
 	}
 	return nil
 }

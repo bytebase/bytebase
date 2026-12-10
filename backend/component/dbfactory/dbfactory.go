@@ -10,6 +10,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
+	"github.com/bytebase/bytebase/backend/plugin/db/drivers"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -18,6 +19,8 @@ import (
 type DBFactory struct {
 	store          *store.Store
 	licenseService *enterprise.LicenseService
+	// OpenDriver opens an engine's driver; tests replace it with a fake.
+	OpenDriver func(ctx context.Context, engine storepb.Engine, config db.ConnectionConfig) (db.Driver, error)
 }
 
 // New creates a new database driver factory.
@@ -25,6 +28,7 @@ func New(store *store.Store, licenseService *enterprise.LicenseService) *DBFacto
 	return &DBFactory{
 		store:          store,
 		licenseService: licenseService,
+		OpenDriver:     drivers.Open,
 	}
 }
 
@@ -60,18 +64,9 @@ func (d *DBFactory) GetDataSourceDriver(ctx context.Context, instance *store.Ins
 		return nil, err
 	}
 
-	driver, err := db.Open(
-		ctx,
-		instance.Metadata.GetEngine(),
-		db.ConnectionConfig{
-			DataSource:        resolvedDataSource,
-			ConnectionContext: connectionContext,
-			Password:          password,
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	return driver, nil
+	return d.OpenDriver(ctx, instance.Metadata.GetEngine(), db.ConnectionConfig{
+		DataSource:        resolvedDataSource,
+		ConnectionContext: connectionContext,
+		Password:          password,
+	})
 }

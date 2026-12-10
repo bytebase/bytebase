@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
+	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/v1review"
 	"github.com/bytebase/omni/v1review/code"
@@ -37,7 +38,7 @@ type Context struct {
 	// Prober runs the live probes the rules need. Nil means the review has no
 	// live connection; a rule that needs one reports that it was not checked
 	// (omni's v1review.UnsupportedError) rather than returning no advice.
-	Prober db.Prober
+	Prober odriver.Prober
 	// TenantMode indicates whether to use database owner role for PostgreSQL tenant mode.
 	// The probe's role switch belongs to the driver, which reads its own connection
 	// context, so a caller that opens the driver for a review must pass this same value to
@@ -245,8 +246,8 @@ func (r *ruleReview) check(ctx context.Context, rule *storepb.SQLReviewRule) (ad
 		DatabaseExists: r.databaseExists,
 		TenantMode:     r.TenantMode,
 	}
-	live.RowEstimator, _ = db.As[db.RowEstimator](r.Prober)
-	live.ColumnExtra, _ = db.As[db.ColumnExtraLookup](r.Prober)
+	live.RowEstimator, _ = db.As[odriver.RowEstimator](r.Prober)
+	live.ColumnExtra, _ = db.As[odriver.ColumnExtraLookup](r.Prober)
 
 	advices, err := r.reviewer.CheckRule(ctx, r.script, req, live)
 	if err != nil {

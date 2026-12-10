@@ -64,11 +64,11 @@ func TestPGCloudSQLIAMDialerClosesWithDriver(t *testing.T) {
 	ctx := context.Background()
 	config := pgCloudSQLIAMConnectionConfig(pgCloudSQLTestInstance)
 
-	opened, err := newDriver(specs[storepb.Engine_POSTGRES]).Open(ctx, storepb.Engine_POSTGRES, config)
+	opened, err := Open(ctx, storepb.Engine_POSTGRES, config)
 	require.NoError(t, err)
 	require.NoError(t, opened.Close(ctx))
 
-	d := newDriver(specs[storepb.Engine_POSTGRES])
+	d := &Driver{spec: specs[storepb.Engine_POSTGRES]}
 	impl := openPG(t, d, config)
 	t.Cleanup(func() { _ = impl.Close() })
 	require.NoError(t, d.Close(ctx))
@@ -86,7 +86,7 @@ func TestPGCloudSQLIAMDialerClosesWhenOpenFails(t *testing.T) {
 	// pgx refuses a port it cannot parse, so this fails Open after the connector
 	// has been built.
 	config.DataSource.ExtraConnectionParameters = map[string]string{"port": "not-a-port"}
-	_, err := newDriver(specs[storepb.Engine_POSTGRES]).Open(ctx, storepb.Engine_POSTGRES, config)
+	_, err := Open(ctx, storepb.Engine_POSTGRES, config)
 	require.Error(t, err)
 
 	// A driver whose Open fails is discarded without a Close, so Open has to
@@ -98,7 +98,7 @@ func TestPGCloudSQLIAMDialerClosesWhenOpenFails(t *testing.T) {
 		impl = openPG(t, o.d, o.config)
 		return errors.New("open failed after the connector was built")
 	}}
-	_, err = newDriver(failing).Open(ctx, storepb.Engine_POSTGRES, pgCloudSQLIAMConnectionConfig(pgCloudSQLTestInstance))
+	_, err = openSpec(ctx, failing, pgCloudSQLIAMConnectionConfig(pgCloudSQLTestInstance))
 	require.Error(t, err)
 	t.Cleanup(func() { _ = impl.Close() })
 	require.ErrorIs(t, impl.Ping(ctx), cloudsqlconn.ErrDialerClosed)

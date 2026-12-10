@@ -160,12 +160,12 @@ func TestBuildExportQueryContextPropagatesSkipMasking(t *testing.T) {
 	}
 
 	t.Run("grant with unmask=true sets SkipMasking", func(t *testing.T) {
-		qc := buildQueryContext(restriction, "alice@example.com", nil, "", true)
+		qc := buildQueryContext(restriction, nil, "", true)
 		require.True(t, qc.SkipMasking, "SkipMasking must propagate so driver-level masking is bypassed")
 	})
 
 	t.Run("grant with unmask=false keeps SkipMasking false", func(t *testing.T) {
-		qc := buildQueryContext(restriction, "alice@example.com", nil, "", false)
+		qc := buildQueryContext(restriction, nil, "", false)
 		require.False(t, qc.SkipMasking, "SkipMasking must stay false so masking still applies")
 	})
 }
@@ -181,10 +181,9 @@ func TestBuildExportQueryContextPropagatesOtherFields(t *testing.T) {
 		MaxQueryTimeoutInSeconds: 30,
 	}
 
-	qc := buildQueryContext(restriction, "alice@example.com", &schema, "customers", false)
+	qc := buildQueryContext(restriction, &schema, "customers", false)
 
 	require.Equal(t, 500, qc.Limit)
-	require.Equal(t, "alice@example.com", qc.OperatorEmail)
 	require.Equal(t, int64(2<<20), qc.MaximumSQLResultSize)
 	require.Equal(t, "public", qc.Schema)
 	require.Equal(t, "customers", qc.Container)
@@ -202,7 +201,7 @@ func TestBuildExportQueryContextOmitsTimeoutWhenZero(t *testing.T) {
 		MaximumResultSize: 1 << 20,
 	}
 
-	qc := buildQueryContext(restriction, "alice@example.com", nil, "", false)
+	qc := buildQueryContext(restriction, nil, "", false)
 	require.Nil(t, qc.Timeout)
 	require.Equal(t, "", qc.Schema)
 }

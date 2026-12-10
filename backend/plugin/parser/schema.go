@@ -37,55 +37,9 @@ func ObjectDefinitions(engine storepb.Engine) omnianalysis.ObjectDefinitions {
 	return omnianalysis.ObjectDefinitions{}
 }
 
-func definition[O any](engine storepb.Engine, render func(string, O) (string, error), schemaName string, object O) (string, error) {
-	if render == nil {
-		return "", notSupportedError(engine, "")
-	}
-	return render(schemaName, object)
-}
-
-func GetSequenceDefinition(engine storepb.Engine, schemaName string, sequence *metadatapb.SequenceMetadata) (string, error) {
-	return definition(engine, ObjectDefinitions(engine).Sequence, schemaName, sequence)
-}
-
-func GetFunctionDefinition(engine storepb.Engine, schemaName string, function *metadatapb.FunctionMetadata) (string, error) {
-	return definition(engine, ObjectDefinitions(engine).Function, schemaName, function)
-}
-
-func GetProcedureDefinition(engine storepb.Engine, schemaName string, procedure *metadatapb.ProcedureMetadata) (string, error) {
-	return definition(engine, ObjectDefinitions(engine).Procedure, schemaName, procedure)
-}
-
-func GetMaterializedViewDefinition(engine storepb.Engine, schemaName string, view *metadatapb.MaterializedViewMetadata) (string, error) {
-	return definition(engine, ObjectDefinitions(engine).MaterializedView, schemaName, view)
-}
-
-func GetViewDefinition(engine storepb.Engine, schemaName string, view *metadatapb.ViewMetadata) (string, error) {
-	return definition(engine, ObjectDefinitions(engine).View, schemaName, view)
-}
-
-func GetTableDefinition(engine storepb.Engine, schemaName string, table *metadatapb.TableMetadata, sequences []*metadatapb.SequenceMetadata) (string, error) {
-	render := ObjectDefinitions(engine).Table
-	if render == nil {
-		return "", notSupportedError(engine, "")
-	}
-	return render(schemaName, table, sequences)
-}
-
-func GetSchemaDefinition(engine storepb.Engine, schema *metadatapb.SchemaMetadata) (string, error) {
-	definer, ok := Capability[omnianalysis.SchemaDefiner](engine)
-	if !ok {
-		return "", notSupportedError(engine, "")
-	}
-	return definer.SchemaDefinition(schema)
-}
-
-// GetDatabaseDefinition returns the DDL that recreates the database, backup schema included.
-func GetDatabaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata) (string, error) {
-	return databaseDefinition(engine, metadata, omnianalysis.DefinitionOptions{})
-}
-
-func databaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata, options omnianalysis.DefinitionOptions) (string, error) {
+// GetDatabaseDefinition returns the DDL that recreates the database, backup
+// schema included.
+func GetDatabaseDefinition(engine storepb.Engine, metadata *metadatapb.DatabaseSchemaMetadata, options omnianalysis.DefinitionOptions) (string, error) {
 	definer, ok := Capability[omnianalysis.DatabaseDefiner](engine)
 	if !ok {
 		return "", notSupportedError(engine, "")
@@ -205,7 +159,7 @@ func MetadataToSDL(engine storepb.Engine, meta *model.DatabaseMetadata) (string,
 	if meta.GetProto() == nil {
 		return "", nil
 	}
-	return databaseDefinition(engine, omnianalysis.WithoutSchemas(meta.GetProto(), backupSchemas(engine)), omnianalysis.DefinitionOptions{SDLFormat: true})
+	return GetDatabaseDefinition(engine, omnianalysis.WithoutSchemas(meta.GetProto(), backupSchemas(engine)), omnianalysis.DefinitionOptions{SDLFormat: true})
 }
 
 // DiffSDLMigration computes migration SQL between two SDL texts. engineVersion is the

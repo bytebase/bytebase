@@ -31,14 +31,7 @@ func GetResources(
 	if err != nil {
 		return nil, err
 	}
-	spans, err := parser.GetQuerySpan(ctx, engine, omnianalysis.QuerySpanRequest{
-		Instance:                   instance.ResourceID,
-		DefaultDatabase:            databaseName,
-		DefaultSchema:              engines.ExportDefaultSchema(engine),
-		IgnoreCaseSensitive:        !store.IsObjectCaseSensitive(instance),
-		CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
-		Catalog:                    parser.Catalog(storeInstance, instance),
-	}, statements)
+	spans, err := parser.GetQuerySpan(ctx, engine, parser.SpanRequest(storeInstance, instance, databaseName, engines.ExportDefaultSchema(engine)), statements)
 	if err != nil {
 		return nil, err
 	}

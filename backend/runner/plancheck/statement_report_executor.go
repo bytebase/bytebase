@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 
@@ -155,15 +156,17 @@ func GetSQLSummaryReport(ctx context.Context, stores *store.Store, dbFactory *db
 	if !engines.Supports(instance.Metadata.GetEngine(), engines.StatementReport) {
 		return nil, "", nil
 	}
-	estimator, ok := db.As[db.RowEstimator](driver)
+	estimator, ok := db.As[odriver.RowEstimator](driver)
 	if !ok {
 		return nil, "", errors.Errorf("the %s driver cannot estimate affected rows", instance.Metadata.GetEngine())
 	}
 	explainCalculator := getAffectedRowsFromExplain(estimator.CountAffectedRows)
 
-	sqlTypes, err := SummaryStatementTypes(instance.Metadata.GetEngine(), stmts)
+	// A missing classifier is an error, not an empty list, which would drop
+	// every statement.sql_type approval rule.
+	sqlTypes, err := parser.GetStatementTypes(instance.Metadata.GetEngine(), stmts)
 	if err != nil {
-		return nil, "", err
+		return nil, "", errors.Wrapf(err, "failed to get statement types for %s", instance.Metadata.GetEngine())
 	}
 
 	// Database secrets feature has been removed
@@ -186,20 +189,6 @@ func buildSQLSummaryReport(ctx context.Context, sqlTypes []storepb.StatementType
 		AffectedRows:     totalAffectedRows,
 		ChangedResources: changeSummary.ChangedResources.Build(),
 	}, estimateWarning
-}
-
-// SummaryStatementTypes classifies a summary report's statements through the
-// parser registry, the single classifier per engine that the approval
-// evaluator's parser fallback also uses. An engine without a registered
-// classifier is an error rather than an empty list, because an empty list
-// silently drops every statement.sql_type approval rule; classifier errors
-// propagate for the same reason.
-func SummaryStatementTypes(engine storepb.Engine, statements []omnianalysis.ParsedStatement) ([]storepb.StatementType, error) {
-	sqlTypes, err := parser.GetStatementTypes(engine, statements)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get statement types for %s", engine)
-	}
-	return sqlTypes, nil
 }
 
 type getAffectedRowsFromExplain func(context.Context, string) (int64, error)

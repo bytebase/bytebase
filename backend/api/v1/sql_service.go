@@ -14,6 +14,7 @@ import (
 
 	"connectrpc.com/connect"
 	omnianalysis "github.com/bytebase/omni/analysis"
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -126,7 +127,7 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 			request.Limit,
 			database.ProjectID,
 		)
-		queryContext := buildQueryContext(queryRestriction, user.Email, request.Schema, request.GetContainer(), false)
+		queryContext := buildQueryContext(queryRestriction, request.Schema, request.GetContainer(), false)
 
 		result, duration, queryErr := query.ExecuteWithTimeout(
 			ctx,
@@ -156,10 +157,9 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 
 // buildQueryContext assembles the common db.QueryContext fields from the effective
 // query policy. query.Env.Run/RunStatements read SkipMasking; drivers ignore it.
-func buildQueryContext(restriction *store.EffectiveQueryDataPolicy, userEmail string, schema *string, container string, skipMasking bool) db.QueryContext {
+func buildQueryContext(restriction *store.EffectiveQueryDataPolicy, schema *string, container string, skipMasking bool) db.QueryContext {
 	qc := db.QueryContext{
 		Limit:                int(restriction.MaximumResultRows),
-		OperatorEmail:        userEmail,
 		MaximumSQLResultSize: restriction.MaximumResultSize,
 		Container:            container,
 		SkipMasking:          skipMasking,
@@ -369,7 +369,7 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	defer driver.Close(ctx)
 
 	startTime := time.Now()
-	queryContext := buildQueryContext(queryRestriction, user.Email, request.Schema, request.GetContainer(), accessGrant != nil && accessGrant.Payload.Unmask)
+	queryContext := buildQueryContext(queryRestriction, request.Schema, request.GetContainer(), accessGrant != nil && accessGrant.Payload.Unmask)
 	queryContext.Explain = request.Explain
 	queryContext.DataSourceType = dataSource.GetType()
 	queryContext.Option = request.QueryOption
@@ -677,7 +677,7 @@ func doExport(
 		request.Limit,
 		database.ProjectID,
 	)
-	queryContext := buildQueryContext(queryRestriction, user.Email, request.Schema, request.GetContainer(), skipMasking)
+	queryContext := buildQueryContext(queryRestriction, request.Schema, request.GetContainer(), skipMasking)
 	queryContext.DataSourceType = dataSource.GetType()
 
 	statements := splitStatements(instance.Metadata.GetEngine(), request.Statement)
@@ -1554,7 +1554,10 @@ func (s *SQLService) prepareRelatedMessage(ctx context.Context, requestName stri
 // map whatever reaches them onto their own syntax, so a request that slipped
 // through would silently come back in a format the caller cannot parse.
 func validateExplainFormat(engine storepb.Engine, format v1pb.QueryOption_ExplainFormat) error {
-	supported := drivers.ExplainFormats(engine)
+	var supported []omnianalysis.ExplainFormat
+	if e, ok := drivers.Capability[odriver.Engine](engine); ok {
+		supported = e.ExplainFormats()
+	}
 	// An engine with no explain at all is refused whatever the caller asked for,
 	// including nothing. Its driver would otherwise run the statement as an
 	// ordinary query — and an explain request skips the read-only validation
@@ -1566,7 +1569,7 @@ func validateExplainFormat(engine storepb.Engine, format v1pb.QueryOption_Explai
 	if format == v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED {
 		return nil
 	}
-	if slices.Contains(supported, format) {
+	if slices.Contains(supported, db.ExplainFormat(format)) {
 		return nil
 	}
 	names := make([]string, 0, len(supported))
