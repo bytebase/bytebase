@@ -13,7 +13,13 @@ type Feature uint32
 
 const (
 	QueryNewACL Feature = 1 << iota
-	Masking
+	// ColumnMasking masks result columns by column masking policy. A JSON
+	// column masks as a whole value.
+	ColumnMasking
+	// DocumentMasking masks fields inside documents through omni's
+	// DocumentMasker; the frontend's instanceV1MaskingForNoSQL lists the same
+	// engines.
+	DocumentMasking
 	StatementAdvise
 	StatementReport
 	CreateDatabase
@@ -46,30 +52,30 @@ type engine struct {
 }
 
 var engines = map[storepb.Engine]engine{
-	storepb.Engine_BIGQUERY:      {omniengine.BigQuery, QueryNewACL | Masking | StatementAdvise},
-	storepb.Engine_CASSANDRA:     {omniengine.Cassandra, Masking},
+	storepb.Engine_BIGQUERY:      {omniengine.BigQuery, QueryNewACL | ColumnMasking | StatementAdvise},
+	storepb.Engine_CASSANDRA:     {omniengine.Cassandra, ColumnMasking},
 	storepb.Engine_CLICKHOUSE:    {omniengine.ClickHouse, CreateDatabase},
 	storepb.Engine_COCKROACHDB:   {omniengine.CockroachDB, StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | Schemas},
-	storepb.Engine_COSMOSDB:      {omniengine.CosmosDB, 0},
+	storepb.Engine_COSMOSDB:      {omniengine.CosmosDB, DocumentMasking},
 	storepb.Engine_DATABRICKS:    {omniengine.Databricks, Schemas},
 	storepb.Engine_DORIS:         {omniengine.Doris, CreateDatabase},
 	storepb.Engine_DYNAMODB:      {omniengine.DynamoDB, StatementAdvise | SyntaxCheck},
-	storepb.Engine_ELASTICSEARCH: {omniengine.Elasticsearch, QueryNewACL},
+	storepb.Engine_ELASTICSEARCH: {omniengine.Elasticsearch, QueryNewACL | DocumentMasking},
 	storepb.Engine_HIVE:          {omniengine.Hive, CreateDatabase},
-	storepb.Engine_MARIADB:       {omniengine.MariaDB, Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | Ghost | ExportResolvesTables | ExportOtherDatabases},
-	storepb.Engine_MONGODB:       {omniengine.MongoDB, QueryNewACL | CreateDatabase},
-	storepb.Engine_MSSQL:         {omniengine.MSSQL, QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | DiffMetadata | ExportResolvesTables | Schemas},
-	storepb.Engine_MYSQL:         {omniengine.MySQL, QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | Ghost | DiffMetadata | ExportResolvesTables | ExportOtherDatabases | ExportUnvalidated},
-	storepb.Engine_OCEANBASE:     {omniengine.OceanBase, Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | ExportResolvesTables | ExportOtherDatabases},
-	storepb.Engine_ORACLE:        {omniengine.Oracle, QueryNewACL | Masking | StatementAdvise | StatementReport | SyntaxCheck | DiffMetadata | ExportResolvesTables},
-	storepb.Engine_POSTGRES:      {omniengine.Postgres, QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | DiffMetadata | NeonVendor | ExportResolvesTables | OwnershipChecks | Schemas},
+	storepb.Engine_MARIADB:       {omniengine.MariaDB, ColumnMasking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | Ghost | ExportResolvesTables | ExportOtherDatabases},
+	storepb.Engine_MONGODB:       {omniengine.MongoDB, QueryNewACL | CreateDatabase | DocumentMasking},
+	storepb.Engine_MSSQL:         {omniengine.MSSQL, QueryNewACL | ColumnMasking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | DiffMetadata | ExportResolvesTables | Schemas},
+	storepb.Engine_MYSQL:         {omniengine.MySQL, QueryNewACL | ColumnMasking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | Ghost | DiffMetadata | ExportResolvesTables | ExportOtherDatabases | ExportUnvalidated},
+	storepb.Engine_OCEANBASE:     {omniengine.OceanBase, ColumnMasking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | ExportResolvesTables | ExportOtherDatabases},
+	storepb.Engine_ORACLE:        {omniengine.Oracle, QueryNewACL | ColumnMasking | StatementAdvise | StatementReport | SyntaxCheck | DiffMetadata | ExportResolvesTables},
+	storepb.Engine_POSTGRES:      {omniengine.Postgres, QueryNewACL | ColumnMasking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | DiffMetadata | NeonVendor | ExportResolvesTables | OwnershipChecks | Schemas},
 	storepb.Engine_REDIS:         {omniengine.Redis, 0},
-	storepb.Engine_REDSHIFT:      {omniengine.Redshift, Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | ExportResolvesTables | Schemas},
-	storepb.Engine_SNOWFLAKE:     {omniengine.Snowflake, QueryNewACL | Masking | StatementAdvise | CreateDatabase | SyntaxCheck | ExportResolvesTables | Schemas},
-	storepb.Engine_SPANNER:       {omniengine.Spanner, QueryNewACL | Masking | Schemas},
+	storepb.Engine_REDSHIFT:      {omniengine.Redshift, ColumnMasking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | ExportResolvesTables | Schemas},
+	storepb.Engine_SNOWFLAKE:     {omniengine.Snowflake, QueryNewACL | ColumnMasking | StatementAdvise | CreateDatabase | SyntaxCheck | ExportResolvesTables | Schemas},
+	storepb.Engine_SPANNER:       {omniengine.Spanner, QueryNewACL | ColumnMasking | Schemas},
 	storepb.Engine_STARROCKS:     {omniengine.StarRocks, CreateDatabase},
-	storepb.Engine_TIDB:          {omniengine.TiDB, QueryNewACL | Masking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | DiffMetadata | ExportResolvesTables | ExportOtherDatabases},
-	storepb.Engine_TRINO:         {omniengine.Trino, Masking | Schemas},
+	storepb.Engine_TIDB:          {omniengine.TiDB, QueryNewACL | ColumnMasking | StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | DiffMetadata | ExportResolvesTables | ExportOtherDatabases},
+	storepb.Engine_TRINO:         {omniengine.Trino, ColumnMasking | Schemas},
 }
 
 // Kind returns omni's identity for e, the zero Kind for an engine omni does
@@ -81,6 +87,11 @@ func Kind(e storepb.Engine) omniengine.Kind {
 // Supports reports whether Bytebase offers feature for e.
 func Supports(e storepb.Engine, feature Feature) bool {
 	return engines[e].features&feature != 0
+}
+
+// SupportsMasking reports whether Bytebase offers any data masking for e.
+func SupportsMasking(e storepb.Engine) bool {
+	return Supports(e, ColumnMasking) || Supports(e, DocumentMasking)
 }
 
 // BackupDatabaseName returns the database prior backups are written to, or on

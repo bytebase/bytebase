@@ -335,3 +335,44 @@ func TestScriptSpansWithoutAResolver(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, spans)
 }
+
+type recordingQueryDriver struct {
+	db.Driver
+	gotContext db.QueryContext
+}
+
+func (d *recordingQueryDriver) QueryConn(_ context.Context, _ string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
+	d.gotContext = queryContext
+	return []*v1pb.QueryResult{{ColumnNames: []string{"c"}}}, nil
+}
+
+func TestExecuteStatementsSkipsMaskingOnUnsupportedEngine(t *testing.T) {
+	t.Parallel()
+	driver := &recordingQueryDriver{}
+	var qm *queryMasker
+	resolve := func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
+		return []*omnianalysis.ResolvedSpan{{
+			Type:    omnianalysis.Select,
+			Results: []omnianalysis.QuerySpanResult{{Name: "c", SourceColumns: omnianalysis.ColumnSet{{Database: "app", Table: "t", Column: "c"}: true}}},
+		}}, nil
+	}
+	// Nil Store and License prove non-masking engines skip masking setup completely.
+	results, _, _, err := (Env{}).executeStatements(
+		context.Background(),
+		nil,
+		&store.InstanceMessage{ResourceID: "inst-1", Metadata: &storepb.Instance{Engine: storepb.Engine_COCKROACHDB}},
+		&store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"},
+		driver,
+		[]omnianalysis.QuerySpanStatement{{Text: "SELECT c FROM t"}},
+		resolve,
+		"SELECT c FROM t",
+		db.QueryContext{},
+		nil,
+		false,
+		&qm,
+	)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Nil(t, qm)
+	require.False(t, driver.gotContext.MaskingEnabled)
+}

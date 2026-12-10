@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/bytebase/omni/document"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
@@ -16,21 +17,30 @@ import (
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func TestMaskersAreDisjoint(t *testing.T) {
+func TestMaskingFeatures(t *testing.T) {
 	t.Parallel()
-	values := storepb.Engine(0).Descriptor().Values()
-	for i := range values.Len() {
-		engine := storepb.Engine(values.Get(i).Number())
-		if !engines.Supports(engine, engines.Masking) {
-			continue
+	for number := range storepb.Engine_name {
+		engine := storepb.Engine(number)
+		column := engines.Supports(engine, engines.ColumnMasking)
+		document := engines.Supports(engine, engines.DocumentMasking)
+		require.False(t, column && document, engine)
+		if column {
+			_, hasSpanResolver := parser.Capability[omnianalysis.QuerySpanResolver](engine)
+			require.True(t, hasSpanResolver, engine)
 		}
-		plan, refusal, err := prepareDocumentMasking(context.Background(), nil, engine, &store.DatabaseMessage{}, nil, nil, nil, "")
-		require.NoError(t, err)
-		require.Empty(t, refusal)
-		require.Nil(t, plan, engine)
+		if document {
+			_, hasDocumentMasker := parser.Capability[omnianalysis.DocumentMasker](engine)
+			require.True(t, hasDocumentMasker, engine)
+		} else {
+			plan, refusal, err := prepareDocumentMasking(context.Background(), nil, engine, &store.DatabaseMessage{}, nil, nil, nil, "")
+			require.NoError(t, err)
+			require.Empty(t, refusal)
+			require.Nil(t, plan, engine)
+		}
 	}
 }
 
