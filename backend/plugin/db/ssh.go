@@ -10,14 +10,20 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pkg/errors"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
-// GetSSHClient returns a ssh client.
-func GetSSHClient(ds *storepb.DataSource) (*ssh.Client, error) {
+// sshConnectTimeout bounds reaching the SSH server and its handshake, which a
+// caller whose context has no deadline would otherwise wait on forever.
+const sshConnectTimeout = 30 * time.Second
+
+// GetSSHClient connects to the data source's SSH server. It gives up when ctx
+// ends or after sshConnectTimeout.
+func GetSSHClient(ctx context.Context, ds *storepb.DataSource) (*ssh.Client, error) {
 	sshConfig := &ssh.ClientConfig{
 		User:            ds.GetSshUser(),
 		Auth:            []ssh.AuthMethod{},
@@ -44,12 +50,27 @@ func GetSSHClient(ds *storepb.DataSource) (*ssh.Client, error) {
 			return ds.GetSshPassword(), nil
 		}))
 	}
-	// Connect to the SSH Server
-	sshConn, err := ssh.Dial("tcp", fmt.Sprintf("%s:%s", ds.GetSshHost(), ds.GetSshPort()), sshConfig)
+	ctx, cancel := context.WithTimeout(ctx, sshConnectTimeout)
+	defer cancel()
+	addr := fmt.Sprintf("%s:%s", ds.GetSshHost(), ds.GetSshPort())
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	return sshConn, nil
+	// The handshake takes no context, so closing the connection stops it.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	clientConn, channels, requests, err := ssh.NewClientConn(conn, addr, sshConfig)
+	if !stop() {
+		if err == nil {
+			_ = clientConn.Close()
+		}
+		return nil, errors.Wrapf(ctx.Err(), "failed to connect to SSH server %s", addr)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return ssh.NewClient(clientConn, channels, requests), nil
 }
 
 // DialSSHTunnel dials addr through client. Unlike the ssh channel it wraps, the

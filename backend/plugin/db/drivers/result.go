@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	odriver "github.com/bytebase/omni/driver"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -123,7 +125,35 @@ func (s spec) queryResult(result *odriver.Result, maxResultBytes int64) *v1pb.Qu
 	} else {
 		out.Error = errorString(result.Err)
 	}
+	var pgErr *pgconn.PgError
+	if errors.As(result.Err, &pgErr) {
+		out.DetailedError = postgresErrorDetail(pgErr)
+	}
 	return out
+}
+
+func postgresErrorDetail(pgErr *pgconn.PgError) *v1pb.QueryResult_PostgresError_ {
+	return &v1pb.QueryResult_PostgresError_{
+		PostgresError: &v1pb.QueryResult_PostgresError{
+			Severity:         pgErr.Severity,
+			Code:             pgErr.Code,
+			Message:          pgErr.Message,
+			Detail:           pgErr.Detail,
+			Hint:             pgErr.Hint,
+			Position:         pgErr.Position,
+			InternalPosition: pgErr.InternalPosition,
+			InternalQuery:    pgErr.InternalQuery,
+			Where:            pgErr.Where,
+			SchemaName:       pgErr.SchemaName,
+			TableName:        pgErr.TableName,
+			ColumnName:       pgErr.ColumnName,
+			DataTypeName:     pgErr.DataTypeName,
+			ConstraintName:   pgErr.ConstraintName,
+			File:             pgErr.File,
+			Line:             pgErr.Line,
+			Routine:          pgErr.Routine,
+		},
+	}
 }
 
 // rowValue converts one cell, writing a timestamp outside

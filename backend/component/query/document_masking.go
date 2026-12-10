@@ -12,6 +12,7 @@ import (
 	"github.com/bytebase/omni/document"
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -153,9 +154,12 @@ func maskSingleValue(m masker.Masker, value any) (any, error) {
 }
 
 func prepareDocumentMasking(ctx context.Context, qm *queryMasker, engine storepb.Engine, database *store.DatabaseMessage, user *store.UserMessage, driver db.Driver, spans []*omnianalysis.ResolvedSpan, container string) (*documentMaskingPlan, string, error) {
+	if !engines.Supports(engine, engines.DocumentMasking) {
+		return nil, "", nil
+	}
 	docMasker, ok := parser.Capability[omnianalysis.DocumentMasker](engine)
 	if !ok {
-		return nil, "", nil
+		return nil, "", connect.NewError(connect.CodeInternal, errors.Errorf("engine %v offers document masking but omni has no DocumentMasker for it", engine))
 	}
 	maskerSet := newDocumentMaskerSet()
 	req := omnianalysis.DocumentMaskingRequest{

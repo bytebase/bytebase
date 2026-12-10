@@ -963,12 +963,7 @@ func (s *DatabaseService) diffSchemaViaSDL(ctx context.Context, req *v1pb.DiffSc
 	if err != nil {
 		return "", err
 	}
-	engine := instance.Metadata.GetEngine()
-	sourceSDL, err := parser.MetadataToSDL(engine, sourceMetadata)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to generate source SDL")
-	}
-	return parser.DiffSDLMigration(engine, sourceSDL, req.GetSchema(), instance.Metadata.GetVersion())
+	return parser.SDLMigration(instance.Metadata.GetEngine(), req.GetSchema(), sourceMetadata, instance.Metadata.GetVersion())
 }
 
 // getChangelogMetadata returns the schema a changelog recorded, or the
