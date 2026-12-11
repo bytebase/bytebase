@@ -5093,6 +5093,7 @@
     "request-unmask": "マスク解除をリクエスト",
     "result-detail": {
       "cell": "セルの詳細",
+      "copy-row": "行をコピー",
       "next-match": "次の一致",
       "previous-match": "前の一致",
       "search": "詳細を検索"

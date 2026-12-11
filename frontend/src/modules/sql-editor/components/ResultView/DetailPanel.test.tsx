@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import enUS from "@/locales/en-US.json";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import {
@@ -31,7 +32,15 @@ vi.mock("react-i18next", () => ({
     init: vi.fn(),
     type: "3rdParty",
   },
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string) => {
+      if (key === "common.copy-row") return enUS.common["copy-row"];
+      if (key === "sql-editor.result-detail.copy-row") {
+        return enUS["sql-editor"]["result-detail"]["copy-row"];
+      }
+      return key;
+    },
+  }),
 }));
 
 vi.mock("@/stores/app", () => {
@@ -615,7 +624,7 @@ describe("DetailPanel", () => {
     unmount();
   });
 
-  test("shows every column and value for a relational table row", () => {
+  test("shows and copies relational row details without promising JSON", async () => {
     const expressionColumnName =
       "JSON_SET(document, '$.name', 'sample_value_with_a_long_expression_derived_column_label_that_must_not_obscure_the_result')";
     const rowColumns: ResultTableColumn[] = [
@@ -653,9 +662,14 @@ describe("DetailPanel", () => {
     render();
 
     const contentRegion = getDetailContentRegion("id: 1");
-    expect(
-      document.body.querySelector('button[aria-label="common.copy-row"]')
-    ).not.toBeNull();
+    const copyButton = document.body.querySelector('button[aria-label="Copy row"]');
+    expect(copyButton).not.toBeNull();
+    await act(async () => {
+      (copyButton as HTMLButtonElement).click();
+    });
+    expect(navigator.clipboard.writeText).toHaveBeenCalledExactlyOnceWith(
+      `id: 1\nname: Ada\nname: Lovelace\nenvironment: NULL\noptional: UNSET\n${expressionColumnName}: {"name":"sample"}`
+    );
     expect(
       contentRegion.querySelector('[data-testid="row-data-block"]')
     ).toBeInstanceOf(HTMLDivElement);

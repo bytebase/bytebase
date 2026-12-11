@@ -325,7 +325,7 @@ export function DetailPanel({
   const isOpen = !!detail;
   const copyLabel =
     detailContent?.kind === "row"
-      ? t("common.copy-row")
+      ? t("sql-editor.result-detail.copy-row")
       : detailContent?.kind === "document"
         ? t("common.copy-document")
         : t("common.copy-value");

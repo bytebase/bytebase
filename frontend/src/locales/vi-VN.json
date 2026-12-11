@@ -5093,6 +5093,7 @@
     "request-unmask": "Yêu cầu bỏ che",
     "result-detail": {
       "cell": "Chi tiết ô",
+      "copy-row": "Sao chép hàng",
       "next-match": "Kết quả tiếp theo",
       "previous-match": "Kết quả trước",
       "search": "Tìm trong chi tiết"

@@ -5093,6 +5093,7 @@
     "request-unmask": "Request unmask",
     "result-detail": {
       "cell": "Cell detail",
+      "copy-row": "Copy row",
       "next-match": "Next match",
       "previous-match": "Previous match",
       "search": "Search detail"

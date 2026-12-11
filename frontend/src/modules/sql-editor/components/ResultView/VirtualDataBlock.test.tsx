@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import enUS from "@/locales/en-US.json";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import {
@@ -56,7 +57,9 @@ vi.mock("react-i18next", () => ({
     init: vi.fn(),
     type: "3rdParty",
   },
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string) => key === "common.copy-row" ? enUS.common["copy-row"] : key,
+  }),
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({
@@ -203,7 +206,7 @@ describe("VirtualDataBlock", () => {
       rows.length * rowHeight + (rows.length - 1) * gap + 96
     );
 
-    const copyButtons = screen.getAllByRole("button", { name: "common.copy-row" });
+    const copyButtons = screen.getAllByRole("button", { name: "Copy row as JSON" });
     fireEvent.click(copyButtons[copyButtons.length - 1]);
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
