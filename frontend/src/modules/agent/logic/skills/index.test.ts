@@ -12,7 +12,7 @@ import {
 import { skill as querySkill } from "./query";
 
 describe("resolveSkill", () => {
-  test("discovers approval configuration with native new-rule draft boundaries", () => {
+  test("discovers approval configuration with native draft and refinement boundaries", () => {
     const list = resolveSkill({});
     expect(list).toMatchObject({ kind: "listed" });
     if (list.kind !== "listed") throw new Error("Expected skill list");
@@ -31,7 +31,7 @@ describe("resolveSkill", () => {
       "prepare_approval_rule_draft",
     ])
       expect(result.content).toContain(tool);
-    expect(result.content).toContain("explicit native Create");
+    expect(result.content).toContain("explicit native Create or Update");
     expect(result.content).toContain("Saved-rule editing");
     expect(result.content).toContain("No approval required");
     expect(result.content).toContain("first matching rule");

@@ -1,23 +1,25 @@
 import { CodeIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { cn } from "@/lib/utils";
 import type { BinaryFormat } from "./binary-format";
 
 interface BinaryFormatButtonProps {
   format: BinaryFormat | undefined;
   onFormatChange: (format: BinaryFormat) => void;
+  context?: "inline" | "toolbar";
 }
 
 export function BinaryFormatButton({
   format,
   onFormatChange,
+  context = "inline",
 }: BinaryFormatButtonProps) {
   const { t } = useTranslation();
   const current: BinaryFormat = format ?? "DEFAULT";
@@ -35,16 +37,27 @@ export function BinaryFormatButton({
     <Popover>
       <PopoverTrigger
         render={
-          <Button
-            appearance={hasOverride ? "solid" : "outline"}
-            size="xs"
-            className={cn("ml-1 w-6 rounded-full p-0")}
-            onClick={(e) => e.stopPropagation()}
-          />
+          context === "toolbar" ? (
+            <IconButton
+              icon={CodeIcon}
+              appearance={hasOverride ? "solid" : "outline"}
+              size="sm"
+              aria-label={t("sql-editor.column-display-format")}
+              title={t("sql-editor.column-display-format")}
+              onClick={(e) => e.stopPropagation()}
+            />
+          ) : (
+            <Button
+              appearance={hasOverride ? "solid" : "outline"}
+              size="xs"
+              className="ml-1 w-6 rounded-full p-0"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <CodeIcon className="size-3" />
+            </Button>
+          )
         }
-      >
-        <CodeIcon className="size-3" />
-      </PopoverTrigger>
+      />
       <PopoverContent align="start" className="w-52 p-2">
         <div className="text-xs font-semibold mb-2">
           {t("sql-editor.column-display-format")}

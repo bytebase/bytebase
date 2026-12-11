@@ -19,7 +19,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/store/model"
 )
 
@@ -34,11 +33,12 @@ func TestCheck(t *testing.T) {
 			{Code: code.Internal, Title: "Internal", Content: "b", Warning: true},
 		}, nil
 	}
-	engine.Rules["NAMING_INDEX_IDX"] = rule
-	engine.Rules["BUILTIN_PRIOR_BACKUP_CHECK"] = rule
-	engine.LiveRules["STATEMENT_AFFECTED_ROW_LIMIT"] = func(context.Context, *v1review.Input[any], *v1review.Live) ([]v1review.Advice, error) {
-		return nil, &v1review.UnsupportedError{Need: "estimate affected rows"}
-	}
+	engine.AddRules(map[string]v1review.Rule[any]{"NAMING_INDEX_IDX": rule, "BUILTIN_PRIOR_BACKUP_CHECK": rule})
+	engine.AddLiveRules(map[string]v1review.LiveRule[any]{
+		"STATEMENT_AFFECTED_ROW_LIMIT": func(context.Context, *v1review.Input[any], *v1review.Live) ([]v1review.Advice, error) {
+			return nil, &v1review.UnsupportedError{Need: "estimate affected rows"}
+		},
+	})
 	r := &ruleReview{
 		Context:  Context{DBType: storepb.Engine_POSTGRES},
 		reviewer: engine,
@@ -61,7 +61,7 @@ func TestCheck(t *testing.T) {
 	}, advices)
 	require.Equal(t, "NAMING_INDEX_IDX", got.Type)
 	require.Equal(t, []any{7}, got.Nodes)
-	require.Equal(t, v1review.Statement[any]{Node: 7, Text: "DROP TABLE t;", BaseLine: 1, Start: &v1review.Position{Line: 2, Column: 3}}, got.Statements[0])
+	require.Equal(t, v1review.Statement[any]{Node: 7, Text: "DROP TABLE t;", Start: &v1review.Position{Line: 2, Column: 3}}, got.Statements[0])
 	require.Equal(t, &v1review.NamingPayload{Format: "^idx_{{table}}$", MaxLength: 5}, got.Payload.Naming)
 	require.Nil(t, got.PriorBackup)
 
@@ -270,13 +270,13 @@ func TestLiveRules(t *testing.T) {
 		statement string
 		checkCtx  Context
 		conn      *liveConn
-		prober    func(*liveConn) db.Prober
+		prober    func(*liveConn) odriver.Prober
 		probes    []string
 		want      []*storepb.Advice
 	}{
 		{
 			name: "a capability reached through an adapter", rule: liveRule(storepb.Engine_MYSQL, storepb.SQLReviewRule_STATEMENT_AFFECTED_ROW_LIMIT, 5),
-			statement: update, conn: &liveConn{rows: 100}, prober: func(c *liveConn) db.Prober { return adapted{c} }, probes: []string{"rows of " + update},
+			statement: update, conn: &liveConn{rows: 100}, prober: func(c *liveConn) odriver.Prober { return adapted{c} }, probes: []string{"rows of " + update},
 			want: []*storepb.Advice{{
 				Status: storepb.Advice_ERROR, Code: int32(code.StatementAffectedRowExceedsLimit), Title: "STATEMENT_AFFECTED_ROW_LIMIT",
 				Content: `"` + update + `" affected 100 rows (estimated). The count exceeds 5.`, StartPosition: &storepb.Position{Line: 1},
@@ -284,7 +284,7 @@ func TestLiveRules(t *testing.T) {
 		},
 		{
 			name: "a connection without the capability", rule: liveRule(storepb.Engine_MYSQL, storepb.SQLReviewRule_STATEMENT_AFFECTED_ROW_LIMIT, 5),
-			statement: update, conn: &liveConn{}, prober: func(c *liveConn) db.Prober { return probeOnly{c} },
+			statement: update, conn: &liveConn{}, prober: func(c *liveConn) odriver.Prober { return probeOnly{c} },
 			want: []*storepb.Advice{{
 				Status: storepb.Advice_ERROR, Code: int32(code.Internal), Title: "STATEMENT_AFFECTED_ROW_LIMIT",
 				Content: "Rule check failed: MYSQL: the live connection cannot estimate affected rows, so this rule did not run",
@@ -300,7 +300,7 @@ func TestLiveRules(t *testing.T) {
 		{
 			name: "the column catalog extra", rule: liveRule(storepb.Engine_OCEANBASE, storepb.SQLReviewRule_STATEMENT_DISALLOW_OFFLINE_DDL, 0),
 			statement: "ALTER TABLE t DROP COLUMN c;", checkCtx: Context{CurrentDatabase: "db"},
-			conn: &liveConn{extra: "STORED GENERATED"}, prober: func(c *liveConn) db.Prober { return adapted{c} }, probes: []string{"extra of db.t.c"},
+			conn: &liveConn{extra: "STORED GENERATED"}, prober: func(c *liveConn) odriver.Prober { return adapted{c} }, probes: []string{"extra of db.t.c"},
 			want: []*storepb.Advice{{
 				Status: storepb.Advice_ERROR, Code: int32(code.StatementOfflineDDL), Title: "STATEMENT_DISALLOW_OFFLINE_DDL",
 				Content: "Dropping stored generated columns is an offline DDL operation.", StartPosition: &storepb.Position{Line: 1},
@@ -308,7 +308,7 @@ func TestLiveRules(t *testing.T) {
 		},
 		{
 			name: "the explain budget", rule: liveRule(storepb.Engine_MYSQL, storepb.SQLReviewRule_STATEMENT_AFFECTED_ROW_LIMIT, 5),
-			statement: strings.Repeat(update, common.MaximumLintExplainSize+1), conn: &liveConn{}, prober: func(c *liveConn) db.Prober { return c },
+			statement: strings.Repeat(update, common.MaximumLintExplainSize+1), conn: &liveConn{}, prober: func(c *liveConn) odriver.Prober { return c },
 			probes: slicesOf("rows of "+update, common.MaximumLintExplainSize),
 			want: []*storepb.Advice{{
 				Status: storepb.Advice_WARNING, Code: int32(code.StatementAffectedRowExceedsLimit), Title: "STATEMENT_AFFECTED_ROW_LIMIT",
@@ -338,7 +338,7 @@ func TestLiveRules(t *testing.T) {
 		},
 		{
 			name: "the owner role in tenant mode", rule: liveRule(storepb.Engine_POSTGRES, storepb.SQLReviewRule_STATEMENT_OBJECT_OWNER_CHECK, 0),
-			statement: "CREATE SCHEMA s;", checkCtx: Context{DBSchema: withTable, TenantMode: true}, conn: &liveConn{}, prober: func(c *liveConn) db.Prober { return c },
+			statement: "CREATE SCHEMA s;", checkCtx: Context{DBSchema: withTable, TenantMode: true}, conn: &liveConn{}, prober: func(c *liveConn) odriver.Prober { return c },
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

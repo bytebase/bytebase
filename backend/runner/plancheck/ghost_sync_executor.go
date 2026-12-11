@@ -92,7 +92,7 @@ func (e *GhostSyncExecutor) RunForTarget(ctx context.Context, target *CheckTarge
 	// Trim trailing semicolons.
 	statement = strings.TrimRight(statement, ";")
 
-	tableName, err := ghost.GetTableNameFromStatement(statement)
+	tableName, err := ghost.GetTableNameFromStatement(instance.Metadata.GetEngine(), statement)
 	if err != nil {
 		return nil, common.Wrapf(err, common.Internal, "failed to parse table name from statement, statement: %v", statement)
 	}

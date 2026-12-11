@@ -19,6 +19,19 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 )
 
+// SpanRequest is the query span request for statements that run on database
+// of instance, with schema as their default schema.
+func SpanRequest(s *store.Store, instance *store.InstanceMessage, database, schema string) omnianalysis.QuerySpanRequest {
+	return omnianalysis.QuerySpanRequest{
+		Instance:                   instance.ResourceID,
+		DefaultDatabase:            database,
+		DefaultSchema:              schema,
+		IgnoreCaseSensitive:        !store.IsObjectCaseSensitive(instance),
+		CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
+		Catalog:                    Catalog(s, instance),
+	}
+}
+
 // Catalog returns the synced databases of instance and, for an engine with
 // database links, those its links reach.
 func Catalog(s *store.Store, instance *store.InstanceMessage) omnianalysis.Catalog {

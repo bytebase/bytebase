@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+vi.mock("@/app/router", () => ({ router: { beforeEach: () => () => {} } }));
 vi.mock("@/stores", () => ({ pushNotification: vi.fn() }));
 vi.mock("@/stores/app", () => ({
   useAppStore: { getState: () => ({ upsertSetting: mocks.upsertSetting }) },
@@ -156,6 +158,52 @@ describe("SharePointSheet", () => {
       case: "export",
       value: { sharepoint: { tenantId: "", clientId: "" } },
     });
+  });
+
+  test("keeps the parent sheet locked while removal is pending and shows a retryable failure", async () => {
+    let rejectWrite!: (error: Error) => void;
+    mocks.upsertSetting.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectWrite = reject; }));
+    const { onClose } = renderSheet();
+    const sheet = screen.getByRole("dialog", { name: "export-data.destination.sharepoint" });
+    const close = within(sheet).getByRole("button", { name: "common.close" });
+    const cancel = within(sheet).getByRole("button", { name: "common.cancel" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "common.remove" }));
+    const confirm = await screen.findByRole("dialog", { name: "settings.sharepoint.remove.title" });
+    const remove = within(confirm).getByRole("button", { name: "common.remove" });
+    fireEvent.click(remove);
+    expect(close).toBeDisabled();
+    expect(cancel).toBeDisabled();
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    fireEvent.click(close);
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => rejectWrite(new Error("remove failed")));
+    expect(within(confirm).getByRole("alert")).toHaveTextContent("common.failed");
+    expect(close).toBeEnabled();
+    expect(remove).toBeEnabled();
+    fireEvent.click(remove);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(mocks.upsertSetting).toHaveBeenCalledTimes(2);
+  });
+
+  test("does not close a new sheet session when a previous removal finishes", async () => {
+    let finishWrite!: () => void;
+    mocks.upsertSetting.mockImplementationOnce(() => new Promise((resolve) => { finishWrite = () => resolve(undefined); }));
+    const onClose = vi.fn();
+    const stored = storedSetting();
+    const view = render(<SharePointSheet open sessionKey={1} stored={stored} allowEdit onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "common.remove" }));
+    const confirm = await screen.findByRole("dialog", { name: "settings.sharepoint.remove.title" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "common.remove" }));
+    expect(mocks.upsertSetting).toHaveBeenCalledTimes(1);
+
+    view.rerender(<SharePointSheet open={false} sessionKey={1} stored={stored} allowEdit onClose={onClose} />);
+    view.rerender(<SharePointSheet open sessionKey={2} stored={stored} allowEdit onClose={onClose} />);
+    await act(async () => finishWrite());
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "export-data.destination.sharepoint" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "common.close" })).toBeEnabled();
   });
 
   test("is read-only without edit access", () => {

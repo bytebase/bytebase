@@ -12,6 +12,7 @@ import (
 	"github.com/bytebase/omni/document"
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -129,12 +130,7 @@ func maskSingleValue(m masker.Masker, value any) (any, error) {
 	case float64:
 		rv = &v1pb.RowValue{Kind: &v1pb.RowValue_DoubleValue{DoubleValue: v}}
 	case json.Number:
-		// Out-of-range float64 literals (e.g. 1e400) fall back to their text.
-		if f, err := v.Float64(); err == nil {
-			rv = &v1pb.RowValue{Kind: &v1pb.RowValue_DoubleValue{DoubleValue: f}}
-		} else {
-			rv = &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: v.String()}}
-		}
+		rv = numberRowValue(v)
 	case bool:
 		rv = &v1pb.RowValue{Kind: &v1pb.RowValue_BoolValue{BoolValue: v}}
 	default:
@@ -143,6 +139,10 @@ func maskSingleValue(m masker.Masker, value any) (any, error) {
 	switch k := m.Mask(rv).Kind.(type) {
 	case *v1pb.RowValue_BoolValue:
 		return k.BoolValue, nil
+	case *v1pb.RowValue_Int64Value:
+		return json.Number(strconv.FormatInt(k.Int64Value, 10)), nil
+	case *v1pb.RowValue_Uint64Value:
+		return json.Number(strconv.FormatUint(k.Uint64Value, 10)), nil
 	case *v1pb.RowValue_DoubleValue:
 		return k.DoubleValue, nil
 	case *v1pb.RowValue_StringValue:
@@ -152,10 +152,33 @@ func maskSingleValue(m masker.Masker, value any) (any, error) {
 	}
 }
 
+// numberRowValue keeps an integer's exact digits, which a float64 rounds past
+// 2^53, so partial masks show and hashes digest the stored value. Integers
+// wider than 64 bits and out-of-range literals such as 1e400 keep their text.
+func numberRowValue(n json.Number) *v1pb.RowValue {
+	text := n.String()
+	if !strings.ContainsAny(text, ".eE") {
+		if i, err := strconv.ParseInt(text, 10, 64); err == nil {
+			return &v1pb.RowValue{Kind: &v1pb.RowValue_Int64Value{Int64Value: i}}
+		}
+		if u, err := strconv.ParseUint(text, 10, 64); err == nil {
+			return &v1pb.RowValue{Kind: &v1pb.RowValue_Uint64Value{Uint64Value: u}}
+		}
+		return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: text}}
+	}
+	if f, err := n.Float64(); err == nil {
+		return &v1pb.RowValue{Kind: &v1pb.RowValue_DoubleValue{DoubleValue: f}}
+	}
+	return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: text}}
+}
+
 func prepareDocumentMasking(ctx context.Context, qm *queryMasker, engine storepb.Engine, database *store.DatabaseMessage, user *store.UserMessage, driver db.Driver, spans []*omnianalysis.ResolvedSpan, container string) (*documentMaskingPlan, string, error) {
+	if !engines.Supports(engine, engines.DocumentMasking) {
+		return nil, "", nil
+	}
 	docMasker, ok := parser.Capability[omnianalysis.DocumentMasker](engine)
 	if !ok {
-		return nil, "", nil
+		return nil, "", connect.NewError(connect.CodeInternal, errors.Errorf("engine %v offers document masking but omni has no DocumentMasker for it", engine))
 	}
 	maskerSet := newDocumentMaskerSet()
 	req := omnianalysis.DocumentMaskingRequest{

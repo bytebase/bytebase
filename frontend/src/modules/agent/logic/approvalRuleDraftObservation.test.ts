@@ -86,6 +86,7 @@ describe("getObservedApprovalRuleDraft", () => {
     const draft = {
       ...snapshot(),
       mode: "edit",
+      savedRule: { index: 1, baselineHash: "a".repeat(64) },
       title: "",
       description: "",
       conditionComplete: false,
@@ -96,6 +97,38 @@ describe("getObservedApprovalRuleDraft", () => {
     expect(getObservedApprovalRuleDraft(observed(draft), chatId)).toEqual(
       draft
     );
+  });
+
+  test.each([
+    undefined,
+    null,
+    { index: -1, baselineHash: "a".repeat(64) },
+    { index: 0.5, baselineHash: "a".repeat(64) },
+    { index: "0", baselineHash: "a".repeat(64) },
+    { index: 0, baselineHash: "" },
+    { index: 0 },
+  ])(
+    "rejects an edit observation with an invalid saved target: %j",
+    (savedRule) => {
+      expect(
+        getObservedApprovalRuleDraft(
+          observed({ ...snapshot(), mode: "edit", savedRule }),
+          chatId
+        )
+      ).toBeUndefined();
+    }
+  );
+
+  test("rejects a saved target attached to a create observation", () => {
+    expect(
+      getObservedApprovalRuleDraft(
+        observed({
+          ...snapshot(),
+          savedRule: { index: 0, baselineHash: "a".repeat(64) },
+        }),
+        chatId
+      )
+    ).toBeUndefined();
   });
 
   test("allows an unbound manual editor", () => {

@@ -162,7 +162,7 @@ export function AccountNameCell({
       </div>
       <div className="flex min-w-0 items-center gap-x-1">
         <EllipsisText text={email} className="text-xs text-control-light" />
-        <CopyButton content={email} />
+        <CopyButton content={email} label={t("common.copy-email")} />
       </div>
     </div>
   );

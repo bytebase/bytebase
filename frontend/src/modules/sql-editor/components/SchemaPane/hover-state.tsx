@@ -47,6 +47,7 @@ const DELAY_AFTER = 100;
  * rows and the pane can call these without re-rendering on every hover.
  */
 export type HoverActions = {
+  setMenuOpen: (open: boolean) => void;
   setPosition: (position: Position) => void;
   update: DelayedValueUpdate<HoverState | undefined>;
   cancel: () => void;
@@ -65,13 +66,28 @@ const HoverActionsContext = createContext<HoverActions | null>(null);
 export function HoverStateProvider({ children }: { children: ReactNode }) {
   const {
     value: state,
-    update,
+    update: updateValue,
     cancel,
   } = useDelayedValue<HoverState | undefined>(undefined, {
     delayBefore: DELAY_BEFORE,
     delayAfter: DELAY_AFTER,
   });
   const [position, setPositionState] = useState<Position>({ x: 0, y: 0 });
+  const menuOpenRef = useRef(false);
+  const update = useCallback<DelayedValueUpdate<HoverState | undefined>>(
+    (value, ...args) => {
+      if (menuOpenRef.current && value !== undefined) return;
+      updateValue(value, ...args);
+    },
+    [updateValue]
+  );
+  const setMenuOpen = useCallback(
+    (open: boolean) => {
+      menuOpenRef.current = open;
+      if (open) updateValue(undefined, "after", 0);
+    },
+    [updateValue]
+  );
 
   const setPosition = useCallback((next: Position) => {
     setPositionState(next);
@@ -95,8 +111,8 @@ export function HoverStateProvider({ children }: { children: ReactNode }) {
   const isActive = useCallback(() => stateRef.current !== undefined, []);
 
   const actions = useMemo<HoverActions>(
-    () => ({ setPosition, update, cancel, isActive }),
-    [setPosition, update, cancel, isActive]
+    () => ({ setPosition, update, cancel, isActive, setMenuOpen }),
+    [setPosition, update, cancel, isActive, setMenuOpen]
   );
   const value = useMemo<HoverStateContextValue>(
     () => ({ state, position, setPosition, update, cancel }),

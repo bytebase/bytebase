@@ -1223,7 +1223,7 @@ func TestExpandCELVarsDeduplicatesActivations(t *testing.T) {
 }
 
 // OceanBase runs the statement report, so its statement.sql_type comes from the
-// report's StatementTypes that plancheck.SummaryStatementTypes produces
+// report's StatementTypes that parser.GetStatementTypes produces
 // (BYT-10136). Cells cover both rule polarities, fail-closed handling of an
 // unclassified statement, first-matching-rule order on a mixed sheet, and the
 // risk level derived from the same list.
@@ -1277,7 +1277,7 @@ func TestApprovalRuleMatchesOceanBaseSummaryReport(t *testing.T) {
 			a := require.New(t)
 			stmts, err := parser.ParseStatements(storepb.Engine_OCEANBASE, tt.statement)
 			a.NoError(err)
-			statementTypes, err := plancheck.SummaryStatementTypes(storepb.Engine_OCEANBASE, stmts)
+			statementTypes, err := parser.GetStatementTypes(storepb.Engine_OCEANBASE, stmts)
 			a.NoError(err)
 			a.NotEmpty(statementTypes, "the OceanBase summary report must carry statement types")
 
@@ -1328,7 +1328,7 @@ func TestApprovalRuleMatchesMSSQLAliasTarget(t *testing.T) {
 			a := require.New(t)
 			stmts, err := parser.ParseStatements(storepb.Engine_MSSQL, tt.statement)
 			a.NoError(err)
-			statementTypes, err := plancheck.SummaryStatementTypes(storepb.Engine_MSSQL, stmts)
+			statementTypes, err := parser.GetStatementTypes(storepb.Engine_MSSQL, stmts)
 			a.NoError(err)
 			changeSummary, err := parser.ExtractChangedResources(storepb.Engine_MSSQL, "db", "dbo", nil, stmts, tt.statement)
 			a.NoError(err)

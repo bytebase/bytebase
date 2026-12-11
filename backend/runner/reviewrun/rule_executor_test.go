@@ -170,6 +170,60 @@ func TestRuleExecutorSkipsAnEngineWithoutAReviewer(t *testing.T) {
 // cannot place the name.
 func TestRuleExecutorPassesTheSyncedDefaultSchema(t *testing.T) {
 	t.Parallel()
+	stores := newWalkThroughProject(t)
+	review := func(instanceID, defaultSchema string) []string {
+		return reviewChange(t, stores, instanceID, &storepb.Instance{Engine: storepb.Engine_MSSQL}, &metadatapb.DatabaseSchemaMetadata{
+			Name:          "app",
+			DefaultSchema: defaultSchema,
+			Schemas: []*metadatapb.SchemaMetadata{{
+				Name:   "dbo",
+				Tables: []*metadatapb.TableMetadata{{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "a"}}}},
+			}},
+		}, "CREATE TABLE t (a int);")
+	}
+
+	require.Equal(t, []string{"Table `t` already exists."}, review("synced", "dbo"))
+	require.Empty(t, review("unsynced", ""))
+}
+
+func TestRuleExecutorPassesTheSyncedEngineVersion(t *testing.T) {
+	t.Parallel()
+	stores := newWalkThroughProject(t)
+	review := func(instanceID, version string) []string {
+		return reviewChange(t, stores, instanceID, &storepb.Instance{Engine: storepb.Engine_POSTGRES, Version: version}, &metadatapb.DatabaseSchemaMetadata{
+			Name:       "app",
+			SearchPath: `"$user", public`,
+			Schemas: []*metadatapb.SchemaMetadata{{
+				Name:   "public",
+				Tables: []*metadatapb.TableMetadata{{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "n", Type: "integer", Nullable: true}}}},
+			}},
+		}, "CREATE FUNCTION bump() RETURNS SETOF integer LANGUAGE sql BEGIN ATOMIC UPDATE t SET n = n + 1 RETURNING WITH (OLD AS o) o.n; END;")
+	}
+
+	// RETURNING WITH is PostgreSQL 18's.
+	require.Equal(t, []string{`PostgreSQL refuses this statement: syntax error at or near "WITH" (SQLSTATE 42601).`}, review("pg17", "17.0.12"))
+	require.Empty(t, review("pg18", "18.0.7"))
+}
+
+func TestRuleExecutorPassesTheSyncedForeignKeyChecks(t *testing.T) {
+	t.Parallel()
+	stores := newWalkThroughProject(t)
+	review := func(instanceID string, foreignKeyChecks *bool) []string {
+		return reviewChange(t, stores, instanceID, &storepb.Instance{Engine: storepb.Engine_MYSQL, MysqlForeignKeyChecks: foreignKeyChecks}, &metadatapb.DatabaseSchemaMetadata{
+			Name:    "app",
+			Schemas: []*metadatapb.SchemaMetadata{{}},
+		}, "CREATE TABLE c (a int, FOREIGN KEY (a) REFERENCES missing (id));")
+	}
+
+	require.Len(t, review("on", new(true)), 1)
+	require.Empty(t, review("off", new(false)))
+	require.Empty(t, review("unsynced", nil))
+}
+
+// newWalkThroughProject is a metadata store with project p, whose policy
+// enforces the syntax and walk-through rules.
+func newWalkThroughProject(t *testing.T) *store.Store {
+	t.Helper()
 	ctx := context.Background()
 	db, stores, _ := testcontainer.NewMetadataDB(t)
 	_, err := db.ExecContext(ctx, `
@@ -189,72 +243,60 @@ func TestRuleExecutorPassesTheSyncedDefaultSchema(t *testing.T) {
 		Enforce:      true,
 	})
 	require.NoError(t, err)
-	sheets, err := stores.CreateSheets(ctx, "p", &store.SheetMessage{Statement: "CREATE TABLE t (a int);"})
+	return stores
+}
+
+// reviewChange runs the rule review of statement on database app, synced as
+// schema, of a new instance, and returns the review's comments.
+func reviewChange(t *testing.T, stores *store.Store, instanceID string, instance *storepb.Instance, schema *metadatapb.DatabaseSchemaMetadata, statement string) []string {
+	t.Helper()
+	ctx := context.Background()
+	instance.DataSources = []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN, Username: "admin"}}
+	_, err := stores.CreateInstance(ctx, &store.InstanceMessage{ResourceID: instanceID, Workspace: "ws", Metadata: instance})
 	require.NoError(t, err)
-
-	review := func(instanceID, defaultSchema string) []string {
-		t.Helper()
-		_, err := stores.CreateInstance(ctx, &store.InstanceMessage{
-			ResourceID: instanceID,
-			Workspace:  "ws",
-			Metadata: &storepb.Instance{
-				Engine:      storepb.Engine_MSSQL,
-				DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
-			},
-		})
-		require.NoError(t, err)
-		_, err = stores.UpsertDatabase(ctx, &store.DatabaseMessage{
-			ProjectID:    "p",
-			InstanceID:   instanceID,
-			DatabaseName: "app",
-			Metadata:     &storepb.DatabaseMetadata{},
-		})
-		require.NoError(t, err)
-		_, err = stores.UpsertDBSchema(ctx, instanceID, "app", &metadatapb.DatabaseSchemaMetadata{
-			Name:          "app",
-			DefaultSchema: defaultSchema,
-			Schemas: []*metadatapb.SchemaMetadata{{
-				Name:   "dbo",
-				Tables: []*metadatapb.TableMetadata{{Name: "t", Columns: []*metadatapb.ColumnMetadata{{Name: "a"}}}},
-			}},
-		}, nil, time.Now())
-		require.NoError(t, err)
-		plan, err := stores.CreatePlan(ctx, &store.PlanMessage{
-			ProjectID: "p",
-			Name:      "plan",
-			Config: &storepb.PlanConfig{
-				Specs: []*storepb.PlanConfig_Spec{{
-					Id: "spec-1",
-					Config: &storepb.PlanConfig_Spec_ChangeDatabaseConfig{
-						ChangeDatabaseConfig: &storepb.PlanConfig_ChangeDatabaseConfig{
-							Targets:     []string{"instances/" + instanceID + "/databases/app"},
-							SheetSha256: sheets[0].Sha256,
-						},
+	_, err = stores.UpsertDatabase(ctx, &store.DatabaseMessage{
+		ProjectID:    "p",
+		InstanceID:   instanceID,
+		DatabaseName: "app",
+		Metadata:     &storepb.DatabaseMetadata{},
+	})
+	require.NoError(t, err)
+	_, err = stores.UpsertDBSchema(ctx, instanceID, "app", schema, nil, time.Now())
+	require.NoError(t, err)
+	sheets, err := stores.CreateSheets(ctx, "p", &store.SheetMessage{Statement: statement})
+	require.NoError(t, err)
+	plan, err := stores.CreatePlan(ctx, &store.PlanMessage{
+		ProjectID: "p",
+		Name:      "plan",
+		Config: &storepb.PlanConfig{
+			Specs: []*storepb.PlanConfig_Spec{{
+				Id: "spec-1",
+				Config: &storepb.PlanConfig_Spec_ChangeDatabaseConfig{
+					ChangeDatabaseConfig: &storepb.PlanConfig_ChangeDatabaseConfig{
+						Targets:     []string{"instances/" + instanceID + "/databases/app"},
+						SheetSha256: sheets[0].Sha256,
 					},
-				}},
-			},
-		}, "creator@example.com")
-		require.NoError(t, err)
-		issue, err := stores.CreateIssue(ctx, &store.IssueMessage{
-			ProjectID:    "p",
-			CreatorEmail: "creator@example.com",
-			Title:        "issue",
-			Type:         storepb.Issue_DATABASE_CHANGE,
-			Payload:      &storepb.Issue{},
-			PlanUID:      &plan.UID,
-		})
-		require.NoError(t, err)
-		results, err := NewRuleExecutor(stores).review(ctx, "p", issue.UID)
-		require.NoError(t, err)
-		var messages []string
-		for _, comment := range ruleResultComments("p", issue.UID, results) {
-			messages = append(messages, comment.Payload.GetComment())
-		}
-		return messages
+				},
+			}},
+		},
+	}, "creator@example.com")
+	require.NoError(t, err)
+	issue, err := stores.CreateIssue(ctx, &store.IssueMessage{
+		ProjectID:    "p",
+		CreatorEmail: "creator@example.com",
+		Title:        "issue",
+		Type:         storepb.Issue_DATABASE_CHANGE,
+		Payload:      &storepb.Issue{},
+		PlanUID:      &plan.UID,
+	})
+	require.NoError(t, err)
+	results, err := NewRuleExecutor(stores).review(ctx, "p", issue.UID)
+	require.NoError(t, err)
+	var messages []string
+	for _, comment := range ruleResultComments("p", issue.UID, results) {
+		messages = append(messages, comment.Payload.GetComment())
 	}
-
-	require.Equal(t, []string{"Table `t` already exists."}, review("synced", "dbo"))
-	require.Empty(t, review("unsynced", ""))
+	return messages
 }
 
 func TestReviewExecutorSortsTheRulesResults(t *testing.T) {
@@ -361,13 +403,13 @@ func reviewers() map[storepb.Engine]review.Reviewer {
 }
 
 // postgresReview finds f as PostgreSQL's review and no review for another engine.
-func postgresReview(f review.ReviewFunc) func(storepb.Engine) (review.Reviewer, bool) {
+func postgresReview(f reviewFunc) func(storepb.Engine) (review.Reviewer, bool) {
 	return func(engine storepb.Engine) (review.Reviewer, bool) {
-		return reviewFunc(f), engine == storepb.Engine_POSTGRES
+		return f, engine == storepb.Engine_POSTGRES
 	}
 }
 
-type reviewFunc review.ReviewFunc
+type reviewFunc func(ctx context.Context, sql string, opts review.Options, targets []review.Target) (*review.Result, error)
 
 func (f reviewFunc) Review(ctx context.Context, sql string, opts review.Options, targets []review.Target) (*review.Result, error) {
 	return f(ctx, sql, opts, targets)

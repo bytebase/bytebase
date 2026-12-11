@@ -130,8 +130,8 @@ Bytebase keeps the product seam: `db.ConnectionConfig` / `*storepb.DataSource` t
 (`backend/plugin/db/util/ssl.go`), AWS IAM / RDS auth (`backend/plugin/db/util/aws.go`), Google
 Cloud SQL dialers (`cloudsqlconn`), secret resolution (`backend/component/secret`),
 `v1pb.QueryResult` and task-run log conversion (`backend/plugin/db/util/omnidriver.go`), and
-`db.Prober` / `db.RowEstimator` / `db.ColumnExtraLookup`, the omni driver capabilities the review
-and plan checks look up through `db.As`.
+the omni driver capabilities (`Prober`, `RowEstimator`, `ColumnExtraLookup`, `ActivityReader`)
+that the review, plan checks and task-run session view look up through `db.As`.
 
 Every target-engine client SDK and parser dependency that belonged only to `backend/plugin` is now
 `// indirect` in `go.mod` — including `go-ora/v2`, `go-mssqldb`, `gosnowflake/v2`,
@@ -259,8 +259,8 @@ Shared omni contract surface (all six packages now in production):
   `<engine>/completion` packages, while Bytebase resolves live metadata into product `Candidate`
   values.
 - `omni/driver`: the driver contract — `Config` (endpoint, resolved credentials, optional
-  `TokenProvider`, `TLS` callback, `Dial` func, `Params`, `EngineVersion`), `Driver`, `Syncer`,
-  `Dumper`, `Querier`, `Session`, `Executor`, `ExecuteLogger`, `Instance`, and `Result`/`Value`
+  `TokenProvider`, `TLS` callback, `Dial` func, `Params`, `EngineVersion`), `Driver` (which syncs,
+  dumps and opens sessions), `Session`, `Executor`, `ExecuteLogger`, `Instance`, and `Result`/`Value`
   types — implemented by 24 `<engine>/driver` packages. Bytebase converts `omni/driver.Result` to
   `v1pb.QueryResult` and streams `ExecuteLogger` callbacks into task-run logs in
   `backend/plugin/db/util/omnidriver.go`.
@@ -337,8 +337,7 @@ shrinking `backend/plugin/db` from ~38k to 3.2k non-test Go lines:
   `db.ConnectionConfig` / `*storepb.DataSource` into `omni/driver.Config`, wires engine-specific
   credential/network paths (SSH tunnels, TLS material, AWS IAM / RDS auth, AWS SigV4 signing, Cloud
   SQL dialers, Entra ID / OAuth token providers), and states the engine's execute, query, and
-  probe options. `db.TaskRunSessionReader` comes from the spec; `db.Prober`, `db.RowEstimator`
-  and the other omni capabilities pass through via `db.As`.
+  probe options. The omni driver's capabilities pass through via `db.As`.
 - Target-engine driver SDK dependencies (including `opensearch-go/v5` and the old `azcosmos`
   replace) were removed or moved to `// indirect` in `go.mod`, and unused engine testcontainers were
   pruned from `backend/common/testcontainer/`. Bytebase keeps direct driver dependencies only

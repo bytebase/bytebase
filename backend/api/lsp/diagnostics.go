@@ -85,7 +85,7 @@ func diagnose(engine storepb.Engine, script string) []lsp.Diagnostic {
 		for _, d := range diagnoser.Diagnose(script) {
 			result = append(result, lsp.Diagnostic{
 				Range:    lspRange(d.LSPRange(script)),
-				Severity: lsp.DiagnosticSeverity(d.Severity),
+				Severity: lsp.SeverityError,
 				Source:   "Syntax check",
 				Message:  d.Message,
 			})

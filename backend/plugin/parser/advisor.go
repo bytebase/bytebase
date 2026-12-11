@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
+	odriver "github.com/bytebase/omni/driver"
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/bytebase/omni/v1review"
 	"github.com/bytebase/omni/v1review/code"
@@ -31,13 +32,15 @@ type Context struct {
 	IsObjectCaseSensitive bool
 	CurrentDatabase       string
 	SessionUser           string
+	// EngineVersion is the server version the instance's sync recorded.
+	EngineVersion         string
 	EnablePriorBackup     bool
 	EnableGhost           bool
 	ListDatabaseNamesFunc func(context.Context) ([]string, error)
 	// Prober runs the live probes the rules need. Nil means the review has no
 	// live connection; a rule that needs one reports that it was not checked
 	// (omni's v1review.UnsupportedError) rather than returning no advice.
-	Prober db.Prober
+	Prober odriver.Prober
 	// TenantMode indicates whether to use database owner role for PostgreSQL tenant mode.
 	// The probe's role switch belongs to the driver, which reads its own connection
 	// context, so a caller that opens the driver for a review must pass this same value to
@@ -78,7 +81,7 @@ func SQLReviewCheck(ctx context.Context, statements string, ruleList []*storepb.
 	}
 
 	if checkContext.FinalMetadata != nil {
-		if advice := WalkThrough(ctx, checkContext.DBType, statements, checkContext.SessionUser, checkContext.FinalMetadata, stmts); advice != nil {
+		if advice := WalkThrough(ctx, checkContext.DBType, statements, checkContext.SessionUser, checkContext.EngineVersion, checkContext.FinalMetadata, stmts); advice != nil {
 			for _, rule := range ruleList {
 				if rule.Engine == checkContext.DBType && rule.Type == storepb.SQLReviewRule_BUILTIN_WALK_THROUGH_CHECK {
 					if status, err := statusOf(rule.Level); err == nil {
@@ -177,7 +180,7 @@ func newScript(statements string, stmts []omnianalysis.ParsedStatement) *v1revie
 	for _, stmt := range stmts {
 		at := positions.At(stmt.Start)
 		start := &v1review.Position{Line: int32(at.Line), Column: int32(at.Column)}
-		script = append(script, v1review.Statement[any]{Node: stmt.Node, Text: stmt.Text, BaseLine: at.Line - 1, Start: start})
+		script = append(script, v1review.Statement[any]{Node: stmt.Node, Text: stmt.Text, Start: start})
 	}
 	return v1review.NewScript(script)
 }
@@ -245,8 +248,8 @@ func (r *ruleReview) check(ctx context.Context, rule *storepb.SQLReviewRule) (ad
 		DatabaseExists: r.databaseExists,
 		TenantMode:     r.TenantMode,
 	}
-	live.RowEstimator, _ = db.As[db.RowEstimator](r.Prober)
-	live.ColumnExtra, _ = db.As[db.ColumnExtraLookup](r.Prober)
+	live.RowEstimator, _ = db.As[odriver.RowEstimator](r.Prober)
+	live.ColumnExtra, _ = db.As[odriver.ColumnExtraLookup](r.Prober)
 
 	advices, err := r.reviewer.CheckRule(ctx, r.script, req, live)
 	if err != nil {

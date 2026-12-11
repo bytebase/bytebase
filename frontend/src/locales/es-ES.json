@@ -90,6 +90,7 @@
       "append-warning": "Las reglas nuevas se agregan al final. Las reglas anteriores que coincidan pueden tener prioridad.",
       "applied": "Aplicado al borrador",
       "apply": "Aplicar al borrador",
+      "edit-note": "Actualiza esta regla en su posición actual. Las demás reglas y su orden no cambian.",
       "handoff-note": "Abrir o aplicar un borrador no guarda la regla.",
       "inactive": "Este borrador ya no está disponible. Pide a Agent que lo prepare de nuevo.",
       "no-approval-title": "No requiere aprobación",
@@ -99,12 +100,14 @@
       "source": "Tipo de solicitud",
       "steps": "Pasos de aprobación",
       "unavailable": "No se pudo aplicar este borrador. El editor, los permisos o la configuración pueden haber cambiado. Revisa el formulario actual y pide a Agent que lo prepare de nuevo.",
-      "unsaved": "Sin guardar. Revisa la regla antes de seleccionar Crear."
+      "unsaved": "Sin guardar. Revisa la regla antes de seleccionar Crear.",
+      "unsaved-edit": "Sin guardar. Revisa los cambios antes de seleccionar Actualizar."
     },
     "archive-all-chats": "Archivar todos los chats",
     "archive-all-chats-confirmation": "¿Archivar todos los chats ({{count}})?",
     "archive-chat": "Archivar chat",
     "archive-chat-confirmation": "¿Archivar este chat?",
+    "archive-chat-consequences": "Descarta permanentemente los seguimientos en cola y los borradores de correcciones SQL. Las ejecuciones o aprobaciones pendientes pueden finalizar.",
     "archived-only-chats": "Ver chats archivados",
     "args": "Argumentos",
     "assistant-title": "Asistente de IA",
@@ -804,6 +807,7 @@
   "common": {
     "Default": "Predeterminado",
     "access-denied": "Acceso denegado",
+    "action-outcome-unknown": "Es posible que la operación se haya completado. Actualiza esta página antes de volver a intentarlo.",
     "action-required": "Acción requerida",
     "actions": "Acciones",
     "activated": "Activado",
@@ -828,7 +832,6 @@
     "bypassed": "Omitido",
     "cancel": "Cancelar",
     "canceled": "Cancelado",
-    "cannot-undo-this-action": "No se puede deshacer esta acción",
     "catalog": "Catálogo",
     "changelog": "Changelog",
     "classification-level": "Nivel de clasificación",
@@ -842,14 +845,30 @@
     "configure": "Configurar",
     "configure-now": "Configurar ahora",
     "confirm": "Confirmar",
-    "confirm-delete": "¿Eliminar recurso?",
     "confirm-to-revert": "¿Confirmar para revertir su edición?",
     "continue-anyway": "De todas maneras, continúe",
     "copied": "Copiado",
     "copy": "Copiar",
     "copy-all": "Copiar todo",
+    "copy-code": "Copiar código",
+    "copy-document": "Copiar documento",
+    "copy-email": "Copiar correo electrónico",
     "copy-failed": "Error al copiar",
+    "copy-file-contents": "Copiar contenido del archivo",
+    "copy-file-path": "Copiar ruta del archivo",
+    "copy-format": "Elegir formato de copia",
     "copy-link": "Copiar enlace",
+    "copy-message": "Copiar mensaje",
+    "copy-password": "Copiar contraseña",
+    "copy-resource-id": "Copiar ID del recurso",
+    "copy-resource-name": "Copiar nombre del recurso",
+    "copy-row": "Copiar fila como JSON",
+    "copy-schema": "Copiar esquema",
+    "copy-secret": "Copiar secreto",
+    "copy-sql": "Copiar SQL",
+    "copy-token": "Copiar token",
+    "copy-value": "Copiar valor",
+    "copy-workspace-id": "Copiar ID del espacio de trabajo",
     "create": "Crear",
     "created": "Creado",
     "created-at": "Creado",
@@ -1731,6 +1750,7 @@
       }
     },
     "archive-instance-instance-name": "¿Archivar la instancia '{{0}}'?",
+    "archive-preserves-databases": "Las bases de datos físicas no se eliminan.",
     "archived-instances-will-not-be-displayed": "Las instancias archivadas no se mostrarán.",
     "ask-agent": "¿Necesitas ayuda? Pregunta al agente",
     "ask-agent-about-error": "Preguntar al agente sobre este error",
@@ -1932,7 +1952,7 @@
     "filter-instance-name": "Filtrar nombre de instancia",
     "find-gcp-project-id": "Para encontrar el ID del proyecto de GCP, consulta",
     "find-gcp-project-id-and-instance-id": "Para encontrar el ID de proyecto y el ID de instancia de GCP, consulte",
-    "force-archive-description": "Forzar a archivar. Todas las bases de datos quedarán desasignadas.",
+    "force-archive-review": "Mover las bases de datos asignadas a Sin asignar",
     "gcp-endpoint-tip": "Opcional. Reemplaza el punto de conexión predeterminado de la API de Google, p. ej., un punto de conexión de Private Service Connect como {{example}}.",
     "gcp-endpoint-toggle": "Configurar un punto de conexión de API personalizado",
     "grants": "Concesiones",
@@ -3404,13 +3424,13 @@
         "title_other": "¿Archivar {{count}} Proyectos?"
       },
       "delete": {
-        "description": "Esto eliminará permanentemente los proyectos seleccionados y moverá todas las bases de datos al proyecto predeterminado.",
+        "archive-first": "Archiva todos los proyectos seleccionados antes de eliminarlos permanentemente.",
+        "description": "Elimina permanentemente los proyectos seleccionados y su historial.",
         "error": "No se pudieron eliminar los proyectos",
         "success_one": "Proyecto {{count}} eliminado correctamente",
         "success_other": "Proyectos {{count}} eliminados correctamente",
         "title_one": "¿Eliminar {{count}} Proyecto?",
-        "title_other": "¿Eliminar {{count}} Proyectos?",
-        "warning": "Esta acción no se puede deshacer. Todos los datos del proyecto, incluidos problemas, configuraciones e historial, se eliminarán permanentemente."
+        "title_other": "¿Eliminar {{count}} Proyectos?"
       }
     },
     "connect-instance": "Conectar instancia",
@@ -3420,6 +3440,11 @@
     "create-modal": {
       "project-name": "Proyecto Nombre",
       "success-prompt": "Proyecto {{name}} creado exitosamente."
+    },
+    "delete-impact": {
+      "connected-databases": "Las bases de datos conectadas no se borran físicamente; las bases de datos de ejemplo de Bytebase sí.",
+      "project-instances": "Las instancias del proyecto se eliminan de Bytebase.",
+      "workspace-databases": "Las bases de datos de instancias del espacio de trabajo se trasladan a Sin asignar."
     },
     "filter-projects": "Filtrar proyectos",
     "home": {
@@ -3530,8 +3555,10 @@
     },
     "select": "Seleccionar proyecto",
     "settings": {
+      "archive-before-delete": "Archiva este proyecto antes de eliminarlo permanentemente.",
       "confirm-archive-project": "Archivar \"{{name}}\" lo hará de solo lectura y lo ocultará de las listas de proyectos activos. Se conservarán todos los issues, bases de datos y configuraciones. Puede restaurarlo más tarde desde la lista de proyectos archivados.",
-      "confirm-delete-project": "Eliminar \"{{name}}\" eliminará permanentemente el proyecto y todos los datos asociados, incluidos issues, configuraciones e historial. Todas las bases de datos de este proyecto se moverán al proyecto predeterminado. Esta acción no se puede deshacer.",
+      "confirm-delete-project": "Elimina permanentemente este proyecto y su historial.",
+      "confirm-delete-project-title": "¿Eliminar \"{{name}}\"?",
       "export-destination": {
         "description": "Dónde se suben las exportaciones de este proyecto.",
         "self": "Destinos de exportación",
@@ -5092,6 +5119,7 @@
     "request-unmask": "Solicitar desenmascaramiento",
     "result-detail": {
       "cell": "Detalle de celda",
+      "copy-row": "Copiar fila",
       "next-match": "Siguiente coincidencia",
       "previous-match": "Coincidencia anterior",
       "search": "Buscar en detalles"

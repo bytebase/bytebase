@@ -314,7 +314,12 @@ export function ReleaseSpineView({
               : undefined
           }
         />
-        {section.path ? <CopyButton content={section.path} /> : null}
+        {section.path ? (
+          <CopyButton
+            content={section.path}
+            label={t("common.copy-file-path")}
+          />
+        ) : null}
       </span>
     );
     if (section.status === "pending") {
@@ -533,7 +538,12 @@ export function ReleaseSpineView({
                             : undefined
                         }
                       />
-                      {file.path ? <CopyButton content={file.path} /> : null}
+                      {file.path ? (
+                        <CopyButton
+                          content={file.path}
+                          label={t("common.copy-file-path")}
+                        />
+                      ) : null}
                     </span>
                   </div>
                 ))}

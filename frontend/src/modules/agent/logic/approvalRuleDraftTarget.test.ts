@@ -159,6 +159,70 @@ describe("approval rule draft native targets", () => {
     expect(apply).toHaveBeenCalledOnce();
   });
 
+  it("applies a saved-rule proposal only to its captured edit-mode target", async () => {
+    const current = {
+      ...snapshot(),
+      mode: "edit" as const,
+      savedRule: {
+        index: 1,
+        baselineHash:
+          "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      },
+    };
+    const value = { ...draft(), ruleIndex: 1 };
+    const apply = vi.fn();
+    editor(() => current, apply);
+    await applyApprovalRuleDraftInEditor(value, current, context, action);
+    expect(apply).toHaveBeenCalledWith(value, current, {
+      ...context,
+      ...action,
+    });
+  });
+
+  it.each(["create", "other-index", "other-baseline", "missing-target"])(
+    "rejects saved-rule apply against %s",
+    async (kind) => {
+      const current = {
+        ...snapshot(),
+        mode: "edit" as const,
+        savedRule: {
+          index: 1,
+          baselineHash:
+            "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        },
+      };
+      const expected =
+        kind === "create"
+          ? snapshot()
+          : kind === "missing-target"
+            ? { ...snapshot(), mode: "edit" as const }
+            : current;
+      const value = {
+        ...draft(),
+        ruleIndex: kind === "other-index" ? 0 : 1,
+        baseline: kind === "other-baseline" ? "changed" : "{}",
+      };
+      const apply = vi.fn();
+      editor(() => current, apply);
+      await expect(
+        applyApprovalRuleDraftInEditor(value, expected, context, action)
+      ).rejects.toMatchObject({ name: "DraftHandoffBlockedError" });
+      expect(apply).not.toHaveBeenCalled();
+    }
+  );
+
+  it("never opens a saved-rule refinement as a new rule", async () => {
+    const open = opener();
+    await expect(
+      openApprovalRuleDraftInEditor(
+        { ...draft(), ruleIndex: 0 },
+        context,
+        action
+      )
+    ).rejects.toThrow(/saved|edit|target|rule/i);
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it.each([
     { mode: "edit" as const },
     { source: Source.REQUEST_ACCESS },

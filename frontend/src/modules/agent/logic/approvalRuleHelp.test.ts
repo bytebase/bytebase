@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ExprType } from "@/modules/cel/types";
 import { useAppStore } from "@/stores/app";
 import { ActuatorInfoSchema } from "@/types/proto-es/v1/actuator_service_pb";
-import { WorkspaceApprovalSetting_Rule_Source as Source } from "@/types/proto-es/v1/setting_service_pb";
+import {
+  SettingSchema,
+  WorkspaceApprovalSetting_Rule_Source as Source,
+} from "@/types/proto-es/v1/setting_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
 import { WorkspaceSchema } from "@/types/proto-es/v1/workspace_service_pb";
 import { useAgentStore } from "../store/agent";
@@ -83,6 +86,7 @@ beforeEach(() => {
       workspace: create(WorkspaceSchema, { name: context.workspaceName }),
       serverInfo: create(ActuatorInfoSchema, {
         workspace: context.workspaceName,
+        aiEnabled: true,
       }),
       hasWorkspacePermission: () => true,
       hasInstanceFeature: () => true,
@@ -159,6 +163,72 @@ describe("approvalRuleHelp", () => {
     });
     expect(startApprovalRuleHelp(options)).toBe(true);
     expect(ownerAtQueue).toBe(useAgentStore.getState().currentChatId);
+  });
+
+  test("starts refinement for the exact saved-rule editor and keeps its target", () => {
+    const options = input();
+    options.editor.mode = "edit";
+    options.editor.savedRule = { index: 2, baselineHash: "a".repeat(64) };
+    const savedRule = structuredClone(options.editor.savedRule);
+    expect(startApprovalRuleHelp(options)).toBe(true);
+    expect(options.editor.savedRule).toEqual(savedRule);
+    expect(
+      useAgentStore.getState().queuedUserMessagesByChatId[
+        useAgentStore.getState().currentChatId!
+      ]?.text
+    ).toBe(options.prompt);
+  });
+
+  test("refuses saved-rule refinement when public AI is disabled", () => {
+    const options = input();
+    options.editor.mode = "edit";
+    options.editor.savedRule = { index: 0, baselineHash: "a".repeat(64) };
+    useAppStore.setState({
+      serverInfo: create(ActuatorInfoSchema, {
+        workspace: context.workspaceName,
+        aiEnabled: false,
+      }),
+    });
+    expect(startApprovalRuleHelp(options)).toBe(false);
+    expect(useAgentStore.getState().queuedUserMessagesByChatId).toEqual({});
+  });
+
+  test.each([undefined, false, true])(
+    "starts saved-rule refinement with public AI enabled and private setting %s",
+    (enabled) => {
+      const options = input();
+      options.editor.mode = "edit";
+      options.editor.savedRule = { index: 0, baselineHash: "a".repeat(64) };
+      useAppStore.setState({
+        settingsByName:
+          enabled === undefined
+            ? {}
+            : {
+                "settings/AI": create(SettingSchema, {
+                  name: "settings/AI",
+                  value: { value: { case: "ai", value: { enabled } } },
+                }),
+              },
+      });
+      expect(startApprovalRuleHelp(options)).toBe(true);
+      const state = useAgentStore.getState();
+      expect(state.queuedUserMessagesByChatId[state.currentChatId!]?.text).toBe(
+        options.prompt
+      );
+    }
+  );
+
+  test("rejects saved-rule retargeting while binding the chat", () => {
+    const options = input();
+    options.editor.mode = "edit";
+    options.editor.savedRule = { index: 0, baselineHash: "a".repeat(64) };
+    options.bindChat.mockImplementation((id) => {
+      options.editor.chatId = id;
+      options.editor.savedRule!.index = 1;
+      return true;
+    });
+    expect(startApprovalRuleHelp(options)).toBe(false);
+    expect(useAgentStore.getState().queuedUserMessagesByChatId).toEqual({});
   });
 
   test("continues the exact originating chat without creating or rebinding another", () => {

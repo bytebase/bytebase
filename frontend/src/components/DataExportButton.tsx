@@ -44,6 +44,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { copyControlIconSize } from "@/components/ui/styles.stylex";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useElapsedSeconds } from "@/hooks/useElapsed";
 import { writeTextToClipboard } from "@/lib/clipboard";
@@ -670,7 +671,7 @@ export function DataExportButton({
                           size="sm"
                           onClick={handleGeneratePassword}
                         >
-                          <Wand2 className="size-4" />
+                          <Wand2 size={copyControlIconSize.compactLabel} />
                           {t("export-data.generate-password")}
                         </Button>
                         <Button
@@ -678,9 +679,10 @@ export function DataExportButton({
                           appearance="outline"
                           size="sm"
                           disabled={!password}
+                          aria-label={t("common.copy-password")}
                           onClick={() => void copyPasswordToClipboard(password)}
                         >
-                          <Copy className="size-4" />
+                          <Copy size={copyControlIconSize.compactLabel} />
                           {t("common.copy")}
                         </Button>
                       </FormControlRow>

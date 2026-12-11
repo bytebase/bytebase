@@ -484,6 +484,7 @@ function SchemaPaneInner() {
         ref={contextMenuRef}
         availableActions={availableActions}
         setSchemaViewer={setSchemaViewer}
+        onOpenChange={hover.setMenuOpen}
       />
 
       <Dialog

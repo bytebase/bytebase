@@ -184,7 +184,12 @@ export const BrandingSection = forwardRef<SectionHandle, BrandingSectionProps>(
                   value={workspaceID}
                   disabled
                 />
-                <CopyButton content={workspaceID} />
+                <CopyButton
+                  content={workspaceID}
+                  size="md"
+                  appearance="outline"
+                  label={t("common.copy-workspace-id")}
+                />
               </div>
             </FormField>
 

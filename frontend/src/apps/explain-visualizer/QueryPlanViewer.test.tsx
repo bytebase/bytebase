@@ -196,7 +196,7 @@ describe("QueryPlanViewer", () => {
     openTab("Text");
     expect(screen.getByText(/"Node Type": "Bitmap Heap Scan"/)).toBeVisible();
     expect(screen.getByTestId("plan-diagram-viewport")).not.toBeVisible();
-    expect(screen.getByTestId("plan-copy-button")).toHaveTextContent(
+    expect(screen.getByTestId("plan-copy-button")).toHaveAccessibleName(
       "Copy plan"
     );
 

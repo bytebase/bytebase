@@ -10,7 +10,6 @@ import (
 	odriver "github.com/bytebase/omni/driver"
 	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
@@ -46,7 +45,7 @@ func TestCosmosDBQueryConn(t *testing.T) {
 // TestElasticsearchReadsFieldMappings pins that an opened Elasticsearch
 // driver offers the field mapping reader data masking asks for through db.As.
 func TestElasticsearchReadsFieldMappings(t *testing.T) {
-	driver, err := newDriver(specs[storepb.Engine_ELASTICSEARCH]).Open(context.Background(), storepb.Engine_ELASTICSEARCH, db.ConnectionConfig{DataSource: &storepb.DataSource{Host: "localhost", Port: "9200"}})
+	driver, err := Open(context.Background(), storepb.Engine_ELASTICSEARCH, db.ConnectionConfig{DataSource: &storepb.DataSource{Host: "localhost", Port: "9200"}})
 	require.NoError(t, err)
 	defer func() { _ = driver.Close(context.Background()) }()
 	_, ok := db.As[interface {
@@ -62,18 +61,6 @@ func TestElasticsearchQueryFailsTheCall(t *testing.T) {
 	results, err := fakeOmni(specs[storepb.Engine_ELASTICSEARCH], &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "GET /nope/_search", db.QueryContext{})
 	require.Nil(t, results)
 	require.EqualError(t, err, "index_not_found_exception")
-}
-
-func TestPGQueryAttachesTheServersErrorFields(t *testing.T) {
-	session := &fakeSession{results: []*odriver.Result{
-		{Err: &pgconn.PgError{Severity: "ERROR", Code: "42P01", Message: `relation "missing" does not exist`, Position: 15}},
-		{Err: errors.New("connection lost")},
-	}}
-	results, err := fakeOmni(specs[storepb.Engine_POSTGRES], &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "SELECT * FROM missing", db.QueryContext{})
-	require.NoError(t, err)
-	require.Equal(t, "42P01", results[0].GetPostgresError().GetCode())
-	require.Equal(t, int32(15), results[0].GetPostgresError().GetPosition())
-	require.Nil(t, results[1].DetailedError)
 }
 
 type dumpingPGDriver struct {
@@ -106,26 +93,9 @@ func TestPGDumpOmitsBackupSchema(t *testing.T) {
 	require.Len(t, input.Schemas, 2, "Dump does not mutate the caller's metadata")
 }
 
-type clusterSession struct {
-	fakeSession
-	allNodes bool
-}
-
-func (s *clusterSession) QueryAllNodes(ctx context.Context, script string, opts odriver.QueryOptions) ([]*odriver.Result, error) {
-	s.allNodes = true
-	return s.Query(ctx, script, opts)
-}
-
-type clusterDriver struct {
-	fakeDriver
-	session odriver.Session
-}
-
-func (d *clusterDriver) Session(context.Context) (odriver.Session, error) { return d.session, nil }
-
 func TestRedisRunCommandsOn(t *testing.T) {
-	query := func(session odriver.Session, runOn v1pb.QueryOption_RedisRunCommandsOn) error {
-		_, err := fakeOmni(specs[storepb.Engine_REDIS], &clusterDriver{session: session}).QueryConn(context.Background(), "DBSIZE", db.QueryContext{
+	query := func(session *fakeSession, runOn v1pb.QueryOption_RedisRunCommandsOn) error {
+		_, err := fakeOmni(specs[storepb.Engine_REDIS], &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(context.Background(), "DBSIZE", db.QueryContext{
 			Option: &v1pb.QueryOption{RedisRunCommandsOn: runOn},
 		})
 		return err
@@ -135,14 +105,11 @@ func TestRedisRunCommandsOn(t *testing.T) {
 		v1pb.QueryOption_SINGLE_NODE:                       false,
 		v1pb.QueryOption_ALL_NODES:                         true,
 	} {
-		session := &clusterSession{}
+		session := &fakeSession{}
 		require.NoError(t, query(session, runOn))
-		require.Equal(t, allNodes, session.allNodes)
+		require.Equal(t, allNodes, session.opts.AllNodes)
 		require.True(t, session.closed)
 	}
 
-	require.ErrorContains(t, query(&clusterSession{}, 99), "unknown RedisRunCommandOn enum")
-	standalone := &fakeSession{}
-	require.ErrorContains(t, query(standalone, v1pb.QueryOption_ALL_NODES), "expect *redis.ClusterClient")
-	require.True(t, standalone.closed)
+	require.ErrorContains(t, query(&fakeSession{}, 99), "unknown RedisRunCommandOn enum")
 }

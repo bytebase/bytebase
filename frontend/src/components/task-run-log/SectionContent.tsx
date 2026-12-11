@@ -424,6 +424,8 @@ function EntryRow({
             <span data-log-copy className="sticky top-1 shrink-0">
               <CopyButton
                 content={copyStatement}
+                size="sm"
+                label={t("common.copy-sql")}
                 className="bg-control-bg text-control-light hover:bg-control-bg-hover hover:text-control"
               />
             </span>
@@ -434,6 +436,7 @@ function EntryRow({
         {lineIsStatement && !showBlock ? (
           <CopyButton
             content={copyStatement}
+            label={t("common.copy-sql")}
             className="bg-control-bg-hover text-control-light opacity-0 hover:text-control focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
           />
         ) : null}

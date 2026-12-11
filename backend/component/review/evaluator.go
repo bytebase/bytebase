@@ -1144,14 +1144,7 @@ func statementTypesFromParser(engine storepb.Engine, statement string) []storepb
 	if statement == "" || len(statement) > common.MaxSheetCheckSize {
 		return nil
 	}
-	stmts, err := parser.ParseStatements(engine, statement)
-	if err != nil {
-		return nil
-	}
-	if len(stmts) == 0 {
-		return nil
-	}
-	statementTypes, err := parser.GetStatementTypes(engine, stmts)
+	statementTypes, err := parser.StatementTypes(engine, statement)
 	if err != nil {
 		return nil
 	}

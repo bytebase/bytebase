@@ -190,7 +190,7 @@ func dedupeStatementTypes(types []storepb.StatementType) []storepb.StatementType
 
 // The approval evaluator reads statement.sql_type from the report, so every
 // report engine must classify the sheet (BYT-10136).
-func TestSummaryStatementTypesCoverEveryReportEngine(t *testing.T) {
+func TestStatementTypesCoverEveryReportEngine(t *testing.T) {
 	const sheet = "CREATE TABLE t (id INT);\nUPDATE t SET id = 1 WHERE id = 2;\nDROP TABLE t;"
 	want := []storepb.StatementType{
 		storepb.StatementType_CREATE_TABLE,
@@ -203,10 +203,7 @@ func TestSummaryStatementTypesCoverEveryReportEngine(t *testing.T) {
 
 	for _, engine := range reported {
 		t.Run(engine.String(), func(t *testing.T) {
-			stmts, err := parser.ParseStatements(engine, sheet)
-			require.NoError(t, err)
-
-			got, err := SummaryStatementTypes(engine, stmts)
+			got, err := parser.StatementTypes(engine, sheet)
 			require.NoError(t, err)
 			require.ElementsMatch(t, want, dedupeStatementTypes(got))
 		})
@@ -215,8 +212,8 @@ func TestSummaryStatementTypesCoverEveryReportEngine(t *testing.T) {
 
 // An engine without a registered classifier must error rather than yield an
 // empty list, which would silently drop every statement.sql_type rule.
-func TestSummaryStatementTypesRejectsEngineWithoutClassifier(t *testing.T) {
-	_, err := SummaryStatementTypes(storepb.Engine_SNOWFLAKE, nil)
+func TestStatementTypesRejectsEngineWithoutClassifier(t *testing.T) {
+	_, err := parser.GetStatementTypes(storepb.Engine_SNOWFLAKE, nil)
 	require.Error(t, err)
 }
 

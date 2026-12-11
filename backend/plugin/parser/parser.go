@@ -9,6 +9,7 @@ import (
 	"time"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
+	"github.com/bytebase/omni/v1review/code"
 	lru "github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/pkg/errors"
 
@@ -17,22 +18,20 @@ import (
 )
 
 // SplitMultiSQL returns the script's non-empty statements and where each
-// starts. A script that is not blank but holds no statement, such as one of
-// only comments, is one statement with a zero Start, so it still runs.
+// starts. An engine that splits by parsing returns no segment for a script
+// holding no statement; such a script, unless blank, is one statement with a
+// zero Start, so it still runs.
 func SplitMultiSQL(engine storepb.Engine, script string) ([]omnianalysis.QuerySpanStatement, error) {
-	var statements []omnianalysis.Statement
-	if splitter, ok := Capability[omnianalysis.StrictSplitter](engine); ok {
-		var err error
-		if statements, err = splitter.SplitStrict(script); err != nil {
-			return nil, err
-		}
-		if len(statements) == 0 && strings.TrimSpace(script) != "" {
-			return []omnianalysis.QuerySpanStatement{{Text: script}}, nil
-		}
-	} else if splitter, ok := Capability[omnianalysis.Splitter](engine); ok {
-		statements = splitter.Split(script)
-	} else {
-		return nil, unsupported(engine)
+	splitter, ok := Capability[omnianalysis.Splitter](engine)
+	if !ok {
+		return nil, notSupportedError(engine, "")
+	}
+	statements, err := splitter.Split(script)
+	if err != nil {
+		return nil, err
+	}
+	if len(statements) == 0 && strings.TrimSpace(script) != "" {
+		return []omnianalysis.QuerySpanStatement{{Text: script}}, nil
 	}
 	positions := omnianalysis.NewPositions(script)
 	var result []omnianalysis.QuerySpanStatement
@@ -44,17 +43,13 @@ func SplitMultiSQL(engine storepb.Engine, script string) ([]omnianalysis.QuerySp
 	return result, nil
 }
 
-// ParseStatements parses the script and returns its non-empty statements.
+// ParseStatements parses the script and returns its statements.
 func ParseStatements(engine storepb.Engine, script string) ([]omnianalysis.ParsedStatement, error) {
 	parser, ok := Capability[omnianalysis.Parser](engine)
 	if !ok {
 		return nil, errors.Errorf("engine %s is not supported for ParseStatements", engine)
 	}
-	parsed, err := parser.Parse(script)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(parsed, func(p omnianalysis.ParsedStatement) bool { return p.Empty }), nil
+	return parser.Parse(script)
 }
 
 // StorePosition is an omni position as Bytebase stores and reports it.
@@ -68,7 +63,7 @@ func StorePosition(p omnianalysis.Position) *storepb.Position {
 func GetStatementTypes(engine storepb.Engine, statements []omnianalysis.ParsedStatement) ([]storepb.StatementType, error) {
 	classifier, ok := Capability[omnianalysis.StatementClassifier](engine)
 	if !ok {
-		return nil, unsupported(engine)
+		return nil, notSupportedError(engine, "")
 	}
 	var types []storepb.StatementType
 	for _, statement := range statements {
@@ -81,6 +76,16 @@ func GetStatementTypes(engine storepb.Engine, statements []omnianalysis.ParsedSt
 		}
 	}
 	return types, nil
+}
+
+// StatementTypes parses script and returns GetStatementTypes of its
+// statements.
+func StatementTypes(engine storepb.Engine, script string) ([]storepb.StatementType, error) {
+	statements, advices := StatementsForChecks(engine, script)
+	if len(advices) > 0 {
+		return nil, errors.New(advices[0].Content)
+	}
+	return GetStatementTypes(engine, statements)
 }
 
 // GetQuerySpan resolves one span for each statement, in order. A statement
@@ -109,26 +114,7 @@ func GetQuerySpan(ctx context.Context, engine storepb.Engine, request omnianalys
 			return database, nil
 		}
 	}
-	spans, err := resolver.QuerySpans(ctx, request, positioned)
-	if err != nil {
-		return nil, querySpanError(err)
-	}
-	return spans, nil
-}
-
-// querySpanError returns the not-found or unsupported-type error inside err,
-// which carries less noise, or err.
-// TODO(d): remove resource not found error checks.
-func querySpanError(err error) error {
-	var resourceNotFound *omnianalysis.ResourceNotFoundError
-	if errors.As(err, &resourceNotFound) {
-		return resourceNotFound
-	}
-	var typeNotSupported *omnianalysis.TypeNotSupportedError
-	if errors.As(err, &typeNotSupported) {
-		return typeNotSupported
-	}
-	return err
+	return resolver.QuerySpans(ctx, request, positioned)
 }
 
 // ValidateSQLForEditor reports whether the script can run in read-only mode
@@ -137,7 +123,7 @@ func querySpanError(err error) error {
 func ValidateSQLForEditor(engine storepb.Engine, statement string) (bool, bool, error) {
 	validator, ok := Capability[omnianalysis.QueryValidator](engine)
 	if !ok {
-		return false, false, unsupported(engine)
+		return false, false, notSupportedError(engine, "")
 	}
 	return validator.ValidateQuery(statement)
 }
@@ -165,7 +151,7 @@ type ChangeSummary struct {
 func ExtractChangedResources(engine storepb.Engine, currentDatabase string, currentSchema string, dbMetadata *model.DatabaseMetadata, statements []omnianalysis.ParsedStatement, script string) (*ChangeSummary, error) {
 	extractor, ok := Capability[omnianalysis.ChangeExtractor](engine)
 	if !ok {
-		return nil, unsupported(engine)
+		return nil, notSupportedError(engine, "")
 	}
 	changes, err := extractor.ExtractChanges(omnianalysis.ChangeRequest{
 		DefaultDatabase: currentDatabase,
@@ -179,12 +165,8 @@ func ExtractChangedResources(engine storepb.Engine, currentDatabase string, curr
 	return &ChangeSummary{Changes: *changes, ChangedResources: model.NewChangedResources(dbMetadata, changes.Resources...)}, nil
 }
 
-const (
-	// SyntaxErrorTitle is the error title for syntax error.
-	SyntaxErrorTitle         string = "Syntax error"
-	StatementSyntaxErrorCode int32  = 201
-	InternalErrorCode        int32  = 1
-)
+// SyntaxErrorTitle is the error title for syntax error.
+const SyntaxErrorTitle = "Syntax error"
 
 type checksKey struct {
 	engine    storepb.Engine
@@ -231,7 +213,7 @@ func convertErrorToAdvice(err error) []*storepb.Advice {
 		return []*storepb.Advice{
 			{
 				Status:        storepb.Advice_ERROR,
-				Code:          StatementSyntaxErrorCode,
+				Code:          int32(code.StatementSyntaxError),
 				Title:         SyntaxErrorTitle,
 				Content:       syntaxErr.Message,
 				StartPosition: StorePosition(syntaxErr.Position),
@@ -241,7 +223,7 @@ func convertErrorToAdvice(err error) []*storepb.Advice {
 	return []*storepb.Advice{
 		{
 			Status:        storepb.Advice_ERROR,
-			Code:          InternalErrorCode,
+			Code:          int32(code.Internal),
 			Title:         SyntaxErrorTitle,
 			Content:       err.Error(),
 			StartPosition: nil,

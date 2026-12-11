@@ -34,7 +34,6 @@ func init() {
 			s.dump = dumpWithout(schema)
 		}
 		specs[engine] = s
-		db.Register(engine, func() db.Driver { return newDriver(s) })
 	}
 }
 
@@ -43,23 +42,6 @@ func init() {
 func Capability[T any](engine storepb.Engine) (T, bool) {
 	c, ok := specs[engine].engine.(T)
 	return c, ok
-}
-
-// ExplainFormats lists the plan formats an explain request may ask for on
-// engine. An engine with none is refused an explain request outright, since
-// its driver would run the statement as written.
-func ExplainFormats(engine storepb.Engine) []v1pb.QueryOption_ExplainFormat {
-	e, ok := Capability[odriver.Engine](engine)
-	if !ok {
-		return nil
-	}
-	var formats []v1pb.QueryOption_ExplainFormat
-	for _, name := range e.ExplainFormats() {
-		if format, ok := v1pb.QueryOption_ExplainFormat_value[name]; ok {
-			formats = append(formats, v1pb.QueryOption_ExplainFormat(format))
-		}
-	}
-	return formats
 }
 
 // spec is what one engine's driver does beyond the shared adapter.
@@ -74,8 +56,6 @@ type spec struct {
 
 	// passIsolation applies a script's -- txn-isolation directive.
 	passIsolation bool
-	// noRetries ignores the project's execution retry policy.
-	noRetries bool
 
 	// ephemeral runs each query on a session of its own rather than on the one
 	// the driver holds.
@@ -106,20 +86,24 @@ type Driver struct {
 	session odriver.Session
 }
 
-func newDriver(s spec) *Driver {
-	return &Driver{spec: s}
+// Open opens engine's driver for the connection without verifying it.
+func Open(ctx context.Context, engine storepb.Engine, config db.ConnectionConfig) (db.Driver, error) {
+	s, ok := specs[engine]
+	if !ok {
+		return nil, errors.Errorf("db: unknown driver %v", engine)
+	}
+	return openSpec(ctx, s, config)
 }
 
-// Open opens the engine's driver for the connection.
-func (d *Driver) Open(ctx context.Context, _ storepb.Engine, config db.ConnectionConfig) (db.Driver, error) {
-	opened := &Driver{spec: d.spec, config: config}
-	cfg, err := d.spec.mapConfig(ctx, opened, config)
+func openSpec(ctx context.Context, s spec, config db.ConnectionConfig) (db.Driver, error) {
+	opened := &Driver{spec: s, config: config}
+	cfg, err := s.mapConfig(ctx, opened, config)
 	if err == nil {
 		var impl odriver.Driver
-		if d.spec.open != nil {
-			impl, err = d.spec.open(ctx, d.spec.engine, cfg, config)
+		if s.open != nil {
+			impl, err = s.open(ctx, s.engine, cfg, config)
 		} else {
-			impl, err = d.spec.engine.Open(ctx, cfg)
+			impl, err = s.engine.Open(ctx, cfg)
 		}
 		if err == nil {
 			opened.Driver = impl
@@ -130,13 +114,9 @@ func (d *Driver) Open(ctx context.Context, _ storepb.Engine, config db.Connectio
 	return nil, err
 }
 
-// Unwrap lists the capabilities db.As finds: the session reader the engine's
-// activity makes, then whatever the omni driver implements itself (db.Prober,
-// db.RowEstimator, db.ColumnExtraLookup, a private-link owner).
+// Unwrap lets db.As find the capabilities the omni driver implements, such as
+// odriver.Prober and odriver.ActivityReader.
 func (d *Driver) Unwrap() []any {
-	if reader, ok := d.Driver.(odriver.ActivityReader); ok {
-		return []any{taskRunSessionReader{reader}, d.Driver}
-	}
 	return []any{d.Driver}
 }
 
@@ -183,6 +163,9 @@ func (d *Driver) QueryConn(ctx context.Context, statement string, queryContext d
 	if d.spec.query != nil {
 		return d.spec.query(ctx, d, statement, queryContext)
 	}
+	if runOn := queryContext.Option.GetRedisRunCommandsOn(); v1pb.QueryOption_RedisRunCommandsOn_name[int32(runOn)] == "" {
+		return nil, errors.Errorf("unknown RedisRunCommandOn enum %v", runOn)
+	}
 	results, err := d.querySession(ctx, statement, queryOptions(queryContext))
 	if err != nil {
 		return nil, err
@@ -192,11 +175,7 @@ func (d *Driver) QueryConn(ctx context.Context, statement string, queryContext d
 
 // SyncInstance reads the server's version, databases and roles.
 func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error) {
-	syncer, ok := d.Driver.(odriver.Syncer)
-	if !ok {
-		return nil, errors.Errorf("driver %T does not implement omni/driver.Syncer", d.Driver)
-	}
-	instance, err := syncer.SyncInstance(ctx)
+	instance, err := d.Driver.SyncInstance(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -205,11 +184,7 @@ func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error)
 
 // SyncDBSchema reads the connected database's schema.
 func (d *Driver) SyncDBSchema(ctx context.Context) (*metadatapb.DatabaseSchemaMetadata, error) {
-	syncer, ok := d.Driver.(odriver.Syncer)
-	if !ok {
-		return nil, errors.Errorf("driver %T does not implement omni/driver.Syncer", d.Driver)
-	}
-	return syncer.SyncDatabase(ctx)
+	return d.SyncDatabase(ctx)
 }
 
 // Dump writes the database's schema DDL, nothing for an engine whose omni driver
@@ -218,19 +193,12 @@ func (d *Driver) Dump(ctx context.Context, out io.Writer, metadata *metadatapb.D
 	if d.spec.dump != nil {
 		return d.spec.dump(ctx, d, out, metadata)
 	}
-	if dumper, ok := d.Driver.(odriver.Dumper); ok {
-		return dumper.Dump(ctx, out, metadata)
-	}
-	return nil
+	return d.Driver.Dump(ctx, out, metadata)
 }
 
 // openSession opens a query session.
 func (d *Driver) openSession(ctx context.Context) (odriver.Session, error) {
-	querier, ok := d.Driver.(odriver.Querier)
-	if !ok {
-		return nil, errors.Errorf("driver %T does not implement omni/driver.Querier", d.Driver)
-	}
-	return querier.Session(ctx)
+	return d.Session(ctx)
 }
 
 // querySession runs statement on the held session, which it opens when there is

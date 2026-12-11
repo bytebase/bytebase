@@ -268,7 +268,7 @@ describe("WorkloadIdentitySheet", () => {
     expect(header?.textContent).toContain(
       ".github/workflows/bytebase-wif-test.yml"
     );
-    expect(header?.querySelector('[aria-label="common.copy"]')).toBeTruthy();
+    expect(header?.querySelector('[aria-label="common.copy-code"]')).toBeTruthy();
   });
 
   test("uses the External URL in the test file", async () => {
@@ -621,7 +621,7 @@ describe("WorkloadIdentitySheet", () => {
     expect(header?.textContent).toContain(
       ".github/workflows/bytebase-wif-test.yml"
     );
-    expect(header?.querySelector('[aria-label="common.copy"]')).toBeTruthy();
+    expect(header?.querySelector('[aria-label="common.copy-code"]')).toBeTruthy();
 
     await click("common.done");
     expect(onClose).toHaveBeenCalledOnce();

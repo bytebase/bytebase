@@ -10,13 +10,15 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { authInterceptor } from "@/api/middlewares/authInterceptorMiddleware";
 import { getApprovalRuleEditorContext } from "@/modules/agent/logic/approvalPageContext";
 import { APPROVAL_REVIEWER_PERMISSIONS } from "@/modules/agent/logic/approvalReviewerHelp";
-import type { ApprovalRuleDraft } from "@/modules/agent/logic/approvalRuleDraft";
+import { type ApprovalRuleDraft, canonicalApprovalRuleDraftBaseline, consumeApprovalRuleDraft, prepareApprovalRuleDraft } from "@/modules/agent/logic/approvalRuleDraft";
+import { getObservedApprovalRuleDraft } from "@/modules/agent/logic/approvalRuleDraftObservation";
 import { applyApprovalRuleDraftInEditor, getApprovalRuleEditorSnapshot } from "@/modules/agent/logic/approvalRuleDraftTarget";
-import { ExprType } from "@/modules/cel";
+import { type ConditionGroupExpr, ExprType } from "@/modules/cel";
 import { buildCELExpr as actualBuildCELExpr } from "@/modules/cel/logic/build";
 import { ExprSchema } from "@/types/proto-es/google/api/expr/v1alpha1/syntax_pb";
 import { CelService } from "@/types/proto-es/v1/cel_service_pb";
-import { WorkspaceApprovalSetting_Rule_Source as Source } from "@/types/proto-es/v1/setting_service_pb";
+import { SettingSchema, WorkspaceApprovalSetting_Rule_Source as Source, WorkspaceApprovalSetting_RuleSchema } from "@/types/proto-es/v1/setting_service_pb";
+import { PlanType, SubscriptionSchema } from "@/types/proto-es/v1/subscription_service_pb";
 import { RuleEditSheet } from "./RuleEditSheet";
 import { ApprovalDraftSaveError } from "./approvalDraftSave";
 
@@ -28,7 +30,9 @@ const identity = vi.hoisted(() => ({
   userName: "users/member@example.com",
   workspaceName: "workspaces/example",
 }));
-const cel = vi.hoisted(() => ({ build: vi.fn(), parse: vi.fn(), deparse: vi.fn(), legacyDeparse: vi.fn(), refresh: vi.fn() }));
+const cel = vi.hoisted(() => ({ build: vi.fn(), parse: vi.fn(), deparse: vi.fn(), nativeParse: vi.fn(), legacyDeparse: vi.fn(), refresh: vi.fn(), factors: [] as import("@/modules/cel/types").Factor[] }));
+const validation = vi.hoisted(() => ({ getSetting: vi.fn(), updateSetting: vi.fn(), getSubscription: vi.fn(), getRole: vi.fn() }));
+const saved = vi.hoisted(() => ({ rules: [] as import("@/types").LocalApprovalRule[], setting: undefined as import("@/types/proto-es/v1/setting_service_pb").Setting | undefined }));
 const help = vi.hoisted(() => ({ canStart: vi.fn(), start: vi.fn() }));
 const reviewer = vi.hoisted(() => ({ start: vi.fn() }));
 const availability = vi.hoisted(() => ({
@@ -48,7 +52,7 @@ const appState = () => ({
   workspaceResourceName: () => identity.workspaceName,
   hasWorkspacePermission: (permission: string) => permission !== availability.missingPermission,
   hasInstanceFeature: () => availability.hasFeature,
-  settingsByName: { "settings/AI": { value: { value: { case: "ai", value: { enabled: availability.aiConfigured } } } } },
+  settingsByName: { "settings/AI": { value: { value: { case: "ai", value: { enabled: availability.aiConfigured } } } }, ...(saved.setting ? { "settings/WORKSPACE_APPROVAL": saved.setting } : {}) },
 });
 vi.mock("@/stores/app", () => ({
   useAppStore: Object.assign((select: (state: unknown) => unknown) => select(appState()), { getState: () => appState() }),
@@ -58,9 +62,10 @@ vi.mock("@/modules/agent/store/agent", () => {
   return { useAgentStore: Object.assign((select: (state: unknown) => unknown) => select(getState()), { getState }) };
 });
 vi.mock("@/components/ExprEditor", () => ({ ExprEditor: ({ onUpdate }: any) => <button onClick={() => onUpdate({ type: "ConditionGroup", operator: "_&&_", args: [{ type: "RawString", content: "false" }] })}>Change condition</button> }));
-vi.mock("@/modules/agent/logic/approvalRuleDraft", () => ({ assertApprovalRuleDraftContext: vi.fn() }));
+vi.mock("@/modules/agent/logic/approvalRuleDraft", async (original) => ({ ...await original<typeof import("@/modules/agent/logic/approvalRuleDraft")>(), assertApprovalRuleDraftContext: vi.fn() }));
+vi.mock("@/stores/workspaceApprovalSetting", () => ({ useWorkspaceApprovalSettingStore: { getState: () => ({ config: { rules: saved.rules } }) } }));
 vi.mock("./approvalDraftSave", async (original) => ({ ...await original<typeof import("./approvalDraftSave")>() }));
-vi.mock("@/api", () => ({ celServiceClientConnect: { batchParse: cel.parse, batchDeparse: cel.deparse } }));
+vi.mock("@/api", () => ({ celServiceClientConnect: { batchParse: cel.parse, batchDeparse: cel.deparse }, settingServiceClientConnect: { getSetting: validation.getSetting, updateSetting: validation.updateSetting }, subscriptionServiceClientConnect: { getSubscription: validation.getSubscription }, roleServiceClientConnect: { getRole: validation.getRole } }));
 vi.mock("@/api/refreshToken", () => ({ refreshTokens: cel.refresh }));
 vi.mock("@/app/router", () => ({ router: { currentRoute: { value: { name: "workspace.custom-approval" } }, push: vi.fn() } }));
 vi.mock("@/stores", () => ({ pushNotification: vi.fn() }));
@@ -69,17 +74,29 @@ vi.mock("./utils", () => ({
   approvalSourceText: () => "Access request",
   approvalRuleTemplates: [],
   filterTemplatesBySource: () => [],
-  getApprovalFactorList: () => [],
+  getApprovalFactorList: () => cel.factors,
   getApprovalOptionConfigMap: () => new Map(),
   isApprovalFlowValid: (roles: string[], noApproval: boolean) => noApproval || (roles.length > 0 && roles.every((role) => role.trim() !== "")),
 }));
 vi.mock("@/utils", () => ({
   displayRoleTitle: (role: string) => role,
-  batchConvertCELStringToParsedExpr: vi.fn(async () => []),
+  batchConvertCELStringToParsedExpr: cel.nativeParse,
   batchConvertParsedExprToCELString: cel.legacyDeparse,
 }));
 afterEach(cleanup);
 const parsedTrue = () => create(ExprSchema, { exprKind: { case: "constExpr", value: { constantKind: { case: "boolValue", value: true } } } });
+const macroCondition = '  issue.labels.exists(x, x == "security")  ';
+const parsedMacro = () => fromJson(ExprSchema, {
+  comprehensionExpr: {
+    iterVar: "x",
+    iterRange: { selectExpr: { operand: { identExpr: { name: "issue" } }, field: "labels" } },
+    accuVar: "__result__",
+    accuInit: { constExpr: { boolValue: false } },
+    loopCondition: { callExpr: { function: "@not_strictly_false", args: [{ callExpr: { function: "!_", args: [{ identExpr: { name: "__result__" } }] } }] } },
+    loopStep: { callExpr: { function: "_||_", args: [{ identExpr: { name: "__result__" } }, { callExpr: { function: "_==_", args: [{ identExpr: { name: "x" } }, { constExpr: { stringValue: "security" } }] } }] } },
+    result: { identExpr: { name: "__result__" } },
+  },
+});
 beforeEach(() => {
   Object.assign(identity, scope);
   Object.assign(availability, { missingPermission: "", aiEnabled: true, aiConfigured: true, hasFeature: true, agentEmail: "member@example.com" });
@@ -90,6 +107,14 @@ beforeEach(() => {
   cel.parse.mockReset().mockResolvedValue({ expressions: [parsedTrue()] });
   cel.deparse.mockReset().mockResolvedValue({ expressions: ["true"] });
   cel.legacyDeparse.mockReset().mockResolvedValue(["true"]);
+  cel.nativeParse.mockReset().mockResolvedValue([parsedTrue()]);
+  cel.factors = [];
+  saved.rules = [];
+  saved.setting = undefined;
+  validation.getSetting.mockReset().mockImplementation(async () => saved.setting);
+  validation.updateSetting.mockReset().mockImplementation(async (request) => request.setting);
+  validation.getSubscription.mockReset().mockResolvedValue(create(SubscriptionSchema, { plan: PlanType.ENTERPRISE }));
+  validation.getRole.mockReset().mockImplementation(async (request) => ({ name: request.name }));
   cel.refresh.mockReset().mockResolvedValue(undefined);
 });
 
@@ -101,6 +126,15 @@ const draft = (): ApprovalRuleDraft => ({
 const origin = { ...scope, chatId: "chat", messageId: "message", draftId: "draft" };
 const baseProps = () => ({ open: true, onOpenChange: vi.fn(), mode: "create" as const, source: Source.REQUEST_ACCESS, allowAdmin: true, hasFeature: true, onShowFeatureModal: vi.fn(), onSave: vi.fn() });
 const changeRoles = () => fireEvent.click(screen.queryByRole("button", { name: "Change roles" }) ?? screen.getByRole("button", { name: "Add node" }));
+const savedFixture = (condition = "true", ruleSource = Source.REQUEST_ACCESS) => {
+  const rules = [Source.CHANGE_DATABASE, ruleSource, Source.REQUEST_ACCESS].map((source, index) => ({
+    uid: `rule-${index}`, source, title: `Saved ${index}`, description: `Keep ${index}`, condition: index === 1 ? condition : "true", flow: create(ApprovalFlowSchema, { roles: ["roles/projectOwner"] }),
+  }));
+  saved.rules = rules;
+  saved.setting = create(SettingSchema, { name: "settings/WORKSPACE_APPROVAL", value: { value: { case: "workspaceApproval", value: { rules: rules.map((rule) => ({ source: rule.source, condition: { expression: rule.condition }, template: { title: rule.title, description: rule.description, flow: rule.flow } })) } } } });
+  cel.nativeParse.mockResolvedValue([parsedTrue()]);
+  return rules[1];
+};
 
 test("offers the labeled Agent action only in the new-rule sheet header", () => {
   render(<RuleEditSheet {...baseProps()} />);
@@ -136,7 +170,205 @@ test.each(["title", "description", "condition", "roles", "noApprovalRequired"])(
 
 test("does not advertise Agent editing for saved-rule editors", () => {
   render(<RuleEditSheet {...baseProps()} mode="edit" />);
-  expect(screen.queryByRole("button", { name: /(?:Draft|Refine) with Agent/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeDisabled();
+});
+
+test("refines the captured saved rule without saving or changing unrelated fields", async () => {
+  const rule = savedFixture();
+  const props = baseProps();
+  render(<RuleEditSheet {...props} mode="edit" rule={rule} />);
+  const button = screen.getByRole("button", { name: "Refine with Agent" });
+  await waitFor(() => expect(button).toBeEnabled());
+  const before = (await getApprovalRuleEditorSnapshot(scope))!;
+  expect(before).toMatchObject({ mode: "edit", title: rule.title, description: rule.description, savedRule: { index: 1, baselineHash: expect.stringMatching(/^[a-f0-9]{64}$/) } });
+  fireEvent.click(button);
+  expect(help.start.mock.calls[0][0].editor).toEqual(before);
+  expect(help.start.mock.calls[0][0].prompt).toContain("improve");
+  expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue(rule.title);
+  expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(rule.description);
+  expect(props.onSave).not.toHaveBeenCalled();
+});
+
+test("captures a saved form without exposing a large unrelated approval policy", async () => {
+  const rule = savedFixture();
+  const value = saved.setting!.value!.value;
+  if (value.case !== "workspaceApproval") throw new Error("missing approval");
+  for (let index = 0; index < 100; index++) {
+    const sibling = { ...saved.rules[0], uid: `unrelated-${index}`, description: `Unrelated ${index}: ${"x".repeat(120)}` };
+    saved.rules.push(sibling);
+    value.value.rules.push(create(WorkspaceApprovalSetting_RuleSchema, { source: sibling.source, condition: { expression: sibling.condition }, template: { title: sibling.title, description: sibling.description, flow: sibling.flow } }));
+  }
+  expect(JSON.stringify(value.value).length).toBeGreaterThan(20_000);
+  render(<RuleEditSheet {...baseProps()} mode="edit" rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
+  expect(await getApprovalRuleEditorContext(scope)).toMatchObject({ status: "available", title: rule.title });
+  const current = (await getApprovalRuleEditorSnapshot(scope))!;
+  expect(JSON.stringify(current).length).toBeLessThan(20_000);
+  expect(JSON.stringify(current)).not.toContain("Unrelated 99:");
+  const observed = getObservedApprovalRuleDraft([
+    { role: "user", content: "Refine reviewers" },
+    { role: "assistant", toolCalls: [{ id: "read", name: "get_approval_rule_draft", arguments: "{}" }] },
+    { role: "tool", toolCallId: "read", content: JSON.stringify({ status: "unsaved", provenance: "local-unsaved", draft: current }) },
+  ], "chat");
+  expect(observed).toEqual(current);
+});
+
+test("applies saved-rule refinement to local fields and preserves its identity for explicit Save", async () => {
+  const rule = savedFixture();
+  const props = baseProps();
+  render(<RuleEditSheet {...props} mode="edit" rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
+  const expected = (await getApprovalRuleEditorSnapshot(scope))!;
+  const refined = { ...draft(), ruleIndex: 1, title: rule.title, description: rule.description, roles: ["roles/workspaceAdmin", "roles/projectOwner"], baseline: canonicalApprovalRuleDraftBaseline(saved.setting!) };
+  await act(async () => applyApprovalRuleDraftInEditor(refined, expected, origin, origin));
+  expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue(rule.title);
+  expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(rule.description);
+  expect((await getApprovalRuleEditorSnapshot(scope))?.roles).toEqual(refined.roles);
+  expect(props.onSave).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+  expect(props.onSave.mock.calls[0][0]).toMatchObject({ uid: rule.uid, title: rule.title, description: rule.description });
+  expect(props.onSave.mock.calls[0][1]).toMatchObject({ draft: refined, origin });
+});
+
+test("does not retarget a captured saved form after the local config is reordered", async () => {
+  const rule = savedFixture();
+  render(<RuleEditSheet {...baseProps()} mode="edit" rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
+  const before = await getApprovalRuleEditorSnapshot(scope);
+  saved.rules = [saved.rules[1], saved.rules[0], saved.rules[2]];
+  expect(await getApprovalRuleEditorSnapshot(scope)).toEqual(before);
+});
+
+test("refuses an optimistic local order that does not match the saved policy", async () => {
+  const rule = savedFixture();
+  saved.rules = [saved.rules[1], saved.rules[0], saved.rules[2]];
+  render(<RuleEditSheet {...baseProps()} mode="edit" rule={rule} />);
+  await act(async () => {});
+  expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeDisabled();
+  expect(help.start).not.toHaveBeenCalled();
+});
+
+test("waits for the saved condition conversion before allowing refinement", async () => {
+  const rule = savedFixture();
+  let finish!: (expressions: ReturnType<typeof parsedTrue>[]) => void;
+  cel.nativeParse.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  render(<RuleEditSheet {...baseProps()} mode="edit" rule={rule} />);
+  const button = screen.getByRole("button", { name: "Refine with Agent" });
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(help.start).not.toHaveBeenCalled();
+  await act(async () => finish([parsedTrue()]));
+  expect(button).toBeEnabled();
+});
+
+test.each(["failed", "empty"])("keeps saved-rule refinement unavailable after an %s condition read until the user repairs it", async (result) => {
+  const rule = savedFixture();
+  if (result === "failed") cel.nativeParse.mockRejectedValue(new Error("unavailable"));
+  else cel.nativeParse.mockResolvedValue([]);
+  render(<RuleEditSheet {...baseProps()} mode="edit" rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+  expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeDisabled();
+  expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue(rule.title);
+  fireEvent.click(screen.getByRole("button", { name: "Change condition" }));
+  expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test.each(["title", "description", "condition", "roles"])("a local saved-rule %s edit invalidates a reviewed refinement", async (field) => {
+  const rule = savedFixture();
+  render(<RuleEditSheet {...baseProps()} mode="edit" rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
+  const expected = (await getApprovalRuleEditorSnapshot(scope))!;
+  if (field === "title" || field === "description") fireEvent.change(screen.getByRole("textbox", { name: field === "title" ? /Title/ : "Description" }), { target: { value: "Local edit" } });
+  else if (field === "condition") fireEvent.click(screen.getByRole("button", { name: "Change condition" }));
+  else changeRoles();
+  const before = await getApprovalRuleEditorSnapshot(scope);
+  await expect(applyApprovalRuleDraftInEditor({ ...draft(), ruleIndex: 1, baseline: canonicalApprovalRuleDraftBaseline(saved.setting!) }, expected, origin, origin)).rejects.toThrow();
+  expect(await getApprovalRuleEditorSnapshot(scope)).toEqual(before);
+});
+
+test("a saved refinement cannot be applied after switching to a different rule", async () => {
+  const rule = savedFixture();
+  const props = baseProps();
+  const view = render(<RuleEditSheet {...props} mode="edit" rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
+  const expected = (await getApprovalRuleEditorSnapshot(scope))!;
+  view.rerender(<RuleEditSheet {...props} mode="edit" rule={saved.rules[2]} />);
+  await waitFor(() => expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Saved 2"));
+  await expect(applyApprovalRuleDraftInEditor({ ...draft(), ruleIndex: 1, baseline: canonicalApprovalRuleDraftBaseline(saved.setting!) }, expected, origin, origin)).rejects.toThrow();
+  expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("Saved 2");
+  expect(props.onSave).not.toHaveBeenCalled();
+});
+
+test("saved-rule refinement preserves an explicit no-approval selection", async () => {
+  const rule = savedFixture();
+  const props = baseProps();
+  render(<RuleEditSheet {...props} mode="edit" rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("switch"));
+  const expected = (await getApprovalRuleEditorSnapshot(scope))!;
+  expect(expected).toMatchObject({ noApprovalRequired: true, roles: [], savedRule: { index: 1 } });
+  const refined = { ...draft(), ruleIndex: 1, baseline: canonicalApprovalRuleDraftBaseline(saved.setting!), roles: [], noApprovalRequired: true };
+  await act(async () => applyApprovalRuleDraftInEditor(refined, expected, origin, origin));
+  fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+  expect(props.onSave.mock.calls[0][0]).toMatchObject({ uid: rule.uid, flow: { roles: [] } });
+  expect(props.onSave.mock.calls[0][1].noApprovalRequired).toBe(true);
+});
+
+test("explicit native Update can include further local edits after a saved-rule proposal is applied", async () => {
+  const rule = savedFixture();
+  const props = baseProps();
+  render(<RuleEditSheet {...props} mode="edit" rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
+  const expected = (await getApprovalRuleEditorSnapshot(scope))!;
+  await act(async () => applyApprovalRuleDraftInEditor({ ...draft(), ruleIndex: 1, baseline: canonicalApprovalRuleDraftBaseline(saved.setting!) }, expected, origin, origin));
+  fireEvent.change(screen.getByRole("textbox", { name: "Description" }), { target: { value: "Further local edit" } });
+  fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+  expect(props.onSave.mock.calls[0][0]).toMatchObject({ uid: rule.uid, description: "Further local edit" });
+  expect(props.onSave.mock.calls[0][1].draft.ruleIndex).toBe(1);
+});
+
+test("a changed saved policy keeps the unsaved refinement and shows recovery guidance", async () => {
+  const rule = savedFixture();
+  const props = baseProps();
+  props.onSave.mockRejectedValue(new ApprovalDraftSaveError("changed"));
+  render(<RuleEditSheet {...props} mode="edit" rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
+  const expected = (await getApprovalRuleEditorSnapshot(scope))!;
+  const refined = { ...draft(), ruleIndex: 1, baseline: canonicalApprovalRuleDraftBaseline(saved.setting!) };
+  await act(async () => applyApprovalRuleDraftInEditor(refined, expected, origin, origin));
+  fireEvent.change(screen.getByRole("textbox", { name: "Description" }), { target: { value: "Keep this unsaved refinement" } });
+  fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("changed"));
+  expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("Keep this unsaved refinement");
+  expect((await getApprovalRuleEditorSnapshot(scope))?.savedRule).toEqual(expected.savedRule);
+  expect(props.onOpenChange).not.toHaveBeenCalled();
+});
+
+test.each(["bb.settings.get", "bb.settings.set"])("hides saved-rule refinement without %s", async (permission) => {
+  const rule = savedFixture();
+  availability.missingPermission = permission;
+  render(<RuleEditSheet {...baseProps()} mode="edit" rule={rule} />);
+  await act(async () => {});
+  expect(screen.queryByRole("button", { name: "Refine with Agent" })).toBeNull();
+});
+
+test("hides saved-rule refinement when public AI availability is disabled", async () => {
+  const rule = savedFixture();
+  availability.aiEnabled = false;
+  render(<RuleEditSheet {...baseProps()} mode="edit" rule={rule} />);
+  await act(async () => {});
+  expect(screen.queryByRole("button", { name: "Refine with Agent" })).toBeNull();
+});
+
+test("offers saved-rule refinement when public AI is enabled despite stale private settings", async () => {
+  const rule = savedFixture();
+  availability.aiConfigured = false;
+  render(<RuleEditSheet {...baseProps()} mode="edit" rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
 });
 
 test("an unbound native approval snapshot survives the tool-result JSON round trip", async () => {
@@ -433,36 +665,36 @@ test("editing the draft clears unverified-save feedback", async () => {
 });
 
 test("native field edits during conversion prevent submitting stale fields", async () => {
-  let finish!: (value: object) => void;
+  let finish!: (value: ReturnType<typeof parsedTrue>) => void;
   cel.build.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   const props = baseProps();
   render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Description" }), { target: { value: "New local requirement" } });
-  await act(async () => finish({}));
+  await act(async () => finish(parsedTrue()));
   expect(props.onSave).not.toHaveBeenCalled();
   expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("New local requirement");
 });
 
 test("leaving the native owner during conversion prevents submitting its draft", async () => {
-  let finish!: (value: object) => void;
+  let finish!: (value: ReturnType<typeof parsedTrue>) => void;
   cel.build.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   const props = baseProps();
   const view = render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   view.unmount();
-  await act(async () => finish({}));
+  await act(async () => finish(parsedTrue()));
   expect(props.onSave).not.toHaveBeenCalled();
 });
 
 test("a second native Create cannot submit while conversion is pending", async () => {
-  let finish!: (value: object) => void;
+  let finish!: (value: ReturnType<typeof parsedTrue>) => void;
   cel.build.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   const props = baseProps();
   render(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   fireEvent.click(screen.getByRole("button", { name: "Saving..." }));
-  await act(async () => finish({}));
+  await act(async () => finish(parsedTrue()));
   expect(cel.build).toHaveBeenCalledOnce();
   expect(props.onSave).toHaveBeenCalledOnce();
 });
@@ -513,6 +745,107 @@ test("ordinary manual Create retains the default CEL conversion path", async () 
   await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
   expect(cel.legacyDeparse).toHaveBeenCalledOnce();
   expect(cel.deparse).not.toHaveBeenCalled();
+});
+
+test.each(["title", "reviewers"])("native Update preserves a saved raw macro after a %s-only edit without deparsing", async (field) => {
+  const rule = savedFixture(macroCondition, Source.CHANGE_DATABASE);
+  cel.build.mockImplementation(actualBuildCELExpr);
+  cel.nativeParse.mockResolvedValue([parsedMacro()]);
+  cel.parse.mockResolvedValue({ expressions: [parsedMacro()] });
+  cel.deparse.mockRejectedValue(new Error("Macros cannot be deparsed"));
+  cel.legacyDeparse.mockResolvedValue([""]);
+  const props = baseProps();
+  render(<RuleEditSheet {...props} mode="edit" source={rule.source} rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
+  const condition = (await getApprovalRuleEditorSnapshot(scope))!.condition;
+  expect(condition).toEqual({ type: ExprType.ConditionGroup, operator: "_&&_", args: [{ type: ExprType.RawString, content: macroCondition }] });
+  if (field === "title") fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), { target: { value: "Renamed review" } });
+  else fireEvent.click(screen.getByRole("button", { name: "Add node" }));
+  const current = (await getApprovalRuleEditorSnapshot(scope))!;
+  if (field === "reviewers") expect(current.roles).not.toEqual(rule.flow.roles);
+  fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+  expect(props.onSave.mock.calls[0][0]).toMatchObject({ uid: rule.uid, condition: macroCondition, conditionExpr: condition, title: field === "title" ? "Renamed review" : rule.title, flow: { roles: current.roles } });
+  expect(props.onSave.mock.calls[0][1]).toBeUndefined();
+  expect(cel.parse).toHaveBeenCalledWith(expect.objectContaining({ expressions: [macroCondition] }), expect.anything());
+  expect(cel.deparse).not.toHaveBeenCalled();
+  expect(cel.legacyDeparse).not.toHaveBeenCalled();
+});
+
+test("native Update preserves an Agent-applied raw macro and its save ownership without deparsing", async () => {
+  const rule = savedFixture(macroCondition, Source.CHANGE_DATABASE);
+  cel.build.mockImplementation(actualBuildCELExpr);
+  cel.nativeParse.mockResolvedValue([parsedMacro()]);
+  cel.parse.mockResolvedValue({ expressions: [parsedMacro()] });
+  cel.deparse.mockRejectedValue(new Error("Macros cannot be deparsed"));
+  cel.legacyDeparse.mockResolvedValue([""]);
+  const props = baseProps();
+  render(<RuleEditSheet {...props} mode="edit" source={rule.source} rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
+  const expected = (await getApprovalRuleEditorSnapshot(scope))!;
+  const refined = { ...draft(), source: rule.source, ruleIndex: 1, condition: macroCondition, conditionExpr: expected.condition, baseline: canonicalApprovalRuleDraftBaseline(saved.setting!) };
+  await act(async () => applyApprovalRuleDraftInEditor(refined, expected, origin, origin));
+  fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+  expect(props.onSave.mock.calls[0][0]).toMatchObject({ uid: rule.uid, condition: macroCondition, conditionExpr: expected.condition, flow: { roles: refined.roles } });
+  const agentSave = props.onSave.mock.calls[0][1];
+  expect(agentSave).toMatchObject({ draft: refined, origin, noApprovalRequired: false });
+  expect(agentSave.isCurrent()).toBe(true);
+  identity.userName = "users/other@example.com";
+  expect(agentSave.isCurrent()).toBe(false);
+  expect(cel.parse).toHaveBeenCalledWith(expect.objectContaining({ expressions: [macroCondition] }), expect.anything());
+  expect(cel.deparse).not.toHaveBeenCalled();
+  expect(cel.legacyDeparse).not.toHaveBeenCalled();
+});
+
+test.each([
+  { name: "empty", expressions: [""] },
+  { name: "blank", expressions: [" \n "] },
+  { name: "missing", expressions: [] },
+])("native Update rejects $name deparse output for a selector condition", async ({ expressions }) => {
+  const rule = savedFixture("request.unmask == true");
+  const condition: ConditionGroupExpr = { type: ExprType.ConditionGroup, operator: "_&&_", args: [{ type: ExprType.Condition, operator: "_==_", args: ["request.unmask", true] }] };
+  const parsed = await actualBuildCELExpr(condition);
+  cel.factors = ["request.unmask"];
+  cel.build.mockImplementation(actualBuildCELExpr);
+  cel.nativeParse.mockResolvedValue([parsed]);
+  cel.legacyDeparse.mockResolvedValue(expressions);
+  const props = baseProps();
+  render(<RuleEditSheet {...props} mode="edit" rule={rule} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
+  expect((await getApprovalRuleEditorSnapshot(scope))!.condition).toEqual(condition);
+  fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-error/10"));
+  expect(props.onSave).not.toHaveBeenCalled();
+  expect(props.onOpenChange).not.toHaveBeenCalled();
+});
+
+test.each(["valid", "invalid"])("native Update syntax-checks a %s edited saved raw condition", async (syntax) => {
+  const rule = savedFixture(macroCondition, Source.CHANGE_DATABASE);
+  cel.build.mockImplementation(actualBuildCELExpr);
+  cel.nativeParse.mockResolvedValue([parsedMacro()]);
+  if (syntax === "invalid") cel.parse.mockRejectedValue(new Error("Invalid CEL expression"));
+  else cel.parse.mockResolvedValue({ expressions: [create(ExprSchema, { exprKind: { case: "constExpr", value: { constantKind: { case: "boolValue", value: false } } } })] });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const props = baseProps();
+    render(<RuleEditSheet {...props} mode="edit" source={rule.source} rule={rule} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Change condition" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    await waitFor(() => expect(cel.parse).toHaveBeenCalledWith(expect.objectContaining({ expressions: ["false"] }), expect.anything()));
+    if (syntax === "invalid") {
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveClass("bg-error/10"));
+      expect(props.onSave).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+      expect(props.onSave.mock.calls[0][0]).toMatchObject({ uid: rule.uid, condition: "false", conditionExpr: { type: ExprType.ConditionGroup, operator: "_&&_", args: [{ type: ExprType.RawString, content: "false" }] } });
+    }
+    expect(cel.deparse).not.toHaveBeenCalled();
+    expect(cel.legacyDeparse).not.toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+  }
 });
 
 test.each(["userName", "workspaceName"] as const)(
@@ -603,6 +936,7 @@ test.each([true, false])("previews a saved rule with allowAdmin=%s without setti
   const props = baseProps();
   const rule = { uid: "saved-rule", title: "Saved rule", description: "Owner review", source: Source.REQUEST_ACCESS, condition: "true", flow: create(ApprovalFlowSchema, { roles: ["roles/projectOwner"] }) };
   render(<RuleEditSheet {...props} mode="edit" allowAdmin={allowAdmin} rule={rule} />);
+  await waitFor(async () => expect((await getApprovalRuleEditorSnapshot(scope))?.conditionComplete).toBe(true));
   const before = await getApprovalRuleEditorSnapshot(scope);
   const preview = screen.getByRole("button", { name: "Who can review?" });
   expect(preview).toBeEnabled();
@@ -739,7 +1073,125 @@ test("disables reviewer preview after the editor owner changes", () => {
   view.rerender(<RuleEditSheet {...props} initialAgentDraft={{ draft: draft(), origin }} />);
   expect(screen.getByRole("button", { name: "Who can review?" })).toBeDisabled();
 });
-import { create } from "@bufbuild/protobuf";
+import { create, fromJson } from "@bufbuild/protobuf";
 import { ApprovalFlowSchema } from "@/types/proto-es/v1/issue_service_pb";
 import { createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
+
+test.each([
+  {
+    name: "a computed boolean",
+    source: Source.REQUEST_ACCESS,
+    condition: "request.unmask == !false",
+    parsed: () =>
+      create(ExprSchema, {
+        exprKind: {
+          case: "callExpr",
+          value: {
+            function: "_==_",
+            args: [
+              create(ExprSchema, {
+                exprKind: {
+                  case: "identExpr",
+                  value: { name: "request.unmask" },
+                },
+              }),
+              create(ExprSchema, {
+                exprKind: {
+                  case: "callExpr",
+                  value: {
+                    function: "!_",
+                    args: [
+                      create(ExprSchema, {
+                        exprKind: {
+                          case: "constExpr",
+                          value: {
+                            constantKind: { case: "boolValue", value: false },
+                          },
+                        },
+                      }),
+                    ],
+                  },
+                },
+              }),
+            ],
+          },
+        },
+      }),
+  },
+  {
+    name: "an unsafe integer",
+    source: Source.CHANGE_DATABASE,
+    condition: "statement.affected_rows >= 9007199254740993",
+    parsed: () =>
+      create(ExprSchema, {
+        exprKind: {
+          case: "callExpr",
+          value: {
+            function: "_>=_",
+            args: [
+              create(ExprSchema, {
+                exprKind: {
+                  case: "identExpr",
+                  value: { name: "statement.affected_rows" },
+                },
+              }),
+              create(ExprSchema, {
+                exprKind: {
+                  case: "constExpr",
+                  value: {
+                    constantKind: {
+                      case: "int64Value",
+                      value: 9007199254740993n,
+                    },
+                  },
+                },
+              }),
+            ],
+          },
+        },
+      }),
+  },
+])("preserves $name from saved form capture through roles-only preparation", async ({ source, condition, parsed }) => {
+  const rule = savedFixture();
+  rule.source = source;
+  rule.condition = condition;
+  const value = saved.setting!.value!.value;
+  if (value.case !== "workspaceApproval") throw new Error("missing approval");
+  value.value.rules[1].source = source;
+  value.value.rules[1].condition!.expression = condition;
+  cel.factors = source === Source.REQUEST_ACCESS
+    ? ["request.unmask"]
+    : ["statement.affected_rows"];
+  cel.nativeParse.mockResolvedValue([parsed()]);
+  cel.parse.mockResolvedValue({ expressions: [parsed()] });
+  const props = baseProps();
+  render(<RuleEditSheet {...props} mode="edit" source={source} rule={rule} />);
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Refine with Agent" })).toBeEnabled()
+  );
+  const snapshot = (await getApprovalRuleEditorSnapshot(scope))!;
+  expect(snapshot.condition).toEqual({
+    type: ExprType.ConditionGroup,
+    operator: "_&&_",
+    args: [{ type: ExprType.RawString, content: condition }],
+  });
+
+  const context = { ...scope, chatId: "chat" };
+  const prepared = await prepareApprovalRuleDraft(
+    { roles: ["roles/workspaceAdmin", "roles/projectOwner"] },
+    context,
+    { requireSourceMatch: true, source: snapshot }
+  );
+  expect(prepared.draft).toMatchObject({
+    condition,
+    conditionExpr: snapshot.condition,
+    title: rule.title,
+    description: rule.description,
+    roles: ["roles/workspaceAdmin", "roles/projectOwner"],
+    ruleIndex: 1,
+  });
+  expect(props.onSave).not.toHaveBeenCalled();
+  expect(validation.updateSetting.mock.calls.every(([request]) => request.validateOnly)).toBe(true);
+  consumeApprovalRuleDraft(prepared.draftId, context);
+});

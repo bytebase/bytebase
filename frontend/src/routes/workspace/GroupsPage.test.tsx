@@ -5,6 +5,7 @@ import type {
 } from "react";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
+import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nativeChange } from "@/test-utils/nativeChange";
 
@@ -25,6 +26,7 @@ type CapturedBeforeEachGuard = (
 
 const mocks = vi.hoisted(() => ({
   beforeEachGuard: undefined as CapturedBeforeEachGuard | undefined,
+  deleteGroup: vi.fn(),
   pagedGroups: [] as Array<{
     email: string;
     members: Array<{ member: string; role: number }>;
@@ -168,16 +170,16 @@ vi.mock("@/components/ui/select", () => ({
 }));
 
 vi.mock("@/components/ui/sheet", () => ({
-  Sheet: ({ children, open }: { children: ReactNode; open: boolean }) =>
-    open ? createElement("div", { "data-testid": "sheet" }, children) : null,
+  Sheet: ({ children, onOpenChange, open }: { children: ReactNode; onOpenChange?: (open: boolean) => void; open: boolean }) =>
+    open ? createElement("div", { "data-testid": "sheet" }, children, createElement("button", { onClick: () => onOpenChange?.(false) }, "Request sheet dismissal")) : null,
   SheetBody: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
   SheetContent: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
   SheetFooter: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
-  SheetHeader: ({ children }: { children: ReactNode }) =>
-    createElement("div", {}, children),
+  SheetHeader: ({ children, closeDisabled }: { children: ReactNode; closeDisabled?: boolean }) =>
+    createElement("div", {}, children, createElement("button", { disabled: closeDisabled }, "Header close")),
   SheetTitle: ({ children }: { children: ReactNode }) =>
     createElement("h2", {}, children),
 }));
@@ -193,8 +195,8 @@ vi.mock("@/components/ui/table", () => ({
     createElement("th", {}, children),
   TableHeader: ({ children }: { children: ReactNode }) =>
     createElement("thead", {}, children),
-  TableRow: ({ children }: { children?: ReactNode }) =>
-    createElement("tr", {}, children),
+  TableRow: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) =>
+    createElement("tr", { onClick }, children),
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({
@@ -248,7 +250,7 @@ vi.mock("@/stores/app", () => {
   const storeState = {
     batchGetOrFetchUsers: vi.fn(async () => []),
     createGroup: vi.fn(),
-    deleteGroup: vi.fn(),
+    deleteGroup: mocks.deleteGroup,
     fetchGroup: vi.fn(),
     getOrFetchUserByIdentifier: vi.fn(),
     getWorkspaceProfile: () => ({ domains: ["example.com"] }),
@@ -308,6 +310,7 @@ let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.deleteGroup.mockReset();
   mocks.beforeEachGuard = undefined;
   mocks.pagedGroups = [];
   container = document.createElement("div");
@@ -588,6 +591,44 @@ describe("GroupsPage create group sheet", () => {
 });
 
 describe("GroupsPage group table", () => {
+  async function openPendingDelete() {
+    let finish!: () => void;
+    mocks.deleteGroup.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    mocks.pagedGroups = [
+      { email: "", name: "groups/first", title: "First group", members: [], source: "" },
+      { email: "", name: "groups/second", title: "Second group", members: [], source: "" },
+    ];
+    await renderPage();
+    await act(async () => screen.getByText("First group").click());
+    const sheet = screen.getByTestId("sheet");
+    await act(async () => within(sheet).getByRole("button", { name: "common.delete" }).click());
+    const dialog = screen.getByRole("dialog", { name: "settings.members.groups.delete-title" });
+    await act(async () => within(dialog).getByRole("button", { name: "common.delete" }).click());
+    expect(mocks.deleteGroup).toHaveBeenCalledExactlyOnceWith("groups/first");
+    return { sheet, finish };
+  }
+
+  it("blocks close gestures, Cancel, and route changes until the group deletion settles", async () => {
+    const { sheet, finish } = await openPendingDelete();
+    expect(within(sheet).getByRole("button", { name: "common.cancel" })).toBeDisabled();
+    expect(within(sheet).getByRole("button", { name: "Header close" })).toBeDisabled();
+    await act(async () => within(sheet).getByRole("button", { name: "Request sheet dismissal" }).click());
+    expect(screen.getByTestId("sheet")).toBe(sheet);
+    const next = vi.fn();
+    await act(async () => mocks.beforeEachGuard?.({ fullPath: "/settings/users" }, { fullPath: "/settings/groups" }, next));
+    expect(next).toHaveBeenCalledWith(false);
+    await act(async () => finish());
+    expect(screen.queryByTestId("sheet")).toBeNull();
+  });
+
+  it("does not close a different group sheet when the previous deletion completes", async () => {
+    const { finish } = await openPendingDelete();
+    await act(async () => screen.getByText("Second group").click());
+    expect(within(screen.getByTestId("sheet")).getByDisplayValue("Second group")).toBeInTheDocument();
+    await act(async () => finish());
+    expect(within(screen.getByTestId("sheet")).getByDisplayValue("Second group")).toBeInTheDocument();
+  });
+
   it("keeps the row delete glyph at its original compact size", async () => {
     mocks.pagedGroups = [
       {

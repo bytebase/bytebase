@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import {
   closestCenter,
   DndContext,
@@ -59,6 +60,8 @@ function SortableRow({
   allowAdmin,
   hasFeature,
   gridStyle,
+  mutationsLocked,
+  deleteBlocked,
   onEdit,
   onDelete,
   onShowFeatureModal,
@@ -68,12 +71,15 @@ function SortableRow({
   allowAdmin: boolean;
   hasFeature: boolean;
   gridStyle: React.CSSProperties;
+  mutationsLocked: boolean;
+  deleteBlocked: boolean;
   onEdit: (rule: LocalApprovalRule) => void;
-  onDelete: (rule: LocalApprovalRule) => Promise<void>;
+  onDelete: (rule: LocalApprovalRule) => Promise<boolean>;
   onShowFeatureModal: () => void;
 }) {
   const { t } = useTranslation();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [reloadRequired, setReloadRequired] = useState(false);
 
   const {
     attributes,
@@ -82,7 +88,7 @@ function SortableRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: rule.uid });
+  } = useSortable({ id: rule.uid, disabled: mutationsLocked });
 
   const style = {
     ...gridStyle,
@@ -129,6 +135,7 @@ function SortableRow({
       <div className="flex items-center gap-x-1 px-3 py-2">
         <Button
           type="button"
+          disabled={mutationsLocked}
           appearance="secondary"
           size="xs"
           aria-label={t("common.edit")}
@@ -148,11 +155,30 @@ function SortableRow({
               setConfirmingDelete(open);
             }}
             title={t("custom-approval.delete-rule-title", { name: rule.title })}
+            description={
+              reloadRequired ? t("common.action-outcome-unknown") : undefined
+            }
             confirmLabel={t("common.delete")}
-            onConfirm={() => onDelete(rule)}
+            disabled={deleteBlocked || reloadRequired}
+            onConfirm={async () => {
+              try {
+                return await onDelete(rule);
+              } catch (error) {
+                const code = ConnectError.from(error).code;
+                if (
+                  code !== Code.PermissionDenied &&
+                  code !== Code.Unauthenticated &&
+                  code !== Code.InvalidArgument &&
+                  code !== Code.FailedPrecondition
+                )
+                  setReloadRequired(true);
+                throw error;
+              }
+            }}
             trigger={
               <Button
                 type="button"
+                disabled={deleteBlocked || reloadRequired}
                 appearance="secondary"
                 size="xs"
                 aria-label={t("common.delete")}
@@ -204,10 +230,23 @@ export function RulesSection({
 }: RulesSectionProps) {
   const { t } = useTranslation();
   const store = useWorkspaceApprovalSettingStore();
+  const mutationsLocked = !!store.deletingRuleUid;
   const [canEdit] = usePermissionCheck(["bb.settings.set"]);
 
   const [localRules, setLocalRules] = useState(rules);
   useEffect(() => setLocalRules(rules), [rules]);
+  const createButtonRef = useRef<HTMLButtonElement>(null);
+  const sourceLabelRef = useRef<HTMLDivElement>(null);
+  const deletedRuleRef = useRef<string | null>(null);
+  useEffect(() => {
+    const deletedRule = deletedRuleRef.current;
+    if (!deletedRule || localRules.some((rule) => rule.uid === deletedRule)) {
+      return;
+    }
+    deletedRuleRef.current = null;
+    const button = createButtonRef.current;
+    (button && !button.disabled ? button : sourceLabelRef.current)?.focus();
+  }, [localRules]);
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -222,8 +261,20 @@ export function RulesSection({
   >();
   const userName = useAppStore((state) => state.currentUser?.name);
   const workspaceName = useAppStore((state) => state.workspaceResourceName());
-  const current = useRef({ allowAdmin, hasFeature, canEdit, source });
-  current.current = { allowAdmin, hasFeature, canEdit, source };
+  const current = useRef({
+    allowAdmin,
+    hasFeature,
+    canEdit,
+    source,
+    mutationsLocked,
+  });
+  current.current = {
+    allowAdmin,
+    hasFeature,
+    canEdit,
+    source,
+    mutationsLocked,
+  };
   const handleOpenChange = (open: boolean) => {
     dialogOpenRef.current = open;
     setDialogOpen(open);
@@ -240,6 +291,7 @@ export function RulesSection({
         const latest = current.current;
         if (
           dialogOpenRef.current ||
+          latest.mutationsLocked ||
           draft.source !== latest.source ||
           !latest.allowAdmin ||
           !latest.hasFeature ||
@@ -280,6 +332,7 @@ export function RulesSection({
   );
 
   const handleAddRule = () => {
+    if (mutationsLocked) return;
     if (!hasFeature) {
       onShowFeatureModal();
       return;
@@ -291,6 +344,7 @@ export function RulesSection({
   };
 
   const handleEditRule = (rule: LocalApprovalRule) => {
+    if (mutationsLocked) return;
     setInitialAgentDraft(undefined);
     setDialogMode("edit");
     setEditingRule(rule);
@@ -298,12 +352,30 @@ export function RulesSection({
   };
 
   const handleDeleteRule = async (rule: LocalApprovalRule) => {
-    await store.deleteRule(rule.uid);
+    if (
+      !current.current.allowAdmin ||
+      !current.current.hasFeature ||
+      !current.current.canEdit ||
+      rule.source !== current.current.source
+    ) {
+      throw new ConnectError(
+        "The approval rule can no longer be deleted.",
+        Code.FailedPrecondition
+      );
+    }
+    deletedRuleRef.current = rule.uid;
+    try {
+      await store.deleteRule(rule.uid);
+    } catch (error) {
+      deletedRuleRef.current = null;
+      throw error;
+    }
     pushNotification({
       module: "bytebase",
       style: "SUCCESS",
       title: t("common.deleted"),
     });
+    return true;
   };
 
   const handleDragStart = (event: DragStartEvent) => {
@@ -314,7 +386,7 @@ export function RulesSection({
     const { active, over } = event;
     setActiveId(null);
 
-    if (!over || active.id === over.id) return;
+    if (mutationsLocked || !over || active.id === over.id) return;
 
     const oldIndex = localRules.findIndex((r) => r.uid === active.id);
     const newIndex = localRules.findIndex((r) => r.uid === over.id);
@@ -349,7 +421,12 @@ export function RulesSection({
     try {
       if (agentSave) {
         if (
-          dialogMode !== "create" ||
+          (dialogMode === "edit" &&
+            (!editingRule ||
+              ruleData.uid !== editingRule.uid ||
+              agentSave.draft.ruleIndex === undefined)) ||
+          (dialogMode === "create" &&
+            agentSave.draft.ruleIndex !== undefined) ||
           !dialogOpenRef.current ||
           !agentSave.isCurrent()
         )
@@ -385,13 +462,18 @@ export function RulesSection({
   return (
     <div className="flex flex-col gap-y-2">
       <div className="flex items-center justify-between">
-        <div className="text-base font-medium">
+        <div
+          ref={sourceLabelRef}
+          tabIndex={-1}
+          className="text-base font-medium"
+        >
           {approvalSourceText(source)}
         </div>
         <PermissionGuard permissions={["bb.settings.set"]}>
           <Button
+            ref={createButtonRef}
             appearance="outline"
-            disabled={!canEdit}
+            disabled={!canEdit || mutationsLocked}
             onClick={handleAddRule}
           >
             <Plus className="h-4 w-4" />
@@ -438,6 +520,10 @@ export function RulesSection({
                 allowAdmin={allowAdmin}
                 hasFeature={hasFeature}
                 gridStyle={gridStyle}
+                mutationsLocked={mutationsLocked}
+                deleteBlocked={
+                  mutationsLocked && store.deletingRuleUid !== rule.uid
+                }
                 onEdit={handleEditRule}
                 onDelete={handleDeleteRule}
                 onShowFeatureModal={onShowFeatureModal}

@@ -90,6 +90,7 @@
       "append-warning": "新しいルールは末尾に追加されます。先に一致するルールが優先される場合があります。",
       "applied": "下書きに適用済み",
       "apply": "下書きに適用",
+      "edit-note": "このルールを現在の位置で更新します。他のルールとルールの順序は変わりません。",
       "handoff-note": "下書きを開く、または適用するだけではルールは保存されません。",
       "inactive": "この下書きは利用できません。Agent に再作成を依頼してください。",
       "no-approval-title": "承認不要",
@@ -99,12 +100,14 @@
       "source": "リクエストの種類",
       "steps": "承認ステップ",
       "unavailable": "この下書きを適用できませんでした。エディター、権限、または設定が変更された可能性があります。現在のフォームを確認し、Agent に再作成を依頼してください。",
-      "unsaved": "未保存です。作成を選択する前にルールを確認してください。"
+      "unsaved": "未保存です。作成を選択する前にルールを確認してください。",
+      "unsaved-edit": "未保存です。更新を選択する前に変更内容を確認してください。"
     },
     "archive-all-chats": "すべてのチャットをアーカイブ",
     "archive-all-chats-confirmation": "すべてのチャット（{{count}}件）をアーカイブしますか？",
     "archive-chat": "チャットをアーカイブ",
     "archive-chat-confirmation": "このチャットをアーカイブしますか？",
+    "archive-chat-consequences": "待機中の追加メッセージと SQL 修正の下書きを完全に破棄します。保留中の実行や承認が終了する場合があります。",
     "archived-only-chats": "アーカイブ済みのチャットを表示",
     "args": "引数",
     "assistant-title": "AI アシスタント",
@@ -804,6 +807,7 @@
   "common": {
     "Default": "デフォルト",
     "access-denied": "アクセスが拒否されました",
+    "action-outcome-unknown": "操作が完了している可能性があります。再試行する前に、このページを再読み込みしてください。",
     "action-required": "対応が必要",
     "actions": "アクション",
     "activated": "有効化しました",
@@ -828,7 +832,6 @@
     "bypassed": "バイパス済み",
     "cancel": "キャンセル",
     "canceled": "キャンセル",
-    "cannot-undo-this-action": "この操作は元に戻せません",
     "catalog": "カタログ",
     "changelog": "Changelog",
     "classification-level": "分類レベル",
@@ -842,14 +845,30 @@
     "configure": "設定",
     "configure-now": "今すぐ設定する",
     "confirm": "確認する",
-    "confirm-delete": "リソースを削除しますか？",
     "confirm-to-revert": "編集内容を元に戻してもよろしいですか？",
     "continue-anyway": "まだ続けたい",
     "copied": "コピーされました",
     "copy": "コピー",
     "copy-all": "すべてコピー",
+    "copy-code": "コードをコピー",
+    "copy-document": "ドキュメントをコピー",
+    "copy-email": "メールアドレスをコピー",
     "copy-failed": "コピーに失敗しました",
+    "copy-file-contents": "ファイルの内容をコピー",
+    "copy-file-path": "ファイルパスをコピー",
+    "copy-format": "コピー形式を選択",
     "copy-link": "リンクをコピー",
+    "copy-message": "メッセージをコピー",
+    "copy-password": "パスワードをコピー",
+    "copy-resource-id": "リソース ID をコピー",
+    "copy-resource-name": "リソース名をコピー",
+    "copy-row": "行を JSON としてコピー",
+    "copy-schema": "スキーマをコピー",
+    "copy-secret": "シークレットをコピー",
+    "copy-sql": "SQL をコピー",
+    "copy-token": "トークンをコピー",
+    "copy-value": "値をコピー",
+    "copy-workspace-id": "ワークスペース ID をコピー",
     "create": "作成する",
     "created": "作成済",
     "created-at": "作成日時",
@@ -1731,6 +1750,7 @@
       }
     },
     "archive-instance-instance-name": "インスタンス '{{0}}' をアーカイブしますか?",
+    "archive-preserves-databases": "データベース自体は削除されません。",
     "archived-instances-will-not-be-displayed": "アーカイブされたインスタンスは表示されなくなります。",
     "ask-agent": "お困りですか？Agent に質問",
     "ask-agent-about-error": "このエラーを Agent に相談",
@@ -1932,7 +1952,7 @@
     "filter-instance-name": "インスタンス名のフィルタリング",
     "find-gcp-project-id": "GCP プロジェクト ID とインスタンス ID を表示するには、次を参照してください。",
     "find-gcp-project-id-and-instance-id": "GCP プロジェクト ID の確認方法については、次を参照してください",
-    "force-archive-description": "アーカイブを強制します。すべてのデータベースの割り当てが解除されます。",
+    "force-archive-review": "割り当て済みのデータベースを未割り当てに移動する",
     "gcp-endpoint-tip": "省略可能。デフォルトの Google API エンドポイントを上書きします（例：Private Service Connect エンドポイント {{example}}）。",
     "gcp-endpoint-toggle": "カスタム API エンドポイントを設定",
     "grants": "権限",
@@ -3404,13 +3424,13 @@
         "title_other": "{{count}} 件のプロジェクトをアーカイブしますか?"
       },
       "delete": {
-        "description": "選択したプロジェクトを完全に削除し、すべてのデータベースをデフォルトプロジェクトに移動します。",
+        "archive-first": "選択したすべてのプロジェクトを完全に削除する前にアーカイブしてください。",
+        "description": "選択したプロジェクトとその履歴を完全に削除します。",
         "error": "プロジェクトを削除できませんでした",
         "success_one": "{{count}} 件のプロジェクトを正常に削除しました",
         "success_other": "{{count}} 件のプロジェクトを正常に削除しました",
         "title_one": "{{count}} 件のプロジェクトを削除しますか?",
-        "title_other": "{{count}} 件のプロジェクトを削除しますか?",
-        "warning": "この操作は元に戻せません。イシュー、設定、履歴を含むすべてのプロジェクトデータが完全に削除されます。"
+        "title_other": "{{count}} 件のプロジェクトを削除しますか?"
       }
     },
     "connect-instance": "インスタンスを接続",
@@ -3420,6 +3440,11 @@
     "create-modal": {
       "project-name": "プロジェクト名前",
       "success-prompt": "{{name}} が正常に作成されました。"
+    },
+    "delete-impact": {
+      "connected-databases": "接続したデータベース自体は削除されません。ただし、Bytebase 提供のサンプルデータベースは削除されます。",
+      "project-instances": "プロジェクトインスタンスは Bytebase から削除されます。",
+      "workspace-databases": "ワークスペースインスタンスのデータベースは未割り当てに移動します。"
     },
     "filter-projects": "プロジェクトをフィルタリング",
     "home": {
@@ -3530,8 +3555,10 @@
     },
     "select": "プロジェクトを選択",
     "settings": {
+      "archive-before-delete": "このプロジェクトを完全に削除する前にアーカイブしてください。",
       "confirm-archive-project": "\"{{name}}\" をアーカイブすると、読み取り専用になり、アクティブなプロジェクト一覧から非表示になります。すべての Issue、データベース、設定は保持されます。後でアーカイブ済みプロジェクト一覧から復元できます。",
-      "confirm-delete-project": "\"{{name}}\" を削除すると、Issue、設定、履歴を含むプロジェクトとそれに関連するすべてのデータが完全に削除されます。このプロジェクト内のすべてのデータベースはデフォルトプロジェクトに移動されます。この操作は元に戻せません。",
+      "confirm-delete-project": "このプロジェクトとその履歴を完全に削除します。",
+      "confirm-delete-project-title": "\"{{name}}\" を削除しますか?",
       "export-destination": {
         "description": "このプロジェクトのエクスポートのアップロード先です。",
         "self": "エクスポート先",
@@ -5092,6 +5119,7 @@
     "request-unmask": "マスク解除をリクエスト",
     "result-detail": {
       "cell": "セルの詳細",
+      "copy-row": "行をコピー",
       "next-match": "次の一致",
       "previous-match": "前の一致",
       "search": "詳細を検索"

@@ -16,7 +16,7 @@ capabilities and keeps Bytebase's own decisions.
 | Engine driver | `github.com/bytebase/omni/<engine>/driver` and `backend/plugin/db/drivers/` | `SyncDatabase` queries the live server and populates `DatabaseSchemaMetadata`; the Bytebase driver adapter's `SyncDBSchema` delegates to it for every engine. |
 | Engine catalog | `github.com/bytebase/omni/<engine>/catalog` | Loads SDL, SQL, or synced metadata; renders database and per-object definitions; diffs two catalogs and emits a migration plan. |
 | Engine registry | `github.com/bytebase/omni/engines` and `backend/common/engines` | omni answers each engine's capability values by `engine.Kind`; Bytebase maps `storepb.Engine` to the `Kind`. |
-| Dispatch | `backend/plugin/parser/schema.go` | Finds the engine's omni capabilities with `parser.Capability`. The main entry points are `GetDatabaseDefinition`, `GetDatabaseMetadata`, `SDLMigration`, `DiffSDLMigration`, and `DiffMigration`. |
+| Dispatch | `backend/plugin/parser/schema.go` | Finds the engine's omni capabilities with `parser.Capability`. The main entry points are `GetDatabaseDefinition`, `GetDatabaseMetadata`, `SDLMigration`, and `DiffMigration`. |
 | MySQL-family metadata migration | `github.com/bytebase/omni/analysis` (`mysql_metadata_migration.go` in omni) | `MySQLMetadataMigration` shares the metadata-diff flow across MySQL, MariaDB, OceanBase, and TiDB. |
 
 ## 1. Add the object to omni first
@@ -54,21 +54,21 @@ Bytebase finds an engine's definitions and migrations as interfaces of
 implements, looked up with `parser.Capability` in
 `backend/plugin/parser/schema.go`. For an object that is only part of the
 whole-database definition, there is usually nothing to wire: the engine's
-`DatabaseDefiner` already renders it through the catalog's
+`Definitions().Database` already renders it through the catalog's
 `DatabaseDefinition`.
 
-The definers are `DatabaseDefiner` (`GetDatabaseDefinition`),
-`MultiFileDefiner` (`GetMultiFileDatabaseDefinition`), and `SchemaDefiner`,
-`TableDefiner`, `ViewDefiner`, `MaterializedViewDefiner`, `FunctionDefiner`,
-`ProcedureDefiner` and `SequenceDefiner` for the per-object definition
-endpoints. The engine's other interfaces decide metadata from schema text
+The engine's `Definer` returns its `Definitions`: the database writer
+(`GetDatabaseDefinition`), the multi-file writer
+(`GetMultiFileDatabaseDefinition`), the schema writer, and a renderer per
+object kind for the per-object definition endpoints, each nil where the
+engine has none. The engine's other interfaces decide metadata from schema text
 (`GetDatabaseMetadata`), metadata migration (`DiffMigration`), SDL migration
-(`SDLMigration`, `DiffSDLMigration`), SDL checks (`CheckSDL`), drop warnings
+(`SDLMigration`), SDL checks (`CheckSDL`), drop warnings
 (`SDLDropAdvices`) and the DDL walk-through (`WalkThrough`).
 
-If the new object needs a new per-object definition endpoint, add a definer
-interface in omni, implement it on the engine's value, then add a `Get...`
-entry point to `backend/plugin/parser/schema.go`. Do not add a Bytebase-side
+If the new object needs a new per-object definition endpoint, add a field to
+omni's `analysis.Definitions`, fill it in the engine's value, then add a
+`Get...` entry point to `backend/plugin/parser/schema.go`. Do not add a Bytebase-side
 differ, chunk extractor, or generator; those responsibilities are in the
 catalog.
 

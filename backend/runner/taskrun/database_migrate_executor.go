@@ -354,7 +354,7 @@ func executeGhostMigration(ctx context.Context, driverCtx context.Context, task 
 	statement := strings.TrimSpace(cleanedStatement)
 	statement = strings.TrimRight(statement, ";")
 
-	tableName, err := ghost.GetTableNameFromStatement(statement)
+	tableName, err := ghost.GetTableNameFromStatement(instance.Metadata.GetEngine(), statement)
 	if err != nil {
 		return err
 	}
@@ -783,22 +783,20 @@ func (exec *DatabaseMigrateExecutor) backupData(
 		if _, err := driver.Execute(driverCtx, statement.Statement, db.ExecuteOptions{}); err != nil {
 			return nil, errors.Wrapf(err, "failed to execute backup statement %q", statement.Statement)
 		}
-		if commenter, ok := parser.Capability[omnianalysis.BackupCommenter](database.Engine); ok {
-			commentStatement, err := commenter.BackupComment(omnianalysis.BackupCommentRequest{
-				BackupDatabase: backupDatabaseName,
-				BackupTable:    statement.BackupTable,
-				Label:          bbSource,
-				SourceDatabase: database.DatabaseName,
-				SourceSchema:   statement.SourceSchema,
-				SourceTable:    statement.SourceTable,
-			})
-			if err != nil {
-				return nil, errors.Wrap(err, "failed to build table comment")
-			}
-			if commentStatement != "" {
-				if _, err := driver.Execute(driverCtx, commentStatement, db.ExecuteOptions{}); err != nil {
-					return nil, errors.Wrap(err, "failed to set table comment")
-				}
+		commentStatement, err := generator.BackupComment(omnianalysis.BackupCommentRequest{
+			BackupDatabase: backupDatabaseName,
+			BackupTable:    statement.BackupTable,
+			Label:          bbSource,
+			SourceDatabase: database.DatabaseName,
+			SourceSchema:   statement.SourceSchema,
+			SourceTable:    statement.SourceTable,
+		})
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to build table comment")
+		}
+		if commentStatement != "" {
+			if _, err := driver.Execute(driverCtx, commentStatement, db.ExecuteOptions{}); err != nil {
+				return nil, errors.Wrap(err, "failed to set table comment")
 			}
 		}
 
@@ -906,11 +904,7 @@ func isAllDML(engine storepb.Engine, statement string) bool {
 }
 
 func isAllDMLImpl(engine storepb.Engine, statement string) bool {
-	stmts, err := parser.ParseStatements(engine, statement)
-	if err != nil {
-		return false
-	}
-	types, err := parser.GetStatementTypes(engine, stmts)
+	types, err := parser.StatementTypes(engine, statement)
 	if err != nil || len(types) == 0 {
 		return false
 	}

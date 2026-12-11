@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { positionWithOffset } from "@/components/monaco/utils";
 import type { SQLResultSetV1 } from "@/types";
 import {
   QueryResponseSchema,
@@ -79,4 +80,27 @@ test("restores the editor before navigating to the selected failure", () => {
   expect(recovery.setResultPanelMaximized).toHaveBeenCalledWith(false);
   expect(recovery.emit).toHaveBeenCalledWith("set-editor-selection", range);
   expect(recovery.setResultPanelMaximized).toHaveBeenCalledBefore(recovery.emit);
+});
+
+test("labels the action with the syntax error of the statement that failed", () => {
+  vi.mocked(positionWithOffset).mockImplementation((line, column) => [line, column]);
+  const error = 'syntax error at or near "WHERE"';
+  const resultSet: SQLResultSetV1 = {
+    ...create(QueryResponseSchema, {
+      results: [
+        create(QueryResultSchema, { statement: "SELECT 1;" }),
+        create(QueryResultSchema, {
+          statement: " SELECT * FROM WHERE;",
+          error,
+          detailedError: {
+            case: "syntaxError",
+            value: { startPosition: { line: 1, column: 24 } },
+          },
+        }),
+      ],
+    }),
+    error,
+  };
+  render(<ErrorView error={resultSet.error} resultSet={resultSet} />);
+  expect(screen.getByRole("button", { name: "L1:C24" })).toBeTruthy();
 });

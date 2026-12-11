@@ -160,12 +160,12 @@ func TestBuildExportQueryContextPropagatesSkipMasking(t *testing.T) {
 	}
 
 	t.Run("grant with unmask=true sets SkipMasking", func(t *testing.T) {
-		qc := buildQueryContext(restriction, "alice@example.com", nil, "", true)
+		qc := buildQueryContext(restriction, nil, "", true)
 		require.True(t, qc.SkipMasking, "SkipMasking must propagate so driver-level masking is bypassed")
 	})
 
 	t.Run("grant with unmask=false keeps SkipMasking false", func(t *testing.T) {
-		qc := buildQueryContext(restriction, "alice@example.com", nil, "", false)
+		qc := buildQueryContext(restriction, nil, "", false)
 		require.False(t, qc.SkipMasking, "SkipMasking must stay false so masking still applies")
 	})
 }
@@ -181,10 +181,9 @@ func TestBuildExportQueryContextPropagatesOtherFields(t *testing.T) {
 		MaxQueryTimeoutInSeconds: 30,
 	}
 
-	qc := buildQueryContext(restriction, "alice@example.com", &schema, "customers", false)
+	qc := buildQueryContext(restriction, &schema, "customers", false)
 
 	require.Equal(t, 500, qc.Limit)
-	require.Equal(t, "alice@example.com", qc.OperatorEmail)
 	require.Equal(t, int64(2<<20), qc.MaximumSQLResultSize)
 	require.Equal(t, "public", qc.Schema)
 	require.Equal(t, "customers", qc.Container)
@@ -202,7 +201,7 @@ func TestBuildExportQueryContextOmitsTimeoutWhenZero(t *testing.T) {
 		MaximumResultSize: 1 << 20,
 	}
 
-	qc := buildQueryContext(restriction, "alice@example.com", nil, "", false)
+	qc := buildQueryContext(restriction, nil, "", false)
 	require.Nil(t, qc.Timeout)
 	require.Equal(t, "", qc.Schema)
 }
@@ -745,4 +744,21 @@ func TestExplainOfAWriteNamesItsTables(t *testing.T) {
 	call := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML, SourceColumns: omnianalysis.ColumnSet{}}
 	require.NoError(t, f.check(ctx, "explain-a@example.com", true, "CALL p()", call))
 	requireExplainDenied(t, f.check(ctx, "select-a@example.com", true, "CALL p()", call), permission.SQLExplain, "instances/test/databases/db_a")
+}
+
+func TestCheckRequestSchema(t *testing.T) {
+	t.Parallel()
+	instance := func(engine storepb.Engine) *store.InstanceMessage {
+		return &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
+	}
+	schema := func(s string) *string { return &s }
+	oracle := instance(storepb.Engine_ORACLE)
+	require.NoError(t, checkRequestSchema(oracle, nil))
+	require.NoError(t, checkRequestSchema(oracle, schema("")))
+	for _, engine := range []storepb.Engine{storepb.Engine_ORACLE, storepb.Engine_HIVE, storepb.Engine_MYSQL} {
+		err := checkRequestSchema(instance(engine), schema("HR"))
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), engine)
+		require.ErrorContains(t, err, `query database "HR" instead`)
+	}
+	require.NoError(t, checkRequestSchema(instance(storepb.Engine_POSTGRES), schema("hr")))
 }

@@ -223,10 +223,15 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 		}
 		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 	}
+	engine := instance.Metadata.GetEngine()
+	supportsColumn := engines.Supports(engine, engines.ColumnMasking)
+	supportsDocument := engines.Supports(engine, engines.DocumentMasking)
 	var docPlan *documentMaskingPlan
-	maskingEnabled := !queryContext.Explain && !queryContext.SkipMasking &&
+	maskingEnabled := (supportsColumn || supportsDocument) && !queryContext.Explain && !queryContext.SkipMasking &&
 		e.License.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance) == nil
-	queryContext.MaskingEnabled = maskingEnabled
+	columnMasking := maskingEnabled && supportsColumn
+	documentMasking := maskingEnabled && supportsDocument
+	queryContext.MaskingEnabled = columnMasking
 
 	if maskingEnabled {
 		if *qm == nil {
@@ -234,31 +239,36 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 				return nil, nil, time.Duration(0), connect.NewError(connect.CodeInternal, errors.New(err.Error()))
 			}
 		}
-		// Columns a stale snapshot lacks can hide a condition from the predicate
-		// check, so sync before execution. MaskResults refuses the result if the
-		// columns stay unresolved. Permanently empty tables re-sync on every query
-		// until BYT-10074 adds throttling.
-		if unresolved := unresolvedColumnDatabases(spans, instance); len(unresolved) > 0 {
-			if err := syncDatabaseMetadata(ctx, e.Store, e.Syncer, instance, unresolved); err != nil {
+		if columnMasking {
+			// Columns a stale snapshot lacks can hide a condition from the predicate
+			// check, so sync before execution. MaskResults refuses the result if the
+			// columns stay unresolved. Permanently empty tables re-sync on every query
+			// until BYT-10074 adds throttling.
+			if unresolved := unresolvedColumnDatabases(spans, instance); len(unresolved) > 0 {
+				if err := syncDatabaseMetadata(ctx, e.Store, e.Syncer, instance, unresolved); err != nil {
+					return nil, nil, time.Duration(0), err
+				}
+				(*qm).invalidateSchemas(unresolved)
+				if spans, err = resolveSpans(ctx, true); err != nil {
+					return nil, nil, time.Duration(0), err
+				}
+			}
+			refusal, err := (*qm).checkPredicates(ctx, spans, instance, user)
+			if err != nil {
 				return nil, nil, time.Duration(0), err
 			}
-			(*qm).invalidateSchemas(unresolved)
-			if spans, err = resolveSpans(ctx, true); err != nil {
-				return nil, nil, time.Duration(0), err
+			if refusal != "" {
+				return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
 			}
 		}
-		refusal, err := (*qm).checkPredicates(ctx, spans, instance, user)
-		if err != nil {
-			return nil, nil, time.Duration(0), err
-		}
-		if refusal != "" {
-			return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
-		}
-		if docPlan, refusal, err = prepareDocumentMasking(ctx, *qm, instance.Metadata.GetEngine(), database, user, driver, spans, queryContext.Container); err != nil {
-			return nil, nil, time.Duration(0), err
-		}
-		if refusal != "" {
-			return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
+		if documentMasking {
+			var refusal string
+			if docPlan, refusal, err = prepareDocumentMasking(ctx, *qm, engine, database, user, driver, spans, queryContext.Container); err != nil {
+				return nil, nil, time.Duration(0), err
+			}
+			if refusal != "" {
+				return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
+			}
 		}
 	}
 	if err := refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, queryContext, spans); err != nil {
@@ -302,7 +312,7 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 	}
 	// A table the first span did not find may surface a condition the
 	// pre-execution check could not see.
-	if len(synced) > 0 && maskingEnabled {
+	if len(synced) > 0 && columnMasking {
 		(*qm).invalidateSchemas(synced)
 		refusal, err := (*qm).checkPredicates(ctx, spans, instance, user)
 		if err != nil {
@@ -315,12 +325,15 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 
 	if maskingEnabled {
 		slog.Debug("mask query results", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
-		if docPlan != nil {
+		if documentMasking {
 			if err := docPlan.maskResults(results); err != nil {
 				return nil, nil, duration, err
 			}
-		} else if err := (*qm).MaskResults(ctx, spans, results, instance, user); err != nil {
-			return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+		}
+		if columnMasking {
+			if err := (*qm).MaskResults(ctx, spans, results, instance, user); err != nil {
+				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+			}
 		}
 	}
 	return results, spans, duration, nil
@@ -506,14 +519,7 @@ func BuildSpans(
 	statements []omnianalysis.QuerySpanStatement,
 	schema string,
 ) ([]*omnianalysis.ResolvedSpan, error) {
-	spans, err := parser.GetQuerySpan(ctx, instance.Metadata.GetEngine(), omnianalysis.QuerySpanRequest{
-		Instance:                   instance.ResourceID,
-		DefaultDatabase:            database.DatabaseName,
-		DefaultSchema:              schema,
-		IgnoreCaseSensitive:        !store.IsObjectCaseSensitive(instance),
-		CaseSensitiveDatabaseNames: store.IsDatabaseNameCaseSensitive(instance),
-		Catalog:                    parser.Catalog(stores, instance),
-	}, statements)
+	spans, err := parser.GetQuerySpan(ctx, instance.Metadata.GetEngine(), parser.SpanRequest(stores, instance, database.DatabaseName, schema), statements)
 	if err != nil {
 		return nil, err
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	dorisdriver "github.com/bytebase/omni/doris/driver"
 	odriver "github.com/bytebase/omni/driver"
 	mariadbdriver "github.com/bytebase/omni/mariadb/driver"
@@ -20,7 +21,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
@@ -36,7 +36,7 @@ func TestOpenRoutesToTheEngineDriver(t *testing.T) {
 	} {
 		config := testConnection()
 		config.DataSource.ExtraConnectionParameters = nil
-		opened, err := newDriver(specs[engine]).Open(ctx, engine, config)
+		opened, err := Open(ctx, engine, config)
 		require.NoError(t, err)
 		require.IsType(t, want, opened.(*Driver).Driver)
 		require.NoError(t, opened.Close(ctx))
@@ -55,7 +55,7 @@ func TestOpenClosesWhatConfigAcquired(t *testing.T) {
 			return nil, errors.New("open failed")
 		},
 	}
-	_, err := newDriver(s).Open(ctx, storepb.Engine_POSTGRES, db.ConnectionConfig{})
+	_, err := openSpec(ctx, s, db.ConnectionConfig{})
 	require.EqualError(t, err, "open failed")
 	require.Equal(t, 1, closed)
 
@@ -63,7 +63,7 @@ func TestOpenClosesWhatConfigAcquired(t *testing.T) {
 	s.open = func(context.Context, odriver.Engine, odriver.Config, db.ConnectionConfig) (odriver.Driver, error) {
 		return fake, nil
 	}
-	opened, err := newDriver(s).Open(ctx, storepb.Engine_POSTGRES, db.ConnectionConfig{})
+	opened, err := openSpec(ctx, s, db.ConnectionConfig{})
 	require.NoError(t, err)
 	opened.(*Driver).session = session
 	require.NoError(t, opened.Close(ctx))
@@ -80,45 +80,30 @@ func (*capableDriver) Probe(context.Context, string, odriver.ProbeOptions) (*odr
 }
 func (*capableDriver) OwnsPrivateDatabaseLink(context.Context) (bool, error) { return true, nil }
 func (*capableDriver) Activity(context.Context, string) (*odriver.Activity, error) {
-	started := time.Date(2026, 3, 4, 5, 0, 0, 0, time.UTC)
-	state := "active"
-	return &odriver.Activity{
-		Session:          &odriver.BackendSession{PID: "100", BlockedByPIDs: []string{"50"}, State: &state, BackendStart: &started},
-		BlockingSessions: []*odriver.BackendSession{{PID: "50"}},
-	}, nil
+	return &odriver.Activity{}, nil
 }
 
 func TestDriverCapabilities(t *testing.T) {
 	ctx := context.Background()
 	plain := fakeOmni(spec{}, &fakeDriver{})
-	_, ok := db.As[db.Prober](plain)
+	_, ok := db.As[odriver.Prober](plain)
 	require.False(t, ok)
-	_, ok = db.As[db.TaskRunSessionReader](plain)
+	_, ok = db.As[odriver.ActivityReader](plain)
 	require.False(t, ok)
 	_, err := fakeOmni(spec{}, struct{ odriver.Driver }{}).Execute(ctx, "SELECT 1", db.ExecuteOptions{})
 	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
 
 	capable := fakeOmni(spec{}, &capableDriver{})
-	prober, ok := db.As[db.Prober](capable)
+	prober, ok := db.As[odriver.Prober](capable)
 	require.True(t, ok)
 	// The advisor asks the probe it holds for the driver's other capabilities.
-	_, ok = db.As[db.RowEstimator](prober)
+	_, ok = db.As[odriver.RowEstimator](prober)
 	require.True(t, ok)
 	_, ok = db.As[odriver.PrivateDatabaseLinkOwner](capable)
 	require.True(t, ok)
 
-	reader, ok := db.As[db.TaskRunSessionReader](capable)
+	_, ok = db.As[odriver.ActivityReader](capable)
 	require.True(t, ok)
-	activity, err := reader.TaskRunSession(ctx, "bytebase-taskrun-42")
-	require.NoError(t, err)
-	session := activity.GetPostgres().GetSession()
-	require.Equal(t, "100", session.GetPid())
-	require.Equal(t, []string{"50"}, session.GetBlockedByPids())
-	require.Equal(t, "active", session.GetState())
-	require.Equal(t, int64(1772600400), session.GetBackendStart().GetSeconds())
-	require.Nil(t, session.GetQueryStart())
-	require.Empty(t, activity.GetPostgres().GetBlockedSessions())
-	require.Equal(t, "50", activity.GetPostgres().GetBlockingSessions()[0].GetPid())
 }
 
 // checkedSession survives the errors usable accepts.
@@ -264,18 +249,23 @@ func TestSync(t *testing.T) {
 // an engine whose driver would run the statement as written has to report no
 // format at all.
 func TestExplainFormats(t *testing.T) {
+	formats := func(engine storepb.Engine) []omnianalysis.ExplainFormat {
+		e, ok := Capability[odriver.Engine](engine)
+		require.True(t, ok, engine)
+		return e.ExplainFormats()
+	}
 	for _, engine := range []storepb.Engine{
 		storepb.Engine_REDIS,
 		storepb.Engine_DYNAMODB,
 		storepb.Engine_CASSANDRA,
 	} {
-		require.Emptyf(t, ExplainFormats(engine), "%v", engine)
+		require.Emptyf(t, formats(engine), "%v", engine)
 	}
 	// Elasticsearch has one plan and it is its profile, which it states only
 	// for a search it ran: explaining there runs the search, and the driver
 	// refuses to profile anything that is not one.
-	require.Equal(t, []v1pb.QueryOption_ExplainFormat{v1pb.QueryOption_JSON}, ExplainFormats(storepb.Engine_ELASTICSEARCH))
+	require.Equal(t, []omnianalysis.ExplainFormat{omnianalysis.ExplainFormatJSON}, formats(storepb.Engine_ELASTICSEARCH))
 	// Databricks plans a statement through its own SQL, so it takes the text
 	// plan every engine without a reader of its own reports.
-	require.Equal(t, []v1pb.QueryOption_ExplainFormat{v1pb.QueryOption_TEXT}, ExplainFormats(storepb.Engine_DATABRICKS))
+	require.Equal(t, []omnianalysis.ExplainFormat{omnianalysis.ExplainFormatText}, formats(storepb.Engine_DATABRICKS))
 }
