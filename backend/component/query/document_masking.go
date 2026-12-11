@@ -24,7 +24,7 @@ import (
 
 type documentMaskingPlan struct {
 	masking document.Masking
-	maskFn  document.MaskFunc
+	maskers *documentMaskerSet
 }
 
 type documentMaskerSet struct {
@@ -44,6 +44,11 @@ func (s *documentMaskerSet) registerMasker(semanticType string, m masker.Masker)
 	}
 	s.maskers[key] = m
 	return key
+}
+
+// masks reports whether a database the request loaded has a field to mask.
+func (s *documentMaskerSet) masks() bool {
+	return s != nil && len(s.maskers) > 0
 }
 
 func (s *documentMaskerSet) maskFunc() document.MaskFunc {
@@ -147,7 +152,7 @@ func prepareDocumentMasking(ctx context.Context, qm *queryMasker, engine storepb
 		}
 		return nil, "", err
 	}
-	return &documentMaskingPlan{masking: dm, maskFn: maskerSet.maskFunc()}, "", nil
+	return &documentMaskingPlan{masking: dm, maskers: maskerSet}, "", nil
 }
 
 type mappingReader struct{ document.MappingReader }
@@ -181,8 +186,15 @@ func checkDocumentMasking(ctx context.Context, masking document.Masking) error {
 	}
 }
 
+// maskResults masks results in place. An error is redacted whenever a database
+// the request reads masks a field, since which collection the error quotes is
+// unknown.
 func (p *documentMaskingPlan) maskResults(results []*v1pb.QueryResult) error {
+	maskFn := p.maskers.maskFunc()
 	for i, result := range results {
+		if result.Error != "" && p.maskers.masks() {
+			result.Error, result.DetailedError = maskedQueryErrorMessage, nil
+		}
 		rows := make([][]string, len(result.Rows))
 		for j, row := range result.Rows {
 			rows[j] = make([]string, len(row.Values))
@@ -190,10 +202,10 @@ func (p *documentMaskingPlan) maskResults(results []*v1pb.QueryResult) error {
 				rows[j][k] = value.GetStringValue()
 			}
 		}
-		err := p.masking.MaskResult(i, result.ColumnNames, rows, p.maskFn)
+		err := p.masking.MaskResult(i, result.ColumnNames, rows, maskFn)
 		var refusal *document.Refusal
 		if errors.As(err, &refusal) {
-			result.Error, result.Rows, result.RowsCount = refusal.Message, nil, 0
+			result.Error, result.DetailedError, result.Rows, result.RowsCount = refusal.Message, nil, nil, 0
 			continue
 		}
 		if err != nil {

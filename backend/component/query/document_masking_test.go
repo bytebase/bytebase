@@ -101,18 +101,83 @@ func TestMaskDocumentResults(t *testing.T) {
 	row := func(values ...*v1pb.RowValue) *v1pb.QueryRow { return &v1pb.QueryRow{Values: values} }
 	str := func(s string) *v1pb.RowValue { return &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: s}} }
 	null := &v1pb.RowValue{Kind: &v1pb.RowValue_NullValue{}}
+	detail := &v1pb.QueryResult_PostgresError_{PostgresError: &v1pb.QueryResult_PostgresError{Message: "leaked"}}
 	results := []*v1pb.QueryResult{
 		{Rows: []*v1pb.QueryRow{row(str("a"), null), row()}, RowsCount: 2},
-		{ColumnNames: []string{"c"}, Rows: []*v1pb.QueryRow{row(str("b"))}, RowsCount: 1},
+		{ColumnNames: []string{"c"}, Rows: []*v1pb.QueryRow{row(str("b"))}, RowsCount: 1, DetailedError: detail},
 		{Rows: []*v1pb.QueryRow{row(str("c"))}, RowsCount: 1},
+		{Error: "E11000 duplicate key: alice@example.com", DetailedError: detail},
 	}
 	require.NoError(t, (&documentMaskingPlan{masking: fakeMasking{results: []error{nil, &document.Refusal{Message: "unsynced"}}}}).maskResults(results))
 	require.Equal(t, []*v1pb.QueryResult{
 		{Rows: []*v1pb.QueryRow{row(str("A"), null), row()}, RowsCount: 2},
 		{ColumnNames: []string{"c"}, Error: "unsynced"},
 		{Rows: []*v1pb.QueryRow{row(str("C"))}, RowsCount: 1},
+		{Error: "E11000 duplicate key: alice@example.com", DetailedError: detail},
 	}, results)
 	require.EqualError(t, (&documentMaskingPlan{masking: fakeMasking{results: []error{errors.New("bad JSON")}}}).maskResults(results), "internal: bad JSON")
+
+	masking := newDocumentMaskerSet()
+	masking.registerMasker(masker.EmailSemanticTypeID, masker.NewDefaultFullMasker())
+	failed := []*v1pb.QueryResult{{Error: "E11000 duplicate key: alice@example.com", DetailedError: detail}, {}}
+	require.NoError(t, (&documentMaskingPlan{masking: fakeMasking{}, maskers: masking}).maskResults(failed))
+	require.Equal(t, []*v1pb.QueryResult{{Error: maskedQueryErrorMessage}, {}}, failed)
+}
+
+func TestCheckRebuildsDocumentPlanFromSyncedMetadata(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	env := "prod"
+	dbMsg := &store.DatabaseMessage{EffectiveEnvironmentID: &env, ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "shop"}
+	mongo := instanceOn(storepb.Engine_MONGODB)
+	protoMeta := &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{Tables: []*metadatapb.TableMetadata{{Name: "users"}}}}}
+	rules := []*storepb.MaskingRulePolicy_MaskingRule{{
+		Id: "r-email", Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`},
+		Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}},
+	}}
+	usersWithEmail := func(semanticType string) []*storepb.TableCatalog {
+		return []*storepb.TableCatalog{{
+			Name: "users",
+			ObjectSchema: &storepb.ObjectSchema{
+				Type: storepb.ObjectSchema_OBJECT,
+				Kind: &storepb.ObjectSchema_StructKind_{StructKind: &storepb.ObjectSchema_StructKind{Properties: map[string]*storepb.ObjectSchema{
+					"email": {Type: storepb.ObjectSchema_STRING, SemanticType: semanticType},
+				}}},
+			},
+		}}
+	}
+	spansOf := func(stmt string) []*omnianalysis.ResolvedSpan {
+		spans, err := parser.GetQuerySpan(ctx, storepb.Engine_MONGODB, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{{Text: stmt}})
+		require.NoError(t, err)
+		return spans
+	}
+	const doc = `{"_id":"1","email":"alice@example.com"}`
+
+	qm := newTestDocumentQueryMasker(storepb.Engine_MONGODB, dbMsg, protoMeta, usersWithEmail(""), rules, nil)
+	plan, refusal, err := qm.check(ctx, mongo, dbMsg, nil, nil, spansOf(`db.users.find({})`), "", false, true)
+	require.NoError(t, err)
+	require.Empty(t, refusal)
+	stale := queryResultStrings(nil, doc)
+	require.NoError(t, plan.maskResults(stale))
+	require.Equal(t, doc, stale[0].Rows[0].Values[0].GetStringValue())
+
+	// What a post-execution sync leaves: the stale schema evicted and the
+	// synced one loaded in its place.
+	qm.invalidateSchemas(map[string]bool{"shop": true})
+	require.NotContains(t, qm.dbs, "shop")
+	qm.dbs["shop"] = newTestDocumentQueryMasker(storepb.Engine_MONGODB, dbMsg, protoMeta, usersWithEmail(masker.EmailSemanticTypeID), rules, nil).dbs["shop"]
+
+	plan, refusal, err = qm.check(ctx, mongo, dbMsg, nil, nil, spansOf(`db.users.find({})`), "", false, true)
+	require.NoError(t, err)
+	require.Empty(t, refusal)
+	synced := queryResultStrings(nil, doc)
+	require.NoError(t, plan.maskResults(synced))
+	require.Equal(t, `{"_id":"1","email":"******"}`, synced[0].Rows[0].Values[0].GetStringValue())
+
+	plan, refusal, err = qm.check(ctx, mongo, dbMsg, nil, nil, spansOf(`db.users.find({email: "alice@example.com"})`), "", false, true)
+	require.NoError(t, err)
+	require.Nil(t, plan)
+	require.Contains(t, refusal, "email")
 }
 
 func TestMaskSingleValue(t *testing.T) {

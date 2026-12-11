@@ -253,22 +253,13 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 					return nil, nil, time.Duration(0), err
 				}
 			}
-			refusal, err := (*qm).checkPredicates(ctx, spans, instance, user)
-			if err != nil {
-				return nil, nil, time.Duration(0), err
-			}
-			if refusal != "" {
-				return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
-			}
 		}
-		if documentMasking {
-			var refusal string
-			if docPlan, refusal, err = prepareDocumentMasking(ctx, *qm, engine, database, user, driver, spans, queryContext.Container); err != nil {
-				return nil, nil, time.Duration(0), err
-			}
-			if refusal != "" {
-				return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
-			}
+		var refusal string
+		if docPlan, refusal, err = (*qm).check(ctx, instance, database, user, driver, spans, queryContext.Container, columnMasking, documentMasking); err != nil {
+			return nil, nil, time.Duration(0), err
+		}
+		if refusal != "" {
+			return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
 		}
 	}
 	if err := refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, queryContext, spans); err != nil {
@@ -311,11 +302,11 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 		}
 	}
 	// A table the first span did not find may surface a condition the
-	// pre-execution check could not see.
-	if len(synced) > 0 && columnMasking {
+	// pre-execution check could not see, or a field its document plan did not mask.
+	if len(synced) > 0 && maskingEnabled {
 		(*qm).invalidateSchemas(synced)
-		refusal, err := (*qm).checkPredicates(ctx, spans, instance, user)
-		if err != nil {
+		var refusal string
+		if docPlan, refusal, err = (*qm).check(ctx, instance, database, user, driver, spans, queryContext.Container, columnMasking, documentMasking); err != nil {
 			return nil, nil, duration, err
 		}
 		if refusal != "" {
