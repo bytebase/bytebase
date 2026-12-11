@@ -291,10 +291,10 @@
         "workspace": "工作空间内的所有数据库"
       },
       "semantic-type-choice": {
-        "create": "创建自定义脱敏类型…",
-        "create-description": "按所需脱敏配置准备新的语义类型。",
-        "create-placeholder": "描述希望如何对数据进行脱敏",
-        "question": "应使用哪种语义类型对这些列进行脱敏？"
+        "create": "创建自定义语义类型…",
+        "create-description": "准备一个新的语义类型，用于标记敏感列。",
+        "create-placeholder": "描述此类型识别的数据",
+        "question": "此规则应匹配哪种语义类型？"
       },
       "unmask-method": {
         "exemption": "脱敏豁免",

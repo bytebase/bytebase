@@ -291,10 +291,10 @@
         "workspace": "Tất cả cơ sở dữ liệu trong không gian làm việc"
       },
       "semantic-type-choice": {
-        "create": "Tạo kiểu che dữ liệu tùy chỉnh…",
-        "create-description": "Chuẩn bị kiểu ngữ nghĩa mới với cấu hình che dữ liệu của bạn.",
-        "create-placeholder": "Mô tả cách che các giá trị",
-        "question": "Kiểu ngữ nghĩa nào sẽ che dữ liệu cho các cột này?"
+        "create": "Tạo kiểu ngữ nghĩa tùy chỉnh…",
+        "create-description": "Chuẩn bị kiểu ngữ nghĩa mới để gắn thẻ các cột nhạy cảm.",
+        "create-placeholder": "Mô tả dữ liệu mà kiểu này nhận diện",
+        "question": "Quy tắc này nên áp dụng cho kiểu ngữ nghĩa nào?"
       },
       "unmask-method": {
         "exemption": "Miễn trừ che dữ liệu",

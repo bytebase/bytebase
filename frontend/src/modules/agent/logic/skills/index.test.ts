@@ -444,6 +444,37 @@ describe("getSkill", () => {
     );
   });
 
+  test("treats semantic types as rule condition tags rather than masking methods", () => {
+    const rule = getSkill({ name: "data-masking", section: "rule" });
+    const semanticType = getSkill({
+      name: "data-masking",
+      section: "semantic-type",
+    });
+    expect(rule).toContain(
+      "Semantic types are column tags, not masking methods"
+    );
+    expect(rule).toContain('resource.semantic_type == "<id>"');
+    expect(rule).toContain("Ask an unresolved algorithm with ask_user");
+    expect(rule).toContain("never pass a type as the rule's semanticType");
+    expect(rule).not.toContain("When the masking method is unresolved");
+    expect(rule).not.toContain(
+      "ask_masking_semantic_type for an unresolved semantic type"
+    );
+    expect(semanticType).toContain(
+      "set the confirmed masking algorithm on the rule itself"
+    );
+  });
+
+  test("describes drag-and-drop rule reordering", () => {
+    const rule = getSkill({ name: "data-masking", section: "rule" });
+    expect(rule).toContain(
+      "drags a rule by the handle at the start of its row"
+    );
+    expect(rule).toContain("the new order saves on drop");
+    expect(rule).not.toContain("move-up/move-down");
+    expect(rule).not.toContain("Save order");
+  });
+
   test("prepares a new custom type before continuing the original rule after verified save", () => {
     const guidance = getSkill({
       name: "data-masking",
@@ -477,7 +508,12 @@ describe("getSkill", () => {
     expect(guidance).toContain("desired visibility");
     expect(guidance).toContain("existing semantic type");
     expect(guidance).toContain("Classifications are optional");
-    expect(guidance).toContain("global rule or a direct catalog assignment");
+    expect(guidance).toContain(
+      "A semantic type is a column tag, not a masking method"
+    );
+    expect(guidance).toContain(
+      "a direct catalog assignment masks alone only when its type keeps a legacy algorithm"
+    );
     expect(guidance).toContain("Exemptions are optional");
     expect(guidance).toContain("one actionable step at a time");
   });

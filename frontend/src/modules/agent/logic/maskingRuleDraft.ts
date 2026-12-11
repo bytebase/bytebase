@@ -8,6 +8,7 @@ import {
   projectServiceClientConnect,
 } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import { resolveLegacyRuleAlgorithm } from "@/lib/sensitive-data/components-utils";
 import {
   buildCELExpr,
   type ConditionGroupExpr,
@@ -326,11 +327,12 @@ async function validateMaskingRuleDraftWithTarget(
     ["bb.policies.updateMaskingRulePolicy"],
     context.workspaceName
   );
-  assertPermissionEvidence(
-    setup.steps.find((step) => step.id === "semantic-types")?.readAccess,
-    ["bb.settings.get"],
-    context.workspaceName
-  );
+  if (!proposal.algorithm)
+    assertPermissionEvidence(
+      setup.steps.find((step) => step.id === "semantic-types")?.readAccess,
+      ["bb.settings.get"],
+      context.workspaceName
+    );
   const options = {
     contextValues: createContextValues().set(silentContextKey, true),
   };
@@ -361,17 +363,25 @@ async function validateMaskingRuleDraftWithTarget(
   } else if (proposal.semanticType) {
     const { setting } = await readSemanticTypeSetting();
     const semanticTypes = setting.value?.value;
-    // Review can retain an unavailable type for repair; preparation and save cannot.
-    if (
-      semanticTypes?.case !== "semanticType" ||
-      (validation?.purpose !== "review" &&
-        !getSemanticTypeListWithBuiltins(semanticTypes.value.types).some(
-          (type) => type.id === proposal.semanticType
-        ))
-    )
+    if (semanticTypes?.case !== "semanticType")
       throw new Error(
         "The semantic type is not available in current settings."
       );
+    // Review can retain an unavailable or algorithm-free type for repair;
+    // preparation and save cannot.
+    if (validation?.purpose !== "review") {
+      const semanticType = getSemanticTypeListWithBuiltins(
+        semanticTypes.value.types
+      ).find((type) => type.id === proposal.semanticType);
+      if (!semanticType)
+        throw new Error(
+          "The semantic type is not available in current settings."
+        );
+      if (!resolveLegacyRuleAlgorithm(semanticType, semanticType.id))
+        throw new Error(
+          "The semantic type has no masking algorithm. Set the rule's algorithm directly."
+        );
+    }
   } else {
     throw new Error("A masking algorithm is required for a masking rule.");
   }
