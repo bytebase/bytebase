@@ -94,13 +94,9 @@ func (s spec) queryResult(result *odriver.Result, maxResultBytes int64) *v1pb.Qu
 		out.Rows = append(out.Rows, &v1pb.QueryRow{Values: values})
 	}
 	// A statement that returns no columns reports a count instead, which the API
-	// shows as one "Affected Rows" row. The contract leaves the count nil for a
-	// statement the engine states none for, which is not the same as zero.
-	affectedRows := result.AffectedRows
-	if affectedRows == nil && s.fillZeroAffectedRows && result.Err == nil && !result.Truncated {
-		affectedRows = new(int64)
-	}
-	if len(result.Columns) == 0 && affectedRows != nil {
+	// shows as one "Affected Rows" row. The count is nil where the driver cannot
+	// read one, which is not the same as zero.
+	if affectedRows := result.AffectedRows; len(result.Columns) == 0 && affectedRows != nil {
 		out.ColumnNames = []string{"Affected Rows"}
 		out.ColumnTypeNames = []string{"INT"}
 		out.Rows = []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_Int64Value{Int64Value: *affectedRows}}}}}

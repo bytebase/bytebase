@@ -33,8 +33,8 @@ var specs = map[storepb.Engine]spec{
 	storepb.Engine_CLICKHOUSE: {config: []step{extraParams, staticTLS, tunnel}},
 	// CockroachDB and Redshift print timestamps as PostgreSQL does.
 	storepb.Engine_COCKROACHDB: {
-		config:               []step{certKeyPair, fallbackDatabase, taskRunApplicationName, hostTLS, tunnel},
-		fillZeroAffectedRows: true, formatTimestamp: pgdriver.FormatTimestamp,
+		config:          []step{certKeyPair, fallbackDatabase, taskRunApplicationName, hostTLS, tunnel},
+		formatTimestamp: pgdriver.FormatTimestamp,
 	},
 	// Cosmos DB executes nothing: the query language has no statement that
 	// changes data, and the omni driver has no Executor.
@@ -62,8 +62,8 @@ var specs = map[storepb.Engine]spec{
 	},
 	storepb.Engine_ORACLE: {config: []step{extraParams, oracleService, oracleTLS, tunnel}},
 	storepb.Engine_POSTGRES: {
-		config:               []step{certKeyPair, fallbackDatabase, extraParams, taskRunApplicationName, pgLogin, tunnel, pgMode},
-		fillZeroAffectedRows: true, formatTimestamp: pgdriver.FormatTimestamp,
+		config:          []step{certKeyPair, fallbackDatabase, extraParams, taskRunApplicationName, pgLogin, tunnel, pgMode},
+		formatTimestamp: pgdriver.FormatTimestamp,
 	},
 	storepb.Engine_REDIS: {config: []step{redisTopology}, ephemeral: true},
 	storepb.Engine_REDSHIFT: {
@@ -71,7 +71,7 @@ var specs = map[storepb.Engine]spec{
 		formatTimestamp: pgdriver.FormatTimestamp,
 	},
 	storepb.Engine_SNOWFLAKE: {
-		config: []step{snowflakeKey}, fillZeroAffectedRows: true, formatTimestamp: snowflakeTimestamp,
+		config: []step{snowflakeKey}, formatTimestamp: snowflakeTimestamp,
 	},
 	storepb.Engine_SPANNER:   {config: []step{fallbackDatabase, gcpCredential, spannerOptions, spannerTLS}},
 	storepb.Engine_STARROCKS: {config: []step{bytebaseApplicationName, tunnel, staticTLS}},
@@ -79,7 +79,7 @@ var specs = map[storepb.Engine]spec{
 		config: []step{bytebaseApplicationName, extraParams, tunnel, staticTLS}, passIsolation: true,
 	},
 	// Trino's database is the catalog.
-	storepb.Engine_TRINO: {config: []step{fallbackDatabase, staticTLS}, fillZeroAffectedRows: true},
+	storepb.Engine_TRINO: {config: []step{fallbackDatabase, staticTLS}},
 }
 
 // step maps one part of a connection onto the contract's Config.

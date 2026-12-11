@@ -63,7 +63,6 @@ func TestQueryResult(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		spec   spec
 		result *odriver.Result
 		want   *v1pb.QueryResult
 	}{
@@ -108,13 +107,7 @@ func TestQueryResult(t *testing.T) {
 			want:   &v1pb.QueryResult{ColumnNames: []string{"Affected Rows"}, ColumnTypeNames: []string{"INT"}, Rows: affectedRows(3), RowsCount: 1},
 		},
 		{name: "no count", result: &odriver.Result{}, want: &v1pb.QueryResult{}},
-		{
-			name:   "no count shown as zero",
-			spec:   specs[storepb.Engine_POSTGRES],
-			result: &odriver.Result{},
-			want:   &v1pb.QueryResult{ColumnNames: []string{"Affected Rows"}, ColumnTypeNames: []string{"INT"}, Rows: affectedRows(0), RowsCount: 1},
-		},
-		{name: "a failure has no count", spec: specs[storepb.Engine_POSTGRES], result: &odriver.Result{Err: errors.New("failed")}, want: &v1pb.QueryResult{Error: "failed"}},
+		{name: "a failure has no count", result: &odriver.Result{Err: errors.New("failed")}, want: &v1pb.QueryResult{Error: "failed"}},
 		{
 			name:   "a server error keeps its fields",
 			result: &odriver.Result{Err: errors.Wrap(&pgconn.PgError{Severity: "ERROR", Code: "42P01", Message: "missing", Position: 15}, "query")},
@@ -125,7 +118,6 @@ func TestQueryResult(t *testing.T) {
 		},
 		{
 			name:   "truncation wins over the error",
-			spec:   specs[storepb.Engine_POSTGRES],
 			result: &odriver.Result{Truncated: true, Err: errors.New("failed")},
 			want:   &v1pb.QueryResult{Error: "Output of query exceeds max allowed output size of 5MB"},
 		},
@@ -133,18 +125,9 @@ func TestQueryResult(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.result.Statement, tc.result.Latency = "SELECT 1", time.Second
 			tc.want.Statement, tc.want.Latency = "SELECT 1", durationpb.New(time.Second)
-			got := tc.spec.queryResult(tc.result, 5<<20)
+			got := spec{}.queryResult(tc.result, 5<<20)
 			require.True(t, proto.Equal(tc.want, got), "got %v, want %v", got, tc.want)
 		})
-	}
-
-	for engine, s := range specs {
-		switch engine {
-		case storepb.Engine_POSTGRES, storepb.Engine_COCKROACHDB, storepb.Engine_SNOWFLAKE, storepb.Engine_TRINO:
-			require.True(t, s.fillZeroAffectedRows, engine)
-		default:
-			require.False(t, s.fillZeroAffectedRows, engine)
-		}
 	}
 }
 
