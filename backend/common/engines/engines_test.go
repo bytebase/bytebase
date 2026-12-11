@@ -56,6 +56,7 @@ func TestSupportsProductEngineLists(t *testing.T) {
 			storepb.Engine_POSTGRES, storepb.Engine_SNOWFLAKE, storepb.Engine_MSSQL, storepb.Engine_REDSHIFT,
 			storepb.Engine_COCKROACHDB, storepb.Engine_SPANNER, storepb.Engine_TRINO, storepb.Engine_DATABRICKS,
 		},
+		Containers: {storepb.Engine_COSMOSDB},
 	}
 	for feature, list := range supported {
 		for value := range storepb.Engine_name {

@@ -44,6 +44,9 @@ const (
 	// Schemas means a database holds schemas, so a query request may name
 	// one. Elsewhere a schema names another database.
 	Schemas
+	// Containers means a query request names the container it reads, which
+	// the driver takes as the query's schema.
+	Containers
 )
 
 type engine struct {
@@ -56,7 +59,7 @@ var engines = map[storepb.Engine]engine{
 	storepb.Engine_CASSANDRA:     {omniengine.Cassandra, ColumnMasking},
 	storepb.Engine_CLICKHOUSE:    {omniengine.ClickHouse, CreateDatabase},
 	storepb.Engine_COCKROACHDB:   {omniengine.CockroachDB, StatementAdvise | StatementReport | CreateDatabase | SyntaxCheck | Schemas},
-	storepb.Engine_COSMOSDB:      {omniengine.CosmosDB, DocumentMasking},
+	storepb.Engine_COSMOSDB:      {omniengine.CosmosDB, DocumentMasking | Containers},
 	storepb.Engine_DATABRICKS:    {omniengine.Databricks, Schemas},
 	storepb.Engine_DORIS:         {omniengine.Doris, CreateDatabase},
 	storepb.Engine_DYNAMODB:      {omniengine.DynamoDB, StatementAdvise | SyntaxCheck},

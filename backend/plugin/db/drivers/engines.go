@@ -38,7 +38,7 @@ var specs = map[storepb.Engine]spec{
 	},
 	// Cosmos DB executes nothing: the query language has no statement that
 	// changes data, and the omni driver has no Executor.
-	storepb.Engine_COSMOSDB:   {config: []step{cosmosdbCredential}, query: cosmosdbQuery},
+	storepb.Engine_COSMOSDB:   {config: []step{cosmosdbCredential}},
 	storepb.Engine_DATABRICKS: {config: []step{databricksToken}},
 	storepb.Engine_DORIS:      {config: []step{tunnel, staticTLS}},
 	storepb.Engine_DYNAMODB:   {config: []step{dynamodbLogin}},

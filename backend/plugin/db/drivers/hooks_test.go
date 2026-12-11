@@ -6,7 +6,6 @@ import (
 	"io"
 	"testing"
 
-	"connectrpc.com/connect"
 	odriver "github.com/bytebase/omni/driver"
 	esanalysis "github.com/bytebase/omni/elasticsearch/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
@@ -18,25 +17,6 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/db"
 )
-
-func TestCosmosDBQueryConn(t *testing.T) {
-	ctx := context.Background()
-	query := func(statement, container string, results ...*odriver.Result) (*fakeSession, error) {
-		session := &fakeSession{results: results}
-		_, err := fakeOmni(specs[storepb.Engine_COSMOSDB], &fakeDriver{sessions: []*fakeSession{session}}).QueryConn(ctx, statement, db.QueryContext{Schema: "ignored", Container: container, Limit: 7})
-		return session, err
-	}
-	session, err := query("SELECT c.name FROM c", "cities", &odriver.Result{})
-	require.NoError(t, err)
-	require.Equal(t, odriver.QueryOptions{Schema: "cities", Limit: 7}, session.opts)
-
-	_, err = query("SELECT * FROM c", "")
-	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "a container is required")
-
-	session, err = query("SELECT FROM WHERE", "cities")
-	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	require.Empty(t, session.statements, "invalid SQL is refused before it runs")
-}
 
 // TestElasticsearchReadsFieldMappings pins that an opened Elasticsearch
 // driver offers the field mapping reader data masking asks for through db.As.
