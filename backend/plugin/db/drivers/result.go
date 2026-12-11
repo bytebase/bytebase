@@ -1,6 +1,7 @@
 package drivers
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -43,7 +44,7 @@ func instanceMetadata(instance *odriver.Instance) *db.InstanceMetadata {
 // queryOptions maps the product's query context onto the contract's options.
 func queryOptions(queryContext db.QueryContext) odriver.QueryOptions {
 	return odriver.QueryOptions{
-		Schema:         queryContext.Schema,
+		Schema:         cmp.Or(queryContext.Container, queryContext.Schema),
 		Limit:          queryContext.Limit,
 		Explain:        queryContext.Explain,
 		ExplainFormat:  db.ExplainFormat(queryContext.Option.GetExplainFormat()),

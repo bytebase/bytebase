@@ -62,9 +62,8 @@ type spec struct {
 	formatTimestamp func(t time.Time, withTZ bool) string
 
 	// A nil hook takes the adapter's behavior.
-	query func(ctx context.Context, d *Driver, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error)
-	ping  func(ctx context.Context, d *Driver) error
-	dump  func(ctx context.Context, d *Driver, out io.Writer, metadata *metadatapb.DatabaseSchemaMetadata) error
+	ping func(ctx context.Context, d *Driver) error
+	dump func(ctx context.Context, d *Driver, out io.Writer, metadata *metadatapb.DatabaseSchemaMetadata) error
 }
 
 // Driver is Bytebase's driver for every engine, over the engine's omni driver.
@@ -154,9 +153,6 @@ func (d *Driver) Execute(ctx context.Context, statement string, opts db.ExecuteO
 
 // QueryConn runs a script for the SQL editor.
 func (d *Driver) QueryConn(ctx context.Context, statement string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
-	if d.spec.query != nil {
-		return d.spec.query(ctx, d, statement, queryContext)
-	}
 	if runOn := queryContext.Option.GetRedisRunCommandsOn(); v1pb.QueryOption_RedisRunCommandsOn_name[int32(runOn)] == "" {
 		return nil, errors.Errorf("unknown RedisRunCommandOn enum %v", runOn)
 	}

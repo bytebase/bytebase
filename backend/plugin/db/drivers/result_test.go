@@ -54,6 +54,7 @@ func TestQueryOptions(t *testing.T) {
 		MaskingEnabled: true,
 	}, session.opts)
 	require.Equal(t, odriver.QueryOptions{}, queryOptions(db.QueryContext{}))
+	require.Equal(t, odriver.QueryOptions{Schema: "cities"}, queryOptions(db.QueryContext{Schema: "ignored", Container: "cities"}))
 }
 
 func TestQueryResult(t *testing.T) {
