@@ -84,6 +84,7 @@ import { DetailPanel } from "./DetailPanel";
 import { DocumentJSONView } from "./DocumentJSONView";
 import { EmptyView } from "./EmptyView";
 import { ErrorView } from "./ErrorView";
+import { isMaskedColumnReason } from "./maskingReason";
 import {
   canReplayStatement,
   isTextPlanFormat,
@@ -515,8 +516,7 @@ function SingleResultViewInner({
         return undefined;
       }
       const reason = result.masked[columnIndex];
-      if (!reason || !reason.semanticTypeId) return undefined;
-      return reason;
+      return isMaskedColumnReason(reason) ? reason : undefined;
     },
     [flattenedTableView, result.masked]
   );
