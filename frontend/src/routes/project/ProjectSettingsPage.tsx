@@ -1380,11 +1380,21 @@ export function ProjectSettingsPage() {
         }}
       >
         <AlertDialogContent aria-busy={executing}>
-          <AlertDialogTitle>{t("common.confirm-delete")}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("project.settings.confirm-delete-project", {
+          <AlertDialogTitle className="break-words">
+            {t("project.settings.confirm-delete-project-title", {
               name: project.title || project.name,
             })}
+          </AlertDialogTitle>
+          <AlertDialogDescription
+            render={<div />}
+            className="flex flex-col gap-y-3"
+          >
+            <p>{t("project.settings.confirm-delete-project")}</p>
+            <ul className="list-disc pl-5 flex flex-col gap-y-1">
+              <li>{t("project.delete-impact.workspace-databases")}</li>
+              <li>{t("project.delete-impact.project-instances")}</li>
+            </ul>
+            <p>{t("project.delete-impact.connected-databases")}</p>
           </AlertDialogDescription>
           {dangerError && <FormError>{dangerError}</FormError>}
           <div className="mt-6 flex justify-end items-center gap-x-2">

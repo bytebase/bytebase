@@ -613,6 +613,9 @@ needs a new reusable size.
   destructive variant and names the operation precisely.
 - Dialog and alert-dialog content MUST have an accessible title and a concise
   description when consequences are not obvious.
+- Keep confirmations focused on the decision: summarize impact, use short bullets
+  for distinct consequences, and show only applicable exceptions. Do not repeat
+  resource inventories or internal IDs that do not help the user decide.
 
 ### Contextual Confirmation Popovers
 

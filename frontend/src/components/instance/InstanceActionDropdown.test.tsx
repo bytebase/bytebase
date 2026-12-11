@@ -5,7 +5,6 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { State } from "@/types/proto-es/v1/common_pb";
-import { DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
 import { InstanceSchema } from "@/types/proto-es/v1/instance_service_pb";
 import {
   type Project,
@@ -262,84 +261,26 @@ describe("InstanceActionDropdown", () => {
     act(() => menu.root.unmount());
   });
 
-  test("reviews the complete database move scope and explicit default-project destination before forcing archive", async () => {
-    const existing = create(DatabaseSchema$, {
-      name: "instances/prod/databases/already_unassigned",
-      project: "projects/default-test",
-    });
-    const analytics = create(DatabaseSchema$, {
-      name: "instances/prod/databases/analytics",
-      project: "projects/reporting",
-    });
-    const history = create(DatabaseSchema$, {
-      name: "instances/prod/databases/old_ledger",
-      project: "projects/finance",
-      state: State.DELETED,
-    });
-    mocks.listDatabases.mockImplementation(async ({ pageToken }) =>
-      pageToken
-        ? { databases: [history], nextPageToken: "" }
-        : { databases: [existing, analytics], nextPageToken: "next" }
-    );
+  test("explains force archive without fetching or listing database details", async () => {
+    mocks.listDatabases.mockRejectedValue(new Error("unavailable"));
     const menu = await renderMenu(State.ACTIVE);
     try {
       await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
       await act(async () => screen.getByRole("checkbox").click());
-      expect(mocks.listDatabases).toHaveBeenCalledWith(
-        expect.objectContaining({ parent: "instances/prod", showDeleted: true, pageToken: "next" }),
-        expect.anything()
-      );
       const review = screen.getByRole("dialog");
-      expect(review).toHaveTextContent("instance.force-archive-destination: projects/default-test");
-      expect(review).toHaveTextContent("analytics");
-      expect(review).toHaveTextContent("old_ledger");
-      expect(review).not.toHaveTextContent("already_unassigned");
-      expect(mocks.archiveInstance).not.toHaveBeenCalled();
-      await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
-      expect(mocks.archiveInstance).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ name: "instances/prod" }),
-        true
-      );
-    } finally {
-      act(() => menu.root.unmount());
-    }
-  });
-
-  test("archives the reviewed scope without a second preflight or acknowledgment protocol", async () => {
-    const database = create(DatabaseSchema$, {
-      name: "instances/prod/databases/analytics",
-      project: "projects/reporting",
-    });
-    mocks.listDatabases
-      .mockResolvedValueOnce({ databases: [database], nextPageToken: "" })
-      .mockResolvedValue({ databases: [{ ...database, project: "projects/other" }], nextPageToken: "" });
-    const menu = await renderMenu(State.ACTIVE);
-    try {
-      await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
-      await act(async () => screen.getByRole("checkbox").click());
-      await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
-      expect(mocks.listDatabases).toHaveBeenCalledOnce();
+      expect(mocks.listDatabases).not.toHaveBeenCalled();
       expect(mocks.getInstance).not.toHaveBeenCalled();
+      expect(review).toHaveTextContent("instance.archive-preserves-databases");
+      expect(review.querySelector("ul")).toBeNull();
+      expect(review).not.toHaveTextContent("projects/default-test");
+      expect(screen.queryByRole("button", { name: "common.refresh" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "common.archive" })).toBeEnabled();
+      expect(mocks.archiveInstance).not.toHaveBeenCalled();
+      await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
       expect(mocks.archiveInstance).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ name: "instances/prod" }),
         true
       );
-    } finally {
-      act(() => menu.root.unmount());
-    }
-  });
-
-  test("keeps force archive fail-closed while impact loading fails, then allows an explicit read refresh", async () => {
-    mocks.listDatabases.mockRejectedValueOnce(new Error("read failed"));
-    const menu = await renderMenu(State.ACTIVE);
-    try {
-      await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
-      await act(async () => screen.getByRole("checkbox").click());
-      expect(screen.getByRole("dialog")).toHaveTextContent("instance.force-archive-review-unavailable");
-      expect(screen.getByRole("button", { name: "common.archive" })).toBeDisabled();
-      expect(mocks.archiveInstance).not.toHaveBeenCalled();
-      await act(async () => screen.getByRole("button", { name: "common.refresh" }).click());
-      expect(screen.getByRole("button", { name: "common.archive" })).toBeEnabled();
     } finally {
       act(() => menu.root.unmount());
     }
@@ -360,14 +301,57 @@ describe("InstanceActionDropdown", () => {
       expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
       expect(screen.getByRole("checkbox")).toHaveAttribute("aria-disabled", "true");
       expect(screen.getByRole("button", { name: "common.cancel" })).toBeDisabled();
+      const more = screen.getByRole("button", { name: "common.more" });
+      expect(more).toBeDisabled();
+      await act(async () => {
+        more.click();
+        fireEvent.keyDown(more, { key: "ArrowDown" });
+      });
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
       await act(async () => { fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" }); });
       expect(screen.getByRole("dialog")).toBeInTheDocument();
       await act(async () => finish());
       expect(onArchived).toHaveBeenCalledOnce();
+      expect(more).toBeEnabled();
     } finally {
       act(() => menu.root.unmount());
     }
   });
+
+  test.each([false, true])(
+    "blocks menu re-entry in the same event turn as archive submission and preserves completion (force=%s)",
+    async (force) => {
+      let finish!: () => void;
+      mocks.archiveInstance.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+      const onArchived = vi.fn();
+      const menu = await renderMenu(State.ACTIVE, undefined, { onArchived });
+      try {
+        await act(async () => screen.getByRole("menuitem", { name: "common.archive" }).click());
+        if (force) await act(async () => screen.getByRole("checkbox").click());
+        const confirm = screen.getByRole("button", { name: "common.archive" });
+        const more = screen.getByRole("button", { name: "common.more" });
+        await act(async () => {
+          confirm.click();
+          more.click();
+          fireEvent.keyDown(more, { key: "ArrowDown" });
+        });
+        expect(mocks.archiveInstance).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ name: "instances/prod" }),
+          force
+        );
+        expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+        expect(onArchived).not.toHaveBeenCalled();
+        await act(async () => finish());
+        expect(onArchived).toHaveBeenCalledOnce();
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "common.more" })).toBeEnabled();
+      } finally {
+        act(() => menu.root.unmount());
+      }
+    }
+  );
 
   test.each([false, true])("requires a page refresh after an ambiguous archive failure (force=%s)", async (force) => {
     mocks.archiveInstance.mockRejectedValueOnce(new ConnectError("reply lost", Code.Unavailable));
@@ -395,6 +379,7 @@ describe("InstanceActionDropdown", () => {
       await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
       expect(screen.getByRole("dialog")).toHaveTextContent("common.failed");
       expect(screen.getByRole("button", { name: "common.archive" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "common.more" })).toBeEnabled();
       await act(async () => screen.getByRole("button", { name: "common.archive" }).click());
       expect(mocks.archiveInstance).toHaveBeenCalledTimes(2);
     } finally {

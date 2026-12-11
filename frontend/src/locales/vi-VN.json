@@ -107,7 +107,7 @@
     "archive-all-chats-confirmation": "Lưu trữ tất cả cuộc trò chuyện ({{count}})?",
     "archive-chat": "Lưu trữ cuộc trò chuyện",
     "archive-chat-confirmation": "Lưu trữ cuộc trò chuyện này?",
-    "archive-chat-consequences": "Lưu trữ sẽ xóa các tin nhắn tiếp theo trong hàng đợi và bản nháp sửa SQL. Lượt chạy hoặc phê duyệt đang chờ có thể kết thúc. Khôi phục cuộc trò chuyện không khôi phục công việc đã bị loại bỏ.",
+    "archive-chat-consequences": "Loại bỏ vĩnh viễn tin nhắn tiếp theo trong hàng đợi và bản nháp sửa SQL. Lượt chạy hoặc phê duyệt đang chờ có thể kết thúc.",
     "archived-only-chats": "Xem các cuộc trò chuyện đã lưu trữ",
     "args": "Tham số",
     "assistant-title": "Trợ lý AI",
@@ -822,7 +822,6 @@
     "bypassed": "Đã bỏ qua",
     "cancel": "Hủy",
     "canceled": "Đã hủy",
-    "cannot-undo-this-action": "Bạn không thể hoàn tác hành động này.",
     "catalog": "Danh mục",
     "changelog": "Changelog",
     "classification-level": "Cấp phân loại",
@@ -836,7 +835,6 @@
     "configure": "Cấu hình",
     "configure-now": "Cấu hình ngay",
     "confirm": "Xác nhận",
-    "confirm-delete": "Xóa tài nguyên?",
     "confirm-to-revert": "Xác nhận hoàn tác chỉnh sửa của bạn?",
     "continue-anyway": "Tiếp tục",
     "copied": "Đã sao chép",
@@ -1725,6 +1723,7 @@
       }
     },
     "archive-instance-instance-name": "Lưu trữ phiên bản '{{0}}'?",
+    "archive-preserves-databases": "Cơ sở dữ liệu vật lý không bị xóa.",
     "archived-instances-will-not-be-displayed": "Các phiên bản đã lưu trữ sẽ không được hiển thị.",
     "ask-agent": "Cần trợ giúp? Hỏi Agent",
     "ask-agent-about-error": "Hỏi Agent về lỗi này",
@@ -1926,10 +1925,7 @@
     "filter-instance-name": "Lọc tên phiên bản",
     "find-gcp-project-id": "Để tìm ID dự án GCP, xem",
     "find-gcp-project-id-and-instance-id": "Để tìm ID dự án GCP và ID phiên bản, xem",
-    "force-archive-destination": "Đích: {{project}} (Chưa được gán)",
-    "force-archive-no-databases": "Không có cơ sở dữ liệu nào cần chuyển.",
-    "force-archive-review": "Buộc lưu trữ và chuyển cơ sở dữ liệu sang dự án mặc định",
-    "force-archive-review-unavailable": "Không thể xác minh những cơ sở dữ liệu sẽ được chuyển.",
+    "force-archive-review": "Chuyển cơ sở dữ liệu đã gán sang Chưa được gán",
     "gcp-endpoint-tip": "Tùy chọn. Ghi đè điểm cuối Google API mặc định, ví dụ: điểm cuối Private Service Connect như {{example}}.",
     "gcp-endpoint-toggle": "Thiết lập điểm cuối API tùy chỉnh",
     "grants": "Quyền",
@@ -3402,13 +3398,12 @@
       },
       "delete": {
         "archive-first": "Lưu trữ tất cả dự án đã chọn trước khi xóa vĩnh viễn.",
-        "description": "Cơ sở dữ liệu trên instance của không gian làm việc được chuyển sang dự án mặc định. Instance của dự án, thông tin đăng ký cơ sở dữ liệu và lịch sử của chúng bị xóa khỏi Bytebase. Cơ sở dữ liệu bạn đã kết nối không bị xóa vật lý. Cơ sở dữ liệu mẫu do Bytebase cung cấp, nếu có, sẽ bị xóa.",
+        "description": "Xóa vĩnh viễn các dự án đã chọn và lịch sử của chúng.",
         "error": "Không xóa được dự án",
         "success_one": "Đã xóa thành công {{count}} dự án",
         "success_other": "Đã xóa thành công {{count}} dự án",
         "title_one": "Xóa {{count}} Dự án?",
-        "title_other": "Xóa {{count}} Dự án?",
-        "warning": "Hành động này không thể hoàn tác. Tất cả dữ liệu dự án bao gồm vấn đề, cấu hình và lịch sử sẽ bị xóa vĩnh viễn."
+        "title_other": "Xóa {{count}} Dự án?"
       }
     },
     "connect-instance": "Kết nối instance",
@@ -3418,6 +3413,11 @@
     "create-modal": {
       "project-name": "Dự án Tên",
       "success-prompt": "Đã tạo thành công dự án {{name}}."
+    },
+    "delete-impact": {
+      "connected-databases": "Cơ sở dữ liệu đã kết nối không bị xóa vật lý; cơ sở dữ liệu mẫu của Bytebase thì có.",
+      "project-instances": "Instance của dự án bị xóa khỏi Bytebase.",
+      "workspace-databases": "Cơ sở dữ liệu trên instance của không gian làm việc được chuyển sang Chưa được gán."
     },
     "filter-projects": "Lọc dự án",
     "home": {
@@ -3530,7 +3530,8 @@
     "settings": {
       "archive-before-delete": "Lưu trữ dự án này trước khi xóa vĩnh viễn.",
       "confirm-archive-project": "Việc lưu trữ \"{{name}}\" sẽ khiến nó trở thành chỉ đọc và ẩn khỏi danh sách dự án đang hoạt động. Tất cả issue, cơ sở dữ liệu và cài đặt sẽ được giữ lại. Bạn có thể khôi phục lại sau từ danh sách dự án đã lưu trữ.",
-      "confirm-delete-project": "Xóa \"{{name}}\" sẽ xóa vĩnh viễn dự án, các issue, cài đặt và lịch sử triển khai. Cơ sở dữ liệu trên instance của không gian làm việc được chuyển sang dự án mặc định. Instance của dự án, thông tin đăng ký cơ sở dữ liệu và lịch sử của chúng bị xóa khỏi Bytebase. Cơ sở dữ liệu bạn đã kết nối không bị xóa vật lý. Cơ sở dữ liệu mẫu do Bytebase cung cấp, nếu có, sẽ bị xóa. Không thể hoàn tác thao tác này.",
+      "confirm-delete-project": "Xóa vĩnh viễn dự án này và lịch sử của dự án.",
+      "confirm-delete-project-title": "Xóa \"{{name}}\"?",
       "export-destination": {
         "description": "Nơi tải lên các bản xuất của dự án này.",
         "self": "Đích xuất",

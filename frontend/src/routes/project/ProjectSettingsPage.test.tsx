@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -75,6 +75,7 @@ vi.mock("./ProjectExportDestinationField", () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("ProjectSettingsPage", () => {
@@ -90,21 +91,26 @@ describe("ProjectSettingsPage", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  test("describes both instance scopes in the archived project deletion dialog", async () => {
+  test("shows concise impacts and the physical sample exception without sample metadata or requests", async () => {
     mocks.project = create(ProjectSchema, {
       name: "projects/sample",
       title: "Sample project",
       state: State.DELETED,
     });
     render(<ProjectSettingsPage />);
+    const fetch = vi.spyOn(globalThis, "fetch");
 
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveAccessibleDescription(/workspace instances move to the default project/i);
-    expect(dialog).toHaveAccessibleDescription(/database registrations, and their history are removed from Bytebase/i);
-    expect(dialog).toHaveAccessibleDescription(/databases you connected are not dropped/i);
-    expect(dialog).toHaveAccessibleDescription(/sample database, if present, is removed/i);
+    expect(dialog).toHaveAccessibleName('Delete "Sample project"?');
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(dialog).getAllByRole("paragraph")).toHaveLength(2);
+    expect(dialog).toHaveAccessibleDescription(/permanently deletes this project and its history/i);
+    expect(dialog).toHaveAccessibleDescription(/databases on workspace instances move to Unassigned/i);
+    expect(dialog).toHaveAccessibleDescription(/project instances.*removed from Bytebase/i);
+    expect(dialog).toHaveAccessibleDescription(/connected databases are not dropped; Bytebase sample databases are/i);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   test.each([

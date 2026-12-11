@@ -107,7 +107,7 @@
     "archive-all-chats-confirmation": "すべてのチャット（{{count}}件）をアーカイブしますか？",
     "archive-chat": "チャットをアーカイブ",
     "archive-chat-confirmation": "このチャットをアーカイブしますか？",
-    "archive-chat-consequences": "アーカイブすると、待機中の追加メッセージと SQL 修正の下書きが消去されます。保留中の実行や承認が終了する場合があります。チャットを復元しても、破棄された作業は復元されません。",
+    "archive-chat-consequences": "待機中の追加メッセージと SQL 修正の下書きを完全に破棄します。保留中の実行や承認が終了する場合があります。",
     "archived-only-chats": "アーカイブ済みのチャットを表示",
     "args": "引数",
     "assistant-title": "AI アシスタント",
@@ -822,7 +822,6 @@
     "bypassed": "バイパス済み",
     "cancel": "キャンセル",
     "canceled": "キャンセル",
-    "cannot-undo-this-action": "この操作は元に戻せません",
     "catalog": "カタログ",
     "changelog": "Changelog",
     "classification-level": "分類レベル",
@@ -836,7 +835,6 @@
     "configure": "設定",
     "configure-now": "今すぐ設定する",
     "confirm": "確認する",
-    "confirm-delete": "リソースを削除しますか？",
     "confirm-to-revert": "編集内容を元に戻してもよろしいですか？",
     "continue-anyway": "まだ続けたい",
     "copied": "コピーされました",
@@ -1725,6 +1723,7 @@
       }
     },
     "archive-instance-instance-name": "インスタンス '{{0}}' をアーカイブしますか?",
+    "archive-preserves-databases": "データベース自体は削除されません。",
     "archived-instances-will-not-be-displayed": "アーカイブされたインスタンスは表示されなくなります。",
     "ask-agent": "お困りですか？Agent に質問",
     "ask-agent-about-error": "このエラーを Agent に相談",
@@ -1926,10 +1925,7 @@
     "filter-instance-name": "インスタンス名のフィルタリング",
     "find-gcp-project-id": "GCP プロジェクト ID とインスタンス ID を表示するには、次を参照してください。",
     "find-gcp-project-id-and-instance-id": "GCP プロジェクト ID の確認方法については、次を参照してください",
-    "force-archive-destination": "移動先: {{project}} (未割り当て)",
-    "force-archive-no-databases": "移動が必要なデータベースはありません。",
-    "force-archive-review": "強制アーカイブし、データベースをデフォルトのプロジェクトに移動する",
-    "force-archive-review-unavailable": "移動対象のデータベースを確認できませんでした。",
+    "force-archive-review": "割り当て済みのデータベースを未割り当てに移動する",
     "gcp-endpoint-tip": "省略可能。デフォルトの Google API エンドポイントを上書きします（例：Private Service Connect エンドポイント {{example}}）。",
     "gcp-endpoint-toggle": "カスタム API エンドポイントを設定",
     "grants": "権限",
@@ -3402,13 +3398,12 @@
       },
       "delete": {
         "archive-first": "選択したすべてのプロジェクトを完全に削除する前にアーカイブしてください。",
-        "description": "ワークスペースインスタンスのデータベースはデフォルトのプロジェクトへ移動します。プロジェクトインスタンス、そのデータベース登録情報と履歴は Bytebase から削除されます。接続したデータベース自体は削除されません。Bytebase 提供のサンプルデータベースがある場合は削除されます。",
+        "description": "選択したプロジェクトとその履歴を完全に削除します。",
         "error": "プロジェクトを削除できませんでした",
         "success_one": "{{count}} 件のプロジェクトを正常に削除しました",
         "success_other": "{{count}} 件のプロジェクトを正常に削除しました",
         "title_one": "{{count}} 件のプロジェクトを削除しますか?",
-        "title_other": "{{count}} 件のプロジェクトを削除しますか?",
-        "warning": "この操作は元に戻せません。イシュー、設定、履歴を含むすべてのプロジェクトデータが完全に削除されます。"
+        "title_other": "{{count}} 件のプロジェクトを削除しますか?"
       }
     },
     "connect-instance": "インスタンスを接続",
@@ -3418,6 +3413,11 @@
     "create-modal": {
       "project-name": "プロジェクト名前",
       "success-prompt": "{{name}} が正常に作成されました。"
+    },
+    "delete-impact": {
+      "connected-databases": "接続したデータベース自体は削除されません。ただし、Bytebase 提供のサンプルデータベースは削除されます。",
+      "project-instances": "プロジェクトインスタンスは Bytebase から削除されます。",
+      "workspace-databases": "ワークスペースインスタンスのデータベースは未割り当てに移動します。"
     },
     "filter-projects": "プロジェクトをフィルタリング",
     "home": {
@@ -3530,7 +3530,8 @@
     "settings": {
       "archive-before-delete": "このプロジェクトを完全に削除する前にアーカイブしてください。",
       "confirm-archive-project": "\"{{name}}\" をアーカイブすると、読み取り専用になり、アクティブなプロジェクト一覧から非表示になります。すべての Issue、データベース、設定は保持されます。後でアーカイブ済みプロジェクト一覧から復元できます。",
-      "confirm-delete-project": "\"{{name}}\" を削除すると、プロジェクト、課題、設定、ロールアウト履歴が完全に削除されます。ワークスペースインスタンスのデータベースはデフォルトのプロジェクトへ移動します。プロジェクトインスタンス、そのデータベース登録情報と履歴は Bytebase から削除されます。接続したデータベース自体は削除されません。Bytebase 提供のサンプルデータベースがある場合は削除されます。この操作は取り消せません。",
+      "confirm-delete-project": "このプロジェクトとその履歴を完全に削除します。",
+      "confirm-delete-project-title": "\"{{name}}\" を削除しますか?",
       "export-destination": {
         "description": "このプロジェクトのエクスポートのアップロード先です。",
         "self": "エクスポート先",

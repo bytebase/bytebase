@@ -1,6 +1,13 @@
 import { create } from "@bufbuild/protobuf";
 import { Archive, Check, EllipsisVertical, Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { projectServiceClientConnect } from "@/api";
 import { router, useCurrentRoute } from "@/app/router";
@@ -123,7 +130,7 @@ function ConfirmDialog({
   open: boolean;
   variant: "warning" | "error";
   title: string;
-  description: string;
+  description: ReactNode;
   okText: string;
   onOk: () => Promise<void | boolean>;
   onCancel: () => void;
@@ -168,7 +175,9 @@ function ConfirmDialog({
     >
       <Content className="max-w-lg">
         <Title>{title}</Title>
-        <Description className="mt-2">{description}</Description>
+        <Description render={<div />} className="mt-2">
+          {description}
+        </Description>
         {children && <div className="mt-4">{children}</div>}
         {failed && <FormError>{t("common.failed")}</FormError>}
         <div className="mt-6 flex justify-end gap-x-2">
@@ -829,25 +838,24 @@ export function ProjectsPage() {
         title={t("project.batch.delete.title", {
           count: deleteTargets?.length ?? 0,
         })}
-        description={t("project.batch.delete.description")}
+        description={
+          <div className="flex flex-col gap-y-3">
+            <p>{t("project.batch.delete.description")}</p>
+            <ul className="list-disc pl-5 flex flex-col gap-y-1">
+              <li>{t("project.delete-impact.workspace-databases")}</li>
+              <li>{t("project.delete-impact.project-instances")}</li>
+            </ul>
+            <p>{t("project.delete-impact.connected-databases")}</p>
+          </div>
+        }
         okText={t("common.delete")}
         onOk={handleBatchDelete}
         onCancel={() => setDeleteTargets(undefined)}
       >
-        <div className="flex flex-col gap-y-3">
-          <ProjectListPreview
-            projects={deleteTargets ?? []}
-            iconColor="text-error"
-          />
-          <div className="rounded-sm border border-error bg-error/5 p-3">
-            <p className="text-sm font-medium text-error">
-              {t("common.cannot-undo-this-action")}
-            </p>
-            <p className="text-sm text-error/80 mt-1">
-              {t("project.batch.delete.warning")}
-            </p>
-          </div>
-        </div>
+        <ProjectListPreview
+          projects={deleteTargets ?? []}
+          iconColor="text-error"
+        />
       </ConfirmDialog>
     </WorkspacePageLayout>
   );

@@ -38,7 +38,11 @@ vi.mock("@/api", async (original) => ({
 vi.mock("@/stores", () => ({ pushNotification: vi.fn() }));
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string) => key === "project.delete-impact.connected-databases"
+      ? "Connected databases are not dropped; Bytebase sample databases are."
+      : key,
+  }),
 }));
 vi.mock("@/app/router", () => ({
   router: { push: mocks.routerPush, resolve: mocks.routerResolve },
@@ -128,6 +132,39 @@ vi.mock("@/utils", async (original) => ({
 }));
 
 describe("ProjectsPage", () => {
+  test("shows the physical sample exception without sample metadata or extra requests", async () => {
+    mocks.canManage.mockReturnValue(true);
+    const projects = [
+      { name: "projects/archived", title: "Archived project", state: State.DELETED },
+      { name: "projects/second", title: "Second project", state: State.DELETED },
+    ];
+    mocks.fetchProjectList.mockResolvedValue({ projects, nextPageToken: "" });
+    mocks.getProjectByName.mockImplementation((name: string) => projects.find((project) => project.name === name));
+    const view = render(<ProjectsPage />);
+    await view.findByRole("button", { name: projects[0].name });
+    const fetch = vi.spyOn(globalThis, "fetch");
+    const projectQueries = mocks.fetchProjectList.mock.calls.length;
+    const projectReadbacks = mocks.getProject.mock.calls.length;
+    fireEvent.click(view.getByRole("button", { name: "Select projects" }));
+    fireEvent.click(view.getByRole("button", { name: "common.delete" }));
+
+    const dialog = await view.findByRole("alertdialog");
+    expect(within(dialog).getAllByRole("paragraph")).toHaveLength(2);
+    const impacts = within(dialog).getAllByRole("listitem");
+    expect(impacts.map((impact) => impact.textContent)).toEqual([
+      "project.delete-impact.workspace-databases",
+      "project.delete-impact.project-instances",
+    ]);
+    expect(dialog).toHaveAccessibleDescription(/connected databases are not dropped; Bytebase sample databases are/i);
+    expect(within(dialog).queryByText("project.batch.delete.warning")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(mocks.fetchProjectList).toHaveBeenCalledTimes(projectQueries);
+    expect(mocks.getProject).toHaveBeenCalledTimes(projectReadbacks);
+    view.unmount();
+    fetch.mockRestore();
+    mocks.canManage.mockReturnValue(false);
+  });
+
   test.each([
     ["an active project", [State.ACTIVE]],
     ["a mixed selection", [State.ACTIVE, State.DELETED]],

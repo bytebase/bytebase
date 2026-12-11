@@ -107,7 +107,7 @@
     "archive-all-chats-confirmation": "Archive all chats ({{count}})?",
     "archive-chat": "Archive chat",
     "archive-chat-confirmation": "Archive this chat?",
-    "archive-chat-consequences": "Archiving clears queued follow-ups and SQL-fix drafts. Pending runs or approvals may end. Restoring a chat does not restore discarded work.",
+    "archive-chat-consequences": "Permanently discards queued follow-ups and SQL-fix drafts. Pending runs or approvals may end.",
     "archived-only-chats": "View archived chats",
     "args": "Args",
     "assistant-title": "AI Assistant",
@@ -822,7 +822,6 @@
     "bypassed": "Bypassed",
     "cancel": "Cancel",
     "canceled": "Canceled",
-    "cannot-undo-this-action": "You cannot undo this action",
     "catalog": "Catalog",
     "changelog": "Changelog",
     "classification-level": "Classification Level",
@@ -836,7 +835,6 @@
     "configure": "Configure",
     "configure-now": "Configure now",
     "confirm": "Confirm",
-    "confirm-delete": "Delete Resource?",
     "confirm-to-revert": "Discard your changes?",
     "continue-anyway": "Continue anyway",
     "copied": "Copied",
@@ -1725,6 +1723,7 @@
       }
     },
     "archive-instance-instance-name": "Archive instance '{{0}}'?",
+    "archive-preserves-databases": "Physical databases are not deleted.",
     "archived-instances-will-not-be-displayed": "Archived instances will not be displayed.",
     "ask-agent": "Need help? Ask Agent",
     "ask-agent-about-error": "Ask Agent about this error",
@@ -1926,10 +1925,7 @@
     "filter-instance-name": "Filter instance name",
     "find-gcp-project-id": "To find GCP Project ID, see",
     "find-gcp-project-id-and-instance-id": "To find GCP Project ID and instance ID, see",
-    "force-archive-destination": "Destination: {{project}} (Unassigned)",
-    "force-archive-no-databases": "No databases need to move.",
-    "force-archive-review": "Force archive and move databases to the default project",
-    "force-archive-review-unavailable": "Couldn't verify which databases would move.",
+    "force-archive-review": "Move assigned databases to Unassigned",
     "gcp-endpoint-tip": "Optional. Overrides the default Google API endpoint, e.g. with a Private Service Connect endpoint like {{example}}.",
     "gcp-endpoint-toggle": "Set a custom API endpoint",
     "grants": "Grants",
@@ -3402,13 +3398,12 @@
       },
       "delete": {
         "archive-first": "Archive all selected projects before permanently deleting them.",
-        "description": "Databases on workspace instances move to the default project. Project instances, their database registrations, and their history are removed from Bytebase. Databases you connected are not dropped. A Bytebase-provided sample database, if present, is removed.",
+        "description": "Permanently deletes the selected projects and their history.",
         "error": "Failed to delete projects",
         "success_one": "Successfully deleted {{count}} project",
         "success_other": "Successfully deleted {{count}} projects",
         "title_one": "Delete {{count}} Project?",
-        "title_other": "Delete {{count}} Projects?",
-        "warning": "This action cannot be undone. All project data including issues, configurations, and history will be permanently removed."
+        "title_other": "Delete {{count}} Projects?"
       }
     },
     "connect-instance": "Connect instance",
@@ -3418,6 +3413,11 @@
     "create-modal": {
       "project-name": "Project Name",
       "success-prompt": "Successfully created project {{name}}."
+    },
+    "delete-impact": {
+      "connected-databases": "Connected databases are not dropped; Bytebase sample databases are.",
+      "project-instances": "Project instances are removed from Bytebase.",
+      "workspace-databases": "Databases on workspace instances move to Unassigned."
     },
     "filter-projects": "Filter projects",
     "home": {
@@ -3530,7 +3530,8 @@
     "settings": {
       "archive-before-delete": "Archive this project before permanently deleting it.",
       "confirm-archive-project": "Archiving \"{{name}}\" will make it read-only and hide it from active project lists. All issues, databases, and settings will be preserved. You can restore it later from the archived projects list.",
-      "confirm-delete-project": "Deleting \"{{name}}\" permanently removes the project, its issues, settings, and rollout history. Databases on workspace instances move to the default project. Project instances, their database registrations, and their history are removed from Bytebase. Databases you connected are not dropped. A Bytebase-provided sample database, if present, is removed. This action cannot be undone.",
+      "confirm-delete-project": "Permanently deletes this project and its history.",
+      "confirm-delete-project-title": "Delete \"{{name}}\"?",
       "export-destination": {
         "description": "Where exports from this project are uploaded.",
         "self": "Export destinations",
