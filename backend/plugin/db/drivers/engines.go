@@ -46,21 +46,15 @@ var specs = map[storepb.Engine]spec{
 		config: []step{elasticsearchTLS, openSearchIAMOrTunnel},
 		query:  elasticsearchQuery, ping: elasticsearchPing,
 	},
-	storepb.Engine_HIVE: {config: []step{hiveParams, staticTLS}, open: hiveOpen, ephemeral: true},
-	storepb.Engine_MARIADB: {
-		config: []step{bytebaseApplicationName, extraParams, mysqlLogin}, passIsolation: true,
-	},
+	storepb.Engine_HIVE:    {config: []step{hiveParams, staticTLS}, open: hiveOpen, ephemeral: true},
+	storepb.Engine_MARIADB: {config: []step{bytebaseApplicationName, extraParams, mysqlLogin}},
 	storepb.Engine_MONGODB: {config: []step{allHosts, mongodbParams, hostTLS, tunnel}},
 	storepb.Engine_MSSQL: {config: []step{
 		fallbackDatabase, extraParams, mssqlEncryption, azureToken,
 	}},
-	storepb.Engine_MYSQL: {
-		config: []step{bytebaseApplicationName, extraParams, mysqlLogin}, passIsolation: true,
-	},
-	storepb.Engine_OCEANBASE: {
-		config: []step{bytebaseApplicationName, extraParams, mysqlLogin}, passIsolation: true,
-	},
-	storepb.Engine_ORACLE: {config: []step{extraParams, oracleService, oracleTLS, tunnel}},
+	storepb.Engine_MYSQL:     {config: []step{bytebaseApplicationName, extraParams, mysqlLogin}},
+	storepb.Engine_OCEANBASE: {config: []step{bytebaseApplicationName, extraParams, mysqlLogin}},
+	storepb.Engine_ORACLE:    {config: []step{extraParams, oracleService, oracleTLS, tunnel}},
 	storepb.Engine_POSTGRES: {
 		config:               []step{certKeyPair, fallbackDatabase, extraParams, taskRunApplicationName, pgLogin, tunnel, pgMode},
 		fillZeroAffectedRows: true, formatTimestamp: pgdriver.FormatTimestamp,
@@ -75,9 +69,7 @@ var specs = map[storepb.Engine]spec{
 	},
 	storepb.Engine_SPANNER:   {config: []step{fallbackDatabase, gcpCredential, spannerOptions, spannerTLS}},
 	storepb.Engine_STARROCKS: {config: []step{bytebaseApplicationName, tunnel, staticTLS}},
-	storepb.Engine_TIDB: {
-		config: []step{bytebaseApplicationName, extraParams, tunnel, staticTLS}, passIsolation: true,
-	},
+	storepb.Engine_TIDB:      {config: []step{bytebaseApplicationName, extraParams, tunnel, staticTLS}},
 	// Trino's database is the catalog.
 	storepb.Engine_TRINO: {config: []step{fallbackDatabase, staticTLS}, fillZeroAffectedRows: true},
 }

@@ -54,9 +54,6 @@ type spec struct {
 	// open replaces engine.Open.
 	open func(ctx context.Context, engine odriver.Engine, cfg odriver.Config, config db.ConnectionConfig) (odriver.Driver, error)
 
-	// passIsolation applies a script's -- txn-isolation directive.
-	passIsolation bool
-
 	// ephemeral runs each query on a session of its own rather than on the one
 	// the driver holds.
 	ephemeral bool
@@ -154,7 +151,7 @@ func (d *Driver) Execute(ctx context.Context, statement string, opts db.ExecuteO
 	if !ok {
 		return 0, connect.NewError(connect.CodeUnimplemented, errors.New("method Execute unimplemented"))
 	}
-	script, execOpts := d.spec.executeOptions(statement, opts)
+	script, execOpts := executeOptions(statement, opts)
 	return executor.Execute(ctx, script, execOpts)
 }
 
