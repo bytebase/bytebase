@@ -295,14 +295,20 @@ func TestAuditRowKeepsItsSubstance(t *testing.T) {
 // wrong.
 func TestAuditRedactionDoesNotMutateTheCallersMessage(t *testing.T) {
 	for name, message := range map[string]proto.Message{
-		"neon discovery":             &v1pb.DiscoverNeonBranchesRequest{ApiKey: secretSentinel},
-		"instance import":            &v1pb.ImportInstancesRequest{Credential: &v1pb.ImportInstancesRequest_NeonCredential{NeonCredential: &v1pb.NeonCredential{ApiKey: secretSentinel}}, Imports: []*v1pb.InstanceImport{{Password: new(secretSentinel), Instance: &v1pb.Instance{DataSources: []*v1pb.DataSource{{Password: secretSentinel}}}}}},
-		"service account response":   &v1pb.ServiceAccount{ServiceKey: secretSentinel},
-		"project webhook response":   &v1pb.Project{Webhooks: []*v1pb.Webhook{{Url: secretSentinel}}},
-		"release response":           &v1pb.Release{Files: []*v1pb.Release_File{{Statement: []byte(secretSentinel)}}},
-		"saved query response":       &v1pb.SavedQuery{Content: []byte(secretSentinel)},
-		"audit export response":      &v1pb.ExportAuditLogsResponse{Content: []byte(secretSentinel), NextPageToken: "next-page-token"},
-		"ai setting request":         &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Ai{Ai: &v1pb.AISetting{ApiKey: secretSentinel}}}}},
+		"neon discovery":           &v1pb.DiscoverNeonBranchesRequest{ApiKey: secretSentinel},
+		"instance import":          &v1pb.ImportInstancesRequest{Credential: &v1pb.ImportInstancesRequest_NeonCredential{NeonCredential: &v1pb.NeonCredential{ApiKey: secretSentinel}}, Imports: []*v1pb.InstanceImport{{Password: new(secretSentinel), Instance: &v1pb.Instance{DataSources: []*v1pb.DataSource{{Password: secretSentinel}}}}}},
+		"service account response": &v1pb.ServiceAccount{ServiceKey: secretSentinel},
+		"project webhook response": &v1pb.Project{Webhooks: []*v1pb.Webhook{{Url: secretSentinel}}},
+		"release response":         &v1pb.Release{Files: []*v1pb.Release_File{{Statement: []byte(secretSentinel)}}},
+		"saved query response":     &v1pb.SavedQuery{Content: []byte(secretSentinel)},
+		"audit export response":    &v1pb.ExportAuditLogsResponse{Content: []byte(secretSentinel), NextPageToken: "next-page-token"},
+		"ai setting request":       &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Ai{Ai: &v1pb.AISetting{ApiKey: secretSentinel}}}}},
+		"semantic type md5 salt": &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_SemanticType{SemanticType: &v1pb.SemanticTypeSetting{Types: []*v1pb.SemanticTypeSetting_SemanticType{{
+			Id: "custom", Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{Salt: secretSentinel}}},
+		}}}}}}},
+		"masking rule md5 salt": &v1pb.UpdatePolicyRequest{Policy: &v1pb.Policy{Policy: &v1pb.Policy_MaskingRulePolicy{MaskingRulePolicy: &v1pb.MaskingRulePolicy{Rules: []*v1pb.MaskingRulePolicy_MaskingRule{{
+			Id: "r1", Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{Salt: secretSentinel}}},
+		}}}}}},
 		"add data source request":    &v1pb.AddDataSourceRequest{DataSource: dataSourceWithEverySecret()},
 		"update data source request": &v1pb.UpdateDataSourceRequest{DataSource: dataSourceWithEverySecret()},
 		"remove data source request": &v1pb.RemoveDataSourceRequest{DataSource: dataSourceWithEverySecret()},

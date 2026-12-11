@@ -30,6 +30,15 @@ func TestPreserveMaskingRuleSalts(t *testing.T) {
 			},
 		}
 	}
+	incomingMD5Rule := func(id, expression string) *v1pb.MaskingRulePolicy_MaskingRule {
+		return &v1pb.MaskingRulePolicy_MaskingRule{
+			Id:        id,
+			Condition: &expr.Expr{Expression: expression},
+			Algorithm: &v1pb.Algorithm{
+				Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{}},
+			},
+		}
+	}
 
 	t.Run("carries forward salts by id and disambiguates duplicate ids by condition", func(t *testing.T) {
 		t.Parallel()
@@ -42,14 +51,14 @@ func TestPreserveMaskingRuleSalts(t *testing.T) {
 				md5Rule("", `resource.column_name == "legacy_no_id"`, "salt-legacy"),
 			},
 		}
-		incoming := &storepb.MaskingRulePolicy{
-			Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-				md5Rule("r1", `resource.column_name == "email"`, ""),
-				md5Rule("r2", `resource.column_name == "mobile"`, ""),
-				md5Rule("dup", `resource.column_name == "a"`, ""),
-				md5Rule("dup", `resource.column_name == "b"`, ""),
-				md5Rule("migrated-id", `resource.column_name == "legacy_no_id"`, ""),
-				md5Rule("brand-new", `resource.column_name == "email"`, ""),
+		incoming := &v1pb.MaskingRulePolicy{
+			Rules: []*v1pb.MaskingRulePolicy_MaskingRule{
+				incomingMD5Rule("r1", `resource.column_name == "email"`),
+				incomingMD5Rule("r2", `resource.column_name == "mobile"`),
+				incomingMD5Rule("dup", `resource.column_name == "a"`),
+				incomingMD5Rule("dup", `resource.column_name == "b"`),
+				incomingMD5Rule("migrated-id", `resource.column_name == "legacy_no_id"`),
+				incomingMD5Rule("brand-new", `resource.column_name == "email"`),
 			},
 		}
 
@@ -68,9 +77,9 @@ func TestPreserveMaskingRuleSalts(t *testing.T) {
 		existing := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
 			md5Rule("r1", `resource.column_name == "email"`, "old-salt"),
 		}}
-		incoming := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{
-			md5Rule("r1", `resource.column_name == "email"`, "rotated-salt"),
-		}}
+		rotated := incomingMD5Rule("r1", `resource.column_name == "email"`)
+		rotated.Algorithm.GetMd5Mask().Salt = "rotated-salt"
+		incoming := &v1pb.MaskingRulePolicy{Rules: []*v1pb.MaskingRulePolicy_MaskingRule{rotated}}
 		preserveMaskingRuleSalts(existing, incoming)
 		require.Equal(t, "rotated-salt", incoming.Rules[0].GetAlgorithm().GetMd5Mask().GetSalt())
 	})
@@ -152,6 +161,16 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 	a.Len(storedRules, 2)
 	a.Equal(secretSalt, storedRules[0].GetAlgorithm().GetMd5Mask().GetSalt())
 	a.NotNil(storedRules[1].GetAlgorithm().GetSha256Mask())
+
+	// An MCP update that resends the untouched md5 rule without its sibling keeps the salt.
+	mcpGot, err = service.GetPolicy(mcpCtx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	a.NoError(err)
+	_, err = updatePolicy(mcpCtx, mcpGot.Msg.GetMaskingRulePolicy().GetRules()[:1])
+	a.NoError(err)
+	consoleGot, err = service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	a.NoError(err)
+	a.Len(consoleGot.Msg.GetMaskingRulePolicy().GetRules(), 1)
+	a.Equal(secretSalt, consoleGot.Msg.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
 
 	// Non-MCP update with empty salt explicitly clears the stored salt.
 	clearedRules := []*v1pb.MaskingRulePolicy_MaskingRule{
@@ -275,6 +294,19 @@ func TestValidateMaskingRulePolicyPayload(t *testing.T) {
 		Id:        "r3",
 		Condition: &expr.Expr{Expression: `resource.environment_id == "dev"`},
 	})))
+
+	// Reject duplicate rule ids, which salt carry-forward and MCP edits key on.
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(
+		&v1pb.MaskingRulePolicy_MaskingRule{Id: "dup", Condition: &expr.Expr{Expression: `resource.environment_id == "prod"`}},
+		&v1pb.MaskingRulePolicy_MaskingRule{Id: "dup", Condition: &expr.Expr{Expression: `resource.environment_id == "dev"`}},
+	))))
+
+	// Reject conditions that do not evaluate to a bool.
+	for _, nonBool := range []string{`resource.column_name`, `"prod"`, `resource.classification_level + 1`} {
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(validatePolicyPayload(storepb.Policy_MASKING_RULE, makePolicy(
+			&v1pb.MaskingRulePolicy_MaskingRule{Id: "r1", Condition: &expr.Expr{Expression: nonBool}},
+		))), nonBool)
+	}
 
 	// Reject mutual exclusion and invalid algorithms at the policy layer.
 	for _, invalid := range []*v1pb.MaskingRulePolicy_MaskingRule{

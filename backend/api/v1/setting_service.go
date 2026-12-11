@@ -327,6 +327,10 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		}
 		idMap := make(map[string]bool)
 		for _, tp := range storeSemanticTypeSetting.Types {
+			// An empty id marks an untagged column, so no semantic type may claim it.
+			if tp.Id == "" {
+				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("semantic type id cannot be empty: %s", tp.Title))
+			}
 			if tp.Title == "" {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("category title cannot be empty: %s", tp.Id))
 			}

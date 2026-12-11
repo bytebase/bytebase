@@ -3920,7 +3920,7 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x124\n" +
 	"\talgorithm\x18\x06 \x01(\v2\x16.bytebase.v1.AlgorithmR\talgorithm\x12\x12\n" +
-	"\x04icon\x18\a \x01(\tR\x04iconJ\x04\b\x04\x10\x06\"\xe2\x06\n" +
+	"\x04icon\x18\a \x01(\tR\x04iconJ\x04\b\x04\x10\x06\"\xe8\x06\n" +
 	"\tAlgorithm\x12>\n" +
 	"\tfull_mask\x18\x01 \x01(\v2\x1f.bytebase.v1.Algorithm.FullMaskH\x00R\bfullMask\x12A\n" +
 	"\n" +
@@ -3936,9 +3936,9 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x05Slice\x12\x14\n" +
 	"\x05start\x18\x01 \x01(\x05R\x05start\x12\x10\n" +
 	"\x03end\x18\x02 \x01(\x05R\x03end\x12\"\n" +
-	"\fsubstitution\x18\x03 \x01(\tR\fsubstitution\x1a\x1d\n" +
-	"\aMD5Mask\x12\x12\n" +
-	"\x04salt\x18\x01 \x01(\tR\x04salt\x1a\xf3\x01\n" +
+	"\fsubstitution\x18\x03 \x01(\tR\fsubstitution\x1a#\n" +
+	"\aMD5Mask\x12\x18\n" +
+	"\x04salt\x18\x01 \x01(\tB\x04\xd0\xea0\x01R\x04salt\x1a\xf3\x01\n" +
 	"\x0eInnerOuterMask\x12\x1d\n" +
 	"\n" +
 	"prefix_len\x18\x01 \x01(\x05R\tprefixLen\x12\x1d\n" +

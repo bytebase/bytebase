@@ -208,7 +208,7 @@ func stripMaskingRuleSalts(policy *v1pb.Policy) {
 // preserveMaskingRuleSalts carries stored MD5 salts forward when an update
 // submits an md5_mask rule with an empty salt (e.g. MCP updates after
 // GetPolicy stripped salts).
-func preserveMaskingRuleSalts(existing, incoming *storepb.MaskingRulePolicy) {
+func preserveMaskingRuleSalts(existing *storepb.MaskingRulePolicy, incoming *v1pb.MaskingRulePolicy) {
 	if existing == nil || incoming == nil {
 		return
 	}
@@ -261,7 +261,10 @@ func preserveMaskingRuleSalts(existing, incoming *storepb.MaskingRulePolicy) {
 	}
 }
 
-func carryForwardMaskingRuleSalts(existingPayload string, incoming *storepb.MaskingRulePolicy) error {
+func carryForwardMaskingRuleSalts(existingPayload string, incoming *v1pb.MaskingRulePolicy) error {
+	if existingPayload == "" {
+		return nil
+	}
 	existing := &storepb.MaskingRulePolicy{}
 	if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(existingPayload), existing); err != nil {
 		return errors.Wrap(err, "failed to unmarshal existing masking rule policy")
@@ -351,10 +354,19 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *connect.Reques
 			if requestType, err := convertV1PBToStorePBPolicyType(req.Msg.Policy.Type); err != nil || requestType != policy.Type {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("policy type %s does not match the policy's type %s", req.Msg.Policy.Type, policy.Type))
 			}
-			if err := validatePolicyPayloadWithExisting(policy.Type, req.Msg.Policy, policy.Payload); err != nil {
+			incoming := req.Msg.Policy
+			// Restore the salts MCP reads strip before validation, so an untouched
+			// md5_mask rule compares equal to its stored form.
+			if mcpSession(ctx) && policy.Type == storepb.Policy_MASKING_RULE {
+				incoming = proto.CloneOf(req.Msg.Policy)
+				if err := carryForwardMaskingRuleSalts(policy.Payload, incoming.GetMaskingRulePolicy()); err != nil {
+					return nil, connect.NewError(connect.CodeInternal, err)
+				}
+			}
+			if err := validatePolicyPayloadWithExisting(policy.Type, incoming, policy.Payload); err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid policy"))
 			}
-			payloadStr, err := s.convertPolicyPayloadToStringWithExisting(ctx, req.Msg.Policy, policy.Payload)
+			payloadStr, err := s.convertPolicyPayloadToString(ctx, incoming)
 			if err != nil {
 				return nil, err
 			}
@@ -662,10 +674,15 @@ func validatePolicyPayloadWithExisting(policyType storepb.Policy_Type, policy *v
 				}
 			}
 		}
+		seenIDs := make(map[string]bool, len(maskingRulePolicy.MaskingRulePolicy.Rules))
 		for _, rule := range maskingRulePolicy.MaskingRulePolicy.Rules {
 			if rule.Id == "" {
 				return connect.NewError(connect.CodeInvalidArgument, errors.New("masking rule must have ID set"))
 			}
+			if seenIDs[rule.Id] {
+				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("duplicate masking rule id %q", rule.Id))
+			}
+			seenIDs[rule.Id] = true
 			if rule.Condition == nil {
 				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("masking rule %q must have condition set", rule.Id))
 			}
@@ -771,10 +788,6 @@ func validateReviewAIPolicyContent(content string) error {
 }
 
 func (s *OrgPolicyService) convertPolicyPayloadToString(ctx context.Context, policy *v1pb.Policy) (string, error) {
-	return s.convertPolicyPayloadToStringWithExisting(ctx, policy, "")
-}
-
-func (s *OrgPolicyService) convertPolicyPayloadToStringWithExisting(ctx context.Context, policy *v1pb.Policy, existingPayload string) (string, error) {
 	var payload proto.Message
 	switch policy.Type {
 	case v1pb.PolicyType_ROLLOUT_POLICY:
@@ -803,13 +816,7 @@ func (s *OrgPolicyService) convertPolicyPayloadToStringWithExisting(ctx context.
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING); err != nil {
 			return "", connect.NewError(connect.CodePermissionDenied, err)
 		}
-		rulePolicy := convertToStorePBMaskingRulePolicy(policy.GetMaskingRulePolicy())
-		if mcpSession(ctx) && existingPayload != "" {
-			if err := carryForwardMaskingRuleSalts(existingPayload, rulePolicy); err != nil {
-				return "", connect.NewError(connect.CodeInternal, err)
-			}
-		}
-		payload = rulePolicy
+		payload = convertToStorePBMaskingRulePolicy(policy.GetMaskingRulePolicy())
 	case v1pb.PolicyType_MASKING_EXEMPTION:
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING); err != nil {
 			return "", connect.NewError(connect.CodePermissionDenied, err)

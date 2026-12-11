@@ -240,7 +240,6 @@ var auditRecordedFields = []string{
 	"bytebase.v1.Advice.title",
 	"bytebase.v1.Algorithm.FullMask.substitution",
 	"bytebase.v1.Algorithm.InnerOuterMask.substitution",
-	"bytebase.v1.Algorithm.MD5Mask.salt",
 	"bytebase.v1.Algorithm.RangeMask.Slice.substitution",
 	"bytebase.v1.Announcement.link",
 	"bytebase.v1.Announcement.text",

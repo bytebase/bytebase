@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/google/cel-go/cel"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -94,6 +95,21 @@ func TestStringsExtensionAndConditionOperators(t *testing.T) {
 		}
 	}
 
+	for _, nonBool := range []string{`resource.column_name`, `"prod"`, `resource.classification_level`, `resource.table_name.split("_")`} {
+		_, err := ValidateMaskingRuleCELExpr(nonBool)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), nonBool)
+		_, err = ValidateMaskingExemptionCELExpr(&expr.Expr{Expression: nonBool})
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), nonBool)
+	}
+	for _, boolExpr := range []string{`true`, `resource.classification_level >= 3`, `resource.semantic_type in ["bb.email", "bb.phone"]`} {
+		_, err := ValidateMaskingRuleCELExpr(boolExpr)
+		require.NoError(t, err, boolExpr)
+		_, err = ValidateMaskingExemptionCELExpr(&expr.Expr{Expression: boolExpr})
+		require.NoError(t, err, boolExpr)
+	}
+	_, err := ValidateMaskingExemptionCELExpr(&expr.Expr{Expression: `request.time < timestamp("2025-04-30T11:10:39.000Z")`})
+	require.NoError(t, err)
+
 	prg, err := ValidateMaskingRuleCELExpr(`"3-1-2".split("-")[0] == "3"`)
 	require.NoError(t, err)
 	out, _, err := prg.Eval(map[string]any{})
@@ -109,7 +125,7 @@ func TestStringsExtensionAndConditionOperators(t *testing.T) {
 			if err := ValidateApprovalExprForSource(s, storepb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE); err != nil {
 				return nil, err
 			}
-			return compileConnectCEL(approvalEnv, s)
+			return compileConnectCEL(approvalEnv, s, nil)
 		}},
 		{"iam", CELAttributeResourceTableName, func(s string) (cel.Program, error) { return ValidateProjectMemberCELExpr(&expr.Expr{Expression: s}) }},
 		{"masking rule", CELAttributeResourceTableName, ValidateMaskingRuleCELExpr},
