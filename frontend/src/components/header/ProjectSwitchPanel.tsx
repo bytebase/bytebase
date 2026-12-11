@@ -105,7 +105,7 @@ export function ProjectSwitchPanel({
         currentProjectName={currentProjectName}
         excludeDefaultProject={excludeDefaultProject}
         onSelectProject={handleProjectSelect}
-        scrollAreaClassName="max-h-[26rem] overflow-y-auto overflow-x-hidden"
+        scrollAreaClassName="-mx-3 max-h-[26rem] overflow-y-auto overflow-x-hidden"
         toolbarActions={
           allowToCreateProject ? (
             <Tooltip content={t("quick-action.new-project")}>
