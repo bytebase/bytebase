@@ -19,9 +19,7 @@ const mocks = vi.hoisted(() => ({
   state: { visible: false, minimized: false },
   toggle: vi.fn(),
   useSettingV1Store: vi.fn(),
-  // App-store AI setting + fetch — the component reads
-  // `useAppStore((s) => s.getSettingByName(AI))` for the enabled state and
-  // `useAppStore((s) => s.getOrFetchSettingByName)` in an effect.
+  aiEnabled: true as boolean | undefined,
   aiSetting: undefined as unknown,
   getOrFetchSettingByName: vi.fn().mockResolvedValue(undefined),
   hasWorkspacePermissionV2: vi.fn(() => true),
@@ -38,6 +36,9 @@ vi.mock("@/stores", () => ({
 
 vi.mock("@/stores/app", () => {
   const state = {
+    get serverInfo() {
+      return { aiEnabled: mocks.aiEnabled };
+    },
     getOrFetchSettingByName: mocks.getOrFetchSettingByName,
     getSettingByName: () => mocks.aiSetting,
   };
@@ -137,10 +138,7 @@ const setupDefaultMocks = (overrides: Partial<StateValues> = {}) => {
   mocks.tabState.isDisconnected = values.isDisconnected;
   mocks.tabState.currentMode = values.currentMode;
 
-  // `openAIEnabled` is derived from the app-store AI setting in the
-  // component (`s.getSettingByName(AI)` → `.value.value.case === "ai"
-  // ? .enabled : false`). Build a setting whose shape matches the
-  // configured value.
+  mocks.aiEnabled = values.openAIEnabled;
   mocks.aiSetting = { value: { value: { case: "ai", value: { enabled: values.openAIEnabled } } } };
 };
 
@@ -199,6 +197,58 @@ describe("OpenAIButton", () => {
     expect(view.container.querySelector("button")).not.toHaveAttribute("aria-haspopup");
     expect(document.body.textContent).not.toContain("plugin.ai.not-configured.self");
     view.unmount();
+  });
+
+  test.each([undefined, { value: { value: { case: "ai", value: { enabled: false } } } }])(
+    "opens the enabled Agent without access to a current AI setting (%s)",
+    (aiSetting) => {
+      setupDefaultMocks();
+      mocks.aiSetting = aiSetting;
+      mocks.hasWorkspacePermissionV2.mockReturnValue(false);
+      const view = renderIntoContainer(<OpenAIButton />);
+      try {
+        view.render();
+        fireEvent.click(view.container.querySelector("button")!);
+
+        expect(mocks.toggle).toHaveBeenCalledOnce();
+        expect(mocks.getOrFetchSettingByName).not.toHaveBeenCalled();
+        expect(screen.queryByRole("dialog", { name: "agent.self" })).toBeNull();
+      } finally {
+        view.unmount();
+      }
+    }
+  );
+
+  test("uses public disabled readiness despite a stale enabled private setting", async () => {
+    setupDefaultMocks({ openAIEnabled: false });
+    mocks.aiSetting = { value: { value: { case: "ai", value: { enabled: true } } } };
+    const view = renderIntoContainer(<OpenAIButton />);
+    try {
+      view.render();
+      fireEvent.click(view.container.querySelector("button")!);
+
+      expect(await screen.findByRole("dialog", { name: "agent.self" })).toBeVisible();
+      expect(mocks.toggle).not.toHaveBeenCalled();
+      expect(mocks.getOrFetchSettingByName).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("does not treat unknown public readiness as disabled AI", () => {
+    setupDefaultMocks({ openAIEnabled: false });
+    mocks.aiEnabled = undefined;
+    const view = renderIntoContainer(<OpenAIButton />);
+    try {
+      view.render();
+      fireEvent.click(view.container.querySelector("button")!);
+
+      expect(mocks.toggle).toHaveBeenCalledOnce();
+      expect(mocks.getOrFetchSettingByName).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog", { name: "agent.self" })).toBeNull();
+    } finally {
+      view.unmount();
+    }
   });
   test("offers the shared Agent when disconnected", () => {
     setupDefaultMocks({ isDisconnected: true });

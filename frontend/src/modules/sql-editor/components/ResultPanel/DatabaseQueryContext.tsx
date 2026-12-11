@@ -115,6 +115,11 @@ export function DatabaseQueryContext({
       database={database}
       resultSet={context.resultSet}
       presentation={presentation}
+      execution={
+        context.status === "DONE" && presentation === "STANDARD"
+          ? { id: context.id, beginTimestampMS: context.beginTimestampMS }
+          : undefined
+      }
     />
   );
 }

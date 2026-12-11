@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 interface ActionPresentation {
   children: string;
   actionKind?: "open" | "apply" | "view" | "retry";
+  showIcon?: boolean;
   emphasis?: "primary" | "secondary";
   loading?: boolean;
   completed?: boolean;
@@ -20,6 +21,7 @@ const actionClassName =
 function ActionContent({
   children,
   actionKind = "open",
+  showIcon = true,
   loading,
   completed,
 }: ActionPresentation) {
@@ -27,7 +29,7 @@ function ActionContent({
     ? Loader2
     : completed
       ? Check
-      : actionKind === "apply"
+      : !showIcon || actionKind === "apply"
         ? undefined
         : actionKind === "retry"
           ? RefreshCw
@@ -57,6 +59,7 @@ type AgentPrimaryActionProps = Omit<
 export function AgentPrimaryAction({
   children,
   actionKind,
+  showIcon,
   emphasis = "primary",
   loading,
   completed,
@@ -83,6 +86,7 @@ export function AgentPrimaryAction({
     >
       <ActionContent
         actionKind={actionKind}
+        showIcon={showIcon}
         loading={loading}
         completed={completed}
       >
@@ -98,6 +102,7 @@ type AgentPrimaryActionLinkProps = Omit<RouterLinkProps, "children"> &
 export function AgentPrimaryActionLink({
   children,
   actionKind,
+  showIcon,
   emphasis = "primary",
   loading,
   completed,
@@ -138,6 +143,7 @@ export function AgentPrimaryActionLink({
     >
       <ActionContent
         actionKind={actionKind}
+        showIcon={showIcon}
         loading={loading}
         completed={completed}
       >

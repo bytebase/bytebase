@@ -201,6 +201,7 @@ const flushEffects = async () => {
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.fetchDatabases.mockReset();
+  mocks.addTab.mockReset();
   mocks.projectName = "";
   mocks.projectContextReady = true;
   mocks.setProjectContextReady.mockImplementation((ready: boolean) => { mocks.projectContextReady = ready; });
@@ -229,6 +230,56 @@ beforeEach(async () => {
 });
 
 describe("Welcome", () => {
+  test("starts one blank worksheet before opening the database drawer and preserves parked SQL", async () => {
+    mocks.projectName = "projects/test";
+    mocks.fetchDatabases.mockResolvedValue({ databases: [{ name: "instances/main/databases/app" }] });
+    mocks.tabsById.set("parked", { statement: "SELECT 42;", status: "DIRTY" });
+    mocks.addTab.mockImplementation(() => {
+      const draft = { id: "new-draft", statement: "", status: "CLEAN" };
+      mocks.tabsById.set(draft.id, draft);
+      mocks.currentTabId = draft.id;
+      return draft;
+    });
+    const openedTabs: string[] = [];
+    const onChangeConnection = vi.fn(() => openedTabs.push(mocks.currentTabId));
+    const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={onChangeConnection} />);
+    render();
+    await flushEffects();
+    const command = within(container).getByRole("button", { name: "sql-editor.landing.query-database" });
+    act(() => {
+      command.click();
+      command.click();
+    });
+    expect(mocks.addTab).toHaveBeenCalledExactlyOnceWith();
+    expect(onChangeConnection).toHaveBeenCalledOnce();
+    expect(openedTabs).toEqual(["new-draft"]);
+    expect(mocks.tabsById.get("new-draft")?.statement).toBe("");
+    expect(mocks.addTab.mock.invocationCallOrder[0]).toBeLessThan(onChangeConnection.mock.invocationCallOrder[0]);
+    expect(mocks.tabsById.get("parked")).toEqual({ statement: "SELECT 42;", status: "DIRTY" });
+    expect(mocks.onChangeProject).not.toHaveBeenCalled();
+    expect(mocks.initProject).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test.each(["project", "user", "workspace", "active tab", "project readiness"])("does not start a blank worksheet from a stale project landing after %s changes", async (change) => {
+    mocks.projectName = "projects/test";
+    mocks.fetchDatabases.mockResolvedValue({ databases: [{ name: "instances/main/databases/app" }] });
+    const onChangeConnection = vi.fn();
+    const { container, render, unmount } = renderIntoContainer(<Welcome onChangeConnection={onChangeConnection} />);
+    render();
+    await flushEffects();
+    const command = within(container).getByRole("button", { name: "sql-editor.landing.query-database" });
+    if (change === "project") mocks.projectName = "projects/other";
+    if (change === "user") mocks.currentUser = { ...mocks.currentUser, email: "other@example.com" };
+    if (change === "workspace") mocks.currentUser = { ...mocks.currentUser, workspace: "workspaces/other" };
+    if (change === "active tab") mocks.currentTabId = "another-draft";
+    if (change === "project readiness") mocks.projectContextReady = false;
+    act(() => command.click());
+    expect(mocks.addTab).not.toHaveBeenCalled();
+    expect(onChangeConnection).not.toHaveBeenCalled();
+    unmount();
+  });
+
   test("shows only Workspace content without mutating a retained Project worksheet", () => {
     mocks.projectName = "projects/selected";
     mocks.currentTabId = "draft";

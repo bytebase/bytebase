@@ -72,9 +72,7 @@ import { State } from "@/types/proto-es/v1/common_pb";
 import { GetIssueRequestSchema } from "@/types/proto-es/v1/issue_service_pb";
 import { GetPlanRequestSchema } from "@/types/proto-es/v1/plan_service_pb";
 import { ProjectSchema } from "@/types/proto-es/v1/project_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { extractDatabaseResourceName } from "@/utils/v1/database";
-import { getAgentAIConfigurationEnabled } from "../logic/aiConfiguration";
 import { captureAgentPageSnapshot } from "../logic/capturePage";
 import { chatNeedsAttention } from "../logic/chatAttention";
 import {
@@ -304,7 +302,6 @@ export function AgentWindow() {
     }
   }, [chatProtectionReady, conversationIdentity]);
   const openingBehavior = useAgentStore((s) => s.preferences.openingBehavior);
-  const getOrFetchSettingByName = useAppStore((s) => s.getOrFetchSettingByName);
   const aiEnabled = useAppStore((s) => s.serverInfo?.aiEnabled);
   const batchFetchProjects = useAppStore((s) => s.batchFetchProjects);
   const projectsByName = useAppStore((s) => s.projectsByName);
@@ -2316,30 +2313,11 @@ export function AgentWindow() {
   ]);
 
   useEffect(() => {
-    if (!visible || !currentChatId) return;
-    const markAIConfigurationRequired = () => {
-      useAgentStore.getState().setChatStatus(currentChatId, "error", {
-        requiresAIConfiguration: true,
-      });
-    };
-    if (aiEnabled === false) {
-      markAIConfigurationRequired();
-      return;
-    }
-
-    let cancelled = false;
-    void getOrFetchSettingByName(Setting_SettingName.AI, true).then(
-      (setting) => {
-        if (!cancelled && getAgentAIConfigurationEnabled(setting) === false) {
-          markAIConfigurationRequired();
-        }
-      }
-    );
-
-    return () => {
-      cancelled = true;
-    };
-  }, [aiEnabled, currentChatId, getOrFetchSettingByName, visible]);
+    if (!visible || !currentChatId || aiEnabled !== false) return;
+    useAgentStore.getState().setChatStatus(currentChatId, "error", {
+      requiresAIConfiguration: true,
+    });
+  }, [aiEnabled, currentChatId, visible]);
 
   const openMobileChatList = useCallback(() => {
     setShowArchivedOnly(false);

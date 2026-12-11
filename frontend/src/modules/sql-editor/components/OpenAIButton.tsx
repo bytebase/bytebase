@@ -1,5 +1,5 @@
 import { Bot } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
 import { RouterLink } from "@/components/RouterLink";
@@ -16,10 +16,8 @@ import {
   PRODUCT_INTRO_QUERY_KEY,
 } from "@/lib/productIntro";
 import { cn } from "@/lib/utils";
-import { getAgentAIConfigurationEnabled } from "@/modules/agent/logic/aiConfiguration";
 import { useAgentStore } from "@/modules/agent/store/agent";
 import { useAppStore } from "@/stores/app";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
 
 import { useToolbarEntry } from "./AgentEntryPoints";
@@ -36,16 +34,7 @@ export function OpenAIButton({ size = "sm", fallback = false }: Props) {
   const show = useToolbarEntry(fallback);
   const isOpen = useAgentStore((s) => s.visible && !s.minimized);
   const toggle = useAgentStore((s) => s.toggle);
-  const getOrFetchSettingByName = useAppStore((s) => s.getOrFetchSettingByName);
-
-  // Make sure the AI setting is resolved before we gate the enabled state.
-  useEffect(() => {
-    void getOrFetchSettingByName(Setting_SettingName.AI, true /* silent */);
-  }, [getOrFetchSettingByName]);
-
-  const enabled = useAppStore((s) =>
-    getAgentAIConfigurationEnabled(s.getSettingByName(Setting_SettingName.AI))
-  );
+  const enabled = useAppStore((s) => s.serverInfo?.aiEnabled);
 
   if (!show) return null;
 

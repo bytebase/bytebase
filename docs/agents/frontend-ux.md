@@ -174,6 +174,16 @@ Use semantic utilities backed by CSS custom properties:
   in `frontend/AGENTS.md`. Feature code MUST NOT establish global stacking with
   raw z-index values or portal directly to `document.body`.
 
+## SQL Editor Entry
+
+- Project Home's Query database command MUST create and select a fresh,
+  disconnected local worksheet before opening the project-scoped database
+  drawer. Selecting a database connects that same worksheet without executing
+  SQL. Dismissing the drawer preserves the worksheet and returns editor focus.
+- Starting another query MUST preserve parked worksheets and their SQL,
+  connections, and batch targets. Blank worksheets MUST NOT create remote
+  saved queries until normal autosave has SQL content to save.
+
 ## Copy Controls
 
 Determine the owning interaction group first: inline hint, toolbar, field, or
@@ -258,6 +268,7 @@ solely because that content appears inside a button.
 | --- | --- | --- |
 | Workspace/project dashboard header entry | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in `DashboardHeader` | `sm`, neutral `outline`, 14px Bot icon beside the 12px label; use a 16px icon in the narrow icon-only state. Keep the visible control border in both states. |
 | SQL Editor toolbar and fallback entry | [OpenAIButton](../../frontend/src/modules/sql-editor/components/OpenAIButton.tsx) | Shared `IconButton`, normally `sm`/28px square, neutral `secondary`, 16px Bot icon. Preserve the selected accent treatment and fallback/configuration states; do not copy the dashboard header border into this group. |
+| SQL execution-plan toolbar | [QueryPlanToolbar](../../frontend/src/apps/explain-visualizer/QueryPlanToolbar.tsx) with `AgentHelpButton` | Align plan status with the view labels' text baseline, not the padded tab buttons, and keep commands in a separate trailing group outside the tablist. Analyze uses neutral `outline`/`sm` with a 14px Bot icon and an 8px gap above the bottom divider. Keep both groups visible across views and let commands wrap on narrow screens without shrinking controls. |
 | Contextual page, form, expression, and diagnostic help | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) | Normally `ghost`/`md` with a 16px icon for page/form help; compact 12px labels use 14px icons. Icon-only expression help remains `sm` square with a 16px icon. Preserve explicit outlined approval controls and the neutral bordered `AlertActions` treatment described below. |
 | Window chrome, navigation rail, queued-message utilities, message utilities, and SQL-block tools | [IconButton](../../frontend/src/components/ui/icon-button.tsx), or icon-only [CopyButton](../../frontend/src/components/ui/copy-button.tsx) | Use the `sm` base contract: 28px square, zero inline padding, and managed 16px icons. Preserve existing 44px coarse-pointer minimum hit areas. Use neutral `secondary` appearance; preserve copied, disabled, loading, and selected feedback. Keep selected rail destinations accented and queue Remove's destructive hover/focus feedback. Rail and sidebar New Chat controls share this contract. Do not size Copy differently from its adjacent tools. |
 | Composer commands and metadata triggers | [AgentComposerAction](../../frontend/src/modules/agent/components/AgentComposerAction.tsx), `AgentContextPicker`, and `AgentTokenUsage` | Fixed 28px height in one aligned footer. Labeled controls use 14px icons; composer commands use 16px icons when their labels are hidden. Use the compact composer recipe below. |
@@ -274,6 +285,23 @@ solely because that content appears inside a button.
   surfaces so they remain in the owning layer family.
 - Visual changes MUST preserve command handlers, open versus toggle behavior,
   permission and AI-configuration gates, confirmations, and state feedback.
+- SQL execution help MUST attach the selected execution's SQL and displayed
+  plan or error, not the current editor buffer. Evidence analysis is review-only:
+  no query, retry, export, or write tools. SQL proposals use the shared native
+  Review dialog before Apply, disclose normal autosave, and revalidate the
+  original editor and connection. Apply MUST NOT execute the query.
+- Review actions for execution-evidence SQL proposals belong in the response's
+  bottom action bar, not the SQL-block toolbar. Keep Copy in the SQL header.
+  Multiple proposals MUST have matching SQL numbers in their headers and review
+  actions, with each action bound to its own proposal. The SQL fix review action
+  is text-only; other response actions retain their existing icons.
+- Agent availability MUST use public `ActuatorInfo.ai_enabled`, not private
+  `settings/AI` reads or permission to read settings. Availability checks MUST NOT
+  fetch private AI configuration; configuration editing retains its own permissions.
+- Execution evidence sharing MUST stay blocked until applicable copy policies
+  are known and allow it, including during a pending refresh. Recheck before
+  every AI request, including retries and recovered runs. Check captured targets
+  and retained evidence history, never the active editor's replacement target.
 - Queue header and per-message actions MUST align in one trailing control column.
 - Adjacent actions in one command or form-decision group MUST use the same
   base control height and typography. Content-sized commands MAY grow for
