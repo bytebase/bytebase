@@ -1,4 +1,4 @@
-import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { StrictMode, type MouseEvent, type ReactNode } from "react";
 import { describe, expect, test, vi } from "vitest";
 import { PROJECT_V1_ROUTE_DETAIL } from "@/app/router/handles";
@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   fetchProjectList: vi.fn(),
   getProjectByName: vi.fn(),
   getProject: vi.fn(),
+  batchPurgeProjects: vi.fn(),
   restoreProject: vi.fn(),
   canManage: vi.fn(() => false),
   routerPush: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock("@/stores/app", () => {
     fetchProjectList: mocks.fetchProjectList,
     getProjectByName: mocks.getProjectByName,
     restoreProject: mocks.restoreProject,
+    batchPurgeProjects: mocks.batchPurgeProjects,
   };
   return {
     useAppStore: Object.assign(
@@ -36,7 +38,11 @@ vi.mock("@/api", async (original) => ({
 vi.mock("@/stores", () => ({ pushNotification: vi.fn() }));
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string) => key === "project.delete-impact.connected-databases"
+      ? "Connected databases are not dropped; Bytebase sample databases are."
+      : key,
+  }),
 }));
 vi.mock("@/app/router", () => ({
   router: { push: mocks.routerPush, resolve: mocks.routerResolve },
@@ -126,6 +132,77 @@ vi.mock("@/utils", async (original) => ({
 }));
 
 describe("ProjectsPage", () => {
+  test("shows the physical sample exception without sample metadata or extra requests", async () => {
+    mocks.canManage.mockReturnValue(true);
+    const projects = [
+      { name: "projects/archived", title: "Archived project", state: State.DELETED },
+      { name: "projects/second", title: "Second project", state: State.DELETED },
+    ];
+    mocks.fetchProjectList.mockResolvedValue({ projects, nextPageToken: "" });
+    mocks.getProjectByName.mockImplementation((name: string) => projects.find((project) => project.name === name));
+    const view = render(<ProjectsPage />);
+    await view.findByRole("button", { name: projects[0].name });
+    const fetch = vi.spyOn(globalThis, "fetch");
+    const projectQueries = mocks.fetchProjectList.mock.calls.length;
+    const projectReadbacks = mocks.getProject.mock.calls.length;
+    fireEvent.click(view.getByRole("button", { name: "Select projects" }));
+    fireEvent.click(view.getByRole("button", { name: "common.delete" }));
+
+    const dialog = await view.findByRole("alertdialog");
+    expect(within(dialog).getAllByRole("paragraph")).toHaveLength(2);
+    const impacts = within(dialog).getAllByRole("listitem");
+    expect(impacts.map((impact) => impact.textContent)).toEqual([
+      "project.delete-impact.workspace-databases",
+      "project.delete-impact.project-instances",
+    ]);
+    expect(dialog).toHaveAccessibleDescription(/connected databases are not dropped; Bytebase sample databases are/i);
+    expect(within(dialog).queryByText("project.batch.delete.warning")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(mocks.fetchProjectList).toHaveBeenCalledTimes(projectQueries);
+    expect(mocks.getProject).toHaveBeenCalledTimes(projectReadbacks);
+    view.unmount();
+    fetch.mockRestore();
+    mocks.canManage.mockReturnValue(false);
+  });
+
+  test.each([
+    ["an active project", [State.ACTIVE]],
+    ["a mixed selection", [State.ACTIVE, State.DELETED]],
+  ] as const)("does not offer permanent deletion for %s", async (_, states) => {
+    mocks.canManage.mockReturnValue(true);
+    const projects = states.map((state, index) => ({ name: `projects/project-${index}`, state }));
+    mocks.fetchProjectList.mockResolvedValue({ projects, nextPageToken: "" });
+    mocks.getProjectByName.mockImplementation((name: string) => projects.find((p) => p.name === name));
+    const view = render(<ProjectsPage />);
+    await view.findByRole("button", { name: projects[0].name });
+    fireEvent.click(view.getByRole("button", { name: "Select projects" }));
+
+    expect(view.getByRole("button", { name: "common.delete" })).toBeDisabled();
+    expect(view.queryByRole("alertdialog")).toBeNull();
+    view.unmount();
+    mocks.canManage.mockReturnValue(false);
+  });
+
+  test("does not purge a reviewed project restored while the confirmation is open", async () => {
+    mocks.canManage.mockReturnValue(true);
+    const project = { name: "projects/archived", title: "Archived project", state: State.DELETED };
+    mocks.fetchProjectList.mockResolvedValue({ projects: [project], nextPageToken: "" });
+    mocks.getProjectByName.mockReturnValue(project);
+    const view = render(<ProjectsPage />);
+    await view.findByRole("button", { name: project.name });
+    fireEvent.click(view.getByRole("button", { name: "Select projects" }));
+    fireEvent.click(view.getByRole("button", { name: "common.delete" }));
+    const dialog = await view.findByRole("alertdialog");
+
+    mocks.getProjectByName.mockReturnValue({ ...project, state: State.ACTIVE });
+    fireEvent.click(within(dialog).getByRole("button", { name: "common.delete" }));
+
+    expect(await view.findByText("common.failed")).toBeDefined();
+    expect(mocks.batchPurgeProjects).not.toHaveBeenCalled();
+    view.unmount();
+    mocks.canManage.mockReturnValue(false);
+  });
+
   test("restores once and retains only projects still needing restoration after a partial failure", async () => {
     mocks.canManage.mockReturnValue(true);
     const names = ["projects/ok", "projects/lost", "projects/failed"];

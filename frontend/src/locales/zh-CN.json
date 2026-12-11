@@ -107,6 +107,7 @@
     "archive-all-chats-confirmation": "归档所有对话（{{count}} 个）？",
     "archive-chat": "归档对话",
     "archive-chat-confirmation": "归档此对话？",
+    "archive-chat-consequences": "永久丢弃排队中的后续消息和 SQL 修复草稿，并可能结束待处理的运行或审批。",
     "archived-only-chats": "查看已归档对话",
     "args": "参数",
     "assistant-title": "AI 助手",
@@ -796,6 +797,7 @@
   "common": {
     "Default": "默认",
     "access-denied": "拒绝访问",
+    "action-outcome-unknown": "操作可能已完成。请刷新此页面后再重试。",
     "action-required": "需要操作",
     "actions": "操作",
     "activated": "已激活",
@@ -820,7 +822,6 @@
     "bypassed": "已绕过",
     "cancel": "取消",
     "canceled": "已取消",
-    "cannot-undo-this-action": "这个操作无法撤销",
     "catalog": "Catalog",
     "changelog": "变更历史",
     "classification-level": "分类等级",
@@ -834,7 +835,6 @@
     "configure": "配置",
     "configure-now": "现在配置",
     "confirm": "确认",
-    "confirm-delete": "确定删除资源？",
     "confirm-to-revert": "确定撤销编辑？",
     "continue-anyway": "仍要继续",
     "copied": "已拷贝",
@@ -1740,6 +1740,7 @@
       }
     },
     "archive-instance-instance-name": "归档实例'{{0}}'?",
+    "archive-preserves-databases": "不会物理删除数据库。",
     "archived-instances-will-not-be-displayed": "不再会显示已归档实例。",
     "ask-agent": "需要帮助？询问 Agent",
     "ask-agent-about-error": "向 Agent 咨询此错误",
@@ -1941,7 +1942,7 @@
     "filter-instance-name": "过滤实例名称",
     "find-gcp-project-id": "查看 GCP 项目 ID 的方法见",
     "find-gcp-project-id-and-instance-id": "查看 GCP 项目 ID 与实例 ID 的方法见",
-    "force-archive-description": "强制归档。所有数据库均将被取消分配。",
+    "force-archive-review": "将已分配的数据库移至未分配",
     "gcp-endpoint-tip": "可选。覆盖默认的 Google API 端点，例如 Private Service Connect 端点 {{example}}。",
     "gcp-endpoint-toggle": "设置自定义 API 端点",
     "grants": "权限",
@@ -3413,13 +3414,13 @@
         "title_other": "归档 {{count}} 个项目？"
       },
       "delete": {
-        "description": "这将永久删除所选项目，并将所有数据库移动到默认项目。",
+        "archive-first": "请先归档所有选中的项目，再永久删除。",
+        "description": "永久删除所选项目及其历史记录。",
         "error": "无法删除项目",
         "success_one": "成功删除 {{count}} 个项目",
         "success_other": "成功删除 {{count}} 个项目",
         "title_one": "删除 {{count}} 个项目？",
-        "title_other": "删除 {{count}} 个项目？",
-        "warning": "此操作无法撤消。包括工单、配置和历史记录在内的所有项目数据将被永久删除。"
+        "title_other": "删除 {{count}} 个项目？"
       }
     },
     "connect-instance": "连接实例",
@@ -3429,6 +3430,11 @@
     "create-modal": {
       "project-name": "项目名称",
       "success-prompt": "成功创建 {{name}}."
+    },
+    "delete-impact": {
+      "connected-databases": "已连接的数据库不会被物理删除，但 Bytebase 示例数据库会被删除。",
+      "project-instances": "项目实例将从 Bytebase 中移除。",
+      "workspace-databases": "工作空间实例上的数据库将移至未分配。"
     },
     "filter-projects": "过滤项目",
     "home": {
@@ -3539,8 +3545,10 @@
     },
     "select": "选择项目",
     "settings": {
+      "archive-before-delete": "请先归档此项目，再永久删除。",
       "confirm-archive-project": "归档「{{name}}」将使其变为只读并从活跃项目列表中隐藏。所有工单、数据库和设置将被保留。您可以稍后从已归档项目列表中恢复。",
-      "confirm-delete-project": "删除「{{name}}」将永久移除该项目及所有关联数据，包括工单、配置和历史记录。该项目中的所有数据库将被移至默认项目。此操作无法撤销。",
+      "confirm-delete-project": "永久删除此项目及其历史记录。",
+      "confirm-delete-project-title": "删除“{{name}}”？",
       "export-destination": {
         "description": "此项目的导出文件上传到的位置。",
         "self": "导出目标",

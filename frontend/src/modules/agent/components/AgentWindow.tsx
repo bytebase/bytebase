@@ -3683,6 +3683,11 @@ function ChatListMenu({
               <> {t("agent.api-recovery.delete-warning")}</>
             )}
           </AgentPopoverTitle>
+          {!archived && (
+            <p className="mb-3 text-sm text-control-light wrap-anywhere">
+              {t("agent.archive-chat-consequences")}
+            </p>
+          )}
           <AgentActionGroup>
             <Button
               appearance="outline"
@@ -3836,6 +3841,9 @@ function ChatRowMenu({
           <AgentPopoverTitle className="mb-3 font-normal">
             {t("agent.archive-chat-confirmation")}
           </AgentPopoverTitle>
+          <p className="mb-3 text-sm text-control-light wrap-anywhere">
+            {t("agent.archive-chat-consequences")}
+          </p>
           <AgentActionGroup>
             <Button
               appearance="outline"

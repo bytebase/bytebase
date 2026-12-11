@@ -675,6 +675,9 @@ needs a new reusable size.
   destructive variant and names the operation precisely.
 - Dialog and alert-dialog content MUST have an accessible title and a concise
   description when consequences are not obvious.
+- Keep confirmations focused on the decision: summarize impact, use short bullets
+  for distinct consequences, and show only applicable exceptions. Do not repeat
+  resource inventories or internal IDs that do not help the user decide.
 
 ### Contextual Confirmation Popovers
 
@@ -695,6 +698,7 @@ needs a new reusable size.
   an operation already submitted.
 - Prevent duplicate submissions, show the pending state, and keep failures in
   the popover with a retry path rather than silently closing it.
+- Pending guards MUST also cover an enclosing Sheet or Dialog.
 - Await actual mutation success before closing or removing the target. Snapshot
   target IDs and scope, revalidate eligibility before submission, and reconcile
   partial results instead of retrying successful writes. An unknown write
